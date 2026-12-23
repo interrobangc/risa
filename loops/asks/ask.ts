@@ -172,18 +172,31 @@ import { readFileSync } from "node:fs";
 import { isHeadless } from "../sessions/headless.ts";
 import {
   ARCHIVE_DAYS,
-  AskError,
   COORDINATOR_MIN,
-  DEFAULT_WAIT_MIN,
-  DISPATCHER_SESSIONS,
   IDLE_MIN,
-  NEVER_DEFAULT,
   RELAY_LINE,
   RELAY_MIN,
   REPORT_DAYS,
   TENDER_ASKER,
   TENDER_LINE,
   TENDER_MIN,
+  formatRelay,
+  goBetweenLive,
+  handToCoordinator,
+  handToUser,
+  markRelayed,
+  movedPastWhy,
+  pushText,
+  relayFrom,
+  relayPlan,
+  tenderLive,
+  tidyAsks,
+} from "./asks.ts";
+import {
+  AskError,
+  DEFAULT_WAIT_MIN,
+  DISPATCHER_SESSIONS,
+  NEVER_DEFAULT,
   answeredLine,
   answerAsk,
   clearShown,
@@ -191,37 +204,26 @@ import {
   createAsk,
   dismissAsk,
   dismissAsks,
-  factsPaths,
   formatAsk,
   formatArchived,
   formatAsks,
   formatAsksShort,
-  formatRelay,
   formatReview,
   getAsk,
-  goBetweenLive,
-  handToCoordinator,
-  handToUser,
   lastShown,
   listAsks,
   awaitsAnswer,
-  markRelayed,
-  movedPastWhy,
-  pushText,
   rankAsks,
   recordShown,
-  relayFrom,
-  relayPlan,
   shorten,
   standingReportIn,
-  tenderLive,
-  tidyAsks,
-  tidyFacts,
   validateAsk,
-} from "./asks.ts";
-import type { AskFacts, SessionFact } from "./asks.ts";
+  queueEntries,
+  hubOut,
+} from "../attention/door.ts";
+import { factsPaths } from "../sessions/facts-paths.ts";
+import { tidyFacts, gatherFacts, gatherSessions } from "../commands/ask-facts.ts";
 import type { MoveResult } from "./asks-import.ts";
-import { entries as queueEntries, hubOut } from "./asks-queue.ts";
 import { prdRows, secondCard } from "./card-gate.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { waitAsk, watchAsks } from "./asks-listen.ts";
@@ -231,14 +233,15 @@ import { notify, runBounded } from "../config/host.ts";
 import { machineFlavor } from "../sessions/captain.ts";
 import { sessionLabel } from "../sessions/session-names.ts";
 import { age } from "../shared/age.ts";
-import { processTable } from "../shared/processes.ts";
-import { defaultDir, readRecord, readRecords, recordLive, passProbe } from "../sessions/sessions.ts";
+import { defaultDir, readRecord } from "../sessions/sessions.ts";
 import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { SkepticError, getRecord, questionHash, recordVerdict, useRecord } from "./skeptics.ts";
 import type { Wanted } from "./skeptics.ts";
 import { waitCommand } from "../sessions/wait-words.ts";
 import { kindOfName } from "../roles/door.ts";
+import { isLateCard } from "../planning/door.ts";
+import type { LiveSession } from "../commands/ask-facts.ts";
 
 /** What `ask` prints under a queued ask's id (asks-queue.ts). */
 const QUEUED_LINE =
@@ -684,37 +687,12 @@ async function wait(dir: string, id: string, timeout: string | undefined) {
 }
 
 /**
- * The session records of DIR's sessions folder (factsPaths), each with its liveness, only
- * those named in NAMES when given; none when the folder can't be read.
- */
-function gatherSessions(dir: string, names?: string[]): SessionFact[] {
-  const now = Date.now();
-  try {
-    const records: { name: string; record: any }[] = readRecords(factsPaths(dir).sessionsDir).filter(
-      ({ name }: { name: string }) => !names || names.includes(name),
-    );
-    // One ps for every record's pid (RISA-2985).
-    const probe = passProbe(records, now);
-    return records.map(({ name, record }) => ({
-      name,
-      kind: record.kind,
-      topic: record.topic,
-      live: recordLive(record, { now, probe }),
-      headless: isHeadless(record),
-      pid: record.pid,
-    }));
-  } catch {
-    return []; // an unreadable sessions folder: no sessions
-  }
-}
-
-/**
  * Whether a go-between attends: live by its record (asks.ts goBetweenLive) and, when its
  * session's own heartbeat (its record's pid, no subagent's) is known, keeping a background
  * command that runs `asks --watch` (RISA-2218), or the one wait, which runs it (`wait any`). No heartbeat under its pid (a fresh
  * session, an earlier pid's, a fixture): live by its record alone.
  */
-function goBetweenAttending(dir: string, sessions: SessionFact[]): boolean {
+function goBetweenAttending(dir: string, sessions: LiveSession[]): boolean {
   if (!goBetweenLive({ sessions })) return false;
   const gb = sessions.find((s) => s.name === "backlog" && s.kind === "backlog" && s.live);
   const pid = Number(gb?.pid);
@@ -728,41 +706,6 @@ function goBetweenAttending(dir: string, sessions: SessionFact[]): boolean {
       (b: any) => typeof b?.command === "string" && /\basks --watch\b|\bwait any\b/.test(b.command),
     ),
   );
-}
-
-/**
- * The facts rankAsks reads, gathered from the asks folder (factsPaths): the session
- * records with their liveness, the process table and the main checkout's registry rows.
- * Each is optional: a missing folder, backlog file or ps gives none. The registry module
- * loads lazily, so filing an ask needs no backlog/ beside loops/ (a fixture copying loops/ only).
- */
-async function gatherFacts(dir: string): Promise<AskFacts> {
-  const { main } = factsPaths(dir);
-  const sessions = gatherSessions(dir);
-  let table = new Map();
-  if (sessions.some((s) => s.live))
-    try {
-      table = processTable();
-    } catch {
-      // No ps: no waits seen.
-    }
-  let rows: { topic: string; after?: string[] }[] = [];
-  try {
-    rows = await openRows(main);
-  } catch {
-    // No backlog file there (or no backlog/ beside loops/): no rows.
-  }
-  return { sessions, rows, table };
-}
-
-/**
- * MAIN's open registry rows (not done), each its topic and `after` less the archived topics
- * (backlog's openTopics: one read, on the hub one call, RISA-2985); none for a missing backlog.
- * Backlog loads lazily (see gatherFacts). MAIN is the project's main checkout.
- */
-async function openRows(main: string): Promise<{ topic: string; after?: string[] }[]> {
-  const { openTopics } = await import("../../backlog/door.ts");
-  return openTopics(loadConfig().config, main);
 }
 
 async function asks(argv: string[]) {
@@ -849,6 +792,7 @@ async function asks(argv: string[]) {
   if (opts.watch) return watch(dir);
   if (opts.tidy) {
     const { expired, archived, marked } = tidyAsks(dir, {
+      owed: isLateCard,
       now: nowOf(),
       ...(await tidyFacts(factsPaths(dir).main)),
       reportDays: daysOf("RISA_ASK_REPORT_DAYS", REPORT_DAYS),
@@ -872,7 +816,7 @@ async function asks(argv: string[]) {
     const promptAt = gb
       ? lastPrompt(factsPaths(dir).heartbeatDir, [{ name: gb.name, pid: Number(gb.pid) }])
       : null;
-    const plan = relayPlan(listAsks(dir), { ...facts, promptAt }, now, {
+    const plan = relayPlan(listAsks(dir, { owed: isLateCard }), { ...facts, promptAt }, now, {
       idleMin: minutesOf("RISA_ASK_IDLE_MIN", IDLE_MIN),
       tenderMin: tenderMinutes(),
       coordinatorMin: coordinatorMinutes(),
@@ -883,7 +827,7 @@ async function asks(argv: string[]) {
     );
     return;
   }
-  const open = listAsks(dir);
+  const open = listAsks(dir, { owed: isLateCard });
   const now = nowOf();
   if (opts.short) {
     console.log(formatAsksShort(open, now));
@@ -900,7 +844,7 @@ async function asks(argv: string[]) {
         2,
       ),
     );
-  } else console.log(formatAsks(ranked, now));
+  } else console.log(formatAsks(ranked, isLateCard, now));
 }
 
 /**
@@ -924,11 +868,11 @@ async function review(dir: string, id: string | undefined) {
     console.log(
       why
         ? `${a.id} left out (1 left out): the state has moved past it (${why}).`
-        : `${formatAsk(a, now)}${answeredLine(a, now)}${a.doneAt && !a.answeredAt ? `\n    (dismissed ${age(a.doneAt, now)} ago)` : ""}${a.archived ? "\n    (archived)" : ""}`,
+        : `${formatAsk(a, isLateCard, now)}${answeredLine(a, now)}${a.doneAt && !a.answeredAt ? `\n    (dismissed ${age(a.doneAt, now)} ago)` : ""}${a.archived ? "\n    (archived)" : ""}`,
     );
     return;
   }
-  const open = listAsks(dir);
+  const open = listAsks(dir, { owed: isLateCard });
   const kept = open.filter((a) => !movedPastWhy(a, all, past));
   const ranked = rankAsks(kept, await gatherFacts(dir));
   recordShown(
@@ -936,7 +880,7 @@ async function review(dir: string, id: string | undefined) {
     ranked.map((a) => a.id),
     { now },
   );
-  console.log(formatReview(ranked, now, { left: open.length - kept.length }));
+  console.log(formatReview(ranked, isLateCard, now, { left: open.length - kept.length }));
 }
 
 /**

@@ -8,7 +8,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createAsk, fallbackPushes } from "./asks.ts";
+import { createAsk } from "../attention/door.ts";
+import { fallbackPushes } from "./asks.ts";
 import {
   T0,
   askFile,

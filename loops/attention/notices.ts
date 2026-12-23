@@ -35,6 +35,10 @@ export const MAX_MINUTES = 24 * 60;
 /** The longest line a notice may carry. */
 export const MAX_TEXT = 400;
 
+/** MAIN's notice board: RISA_NOTICES_DIR, else `.loops/.notices`. */
+export const noticesDirOf = (main: string, env: Record<string, string | undefined> = process.env): string =>
+  env.RISA_NOTICES_DIR || join(main, ".loops", ".notices");
+
 const ID_FILE = /^n(\d+)\.json$/;
 
 export class NoticeError extends Error {}

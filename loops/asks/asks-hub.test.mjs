@@ -7,26 +7,24 @@
 import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { AskError, ON_HUB, storeFor } from "./asks-store.ts";
 import {
+  AskError,
+  storeFor,
   answerAsk,
-  archiveAsks,
   createAsk,
   dismissAsk,
-  fallbackPushes,
   getAsk,
-  handToCoordinator,
   listAsks,
-  relayPlan,
   settleDue,
-  tidyAsks,
-  toPush,
-} from "./asks.ts";
+} from "../attention/door.ts";
+import { ON_HUB } from "../attention/asks-store.ts";
+import { archiveAsks, fallbackPushes, handToCoordinator, relayPlan, tidyAsks, toPush } from "./asks.ts";
 import { hubCall } from "../store/hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { isLateCard } from "../planning/door.ts";
 
 // Every in-process hub call the store makes by default goes through defaultHub: counted here.
 const counted = vi.hoisted(() => ({ calls: /** @type {string[]} */ ([]) }));
@@ -45,6 +43,7 @@ vi.mock("../store/live-backend.ts", async (importOriginal) => {
 });
 
 const ASKS_MODULE = new URL("./asks.ts", import.meta.url).href;
+const DOOR_MODULE = new URL("../attention/door.ts", import.meta.url).href;
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
@@ -149,8 +148,8 @@ function steps(/** @type {string} */ dir) {
   out.push(settleDue(dir, { now: T0 + 3 * MIN }));
   out.push(dismissAsk(dir, "a1", { now: T0 + 4 * MIN }));
   out.push(dismissAsk(dir, "a3", { now: T0 + 4 * MIN }));
-  out.push(listAsks(dir));
-  out.push(archiveAsks(dir, { now: T0 + 3 * DAY }));
+  out.push(listAsks(dir, { owed: isLateCard }));
+  out.push(archiveAsks(dir, { owed: isLateCard, now: T0 + 3 * DAY }));
   out.push(listAsks(dir, { all: true }));
   out.push(getAsk(dir, "a1"));
   return out;
@@ -180,7 +179,7 @@ describe("a marked asks folder keeps its asks on the hub", () => {
       for (const n of [4, 5, 6])
         createAsk(onHub, { kind: "report", topic: "pantry", text: `Bin ${n} full.` });
       counted.calls.length = 0;
-      expect(listAsks(onHub)).toHaveLength(5);
+      expect(listAsks(onHub, { owed: isLateCard })).toHaveLength(5);
       expect(counted.calls).toEqual(["asks.list"]);
     },
     CASE_MS,
@@ -217,13 +216,15 @@ describe("two machines share one project's queue", () => {
       });
       // The project is the inbox file's stem, wherever the config's name differs.
       expect(call("asks.get", { project: "orchard", id: q.id })?.machine).toBe("galley");
-      expect(toPush(listAsks(a)).map((x) => x.id)).toEqual([headless.id]);
+      expect(toPush(listAsks(a, { owed: isLateCard })).map((x) => x.id)).toEqual([headless.id]);
       // As this machine's own, an ask with no live session record here is an ended asker's.
-      expect(fallbackPushes(listAsks(a), { sessions: [] }, T0 + MIN).map((x) => x.id)).toEqual([q.id]);
+      expect(
+        fallbackPushes(listAsks(a, { owed: isLateCard }), { sessions: [] }, T0 + MIN).map((x) => x.id),
+      ).toEqual([q.id]);
 
       vi.stubEnv("RISA_MACHINE_NAME", "larder");
       try {
-        const seen = listAsks(b);
+        const seen = listAsks(b, { owed: isLateCard });
         expect(seen.map((x) => [x.id, x.machine])).toEqual([
           [q.id, "galley"],
           [headless.id, "galley"],
@@ -314,7 +315,11 @@ describe("two machines share one project's queue", () => {
       });
       vi.stubEnv("RISA_MACHINE_NAME", "larder");
       try {
-        const { expired } = tidyAsks(b, { now: T0 + MIN, landed: (sha) => sha === "c0ffee1" });
+        const { expired } = tidyAsks(b, {
+          owed: isLateCard,
+          now: T0 + MIN,
+          landed: (sha) => sha === "c0ffee1",
+        });
         expect(expired.map((x) => [x.id, x.machine, x.landed])).toEqual([[r.id, "galley", true]]);
       } finally {
         vi.stubEnv("RISA_MACHINE_NAME", "galley");
@@ -337,7 +342,11 @@ function child(
 ) {
   const r = runGroup(
     process.execPath,
-    ["--input-type=module", "-e", `const asks = await import(${JSON.stringify(ASKS_MODULE)});\n${script}`],
+    [
+      "--input-type=module",
+      "-e",
+      `const asks = { ...(await import(${JSON.stringify(ASKS_MODULE)})), ...(await import(${JSON.stringify(DOOR_MODULE)})) };\n${script}`,
+    ],
     { cwd, env: { ...process.env, ...env }, encoding: "utf8", limit: 90 },
   );
   expect(r.status, String(r.stderr)).toBe(0);

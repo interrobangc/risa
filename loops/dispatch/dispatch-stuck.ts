@@ -87,7 +87,7 @@
 //
 // The state is `stuck` in the dispatcher's state: { lastTickAt, clockFrom,
 // sessions: { <name>: StuckEntry }, reported: [<key>…] }.
-import { awaitsAnswer, holdsTopic } from "../asks/asks.ts";
+import { awaitsAnswer, holdsTopic } from "../attention/door.ts";
 import { toldOf } from "../messaging/door.ts";
 import { rotationGate, runsPrdCommand } from "./dispatch-context.ts";
 import { jobState, liveWait as live } from "../jobs/door.ts";

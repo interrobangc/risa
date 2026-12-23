@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StoreError } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
-import { createAsk, getAsk, listAsks, settleAsk } from "../asks/asks.ts";
+import { createAsk, getAsk, listAsks, settleAsk } from "../attention/door.ts";
 import {
   FleetError,
   KEEP_MS,
@@ -33,6 +33,7 @@ import {
 } from "../dispatch/dispatch-fixture.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { isLateCard } from "../planning/door.ts";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 const BY = { machine: "mac-b", project: "orchard", session: "backlog" };
@@ -229,7 +230,7 @@ const publish = () =>
           project: "bakery",
           machine: "mac-a",
           now: Date.now(),
-          facts: { rows: [], asks: listAsks(asksDir) },
+          facts: { rows: [], asks: listAsks(asksDir, { owed: isLateCard }) },
         }),
       ),
     "digest",

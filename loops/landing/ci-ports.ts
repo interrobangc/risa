@@ -1,8 +1,7 @@
 // What the CI client is handed where a notice may be raised or a verdict recorded (testing's
 // realIo, ci/ci-io.mjs): the notice board, and the writer of a run-log event. A caller that only
 // reads runs hands in neither.
-import { join } from "node:path";
-import { createNotice, listNotices, withdrawNotice } from "../attention/door.ts";
+import { createNotice, listNotices, withdrawNotice, noticesDirOf } from "../attention/door.ts";
 import { type CiIo, ciFiling } from "../testing/door.ts";
 import { appendEvent, runLogPath } from "./run-log.ts";
 
@@ -15,7 +14,7 @@ const NOTICE_MINUTES = 24 * 60;
  */
 export const ciPorts = () => ({
   board: (main: string) => {
-    const dir = process.env.RISA_NOTICES_DIR || join(main, ".loops", ".notices");
+    const dir = noticesDirOf(main);
     return {
       list: () => listNotices(dir),
       post: (text: string) => void createNotice(dir, { text, session: "ci", minutes: NOTICE_MINUTES }),

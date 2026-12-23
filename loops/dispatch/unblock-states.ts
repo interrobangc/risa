@@ -3,9 +3,8 @@
 // too), another project's item (the fleet's digests). The backlog knows its own items, so an id with
 // its prefix gets no state here. What can't be read gets none either, with one warning, and its wait
 // stays unknown, which never unblocks.
-import { join } from "node:path";
 import { waitOnItem } from "../../backlog/door.ts";
-import { getAsk } from "../asks/asks.ts";
+import { getAsk, asksDirOf } from "../attention/door.ts";
 import { backlogMailbox, listMessages, ownMailbox } from "../messaging/door.ts";
 import { askOrMessage, askState, messageState, messagesById } from "../asks/wait-states.ts";
 import { fleetOf } from "../fleet/fleet-view.ts";
@@ -110,7 +109,7 @@ function fromHere(main: string, waits: string[], env: NodeJS.ProcessEnv): States
     const id = askOrMessage(w);
     return id ? [{ ...id, w }] : [];
   });
-  const asks = env.RISA_ASKS_DIR || join(main, ".loops", ".asks");
+  const asks = asksDirOf(main, env);
   for (const { key, w } of wanted.filter((x) => x.kind === "a")) {
     try {
       states[w] = askState(getAsk(asks, key));

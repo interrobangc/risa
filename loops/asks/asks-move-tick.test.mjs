@@ -18,8 +18,9 @@ import {
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { moveAsks, strayAsks } from "./asks-import.ts";
-import { ON_HUB, readMarker } from "./asks-store.ts";
-import { REPORT_DAYS, createAsk, dismissAsk, listAsks } from "./asks.ts";
+import { ON_HUB } from "../attention/asks-store.ts";
+import { readMarker, createAsk, dismissAsk, listAsks } from "../attention/door.ts";
+import { REPORT_DAYS } from "./asks.ts";
 import { openAsksOf } from "../sessions/bye.ts";
 import { toolCmd } from "../config/config.ts";
 import { DISPATCH_SESSION, MAX_REOPENS, pick } from "../dispatch/dispatch-pick.ts";
@@ -39,6 +40,7 @@ import { outageFile } from "../store/hub-outage.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { isLateCard } from "../planning/door.ts";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -102,7 +104,7 @@ describe("the tick's notices and a down hub", () => {
   let cwd = "";
   let name = "";
   beforeEach(async () => {
-    (await import(scripts("asks/asks-store.ts"))).storeHooks.hub = call;
+    (await import(scripts("attention/asks-store.ts"))).storeHooks.hub = call;
     saved = { ...process.env };
     Object.assign(process.env, env, caseEnv());
     // The fixture's copy has no hub child, so the tick's outage probe always fails: each case
@@ -114,7 +116,7 @@ describe("the tick's notices and a down hub", () => {
     writeFileSync(join(main, "risa.json"), `${JSON.stringify({ ...sample, name }, null, 2)}\n`);
   });
   afterEach(async () => {
-    (await import(scripts("asks/asks-store.ts"))).storeHooks.hub = undefined;
+    (await import(scripts("attention/asks-store.ts"))).storeHooks.hub = undefined;
     process.chdir(cwd);
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);
@@ -130,7 +132,8 @@ describe("the tick's notices and a down hub", () => {
   const said = (/** @type {{ lines: string[] }} */ r, /** @type {string} */ line) =>
     r.lines.filter((l) => l === line).length;
   /** The dispatcher's reports in DIR (listed ones). */
-  const reports = (dir = asks) => listAsks(dir).filter((a) => a.kind === "report" && a.topic === "dispatch");
+  const reports = (dir = asks) =>
+    listAsks(dir, { owed: isLateCard }).filter((a) => a.kind === "report" && a.topic === "dispatch");
   /** The marked fixture folder: its asks moved to the hub from galley. */
   const markFixture = () => {
     const r = moveAsks(asks, { env: { ...process.env }, home: true, jobRelease: noJob });
@@ -249,7 +252,7 @@ describe("the tick's notices and a down hub", () => {
       async () => {
         markFixture();
         writeFileSync(join(loops, ".dispatch.json"), JSON.stringify(state));
-        const store = await import(scripts("asks/asks-store.ts"));
+        const store = await import(scripts("attention/asks-store.ts"));
         store.storeHooks.hub = (/** @type {string} */ op, /** @type {any} */ args) => {
           if (op === "asks.get") throw Object.assign(new Error("the hub went away"), { name: "HubDown" });
           return call(op, args);

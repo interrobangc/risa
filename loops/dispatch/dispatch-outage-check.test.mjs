@@ -84,7 +84,7 @@ beforeEach(async () => {
   await useHub(call);
 });
 afterEach(async () => {
-  (await import(scripts("asks/asks-store.ts"))).storeHooks.hub = undefined;
+  (await import(scripts("attention/asks-store.ts"))).storeHooks.hub = undefined;
   process.chdir(cwd);
   for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
   Object.assign(process.env, saved);
@@ -92,7 +92,7 @@ afterEach(async () => {
 
 /** The copy's store calls FN, each call's op recorded. */
 async function useHub(/** @type {(op: string, args?: any) => any} */ fn) {
-  (await import(scripts("asks/asks-store.ts"))).storeHooks.hub = (
+  (await import(scripts("attention/asks-store.ts"))).storeHooks.hub = (
     /** @type {string} */ op,
     /** @type {any} */ args,
   ) => {
@@ -129,7 +129,7 @@ function markFixture() {
 /** A question about TOPIC, queued in the fixture's folder (the hub down at its create). */
 async function queueQuestion(/** @type {string} */ topic, /** @type {string} */ text) {
   await useHub(dead);
-  const { createAsk } = await import(scripts("asks/asks.ts"));
+  const { createAsk } = await import(scripts("attention/door.ts"));
   const a = createAsk(asks, {
     kind: "question",
     topic,
@@ -240,7 +240,7 @@ describe("the asks queue's drain in the tick", () => {
       const r = await tick({ outage: null }, { RISA_HUB_URL: DEAD });
       expect(r.lines).toEqual([HUB_DOWN_LINE]);
       expect(r.action).toBe("none");
-      const { find } = await import(scripts("asks/asks-queue.ts"));
+      const { find } = await import(scripts("attention/asks-queue.ts"));
       expect(find(asks, q)).not.toHaveProperty("hubId");
     },
     CASE_MS,
@@ -250,12 +250,12 @@ describe("the asks queue's drain in the tick", () => {
     "an unmarked checkout, and a marked one with nothing queued, make no hub call for the drain",
     async () => {
       // Unmarked, with a queue folder left in it: the files form, no drain.
-      const { put } = await import(scripts("asks/asks-queue.ts"));
+      const { put } = await import(scripts("attention/asks-queue.ts"));
       mkdirSync(asks, { recursive: true });
       const entry = put(asks, { kind: "question", topic: "a", text: "Left here?" }, { machine: "galley" });
       await tick({ outage: null });
       expect(hubOps).toEqual([]);
-      const { find } = await import(scripts("asks/asks-queue.ts"));
+      const { find } = await import(scripts("attention/asks-queue.ts"));
       expect(find(asks, entry.id)).not.toHaveProperty("hubId");
 
       // Marked, nothing queued (the queue folder emptied): the gather's hub calls only.

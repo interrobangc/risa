@@ -31,12 +31,8 @@ const NEVER = [
 /** What TEXT names that NEVER lists. @param {string} text */
 const neverWords = (text) => NEVER.flatMap((re) => text.match(re) ?? []);
 
-/** What a module still names, each with its reason. @type {Record<string, string[]>} */
-const STILL = {
-  // Who runs the gate in its own process, told in a comment.
-  "notice-gate.ts": ["commands/cli.ts"],
-  "notice.ts": ["commands/cli.ts", "commands/status-extra.ts"],
-};
+/** TEXT without its comment lines. @param {string} text */
+const codeIn = (text) => text.replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, "");
 
 /** The seal's word on FROM importing TO. @param {string} from @param {string} fromContext @param {string} to @param {string} toContext */
 const importing = (from, fromContext, to, toContext) =>
@@ -117,15 +113,32 @@ describe("attention's page", () => {
     expect(neverWords("a session's name, a skeptic's verdict; from \"../../backlog/door.ts\"")).toEqual([]);
   });
 
-  it("is kept by every module: none names what attention must never know, but what is listed", () => {
+  it("is kept by every module: no code names what attention must never know", () => {
     expect(modules).toContain("notices.ts");
-    for (const f of modules) expect([...new Set(neverWords(textOf(f)))].sort(), f).toEqual(STILL[f] ?? []);
+    for (const f of modules) expect(neverWords(codeIn(textOf(f))), f).toEqual([]);
     expect(modules.filter((f) => /["'`]git["'`]/.test(textOf(f)))).toEqual(["notice.ts"]);
+  });
+
+  it("alone builds its folders' paths, but the listed files", () => {
+    const FOLDER = /["'`/]\.(?:asks|notices)\b/;
+    const code = (/** @type {string} */ f) => codeIn(readFileSync(join(ROOT, f), "utf8"));
+    expect(outside.filter((f) => f.endsWith(".ts") && FOLDER.test(code(f))).sort()).toEqual([
+      // The card's gate finds its folder from git's word, until it moves.
+      "loops/asks/card-gate.ts",
+      // The route table's defaults, handed on as RISA_ASKS_DIR and RISA_NOTICES_DIR.
+      "loops/commands/arms.ts",
+      "loops/commands/cli.ts",
+      "loops/commands/routes.ts",
+      // The help's words.
+      "loops/commands/usage.ts",
+      // Only Node's own modules, to stay light (RISA-4173).
+      "loops/dispatch/lock-holder.ts",
+    ]);
   });
 
   it("is taken past its door by path only to run the notice command", () => {
     const named = outside.flatMap((f) =>
-      [...readFileSync(join(ROOT, f), "utf8").matchAll(/\battention\/([\w-]+)\.ts\b/g)]
+      [...codeIn(readFileSync(join(ROOT, f), "utf8")).matchAll(/\battention\/([\w-]+)\.ts\b/g)]
         .filter(([, name]) => name !== "door")
         .map(([, name]) => `${f}: ${name}`),
     );

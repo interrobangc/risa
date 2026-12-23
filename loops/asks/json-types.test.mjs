@@ -5,10 +5,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { activityRows } from "../sessions/activity.ts";
-import { createAsk, handToCoordinator, listAsks, markPushed, markRelayed, rankAsks } from "./asks.ts";
+import { createAsk, listAsks, rankAsks } from "../attention/door.ts";
+import { handToCoordinator, markPushed, markRelayed } from "./asks.ts";
 import { jobsIn } from "../test-support/job-record.ts";
 import { declaredFields, fieldDrift } from "../test-support/test-type-fields.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { isLateCard } from "../planning/door.ts";
 
 const JSON_TYPES = new URL("../../types/json.d.mts", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -112,7 +114,7 @@ describe("AskRow", () => {
     createAsk(dir, { ...base, kind: "report", text: "Wave 1 landed." });
     markPushed(dir, decided.id, NOW);
     const ranked = rankAsks(
-      listAsks(dir),
+      listAsks(dir, { owed: isLateCard }),
       { sessions: [{ name: "prd-demo", kind: "prd", live: true }] },
       { machine: "demo-machine" },
     );

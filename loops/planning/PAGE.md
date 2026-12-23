@@ -15,6 +15,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **How a topic is built:** the model its planner opens on (`plannerModelFor`, by its row's flags, `plannerFlags`), whether one builder session builds it whole (`builderTopic`, with its flags `topicFlags`, `rowFlags`), and whether a start gives it one (`markBuilder`, by the setting `builderDefault` reads).
 
 - **The card's text:** the PRD's _Card_ section written (`cardSection`), found (`cardIn`, its lines by `cardAt`), read back (`readCard`) and replaced (`withCard`), an answer as one line (`oneLine`), the row flag that lets a plan go on without the answer (`NO_CARD_WAIT`), where a field ends (`opensField`) and splits (`splitOutside`), and the later parts read (`laterOf`) and filed through the backlog command the caller hands in (`fileLater`).
+- **What the card's answer means:** whether an answer given after the plan finished is one still to act on (`isLateCard`, over the ask's fields handed in), and the one answer that isn't (`AS_CARDED`).
 
 Other code gets parsed parts and rows, never a path built by hand or a pattern over the plan's text.
 

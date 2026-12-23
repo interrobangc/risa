@@ -1,12 +1,13 @@
 // The asks operations (fleet-state-3 slice 1): asks.create, get, list, update, archive,
-// state and import (loops/store/hub-ops.ts) called directly on one PGlite hub migrated from the
+// state and import (hub-asks.ts, served by loops/store/hub-ops.ts) called directly on one PGlite hub migrated from the
 // real folder, and through runOp on a hub migrated only below the asks migration. All
 // projects, machines and asks are fictional.
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.ts";
-import { OPS, asksSchema, runOp } from "./hub-ops.ts";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
+import { asksSchema } from "./hub-asks.ts";
+import { OPS, runOp } from "../store/hub-ops.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 

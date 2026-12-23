@@ -26,6 +26,7 @@ import { rerunWords } from "../shared/rerun-words.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { lostNext } from "./lost-next.ts";
 import { foldLabel } from "./signal.ts";
+import { asksDirOf } from "../attention/door.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -56,7 +57,7 @@ const lastLine = (r: ReturnType<typeof runHere>) =>
 /** Files TEXT as a report under the `jobs` topic; throws saying why it couldn't. */
 function report(text: string, env: Env, cwd: string) {
   const main = mainCheckout(cwd);
-  const asks = env.RISA_ASKS_DIR || (main ? join(main, ".loops", ".asks") : "");
+  const asks = env.RISA_ASKS_DIR || (main ? asksDirOf(main, env) : "");
   if (!asks) throw new Error("no asks folder (RISA_ASKS_DIR unset, not in a git repo)");
   // A tick ended between the report and its stamp comes back with the same text: filed once.
   const words = ["ask", "--topic", "jobs", "--unless-same", "--report", text];

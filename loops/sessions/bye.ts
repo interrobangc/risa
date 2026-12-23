@@ -72,9 +72,8 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { oursAbove } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { awaitsAnswer, fromHere, listAsks } from "../asks/asks.ts";
+import { asksDirOf, awaitingAsks, noticesDirOf, fromHere, listNotices } from "../attention/door.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { listNotices } from "../attention/door.ts";
 import { processTable } from "../shared/processes.ts";
 import { LEASE_KINDS } from "../testing/door.ts";
 import { dropStale, letGo, listLeases } from "../queueing/door.ts";
@@ -408,8 +407,8 @@ export function backlogDirty(main: string) {
  * name is not this one, RISA-1798) that still await an answer. The dispatcher's idle close reads it too.
  */
 export function openAsksOf(asksDir: string, name: string, machine = thisMachine()) {
-  return listAsks(asksDir)
-    .filter((a) => a.session === name && awaitsAnswer(a) && fromHere(a, machine))
+  return awaitingAsks(asksDir)
+    .filter((a) => a.session === name && fromHere(a, machine))
     .map((a) => ({ id: a.id, text: a.text }));
 }
 
@@ -604,11 +603,11 @@ export async function gather({
   const recorded = role !== "slice" && Array.isArray(rec?.record?.handedOff) ? rec.record.handedOff : [];
   const handedOff = [...new Set([...recorded.map(String), ...handed])];
 
-  const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
+  const asksDir = asksDirOf(main, env);
   const asks = role === "slice" || !rec ? [] : openAsksOf(asksDir, name, thisMachine(env));
   const notices =
     topic && role !== "slice"
-      ? listNotices(env.RISA_NOTICES_DIR || join(loops, ".notices"))
+      ? listNotices(noticesDirOf(main, env))
           .filter((n) => n.topic === topic && n.session !== name)
           .map((n) => ({ id: n.id, session: n.session, text: n.text }))
       : [];

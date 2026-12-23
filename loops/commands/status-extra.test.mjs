@@ -15,8 +15,8 @@ import {
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import { createAsk, settleAsk } from "../asks/asks.ts";
-import { ON_HUB } from "../asks/asks-store.ts";
+import { createAsk, settleAsk } from "../attention/door.ts";
+import { ON_HUB } from "../attention/asks-store.ts";
 import { jobLabel, plist } from "../fleet/autostart.ts";
 import { label } from "../dispatch/dispatcher-service.ts";
 import { serviceHost } from "../config/host.ts";

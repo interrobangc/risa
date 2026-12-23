@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { waitAsk } from "../asks/asks-listen.ts";
-import { createAsk } from "../asks/asks.ts";
+import { createAsk } from "../attention/door.ts";
 import { askWaitCommand } from "../asks/card-gate.ts";
 import { waitCommand } from "./wait-words.ts";
 

@@ -5,17 +5,16 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { formatted } from "../planning/door.ts";
-import { AS_CARDED, answerAsk, createAsk, getAsk, isLateCard } from "./asks.ts";
+import { formatted, AS_CARDED, isLateCard, cardSection } from "../planning/door.ts";
+import { answerAsk, createAsk, getAsk } from "../attention/door.ts";
 import { hotTopics, runningTopics, stampCard, verifyCard } from "./card-gate.ts";
 import { cardFormatPath } from "../landing/plan-finish.ts";
-import { cardSection } from "../planning/door.ts";
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 
 // A hook run once a change to its card id has written it with `planned`: the gap between
 // stampCard's stamp and its dismiss loop, made real (RISA-2132).
 const gap = vi.hoisted(() => ({ /** @type {{ id: string, run: () => void } | null} */ after: null }));
-vi.mock("./asks-store.ts", async (orig) => {
+vi.mock("../attention/asks-store.ts", async (orig) => {
   const real = /** @type {any} */ (await orig());
   return {
     ...real,

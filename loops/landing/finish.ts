@@ -92,6 +92,7 @@ import { oursIn } from "../providers/door.ts";
 import { readRecords, recordLive } from "../sessions/sessions.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { planFile, planText } from "../planning/door.ts";
+import { asksDirOf } from "../attention/door.ts";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -671,7 +672,7 @@ export function applyFinish(
     {
       cwd: main,
       encoding: "utf8",
-      env: { ...env, RISA_ASKS_DIR: env.RISA_ASKS_DIR || join(main, ".loops/.asks") },
+      env: { ...env, RISA_ASKS_DIR: asksDirOf(main, env) },
     },
   );
   if (r.status !== 0) console.error(`finish: couldn't file the report: ${(r.stderr || "").trim()}`);

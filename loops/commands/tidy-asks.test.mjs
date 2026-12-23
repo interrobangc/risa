@@ -20,8 +20,8 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { moveAsks } from "../asks/asks-import.ts";
-import { IMPORTING, ON_HUB, updateMarker } from "../asks/asks-store.ts";
-import { createAsk } from "../asks/asks.ts";
+import { IMPORTING, ON_HUB } from "../attention/asks-store.ts";
+import { updateMarker, createAsk } from "../attention/door.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { connect } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
