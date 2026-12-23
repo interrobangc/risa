@@ -8,7 +8,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createNotice } from "../asks/notices.ts";
+import { createNotice } from "../attention/door.ts";
 import { recordOf, unknownLine } from "./route.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
@@ -70,6 +70,7 @@ export function gateText({ self }) {
   if (process.env.NOTICE_FAIL) throw new Error("the board broke");
   return "notice: a line from the board\\n";
 }
+export const statusText = () => "";
 `;
 
 /** git in a process group of its own (runGroup); throws on a non-zero exit, as execFileSync did. */
@@ -100,7 +101,7 @@ function fixture({ warn = false, board = false } = {}) {
     writeFileSync(join(repo, rel), text, { mode: 0o755 });
   };
   for (const r of PASS) stub(r.file, r.runner === "script" ? SHELL_STUB(r.file) : NODE_STUB(r.file));
-  if (!board) stub("loops/asks/notice-gate.ts", NOTICE_STUB);
+  if (!board) stub("loops/attention/notice-gate.ts", NOTICE_STUB);
   stub("loops/testing/check-times.ts", NODE_STUB("loops/testing/check-times.ts"));
   // A module that warns as it loads (config.ts, which the setup imports).
   if (warn)

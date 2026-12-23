@@ -98,12 +98,12 @@ const skeptic: Command = (_word, args, h, start) => {
   return startNode(start, "asks/skeptic.ts", [...args, ...here], env);
 };
 
-/** notice (notices): asks/notice.ts with the word; `notice` adds the worktree's session and topic. */
+/** notice (notices): attention/notice.ts with the word; `notice` adds the worktree's session and topic. */
 const notice: Command = (word, args, h, start) => {
   const env = handedOn(h);
   env.RISA_NOTICES_DIR = folder(env, "RISA_NOTICES_DIR", ".notices", h);
   const here = word === "notice" ? hereArgs(h) : [];
-  return startNode(start, "asks/notice.ts", [word, ...args, ...here], env);
+  return startNode(start, "attention/notice.ts", [word, ...args, ...here], env);
 };
 
 /** A command taking a topic first (watch, status-trim, anchors): its program's start. */

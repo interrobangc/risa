@@ -2,8 +2,13 @@
   "contexts": [
     {
       "name": "asks",
-      "purpose": "Questions to the user and word between sessions: the asks queue and store, messages, notices, reports, signals and the skeptic.",
+      "purpose": "Questions to the user and word between sessions: the asks queue and store, reports, signals and the skeptic.",
       "modules": ["loops/fleet/fleet-asks.ts"]
+    },
+    {
+      "name": "attention",
+      "purpose": "Questions, cards, reports and notices put in front of the user, and the answers brought back, behind one door (loops/attention/PAGE.md); so far the notice board, the rest still in asks.",
+      "modules": []
     },
     {
       "name": "backlog",

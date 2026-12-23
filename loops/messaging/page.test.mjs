@@ -18,7 +18,7 @@ const textOf = (/** @type {string} */ f) => readFileSync(join(HERE, f), "utf8");
 /** Another area's module, a session's heartbeat, what a message means, or where a project's home is kept. */
 const NEVER = [
   /\bheartbeat\b/gi,
-  /\b(?:sessions|asks|landing|fleet|dispatch|roles|backlog)\/[\w-]+\.(?:ts|mjs)\b/g,
+  /\b(?:sessions|asks|attention|landing|fleet|dispatch|roles|backlog)\/[\w-]+\.(?:ts|mjs)\b/g,
   /\bHOMES_FILE\b|\bhomes\.json\b/g,
   /\breport\b/gi,
 ];
@@ -74,7 +74,7 @@ describe("messaging's page", () => {
       ["loops/sessions/sessions.ts", "sessions"],
       ["loops/fleet/home.ts", "fleet"],
       ["loops/landing/link-check.ts", "landing"],
-      ["loops/asks/notices.ts", "asks"],
+      ["loops/asks/asks-store.ts", "asks"],
       ["loops/store/hub-ops.ts", "store"],
     ])
       expect(importing("loops/messaging/hub-turns.ts", "messaging", to, context), to).toHaveLength(1);

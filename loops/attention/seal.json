@@ -1,0 +1,15 @@
+{
+  "door": "loops/attention/door.ts",
+  "entries": ["loops/attention/notice.ts"],
+  "imports": ["config", "loops/store/hub-outage.ts"],
+  "exports": [
+    "MAX_TEXT",
+    "createNotice",
+    "gateText",
+    "listNotices",
+    "oneLine",
+    "statusText",
+    "withdrawNotice"
+  ],
+  "temporary": {}
+}

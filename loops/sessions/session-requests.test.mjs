@@ -19,7 +19,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { ROTATING_GRACE_MS } from "../dispatch/dispatch-pick.ts";
 import { START_GRACE_MS } from "../dispatch/keep-alive.ts";
 import { requestStep } from "../dispatch/steps.ts";
-import { MAX_TEXT, listNotices } from "../asks/notices.ts";
+import { MAX_TEXT, listNotices } from "../attention/door.ts";
 import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import {

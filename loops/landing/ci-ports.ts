@@ -2,7 +2,7 @@
 // realIo, ci/ci-io.mjs): the notice board, and the writer of a run-log event. A caller that only
 // reads runs hands in neither.
 import { join } from "node:path";
-import { createNotice, listNotices, withdrawNotice } from "../asks/notices.ts";
+import { createNotice, listNotices, withdrawNotice } from "../attention/door.ts";
 import { type CiIo, ciFiling } from "../testing/door.ts";
 import { appendEvent, runLogPath } from "./run-log.ts";
 
