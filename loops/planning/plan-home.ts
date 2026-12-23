@@ -10,7 +10,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { branchKinds, configPath, loadConfig, planningStore } from "../config/config.ts";
+import { type ConfigError, branchKinds, configPath, loadConfig, planningStore } from "../config/config.ts";
 import { storeFor } from "../store/private-store-write.ts";
 
 /** A topic's plan files, in the order writePlans names them. */
@@ -41,13 +41,19 @@ const fileName = (topic: string, kind: PlanKind) => `${topic}-${kind}.md`;
 export const planFile = (config: { paths?: { plans?: string } }, topic: string, kind: PlanKind): string =>
   `${config.paths?.plans || "plans"}/${fileName(topic, kind)}`;
 
-/** planFile in the checkout DIR, whole, by the config DIR reads (the default folder with none that loads). */
+/**
+ * planFile in the checkout DIR, whole, by the config DIR reads: the default folder with no config
+ * there, and with one that doesn't load, which is said on stderr.
+ */
 export function planFileIn(dir: string, topic: string, kind: PlanKind, env: Env = process.env): string {
   let config: Config = {};
   try {
     config = loadConfig({ path: configPath(env, dir), env }).config;
-  } catch {
-    // fallback: a config that doesn't load names no plans folder: the default
+  } catch (e) {
+    if ((e as ConfigError).code !== "ENOENT")
+      console.error(
+        `${topic}: its plan is looked for in plans/, as the config doesn't load: ${(e as Error).message}`,
+      );
   }
   return join(dir, planFile(config, topic, kind));
 }

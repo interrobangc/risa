@@ -703,8 +703,15 @@ describe("branches still carrying planning files (RISA-1236)", () => {
         { ref: "origin/plan/x", remote: true, files: ["plans/x-plan.md"] },
       ]);
       // Only the folder paths.plans names holds planning files.
-      expect(collectPlanningLeaks(repo, "main", [], "work/plans")).toEqual([]);
-      git("mv", "plans", "work");
+      git("checkout", "-q", "-b", "prd/z");
+      mkdirSync(join(repo, "work/plans"), { recursive: true });
+      writeFileSync(join(repo, "work/plans/z-plan.md"), "a plan\n");
+      git("add", ".");
+      git("commit", "-q", "-m", "plan elsewhere");
+      git("checkout", "-q", "main");
+      expect(collectPlanningLeaks(repo, "main", [], "work/plans")).toEqual([
+        { ref: "prd/z", remote: false, files: ["work/plans/z-plan.md"] },
+      ]);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

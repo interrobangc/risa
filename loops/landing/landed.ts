@@ -230,12 +230,15 @@ export function lastLanding(
 
 export type TailKind = "merged" | "unlanded" | "empty" | "plan" | "docs" | "code";
 
-/** The project's config; empty, so the defaults, when none loads. */
+/** The project's config; empty, so the defaults, with none, or with one that doesn't load, which is said. */
 const configOrNone = (): Config => {
   try {
     return loadConfig().config;
-  } catch {
-    // fallback: no config: the plans folder's default
+  } catch (e) {
+    if ((e as { code?: string }).code !== "ENOENT")
+      console.error(
+        `landed: the config doesn't load, so plans are taken to be in plans/: ${(e as Error).message}`,
+      );
     return {};
   }
 };

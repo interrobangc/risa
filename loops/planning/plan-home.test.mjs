@@ -6,7 +6,7 @@ import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig, planningStore } from "../config/config.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { BRANCH, WRITE_LOCK } from "../store/private-store-read.ts";
@@ -149,8 +149,21 @@ describe("planFile", () => {
     const at = join(root, "cfg.json");
     configWith(undefined);
     expect(planFileIn(root, "t", "prd", { ...env, RISA_CONFIG: at })).toBe(join(root, "work/plans/t-prd.md"));
-    writeFileSync(at, "{");
-    expect(planFileIn(root, "t", "prd", { ...env, RISA_CONFIG: at })).toBe(join(root, "plans/t-prd.md"));
+  });
+
+  it("goes by the default folder with no config, and says so of one that doesn't load", () => {
+    const said = vi.spyOn(console, "error").mockImplementation(quiet);
+    const at = join(root, "cfg.json");
+    try {
+      const file = () => planFileIn(root, "t", "prd", { ...env, RISA_CONFIG: at });
+      expect(file()).toBe(join(root, "plans/t-prd.md"));
+      expect(said).not.toHaveBeenCalled();
+      writeFileSync(at, "{");
+      expect(file()).toBe(join(root, "plans/t-prd.md"));
+      expect(said).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(at));
+    } finally {
+      said.mockRestore();
+    }
   });
 });
 
