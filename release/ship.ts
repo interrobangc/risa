@@ -119,7 +119,7 @@ import { pathToFileURL } from "node:url";
 import { ciPorts } from "../loops/landing/ci-ports.ts";
 import { ciClient } from "../loops/testing/door.ts";
 import type { CiRun } from "../loops/testing/door.ts";
-import { ConfigError, configIn, loadConfig } from "../loops/config/config.ts";
+import { ConfigError, configIn, loadConfig, storeNameOf } from "../loops/config/config.ts";
 import { isMain } from "../loops/shared/is-main.mjs";
 import { maskUrl, storePins } from "../loops/store/db-cli.ts";
 import { connect, migrate, migrationFiles, schemaOf } from "../loops/store/hub-db.ts";
@@ -136,7 +136,6 @@ import {
 import { running, startHold, stopHold, turn } from "../loops/landing/line-hold.ts";
 import { thisMachine } from "../loops/store/live-backend.ts";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.ts";
-import { storeNameOf } from "../loops/fleet/peers.ts";
 import { binLink, linkStep, pinnedBelow, relink } from "../loops/landing/link-check.ts";
 import { compareVersions, versionParts } from "../loops/shared/versions.ts";
 import { autostartScript, optionalPeers } from "../loops/landing/install.ts";

@@ -1,0 +1,75 @@
+# Fleet
+
+The page rewrite-review accepted on 2026-12-22 under the user's delegation (the user has not read it). Every change here is read against it.
+
+**What it is:** fleet knows what exists, the projects, the machines and the releases installed on them, keeps each set up, and publishes each machine's and project's facts where the others can read them. It never decides about work.
+
+**Its door** (the only thing other code may use):
+
+- **Projects:** a project's home (who holds it, the claim, the keeper, the dispatcher's step), the peers of a checkout (the machine config's, the store's).
+- **Machines:** the machine record (built from facts handed in, published, parsed, the machines now), the readiness check.
+- **The digest:** a project's digest built from facts handed in, its cut, its publishing when due, its parser, the digests now, the store it goes to.
+- **The state tender:** make sure one runs, wake it, a step given scanners, the facts' hub operations, the state view.
+- **Installs:** install a release, the link and its check, the pin (which release runs, its bump), upgrade.
+- **Workspace and autostart:** the workspace move, the autostart job (install, remove, status).
+
+**Run by path:** the modules under the seal's `entries`, each by its own release only.
+
+## Paths kept outside this folder
+
+An installed release runs some of the next one's files by path, so these stay where they are, as fronts that hand in what fleet may not know and call the door:
+
+- `loops/landing/install.ts`: `bin/risa`, an older release's ship, and `loops/commands/launch.ts`, which runs its own release's.
+- `loops/dispatch/autostart.ts`: an older release's install imports it from the release it installs, and runs it.
+- `loops/dispatch/dispatcher-service.ts`: dispatch's own code. An older release looks for the file in the pinned release and, without it, removes the dispatcher's unit.
+- `loops/landing/upgrade.ts` and `loops/landing/workspace.ts`: the commands' own fronts.
+
+## What it must never know
+
+- Which work runs, where or next. The digest carries `next`, `offer` and `rows` as values handed in, never chosen. _Mistake: claims, the queue and budgets sat in its folder, and the peers read them._
+- What a session is: its record, its heartbeat, whether it is live. Handed in. _Mistake: the machine record read session records for its lanes._
+- What an ask or an answer means. The digest carries both as values.
+- Whether the machine is busy, what a landing or a ship is. Callbacks. _Mistake: an install asked sessions to cycle after a relink._
+- The backlog's ranks and rows.
+- What a usage number means, or what a turn says. Handed in.
+
+**Others must never:**
+
+- Build the name of `homes.json`, of a status or machine file, or of the tender's lock, log or wake file by hand.
+- Build a release's folder, the link or the autostart unit's text themselves.
+- Reach past the door.
+
+## How to abstract here
+
+Fleet publishes what it is handed and sets up what it is told exists. A fact from above (lanes, sessions, usage, turns, busy) is a value or a scanner handed in, required, with no default that reads another area; another area's act (cycle the sessions after a relink, hold a lock) is a callback. A front outside fleet gathers them.
+
+Every start of a command and every hub call loads the door, so what is heavy loads on a call.
+
+## Not here yet
+
+Each file stays where it is, off fleet's context on the map (`docs/context-map.json`), and waits:
+
+- `fleet-claims.ts`, `fleet-queue.ts`, `fleet-budget.ts`, `claim-release.ts`: scheduling's round.
+- `fleet.ts`, `fleet-brief.ts`, `fleet-view.ts` (the join of digests, answers, ranks, ledger and budgets), `fleet-records.ts`, `rank-checks.ts`: the round that builds dispatch.
+- `fleet-asks.ts`, and the answers' hub operations: attention's round.
+- `state-scan.ts`, `presence-facts.ts`: sessions' round.
+- The reboot timer (the watchdog's) and the pin step (`loops/dispatch/resume.ts`): dispatch's round.
+- `loops/store/db-cutover.ts`, `db-drill.ts` and `loops/commands/backlog-moves.ts` name claims and budgets files.
+- A split of `loops/config/machine.ts`: the base's.
+
+## Imports
+
+Fleet imports only the base (config, shared, and of the store the modules the seal names), providers' door and jobs' door. Other code imports only its door. `pnpm contexts` fails on either, by `seal.json` in this folder: a module still imported past the list is under its `leaving`, one still taken past the door under its `entering`, each with the part of RISA-4930 that ends it.
+
+A pid lock, this release's version, a project's pin as text and the line that repairs a release's missing packages are the base's.
+
+## Formats that must not change
+
+- `homes.json`, `<project>.status.json` (`v` 1), `<machine>.machine.json` (`v` 1), `charter.md`.
+- `~/.risa/state-tender.lock`, `.log` and `.wake`; `releases/v<version>`; the autostart unit and plist, and the two older forms still read.
+- The hub's records (kinds `digest` and `machine`), `machine_facts` (`FACTS_SCHEMA` 4), the operations `facts.publish` and `facts.list`, and the `fleet_read` views, which risa-console reads.
+- `risa home`, `machine`, `install`, `upgrade`, `pin`, `workspace`, `autostart` and `db state`.
+
+## What keeps this page true
+
+`page.test.mjs`, on what `seal.json` and the context map list: the door's names, that it loads with `require()` and with a project config that is missing or broken, the entries, the imports, the names no module here may use, and the file names no other code may build.

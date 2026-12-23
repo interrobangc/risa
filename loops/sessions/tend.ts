@@ -92,7 +92,7 @@ import type { Ask } from "../asks/asks.ts";
 import { asksWaiter } from "../asks/asks-listen.ts";
 import { asksProjectOf, storeFor } from "../asks/asks-store.ts";
 import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
-import { loadConfig, toolCmd } from "../config/config.ts";
+import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { coordinatorLive } from "./coordinator-live.ts";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import {
@@ -111,7 +111,6 @@ import { listMessagesHere, mayHold, ownMailbox } from "../messaging/door.ts";
 import { REPORT_MIN, leftToTender, reportMinOf, staleUndone, undoneMinOf } from "../asks/report-hold.ts";
 import { liveState, readRecords, passProbe } from "./sessions.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { storeNameOf } from "../fleet/peers.ts";
 import { lockPid } from "../commands/status-extra.ts";
 import { inboxPending } from "./tend-inbox.ts";
 import { asksBackoff, watchLoop } from "./tend-backoff.ts";

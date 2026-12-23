@@ -311,15 +311,15 @@ describe("the command", () => {
     expect(sealedRun("door.ts", "../config/c.ts", true)).toEqual({ code: 0, tail: [] });
   });
 
-  /** A context mapped by the folder backlog/, sealed there, importing asks, its seal's `leaving` LEAVING. @param {Record<string, string>} leaving @param {string} [from] */
-  const leavingRun = (leaving, from = "backlog/m.ts", imports = /** @type {string[]} */ ([])) => {
+  /** A context mapped by the folder backlog/, sealed there, importing asks, its seal's `leaving` LEAVING and `entering` ENTERING. @param {Record<string, string>} leaving @param {string} [from] @param {string[]} [imports] @param {Record<string, string>} [entering] */
+  const leavingRun = (leaving, from = "backlog/m.ts", imports = [], entering = {}) => {
     const files = {
       "loops/dispatch/d.ts": 'import { x } from "../../backlog/m.ts";',
       "backlog/door.ts": "",
       "backlog/m.ts": "export const x = 1;",
       [from]: 'import { y } from "../loops/asks/a.ts"; export const x = 1;',
       "loops/asks/a.ts": "",
-      "backlog/seal.json": JSON.stringify({ door: "backlog/door.ts", imports, leaving }),
+      "backlog/seal.json": JSON.stringify({ door: "backlog/door.ts", imports, leaving, entering }),
     };
     const map = mapOf({ asks: [], backlog: ["backlog/"], dispatch: [], shared: [] });
     const { code, lines } = run(repoWith(map, files, { "dispatch -> backlog": 1, "backlog -> asks": 1 }));
@@ -344,6 +344,15 @@ describe("the command", () => {
     );
     expect(leavingRun({}, "backlog/test-x.mjs").tail).toEqual([
       expect.stringMatching(/^contexts: loops\/dispatch/),
+    ]);
+  });
+
+  it("passes an import past the door into a module listed as entering, and names one nothing takes any more (RISA-4930)", () => {
+    const run = (/** @type {Record<string, string>} */ entering) =>
+      leavingRun({}, "backlog/m.ts", ["asks"], entering);
+    expect(run({ "backlog/m.ts": "Part 2" })).toEqual({ code: 0, tail: [] });
+    expect(run({ "backlog/m.ts": "Part 2", "backlog/n.ts": "Part 2" }).tail).toEqual([
+      expect.stringMatching(/nothing imports backlog's backlog\/n\.ts/),
     ]);
   });
 

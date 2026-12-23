@@ -22,7 +22,7 @@ import { lockHolder, pathsOf as lockPaths, readStateFile, updateStateFile } from
 import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "./dispatch-stuck.ts";
 import type { KeepState } from "./keep-alive.ts";
-import type { HomeState } from "../fleet/home.ts";
+import type { HomeState } from "../fleet/door.ts";
 import { hubOut } from "./tick-steps.ts";
 import type { DigestState } from "../fleet/fleet-digest.ts";
 import type { MachineState } from "../fleet/fleet-machine.ts";

@@ -42,10 +42,9 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ConfigError, loadConfig } from "../config/config.ts";
+import { ConfigError, loadConfig, storeNameOf } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { thisMachine, unserved } from "../store/live-backend.ts";
-import { storeNameOf } from "../fleet/peers.ts";
 import { HOT_BY, LINE_KINDS as KINDS } from "./land-note.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";
 import {

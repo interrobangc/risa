@@ -3,7 +3,7 @@
     {
       "name": "asks",
       "purpose": "Questions to the user and word between sessions: the asks queue and store, messages, notices, reports, signals and the skeptic.",
-      "modules": []
+      "modules": ["loops/fleet/fleet-asks.ts"]
     },
     {
       "name": "backlog",
@@ -66,11 +66,19 @@
     {
       "name": "dispatch",
       "purpose": "The dispatcher and what runs unattended: its pick, keep-alive, drain, holds, stuck follow-ups, and the watchdog.",
-      "modules": ["loops/dispatch.mjs", "loops/dispatch/drain-core.ts"]
+      "modules": [
+        "loops/dispatch.mjs",
+        "loops/dispatch/drain-core.ts",
+        "loops/fleet/fleet-brief.ts",
+        "loops/fleet/fleet-records.ts",
+        "loops/fleet/fleet-view.ts",
+        "loops/fleet/fleet.ts",
+        "loops/fleet/rank-checks.ts"
+      ]
     },
     {
       "name": "fleet",
-      "purpose": "Many machines and projects: the fleet's digests, claims, queue, budgets, ranks, homes and peers, and the state tender's machine facts.",
+      "purpose": "What exists: the projects, the machines and the releases installed on them; keeps each set up and publishes each one's facts, behind one door (loops/fleet/PAGE.md).",
       "modules": []
     },
     {
@@ -111,7 +119,12 @@
     {
       "name": "scheduling",
       "purpose": "What runs next, and where: for now the ranks applied to the pick, and which account a start opens on, a lane moves to and a swap takes (loops/scheduling/PAGE.md).",
-      "modules": []
+      "modules": [
+        "loops/fleet/claim-release.ts",
+        "loops/fleet/fleet-budget.ts",
+        "loops/fleet/fleet-claims.ts",
+        "loops/fleet/fleet-queue.ts"
+      ]
     },
     {
       "name": "sessions",
@@ -138,7 +151,9 @@
         "loops/sessions/sessions.ts",
         "loops/sessions/slice-handoff.ts",
         "loops/sessions/slice-context.ts",
-        "loops/sessions/watch.ts"
+        "loops/sessions/watch.ts",
+        "loops/fleet/presence-facts.ts",
+        "loops/fleet/state-scan.ts"
       ]
     },
     {

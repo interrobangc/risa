@@ -10,9 +10,8 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadConfig } from "./config/config.ts";
+import { loadConfig, storeNameOf } from "./config/config.ts";
 import { lineInFile } from "./landing/land-line.ts";
-import { storeNameOf } from "./fleet/peers.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
 import {
