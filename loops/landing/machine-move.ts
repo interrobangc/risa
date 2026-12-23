@@ -46,7 +46,7 @@ import { machineBusy } from "./machine-busy.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { listReleases } from "./releases.ts";
 import type { Release } from "./releases.ts";
-import { signalReport } from "../commands/report-facts.ts";
+import type { ReportSignal } from "./report-signal.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -239,7 +239,7 @@ export function moveStep(
     list = listReleases,
     busy = machineBusy,
     start = startDefault,
-    signal = signalReport,
+    signal,
     now = Date.now(),
     afterStaleCheck,
   }: {
@@ -248,10 +248,10 @@ export function moveStep(
     list?: (opts: { env: NodeJS.ProcessEnv }) => Release[];
     busy?: (opts: { env: NodeJS.ProcessEnv }) => string | null;
     start?: (job: { label: string; cmd: string[]; env: NodeJS.ProcessEnv; cwd: string }) => unknown;
-    signal?: typeof signalReport;
+    signal: ReportSignal;
     now?: number;
     afterStaleCheck?: () => void;
-  } = {},
+  },
 ): string | null {
   try {
     if (env.RISA_MOVE === "off" || followOff(env)) return null;

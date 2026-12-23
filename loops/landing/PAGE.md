@@ -11,7 +11,7 @@ The only thing other code may use; `seal.json` lists its names.
 - **The run log:** append an event (`appendEvent`), read them (`readRunLog`), where it is (`runLogPath`), a branch's topic (`topicOfBranch`), its last attempt: landed or not, the step, the cause, the why (`lastAttempt`). One log: another area's event keeps its own kind and fields.
 - **The journal** of a landing's steps: `journalOf`, which throws `JournalDown` when the hub can't say; the live landings' processes (`landingPids`), its folder (`landingDirOf`), another project's (`foreignLanding`).
 - **Landed facts:** the topics that landed (`landedTopics`), those with code past it (`landedWithCode`), whether a branch holds code (`holdsCode`), its last landing (`lastLanding`), all of them (`landingsOf`), what it carries past the last (`tailOf`); the slices left (`planLeft`); a topic's items (`itemsOf`), those left (`itemsLeft`, `workItemsLeft`), by state (`blockedOf`, `inProgressOf`, `triagedOf`, `parkedPhrase`); the flags that mark it done (`doneFlags`).
-- **Releases:** the records (`listReleases`), the one that carries an item (`releaseCarrying`), whether one is safe (`isSafe`).
+- **Releases:** the records (`listReleases`), the one that carries an item (`releaseCarrying`), whether one is safe (`isSafe`); a ship (`runShip`), told by its command who asks and how to send; the proposal to tag one, steps of the tick, which hands in its session, its report and its state's writer (`tagHere`, `tagStep`, `answerStep`).
 - **Gates and CI:** the code review's go (`codeGo`); the ports testing's client is built with (`ciPorts`), the trunk's sweep (`trunkSweep`); the names of a topic's side in another project (`projectNamed`, `sideNames`, `sideRepos`, `readMarker`).
 - **For a check:** its answer file (`writeAnswer`), the paths CI's lists name (`ciListPaths`), a hotfix's branch and record (`hotfixOf`, `hotfixRecord`).
 - **Until they are placed** (`temporary` in `seal.json`): for Risa's own ship, `release/ship.ts`, the line (`queueLive`, `defaultCall`, `enter`, `place`, `commit`, `leave`, `QueueDown`, `QueueRefused`), its hold (`startHold`, `running`, `stopHold`, `turn`) and the changelog (`applyInMerge`, `splitChangelog`); for dispatch's two files here, `forgetLocalBranches` and `noRotation`.
@@ -24,10 +24,10 @@ The only thing other code may use; `seal.json` lists its names.
 
 - How a test runs or how a review is done: testing and review supply evidence and verdicts. _Today: `codex-review.ts` asks Codex and reads it._
 - How turns are ordered: queueing knows. How a wait is kept alive: it hands jobs a check command.
-- The dispatcher's state, lock, pick or constants. _Today: the release proposal and the ship's starter import them._
+- The dispatcher's state, lock, pick or constants.
 - How a session is found, ended or recorded. _Today: `land.sh` asks a session's record who opened a hotfix._
 - How the backlog, a plan or a verdict is stored.
-- A provider's model or flags, or how a report is filed. _Today: `land-retry.ts`, the release proposal and `machine-move.ts` reach the commands' report._
+- A provider's model or flags, or how a report is filed. _Today: `land-retry.ts` reaches the commands' report._
 
 **Others must never:**
 
