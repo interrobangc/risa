@@ -60,6 +60,16 @@ const PATHS_ELSEWHERE = {
   "loops/sessions/rotate.sh": "a shell script; its own round",
 };
 
+/** Whether LINE names the card's section: its heading, in a pattern or a string, or its title compared. */
+const namesCard = (/** @type {string} */ line) =>
+  /##(?:\s|\\s|\[[^\]]*\])[+*]?\s*Card\b|\b(?:text|title|heading)\)? === "card"/i.test(line);
+
+/** Who names the card's section outside planning, and why. */
+const CARD_ELSEWHERE = {
+  "loops/asks/card-gate.ts": "a refusal's words name the section; attention's round",
+  "loops/commands/usage.ts": "the help of `risa card`",
+};
+
 describe("planning's page", () => {
   it("lists every name the door exports, and none it doesn't", () => {
     const listed = [...seal.exports, ...Object.keys(seal.temporary)];
@@ -149,5 +159,22 @@ describe("planning's page", () => {
   it("is kept outside: no other file builds a plan's path, but those listed with a reason", () => {
     const found = outside().filter(({ lines }) => lines.some(buildsPlanPath));
     expect(found.map((f) => f.file).sort()).toEqual(Object.keys(PATHS_ELSEWHERE).sort());
+  });
+
+  it("is kept outside: no other file names the card's section, but those listed with a reason", () => {
+    for (const line of [
+      "/^## Card\\s*$/m.test(prd)",
+      'const HEADING = "## Card";',
+      '(s) => s.title === "Card"',
+    ])
+      expect(namesCard(line), line).toBe(true);
+    expect(namesCard('import type { Card } from "../planning/door.ts";')).toBe(false);
+    const found = outside().filter(({ lines }) => lines.some(namesCard));
+    expect(found.map((f) => f.file).sort()).toEqual(Object.keys(CARD_ELSEWHERE).sort());
+  });
+
+  it("names on its page every name the door exports", () => {
+    const page = readFileSync(join(HERE, "PAGE.md"), "utf8");
+    expect(seal.exports.filter((name) => !page.includes(`\`${name}\``))).toEqual([]);
   });
 });

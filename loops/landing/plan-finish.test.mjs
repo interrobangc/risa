@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { AS_CARDED, answerAsk, archiveAsks, createAsk, getAsk, isLateCard, settleDue } from "../asks/asks.ts";
 import { storeHooks } from "../asks/asks-store.ts";
-import { cardSection } from "../asks/card-section.ts";
+import { cardSection } from "../planning/door.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { root, repo, config, git, commit, usePreparedLandRepo } from "../test-support/land-fixture.mjs";
 import { REFUSAL_CODE_PREFIX, finishPlan } from "./plan-finish.ts";

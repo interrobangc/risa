@@ -1,7 +1,7 @@
 // A card's goals (landing-call-1): the points of its "How we'll know it's solved" field, and the
 // reviewer's answer to each. The code review's brief lists them numbered (skeptic-briefs.ts), its
 // answer gives one line for each (GOAL_LINE), and the record keeps them (skeptics.ts).
-import { NEXT, splitOutside } from "./card-section.ts";
+import { opensField, splitOutside } from "../planning/door.ts";
 import { SkepticError } from "./skeptics.ts";
 
 const FIELD =
@@ -38,7 +38,7 @@ export function cardGoals(text: string): string[] {
   const bullets: string[] = [];
   let blank = false;
   for (const l of lines.slice(at + 1)) {
-    if (NEXT.test(l)) break;
+    if (opensField(l)) break;
     if (!l.trim()) blank = true;
     else if (BULLET.test(l)) {
       bullets.push(l.replace(BULLET, ""));
