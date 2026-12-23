@@ -29,7 +29,7 @@ import { readRunLog } from "../asks/report.ts";
 import { appendEvent, runLogPath } from "../landing/run-log.ts";
 import { frontDoor } from "../commands/launch.ts";
 import "../config/config-or-exit.ts";
-import { planAnswer } from "../planning/door.ts";
+import { planAnswer, writeWaveLine } from "../planning/door.ts";
 
 /** This release's front door (loops/commands/launch.ts). */
 const FRONT = frontDoor(join(dirname(fileURLToPath(import.meta.url)), "..", ".."));
@@ -254,30 +254,6 @@ export function reportText(wave: any, { pr, sha }: { pr: string | null; sha: str
 function planFile(deps: any, topic: string) {
   const plans = configOf(deps).paths?.plans ?? "plans";
   return join(deps.topicDir(topic), plans, `${topic}-plan.md`);
-}
-
-/**
- * PLANTEXT with LINE as the wave's "Wave n" paragraph of _Status_: replaced when one stands,
- * else put before the slice table (or at the section's end).
- */
-export function writeWaveLine(planText: string, n: number, line: string) {
-  const lines = planText.split("\n");
-  const start = lines.findIndex((l) => /^##\s+Status\s*$/.test(l));
-  if (start < 0) return planText;
-  let end = lines.findIndex((l, i) => i > start && /^##\s/.test(l));
-  if (end < 0) end = lines.length;
-  const tag = `**Wave ${n}:**`;
-  const at = lines.findIndex((l, i) => i > start && i < end && l.startsWith(tag));
-  if (at >= 0) lines[at] = line;
-  else {
-    let table = lines.findIndex((l, i) => i > start && i < end && /^\s*\|/.test(l));
-    if (table < 0) {
-      table = end;
-      while (table > start + 1 && lines[table - 1].trim() === "") table--;
-      lines.splice(table, 0, "", line);
-    } else lines.splice(table, 0, line, "");
-  }
-  return lines.join("\n");
 }
 
 /** WAVE with one line added (the report's "filing" line), as loops/dispatch/lander.ts withLine does. */

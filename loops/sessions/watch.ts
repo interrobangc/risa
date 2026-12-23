@@ -154,7 +154,7 @@
 // `--wait` exits 0 with the actions once there is one, 75 at --timeout (14400 s).
 // `--handoff <slice>` exits 0 with the hand-off, 1 when there is none.
 //
-// Pure: decide, watchFacts, planStates, readingClock, parseUntil. The rest
+// Pure: decide, watchFacts, readingClock, parseUntil. The rest
 // gathers, reads and writes; a failed state write never fails the watch.
 import { execFileSync } from "node:child_process";
 import {
@@ -178,6 +178,7 @@ import { isShownTo, listMessages, mayHold, sessionMailbox } from "../messaging/d
 import { isFinal, readHandoff } from "./slice-handoff.ts";
 import { workerFacts } from "../commands/workers.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
+import { statusRows } from "../planning/door.ts";
 import { liveJobs } from "../dispatch/dispatch-stuck.ts";
 import { readBranchMerged } from "./slice-merged.ts";
 import { stackDownAtHandoff } from "./handoff-stack.ts";
@@ -239,17 +240,6 @@ export function readingClock(
  */
 function statusDone(w: { status: string | null; statusStale?: boolean }) {
   return Boolean(w.status && /handed off|merged/i.test(w.status)) && !w.statusStale;
-}
-
-/** Each slice's _Status_ state from a plan's text: { "<n>": "<state>" }. Pure. */
-export function planStates(text: string) {
-  const out: Record<string, string> = {};
-  const status = /^## Status\s*$([\s\S]*?)(?=^## )/m.exec(`${text}\n## `)?.[1] ?? "";
-  for (const line of status.split("\n")) {
-    const cells = line.split("|").map((c) => c.trim());
-    if (cells.length > 4 && /^\d+$/.test(cells[1])) out[cells[1]] = cells[3];
-  }
-  return out;
 }
 
 /** A `left` mark's recheck time from --until (an ISO time, or +<n>m / +<n>h), or null. Pure. */
@@ -1179,7 +1169,8 @@ export function reading({
   });
   let plan: Record<string, string> = {};
   try {
-    plan = planStates(readFileSync(join(loops, topic, "plans", `${topic}-plan.md`), "utf8"));
+    const text = readFileSync(join(loops, topic, "plans", `${topic}-plan.md`), "utf8");
+    plan = Object.fromEntries((statusRows(text) ?? []).map((r) => [r.n, r.state]));
   } catch (e) {
     // No plan: no _Status_ states.
     if ((e as NodeJS.ErrnoException).code !== "ENOENT")

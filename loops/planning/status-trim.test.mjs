@@ -93,6 +93,16 @@ describe("trimStatus on a fixes plan", () => {
     expect(status).toContain("| Slice | Item | State | Merge |");
   });
 
+  it("trims a plan with CRLF line ends the same (RISA-4925)", () => {
+    const crlf = trimStatus(before.replace(/\n/g, "\r\n"), {
+      topic: "fixes-x",
+      isLanded,
+      date: "2026-11-24",
+    });
+    expect(crlf.plan.replace(/\r/g, "")).toBe(r.plan);
+    expect([crlf.rows, crlf.paragraphs]).toEqual([r.rows, r.paragraphs]);
+  });
+
   it("moves the older hand-offs, the landed waves' paragraphs and rows, and a list after a colon", () => {
     for (const gone of ["after the wave 1 landing", "**Wave 1 (2026-11-19", "Hand-over", "one open thing"])
       expect(status).not.toContain(gone);

@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { finishDecision, journalFacts, landedWithCode, reportKey } from "./finish.ts";
 import { JournalDown } from "./journal-store.ts";
-import { planLeft, slicesLeft } from "./landed.ts";
+import { slicesLeft } from "../planning/door.ts";
+import { planLeft } from "./landed.ts";
 import { oursIn } from "../providers/door.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
@@ -241,36 +242,6 @@ describe("journalFacts", () => {
     const d = finishDecision(facts({ ...down, tail: "merged", slicesLeft: [], itemsLeft: [] }));
     expect(d.kind).toBe("wait");
     expect(d.waits.join()).toContain("the hub is down");
-  });
-});
-
-describe("slicesLeft", () => {
-  const table = (rows) =>
-    `# Plan\n\n## Status\n\n| Slice | Wave | State | Merge |\n| ----- | ---- | ----- | ----- |\n${rows}\n\n## Decisions\n\nx\n`;
-  const sections = (n) =>
-    Array.from({ length: n }, (_, i) => `## Slice ${i + 1}: S${i + 1}\n\nBody.\n`).join("\n");
-
-  it("reads a slice cell by its leading number, title and all", () => {
-    const text = table(
-      "| 1 Vendor | 1 | merged | a |\n| 4 Chat | 3 | landed | b |\n| 5 Shell | 4 | open | |",
-    );
-    expect(slicesLeft(`${text}\n${sections(5)}`)).toEqual(["5"]);
-  });
-
-  it("counts a slice heading above the table's highest row as left, never one below it", () => {
-    const text = table("| 3 | 2 | merged | a |\n| 4 | 2 | landed | b |");
-    // Slices 1 and 2 were trimmed out of the table (status-trim); 5 was never listed.
-    expect(slicesLeft(`${text}\n${sections(5)}`)).toEqual(["5"]);
-    expect(slicesLeft(`${text}\n${sections(4)}`)).toEqual([]);
-  });
-
-  it("reads a slice cell with its title after a colon (RISA-1764)", () => {
-    expect(slicesLeft(table("| 1: One | 1 | merged | a |\n| 2: Two | 2 | planned | |"))).toEqual(["2"]);
-    expect(slicesLeft(table("| 1: One | 1 | merged | a |\n| 2: Two | 2 | merged | b |"))).toEqual([]);
-  });
-
-  it("counts a stopped slice as finished, an open one as left (RISA-1819)", () => {
-    expect(slicesLeft(table("| 1 | 1 | stopped | |\n| 2 | 1 | open | |"))).toEqual(["2"]);
   });
 });
 

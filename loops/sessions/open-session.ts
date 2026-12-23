@@ -115,7 +115,7 @@ import "../config/config-or-exit.ts";
 import { countsAs, describe, topicOfName } from "../roles/door.ts";
 import { readBacklog } from "../../backlog/door.ts";
 import { pendingPid, readRecord, recordLive } from "./sessions.ts";
-import { runThrough } from "./rotate-facts.ts";
+import { runsThrough } from "../planning/door.ts";
 import type { SessionRecord } from "./sessions.ts";
 import type { Machine } from "../config/machine.ts";
 import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.ts";
@@ -133,7 +133,6 @@ const envOf = (kind: string, main: string | null) =>
   accountEnv(process.env, accountChoice({ main, pin: countsAs(kind).project })?.dir);
 
 // Whether a plan's _Status_ records run-through: rotate-facts.ts's, light for rotate-into.sh (RISA-3719).
-export { runThrough };
 
 /** A word safe in a shell line as is, else single-quoted. */
 const sh = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
@@ -682,7 +681,7 @@ export function chooseFor(
   return chooseCommand({
     dir,
     branch,
-    runThrough: existsSync(plan) && runThrough(readFileSync(plan, "utf8")),
+    runThrough: existsSync(plan) && runsThrough(readFileSync(plan, "utf8")),
     record,
     ...(kind === "plan" ? { plannerModel: plannerModelFor(topic, main) } : {}),
     ...(kind === "prd" ? { orchestrator: orchestratorModelFor(topic, main, record) } : {}),

@@ -4,7 +4,6 @@
 //   digest(wave, facts, { fromUser, head })   the lines, at most STATE_LINES (the oldest
 //                                             closed exceptions go first when over)
 //   digestJson(wave, facts, { fromUser, head })   the same as data
-//   fromUserLines(planText)                   the _From the user_ lines of the plan's _Status_
 //   commands.state                            the command (node lander.ts state <topic> [--json])
 //
 // FACTS are loops/dispatch/lander.ts `gatherFacts`'s, plus `digests` ({ [slice]: the check's digest
@@ -14,6 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { digest as checkDigest } from "../checks/check-digest.ts";
 import { configPath, loadConfig } from "../config/config.ts";
+import { fromUserLines } from "../planning/door.ts";
 import { statusWord } from "./lander-plan.ts";
 import { readBack, readWave } from "./lander-store.ts";
 import { dispatcherRunning, gatherFacts } from "./lander.ts";
@@ -322,47 +322,6 @@ function trimEvidence(lines: string[], n: number) {
       n--;
     }
   return n > 0 ? out.slice(0, STATE_LINES) : out;
-}
-
-// ---- the plan's _From the user_ ---------------------------------------------------------
-
-/**
- * The _From the user_ lines of PLANTEXT's _Status_, word for word: the paragraph that opens
- * with `**From the user:**` (or the part under a `From the user` heading) and the list items
- * that follow it. [] when there are none.
- */
-export function fromUserLines(planText: string): string[] {
-  const lines = String(planText ?? "").split("\n");
-  const start = lines.findIndex((l) => /^##\s+Status\s*$/.test(l));
-  if (start < 0) return [];
-  let end = lines.findIndex((l, i) => i > start && /^##\s/.test(l));
-  if (end < 0) end = lines.length;
-  const at = lines.findIndex(
-    (l, i) =>
-      i > start &&
-      i < end &&
-      (/^\s*(\*\*|_)From the user:?(\*\*|_)/i.test(l) || /^#{3,}\s+From the user/i.test(l)),
-  );
-  if (at < 0) return [];
-  const heading = /^#{3,}/.test(lines[at]);
-  const out: string[] = [lines[at]];
-  let blank = false;
-  for (let i = at + 1; i < end; i++) {
-    const l = lines[i];
-    if (!l.trim()) {
-      blank = true;
-      continue;
-    }
-    if (/^#{1,6}\s/.test(l)) break;
-    const item = /^\s*([-*]|\d+\.)\s/.test(l);
-    // After a blank line only a list item (or, under a heading, any paragraph but a bold lead) goes on.
-    if (blank && !item && !(heading && !/^\s*\*\*[^*]+:\*\*/.test(l))) break;
-    if (!blank && !item && !heading && /^\s*\*\*[^*]+:\*\*/.test(l)) break;
-    if (blank) out.push("");
-    out.push(l);
-    blank = false;
-  }
-  return out;
 }
 
 // ---- the command ----------------------------------------------------------------------
