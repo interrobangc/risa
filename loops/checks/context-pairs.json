@@ -135,7 +135,7 @@
     "scheduling -> planning": 1,
     "scheduling -> providers": 1,
     "scheduling -> queueing": 1,
-    "scheduling -> sessions": 1,
+    "scheduling -> sessions": 2,
     "scheduling -> store": 2,
     "scheduling -> usage": 1,
     "sessions -> attention": 5,

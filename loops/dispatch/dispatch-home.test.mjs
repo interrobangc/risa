@@ -87,6 +87,26 @@ describe("the home gate between ticks (RISA-1083)", () => {
     expect(await refreshHome(env)).toBeNull();
   });
 
+  it("gives the tick every step of the fleet's and scheduling's, none left out unsaid (RISA-5063)", async () => {
+    const loaded = async () =>
+      /** @type {Record<string, unknown> | null} */ ((await import("./run.ts")).fleetModule);
+    writeConfig(false);
+    await loadHome(env);
+    expect(await loaded()).toBeNull();
+    writeConfig(true);
+    await loadHome(env);
+    const steps = await loaded();
+    const named = [
+      ...["digestOf", "digestStep", "charterOf", "targetOf", "digestBuilds", "digestsNow", "answersStep"],
+      ...["machineStep", "machineRecordOf", "machinesNow", "readyAll", "readinessOf"],
+      ...["applyRanks", "ranksNow", "applyBudget", "budgetsNow"],
+      ...["applyClaims", "claimsNow", "claimIn", "renewIn", "landIn", "dropIn"],
+      ...["homeStep", "laneStep", "runningHere", "liveBackend"],
+      ...["awayFacts", "placeTick", "queueNow", "hereOf"],
+    ];
+    expect(named.filter((name) => typeof steps?.[name] !== "function")).toEqual([]);
+  });
+
   it("optionalImport: null for a module that isn't there, a syntax error in one that is throws (RISA-3460)", async () => {
     expect(await optionalImport(() => import(join(dir, "gone.mjs")), "gone.mjs")).toBeNull();
     const bad = join(dir, "broken.mjs");

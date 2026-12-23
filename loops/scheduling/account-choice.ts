@@ -15,12 +15,6 @@
 // The lane's account (laneAccountStep, pure; the dispatcher writes `account` and `accountAt`
 // each tick): a lane whose record account is at the swap line or stalled moves to the
 // headroomAccount pick among the others, and the context hook tells it once to hand off.
-//
-// A swap or `use` unpins the lanes (clearLaneAccounts, RISA-1508): a session record stamped with
-// another account before it loses `account` and `accountAt`, so its reopen takes the new current
-// account rather than the stamp.
-import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Merged } from "../usage/door.ts";
 import type { Budgets } from "../fleet/fleet-budget.ts";
 import type { MachineRecord } from "../fleet/door.ts";
@@ -33,41 +27,6 @@ type Env = Record<string, string | undefined>;
 export type AccountReading = Merged;
 
 type Readings = Record<string, AccountReading | null | undefined>;
-
-/**
- * After a swap or `use` made ACCOUNT current at AT (RISA-1508): drop `account` and `accountAt`
- * from each session record in DIR (this repo's `.loops/.sessions`) stamped with another
- * account, unless its `accountAt` is newer than AT (the lane moved after the swap). Without
- * this a record's account outranks the current one, and the lane
- * reopens on the old account. Each record rewritten atomically. AT is an ISO time. The names
- * cleared.
- */
-export function clearLaneAccounts(dir: string | null, account: string, at: string): string[] {
-  if (!dir || !existsSync(dir)) return [];
-  const swapAt = Date.parse(at);
-  const cleared: string[] = [];
-  for (const f of readdirSync(dir).sort()) {
-    if (!f.endsWith(".json") || f.startsWith(".")) continue;
-    const file = join(dir, f);
-    let rec;
-    try {
-      rec = JSON.parse(readFileSync(file, "utf8"));
-    } catch {
-      continue;
-    }
-    if (!rec || typeof rec !== "object" || typeof rec.account !== "string" || rec.account === account)
-      continue;
-    const stamped = typeof rec.accountAt === "string" ? Date.parse(rec.accountAt) : NaN;
-    if (Number.isFinite(stamped) && Number.isFinite(swapAt) && stamped > swapAt) continue;
-    delete rec.account;
-    delete rec.accountAt;
-    const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(rec, null, 2)}\n`);
-    renameSync(tmp, file);
-    cleared.push(f.slice(0, -5));
-  }
-  return cleared;
-}
 
 /**
  * The account a headless slice opens on (RISA-2733): its orchestrator's. The orchestrator's

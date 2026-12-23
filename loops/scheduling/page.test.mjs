@@ -1,0 +1,114 @@
+// Scheduling against its page (PAGE.md, RISA-5063): the door exports what seal.json lists and no more, each
+// name on the page, it loads with require() on any config, light, and never reaches the hub's operations
+// module, its seal lets in only the listed doors, and no module here spells a session record's folder or the
+// dispatcher's files but the listed.
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { brokenSeals } from "../checks/context-report.ts";
+import { contextOf, loadMap } from "../context-map.ts";
+import { loadedModules } from "../test-support/loaded-modules.ts";
+import { childEnv } from "../test-support/test-env.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import * as door from "./door.ts";
+
+const HERE = import.meta.dirname;
+const ROOT = resolve(HERE, "../..");
+const DOOR = join(HERE, "door.ts");
+/** @type {{ door: string, entries: string[], imports: string[], exports: string[], leaving: Record<string, string>, entering: Record<string, string> }} */
+const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
+const page = readFileSync(join(HERE, "PAGE.md"), "utf8");
+const map = loadMap(ROOT);
+const read = (/** @type {string} */ path) => readFileSync(join(ROOT, path), "utf8");
+
+/** TEXT without its comment lines. @param {string} text */
+const codeIn = (text) => text.replace(/^\s*(?:\/\/|\*|\/\*|#).*$/gm, "");
+
+/** Every module the map gives scheduling, by its path from the root, tests and their helpers left out. */
+const own = readdirSync(join(ROOT, "loops"), { recursive: true, encoding: "utf8" })
+  .map((f) => `loops/${f}`)
+  .filter((f) => /\.ts$/.test(f) && !/-fixture\.ts$/.test(f) && contextOf(map, f) === "scheduling");
+
+/** The seal's word on FROM importing TO, what a later part ends left out. @param {string} from @param {string} fromContext @param {string} to @param {string} toContext */
+const importing = (from, fromContext, to, toContext) =>
+  brokenSeals(
+    {
+      edges: [{ from, to, fromContext, toContext }],
+      fromShared: [],
+      required: [],
+      unmapped: [],
+      missing: [],
+      twice: [],
+      unknownContext: [],
+    },
+    { scheduling: { ...seal, leaving: {}, entering: {} } },
+  );
+
+/** A session record's folder, or the dispatcher's state file or lock, in a path. */
+const SPELLED = /["'`/]\.(?:sessions\b|dispatch\.(?:json|lock)\b)/;
+
+describe("scheduling's page", () => {
+  it("lists every name the door exports, and none it doesn't, each on the page", () => {
+    expect(Object.keys(door).sort()).toEqual([...seal.exports].sort());
+    expect(seal.exports.filter((name) => !page.includes(`\`${name}\``))).toEqual([]);
+  });
+
+  it("has a door that loads with require(), with a missing and a broken config, and so does what it keeps for a call", () => {
+    const cwd = testTempDir("scheduling-door-");
+    const broken = join(cwd, "risa.json");
+    writeFileSync(broken, "{");
+    const kept = Array.from(read(seal.door).matchAll(/=> require\("(\.[^"]+)"\)/g), (m) =>
+      resolve(HERE, m[1]),
+    );
+    expect(kept.length).toBeGreaterThan(0);
+    const code = `const d = require(${JSON.stringify(DOOR)}); for (const f of ${JSON.stringify(kept)}) require(f); console.log(d.swapPercent({}))`;
+    for (const config of [broken, join(cwd, "none.json")]) {
+      const env = childEnv({ RISA_CONFIG: config });
+      const r = runGroup(process.execPath, ["-e", code], { cwd, encoding: "utf8", env });
+      expect([r.status, r.stdout.trim()], r.stderr).toEqual([0, "99"]);
+    }
+  });
+
+  it("loads one module of its own at once, the rest on a call, and never the one that serves the hub", () => {
+    const atOnce = Array.from(loadedModules(DOOR), (f) => f.slice(ROOT.length + 1));
+    expect(atOnce.filter((f) => contextOf(map, f) === "scheduling").sort()).toEqual([
+      "loops/scheduling/account-choice.ts",
+      "loops/scheduling/door.ts",
+    ]);
+    expect(Array.from(loadedModules(DOOR, HERE))).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
+  });
+
+  it("answers each name it loads on a call", () => {
+    expect(door.clearLaneAccounts(null, "harbor", "2026-03-04T12:00:00.000Z")).toEqual([]);
+    expect(door.ranksNow({ store: { read: () => null }, env: {} })).toBeNull();
+    const facts = /** @type {any} */ ({ rows: [], worktrees: [] });
+    expect(door.applyRanks(facts, null, "shelf")).toEqual({ facts, notes: [] });
+  });
+
+  it("has no module that runs as a process but the listed ones", () => {
+    const run = own.filter((f) => /\bisMain\(/.test(read(f)));
+    expect(run.sort()).toEqual([...seal.entries].sort());
+  });
+
+  it("refuses an import of another area, and one past the door", () => {
+    const inside = "loops/scheduling/account-choice.ts";
+    for (const [to, context] of [
+      ["loops/dispatch/dispatch-pick.ts", "dispatch"],
+      ["loops/commands/here.ts", "commands"],
+      ["loops/landing/door.ts", "landing"],
+      ["loops/store/hub-ops.ts", "store"],
+    ])
+      expect(importing(inside, "scheduling", to, context), to).toHaveLength(1);
+    expect(importing(inside, "scheduling", "loops/providers/door.ts", "providers")).toEqual([]);
+    expect(importing("loops/dispatch/x.ts", "dispatch", inside, "scheduling")).toHaveLength(1);
+    expect(importing("loops/dispatch/x.ts", "dispatch", seal.door, "scheduling")).toEqual([]);
+  });
+
+  it("spells no session record's folder and no file of the dispatcher's, but the listed", () => {
+    for (const line of ['join(main, ".loops", ".sessions")', "`${loops}/.dispatch.json`", '".dispatch.lock"'])
+      expect(SPELLED.test(line), line).toBe(true);
+    expect(SPELLED.test("facts.sessions")).toBe(false);
+    // The offers read the dispatcher's lock and state until Part 4.
+    expect(own.filter((f) => SPELLED.test(codeIn(read(f))))).toEqual(["loops/fleet/fleet-queue.ts"]);
+  });
+});

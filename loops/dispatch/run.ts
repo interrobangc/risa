@@ -47,7 +47,7 @@ export type FleetDigest = Pick<
   typeof import("../fleet/door.ts"),
   "digestOf" | "digestStep" | "charterOf" | "targetOf"
 > & { answersStep: typeof answersStep } & Partial<
-    Pick<typeof import("../scheduling/rank-overlay.ts"), "applyRanks" | "ranksNow">
+    Pick<typeof import("../scheduling/door.ts"), "applyRanks" | "ranksNow">
   > &
   Partial<Pick<typeof import("../fleet/fleet-budget.ts"), "applyBudget" | "budgetsNow">> &
   Partial<
@@ -121,7 +121,7 @@ export async function loadHome(env = process.env) {
   homeFailTold = undefined;
   homeSeen = seen;
   homeModule = gated ? await import("../fleet/door.ts") : null;
-  // A copy of loops/ without one of the modules loadFleet asks for runs without that one's step.
+  // A copy of loops/ without scheduling's door doesn't load; without another module, it runs without that one's step.
   fleetModule = homeModule ? await loadFleet(homeModule) : null;
   return homeModule;
 }
@@ -142,9 +142,9 @@ export async function optionalImport<T>(load: () => Promise<T>, name: string): P
   }
 }
 
-/** DOOR's digest, machine record and readiness, with the steps of the modules beside it, each left out in a copy of loops/ without its module. */
+/** DOOR's digest, machine record and readiness, with scheduling's steps: its door's always, those of a module not yet behind it left out in a copy of loops/ without that module. */
 async function loadFleet(door: typeof import("../fleet/door.ts")) {
-  const overlay = await optionalImport(() => import("../scheduling/rank-overlay.ts"), "rank-overlay.ts");
+  const scheduling = await import("../scheduling/door.ts");
   const budget = await optionalImport(() => import("../fleet/fleet-budget.ts"), "fleet-budget.ts");
   const claims = await optionalImport(() => import("../fleet/fleet-claims.ts"), "fleet-claims.ts");
   const live = claims
@@ -159,7 +159,8 @@ async function loadFleet(door: typeof import("../fleet/door.ts")) {
     digestBuilds: door.digestBuilds,
     digestsNow: door.digestsNow,
     answersStep,
-    ...(overlay ? { applyRanks: overlay.applyRanks, ranksNow: overlay.ranksNow } : {}),
+    applyRanks: scheduling.applyRanks,
+    ranksNow: scheduling.ranksNow,
     ...(budget ? { applyBudget: budget.applyBudget, budgetsNow: budget.budgetsNow } : {}),
     machineStep: door.machineStep,
     machineRecordOf: door.machineRecordOf,
