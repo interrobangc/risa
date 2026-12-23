@@ -320,7 +320,7 @@ import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo 
 import { clearKeepStops } from "./keep-alive.ts";
 import { untilId } from "./dispatch-hold.ts";
 import { pauseCommand } from "./pause-command.ts";
-import { createNotice } from "../asks/notices.ts";
+import { createNotice } from "../attention/door.ts";
 import { pinWarningAt, risaBin } from "../fleet/door.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
 import type { backlogIds } from "../config/config.ts";

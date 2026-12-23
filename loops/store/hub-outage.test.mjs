@@ -1,4 +1,4 @@
-// The hub outage check and its notice (loops/store/hub-outage.ts, loops/asks/notice.ts): a temp HOME
+// The hub outage check and its notice (loops/store/hub-outage.ts, loops/attention/notice.ts): a temp HOME
 // per test, a dead hub URL (nothing listens on port 1) or none, probes and clocks injected.
 // The sessions (prd-bakery, prd-orchard) are fictional.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -12,7 +12,7 @@ import { hubOutage, runLoop } from "../dispatch/state.ts";
 import { OUTAGE_FILE, SEEN_DIR, check, gateLine, line } from "./hub-outage.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-const CLI = fileURLToPath(new URL("../asks/notice.ts", import.meta.url));
+const CLI = fileURLToPath(new URL("../attention/notice.ts", import.meta.url));
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const T0 = Date.parse("2026-12-01T10:00:00Z");
 const S = 1000;
@@ -200,7 +200,7 @@ describe("a hub that accepts a connection and never answers (RISA-4565)", () => 
   });
 });
 
-describe("the notice through asks/notice.ts", () => {
+describe("the notice through attention/notice.ts", () => {
   /** Raise an outage on the real clock: its start time is returned. */
   const raise = (env, t = Date.now()) => {
     check({ env, now: t - 50 * S, probe: down });

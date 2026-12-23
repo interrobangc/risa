@@ -74,7 +74,7 @@ import { oursAbove } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { awaitsAnswer, fromHere, listAsks } from "../asks/asks.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { listNotices } from "../asks/notices.ts";
+import { listNotices } from "../attention/door.ts";
 import { processTable } from "../shared/processes.ts";
 import { LEASE_KINDS } from "../testing/door.ts";
 import { dropStale, letGo, listLeases } from "../queueing/door.ts";

@@ -855,7 +855,7 @@ export const FULL_PARTS: Record<string, Part> = {
     const now = Date.now();
     return `${statusLine(readUsage(usageDirOf(env), { now, env }), { now, staleMs: staleMsOf(env) })}\n`;
   },
-  notices: async (env) => (await import("../asks/notice.ts")).statusText(env),
+  notices: async (env) => (await import("../attention/door.ts")).statusText(env),
   // Each live branch's latest whole-tier CI verdict: cached, and nothing when GitHub is away.
   CI: async (env) => {
     const branches = (env.RISA_STATUS_BRANCHES ?? "").split("\n").filter(Boolean);

@@ -36,6 +36,7 @@
   ],
   "strictContexts": [
     "asks",
+    "attention",
     "backlog",
     "build",
     "checks",
