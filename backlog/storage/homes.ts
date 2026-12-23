@@ -5,7 +5,7 @@
 // A command holds what it read as a value, a Copy, and hands that on: nothing here remembers a
 // read.
 import { join } from "node:path";
-import { planningStore, storeNameOf, toolCmd } from "../../loops/config/config.ts";
+import { planningStore, storeNameOf } from "../../loops/config/config.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
 import { readText } from "../backlog-context.ts";
 import type { BacklogRun } from "../backlog-context.ts";
@@ -246,7 +246,7 @@ export function checkFrozen(run: BacklogRun): void {
   const d = driftNow(run);
   if (!d) return;
   run.warn(
-    `backlog: the frozen git copy changed after the move (an older release wrote it); see ${toolCmd.backlog} doctor`,
+    `backlog: the frozen git copy changed after the move (an older release wrote it); see ${run.form.tool.backlog} doctor`,
   );
   const told = frozen.toldMark(run.mainCheckout);
   const p = run.PLANNING as NonNullable<BacklogRun["PLANNING"]>;
@@ -261,7 +261,7 @@ export function checkFrozen(run: BacklogRun): void {
         repo: p.repo,
         file: p[which],
         commits: d.commits.filter((c) => c.files.includes(which)),
-        cmd: toolCmd.backlog,
+        cmd: run.form.tool.backlog,
       }),
       untold: "backlog: the frozen copy's change not told",
     });

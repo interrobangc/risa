@@ -1,4 +1,4 @@
-// `risa backlog ci-file` through its front, on a project whose backlog is on the trunk: the finds and
+// `risa backlog ci-file` (./backlog-filing.ts) through its front, on a project whose backlog is on the trunk: the finds and
 // the quarantine list in one commit. Off the trunk the list is a commit of its own: the store's and
 // the hub's homes test that (backlog/storage/store-home.test.mjs, hub-home.test.mjs). What becomes of
 // each find is filing.mjs's tests'.

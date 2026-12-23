@@ -289,10 +289,17 @@ describe("with_typegen_lock", () => {
     expect(onOldGuard(owner, take)).toEqual({ out: "waits", left: [owner] });
   });
 
+  it("judges a guard's age by the file clock, not a `date` that runs ahead of it (RISA-1210)", () => {
+    const owner = `owner.${gonePid()}.gone`;
+    const ahead = "date() { echo $(($(command date +%s) + 60)); }; ";
+    const line = `${ahead}touch "$GUARD"/owner.*; _clear_stale_guard "$GUARD"`;
+    expect(onOldGuard(owner, line)).toEqual({ out: "", left: [owner] });
+  });
+
   it("removes a crashed taker's guard, never the fresh one another waiter made meanwhile (RISA-1211)", () => {
     const owner = `owner.${gonePid()}.gone`;
     expect(onOldGuard(owner, '_clear_stale_guard "$GUARD"')).toEqual({ out: "", left: [] });
-    const race = '_backlog_lock_guard_stale() { rm -rf "$GUARD"; _take_guard "$GUARD"; }; ';
+    const race = '_typegen_lock_guard_stale() { rm -rf "$GUARD"; _take_guard "$GUARD"; }; ';
     const { out, left } = onOldGuard(owner, `${race}_clear_stale_guard "$GUARD"`);
     expect(out).toMatch(/^owner\.\d+\.\d+$/);
     expect(left).toEqual([out]);
