@@ -7,9 +7,7 @@ import type { PickupFacts } from "../messaging/door.ts";
 import {
   coordinatorLiveIn,
   inboxTargets,
-  passProbe,
-  readRecords,
-  recordLive,
+  sessionFacts,
   sessionsDirFor,
   sessionsDirOf,
   tenderLiveIn,
@@ -21,15 +19,12 @@ import { heldReports, reportMinOf } from "../attention/door.ts";
  * The names of the sessions MAIN's records hold live on this machine (a record whose pid
  * runs, started when the record says).
  */
-export function liveSessions(main: string, now: number = Date.now()): Set<string> {
-  const records = readRecords(sessionsDirOf(main));
-  const probe = passProbe(records, now);
-  return new Set(
-    records
-      .filter(({ record }: { record: any }) => recordLive(record, { now, probe }))
-      .map(({ name }: { name: string }) => name),
+export const liveSessions = (main: string, now: number = Date.now()): Set<string> =>
+  new Set(
+    sessionFacts(sessionsDirOf(main), { now })
+      .seats.filter((s) => s.live)
+      .map((s) => s.name),
   );
-}
 
 /**
  * LIST's reports left to the tender now, and the rest, by the records of MAIN's checkout: read only when

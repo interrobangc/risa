@@ -7,11 +7,16 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { drainLineFor, planOf } from "../dispatch/drain-core.ts";
 import { runTender, tenderFacts, tenderFault } from "../fleet/door.ts";
 import type { Scanners } from "../fleet/door.ts";
-import { presenceFacts } from "../fleet/presence-facts.ts";
-import { scanSessions } from "../fleet/state-scan.ts";
 import { publishTurns } from "../messaging/door.ts";
 import type { Cursor } from "../messaging/door.ts";
-import { activityRows, readPending, readRecords, sessionsDirOf } from "../sessions/door.ts";
+import {
+  activityRows,
+  presenceFacts,
+  readPending,
+  readRecords,
+  scanSessions,
+  sessionsDirOf,
+} from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { nightlyIfDue } from "../store/db-dump.ts";
 import { OPS } from "../store/hub-ops.ts";

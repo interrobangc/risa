@@ -500,8 +500,8 @@ async function starterCheck(
 
 /**
  * A coordinator's report's `push`, as `risa ask` sets it for a headless asker: "go-between"
- * while one is live (coordinator-live.ts goBetweenLive over the asks folder's sessions, each read by
- * liveness.ts recordLive), else "dispatcher". LIVE (recordLive's probe and daemon) is for tests.
+ * while one is live (by the session facts beside the asks folder), else "dispatcher". LIVE
+ * (the facts' probe and daemon) is for tests.
  */
 export async function headlessPush(
   asks: string,
@@ -510,21 +510,13 @@ export async function headlessPush(
     "probe" | "daemon"
   > = {},
 ): Promise<"go-between" | "dispatcher"> {
-  const { factsPaths, goBetweenLive, readRecords, recordLive } = await import("../sessions/door.ts");
-  const now = Date.now();
-  let sessions: { name: string; kind?: string; live: boolean }[] = [];
-  try {
-    sessions = readRecords(factsPaths(asks).sessionsDir).map(
-      ({ name, record }: { name: string; record: any }) => ({
-        name,
-        kind: record.kind,
-        live: recordLive(record, { ...live, now }),
-      }),
-    );
-  } catch {
-    // fallback: an unreadable sessions folder counts as no sessions
-  }
-  return goBetweenLive({ sessions }) ? "go-between" : "dispatcher";
+  const { CAPTAIN_SESSION, factsPaths, sessionFacts, whoIsLive } = await import("../sessions/door.ts");
+  const { seats } = sessionFacts(factsPaths(asks).sessionsDir, {
+    ...live,
+    names: [CAPTAIN_SESSION],
+    orNone: true,
+  });
+  return whoIsLive(seats).goBetween ? "go-between" : "dispatcher";
 }
 
 /**

@@ -11,7 +11,8 @@ import {
   reviewGroup,
   movedPastWhy,
 } from "../attention/door.ts";
-import { fromOrchestrator, relayFacts } from "./ask-facts.ts";
+import { fromOrchestrator } from "../sessions/session-names.ts";
+import { relayFacts } from "./ask-facts.ts";
 import { asks } from "./asks-front.ts";
 import { archiveAsks } from "../attention/tidy.ts";
 import { toolCmd } from "../config/config.ts";

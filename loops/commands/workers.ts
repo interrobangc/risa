@@ -22,12 +22,11 @@
 // `ended`.
 //
 // Pure: factsOf (the facts from what was gathered). The gatherers: readLeases,
-// gitProgress, processCwds, and workerFacts, which runs them all.
+// gitProgress and workerFacts, which runs them all, with sessions' processCwds.
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { heartbeatDirOf, isHeadless, readHeartbeats } from "../sessions/door.ts";
-import { parseEtime } from "../shared/processes.ts";
+import { heartbeatDirOf, isHeadless, processCwds, readHeartbeats } from "../sessions/door.ts";
 import { LEASE_KINDS } from "../testing/door.ts";
 import { branchKinds } from "../config/config.ts";
 import { listLeases } from "../queueing/door.ts";
@@ -172,76 +171,6 @@ export function readProgress(file: string | undefined): Map<string, Progress> {
     out.set(dir, { ...statusProgress(dir, read), branch, lastCommitAt });
   }
   return out;
-}
-
-/**
- * Every process, with its parent, age, command and working directory (Linux's /proc,
- * else lsof; null when unreadable). Empty when ps fails. WANT picks, by its command, whose
- * folder is read (default: all; the others' are null): lsof's time goes with the processes
- * it is asked about (RISA-4593), and none wanted starts no lsof.
- */
-export function processCwds({ want }: { want?: (command: string) => boolean } = {}): {
-  pid: number;
-  ppid: number;
-  cwd: string | null;
-  ageSeconds: number | null;
-  command: string;
-}[] {
-  const table: Map<number, { ppid: number; ageSeconds: number | null; command: string }> = new Map();
-  try {
-    const out = execFileSync("ps", ["-A", "-o", "pid=", "-o", "ppid=", "-o", "etime=", "-o", "args="], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      maxBuffer: 16 * 1024 * 1024,
-    });
-    for (const line of out.split("\n")) {
-      const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
-      if (m) table.set(Number(m[1]), { ppid: Number(m[2]), ageSeconds: parseEtime(m[3]), command: m[4] });
-    }
-  } catch {
-    return [];
-  }
-  const cwds: Map<number, string> = new Map();
-  const asked = [...table].filter(([, p]) => !want || want(p.command)).map(([pid]) => pid);
-  if (!asked.length) {
-    // Nobody's folder is wanted.
-  } else if (existsSync("/proc/self/cwd")) {
-    for (const pid of asked) {
-      try {
-        cwds.set(pid, readlinkSync(`/proc/${pid}/cwd`));
-      } catch {
-        /* gone, or not ours */
-      }
-    }
-  } else {
-    try {
-      const out = execFileSync(
-        "lsof",
-        ["-a", ...(want ? ["-p", asked.join(",")] : []), "-d", "cwd", "-Fpn"],
-        {
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "ignore"],
-          maxBuffer: 16 * 1024 * 1024,
-        },
-      );
-      let pid = 0;
-      for (const line of out.split("\n")) {
-        if (line[0] === "p") pid = Number(line.slice(1));
-        else if (line[0] === "n" && pid) cwds.set(pid, line.slice(1));
-      }
-    } catch (e) {
-      // lsof exits 1 when it can't read some processes; what it printed still counts.
-      const out = (e as any).stdout;
-      if (typeof out === "string") {
-        let pid = 0;
-        for (const line of out.split("\n")) {
-          if (line[0] === "p") pid = Number(line.slice(1));
-          else if (line[0] === "n" && pid) cwds.set(pid, line.slice(1));
-        }
-      }
-    }
-  }
-  return [...table].map(([pid, p]) => ({ pid, ...p, cwd: cwds.get(pid) ?? null }));
 }
 
 /** Whether a process is one a worktree's live command can't be: claude itself or a login shell. */

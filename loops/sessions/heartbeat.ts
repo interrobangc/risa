@@ -110,11 +110,14 @@ export type HeartbeatEvent = {
   stopTask: string | null;
 };
 
+/** The heartbeats' folder, beside the records'. */
+export const HEARTBEAT_FOLDER = ".heartbeat";
+
 /** The most unfinished calls a record keeps (an end the hook missed must not pile up). */
 const MAX_RUNNING = 20;
 const COMMAND_CHARS = 200;
 
-export const heartbeatDirOf = (sessionsDir: string): string => join(dirname(sessionsDir), ".heartbeat");
+export const heartbeatDirOf = (sessionsDir: string): string => join(dirname(sessionsDir), HEARTBEAT_FOLDER);
 
 /** A prompt no person typed: a task notification (a background job's or command's
  * wake-up), another session's or an agent's message, or another system tag. */

@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { changeAsk, createAsk, dismissAsk, getAsk, doneTopicsOf, tidyAsks } from "../attention/door.ts";
-import { fromOrchestrator } from "../commands/ask-facts.ts";
+import { fromOrchestrator } from "../sessions/session-names.ts";
 import {
   T0,
   answer,

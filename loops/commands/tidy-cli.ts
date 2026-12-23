@@ -53,6 +53,7 @@ import { fileURLToPath } from "node:url";
 import { oursIn, sessionPids } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import {
+  dropRecord,
   isHeadless,
   liveState,
   passProbe,
@@ -975,7 +976,6 @@ export function collectTidyFacts({
     const worktree =
       kind === "prd" ? topicOfName(name, kind) : kind === "plan" || kind === "hotfix" ? name : null;
     const w = worktree ? byName.get(worktree) : undefined;
-    const path = join(sessionsDir, `${name}.json`);
     const state = liveState(record, { now, probe }).state;
     const mtime = changedAt(sessionsDir, name);
     const startedMs = Date.parse(record.started ?? "");
@@ -994,7 +994,6 @@ export function collectTidyFacts({
       worktreeless: record.kind === "backlog" || record.kind === "recovery",
       worktreeExists: worktree ? existsSync(join(loops, worktree)) : undefined,
       ...(w ? { branch: w.branch, landed: w.landed } : {}),
-      path,
     };
   });
 
@@ -1515,9 +1514,14 @@ export function act(
         break;
       }
       case "ended":
-        markEnded(f, label, step);
+        markEnded(sessionsDirFor(main, env), f, label, step);
         break;
       case "record":
+        step(label, () => {
+          dropRecord(sessionsDirFor(main, env), f.target);
+          return true;
+        });
+        break;
       case "hang-log":
       case "slot":
         step(label, () => {
@@ -1539,12 +1543,12 @@ export function act(
  * resumed since the read stays open, and one that took the name again keeps its record.
  */
 function markEnded(
+  dir: string,
   f: Finding,
   label: string,
   step: (label: string, fn: () => boolean, done?: string) => void,
 ) {
-  const dir = dirname(f.path ?? "");
-  const name = basename(f.path ?? "", ".json");
+  const name = f.target;
   const record = readRecord(dir, name);
   if (!record || record.ended) return console.log(`marked ${label} (already ended)`);
   if (record.pid !== f.pid)

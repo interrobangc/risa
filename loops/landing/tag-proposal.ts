@@ -93,10 +93,10 @@ import { backlogIds, loadConfig, storeNameOf } from "../config/config.ts";
 import {
   coordinatorLiveIn,
   createRequest as createRequestDefault,
-  goBetweenLive,
   readRequests as readRequestsDefault,
   sessionNameOf,
   sessionsDirOf,
+  whoIsLive,
 } from "../sessions/door.ts";
 import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.ts";
 import { describe } from "../roles/door.ts";
@@ -419,7 +419,7 @@ export function tagStep(
       recommended: null,
       defaults: false,
       blocks: "no",
-      push: goBetweenLive({ sessions }) ? "go-between" : "dispatcher",
+      push: whoIsLive(sessions).goBetween ? "go-between" : "dispatcher",
       now,
     });
     const record = { ask: ask.id, version: due.version, ids: due.ids, at: new Date(now).toISOString() };

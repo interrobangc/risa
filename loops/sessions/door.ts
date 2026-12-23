@@ -23,32 +23,24 @@ export {
   writeRecord,
 } from "./record.ts";
 export type { SessionRecord } from "./record.ts";
-export {
-  ROTATING_GRACE_MS,
-  isLive,
-  liveState,
-  passProbe,
-  recordLive,
-  rotatingNow,
-  wrappedAs,
-} from "./liveness.ts";
+export { ROTATING_GRACE_MS, liveState, passProbe, recordLive, rotatingNow, wrappedAs } from "./liveness.ts";
 export type { LiveState } from "./liveness.ts";
 export { pendingPid, readPending, startHolder, startingNames } from "./start-claim.ts";
+export { sessionFacts } from "./session-facts.ts";
+export type { Seat, SessionFacts } from "./session-facts.ts";
 export {
   COORDINATOR,
   HOLDERS,
   backlogLiveIn,
-  coordinatorLive,
   coordinatorLiveIn,
-  goBetweenLive,
-  tenderLive,
   tenderLiveIn,
   whoIsLive,
 } from "./coordinator-live.ts";
+export { processCwds } from "./session-processes.ts";
 export { callerSession } from "./caller-session.ts";
 export { SESSION_STATE, factsPaths, sessionsDirFor } from "./facts-paths.ts";
 export { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "./captain.ts";
-export { sessionLabel, userFacing } from "./session-names.ts";
+export { fromOrchestrator, sessionLabel, userFacing } from "./session-names.ts";
 export {
   AGENT_CLI_VAR,
   CONTEXT_LINK,
@@ -57,7 +49,7 @@ export {
   agentFor,
   headlessHere,
 } from "./agent-cli.ts";
-export { heartbeatDirOf, lastPrompt, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
+export { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 export { NO_HAND_OVER, handOver, ownCall } from "./hand-over.ts";
 export { inboxDirOf, inboxUntrusted } from "./inbox-place.ts";
 export { runningLanes } from "./running-lanes.ts";
@@ -94,11 +86,16 @@ const onCall = <M, K extends keyof M>(load: () => M, name: K): M[K] =>
   ((...args: unknown[]) => (load()[name] as (...a: unknown[]) => unknown)(...args)) as M[K];
 
 const activityModule = (): typeof import("./activity.ts") => require("./activity.ts");
-export const activityOf = onCall(activityModule, "activityOf");
 export const activityRows = onCall(activityModule, "activityRows");
 
 const agentJobModule = (): typeof import("./agent-job.ts") => require("./agent-job.ts");
 export const startAgent = onCall(agentJobModule, "startAgent");
+
+const closeChoiceModule = (): typeof import("./close-choice.ts") => require("./close-choice.ts");
+export const belowWave = onCall(closeChoiceModule, "belowWave");
+export const claimedItems = onCall(closeChoiceModule, "claimedItems");
+export const clearsHot = onCall(closeChoiceModule, "clearsHot");
+export const standingClose = onCall(closeChoiceModule, "standingClose");
 
 const headlessModule = (): typeof import("./headless.ts") => require("./headless.ts");
 export const restartLine = onCall(headlessModule, "restartLine");
@@ -112,6 +109,9 @@ export const projectRoles = onCall(launchFactsModule, "projectRoles");
 const launchFindModule = (): typeof import("./launch-find.ts") => require("./launch-find.ts");
 export const findLaunched = onCall(launchFindModule, "findLaunched");
 
+const presenceFactsModule = (): typeof import("./presence-facts.ts") => require("./presence-facts.ts");
+export const presenceFacts = onCall(presenceFactsModule, "presenceFacts");
+
 const promptFactsModule = (): typeof import("./prompt-facts.ts") => require("./prompt-facts.ts");
 export const commonFacts = onCall(promptFactsModule, "commonFacts");
 export const gathering = onCall(promptFactsModule, "gathering");
@@ -124,12 +124,6 @@ export const cycleAfterRelink = onCall(releaseCycleModule, "cycleAfterRelink");
 export const cycleSessions = onCall(releaseCycleModule, "cycleSessions");
 export const cycleTarget = onCall(releaseCycleModule, "cycleTarget");
 export const cycledEntry = onCall(releaseCycleModule, "cycledEntry");
-
-const closeChoiceModule = (): typeof import("./close-choice.ts") => require("./close-choice.ts");
-export const belowWave = onCall(closeChoiceModule, "belowWave");
-export const claimedItems = onCall(closeChoiceModule, "claimedItems");
-export const clearsHot = onCall(closeChoiceModule, "clearsHot");
-export const standingClose = onCall(closeChoiceModule, "standingClose");
 
 const rotateFactsModule = (): typeof import("./rotate-facts.ts") => require("./rotate-facts.ts");
 export const briefProblem = onCall(rotateFactsModule, "briefProblem");
@@ -155,6 +149,9 @@ export const sideRuns = onCall(sideSessionModule, "sideRuns");
 
 const standingPromptModule = (): typeof import("./standing-prompt.ts") => require("./standing-prompt.ts");
 export const standingPrompt = onCall(standingPromptModule, "standingPrompt");
+
+const stateScanModule = (): typeof import("./state-scan.ts") => require("./state-scan.ts");
+export const scanSessions = onCall(stateScanModule, "scanSessions");
 
 const waitedSessionModule = (): typeof import("./waited-session.ts") => require("./waited-session.ts");
 export const waitedSessionLive = onCall(waitedSessionModule, "waitedSessionLive");

@@ -26,12 +26,9 @@ import {
   backlogLiveIn,
   callerSession,
   coordinatorLiveIn,
-  isHeadless,
-  passProbe,
   readRecord,
-  readRecords,
-  recordLive,
   restartLine,
+  sessionFacts,
   sessionsDirFor,
   sessionsDirOf,
 } from "../sessions/door.ts";
@@ -79,7 +76,7 @@ function storeRepoFor(config: Config, env: Env): string | null {
 
 /** Whether MAIN's records' folder has a backlog session record, live or ended. */
 const hasBacklog = (main: string) =>
-  readRecords(sessionsDirOf(main)).some(({ record }) => record?.kind === "backlog");
+  sessionFacts(sessionsDirOf(main)).seats.some((s) => s.kind === "backlog");
 
 /**
  * The store's part of a send's facts, from one view of it (private-store-read.ts view: three git
@@ -173,13 +170,6 @@ function homeElsewhere({ config, self, machine }: Here, env: Env): string | null
   return other(false) ?? other(true);
 }
 
-/** The records in the folder SESSIONS, each with whether it is live, by one process lookup. */
-function recordsIn(sessions: string, now: number) {
-  const read = readRecords(sessions);
-  const probe = passProbe(read, now);
-  return read.map(({ name, record }) => ({ name, record, live: recordLive(record, { now, probe }) }));
-}
-
 /**
  * What an address in the project whose main checkout is MAIN (OWN: this project's, so
  * RISA_SESSIONS_DIR counts) is resolved from: the names of its live records, its registry topics (as
@@ -192,14 +182,14 @@ function recordsIn(sessions: string, now: number) {
  */
 export function addressFacts(main: string, own: boolean, env: Env): Omit<AddressFacts, "elsewhere"> {
   const sessions = own ? sessionsDirFor(main, env) : sessionsDirOf(main);
-  const now = Date.now();
-  const records = recordsIn(sessions, now);
-  const live = new Set(records.filter((r) => r.live).map(({ name }) => name));
+  const facts = sessionFacts(sessions);
+  const live = new Set(facts.seats.filter((s) => s.live).map((s) => s.name));
   const headlessSlice = (name: string, live: boolean) => {
-    const r = records.find((x) => x.name === name && x.live === live);
+    const seat = facts.seats.find((x) => x.name === name && x.live === live);
+    const record = facts.recordOf(name);
     const slice = readName(name);
-    return r && isHeadless(r.record) && slice?.kind === "slice"
-      ? { record: r.record, restart: restartLine(r.record.topic || (slice.topic ?? ""), slice.n ?? "") }
+    return record && seat?.headless && slice?.kind === "slice"
+      ? { record, restart: restartLine(seat.topic || (slice.topic ?? ""), slice.n ?? "") }
       : null;
   };
   const ended = (name: string) => headlessSlice(name, false)?.restart ?? null;
@@ -290,9 +280,9 @@ export function consoleFacts(
     self: () => ({ project: here().self, machine: here().machine }),
     records: () =>
       new Map(
-        recordsIn(sessionsDirOf(main), now).map(({ name, record, live }) => [
-          name,
-          { topic: record.topic || null, live },
+        sessionFacts(sessionsDirOf(main), { now }).seats.map((s) => [
+          s.name,
+          { topic: s.topic || null, live: s.live },
         ]),
       ),
     claimed: (topic) => claimedElsewhere(topic, here().self, here(), { env, hub, log, now }),

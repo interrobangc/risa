@@ -141,7 +141,7 @@
 // it is filed with `push: "dispatcher"` and prints "Headless session: the dispatcher
 // pushes this question; nothing to send." in place of that line (the dispatcher's tick
 // sends it through its helper, attention's toPush); a report or a decided one is as
-// for any session. While a go-between is live (coordinator-live.ts goBetweenLive, over the
+// for any session. While a go-between is live (coordinator-live.ts whoIsLive, over the
 // sessions folder of factsPaths) and, when its heartbeat is known, keeps its `asks --watch`
 // running in the background (goBetweenAttending: one without its watch counts as none,
 // RISA-2218), a tab session's question is filed `push: "go-between"`

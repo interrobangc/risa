@@ -22,7 +22,7 @@ import {
   tidyAsks,
 } from "./door.ts";
 import { storeFor } from "./asks-store.ts";
-import { fromOrchestrator } from "../commands/ask-facts.ts";
+import { fromOrchestrator } from "../sessions/session-names.ts";
 import { ON_HUB } from "./asks-store.ts";
 import { archiveAsks } from "./tidy.ts";
 import { hubCall } from "../store/hub.ts";

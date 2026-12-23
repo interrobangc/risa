@@ -149,8 +149,6 @@ export interface TidySession {
   branch?: string;
   /** that branch's tip landed in dev */
   landed?: boolean;
-  /** its record file */
-  path?: string;
   /** a headless session's record (record.ts isHeadless) */
   headless?: boolean;
   /** the record has `ended` */
@@ -348,7 +346,6 @@ export function tidy(facts: TidyFacts): { safe: Finding[]; ask: Finding[]; kept:
         target: s.name,
         why: `ended, and its worktree ${s.worktree} is gone`,
         how: "delete the record",
-        ...(s.path ? { path: s.path } : {}),
       });
     else if (s.worktreeless && !s.rotating)
       safe.push({
@@ -356,7 +353,6 @@ export function tidy(facts: TidyFacts): { safe: Finding[]; ask: Finding[]; kept:
         target: s.name,
         why: "ended, and it has no worktree",
         how: "delete the record",
-        ...(s.path ? { path: s.path } : {}),
       });
     else if (
       s.headless &&
@@ -373,7 +369,6 @@ export function tidy(facts: TidyFacts): { safe: Finding[]; ask: Finding[]; kept:
         why: `headless, pid ${s.pid} gone and no daemon row runs it, unchanged for ${Math.floor(s.ageSecs / 3600)} hours`,
         how: "mark it ended",
         pid: s.pid,
-        ...(s.path ? { path: s.path } : {}),
       });
   }
 

@@ -98,15 +98,7 @@ import {
   undoneMinOf,
   asksWaiter,
 } from "../attention/door.ts";
-import {
-  COORDINATOR,
-  coordinatorLive,
-  factsPaths,
-  liveState,
-  passProbe,
-  readRecords,
-  tenderLive,
-} from "./door.ts";
+import { COORDINATOR, factsPaths, liveState, passProbe, readRecords, whoIsLive } from "./door.ts";
 import type { Ask } from "../attention/door.ts";
 import { otherRelease, otherReleaseLine } from "../fleet/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
@@ -502,7 +494,7 @@ export async function gather(p: ReturnType<typeof tendPaths>, env = process.env,
   } catch {
     // fallback: no loadable config: the line names a placeholder
   }
-  const coordinator = coordinatorLive({ sessions });
+  const coordinator = whoIsLive(sessions).coordinator;
   let reports: { id: string; text: string }[] = [];
   let undone: { id: string; sentAt: string }[] = [];
   try {
@@ -545,7 +537,7 @@ export async function gather(p: ReturnType<typeof tendPaths>, env = process.env,
     waiting: waitingSessions(p.sessions, { now, live: liveRecords }),
     mail: (own?.mail ?? []).map(({ fresh: _, ...m }) => m),
   };
-  return { facts, live: tenderLive({ sessions }), coordinator: facts.coordinator === true, asksError, own };
+  return { facts, live: whoIsLive(sessions).tender, coordinator: facts.coordinator === true, asksError, own };
 }
 
 const minutes = (v: string | undefined, d: number) => (Number(v) > 0 ? Number(v) : d);

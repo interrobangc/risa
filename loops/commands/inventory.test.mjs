@@ -1,5 +1,7 @@
 // The recovery inventory (inventory.ts): facts in, classes and ordered actions out.
-import { describe, expect, it } from "vitest";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import { collectFacts } from "./inventory-facts.ts";
 import { JournalDown } from "../landing/journal-store.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -455,5 +457,49 @@ describe("formatInventory", () => {
     expect(
       formatInventory(inventory({ worktrees: [], docker: { running: true }, testDb: { running: true } })),
     ).toMatch(/\(no worktrees\)[\s\S]*actions:\n {2}\(none\)/);
+  });
+});
+
+describe("the sessions the dispatcher manages, from their records", () => {
+  /** What the facts hold of records written by WRITE, and what was said on stderr. */
+  const read = (/** @type {(dir: string) => void} */ write) => {
+    const dir = join(testTempDir("inv-records-"), ".sessions");
+    write(dir);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { managed } = collectFacts({
+        main: testTempDir("inv-managed-"),
+        env: { ...process.env, RISA_SESSIONS_DIR: dir },
+        journal: { list: () => [] },
+      });
+      return { managed, said: error.mock.calls.flat().join("\n") };
+    } finally {
+      error.mockRestore();
+    }
+  };
+  const managed = JSON.stringify({ managed: true });
+
+  it("are the records that say so; a missing folder is none, with nothing said", () => {
+    const some = read((dir) => {
+      mkdirSync(dir);
+      writeFileSync(join(dir, "prd-oven.json"), managed);
+      writeFileSync(join(dir, "plan-flour.json"), "{}");
+    });
+    expect(some).toEqual({ managed: ["prd-oven"], said: "" });
+    expect(read(() => {})).toEqual({ managed: [], said: "" });
+  });
+
+  it("are none, and it says why, when the folder can't be read or holds a file of no session's name", () => {
+    const why = "inventory: the session records weren't read";
+    const folder = read((dir) => writeFileSync(dir, ""));
+    expect(folder.managed).toEqual([]);
+    expect(folder.said).toContain(why);
+    const odd = read((dir) => {
+      mkdirSync(dir);
+      writeFileSync(join(dir, "prd-oven.json"), managed);
+      writeFileSync(join(dir, "Not a name.json"), managed);
+    });
+    expect(odd.managed).toEqual([]);
+    expect(odd.said).toContain(why);
   });
 });
