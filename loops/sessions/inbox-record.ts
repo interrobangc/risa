@@ -3,13 +3,13 @@
 // no hooks of their own (hotfix, recovery, coordinator, tender) runs as its RISA_CONTEXT_HOOK
 // (launch-facts.ts launchOf), on UserPromptSubmit, PostToolUse and Stop. It records the session's
 // inbox socket in its record, and its pid after a restart (context.ts recordInbox), and on UserPromptSubmit and PostToolUse
-// starts the message watcher when none runs (watch-start.ts), and does nothing else: no size
+// starts the message watcher when none runs (messaging's hookStartWatch), and does nothing else: no size
 // reminder, guard or heartbeat. It never fails the call: it prints nothing and exits 0, an error
 // said in one stderr line.
 //
 //   node inbox-record.ts hook    the hook (stdin: the hook input)
 import { readFileSync } from "node:fs";
-import { hookStartWatch } from "../asks/watch-start.ts";
+import { hookStartWatch } from "../messaging/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { recordInbox } from "./context.ts";
 

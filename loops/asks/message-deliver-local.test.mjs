@@ -7,9 +7,10 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { liveSessions } from "../commands/pickup-facts.ts";
 import { machineKey, verifyEnvelope } from "../messaging/envelope.ts";
 import { sweepInboxes } from "./inbox-sweep.ts";
-import { pickup } from "./message-pickup.ts";
+import { pickup } from "../messaging/pickup.ts";
 import { consoleTo, send } from "./message.ts";
 import {
   MessageError,
@@ -23,7 +24,7 @@ import {
   ownMailbox,
   verifyConsole,
 } from "../messaging/messages.ts";
-import { EXPIRY, KEEP_MS, drain, entries, outboxDir, put } from "./outbox.ts";
+import { EXPIRY, KEEP_MS, drain, entries, outboxDir, put } from "../messaging/outbox.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { connect } from "../store/hub-db.ts";
@@ -298,7 +299,7 @@ describe("a console message for the backlog or coordinator, by the project's hom
       stateDir: join(home, "state"),
       out: () => {},
     };
-    await pickup({ ...opts, project, home: true });
+    await pickup({ ...opts, project, liveSessions, home: true });
     const filed = [
       await listHere(backlogMailbox(home), {}, there),
       await listHere(ownMailbox(home, there), {}, there),

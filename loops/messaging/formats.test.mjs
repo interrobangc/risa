@@ -17,6 +17,10 @@ import {
   markShown,
   unsentReads,
 } from "./messages.ts";
+import { drain, put } from "./outbox.ts";
+import { releaseWatchLock, takeWatchLock, watchLockOf } from "./watch-lock.ts";
+import { inboxKey, recordWatchedInbox } from "./watch-record.ts";
+import { startWatch } from "./watch-start.ts";
 
 const T = Date.parse("2026-11-30T09:00:00.000Z");
 const at = (/** @type {number} */ s) => new Date(T + s * 1000).toISOString();
@@ -117,5 +121,35 @@ describe("a hub row", () => {
       await db.end();
       await drop();
     }
+  });
+});
+
+describe("the files a release beside this one reads", () => {
+  it("an outbox entry is the message, with syncedAt once the hub has it", async () => {
+    const dir = testTempDir("formats-outbox");
+    const message = { id: "galley-1-aa", from, to: "mill", text: "Two sacks", sentAt: at(0), sig: "00" };
+    put(message, { dir });
+    expect(readdirSync(dir)).toEqual(["galley-1-aa.json"]);
+    expect(fileOf(dir, "galley-1-aa")).toEqual(message);
+    const hub = () => ({ accepted: [message.id], taken: [], held: [] });
+    await drain({ dir, stateDir: dir, hub, log: () => {}, now: T + 5000, env: {} });
+    expect(fileOf(dir, "galley-1-aa")).toEqual({ ...message, syncedAt: expect.any(String) });
+  });
+
+  it("the watcher's lock is a pid and a line's end, its start stamp too, its record the inbox and mode", () => {
+    const main = testTempDir("formats-watcher");
+    const loops = join(main, ".loops");
+    const read = (/** @type {string} */ f) => readFileSync(join(loops, f), "utf8");
+    startWatch(main, {}, T, { launch: () => 7 });
+    expect(takeWatchLock(watchLockOf(main))).toBe(true);
+    expect(read(".messages-watch-start")).toBe(`${process.pid}\n`);
+    expect(read(".messages-watch.lock")).toBe(`${process.pid}\n`);
+    releaseWatchLock(watchLockOf(main));
+    const store = { repo: "git@example.com:bakery/inbox.git", file: "mill.md" };
+    recordWatchedInbox({ loops }, inboxKey(store, false));
+    expect(JSON.parse(read(".messages-watch.json"))).toEqual(store);
+    recordWatchedInbox({ loops }, inboxKey(store, true));
+    expect(JSON.parse(read(".messages-watch.json"))).toEqual({ ...store, away: true });
+    expect(readdirSync(loops).sort()).toEqual([".messages-watch-start", ".messages-watch.json"]);
   });
 });

@@ -96,7 +96,7 @@ import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.ts";
 import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { START_GRACE_MS } from "../dispatch/keep-alive.ts";
-import { compareVersions, versionParts } from "./link-check.ts";
+import { compareVersions, versionParts } from "../shared/versions.ts";
 import { pinName } from "./pin-bump.ts";
 import { deliverLocal } from "../asks/message.ts";
 import { ownMailbox } from "../messaging/door.ts";

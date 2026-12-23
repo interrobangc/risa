@@ -16,7 +16,7 @@ import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { consoleTarget, namelessTest, routeFor } from "./message.ts";
 import { MAX_TEXT, backlogMailbox, mailboxDir, sessionMailbox } from "../messaging/messages.ts";
-import { entries, outboxDir } from "./outbox.ts";
+import { entries, outboxDir } from "../messaging/outbox.ts";
 import { processOf } from "../shared/processes.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { DEFAULT_NAMES, commandUsage } from "../commands/usage.ts";

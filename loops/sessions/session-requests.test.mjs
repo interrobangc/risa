@@ -21,7 +21,7 @@ import { START_GRACE_MS } from "../dispatch/keep-alive.ts";
 import { requestStep } from "../dispatch/steps.ts";
 import { MAX_TEXT, listNotices } from "../asks/notices.ts";
 import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
-import { entries, outboxDir } from "../asks/outbox.ts";
+import { entries, outboxDir } from "../messaging/outbox.ts";
 import {
   KEEP_SETTLED_MS,
   LOCK_STALE_MS,

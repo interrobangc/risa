@@ -23,13 +23,13 @@ import {
   bumpPackage,
   changelogGap,
   ciVerdict,
-  compareVersions,
   highestTag,
   parseTags,
   requireCi,
   requireReleaseCi,
   ship,
 } from "./ship.ts";
+import { compareVersions } from "../loops/shared/versions.ts";
 
 const SCRIPT = fileURLToPath(new URL("./ship.ts", import.meta.url));
 const PKG = (/** @type {string} */ v) =>

@@ -23,7 +23,7 @@
 //       waits up to SECS for NAME's record to say ended (its wrapper's end); exit 0 either way.
 //   node rotate-facts.ts after-end <name> <old pid> <secs>
 //       once the old pid is gone: ended-wait's wait when SECS > 0, then the old pid's mail waits and
-//       `asks --watch` stopped by that exact pid (asks/wait-stop.ts stopOwned, RISA-4347), in this
+//       `asks --watch` stopped by that exact pid (messaging's stopOwned, RISA-4347), in this
 //       one process (RISA-3719's budget, RISA-4573); exit 0 either way.
 //   node rotate-facts.ts rotation <topic> <plan file> <name> <project> <dir|-> [<n>...]
 //       sessions/rotate.sh's reads for one rotation of a topic (RISA-3710: each was its own
@@ -398,7 +398,7 @@ if (isMain(import.meta.url)) {
       let why = "";
       try {
         // Loaded only here, so a module that fails as it loads costs the stop, never the facts.
-        const { stopOwned } = await import("../asks/wait-stop.ts");
+        const { stopOwned } = await import("../messaging/door.ts");
         const code = stopOwned(old);
         if (code !== 0) why = `exit ${code}`;
       } catch (e) {

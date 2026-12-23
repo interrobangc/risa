@@ -42,7 +42,7 @@ const SCRIPTS = {
     "loops/sessions/headless.ts",
     "loops/sessions/session-names.ts",
     "loops/config/machine.ts",
-    "loops/asks/message-pickup.ts",
+    "loops/commands/message-pickup.ts",
   ],
   extra: [
     "shared/lib.sh",
@@ -54,7 +54,7 @@ const SCRIPTS = {
 };
 
 // end-session.sh runs message-pickup.ts, which imports from backlog/ too (RISA-2843).
-const PICKUP_BACKLOG = { roots: ["loops/asks/message-pickup.ts"] };
+const PICKUP_BACKLOG = { roots: ["loops/commands/message-pickup.ts"] };
 
 // The stub claude. `--bg` starts the session as a process of its own (a copy of this script with no
 // arguments, detached, carrying the --bg arguments) and lists it as the daemon's row; `agents --json`

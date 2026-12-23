@@ -1,4 +1,4 @@
-// The move of a checkout's mailboxes to the hub (mailbox-move.ts, message-pickup.ts sweepFiles;
+// The move of a checkout's mailboxes to the hub (mailbox-move.ts, pickup.ts sweepFiles;
 // direct-messaging-3 slice 9), on one freshHub. The move's and the pickup's calls reach it in this
 // process (runOp, as hubCall's child runs it): a child per call took 2-3 s at a load of 15, and a
 // move makes several (RISA-4433); the sends' and the hub's own setup still go through the child.
@@ -8,10 +8,12 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { tell } from "./wait-tell.ts";
+import { sessionsHere } from "../commands/message-move.ts";
+import { tell } from "../asks/wait-tell.ts";
 import { moveLines, moveMail } from "./mailbox-move.ts";
-import { pickup, watchLockOf } from "./message-pickup.ts";
-import { consoleTo, send } from "./message.ts";
+import { pickup } from "./pickup.ts";
+import { watchLockOf } from "./watch-lock.ts";
+import { consoleTo, send } from "../asks/message.ts";
 import {
   ON_HUB,
   backlogMailbox,
@@ -24,7 +26,7 @@ import {
   markShown,
   readNote,
   sessionMailbox,
-} from "../messaging/messages.ts";
+} from "./messages.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { runOp } from "../store/hub-ops.ts";
@@ -114,6 +116,7 @@ const local = async (op, args) => {
 const move = (/** @type {any} */ opts = {}) =>
   moveMail({
     main,
+    facts: { release: OWN, sessions: sessionsHere },
     hub: local,
     log: () => {},
     table: () => new Map(),
@@ -128,7 +131,7 @@ const files = () =>
     .map(String)
     .filter((f) => /m\d+\.json/.test(f))
     .sort();
-const take = () => pickup({ main, project, hub: local, out: () => {}, live: new Set() });
+const take = () => pickup({ main, project, hub: local, out: () => {}, liveSessions: () => new Set() });
 
 describe("risa messages --move", () => {
   it("moves each mailbox's open mail with its number and state, leaves done files, and runs again", async () => {
@@ -210,7 +213,7 @@ describe("risa messages --move", () => {
     const holder = spawnGroup("sleep", ["600"], { stdio: "ignore" });
     try {
       writeFileSync(watchLockOf(main), `${holder.pid}\n`);
-      const args = `node ${join(LOOPS, "asks", "message-pickup.ts")} pass --main ${main}`;
+      const args = `node ${join(LOOPS, "commands", "message-pickup.ts")} pass --main ${main}`;
       const table = () => new Map([[Number(holder.pid), { ppid: 1, args }]]);
       const late = await move({ table, waitMs: 50 });
       expect(late).toMatchObject({ moved: 0, left: ["m1 of the project's mailbox"] });
@@ -228,28 +231,31 @@ describe("risa messages --move", () => {
     }
   });
 
-  it("stops a live watcher with no dispatcher, moves the mail under its lock, and starts a watcher after", async () => {
-    file(box, "carried over");
-    const watcher = spawnGroup("sleep", ["600"], { stdio: "ignore" });
-    try {
-      writeFileSync(watchLockOf(main), `${watcher.pid}\n`);
-      const args = `node ${join(LOOPS, "asks", "message-pickup.ts")} watch --main ${main} --auto`;
-      const table = () => new Map([[Number(watcher.pid), { ppid: 1, args }]]);
-      /** @type {number[]} */ const killed = [];
-      const kill = (/** @type {number} */ pid) => {
-        killed.push(pid);
-        process.kill(pid, "SIGTERM");
-      };
-      const r = await move({ table, kill, waitMs: scaledWait(20_000) });
-      expect(r).toEqual({ moved: 1, left: [] });
-      expect(killed).toEqual([Number(watcher.pid)]);
-      expect(texts(box)).toEqual(["m1 carried over"]);
-      expect(existsSync(watchLockOf(main))).toBe(false);
-      expect(started).toEqual([main]);
-    } finally {
-      watcher.stopGroup();
-    }
-  });
+  it.each(["asks", "commands"])(
+    "stops this release's own watcher started from %s/ with no dispatcher, moves the mail under its lock, and starts a watcher after",
+    async (folder) => {
+      file(box, "carried over");
+      const watcher = spawnGroup("sleep", ["600"], { stdio: "ignore" });
+      try {
+        writeFileSync(watchLockOf(main), `${watcher.pid}\n`);
+        const args = `node ${join(LOOPS, folder, "message-pickup.ts")} watch --main ${main} --auto`;
+        const table = () => new Map([[Number(watcher.pid), { ppid: 1, args }]]);
+        /** @type {number[]} */ const killed = [];
+        const kill = (/** @type {number} */ pid) => {
+          killed.push(pid);
+          process.kill(pid, "SIGTERM");
+        };
+        const r = await move({ table, kill, waitMs: scaledWait(20_000) });
+        expect(r).toEqual({ moved: 1, left: [] });
+        expect(killed).toEqual([Number(watcher.pid)]);
+        expect(texts(box)).toEqual(["m1 carried over"]);
+        expect(existsSync(watchLockOf(main))).toBe(false);
+        expect(started).toEqual([main]);
+      } finally {
+        watcher.stopGroup();
+      }
+    },
+  );
 
   it("leaves a file whose id the hub holds under another project, and one that holds no message", async () => {
     const id = `${project}-taken`;
@@ -340,6 +346,15 @@ describe("a move refused", () => {
       () => {
         writeFileSync(watchLockOf(main), `${process.pid}\n`);
         const args = `node ${OLD}/message-pickup.ts watch --main ${main}`;
+        return { table: () => new Map([[process.pid, { ppid: 1, args }]]) };
+      },
+    ],
+    [
+      "another release's watcher started from its commands folder",
+      /watcher \(pid \d+\) runs another release .*v0\.1\.0.*commands\/message-pickup\.ts.*restart/,
+      () => {
+        writeFileSync(watchLockOf(main), `${process.pid}\n`);
+        const args = `node ${OLD}/commands/message-pickup.ts watch --main ${main}`;
         return { table: () => new Map([[process.pid, { ppid: 1, args }]]) };
       },
     ],

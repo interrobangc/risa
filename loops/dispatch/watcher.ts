@@ -1,27 +1,20 @@
 // The dispatcher's message watcher (moved from loops/dispatch.mjs): its lock and inbox
 // record, the decision, and the real watcher started and stopped.
 import { spawnSync } from "node:child_process";
-import { join } from "node:path";
 import { lockHolder } from "./state.ts";
 import type { pathsOf } from "./state.ts";
-import { recordWatchedInbox } from "../asks/watch-record.ts";
-import { WATCHER_ARGS, spawnWatcher } from "../asks/watch-start.ts";
-
-export { WATCH_INBOX, inboxKey, recordWatchedInbox, watchedInbox } from "../asks/watch-record.ts";
+import { WATCHER_ARGS, recordWatchedInbox, spawnWatcher, watchLockOf } from "../messaging/door.ts";
 
 // ---- the message watcher ---------------------------------------------------------
 
-/** The message watcher's lock in `.loops/` (message-pickup.ts takes it): its pid. */
-export const WATCH_LOCK = ".messages-watch.lock";
-
 /**
  * Who holds the watcher's lock: the live pid, and whether it runs the watcher. A reader's own
- * pickup pass (message-pickup.ts pickupPass, run by `risa messages` while no watcher is live)
+ * pickup pass (messaging's pickupPass, run by `risa messages` while no watcher is live)
  * and a mailbox move hold it too, and neither is the dispatcher's to stop: it ended live
  * sessions' waits with TERM (RISA-3506, RISA-2592). A holder ps can't read is taken for none.
  */
 export function watchHolder(p: ReturnType<typeof pathsOf>): { pid: number; watcher: boolean } | null {
-  const pid = lockHolder(join(p.loops, WATCH_LOCK));
+  const pid = lockHolder(watchLockOf(p.main));
   if (!pid) return null;
   const r = spawnSync("ps", ["-ww", "-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: 5000 });
   if (r.error) console.error(`watcher.ts: ps can't say what pid ${pid} runs: ${r.error.message}`);
@@ -55,7 +48,7 @@ export type Watcher = {
 };
 
 /**
- * The real watcher, for the long-running loop alone: watch-start.ts spawnWatcher (detached by
+ * The real watcher, for the long-running loop alone: messaging's spawnWatcher (detached by
  * path, never imported here; without RISA_MESSAGES_DIR: the mailbox is the main checkout's own),
  * with `--away` in away mode; stopped with TERM.
  */

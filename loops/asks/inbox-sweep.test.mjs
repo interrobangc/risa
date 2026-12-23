@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { publicKeyOf, signEnvelope } from "../messaging/envelope.ts";
 import { BACKOFF_FIRST_MS, claimsDirOf, sweepInboxes } from "./inbox-sweep.ts";
-import { pickup } from "./message-pickup.ts";
+import { pickup } from "../messaging/pickup.ts";
 import {
   ON_HUB,
   backlogMailbox,
@@ -313,7 +313,15 @@ describe("the inbox sweep in a moved checkout", () => {
     );
     await OPS["messages.sync"](db, { entries: [row] });
     const stateDir = join(main, "state");
-    await pickup({ main, project, env, hub: ops, stateDir, out: quiet, live: new Set([SESSION]) });
+    await pickup({
+      main,
+      project,
+      env,
+      hub: ops,
+      stateDir,
+      out: quiet,
+      liveSessions: () => new Set([SESSION]),
+    });
     const list = async () => (await OPS["mailbox.list"](db, { project, machine: "alpha", box: SESSION }))[0];
     return { main, env, stateDir, box, list, dir: sessionMailbox(main, SESSION) };
   }

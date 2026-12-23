@@ -8,38 +8,13 @@
 // RISA_WATCH_START=off (hooks start none: the tests' env sets it, test-env.mjs).
 // Two hooks that start one at once leave one watcher: the lock's loser exits.
 //
-// Callers: context.ts hookTurn, slice-context.ts runSliceHook and inbox-record.ts on
-// UserPromptSubmit and PostToolUse (startEvent), never failing the hook; mailbox-move.ts moveMail
-// after it frees the lock, past the stamp (FORCE).
+// Callers: the sessions' hooks on UserPromptSubmit and PostToolUse (startEvent), never failing the
+// hook; mailbox-move.ts moveMail after it frees the lock, past the stamp (FORCE).
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-
-/** Whether a pid is a live process. */
-const alive = (pid: number): boolean => {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
-
-/** The live pid a lock file names, or null (missing, unreadable, dead). */
-export function liveHolder(file: string): number | null {
-  try {
-    const pid = Number(readFileSync(file, "utf8").trim());
-    return alive(pid) ? pid : null;
-  } catch {
-    // fallback: no lock file, or one unreadable: no live holder
-    return null;
-  }
-}
-
-/** MAIN's pickup watcher's lock file: its pid while it runs. */
-export const watchLockOf = (main: string): string => join(main, ".loops", ".messages-watch.lock");
+import { liveHolder, watchLockOf } from "./watch-lock.ts";
 
 /** How often a checkout's hooks may start a watcher. */
 export const START_EVERY_MS = 60_000;
@@ -56,7 +31,8 @@ export const startEvent = (input: any): boolean => {
   return event === undefined || event === null || START_EVENTS.includes(event);
 };
 
-const PICKUP = fileURLToPath(new URL("./message-pickup.ts", import.meta.url));
+/** The command that runs a watcher: the one front messaging names, as it starts it by path. */
+const PICKUP = fileURLToPath(new URL("../commands/message-pickup.ts", import.meta.url));
 
 /** The env a started watcher runs under: ENV less the mailbox folder and the starting session's own. Pure. */
 export function watcherEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -69,12 +45,14 @@ export function watcherEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return rest;
 }
 
-/** A message watcher's command line, as `ps` gives it (dispatch/watcher.ts watchHolder, mailbox-move.ts). */
+/**
+ * A message watcher's command line, as `ps` gives it: it names no folder, as a release before this
+ * one runs it from `loops/asks/` and one checkout may hold either's.
+ */
 export const WATCHER_ARGS = /message-pickup\.(?:mjs|ts) watch(\s|$)/;
 
 /**
- * The one start of a message watcher, the dispatcher's (dispatch/watcher.ts realWatcher) and a
- * hook's: `message-pickup.ts watch --main MAIN` detached by path under watcherEnv(ENV), with
+ * The one start of a message watcher, the dispatcher's and a hook's: `message-pickup.ts watch --main MAIN` detached by path under watcherEnv(ENV), with
  * `--away` (AWAY) or `--auto` (AUTO); its pid. A start that fails is said on stderr, naming MAIN.
  */
 export function spawnWatcher(

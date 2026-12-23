@@ -14,7 +14,7 @@ import { OPS } from "../store/hub-ops.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { reply, sentList } from "./message.ts";
-import { pickup } from "./message-pickup.ts";
+import { pickup } from "../messaging/pickup.ts";
 import {
   backlogMailbox,
   createMessage,
@@ -22,7 +22,7 @@ import {
   ownMailbox,
   sessionMailbox,
 } from "../messaging/messages.ts";
-import { entries, outboxDir, put } from "./outbox.ts";
+import { entries, outboxDir, put } from "../messaging/outbox.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -308,7 +308,7 @@ describe("a named session's send and its reply", () => {
             hub: (op, args) => /** @type {any} */ (OPS)[op](db, args),
             stateDir: join(p.dir, "state"),
             out: () => {},
-            live: new Set(["prd-sample"]),
+            liveSessions: () => new Set(["prd-sample"]),
           });
         } finally {
           await db.end();

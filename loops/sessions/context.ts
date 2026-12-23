@@ -127,7 +127,7 @@ import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { age } from "../asks/asks.ts";
 import { speakerOf } from "../messaging/door.ts";
 import type { readConsoleKey } from "../messaging/door.ts";
-import { hookStartWatch } from "../asks/watch-start.ts";
+import { hookStartWatch } from "../messaging/door.ts";
 import { machineFlavor } from "./captain.ts";
 import { reportGoneCompanion } from "./companion-gone.ts";
 import { sessionLabel } from "./session-names.ts";

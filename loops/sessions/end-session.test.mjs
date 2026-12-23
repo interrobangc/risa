@@ -94,7 +94,7 @@ beforeAll(async () => {
   writeFileSync(join(root, "counter.mjs"), COUNTER);
   expect(runShort("git", ["init", "-q", "-b", "dev", main]).status).toBe(0);
   copyLoops(main, {
-    roots: ["loops/sessions/sessions.ts", "loops/sessions/headless.ts", "loops/asks/message-pickup.ts"],
+    roots: ["loops/sessions/sessions.ts", "loops/sessions/headless.ts", "loops/commands/message-pickup.ts"],
     extra: ["shared/lib.sh", "backlog-config.sh", "sessions/end-session.sh"],
   });
   writeFileSync(join(main, "loops/commands/backlog-front.ts"), BACKLOG);
