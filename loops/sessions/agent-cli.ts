@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { OUTBOX } from "../asks/outbox.ts";
+import { OUTBOX } from "../messaging/door.ts";
 import {
   MACHINE_DIR,
   MachineConfigError,

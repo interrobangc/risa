@@ -283,7 +283,7 @@ describe.skipIf(!SERVER)("messages on Postgres", () => {
 });
 
 describe("a hub below the messages-protocol migration", () => {
-  it("still syncs, lists and takes, and answers HubOld to the rest", async () => {
+  it("still syncs, lists and takes, and answers HubOld to the rest and to an imported sync", async () => {
     const old = testTempDir("hub-messages-below");
     for (const f of migrationFiles())
       if (f.n < protocolSchema()) copyFileSync(join(MIGRATIONS_DIR, f.file), join(old, f.file));
@@ -308,6 +308,9 @@ describe("a hub below the messages-protocol migration", () => {
         (o) => /^(?:messages|keys)\./.test(o) && !/\.(?:sync|untaken|taken)$/.test(o),
       ))
         await expect(OPS[op](below, args), op).rejects.toThrow(HubOld);
+      const later = { entries: [message("mill")], imported: true };
+      await expect(OPS["messages.sync"](below, later)).rejects.toThrow(HubOld);
+      expect(await count(below)).toBe(1);
     } finally {
       await below.end();
     }

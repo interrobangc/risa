@@ -46,14 +46,8 @@ import {
   landingDirOf,
   landingPids,
 } from "../landing/journal-store.ts";
-import {
-  binLink,
-  compareVersions,
-  linkedVersion,
-  machineRepos,
-  releasesDir,
-  versionParts,
-} from "../landing/link-check.ts";
+import { binLink, linkedVersion, machineRepos, releasesDir } from "../landing/link-check.ts";
+import { compareVersions, versionParts } from "../shared/versions.ts";
 import { workSwitch } from "../config/machine.ts";
 import { processTable } from "../shared/processes.ts";
 import { readRecord, recordLive, writeRecord } from "./sessions.ts";

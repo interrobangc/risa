@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { storeFor } from "../loops/store/private-store-write.ts";
 import { HOMES_FILE } from "../loops/fleet/home.ts";
-import { entries, outboxDir } from "../loops/asks/outbox.ts";
+import { entries, outboxDir } from "../loops/messaging/outbox.ts";
 import { MARKER_FILE, markerText } from "../loops/store/live-backend.ts";
 import { installDir } from "./ship.ts";
 import {

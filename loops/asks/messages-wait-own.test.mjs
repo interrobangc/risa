@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
-import { entries, outboxDir } from "./outbox.ts";
+import { entries, outboxDir } from "../messaging/outbox.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { readerOf, waitForMessages, waitedSessionLive } from "./message.ts";
 import { backlogMailbox, mailboxDir, markShown, sessionMailbox } from "../messaging/messages.ts";

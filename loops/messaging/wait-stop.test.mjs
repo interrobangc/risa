@@ -228,7 +228,7 @@ describe("bye's close", () => {
       return { status: 0 };
     });
     expect(calls).toHaveLength(1);
-    expect(calls[0][0]).toMatch(/\/asks\/wait-stop\.ts$/);
+    expect(calls[0][0]).toMatch(/\/commands\/message-wait-stop\.ts$/);
     expect(calls[0].slice(1)).toEqual(["--owner", "4242"]);
   });
 });

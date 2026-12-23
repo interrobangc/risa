@@ -27,7 +27,7 @@
 //   mark: { project, version, from, machine, at }, and `refusedAt` on one a release before
 //   RISA-3587 wrote for a refused session request (none is written now)
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
-import { compareVersions } from "./link-check.ts";
+import { compareVersions } from "../shared/versions.ts";
 import { newestRelease, safeReleases } from "./releases.ts";
 import type { Release } from "./releases.ts";
 

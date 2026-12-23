@@ -1,7 +1,7 @@
 // `risa messages --stop [--orphans]` (RISA-2745; RISA-2838, RISA-3318, RISA-4069): stops stray
 // `messages --wait` processes by their own command line, never by a pgrep match, which also
-// takes every claude session whose role prompt holds the words. message.ts runs this module
-// in a process of its own, as it runs mailbox-move.ts. A session's one wait (sessions/wait-any.ts)
+// takes every claude session whose role prompt holds the words. The command runs in a process
+// of its own, as the mailbox move does. A session's one wait (its `wait any`)
 // is such a wait too: it ends its children, the `messages --wait` among them.
 //
 // Without --orphans it stops the caller session's own waits. A wait is the caller's when its
@@ -27,15 +27,10 @@
 // its watch running), by the same owner test; the own-waits stop leaves them, a session's watch
 // being its listener. --owner <pid> stops the waits and asks watches whose session process
 // (CLAUDE_PID or RISA_SESSION_PID) is exactly PID: bye's close stops its own session's that way,
-// and rotate-into.sh the old session's once it has ended (rotate-facts.ts after-end). Exact pids
-// only, never a pattern kill.
-//
-//   node wait-stop.ts [--orphans | --owner <pid>]
+// and a rotation the old session's once it has ended. Exact pids only, never a pattern kill.
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
-import { isMain } from "../shared/is-main.mjs";
-import { readRecord } from "../sessions/sessions.ts";
 
 export type PsRow = { pid: number; ppid: number; command: string; env?: Record<string, string> };
 export type StopFacts = {
@@ -58,7 +53,7 @@ export type StopFacts = {
 const WAIT =
   /^\S*node\s+\S*\/loops\/(?:(?:asks\/)?message\.(?:mjs|ts)\s+messages\s(?:.*\s)?--wait\b|sessions\/wait-any\.ts\s)/;
 
-/** An `asks --watch` process's command line, from its start (asks/ask.ts; an older release's ask.mjs). */
+/** An `asks --watch` process's command line, from its start (`ask.ts`; an older release's ask.mjs). */
 const WATCH = /^\S*node\s+\S*\/loops\/(?:asks\/)?ask\.(?:mjs|ts)\s+asks\s(?:.*\s)?--watch\b/;
 
 /** Whether COMMAND is an `asks --watch` process. */
@@ -68,7 +63,7 @@ export const isAsksWatch = (command: string): boolean => WATCH.test(command.trim
 export const waitProcesses = (rows: PsRow[], { watches = false }: { watches?: boolean } = {}): PsRow[] =>
   rows.filter((r) => WAIT.test(r.command.trimStart()) || (watches && isAsksWatch(r.command)));
 
-const pidOf = (v: string | undefined): number | null => {
+export const pidOf = (v: string | undefined): number | null => {
   const n = Number(v);
   return v && Number.isInteger(n) && n > 0 ? n : null;
 };
@@ -279,18 +274,8 @@ export function runStop(
   return code;
 }
 
-/** NAME's record in PROJECT, null when it has none or NAME can't name one. */
-export const recordOf = (project: string, name: string): { ended?: string } | null => {
-  try {
-    return readRecord(project, name);
-  } catch {
-    // fallback: a name no record can carry: no record
-    return null;
-  }
-};
-
-/** The real process table, environments, signals and records, writing to the console. */
-export const liveDeps = (): StopDeps => ({
+/** The real process table, environments and signals, writing to the console; RECORD reads a session's record. */
+const liveDeps = (record?: StopDeps["record"]): StopDeps => ({
   ps: () =>
     execFileSync("ps", ["-axo", "pid=,ppid=,command="], {
       encoding: "utf8",
@@ -299,13 +284,19 @@ export const liveDeps = (): StopDeps => ({
   env: readEnv,
   kill: (pid, signal) => process.kill(pid, signal),
   alive: isAlive,
-  record: recordOf,
+  record,
   out: (line) => console.log(line),
   err: (line) => console.error(line),
 });
 
-/** The stop as this process asks it: its own environment says whose waits are its session's. */
-const stopFromHere = (opts: { orphans: boolean; owner: number | null }): number => {
+/**
+ * The stop as this process asks it: its own environment says whose waits are its session's. RECORD
+ * reads a session's record, which --orphans asks for a wait that names no session process.
+ */
+export const stopFromHere = (
+  opts: { orphans: boolean; owner: number | null },
+  record?: StopDeps["record"],
+): number => {
   const env = process.env;
   return runStop(
     {
@@ -317,21 +308,9 @@ const stopFromHere = (opts: { orphans: boolean; owner: number | null }): number 
       claudeSession: env.CLAUDE_CODE_SESSION_ID || null,
       self: [process.pid, process.ppid],
     },
-    liveDeps(),
+    liveDeps(record),
   );
 };
 
-/** --owner's stop, in the caller's process (rotate-facts.ts after-end, RISA-4573): its exit code. */
+/** --owner's stop, in the caller's process (a rotation's end, RISA-4573): its exit code. It asks no record. */
 export const stopOwned = (owner: number): number => stopFromHere({ orphans: false, owner });
-
-if (isMain(import.meta.url)) {
-  const argv = process.argv.slice(2);
-  const at = argv.indexOf("--owner");
-  const owner = at >= 0 ? pidOf(argv[at + 1]) : null;
-  const rest = at >= 0 ? argv.filter((_: string, i: number) => i !== at && i !== at + 1) : argv;
-  if ((at >= 0 && (owner === null || rest.length)) || rest.some((a: string) => a !== "--orphans")) {
-    console.error("usage: wait-stop.ts [--orphans | --owner <pid>]");
-    process.exit(2);
-  }
-  process.exitCode = stopFromHere({ orphans: rest.includes("--orphans"), owner });
-}

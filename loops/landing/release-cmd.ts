@@ -11,7 +11,7 @@
 import { HubDown } from "../store/hub-db.ts";
 import type { HubKindOpts } from "../store/hub-kinds.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { compareVersions } from "./link-check.ts";
+import { compareVersions } from "../shared/versions.ts";
 import { listReleases, markSafe } from "./releases.ts";
 import type { Release } from "./releases.ts";
 

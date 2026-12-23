@@ -1,4 +1,4 @@
-// The message pickup (message-pickup.ts) on its one route, the hub (direct-messaging-2 slice
+// The message pickup (pickup.ts) on its one route, the hub (direct-messaging-2 slice
 // 5, RISA-2397), into a moved checkout (direct-messaging-4 slice 5): the file's one hub
 // (test-support/hub-mailbox-fixture.ts) holds the rows, signed by mac-b's key made here and
 // published there once, and the test's main checkout's mailboxes are on it (hubMailbox), each
@@ -8,22 +8,23 @@
 // (op, args) stands in where a case needs one the hub can't be (a crash mid-pickup, no keys).
 // Cases on the file mailbox itself are marked `file form`. A temp bare repo stands in for the
 // inbox store where one is read (the pickup pass's homes file, a leftover queue file, the
-// store's head). The watcher runs against that temp store and no hub, and every one started is
-// killed after its test.
+// store's head).
 // The projects (pier-*, other) and machines (mac-a, mac-b) are fictional.
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { liveSessions, pickupFacts } from "../commands/pickup-facts.ts";
+import { HubDown } from "../store/hub-db.ts";
 import { BRANCH } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { publicKeyOf, signEnvelope } from "../messaging/envelope.ts";
+import { publicKeyOf, signEnvelope } from "./envelope.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
-import { BACKOFF_FIRST_MS, claimsDirOf, sweepInboxes } from "./inbox-sweep.ts";
-import { readerOf, readerTest, waitForMessages } from "./message.ts";
+import { BACKOFF_FIRST_MS, claimsDirOf, sweepInboxes } from "../asks/inbox-sweep.ts";
+import { readerOf, readerTest, waitForMessages } from "../asks/message.ts";
 import {
   FIRST_SEEN,
   SESSION_KEEP_MS,
@@ -32,9 +33,8 @@ import {
   pickupFromHub,
   pickupPass,
   pushReads,
-  watchSec,
-} from "./message-pickup.ts";
-import { createMessage, listMessages, mailboxDir, sessionMailbox } from "../messaging/messages.ts";
+} from "./pickup.ts";
+import { createMessage, listMessages, mailboxDir, sessionMailbox } from "./messages.ts";
 import { hereCall, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -62,7 +62,7 @@ const IDENTITY = {
   GIT_COMMITTER_NAME: "T",
   GIT_COMMITTER_EMAIL: "t@example.com",
 };
-const SCRIPT = fileURLToPath(new URL("./message-pickup.ts", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../commands/message-pickup.ts", import.meta.url));
 /** mac-b's key: every row here is signed by it. */
 const KEY = generateKeyPairSync("ed25519").privateKey;
 
@@ -73,7 +73,6 @@ let projects = 0;
 /** @type {string} */ let root;
 /** @type {string} */ let remote;
 /** @type {string} */ let main;
-/** @type {import("node:child_process").ChildProcess[]} */ let children = [];
 const saved = { ...process.env };
 const quiet = () => {};
 
@@ -143,6 +142,7 @@ const take = async (/** @type {any} */ opts = {}) => {
     env: env(),
     hub: call,
     stateDir: join(root, "state"),
+    liveSessions,
     ...opts,
   });
 };
@@ -164,8 +164,6 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
-  for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
-  children = [];
   for (const k of Object.keys(IDENTITY)) if (!(k in saved)) delete process.env[k];
   if (saved.RISA_MESSAGES_DIR !== undefined) process.env.RISA_MESSAGES_DIR = saved.RISA_MESSAGES_DIR;
   rmSync(root, { recursive: true, force: true });
@@ -186,6 +184,7 @@ describe("the pickup reads only the hub", () => {
     await flush();
     /** @type {string[]} */ const err = [];
     const r = await pickupPass({
+      facts: pickupFacts,
       main,
       env: { ...hubEnv(), RISA_INBOX_STORE: join(root, "clones-home"), RISA_MESSAGES_WATCH: "" },
       stateDir: join(root, "state"),
@@ -444,7 +443,7 @@ describe("the pickup of session-addressed rows", () => {
       env: env(),
       hub,
       stateDir: join(root, "state"),
-      live: new Set(),
+      liveSessions: () => new Set(),
       now,
     });
 
@@ -516,7 +515,7 @@ describe("ended sessions' mailbox folders (RISA-2726)", () => {
     const full = folder("prd-held", "still unread");
     const live = folder("prd-live");
     const via = vi.fn();
-    expect(pushReads({ main, env: env(), via })).toEqual([]);
+    expect(pushReads({ main, env: env(), via, liveSessions })).toEqual([]);
     expect([existsSync(ended), existsSync(full), existsSync(live)]).toEqual([false, true, true]);
     expect(listMessages(full).map((m) => m.text)).toEqual(["still unread"]);
   });
@@ -525,7 +524,7 @@ describe("ended sessions' mailbox folders (RISA-2726)", () => {
     const dir = folder("prd-gone");
     /** @type {boolean[]} */ const swept = [];
     seam.beforeTmp = () => {
-      pushReads({ main, env: env(), via: vi.fn() });
+      pushReads({ main, env: env(), via: vi.fn(), liveSessions });
       swept.push(existsSync(dir));
     };
     createMessage(dir, { from: { project: "other", machine: "mac-b" }, to: PROJECT, text: "late word" });
@@ -598,96 +597,50 @@ describe("the store's head", () => {
   });
 });
 
-describe("watchSec", () => {
-  it("reads its interval from RISA_MESSAGES_WATCH_SEC, fractions allowed", () => {
-    expect(watchSec({})).toBe(2);
-    expect(watchSec({ RISA_MESSAGES_WATCH_SEC: "0.05" })).toBe(0.05);
-    expect(watchSec({ RISA_MESSAGES_WATCH_SEC: "nope" })).toBe(2);
-    expect(watchSec({ RISA_MESSAGES_WATCH_SEC: "0" })).toBe(2);
+describe("a pass by the facts it is handed", () => {
+  const row = (/** @type {string} */ id, /** @type {object} */ more = {}) => ({
+    id,
+    from: { project: "other", machine: "mac-b", session: "backlog" },
+    to: PROJECT,
+    text: `the ${id}`,
+    sentAt: new Date().toISOString(),
+    ...more,
   });
-});
-
-// No mail: the watcher's own lock and log (`.messages-watch.lock`, `.log`), on no hub.
-describe("the watcher", () => {
-  const dispatchLock = () => join(main, ".loops/.dispatch.lock");
-  const watchLock = () => join(main, ".loops/.messages-watch.lock");
-  const log = () => {
-    try {
-      return readFileSync(join(main, ".loops/.messages-watch.log"), "utf8");
-    } catch {
-      return "";
-    }
-  };
-  /** Starts a watcher on the temp store and no hub; resolves its exit code when it ends. */
-  function start(extra = {}) {
-    const childEnv = {
-      ...process.env,
-      HOME: join(root, "home"),
-      RISA_HUB_URL: "",
-      RISA_INBOX_STORE: join(root, "clones-home"),
-      RISA_MESSAGES_WATCH_SEC: "0.05",
-      ...extra,
-    };
-    delete childEnv.RISA_MESSAGES_DIR;
-    if (!("RISA_MESSAGES_WATCH" in extra)) delete childEnv.RISA_MESSAGES_WATCH;
-    const child = spawn(process.execPath, [SCRIPT, "watch", "--main", main], {
-      env: childEnv,
-      stdio: "ignore",
+  /** One pass with the project's home on HOME and prd-tarts alone live; what it took and told. */
+  const pass = async (/** @type {string} */ home, down = false) => {
+    const rows = [row("tide"), row("tart", { session: "prd-tarts" }), row("bun", { session: "prd-buns" })];
+    /** @type {string[]} */ const told = [];
+    const r = await pickupPass({
+      main,
+      env: { ...env(), RISA_MACHINE_NAME: "mac-a" },
+      stateDir: join(root, "state"),
+      err: quiet,
+      retry: { sleep: () => {} },
+      hub: (/** @type {string} */ op, /** @type {any} */ args) => {
+        if (down) throw new HubDown("no answer");
+        if (op === "messages.untaken") return { records: rows, imported: rows.map((m) => m.id) };
+        return { taken: args.ids?.length ?? 0 };
+      },
+      facts: {
+        home: () => home,
+        dispatcherLive: () => false,
+        liveSessions: () => new Set(["prd-tarts"]),
+        sweep: async (a) => void told.push(a.main),
+      },
     });
-    children.push(child);
-    const exited = new Promise((r) => child.on("exit", (code) => r(code)));
-    return { child, exited };
-  }
-  const until = async (what, ms = scaledWait(10_000)) => {
-    const deadline = Date.now() + ms;
-    while (Date.now() < deadline) {
-      if (what()) return true;
-      await new Promise((r) => setTimeout(r, 25));
-    }
-    return what();
+    return { removed: r?.removed, down: !!r?.hubDown, told };
   };
-  const within = (p, ms = scaledWait(10_000)) =>
-    Promise.race([p, new Promise((r) => setTimeout(() => r("timeout"), ms))]);
-  /** A pid that was alive and has ended. */
-  const deadPid = () => spawnSync(process.execPath, ["-e", "process.pid"]).pid;
 
-  it("holds its lock while it runs, and exits once the dispatcher's lock is removed", async () => {
-    writeFileSync(dispatchLock(), `${process.pid}\n`);
-    const { child, exited } = start();
-    expect(await until(() => log().includes(`watching ${PROJECT}'s messages`))).toBe(true);
-    expect(readFileSync(watchLock(), "utf8").trim()).toBe(String(child.pid));
-    rmSync(dispatchLock());
-    expect(await within(exited)).toBe(0);
-    expect(log()).toMatch(/dispatcher's lock is gone/);
-    expect(existsSync(watchLock())).toBe(false);
+  it("at the home files the project's mail and a live session's, and tells the sessions", async () => {
+    expect(await pass("mac-a")).toEqual({ removed: ["tide", "tart"], down: false, told: [main] });
+    expect(listMessages(sessionMailbox(main, "prd-tarts")).map((m) => m.text)).toEqual(["the tart"]);
   });
 
-  it("exits once the dispatcher's lock names a dead pid", async () => {
-    writeFileSync(dispatchLock(), `${process.pid}\n`);
-    const { exited } = start();
-    expect(await until(() => /watching/.test(log()))).toBe(true);
-    writeFileSync(dispatchLock(), `${deadPid()}\n`);
-    expect(await within(exited)).toBe(0);
+  it("away from it files a live session's alone", async () => {
+    expect(await pass("mac-b")).toEqual({ removed: ["tart"], down: false, told: [main] });
   });
 
-  it("exits at once beside a live watcher, or with RISA_MESSAGES_WATCH=off", async () => {
-    writeFileSync(dispatchLock(), `${process.pid}\n`);
-    writeFileSync(watchLock(), `${process.pid}\n`);
-    expect(await within(start().exited)).toBe(0);
-    expect(readFileSync(watchLock(), "utf8").trim()).toBe(String(process.pid));
-    rmSync(watchLock());
-    expect(await within(start({ RISA_MESSAGES_WATCH: "off" }).exited)).toBe(0);
-    expect(existsSync(watchLock())).toBe(false);
-    expect(log()).toBe("");
-  });
-
-  it("stops on TERM, releasing its lock", async () => {
-    writeFileSync(dispatchLock(), `${process.pid}\n`);
-    const { child, exited } = start();
-    expect(await until(() => /watching/.test(log()))).toBe(true);
-    child.kill("SIGTERM");
-    expect(await within(exited)).toBe(0);
-    expect(existsSync(watchLock())).toBe(false);
-    expect(log()).toMatch(/stopped \(TERM\)/);
+  it("with the hub down files nothing, says so, and still tells the sessions what is here", async () => {
+    expect(await pass("mac-a", true)).toEqual({ removed: [], down: true, told: [main] });
   });
 });

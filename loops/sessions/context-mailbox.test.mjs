@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { publicKeyOf, signEnvelope } from "../messaging/envelope.ts";
-import { liveHolder, watchLockOf } from "../asks/watch-start.ts";
+import { liveHolder, watchLockOf } from "../messaging/watch-lock.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { NOTE_STALE_MS, ON_HUB, mailboxDir, readNote, writeNote } from "../messaging/messages.ts";
 import { connect } from "../store/hub-db.ts";
