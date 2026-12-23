@@ -1,6 +1,6 @@
 // A slice's hand-off, read (RISA-5043): its file in the main checkout, which slice a text or a session's
 // name is of, and whether a text is the final one. The file's fields and who writes it are
-// sessions/slice-handoff.ts's.
+// handoff-write.ts's.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readName } from "../roles/door.ts";

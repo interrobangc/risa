@@ -6,7 +6,7 @@
 // pickup and the dispatcher load it, so what few callers need loads on a call: the requests, which
 // alone reach the hub, a session's end, a headless start, agent jobs, the prompts, the activity.
 // A module loaded on a call is a second copy under vitest, blind to one a test stubs. The hooks
-// load modules, never this door, but for a headless slice's (slice-context.ts, build's by the map).
+// load modules, never this door, but for a slice's (slice-context.ts and slice-handoff.ts, build's by the map).
 import { createRequire } from "node:module";
 export {
   defaultDir,
@@ -51,6 +51,7 @@ export {
 } from "./agent-cli.ts";
 export { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 export { NO_HAND_OVER, handOver, ownCall } from "./hand-over.ts";
+export { hookSession } from "./hook-session.ts";
 export { inboxDirOf, inboxUntrusted } from "./inbox-place.ts";
 export { runningLanes } from "./running-lanes.ts";
 export { releaseAsk, releaseCommand, releaseScript, scriptLoops } from "./release-script.ts";

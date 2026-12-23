@@ -16,6 +16,7 @@ The only thing other code may use. The code moves in by parts (RISA-5020); `seal
 - **The release cycle and the hand-over:** which standing sessions a new release restarts, handed the release and the landings (`loops/commands/cycle-facts.ts`); a request that is the live coordinator's, handed the send.
 - **End and rotate:** what ending a session needs (`endCommand`), a sign-off judged from values (`byeCommand`, handed what other areas know as `ByeGiven`), and the facts a hand-over goes on with (`rotateInto`, handed two answers of planning's as `IntoGiven`). Whether a topic closes in place of a hand-over is not sessions' to say: `rotate.sh` asks `loops/commands/close-verdict.ts` and acts on its exit code.
 - **The context watch:** a session's size and limits, the reminder, the heartbeat of what each agent does. The hook (`context.ts`) hands the watch what it needs of other areas as functions (`HookFacts`): the watcher's start, the tender's wake, a slice's hand-off, where a plan is kept.
+- **A hook's event** (`hookSession`): the recorded session it is from, for an area whose own hook runs inside a session (build's, a slice's).
 - **Names:** a session's name from its kind and topic, and back.
 - **Agent jobs, the Codex companion, the prompt facts:** the _Receiving from_ sections below.
 
@@ -79,8 +80,9 @@ Ours, but not judged here: `research.ts`, which has no home named; the dispatche
 
 The base (config, shared, and of the store the modules the seal names), and the doors of roles, providers, messaging, jobs and attention. Three more doors are a true need, each of a program run by path with nobody above it: fleet's (the Codex companion and the hook wake the tender), usage's (the companion passes a reading on), the backlog's (a job's one-shot run is let into its queue folder). Two modules of areas past their round are taken by name: `loops/landing/run-log.ts` (the heartbeat logs a conversation's id) and `loops/review/skeptic-agents.ts` (a start by path gives the session its skeptics); both run where one more process is too slow. What `leaving` names goes with its part or its area's round. `pnpm contexts` fails on any other, by `seal.json` in this folder.
 
-**The commands its scripts start**, each because a script can be handed no function:
+**The commands its scripts start**, each because a script can be handed no function, but the first, a program because it is build's and the hook may import none of it:
 
+- `context.ts`: build's `slice-handoff.ts subagent` (a subagent slice's hand-off, at an orchestrator's subagent's stop), waited for at most 8 s.
 - `rotate.sh`: `rotate-front.ts` (the plan's saved state, outstanding runs and rows), `close-verdict.ts` (close or go on), `rm.sh` (the close itself) and `stack-lib.sh`.
 - `rotate-into.sh`: `rotate-front.ts` (the hand-over's facts, a slice's slot), `prompt.sh` (the next session's prompt), `cli.ts` (`risa inbox`, checked, then run) and the store's `brief-home.ts` (where a brief is kept).
 - `end-session.sh`: `end-front.ts` (the waiting ids) and `message-pickup.ts` (drops the ended session's mailbox).

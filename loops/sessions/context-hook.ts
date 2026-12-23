@@ -63,8 +63,8 @@ export type HookFacts = {
   wake: (env: NodeJS.ProcessEnv) => void;
   /** Starts the message watcher when none runs, for INPUT's event (messaging's). */
   startWatch: (input: any, sessions: string, env: NodeJS.ProcessEnv, now: number) => void;
-  /** Writes the hand-off of the subagent slice whose end INPUT is (build's). */
-  sliceHandoff: (input: any, session: SessionRecord, name: string, sessions: string, now: number) => void;
+  /** Writes the hand-off of the subagent slice whose end the event RAW is (build's), of the session recorded as SESSION. */
+  sliceHandoff: (raw: string, session: SessionRecord, env: NodeJS.ProcessEnv) => void;
   /** Whether TOPIC's plans are the planning store's (planning's). */
   storeTopic: (topic: string, env: NodeJS.ProcessEnv) => boolean;
   /** The line of a side job's result that fails it for WHY. */
@@ -116,7 +116,7 @@ export function hookTurn(
   reportGoneCompanion(hookInput(input)?.event ?? null, session, { sessions, name, env });
   try {
     // An orchestrator's subagent slice ending: its hand-off file (RISA-1352).
-    if (input?.hook_event_name === "SubagentStop") facts.sliceHandoff(input, session, name, sessions, now);
+    if (input?.hook_event_name === "SubagentStop") facts.sliceHandoff(raw, session, env);
   } catch (e) {
     say("the slice hand-off wasn't written", e); // it never hurts the size watch
   }
