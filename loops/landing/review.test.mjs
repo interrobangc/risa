@@ -21,7 +21,7 @@ import {
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
-import { listAsks } from "../asks/asks.ts";
+import { listAsks } from "../attention/door.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 

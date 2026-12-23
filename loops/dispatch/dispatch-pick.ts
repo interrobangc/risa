@@ -120,12 +120,13 @@
 // other, as plain text (`loops/sessions/session` and
 // `loops/sessions/session.sh`); a topic with no hot files collides with nothing.
 
-import { awaitsAnswer, fromHere, holdsTopic, isLateCard } from "../asks/asks.ts";
+import { awaitsAnswer, fromHere, holdsTopic } from "../attention/door.ts";
+import { isLateCard } from "../planning/door.ts";
 import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.ts";
 import { WORK_VAR } from "../config/machine.ts";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.ts";
-import type { Ask } from "../asks/asks.ts";
+import type { Ask } from "../attention/door.ts";
 import { toldOf } from "../messaging/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
 import type { UrgentItem } from "./urgent-hotfix.ts";

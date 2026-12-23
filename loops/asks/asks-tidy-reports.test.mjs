@@ -4,8 +4,10 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createAsk, dismissAsk, expireReports, getAsk, listAsks, movedPastWhy } from "./asks.ts";
+import { createAsk, dismissAsk, getAsk, listAsks } from "../attention/door.ts";
+import { expireReports, movedPastWhy } from "./asks.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { isLateCard } from "../planning/door.ts";
 
 const HERE = new URL("..", import.meta.url).pathname;
 const ROOT = join(HERE, "..");
@@ -49,7 +51,7 @@ describe("a newer tidy report supersedes the older (supersededTidy)", () => {
       now: T - 6 * HOUR,
     });
 
-    const asks = listAsks(dir);
+    const asks = listAsks(dir, { owed: isLateCard });
     expect(movedPastWhy(old1, asks, { now: T })).toBe("a later tidy report supersedes it");
     expect(movedPastWhy(newest, asks, { now: T })).toBeNull();
 
@@ -114,6 +116,6 @@ describe("ask --report --unless-same", () => {
     expect(mine).not.toBe(theirs.id);
     const changed = ask(dir, "Tidy asks: branch feat/y.");
     expect([theirs.id, mine]).not.toContain(changed);
-    expect(listAsks(dir).length).toBe(3);
+    expect(listAsks(dir, { owed: isLateCard }).length).toBe(3);
   });
 });

@@ -85,6 +85,7 @@ import type { Notice } from "../usage/door.ts";
 import type { SessionRecord } from "../sessions/sessions.ts";
 import { liveMainRefusal } from "./base.ts";
 import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.ts";
+import { asksDirOf } from "../attention/door.ts";
 
 const MIN_MS = 60_000;
 /** Back-off after the nth failed recover, in minutes: 10, 20, then 30. */
@@ -387,7 +388,8 @@ export async function capTick(
  * answer from MAIN's asks.
  */
 export async function capAskerOf(main: string, here: string, env: NodeJS.ProcessEnv): Promise<CapAsker> {
-  const { getAsk, queuePush } = await import("../asks/asks.ts");
+  const { queuePush } = await import("../asks/asks.ts");
+  const { getAsk } = await import("../attention/door.ts");
   const asks = pathsOf(main, env).asks;
   return {
     file: (text, options) => {
@@ -483,7 +485,7 @@ export function pathsOf(main: string, env = process.env) {
     intent: join(loops, ".dispatch-intent.json"),
     sessions: env.RISA_SESSIONS_DIR || join(loops, ".sessions"),
     usage: env.RISA_USAGE_DIR || usageFolder(main),
-    asks: env.RISA_ASKS_DIR || join(loops, ".asks"),
+    asks: asksDirOf(main, env),
   };
 }
 
@@ -504,12 +506,15 @@ export async function retireReports(
   env: NodeJS.ProcessEnv = process.env,
   { config, now }: { config?: any; now?: number } = {},
 ) {
-  const { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks, tidyFacts } = await import("../asks/asks.ts");
+  const { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks } = await import("../asks/asks.ts");
+  const { tidyFacts } = await import("../commands/ask-facts.ts");
+  const { isLateCard } = await import("../planning/door.ts");
   const { configPath, loadConfig } = await import("../config/config.ts");
   const facts = await tidyFacts(main, {
     config: config ?? loadConfig({ path: configPath(env, main), env }).config,
   });
   const { expired } = tidyAsks(pathsOf(main, env).asks, {
+    owed: isLateCard,
     now: now ?? nowOf(env),
     ...facts,
     reportDays: daysKnob(env.RISA_ASK_REPORT_DAYS, REPORT_DAYS),
@@ -570,7 +575,7 @@ export async function tellUsageNotices(
   const readings = accountReadings(readReadings(p.usage), { now, staleMs: staleMsOf(env), nameOf });
   const told = listHubRecords({ kind: NOTICE_KIND, ...hubOpts }).map((r) => r.key);
   const due = noticeDue(readings, notice, told);
-  const { createAsk } = await import("../asks/asks.ts");
+  const { createAsk } = await import("../attention/door.ts");
   const file =
     opts.file ??
     ((n: Notice) =>

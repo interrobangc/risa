@@ -14,10 +14,11 @@ import {
   getAsk,
   isListed,
   settleAsk,
-  markRelayed,
-} from "./asks.ts";
+} from "../attention/door.ts";
+import { markRelayed } from "./asks.ts";
 import { asksPart } from "../commands/status-extra.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { isLateCard } from "../planning/door.ts";
 
 const T0 = Date.parse("2026-01-05T10:00:00Z");
 const q = (/** @type {string} */ dir, extra = {}) =>
@@ -76,9 +77,9 @@ describe("settling", () => {
     const dir = testTempDir("settled-");
     const a = q(dir);
     answerAsk(dir, a.id, "1", { now: T0, settled: true });
-    expect(isListed(getAsk(dir, a.id))).toBe(true);
+    expect(isListed(getAsk(dir, a.id), isLateCard)).toBe(true);
     dismissAsk(dir, a.id, { now: T0 });
-    expect(isListed(getAsk(dir, a.id))).toBe(false);
+    expect(isListed(getAsk(dir, a.id), isLateCard)).toBe(false);
   });
 });
 
@@ -94,7 +95,7 @@ describe("decided for you", () => {
     // No open question: the line's numbers are its counts alone, reports then decided.
     const nums = (formatAsksShort(both, T0).match(/\d+/g) ?? []).map(Number);
     expect(nums).toEqual([0, 2]);
-    const [open, group] = formatAsks(both, T0).split(/DECIDED FOR YOU/);
+    const [open, group] = formatAsks(both, isLateCard, T0).split(/DECIDED FOR YOU/);
     expect(open).not.toContain(s.id);
     expect(group).toContain(s.id);
     expect(group).toContain(d.id);
@@ -128,7 +129,9 @@ describe("a settled question reads as settled, once (RISA-3094)", () => {
     answerAsk(dir, s.id, "1", { now: T0, settled: true });
     answerAsk(dir, p.id, "1", { now: T0 });
     const arrows = (/** @type {any} */ a) =>
-      `${formatAsk(a, T0)}${answeredLine(a, T0)}`.split("\n").filter((l) => l.trim().startsWith("→")).length;
+      `${formatAsk(a, isLateCard, T0)}${answeredLine(a, T0)}`
+        .split("\n")
+        .filter((l) => l.trim().startsWith("→")).length;
     expect(arrows(getAsk(dir, s.id))).toBe(1);
     expect(arrows(getAsk(dir, p.id))).toBe(1);
   });

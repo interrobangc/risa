@@ -13,7 +13,7 @@ import { connect, createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createAsk } from "../asks/asks.ts";
+import { createAsk } from "../attention/door.ts";
 import { moveAsks } from "../asks/asks-import.ts";
 import { ON_HUB, mailboxDir, writeNote } from "../messaging/messages.ts";
 import { HUB_DOWN_LINE } from "../dispatch/tick-steps.ts";

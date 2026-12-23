@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { answerAsk, createAsk, getAsk, listAsks } from "../asks/asks.ts";
+import { answerAsk, createAsk, getAsk, listAsks } from "../attention/door.ts";
 import { namesOf } from "../roles/persona.ts";
 import {
   CONTEXT_OPTIONS,
@@ -34,6 +34,7 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
 import "../test-support/config-fixture.mjs";
 import { bgClaudeStub, bgLaunches } from "../test-support/bg-claude-stub.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { isLateCard } from "../planning/door.ts";
 
 /** The main backlog session's pool: the starfleet admirals (roles/persona.ts). */
 const ADMIRALS = namesOf("backlog");
@@ -647,7 +648,7 @@ describe("the tick", () => {
   it("files a defaulting question under its own session and starts the push helper", () => {
     readyToAsk(liveSession());
     tick();
-    const [ask] = listAsks(asksDir);
+    const [ask] = listAsks(asksDir, { owed: isLateCard });
     expect(ask).toMatchObject({
       kind: "question",
       topic: "x",
@@ -659,13 +660,13 @@ describe("the tick", () => {
     expect(contextState()["prd-x"].askId).toBe(ask.id);
     expect(bgLaunches(stubs, "dispatch-push")).toHaveLength(1);
     tick();
-    expect(listAsks(asksDir)).toHaveLength(1);
+    expect(listAsks(asksDir, { owed: isLateCard })).toHaveLength(1);
   });
 
   it("rotates the topic mid-wave on the answer", () => {
     readyToAsk(liveSession());
     tick();
-    answer(listAsks(asksDir)[0].id, CONTEXT_OPTIONS[0]);
+    answer(listAsks(asksDir, { owed: isLateCard })[0].id, CONTEXT_OPTIONS[0]);
     tick();
     expect(callsOf("rotate")).toEqual(["x --mid-wave --reason context"]);
   });
@@ -673,7 +674,7 @@ describe("the tick", () => {
   it("waits a tick while a pnpm prd command runs under the session", () => {
     readyToAsk(liveSession(`bash -c "while :; do sleep 1; done # pnpm prd land x"; true`));
     tick();
-    answer(listAsks(asksDir)[0].id, CONTEXT_OPTIONS[0]);
+    answer(listAsks(asksDir, { owed: isLateCard })[0].id, CONTEXT_OPTIONS[0]);
     for (let i = 0; i < 50; i++) {
       const out = tick(["--dry-run"]);
       if (out.includes("waits to rotate")) break;
@@ -686,14 +687,14 @@ describe("the tick", () => {
     readyToAsk(liveSession());
     writeFileSync(join(stubs, "refuse"), "");
     tick();
-    answer(listAsks(asksDir)[0].id, CONTEXT_OPTIONS[0]);
+    answer(listAsks(asksDir, { owed: isLateCard })[0].id, CONTEXT_OPTIONS[0]);
     tick();
     tick();
     expect(callsOf("rotate")).toHaveLength(1);
     setClock(T0 + 900);
     tick();
     expect(callsOf("rotate")).toHaveLength(2);
-    const reports = listAsks(asksDir).filter((a) => a.kind === "report");
+    const reports = listAsks(asksDir, { owed: isLateCard }).filter((a) => a.kind === "report");
     expect(reports).toHaveLength(1);
     expect(reports[0].text).toContain("uncommitted changes");
   });
@@ -735,7 +736,7 @@ describe("the tick", () => {
     };
     const askAndAnswer = () => {
       tick();
-      const [ask] = listAsks(asksDir);
+      const [ask] = listAsks(asksDir, { owed: isLateCard });
       expect(ask).toMatchObject({
         topic: "backlog",
         session: CONTEXT_SESSION,
@@ -792,7 +793,9 @@ describe("the tick", () => {
       liveBacklog();
       // In process: three child ticks and an answer took the case past its limit under load (RISA-2263).
       tickHere();
-      answerAsk(asksDir, listAsks(asksDir)[0].id, CONTEXT_OPTIONS[0], { now: T0 * 1000 });
+      answerAsk(asksDir, listAsks(asksDir, { owed: isLateCard })[0].id, CONTEXT_OPTIONS[0], {
+        now: T0 * 1000,
+      });
       rmSync(scripts("sessions/rotate-into.sh"));
       try {
         tickHere();
@@ -800,7 +803,7 @@ describe("the tick", () => {
       } finally {
         writeFileSync(scripts("sessions/rotate-into.sh"), ROTATE_INTO_SH);
       }
-      const reports = listAsks(asksDir).filter((a) => a.kind === "report");
+      const reports = listAsks(asksDir, { owed: isLateCard }).filter((a) => a.kind === "report");
       expect(reports).toHaveLength(1);
       expect(reports[0]).toMatchObject({ topic: "backlog" });
       expect(reports[0].text).toContain("rotate-into.sh is missing");
@@ -826,7 +829,7 @@ describe("the tick", () => {
       }),
     );
     tick();
-    const [ask] = listAsks(asksDir);
+    const [ask] = listAsks(asksDir, { owed: isLateCard });
     expect(ask).toMatchObject({ topic: "inbox", session: CONTEXT_SESSION });
     answer(ask.id, CONTEXT_OPTIONS[0]);
     tick();
@@ -839,7 +842,7 @@ describe("the tick", () => {
   it("doesn't rotate on a machine that lost the home, says why once, and rotates once it's back (RISA-1084)", () => {
     readyToAsk(liveSession());
     tick();
-    answer(listAsks(asksDir)[0].id, CONTEXT_OPTIONS[0]);
+    answer(listAsks(asksDir, { owed: isLateCard })[0].id, CONTEXT_OPTIONS[0]);
     const AWAY = "the home is the fictional machine Galileo";
     const first = tickHere(homeOf(AWAY));
     expect(first).toContain(`context: prd-x isn't rotated here: ${AWAY}`);
@@ -858,7 +861,7 @@ describe("the tick", () => {
     const before = readFileSync(sizeFile(), "utf8");
     expect(tick(["--dry-run"])).toContain("context: would ask prd-x");
     expect(readFileSync(sizeFile(), "utf8")).toBe(before);
-    expect(listAsks(asksDir)).toEqual([]);
+    expect(listAsks(asksDir, { owed: isLateCard })).toEqual([]);
     expect(existsSync(stateFile())).toBe(false);
     expect(callsOf("open")).toEqual([]);
   });
@@ -866,7 +869,7 @@ describe("the tick", () => {
   it("does nothing with the watch off", () => {
     readyToAsk(liveSession());
     tick(["--once"], { RISA_CONTEXT_WATCH: "off" });
-    expect(listAsks(asksDir)).toEqual([]);
+    expect(listAsks(asksDir, { owed: isLateCard })).toEqual([]);
   });
 
   it("dismisses the open question when the session drops under the limit", () => {
@@ -874,7 +877,7 @@ describe("the tick", () => {
     readyToAsk(pid);
     // The fake clock is ahead of the ask's real one: a long default keeps it open.
     tick(["--once"], { RISA_ASK_DEFAULT_MIN: "9999999" });
-    const { id } = listAsks(asksDir)[0];
+    const { id } = listAsks(asksDir, { owed: isLateCard })[0];
     writeSize({ pid, size: 1000 });
     tick();
     expect(getAsk(asksDir, id).doneAt).toBeTruthy();
@@ -893,6 +896,6 @@ describe("the tick", () => {
       waitMin: 30,
     });
     tick();
-    expect(listAsks(asksDir)[0].doneAt ?? null).toBeNull();
+    expect(listAsks(asksDir, { owed: isLateCard })[0].doneAt ?? null).toBeNull();
   });
 });

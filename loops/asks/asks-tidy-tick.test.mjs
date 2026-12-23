@@ -11,7 +11,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createAsk, dismissAsk, doneTopicsOf, getAsk, tidyAsks } from "./asks.ts";
+import { createAsk, dismissAsk, getAsk } from "../attention/door.ts";
+import { doneTopicsOf, tidyAsks } from "./asks.ts";
 import {
   T0,
   answer,
@@ -30,6 +31,7 @@ import {
   worktree,
 } from "../dispatch/dispatch-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { isLateCard } from "../planning/door.ts";
 
 useDispatchRepo();
 
@@ -212,7 +214,11 @@ describe("reports retire with their topic", () => {
         { topic: "upstream", flags: ["done"] },
       ]);
       // upstream is never in the set, even passed in by hand: it retires by age only.
-      const { expired } = tidyAsks(dir, { now: at(T0), doneTopics: new Set([...doneTopics, "upstream"]) });
+      const { expired } = tidyAsks(dir, {
+        owed: isLateCard,
+        now: at(T0),
+        doneTopics: new Set([...doneTopics, "upstream"]),
+      });
       expect(expired.map((a) => a.id)).toEqual([done.id]);
       expect(getAsk(dir, done.id)).toMatchObject({ expired: true, doneAt: new Date(at(T0)).toISOString() });
       expect(getAsk(dir, running.id).doneAt).toBeNull();
@@ -220,7 +226,7 @@ describe("reports retire with their topic", () => {
       expect(getAsk(dir, q.id)).toMatchObject({ doneAt: null });
       expect(getAsk(dir, q.id).expired).toBeUndefined();
       // Past its age, the upstream report expires as any report does.
-      const later = tidyAsks(dir, { now: at(T0 + 4 * DAY_S), doneTopics });
+      const later = tidyAsks(dir, { owed: isLateCard, now: at(T0 + 4 * DAY_S), doneTopics });
       expect(later.expired.map((a) => a.id)).toEqual([running.id, up.id]);
     } finally {
       rmSync(dir, { recursive: true, force: true });

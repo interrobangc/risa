@@ -20,7 +20,7 @@
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
-import { dismissAsk, getAsk } from "../asks/asks.ts";
+import { dismissAsk, getAsk } from "../attention/door.ts";
 import {
   CONFIG_DIR_VAR,
   accountChoice,

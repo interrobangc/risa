@@ -7,8 +7,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DRAIN_CALL_MS, MAX_UNFILED, QUEUE, entries, find } from "./asks-queue.ts";
-import { AskError, ON_HUB, drainQueue, storeFor } from "./asks-store.ts";
-import { createAsk, getAsk } from "./asks.ts";
+import { AskError, drainQueue, storeFor, createAsk, getAsk } from "./door.ts";
+import { ON_HUB } from "./asks-store.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";

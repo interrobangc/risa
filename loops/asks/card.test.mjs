@@ -7,10 +7,11 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { answerAsk, archiveAsks, createAsk, getAsk, listAsks, settleDue } from "./asks.ts";
+import { answerAsk, createAsk, getAsk, listAsks, settleDue } from "../attention/door.ts";
+import { archiveAsks } from "./asks.ts";
 import { findCard, verifyCard } from "./card-gate.ts";
 import { cardCommand } from "./card.ts";
-import { cardSection, readCard } from "../planning/door.ts";
+import { isLateCard, cardSection, readCard } from "../planning/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -65,7 +66,7 @@ describe("findCard (card-gate.ts, which ask --card reads too)", () => {
     card("other", {}, T0 + 3 * MIN);
     const newer = card("demo", {}, T0 + 4 * MIN);
     answerAsk(dir, newer.id, "Build it as carded", { now: T0 + 5 * MIN });
-    archiveAsks(dir, { now: T0 + 3 * DAY });
+    archiveAsks(dir, { owed: isLateCard, now: T0 + 3 * DAY });
     expect(getAsk(dir, newer.id).archived).toBe(true);
     expect(findCard(dir, "demo")?.id).toBe(newer.id);
   });
@@ -195,7 +196,7 @@ describe("risa card", () => {
     writeFileSync(prdFile(), PRD);
     const c = card("demo");
     answerAsk(dir, c.id, "Build it as carded", { now: T0 + MIN });
-    archiveAsks(dir, { now: T0 + 3 * DAY });
+    archiveAsks(dir, { owed: isLateCard, now: T0 + 3 * DAY });
     expect(run(["demo"]).code).toBe(0);
     expect(readCard(readFileSync(prdFile(), "utf8"))?.id).toBe(c.id);
   });
@@ -204,7 +205,7 @@ describe("risa card", () => {
     writeFileSync(prdFile(), PRD);
     const q = question("earlier");
     answerAsk(dir, q.id, "Release it", { now: T0 + MIN });
-    archiveAsks(dir, { now: T0 + 3 * DAY });
+    archiveAsks(dir, { owed: isLateCard, now: T0 + 3 * DAY });
     const file = join(dir, "archive", `${q.id}.json`);
     const before = readFileSync(file, "utf8");
     expect(run(["demo", "--ask", q.id]).code).toBe(0);

@@ -27,7 +27,7 @@ import { join, relative, resolve } from "node:path";
 
 import { unfiledEntries } from "../../backlog/door.ts";
 
-import { answerAsk, awaitsAnswer, createAsk, getAsk } from "./asks.ts";
+import { answerAsk, awaitsAnswer, createAsk, getAsk } from "../attention/door.ts";
 import {
   askWaitCommand,
   asksDir,

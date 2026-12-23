@@ -13,15 +13,13 @@ import {
   COORDINATOR_MIN,
   RELAY_MIN,
   TENDER_MIN,
-  answerAsk,
-  createAsk,
   fallbackPushes,
-  getAsk,
   handToCoordinator,
   heldFor,
   markAskerPush,
   relayOverdue,
 } from "./asks.ts";
+import { answerAsk, createAsk, getAsk } from "../attention/door.ts";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { hubMailbox, listHere, mailboxHub, pickupHere } from "../test-support/hub-mailbox-fixture.ts";

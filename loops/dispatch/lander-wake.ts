@@ -254,8 +254,8 @@ export async function facts(wave: any, facts: any, deps: any) {
     .filter((e: any) => e.state === "open" && e.ask && !(e.ask in (facts.asks ?? {})))
     .map((e: any) => e.ask);
   if (!want.length) return {};
-  const { getAsk } = await import("../asks/asks.ts");
-  const dir = deps.env.RISA_ASKS_DIR || join(deps.mainDir, ".loops", ".asks");
+  const { asksDirOf, getAsk } = await import("../attention/door.ts");
+  const dir = asksDirOf(deps.mainDir, deps.env);
   const asks: Record<string, any> = { ...facts.asks };
   for (const id of want)
     try {

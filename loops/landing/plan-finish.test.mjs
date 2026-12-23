@@ -11,9 +11,10 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { storeFor } from "../store/private-store-write.ts";
-import { AS_CARDED, answerAsk, archiveAsks, createAsk, getAsk, isLateCard, settleDue } from "../asks/asks.ts";
-import { storeHooks } from "../asks/asks-store.ts";
-import { cardSection } from "../planning/door.ts";
+import { AS_CARDED, isLateCard, cardSection } from "../planning/door.ts";
+import { answerAsk, createAsk, getAsk, settleDue } from "../attention/door.ts";
+import { archiveAsks } from "../asks/asks.ts";
+import { storeHooks } from "../attention/asks-store.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { root, repo, config, git, commit, usePreparedLandRepo } from "../test-support/land-fixture.mjs";
 import { REFUSAL_CODE_PREFIX, finishPlan } from "./plan-finish.ts";
@@ -342,7 +343,7 @@ describe("the card gate at a plan's finish", () => {
     expect(readFileSync(fileOf(go.id), "utf8")).toBe(before);
     expect(sets).toEqual(["demo flags-=draft"]);
 
-    archiveAsks(asks, { now: T0 + 3 * DAY });
+    archiveAsks(asks, { owed: isLateCard, now: T0 + 3 * DAY });
     const archived = readFileSync(fileOf(go.id, true), "utf8");
     expect(finish(["draft"], text).ok).toBe(true);
     expect(readFileSync(fileOf(go.id, true), "utf8")).toBe(archived);

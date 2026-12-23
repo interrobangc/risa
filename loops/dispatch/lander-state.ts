@@ -368,8 +368,8 @@ async function askAnswers(wave: any, facts: any, deps: any) {
   if (!want.length) return {};
   const out: Record<string, any> = {};
   try {
-    const { getAsk } = await import("../asks/asks.ts");
-    const dir = deps.env.RISA_ASKS_DIR || join(deps.mainDir, ".loops", ".asks");
+    const { asksDirOf, getAsk } = await import("../attention/door.ts");
+    const dir = asksDirOf(deps.mainDir, deps.env);
     for (const e of want) {
       const a = getAsk(dir, e.ask);
       if (a) out[e.ask] = { open: !(a.answeredAt || a.doneAt), answer: a.answer ?? null };

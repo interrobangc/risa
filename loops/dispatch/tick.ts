@@ -7,15 +7,12 @@ import {
   RELAY_MIN,
   REPORT_DAYS,
   fallbackPushes,
-  getAsk,
   handToDispatcher,
   queuePush,
-  listAsks,
-  settleDue,
   tidyAsks,
 } from "../asks/asks.ts";
-import type { Ask } from "../asks/asks.ts";
-import { onHub as asksOnHub } from "../asks/asks-store.ts";
+import { getAsk, listAsks, settleDue, onHub as asksOnHub } from "../attention/door.ts";
+import type { Ask } from "../attention/door.ts";
 import { downSince, check as outageCheck } from "../store/hub-outage.ts";
 import {
   DISPATCH_SESSION,
@@ -148,6 +145,7 @@ import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 import { onOwnAccount, adapterFor } from "../providers/door.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
+import { isLateCard } from "../planning/door.ts";
 
 /** The project's config, or null when it doesn't load (the orchestrator's model: today's). */
 function configOrNull(env: NodeJS.ProcessEnv) {
@@ -368,7 +366,7 @@ function tickOnce(
     for (const a of settled) out(`ask ${a.id} (${a.topic}) defaulted to "${a.answer}": no answer came`);
     if (settled.length)
       try {
-        facts.asks = listAsks(p.asks);
+        facts.asks = listAsks(p.asks, { owed: isLateCard });
       } catch (e) {
         return hubLost(e);
       }
@@ -378,6 +376,7 @@ function tickOnce(
     const relayMin = knob(env.RISA_ASK_RELAY_MIN, RELAY_MIN);
     try {
       const { expired, archived } = tidyAsks(p.asks, {
+        owed: isLateCard,
         now,
         doneTopics: doneTopicsFor(p.main, facts.rows, env),
         reportDays: knob(env.RISA_ASK_REPORT_DAYS, REPORT_DAYS),
@@ -386,7 +385,7 @@ function tickOnce(
       });
       if (expired.length || archived.length) {
         out(`asks: ${expired.length} reports expired, ${archived.length} archived`);
-        facts.asks = listAsks(p.asks);
+        facts.asks = listAsks(p.asks, { owed: isLateCard });
       }
     } catch (e) {
       out(`couldn't tidy the asks (${e instanceof Error ? e.message : String(e)})`);
@@ -396,7 +395,7 @@ function tickOnce(
     // the push step sends it.
     try {
       const due = fallbackPushes(
-        listAsks(p.asks),
+        listAsks(p.asks, { owed: isLateCard }),
         {
           sessions: records.map((r) => ({
             name: r.name,
@@ -579,7 +578,7 @@ function tickOnce(
           dryRun,
         });
         homeLines.push(...r.lines);
-        if (r.applied) facts.asks = listAsks(p.asks);
+        if (r.applied) facts.asks = listAsks(p.asks, { owed: isLateCard });
       }
     } catch (e) {
       homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}`);

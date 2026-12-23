@@ -30,7 +30,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { AskError, createAsk } from "./asks.ts";
+import { AskError, createAsk, asksDirOf } from "../attention/door.ts";
 import { age } from "../shared/age.ts";
 import {
   CONFIG_NAME,
@@ -330,7 +330,7 @@ export function runReport(
     throw e;
   }
   if (args.upstream) {
-    const dir = env.RISA_ASKS_DIR || join(main, ".loops", ".asks");
+    const dir = asksDirOf(main, env);
     const ask = createAsk(dir, { kind: "report", topic: UPSTREAM_TOPIC, text, session, now });
     out.push(`filed ask report ${ask.id} under ${UPSTREAM_TOPIC}`);
   }
