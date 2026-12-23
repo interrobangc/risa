@@ -2,7 +2,7 @@
 // landing line (landing/land-line.ts), the landing journal (landing/journal-store.ts), the session
 // requests and the skeptic's records (asks/skeptics.ts).
 import { loadConfig } from "../config/config.ts";
-import { targetOf } from "../fleet/fleet-digest.ts";
+import { targetOf } from "../fleet/door.ts";
 import { MARKER_FILE, liveBackend, parseMarker } from "./live-backend.ts";
 
 /**

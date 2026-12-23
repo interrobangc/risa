@@ -111,3 +111,6 @@ export async function listFacts(db: FactsDb, args?: { kind?: string; machine?: s
   );
   return { ready: true, rows: rows.map(toFact) };
 }
+
+/** The operations the hub serves (its hub-ops.ts), by name. */
+export const factOps = { "facts.publish": publishFacts, "facts.list": listFacts };

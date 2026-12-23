@@ -56,7 +56,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { storeFor } from "../store/private-store-write.ts";
 import { inboxStore, storeNameOf } from "../config/config.ts";
-import { mirrorLines, putRecord } from "../store/hub-records.ts";
+import { listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
 
 /** The digest's format version. */
 export const DIGEST_V = 1;
@@ -529,4 +529,39 @@ export function targetOf(config: Record<string, any>, env: Record<string, string
   const s = inboxStore(config);
   if (!s) return null;
   return { store: storeFor(s.repo, { env }), project: storeNameOf(config) };
+}
+
+/**
+ * The digests by project, as the fleet view reads them: the hub's rows when the store's
+ * marker lists `digests` (a HubDown thrown, never a stand-in), else the store's last fetched
+ * copy (no fetch). A digest that doesn't read is left out. HUB, ENV and LOG go to
+ * listRecords (its defaults when absent).
+ */
+export function digestsNow({
+  store,
+  hub,
+  env,
+  log,
+}: {
+  store: {
+    names: (opts?: { fetch?: boolean }) => string[];
+    read: (file: string, opts?: { fetch?: boolean }) => string | null;
+  };
+  hub?: (op: string, args?: any) => any;
+  env?: NodeJS.ProcessEnv;
+  log?: (line: string) => void;
+}): Record<string, Digest> {
+  const listed = listRecords({ store, markerKind: "digests", kind: "digest", hub, env, log });
+  if (!("backend" in listed)) return digestsFromRows(listed.rows).digests;
+  const out: Record<string, Digest> = {};
+  for (const file of store.names({ fetch: false }).filter((n) => n.endsWith(STATUS_SUFFIX))) {
+    const text = store.read(file, { fetch: false });
+    if (text === null) continue;
+    try {
+      out[file.slice(0, -STATUS_SUFFIX.length)] = parseDigest(text, file);
+    } catch (e) {
+      if (!(e instanceof DigestError)) throw e;
+    }
+  }
+  return out;
 }

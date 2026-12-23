@@ -16,18 +16,14 @@
 // project's lane cap becomes max(its running lanes, min(its cap, budget - reserved)), where
 // reserved sums, over the account's other projects with a fresh digest (under 60 minutes),
 // the larger of each one's running lanes and its share. It only lowers: it never raises a
-// cap, stops a running lane or changes a row. budgetsNow and digestsNow read the store's
-// last fetched copy (no network); RISA_FLEET_BUDGET=off turns the budget off. Once the
-// marker lists `digests`, digestsNow reads the hub's rows (hub-records.ts listRecords)
-// and lets its HubDown through: nothing stands in for a down hub.
+// cap, stops a running lane or changes a row. budgetsNow reads the store's
+// last fetched copy (no network); RISA_FLEET_BUDGET=off turns the budget off.
 import { DEFAULT_CAPS, worktreeKind } from "../dispatch/dispatch-pick.ts";
-import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.ts";
 import { FleetError, MAX_LANES, RECORDS_V, SOURCES } from "./fleet-records.ts";
 import type { Ranks } from "../../backlog/door.ts";
 import type { By } from "./fleet-asks.ts";
-import type { Digest } from "./fleet-digest.ts";
+import type { Digest } from "./door.ts";
 import type { PickFacts } from "../dispatch/dispatch-pick.ts";
-import { listRecords } from "../store/hub-records.ts";
 
 /** The budgets file's store name. */
 export const BUDGET_FILE = "fleet-budget.json";
@@ -276,39 +272,4 @@ export function budgetsNow({
   const text = store.read(BUDGET_FILE, { fetch: false });
   if (text === null || text === undefined) return null;
   return parseBudgets(text);
-}
-
-/**
- * The digests by project, as fleet.ts fleetOf reads them: the hub's rows when the store's
- * marker lists `digests` (a HubDown thrown, never a stand-in), else the store's last fetched
- * copy (no fetch). A digest that doesn't read is left out. HUB, ENV and LOG go to
- * listRecords (its defaults when absent).
- */
-export function digestsNow({
-  store,
-  hub,
-  env,
-  log,
-}: {
-  store: {
-    names: (opts?: { fetch?: boolean }) => string[];
-    read: (file: string, opts?: { fetch?: boolean }) => string | null;
-  };
-  hub?: (op: string, args?: any) => any;
-  env?: NodeJS.ProcessEnv;
-  log?: (line: string) => void;
-}): Record<string, Digest> {
-  const listed = listRecords({ store, markerKind: "digests", kind: "digest", hub, env, log });
-  if (!("backend" in listed)) return digestsFromRows(listed.rows).digests;
-  const out: Record<string, Digest> = {};
-  for (const file of store.names({ fetch: false }).filter((n) => n.endsWith(STATUS_SUFFIX))) {
-    const text = store.read(file, { fetch: false });
-    if (text === null) continue;
-    try {
-      out[file.slice(0, -STATUS_SUFFIX.length)] = parseDigest(text, file);
-    } catch (e) {
-      if (!(e instanceof DigestError)) throw e;
-    }
-  }
-  return out;
 }
