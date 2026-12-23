@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { shipHeld } from "./tag-facts.ts";
-import { deadPid } from "./tag-fixture.ts";
+import { deadPid } from "../test-support/tag-fixture.ts";
 
 describe("shipHeld", () => {
   it("is none with no lock or a dead pid's; names the version for a live pid's or an unparsable lock", () => {
