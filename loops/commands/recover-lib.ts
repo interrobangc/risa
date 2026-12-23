@@ -83,7 +83,7 @@ async function main() {
   if (cmd === "lock") {
     const [path, pid] = args;
     if (!path || !(Number(pid) > 0)) throw new Error("lock: give the lock's path and the holder's pid");
-    const { takeLock } = await import("../dispatch.mjs");
+    const { takeLock } = await import("../dispatch/door.ts");
     const r = takeLock(path, { pid: Number(pid) });
     if (!r.ok) {
       console.log(r.pid ?? 0);

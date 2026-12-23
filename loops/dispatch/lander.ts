@@ -58,7 +58,8 @@ import {
   sideRuns,
   writeRecord,
 } from "../sessions/door.ts";
-import { lockHolder, stopText } from "./state.ts";
+import { lockHolder } from "./state.ts";
+import { stopText } from "./state-words.ts";
 import { gitCommonDir } from "../shared/checkout.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
 import { reading, readHandoff } from "../build/door.ts";

@@ -18,6 +18,7 @@ export const ALLOWED: Readonly<Record<string, string>> = Object.freeze({
   "loops/dispatch/lander-land.ts": "the pull request reviewer: its verdict's record",
   "loops/dispatch/lander-plan.ts": "the pull request reviewer: its job's kind",
   "loops/dispatch/lander-state.ts": "the pull request reviewer: its job's kind",
+  "loops/landing/phase-result.ts": "the pull request reviewer: a refusal's cause",
   "loops/landing/refusal-cause.ts": "the pull request reviewer: a refusal's cause",
   "loops/fleet/workspace-steps.ts":
     "a move's step, by its name in the journal: the folders a move takes along",

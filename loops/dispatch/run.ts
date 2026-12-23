@@ -7,7 +7,8 @@ import { answersStep } from "../attention/door.ts";
 import { RUN_GROUP_GRACE_MS, boundedRun } from "../shared/bounded-run.ts";
 import { configPath, inboxStore, loadConfig } from "../config/config.ts";
 import { isHeadless } from "../sessions/door.ts";
-import { HERE, RUN_TIMEOUT_MS } from "./base.ts";
+import { HERE } from "./base.ts";
+import { runLimit } from "./worktrees.ts";
 import type { pathsOf } from "./state.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
@@ -186,10 +187,6 @@ export const nowOf = (env = process.env) => {
   }
   return Date.now();
 };
-
-/** A tick's limit for a command: RISA_DISPATCH_RUN_SECS, else RUN_TIMEOUT_MS. */
-export const runLimit = (env = process.env) =>
-  Number(env.RISA_DISPATCH_RUN_SECS) > 0 ? Number(env.RISA_DISPATCH_RUN_SECS) * 1000 : RUN_TIMEOUT_MS;
 
 /** CMD ARGS within a limit (opts.timeout, else runLimit), as shared/bounded-run.ts runs it, onRun told of it. */
 export const run = (cmd: string, args: string[], opts: Record<string, any> = {}) => {

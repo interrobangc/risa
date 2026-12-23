@@ -1,7 +1,7 @@
 // The dispatcher's lock as read from outside, light (RISA-4173): its paths under .loops/,
 // the state file's read and atomic write, whether a pid is alive, the lock's holder, and
 // stopping that holder. It imports only Node built-ins, so a module that only reads or
-// stops the dispatcher (autostart.ts) doesn't reach the dispatcher itself through state.ts,
+// stops the dispatcher (autostart-service.ts) doesn't reach the dispatcher itself through state.ts,
 // which re-exports these with the state's type. pidAlive and pidDying live here, and
 // dispatch-tick.ts re-exports them.
 import { spawnSync } from "node:child_process";

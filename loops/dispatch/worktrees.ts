@@ -1,0 +1,50 @@
+// A project's .loops worktrees (cut from facts.ts), and the longest a command the dispatcher runs may
+// take. Light: the door loads it at once, and run.ts, which bounds every command by runLimit, doesn't.
+import { execFileSync } from "node:child_process";
+import { basename, dirname, join } from "node:path";
+import { kindOfName } from "../roles/door.ts";
+
+/**
+ * The longest any other command a tick runs may take (RISA-1094): past it the command is
+ * killed and the call reads as failed, so a hung one ends the tick rather than hold it, and a
+ * stop with it, for good. RISA_DISPATCH_RUN_SECS overrides it (the tests' short limit).
+ */
+export const RUN_TIMEOUT_MS = 120_000;
+/** A tick's limit for a command: RISA_DISPATCH_RUN_SECS, else RUN_TIMEOUT_MS. */
+export const runLimit = (env = process.env) =>
+  Number(env.RISA_DISPATCH_RUN_SECS) > 0 ? Number(env.RISA_DISPATCH_RUN_SECS) * 1000 : RUN_TIMEOUT_MS;
+
+/**
+ * The .loops worktrees in PORCELAIN (`git worktree list --porcelain` of MAIN): { name, branch, dir }
+ * for each on a branch, and { name, branch: "", dir, detached: true } for a detached plan-<topic>
+ * checkout (a store topic's planner). Any other detached worktree is left out.
+ */
+export function parseWorktrees(
+  porcelain: string,
+  main: string,
+): { name: string; branch: string; dir: string; detached?: boolean }[] {
+  const loops = join(main, ".loops");
+  const out = [];
+  let dir = "";
+  for (const l of porcelain.split("\n")) {
+    if (l.startsWith("worktree ")) dir = l.slice(9);
+    else if (dirname(dir) !== loops) continue;
+    else if (l.startsWith("branch "))
+      out.push({ name: basename(dir), branch: l.slice(7).replace(/^refs\/heads\//, ""), dir });
+    else if (l === "detached" && kindOfName(basename(dir)) === "plan")
+      out.push({ name: basename(dir), branch: "", dir, detached: true });
+  }
+  return out;
+}
+
+/** The .loops worktrees: parseWorktrees of MAIN's. */
+export function worktreesOf(main: string) {
+  return parseWorktrees(
+    execFileSync("git", ["-C", main, "worktree", "list", "--porcelain"], {
+      encoding: "utf8",
+      timeout: runLimit(),
+      killSignal: "SIGKILL",
+    }),
+    main,
+  );
+}

@@ -2,10 +2,8 @@
 // The tick that acts on it is dispatch-stuck-tick.test.mjs's.
 import { describe, expect, it } from "vitest";
 import {
-  STUCK_IDLE_OPTIONS,
   STUCK_OPTIONS,
   STUCK_PLAN_OPTIONS,
-  STUCK_SESSION,
   busyUnder,
   liveBackground,
   onlyWaits,
@@ -14,6 +12,7 @@ import {
   stuckDecision,
   stuckSettings,
 } from "./dispatch-stuck.ts";
+import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./names.ts";
 
 describe("the stuck decision", () => {
   const NOW = Date.parse("2027-01-15T12:00:00Z");

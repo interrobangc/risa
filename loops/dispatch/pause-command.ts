@@ -14,12 +14,13 @@ import { CONFIG_NAME, backlogIds, configIn, loadConfig } from "../config/config.
 import { join } from "node:path";
 import { checkoutHere } from "../messaging/door.ts";
 import { COORDINATOR } from "../sessions/door.ts";
-import { lastResume } from "../sessions/coordinator.ts";
+import { lastResume } from "./resume-line.ts";
 import { listHubRecords } from "../store/hub-kinds.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { untilId } from "./dispatch-hold.ts";
-import { BY_HAND, byWhom, followers, liftPause, pauseText, projectOf, setPause } from "./dispatch-pause.ts";
+import { followers, liftPause, projectOf, setPause } from "./dispatch-pause.ts";
+import { BY_HAND, byWhom, pauseText } from "./state-words.ts";
 import type { HubOpts } from "./dispatch-pause.ts";
 import { firstLine, lockHolder, logEntry, pathsOf, readState, updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";

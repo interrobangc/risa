@@ -1,0 +1,600 @@
+#!/usr/bin/env node
+// The program of the steps past a merge (land-after.ts has their order): what each does, from
+// the landing's journal. land.sh starts it by run_phase, after a merge or on a resume.
+//
+//   node landing/land-after-acts.ts --out <file> --from <step> --branch <b> --main <checkout>
+//       --loops <its .loops> --trunk <t> --worktree <name> --skeptic-dir <d> --land-pid <pid>
+//       [--resume] [--queued] [--local-only <why>] [--backlog-config <risa.json>|none]
+//
+// The project's config is the environment's; the backlog's programs run on --backlog-config,
+// which land.sh chooses (backlog-config.sh; none: it could not be read, so they fail). The backlog, the reports' store, the notice, the
+// messages, CI's filing and the services are programs it starts, with the words land.sh had.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { parseArgs } from "node:util";
+import { noticesDirOf } from "../attention/door.ts";
+import { loadConfig } from "../config/config.ts";
+import { planFile, slicesLeft } from "../planning/door.ts";
+import { markLanded } from "../review/door.ts";
+import { isAncestor, isMain } from "../shared/is-main.mjs";
+import { withLock } from "../shared/lock.ts";
+import {
+  type Acts,
+  type Landed,
+  installRefusal,
+  installsNothing,
+  landAfter,
+  needsInstall,
+  restartSkip,
+} from "./land-after.ts";
+import { main as journalCommand } from "./land-journal.ts";
+import { LANDED_AS } from "./land-report.ts";
+import { type Item, itemsLeft } from "./landed-items.ts";
+import { doneFlags } from "./landed.ts";
+import { hookLines, nextSteps } from "./landing-hook.ts";
+import { type PhaseResult, writePhase } from "./phase-result.ts";
+import { quarantineLines } from "./quarantine-drop.ts";
+import { queueLive } from "./land-line.ts";
+
+const HERE = import.meta.dirname;
+const LOOPS = join(HERE, "..");
+
+/** A journal call that failed: the landing stops there, saying what it couldn't write. */
+class JournalFailed extends Error {}
+
+type Options = {
+  from: string;
+  branch: string;
+  main: string;
+  loops: string;
+  trunk: string;
+  worktree: string;
+  skepticDir: string;
+  landPid: number;
+  resume: boolean;
+  localOnly: string;
+  backlogConfig: string;
+};
+
+const trimmed = (s: string | null) => (s ?? "").replace(/\n+$/, "");
+const lastLine = (s: string) => s.split("\n").at(-1) ?? "";
+
+/** ACT, or what stopped it, said: the landing is in and goes on. Only the journal's failure ends it. */
+function attempt(act: () => void): void {
+  try {
+    act();
+  } catch (e) {
+    if (e instanceof JournalFailed) throw e;
+    console.error(`warning: ${(e as Error).message} (ignored)`);
+  }
+}
+const remove = (file: string) => void (file && attempt(() => rmSync(file, { force: true })));
+
+export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult> {
+  const { config } = loadConfig();
+  // dev-sync moves the checkout this program runs from: what it asks after it is loaded before it.
+  attempt(() => void itemsLeft([]));
+  const env = process.env;
+  const say = (line: string) => console.log(line);
+  const warn = (line: string) => console.error(`warning: ${line}`);
+  const git = (...args: string[]) => {
+    const r = spawnSync("git", ["-C", o.main, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return r.status === 0 ? trimmed(r.stdout) : null;
+  };
+
+  // The journal, by its own command, in this process.
+  const journal = (verb: string, ...words: string[]) => {
+    let out = "";
+    let err = "";
+    const code = journalCommand([verb, "--branch", o.branch, "--root", o.loops, ...words], {
+      out: (s) => void (out += s),
+      err: (s) => void (err += `${s}\n`),
+    });
+    return { code, out, err: lastLine(trimmed(err)) };
+  };
+  const prd = config.tool.prd;
+  const resumeCommand = `${prd} land --resume ${o.branch}`;
+  let at = "";
+  const must = (what: string, r: { code: number; err: string }) => {
+    if (r.code !== 0)
+      throw new JournalFailed(
+        `land: the landing journal of ${o.branch} couldn't ${what} (${r.err || "no error given"}): the landing stopped there; once the journal answers, \`${resumeCommand}\` finishes or undoes what it recorded`,
+      );
+  };
+  // The tests' cut-off: the script that started this one dies as a crash would leave it, and this too.
+  const cutOff = (step: string) => {
+    if (env.RISA_LAND_KILL_AT !== step || !o.branch.includes("throwaway")) return;
+    process.kill(o.landPid, "SIGKILL");
+    process.kill(process.pid, "SIGKILL");
+  };
+  const note = (field: string, value = "1") =>
+    must(`note ${field} at its ${at} step`, journal("note", `${field}=${value}`));
+
+  const read = journal("fields");
+  must("be read", read);
+  const cells = read.out.split("\0");
+  const f: Record<string, string> = {};
+  for (let i = 0; i + 1 < cells.length; i += 2) f[cells[i] ?? ""] = cells[i + 1] ?? "";
+  const prefixes = config.branches.prefixes;
+  const topic = o.branch.slice(o.branch.indexOf("/") + 1);
+  const slug = topic.replaceAll("/", "-");
+  const changed = f.changed ? f.changed.split("\n") : [];
+  const tip = f.tip || o.branch;
+  const landed: Landed = {
+    path: f.path === "local" ? "local" : "pr",
+    branch: o.branch,
+    kind: o.branch.startsWith(prefixes.prd)
+      ? "prd"
+      : o.branch.startsWith(prefixes.hotfix)
+        ? "hotfix"
+        : "plan",
+    number: f.number ?? "",
+    code: Boolean(f.wantToTest),
+    report: Boolean(f.toTest || f.toTestStem),
+    flakes: f.gateFlakes === "1",
+    resume: o.resume,
+    noticed: Boolean(f.noticed),
+    splitsFiled: Boolean(f.splitsFiled),
+    quarantined: Boolean(f.quarantined),
+  };
+  const local = landed.path === "local";
+
+  // The backlog's programs, on the config land.sh chose for them.
+  const backlogEnv = o.backlogConfig
+    ? { ...env, RISA_CONFIG: o.backlogConfig, RISA_CONFIG_FOUND: undefined }
+    : env;
+  const backlog = (words: string[]) => {
+    if (o.backlogConfig === "none") return { ok: false, out: "", err: "" };
+    const r = spawnSync("node", [join(LOOPS, "commands/backlog-front.ts"), ...words], {
+      cwd: o.main,
+      env: backlogEnv,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    return {
+      ok: r.status === 0,
+      out: trimmed(r.stdout),
+      err: trimmed(r.stderr),
+    };
+  };
+  const json = <T>(words: string[]): T | null => {
+    const r = backlog(words);
+    if (!r.ok) return null;
+    try {
+      return JSON.parse(r.out) as T;
+    } catch {
+      // fallback: its caller says what it couldn't read
+      return null;
+    }
+  };
+
+  /** The landed commit: origin's trunk on the PR path, else the trunk. */
+  const landedCommit = (...short: string[]) =>
+    (local ? null : git("rev-parse", ...short, `origin/${o.trunk}`)) ??
+    git("rev-parse", ...short, o.trunk) ??
+    "";
+  /** The main checkout past the landing, one read for the install and the restart (RISA-3465). */
+  let seen: { landed: string; head: string; ref: string } | null = null;
+  const checkout = () => {
+    if (seen) return seen;
+    const read = (ref: string) => git("rev-parse", ref, "HEAD", "--symbolic-full-name", "HEAD");
+    const [commit = "", head = "", ref = ""] = (
+      (local ? null : read(`origin/${o.trunk}`)) ??
+      read(o.trunk) ??
+      ""
+    ).split("\n");
+    seen = { landed: commit || landedCommit(), head, ref };
+    return seen;
+  };
+  const kindName = landed.kind === "plan" ? "plan" : landed.kind;
+  const session = `${kindName}-${landed.kind === "prd" ? topic : slug}`;
+  const notices = { ...env, RISA_NOTICES_DIR: noticesDirOf(o.main, env) };
+  const postNotice = (text: string) =>
+    spawnSync(
+      "node",
+      [
+        join(LOOPS, "attention/notice.ts"),
+        "notice",
+        "--session",
+        session,
+        "--topic",
+        topic,
+        "--for",
+        "360",
+        text,
+      ],
+      { env: notices, stdio: "ignore" },
+    ).status === 0;
+
+  // The report: its body was written before the merge; here it gets the commit and its place.
+  let reportName = f.toTestName ?? "";
+  let reportFile = f.toTest ?? "";
+  const store = (...words: string[]) =>
+    spawnSync("node", [join(HERE, "landings.ts"), ...words], { cwd: o.main, encoding: "utf8" });
+  const freeFile = (stem: string) => {
+    for (let n = 1; ; n++) {
+      const file = join(o.main, "to-test", `${stem}${n === 1 ? "" : `-${n}`}.md`);
+      if (!existsSync(file)) return file;
+    }
+  };
+  const report = () => {
+    if (!landed.code || !landed.report) return;
+    const shown = (name: string) =>
+      `landing report: ${name} (inbox store) · open: ${prd} landings show ${name}`;
+    if (reportName) return say(`${shown(reportName)} (already written)`);
+    if (reportFile && existsSync(reportFile)) return say(`to-test file: ${reportFile} (already written)`);
+    const body = f.toTestBody ?? "";
+    if (!existsSync(body)) {
+      reportFile = "";
+      return say(`couldn't write the to-test file: its body (${body}) is gone`);
+    }
+    if (!local) git("fetch", "-q", "origin", o.trunk);
+    const text = readFileSync(body, "utf8").replace(LANDED_AS, landedCommit("--short"));
+    if (!reportFile) {
+      const from = `${body.replace(/\.md$/, "")}.landed.md`;
+      writeFileSync(from, text);
+      const wrote = store("write", "--name", f.toTestStem ?? "", "--from", from);
+      remove(from);
+      if (wrote.status === 0) {
+        reportName = trimmed(wrote.stdout);
+        note("toTestName", reportName);
+        cutOff("to-test-written");
+        return say(shown(reportName));
+      }
+      const lines = (wrote.stderr ?? "").split("\n").filter(Boolean);
+      const why = (lines.find((l: string) => l.startsWith("landings: ")) ?? lines[0] ?? "").replace(
+        /^landings: /,
+        "",
+      );
+      say(`couldn't write the landing report to the store: ${why || "landings write failed"}`);
+      reportFile = freeFile(f.toTestStem ?? "");
+      note("toTest", reportFile);
+    }
+    try {
+      mkdirSync(dirname(reportFile), { recursive: true });
+      writeFileSync(reportFile, text);
+      say(`to-test file: ${reportFile}`);
+    } catch (e) {
+      console.error((e as Error).message);
+      say(`couldn't write ${reportFile}`);
+      reportFile = "";
+    }
+  };
+  const addToReport = (text: string) => {
+    if (reportName) {
+      const r = store("append", reportName, "--text", text);
+      if (r.stderr) process.stderr.write(r.stderr);
+      if (r.status !== 0) console.error(`couldn't add a line to the landing report ${reportName}`);
+    } else if (reportFile) attempt(() => writeFileSync(reportFile, `${text}\n`, { flag: "a" }));
+  };
+
+  const flakeWords = [
+    ...["file", o.branch, "--base", f.gateBase ?? "", "--run", f.gateRun ?? ""],
+    ...(local && o.localOnly ? ["--no-push"] : []),
+  ];
+  const flakeRetry = () => (landed.flakes ? `${prd} ci ${flakeWords.join(" ")}` : "");
+
+  const splits = () => {
+    const full = git("rev-parse", tip) ?? "";
+    const chain =
+      full && git("rev-list", "--ancestry-path", "--merges", "--parents", `${full}..refs/heads/${o.trunk}`);
+    const merge = (chain || "")
+      .split("\n")
+      .map((l) => l.split(" "))
+      .findLast((p) => p[2] === full)?.[0];
+    let why = `couldn't find the merge of ${full.slice(0, 7)} in ${o.trunk}`;
+    if (merge) {
+      const words = ["--repo", o.main, "--base", `${merge}^1`, "--head", merge, "--topic", topic];
+      const r = spawnSync(
+        "node",
+        [
+          join(LOOPS, "checks/line-limit.ts"),
+          "file-splits",
+          ...words,
+          "--backlog",
+          join(LOOPS, "commands/backlog-front.ts"),
+        ],
+        { cwd: o.main, env: backlogEnv, stdio: "inherit" },
+      );
+      if (r.status === 0) return;
+      why = `checks/line-limit.ts file-splits exited ${r.status ?? r.signal} (above)`;
+    }
+    console.error(`landed, but the split items for files pushed past the line limit weren't filed: ${why}`);
+    const range = `--base ${merge ?? "<merge>"}^1 --head ${merge ?? "<merge>"}`;
+    addToReport(
+      `- The split items for files pushed past the line limit weren't filed: ${why}. File them by hand: \`node loops/checks/line-limit.ts follow-ups ${range}\` lists the files.`,
+    );
+  };
+
+  const checkpoints = () => {
+    const due = spawnSync("node", [join(LOOPS, "scheduling/checkpoint-due.ts"), "--followed", topic], {
+      cwd: o.main,
+      env: backlogEnv,
+      encoding: "utf8",
+    });
+    const lines = due.status === 0 ? trimmed(due.stdout) : "";
+    if (!lines) return;
+    say(lines);
+    const sent = spawnSync(
+      "node",
+      [join(LOOPS, "commands/message-front.ts"), "message", config.name, lines, "--main", o.main],
+      { stdio: "ignore" },
+    );
+    if (sent.status !== 0) warn("couldn't message the backlog session the checkpoints due above");
+  };
+  /** The topic is done when its plan has no slice left and every item of it is landed. */
+  const topicDone = () => {
+    const shown =
+      config.inbox?.planning === true ? backlog(["plans", "show", topic, "plan", "--ref", tip]) : null;
+    const plan = shown
+      ? shown.ok
+        ? shown.out
+        : null
+      : git("show", `${tip}:${planFile(config, topic, "plan")}`);
+    const left = plan === null ? null : slicesLeft(plan);
+    if (!left || left.length) return;
+    const rows = json<Parameters<typeof doneFlags>[0]>(["prd", "list", "--json"]);
+    const done = rows && doneFlags(rows, topic);
+    if (!done || "skip" in done) return;
+    const items = json<Item[]>(["list", "--all", "--prd", topic, "--json"]);
+    const open = items && itemsLeft(items);
+    if (!open || open.length)
+      return say(
+        `Not marking ${topic} done: no slice is left, but ${open?.join(", ") || "its items (unreadable)"} aren't landed`,
+      );
+    const flags = done.flags.join(",");
+    const set = backlog(["prd", "set", topic, `flags=${flags}`]);
+    if (set.err) console.error(set.err);
+    if (!set.ok)
+      return warn(`couldn't mark ${topic} done (${config.tool.backlog} prd set ${topic} flags=${flags})`);
+    say(`Marked ${topic} done in the PRD registry (its last landing: no slice left, every item landed)`);
+    checkpoints();
+  };
+
+  /** The main checkout's install, in the one safe case; else why not. */
+  const installed = (commit: string): string => {
+    const command = config.commands?.install ?? "";
+    const wanted = "dependencies changed, but the main checkout's install didn't run";
+    if (command && installsNothing(command)) {
+      const why = `commands.install is \`${command.trim()}\`, which installs nothing`;
+      say(`${wanted}: ${why}. Install the new dependencies in ${o.main} by hand`);
+      return why;
+    }
+    const state = {
+      branch: git("branch", "--show-current") ?? "",
+      holds: () => isAncestor(o.main, commit, "HEAD"),
+      status: () => git("status", "--porcelain", "--", "pnpm-lock.yaml", ":(glob)**/package.json"),
+    };
+    let why = installRefusal(state, commit, o.trunk);
+    let kept = "";
+    if (!why) {
+      // One log at a fixed path, removed on success: at most one failed install's is ever kept (RISA-1310).
+      const log = git("rev-parse", "--path-format=absolute", "--git-path", "risa-land-install.log") ?? "";
+      const r = spawnSync(
+        "bash",
+        // As land.sh's own shell: a pipeline fails with any of its commands.
+        ["-c", `set -uo pipefail\n{ ${command || "exit 127"}\n} > "$1" 2>&1`, "install", log],
+        { cwd: o.main },
+      );
+      if (r.status === 0) {
+        say(`dependencies changed: installed them in the main checkout (${command})`);
+        remove(log);
+        return "";
+      }
+      for (const line of trimmed(readFileSync(log, "utf8")).split("\n").slice(-20)) say(`  ${line}`);
+      why = "the install failed";
+      kept = ` (its log: ${log})`;
+    }
+    say(`${wanted}: ${why}${kept}. Run \`${command}\` in ${o.main} by hand`);
+    return why;
+  };
+
+  const quarantine = await quarantineLines({
+    main: o.main,
+    topic,
+    trunk: o.trunk,
+    closing: f.closing ?? "",
+    list: config.paths?.quarantine ?? "",
+  });
+
+  const acts: Acts = {
+    say,
+    resumeCommand,
+    record(step) {
+      cutOff(step);
+      at = step;
+      must(`record its ${step} step`, journal("step", step));
+    },
+    pass(step) {
+      cutOff(step);
+      at = step;
+    },
+    note: (field) => note(field),
+    mark() {
+      // A hotfix's code rounds are kept under its worktree's name (RISA-2329).
+      for (const t of new Set([topic, landed.kind === "hotfix" ? `hotfix-${slug}` : topic]))
+        try {
+          markLanded(o.skepticDir, t);
+        } catch {
+          // fallback: the landing is in; the next one's declines start too early
+          warn("couldn't mark the landing in the skeptic store (ignored)");
+        }
+    },
+    report,
+    notice() {
+      const sha = landedCommit("--short");
+      const text = `landed ${o.branch} in ${o.trunk} as ${sha}: sync at your next wave boundary (${prd} sync), not mid-wave`;
+      if (postNotice(text)) say(`notice posted: ${topic} landed as ${sha} (six hours)`);
+      else warn("couldn't post the landing notice (ignored)");
+    },
+    quarantineQueues() {
+      try {
+        return quarantine.owed() && queueLive();
+      } catch {
+        // fallback: a queue that can't be read isn't live
+        return false;
+      }
+    },
+    devSync: () =>
+      spawnSync(
+        "bash",
+        [
+          "-c",
+          'set -euo pipefail; source "$1"; dev_sync "$2"',
+          "dev-sync",
+          join(LOOPS, "shared/lib.sh"),
+          o.branch,
+        ],
+        {
+          stdio: ["ignore", "inherit", "inherit"],
+        },
+      ).status === 0,
+    dropQuarantine() {
+      const git = spawnSync(
+        "git",
+        ["-C", o.main, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        {
+          encoding: "utf8",
+        },
+      );
+      const lock = join(trimmed(git.stdout), `${config.name}-backlog.lock`);
+      try {
+        withLock(lock, () => quarantine.drop("commit"), { what: "the backlog" });
+      } catch (e) {
+        console.error((e as Error).message);
+        warn(`the quarantine's lines for ${f.closing} stay (ignored)`);
+      }
+    },
+    fileFlakes() {
+      const r = spawnSync("node", [join(HERE, "../../ci/ci.mjs"), ...flakeWords], {
+        cwd: o.main,
+        stdio: "inherit",
+      });
+      if (r.status === 0) return true;
+      console.error(`landed, but the flakes weren't all filed. Retry: ${flakeRetry()}`);
+      addToReport(`- The flakes weren't all filed. Retry: \`${flakeRetry()}\``);
+      return false;
+    },
+    flakeRetry,
+    fileSplits: splits,
+    hotfixItems() {
+      const r = backlog(["hotfix-landed", o.branch, tip]);
+      const last = lastLine(r.ok ? r.out : r.err || r.out);
+      if (r.ok && r.err) console.error(r.err);
+      if (!r.ok)
+        warn(
+          `couldn't mark the items ${o.branch} names landed (${last}): \`${config.tool.backlog} hotfix-landed ${o.branch} ${tip}\``,
+        );
+      else if (last && last !== "landed: none") say(`Hotfix items ${last}`);
+    },
+    topicDone,
+    install() {
+      if (!needsInstall(changed)) return;
+      const why = installed(checkout().landed);
+      if (!why) return;
+      const text = `dependencies changed in ${topic}'s landing; the main checkout needs its install by hand: ${why}`;
+      if (postNotice(text)) say("notice posted for the dev keeper: the main checkout's install");
+      else warn("couldn't post the install notice (ignored)");
+    },
+    services() {
+      const { landed: commit, head, ref } = checkout();
+      if (!commit) return warn("no landed commit to restart services on (ignored)");
+      const holds = () => isAncestor(o.main, commit, "HEAD");
+      const skip = restartSkip({ landed: commit, head, ref, holds }, o.trunk);
+      // Commands for the waiter, which runs them long after this landing: one prints the release to
+      // restart from, one posts the notice piped to it.
+      const quoted = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`);
+      const rootFrom = `node ${quoted(join(LOOPS, "fleet/service-root.ts"))} ${quoted(o.main)}`;
+      const notify = `env -u RISA_SESSION node ${quoted(join(LOOPS, "attention/notice.ts"))} notice "$(cat)" --for 360`;
+      const words = ["--main", o.main, "--sha", commit, "--root-from", rootFrom, "--notify", notify];
+      const r = spawnSync(
+        "node",
+        [join(LOOPS, "jobs/service-landed.ts"), "request", ...words, ...(skip ? ["--skip", skip] : [])],
+        {
+          env: notices,
+          stdio: ["ignore", "inherit", 1],
+        },
+      );
+      if (r.status !== 0) warn("couldn't ask for the services' restart (ignored)");
+    },
+    dropJournal() {
+      remove(f.toTestBody ?? "");
+      const r = journal("drop");
+      if (r.code !== 0)
+        console.error(
+          `land: the landing journal of ${o.branch} couldn't be dropped (${r.err || "no error given"})`,
+        );
+      return r.code === 0;
+    },
+    nextSteps() {
+      const hook = () => hookLines(config.hooks?.landing, ["notes"], `${f.changed ?? ""}\n`);
+      const l = {
+        path: landed.path,
+        prd: landed.kind === "prd",
+        worktree: o.worktree,
+        localOnly: o.localOnly,
+      };
+      for (const line of nextSteps(l, { main: o.main, trunk: o.trunk, prdCommand: prd }, hook))
+        say(`  ${line}`);
+    },
+  };
+  // The step it stopped at, for land.sh's land-end event.
+  const stopped = (r: PhaseResult): PhaseResult => ({ ...r, values: { ...r.values, step: at } });
+  try {
+    const warns = [
+      "report",
+      "notice",
+      "fileSplits",
+      "hotfixItems",
+      "topicDone",
+      "install",
+      "services",
+      "nextSteps",
+    ] as const;
+    const only = Object.fromEntries(warns.map((name) => [name, () => attempt(acts[name])]));
+    return stopped(landAfter(landed, o.from, { ...acts, ...only }, queued));
+  } catch (e) {
+    if (!(e instanceof JournalFailed)) throw e;
+    return stopped({ outcome: "refuse", cause: "fence", why: e.message, exit: 1 });
+  }
+}
+
+if (isMain(import.meta.url)) {
+  const text = { type: "string", default: "" } as const;
+  const flag = { type: "boolean", default: false } as const;
+  const { values: v } = parseArgs({
+    options: {
+      ...{ out: text, from: text, branch: text, main: text, loops: text, trunk: text, worktree: text },
+      ...{ "skeptic-dir": text, "land-pid": text, "local-only": text, "backlog-config": text },
+      ...{ resume: flag, queued: flag },
+    },
+  });
+  try {
+    writePhase(
+      v.out,
+      await runAfter(
+        {
+          from: v.from,
+          branch: v.branch,
+          main: v.main,
+          loops: v.loops,
+          trunk: v.trunk,
+          worktree: v.worktree,
+          skepticDir: v["skeptic-dir"],
+          landPid: Number(v["land-pid"]),
+          resume: v.resume,
+          localOnly: v["local-only"],
+          backlogConfig: v["backlog-config"],
+        },
+        v.queued,
+      ),
+    );
+  } catch (e) {
+    if (!(e instanceof JournalFailed)) throw e;
+    writePhase(v.out, { outcome: "refuse", cause: "fence", why: e.message, exit: 1 });
+  }
+}
