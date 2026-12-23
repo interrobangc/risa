@@ -5,7 +5,7 @@
 //   node open-front.ts --main <name> <main checkout>   a backlog, recovery, inbox, tender or coordinator record
 //
 // Exits 2 on a bad call, 1 when nothing can be opened, its reason on stderr.
-import "../config/config-or-exit.ts";
+import "./open-config.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { readBacklog } from "../../backlog/door.ts";
 import { orchestratorModel } from "../dispatch/lander-model.ts";

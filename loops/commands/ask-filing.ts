@@ -205,7 +205,7 @@ export async function fileAsk(
     { open: kind === "question" && !opts.decided, session },
     {
       headless: () => askerHeadless(dir, session),
-      tender: () => whoIsLive(beside().seats).tender,
+      tender: () => whoIsLive(beside().seats.filter((s) => s.name === "tender")).tender,
       attending: () => goBetweenAttending(dir, beside()),
     },
   );
