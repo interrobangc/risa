@@ -92,6 +92,18 @@ describe("scheduling's page", () => {
       );
   });
 
+  it("counts a slice's slot by its own four files, no other of scheduling's", () => {
+    const loaded = Array.from(loadedModules(resolve(HERE, "../dispatch/slice-budget.ts")), (f) =>
+      f.slice(ROOT.length + 1),
+    );
+    expect(loaded.filter((f) => contextOf(map, f) === "scheduling").sort()).toEqual([
+      "loops/dispatch/slice-budget.ts",
+      "loops/dispatch/slice-claims.ts",
+      "loops/scheduling/slot-facts.ts",
+      "loops/scheduling/slot-reading.ts",
+    ]);
+  });
+
   it("answers each name it loads on a call", () => {
     expect(door.clearLaneAccounts(null, "harbor", "2026-03-04T12:00:00.000Z")).toEqual([]);
     expect(door.ranksNow({ store: { read: () => null }, env: {} })).toBeNull();
@@ -101,6 +113,9 @@ describe("scheduling's page", () => {
     expect(door.modelBudgets(door.parseBudgets(null))).toEqual([]);
     expect(door.formatQueue([], { now: 0 })).toBe("no offers in the queue");
     expect(door.awayFacts(facts, { lanes: [] }).rows).toEqual([]);
+    expect(door.isIdle({ session: "slice-a-1", stoppedAt: "2026-03-04T12:00:00.000Z" })).toBe(true);
+    expect(door.isMergedSlice("/none", "no-number")).toEqual({ merged: false, error: null });
+    expect(door.sliceQueue({ RISA_SLICE_QUEUE: "/slots" }, "/none")).toBe("/slots");
     const claims = door.claimsNow({ store: { read: () => null } });
     expect(claims).toEqual({ v: 1, claims: [] });
     expect(door.applyClaims(facts, claims, { project: "shelf", machine: "harbor" }).facts).toBe(facts);

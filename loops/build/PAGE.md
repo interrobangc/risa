@@ -45,7 +45,7 @@ Each stays where it is, takes the door, and waits:
 
 - The workshop (new, rm, tidy, gc, recover, the stacks): a topic of its own.
 - The lander (`loops/dispatch/lander*.ts`): after dispatch's page.
-- The slot budget and claims, and `slot-wait.ts`'s two reaches into them: scheduling's round.
+- `slot-wait.ts` starts the slot command at its path in `loops/dispatch/`: scheduling's last part moves it.
 - `idle-command.ts`'s list of other areas' wait commands.
 - A plan's fields (`loops/planning/slice-fields.ts`): planning's.
 

@@ -17,6 +17,7 @@
     "providers",
     "review",
     "roles",
+    "scheduling",
     "sessions",
     "testing",
     "usage"
@@ -48,7 +49,6 @@
   ],
   "leaving": {
     "loops/dispatch/drain-core.ts": "Part 6",
-    "loops/dispatch/slice-claims.ts": "scheduling's round",
     "loops/scheduling/account-choice.ts": "Part 6"
   },
   "entering": {
