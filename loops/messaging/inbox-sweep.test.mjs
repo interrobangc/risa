@@ -253,7 +253,7 @@ describe("the inbox sweep in a moved checkout", () => {
     /** One sweep over that session by POST, on the hub calls OPS or HUB. */
     const swept = (post, more = {}) =>
       sweep(main, [target(main, SESSION, post)], { hub: ops, stateDir, ...more });
-    return { swept, box, list, dir };
+    return { main, swept, box, list, dir };
   }
 
   it("posts a hub mailbox's mail once, and with a fresh note naming nothing unshown lists none", async () => {
@@ -289,7 +289,7 @@ describe("the inbox sweep in a moved checkout", () => {
   });
 
   it("releases its claim on the hub when the post fails", async () => {
-    const { swept, list } = await moved("the bread is cooling");
+    const { main, swept, list } = await moved("the bread is cooling");
     const lines = [];
     const { calls, post } = spy({ ok: false, reason: "ECONNREFUSED" });
     await swept(post, { out: (l) => lines.push(l) });
@@ -298,6 +298,7 @@ describe("the inbox sweep in a moved checkout", () => {
     const m = await list();
     expect(m.deliveredAt).toBeFalsy();
     expect(isShownTo(m, who(SESSION))).toBe(false);
+    expect(readdirSync(claimsDirOf(main))).toEqual([]);
   });
 
   it("releaseDelivered undoes a hub claim no session was shown, and leaves one shown since", async () => {
