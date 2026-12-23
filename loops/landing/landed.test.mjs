@@ -12,11 +12,11 @@ import {
   inProgressOf,
   itemsLeft,
   landedTopics,
-  lastLanding,
-  tailOf,
   triagedOf,
   workItemsLeft,
-} from "./landed.ts";
+} from "./landed-items.ts";
+import { tailOf } from "./landed-slices.ts";
+import { lastLanding } from "./trunk-facts.ts";
 
 let root, repo;
 const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();

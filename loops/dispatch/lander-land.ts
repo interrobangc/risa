@@ -24,7 +24,7 @@ import { branchKinds, configPath, loadConfig } from "../config/config.ts";
 import { LINES_KEPT, writeStatusRows } from "./lander-plan.ts";
 import { writeWave } from "./lander-store.ts";
 import { fileMeasure, measureDue } from "./lander-measure.ts";
-import { appendEvent, lastLanding, readRunLog, runLogPath } from "../landing/door.ts";
+import { appendEvent, lastAttempt, lastLanding, readRunLog, runLogPath } from "../landing/door.ts";
 import { frontDoor } from "../commands/launch.ts";
 import "../config/config-or-exit.ts";
 import { planAnswer, planFile, writeWaveLine } from "../planning/door.ts";
@@ -75,19 +75,6 @@ function events(deps: any) {
 
 /** When the step line naming job ID was written (its start), or null. */
 const startOf = (wave: any, id: string) => wave.lines.find((l: any) => l.job === id)?.at ?? null;
-
-/**
- * The newest `land-end` event of BRANCH at or after SINCE (an ISO time; null: any), or null.
- */
-export function landEndOf(list: any[], branch: string, since: string | null) {
-  for (let i = list.length - 1; i >= 0; i--) {
-    const e = list[i];
-    if (e?.kind !== "land-end" || e.branch !== branch) continue;
-    if (since && String(e.time ?? "") < since) return null;
-    return e;
-  }
-  return null;
-}
 
 /**
  * The facts this seam adds: a landing job ended non-zero gets its `cause` and `why` from the
@@ -157,7 +144,7 @@ function jobFacts(wave: any, f: any, deps: any) {
   const list = events(deps);
   const jobs = { ...f.jobs };
   if (wantLand && land) {
-    const e = landEndOf(list, prdOf(deps, wave.topic), startOf(wave, land));
+    const e = lastAttempt(list, prdOf(deps, wave.topic), startOf(wave, land));
     jobs[land] = {
       ...jobs[land],
       cause: e?.cause ?? null,
