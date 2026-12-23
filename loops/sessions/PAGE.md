@@ -73,7 +73,6 @@ Not here yet:
 Each stays in this folder, belongs to another area by `docs/context-map.json`, takes the door, and waits:
 
 - `slice-context.ts`: build's hook, thin, at the path `RISA_CONTEXT_HOOK` names it by.
-- `tend*.ts` and `coordinator.ts`: dispatch's round.
 
 Ours, but not judged here: `research.ts`, which has no home named; the dispatcher's own fields in the record (`lander`, `landerBack`, `account`, `accountAt`), set through the door by name.
 

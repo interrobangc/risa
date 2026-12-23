@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { STUCK_SESSION } from "../dispatch/names.ts";
 import { HubDown } from "../store/hub-db.ts";
-import { formatPlan, mailTeller, markState, NUDGE_MIN, tendPlan } from "./tend.ts";
+import { mailTeller } from "./tend-facts.ts";
+import { formatPlan, markState, NUDGE_MIN, tendPlan } from "./tend-plan.ts";
 
 const NOW = Date.parse("2026-11-29T03:00:00Z");
 const MIN = 60_000;

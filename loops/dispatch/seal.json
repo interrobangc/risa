@@ -7,7 +7,9 @@
     "loops/dispatch/lander.ts",
     "loops/dispatch/queue.ts",
     "loops/dispatch/start-digest.ts",
-    "loops/dispatch/watchdog.ts"
+    "loops/dispatch/watchdog.ts",
+    "loops/sessions/coordinator.ts",
+    "loops/sessions/tend.ts"
   ],
   "imports": [
     "backlog",
@@ -35,14 +37,14 @@
   ],
   "exports": [
     "DISPATCH_SESSION",
-    "HUB_RESUMED",
     "STALE_S",
     "STUCK_IDLE_OPTIONS",
     "STUCK_SESSION",
     "codeHash",
     "codeTarget",
+    "dispatcherHere",
     "isStuck",
-    "lastResume",
+    "lastResumeHere",
     "linkedRoot",
     "liveJobs",
     "lockHolder",
@@ -80,7 +82,6 @@
     "loops/commands/message-send.ts": "Part 9",
     "loops/commands/report-facts.ts": "Part 9",
     "loops/commands/route.ts": "Part 9",
-    "loops/commands/status-extra.ts": "Part 3",
     "loops/commands/topic-folder.ts": "Part 9",
     "loops/commands/watch-sources.ts": "the lander's topic",
     "loops/landing/finish.ts": "Part 5",

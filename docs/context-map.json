@@ -76,8 +76,10 @@
         "loops/fleet/rank-checks.ts",
         "loops/sessions/coordinator.ts",
         "loops/sessions/tend-backoff.ts",
+        "loops/sessions/tend-facts.ts",
         "loops/sessions/tend-inbox.ts",
         "loops/sessions/tend-mail.ts",
+        "loops/sessions/tend-plan.ts",
         "loops/sessions/tend-waiting.ts",
         "loops/sessions/tend.ts"
       ]
