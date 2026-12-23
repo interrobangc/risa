@@ -309,8 +309,9 @@ export function collectFacts({
     managed = readRecords(sessionsDirFor(main, env))
       .filter(({ record }) => record?.managed === true)
       .map(({ name }) => name);
-  } catch {
-    /* no records */
+  } catch (e) {
+    // A missing folder is no records, not this: the list is short, so say so.
+    console.error(`inventory: the session records weren't read: ${(e as Error).message}`);
   }
 
   // Landings cut off midway (landing/land-journal.ts): one record each.

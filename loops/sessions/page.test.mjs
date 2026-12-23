@@ -70,7 +70,7 @@ describe("sessions' page", () => {
   });
 
   it("loads each module it keeps for a call with require() too: none has a top-level await", () => {
-    const kept = [...textOf("door.ts").matchAll(/require\("(\.\/[^"]+)"\)/g)].map((m) => m[1]);
+    const kept = Array.from(textOf("door.ts").matchAll(/require\("(\.\/[^"]+)"\)/g), (m) => m[1]);
     expect(kept.length).toBeGreaterThan(0);
     const load = `const r = require("node:module").createRequire(${JSON.stringify(join(HERE, "x.cjs"))}); for (const f of ${JSON.stringify(kept)}) r(f)`;
     const r = runGroup(process.execPath, ["-e", load], {
@@ -85,7 +85,7 @@ describe("sessions' page", () => {
     const atOnce = Array.from(loadedModules(join(HERE, "door.ts")));
     // Part 5 ends rotate.ts's reach of the dispatcher; then `all` is meant here.
     expect(atOnce).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
-    for (const f of ["session-requests", "rotate", "agent-job", "prompt-facts", "release-cycle"]) {
+    for (const f of ["session-requests", "close-choice", "agent-job", "prompt-facts", "release-cycle"]) {
       expect(all).toContain(join(HERE, `${f}.ts`));
       expect(atOnce).not.toContain(join(HERE, `${f}.ts`));
     }

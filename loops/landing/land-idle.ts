@@ -14,7 +14,7 @@
 //     worktree of the topic, no open question for it (dispatch/dispatch-pick.ts
 //     openQuestions, the pick's questionOf), idle by finish.ts's idleOf (no
 //     call running in any heartbeat record, the last event at least the window
-//     old) and nothing runnable (a standing row: sessions/rotate.ts standingClose's
+//     old) and nothing runnable (a standing row: sessions/close-choice.ts standingClose's
 //     reason; a `replan` row needs none):
 //       nudge           once per landing: one report
 //       rotate          once, after the nudge, idle for twice the window:

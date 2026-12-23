@@ -1,9 +1,10 @@
 // Where the facts about sessions lie, from the asks folder alone.
 import { dirname, join, sep } from "node:path";
+import { sessionsDirOf } from "./record.ts";
 
 /** MAIN's records folder: RISA_SESSIONS_DIR, else its `.loops/.sessions`. */
 export const sessionsDirFor = (main: string, env: Record<string, string | undefined> = process.env): string =>
-  env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
+  env.RISA_SESSIONS_DIR || sessionsDirOf(main);
 
 /**
  * Where the ranking's facts are, from the asks folder alone (prd.sh passes only it): the

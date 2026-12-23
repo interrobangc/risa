@@ -70,7 +70,7 @@
 //      URGENT_TOPIC (`fixes-urgent`, any work the user or the backlog session deems urgent) goes
 //      first: it starts before every other start and plan, needs no minimum, and the share never
 //      holds it (it counts in it, so the other fixes topics give way). With no lane free it waits
-//      for the next fixes hand-over, which closes to give it that lane (sessions/rotate.ts standingClose).
+//      for the next fixes hand-over, which closes to give it that lane (sessions/close-choice.ts standingClose).
 //      A lone urgent item (urgent-hotfix.ts loneUrgent: one waiting, no urgent orchestrator, no
 //      go) gets a hotfix in place of that start: `hotfix`, with the item and its hotfix's name
 //      (RISA-1659). Each live hotfix-urgent-* worktree whose session opened (urgent-hotfix.ts

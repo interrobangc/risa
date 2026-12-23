@@ -4,9 +4,9 @@
 // It and what it imports load with require() too, so with no top-level await, and without
 // config-or-exit.ts, which would stop whoever loads it on a broken config. Every command, the message
 // pickup and the dispatcher load it, so what few callers need loads on a call: the requests, which
-// alone reach the hub, a rotation's rules, a headless start, agent jobs, the prompts, the activity.
+// alone reach the hub, whether a hand-over closes, a headless start, agent jobs, the prompts, the activity.
 // A module loaded on a call is a second copy under vitest, blind to one a test stubs. The hooks
-// load modules, never this door.
+// load modules, never this door, but for a headless slice's (slice-context.ts, build's by the map).
 import { createRequire } from "node:module";
 export {
   defaultDir,
@@ -125,11 +125,11 @@ export const cycleSessions = onCall(releaseCycleModule, "cycleSessions");
 export const cycleTarget = onCall(releaseCycleModule, "cycleTarget");
 export const cycledEntry = onCall(releaseCycleModule, "cycledEntry");
 
-const rotateModule = (): typeof import("./rotate.ts") => require("./rotate.ts");
-export const belowWave = onCall(rotateModule, "belowWave");
-export const claimedItems = onCall(rotateModule, "claimedItems");
-export const clearsHot = onCall(rotateModule, "clearsHot");
-export const standingClose = onCall(rotateModule, "standingClose");
+const closeChoiceModule = (): typeof import("./close-choice.ts") => require("./close-choice.ts");
+export const belowWave = onCall(closeChoiceModule, "belowWave");
+export const claimedItems = onCall(closeChoiceModule, "claimedItems");
+export const clearsHot = onCall(closeChoiceModule, "clearsHot");
+export const standingClose = onCall(closeChoiceModule, "standingClose");
 
 const rotateFactsModule = (): typeof import("./rotate-facts.ts") => require("./rotate-facts.ts");
 export const briefProblem = onCall(rotateFactsModule, "briefProblem");

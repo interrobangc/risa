@@ -468,12 +468,15 @@ steps_rc=0
 (cd "$main" && node "$loops_lib_dir/commands/rm-steps.ts" "${steps[@]}") || steps_rc=$?
 # Its session record (session.sh), if it had one: the session itself isn't
 # touched (a planner removes its worktree, then ends with prd end).
+drop_record() {
+  session_record drop "$1" || echo "rm: couldn't drop $1's session record; the removal goes on" >&2
+}
 case $branch in
-  "$prd_prefix"*) session_record drop "prd-${branch#"$prd_prefix"}" ;;
-  "$plan_prefix"*) session_record drop "plan-${branch#"$plan_prefix"}" ;;
-  "$hotfix_prefix"*) session_record drop "hotfix-${branch#"$hotfix_prefix"}" ;;
+  "$prd_prefix"*) drop_record "prd-${branch#"$prd_prefix"}" ;;
+  "$plan_prefix"*) drop_record "plan-${branch#"$plan_prefix"}" ;;
+  "$hotfix_prefix"*) drop_record "hotfix-${branch#"$hotfix_prefix"}" ;;
 esac
-[[ -z $detached_plan ]] || session_record drop "plan-$detached_plan"
+[[ -z $detached_plan ]] || drop_record "plan-$detached_plan"
 # A live slice session (rm-steps' 10, above) is ended; a failed end never fails rm.
 if ((steps_rc == 10)); then
   if said=$(RISA_SESSIONS_DIR=$loops/.sessions bash "$loops_lib_dir/sessions/end-session.sh" "slice-$name" 2>&1); then

@@ -148,7 +148,7 @@
     "sessions -> build": 1,
     "sessions -> commands": 3,
     "sessions -> config": 49,
-    "sessions -> dispatch": 10,
+    "sessions -> dispatch": 11,
     "sessions -> fleet": 3,
     "sessions -> jobs": 6,
     "sessions -> landing": 3,
