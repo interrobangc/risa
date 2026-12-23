@@ -1,4 +1,4 @@
-// The last release's dispatch code beside this one's (RISA-5075): a dispatcher, a watchdog and a tender of two
+// The last release's dispatch code beside this one's, ./index.ts's names first (RISA-5075): a dispatcher, a watchdog and a tender of two
 // releases meet on every machine, and older releases import loops/dispatch.mjs. What each says is compared,
 // never a stored copy (last-release.ts).
 import { describe, expect, it } from "vitest";
