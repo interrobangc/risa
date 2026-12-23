@@ -5,14 +5,8 @@ import { dirname, join } from "node:path";
 import { ConfigError, configIn, loadConfig } from "../config/config.ts";
 import { landingUnder } from "../dispatch/drain-core.ts";
 import { binLink, linkedVersion } from "../fleet/door.ts";
-import {
-  JournalDown,
-  foreignLanding,
-  journalOf,
-  landingDirOf,
-  landingPids,
-} from "../landing/journal-store.ts";
-import type { Journal } from "../landing/journal-store.ts";
+import { JournalDown, foreignLanding, journalOf, landingDirOf, landingPids } from "../landing/door.ts";
+import type { Journal } from "../landing/door.ts";
 import { processTable } from "../shared/processes.ts";
 
 type Env = Record<string, string | undefined>;
@@ -54,7 +48,7 @@ export function cycleTarget({
 export function cycleLandings({
   main,
   env = process.env,
-  landingDir = foreignLanding(env, main) ? join(main, ".loops", ".landing") : landingDirOf(main, env),
+  landingDir = landingDirOf(main, foreignLanding(env, main) ? { ...env, RISA_LANDING_DIR: undefined } : env),
   journal,
 }: {
   main: string;
