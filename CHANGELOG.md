@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.44.1
+
 ### Changes a project may need to act on
 
 - **Record listing order:** records list in their files' order again. A project does nothing. (RISA-5020)
