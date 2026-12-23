@@ -4,7 +4,7 @@
 import { liveHot, loadConfig, toolCmd } from "../config/config.ts";
 import { sectionOf } from "../shared/headings.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
-import { planKind, sliceFields, sliceRows, sliceSections } from "../build/slice-fields.ts";
+import { planKind, sliceFields, sliceRows, sliceSections } from "../planning/door.ts";
 import type { RunningHot } from "./card-gate.ts";
 import { GOAL_LINE, type Goal } from "./card-goals.ts";
 import { cardSection, readCard } from "./card-section.ts";

@@ -141,7 +141,7 @@
     "loops/branch-prefixes.test.mjs": 4.4,
     "loops/build/slice-brief-commit.test.mjs": 0.1,
     "loops/build/slice-brief.test.mjs": 0,
-    "loops/build/slice-fields.test.mjs": 0.3,
+    "loops/planning/slice-fields.test.mjs": 0.3,
     "loops/build/slice-prompt.test.mjs": 0.9,
     "loops/build/slot-wait.test.mjs": 2.3,
     "loops/build/topic-prompt.test.mjs": 1.3,

@@ -10,7 +10,7 @@ import { loadConfig } from "../config/config.ts";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { sliceRows, sliceSections } from "../build/slice-fields.ts";
+import { sliceRows, sliceSections } from "./slice-fields.ts";
 
 /** The sample project's config: its trunk is main, and the repo has no dev (RISA-1419). */
 const SAMPLE = loadConfig({ path: SAMPLE_CONFIG }).config;

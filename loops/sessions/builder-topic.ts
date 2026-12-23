@@ -11,7 +11,7 @@ import { branchKinds, loadConfig, planningStore } from "../config/config.ts";
 import "../config/config-or-exit.ts";
 import { readBacklog } from "../../backlog/door.ts";
 import { planAt } from "../landing/landed.ts";
-import { planKind } from "../build/slice-fields.ts";
+import { planKind } from "../planning/door.ts";
 
 /** TOPIC's row flags from MAIN's live registry, [] with no such row or no registry. Throws when it can't be read. */
 export function rowFlags(topic: string, main: string, env: NodeJS.ProcessEnv): string[] {

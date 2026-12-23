@@ -102,7 +102,7 @@ import { gitMissingPath, isMain } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { branchKinds, loadConfig, planningStore } from "../config/config.ts";
 import { mergedSlices, revertedSlices } from "../asks/skeptics.ts";
-import { planKind, sliceSections } from "../build/slice-fields.ts";
+import { planKind, sliceSections } from "../planning/door.ts";
 import { tickForget, tickRead, withTickMemo } from "../shared/tick-memo.ts";
 
 export { withTickMemo };

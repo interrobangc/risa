@@ -13,7 +13,7 @@ export const ALLOWED: Readonly<Record<string, string>> = Object.freeze({
   "loops/roles/table.ts": "the role table",
   "loops/usage/token-price.ts": "prices",
   "loops/check-plan.ts": "checks a plan's typed model",
-  "loops/build/slice-fields.ts": "the models a plan may type",
+  "loops/planning/slice-fields.ts": "the models a plan may type",
   "loops/sessions/slice-failures.ts": "acts on the plan's own word",
   "loops/sessions/slice-step-up.ts": "acts on the plan's own word",
   "loops/sessions/slice-redo.ts": "acts on the plan's own word",

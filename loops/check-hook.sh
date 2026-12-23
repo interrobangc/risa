@@ -208,7 +208,7 @@ slice_get() {
   [[ $branch == "$slice_prefix"*/* ]] || return 1
   rest=${branch#"$slice_prefix"}
   plans=$(config_get paths.plans) || return 1
-  node "$here/build/slice-fields.ts" "${rest##*/}" "$top/$plans/${rest%/*}-plan.md" --get "$1" 2>/dev/null
+  node "$here/planning/slice-fields.ts" "${rest##*/}" "$top/$plans/${rest%/*}-plan.md" --get "$1" 2>/dev/null
 }
 # read_slice_field: the slice's Check field into `check_field` and slice_get's code into
 # `check_field_rc`, once for the whole check (RISA-3774): its readers below run in
