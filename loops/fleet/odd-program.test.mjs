@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { sessionSize } from "../sessions/context.ts";
+import { sessionSize } from "../sessions/context-size.ts";
 import { isHosted, liveState } from "../sessions/liveness.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { presenceFacts } from "../sessions/presence-facts.ts";

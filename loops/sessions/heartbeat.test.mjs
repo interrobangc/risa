@@ -5,15 +5,8 @@ import { join } from "node:path";
 import { activityOf } from "./activity.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import {
-  applyHeartbeat,
-  claudeTag,
-  heartbeatEvent,
-  lastPrompt,
-  readHeartbeats,
-  worktreeOfCwd,
-  worktreesIn,
-} from "./heartbeat.ts";
+import { applyHeartbeat, heartbeatEvent, worktreeOfCwd, worktreesIn } from "./heartbeat-event.ts";
+import { claudeTag, lastPrompt, readHeartbeats } from "./heartbeat.ts";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 
 const CONTEXT = new URL("./context.ts", import.meta.url).pathname;

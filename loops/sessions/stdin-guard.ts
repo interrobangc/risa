@@ -10,7 +10,7 @@
 // (`printf x | (cat)`, `(cat) < /dev/null`); a substitution only by a pipe or its caller, as
 // it runs before its stage's redirects (`echo "$(cat)" < f` hangs); an output process
 // substitution, `>(tee x)`, always (it reads a pipe). A `{ …; }` group reads as `( …; )` and each redirect
-// joined to the command word or another redirect (`cat>out</dev/null`) as one apart from it (RISA-3764). The context hook (context.ts runHook)
+// joined to the command word or another redirect (`cat>out</dev/null`) as one apart from it (RISA-3764). The context hook (context-hook.ts)
 // runs it as its own process on each PreToolUse Bash call and denies what it refuses: no
 // module a project runs from node_modules may reach a .ts file.
 //

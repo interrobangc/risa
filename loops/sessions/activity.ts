@@ -17,7 +17,7 @@
 //     session (recordLive), in name order: name, pid, label (sessionLabel, or null),
 //     state, since, userAt (the heartbeat's promptAt), commands, subagents, jobs
 //     (its owner's waiting or running jobs: { id, name, state, startedAt }), context
-//     ({ size, limit, hard, over, note } as context.ts liveSizes reads it: limit and
+//     ({ size, limit, hard, over, note } as context-size.ts liveSizes reads it: limit and
 //     hard its kind's under the project's config; size, over and note null with no
 //     size record of its pid's), transcript (its own heartbeat record's transcript file,
 //     or null), and from the session's record its cli, sessionId, model and configDir (each
@@ -30,7 +30,7 @@
 //     it isn't live); without it, one line a session: `<name> <state> <since>`
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { contextDirOf, recordLimits, sizeNote, sizeRecord } from "./context.ts";
+import { contextDirOf, recordLimits, sizeNote, sizeRecord } from "./context-size.ts";
 import { jobState, readRecords as readJobs } from "../jobs/door.ts";
 import type { Jobs } from "../jobs/door.ts";
 import { mainCheckout } from "../shared/checkout.ts";

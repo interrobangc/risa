@@ -7,7 +7,7 @@ import { describe, isRole } from "../roles/door.ts";
  * The line that tells a session still on account FROM that the machine moved to TO, and
  * how a session of KIND hands off; null for a kind with no hand-off here (a loop, a
  * hand-opened session). Pure but for the configured names. TOPIC: a prd's or planner's topic; INBOX: the inbox session's own
- * rotate command (context.ts inboxRotate), else plain `rotate --self`; LANE: the session's own
+ * rotate command (context-reminder.ts inboxRotate), else plain `rotate --self`; LANE: the session's own
  * record account moved (laneAccountStep), not the machine's; STORE: a planner's topic is a
  * store topic (context.ts storeTopic), saved with `plans save`, not committed; BUILDER: a
  * prd session is a builder's, with no wave or slice to wait for.

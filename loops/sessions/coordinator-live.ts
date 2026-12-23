@@ -45,7 +45,7 @@ const liveIn =
 
 /**
  * Whether a coordinator is live in the records folder DIR; unreadable: none. The mailbox's one-reader
- * test (context.ts's message hook, `messages --wait`).
+ * test (`messages --wait`).
  */
 export const coordinatorLiveIn = liveIn(COORDINATOR);
 /** Whether the main backlog session is live in the records folder DIR; unreadable: none. */
