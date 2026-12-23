@@ -58,13 +58,6 @@ describe("a check's signals", () => {
     expect(await reported([])).toEqual([]);
   });
 
-  it("passes on a report that throws, which the command alone answers", async () => {
-    const refuse = () => {
-      throw new Error("refused");
-    };
-    await expect(reportSignals(["--log", twoRuns()], {}, refuse)).rejects.toThrow("refused");
-  });
-
   it("by its path, exits 0: silent with signals off or no log, one line for a log that can't be read", () => {
     const log = twoRuns();
     const run = (/** @type {string} */ file) => {

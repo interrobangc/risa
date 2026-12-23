@@ -488,7 +488,7 @@ printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t
 # The check's signals (a limit, a slow run, a flake) report themselves, judging this run's
 # line by its identity (start, checkout), not the log's last; the exit is unchanged.
 node "$here/commands/check-signals.ts" --log "$log" --start "$start" --checkout "$(basename "$top")" \
-  > /dev/null 2>&1 || true
+  > /dev/null || true
 # A failed hand-off check of a Sonnet slice: at its second real failure, the last line
 # tells the slice to hand off for its Opus rerun, or as usual when a failure only timed
 # out and passes alone, at most 8 minutes more (sessions/slice-failures.ts; RISA-2117, RISA-3217).
