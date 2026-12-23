@@ -65,7 +65,7 @@ const skepticBriefs = (): Record<string, string> => {
         round,
         diffStat: "fictional.ts | 1 +",
         from: round === 2 ? TIP : null,
-        mergeSubjects: [],
+        merged: new Set(),
         hot: { ok: true, running: [{ topic: "orchard-paths", state: "running", hot: ["src/fictional.ts"] }] },
       },
     });

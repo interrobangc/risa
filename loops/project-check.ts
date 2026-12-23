@@ -36,6 +36,7 @@ import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from
 import { validateDocs } from "./roles/door.ts";
 import { prefsText } from "./roles/door.ts";
 import { SkepticError, readRules } from "./asks/door.ts";
+import { fixRules } from "./planning/door.ts";
 import { StoreError } from "./store/private-store-read.ts";
 import { timeGate } from "./time-gate.ts";
 
@@ -222,7 +223,7 @@ export function projectProblems({
   // on the doc's home as last fetched (a StoreError skips them: never thrown out).
   if (!planning || prefsInRepo || prefsInStore) {
     try {
-      readRules(root, config, { fetch: false, env });
+      readRules(root, fixRules, config, { fetch: false, env });
     } catch (e) {
       if (e instanceof SkepticError)
         problems.push(

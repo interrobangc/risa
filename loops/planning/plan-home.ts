@@ -42,6 +42,20 @@ export const planFile = (config: { paths?: { plans?: string } }, topic: string, 
   `${config.paths?.plans || "plans"}/${fileName(topic, kind)}`;
 
 /**
+ * The fix topics' rules, which stay in the project's own repo: the file's path from ROOT, a
+ * checkout, and its text, null with no such file.
+ */
+export function fixRules(config: Config, root: string): { file: string; text: string | null } {
+  const file = join(config.paths.plans, "fixes-rules.md");
+  try {
+    return { file, text: readFileSync(join(root, file), "utf8") };
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { file, text: null };
+    throw e;
+  }
+}
+
+/**
  * planFile in the checkout DIR, whole, by the config DIR reads: the default folder with no config
  * there, and with one that doesn't load, which is said on stderr.
  */

@@ -52,7 +52,7 @@
     "trunkRef": "landing's round"
   },
   "leaving": {
-    "backlog/door.ts": "Part 3 for the briefs, Part 5 for the command",
+    "backlog/door.ts": "Part 5",
     "loops/commands/card-facts.ts": "Part 5",
     "loops/landing/check-answer.ts": "Part 4",
     "loops/landing/codex-review.ts": "Part 4",

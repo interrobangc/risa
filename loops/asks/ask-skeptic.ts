@@ -14,7 +14,7 @@ import { briefParts, joinParts } from "./skeptic-briefs.ts";
 import { runSkeptic } from "./skeptic-run.ts";
 import { getRecord } from "./record-store.ts";
 import { recordVerdict } from "./records.ts";
-import { readRules } from "./review-rules.ts";
+import { type FixRules, readRules } from "./review-rules.ts";
 import { SkepticError } from "./verdict-values.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
@@ -108,13 +108,14 @@ const questionPart = ({ question, options, recommended, askerClass, topic }: Que
   ].join("\n\n");
 
 /**
- * Ask a fresh skeptic about a question and record its verdict. FILE: the session's evidence.
+ * Ask a fresh skeptic about a question and record its verdict. FILE: the session's evidence;
+ * FIXRULES: what reads the fix topics' rules (readRules').
  * `note` is set when its `decide` was taken as `ask`: a --waits question is always the user's.
  */
 export async function askSkeptic(
-  asked: Question & { file: string; skepticDir: string; session: string | null },
+  asked: Question & { file: string; skepticDir: string; session: string | null; fixRules: FixRules },
 ): Promise<AskAnswer & { id: string; note: string | null }> {
-  const { file, skepticDir, session, ...q } = asked;
+  const { file, skepticDir, session, fixRules, ...q } = asked;
   let evidence;
   try {
     evidence = readFileSync(file, "utf8").trim();
@@ -125,7 +126,7 @@ export async function askSkeptic(
   // A store that can't answer would refuse the verdict after the run: ask it first.
   getRecord(skepticDir, "s1");
   const { config, root } = loadConfig();
-  const rules = readRules(root, config);
+  const rules = readRules(root, fixRules, config);
   const whole = [
     questionPart(q),
     `## The session's evidence\n\n${evidence}`,

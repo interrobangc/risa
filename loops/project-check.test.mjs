@@ -22,6 +22,7 @@ import { storeFor } from "./store/private-store-write.ts";
 import { loadConfig } from "./config/config.ts";
 import { projectProblems, sharedNameProblems } from "./project-check.ts";
 import { readRules } from "./asks/door.ts";
+import { fixRules } from "./planning/door.ts";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
 import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
@@ -188,7 +189,7 @@ describe("the project-data check on a preferences doc the planning store holds",
   it("counts a fetched store copy with a never list as present, and the brief reads it", () => {
     const { main, env, config, check } = planned({ text: TASTE });
     expect(check()).toEqual([]);
-    expect(readRules(main, config, { env }).neverList).toBe("money, data");
+    expect(readRules(main, fixRules, config, { env }).neverList).toBe("money, data");
   });
 
   it("names a store-held doc with no never list", () => {
@@ -201,7 +202,7 @@ describe("the project-data check on a preferences doc the planning store holds",
   it("names nothing about the doc and doesn't throw with a store it can't fetch and no fetched copy, while the brief throws", () => {
     const { main, env, config, check } = planned({ make: false });
     expect(check()).toEqual([]);
-    expect(() => readRules(main, config, { env })).toThrow(/couldn't read the store/);
+    expect(() => readRules(main, fixRules, config, { env })).toThrow(/couldn't read the store/);
   });
 
   it("names the missing doc as today without inbox.planning", () => {
