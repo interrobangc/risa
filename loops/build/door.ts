@@ -7,8 +7,11 @@
 // start and the stack's way down.
 import { createRequire } from "node:module";
 export { handoffPath, handoffSlice, isFinal, readHandoff, sliceOfName } from "./handoff.ts";
+export { sliceMark } from "../shared/slice-subjects.ts";
 export { readBranchMerged, sayUnread, worktreeHeads } from "./slice-merged.ts";
 export { handoffMarker, recordName, recordOf } from "./slice-name.ts";
+export type { SliceSources } from "./slice-prompt.ts";
+export type { TopicSources } from "./topic-prompt.ts";
 export type { WatchSources } from "./watch-reading.ts";
 
 const require = createRequire(import.meta.url);

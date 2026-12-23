@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { branchKinds, toolCommands } from "../config/config.ts";
 import { stepsUpTo } from "../roles/door.ts";
+import { sliceMark } from "../shared/slice-subjects.ts";
 import { handoffPath } from "./handoff.ts";
 import { codeBlockerBrief } from "./redo-brief.ts";
 import { attemptTag, REDO_WHYS, recordRedo, redoBriefPath, RedoRefusal, redoModel } from "./redo-log.ts";
@@ -67,7 +68,7 @@ export async function redo(topic: string, n: string, why: string, { plan }: { pl
       "-q",
       "--no-verify",
       "-m",
-      `chore(${topic}): the sonnet attempt's uncommitted work (slice ${n})`,
+      `chore(${topic}): the sonnet attempt's uncommitted work ${sliceMark(n)}`,
     );
   }
   const tip = gitOr(w.main, "rev-parse", "--verify", "-q", `refs/heads/${slice}`);

@@ -39,6 +39,7 @@
     "recordOf",
     "sayUnread",
     "sliceOfName",
+    "sliceMark",
     "slicePrompt",
     "stackDownAtHandoff",
     "topicPrompt",
@@ -46,11 +47,8 @@
     "worktreeHeads"
   ],
   "leaving": {
-    "loops/dispatch/base.ts": "Part 4",
     "loops/dispatch/drain-core.ts": "Part 6",
-    "loops/dispatch/lander-store.ts": "Part 4",
     "loops/dispatch/slice-claims.ts": "scheduling's round",
-    "loops/landing/door.ts": "Part 4",
     "loops/scheduling/account-choice.ts": "Part 6"
   },
   "entering": {

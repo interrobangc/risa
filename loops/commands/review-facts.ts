@@ -15,10 +15,10 @@ import {
   codeParts,
   codeSlices,
   gitOut,
-  mergedSlices,
   namedSkepticDir,
   trunkRef,
 } from "../review/door.ts";
+import { mergedSlices } from "../shared/slice-subjects.ts";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import { hotfixOf, hotfixRecord } from "../landing/door.ts";
 import { planFile, planText, readCard } from "../planning/door.ts";
