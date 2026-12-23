@@ -14,13 +14,13 @@ The only thing other code may use; `seal.json` lists its names.
 - **Marks:** a plan's start stamp and the verdict that counts since it (`markPlanStart`, `planVerdict`), a topic's landed mark (`markLanded`, `lastLanded`).
 - **Goals and answers:** a card's goals (`cardGoals`), the answers to them (`parseGoals`), the last whole answer of a reviewer that gave two (`lastAnswer`).
 - **Briefs:** a brief from what it is handed (`briefParts`, `joinParts`, `skepticBrief`), the plan checklist (`planChecklist`), the rules a reviewer judges by (`readRules`), whether a topic is a fix topic (`isFixTopic`).
-- **Runs:** a reviewer run once on a brief (`runSkeptic`), a question's skeptic (`askSkeptic`).
+- **Runs:** a reviewer run once on a brief (`runSkeptic`), a question's skeptic (`askSkeptic`), a topic's diff reviewed (`codeReview`), which says how it went and leaves the landing's answer to its caller. How a reviewer is started on this machine is handed in.
 - **The folder:** where the records are (`skepticDir`), and the folder the front door named (`namedSkepticDir`).
 - **The move** of a machine's folder to the hub (`moveSkeptics`, `formatMove`).
 
 **Taken by path**, never through the door (`entering` in `seal.json`): `skeptic-dir.ts` by the front door and its route table, on every command; `skeptic-agents.ts` by a session's launch; `hub-skeptics.ts`, the nine operations the hub serves, by the store's list of them. Each loads for every caller, and may load no more than it needs.
 
-**Run by path** (`entries` in `seal.json`): the code review and the skeptic's command until they are fronts among the commands (Parts 4 and 5), and `skeptic-agents.ts json`.
+**Run by path** (`entries` in `seal.json`): the skeptic's command until it is a front among the commands (Part 5), and `skeptic-agents.ts json`.
 
 ## What it must never know
 

@@ -1,12 +1,11 @@
-// `risa skeptic run`: one skeptic as its own process, on the CLI and model the machine
-// config gives the `skeptic` role (sessions/agent-cli.ts), read-only and one-shot.
+// One reviewer as its own process, read-only and one-shot, on the program and model its caller's
+// launch gives (`risa skeptic run`, a question's skeptic, the code review).
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MachineConfigError, loadMachineConfig, permissionModeOf, type Machine } from "../config/machine.ts";
-import { adapterFor, withoutSession } from "../providers/door.ts";
-import { agentFor, CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE } from "../sessions/door.ts";
+import type { AgentCli } from "../config/machine.ts";
+import { adapterFor, type OneShot } from "../providers/door.ts";
 import { skepticAgents, type SkepticAgentName } from "./skeptic-agents.ts";
 import { describe } from "../roles/door.ts";
 import { SkepticError } from "./verdict-values.ts";
@@ -15,23 +14,13 @@ import { SkepticError } from "./verdict-values.ts";
 const NO_HUB =
   "`risa` reads of the hub aren't available in this run: the evidence holds what they would give.";
 
-/** What makes a hook or a `risa` command act as the session, or the job, it runs in. */
-const PARENT_SESSION = [
-  "RISA_SESSION",
-  "RISA_SESSION_NAME",
-  "RISA_SESSION_PID",
-  "RISA_SESSION_ID",
-  "RISA_JOB_ID",
-  "RISA_CONTEXT_HOOK",
-];
-
-const machineHere = () => {
-  try {
-    return loadMachineConfig();
-  } catch (e) {
-    if (!(e instanceof MachineConfigError)) throw e;
-    throw new SkepticError(`machine config: ${e.problems.join("; ")}`);
-  }
+/** How a reviewer is started on this machine, its caller's to say. */
+export type ReviewerLaunch = Pick<OneShot, "effort" | "permissionMode" | "hook" | "hookLink" | "turnLine"> & {
+  /** the program it runs on, and the model the machine names for it there */
+  cli: AgentCli;
+  model?: string;
+  /** its whole environment */
+  env: NodeJS.ProcessEnv;
 };
 
 /** How long a stopped skeptic's process group has after SIGTERM before SIGKILL. */
@@ -123,6 +112,7 @@ const waited = (ms: number) =>
 /**
  * Run the BRIEF file's text as the skeptic in CWD and return its answer, writing it to OUT
  * when given. A failed run or an empty answer is a SkepticError.
+ * @param launch how it is started, asked before anything is read; what it throws is the caller's
  * @param agent the skeptic agent (skeptic-agents.ts) a Claude run is, whose tools it is held to
  * @param model a Claude run's model where the machine config names none (default: the skeptic's own, roles/table.ts)
  * @param timeLimit ms: past it the skeptic's whole process group ends, and so does this, with a
@@ -132,7 +122,7 @@ export async function runSkeptic({
   brief,
   out,
   cwd,
-  machine = machineHere(),
+  launch,
   agent,
   model: asked,
   timeLimit,
@@ -140,11 +130,12 @@ export async function runSkeptic({
   brief: string;
   out?: string;
   cwd: string;
-  machine?: Machine | null;
+  launch: () => ReviewerLaunch;
   agent?: SkepticAgentName;
   model?: string;
   timeLimit?: number;
 }): Promise<string> {
+  const { cli, model: named, env, ...how } = launch();
   const own = agent != null || timeLimit != null;
   let text;
   try {
@@ -152,39 +143,29 @@ export async function runSkeptic({
   } catch {
     throw new SkepticError(`can't read the brief file ${brief}`);
   }
-  const { cli, effort, ...entry } = agentFor("skeptic", machine);
-  const facts = { when: "job" as const, asked, machine: { cli, ...entry } };
+  const facts = { when: "job" as const, asked, machine: { cli, ...(named ? { model: named } : {}) } };
   const model = describe("skeptic", facts).model[cli];
   const dir = mkdtempSync(join(tmpdir(), "risa-skeptic-"));
   try {
     const program = adapterFor(cli);
     const lastMessage = join(dir, "last-message");
     const [bin, ...args] = program.oneShot({
+      ...how,
       model,
-      effort,
       agents: skepticAgents(),
       agent,
       prompt: `${text.trimEnd()}\n\n${NO_HUB}\n`,
       cwd,
       sandbox: "read-only",
       lastMessage,
-      permissionMode: permissionModeOf(machine),
-      hook: DEFAULT_HOOK,
-      hookLink: CONTEXT_LINK,
-      turnLine: ONE_SHOT_TURN_LINE,
     });
-    // The child is no Risa session: its hooks and `risa` calls must not act as the one that runs it.
-    // RISA_NO_SESSION: it runs in the parent's checkout, and without the marker callerSession
-    // would take it for the session whose record names that dir.
-    const env: NodeJS.ProcessEnv = { ...withoutSession(process.env), RISA_NO_SESSION: "1" };
-    for (const name of PARENT_SESSION) delete env[name];
     const r = await runChild(bin!, args, { cwd, env, own, timeLimit });
     if (r.timedOut)
       throw new SkepticError(`the ${cli} skeptic gave no answer in ${waited(timeLimit!)}: it was ended`);
     if (r.error || r.status !== 0) {
-      const how = r.error?.message ?? (r.signal ? `killed (${r.signal})` : `exit ${r.status}`);
+      const ended = r.error?.message ?? (r.signal ? `killed (${r.signal})` : `exit ${r.status}`);
       const said = (r.stderr || r.stdout || "").trim().split("\n").slice(-5).join("\n");
-      throw new SkepticError(`the ${cli} skeptic run failed: ${how}${said ? `\n${said}` : ""}`);
+      throw new SkepticError(`the ${cli} skeptic run failed: ${ended}${said ? `\n${said}` : ""}`);
     }
     let answer = r.stdout;
     if (program.can.lastMessage) {

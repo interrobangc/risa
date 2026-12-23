@@ -68,6 +68,7 @@ import { DocError, roleDoc } from "../roles/door.ts";
 import { hotfixOf, hotfixRecord } from "../landing/land-target.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { runningTopics } from "../commands/card-facts.ts";
+import { reviewerLaunch } from "../commands/reviewer-launch.ts";
 import { cardGoals, parseGoals } from "./card-goals.ts";
 import { lastAnswer } from "./last-answer.ts";
 import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
@@ -242,7 +243,12 @@ function list(argv: string[]) {
 async function run(argv: string[]) {
   const { opts, rest } = parse(argv, ["brief", "out"]);
   if (rest.length || !opts.brief) fail(`usage: ${toolCmd.prd} skeptic run --brief <file> [--out <file>]`);
-  const answer = await runSkeptic({ brief: opts.brief, out: opts.out, cwd: process.cwd() });
+  const answer = await runSkeptic({
+    brief: opts.brief,
+    out: opts.out,
+    cwd: process.cwd(),
+    launch: reviewerLaunch,
+  });
   process.stdout.write(`${answer.trimEnd()}\n`);
 }
 

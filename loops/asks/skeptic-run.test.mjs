@@ -9,6 +9,7 @@ import { alive, runShort, spawnGroup, testTempDir } from "../test-support/test-t
 import { skepticAgents } from "./skeptic-agents.ts";
 
 const SKEPTIC = fileURLToPath(new URL("./skeptic.ts", import.meta.url));
+const LAUNCH = new URL("../commands/reviewer-launch.ts", import.meta.url).href;
 const ASK = fileURLToPath(new URL("../commands/ask-front.ts", import.meta.url));
 
 // A fake CLI: records its argv and answers $FAKE_ANSWER, to the last-message file when
@@ -158,7 +159,8 @@ describe("runSkeptic given an agent", () => {
     writeFileSync(
       join(dir, "runner.mjs"),
       `import { runSkeptic } from ${JSON.stringify(new URL("./skeptic-run.ts", import.meta.url).href)};
-await runSkeptic({ brief: ${JSON.stringify(join(dir, "brief.md"))}, out: ${JSON.stringify(out)}, cwd: ${JSON.stringify(dir)}, agent: "risa-skeptic" });`,
+import { reviewerLaunch } from ${JSON.stringify(LAUNCH)};
+await runSkeptic({ brief: ${JSON.stringify(join(dir, "brief.md"))}, out: ${JSON.stringify(out)}, cwd: ${JSON.stringify(dir)}, agent: "risa-skeptic", launch: reviewerLaunch });`,
     );
     run.start(join(dir, "runner.mjs"));
     await vi.waitFor(() => expect(existsSync(out)).toBe(true), { timeout: scaledWait(20_000) });
@@ -177,8 +179,9 @@ await runSkeptic({ brief: ${JSON.stringify(join(dir, "brief.md"))}, out: ${JSON.
       join(dir, "runner.mjs"),
       `import { writeFileSync } from "node:fs";
 import { runSkeptic } from ${JSON.stringify(new URL("./skeptic-run.ts", import.meta.url).href)};
+import { reviewerLaunch } from ${JSON.stringify(LAUNCH)};
 writeFileSync(${JSON.stringify(join(dir, "runner.pid"))}, String(process.pid));
-await runSkeptic({ brief: ${JSON.stringify(join(dir, "brief.md"))}, cwd: ${JSON.stringify(dir)}, agent: "risa-skeptic" });`,
+await runSkeptic({ brief: ${JSON.stringify(join(dir, "brief.md"))}, cwd: ${JSON.stringify(dir)}, agent: "risa-skeptic", launch: reviewerLaunch });`,
     );
     run.start(join(dir, "runner.mjs"));
     await vi.waitFor(() => expect(existsSync(pids)).toBe(true), { timeout: scaledWait(20_000) });

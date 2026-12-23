@@ -1,379 +1,214 @@
-// The code review as one call (code-review.ts): run as the command runs it, a child in a real git
-// repository, with a stand-in reviewer that keeps what it was given and answers what the case says.
-// The records are the repo's own folder store: nothing reads the live registry or the hub.
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// What a review of a diff comes to (code-review.ts), one case an outcome: in a real git repository, its
+// records in a folder, with a stand-in reviewer started by the launch the case hands in.
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { copyFixture, runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { readCodeAnswer, usersCall } from "./code-review.ts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { codeReview, readCodeAnswer, usersCall } from "./code-review.ts";
 import { parseFindings } from "./findings.ts";
 import { listRecords } from "./record-store.ts";
 import { recordVerdict } from "./records.ts";
-import { FIX_FIRST, NO_ROUND_4 } from "./verdict-values.ts";
+import { FIX_FIRST, NO_ROUND_4, SkepticError } from "./verdict-values.ts";
 
-// A case is up to three reviews, each several node starts.
-vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
-
-const REVIEW = join(import.meta.dirname, "code-review.ts");
-
-// The reviewer: its arguments kept, its answer $FAKE_ANSWER; with $FAKE_HANG it never ends.
-const FAKE = `#!${process.execPath}
-require("node:fs").writeFileSync(process.env.FAKE_ARGV, JSON.stringify(process.argv.slice(2)));
-if (process.env.FAKE_HANG) setInterval(() => {}, 1000);
-else process.stdout.write(process.env.FAKE_ANSWER);
-`;
 const BLOCKED =
-  "blockers\nthe total is wrong\nblocker src/total.txt:1 it adds twice\nfollow-up src/total.txt:2 a long name\n";
+  "blockers\nthe total is wrong\nblocker total.txt:1 it adds twice\nfollow-up total.txt:2 a long name\n";
+const BLOCKER = { where: "total.txt:1", what: "it adds twice", level: "blocker" };
+const FOLLOW_UP = { where: "total.txt:2", what: "a long name", level: "follow-up" };
 
-const git = (repo, ...a) => {
+let at, repo, records;
+const git = (...a) => {
   const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
   return r.stdout.trim();
 };
-
-let template, at, repo;
-beforeAll(() => {
-  template = tempDir("code-review-template-");
-  const r = join(template, "repo");
-  mkdirSync(join(r, "src"), { recursive: true });
-  mkdirSync(join(r, "plans"));
-  git(r, "init", "-q", "-b", "dev");
-  git(r, "config", "user.email", "test@example.com");
-  git(r, "config", "user.name", "Test");
-  git(r, "config", "commit.gpgsign", "false");
-  writeFileSync(
-    join(r, "plans/backlog.md"),
-    "# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| `t` | builder | — | — | notes |\n\n## Items\n\n### B-7 · bug · The lamp\n\n- status: ready\n- prd: t\n\nLAMP-ITEM\n",
-  );
-  writeFileSync(
-    join(r, "plans/t-plan.md"),
-    "# Plan: t\n\n| Part | Title | Wave | State | Merge |\n| ---- | ----- | ---- | ----- | ----- |\n| 1 | One | 1 | done | |\n\n## Part 1: One\n\nACCEPT-ONE\n",
-  );
-  writeFileSync(join(r, "src/trunk.txt"), "trunk\n");
-  git(r, "add", ".");
-  git(r, "commit", "-q", "-m", "init");
-  git(r, "checkout", "-q", "-b", "prd/t");
-  writeFileSync(join(r, "src/total.txt"), "one\n");
-  writeFileSync(join(r, "src/total.test.mjs"), "test\n");
-  git(r, "add", ".");
-  git(r, "commit", "-q", "-m", "the total");
-  writeFileSync(join(template, "claude"), FAKE);
-  chmodSync(join(template, "claude"), 0o755);
-});
+const commit = (text) => {
+  writeFileSync(join(repo, "total.txt"), text);
+  git("add", ".");
+  git("commit", "-q", "-m", "the total");
+  return git("rev-parse", "HEAD");
+};
 beforeEach(() => {
-  at = copyFixture(template, "code-review-", ["repo"]);
+  at = testTempDir("review-value-");
   repo = join(at, "repo");
+  records = join(at, "store");
+  mkdirSync(repo);
+  git("init", "-q", "-b", "dev");
+  for (const [k, v] of Object.entries({ email: "test@example.com", name: "Test" }))
+    git("config", `user.${k}`, v);
+  git("config", "commit.gpgsign", "false");
+  commit("none\n");
+  git("checkout", "-q", "-b", "prd/t");
+  commit("one\n");
 });
 
-const tip = () => git(repo, "rev-parse", "HEAD");
-const commit = (file, text, ...more) => {
-  writeFileSync(join(repo, file), text);
-  git(repo, "add", ".");
-  git(repo, "commit", "-q", "-m", `change ${file}`, ...more);
-  return tip();
-};
-/** The trunk moves in a file of its own, and the branch merges it. */
-const syncTrunk = () => {
-  git(repo, "checkout", "-q", "dev");
-  commit("src/trunk.txt", "trunk moved\n");
-  git(repo, "checkout", "-q", "prd/t");
-  git(repo, "merge", "-q", "--no-ff", "-m", "merge dev", "dev");
-};
-const store = () => join(at, "store");
-const argvFile = () => join(at, "argv.json");
-/** Whether a reviewer ran since the last look, and what it was given. */
-const reviewer = () => (existsSync(argvFile()) ? JSON.parse(readFileSync(argvFile(), "utf8")) : null);
-const given = (name) => readFileSync(join(at, "files", `code-review${name}`), "utf8");
-
-let calls = 0;
-function review(answer, { minutes = "2", env = {}, topic = "t" } = {}) {
-  writeFileSync(argvFile(), "null");
-  const out = join(at, `answer-${++calls}.json`);
-  const inherited = { ...process.env };
-  delete inherited.RISA_SESSION;
-  const r = runGroup(
-    process.execPath,
-    [
-      ...[REVIEW, topic, "--tip", tip(), "--dir", join(at, "files"), "--main", repo],
-      ...["--answer", out, "--minutes", minutes],
-    ],
-    {
+const ran = () => existsSync(join(at, "ran"));
+/** The review of the branch's tip by a reviewer that runs SCRIPT (a shell's); MORE changes what it is told. */
+const review = (script, more = {}) => {
+  rmSync(join(at, "ran"), { force: true });
+  const program = join(at, "claude");
+  writeFileSync(program, `#!/bin/sh\ntouch ${join(at, "ran")}\n${script}\n`);
+  chmodSync(program, 0o755);
+  vi.stubEnv("RISA_CLAUDE_BIN", program);
+  const tip = git("rev-parse", "HEAD");
+  return codeReview({
+    ...{
+      topic: "t",
+      tip,
+      dir: join(at, "files"),
       cwd: repo,
-      encoding: "utf8",
-      env: {
-        ...inherited,
-        RISA_CONFIG: FIXTURE_CONFIG,
-        RISA_MACHINE_CONFIG: "",
-        RISA_HUB_URL: "",
-        RISA_SKEPTIC_DIR: store(),
-        RISA_CLAUDE_BIN: join(at, "claude"),
-        BACKLOG_BY: "",
-        FAKE_ARGV: argvFile(),
-        FAKE_ANSWER: answer ?? "",
-        ...env,
-      },
+      records,
+      trunk: "dev",
+      lists: [],
+      timeLimit: 60_000,
     },
-  );
-  expect(r.status, r.stderr).toBe(0);
-  return JSON.parse(readFileSync(out, "utf8"));
-}
-const records = (topic = "t") => listRecords(store(), { topic });
-
-describe("a first review", () => {
-  it("records a go for the tip with every finding, on the read-only reviewer and Opus", () => {
-    const a = review(
-      "go\nholds up\nfollow-up src/total.txt:1 a long name\ntest-pruning src/total.test.mjs:1 cut it\n",
-    );
-    expect(a).toMatchObject({ result: "passed", round: 1, findings: [] });
-    expect(a.others.map((f) => f.level)).toEqual(["follow-up", "test-pruning"]);
-    expect(records()).toMatchObject([{ verdict: "go", why: "holds up", tip: tip(), round: 1 }]);
-    expect(records()[0].findings).toHaveLength(2);
-    const argv = reviewer();
-    expect(argv[argv.indexOf("--agent") + 1]).toBe("risa-code-skeptic");
-    expect(argv[argv.indexOf("--model") + 1]).toBe("opus");
-    expect(given(".diff")).toContain("src/total.txt");
+    model: () => "opus",
+    launch: () => ({
+      cli: "claude",
+      turnLine: "",
+      hook: "/h",
+      hookLink: "/l",
+      env: { PATH: process.env.PATH },
+    }),
+    brief: () => "Judge it.",
+    record: (round, { verdict, why, answer }) =>
+      recordVerdict(records, {
+        ...{ kind: "code", topic: "t", tip, round, verdict, why },
+        findings: parseFindings(readFileSync(answer, "utf8")),
+      }).id,
+    ...more,
   });
+};
+const says = (text) => `cat <<'END'\n${text}END`;
+/** Blockers recorded of the branch's tip in ROUND. */
+const blocked = (round) =>
+  recordVerdict(records, {
+    ...{ kind: "code", verdict: "blockers", why: "the total is wrong", topic: "t", round },
+    tip: git("rev-parse", "HEAD"),
+    findings: parseFindings(BLOCKED),
+  });
+const kept = () => listRecords(records, { topic: "t" }).length;
+const answerFile = () => join(at, "files", "code-review-answer.md");
 
-  it("comes back failed with the blockers apart from the rest, and recorded", () => {
-    const a = review(BLOCKED);
-    expect(a).toMatchObject({
-      result: "failed",
-      findings: [{ where: "src/total.txt:1", what: "it adds twice" }],
+describe("a review that comes to a verdict", () => {
+  it("passes on a go, recorded, with what it found beside", async () => {
+    expect(await review(says("go\nholds up\nfollow-up total.txt:2 a long name\n"))).toEqual({
+      ...{ result: "passed", note: "s1 go: holds up", findings: [], others: [FOLLOW_UP] },
+      ...{ round: 1, goals: null, files: [answerFile()] },
     });
-    expect(a.others).toHaveLength(1);
-    expect(records()[0]).toMatchObject({ verdict: "blockers", tip: tip() });
+    expect(kept()).toBe(1);
   });
 
-  it("runs on Fable for a row flagged so", () => {
-    const list = join(repo, "plans/backlog.md");
-    writeFileSync(list, readFileSync(list, "utf8").replace("| builder |", "| builder, code-skeptic-fable |"));
-    review("go\nholds up\n");
-    const argv = reviewer();
-    expect(argv[argv.indexOf("--model") + 1]).toBe("fable");
+  it("fails on blockers, recorded, the rest apart", async () => {
+    expect(await review(says(BLOCKED))).toEqual({
+      ...{
+        result: "failed",
+        note: "s1 blockers: the total is wrong",
+        findings: [BLOCKER],
+        others: [FOLLOW_UP],
+      },
+      ...{ round: 1, goals: null, files: [answerFile()] },
+    });
+    expect(kept()).toBe(1);
+  });
+
+  it("hands the brief the evidence, and past blockers the last round's", async () => {
+    const brief = vi.fn(() => "Judge it.");
+    await review(says(BLOCKED), { brief });
+    commit("two\n");
+    expect((await review(says("go\nfixed\n"), { brief })).round).toBe(2);
+    const evidence = join(at, "files", "code-review-evidence.md");
+    const earlier = join(at, "files", "code-review-earlier.md");
+    expect(brief.mock.calls).toEqual([
+      [1, { evidence, earlier: null }],
+      [2, { evidence, earlier }],
+    ]);
   });
 });
 
-// RISA-4722: one landed slice left in the plan hid the parts, and with them their items.
-it("a fix topic's builder is judged against its parts' items, past a landed slice still in the plan; with none named, the brief says so", () => {
-  const plan = (item) =>
-    `# Plan: t\n\n## Status\n\n| Part | Title | Wave | State | Merge |\n| - | - | - | - | - |\n| 2 | Two | 2 | done | |\n\n## Slice 1: One (B-9)\n\nLANDED-SLICE\n\n## Part 2: Two${item}\n\nACCEPT-TWO\n`;
-  commit("plans/t-plan.md", plan(" (B-7)"));
-  review("go\nholds up\n");
-  expect(given("-brief.md")).toContain("LAMP-ITEM");
-  expect(given("-brief.md")).toContain("ACCEPT-TWO");
-  expect(given("-brief.md").split("## The diff")[0]).not.toContain("LANDED-SLICE");
-  commit("plans/t-plan.md", plan(""));
-  writeFileSync(join(at, "evidence.md"), "the diff\n");
-  const args = ["brief", "code", "--topic", "t", "--tip", tip(), "--round", "1", "--parts"];
-  const r = runGroup(
-    process.execPath,
-    [join(import.meta.dirname, "skeptic.ts"), ...args, "--evidence", join(at, "evidence.md")],
-    {
-      cwd: repo,
-      encoding: "utf8",
-      env: { ...process.env, RISA_CONFIG: FIXTURE_CONFIG, RISA_HUB_URL: "", RISA_SKEPTIC_DIR: store() },
-    },
-  );
-  expect(r.status, r.stderr).toBe(0);
-  expect(r.stderr).toContain("names a backlog item");
-  expect(JSON.parse(r.stdout).find((p) => p.part === "card")).toMatchObject({ itemless: true });
-});
+describe("a review with nothing to run", () => {
+  const stored = { result: "failed", findings: [BLOCKER], others: [FOLLOW_UP], goals: null, files: [] };
+  const model = vi.fn(() => "opus");
+  /** The value, no reviewer having run and nothing more recorded. */
+  const unasked = async () => {
+    const before = kept();
+    const said = await review(says("go\nnever asked\n"), { model });
+    expect([ran(), kept()]).toEqual([false, before]);
+    expect(model).not.toHaveBeenCalled();
+    return said;
+  };
 
-describe("after blockers", () => {
-  it("a fix past a sync is round 2: the diff and the stat hold the fix and nothing only the trunk changed, the brief the earlier findings", () => {
-    const blockedTip = tip();
-    review(BLOCKED);
-    syncTrunk();
-    commit("src/total.txt", "one, once\n");
-    const a = review("go\nfixed\n");
-    expect(a).toMatchObject({ result: "passed", round: 2 });
-    expect(given(".diff")).toContain("src/total.txt");
-    expect(given(".diff")).not.toContain("trunk.txt");
-    expect(given(".diff")).not.toContain("total.test.mjs");
-    const brief = given("-brief.md");
-    const stat = brief.split("## The diff")[1].split("\n## ")[0];
-    expect(stat).toContain(blockedTip);
-    expect(stat).toContain("total.txt");
-    expect(stat).not.toContain("trunk.txt");
-    expect(brief).toContain("it adds twice");
-    expect(brief).not.toContain("already has its go");
+  it("gives the stored findings back with nothing of the branch's own on top", async () => {
+    blocked(1);
+    expect(await unasked()).toEqual({ ...stored, round: 1, note: expect.stringContaining("no new review") });
   });
 
-  it("with nothing of the branch's own on top, starts no reviewer and gives the stored findings", () => {
-    const first = review(BLOCKED);
-    const unfixed = () => {
-      const a = review("go\nnever asked\n");
-      expect(reviewer()).toBeNull();
-      expect(a).toMatchObject({ result: "failed", round: 1, findings: first.findings, others: first.others });
-      expect(records()).toHaveLength(1);
-    };
-    unfixed();
-    syncTrunk();
-    unfixed();
-    commit("src/made.txt", "generated\n", "-m", "Risa-Land-Prepare: yes");
-    unfixed();
-    commit("src/total.test.mjs", "a better test\n");
-    expect(review("go\nfixed\n")).toMatchObject({ result: "passed", round: 2 });
-    expect(reviewer()).not.toBeNull();
-  });
-
-  it("with no round left, runs none and says what comes first", () => {
-    // Two round-2 blockers recorded as the skeptic's own command would: round 2 is spent.
-    const blocked = (round) =>
-      recordVerdict(store(), {
-        ...{ kind: "code", verdict: "blockers", why: "the total is wrong", topic: "t", tip: tip(), round },
-        findings: parseFindings(BLOCKED),
-      });
+  it("past two round-2 blockers says to fix first; past round 3's there is no round 4", async () => {
     blocked(1);
     for (const text of ["two\n", "three\n"]) {
-      commit("src/total.txt", text);
+      commit(text);
       blocked(2);
     }
-    const spent = review("go\nnever asked\n");
-    expect(reviewer()).toBeNull();
-    expect(spent).toMatchObject({ result: "failed", note: FIX_FIRST });
-    commit("src/total.txt", "four\n");
-    blocked(3);
-    expect(review("go\nnever asked\n")).toMatchObject({
-      note: NO_ROUND_4,
-      findings: [{ what: "it adds twice" }],
-    });
-    commit("src/total.txt", "five\n");
-    const over = review("go\nnever asked\n");
-    expect(reviewer()).toBeNull();
-    // RISA-4727: the fix may have mended the last finding, and no review will say so.
-    expect(over).toMatchObject({ result: "failed", note: usersCall(records().at(-1).id), findings: [] });
+    expect(await unasked()).toEqual({ ...stored, round: 2, note: FIX_FIRST });
+    commit("four\n");
+    const { id } = blocked(3);
+    expect(await unasked()).toEqual({ ...stored, round: 3, note: NO_ROUND_4 });
+    commit("five\n");
+    // Its findings may be fixed: none is listed, and the user decides.
+    expect(await unasked()).toEqual({ ...stored, round: 3, note: usersCall(id), findings: [], others: [] });
   });
 });
 
-describe("a carded topic's review", () => {
-  const PRD = `# PRD: t
-
-## Card
-
-Ask a7 · answered: "Build it as carded"
-
-> Card: t
->
-> How we'll know it's solved: the total is right; the bill is sent.
->
-> Won't do: none
-`;
-  beforeEach(() => commit("plans/t-prd.md", PRD));
-  const GOALS = "goal 1 met: src/total.txt:1 has it\ngoal 2 after: the first bill\n";
-
-  it("records every goal, and gives them to the next review past a go", () => {
-    const answered = [
-      { n: 1, goal: "the total is right", state: "met", evidence: "src/total.txt:1 has it" },
-      { n: 2, goal: "the bill is sent", state: "after", evidence: "the first bill" },
-    ];
-    expect(review(`go\nholds up\n${GOALS}`)).toMatchObject({ result: "passed", goals: answered });
-    expect(records()[0].goals).toEqual(answered);
-    commit("src/total.txt", "two\n");
-    review(`go\nholds up\n${GOALS}`);
-    expect(given("-brief.md")).toContain("src/total.txt:1 has it");
-  });
-
-  it("past blockers gives their goals back unreviewed, and to the fix's review", () => {
-    const goals = [{ n: 1, goal: "the total is right", state: "not-met", evidence: "IT-IS-WRONG" }];
-    recordVerdict(store(), {
-      ...{ kind: "code", verdict: "blockers", why: "no", topic: "t", tip: tip(), round: 1, goals },
-      findings: parseFindings(BLOCKED),
-    });
-    expect(review("go\nnever asked\n").goals).toEqual(goals);
-    commit("src/total.txt", "three\n");
-    review(`go\nfixed\n${GOALS}`);
-    expect(given("-brief.md")).toContain("IT-IS-WRONG");
-  });
-
-  // RISA-4789: a reviewer answers, its own test run ends, and it answers again.
-  it("given twice with one verdict records the last answer alone", () => {
-    const again = "go\nstill holds up\nfollow-up src/total.txt:1 a long name\n";
-    const text = `go\nholds up\nfollow-up src/total.txt:1 a long name\n${GOALS}${again}${GOALS}`;
-    expect(review(text)).toMatchObject({ result: "passed", note: expect.stringContaining("still holds up") });
-    expect(records()).toHaveLength(1);
-    expect(records()[0]).toMatchObject({ verdict: "go", why: "still holds up" });
-    expect(records()[0].goals).toHaveLength(2);
-    expect(records()[0].findings).toHaveLength(1);
-  });
-
-  it("that skips a goal records nothing and names the file", () => {
-    const a = review("go\nholds up\ngoal 1 met: src/total.txt:1\n");
-    expect(a.result).toBe("not-run");
-    expect(a.note).toContain("goal 2");
-    expect(a.note).toContain(join(at, "files", "code-review-answer.md"));
-    expect(records()).toEqual([]);
-  });
-});
-
-describe("a hotfix's review", () => {
-  const topic = "hotfix-lamp";
-  const lamp = (file, text, subject) => {
-    writeFileSync(join(repo, file), text);
-    git(repo, "add", file);
-    git(repo, "commit", "-q", "-m", subject);
-    return tip();
+describe("a review that comes to no verdict", () => {
+  const notRun = { result: "not-run", findings: [], others: [], round: null, goals: null, files: [] };
+  const fails = (why) => () => {
+    throw new SkepticError(why);
   };
-  /** The hotfix's session record, its item ITEM. */
-  const started = (item) => {
-    mkdirSync(join(repo, ".loops/.sessions"), { recursive: true });
-    writeFileSync(join(repo, ".loops/.sessions/hotfix-lamp.json"), JSON.stringify({ by: "agent", item }));
-  };
-  const env = { RISA_SESSIONS_DIR: "" };
-  beforeEach(() => git(repo, "checkout", "-q", "-b", "hotfix/lamp", "dev"));
+
+  it("names no round with no trunk, no diff and no brief, and starts no reviewer", async () => {
+    const go = says("go\nfine\n");
+    expect(await review(go, { trunk: "main" })).toEqual({ ...notRun, note: `no trunk main in ${repo}` });
+    const gone = "a".repeat(40);
+    expect(await review(go, { tip: gone })).toEqual({ ...notRun, note: "can't read the diff to aaaaaaa" });
+    expect(await review(go, { brief: fails("no rules") })).toEqual({ ...notRun, note: "no rules" });
+    expect([ran(), kept()]).toEqual([false, 0]);
+  });
 
   it.each([
-    ["its session's item", "B-7", "fix(lamp): it stays on"],
-    ["the item a commit names", "", "fix(lamp): it stays on (B-7)"],
-  ])("is recorded under its worktree's name and judged against %s", (_, item, subject) => {
-    if (item) started(item);
-    lamp("src/lamp.txt", "on\n", subject);
-    expect(review("go\nholds up\n", { topic, env })).toMatchObject({ result: "passed", round: 1 });
-    expect(records(topic)).toMatchObject([{ verdict: "go", tip: tip(), round: 1 }]);
-    expect(given("-brief.md")).toContain("LAMP-ITEM");
-    expect(given("-brief.md")).not.toContain("## The plan's");
-    expect(given("-brief.md")).not.toContain("## The card's goals");
+    ["dies", "exit 3", {}, "exit 3"],
+    ["says nothing", "true", {}, "empty answer"],
+    ["runs past its time", "sleep 60", { timeLimit: 200 }, "it was ended"],
+    [
+      "can't be started for its machine config",
+      "true",
+      { launch: fails("machine config: x") },
+      "machine config: x",
+    ],
+  ])("names the round of a reviewer that %s", async (_, script, more, why) => {
+    expect(await review(script, more)).toEqual({ ...notRun, round: 1, note: expect.stringContaining(why) });
+    expect(kept()).toBe(0);
   });
 
-  it("with no item is judged against its commits' messages", () => {
-    lamp("src/lamp.txt", "on\n", "fix(lamp): THE-LAMP-STAYS-ON");
-    review("go\nholds up\n", { topic, env });
-    expect(given("-brief.md")).toContain("THE-LAMP-STAYS-ON");
-  });
-
-  it("after blockers reads only the fix, and takes a blocker with no slice", () => {
-    lamp("src/lamp.txt", "on\n", "fix(lamp): on");
-    const blocked = "blockers\nit flickers\nblocker src/lamp.txt:1 it flickers\n";
-    expect(review(blocked, { topic, env }).result).toBe("failed");
-    lamp("src/fix.txt", "steady\n", "fix(lamp): steady");
-    expect(review("go\nfixed\n", { topic, env })).toMatchObject({ result: "passed", round: 2 });
-    expect(records(topic).map((r) => r.verdict)).toEqual(["blockers", "go"]);
-    const stat = given("-brief.md").split("## The diff")[1].split("\n## ")[0];
-    for (const text of [given(".diff"), stat]) {
-      expect(text).toContain("fix.txt");
-      expect(text).not.toContain("lamp.txt");
-    }
-  });
-});
-
-describe("a reviewer that gives no verdict", () => {
   it.each([
-    ["an answer with no verdict line", "I think it holds up\ngo\n"],
-    ["a go that lists a blocker", "go\nholds up\nblocker src/total.txt:1 it adds twice\n"],
-  ])("%s records nothing and names the file", (_, text) => {
-    const a = review(text);
-    expect(a.result).toBe("not-run");
-    expect(a.note).toContain(join(at, "files", "code-review-answer.md"));
-    expect(readFileSync(a.files[0], "utf8")).toBe(text);
-    expect(records()).toEqual([]);
+    ["can't be read", "I think so\n", {}, "no verdict"],
+    [
+      "is refused as a record",
+      "go\nfine\n",
+      { record: fails("goal 2 has no answer") },
+      "goal 2 has no answer",
+    ],
+  ])("names the round and the file of an answer that %s", async (_, text, more, why) => {
+    const said = await review(says(text), more);
+    expect(said).toEqual({ ...notRun, round: 1, files: [answerFile()], note: expect.stringContaining(why) });
+    expect(said.note).toContain(answerFile());
+    expect(readFileSync(answerFile(), "utf8")).toBe(text);
+    expect(kept()).toBe(0);
   });
 
-  it("past its time limit it is ended and didn't run", () => {
-    const a = review("", { minutes: "0.02", env: { FAKE_HANG: "1" } });
-    expect(a).toMatchObject({ result: "not-run", note: expect.stringMatching(/it was ended/) });
-    expect(records()).toEqual([]);
+  it("throws what isn't review's own", async () => {
+    const broken = () => {
+      throw new TypeError("a bug");
+    };
+    await expect(review("true", { brief: broken })).rejects.toThrow(TypeError);
   });
 });
 

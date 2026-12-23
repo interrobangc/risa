@@ -4,8 +4,8 @@
 //
 // It and what it imports load with require() too, so with no top-level await, and with a config that is
 // missing or broken: nothing here reads it, or ends the process, as it loads. What a caller of a record
-// doesn't need loads on a call: the briefs, the card's goals, a reviewer's run, the question's skeptic and
-// the move to the hub. A module loaded on a call is a second copy under vitest, blind to a store a test
+// doesn't need loads on a call: the briefs, the card's goals, a reviewer's run, the question's skeptic, the
+// code review and the move to the hub. A module loaded on a call is a second copy under vitest, blind to a store a test
 // stubs and with a SkepticError of its own, so what throws or stores loads with the door.
 import { createRequire } from "node:module";
 export { namedSkepticDir, skepticDir } from "./skeptic-dir.ts";
@@ -28,6 +28,9 @@ export { lastAnswer } from "./last-answer.ts";
 export { gitOut, trunkRef } from "./code-diff.ts";
 export { mergedSlices, revertedSlices } from "./slice-subjects.ts";
 export type { Goal } from "./card-goals.ts";
+export type { CodeReviewed } from "./code-review.ts";
+export type { ItemText } from "./skeptic-briefs.ts";
+export type { ReviewerLaunch } from "./skeptic-run.ts";
 
 const require = createRequire(import.meta.url);
 /** The function NAME of a module loaded by LOAD on the first call. */
@@ -51,6 +54,9 @@ export const runSkeptic = onCall(runs, "runSkeptic");
 
 const questions = (): typeof import("./ask-skeptic.ts") => require("./ask-skeptic.ts");
 export const askSkeptic = onCall(questions, "askSkeptic");
+
+const diffs = (): typeof import("./code-review.ts") => require("./code-review.ts");
+export const codeReview = onCall(diffs, "codeReview");
 
 const move = (): typeof import("./skeptic-move.ts") => require("./skeptic-move.ts");
 export const formatMove = onCall(move, "formatMove");
