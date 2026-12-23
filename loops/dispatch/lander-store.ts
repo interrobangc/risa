@@ -27,7 +27,7 @@ import {
 import { basename, dirname, join, resolve } from "node:path";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { lockHolder, releaseLock, takeLock } from "../fleet/state-tender.ts";
+import { lockHolder, releaseLock, takeLock } from "../shared/pid-lock.ts";
 import { gitCommonDir } from "../shared/checkout.ts";
 import { kindOfName } from "../roles/door.ts";
 

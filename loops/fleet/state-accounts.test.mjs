@@ -6,13 +6,18 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { drainLineFor } from "../dispatch/drain-core.ts";
 import { adapterFor } from "../providers/door.ts";
-import { scanAccounts } from "./state-accounts.ts";
+import { scanners } from "../commands/state-tender.ts";
+import { stubScanners } from "../test-support/stub-scanners.ts";
+import { scanAccounts as scan } from "./state-accounts.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const EMAIL = "quill@example.test";
+
+/** The account facts on the real readings and plans, or on the scanners given. */
+const scanAccounts = (/** @type {any} */ o) => scan({ scanners: scanners(), ...o });
 
 /** A temp home with two accounts (the default ~/.claude and one folder) and two repos. */
 function world() {
@@ -260,5 +265,44 @@ describe("scanAccounts: usage and headroom", () => {
         "stalledUntil",
       ].sort(),
     );
+  });
+
+  it("takes its usage and plan from what it is handed alone: unknown windows null, the headroom from the plan's line", () => {
+    const w = world();
+    const asked = [];
+    const handed = stubScanners({
+      readings: (o) => {
+        asked.push(o);
+        const none = { fiveHour: null, sevenDay: null };
+        return new Map([
+          [null, { usage: none, readAt: null, stalledUntil: null }],
+          [
+            w.other,
+            {
+              usage: { ...none, fiveHour: { percent: 25, resetsAt: null } },
+              readAt: NOW,
+              stalledUntil: NOW + HOUR,
+            },
+          ],
+        ]);
+      },
+      planOf: (dir) =>
+        dir === w.other ? { key: "ember-plan", drainLine: 60 } : { key: null, drainLine: 60 },
+    });
+    const [main, ember] = scan({
+      machine: w.machine,
+      now: NOW,
+      run: logins(w),
+      env: w.env,
+      scanners: handed,
+    });
+    expect(asked).toEqual([{ repos: w.repos, accounts: [null, w.other], now: NOW, env: w.env }]);
+    expect(main).toMatchObject({ plan: "max", fiveHour: null, sevenDay: null, headroom: null, readAt: null });
+    expect(ember).toMatchObject({
+      plan: "ember-plan",
+      fiveHour: { percent: 25, resetsAt: null },
+      headroom: 35,
+    });
+    expect(ember.stalledUntil).toBe(new Date(NOW + HOUR).toISOString());
   });
 });

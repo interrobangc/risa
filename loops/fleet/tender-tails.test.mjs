@@ -1,10 +1,12 @@
-// The state tender's tail facts (state-tender.ts tailFacts, through tenderFacts): one `tail`
+// The state tender's tail facts (tender-tails.ts tailFacts, through tenderFacts): one `tail`
 // fact per live session with a transcript, its turns read again only when the file changed,
 // and none for a session that has ended. The repo, sessions and machine are fictional.
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { tailFacts, tenderFacts } from "./state-tender.ts";
+import { tenderFacts } from "./tender-facts.ts";
+import { tailFacts } from "./tender-tails.ts";
+import { stubScanners } from "../test-support/stub-scanners.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const line = (text) =>
@@ -22,13 +24,11 @@ it("gives one tail fact per live session with a transcript, and none for one wit
   ];
   const cache = new Map();
   const tails = () =>
-    tenderFacts({
+    tenderFacts(stubScanners({ activity: () => rows }), {
       env: { HOME: home },
       machine: { path: join(home, "machine.json"), repos: [{ path }] },
       cache,
-      sessions: () => [],
       accounts: () => [],
-      activity: () => rows,
       log: () => {},
     }).filter((f) => f.kind === "tail");
   expect(tails()).toEqual([
@@ -77,18 +77,22 @@ it("drops a project's cached turns once its scan fails or its repo goes (RISA-38
   });
   const cache = new Map();
   const tails = (configured, failing = "") =>
-    tenderFacts({
-      env: { HOME: home },
-      machine: { path: join(home, "machine.json"), repos: configured.map(({ path }) => ({ path })) },
-      cache,
-      sessions: () => [],
-      accounts: () => [],
-      activity: ({ project }) => {
-        if (project === failing) throw new Error("the fictional scan broke");
-        return [{ name: "backlog", transcript: repos.find((r) => r.name === project).transcript }];
+    tenderFacts(
+      stubScanners({
+        activity: ({ path }) => {
+          const { name, transcript } = repos.find((r) => r.path === path);
+          if (name === failing) throw new Error("the fictional scan broke");
+          return [{ name: "backlog", transcript }];
+        },
+      }),
+      {
+        env: { HOME: home },
+        machine: { path: join(home, "machine.json"), repos: configured.map(({ path }) => ({ path })) },
+        cache,
+        accounts: () => [],
+        log: () => {},
       },
-      log: () => {},
-    }).filter((f) => f.kind === "tail");
+    ).filter((f) => f.kind === "tail");
   const cached = () => [...cache.keys()].filter((k) => k.startsWith("tail")).length;
   expect(tails(repos)).toHaveLength(2);
   expect(cached()).toBe(2);

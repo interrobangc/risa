@@ -1,28 +1,16 @@
-// The state tender (state-tender.ts): its step as a pure function, its lock, and its loop
-// with an injected collect and connect on one migrated in-memory PGlite for the file. The
-// machine, its home and its facts are fictional; no real hub or tender is reached.
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// The state tender (state-tender.ts): its step as a pure function, and its loop on stub scanners, with
+// an injected connect on one migrated in-memory PGlite for the file, and once in a process of its own
+// on a test hub. The machine, its home and its facts are fictional; no real hub or tender is reached.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
-import { FACTS_SCHEMA, listFacts } from "./state-facts.ts";
-import {
-  BACKOFF_MAX_SEC,
-  LOCK_FILE,
-  LOG_FILE,
-  PUBLISH_SEC,
-  SCAN_SEC,
-  TTL_SEC,
-  lockHolder,
-  run,
-  takeLock,
-  tenderFacts,
-  tenderStep,
-} from "./state-tender.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { FACTS_SCHEMA, TTL_SEC, listFacts } from "./state-facts.ts";
+import { SCAN_SEC } from "./tender-facts.ts";
+import { BACKOFF_MAX_SEC, LOCK_FILE, LOG_FILE, PUBLISH_SEC, run, tenderStep } from "./state-tender.ts";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
-import { OPS } from "../store/hub-ops.ts";
+import { stubScanners } from "../test-support/stub-scanners.ts";
 
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
 const sec = (n) => T0 + n * 1000;
@@ -126,165 +114,6 @@ describe("tenderStep", () => {
   });
 });
 
-describe("tenderFacts", () => {
-  it("is the tender fact, then one per session and account, keyed by pid and name", () => {
-    const home = testTempDir("state-tender-home-");
-    const session = SESSION("busy").fact;
-    const account = { name: "pastry", sessions: 1 };
-    const facts = tenderFacts({
-      env: { HOME: home },
-      machine: { path: join(home, "machine.json"), repos: [] },
-      now: T0,
-      pid: 4101,
-      startedAt: "2026-12-01T08:00:00.000Z",
-      sessions: () => [session],
-      accounts: ({ sessions }) => (expect(sessions).toEqual([session]), [account]),
-    });
-    expect(facts.map((f) => [f.kind, f.key])).toEqual([
-      ["tender", "tender"],
-      ["session", "4207"],
-      ["account", "pastry"],
-    ]);
-    expect(facts[0].fact).toEqual({
-      release: JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version,
-      pid: 4101,
-      startedAt: "2026-12-01T08:00:00.000Z",
-      scanSec: SCAN_SEC,
-    });
-  });
-});
-
-describe("session and job records", () => {
-  /** A fictional repo "bakery" with two session records, a pending claim and two job records. */
-  const repo = () => {
-    const home = testTempDir("state-tender-records-");
-    const path = join(home, "bakery");
-    const sessions = join(path, ".loops", ".sessions");
-    const jobs = join(path, ".loops", ".jobs");
-    mkdirSync(sessions, { recursive: true });
-    mkdirSync(jobs, { recursive: true });
-    const put = (dir, file, v) => writeFileSync(join(dir, file), JSON.stringify(v));
-    put(sessions, "oven.json", {
-      pid: 999999991,
-      kind: "loop",
-      model: "opus",
-      role: "baker",
-      rotating: true,
-      ended: "2026-12-01T08:30:00.000Z",
-      command: "claude --prompt SECRET",
-    });
-    put(sessions, "oven.pending", { pid: 4242, started: "2026-12-01T08:00:00.000Z" });
-    put(sessions, "cool.json", { pid: 999999992, kind: "loop", model: "sonnet" });
-    put(jobs, "j1.json", {
-      id: "j1",
-      state: "running",
-      started: "2026-12-01T08:00:00.000Z",
-      cwd: path,
-      owner: "oven",
-    });
-    put(jobs, "j2.json", {
-      id: "j2",
-      state: "done",
-      started: "2026-12-01T08:05:00.000Z",
-      cwd: path,
-      owner: "cool",
-    });
-    return { home, path, jobs };
-  };
-  const collect = (home, path) =>
-    tenderFacts({
-      env: { HOME: home },
-      machine: { path: join(home, "machine.json"), repos: [{ path }] },
-      now: T0,
-      sessions: () => [SESSION("busy").fact],
-      accounts: () => [],
-      activity: () => [],
-      log: () => {},
-    });
-
-  it("publishes each session record without its command, with its pending claim, beside the unchanged session facts", () => {
-    const { home, path } = repo();
-    const facts = collect(home, path);
-    expect(facts.filter((f) => f.kind === "session")).toEqual([SESSION("busy")]);
-    const records = facts.filter((f) => f.kind === "session-record");
-    expect(records.map((f) => f.key)).toEqual(["bakery/cool", "bakery/oven"]);
-    const oven = records[1].fact;
-    expect(oven).toMatchObject({
-      model: "opus",
-      role: "baker",
-      rotating: true,
-      ended: "2026-12-01T08:30:00.000Z",
-    });
-    expect(oven).not.toHaveProperty("command");
-    expect(oven.pending).toEqual({ pid: 4242, started: "2026-12-01T08:00:00.000Z" });
-    expect(records[0].fact.pending).toBeNull();
-  });
-
-  it("publishes each job record keyed by project and id; a removed record's fact goes at the next pass", () => {
-    const { home, path, jobs } = repo();
-    const job = (facts) =>
-      facts.filter((f) => f.kind === "job").map((f) => [f.key, f.fact.state, f.fact.owner]);
-    expect(job(collect(home, path))).toEqual([
-      ["bakery/j1", "running", "oven"],
-      ["bakery/j2", "done", "cool"],
-    ]);
-    rmSync(join(jobs, "j1.json"));
-    expect(job(collect(home, path))).toEqual([["bakery/j2", "done", "cool"]]);
-  });
-
-  it("lists what was published through fleet_read.session_records and fleet_read.jobs, and drops a removed job", async () => {
-    const { home, path, jobs } = repo();
-    const root = testTempDir("state-tender-hub-");
-    const { url, drop } = await freshHub(join(root, "hub"));
-    const db = await connect(url);
-    try {
-      const publish = (facts) => OPS["facts.publish"](db, { machine: "galley", facts, ttlSec: 60 });
-      await publish(collect(home, path));
-      const rec = await db.query("select * from fleet_read.session_records order by name");
-      expect(rec.map((r) => [r.machine, r.project, r.name, r.role, r.model])).toEqual([
-        ["galley", "bakery", "cool", null, "sonnet"],
-        ["galley", "bakery", "oven", "baker", "opus"],
-      ]);
-      expect(rec[1].ended).toBe("2026-12-01T08:30:00.000Z");
-      const list = async () =>
-        (await db.query("select id, state, owner from fleet_read.jobs order by id")).map((r) => [
-          r.id,
-          r.state,
-          r.owner,
-        ]);
-      expect(await list()).toEqual([
-        ["j1", "running", "oven"],
-        ["j2", "done", "cool"],
-      ]);
-      rmSync(join(jobs, "j1.json"));
-      await publish(collect(home, path));
-      expect(await list()).toEqual([["j2", "done", "cool"]]);
-    } finally {
-      await db.end();
-      await drop();
-    }
-  });
-});
-
-describe("takeLock", () => {
-  it("refuses while the holder's pid is alive, takes over a dead one's", () => {
-    const dir = testTempDir("state-tender-lock-");
-    const lock = join(dir, LOCK_FILE);
-    expect(takeLock(lock, { release: "0.9.0", pid: process.pid, now: T0 })).toBe(true);
-    expect(lockHolder(lock)).toEqual({
-      pid: process.pid,
-      release: "0.9.0",
-      startedAt: new Date(T0).toISOString(),
-    });
-    expect(takeLock(lock, { release: "0.9.1", pid: process.pid + 1_000_000 })).toBe(false);
-    const dead = spawnSync(process.execPath, ["-e", ""]).pid;
-    writeFileSync(lock, JSON.stringify({ pid: dead, release: "0.8.0", startedAt: null }));
-    expect(lockHolder(lock)).toBeNull();
-    expect(takeLock(lock, { release: "0.9.1", pid: process.pid })).toBe(true);
-    expect(lockHolder(lock)?.release).toBe("0.9.1");
-  });
-});
-
 describe("run", () => {
   /** @type {any} */
   let db;
@@ -309,7 +138,11 @@ describe("run", () => {
   it("with no hub URL takes no lock and returns 0", async () => {
     const home = testTempDir("state-tender-run-");
     let collected = 0;
-    const code = await run({ env: envFor(home, ""), once: true, collect: () => (collected++, FACTS) });
+    const code = await run(stubScanners(), {
+      env: envFor(home, ""),
+      once: true,
+      collect: () => (collected++, FACTS),
+    });
     expect(code).toBe(0);
     expect(collected).toBe(0);
     expect(existsSync(join(home, ".risa", LOCK_FILE))).toBe(false);
@@ -318,7 +151,12 @@ describe("run", () => {
 
   it("once, leaves the collected facts in facts.list under the machine's name, expiring TTL_SEC after seen", async () => {
     const home = testTempDir("state-tender-run-");
-    const code = await run({ env: envFor(home), connect: shared, once: true, collect: () => FACTS });
+    const code = await run(stubScanners(), {
+      env: envFor(home),
+      connect: shared,
+      once: true,
+      collect: () => FACTS,
+    });
     expect(code).toBe(0);
     const { ready, rows } = await listFacts(db, { machine: "galley" });
     expect(ready).toBe(true);
@@ -342,7 +180,7 @@ describe("run", () => {
       return shared();
     };
     const env = { ...envFor(home), RISA_MACHINE_NAME: machine };
-    await run({
+    await run(stubScanners(), {
       env,
       connect: connectSome,
       now: () => clock,
@@ -360,5 +198,70 @@ describe("run", () => {
     expect(log.match(/hub is down/g)).toHaveLength(1);
     expect(log).toMatch(/no answer from the fictional hub/);
     expect(log).toMatch(/publishing/);
+  });
+
+  it("publishes what its scanners give, in a process that loaded no module of sessions, dispatch, usage or messaging", async () => {
+    const home = testTempDir("state-tender-alone-");
+    const repo = join(home, "bakery");
+    mkdirSync(repo);
+    const machine = join(home, "machine.json");
+    const accounts = [
+      { name: "pastry", dir: "~/.claude" },
+      { name: "larder", dir: "~/.claude-larder" },
+    ];
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: repo }], accounts }));
+    const { url, drop } = await freshHub(testTempDir("state-tender-alone-hub-"));
+    const hub = await connect(url);
+    try {
+      const code = `const { registerHooks } = require("node:module");
+        const seen = [];
+        registerHooks({ load: (url, context, next) => (seen.push(url), next(url, context)) });
+        const { runTender } = require(${JSON.stringify(join(import.meta.dirname, "door.ts"))});
+        const row = { name: "ovens", state: "working", since: null, commands: [], subagents: [], jobs: [] };
+        runTender({
+          sessions: () => [${JSON.stringify(SESSION("busy").fact)}],
+          activity: () => [row],
+          presence: (rows, project) =>
+            rows.map((r) => ({ kind: "presence", key: project + "/" + r.name, fact: { session: r.name } })),
+          sessionRecords: () => [{ name: "ovens", record: { kind: "loop", command: "a prompt" }, pending: null }],
+          readings: ({ accounts }) =>
+            new Map(accounts.map((a) => [a, { usage: { fiveHour: null, sevenDay: null }, readAt: null, stalledUntil: null }])),
+          planOf: () => ({ key: "plan-of-the-baker", drainLine: 90 }),
+          turns: async () => {},
+          call: async () => [],
+          nightly: async () => {},
+        }, { rounds: 1 }).then((code) => console.log(JSON.stringify({ code, seen })));`;
+      const r = runGroup(process.execPath, ["-e", code], {
+        encoding: "utf8",
+        limit: 30,
+        env: {
+          ...process.env,
+          ...envFor(home, url),
+          RISA_MACHINE_CONFIG: machine,
+          RISA_CLAUDE_BIN: "no-such-claude-for-the-test",
+        },
+      });
+      const out = JSON.parse(String(r.stdout) || JSON.stringify({ stderr: String(r.stderr) }));
+      expect(out.code, JSON.stringify(out).slice(0, 2000)).toBe(0);
+      const others = /loops\/(?:sessions|dispatch|usage|messaging|asks|landing|scheduling)\/|dispatch\.mjs/;
+      expect(out.seen.filter((/** @type {string} */ u) => others.test(u))).toEqual([]);
+      expect(out.seen.some((/** @type {string} */ u) => u.endsWith("/fleet/tender-facts.ts"))).toBe(true);
+      const { rows } = await listFacts(hub, { machine: "galley" });
+      const facts = Object.fromEntries(rows.map((r) => [`${r.kind} ${r.key}`, r.fact]));
+      expect(facts["session 4207"]).toEqual(SESSION("busy").fact);
+      expect(facts["activity bakery/ovens"]).toMatchObject({ session: "ovens", state: "working" });
+      expect(facts["presence bakery/ovens"]).toEqual({ session: "ovens" });
+      expect(facts["session-record bakery/ovens"]).toEqual({
+        kind: "loop",
+        project: "bakery",
+        name: "ovens",
+        pending: null,
+      });
+      expect(rows.filter((r) => r.kind === "account").map((r) => r.fact.plan)).toContain("plan-of-the-baker");
+      expect(facts["tender tender"]).toMatchObject({ scanSec: SCAN_SEC });
+    } finally {
+      await hub.end();
+      await drop();
+    }
   });
 });

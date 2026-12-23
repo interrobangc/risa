@@ -4,15 +4,19 @@
 // holder is this test's own pid; nothing reads the real ~/.risa or machine config.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { STOP_WAIT_MS, TENDER_ENTRY, ensureTender } from "./state-tender-start.ts";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { STOP_WAIT_MS, ensureTender } from "./state-tender-start.ts";
+import { lockHolder } from "../shared/pid-lock.ts";
 import { LOCK_FILE } from "./state-tender.ts";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const DEAD_PID = 99_999_999;
 const RELEASE = "0.7.0";
+/** The front the watchdog names (loops/commands/state-tender.ts). */
+const ENTRY = join(HERE, "..", "commands", "state-tender.ts");
 
 /** A temp home, a main checkout and a machine config naming it (or OTHER). */
 function machine({ names = true } = {}) {
@@ -52,7 +56,7 @@ function stubs(lock, { stubborn = false, throws = false } = {}) {
 }
 
 let clock = 0;
-const fast = { release: RELEASE, now: () => clock, sleep: async (ms) => void (clock += ms) };
+const fast = { entry: ENTRY, release: RELEASE, now: () => clock, sleep: async (ms) => void (clock += ms) };
 
 describe("ensureTender", () => {
   it("no hub URL: no-hub; RISA_STATE_TENDER=off: off; nothing spawned", async () => {
@@ -67,7 +71,7 @@ describe("ensureTender", () => {
     expect(s.spawned).toEqual([]);
   });
 
-  it("no lock, a hub URL: started, one detached spawn of this release's tender entry", async () => {
+  it("no lock, a hub URL: started, one detached spawn of the entry it is given", async () => {
     const m = machine();
     const s = stubs(m.lock);
     expect(await ensureTender({ main: m.main, env: m.env, ...s, ...fast })).toEqual({
@@ -77,8 +81,7 @@ describe("ensureTender", () => {
     expect(s.spawned).toHaveLength(1);
     const [{ cmd, args, opts }] = s.spawned;
     expect(cmd).toBe(process.execPath);
-    expect(args).toEqual([TENDER_ENTRY, "run"]);
-    expect(TENDER_ENTRY).toBe(join(HERE, "state-tender.ts"));
+    expect(args).toEqual([ENTRY, "run"]);
     expect(opts.detached).toBe(true);
     expect(opts.env.HOME).toBe(m.home);
     expect(existsSync(join(m.home, ".risa", "state-tender.log"))).toBe(true);
@@ -166,8 +169,72 @@ describe("ensureTender", () => {
   });
 });
 
+describe("a tender an older release started by its own path", () => {
+  /**
+   * A live process run as `<release folder>/loops/fleet/state-tender.ts run`, as every release up to this
+   * one's started its tender: it holds the lock in its fields and removes it on SIGTERM.
+   */
+  async function olderTender(m, release) {
+    const dir = join(m.root, `v${release}`, "loops", "fleet");
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, "state-tender.ts");
+    writeFileSync(
+      file,
+      `import { rmSync, writeFileSync } from "node:fs";
+const lock = ${JSON.stringify(m.lock)};
+process.on("SIGTERM", () => (rmSync(lock), process.exit(0)));
+writeFileSync(lock, JSON.stringify({ pid: process.pid, release: ${JSON.stringify(release)}, startedAt: null }));
+setInterval(() => {}, 1000);
+console.log(process.pid);
+`,
+    );
+    const child = spawnGroup(process.execPath, [file, "run"], { stdio: ["ignore", "pipe", "inherit"] });
+    const gone = new Promise((r) => child.on("exit", (code) => r(code)));
+    const pid = await new Promise((r) => child.stdout.once("data", (d) => r(Number(String(d)))));
+    return { pid, gone };
+  }
+
+  it(
+    "is found by its lock, stopped, and replaced by this release's front, which takes the lock",
+    async () => {
+      const m = machine();
+      const old = await olderTender(m, "0.6.9");
+      const env = { ...process.env, ...m.env, RISA_CLAUDE_BIN: "no-such-claude-for-the-test" };
+      const r = await ensureTender({ main: m.main, entry: ENTRY, env, release: RELEASE });
+      onTestFinished(() => {
+        try {
+          process.kill(r.pid, "SIGKILL");
+        } catch {
+          // fallback: it already ended
+        }
+      });
+      expect(r.did).toBe("replaced");
+      expect(await old.gone).toBe(0);
+      const until = Date.now() + scaledWait(10_000);
+      while (!lockHolder(m.lock) && Date.now() < until) await new Promise((w) => setTimeout(w, 50));
+      expect(lockHolder(m.lock)?.pid).toBe(r.pid);
+      expect(readFileSync(join(m.home, ".risa", "state-tender.log"), "utf8")).toContain(
+        `started, pid ${r.pid}`,
+      );
+    },
+    scaledWait(30_000),
+  );
+
+  it("is left running when it is of this release or a newer one", async () => {
+    for (const release of [RELEASE, "0.8.0"]) {
+      const m = machine();
+      const old = await olderTender(m, release);
+      const s = stubs(m.lock);
+      const r = await ensureTender({ main: m.main, env: m.env, ...fast, spawn: s.spawn });
+      expect(r).toEqual({ did: "running", pid: old.pid });
+      expect(s.spawned).toEqual([]);
+      expect(lockHolder(m.lock)?.pid).toBe(old.pid);
+    }
+  });
+});
+
 describe("the watchdog's run", () => {
-  const watchdog = (m, args) =>
+  const watchdog = (m, args, more = {}) =>
     runGroup(process.execPath, [join(HERE, "..", "dispatch", "watchdog.ts"), "--main", m.main, ...args], {
       encoding: "utf8",
       limit: 60,
@@ -181,8 +248,26 @@ describe("the watchdog's run", () => {
         RISA_USAGE_DIR: join(m.main, ".loops", ".usage"),
         RISA_LEASE_ROOT: join(m.main, ".loops", ".lease"),
         RISA_LANDING_DIR: join(m.main, ".loops", ".landing"),
+        ...more,
       }),
     });
+
+  it("starts this release's front, which takes the lock", async () => {
+    const m = machine();
+    const r = watchdog(m, [], { RISA_CLAUDE_BIN: "no-such-claude-for-the-test" });
+    const pid = Number(/state tender started \(pid (\d+)\)/.exec(r.stdout)?.[1]);
+    onTestFinished(() => {
+      try {
+        if (pid) process.kill(pid, "SIGKILL");
+      } catch {
+        // fallback: it already ended
+      }
+    });
+    expect(pid, `${r.stdout}${r.stderr}`).toBeGreaterThan(0);
+    const until = Date.now() + scaledWait(10_000);
+    while (!lockHolder(m.lock) && Date.now() < until) await new Promise((w) => setTimeout(w, 50));
+    expect(lockHolder(m.lock)?.pid).toBe(pid);
+  });
 
   it("a checkout the machine config doesn't name: the older live holder and its lock are left as they were", () => {
     const m = machine({ names: false });

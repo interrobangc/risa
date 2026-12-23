@@ -9,7 +9,7 @@
 //
 // What it is told and keeps: the session's size (context.ts writeCodexSize, in the context folder beside
 // RISA_SESSIONS_DIR; with none, the log says so once), which the context hook reads; its limits (usage's
-// writeReading, under `codex:<home>`); a draft written wakes the state tender (tender-wake.ts); the sandbox's
+// writeReading, under `codex:<home>`); a draft written wakes the state tender (fleet's wakeTender); the sandbox's
 // first denial is filed with `risa report` as a fault (RISA-4381). A reading that fails to write is logged.
 //
 // Mail: every few seconds it looks at the session's own mailbox (messages.ts sessionMailbox) for messages not yet
@@ -44,7 +44,7 @@ import {
   type Who,
 } from "../messaging/door.ts";
 import { usageDirOf, writeReading } from "../usage/door.ts";
-import { wakeTender } from "../fleet/tender-wake.ts";
+import { wakeTender } from "../fleet/door.ts";
 import { adapterFor, adapters } from "../providers/door.ts";
 import type { CompanionSay, DriverTell, HandedText } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";

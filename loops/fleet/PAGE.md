@@ -9,7 +9,7 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 - **Projects:** a project's home (who holds it, the claim, the keeper, the dispatcher's step), the peers of a checkout (the machine config's, the store's).
 - **Machines:** the machine record (built from facts handed in, published, parsed, the machines now), the readiness check.
 - **The digest:** a project's digest built from facts handed in, its cut, its publishing when due, its parser, the digests now, the store it goes to.
-- **The state tender:** make sure one runs, wake it, a step given scanners, the facts' hub operations, the state view.
+- **The state tender:** make sure one runs, wake it, its facts and its loop given scanners, the facts' hub operations, the state view.
 - **Installs:** install a release, the link and its check, the pin (which release runs, its bump), upgrade.
 - **Workspace and autostart:** the workspace move, the autostart job (install, remove, status).
 
@@ -22,7 +22,10 @@ An installed release runs some of the next one's files by path, so these stay wh
 - `loops/landing/install.ts`: `bin/risa`, an older release's ship, and `loops/commands/launch.ts`, which runs its own release's.
 - `loops/dispatch/autostart.ts`: an older release's install imports it from the release it installs, and runs it.
 - `loops/dispatch/dispatcher-service.ts`: dispatch's own code. An older release looks for the file in the pinned release and, without it, removes the dispatcher's unit.
+- `loops/commands/state-tender.ts`: the tender's process, which hands in the scanners. The watchdog starts it through `ensureTender`, naming the file: fleet names no command. An older release's tender ran `loops/fleet/state-tender.ts`; it is found by its lock, whatever its path.
 - `loops/landing/upgrade.ts` and `loops/landing/workspace.ts`: the commands' own fronts.
+
+**Its modules:** `home.ts` and `peers.ts` (projects), `fleet-machine.ts`, `machine-show.ts` and `ready.ts` (machines), `fleet-digest.ts` (the digest), `state-tender.ts` (the loop), `state-tender-start.ts`, `tender-facts.ts` (the scanners and the facts), `tender-tails.ts`, `tender-hub.ts` (what it puts there), `tender-text.ts`, `tender-wake.ts`, `state-accounts.ts`, `state-facts.ts` (the hub operations), `state-view.ts`, `install.ts` and `install-hooks.ts`, `link-check.ts`, `pin.ts`, `pin-write.ts`, `pin-bump.ts`, `service-root.ts`, `upgrade.ts`, `workspace.ts` and `workspace-steps.ts`, `autostart.ts`, `autostart-install.ts` and `autostart-status.ts`, `unit-words.ts`.
 
 ## What it must never know
 
@@ -59,7 +62,7 @@ Each file stays where it is, off fleet's context on the map (`docs/context-map.j
 
 ## Imports
 
-Fleet imports only the base (config, shared, and of the store the modules the seal names), providers' door and jobs' door. Other code imports only its door. `pnpm contexts` fails on either, by `seal.json` in this folder: a module still imported past the list is under its `leaving`, one still taken past the door under its `entering`, each with the part of RISA-4930 that ends it.
+Fleet imports only the base (config, shared, and of the store the modules the seal names), providers' door and jobs' door. Other code imports only its door. `pnpm contexts` fails on either, by `seal.json` in this folder; its `leaving` and `entering`, which let a module past while a rebuild is under way, are empty and stay so.
 
 A pid lock, this release's version, a project's pin as text and the line that repairs a release's missing packages are the base's.
 

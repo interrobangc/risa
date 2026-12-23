@@ -66,7 +66,7 @@
   "loops/fleet/peers.ts": 1,
   "loops/fleet/ready.ts": 4,
   "loops/fleet/state-scan.ts": 2,
-  "loops/fleet/state-tender.ts": 8,
+  "loops/fleet/state-tender.ts": 2,
   "loops/importer-tests.ts": 1,
   "loops/jobs/service-backoff.ts": 2,
   "loops/jobs/service-config.ts": 1,

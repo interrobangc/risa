@@ -1,17 +1,18 @@
 // The state tender's round (state-tender.ts run) driving the turn publisher: called each connected
-// round with the scanned rows and the repo's sessions dir, its throw logged once and the facts
-// still sent. The machine, its repo and its session are fictional.
+// round with the scanned rows and each project's checkout, and given the hub's operations; its throw
+// logged once and the facts still sent. The machine, its repo and its session are fictional.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { connect } from "../store/hub-db.ts";
 import { createReader } from "../../types/hub-read.mjs";
 import { run } from "./state-tender.ts";
+import { scanners } from "../commands/state-tender.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 /** A tender over one fictional repo with a live session record, on a fresh hub; its rounds and what it saw. */
-async function tender(publish, { projectConfig = "" } = {}) {
+async function tender(turns, { projectConfig = "" } = {}) {
   // No process is named so: the default scan of this machine's claude processes finds none, and is quick.
   vi.stubEnv("RISA_CLAUDE_BIN", "no-such-claude-for-the-test");
   onTestFinished(() => vi.unstubAllEnvs());
@@ -38,31 +39,37 @@ async function tender(publish, { projectConfig = "" } = {}) {
     await drop();
   });
   const env = { HOME: home, RISA_HUB_URL: url, RISA_MACHINE_CONFIG: config, RISA_MACHINE_NAME: "galley" };
-  const code = await run({
-    env,
-    connect: async () => ({ ...db, end: async () => {} }),
-    sleep: async () => {},
-    rounds: 2,
-    publish,
-    hubHost: async () => false,
-  });
+  const code = await run(
+    { ...scanners(), turns, nightly: async () => {} },
+    {
+      env,
+      connect: async () => ({ ...db, end: async () => {} }),
+      sleep: async () => {},
+      rounds: 2,
+    },
+  );
   const reader = createReader((text) => db.query(text));
   const log = readFileSync(join(home, ".risa", "state-tender.log"), "utf8");
-  return { code, sessions, reader, log };
+  return { code, repo, reader, log };
 }
 
-it("calls the publisher each connected round with the scanned rows and the repo's sessions dir", async () => {
-  const publish = vi.fn(async () => ({ sent: 0, failed: 0 }));
-  const { code, sessions } = await tender(publish);
+it("calls the publisher each connected round with the scanned rows the project's checkout, and a way to the hub's operations", async () => {
+  const publish = vi.fn(async ({ call }) => call("records.list", { kind: "tender" }));
+  const { code, repo } = await tender(publish);
   expect(code).toBe(0);
   expect(publish).toHaveBeenCalledTimes(2);
   for (const [args] of publish.mock.calls) {
     expect(args.scanned.map(([project, rows]) => [project, rows.map((r) => r.name)])).toEqual([
       ["bakery", ["oven"]],
     ]);
-    expect(args.dirs.get("bakery")).toBe(sessions);
+    expect(args.repos.get("bakery")).toBe(repo);
+    expect(args.machine).toBe("galley");
+    expect(args.at).toBeLessThanOrEqual(Date.now());
     expect([...args.unread]).toEqual([]);
   }
+  // The operation ran on the tender's own connection: its lasting row is there.
+  const [{ value }] = publish.mock.results;
+  expect((await value).map((/** @type {any} */ r) => r.key)).toEqual(["galley"]);
 });
 
 it("tells the publisher which repo's config failed to load", async () => {

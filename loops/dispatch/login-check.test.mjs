@@ -8,7 +8,8 @@ import { answerAsk, createAsk, getAsk } from "../attention/door.ts";
 import { headroomAccount, laneAccountStep, usableTarget } from "../scheduling/account-choice.ts";
 import { noteLogin } from "../providers/door.ts";
 import { runStopFailure } from "../usage/door.ts";
-import { tenderFacts } from "../fleet/state-tender.ts";
+import { tenderFacts } from "../fleet/door.ts";
+import { stubScanners } from "../test-support/stub-scanners.ts";
 import { pick } from "./dispatch-pick.ts";
 import { laneAccountsTick, startAccountOf } from "./lanes.ts";
 import { LOGGED_IN, forgetLogins, loggedInEnv, loginAsks, loginsOf, startHeld } from "./login-check.ts";
@@ -393,12 +394,10 @@ describe("an account refused while its status reads logged in (RISA-4275, RISA-4
       });
     // A fresh cache each scan: a tender just restarted.
     const scan = () =>
-      tenderFacts({
+      tenderFacts(stubScanners({ activity: () => [{ name: "prd-dawn", transcript }] }), {
         env: w.env,
         machine: /** @type {any} */ ({ repos: [{ path: w.main }] }),
-        sessions: () => [],
         accounts: () => [],
-        activity: () => [{ name: "prd-dawn", transcript }],
         log: () => {},
       });
     const held = () => {
