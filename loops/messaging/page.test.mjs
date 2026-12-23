@@ -3,9 +3,10 @@
 // base and two doors, no module here runs as a process, and none names what messaging must never know.
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { brokenSeals } from "../checks/context-report.ts";
+import { loadedModules } from "../test-support/loaded-modules.ts";
 import * as door from "./door.ts";
 
 const HERE = import.meta.dirname;
@@ -14,12 +15,15 @@ const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
 const modules = readdirSync(HERE).filter((f) => /\.ts$/.test(f) && !/fixture/.test(f));
 const textOf = (/** @type {string} */ f) => readFileSync(join(HERE, f), "utf8");
 
-/** Another area's module, a session's heartbeat, or where a project's home is kept. */
+/** Another area's module, a session's heartbeat, what a message means, or where a project's home is kept. */
 const NEVER = [
   /\bheartbeat\b/gi,
   /\b(?:sessions|asks|landing|fleet|dispatch|roles|backlog)\/[\w-]+\.(?:ts|mjs)\b/g,
   /\bHOMES_FILE\b|\bhomes\.json\b/g,
+  /\breport\b/gi,
 ];
+/** The folder of the sessions' records, by its name. */
+const RECORDS = /["'`/]\.sessions\b/;
 
 /** What TEXT names that NEVER lists. @param {string} text */
 const neverWords = (text) => NEVER.flatMap((re) => text.match(re) ?? []);
@@ -39,17 +43,11 @@ const importing = (from, fromContext, to, toContext) =>
     { messaging: seal },
   );
 
-/** Every module FILE loads as it loads, and on a call from this folder, by its relative imports. @param {string} file @param {Set<string>} [seen] */
-function reached(file, seen = new Set()) {
-  if (seen.has(file)) return seen;
-  seen.add(file);
-  const text = readFileSync(file, "utf8");
-  const from = /^(?:import|export)\s+(?!type\b)[^"';]*?from\s+"(\.[^"]+)"|^import\s+"(\.[^"]+)"/gm;
-  const onCall = /(?<!typeof )\b(?:import|require)\("(\.[^"]+)"\)/g;
-  const found = [...text.matchAll(from), ...(dirname(file) === HERE ? text.matchAll(onCall) : [])];
-  for (const [, named, bare] of found) reached(resolve(dirname(file), named ?? bare), seen);
-  return seen;
-}
+/** Every module and script of ROOT's folder DIR, by its path from ROOT. @param {string} root @param {string} dir */
+const filesIn = (root, dir) =>
+  readdirSync(join(root, dir), { recursive: true })
+    .map((f) => join(dir, String(f)))
+    .filter((f) => /\.(?:ts|mjs|sh|md)$/.test(f) && !f.endsWith(".test.mjs"));
 
 describe("messaging's page", () => {
   it("lists every name the door exports, and none it doesn't", () => {
@@ -60,7 +58,7 @@ describe("messaging's page", () => {
   it("has a door that loads with require(), and never reaches the module that serves the hub", () => {
     const required = createRequire(import.meta.url)("./door.ts");
     expect(Object.keys(required)).toEqual(expect.arrayContaining(seal.exports));
-    const all = Array.from(reached(join(HERE, "door.ts")));
+    const all = Array.from(loadedModules(join(HERE, "door.ts"), HERE));
     expect(all).toContain(resolve(HERE, "../store/hub-db.ts"));
     expect(all).toContain(join(HERE, "watcher.ts"));
     expect(all).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
@@ -92,12 +90,28 @@ describe("messaging's page", () => {
   it("finds another area's module, a heartbeat and the homes file, and not the plain words", () => {
     expect(neverWords('from "../sessions/heartbeat.ts"')).toEqual(["heartbeat", "sessions/heartbeat.ts"]);
     expect(neverWords("fleet/home.ts reads homes.json")).toEqual(["fleet/home.ts", "homes.json"]);
-    expect(neverWords("a session's folder, its project's home, who asks")).toEqual([]);
+    expect(neverWords("whether it is a report")).toEqual(["report"]);
+    expect(neverWords("a session's folder, its project's home, who asks, reports()")).toEqual([]);
   });
 
   it("is kept by every module: none names what messaging must never know", () => {
     const found = modules.flatMap((f) => neverWords(textOf(f)).map((w) => `${f}: ${w}`));
     expect(modules).toContain("turn-publish.ts");
     expect(found).toEqual([]);
+  });
+
+  it("names the records folder only to tell a process's or a hook's checkout, reading no record", () => {
+    expect(RECORDS.test("facts.sessions(main)")).toBe(false);
+    expect(modules.filter((f) => RECORDS.test(textOf(f)))).toEqual(["wait-stop.ts", "watch-start.ts"]);
+  });
+
+  it("is where the message commands went: only the reader of an older release's processes names the old file", () => {
+    const root = resolve(HERE, "../..");
+    const files = ["loops", "docs", "backlog", "ci"].flatMap((dir) => filesIn(root, dir));
+    expect(files).toContain("loops/landing/land.sh");
+    const old = files.filter((f) =>
+      /\basks\/message\.(?:ts|mjs)\b/.test(readFileSync(join(root, f), "utf8")),
+    );
+    expect(old).toEqual(["loops/commands/route.ts"]);
   });
 });

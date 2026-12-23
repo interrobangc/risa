@@ -6,7 +6,7 @@
 //                    `job-lost:<label>`, none when the machine's start explains the loss
 //       failed       the signal `job-failed:<label>` alone
 //       then-failed  a wait whose follow-up failed for good: its role told from here (RISA-4793: the
-//                    follow-up names its declarer's copy of wait-tell.ts, whose folder may be gone);
+//                    follow-up names its declarer's copy of commands/wait-tell.ts, whose folder may be gone);
 //                    one that can't be told is reported
 //
 // Exits 0 once told, which jobs stamps; 1 when it couldn't be, and the next tick runs it again. A
@@ -16,14 +16,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readRecord, resultOf, tailLines, waitExitOf } from "../jobs/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
+import { tell, toldOf } from "../messaging/door.ts";
+import { nameOf } from "../roles/door.ts";
+import { backlogLiveIn } from "../sessions/coordinator-live.ts";
+import { sessionsDirOf } from "../sessions/sessions.ts";
 import { mainCheckout } from "../shared/checkout.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { rerunWords } from "../shared/rerun-words.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { lostNext } from "./lost-next.ts";
 import { foldLabel } from "./signal.ts";
-import { toldOf } from "./wait-rules.ts";
-import { tell } from "./wait-tell.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -107,7 +109,12 @@ function waitText(r: JobRecord, why: string) {
 function untoldFromHere(record: JobRecord, env: Env, cwd: string): string | null {
   if (!toldOf(record).tell) return "";
   try {
-    tell(record.id, { jobs: { env, cwd }, env });
+    tell(record.id, {
+      jobs: { env, cwd },
+      env,
+      nameOf,
+      backlogLive: (main) => backlogLiveIn(sessionsDirOf(main)),
+    });
     console.log(`told ${toldOf(record).tell}`);
     return null;
   } catch (e) {

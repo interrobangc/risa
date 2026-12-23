@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { pickupFacts } from "../commands/pickup-facts.ts";
+import { pickupFacts } from "./pickup-facts.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { undeliveredIds } from "../dispatch/state.ts";
 import {
@@ -230,7 +230,7 @@ describe("the note", () => {
 });
 
 describe("a one-shot command's children (RISA-4482)", () => {
-  const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
+  const CLI = fileURLToPath(new URL("./message-front.ts", import.meta.url));
 
   /**
    * The checkout as a session's, known by its folder alone (no session name in the environment),

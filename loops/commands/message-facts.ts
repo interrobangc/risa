@@ -4,7 +4,7 @@
 // is here too.
 import { join } from "node:path";
 import { readBacklog } from "../../backlog/door.ts";
-import { isReport, sessionsDirOf } from "../asks/report-hold.ts";
+import { heldReports, isReport, reportMinOf, reportWindowEnd, sessionsDirOf } from "../asks/report-hold.ts";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.ts";
@@ -15,6 +15,7 @@ import type {
   AddressFacts,
   Caller,
   ConsoleFacts,
+  Held,
   Naming,
   RouteFacts,
   SendFacts,
@@ -331,4 +332,49 @@ export function readerOf(
 export function callerOf(main: string, env: NodeJS.ProcessEnv): Caller {
   const { dir, name } = readerOf(main, env);
   return { dir, folder: isSessionName(name) ? sessionMailbox(main, name, env) : null };
+}
+
+/**
+ * Whether the caller is the main backlog session: RISA_SESSION_NAME `backlog` and its
+ * record of kind `backlog`. WAITING: a wait, which may begin before that record is written
+ * (waited-session.ts RECORD_WAIT_MS), so none yet counts too: else it would never read the session's own folder.
+ */
+export function isMainBacklog(main: string, env: NodeJS.ProcessEnv, waiting = false): boolean {
+  if (env.RISA_SESSION_NAME !== "backlog") return false;
+  const record = readRecord(sessionsDirOf(main, env), "backlog");
+  return record ? record.kind === "backlog" : waiting;
+}
+
+/**
+ * The caller's reader test: for the coordinator, a check of whether it is the mailbox's
+ * reader now (its record live: coordinatorLiveIn, the hook's rule); for any other caller
+ * null (it reads always; messages() gives the main backlog session its own).
+ */
+export function readerTest(main: string, env: NodeJS.ProcessEnv): (() => boolean) | null {
+  if (env.RISA_SESSION_NAME !== "coordinator") return null;
+  const sessions = sessionsDirOf(main, env);
+  return () => coordinatorLiveIn(sessions);
+}
+
+/**
+ * The reader test of a wait by a caller with no session (NAME empty: callerSession found
+ * none, as for a hotfix it couldn't place; RISA-2703, RISA-2728): the project mailbox is the
+ * role holders' (the backlog session, the coordinator, the tender), so it never takes a batch
+ * there, whoever is live; else null.
+ */
+export function namelessTest(name: string): (() => boolean) | null {
+  if (name) return null;
+  return () => false;
+}
+
+/**
+ * What of a list is held from the caller, in MAIN's checkout: the reports left to the tender
+ * (report-hold.ts heldReports), until the first one's window ends.
+ */
+export function heldOf(main: string, env: NodeJS.ProcessEnv): (list: any[], now: number) => Held {
+  const min = reportMinOf(env);
+  return (list, now) => {
+    const { shown, held } = heldReports(list, main, env, now);
+    return { shown, held, until: held.length ? Math.min(...held.map((m) => reportWindowEnd(m, min))) : null };
+  };
 }

@@ -17,7 +17,7 @@
 //      fresh session finds the answer in the asks queue. Nor does the message
 //      waiter (`messages --wait`): every session keeps one from its start (a
 //      backlog session's reads only its own folder while a coordinator is live,
-//      `message.ts`), and it never counts as a command under the session (the
+//      `message-front.ts`), and it never counts as a command under the session (the
 //      undelivered messages stay in the store). An orchestrator rotates
 //      mid-wave; a backlog session into a fresh one, with its brief only when it
 //      was written after the nudge's delivery; the inbox session into a fresh

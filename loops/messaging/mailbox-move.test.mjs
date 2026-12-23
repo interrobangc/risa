@@ -9,7 +9,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sessionsHere } from "../commands/message-move.ts";
-import { tell } from "../asks/wait-tell.ts";
+import { nameOf } from "../roles/door.ts";
+import { tell } from "./wait-tell.ts";
 import { moveLines, moveMail } from "./mailbox-move.ts";
 import { pickup } from "./pickup.ts";
 import { watchLockOf } from "./watch-lock.ts";
@@ -200,7 +201,9 @@ describe("risa messages --move", () => {
       JSON.stringify({ ...job, exit: 0, startedAt: ANNA.started, endedAt: ANNA.started, watch, data }),
     );
     writeFileSync(join(jobs, "w1.log"), "wait met: ok\n");
-    expect(tell("w1", { jobs: jobsIn(jobs), project, machine: "alpha" })).not.toBeNull();
+    expect(
+      tell("w1", { jobs: jobsIn(jobs), project, machine: "alpha", nameOf, backlogLive: () => false }),
+    ).not.toBeNull();
     send({ main, project, text: "a send", session: "prd-tarts", to: "coordinator" });
     await take();
     const told = "m62 wait w1 (the ovens) ended: ok.";
