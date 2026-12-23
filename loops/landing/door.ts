@@ -18,7 +18,7 @@ export {
   type Journal,
 } from "./journal-store.ts";
 export { isSafe, listReleases, releaseCarrying, type Release } from "./releases.ts";
-export { notRun, writeAnswer, type CheckAnswer, type CheckFinding } from "./check-answer.ts";
+export { writeAnswer, type CheckAnswer } from "./check-answer.ts";
 export { QueueDown, QueueRefused, commit, defaultCall, enter, leave, place, queueLive } from "./land-line.ts";
 export { running, startHold, stopHold, turn } from "./line-hold.ts";
 export {

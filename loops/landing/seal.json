@@ -97,7 +97,6 @@
     "landingsOf",
     "lastLanding",
     "listReleases",
-    "notRun",
     "parkedPhrase",
     "planLeft",
     "projectNamed",
@@ -148,8 +147,6 @@
     "loops/store/db-cli.ts": "Risa's own ship (release/ship.ts), the user's to place"
   },
   "entering": {
-    "loops/landing/check-answer.ts": "rewrite-review-13's Part 4",
-    "loops/landing/codex-review.ts": "rewrite-review-13's Part 4",
     "loops/landing/finish.ts": "dispatch's round",
     "loops/landing/journal-store.ts": "rewrite-sessions-12's Part 4",
     "loops/landing/land-denials.ts": "for good: loops/cost/metrics.ts, which vitest.config.mjs reaches",

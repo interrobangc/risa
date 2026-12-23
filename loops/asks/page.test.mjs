@@ -52,6 +52,7 @@ const NAMED = /["'`/]\.skeptic\b|\bRISA_SKEPTIC_DIR\b(?! isn't set)|\bSKEPTIC_(?
 /** Who else names the folder or the variable, and why. */
 const NAMED_ELSEWHERE = {
   "loops/commands/arms.ts": "the front door hands the folder to the commands it starts",
+  "loops/commands/code-review-front.ts": "hands the folder on to the skeptic's command, which it starts",
   "loops/commands/routes.ts": "the route table's default, handed on as RISA_SKEPTIC_DIR",
   "loops/commands/usage.ts": "the help's words",
   "loops/dispatch/lander-review-fixture.ts": "a test's folder",
@@ -80,7 +81,7 @@ describe("review's page", () => {
   it("never reaches the module that serves the hub, and loads the briefs, the runs and the move on a call", () => {
     const all = Array.from(loadedModules(join(HERE, "door.ts"), HERE));
     const atOnce = Array.from(loadedModules(join(HERE, "door.ts")));
-    for (const f of ["skeptic-briefs", "skeptic-run", "ask-skeptic", "skeptic-move"]) {
+    for (const f of ["skeptic-briefs", "skeptic-run", "ask-skeptic", "code-review", "skeptic-move"]) {
       expect(all).toContain(join(HERE, `${f}.ts`));
       expect(atOnce).not.toContain(join(HERE, `${f}.ts`));
     }
