@@ -29,6 +29,18 @@ const own = readdirSync(join(ROOT, "loops"), { recursive: true, encoding: "utf8"
   .map((f) => `loops/${f}`)
   .filter((f) => /\.ts$/.test(f) && !/-fixture\.ts$/.test(f) && contextOf(map, f) === "scheduling");
 
+/** Every code file of the repo, by its path from the root, tests and their fixtures left out. */
+const codeFiles = () =>
+  ["loops", "backlog", "ci", "bin"]
+    .flatMap((dir) =>
+      readdirSync(join(ROOT, dir), { recursive: true, encoding: "utf8" }).map((f) => `${dir}/${f}`),
+    )
+    .filter(
+      (f) =>
+        /(?:\.(?:ts|mjs|sh)|^bin\/[\w-]+)$/.test(f) &&
+        !/\.test\.mjs$|-fixture\.(?:mjs|ts)$|node_modules/.test(f),
+    );
+
 /** The seal's word on FROM importing TO, what a later part ends left out. @param {string} from @param {string} fromContext @param {string} to @param {string} toContext */
 const importing = (from, fromContext, to, toContext) =>
   brokenSeals(
@@ -95,12 +107,10 @@ describe("scheduling's page", () => {
   });
 
   it("counts a slice's slot by its own four files, no other of scheduling's", () => {
-    const loaded = Array.from(loadedModules(resolve(HERE, "../dispatch/slice-budget.ts")), (f) =>
-      f.slice(ROOT.length + 1),
-    );
+    const loaded = Array.from(loadedModules(join(HERE, "slice-budget.ts")), (f) => f.slice(ROOT.length + 1));
     expect(loaded.filter((f) => contextOf(map, f) === "scheduling").sort()).toEqual([
-      "loops/dispatch/slice-budget.ts",
-      "loops/dispatch/slice-claims.ts",
+      "loops/scheduling/slice-budget.ts",
+      "loops/scheduling/slice-claims.ts",
       "loops/scheduling/slot-facts.ts",
       "loops/scheduling/slot-reading.ts",
     ]);
@@ -147,16 +157,17 @@ describe("scheduling's page", () => {
   it("is alone in spelling the wave minimum's file and a go's folder", () => {
     const WAVE = /\.wave-(?:min|go)\b/;
     expect(codeIn(read("loops/scheduling/wave-min.ts"))).toMatch(WAVE);
-    const code = ["loops", "backlog", "ci", "bin"].flatMap((dir) =>
-      readdirSync(join(ROOT, dir), { recursive: true, encoding: "utf8" }).map((f) => `${dir}/${f}`),
-    );
-    const others = code.filter(
-      (f) =>
-        /(?:\.(?:ts|mjs|sh)|^bin\/[\w-]+)$/.test(f) &&
-        !/\.test\.mjs$|-fixture\.(?:mjs|ts)$|node_modules/.test(f),
-    );
+    const others = codeFiles();
     expect(others.length).toBeGreaterThan(100);
     expect(others.filter((f) => WAVE.test(codeIn(read(f))))).toEqual(["loops/scheduling/wave-min.ts"]);
+  });
+
+  it("leaves the slots' folder and its claims to one other file, the slice's start", () => {
+    const SLOTS = /["'`/]\.(?:slice-queue|claims)\b/;
+    expect(SLOTS.test("facts.claims")).toBe(false);
+    expect(codeIn(read("loops/scheduling/slice-claims.ts"))).toMatch(SLOTS);
+    const others = codeFiles().filter((f) => contextOf(map, f) !== "scheduling");
+    expect(others.filter((f) => SLOTS.test(codeIn(read(f))))).toEqual(["loops/commands/new.sh"]);
   });
 
   it("spells no session record's folder and no file of the dispatcher's", () => {

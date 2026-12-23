@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { promptSources } from "../commands/prompt-sources.ts";
-import { readClaims, slicePath } from "../dispatch/slice-claims.ts";
+import { readClaims, slicePath } from "../scheduling/slice-claims.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { promptRepo } from "./prompt-fixture.ts";

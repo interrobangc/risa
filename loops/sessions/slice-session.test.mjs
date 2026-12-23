@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
-import { claimSlot, readClaims, slicePath } from "../dispatch/slice-claims.ts";
+import { claimSlot, readClaims, slicePath } from "../scheduling/slice-claims.ts";
 import { handoffPath } from "../build/handoff.ts";
 import { handoffMarker, recordName } from "../build/slice-name.ts";
 import { configDirFor, headlessPrompt } from "./slice-session.ts";
@@ -427,7 +427,7 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
     // t-7, cut from prd/t after the merge with no commits of its own, isn't merged: it holds one.
     // A budget of three: t-2 and t-7 are live, so the reading new.sh's wait polls is ok, not full
     // (RISA-3109: read here, not through a second full start, which cost the case its time limit).
-    const reading = run("node", [join(main, "loops/dispatch/slice-budget.ts"), "--main", main], {
+    const reading = run("node", [join(main, "loops/scheduling/slice-budget.ts"), "--main", main], {
       ...gate,
       RISA_MAX_SLICES: "3",
     }).stdout.trim();

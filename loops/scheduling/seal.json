@@ -1,6 +1,6 @@
 {
   "door": "loops/scheduling/door.ts",
-  "entries": ["loops/dispatch/slice-budget.ts", "loops/scheduling/checkpoint-due.ts"],
+  "entries": ["loops/scheduling/slice-budget.ts", "loops/scheduling/checkpoint-due.ts"],
   "imports": [
     "backlog",
     "build",

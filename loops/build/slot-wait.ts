@@ -1,6 +1,6 @@
 // The slice slot of a slice picked up again (`risa prompt slice <topic> <n> --continue`, RISA-2912): a
 // start through commands/new.sh waits for one there, but an agent spawned again goes through its
-// prompt alone. It claims a slot on the slice's worktree (dispatch/slice-budget.ts), and while the
+// prompt alone. It claims a slot on the slice's worktree (scheduling/slice-budget.ts), and while the
 // machine's slices fill the budget it waits, saying so on stderr, at most RISA_SLICE_WAIT seconds
 // (1800), asking each RISA_LOAD_POLL (15); past that the prompt follows anyway. A slot taken is handed
 // on, in the claim's own start, to hold until the agent is live (RISA-4573). RISA_SLICE_QUEUE is the
@@ -13,7 +13,7 @@ import { sliceQueue } from "../scheduling/door.ts";
 import { PromptRefusal } from "../sessions/door.ts";
 import type { Env } from "../sessions/door.ts";
 
-const BUDGET = fileURLToPath(new URL("../dispatch/slice-budget.ts", import.meta.url));
+const BUDGET = fileURLToPath(new URL("../scheduling/slice-budget.ts", import.meta.url));
 
 /** One claim: its output and how it ended, what it says on stderr passed on. */
 const claim = (args: string[], env: Env) =>
@@ -47,7 +47,7 @@ export async function waitForSlot({ slice, worktree, main, loops }: Waiting, env
     const { out, code } = await claim(args, env);
     if (code !== 0)
       throw new PromptRefusal(
-        `slice ${slice}: --continue couldn't read the slice budget or claim a slot (dispatch/slice-budget.ts exited ${code})`,
+        `slice ${slice}: --continue couldn't read the slice budget or claim a slot (scheduling/slice-budget.ts exited ${code})`,
       );
     const [state, count, budget, , live = ""] = out.trim().split(/\s+/);
     if (state !== "full") {

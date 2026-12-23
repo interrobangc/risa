@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { claimSlot, readClaims, slicePath } from "../dispatch/slice-claims.ts";
+import { claimSlot, readClaims, slicePath } from "../scheduling/slice-claims.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, stopGroupsUnder } from "../test-support/test-temp.mjs";
 import {
@@ -416,7 +416,7 @@ esac
       });
     /** The claims in force once a claim's reading has dropped the spent ones. */
     const claimsNow = () => {
-      runIn("dispatch/slice-budget.ts", ["--main", main, "--claim", join(loops, "x-9"), "--state", queue]);
+      runIn("scheduling/slice-budget.ts", ["--main", main, "--claim", join(loops, "x-9"), "--state", queue]);
       return readClaims(queue).map((c) => c.path);
     };
     /** The old session: a sleeping process, its stub row, and its live headless record. */

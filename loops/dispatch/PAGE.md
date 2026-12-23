@@ -51,7 +51,7 @@ What is stored and what is printed for another program never changes with the co
 
 - The lander (`lander*.ts`), one topic's wave: build's second topic, its merge verdict asked of landing's door and its review of review's. Only its import lines change here.
 - `loops/fleet/fleet.ts`, `fleet-brief.ts`, `fleet-view.ts`, `fleet-records.ts` and `rank-checks.ts`: a proposal of their own, once scheduling's topic has ended.
-- The slice slots (`slice-*.ts`): scheduling's already, by the map; its topic's last part moves the files. The pick, the lanes, the pause, the swap's reopen and the drain's decision: scheduling's, with this one.
+- The pick, the lanes, the pause, the swap's reopen and the drain's decision: scheduling's, with this one.
 - The dispatcher's fields in a session's record (`lander`, `landerBack`, `account`, `accountAt`): existing data, the user's to change.
 
 ## Imports

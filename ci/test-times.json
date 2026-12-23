@@ -366,7 +366,7 @@
     "loops/dispatch/record-live-callers.test.mjs": 0.2,
     "loops/dispatch/resume-decision.test.mjs": 0.8,
     "loops/dispatch/resume-journal.test.mjs": 0,
-    "loops/dispatch/slice-budget.test.mjs": 1.2,
+    "loops/scheduling/slice-budget.test.mjs": 1.2,
     "loops/dispatch/standing-park.test.mjs": 0,
     "loops/dispatch/start-digest.test.mjs": 0.2,
     "loops/dispatch/unblock-states.test.mjs": 5.7,
