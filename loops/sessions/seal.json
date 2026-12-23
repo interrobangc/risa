@@ -91,6 +91,7 @@
     "headlessHere",
     "heartbeatDirOf",
     "hookDecision",
+    "hookSession",
     "inboxDirOf",
     "inboxEvent",
     "inboxTargets",
@@ -171,8 +172,6 @@
     "wrappedAs",
     "writeRecord"
   ],
-  "leaving": {
-    "loops/sessions/slice-handoff.ts": "build's round"
-  },
+  "leaving": {},
   "entering": {}
 }

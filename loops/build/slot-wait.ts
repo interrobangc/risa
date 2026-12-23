@@ -9,7 +9,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { sliceQueue } from "../dispatch/slice-claims.ts";
+import { sliceQueue } from "../scheduling/door.ts";
 import { PromptRefusal } from "../sessions/door.ts";
 import type { Env } from "../sessions/door.ts";
 

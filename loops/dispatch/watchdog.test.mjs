@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished }
 import { readDrain } from "./drain-core.ts";
 import { followers, projectOf, readPause, setPause } from "./dispatch-pause.ts";
 import { DEAD_PID, MIN, NOW, iso } from "./watchdog-fixture.ts";
-import { lastResume } from "../sessions/coordinator.ts";
+import { lastResume } from "./resume-line.ts";
 import { hubCall } from "../store/hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";

@@ -3,7 +3,7 @@
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { writeFileSync } from "node:fs";
-import { HUB_RESUMED } from "../sessions/coordinator.ts";
+import { HUB_RESUMED } from "./resume-line.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -13,12 +13,12 @@ import {
   followers,
   liftPause,
   markFollower,
-  pauseText,
   readPause,
   setPause,
   standing,
   syncPause,
 } from "./dispatch-pause.ts";
+import { pauseText } from "./state-words.ts";
 import { readState, updateState } from "./state.ts";
 
 const T0 = "2026-12-01T09:00:00.000Z";

@@ -48,9 +48,8 @@ import {
 } from "../sessions/door.ts";
 import { updateRecord } from "../shared/update-record.ts";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.ts";
-import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.ts";
+import { DISPATCH_SESSION, KEEP_SESSION } from "../shared/dispatch-names.ts";
 import {
-  STUCK_SESSION,
   backgroundSessions,
   busyUnder,
   liveJobs,
@@ -60,6 +59,7 @@ import {
   stuckSettings,
   stuckWatched,
 } from "./dispatch-stuck.ts";
+import { STUCK_SESSION } from "./names.ts";
 import { lastWatch, watchDirOf } from "../build/door.ts";
 import { adapterFor } from "../providers/door.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";

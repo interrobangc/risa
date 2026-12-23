@@ -15,7 +15,7 @@ import {
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createAsk, dismissAsk } from "../attention/door.ts";
-import { KEEP_SESSION } from "./dispatch-pick.ts";
+import { KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { KEEP_OPTIONS, MAX_QUICK_DEATHS } from "./keep-alive.ts";
 import { spawnGroup } from "../test-support/test-temp.mjs";
 import { mailboxDir } from "../messaging/messages.ts";

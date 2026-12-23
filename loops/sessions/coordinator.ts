@@ -22,7 +22,6 @@
 //
 // prd.sh passes --main (the main checkout); the records are RISA_SESSIONS_DIR's, else its
 // .loops/.sessions.
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { span } from "../shared/span.ts";
 import { loadConfigOrExit, storeNameOf, toolCmd } from "../config/config.ts";
@@ -33,38 +32,7 @@ import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
 import { readRecords, recordLive, sessionsDirFor, whoIsLive } from "./door.ts";
 import type { SessionRecord } from "./door.ts";
-
-/**
- * The dispatcher's log line for a pause the hub no longer holds (dispatch/dispatch-pause.ts writes
- * it). Here, not there: what the shell scripts start reaches no .ts.
- */
-export const HUB_RESUMED = "resumed (the hub's pause is lifted)";
-
-/**
- * The time (ms) of the last resume in the dispatcher log at LOG: `<stamp> resumed` (written on
- * `dispatch --resume`), or the line of a tick that found the hub's pause lifted
- * (HUB_RESUMED), first in its entry or indented under it, at the
- * entry's stamp; null with none or no log. Reads only.
- */
-export function lastResume(log: string): number | null {
-  let text: string;
-  try {
-    text = readFileSync(log, "utf8");
-  } catch (e) {
-    const err = e as NodeJS.ErrnoException;
-    if (err.code !== "ENOENT") console.error(`coordinator: ${log} wasn't read: ${err.message}`);
-    return null; // no log: no resume
-  }
-  let at: number | null = null;
-  let entry = NaN; // the stamp of the entry a line is in
-  for (const line of text.split("\n")) {
-    const [, stamp, said] = /^(\S*) +(.*)$/.exec(line) ?? [];
-    if (stamp) entry = Date.parse(stamp);
-    const resumed = said === HUB_RESUMED || (stamp && said === "resumed");
-    if (resumed && !Number.isNaN(entry)) at = entry;
-  }
-  return at;
-}
+import { lastResume } from "../dispatch/resume-line.ts";
 
 const hhmm = (ms: number) => {
   const d = new Date(ms);

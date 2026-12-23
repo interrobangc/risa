@@ -60,6 +60,7 @@
     "jobs",
     "loops/check-plan-format.ts",
     "loops/check-plan.ts",
+    "loops/dispatch/door.ts",
     "loops/package-diff.ts",
     "loops/store/hub-db.ts",
     "loops/store/hub-kinds.ts",
@@ -154,7 +155,6 @@
     "loops/dispatch/dispatch-context.ts": "dispatch's round (land-idle.ts)",
     "loops/dispatch/dispatch-pick.ts": "dispatch's round (land-idle.ts)",
     "loops/dispatch/drain-core.ts": "Risa's own ship (release/ship.ts), the user's to place",
-    "loops/dispatch/lock-holder.ts": "fleet's round (workspace.ts)",
     "loops/fleet/fleet-brief.ts": "Risa's own ship (release/ship.ts), the user's to place",
     "loops/store/db-cli.ts": "Risa's own ship (release/ship.ts), the user's to place"
   },

@@ -24,7 +24,7 @@ const HEAD = `
   };
   const file = join(base, ".loops", ".handoffs", "shelf", "2.json");
   const stop = async (text, i) => {
-    const { runHandoffHook } = await from("slice-handoff.ts");
+    const { runHandoffHook } = await from(fs.existsSync(join(code, "../build/handoff-write.ts")) ? "../build/handoff-write.ts" : "slice-handoff.ts");
     const env = { RISA_SESSION_NAME: "slice-shelf-2", RISA_SESSIONS_DIR: sessions };
     runHandoffHook(JSON.stringify({ session_id: "c1", cwd: tree, last_assistant_message: text }), env, ${NOW} + i * 60000);
     return fs.readFileSync(file, "utf8");
@@ -53,6 +53,35 @@ describe(`beside ${OLD}`, () => {
     const [unfinished, first, second] = before.map((/** @type {string} */ f) => JSON.parse(f));
     expect([unfinished.final, first.final, second.final]).toEqual([false, true, true]);
     expect(second.earlier).toEqual([{ at: first.at, text: first.text }]);
+  });
+
+  it("watches a slice's size alike: quiet under the soft limit, a reminder past it and past the hard one", () => {
+    const act = `
+      const { runSliceHook } = await from(fs.existsSync(join(code, "../build/slice-hook.ts")) ? "../build/slice-hook.ts" : "slice-context.ts");
+      const { writeCodexSize } = await from(fs.existsSync(join(code, "context-size.ts")) ? "context-size.ts" : "context.ts");
+      const out = [];
+      for (const cli of ["claude", "codex"]) {
+        fresh();
+        const record = join(sessions, "slice-shelf-2.json"), transcript = join(base, "s1.jsonl");
+        fs.writeFileSync(record, JSON.stringify({ ...JSON.parse(fs.readFileSync(record, "utf8")), cli, launchId: "l1" }));
+        const env = { ...process.env, RISA_SESSION_NAME: "slice-shelf-2", RISA_SESSIONS_DIR: sessions, RISA_SESSION_ID: "l1", RISA_WATCH_START: "off" };
+        for (const [i, size] of [170000, 180000, 200000, 310000].entries()) {
+          fs.writeFileSync(transcript, JSON.stringify({ type: "assistant", message: { usage: { input_tokens: size, output_tokens: 1 } } }));
+          if (cli === "codex") writeCodexSize(sessions, "slice-shelf-2", { pid: 99999999, size });
+          const input = { hook_event_name: "PostToolUse", session_id: "c1", cwd: tree, transcript_path: transcript, tool_name: "Bash", tool_input: { command: "ls" }, tool_use_id: "t" + i };
+          out.push(runSliceHook(JSON.stringify(input), env, ${NOW} + i * 60000));
+        }
+        out.push(fs.readFileSync(join(base, ".loops", ".context", "slice-shelf-2.json"), "utf8"));
+        out.push(fs.readFileSync(join(base, ".loops", ".heartbeat", "slice-shelf-2", "session.json"), "utf8"));
+      }
+      return out;`;
+    const [before, now] = both(act);
+    expect(now).toEqual(before);
+    for (const from of [0, 6]) {
+      expect([now[from], now[from + 2]]).toEqual(["", ""]);
+      expect(now[from + 1]).toContain("soft limit");
+      expect(now[from + 3]).toContain("Rotate now");
+    }
   });
 
   it("reads the hand-off the other release wrote", () => {

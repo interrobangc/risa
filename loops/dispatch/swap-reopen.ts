@@ -20,8 +20,7 @@ import { readHandoff, sliceOfName } from "../build/door.ts";
 import { HERE, launchBin } from "./base.ts";
 import { drainHolds } from "./drain-core.ts";
 import { run } from "./run.ts";
-import { isIdle, isMergedSlice } from "./slice-budget.ts";
-import { sliceQueue } from "./slice-claims.ts";
+import { isIdle, isMergedSlice, sliceQueue } from "../scheduling/door.ts";
 import { readState, updateState } from "./state.ts";
 import type { Drain } from "./drain-core.ts";
 import type { pathsOf } from "./state.ts";
@@ -190,7 +189,7 @@ export function swapReopenStep(
   let acted = false;
   let started: string | null = null;
   for (const [name, entry] of marks) {
-    const s = sliceOfName(name, byName.get(name)?.record);
+    const s = sliceOfName(name, byName.get(name)?.record.topic);
     const judge = (rec: Rec | null) =>
       swapVerdict({
         entry,

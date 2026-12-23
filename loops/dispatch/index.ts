@@ -8,30 +8,31 @@ export {
   PICKUP_EVERY_S,
   PICKUP_TIMEOUT_MS,
   REOPEN_RESET_MS,
-  RUN_TIMEOUT_MS,
   SETUP_TIMEOUT_MS,
   TIDY_EVERY_MS,
   UNBLOCK_EVERY_MS,
   answerAction,
-  codeHash,
-  codeTarget,
-  followsLink,
   helperPrompt,
   launchBin,
-  linkedRoot,
-  mainCheckout,
   pickupDue,
   pickupEvery,
   sessionLine,
   sh,
-  staleCode,
-  staleness,
   tidyDue,
   unblockDue,
 } from "./base.ts";
+export { RUN_TIMEOUT_MS } from "./worktrees.ts";
+export {
+  codeHash,
+  codeTarget,
+  followsLink,
+  linkedRoot,
+  mainCheckout,
+  staleCode,
+  staleness,
+} from "./code-stamp.ts";
 export {
   MAX_CAP,
-  TAKEOVER_STALE_MS,
   everyOf,
   firstLine,
   lockHolder,
@@ -41,23 +42,15 @@ export {
   readState,
   runLoop,
   storedCap,
-  stopText,
-  takeLock,
   undeliveredIds,
   updateState,
 } from "./state.ts";
+export { stopText } from "./state-words.ts";
+export { TAKEOVER_STALE_MS, takeLock } from "./lock.ts";
 export { RUN_OUTPUT_CAP } from "../shared/bounded-run.ts";
 export { configStamp, loadHome, refreshHome, run } from "./run.ts";
-export {
-  doneTopicsFor,
-  gather,
-  noRowLines,
-  parseWorktrees,
-  supersededOf,
-  urgentItemsOf,
-  withItemsLanded,
-  worktreesOf,
-} from "./facts.ts";
+export { doneTopicsFor, gather, noRowLines, supersededOf, urgentItemsOf, withItemsLanded } from "./facts.ts";
+export { parseWorktrees, worktreesOf } from "./worktrees.ts";
 export { LANDER_TIMEOUT_MS, landerStep, processLines } from "./steps.ts";
 export { DRAIN_SESSION, accountsNow } from "./drain.ts";
 export { realWatcher, stopWatcher, watcherAction } from "./watcher.ts";

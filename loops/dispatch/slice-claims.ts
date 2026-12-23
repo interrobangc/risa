@@ -1,5 +1,5 @@
-// A start's claim on a slice slot (RISA-2779, RISA-2913), moved out of slice-budget.ts, which
-// reads the budget the claims are taken against.
+// A start's claim on a slice slot (RISA-2779, RISA-2913), its file and the lock it is taken under; which
+// claim counts is scheduling/slot-reading.ts's to say.
 //
 // A claim holds a slot for a slice that isn't live yet: from the poll that found the slot free
 // until the slice is live (its session record or its subagent's first heartbeat counts it) or
@@ -28,22 +28,11 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { machineConfigPath } from "../config/machine.ts";
+import { claimState, spent } from "../scheduling/slot-reading.ts";
+import type { Claim, Starts } from "../scheduling/slot-reading.ts";
 
 /** How long a claim holds a slot past its last sign of progress (RISA-2779, RISA-2913). */
 export const CLAIM_MS = 15 * 60_000;
-
-/**
- * A start's claim on a slot: its slice worktree's path, its last sign of progress (ms) and how
- * long it holds past it; `since`, when it was first taken (ms; `at` when missing); `untilLive`
- * once its start has ended well.
- */
-export type Claim = { path: string; at: number; ms: number; since?: number; untilLive?: boolean };
-
-/**
- * Each slice's latest start (ms), by its worktree path as `slicePath` gives it: its session
- * record's `started` or its subagent's first heartbeat, live or ended.
- */
-export type Starts = Record<string, number>;
 
 /**
  * The claims' folder: RISA_SLICE_QUEUE, else beside the machine config, else in the project's LOOPS
@@ -51,12 +40,6 @@ export type Starts = Record<string, number>;
  */
 export const sliceQueue = (env: NodeJS.ProcessEnv, loops: string) =>
   env.RISA_SLICE_QUEUE || join(dirname(machineConfigPath(env) ?? join(loops, "x")), ".slice-queue");
-
-/** Whether C is spent (RISA-2987): its slice started since C was first taken. Pure. */
-export const spent = (c: Claim, starts: Starts = {}) => {
-  const t = starts[c.path];
-  return t !== undefined && t >= (c.since ?? c.at);
-};
 
 /** P with its links resolved, or as given when it does not exist. */
 export const real = (p: string) => {
@@ -69,33 +52,6 @@ export const real = (p: string) => {
 
 /** A slice worktree's path with its folder resolved, as the holders name it (it may not exist yet). */
 export const slicePath = (p: string) => join(real(dirname(p)), basename(p));
-
-/**
- * Whether SLICE may take a slot (RISA-2779): "held" when it is a holder or has a claim in force
- * (a restart keeps its slot and never counts twice), else "ok" below the budget and "full" at
- * it. `count`: the slots taken, holders and claims in force together, each slice once; a claim
- * whose slice has started since it was taken (`starts`) counts none (RISA-2987). Pure.
- */
-export function claimState({
-  held,
-  claims,
-  slice,
-  budget,
-  starts = {},
-  now = Date.now(),
-}: {
-  held: string[];
-  claims: Claim[];
-  slice: string;
-  budget: number;
-  starts?: Starts;
-  now?: number;
-}): { state: "held" | "ok" | "full"; count: number } {
-  const inForce = claims.filter((c) => now - c.at < c.ms && !spent(c, starts));
-  const taken = new Set([...held, ...inForce.map((c) => c.path)]);
-  if (taken.has(slice)) return { state: "held", count: taken.size };
-  return { state: taken.size >= budget ? "full" : "ok", count: taken.size };
-}
 
 const claimsDir = (dir: string) => join(dir, ".claims");
 const claimFile = (dir: string, slice: string) =>

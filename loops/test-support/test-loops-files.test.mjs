@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { codeHash } from "../dispatch/base.ts";
+import { codeHash } from "../dispatch/code-stamp.ts";
+import { loadedModules } from "./loaded-modules.ts";
 import { copyBacklog, ROOT, relativeImports } from "./test-backlog-files.mjs";
 import { copyLoops, copyLoopsFolders, loopsCopyFilter, loopsFiles } from "./test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
@@ -316,23 +317,40 @@ describe("the modules a module spawns by a literal path (RISA-1817)", () => {
   });
 });
 
+/** The front door, its lookup, and the dispatcher's state, which reaches it. */
+const FRONT_DOOR = ["dispatch/state.ts", "commands/cli.ts", "commands/route.ts", "commands/routes.ts"];
+
 describe("the front door's route lookup in fixtures (RISA-1902)", () => {
   it("loopsFiles brings commands/route.ts and commands/routes.ts with the front door, and neither to roots that never start it", () => {
     expect(loopsFiles({ roots: ["loops/commands/cli.ts"] })).toEqual(
       expect.arrayContaining(["commands/cli.ts", "commands/route.ts", "commands/routes.ts"]),
     );
-    // The dispatcher and its lander import the launcher (their jobs start the front door), so
-    // only the roots that never start it are read. ask-front.ts reaches autostart, which reads and
-    // stops the dispatcher through lock-holder.ts, never state.ts and the front door it reaches
-    // (RISA-4173: ~200 files copied, not ~100). The files are named, not counted, and each
-    // must exist, so a rename can't pass the case emptily.
-    const plain = loopsFiles({ roots: ["loops/commands/ask-front.ts", "loops/sessions/bye.ts"] });
-    expect(plain).not.toContain("commands/route.ts");
-    expect(plain).not.toContain("commands/routes.ts");
-    const ask = loopsFiles({ roots: ["loops/commands/ask-front.ts"] });
-    for (const out of ["dispatch/state.ts", "commands/cli.ts", "commands/route.ts", "commands/routes.ts"]) {
+    // Nearly every root's copy has it now, through a program it starts or a module a door loads on a call
+    // (ask-front.ts and bye.ts too, since RISA-5063), so the copy is held on the job runner, whose doesn't.
+    // The files are named, not counted, and each must exist, so a rename can't pass the case emptily.
+    const plain = loopsFiles({ roots: ["loops/jobs/job.ts"] });
+    expect(plain).toContain("jobs/job.ts");
+    for (const out of FRONT_DOOR) {
       expect(existsSync(join(ROOT, "loops", out)), out).toBe(true);
-      expect(ask).not.toContain(out);
+      expect(plain).not.toContain(out);
+    }
+  });
+
+  // These two never run the front door (RISA-1902): ask-front.ts reaches autostart, which reads and stops
+  // the dispatcher through lock-holder.ts, never state.ts (RISA-4173). Held on what Node loads, since a
+  // copy can't tell a load on a call from one at the start (RISA-5063).
+  it("an ask and a goodbye load neither the front door, the dispatcher's state, nor build's or dispatch's door", () => {
+    const never = [...FRONT_DOOR, "build/door.ts", "dispatch/door.ts"];
+    for (const out of never) expect(existsSync(join(ROOT, "loops", out)), out).toBe(true);
+    for (const root of ["commands/ask-front.ts", "sessions/bye.ts"]) {
+      const loaded = Array.from(loadedModules(join(ROOT, "loops", root)), (f) =>
+        relative(join(ROOT, "loops"), f),
+      );
+      expect(loaded).toContain(root);
+      expect(
+        loaded.filter((f) => never.includes(f)),
+        root,
+      ).toEqual([]);
     }
   });
 

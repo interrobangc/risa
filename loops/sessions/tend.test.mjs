@@ -9,7 +9,7 @@ import { TRACKING } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
+import { STUCK_SESSION } from "../dispatch/names.ts";
 import { fileHere, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";

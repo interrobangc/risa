@@ -12,7 +12,7 @@ import { runHook } from "./sessions/context.ts";
 import { gitInit } from "./test-support/git-init.mjs";
 import { adapterFor } from "./providers/door.ts";
 import { readHandoff } from "./build/handoff.ts";
-import * as handoff from "./sessions/slice-handoff.ts";
+import * as handoff from "./build/handoff-write.ts";
 import { testTempDir } from "./test-support/test-temp.mjs";
 
 /** A subagent's run from its transcript's TEXT. @param {string} text */

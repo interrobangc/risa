@@ -102,9 +102,10 @@ import { COORDINATOR, factsPaths, liveState, passProbe, readRecords, whoIsLive }
 import type { Ask } from "../attention/door.ts";
 import { otherRelease, otherReleaseLine } from "../fleet/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
-import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import {
   STALE_S,
+  STUCK_IDLE_OPTIONS,
+  STUCK_SESSION,
   isStuck,
   minutesOf,
   pidAlive,
@@ -112,7 +113,7 @@ import {
   staleLimitS,
   stopPid,
   tickAgeS,
-} from "../dispatch/dispatch-tick.ts";
+} from "../dispatch/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { listMessagesHere, mayHold, ownMailbox } from "../messaging/door.ts";
 import { thisMachine } from "../store/live-backend.ts";

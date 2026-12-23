@@ -12,7 +12,7 @@
 // report (topic ship) in the asks when the ship finishes or a phase fails; --dry-run
 // runs only the check phase, writes no record and files no report.
 import { fileURLToPath } from "node:url";
-import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.ts";
+import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { URGENT_TOPIC } from "../dispatch/urgent-hotfix.ts";
 import { runShip } from "../landing/door.ts";
 import { isMain } from "../shared/is-main.mjs";

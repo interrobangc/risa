@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { gitInit } from "../test-support/git-init.mjs";
 import { toolCmd } from "../config/config.ts";
-import { sliceReminder } from "./slice-context.ts";
+import { sliceReminder } from "../build/slice-hook.ts";
 import { handoffPath, readHandoff } from "../build/handoff.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";

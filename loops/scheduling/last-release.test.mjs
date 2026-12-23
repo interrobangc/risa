@@ -1,4 +1,4 @@
-// The last release's claims beside this one's, ./claims.ts and ./budgets.ts (RISA-5063): every machine reads the claims
+// The last release's claims beside this one's, ./claims.ts, ./budgets.ts and the slots' (RISA-5063): every machine reads the claims
 // and the budgets at its own release, so the files and the cache one writes the other reads, the same bytes for the same value. Every file
 // here is written by a release's own code from fictional input. v0.44.1 is the release before the claims moved.
 import { describe, expect, it } from "vitest";
@@ -15,6 +15,7 @@ const HEAD = `
   const rules = () => first("scheduling/claim-rules.ts", "fleet/fleet-claims.ts");
   const steps = () => first("scheduling/claims.ts", "fleet/fleet-claims.ts");
   const budgets = () => first("scheduling/budgets.ts", "fleet/fleet-budget.ts");
+  const slots = () => first("scheduling/slice-claims.ts", "dispatch/slice-claims.ts");
   const cache = join(base, "cache");
   const at = (f) => join(base, f);
   const text = (f) => (fs.existsSync(at(f)) ? fs.readFileSync(at(f), "utf8") : null);
@@ -124,6 +125,31 @@ describe(`beside ${OLD}`, () => {
     for (const writer of /** @type {const} */ ([0, 1])) {
       const wrote = run(writer, write);
       expect(run(writer === 0 ? 1 : 0, read)).toEqual({ got: JSON.parse(wrote), again: wrote });
+    }
+  });
+
+  it("writes a slot's claim with the same bytes, taken, held on and handed on, and each reads the other's", () => {
+    const write = `
+      const { claimSlot, refreshClaim } = await slots();
+      fresh();
+      const queue = at("q"), read = () => ({ state: "ok", budget: 3, held: [] }), now = (ms) => ({ now: () => ms });
+      claimSlot(queue, at("shelf-1"), read, { ...now(5000), holdMs: 60000 });
+      claimSlot(queue, at("shelf-2"), read, { ...now(6000), holdMs: 60000 });
+      claimSlot(queue, at("shelf-1"), read, { ...now(7000), holdMs: 60000 });
+      refreshClaim(queue, at("shelf-2"), { ...now(8000), untilLive: true });
+      const dir = join(queue, ".claims");
+      return fs.readdirSync(dir).sort().map((f) => [f, fs.readFileSync(join(dir, f), "utf8")]);`;
+    const [before, now] = both(write);
+    expect(now).toEqual(before);
+    const wrote = now.map((/** @type {[string, string]} */ [, text]) => JSON.parse(text));
+    expect(wrote.map((/** @type {any} */ c) => [c.at, c.since, c.untilLive ?? false])).toEqual([
+      [7000, 5000, false],
+      [8000, 6000, true],
+    ]);
+    for (const writer of /** @type {const} */ ([0, 1])) {
+      run(writer, write);
+      const read = `const { readClaims } = await slots(); return readClaims(at("q"), 9000).sort((a, b) => a.at - b.at);`;
+      expect(run(writer === 0 ? 1 : 0, read)).toEqual(wrote);
     }
   });
 });

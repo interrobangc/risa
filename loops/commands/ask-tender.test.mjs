@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { TENDER_LINE, relayPlan, createAsk, listAsks } from "../attention/door.ts";
-import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
+import { STUCK_SESSION } from "../dispatch/names.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
 import { whoIsLive } from "../sessions/coordinator-live.ts";

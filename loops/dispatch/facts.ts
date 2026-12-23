@@ -1,9 +1,7 @@
 // The dispatcher's facts (moved from loops/dispatch.mjs): superseded sessions, the push
 // lines, the worktrees and the facts builder every tick reads (gather).
-import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { hostname } from "node:os";
-import { basename, dirname, join } from "node:path";
 import { doneTopicsOf, listAsks, TENDER_LINE } from "../attention/door.ts";
 import { sendNotices } from "../commands/backlog-notices.ts";
 import { thisMachine } from "../store/live-backend.ts";
@@ -47,11 +45,11 @@ import { cwdOf, processOf, processTable } from "../shared/processes.ts";
 import { backlogIds, branchKinds, configPath, loadConfig, toolCmd } from "../config/config.ts";
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
-import { endSession, nowOf, runLimit } from "./run.ts";
+import { endSession, nowOf } from "./run.ts";
+import { worktreesOf } from "./worktrees.ts";
 import type { UrgentItem } from "./urgent-hotfix.ts";
 import type { PickSession } from "./dispatch-pick.ts";
 import type { Drain } from "./drain-core.ts";
-import { kindOfName } from "../roles/door.ts";
 
 /** A tick's scope for the landed guard's trunk facts (landed.ts withTickMemo, RISA-3585). */
 export { withTickMemo };
@@ -228,41 +226,6 @@ export const pushLineOf = (printed: string) =>
  */
 export const noPushWhy = (printed: string) =>
   `none started: ${printed.split("\n").includes(TENDER_LINE) ? "held for the tender" : "the backlog session relays it"}`;
-
-/**
- * The .loops worktrees in PORCELAIN (`git worktree list --porcelain` of MAIN): { name, branch, dir }
- * for each on a branch, and { name, branch: "", dir, detached: true } for a detached plan-<topic>
- * checkout (a store topic's planner). Any other detached worktree is left out.
- */
-export function parseWorktrees(
-  porcelain: string,
-  main: string,
-): { name: string; branch: string; dir: string; detached?: boolean }[] {
-  const loops = join(main, ".loops");
-  const out = [];
-  let dir = "";
-  for (const l of porcelain.split("\n")) {
-    if (l.startsWith("worktree ")) dir = l.slice(9);
-    else if (dirname(dir) !== loops) continue;
-    else if (l.startsWith("branch "))
-      out.push({ name: basename(dir), branch: l.slice(7).replace(/^refs\/heads\//, ""), dir });
-    else if (l === "detached" && kindOfName(basename(dir)) === "plan")
-      out.push({ name: basename(dir), branch: "", dir, detached: true });
-  }
-  return out;
-}
-
-/** The .loops worktrees: parseWorktrees of MAIN's. */
-export function worktreesOf(main: string) {
-  return parseWorktrees(
-    execFileSync("git", ["-C", main, "worktree", "list", "--porcelain"], {
-      encoding: "utf8",
-      timeout: runLimit(),
-      killSignal: "SIGKILL",
-    }),
-    main,
-  );
-}
 
 /**
  * The landed topics (rule 8's guard) less any with an item truly left (RISA-1248): merged is

@@ -13,12 +13,13 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **Claims:** which machine runs each topic. The value and its rules (`CLAIMS_FILE`, `parseClaims`, `renderClaims`, `ClaimsError`, `claimName`, `stale`); the claims now, and one store write or hub edit each to claim, renew, land or drop one (`claimsNow`, `claimIn`, `renewIn`, `landIn`, `dropIn`); what the tick does with them (`applyClaims`, `homeStep`, `laneStep`, `runningHere`); a parked topic's claim let go at its removal (`releaseClaim`); the list a command prints (`claimsListed`, `formatClaims`, `cacheNote`).
 - **Budgets and caps:** how many lanes an account may run across its projects. The record (`BUDGET_FILE`, `parseBudgets`), one store write each to set or drop one (`setBudgetIn`, `dropBudgetIn`), a budget on the facts of the pick and the budgets now (`applyBudget`, `budgetsNow`), what a command says of one (`accountsOf`, `sharesOf`, `budgetHead`, `sharesText`, `modelBudgets`); the most lanes a rank or a budget may give (`MAX_ROW_LANES`), what the pick takes when none is named (`DEFAULT_CAPS`), and which topic a branch is a lane of (`worktreeKind`).
 - **Offers:** the starts other machines offer, in placement's order, and whether this one can run each (`queueNow`, `hereOf`, `verdictsHere`, `formatQueue`); one placement away from the project's home, its effects handed in (`placeTick`); the pick's facts there (`awayFacts`); how old a digest may be (`DIGEST_STALE_MS`).
+- **Slice slots:** whether a slice is at rest and whether its branch is merged (`isIdle`, `isMergedSlice`), the folder the claims on a slot are kept in (`sliceQueue`), and the slot command for a front that runs it in its own process (`budgetCommand`).
 
 The choice of an account, the caps and the claims' rules load with the door; the rest loads on its first call.
 
 **Taken past the door, and staying:** `claim-rules.ts` by the hub's child (`loops/store/hub-ops.ts`), which loads on every hub call. It imports nothing.
 
-**Run by path** (the seal's `entries`): `checkpoint-due.ts`, which `land.sh` and a catch-up start. It says which held follow-on topics are due, so nothing asks the door for them.
+**Run by path** (the seal's `entries`): `loops/dispatch/slice-budget.ts`, the slot command, which a slice's start (`new.sh`), its wait (`slot-wait.ts`) and the swap's reopen start, at its path until the last part; and `checkpoint-due.ts`, which `land.sh` and a catch-up start. It says which held follow-on topics are due, so nothing asks the door for them.
 
 ## What it must never know
 
@@ -45,17 +46,21 @@ What is stored never changes with the code: claims and budgets are read by every
 
 Each stays where it is and waits:
 
-- The slice slots, the wave minimum and urgent routing (`loops/dispatch/`): this topic's later parts.
+- The wave minimum and urgent routing (`loops/dispatch/`): this topic's later parts.
 - The pick (`dispatch-pick.ts`), lane placement (`lanes.ts`), the swap's reopen (`swap-reopen.ts` and `drain.ts`'s steps), the pause, and the reading of a dispatcher's own state (`dispatcher-here.ts`), which the offers are handed: dispatch's round.
 - `drain-core.ts`, `queue.ts`, `dead-lane.ts` and `loops/fleet/ready.ts`: whose they are is dispatch's page to say.
 
 ## Imports
 
-The base (config, shared), the doors of backlog, fleet, planning, providers, queueing, sessions and usage, and `loops/store/live-backend.ts` for the claims' reading. What the seal's `leaving` names goes with its part or with dispatch's round.
+The base (config, shared), the doors of backlog, build, fleet, planning, providers, queueing, roles, sessions and usage, and `loops/store/live-backend.ts` for the claims' reading. What the seal's `leaving` names goes with its part or with dispatch's round.
 
 ## The claims
 
 `claim-rules.ts` is the value and its edits, `claims.ts` the store and the hub, `claim-steps.ts` what the tick does, `claims-view.ts` the list, `claim-release.ts` the removal. A running claim held elsewhere refuses another's, stale or not (RISA-4168): `stale` only marks it.
+
+## The slice slots
+
+`slot-reading.ts` counts, from values; `slot-facts.ts` reads what it counts; `slice-claims.ts` keeps a start's claim, its file and its lock; `slice-budget.ts` is the command, and loads its own files and no other of scheduling's, since every start waits on it. A claim that can't get the lock lets its slice start without one (RISA-4396). Git's failure to read a merge is named, never taken as merged.
 
 ## Receiving from backlog
 
