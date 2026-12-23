@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.42.0
+
 ### Changes a project may need to act on
 
 - **A broken config and the autostart job:** a config that doesn't load is now its own error, never read as a machine with no autostart job. A project does nothing. (RISA-4930)
