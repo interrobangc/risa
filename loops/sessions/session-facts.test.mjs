@@ -79,6 +79,14 @@ describe("the sessions of a checkout", () => {
     writeFileSync(file, "");
     expect(() => sessionFacts(file)).toThrow(/ENOTDIR/);
     expect(sessionFacts(file, { orNone: true }).seats).toEqual([]);
+    expect(sessionFacts(file, { names: ["prd-oven"] }).seats).toEqual([]);
+  });
+
+  it("come in their files' order, a topic's second one before its first", () => {
+    for (const name of ["prd-oven", "prd-flour", "prd-oven-2"]) record(name, { kind: "prd", pid: 100 });
+    const order = ["prd-flour", "prd-oven-2", "prd-oven"];
+    expect(facts().seats.map((s) => s.name)).toEqual(order);
+    expect(facts({ names: order.toReversed() }).seats.map((s) => s.name)).toEqual(order);
   });
 
   it("count as live when the read fails, and say it is unknown", () => {
@@ -86,33 +94,7 @@ describe("the sessions of a checkout", () => {
     probe.mockReturnValue({ state: "unknown", cause: "ps timed out" });
     const f = facts();
     expect(f.seats[0].live).toBe(true);
-    expect(f.stateOf("prd-oven")).toBe("unknown");
-  });
-});
-
-describe("a session's state", () => {
-  it("is live, rotating, starting or gone", () => {
-    record("prd-oven", { pid: 100 });
-    record("prd-flour", { pid: 200, rotating: true, rotatingAt: new Date(NOW - 1000).toISOString() });
-    record("prd-old", { pid: 100, ended: STARTED });
-    // A start under way: this test's own process holds the name.
-    const own = Date.now() - process.uptime() * 1000;
-    writeFileSync(
-      join(dir, "plan-new.pending"),
-      JSON.stringify({ pid: process.pid, started: new Date(own).toISOString() }),
-    );
-    const f = facts({
-      now: Date.now(),
-      probe: () => ({ state: "running", proc: { startedMs: Date.parse(STARTED) } }),
-    });
-    expect(f.stateOf("prd-old")).toBe("gone");
-    expect(f.stateOf("plan-new")).toBe("starting");
-    expect(f.stateOf("plan-none")).toBe("gone");
-    expect(facts().stateOf("prd-oven")).toBe("live");
-    expect(facts().stateOf("prd-flour")).toBe("rotating");
-    // Between its two processes: the old one has ended, the new one isn't up.
-    record("prd-flour", { pid: 999, rotating: true, rotatingAt: new Date(NOW - 1000).toISOString() });
-    expect(facts().stateOf("prd-flour")).toBe("rotating");
+    expect(f.liveOf("prd-oven").state).toBe("unknown");
   });
 });
 
@@ -193,7 +175,7 @@ describe("what a reader pays", () => {
     expect(f.recordOf("prd-oven")?.pid).toBe(100);
     expect(f.seats[0].live).toBe(false);
     expect(probe).not.toHaveBeenCalled();
-    expect([f.seats[1].live, f.seats[1].live, f.stateOf("prd-oven")]).toEqual([true, true, "live"]);
+    expect([f.seats[1].live, f.seats[1].live, f.liveOf("prd-oven").state]).toEqual([true, true, "live"]);
     expect(probe).toHaveBeenCalledTimes(1);
   });
 });

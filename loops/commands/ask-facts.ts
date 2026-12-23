@@ -147,9 +147,11 @@ export const windowsOf = (): Required<Windows> => ({
   coordinatorMin: minutesOf("RISA_COORDINATOR_MIN", COORDINATOR_MIN),
 });
 
-/** Who is there to take an ask before the user, from the records of the three alone, or of NAMES among them. */
-export const whoIsLiveIn = (dir: string, names: string[] = HOLDERS): Live =>
-  whoIsLive(sessionsBeside(dir, names).seats);
+/** The sessions that take an ask before the user, no other record read. */
+export const holdersBeside = (dir: string): SessionFacts => sessionsBeside(dir, HOLDERS);
+
+/** Who is there to take an ask before the user. */
+export const whoIsLiveIn = (dir: string): Live => whoIsLive(holdersBeside(dir).seats);
 
 /** What the relay reads: gatherFacts, who takes an ask, and when the user last typed to a live go-between. */
 export async function relayFacts(dir: string): Promise<RelayFacts> {

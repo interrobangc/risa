@@ -149,7 +149,6 @@
   },
   "entering": {
     "loops/landing/finish.ts": "dispatch's round",
-    "loops/landing/journal-store.ts": "rewrite-sessions-12's Part 4",
     "loops/landing/land-denials.ts": "for good: loops/cost/metrics.ts, which vitest.config.mjs reaches",
     "loops/landing/land-idle.ts": "dispatch's round",
     "loops/landing/land-migrations.ts": "for good: loops/commands/arms-checkout.ts, which every command loads",

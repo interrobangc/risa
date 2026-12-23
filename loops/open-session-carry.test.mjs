@@ -9,7 +9,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import "./test-support/config-fixture.mjs";
-import { carryOnPrompt, chooseCommand, chooseFor } from "./sessions/open-session.ts";
+import { carryOnPrompt, chooseCommand, chooseFor } from "./sessions/open-choice.ts";
+import { openFacts } from "./commands/open-front.ts";
 import { projectFolder } from "./test-support/transcripts.ts";
 import { testTempDir } from "./test-support/test-temp.mjs";
 
@@ -117,12 +118,12 @@ describe("chooseFor on a real worktree", () => {
     mkdirSync(join(projects, projectFolder(dir)), { recursive: true });
     writeFileSync(join(projects, projectFolder(dir), "0b5e-session.jsonl"), '{"type":"user"}\n');
 
-    const c = chooseFor(dir, projects, sessions);
+    const c = chooseFor(dir, openFacts, projects, sessions);
     expect(c.mode).toBe("fresh");
     expect(c.headless).toBe(true);
     expect(c.command).toMatch(
       / prd-t --managed --headless -- --model opus --permission-mode auto --remote-control prd-t "\$\(.*prompt\.sh orchestrator t --resume\)"$/,
     );
-    expect(chooseFor(dir, projects, sessions, { carryOn: true }).command).toBe(c.command);
+    expect(chooseFor(dir, openFacts, projects, sessions, { carryOn: true }).command).toBe(c.command);
   });
 });

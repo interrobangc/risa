@@ -18,7 +18,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { carryOnPrompt, chooseCommand } from "./sessions/open-session.ts";
+import { carryOnPrompt, chooseCommand } from "./sessions/open-choice.ts";
 import { projectFolder } from "./test-support/transcripts.ts";
 import { processOf } from "./shared/processes.ts";
 import { isLive } from "./sessions/liveness.ts";

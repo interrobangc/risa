@@ -185,7 +185,7 @@ export const routes: Route[] = [
   node("bye", "sessions", "loops/sessions/bye.ts", { help: "self", gone: true }),
   script("rotate", "sessions", "loops/sessions/rotate.sh", { help: "self" }),
   node("context", "sessions", "loops/sessions/context.ts"),
-  node("session", "sessions", "loops/sessions/session-requests.ts", {
+  node("session", "commands", "loops/commands/session-front.ts", {
     defaults: [def("RISA_REQUESTS_DIR", ".requests"), sessionsDir],
   }),
   script("review", "landing", "loops/landing/review.sh"),

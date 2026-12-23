@@ -85,7 +85,14 @@ describe("sessions' page", () => {
     const atOnce = Array.from(loadedModules(join(HERE, "door.ts")));
     // Part 5 takes close-choice.ts, which reaches the dispatcher's pick, out of here; then `all` is meant.
     expect(atOnce).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
-    for (const f of ["session-requests", "close-choice", "agent-job", "prompt-facts", "release-cycle"]) {
+    for (const f of [
+      "request-store",
+      "close-choice",
+      "agent-job",
+      "prompt-facts",
+      "release-cycle",
+      "open-choice",
+    ]) {
       expect(all).toContain(join(HERE, `${f}.ts`));
       expect(atOnce).not.toContain(join(HERE, `${f}.ts`));
     }
@@ -146,5 +153,15 @@ describe("sessions' page", () => {
       "loops/sessions/hotfix-arm.ts",
       "loops/sessions/start-arms.ts",
     ]);
+  });
+
+  it("leaves a program's own flags to its adapter", () => {
+    for (const f of modules) {
+      const code = codeIn(textOf(f));
+      expect(code, f).not.toMatch(/--(?:permission-mode|remote-control|tools)\b/);
+      // `--model` is a risa command's own option there.
+      if (!["agent-job.ts", "request-text.ts", "session-command.ts"].includes(f))
+        expect(code, f).not.toMatch(/--model\b/);
+    }
   });
 });

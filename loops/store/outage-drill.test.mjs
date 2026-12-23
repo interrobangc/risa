@@ -17,7 +17,16 @@ import { createAsk } from "../attention/door.ts";
 import { moveAsks } from "../attention/asks-import.ts";
 import { ON_HUB, mailboxDir, writeNote } from "../messaging/messages.ts";
 import { HUB_DOWN_LINE } from "../dispatch/tick-steps.ts";
-import { asks, env, loops, main, scripts, setRows, useDispatchRepo } from "../dispatch/dispatch-fixture.mjs";
+import {
+  asks,
+  env,
+  loops,
+  main,
+  scripts,
+  setRows,
+  useDispatchRepo,
+  copyHub,
+} from "../dispatch/dispatch-fixture.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { processOf } from "../shared/processes.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -25,7 +34,6 @@ import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
-import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { hubCall } from "./hub.ts";
 
@@ -124,7 +132,7 @@ describe.skipIf(!SERVER)("the outage drill (RISA-4352)", () => {
     hub = await freshHub(join(root, "hub"));
     proxy = await proxyTo(hub.url);
     // The hub child in the fixture's copy (hub-ops.ts, with the packages it loads).
-    copyLoops(main, { roots: ["loops/store/hub-ops.ts"] });
+    copyHub();
     symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));
     // The migrations the hub calls check its schema against.
     cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });

@@ -27,10 +27,10 @@ import {
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { notify, runBounded } from "../config/host.ts";
 import { fixRules, secondCard } from "../planning/door.ts";
-import { callerSession, factsPaths, waitCommand } from "../sessions/door.ts";
+import { callerSession, factsPaths, waitCommand, whoIsLive } from "../sessions/door.ts";
 import { dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import type { Options } from "./ask-args.ts";
-import { askerHeadless, goBetweenAttending, minutesOf, pushLabel, whoIsLiveIn } from "./ask-facts.ts";
+import { askerHeadless, goBetweenAttending, holdersBeside, minutesOf, pushLabel } from "./ask-facts.ts";
 import { askPort, askWaitCommand, prdRows } from "./card-facts.ts";
 import { itemsNamed } from "./item-texts.ts";
 import { reviewerLaunch } from "./reviewer-launch.ts";
@@ -197,13 +197,16 @@ export async function fileAsk(
     }
   }
   // Only the go-between's and the tender's records decide the push: a pass over every record
-  // asked the daemon of each dead headless one (2-6 minutes under load, RISA-3422).
+  // asked the daemon of each dead headless one (2-6 minutes under load, RISA-3422). Both are read
+  // once, when either is asked for.
+  let holders: ReturnType<typeof holdersBeside> | undefined;
+  const beside = () => (holders ??= holdersBeside(dir));
   const reach = filedReach(
     { open: kind === "question" && !opts.decided, session },
     {
       headless: () => askerHeadless(dir, session),
-      tender: () => whoIsLiveIn(dir, ["tender"]).tender,
-      attending: () => goBetweenAttending(dir),
+      tender: () => whoIsLive(beside().seats.filter((s) => s.name === "tender")).tender,
+      attending: () => goBetweenAttending(dir, beside()),
     },
   );
   const record = createAsk(dir, {

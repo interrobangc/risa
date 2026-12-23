@@ -7,10 +7,9 @@ import { cpSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { COORDINATOR_KIND, KEPT_KINDS, hubConfigured, keepAliveDecision, keptKinds } from "./keep-alive.ts";
-import { createRequest } from "../sessions/session-requests.ts";
+import { createRequest } from "../sessions/request-store.ts";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
-import { copyLoops } from "../test-support/test-loops-files.mjs";
 import {
   dstate,
   env,
@@ -23,6 +22,7 @@ import {
   sessions,
   T0,
   useDispatchRepo,
+  copyHub,
 } from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
@@ -129,7 +129,7 @@ describe("the coordinator's keep-alive tick", () => {
     // migrations and packages.
     const { url, drop } = await freshHub(join(root, "live-hub"));
     onTestFinished(drop);
-    copyLoops(main, { roots: ["loops/store/hub-ops.ts"] });
+    copyHub();
     cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
     symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));
     const live = { ...hub(), RISA_HUB_URL: url, RISA_MACHINE_NAME: "galley" };

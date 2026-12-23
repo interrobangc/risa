@@ -75,6 +75,7 @@ export { hookDecision } from "./context-reminder.ts";
 export { inboxEvent, recordInbox } from "./inbox-socket.ts";
 export { reportGoneCompanion } from "./companion-gone.ts";
 export type { Daemon, Post } from "./inbox-targets.ts";
+export type { OpenFacts } from "./open-choice.ts";
 export type { LaunchFound } from "./launch-find.ts";
 export type { Env, Gathering } from "./prompt-facts.ts";
 
@@ -108,6 +109,10 @@ export const projectRoles = onCall(launchFactsModule, "projectRoles");
 const launchFindModule = (): typeof import("./launch-find.ts") => require("./launch-find.ts");
 export const findLaunched = onCall(launchFindModule, "findLaunched");
 
+const openChoiceModule = (): typeof import("./open-choice.ts") => require("./open-choice.ts");
+export const chooseFor = onCall(openChoiceModule, "chooseFor");
+export const chooseMainFor = onCall(openChoiceModule, "chooseMainFor");
+
 const presenceFactsModule = (): typeof import("./presence-facts.ts") => require("./presence-facts.ts");
 export const presenceFacts = onCall(presenceFactsModule, "presenceFacts");
 
@@ -121,27 +126,33 @@ export const whyOf = onCall(promptFactsModule, "whyOf");
 const releaseCycleModule = (): typeof import("./release-cycle.ts") => require("./release-cycle.ts");
 export const cycleAfterRelink = onCall(releaseCycleModule, "cycleAfterRelink");
 export const cycleSessions = onCall(releaseCycleModule, "cycleSessions");
-export const cycleTarget = onCall(releaseCycleModule, "cycleTarget");
 export const cycledEntry = onCall(releaseCycleModule, "cycledEntry");
 
 const rotateFactsModule = (): typeof import("./rotate-facts.ts") => require("./rotate-facts.ts");
 export const briefProblem = onCall(rotateFactsModule, "briefProblem");
 
-const sessionRequestsModule = (): typeof import("./session-requests.ts") => require("./session-requests.ts");
-export const applyWatch = onCall(sessionRequestsModule, "applyWatch");
-export const coordinatorText = onCall(sessionRequestsModule, "coordinatorText");
-export const createRequest = onCall(sessionRequestsModule, "createRequest");
-export const fromCoordinator = onCall(sessionRequestsModule, "fromCoordinator");
-export const markRequest = onCall(sessionRequestsModule, "markRequest");
-export const pendingPart = onCall(sessionRequestsModule, "pendingPart");
-export const readRequests = onCall(sessionRequestsModule, "readRequests");
-export const requestDecision = onCall(sessionRequestsModule, "requestDecision");
-export const requestLine = onCall(sessionRequestsModule, "requestLine");
-export const requestNotice = onCall(sessionRequestsModule, "requestNotice");
-export const sessionNameOf = onCall(sessionRequestsModule, "sessionNameOf");
-export const settleRequest = onCall(sessionRequestsModule, "settleRequest");
-export const stampRequest = onCall(sessionRequestsModule, "stampRequest");
-export const watchDecision = onCall(sessionRequestsModule, "watchDecision");
+const requestStoreModule = (): typeof import("./request-store.ts") => require("./request-store.ts");
+export const createRequest = onCall(requestStoreModule, "createRequest");
+export const markRequest = onCall(requestStoreModule, "markRequest");
+export const readRequests = onCall(requestStoreModule, "readRequests");
+export const sessionNameOf = onCall(requestStoreModule, "sessionNameOf");
+export const stampRequest = onCall(requestStoreModule, "stampRequest");
+
+const requestDecisionModule = (): typeof import("./request-decision.ts") => require("./request-decision.ts");
+export const applyWatch = onCall(requestDecisionModule, "applyWatch");
+export const requestDecision = onCall(requestDecisionModule, "requestDecision");
+export const settleRequest = onCall(requestDecisionModule, "settleRequest");
+export const watchDecision = onCall(requestDecisionModule, "watchDecision");
+
+const requestTextModule = (): typeof import("./request-text.ts") => require("./request-text.ts");
+export const coordinatorText = onCall(requestTextModule, "coordinatorText");
+export const fromCoordinator = onCall(requestTextModule, "fromCoordinator");
+export const pendingPart = onCall(requestTextModule, "pendingPart");
+export const requestLine = onCall(requestTextModule, "requestLine");
+export const requestNotice = onCall(requestTextModule, "requestNotice");
+
+const sessionCommandModule = (): typeof import("./session-command.ts") => require("./session-command.ts");
+export const sessionCommand = onCall(sessionCommandModule, "sessionCommand");
 
 const sideSessionModule = (): typeof import("./side-session.ts") => require("./side-session.ts");
 export const sideRuns = onCall(sideSessionModule, "sideRuns");

@@ -23,7 +23,7 @@ import { serviceHost } from "../config/host.ts";
 import { codeHash, codeTarget } from "../dispatch.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { createRequest } from "../sessions/session-requests.ts";
+import { createRequest } from "../sessions/request-store.ts";
 import { processOf } from "../shared/processes.ts";
 import { hubCall } from "../store/hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";

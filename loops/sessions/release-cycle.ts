@@ -11,14 +11,14 @@
 //
 // Never a session opened by hand (its record not managed), one with no recorded release
 // (started before it was recorded), or a coordinator with a landing under way (a landing/land.sh
-// process or a landing journal's pid under it, dispatch/drain-core.ts landingUnder): that one is left,
+// process or a landing journal's pid under it, commands/cycle-facts.ts): that one is left,
 // and its line says why; a later tick cycles it once the landing is done. A prompt that
 // renders the same has its record's release moved up to the target's, so it isn't
 // rendered again. An older release whose folder is gone counts as changed.
 //
 // Nothing while the repo's work switch is off (machine.ts workSwitch).
 //
-// One caller cycles: the dispatcher's tick (target: cycleTarget, the release the `risa`
+// One caller cycles: the dispatcher's tick (target: cycle-facts.ts cycleTarget, the release the `risa`
 // link runs for an unpinned repo, else launchBin's folder, the pinned release), not while
 // paused, draining, limited or away from the home. The link, not the dispatcher's own
 // folder: a release that changes only shell prompts never re-execs the dispatcher (its
@@ -31,30 +31,20 @@
 // that repo's dispatcher cycles on its next tick, its pause and usage state respected.
 //
 //   cycleSessions({ main, root, … })   one line per kind it acted on or left; the acts
-//   cycleAfterRelink(folder, env, out)  a line per session the dispatcher will cycle
+//   cycleAfterRelink(folder, repos, env, out)  a line per session the dispatcher will cycle
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ConfigError, configIn, loadConfig } from "../config/config.ts";
-import { landingUnder } from "../dispatch/drain-core.ts";
-import { COORDINATOR_KIND, TENDER_KIND } from "../dispatch/keep-alive.ts";
-import {
-  type Journal,
-  JournalDown,
-  foreignLanding,
-  journalOf,
-  landingDirOf,
-  landingPids,
-} from "../landing/journal-store.ts";
-import { binLink, linkedVersion, machineRepos, releasesDir } from "../fleet/door.ts";
+import { releasesDir } from "../fleet/door.ts";
 import { compareVersions, versionParts } from "../shared/versions.ts";
 import { workSwitch } from "../config/machine.ts";
-import { processTable } from "../shared/processes.ts";
 import { readRecord, writeRecord } from "./record.ts";
 import { recordLive } from "./liveness.ts";
+import { COORDINATOR } from "./coordinator-live.ts";
 
 /** The kinds a new release cycles. */
-export const CYCLED_KINDS: string[] = [TENDER_KIND, COORDINATOR_KIND];
+export const CYCLED_KINDS: string[] = ["tender", COORDINATOR];
 
 /** An environment: process.env or a test's. */
 type Env = Record<string, string | undefined>;
@@ -109,37 +99,6 @@ export function behind(
 }
 
 /**
- * The tool folder a cycle targets for MAIN: for a repo whose config pins no risaVersion,
- * the folder the machine's `risa` link runs (its bin/risa's parent), when that resolves to
- * a release; else FALLBACK (launchBin's folder: the pinned release, or the dispatcher's).
- */
-export function cycleTarget({
-  main,
-  fallback,
-  env = process.env,
-}: {
-  main: string;
-  fallback: string;
-  env?: Env;
-}): string {
-  try {
-    const path = configIn(main);
-    if (!path || loadConfig({ path, env }).config.risaVersion) return fallback;
-  } catch (e) {
-    if (!(e instanceof ConfigError)) throw e;
-    return fallback;
-  }
-  const link = binLink(env);
-  if (!link || !linkedVersion(link)) return fallback;
-  try {
-    const folder = dirname(dirname(realpathSync(link)));
-    return releaseOf(folder) ? folder : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-/**
  * KEEP (the dispatcher's keepAlive state) with KIND's entry marked opened at NOW, its
  * deaths kept: a cycled session's start grace, as a keep-alive open sets. Pure.
  */
@@ -167,26 +126,25 @@ export function workOf(main: string, env: Env): { on: boolean; why: string } {
 }
 
 /**
- * Cycle MAIN's managed tender and coordinator started on a release below ROOT's (the
- * target tool folder). The rest are injected for tests: LIVE (a record's liveness),
- * LANDING (whether a pid runs a landing; default by the landing JOURNAL's pids), RENDER (a release folder's prompt for a role,
- * or null when it can't be read), RUN (end-session.sh and open-session.sh), WORK (the
- * repo's work switch; off, nothing) and OPENING (called with a kind just before its reopen; the function it returns, if any,
- * is called when that reopen fails).
+ * Cycle MAIN's managed tender and coordinator started on a release below ROOT's (the target
+ * tool folder). LANDINGDIR: MAIN's landings, as the sessions it opens read them; LANDINGBUSY: whether
+ * a landing runs under a pid, asked for the coordinator alone (commands/cycle-facts.ts gives these and
+ * ROOT). OPENING is called with a kind just before its reopen; the function it returns, if any, is
+ * called when that reopen fails. The rest are for tests: LIVE (a record's liveness), RENDER (a release
+ * folder's prompt for a role, or null when it can't be read), RUN (end-session.sh and open-session.sh),
+ * WORK (the repo's work switch; off, nothing).
  */
 export function cycleSessions({
   main,
   root,
   env = process.env,
   sessions = env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions"),
-  // Never another project's (RISA-4216): the sessions it opens read MAIN's landings.
-  landingDir = foreignLanding(env, main) ? join(main, ".loops", ".landing") : landingDirOf(main, env),
+  landingDir,
   kinds = CYCLED_KINDS,
   out = () => {},
   run = runCmd,
   live = (r) => recordLive(r),
-  landing,
-  journal,
+  landingBusy,
   render,
   work,
   opening = () => {},
@@ -195,14 +153,12 @@ export function cycleSessions({
   root: string;
   env?: Env;
   sessions?: string;
-  landingDir?: string;
+  landingDir: string;
   kinds?: string[];
   out?: (line: string) => void;
   run?: CycleRunner;
   live?: (record: any) => boolean;
-  landing?: (pid: number) => boolean;
-  /** the landing journal LANDING reads when not given (default the project's, journalOf) */
-  journal?: Journal;
+  landingBusy: (pid: number) => boolean;
   render?: (root: string, role: string) => string | null;
   work?: { on: boolean; why: string };
   opening?: (kind: string) => (() => void) | void;
@@ -216,33 +172,6 @@ export function cycleSessions({
     ((dir: string, role: string) => {
       const r = run("bash", [join(dir, "loops", "prompt.sh"), role], { cwd: main, env: cmdEnv });
       return r.ok ? r.out : null;
-    });
-  // Asked for the coordinator alone, so once a cycle: a journal that can't be read is "a
-  // landing may be under way", said once (RISA-4186).
-  const landingOf =
-    landing ??
-    ((pid: number) => {
-      let pids: Set<number>;
-      try {
-        pids = landingPids(
-          (
-            journal ??
-            journalOf({ env: { ...env, RISA_LANDING_DIR: landingDir }, root: join(main, ".loops") })
-          ).list(),
-        );
-      } catch (e) {
-        if (!(e instanceof JournalDown)) throw e;
-        console.error(
-          `release-cycle: the landing journal couldn't be read (${e.message}): a landing may be under way`,
-        );
-        return true;
-      }
-      try {
-        return landingUnder(pid, processTable(), pids);
-      } catch (e) {
-        console.error(`release-cycle: reading the process table failed: ${String(e)}`);
-        return true; // an unreadable process list: a landing may be under way
-      }
     });
   const act = (a: CycleAct) => {
     acts.push(a);
@@ -269,7 +198,7 @@ export function cycleSessions({
       continue;
     }
     const why = old === null ? `v${from}'s prompt can't be read` : "its prompt changed";
-    if (kind === COORDINATOR_KIND && landingOf(Number(record.pid))) {
+    if (kind === COORDINATOR && landingBusy(Number(record.pid))) {
       act({
         kind,
         action: "left",
@@ -307,7 +236,7 @@ export function cycleSessions({
 }
 
 /**
- * After an install relinked the machine's link to FOLDER: for each machine repo that runs
+ * After an install relinked the machine's link to FOLDER: for each of REPOS, the machine's, that runs
  * the link (its config pins no risaVersion, or FOLDER's) with its work switch on, a line
  * to OUT per live managed tender or coordinator on an older release, which that repo's
  * dispatcher cycles on its next tick (cycleSessions, its pause and usage state respected).
@@ -315,6 +244,7 @@ export function cycleSessions({
  */
 export function cycleAfterRelink(
   folder: string,
+  repos: string[],
   env: Env = process.env,
   out: (line: string) => void = (l) => console.log(l),
   inject: { live?: (record: any) => boolean } = {},
@@ -325,7 +255,7 @@ export function cycleAfterRelink(
   // The repo's own records, whatever the caller's environment names.
   const { RISA_SESSIONS_DIR: _s, RISA_LANDING_DIR: _l, ...rest } = env;
   const acts: CycleAct[] = [];
-  for (const repo of [...new Set(machineRepos(env))]) {
+  for (const repo of [...new Set(repos)]) {
     try {
       const path = configIn(repo);
       if (!path) continue;

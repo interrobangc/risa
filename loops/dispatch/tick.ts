@@ -36,7 +36,6 @@ import {
   belowWave,
   cycledEntry,
   cycleSessions,
-  cycleTarget,
   inboxDirOf,
   inboxUntrusted,
   isHeadless,
@@ -50,6 +49,7 @@ import {
   whoIsLive,
   writeRecord,
 } from "../sessions/door.ts";
+import { cycleLandings, cycleTarget } from "../commands/cycle-facts.ts";
 import { deadLaneStep } from "./dead-lane.ts";
 import { adoptLaunched, removeStart, settleLeft } from "./launch-left.ts";
 import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.ts";
@@ -1261,7 +1261,7 @@ function tickOnce(
             });
         },
         sessions: p.sessions,
-        landingDir: p.landing,
+        ...cycleLandings({ main: p.main, env, landingDir: p.landing }),
         env,
         kinds,
         out,

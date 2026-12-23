@@ -5,12 +5,11 @@
 import type { ProcTable } from "../shared/processes.ts";
 import { processTable } from "../shared/processes.ts";
 import { heartbeatDirOf, lastPrompt, readHeartbeats } from "./heartbeat.ts";
-import { liveState, passProbe, rotatingNow } from "./liveness.ts";
+import { liveState, passProbe } from "./liveness.ts";
 import type { LiveOpts, LiveState } from "./liveness.ts";
 import { isHeadless, readRecords } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 import { waitsUnder } from "./session-processes.ts";
-import { pendingPid } from "./start-claim.ts";
 
 /** A session as its record tells it. A read that fails counts as live, never as ended. */
 export type Seat = {
@@ -22,9 +21,6 @@ export type Seat = {
   pid?: number;
 };
 
-/** `starting`: a wrapper holds its name, no session yet. `unknown`: live or not can't be read. */
-export type SeatState = "live" | "starting" | "rotating" | "gone" | "unknown";
-
 export type SessionFacts = {
   /** The sessions with a record, by name. */
   seats: Seat[];
@@ -32,8 +28,6 @@ export type SessionFacts = {
   recordOf(name: string): SessionRecord | null;
   /** Whether NAME's session runs, and its pid now: a program's service may have moved it. */
   liveOf(name: string): LiveState;
-  /** What NAME is doing as a seat, a start with no record yet included. */
-  stateOf(name: string): SeatState;
   /** When the user last typed to NAME; null for one with no heartbeat of its record's pid. */
   promptOf(name: string): string | null;
   /** The commands NAME keeps in the background, by its own heartbeat, no subagent's; null with none of its record's pid. */
@@ -50,7 +44,7 @@ export type FactsOpts = Pick<LiveOpts, "daemon"> & {
   probe?: LiveOpts["probe"];
   /** Stands in for the process table (tests). */
   table?: () => ProcTable;
-  /** A records folder that can't be read is no sessions; else it throws. A missing one is always none. */
+  /** A records folder that can't be read is no sessions; else it throws. A missing one is always none, and with `names` so is a path that is no folder. */
   orNone?: boolean;
 };
 
@@ -113,13 +107,6 @@ export function sessionFacts(dir: string, opts: FactsOpts = {}): SessionFacts {
     })),
     recordOf: (name) => byName.get(name) ?? null,
     liveOf,
-    stateOf(name) {
-      // Marked, it is being rotated in the gap between its two processes too.
-      if (rotatingNow(dir, name, byName.get(name), now)) return "rotating";
-      const { state } = liveOf(name);
-      if (state !== "dead") return state;
-      return pendingPid(dir, name, undefined, now) ? "starting" : "gone";
-    },
     promptOf: (name) => (pidOf(name) ? lastPrompt(heartbeatDirOf(dir), [{ name, pid: pidOf(name) }]) : null),
     backgroundOf(name) {
       const pid = pidOf(name);
