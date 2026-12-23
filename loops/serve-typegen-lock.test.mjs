@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -259,5 +260,41 @@ describe("with_typegen_lock", () => {
     expect(errOf(gen), facts).toContain("holder not recorded yet");
     expect(errOf(gen), facts).not.toContain("pid ;");
     expect(readFileSync(log, "utf8"), facts).toBe("ran\n");
+  });
+
+  // The guard a dead lock is taken over under. Its owner file is a minute old, so it looks a
+  // crashed taker's by age.
+  const gonePid = () => runGroup("bash", ["-c", "echo $$"], { encoding: "utf8" }).stdout.trim();
+  /** The guard's bash LINE on a dead lock guarded by OWNER's old guard; what it printed. */
+  function onOldGuard(/** @type {string} */ owner, /** @type {string} */ line) {
+    const { main, wt, lock, runEnv } = fixture();
+    const guard = `${lock}.takeover`;
+    for (const d of [lock, guard]) mkdirSync(d);
+    writeFileSync(join(lock, "holder"), `${gonePid()}\nMon Jan  1 00:00:00 2001\n`);
+    writeFileSync(join(guard, owner), "");
+    const old = Date.now() / 1000 - 60;
+    for (const p of [join(guard, owner), guard]) utimesSync(p, old, old);
+    const r = runGroup("bash", ["-c", `source "${main}/loops/shared/lib.sh"; ${line}`], {
+      cwd: wt,
+      encoding: "utf8",
+      env: { ...runEnv, LOCK: lock, GUARD: guard },
+      limit: LIMIT,
+    });
+    return { out: r.stdout.trim(), left: existsSync(guard) ? readdirSync(guard) : [] };
+  }
+
+  it("leaves a live taker's guard standing, however old it looks (RISA-1286)", () => {
+    const owner = `owner.${process.pid}.live`;
+    const take = '_take_dead_typegen_lock "$LOCK" $$ && echo taken || echo waits';
+    expect(onOldGuard(owner, take)).toEqual({ out: "waits", left: [owner] });
+  });
+
+  it("removes a crashed taker's guard, never the fresh one another waiter made meanwhile (RISA-1211)", () => {
+    const owner = `owner.${gonePid()}.gone`;
+    expect(onOldGuard(owner, '_clear_stale_guard "$GUARD"')).toEqual({ out: "", left: [] });
+    const race = '_backlog_lock_guard_stale() { rm -rf "$GUARD"; _take_guard "$GUARD"; }; ';
+    const { out, left } = onOldGuard(owner, `${race}_clear_stale_guard "$GUARD"`);
+    expect(out).toMatch(/^owner\.\d+\.\d+$/);
+    expect(left).toEqual([out]);
   });
 });

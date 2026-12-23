@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { STALE_MS, USAGE, formatFleet } from "./fleet.ts";
+import { MAX_LANES } from "./fleet-records.ts";
+import { RANKS_FILE } from "../../backlog/door.ts";
 import { digestOf, digestStep } from "./fleet-digest.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 
@@ -277,6 +279,19 @@ describe("risa fleet", () => {
     ]);
     expect(order.status).toBe(0);
     expect(order.stdout).not.toContain(capLine);
+  });
+
+  it("fleet rank refuses a cite the ledger lacks and lanes over the most, recording nothing", () => {
+    const by = ["--why", "more ovens", "--source", "user"];
+    const ranks = () => writer.read(RANKS_FILE);
+    const before = ranks();
+    const cite = fleet(["rank", "orchard", "--lanes", "2", "--cites", "p99", ...by]);
+    expect(cite.status).toBe(1);
+    expect(cite.stderr).toContain("orchard: cites p99, and the ledger has no such entry");
+    const lanes = fleet(["rank", "orchard", "--lanes", String(MAX_LANES + 1), ...by]);
+    expect(lanes.status).toBe(1);
+    expect(lanes.stderr).toContain(`orchard: lanes is a whole number from 0 to ${MAX_LANES}`);
+    expect(ranks()).toBe(before);
   });
 });
 

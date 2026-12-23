@@ -283,7 +283,7 @@ export function expire(dir: string, now: number) {
     try {
       if (Date.now() - statSync(resultPath(dir, n)).mtimeMs > 86_400_000) gone(resultPath(dir, n));
     } catch {
-      // taken meanwhile
+      // fallback: taken meanwhile
     }
 }
 
@@ -316,7 +316,7 @@ function takeOver(dir: string, dead: number, name: string, guardName: string) {
     try {
       if (Date.now() - statSync(guard).mtimeMs > GUARD_STALE_MS) rmdirSync(guard);
     } catch {
-      // gone meanwhile
+      // fallback: gone meanwhile
     }
     return false;
   }
@@ -401,6 +401,7 @@ export function recentlyDown(dir: string, now: number) {
     const { at } = JSON.parse(readFileSync(join(dir, DOWN), "utf8"));
     return Number.isFinite(at) && now - at >= 0 && now - at < DOWN_QUIET_MS;
   } catch {
+    // fallback: no mark, or one half written: the hub is tried
     return false;
   }
 }

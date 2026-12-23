@@ -10,8 +10,8 @@ import { connect } from "../loops/store/hub-db.ts";
 import { OPS } from "../loops/store/hub-ops.ts";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
-import { put, queueDir } from "./backlog-queue.ts";
-import { toRows } from "./backlog-rows.ts";
+import { put, queueDir } from "./storage/queue.ts";
+import { toRows } from "./storage/rows.ts";
 import {
   newInboxLines,
   onHub,

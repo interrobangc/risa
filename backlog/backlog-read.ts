@@ -6,7 +6,10 @@ import * as inboxFmt from "./inbox/inbox-format.ts";
 import * as reg from "./topics.ts";
 import * as checks from "./topic-checks.ts";
 import { toolCmd } from "../loops/config/config.ts";
-import { archiveNow, backlogNow, checkFrozen, driftNow, read, readArchive } from "./backlog-store-io.ts";
+import { checkFrozen, current, driftNow } from "./storage/homes.ts";
+import * as queue from "./storage/queue.ts";
+import type { Opts } from "./arguments.ts";
+import type { Copy } from "./storage/homes.ts";
 import {
   archivedRows,
   containment,
@@ -15,20 +18,18 @@ import {
   strandedFindings,
   type Finding,
 } from "./backlog-shared.ts";
-import { write, type WriteContext } from "./backlog-store-commit.ts";
+import { write, type WriteContext } from "./storage/write.ts";
 import { dropFiled, settleStore } from "./inbox/backlog-ingest.ts";
 import { readText, type BacklogRun } from "./backlog-context.ts";
 
 type Item = import("./items.ts").Item;
 type Backlog = import("./items.ts").Backlog;
-/** The command line's flags (parseArgs). */
-type Opts = Record<string, string | true | undefined>;
 
-/** `list`'s rows: the items OPTS' filters keep, each with its status from git. */
-export function listedItems(run: BacklogRun, opts: Opts) {
+/** `list`'s rows: the items of COPY that OPTS' filters keep, each with its status from git. */
+export function listedItems(run: BacklogRun, opts: Opts, copy: Copy = current(run)) {
   const items = [
-    ...read(run).items,
-    ...(opts.all ? (readArchive(run)?.items ?? []).map((i) => ({ ...i, archived: true })) : []),
+    ...copy.backlog().items,
+    ...(opts.all ? (copy.archive()?.items ?? []).map((i) => ({ ...i, archived: true })) : []),
   ];
   const status = containment(run, false);
   status.prime(items);
@@ -71,12 +72,13 @@ export function list(run: BacklogRun, opts: Opts): void {
 }
 
 export function show(run: BacklogRun, id: string): void {
+  const copy = current(run);
   let it: Item;
   let archived = false;
   try {
-    it = fmt.find(run.form, read(run), id);
+    it = fmt.find(run.form, copy.backlog(), id);
   } catch (e) {
-    const archive = readArchive(run);
+    const archive = copy.archive();
     if (!archive || !archive.items.some((i) => i.id === fmt.normId(run.form, id))) throw e;
     it = fmt.find(run.form, archive, id);
     archived = true;
@@ -130,14 +132,11 @@ export function archiveFinished(
  * Fixable ones (stale statuses, the summary) are what any write repairs.
  */
 export function findings(run: BacklogRun): Finding[] {
-  const { ARCHIVE_NAME, BACKLOG_NAME, PLANNING, STORE, QUEUE_DIR, mainCheckout, inboxFile, git, queueing } =
-    run;
+  const { ARCHIVE_NAME, BACKLOG_NAME, PLANNING, STORE, QUEUE_DIR, mainCheckout, inboxFile, git } = run;
   const out: Finding[] = [];
-  const text = backlogNow(run);
-  const b = fmt.parse(run.form, text, { lenient: true });
-  const archiveText = archiveNow(run);
-  const archive = archiveText === null ? null : fmt.parse(run.form, archiveText, { lenient: true });
-  const archived = archive?.items ?? [];
+  const copy = current(run);
+  const b = copy.backlog({ lenient: true });
+  const archived = copy.archived()?.items ?? [];
 
   for (const id of fmt.duplicateIds(b.items))
     out.push({ id, problem: `appears more than once in ${BACKLOG_NAME}`, fixable: false });
@@ -199,7 +198,7 @@ export function findings(run: BacklogRun): Finding[] {
   }
 
   // The summary against the items (as written: stale statuses are reported above).
-  const rows = fmt.summaryRows(run.form, text);
+  const rows = fmt.summaryRows(run.form, copy.text);
   const rowIds = new Set(rows.map((r) => r.id));
   const itemIds = new Set(b.items.map((i) => i.id));
   for (const r of rows)
@@ -219,8 +218,8 @@ export function findings(run: BacklogRun): Finding[] {
   // The PRD registry (an old prose table is no one's to check).
   const registry = reg.parseRegistry(run.form, b.preamble);
   if (registry.format === "new")
-    out.push(...checks.findings(run.form, registry.rows, b.items, archivedRows(run)));
-  if (STORE) out.push(...storeFindings(run));
+    out.push(...checks.findings(run.form, registry.rows, b.items, archivedRows(run, copy)));
+  if (STORE) out.push(...storeFindings(run, copy));
   if (STORE && !PLANNING) out.push(...strandedFindings(run));
   // After storeFindings' fetch: the store commits that wrote the frozen files after the move.
   for (const c of driftNow(run)?.commits ?? [])
@@ -229,7 +228,7 @@ export function findings(run: BacklogRun): Finding[] {
       problem: `is a store commit ("${c.subject}") that changed the frozen ${c.files.map((w) => (PLANNING as NonNullable<typeof PLANNING>)[w]).join(" and ")} after the move (an older release wrote it); apply it to the hub by hand, then risa backlog to-hub --refreeze`,
       fixable: false,
     });
-  for (const e of queueing?.refused(QUEUE_DIR) ?? [])
+  for (const e of PLANNING ? queue.refused(QUEUE_DIR) : [])
     out.push({
       id: `f${e.n}`,
       problem: `was queued while the hub was down, then refused on ${String(e.refusedAt).slice(0, 10)}: ${e.argv.join(" ")} (${e.refused}); it goes 7 days after`,
@@ -253,12 +252,12 @@ export function doctor(run: BacklogRun, fix: boolean): void {
         if (!PLANNING || !c.storeInbox) return 0;
         const dropped = dropFiled(run.form, c.storeInbox.text, [
           ...b.items,
-          ...(readArchive(run, { lenient: true })?.items ?? []),
+          ...(c.copy.archived()?.items ?? []),
         ]);
         c.storeInbox.text = dropped.text;
         return dropped.gone;
       },
-      { lenient: true },
+      { lenient: true, storeInbox: true },
     );
     if (PLANNING && gone) {
       const st = STORE as { repo: string; file: string };

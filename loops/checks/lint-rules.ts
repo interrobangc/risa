@@ -348,14 +348,15 @@ export const plugin = {
 
 export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-timeout", string[]> = {
   "run-group": [
-    "backlog/backlog-home.test.mjs",
+    "backlog/storage/homes.test.mjs",
     "backlog/moves/to-store.test.mjs",
-    "backlog/backlog-store.test.mjs",
+    "backlog/storage/store-home.test.mjs",
+    "backlog/storage/trunk-home.test.mjs",
     "backlog/backlog.test.mjs",
     "backlog/inbox/inbox-ingest.test.mjs",
     "backlog/moves/inbox-move.test.mjs",
     "backlog/inbox/inbox-store-cli.test.mjs",
-    "backlog/index-lock.test.mjs",
+    "backlog/storage/index-lock.test.mjs",
     "backlog/inbox/origin.test.mjs",
     "loops/planning/plan-copy.test.mjs",
     "loops/planning/plan-home.test.mjs",
@@ -677,8 +678,8 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/commands/ts-hook.test.mjs",
   ],
   "fixed-timeout": [
-    "backlog/backlog-frozen.test.mjs",
-    "backlog/backlog-hub.test.mjs",
+    "backlog/storage/frozen.test.mjs",
+    "backlog/storage/hub-home.test.mjs",
     "loops/commands/arms-check.test.mjs",
     "loops/commands/arms-checkout.test.mjs",
     "loops/commands/arms-hotfix.test.mjs",

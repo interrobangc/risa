@@ -4,7 +4,7 @@
 // store holding the topic's plan or PRD, they are the store's `<folder>/<topic>-<kind>.md`
 // (config.ts's planningStore), read and written through the store module
 // (private-store-write.ts), which alone runs git there. Modelled on the backlog's home
-// (backlog-home.ts), and as best effort: a store read fetches first, else reads the
+// (storage/homes.ts), and as best effort: a store read fetches first, else reads the
 // last fetched copy; a store it can't fetch and has no fetched copy of is an error (a
 // StoreError naming the store), never an empty store.
 import { execFileSync } from "node:child_process";

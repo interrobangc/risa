@@ -3,7 +3,7 @@
 // lines there; `backlog ingest` files each once, writing its line key (inbox-format.ts lineKey)
 // into the filed item's note, and drops the line from the store only once origin has the
 // item. Until then the store still holds a filed line: the count leaves out every line
-// whose key is among the inbox keys of the backlog and its archive (backlog-home.ts), as
+// whose key is among the inbox keys of the backlog and its archive (storage/homes.ts), as
 // the backlog command's doctor (storeFindings) tells them.
 //
 // The backlog's door and the store modules are imported inside the function: inboxPending never throws

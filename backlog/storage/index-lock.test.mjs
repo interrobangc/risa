@@ -1,14 +1,14 @@
 // A backlog commit that has landed while another git process holds the main
 // checkout's .git/index.lock (RISA-1206): the index refresh waits the lock out a
 // short while, and past that the command still succeeds and names the stale
-// entries and their repair. A throwaway repo in the OS temp dir.
+// entries and their repair. A throwaway repo in the OS temp dir. Tests ./trunk-home.ts
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
+const CLI = new URL("../backlog.mjs", import.meta.url).pathname;
 const env = {
   ...process.env,
   BACKLOG_BY: "",

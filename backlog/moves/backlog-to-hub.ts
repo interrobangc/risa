@@ -1,7 +1,7 @@
 // The move (fleet-backlog slice 7): `risa backlog to-hub`, run by the user once per
 // project, copies the project's backlog and archive from the inbox store into the hub's
-// rows, checks the copy, and writes the switch file (backlog-home.ts ON_HUB) beside them.
-// The two git files stay where they are, frozen (backlog-frozen.ts).
+// rows, checks the copy, and writes the switch file (storage/store-home.ts ON_HUB) beside them.
+// The two git files stay where they are, frozen (storage/frozen.ts).
 //
 // moveToHub refuses, writing no switch, while: the backlog isn't in the inbox store; this
 // machine has no hub; the hub is down or too old; the command isn't run from an installed
@@ -22,7 +22,7 @@
 // rows imported from the switch's files. Two machines moving while the backlog changes can
 // import in either order, so a confirm the hub answers stale imports again from the tip's
 // frozen files (checked against the switch's hashes, then byte for byte) and confirms again
-// (backlog-confirm.ts confirmMove; backlog-home.ts for the first write after a crash
+// (storage/confirm.ts confirmMove; storage/hub-home.ts for the first write after a crash
 // before the confirm). Once
 // live, import is refused, so no later import replaces the rows.
 //
@@ -32,11 +32,18 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { planningStore, storeNameOf } from "../../loops/config/config.ts";
 import { versionBelow } from "../../loops/store/hub-db.ts";
-import { MoveRefused as Refused, confirmMove, importChecked, type Hub } from "../backlog-confirm.ts";
-import { hashOf } from "../backlog-frozen.ts";
+import {
+  MoveRefused as Refused,
+  confirmMove,
+  importChecked,
+  snapshotOf,
+  type Hub,
+} from "../storage/confirm.ts";
+import { hashOf } from "../storage/frozen.ts";
 import { formOf } from "../form.ts";
-import { hubOf, snapshotOf, switchPath } from "../backlog-home.ts";
-import { normal, type Texts } from "../backlog-rows.ts";
+import { hubOf } from "../storage/hub-home.ts";
+import { switchPath } from "../storage/store-home.ts";
+import { normal, type Texts } from "../storage/rows.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
 
 /** The tool's folder: an installed release's, or a checkout. */

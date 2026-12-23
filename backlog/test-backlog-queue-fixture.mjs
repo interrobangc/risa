@@ -1,5 +1,5 @@
-// Tests only: the filing queue's fixture (backlog-queue.test.mjs and
-// backlog-queue-faults.test.mjs). A fictional moved project (its store holds the switch file)
+// Tests only: the filing queue's fixture (storage/queue.test.mjs and
+// storage/queue-faults.test.mjs). A fictional moved project (its store holds the switch file)
 // on a PGlite hub, whose six queueing commands go through `<main>/.loops/.backlog-queue`. The
 // hub is taken down by pointing RISA_HUB_URL nowhere and brought back by pointing it at the
 // folder; a slow, lossy, stale or old hub is injected into the command's process
@@ -33,9 +33,9 @@ import { hubCall } from "../loops/store/hub.ts";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../loops/test-support/test-temp.mjs";
-import { ON_HUB } from "./backlog-home.ts";
-import { queueDir } from "./backlog-queue.ts";
-import { toRows } from "./backlog-rows.ts";
+import { queueDir } from "./storage/queue.ts";
+import { toRows } from "./storage/rows.ts";
+import { ON_HUB } from "./storage/store-home.ts";
 import * as fmt from "./items.ts";
 import { storeFor } from "../loops/store/private-store-write.ts";
 import { hubInProcEnv } from "./test-hub-hook.mjs";
@@ -43,7 +43,7 @@ import { inProcHub } from "./test-hub-inproc.mjs";
 import { FORM } from "./test-form.mjs";
 
 export const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
-export const QUEUE_MODULE = new URL("./backlog-queue.ts", import.meta.url).href;
+export const QUEUE_MODULE = new URL("./storage/queue.ts", import.meta.url).href;
 export const DEAD_HUB = "postgres://fleet:none@127.0.0.1:9/fleet";
 export const DAY = 86_400;
 export const T0 = Date.parse("2026-11-20T10:00:00Z") / 1000;

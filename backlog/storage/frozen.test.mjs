@@ -6,25 +6,25 @@
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { connect } from "../loops/store/hub-db.ts";
-import { OPS } from "../loops/store/hub-ops.ts";
-import { hubCall } from "../loops/store/hub.ts";
-import { MAX_TEXT } from "../loops/asks/messages.ts";
-import { freshHub } from "../loops/test-support/test-hub.ts";
-import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
-import { hubInProcEnv } from "./test-hub-hook.mjs";
-import { inProcHub } from "./test-hub-inproc.mjs";
-import { frozenDrift, hashOf } from "./backlog-frozen.ts";
-import { ON_HUB } from "./backlog-home.ts";
-import { toRows } from "./backlog-rows.ts";
-import * as fmt from "./items.ts";
-import { BRANCH, TRACKING } from "../loops/store/private-store-read.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
-import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { FORM } from "./test-form.mjs";
+import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
+import { connect } from "../../loops/store/hub-db.ts";
+import { OPS } from "../../loops/store/hub-ops.ts";
+import { hubCall } from "../../loops/store/hub.ts";
+import { MAX_TEXT } from "../../loops/asks/messages.ts";
+import { freshHub } from "../../loops/test-support/test-hub.ts";
+import { removeTemp, runGroup, tempDir } from "../../loops/test-support/test-temp.mjs";
+import { hubInProcEnv } from "../test-hub-hook.mjs";
+import { inProcHub } from "../test-hub-inproc.mjs";
+import { frozenDrift, hashOf } from "./frozen.ts";
+import { ON_HUB } from "./store-home.ts";
+import { toRows } from "./rows.ts";
+import * as fmt from "../items.ts";
+import { BRANCH, TRACKING } from "../../loops/store/private-store-read.ts";
+import { storeFor } from "../../loops/store/private-store-write.ts";
+import { scaledWait } from "../../loops/test-support/test-limits.mjs";
+import { FORM } from "../test-form.mjs";
 
-const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
+const BACKLOG = new URL("../../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const DEAD_HUB = "postgres://fleet:none@127.0.0.1:9/fleet";
 const SEED = `# Backlog
 

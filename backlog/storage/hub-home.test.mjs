@@ -18,32 +18,33 @@ import {
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { loadConfig } from "../loops/config/config.ts";
-import { connect } from "../loops/store/hub-db.ts";
-import { OPS } from "../loops/store/hub-ops.ts";
-import { hubCall } from "../loops/store/hub.ts";
-import { freshHub } from "../loops/test-support/test-hub.ts";
-import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
-import { ON_HUB, writeBacklog } from "./backlog-home.ts";
-import { toRows } from "./backlog-rows.ts";
-import * as fmt from "./items.ts";
-import * as inboxFmt from "./inbox/inbox-format.ts";
-import { HUB_DOWN_LINE } from "./inbox/inbox-commands.ts";
-import { BRANCH } from "../loops/store/private-store-read.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
-import { send } from "../loops/asks/message.ts";
-import { tickRead } from "./tick-read.ts";
-import { hubHookEnv, hubInProcEnv } from "./test-hub-hook.mjs";
-import { inProcHub } from "./test-hub-inproc.mjs";
-import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { FORM } from "./test-form.mjs";
+import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
+import { loadConfig } from "../../loops/config/config.ts";
+import { connect } from "../../loops/store/hub-db.ts";
+import { OPS } from "../../loops/store/hub-ops.ts";
+import { hubCall } from "../../loops/store/hub.ts";
+import { freshHub } from "../../loops/test-support/test-hub.ts";
+import { removeTemp, runGroup, tempDir } from "../../loops/test-support/test-temp.mjs";
+import { writeBacklog } from "./homes.ts";
+import { toRows } from "./rows.ts";
+import { ON_HUB } from "./store-home.ts";
+import * as fmt from "../items.ts";
+import * as inboxFmt from "../inbox/inbox-format.ts";
+import { HUB_DOWN_LINE } from "../inbox/inbox-commands.ts";
+import { BRANCH } from "../../loops/store/private-store-read.ts";
+import { storeFor } from "../../loops/store/private-store-write.ts";
+import { send } from "../../loops/asks/message.ts";
+import { tickRead } from "../tick-read.ts";
+import { hubHookEnv, hubInProcEnv } from "../test-hub-hook.mjs";
+import { inProcHub } from "../test-hub-inproc.mjs";
+import { scaledWait } from "../../loops/test-support/test-limits.mjs";
+import { FORM } from "../test-form.mjs";
 
 // Node's own require: the runner must load the CLI outside Vitest's module runner.
-/** @type {typeof import("./test-backlog-inproc.mjs")} */
-const { runInProc } = createRequire(import.meta.url)("./test-backlog-inproc.mjs");
-const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
-const STORE_CLI = new URL("./inbox/inbox-store-cli.ts", import.meta.url).pathname;
+/** @type {typeof import("../test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../test-backlog-inproc.mjs");
+const BACKLOG = new URL("../../loops/commands/backlog-front.ts", import.meta.url).pathname;
+const STORE_CLI = new URL("../inbox/inbox-store-cli.ts", import.meta.url).pathname;
 const STORE_BACKLOG = "sample/backlog.md";
 const STORE_ARCHIVE = "sample/backlog-archive.md";
 const STORE_INBOX = "sample.md";
