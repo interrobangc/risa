@@ -1,5 +1,6 @@
 // The lanes running on this machine (running-lanes.ts), counted from the session records of every
-// configured repo. All repos and topics are fictional.
+// configured repo. A headless session the daemon moved is counted in record-live-readers.test.mjs.
+// All repos and topics are fictional.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

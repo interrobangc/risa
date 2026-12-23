@@ -1,7 +1,6 @@
 // The machine record (fleet-machine.ts): machine.json's `lanes` and `tags`, the builder,
 // the due rule, the step against a temp bare repo standing in for the inbox store, the
-// reader, the running lanes over temp session folders, and the tick's call with a stand-in
-// home and fleet module. All machines, projects and accounts are fictional.
+// reader, and the tick's call with a stand-in home and fleet module. All machines, projects and accounts are fictional.
 import { execFileSync } from "node:child_process";
 import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
