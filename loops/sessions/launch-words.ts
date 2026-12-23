@@ -13,6 +13,8 @@ export type LaunchWords = {
   only?: string[];
   agents?: Record<string, unknown>;
   conversation?: Conversation;
+  /** The id given for the conversation; beside one gone on with, its copy's, and among the others too. */
+  id?: string;
   prompt?: string;
   /** The rest, in their order; the prompt too, where one of them may take it as its value. */
   others: string[];
@@ -32,7 +34,7 @@ const VALUED: Record<string, string> = {
   "-r": "resume",
 };
 
-/** WORDS read. Throws on a flag with no value, and on agents that are no JSON object. */
+/** WORDS read; of a flag given twice the last counts, as the program has it. Throws on a flag with no value, and on agents that are no JSON object. */
 export function launchWords(words: readonly string[]): LaunchWords {
   const got: Record<string, string> = {};
   const others: string[] = [];
@@ -46,18 +48,22 @@ export function launchWords(words: readonly string[]): LaunchWords {
     const eq = word.startsWith("--") ? word.indexOf("=") : -1;
     const flag = eq < 0 ? word : word.slice(0, eq);
     const key = Object.hasOwn(VALUED, flag) ? VALUED[flag] : undefined;
+    const isFlag = (at: number) => (words[at] ?? "-").startsWith("-");
     /** Its value is left out, for one that may do without. */
-    const bare = eq < 0 && (words[i + 1] ?? "-").startsWith("-");
+    const bare = eq < 0 && isFlag(i + 1);
+    /** Several words may be its value (`--tools Read Bash`), the prompt among them: left as given. */
+    const many = key === "only" && eq < 0 && !isFlag(i + 1) && !isFlag(i + 2);
     if (word === "--continue" || word === "-c") {
       last = true;
       free = true;
     } else if (key === "resume" && bare) {
       got[key] ??= "";
       free = true;
-    } else if (key && !(key === "remote" && bare)) {
+    } else if (key && !(key === "remote" && bare) && !many) {
       const value = eq < 0 ? words[++i] : word.slice(eq + 1);
-      if (!value) throw new Error(`${flag} needs a value`);
-      got[key] ??= value;
+      // No tools at all is a list too.
+      if (value === undefined || (!value && key !== "only")) throw new Error(`${flag} needs a value`);
+      got[key] = value;
       free = true;
     } else {
       if (word.startsWith("-")) free = false;
@@ -67,16 +73,19 @@ export function launchWords(words: readonly string[]): LaunchWords {
   }
   // A word after a flag not known here may be that flag's value (`--effort high`): the two stay side by side.
   const prompt = promptAt < 0 ? undefined : others.splice(promptAt, 1)[0];
-  const conversation: Conversation | undefined =
-    got.resume !== undefined ? { resume: got.resume } : got.id ? { id: got.id } : last ? { last } : undefined;
+  const goesOn: Conversation | undefined =
+    got.resume !== undefined ? { resume: got.resume } : last ? { last } : undefined;
+  if (goesOn && got.id) others.unshift("--session-id", got.id);
+  const conversation = goesOn ?? (got.id ? { id: got.id } : undefined);
   return {
     model: got.model,
     permissionMode: got.permissionMode,
     remote: got.remote,
     name: got.name,
-    only: got.only?.split(","),
+    only: got.only === "" ? [] : got.only?.split(","),
     agents: got.agents === undefined ? undefined : agentsOf(got.agents),
     conversation,
+    id: got.id,
     prompt,
     others,
   };

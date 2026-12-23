@@ -198,6 +198,36 @@ describe("the words a session is opened with", () => {
     });
   });
 
+  it("keeps the id given for a copy of the conversation gone on with", () => {
+    for (const [flag, conversation] of /** @type {const} */ ([
+      ["--continue", { last: true }],
+      ["--resume", { resume: "" }],
+      ["--resume=abc", { resume: "abc" }],
+    ]))
+      expect(launchWords([flag, "--session-id", "x1", "--fork-session"]), flag).toMatchObject({
+        conversation,
+        id: "x1",
+        others: ["--session-id", "x1", "--fork-session"],
+      });
+    expect(launchWords(["--session-id", "x1"])).toMatchObject({ conversation: { id: "x1" }, others: [] });
+  });
+
+  it("takes an empty list of tools for none, leaves one of several words as given, and the last of a flag given twice", () => {
+    const none = launchWords(["--tools=", "the work"]);
+    expect(none).toMatchObject({ only: [], prompt: "the work" });
+    expect(adapterFor(null).terminal(gather("prd", { words: none })).args).toContain("--tools=");
+    expect(launchWords(["--tools", "Read,Bash", "--model", "opus", "the work"])).toMatchObject({
+      only: ["Read", "Bash"],
+      prompt: "the work",
+    });
+    expect(launchWords(["--tools", "Read", "Bash", "--model", "opus"])).toMatchObject({
+      only: undefined,
+      others: ["--tools", "Read", "Bash"],
+      prompt: undefined,
+    });
+    expect(launchWords(["--model", "haiku", "--model=opus"]).model).toBe("opus");
+  });
+
   it("refuses a flag with no value and agents that are no object", () => {
     expect(() => launchWords(["--model"])).toThrow(/--model needs a value/);
     expect(() => launchWords(["--agents", "[]"])).toThrow(/no JSON object/);

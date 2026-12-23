@@ -133,9 +133,7 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
             ? ""
             : "id" in now
               ? now.id
-              : "resume" in now
-                ? now.resume
-                : "";
+              : ("resume" in now && now.resume) || words.id || "";
         return {
           code: 0,
           out: [words.model, words.remote, id, c && !("id" in c) ? "goes-on" : "", words.permissionMode].join(
