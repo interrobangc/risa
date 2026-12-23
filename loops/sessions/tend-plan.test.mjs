@@ -1,6 +1,6 @@
 // sessions/tend.ts: tendPlan's steps over stub facts. `tend` through the front door is tend.test.mjs.
 import { describe, expect, it } from "vitest";
-import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
+import { STUCK_SESSION } from "../dispatch/names.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { formatPlan, mailTeller, markState, NUDGE_MIN, tendPlan } from "./tend.ts";
 

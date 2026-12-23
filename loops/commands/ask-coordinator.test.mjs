@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { handToCoordinator, answerAsk, createAsk } from "../attention/door.ts";
-import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
+import { STUCK_SESSION } from "../dispatch/names.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { hubMailbox, listHere, mailboxHub, pickupHere } from "../test-support/hub-mailbox-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";

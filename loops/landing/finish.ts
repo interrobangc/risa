@@ -724,7 +724,8 @@ async function main() {
   if (d.kind === "act")
     try {
       const { recordRescue } = await import("./land-retry.ts");
-      recordRescue("finish", { evidence: `finish ${topic}`, cwd: mainDir });
+      const { signalReport } = await import("../commands/report-facts.ts");
+      recordRescue("finish", signalReport, { evidence: `finish ${topic}`, cwd: mainDir });
     } catch {
       // fallback: a signal never fails its caller
     }

@@ -324,17 +324,8 @@ import { createNotice } from "../attention/door.ts";
 import { pinWarningAt, risaBin } from "../fleet/door.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
 import type { backlogIds } from "../config/config.ts";
-import {
-  CODE_AT_START,
-  HERE,
-  OWN_ROOT,
-  followsLink,
-  linkedRoot,
-  liveMainRefusal,
-  mainCheckout,
-  sh,
-  staleness,
-} from "./base.ts";
+import { CODE_AT_START, HERE, OWN_ROOT, liveMainRefusal, sh } from "./base.ts";
+import { followsLink, linkedRoot, mainCheckout, staleness } from "./code-stamp.ts";
 import {
   MAX_CAP,
   everyOf,
@@ -350,12 +341,12 @@ import {
   runLoop,
   stamp,
   stopHolder,
-  takeLock,
   undeliveredIds,
   updateState,
 } from "./state.ts";
+import { takeLock } from "./lock.ts";
 import { endHook, loadHome, nowOf, refreshHome, setOnEnd } from "./run.ts";
-import { worktreesOf } from "./facts.ts";
+import { worktreesOf } from "./worktrees.ts";
 import { realWatcher, stopWatcher } from "./watcher.ts";
 import { tick } from "./tick.ts";
 import { dropIntent, keepIntent, signalIntent } from "./watchdog.ts";

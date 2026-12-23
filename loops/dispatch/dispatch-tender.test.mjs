@@ -8,9 +8,9 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { HELPER_SESSION } from "../dispatch.mjs";
-import { STUCK_SESSION } from "./dispatch-stuck.ts";
+import { STUCK_SESSION } from "./names.ts";
 import { KEPT_KINDS, keepAliveDecision, keptKinds } from "./keep-alive.ts";
-import { KEEP_SESSION } from "./dispatch-pick.ts";
+import { KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { pathsOf, readState } from "./state.ts";
 import { tenderWaitStep } from "./tender-wait-step.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";

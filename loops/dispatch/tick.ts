@@ -18,8 +18,6 @@ import {
 import type { Ask } from "../attention/door.ts";
 import { downSince, check as outageCheck } from "../store/hub-outage.ts";
 import {
-  DISPATCH_SESSION,
-  KEEP_SESSION,
   MAX_REOPENS,
   coordinatorOrdered,
   coordinatorTells,
@@ -29,6 +27,7 @@ import {
   planRestartsKept,
   standingRun,
 } from "./dispatch-pick.ts";
+import { DISPATCH_SESSION, KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { drainSettings, stalledSessions } from "./drain-core.ts";
 import { laneCapOf, loadMachineConfig } from "../config/machine.ts";
 import {

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { codeHash } from "../dispatch/base.ts";
+import { codeHash } from "../dispatch/code-stamp.ts";
 import { copyBacklog, ROOT, relativeImports } from "./test-backlog-files.mjs";
 import { copyLoops, copyLoopsFolders, loopsCopyFilter, loopsFiles } from "./test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";

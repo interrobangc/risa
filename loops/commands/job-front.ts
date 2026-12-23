@@ -31,7 +31,6 @@ function main(argv: string[]): number {
 if (isMain(import.meta.url)) {
   const [sub, ...rest] = process.argv.slice(2);
   // Loaded for a tick alone: the lander's store is slow to load.
-  const given =
-    sub === "tick" ? (await import("../dispatch/tick-jobs.ts")).tickWords({ env: process.env }) : [];
+  const given = sub === "tick" ? (await import("../dispatch/door.ts")).tickWords({ env: process.env }) : [];
   runToExit(() => main(sub === undefined ? [] : [sub, ...given, ...rest]));
 }

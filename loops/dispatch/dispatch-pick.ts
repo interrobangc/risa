@@ -124,6 +124,7 @@ import { awaitsAnswer, fromHere, holdsTopic } from "../attention/door.ts";
 import { isLateCard } from "../planning/door.ts";
 import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.ts";
 import { WORK_VAR } from "../config/machine.ts";
+import { DISPATCH_SESSION, KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
 import { goText } from "./wave-min.ts";
 import { DEFAULT_CAPS, worktreeKind } from "../scheduling/door.ts";
@@ -142,10 +143,6 @@ export { DEFAULT_CAPS, ROTATING_GRACE_MS, URGENT_TOPIC, worktreeKind };
 export const MAX_REOPENS = 2;
 /** A planner whose `--waits` question has been open this long holds no planner slot (rule 6, RISA-4634). */
 export const WAITING_PLANNER_MS = 15 * 60_000;
-/** The `session` of the asks the dispatcher files itself. */
-export const DISPATCH_SESSION = "dispatch";
-/** The `session` of the keep-alive's own question (keep-alive.ts): no topic's question, never a reopen one. */
-export const KEEP_SESSION = "dispatch-keep";
 /** The answers a reopen ask offers. */
 export const REOPEN_OPTIONS: string[] = ["reopen again", "hold the topic"];
 /** How many lanes the fixes topics together may hold (rule 5): the lane cap - 1, or 1 at a cap of 1. */

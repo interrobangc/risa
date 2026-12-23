@@ -8,8 +8,6 @@
 //   markFollower(project, machine, at)     the mark `<project>/<machine>`: a dispatcher reads the pause
 //   followers(project)                     the machines with a mark
 //   standing(row, unsent)                  which pause stands (pure)
-//   pauseText(paused, ago)                 the words that describe a pause (pure)
-//   byWhom(by)                             "by <who>", or "by hand" (pure)
 //   projectOf(env)                         the project's name on the hub, its digest's
 //   syncPause({ state, project, machine }) brings a machine's copy (`paused` in its .dispatch.json)
 //                                          in line with the hub's row; the lines to log
@@ -19,7 +17,8 @@
 import { loadConfig, storeNameOf } from "../config/config.ts";
 import { deleteHubRecord, listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
-import { HUB_RESUMED } from "../sessions/coordinator.ts";
+import { HUB_RESUMED } from "./resume-line.ts";
+import { BY_HAND, pauseText } from "./state-words.ts";
 import { firstLine, readState, updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 
@@ -107,22 +106,6 @@ export function standing<R extends { until?: string }, U extends { until?: strin
   if (!row) return unsent ?? null;
   if (!unsent) return row;
   return row.until && !unsent.until ? unsent : row;
-}
-
-/** A pause given by no session. */
-export const BY_HAND = "by hand";
-
-/** "by <who>", BY_HAND read as it is. */
-export const byWhom = (by: string): string => (by === BY_HAND ? BY_HAND : `by ${by}`);
-
-/** `paused[, <ago> ago][ by <by>][ on <machine>]: <why, or "by hand">`. */
-export function pauseText(
-  paused: { why?: string; by?: string; machine?: string },
-  ago?: string | null,
-): string {
-  return `paused${ago ? `, ${ago} ago` : ""}${paused.by ? ` ${byWhom(paused.by)}` : ""}${
-    paused.machine ? ` on ${paused.machine}` : ""
-  }: ${paused.why || BY_HAND}`;
 }
 
 // ---- the sync step -------------------------------------------------------------------

@@ -68,8 +68,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { runLogIn } from "../shared/run-log-path.ts";
-import { pauseText } from "../dispatch/dispatch-pause.ts";
-import { isStuck, pidAlive, staleLimitS, tickAgeS } from "../dispatch/dispatch-tick.ts";
 import { awaitsAnswer, decidedForYou, listAsks, shorten } from "../attention/door.ts";
 import { age } from "../shared/age.ts";
 import { span } from "../shared/span.ts";
@@ -86,18 +84,24 @@ import {
   sizeRecord,
 } from "../sessions/door.ts";
 import { linkPart, otherRelease, otherReleaseLine } from "../fleet/door.ts";
-import { serviceInstalled } from "../dispatch/dispatcher-service.ts";
 import {
   codeHash,
   codeTarget,
+  isStuck,
   linkedRoot,
   lockHolder,
   mainCheckout,
   pathsOf,
+  pauseText,
+  pidAlive,
   readState,
+  serviceInstalled,
   staleCode,
+  staleLimitS,
   stopText,
-} from "../dispatch.mjs";
+  tickAgeS,
+} from "../dispatch/door.ts";
+import type { DispatchState } from "../dispatch/door.ts";
 import { branchKind, readData, usualTime } from "../cost/metrics.ts";
 import type { LiveState } from "../sessions/door.ts";
 import { LEASE_KINDS, ciClient, usualCheck } from "../testing/door.ts";
@@ -178,7 +182,7 @@ const STATUS_ROOT = fileURLToPath(new URL("../..", import.meta.url));
  * codeTarget): the one the `risa` link points to now when it follows the link (a
  * release install), else its own folder.
  */
-export const targetOf = (code: import("../dispatch.mjs").DispatchState["code"]) =>
+export const targetOf = (code: DispatchState["code"]) =>
   codeTarget(code?.root ?? STATUS_ROOT, code?.follows, code?.follows ? linkedRoot() : null);
 
 /**
@@ -188,7 +192,7 @@ export const targetOf = (code: import("../dispatch.mjs").DispatchState["code"]) 
  * record of its pid started before the check (B-809).
  */
 export function codePart(
-  code: import("../dispatch.mjs").DispatchState["code"],
+  code: DispatchState["code"],
   pid: number,
   current: string | null,
   root: string = STATUS_ROOT,
@@ -236,7 +240,7 @@ export function dispatcherPart(
   }: {
     now?: number;
     holder?: (lock: string) => number | null;
-    target?: (code: import("../dispatch.mjs").DispatchState["code"]) => string;
+    target?: (code: DispatchState["code"]) => string;
     current?: (root: string) => string | null;
     raw?: (lock: string) => number | null;
     alive?: (pid: number) => boolean;

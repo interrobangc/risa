@@ -1,0 +1,52 @@
+// Dispatch's door (RISA-5075): the only module of loops/dispatch/ another context imports (seal.json, which
+// also lists what it may export and the few still taken by path); what dispatch is and must never know is
+// in PAGE.md.
+//
+// `risa status`, the tender and `risa recover` load it on every run, so what loads with it is light: the
+// names, the lock and the state's readers, the code stamp, the heartbeat. The rest loads on a call.
+// Neither ever reaches the tick, its steps or the front (page.test.mjs). It loads with require() too, so
+// with no top-level await, and with a config that is missing or broken: nothing here reads it, or ends
+// the process, as it loads.
+import { createRequire } from "node:module";
+import { readStateFile } from "./lock-holder.ts";
+import type { DispatchState } from "./state.ts";
+
+export type { DispatchState } from "./state.ts";
+export { DISPATCH_SESSION, STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./names.ts";
+export { codeHash, codeTarget, linkedRoot, mainCheckout, staleCode } from "./code-stamp.ts";
+export { lockHolder, pathsOf } from "./lock-holder.ts";
+export { takeLock } from "./lock.ts";
+export { pauseText, stopText } from "./state-words.ts";
+export {
+  STALE_S,
+  isStuck,
+  minutesOf,
+  pidAlive,
+  pidDying,
+  staleLimitS,
+  stopPid,
+  tickAgeS,
+} from "./dispatch-tick.ts";
+export { HUB_RESUMED, lastResume } from "./resume-line.ts";
+export { worktreesOf } from "./worktrees.ts";
+
+/** The dispatcher's state as it is in FILE (`pathsOf`'s `state`), {} when there is none. */
+export const readState = (file: string): DispatchState => readStateFile<DispatchState>(file);
+
+const require = createRequire(import.meta.url);
+/** The function NAME of a module loaded by LOAD on the first call. */
+const onCall = <M, K extends keyof M>(load: () => M, name: K): M[K] =>
+  // One module's own function, its arguments passed on as they come.
+  ((...args: unknown[]) => (load()[name] as (...a: unknown[]) => unknown)(...args)) as M[K];
+
+const stuck = (): typeof import("./dispatch-stuck.ts") => require("./dispatch-stuck.ts");
+export const liveJobs = onCall(stuck, "liveJobs");
+
+const jobs = (): typeof import("./tick-jobs.ts") => require("./tick-jobs.ts");
+export const tickWords = onCall(jobs, "tickWords");
+
+const service = (): typeof import("./dispatcher-service.ts") => require("./dispatcher-service.ts");
+export const serviceInstalled = onCall(service, "serviceInstalled");
+
+const unblock = (): typeof import("./unblock-states.ts") => require("./unblock-states.ts");
+export const waitStates = onCall(unblock, "waitStates");

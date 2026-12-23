@@ -196,6 +196,7 @@ describe("attention's page", () => {
       "loops/commands/asks-front.ts: asks-import",
       "loops/commands/tidy-cli.ts: asks-import",
       "loops/dispatch/tick-steps.ts: asks-import",
+      "loops/landing/land-after-acts.ts: notice",
       "loops/landing/land.sh: notice",
       "loops/test-support/arms-logic-record.ts: notice-gate",
       "loops/test-support/arms-record.ts: notice-gate",

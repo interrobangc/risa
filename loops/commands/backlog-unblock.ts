@@ -3,7 +3,7 @@
 // wait is over, in one write. `--tell` then sends one message naming them. Loaded only for it.
 import { send } from "./message-send.ts";
 import { storeNameOf } from "../config/config.ts";
-import { waitStates } from "../dispatch/unblock-states.ts";
+import { waitStates } from "../dispatch/door.ts";
 import type { Resolved, WordRun } from "../../backlog/door.ts";
 
 /** R's state as the command has always printed it: a wait that ended with no go is met when it was answered. */

@@ -729,6 +729,16 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     });
   });
 
+  it("a part of land.sh picks the suites that start only land.sh, and no other module does (RISA-5042)", () => {
+    const tests = [
+      { file: "loops/land.test.mjs", text: 'spawnSync("bash", ["loops/landing/land.sh", "x"]);' },
+      { file: "loops/other.test.mjs", text: 'import { x } from "./x.ts";' },
+    ];
+    for (const part of ["loops/landing/land-after.ts", "loops/landing/land-report.ts"])
+      expect(scriptTests([part], tests, []).tests).toEqual(["loops/land.test.mjs"]);
+    expect(scriptTests(["loops/landing/landings.ts"], tests, []).tests).toEqual([]);
+  });
+
   it("a changed script no test runs gives the full tooling run, however many mention it", () => {
     const tests = [...TESTS, { file: "loops/other.test.mjs", text: "// lease.sh, by name only\n" }];
     expect(scriptTests(["loops/land.sh", "loops/lease.sh"], tests)).toEqual({
