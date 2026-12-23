@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.39.5
+
 ### Changes a project may need to act on
 
 - **Plan paths follow `paths.plans`:** there is now one path to a plan and one read of it at a commit, using `paths.plans` everywhere; a trimmed CRLF plan comes out with LF alone, and the Status reader's two lost cases are back. A project does nothing. (RISA-4925, RISA-4932, RISA-4946, RISA-4947)
