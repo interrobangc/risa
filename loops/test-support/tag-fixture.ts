@@ -2,8 +2,8 @@
 // state, all fictional.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { gitInit } from "../test-support/git-init.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { gitInit } from "./git-init.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
 
 export const HOUR = 3_600_000;
 export const T0 = 1_900_000_000_000; // a fictional "now", in ms

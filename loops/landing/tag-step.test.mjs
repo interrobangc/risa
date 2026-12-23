@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { getAsk } from "../attention/door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { HOUR, T0, config, deadPid, handed, items, landed, repo } from "./tag-fixture.ts";
+import { HOUR, T0, config, deadPid, handed, items, landed, repo } from "../test-support/tag-fixture.ts";
 import { tagStep as step } from "./tag-step.ts";
 
 /** The step, with what the dispatcher hands it. */
