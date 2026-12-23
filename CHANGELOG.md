@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.40.1
+
 ### Changes a project may need to act on
 
 - **One line again on a broken config:** programs that send a message again print one line and exit 2 on a broken config, where nine had ended in a stack trace or run on. A project does nothing. (RISA-4928)
