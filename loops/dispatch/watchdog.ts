@@ -87,6 +87,7 @@ import type { SessionRecord } from "../sessions/door.ts";
 import { liveMainRefusal } from "./base.ts";
 import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.ts";
 import { asksDirOf } from "../attention/door.ts";
+import { HUB_RESUMED } from "./resume-line.ts";
 
 const MIN_MS = 60_000;
 /** Back-off after the nth failed recover, in minutes: 10, 20, then 30. */
@@ -613,7 +614,7 @@ export async function tellUsageNotices(
  * machine: a pinned release's dispatcher that never reads the hub's pause, whose resume lifts only
  * the copy, which this would bring back. OPTS inject the hub call. A resume found here goes to the dispatcher's log
  * too, since the dispatcher's own sync then finds nothing to say and a fresh coordinator reads the
- * last resume there (coordinator.ts lastResume). Returns the lines to print.
+ * last resume there (resume-line.ts lastResume). Returns the lines to print.
  */
 export async function syncHubPause(
   main: string,
@@ -635,7 +636,6 @@ export async function syncHubPause(
     follower: false,
     opts,
   });
-  const { HUB_RESUMED } = await import("../sessions/coordinator.ts");
   if (lines.includes(HUB_RESUMED)) {
     const { logEntry } = await import("./state.ts");
     logEntry({ loops: p.loops, log: join(p.loops, ".dispatch.log") }, [HUB_RESUMED], nowOf(env));

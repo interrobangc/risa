@@ -10,7 +10,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { backlogIds } from "../config/config.ts";
 import { holdLifts, untilId } from "./dispatch-hold.ts";
 import { parse } from "../dispatch.mjs";
-import { HUB_RESUMED, lastResume } from "../sessions/coordinator.ts";
+import { HUB_RESUMED, lastResume } from "./resume-line.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import {

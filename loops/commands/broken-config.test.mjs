@@ -15,7 +15,6 @@ const SEND = fileURLToPath(new URL("./message-send.ts", import.meta.url));
 
 /** Those that read the config as they load, before the check: a stack trace and exit 1 (RISA-4978 fixes them). */
 const KNOWN = new Set([
-  "dispatch.mjs",
   "commands/status-extra.ts",
   "dispatch/lander.ts",
   "dispatch/queue.ts",

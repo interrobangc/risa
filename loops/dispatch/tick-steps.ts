@@ -15,11 +15,13 @@ import {
 } from "../attention/door.ts";
 import { moveNote } from "../attention/asks-import.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
-import { DISPATCH_SESSION, formatPick } from "./dispatch-pick.ts";
+import { formatPick } from "./dispatch-pick.ts";
+import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { onHub as backlogOnHub } from "../../backlog/door.ts";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HERE, HOME_SESSION, PICKUP_TIMEOUT_MS, pickupDue, pickupEvery } from "./base.ts";
-import { lockHolder, pause, readState, updateState } from "./state.ts";
+import { lockHolder, readState, updateState } from "./state.ts";
+import { pause } from "./lock.ts";
 import { headlessNames, nowOf, run, setOnRun } from "./run.ts";
 import { gather } from "./facts.ts";
 import { jobStep } from "./steps.ts";

@@ -3,7 +3,7 @@
 // two never disagree.
 import type { WatchSources } from "../build/door.ts";
 import { readData, usualTime } from "../cost/metrics.ts";
-import { liveJobs } from "../dispatch/dispatch-stuck.ts";
+import { liveJobs } from "../dispatch/door.ts";
 import { readRecords } from "../jobs/door.ts";
 import { runLogIn } from "../shared/run-log-path.ts";
 import { workerFacts } from "./workers.ts";

@@ -1,0 +1,100 @@
+// Dispatch against its page (PAGE.md, RISA-5075): the door exports what seal.json lists and no more, each
+// name on the page; it loads with require() on any config, light, and neither it nor what it loads on a call
+// reaches the tick, its steps, the front or the hub's operations; the seal refuses an import past it.
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { brokenSeals } from "../checks/context-report.ts";
+import { loadedModules } from "../test-support/loaded-modules.ts";
+import { childEnv } from "../test-support/test-env.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import * as door from "./door.ts";
+
+const HERE = import.meta.dirname;
+const ROOT = resolve(HERE, "../..");
+const DOOR = join(HERE, "door.ts");
+/** @type {{ door: string, entries: string[], imports: string[], exports: string[], leaving: Record<string, string>, entering: Record<string, string> }} */
+const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
+const page = readFileSync(join(HERE, "PAGE.md"), "utf8");
+const FOLDER = seal.door.replace(/door\.ts$/, "");
+const read = (/** @type {string} */ path) => readFileSync(join(ROOT, path), "utf8");
+
+/** What the door never loads, at once or on a call: the tick, its steps, the front, the hub's operations. */
+const NEVER = ["tick.ts", "steps.ts", "main.ts", "../store/hub-ops.ts"].map((f) => resolve(HERE, f));
+
+/** The seal's word on FROM importing TO, what a later part ends left out. @param {string} from @param {string} fromContext @param {string} to @param {string} toContext */
+const importing = (from, fromContext, to, toContext) =>
+  brokenSeals(
+    {
+      edges: [{ from, to, fromContext, toContext }],
+      fromShared: [],
+      required: [],
+      unmapped: [],
+      missing: [],
+      twice: [],
+      unknownContext: [],
+    },
+    { dispatch: { ...seal, leaving: {}, entering: {} } },
+  );
+
+describe("dispatch's page", () => {
+  it("lists every name the door exports, and none it doesn't, each on the page", () => {
+    expect(Object.keys(door).sort()).toEqual([...seal.exports].sort());
+    expect(seal.exports.filter((name) => !page.includes(`\`${name}\``))).toEqual([]);
+  });
+
+  it("has a door that loads with require(), and all it loads on a call, with a missing and a broken config", () => {
+    const cwd = testTempDir("dispatch-door-");
+    const broken = join(cwd, "risa.json");
+    writeFileSync(broken, "{");
+    const onCall = Array.from(read(seal.door).matchAll(/=> require\("(\.[^"]+)"\)/g), (m) =>
+      resolve(HERE, m[1]),
+    );
+    expect(onCall.length).toBeGreaterThan(2);
+    // Each name it loads on a call is called for real: require() refuses a module that awaits at its top.
+    const code = `const d = require(${JSON.stringify(DOOR)});
+      for (const f of ${JSON.stringify(onCall)}) require(f);
+      const words = d.tickWords({ env: {}, cwd: ${JSON.stringify(cwd)} });
+      console.log(JSON.stringify([d.liveJobs([]), words[0], typeof d.waitStates]))`;
+    for (const config of [broken, join(cwd, "none.json")]) {
+      const env = childEnv({ RISA_CONFIG: config, RISA_MAIN: cwd });
+      const r = runGroup(process.execPath, ["-e", code], { cwd, encoding: "utf8", env });
+      expect([r.status, r.stdout.trim()], r.stderr).toEqual([0, '[[],"--on-lost","function"]']);
+    }
+  });
+
+  it("loads the follow-ups on a call, and never the tick, its steps, the front or the hub's operations", () => {
+    const atOnce = loadedModules(DOOR);
+    const all = loadedModules(DOOR, HERE);
+    for (const f of ["dispatch-stuck.ts", "tick-jobs.ts", "unblock-states.ts"]) {
+      expect(all.has(join(HERE, f)), f).toBe(true);
+      expect(atOnce.has(join(HERE, f)), f).toBe(false);
+    }
+    expect(NEVER.filter((f) => all.has(f))).toEqual([]);
+    // What the dispatcher started with is read as base.ts loads: never by a reader of the door.
+    expect(atOnce.has(join(HERE, "base.ts"))).toBe(false);
+  });
+
+  it("lists every program here", () => {
+    const run = readdirSync(HERE).filter(
+      (f) => f.endsWith(".ts") && /\bisMain\(/.test(read(`${FOLDER}${f}`)),
+    );
+    expect(["loops/dispatch.mjs", ...run.map((f) => `${FOLDER}${f}`)].sort()).toEqual(
+      [...seal.entries].sort(),
+    );
+  });
+
+  it("refuses an import past another area's door, and one past this", () => {
+    const own = `${FOLDER}keep-alive.ts`;
+    for (const [to, context] of [
+      ["loops/commands/launch.ts", "commands"],
+      ["loops/landing/finish.ts", "landing"],
+      ["loops/fleet/fleet-claims.ts", "scheduling"],
+      ["loops/store/hub-ops.ts", "store"],
+    ])
+      expect(importing(own, "dispatch", to, context), to).toHaveLength(1);
+    expect(importing(own, "dispatch", "loops/landing/door.ts", "landing")).toEqual([]);
+    expect(importing("loops/commands/x.ts", "commands", own, "dispatch")).toHaveLength(1);
+    expect(importing("loops/commands/x.ts", "commands", seal.door, "dispatch")).toEqual([]);
+  });
+});

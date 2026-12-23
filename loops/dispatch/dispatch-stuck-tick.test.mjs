@@ -5,7 +5,8 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { STUCK_OPTIONS, STUCK_PLAN_OPTIONS, STUCK_SESSION } from "./dispatch-stuck.ts";
+import { STUCK_OPTIONS, STUCK_PLAN_OPTIONS } from "./dispatch-stuck.ts";
+import { STUCK_SESSION } from "./names.ts";
 import { spawnGroup } from "../test-support/test-temp.mjs";
 import {
   loops,

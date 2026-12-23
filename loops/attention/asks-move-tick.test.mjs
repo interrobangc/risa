@@ -23,7 +23,8 @@ import { createAsk, dismissAsk, listAsks, REPORT_DAYS } from "./door.ts";
 import { readMarker } from "./asks-store.ts";
 import { openAsksOf } from "../commands/bye-facts.ts";
 import { toolCmd } from "../config/config.ts";
-import { DISPATCH_SESSION, MAX_REOPENS, pick } from "../dispatch/dispatch-pick.ts";
+import { MAX_REOPENS, pick } from "../dispatch/dispatch-pick.ts";
+import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import {
   T0,
   asks,
