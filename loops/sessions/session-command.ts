@@ -24,6 +24,7 @@ import { RequestError } from "./request-error.ts";
 import { fileRequest } from "./request-plan-edit.ts";
 import type { PlanReader } from "./request-plan-edit.ts";
 import {
+  USAGE,
   KEEP_SETTLED_MS,
   NAME_RULE,
   ROLES,
@@ -38,8 +39,6 @@ import { sessionStart } from "./start-reading.ts";
 
 /** How often `session wait` reads the request and its session's record. */
 const WAIT_POLL_MS = 1000;
-
-const USAGE = `usage: ${toolCmd.prd} session start | ${toolCmd.prd} session request backlog|researcher|task <name> [--brief <file>] [--model <m>] | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s] | ${toolCmd.prd} session cancel <rN> [--why <text>]`;
 
 /**
  * Whether E, or an error it wraps (RequestsDown's cause), is a lost or refused hub connection:

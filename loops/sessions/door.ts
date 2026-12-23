@@ -4,7 +4,7 @@
 // It and what it imports load with require() too, so with no top-level await, and without
 // config-or-exit.ts, which would stop whoever loads it on a broken config. Every command, the message
 // pickup and the dispatcher load it, so what few callers need loads on a call: the requests, which
-// alone reach the hub, whether a hand-over closes, a headless start, agent jobs, the prompts, the activity.
+// alone reach the hub, a session's end, a headless start, agent jobs, the prompts, the activity.
 // A module loaded on a call is a second copy under vitest, blind to one a test stubs. The hooks
 // load modules, never this door, but for a headless slice's (slice-context.ts, build's by the map).
 import { createRequire } from "node:module";
@@ -75,7 +75,9 @@ export { hookDecision } from "./context-reminder.ts";
 export { inboxEvent, recordInbox } from "./inbox-socket.ts";
 export { reportGoneCompanion } from "./companion-gone.ts";
 export type { Daemon, Post } from "./inbox-targets.ts";
+export type { ByeGiven } from "./bye.ts";
 export type { OpenFacts } from "./open-choice.ts";
+export type { IntoGiven } from "./rotate-facts.ts";
 export type { LaunchFound } from "./launch-find.ts";
 export type { Env, Gathering } from "./prompt-facts.ts";
 
@@ -91,11 +93,11 @@ export const activityRows = onCall(activityModule, "activityRows");
 const agentJobModule = (): typeof import("./agent-job.ts") => require("./agent-job.ts");
 export const startAgent = onCall(agentJobModule, "startAgent");
 
-const closeChoiceModule = (): typeof import("./close-choice.ts") => require("./close-choice.ts");
-export const belowWave = onCall(closeChoiceModule, "belowWave");
-export const claimedItems = onCall(closeChoiceModule, "claimedItems");
-export const clearsHot = onCall(closeChoiceModule, "clearsHot");
-export const standingClose = onCall(closeChoiceModule, "standingClose");
+const byeModule = (): typeof import("./bye.ts") => require("./bye.ts");
+export const byeCommand = onCall(byeModule, "byeCommand");
+
+const endModule = (): typeof import("./session-end.ts") => require("./session-end.ts");
+export const endCommand = onCall(endModule, "endCommand");
 
 const headlessModule = (): typeof import("./headless.ts") => require("./headless.ts");
 export const restartLine = onCall(headlessModule, "restartLine");
@@ -130,6 +132,7 @@ export const cycledEntry = onCall(releaseCycleModule, "cycledEntry");
 
 const rotateFactsModule = (): typeof import("./rotate-facts.ts") => require("./rotate-facts.ts");
 export const briefProblem = onCall(rotateFactsModule, "briefProblem");
+export const rotateInto = onCall(rotateFactsModule, "rotateInto");
 
 const requestStoreModule = (): typeof import("./request-store.ts") => require("./request-store.ts");
 export const createRequest = onCall(requestStoreModule, "createRequest");

@@ -38,7 +38,7 @@ The only thing other code may use; `seal.json` lists its names.
 
 ## How to abstract here
 
-Landing knows targets, gates and what happened, never how evidence is made or who is waiting. A gate takes evidence and answers go or a cause; a new requirement is a gate in the list, never a branch in the script. What happened is asked of the record through the door, never read from a file, an exit or a line.
+Landing knows targets, gates and what happened, never how evidence is made or who is waiting. A gate takes evidence and answers go or a cause; a new requirement is a gate in the list, never a branch in the script. The decision is a pure function, tested on values; the program beside it gathers and prints, and a costly fact is a function, asked where the decision needs it (`ci-answer.ts` by `ci-check.ts`, `cross-gate.ts` on `cross-facts.ts`, `fenceRefusal`, `migrationClash`, `dropLanded`). What happened is asked of the record through the door, never read from a file, an exit or a line.
 
 ## Receiving from jobs
 

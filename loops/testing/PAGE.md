@@ -25,7 +25,7 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 4. **Blame:** whose a failure is.
 5. **Filing:** what a failure says in the backlog, and the backlog's calls.
 
-Beside them, imported by none (`beside`): what CI runs to write a verdict, the durations and the shards. Landing's (`gates`): the gates, the brake's notice, and `ci/ci.mjs`, the front that puts a command together.
+Beside them, imported by none (`beside`): what CI runs to write a verdict, the durations and the shards. Landing's (`gates`, `loops/landing/PAGE.md`): the gates, the brake's notice, and `ci/ci.mjs`, the front that puts a command together.
 
 **Run or loaded by path** (seal's `entries`): `lease-results.ts`, what a run recorded for a worktree and a hold's usual seconds, as commands queueing runs; `check-gate.ts`, with `check-gate.sh`, which the check's shell scripts source; `check-times.ts`, the summary `risa check --times` prints; `test-table.ts`, which `loops/check-hook.sh` loads; `worker-share.ts`, the test workers' share of the machine, which `vitest.config.mjs` loads. In `ci/`: `write-verdict.mjs` and `prior-verdict.mjs`, which the workflow runs (another project's, the first too); `test-times.mjs`, which `package.json` runs; `test-shards.mjs`, which `vitest.config.mjs` loads; `ci-lists.mjs`, which the sample project copies; `outstanding.mjs`, which `loops/commands/stack-lib.sh` runs; `wait-check.ts`, which the `ci:` wait condition runs.
 
@@ -85,7 +85,7 @@ CI's filing: which findings of a CI run become items, and which tests are quaran
 - **The quarantine list by path:** `loops/project-check.ts` (Risa's checks), and the tests' side, `loops/test-support/quarantine-run.ts` and `loops/test-support/test-quarantine.mjs`.
 - **A browser run's result:** `lease-results.ts` reads it from landing's run log, where alone it is written, from a mark of the log's size on: no name of landing's door gives that.
 - The rest of the kinds' declaration: their waiting times and usual holds (`loops/lease.sh`).
-- The CI gates (gate, ci-gate, candidate, promote, release-gate), and with them the trunk brake's notice (`ci/brake-notice.mjs`: its text, its reading, when it clears, its posting and sweep) and `ci/prior-verdict.mjs`, which takes the release gate's rule: landing's round. The notice's file needs of blame a failure's key, its label, whether it is a brake, and one question: did this verdict run it and pass it (`passedIn`).
+- The CI gates and the trunk brake's notice are landing's, at their paths (`loops/landing/PAGE.md`, `entries` in its `seal.json`). The notice's file needs of blame a failure's key, its label, whether it is a brake, and one question: did this verdict run it and pass it (`passedIn`).
 - Selection, the run guard, the hook and tooling steps, the browser runner, `check-budget.ts`: the third sub-round.
 - The context map, and Risa's own checks: their home is not decided.
 

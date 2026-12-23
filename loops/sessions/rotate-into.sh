@@ -90,7 +90,7 @@ bin=$(cd "$(dirname "$0")/.." && pwd)
 # lib.sh's reads of the machine and project configs, when not in its cache, come with this script's
 # facts in one node start (lib.sh read_ahead, RISA-4615).
 # shellcheck disable=SC2034 # lib.sh reads it
-lib_reads=("$bin/sessions/rotate-facts.ts" "$@")
+lib_reads=("$bin/commands/rotate-front.ts" "$@")
 # shellcheck source=../shared/lib.sh
 source "$bin/shared/lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
@@ -101,13 +101,13 @@ name=${1:-} old=${2:-}
 [[ $name =~ ^[a-z0-9][A-Za-z0-9._-]*$ && $old =~ ^[0-9]+$ ]] || die "$usage"
 # What the name says (kind, topic, slice_n, and hands_off, empty for a kind that never rotates:
 # agent roles' word), its record, its live pid, run-through, the brief's check and the successor's
-# start words, read in one node start (sessions/rotate-facts.ts, RISA-3719): rec_found, rec_<field>,
+# start words, read in one node start (commands/rotate-front.ts, RISA-3719): rec_found, rec_<field>,
 # live_pid, plan_auto, brief_why, start_words. A node start per field cost a rotation seconds. Read ahead
 # with the configs (its start) for this repo and sessions folder: no second start.
 if [[ -n $ahead_facts && $ahead_facts_at == "$main"$'\n'"$RISA_SESSIONS_DIR" ]]; then
   facts=$ahead_facts
 else
-  facts=$(node "$bin/sessions/rotate-facts.ts" facts "$main" "$loops" "$@") || facts=""
+  facts=$(node "$bin/commands/rotate-front.ts" facts "$main" "$loops" "$@") || facts=""
 fi
 kind="" topic="" slice_n="" hands_off="" start_words=()
 eval "$facts"
@@ -201,20 +201,20 @@ wrapped=""
 # Gone, or a zombie waiting for its parent.
 alive() { local s; s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1; [[ -n $s && $s != Z* ]]; }
 # A slice's successor starts on its predecessor's slot (RISA-3646): the slot is claimed for the
-# slice's worktree while the old session still holds it (dispatch/slice-budget.ts --claim, the
+# slice's worktree while the old session still holds it (commands/rotate-front.ts slot --claim, the
 # queue folder build/slot-wait.ts reads), so the --continue prompt finds the claim in force and
 # waits for none; the successor's start spends it. A claim not taken says so: the prompt waits.
 # Taken before the waiter's check below: the slot lock can hold it past rotate --self's own wait.
 slot_queue="" slot_path=""
 release_slot() {
-  [[ -z $slot_path ]] || node "$bin/dispatch/slice-budget.ts" --release "$slot_path" --state "$slot_queue" >/dev/null 2>&1 || true
+  [[ -z $slot_path ]] || node "$bin/commands/rotate-front.ts" slot --release "$slot_path" --state "$slot_queue" >/dev/null 2>&1 || true
 }
 if [[ $kind == slice ]]; then
   slot_queue=${RISA_SLICE_QUEUE-}
   [[ -n $slot_queue ]] || slot_queue="$(dirname "${machine_file:-$loops/machine.json}")/.slice-queue"
   slot_path=$rec_dir
   [[ -n $slot_path ]] || slot_path=$dir
-  slot_line=$(node "$bin/dispatch/slice-budget.ts" --main "$main" --claim "$slot_path" --state "$slot_queue") || slot_line=""
+  slot_line=$(node "$bin/commands/rotate-front.ts" slot --main "$main" --claim "$slot_path" --state "$slot_queue") || slot_line=""
   case ${slot_line%% *} in
     held | ok) ;;
     *)

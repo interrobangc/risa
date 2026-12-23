@@ -1,7 +1,7 @@
 // The tag proposal's rules (tag-rules.ts): the version, the breaking rule, and when it is due.
 import { describe, expect, it } from "vitest";
 import { breakingSince, nextVersion, proposalDue } from "./tag-rules.ts";
-import { HOUR, T0 } from "./tag-fixture.ts";
+import { HOUR, T0 } from "../test-support/tag-fixture.ts";
 
 describe("nextVersion", () => {
   it("takes the next patch, or the next minor below 1.0 and the next major from 1.0 when breaking", () => {

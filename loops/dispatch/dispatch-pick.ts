@@ -70,7 +70,7 @@
 //      URGENT_TOPIC (`fixes-urgent`, any work the user or the backlog session deems urgent) goes
 //      first: it starts before every other start and plan, needs no minimum, and the share never
 //      holds it (it counts in it, so the other fixes topics give way). With no lane free it waits
-//      for the next fixes hand-over, which closes to give it that lane (sessions/close-choice.ts standingClose).
+//      for the next fixes hand-over, which closes to give it that lane (commands/close-verdict.ts standingClose).
 //      A lone urgent item (urgent-hotfix.ts loneUrgent: one waiting, no urgent orchestrator, no
 //      go) gets a hotfix in place of that start: `hotfix`, with the item and its hotfix's name
 //      (RISA-1659). Each live hotfix-urgent-* worktree whose session opened (urgent-hotfix.ts
@@ -151,7 +151,7 @@ export const REOPEN_OPTIONS: string[] = ["reopen again", "hold the topic"];
 export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: DEFAULT_WAVE_MIN };
 /** How many lanes the fixes topics together may hold (rule 5): the lane cap - 1, or 1 at a cap of 1. */
 export const fixesShare = (prds: number): number => (prds > 1 ? prds - 1 : 1);
-/** The start of the reason a fixes topic waits on the share (rule 5); sessions/close-choice.ts reads it. */
+/** The start of the reason a fixes topic waits on the share (rule 5); commands/close-verdict.ts reads it. */
 export const SHARE_WHY = "fixes topics hold";
 
 /**

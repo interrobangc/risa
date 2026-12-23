@@ -182,7 +182,7 @@ export const routes: Route[] = [
   }),
   script("open", "sessions", "loops/sessions/open-session.sh", { help: "self", gone: true }),
   script("end", "sessions", "loops/sessions/end-session.sh", { gone: true }),
-  node("bye", "sessions", "loops/sessions/bye.ts", { help: "self", gone: true }),
+  node("bye", "commands", "loops/commands/bye-front.ts", { help: "self", gone: true }),
   script("rotate", "sessions", "loops/sessions/rotate.sh", { help: "self" }),
   node("context", "sessions", "loops/sessions/context.ts"),
   node("session", "commands", "loops/commands/session-front.ts", {

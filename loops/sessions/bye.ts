@@ -67,238 +67,40 @@
 // .loops/…), RISA_CLAUDE_BIN (tests).
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, realpathSync } from "node:fs";
-import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { oursAbove } from "../providers/door.ts";
-import { isMain } from "../shared/is-main.mjs";
-import { asksDirOf, awaitingAsks, noticesDirOf, fromHere, listNotices } from "../attention/door.ts";
-import { thisMachine } from "../store/live-backend.ts";
-import { processTable } from "../shared/processes.ts";
-import { LEASE_KINDS } from "../testing/door.ts";
-import { dropStale, letGo, listLeases } from "../queueing/door.ts";
-import type { Lease as HeldLease } from "../queueing/door.ts";
-import { defaultDir, readRecords, takenBy, writeRecord } from "./record.ts";
-import { recordOfClaude } from "./record-target.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
-import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { oursAbove } from "../providers/door.ts";
 import { nameOf, topicOfName } from "../roles/door.ts";
+import { processTable } from "../shared/processes.ts";
+import { OPEN, byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye-verdict.ts";
+import type { Facts, Lease } from "./bye-verdict.ts";
+import { recordOfClaude } from "./record-target.ts";
+import { defaultDir, readRecords, takenBy, writeRecord } from "./record.ts";
 
-/**
- * A shell running the session's context hook: one naming Risa's hook scripts
- * (loops/context-settings.json: context-link.sh, context.ts; an older release's context.mjs,
- * still running in a session started on it), or one whose command opens with the settings'
- * guard on RISA_CONTEXT_HOOK, whatever it runs after it (an older release's
- * `node "$RISA_CONTEXT_HOOK" hook`, usage.mjs; RISA-1514).
- */
-const CONTEXT_HOOK =
-  /(?:^|[\s/"'])(?:context-link\.sh|context\.(?:mjs|ts))(?=$|[\s"'])|\s-c\s+\[ -n "?\$\{?RISA_CONTEXT_HOOK\}?"? \] &&/;
-
-/**
- * A shell running the Claude Code harness's own git: its wrapper (`sh -c 'exec 3<&0; "$@" &
- * watcher=$!; … kill $stopper' sh git …`) around git, its for-each-ref helpers (RISA-3283) and
- * its fsmonitor daemon, which bye's own git calls restart (RISA-3245). The wrapper around
- * anything but git still counts as a job.
- */
-const HARNESS_GIT =
-  /\s-c\s+exec 3<&0;\s*"\$@" & watcher=\$!;.*\bkill \$stopper\s+\S+\s+(?:\S*\/)?git(?:\s|$)/;
-
-/** The risa call that is a shell's whole command, up to its words (SESSION_WATCHER). */
-const RISA_CALL = String.raw`(?:\s-c\s+|&&\s+eval\s+')(?:cd\s+[^\s;&|<>']+\s+&&\s+)?(?:[^\s;&|<>']*\/)?risa`;
-/** What may follow it: redirects, then `&` or `& disown`. */
-const CALL_END = String.raw`(?:\s+\d?>>?\s*[^\s;&|<>']+|\s+2>&1)*(?:\s*&(?:\s*disown)?)?\s*(?:$|')`;
-
-/** A shell running the session's one wait, `risa wait any` (sessions/wait-any.ts): its listener, as below. */
-const ONE_WAIT = new RegExp(String.raw`${RISA_CALL}\s+wait\s+any(?:\s+--timeout\s+[^\s;&|<>']+)?${CALL_END}`);
-
-/**
- * A shell running the session's own watcher, `risa tend --watch` or `risa asks --watch`
- * (sessions/tend.ts, commands/ask-front.ts; either word order), the session's long-running listener and
- * not unfinished work (RISA-1768). The risa call (`risa`, or a path ending `/risa`) is the
- * shell's whole command: the `-c` text, or the harness's `eval '…'`, after at most a `cd DIR &&`,
- * ending in optional redirects and `&` or `& disown`. A chain (`sleep 30; risa tend --watch`),
- * another subcommand or another program's `--watch` still counts as a job.
- */
-const SESSION_WATCHER = new RegExp(
-  RISA_CALL +
-    String.raw`(?=(?:\s+--?[\w-]+)*\s+(?:tend|asks)(?=[\s&']|$))` +
-    String.raw`(?=(?:\s+(?:tend|asks|--?[\w-]+))*?\s+--watch(?=[\s&']|$))` +
-    String.raw`(?:\s+(?:tend|asks|--?[\w-]+))+` +
-    CALL_END,
-);
-
-/** Exit code when something is open. */
-export const OPEN = 3;
-
-type Lease = Pick<HeldLease, "kind" | "path" | "worktree" | "label" | "pid" | "alive">;
-export type Facts = {
-  role: string;
-  name: string;
-  topic: string;
-  sessionPid: number | null;
-  recorded: boolean;
-  /** The record is this session's by its session id but names its pid before a restart (RISA-4608). */
-  stale?: boolean;
-  worktree: {
-    path: string;
-    branch: string;
-    dirty: string[];
-    unpushed: number;
-    stack: boolean;
-    server: boolean;
-  } | null;
-  left: { worktrees: string[]; branches: string[] };
-  handed?: string[];
-  landing?: { branch: string; kind: string; commits: number; row: "done" | "open" | "none" } | null;
-  planUnsaved?: boolean;
-  leases: Lease[];
-  jobs: { pid: number; args: string }[];
-  asks: { id: string; text: string }[];
-  notices: { id: string; session: string | null; text: string }[];
+type Env = NodeJS.ProcessEnv;
+/** What a sign-off is handed of the other areas (commands/bye-front.ts), each asked only where its role needs it. */
+export type ByeGiven<L extends Lease = Lease> = {
+  /** The backlog's files uncommitted in MAIN, never the user's other edits there. */
+  backlogDirty: (main: string) => string[];
+  /** Whether TOPIC's pulled plan in its worktree DIR has edits its store lacks. */
+  planUnsaved: (topic: string, dir: string, main: string) => boolean;
+  /** BRANCH, TOPIC's in MAIN, past its last landing in TRUNK, and how the topic's row stands. */
+  landing: (
+    main: string,
+    topic: string,
+    branch: string,
+    trunk: string,
+  ) => Promise<Pick<NonNullable<Facts["landing"]>, "kind" | "commits" | "row">>;
+  /** The leases held on this machine. */
+  leases: (main: string, env: Env) => (L & { role: string; pid: number | null })[];
+  /** Lets go of LEASE, this session's or a holder's that is gone: `handed` to a live taker, `kept`, or gone. */
+  release: (lease: L) => string;
+  /** The questions session NAME filed from this machine that still await an answer. */
+  asks: (main: string, name: string, env: Env) => Facts["asks"];
+  /** TOPIC's notices from other sessions than NAME. */
+  notices: (main: string, topic: string, name: string, env: Env) => Facts["notices"];
 };
-
-/** "3 files", "1 commit". */
-const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
-const short = (s: string, max = 90) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
-
-/**
- * Pure: what is open, what a clean close releases, and what to read.
- */
-export function byeVerdict(f: Facts) {
-  const open: { what: string; detail: string; clear: string }[] = [];
-  // Handed off (the record's handedOff): a worktree by path or folder name, a branch by name.
-  const given = new Set(f.handed ?? []);
-  const handed: string[] = [];
-  const worktreesOut = f.left.worktrees.filter((t) => {
-    if (!given.has(t) && !given.has(basename(t))) return true;
-    handed.push(t);
-    return false;
-  });
-  const branchesOut = f.left.branches.filter((b) => {
-    if (!given.has(b)) return true;
-    handed.push(b);
-    return false;
-  });
-  const w = f.worktree;
-  // The role's own worktree handed off (by path, folder name or branch): its commits go on
-  // without this session, so they aren't open; uncommitted files, a stack and a server
-  // still are (RISA-1634).
-  const ownHanded = w
-    ? ([w.branch, w.path].find((k) => k && given.has(k)) ??
-      (given.has(basename(w.path)) ? w.path : undefined))
-    : undefined;
-  if (ownHanded && !handed.includes(ownHanded)) handed.push(ownHanded);
-  if (w) {
-    if (w.dirty.length)
-      open.push({
-        what: "uncommitted work",
-        detail: `${count(w.dirty.length, "file")} in ${w.path} (${short(w.dirty.slice(0, 3).join(", "), 60)}${w.dirty.length > 3 ? ", …" : ""})`,
-        clear: "commit it, or drop it on the user's word",
-      });
-    if (w.unpushed && !ownHanded)
-      open.push({
-        what: "unpushed commits",
-        detail: `${count(w.unpushed, "commit")} on ${w.branch} on no remote and not in the trunk`,
-        clear: `push or land them (${toolCmd.prd} pr / land), or hand them off`,
-      });
-    if (w.stack) open.push({ what: "a stack still up", detail: w.path, clear: `${toolCmd.prd} stack down` });
-    if (w.server)
-      open.push({ what: "a dev server running", detail: w.path, clear: `${toolCmd.prd} serve --stop` });
-  }
-  // Like uncommitted work, an unsaved plan stays open with the worktree handed off.
-  if (f.planUnsaved)
-    open.push({
-      what: "the plan unsaved",
-      detail: `${f.topic}'s pulled plan in ${w?.path ?? "its worktree"} differs from the store's`,
-      clear: `${toolCmd.backlog} plans save ${f.topic}`,
-    });
-  for (const t of worktreesOut)
-    open.push({
-      what: "a worktree still out",
-      detail: t,
-      clear: `finish and land it, then ${toolCmd.prd} rm`,
-    });
-  for (const b of branchesOut)
-    open.push({ what: "a branch not merged into the trunk", detail: b, clear: "land it, or hand it off" });
-  let l = f.landing;
-  if (l && given.has(l.branch)) {
-    if (!handed.includes(l.branch)) handed.push(l.branch);
-    l = null;
-  }
-  if (l && l.kind === "docs")
-    open.push({
-      what: "Markdown past its last landing",
-      detail: `${count(l.commits, "commit")} on ${l.branch}`,
-      clear: `from the main checkout: ${toolCmd.prd} start ${f.topic} && ${toolCmd.prd} rm ${f.topic} (rm lands a docs tail)`,
-    });
-  else if (l && (l.kind === "code" || l.kind === "unlanded"))
-    open.push({
-      what: "a branch not merged into the trunk",
-      detail: `${l.branch} (${count(l.commits, "commit")} ${l.kind === "code" ? "past its last landing, not Markdown only" : "never landed"})`,
-      clear: `land it (${toolCmd.prd} land ${f.topic}), or hand it off`,
-    });
-  else if (l && l.row === "open")
-    open.push({
-      what: "a landed PRD whose row isn't done",
-      detail: `${f.topic} in the PRD registry`,
-      clear: `mark it done (${toolCmd.backlog} prd set ${f.topic} flags=done) once nothing is left, or hand it off`,
-    });
-  const release = [];
-  for (const l of f.leases) {
-    if (l.alive && l.pid !== f.sessionPid)
-      open.push({
-        what: `a ${l.kind} lease held`,
-        detail: `${l.worktree}: ${l.label || "?"} (pid ${l.pid})`,
-        clear: `let it finish (${toolCmd.prd} wait ${l.kind}) or stop it`,
-      });
-    else release.push(l);
-  }
-  for (const j of f.jobs)
-    open.push({
-      what: "a background job running",
-      detail: `pid ${j.pid}: ${short(j.args)}`,
-      clear: "wait for it, or stop it",
-    });
-  for (const a of f.asks)
-    open.push({
-      what: "an open question it filed",
-      detail: `${a.id}: ${short(a.text)}`,
-      clear: `wait for the answer, or dismiss it (${toolCmd.prd} asks --done ${a.id})`,
-    });
-  const read = f.notices.map((n) => `${n.id}${n.session ? ` (${n.session})` : ""}: ${short(n.text)}`);
-  return { clean: open.length === 0, open, release, read, handed };
-}
-
-/** Pure: the lines bye prints for a verdict. */
-export function byeLines(f: Facts, v: ReturnType<typeof byeVerdict>, { dryRun = false } = {}) {
-  const who = `${f.name} (${f.role})`;
-  const lines = [];
-  if (v.read.length) {
-    lines.push(`Notices for ${f.topic || "this session"} to read first (none blocks):`);
-    for (const r of v.read) lines.push(`  ${r}`);
-  }
-  if (!v.clean) {
-    lines.push(`bye: ${who} has ${count(v.open.length, "open thing")}; nothing was closed:`);
-    v.open.forEach((o, i) => lines.push(`  ${i + 1}. ${o.what}: ${o.detail} (${o.clear})`));
-    lines.push(
-      `Ask the user about each, one at a time: finish it, hand it off or drop it (only on their word); a worktree or branch handed off: ${toolCmd.prd} bye --handed <path-or-branch>. Then run ${toolCmd.prd} bye again.`,
-    );
-    return lines;
-  }
-  const released = v.release.length ? `; released ${count(v.release.length, "lease")}` : "";
-  const handed = v.handed?.length ? `; handed off: ${v.handed.join(", ")}` : "";
-  lines.push(
-    `bye: ${who} is clean: nothing open${handed}${dryRun ? " (dry run: nothing released or ended)" : released}.`,
-  );
-  if (f.role === "slice")
-    lines.push(
-      "A slice has no session of its own to end: send your hand-off message now, and nothing after it.",
-    );
-  else if (!dryRun) lines.push("Hand-off: the session ends now; say nothing after this.");
-  return lines;
-}
-
-// ---- gathering the facts -------------------------------------------------
 
 const here = dirname(fileURLToPath(import.meta.url));
 const run = (cmd: string, args: string[], cwd = process.cwd()) => {
@@ -348,71 +150,6 @@ function descendants(root: number, table: Map<number, { ppid: number; args: stri
   return out;
 }
 
-const SHELL = /^(?:\S*\/)?(?:bash|zsh|sh)$/;
-
-/**
- * Background jobs: shells directly under the session's claude SESSIONPID, not in MINE (this
- * command's own chain), not running the session's context hook (RISA-1507, RISA-1514) and
- * not the harness's own git wrapper (RISA-3283, RISA-3245), nor the session's own watcher
- * (RISA-1768).
- */
-export function jobsOf(
-  table: Map<number, { ppid: number; args: string }>,
-  sessionPid: number,
-  mine: Set<number> = new Set(),
-) {
-  return [...table]
-    .filter(
-      ([pid, row]) =>
-        row.ppid === sessionPid &&
-        !mine.has(pid) &&
-        SHELL.test(row.args.split(/\s+/)[0]) &&
-        !CONTEXT_HOOK.test(row.args) &&
-        !HARNESS_GIT.test(row.args) &&
-        !SESSION_WATCHER.test(row.args) &&
-        !ONE_WAIT.test(row.args),
-    )
-    .map(([pid, row]) => ({ pid, args: row.args }));
-}
-
-/**
- * Whether a prd session's plan is unsaved: `backlog plans status TOPIC --dir DIR` (STATUS runs
- * it) exits 1 with `unsaved:`. Never asked for another role, nor without a topic and worktree.
- */
-export function planUnsavedOf(
-  role: string,
-  topic: string,
-  dir: string | null,
-  status: (topic: string, dir: string) => { status: number | null; stdout: string },
-) {
-  if (role !== "prd" || !topic || !dir) return false;
-  const r = status(topic, dir);
-  return r.status === 1 && /^unsaved:/m.test(r.stdout);
-}
-
-const require = createRequire(import.meta.url);
-/**
- * The backlog's files uncommitted in MAIN, by its config (never the user's other edits there): what a
- * backlog session may leave uncommitted there.
- */
-export function backlogDirty(main: string) {
-  const { backlogFiles }: typeof import("../../backlog/door.ts") = require("../../backlog/door.ts");
-  return (git(main, "status", "--porcelain", "--", ...backlogFiles(loadConfig().config)) ?? "")
-    .split("\n")
-    .filter(Boolean)
-    .map((l: string) => l.slice(3));
-}
-
-/**
- * The questions session NAME filed on MACHINE (fromHere: another machine's session of the same
- * name is not this one, RISA-1798) that still await an answer. The dispatcher's idle close reads it too.
- */
-export function openAsksOf(asksDir: string, name: string, machine = thisMachine()) {
-  return awaitingAsks(asksDir)
-    .filter((a) => a.session === name && fromHere(a, machine))
-    .map((a) => ({ id: a.id, text: a.text }));
-}
-
 /**
  * The branch a worktree folder NAME under .loops stood for, by commands/new.sh's names: for a
  * shell whose worktree is gone. A <topic>-<n> name is a slice only when that slice
@@ -429,40 +166,10 @@ export function goneBranch(name: string, has: (b: string) => boolean) {
   return k.branch("prd", name);
 }
 
-/**
- * TOPIC's prd/ branch past its last landing and its registry row, for a prd
- * session whose worktree is gone; null with no such branch. The modules load
- * lazily: the registry's exits on a broken config, and a throwaway repo may lack them.
- */
-async function landingOf(main: string, topic: string, trunk: string): Promise<Facts["landing"]> {
-  const branch = branchKinds().branch("prd", topic);
-  if (!git(main, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`)) return null;
-  let kind: string;
-  let commits: number;
-  try {
-    const { tailOf } = await import("../landing/landed.ts");
-    ({ kind, commits } = tailOf(main, branch, trunk, topic));
-  } catch {
-    commits = Number(git(main, "rev-list", "--count", `${trunk}..${branch}`) ?? 0);
-    kind = commits ? "unlanded" : "merged";
-  }
-  let row: "done" | "open" | "none" = "none";
-  try {
-    const { readBacklog } = await import("../../backlog/door.ts");
-    const read = readBacklog(loadConfig().config, main, { fetch: false, archived: true });
-    const r = [...read.topics(), ...read.archivedTopics()].find((x) => x.topic === topic);
-    if (r) row = r.flags.includes("done") || r.flags.includes("standing") ? "done" : "open";
-  } catch (e) {
-    console.error(`bye: reading the registry or its archive: ${(e as Error).message}`);
-  }
-  return { branch, kind, commits, row };
-}
-
-export async function gather({
-  cwd = process.cwd(),
-  env = process.env,
-  handed = [] as string[],
-}: { cwd?: string; env?: NodeJS.ProcessEnv; handed?: string[] } = {}): Promise<Facts> {
+async function gather<L extends Lease>(
+  given: ByeGiven<L>,
+  { cwd = process.cwd(), env = process.env, handed = [] as string[] } = {},
+): Promise<Omit<Facts, "leases"> & { leases: L[] }> {
   const main = mainCheckout();
   const loops = join(main, ".loops");
   const trunk = env.TRUNK || "dev";
@@ -530,7 +237,7 @@ export async function gather({
     worktree = {
       path: main,
       branch: trunk,
-      dirty: backlogDirty(main),
+      dirty: given.backlogDirty(main),
       unpushed: 0,
       stack: false,
       server: false,
@@ -566,34 +273,30 @@ export async function gather({
       .filter((b: string) => b && !out.has(b));
   }
   // A store topic's plan unsaved in the prd session's own worktree (best effort: no store, no answer).
-  const planUnsaved = planUnsavedOf(role, topic, worktree ? (own ?? null) : null, (t, dir) =>
-    spawnSync(
-      process.execPath,
-      [...TS_HOOK_ARGS, join(here, "../commands/backlog-front.ts"), "plans", "status", t, "--dir", dir],
-      {
-        cwd: main,
-        env,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      },
-    ),
+  const planUnsaved = planUnsavedOf(role, topic, worktree?.path ?? null, (t, dir) =>
+    given.planUnsaved(t, dir, main),
   );
   // A prd session's own worktree gone: its branch is read past its last landing, with its row.
   let landing: Facts["landing"] = null;
   if (role === "prd" && topic && own && !worktrees.includes(own)) {
-    landing = await landingOf(main, topic, trunk);
-    if (landing) left.branches = left.branches.filter((b) => b !== landing?.branch);
+    const prd = branchKinds().branch("prd", topic);
+    if (git(main, "rev-parse", "--verify", "--quiet", `refs/heads/${prd}`)) {
+      landing = { branch: prd, ...(await given.landing(main, topic, prd, trunk)) };
+      left.branches = left.branches.filter((b) => b !== prd);
+    }
   }
 
   // Leases: the worktree's (by name), and any held under the session's claude.
   const under = sessionPid && role !== "slice" ? descendants(sessionPid, table) : new Set();
   const wtName = own && topic ? basename(own) : null;
-  const leases = listLeases({ main }, { kinds: LEASE_KINDS, env }).filter(
-    (l) =>
-      l.role === "holder" &&
-      ((wtName && l.worktree === wtName) ||
-        (role !== "slice" && l.pid && (l.pid === sessionPid || under.has(l.pid)))),
-  );
+  const leases = given
+    .leases(main, env)
+    .filter(
+      (l) =>
+        l.role === "holder" &&
+        ((wtName && l.worktree === wtName) ||
+          (role !== "slice" && l.pid && (l.pid === sessionPid || under.has(l.pid)))),
+    );
 
   // Background jobs: shells directly under the session's claude, not this command's own chain.
   const mine = new Set<number>();
@@ -604,14 +307,8 @@ export async function gather({
   const recorded = role !== "slice" && Array.isArray(rec?.record?.handedOff) ? rec.record.handedOff : [];
   const handedOff = [...new Set([...recorded.map(String), ...handed])];
 
-  const asksDir = asksDirOf(main, env);
-  const asks = role === "slice" || !rec ? [] : openAsksOf(asksDir, name, thisMachine(env));
-  const notices =
-    topic && role !== "slice"
-      ? listNotices(noticesDirOf(main, env))
-          .filter((n) => n.topic === topic && n.session !== name)
-          .map((n) => ({ id: n.id, session: n.session, text: n.text }))
-      : [];
+  const asks = role === "slice" || !rec ? [] : given.asks(main, name, env);
+  const notices = topic && role !== "slice" ? given.notices(main, topic, name, env) : [];
 
   return {
     role,
@@ -682,8 +379,8 @@ function escape(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-if (isMain(import.meta.url)) {
-  const argv = process.argv.slice(2);
+/** `risa bye` on ARGV, handed what the other areas know (GIVEN); it ends the process with the header's exits. */
+export async function byeCommand<L extends Lease>(argv: string[], given: ByeGiven<L>) {
   const args: string[] = [];
   const handed: string[] = [];
   for (let i = 0; i < argv.length; i++) {
@@ -717,9 +414,9 @@ if (isMain(import.meta.url)) {
     );
     process.exit(1);
   }
-  let facts!: Facts;
+  let facts!: Awaited<ReturnType<typeof gather<L>>>;
   try {
-    facts = await gather({ handed });
+    facts = await gather(given, { handed });
   } catch (e) {
     console.error(`bye: couldn't gather the facts: ${e instanceof Error ? e.message : e}`);
     process.exit(1);
@@ -740,12 +437,13 @@ if (isMain(import.meta.url)) {
     process.exit(1);
   }
   const verdict = byeVerdict(facts);
+  const released = facts.leases.filter((l) => verdict.release.some(({ path }) => path === l.path));
   if (json) console.log(JSON.stringify({ facts, verdict }, null, 2));
   else for (const line of byeLines(facts, verdict, { dryRun })) console.log(line);
   if (!verdict.clean) process.exit(OPEN);
   if (dryRun || json || facts.role === "slice") process.exit(0);
-  for (const l of verdict.release) {
-    const went = l.alive ? letGo(l) : dropStale(l.path);
+  for (const l of released) {
+    const went = given.release(l);
     if (went === "handed") console.log(`bye: a live taker that had joined it has the lease ${l.path} now.`);
     if (went === "kept") console.log(`bye: the lease ${l.path} was not released: another process is at it.`);
   }
