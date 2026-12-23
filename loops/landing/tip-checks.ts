@@ -85,8 +85,8 @@ export type RecordFacts = {
   sameTree(commit: string): boolean;
   holdsTrunk(): boolean;
   isTrunk(commit: string): boolean;
-  /** a merge on the tip's own line since the trunk */
-  mergedSince(): boolean;
+  /** a merge on the tip's own line since the trunk; null when git can't say, and the record doesn't count */
+  mergedSince(): boolean | null;
 };
 
 /**
@@ -103,7 +103,8 @@ export function checkRecord(line: string, f: RecordFacts): { mode: string; says:
   if (base === "--capped" || (mode === "quick" && rest.startsWith("--capped")))
     return { mode, says: "capped" };
   if (mode === "full") return { mode, says: "read" };
-  const covers = f.holdsTrunk() && mode === "quick" && Boolean(base) && f.isTrunk(base) && !f.mergedSince();
+  const covers =
+    f.holdsTrunk() && mode === "quick" && Boolean(base) && f.isTrunk(base) && f.mergedSince() === false;
   return covers ? { mode, says: "read" } : null;
 }
 
@@ -332,9 +333,10 @@ async function runTooling(o: Options): Promise<PhaseResult> {
       sameTree: (sha) => ask("rev-parse", "-q", "--verify", `${sha}^{tree}`) === tree(),
       holdsTrunk: () => ask("merge-base", "--is-ancestor", o.base, o.tip) !== null,
       isTrunk: (sha) => commit(sha) !== null && commit(sha) === commit(o.base),
-      mergedSince: () =>
-        // A failed read isn't "none": the record isn't trusted and the tests run.
-        git("rev-list", "--first-parent", "--merges", "-n", "1", o.tip, "--not", o.base) !== "",
+      mergedSince() {
+        const merge = git("rev-list", "--first-parent", "--merges", "-n", "1", o.tip, "--not", o.base);
+        return merge === null ? null : merge !== "";
+      },
     },
     checkedLine: inGitDir(names.checked),
     ranLine: inGitDir(names.toolingRun),

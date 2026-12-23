@@ -64,6 +64,7 @@ describe("a check recorded for the tip", () => {
       undefined,
     ],
     ["a quick check with a merge since", `${TIP} quick trunk`, { mergedSince: () => true }, undefined],
+    ["a quick check, merges since unread", `${TIP} quick trunk`, { mergedSince: () => null }, undefined],
     ["none", "", {}, undefined],
   ])("%s", (_, line, over, says) => {
     expect(checkRecord(line, record(over))?.says).toBe(says);
@@ -134,6 +135,24 @@ describe("the tooling gate", () => {
     const changed = vi.fn();
     expect((await toolingGate(facts({ ...lacks, synced: true, changed }))).outcome).toBe("go");
     expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("runs the tests when git can't say whether a merge came since the recorded check", async () => {
+    const run = vi.fn(async () => ({ code: 0, tail: "", seconds: 1 }));
+    const unread = {
+      checkedLine: () => `${TIP} quick trunk`,
+      record: record({ mergedSince: () => null }),
+      run,
+    };
+    expect((await toolingGate(facts(unread))).outcome).toBe("go");
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("reads no record of a worktree that is gone", async () => {
+    const read = { checkedLine: vi.fn(() => ""), ranLine: vi.fn(() => "") };
+    expect((await toolingGate(facts({ ...read, ready: () => false }))).outcome).toBe("refuse");
+    expect(read.checkedLine).not.toHaveBeenCalled();
+    expect(read.ranLine).not.toHaveBeenCalled();
   });
 
   it("reads a passing check or run of the tip in place of one, and runs past a capped one", async () => {
