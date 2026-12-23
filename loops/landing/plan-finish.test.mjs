@@ -20,7 +20,7 @@ import { root, repo, config, git, commit, usePreparedLandRepo } from "../test-su
 import { askPort, askWaitCommand, asksDir } from "../commands/card-facts.ts";
 import { REFUSAL_CODE_PREFIX, finishPlan } from "./plan-finish.ts";
 import { markPlanStart, questionHash, recordVerdict, useRecord } from "../review/door.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const REAL_BACKLOG = new URL("../commands/backlog-front.ts", import.meta.url).pathname;
 const IDENTITY = {
@@ -122,6 +122,32 @@ describe("finishing a store topic's plan", () => {
   // Here alone: the two describes below judge finishPlan in this process, with no repo.
   usePreparedLandRepo(prepare);
   beforeEach(startLanding);
+
+  // A landing under way when the front came still starts the old path: the same words and exits.
+  it("plan-finish.ts as a program answers as its front does: a refusal, a go and a usage error", () => {
+    checkout(null);
+    const run = (program, ...args) => {
+      const path = join(repo, "loops", program);
+      const r = runGroup("node", [path, ...args], {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...env, PRD_SET_LOG: log(), ROW_FLAGS: JSON.stringify(["draft"]) },
+      });
+      return { status: r.status, out: r.stdout, err: r.stderr };
+    };
+    const both = (...args) => {
+      const old = run("landing/plan-finish.ts", ...args);
+      expect(old).toEqual(run("commands/plan-finish-front.ts", ...args));
+      return old;
+    };
+    const check = ["throwaway-x", "--repo", repo, "--trunk", "dev", "--skeptic-dir", skeptics, "--check"];
+    const refused = both(...check);
+    expect(refused.status, refused.err).toBe(1);
+    expect(refused.err).toContain(REFUSAL_CODE_PREFIX);
+    verdict("go", 90 * MIN);
+    expect(both(...check)).toMatchObject({ status: 0, err: "" });
+    expect(both("--skeptic-dir", skeptics).status).toBe(2);
+  });
 
   it("lands a draft with no plan branch on a go older than an hour, clearing draft", () => {
     checkout(null);

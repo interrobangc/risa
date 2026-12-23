@@ -273,5 +273,8 @@ export function finishSays(topic: string, r: FinishResult): { out: string[]; err
 if (isMain(import.meta.url)) {
   const front = join(import.meta.dirname, "../commands/plan-finish-front.ts");
   const args = [...TS_HOOK_ARGS, front, ...process.argv.slice(2)];
-  process.exitCode = spawnSync(process.execPath, args, { stdio: "inherit" }).status ?? 2;
+  const ran = spawnSync(process.execPath, args, { stdio: "inherit" });
+  if (ran.status === null)
+    console.error(`plan-finish: ${front} didn't finish: ${ran.error?.message ?? `ended by ${ran.signal}`}`);
+  process.exitCode = ran.status ?? 2;
 }

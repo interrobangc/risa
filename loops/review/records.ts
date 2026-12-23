@@ -12,7 +12,8 @@ import type { Goal } from "./card-goals.ts";
 import { checkFindings, findingCounts } from "./findings.ts";
 import { planStartOf } from "./marks.ts";
 import { type Document, type SkepticDir, listRecords, storeOf } from "./record-store.ts";
-import { codeRecordsSince, isAncestor } from "./rounds.ts";
+import { isAncestor } from "../shared/is-main.mjs";
+import { codeRecordsSince } from "./rounds.ts";
 import {
   BACKLOG_ID,
   CODE_ROUNDS,

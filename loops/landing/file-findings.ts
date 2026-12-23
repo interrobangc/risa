@@ -6,7 +6,7 @@
 // longer this landing's; and filed after it, since an open item would keep the topic's row from
 // being marked done.
 import type { Finding, SkepticRecord } from "../review/door.ts";
-import { isAncestor } from "./trunk-facts.ts";
+import { isAncestor } from "../shared/is-main.mjs";
 
 /** An unfixed finding: its id, `<record>.<its number there>`, and the review it is of. */
 export type OpenFinding = Finding & { id: string; review: Pick<SkepticRecord, "id" | "verdict" | "round"> };

@@ -5,8 +5,8 @@
 // (codeRound: 2 for a tip descending from blockers recorded since the topic's last landing,
 // else 1: a tip past a go is a new wave's round 1, or 2 for a fix past it, RISA-3145). It is never
 // spent and has no age limit.
-import { spawnSync } from "node:child_process";
 import { toolCmd } from "../config/config.ts";
+import { isAncestor } from "../shared/is-main.mjs";
 import { lastLanded } from "./marks.ts";
 import { type SkepticDir, listRecords } from "./record-store.ts";
 import { SkepticError, type SkepticRecord, roundError } from "./verdict-values.ts";
@@ -16,10 +16,6 @@ export function codeRecordsSince(dir: SkepticDir, topic: string): SkepticRecord[
   const since = lastLanded(dir, topic);
   return listRecords(dir, { topic }).filter((r) => r.kind === "code" && Date.parse(r.at) > since);
 }
-
-/** Does commit A descend into B (A an ancestor of B, or B itself) in REPO? Unknown commits: no. */
-export const isAncestor = (repo: string, a: string | null, b: string | null): boolean =>
-  spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", a, b], { stdio: "ignore" }).status === 0;
 
 /**
  * The code review round TIP is on: 2 when the newest code record since the topic's last
