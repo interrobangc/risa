@@ -17,7 +17,7 @@ import {
 } from "./run-log.ts";
 import "../test-support/config-fixture.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 let root;
 const lines = (file) =>
@@ -123,7 +123,7 @@ describe("a log an older release wrote", () => {
 
 describe("the command", () => {
   const append = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) =>
-    execFileSync(
+    runGroup(
       process.execPath,
       [
         join(import.meta.dirname, "run-log.ts"),
