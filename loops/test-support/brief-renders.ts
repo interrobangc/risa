@@ -12,7 +12,7 @@ import { EXCEPTIONS } from "../dispatch/lander-exceptions.ts";
 import { wakePrompt } from "../dispatch/lander-wake.ts";
 import { reviewPrompt } from "../dispatch/lander-review.ts";
 import { pinBumpBrief } from "../fleet/pin-bump.ts";
-import { headlessPrompt } from "../sessions/slice-session.ts";
+import { headlessPrompt } from "../build/door.ts";
 import { carryOnPrompt } from "../sessions/open-session.ts";
 import { agentPrompt } from "../sessions/agent-job-prompt.ts";
 import { helperPrompt } from "../dispatch/base.ts";
@@ -110,7 +110,7 @@ const carryOnRenders = (): Record<string, string> =>
   );
 
 /** Each code-built brief's text, keyed `<builder>[ <variant>]`. */
-export function briefRenders(): Record<string, string> {
+export async function briefRenders(): Promise<Record<string, string>> {
   return {
     ...skepticBriefs(),
     ...agentRenders(),
@@ -126,7 +126,7 @@ export function briefRenders(): Record<string, string> {
       diff: "fictional diff",
     }),
     pinBumpBrief: pinBumpBrief("v0.0.2", "0.0.1"),
-    headlessPrompt: headlessPrompt({ prompt: "Fictional slice prompt.", n: 1 }),
+    headlessPrompt: await headlessPrompt({ prompt: "Fictional slice prompt.", n: 1 }),
     ...carryOnRenders(),
     agentPrompt: agentPrompt("Fictional job prompt.", "j1"),
     helperPrompt: helperPrompt("Fictional notice."),

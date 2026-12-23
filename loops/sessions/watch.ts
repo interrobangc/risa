@@ -17,7 +17,7 @@
 // `handoff`, shown before any other action for the slice; `--wait` returns on it
 // and raises it, as `--handoff <slice>` does, which prints the hand-off's `at`,
 // `head` and text (exit 1 with none), and takes a final one's slice stack down
-// (handoff-stack.ts, RISA-3108). A final one whose `head` is already in
+// (build/handoff-stack.ts, RISA-3108). A final one whose `head` is already in
 // `prd/<topic>` (`git merge-base --is-ancestor`, read once a hand-off while gathering)
 // and that was raised already, or whose branch merged (below), or whose branch merged at or
 // after the hand-off (sliceMergedAt: a fix round's merge of `prd/` moved the tip since,
@@ -176,15 +176,15 @@ import { readData, usualTime } from "../cost/metrics.ts";
 import { readIdle, readProcesses } from "./idle-command.ts";
 import type { IdleReading } from "./idle-command.ts";
 import { isShownTo, listMessages, mayHold, sessionMailbox } from "../messaging/door.ts";
-import { isFinal, readHandoff } from "./slice-handoff.ts";
+import { isFinal, readHandoff } from "../build/handoff.ts";
 import { workerFacts } from "../commands/workers.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
 import { planFileIn, statusRows } from "../planning/door.ts";
 import { liveJobs } from "../dispatch/dispatch-stuck.ts";
-import { readBranchMerged } from "./slice-merged.ts";
-import { stackDownAtHandoff } from "./handoff-stack.ts";
+import { readBranchMerged, sayUnread } from "../build/slice-merged.ts";
+import { recordOf } from "../build/slice-name.ts";
+import { stackDownAtHandoff } from "../build/handoff-stack.ts";
 import { redoModel, rerunDuePath } from "./slice-redo.ts";
-import { sayUnread } from "../dispatch/slice-budget.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
 
 export const MARKS = ["nudged", "replied", "restarted", "left", "asked"];
@@ -960,7 +960,7 @@ export function readUnreadMail(
   const unread: Record<string, string> = {};
   const leftOut: { slice: string; error: string }[] = [];
   for (const s of slices) {
-    const rec = records.find((r) => r.name === `slice-${s.name}`);
+    const rec = records.find((r) => r.name === recordOf(s.name));
     if (!rec) continue;
     const who = rec.record.started ? { session: rec.name, started: rec.record.started } : null;
     const box = sessionMailbox(main, rec.name, env);
@@ -1016,7 +1016,7 @@ function mergedInto(dir: string, head: string, topic: string) {
 }
 
 /**
- * Whether each slice's branch is merged into the topic's PRD branch (sessions/slice-merged.ts,
+ * Whether each slice's branch is merged into the topic's PRD branch (build/slice-merged.ts,
  * the reading the slice budget shares), by number, and the
  * slices whose merge git couldn't read, each with git's error and counted not merged
  * (RISA-2796): the watch says so rather than reading a failure as "not merged".

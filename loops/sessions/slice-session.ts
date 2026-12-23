@@ -10,7 +10,6 @@
 //       it runs headless, opens its final hand-off with `Hand-off: slice <n>`, its
 //       orchestrator reads that from a file and messages it by name, and past its
 //       hard context limit it rotates itself (`risa rotate --self --brief <file>`)
-//   recordName(topic, n)      slice-<topic>-<n>
 //   configDirFor(records, topic, env)  the Claude config folder it runs under: the
 //       prd-<topic> record's configDir (one folder keeps SendMessage working
 //       between the orchestrator and the slice), else CLAUDE_CONFIG_DIR (or
@@ -19,7 +18,6 @@
 //       stamped with its orchestrator's account (account-choice.ts sliceAccount: the prd-<topic>
 //       record's account, else the one whose folder is configDirFor's; RISA-2733), so session.sh's
 //       claude-session opens it, and each --continue and --restart of it, on that folder
-//   handoffPath(main, topic, n)  <main>/.loops/.handoffs/<topic>/<n>.json
 //   isHeadless(record)         a record session.sh --headless wrote
 //   withWaits(line, waited)    LINE, then ` (after waiting <waited>)` when WAITED
 //       says what the start waited on (RISA-2275)
@@ -124,7 +122,8 @@ import { accountEnv, accountKey, adapterFor } from "../providers/door.ts";
 import { sliceAccount } from "../scheduling/account-choice.ts";
 import { branchKinds, configPath, loadConfig, toolCommands } from "../config/config.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
-import { handoffPath } from "./slice-handoff.ts";
+import { handoffPath } from "../build/handoff.ts";
+import { attemptTag, handoffMarker, recordName, sliceWorktree } from "../build/slice-name.ts";
 import {
   codeBlockerBrief,
   REDO_WHYS,
@@ -135,9 +134,6 @@ import {
 } from "./slice-redo.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-
-/** The first line of a headless slice's final hand-off. */
-export const handoffMarker = (n: number | string) => `Hand-off: slice ${n}`;
 
 /**
  * The headless slice's first prompt: the brief (when given), the slice prompt, the addendum. Pure.
@@ -161,9 +157,6 @@ export function headlessPrompt({
   parts.push(addendum);
   return `${parts.join("\n\n")}\n`;
 }
-
-/** The slice's session record name. Pure. */
-export const recordName = (topic: string, n: number | string) => `slice-${topic}-${n}`;
 
 /**
  * The Claude config folder the slice runs under: the orchestrator record's, else ENV's. Pure.
@@ -222,9 +215,6 @@ export function stampAccount(
   return { dir: undefined, made: false };
 }
 
-/** Where the slice's hand-off file is (the hand-off writer's). Pure. */
-export { handoffPath };
-
 /**
  * LINE, naming what the start waited on before it (WAITED, as commands/new.sh says it), when it waited. Pure.
  */
@@ -254,7 +244,7 @@ function where(topic: string, n: string, env: NodeJS.ProcessEnv = process.env) {
   if (!/^[0-9]+$/.test(n ?? "")) throw new Failure(`slice number "${n ?? ""}": digits`);
   const main = mainCheckout(env);
   const sessions = sessionsDirFor(main, env);
-  return { main, sessions, worktree: join(main, ".loops", `${topic}-${n}`), name: recordName(topic, n) };
+  return { main, sessions, worktree: sliceWorktree(main, topic, n), name: recordName(topic, n) };
 }
 
 /** Whether NAME's record in SESSIONS is live and headless. */
@@ -635,7 +625,7 @@ export async function redo(topic: string, n: string, why: string, { plan }: { pl
       throw e;
     }
   }
-  const tag = `sonnet-attempt/${topic}/${n}`;
+  const tag = attemptTag(topic, n);
   stopHeadless(w);
   // The Sonnet attempt, uncommitted work included, kept under the tag.
   if (existsSync(w.worktree) && git(w.worktree, "status", "--porcelain")) {

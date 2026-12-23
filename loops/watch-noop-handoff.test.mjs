@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { gitInit } from "./test-support/git-init.mjs";
-import { handoffPath } from "./sessions/slice-handoff.ts";
+import { handoffPath } from "./build/handoff.ts";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

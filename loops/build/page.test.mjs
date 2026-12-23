@@ -1,0 +1,158 @@
+// Build against its page (PAGE.md, RISA-5043): the door exports what seal.json lists and no more, it loads
+// with require() on any config, light, and never reaches the hub's operations module, its seal lets in only
+// the listed doors, and nobody else spells a hand-off's path, the watch's folder or a slice's record name
+// but the listed.
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { brokenSeals } from "../checks/context-report.ts";
+import { contextOf, loadMap } from "../context-map.ts";
+import { loadedModules } from "../test-support/loaded-modules.ts";
+import { childEnv } from "../test-support/test-env.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import * as door from "./door.ts";
+
+const HERE = import.meta.dirname;
+const ROOT = resolve(HERE, "../..");
+const DOOR = join(HERE, "door.ts");
+/** @type {{ door: string, entries: string[], imports: string[], exports: string[], leaving: Record<string, string>, entering: Record<string, string> }} */
+const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
+const page = readFileSync(join(HERE, "PAGE.md"), "utf8");
+const map = loadMap(ROOT);
+const read = (/** @type {string} */ path) => readFileSync(join(ROOT, path), "utf8");
+
+/** TEXT without its comment lines. @param {string} text */
+const codeIn = (text) => text.replace(/^\s*(?:\/\/|\*|\/\*|#).*$/gm, "");
+
+/** Every module and script by its path from the root, tests and their helpers left out. */
+const files = ["loops", "backlog", "ci", "release", "bin"]
+  .flatMap((dir) =>
+    readdirSync(join(ROOT, dir), { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => join(e.parentPath, e.name).slice(ROOT.length + 1)),
+  )
+  .filter((f) => /\.(?:ts|mjs|sh)$|^bin\//.test(f) && !/\.test\.mjs$|-fixture\.(?:ts|mjs)$/.test(f))
+  .filter((f) => !f.includes("node_modules") && !f.startsWith("loops/test-support/"));
+const own = files.filter((f) => contextOf(map, f) === "build");
+const outside = files.filter((f) => contextOf(map, f) !== "build");
+
+/** The seal's word on FROM importing TO, what a later part ends left out. @param {string} from @param {string} fromContext @param {string} to @param {string} toContext */
+const importing = (from, fromContext, to, toContext) =>
+  brokenSeals(
+    {
+      edges: [{ from, to, fromContext, toContext }],
+      fromShared: [],
+      required: [],
+      unmapped: [],
+      missing: [],
+      twice: [],
+      unknownContext: [],
+    },
+    { build: { ...seal, leaving: {}, entering: {} } },
+  );
+
+/** A hand-off's or the watch's folder in a path, or a slice's record name put together. */
+const SPELLED = /["'`/]\.(?:handoffs|watch)(?![\w.-])|["'`]slice-\$/;
+
+/** Who else spells one, and why. */
+const SPELLED_ELSEWHERE = {
+  "loops/commands/rm.sh": "the workshop's round",
+  "loops/commands/usage.ts": "the help's words",
+  "loops/dispatch/lander-start.ts": "the lander's round",
+  "loops/dispatch/lander-wake.ts": "the lander's round: a brief of its own",
+  "loops/dispatch/lander.ts": "the lander's round",
+  "loops/dispatch/lock-holder.ts": "the watch's folder, until Part 2",
+  "loops/sessions/rotate-facts.ts": "until Part 6",
+  "loops/sessions/rotate.sh": "until Part 6",
+};
+
+describe("build's page", () => {
+  it("lists every name the door exports, and none it doesn't, each on the page", () => {
+    expect(Object.keys(door).sort()).toEqual([...seal.exports].sort());
+    expect(seal.exports.filter((name) => !page.includes(`\`${name}\``))).toEqual([]);
+  });
+
+  it("has a door that loads with require(), with a missing and a broken config", () => {
+    const cwd = testTempDir("build-door-");
+    const broken = join(cwd, "risa.json");
+    writeFileSync(broken, "{");
+    const code = `console.log(require(${JSON.stringify(DOOR)}).recordName("shelf", 2))`;
+    for (const config of [broken, join(cwd, "none.json")]) {
+      const env = childEnv({ RISA_CONFIG: config });
+      const r = runGroup(process.execPath, ["-e", code], { cwd, encoding: "utf8", env });
+      expect([r.status, r.stdout.trim()], r.stderr).toEqual([0, "slice-shelf-2"]);
+    }
+  });
+
+  it("loads three modules of its own at once, the rest on a call, and never the one that serves the hub", () => {
+    const atOnce = Array.from(loadedModules(DOOR), (f) => f.slice(ROOT.length + 1));
+    expect(atOnce.filter((f) => contextOf(map, f) === "build").sort()).toEqual([
+      "loops/build/door.ts",
+      "loops/build/handoff.ts",
+      "loops/build/slice-merged.ts",
+      "loops/build/slice-name.ts",
+    ]);
+    const loads = read(seal.door).matchAll(/(?:\(require|await import)\("(\.[^"]+)"\)/g);
+    const onCall = [...loads].map((m) => resolve(HERE, m[1]));
+    expect(onCall).toHaveLength(5);
+    for (const f of [DOOR, ...onCall])
+      expect(Array.from(loadedModules(f)), f).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
+  });
+
+  it("answers each name it loads on a call", async () => {
+    const root = testTempDir("build-door-calls-");
+    mkdirSync(join(root, ".loops", ".sessions"), { recursive: true });
+    runGroup("git", ["init", "-q", root]);
+    const env = { RISA_SESSIONS_DIR: join(root, ".loops", ".sessions"), RISA_RUN_LOG: join(root, "log") };
+    expect((await door.reading({ topic: "shelf", env })).workers).toEqual([]);
+    expect(await door.headlessPrompt({ prompt: "A shelf.", n: 2 })).toContain(door.handoffMarker(2));
+    expect(door.stackDownAtHandoff(root, "shelf", "2")).toEqual({ said: "", failed: false });
+    // Each refuses what it is asked, with its own module's words, before it reads anything.
+    await expect(door.slicePrompt(["shelf"], {})).rejects.toThrow("slice <topic> <n>");
+    await expect(door.topicPrompt("plan", [], {})).rejects.toThrow("topic");
+  });
+
+  it("has no module that runs as a process but the listed ones", () => {
+    const run = own.filter((f) => /\bisMain\(/.test(read(f)));
+    expect(run.sort()).toEqual([...seal.entries].sort());
+  });
+
+  it("refuses an import of another area, and one past the door", () => {
+    const inside = "loops/build/handoff.ts";
+    for (const [to, context] of [
+      ["loops/dispatch/base.ts", "dispatch"],
+      ["loops/commands/workers.ts", "commands"],
+      ["loops/cost/metrics.ts", "cost"],
+      ["loops/landing/door.ts", "landing"],
+      ["loops/store/hub-ops.ts", "store"],
+    ])
+      expect(importing(inside, "build", to, context), to).toHaveLength(1);
+    expect(importing(inside, "build", "loops/roles/door.ts", "roles")).toEqual([]);
+    expect(importing("loops/dispatch/x.ts", "dispatch", inside, "build")).toHaveLength(1);
+    expect(importing("loops/dispatch/x.ts", "dispatch", seal.door, "build")).toEqual([]);
+  });
+
+  it("knows a line that spells a hand-off's path, the watch's folder or a slice's record name", () => {
+    for (const line of [
+      'join(main, ".loops", ".handoffs", topic)',
+      "`${main}/.loops/.handoffs/${topic}`",
+      'join(loops, ".watch")',
+      "readRecord(sessions, `slice-${topic}-${n}`)",
+      '[[ $name == "slice-$t-$n" ]]',
+    ])
+      expect(SPELLED.test(line), line).toBe(true);
+    for (const line of ['join(dir, ".watch-seen.json")', "`risa-slice-${n}`", "state.handoffs", '"slice-"'])
+      expect(SPELLED.test(line), line).toBe(false);
+  });
+
+  it("alone spells them, but the listed", () => {
+    const found = outside.filter((f) => SPELLED.test(codeIn(read(f)))).sort();
+    expect(found).toEqual(Object.keys(SPELLED_ELSEWHERE));
+  });
+
+  it("spells a hand-off's folder and a slice's record name in one module each", () => {
+    const spelling = (/** @type {RegExp} */ named) => own.filter((f) => named.test(codeIn(read(f))));
+    expect(spelling(/["'`/]\.handoffs\b/)).toEqual(["loops/build/handoff.ts"]);
+    expect(spelling(/["'`]slice-\$\{(?!process)/)).toEqual([]);
+  });
+});
