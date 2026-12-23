@@ -1,10 +1,10 @@
-// The turn log on the hub (loops/store/hub-turns.ts, the turns.* operations in hub-ops.ts), on
+// The turn log on the hub (loops/messaging/hub-turns.ts, the turns.* operations in hub-ops.ts), on
 // one freshHub for the file. Each test has a project of its own; projects, machines, sessions
 // and runs are fictional. The HubOld tests lower the hub's schema, so they run last.
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HubOld, connect } from "./hub-db.ts";
-import { OPS } from "./hub-ops.ts";
+import { HubOld, connect } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
 import { TEXT_MAX, draftsSchema, turnsSchema } from "./hub-turns.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";

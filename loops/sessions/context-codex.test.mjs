@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { adapterFor } from "../providers/door.ts";
-import { readReadings, readUsage } from "../cost/usage.ts";
+import { readReadings, readUsage } from "../usage/door.ts";
 import { codexSize, contextDirOf, sizeRecord } from "./context.ts";
 import { NAME, THREAD, endSessions, startSession, wait } from "../test-support/codex-session-fixture.ts";
 import { runSliceHook, sliceReminder } from "./slice-context.ts";

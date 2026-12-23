@@ -52,7 +52,7 @@
     {
       "name": "commands",
       "purpose": "The risa front door and its worktree commands: new, rm, ls, stacks, status, recovery and cleanup.",
-      "modules": ["loops/prompt.sh", "loops/commands/launch.ts", "loops/machine.mjs"]
+      "modules": ["loops/commands/launch.ts", "loops/cost/usage.mjs", "loops/machine.mjs", "loops/prompt.sh"]
     },
     {
       "name": "config",
@@ -83,6 +83,11 @@
       "name": "landing",
       "purpose": "Landing a branch and shipping a release: landing/land.sh and its gates, the landing line's command, the landing journal, PRs and Codex review, ships, pins, releases and installs.",
       "modules": ["release/"]
+    },
+    {
+      "name": "messaging",
+      "purpose": "A message carried from one session to another without being lost, and what a session said kept for other machines to read, behind one door (loops/messaging/PAGE.md).",
+      "modules": []
     },
     {
       "name": "planning",

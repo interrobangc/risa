@@ -50,7 +50,7 @@
 //   try's time written to the state file first, never awaiting it: a restarted tender reads the
 //   try from the file and starts no second run.
 //   Each round while connected, after the facts publish step, the default GATHER's rows go to
-//   the turn publisher (turn-publish.ts publishTurns, its cursors kept for the tender's life);
+//   the turn publisher (messaging's publishTurns, its cursors kept for the tender's life);
 //   a failure is logged once per change and never stops the tender or closes the hub.
 //
 //   node loops/fleet/state-tender.ts run
@@ -87,8 +87,8 @@ import { readPending, readRecords as readSessionRecords, sessionsDirOf } from ".
 import { readRecords as readJobRecords } from "../jobs/door.ts";
 import { wakeFile, wakeSleep } from "./tender-wake.ts";
 import { presenceFacts } from "./presence-facts.ts";
-import { publishTurns } from "./turn-publish.ts";
-import type { Cursor } from "./turn-publish.ts";
+import { publishTurns } from "../messaging/door.ts";
+import type { Cursor } from "../messaging/door.ts";
 
 /** Seconds between scans. */
 export const SCAN_SEC = 5;

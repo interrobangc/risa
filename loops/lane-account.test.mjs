@@ -24,7 +24,7 @@ const ACCOUNTS = [
   { name: "lantern", dir: "/acct/lantern" },
   { name: "quarry", dir: "/acct/quarry" },
 ];
-/** A merged reading (usage.mjs mergeReadings's shape) at FIVE percent. */
+/** A merged reading (usage's mergeReadings's shape) at FIVE percent. */
 const reading = (five, { stalled = [] } = {}) => ({
   known: five !== null,
   at: five === null ? null : NOW - 60_000,

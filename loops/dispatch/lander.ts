@@ -55,7 +55,7 @@ import { lockHolder, stopText } from "./state.ts";
 import { gitCommonDir } from "../shared/checkout.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
 import { readHandoff } from "../sessions/slice-handoff.ts";
-import { readReadings, stallHolds, usageDirOf } from "../cost/usage.ts";
+import { readReadings, stallHolds, usageDirOf } from "../usage/door.ts";
 import * as landSeam from "./lander-land.ts";
 import * as reviewSeam from "./lander-review.ts";
 import * as startSeam from "./lander-start.ts";

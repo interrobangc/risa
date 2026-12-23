@@ -1,10 +1,7 @@
 // A door (mjs-to-ts): Claude's status line and stop hook run this path with plain node
-// (context-settings.json); under node_modules it loads Risa's ts hook, then loops/cost/usage.ts.
+// (context-settings.json); under node_modules it loads Risa's ts hook. It starts the front,
+// loops/commands/usage-front.ts, and exports nothing.
 import { isMain } from "../shared/is-main.mjs";
 
 if (import.meta.url.includes("/node_modules/")) await import("../commands/ts-hook.mjs");
-const m = await import("./usage.ts");
-export const { clock, mergeReadings, envAccount, readUsage, stallHolds, staleMsOf, statusLine, usageDirOf } =
-  m;
-
-if (isMain(import.meta.url)) m.main(process.argv.slice(2));
+if (isMain(import.meta.url)) (await import("../commands/usage-front.ts")).main(process.argv.slice(2));

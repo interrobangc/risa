@@ -4,7 +4,34 @@
 // It and what it imports load with require() too, so with no top-level await, and quickly: the
 // hub's child process and every status line load it. None of them imports config-or-exit.ts, which
 // exits as it loads: a broken config is the fronts' to tell.
+export {
+  clearStalled,
+  envAccount,
+  markStalled,
+  mergeReadings,
+  readReadings,
+  readUsage,
+  runStatusLine,
+  runStopFailure,
+  staleMsOf,
+  stallHolds,
+  STALL_NO_RESET_MS,
+  usageDirOf,
+  writeReading,
+} from "./limits.ts";
+export type { Merged, PidOf, Reading, Window } from "./limits.ts";
+export { clock, report as limitsReport, statusLine, usageWord } from "./limits-text.ts";
 export { laneHours } from "./lane-hours.ts";
 export type { IsHotfix, LaneRow } from "./lane-hours.ts";
 export { BASE_MODEL, PRICES, priceOf, unpricedModels, weightedTokens } from "./token-price.ts";
 export type { Price, Prices, WeightRow } from "./token-price.ts";
+export {
+  NOTICE_KIND,
+  NOTICE_TOPIC,
+  accountReadings,
+  noticeDue,
+  noticeKey,
+  noticeText,
+  tellUsage,
+} from "./usage-notice.ts";
+export type { AccountReading, Notice } from "./usage-notice.ts";

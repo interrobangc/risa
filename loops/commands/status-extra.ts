@@ -69,7 +69,8 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { pauseText } from "../dispatch/dispatch-pause.ts";
 import { isStuck, pidAlive, staleLimitS, tickAgeS } from "../dispatch/dispatch-tick.ts";
-import { age, awaitsAnswer, decidedForYou, listAsks, shorten, span } from "../asks/asks.ts";
+import { age, awaitsAnswer, decidedForYou, listAsks, shorten } from "../asks/asks.ts";
+import { span } from "../shared/span.ts";
 import { contextDirOf, liveSizes, recordLimits, sizeNote, sizeRecord } from "../sessions/context.ts";
 import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
 import { serviceInstalled } from "../dispatch/dispatcher-service.ts";
@@ -844,7 +845,7 @@ type Part = (env: NodeJS.ProcessEnv, pass?: () => SessionPass) => string | Promi
 export const FULL_PARTS: Record<string, Part> = {
   holds: async (env) => (await import("./status-holds.ts")).holdsPart(env),
   usage: async (env) => {
-    const { readUsage, staleMsOf, statusLine, usageDirOf } = await import("../cost/usage.ts");
+    const { readUsage, staleMsOf, statusLine, usageDirOf } = await import("../usage/door.ts");
     const now = Date.now();
     return `${statusLine(readUsage(usageDirOf(env), { now, env }), { now, staleMs: staleMsOf(env) })}\n`;
   },

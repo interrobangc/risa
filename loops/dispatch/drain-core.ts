@@ -1,6 +1,6 @@
 // The drain: how close the plan's limits are, and what the dispatcher does about it.
 //
-// drainDecision (pure) turns the usage reading (usage.mjs mergeReadings) into one of
+// drainDecision (pure) turns the usage reading (usage's mergeReadings) into one of
 //   normal    nothing held;
 //   draining  a plan window at its drain line or more (RISA-1402: 98% of the 5-hour window,
 //             99% of the weekly, on every plan; the machine config's `usage.drain` moves
@@ -32,7 +32,7 @@
 // (drainHolds); at the stop (limited) it ends like the rest.
 //
 // sessionDrains (pure): each session's drain on its own account's readings (a reading's
-// `account`, usage.mjs), so a session on another Claude config folder is drained, and ended
+// `account`, usage's limits.ts), so a session on another Claude config folder is drained, and ended
 // when limited, on that account's numbers, not the dispatcher's; a session of a program with an
 // account of its own (its reading under one, or its record's `cli` with no reading) on that one's (fallbackAccount).
 // limitActions (pure): what a limited tick does to each live session (a headless slice or a
@@ -57,7 +57,7 @@
 //                             any error: watching never hurts the work)
 import { timeOf } from "../shared/time-of.ts";
 import { readFileSync } from "node:fs";
-import { span } from "../asks/asks.ts";
+import { span } from "../shared/span.ts";
 import { toolCmd } from "../config/config.ts";
 import { accountsProgram, isOwnAccount, onOwnAccount, unknownProgram } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -72,7 +72,7 @@ import {
   staleMsOf,
   usageDirOf,
   usageWord,
-} from "../cost/usage.ts";
+} from "../usage/door.ts";
 import { topicOfName } from "../roles/door.ts";
 
 /** Sessions' reading files as usage.ts reads them. */

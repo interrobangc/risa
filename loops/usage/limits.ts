@@ -7,14 +7,9 @@
 // while its reset hasn't passed; no per-model weekly window, and no overage flag), and a
 // StopFailure's error (rate_limit, …) with no reset time of its own.
 //
-// The session settings files (providers/claude/settings.ts: orchestrators, planners, backlog
-// and inbox sessions) run `usage.mjs statusline` as the status line, every 60 s as well as on
-// Claude Code's own updates, and `usage.mjs stop-failure` on StopFailure. Both are found
-// beside RISA_CONTEXT_HOOK. Neither ever fails: any error is swallowed (exit 0). The pid
-// is RISA_SESSION_PID's when set; else, for a headless session (its record read by
-// RISA_SESSION_NAME, as the context hook reads it), heartbeat.ts sessionPidFor's, and an
-// input that rule doesn't take for the record's (a copy, the daemon's other session)
-// writes nothing.
+// A session's settings run `loops/cost/usage.mjs statusline` as its status line and `stop-failure` on
+// StopFailure; the front they start (loops/commands/usage-front.ts) reads the input and hands in the
+// session's pid (PidOf). runStatusLine and runStopFailure do the rest.
 //
 // One reading per session, written atomically (a temp file renamed in, under a short lock):
 //   .loops/.usage/<session>.json  (RISA_USAGE_DIR; else .usage beside RISA_SESSIONS_DIR)
@@ -23,7 +18,7 @@
 //     stalled?: { at, error, resetsAt, pid }, account? (the Claude config folder the
 //     session's claude used, when not Claude Code's default: envAccount)
 //   A window the input leaves out keeps its last value and age; a new pid clears a stall.
-//   A Codex run's reading (writeReading: its companion's, from what its driver tells, sessions/codex-companion.ts)
+//   A Codex run's reading (writeReading: its companion's, from what its driver tells)
 //   has the same shape under the account `codex:<Codex home>` (its `account.key`).
 //   Each account's usage is its own: a reading counts only for its account's merge, and a
 //   reading under another account than the last one's starts afresh (no window or stall kept).
@@ -35,24 +30,14 @@
 // figure restated by an idle session never outlasts a fresh drop. A stall lasts until its reset (one with
 // none: STALL_NO_RESET_MS); it takes its reset from the input when that has one, else
 // from the last reading (the most used window's).
-//
-//   node usage.mjs statusline     (stdin) write this session's reading; print a short line
-//   node usage.mjs stop-failure   (stdin) on a rate_limit, mark this session stalled; on a
-//                                 refused login or failed billing, its account (login-refusals.ts)
-//   node usage.mjs [--json]       usage: the merged reading
-//   node usage.mjs status         the line status prints
-import { toolCmd } from "../config/config.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isMain } from "../shared/is-main.mjs";
-import { span } from "../asks/asks.ts";
 import { updateRecord } from "../shared/update-record.ts";
-import { sessionPidFor } from "../sessions/heartbeat.ts";
-import { readRecord } from "../sessions/sessions.ts";
-import { REFUSALS, accountsProgram, hookInput, noteLogin, onOwnAccount } from "../providers/door.ts";
+import { REFUSALS, accountsProgram, hookInput, noteLogin } from "../providers/door.ts";
 import type { InputWindow, UsageLimits } from "../providers/door.ts";
 import { finite } from "../shared/finite.ts";
 import { timeOf } from "../shared/time-of.ts";
+import { WINDOWS, ownLine } from "./limits-text.ts";
 
 const MIN_MS = 60_000;
 /** Two resets this close are the same window (a reading's rounding). */
@@ -60,13 +45,6 @@ const SAME_RESET_MS = MIN_MS;
 /** How long a stall with no reset time lasts: the 5-hour window at most. */
 export const STALL_NO_RESET_MS = 5 * 60 * MIN_MS;
 const NAME_OK = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-
-/** The windows: the reading's name, and the label people read. */
-export const WINDOWS = [
-  ["fiveHour", "5h"],
-  ["sevenDay", "7d"],
-  ["spend", "spend"],
-] as const;
 
 type WindowName = (typeof WINDOWS)[number][0];
 
@@ -89,7 +67,7 @@ type Stall = {
 };
 
 /** One session's reading file; every field optional, as the file is unvalidated. */
-type Reading = {
+export type Reading = {
   session?: string;
   pid?: number | null;
   at?: string | null;
@@ -109,7 +87,8 @@ export type Window = {
   period?: string;
 };
 
-type Merged = {
+/** The readings merged (mergeReadings). */
+export type Merged = {
   known: boolean;
   at: number | null;
   sessions: number;
@@ -337,103 +316,6 @@ export function mergeReadings(
   };
 }
 
-// ---- formatting
-
-/**
- * "14:05", or "Fri 09:00" when not on NOW's day, in TIMEZONE (default: local).
- */
-export function clock(ms: number, now: number, timeZone?: string) {
-  const opts = { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
-  const time = new Intl.DateTimeFormat("en-GB", opts).format(ms);
-  const day = (t: number) => new Intl.DateTimeFormat("en-GB", { timeZone, dateStyle: "short" }).format(t);
-  if (day(ms) === day(now)) return time;
-  return `${new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short" }).format(ms)} ${time}`;
-}
-
-/** "resets 14:05, in 2h" or "reset unknown". */
-const resetNote = (ms: number | null, now: number, tz: string | undefined) =>
-  ms === null ? "reset unknown" : `resets ${clock(ms, now, tz)}, in ${span(ms - now)}`;
-
-const pct = (p: number) => `${Math.round(p)}%`;
-
-/** The stalled sessions in a phrase, or "". */
-function stalledNote(u: Merged, now: number, tz: string | undefined) {
-  if (!u.stalled.length) return "";
-  const names = u.stalled.map((s) => s.session).join(", ");
-  const reset = u.stalled.map((s) => s.resetsAt).filter((t) => t !== null);
-  const when = reset.length ? `, ${resetNote(Math.max(...reset), now, tz)}` : "";
-  return `stopped on a limit: ${names}${when}`;
-}
-
-/**
- * `status`'s line: each window's use and reset, or unknown. Pure.
- */
-export function statusLine(
-  u: Merged,
-  { now, staleMs, timeZone }: { now: number; staleMs: number; timeZone?: string },
-) {
-  const parts = [];
-  if (!u.known) parts.push(`unknown (no reading in the last ${span(staleMs)})`);
-  for (const [name, label] of WINDOWS) {
-    const w = u[name];
-    if (w) parts.push(`${label} ${pct(w.percent)} (${resetNote(w.resetsAt, now, timeZone)})`);
-  }
-  if (u.known && u.at !== null) parts.push(`read ${span(now - u.at)} ago`);
-  let line = `USAGE: ${parts.join(" · ")}`;
-  if (u.overage) line += "; over the plan limit (extra usage)";
-  const stalled = stalledNote(u, now, timeZone);
-  if (stalled) line += `; ${stalled}`;
-  return `${line} (${toolCmd.prd} usage)`;
-}
-
-/**
- * `usage`: the merged reading in lines. Pure.
- */
-export function report(
-  u: Merged,
-  { now, staleMs, timeZone }: { now: number; staleMs: number; timeZone?: string },
-) {
-  const lines = [];
-  if (!u.known)
-    lines.push(
-      `Usage: unknown: no current reading (none in the last ${span(staleMs)}; a status line writes one per session)`,
-    );
-  else
-    lines.push(
-      `Usage, read ${u.at === null ? "?" : `${span(now - u.at)} ago`} from ${u.sessions} session${u.sessions === 1 ? "" : "s"}:`,
-    );
-  const labels = { fiveHour: "5-hour", sevenDay: "weekly", spend: "spend limit" };
-  for (const [name] of WINDOWS) {
-    const w = u[name];
-    if (!w) continue;
-    const usd =
-      w.usedUsd !== undefined && w.limitUsd !== undefined
-        ? ` ($${w.usedUsd.toFixed(2)} of $${w.limitUsd.toFixed(2)}${w.period ? `, ${w.period}` : ""})`
-        : "";
-    lines.push(
-      `  ${labels[name].padEnd(11)} ${pct(w.percent).padStart(4)}${usd}  ${resetNote(w.resetsAt, now, timeZone)}`,
-    );
-  }
-  if (u.overage) lines.push("Over the plan limit: anything more is extra usage, if it's on.");
-  for (const s of u.stalled)
-    lines.push(
-      `Stopped on a limit: ${s.session}${s.at === null ? "" : ` ${span(now - s.at)} ago`} (${s.error}), ${resetNote(s.resetsAt, now, timeZone)}`,
-    );
-  if (u.spendLimit)
-    lines.push(
-      "A spend limit is set: only turning extra usage off in the account fully guarantees nothing is spent past the plan.",
-    );
-  return `${lines.join("\n")}\n`;
-}
-
-/** The status line's own text: this input's windows, or "". Pure. */
-export function ownLine(parsed: NonNullable<ReturnType<typeof parseInput>>) {
-  return WINDOWS.flatMap(([name, label]) => {
-    const w = parsed.windows[name];
-    return w ? [`${label} ${pct(w.percent)}`] : [];
-  }).join(" · ");
-}
-
 // ---- the store
 
 /** The readings folder. */
@@ -479,12 +361,6 @@ export function readUsage(
   const mine = (dir ? readReadings(dir) : []).filter((r) => (r.account ?? null) === account);
   return mergeReadings(mine, { now, staleMs: staleMsOf(env) });
 }
-
-/** What a line calls the usage a session on CLI is judged by. */
-export const usageWord = (cli: string | null | undefined) => {
-  const own = onOwnAccount(cli);
-  return own ? `${own.label} usage` : "usage";
-};
 
 /** The account ENV names, of those a machine lists: its folder, null for the default one. */
 export const envAccount = (env: NodeJS.ProcessEnv): string | null => accountsProgram().account.key(env);
@@ -571,29 +447,26 @@ const sessionOf = (env: NodeJS.ProcessEnv, id: string | null) => {
   const name = env.RISA_SESSION_NAME || id || "";
   return NAME_OK.test(name) ? name : null;
 };
+
 /**
- * The session's pid: RISA_SESSION_PID's; else a headless record's by sessionPidFor (false:
- * the input isn't that session's, write nothing); else null (unknown, as ever).
+ * A session's pid, the caller's to find: SESSION as named here and RAW, the hook's input. Null when
+ * it is unknown; false when the input isn't that session's, so nothing is written.
  */
-const pidOf = (env: NodeJS.ProcessEnv, session: string, input: unknown): number | null | false => {
-  const n = Number(env.RISA_SESSION_PID);
-  if (env.RISA_SESSION_PID) return Number.isInteger(n) && n > 0 ? n : null;
-  const record: (NonNullable<ReturnType<typeof readRecord>> & { headless?: boolean | string }) | null =
-    env.RISA_SESSIONS_DIR ? readRecord(env.RISA_SESSIONS_DIR, session) : null;
-  if (record?.headless !== true && record?.headless !== "true") return null;
-  return sessionPidFor(env, record, input) ?? false;
-};
+export type PidOf = (session: string, raw: string) => number | null | false;
+
+/** What a hook's run is handed: the pid's finder, the env and the clock. */
+type HookOpts = { pidOf: PidOf; env?: NodeJS.ProcessEnv; now?: number };
 
 /**
  * The status line: write this session's reading, return its text. Throws on anything
  * unwritable (the caller swallows it); bad input writes nothing.
  */
-export function runStatusLine(raw: string, env: NodeJS.ProcessEnv = process.env, now: number = Date.now()) {
+export function runStatusLine(raw: string, { pidOf, env = process.env, now = Date.now() }: HookOpts) {
   const parsed = parseInput(raw);
   if (!parsed) return "";
   const dir = usageDirOf(env);
   const session = sessionOf(env, parsed.sessionId);
-  const pid = dir && session ? pidOf(env, session, raw) : false;
+  const pid = dir && session ? pidOf(session, raw) : false;
   if (dir && session && pid !== false) {
     updateRecord(join(dir, `${session}.json`), (current: Reading | null) =>
       nextReading(current, parsed, { session, pid, now, account: envAccount(env) }),
@@ -606,7 +479,7 @@ export function runStatusLine(raw: string, env: NodeJS.ProcessEnv = process.env,
  * The StopFailure hook: on a rate limit, mark this session stalled; on a refused login or failed
  * billing, note it for the session's account (login-refusals.ts). Returns whether it did either.
  */
-export function runStopFailure(raw: string, env: NodeJS.ProcessEnv = process.env, now: number = Date.now()) {
+export function runStopFailure(raw: string, { pidOf, env = process.env, now = Date.now() }: HookOpts) {
   const input = hookInput(raw);
   const error = input?.error ?? "";
   const refused = REFUSALS.includes(error);
@@ -614,7 +487,7 @@ export function runStopFailure(raw: string, env: NodeJS.ProcessEnv = process.env
   const dir = usageDirOf(env);
   const session = sessionOf(env, input.sessionId);
   if (!session || (!dir && !refused)) return false;
-  const pid = pidOf(env, session, raw);
+  const pid = pidOf(session, raw);
   if (pid === false) return false;
   if (refused) return noteLogin(env, envAccount(env), { refusedAt: now, error }) !== null;
   if (!dir) return false;
@@ -627,44 +500,3 @@ export function runStopFailure(raw: string, env: NodeJS.ProcessEnv = process.env
   });
   return true;
 }
-
-const readStdin = () => {
-  try {
-    return readFileSync(0, "utf8");
-  } catch {
-    return "";
-  }
-};
-
-/** The command line: the hooks', status's and `usage`'s. */
-export function main(args: string[]): void {
-  const [cmd = "", ...rest] = args;
-  const now = Date.now();
-  if (cmd === "statusline" || cmd === "stop-failure") {
-    // A status line or hook: never fails, never says anything a session depends on.
-    try {
-      const raw = readStdin();
-      if (cmd === "statusline") {
-        const line = runStatusLine(raw, process.env, now);
-        if (line) process.stdout.write(`${line}\n`);
-      } else runStopFailure(raw, process.env, now);
-    } catch {
-      /* watching never hurts the work */
-    }
-    process.exit(0);
-  }
-  const staleMs = staleMsOf();
-  const u = readUsage(usageDirOf(), { now });
-  if (cmd === "status") process.stdout.write(`${statusLine(u, { now, staleMs })}\n`);
-  else if (cmd === "--json" || rest.includes("--json"))
-    process.stdout.write(`${JSON.stringify(u, null, 2)}\n`);
-  else if (cmd === "") process.stdout.write(report(u, { now, staleMs }));
-  else {
-    console.error(
-      `usage: ${toolCmd.prd} usage [--json]   (usage.mjs statusline|stop-failure|status: the hooks' and status's)`,
-    );
-    process.exit(2);
-  }
-}
-
-if (isMain(import.meta.url)) main(process.argv.slice(2));
