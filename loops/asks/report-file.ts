@@ -20,7 +20,7 @@ import "../config/config-or-exit.ts";
 import { BacklogError, fileReport } from "../../backlog/door.ts";
 import { storeNameOf } from "../config/config.ts";
 import { sendNotices } from "./backlog-notices.ts";
-import { listMessages, markDone, ownMailbox } from "./messages.ts";
+import { listMessages, markDone, ownMailbox } from "../messaging/door.ts";
 import {
   FILE_USAGE,
   KINDS,

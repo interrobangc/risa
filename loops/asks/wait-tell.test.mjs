@@ -6,7 +6,14 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { jobWatch } from "../commands/job-watch.ts";
 import { readRecord, readRecords, waitJob } from "../jobs/door.ts";
-import { ON_HUB, backlogMailbox, listMessages, mailboxDir, markDone, sessionMailbox } from "./messages.ts";
+import {
+  ON_HUB,
+  backlogMailbox,
+  listMessages,
+  mailboxDir,
+  markDone,
+  sessionMailbox,
+} from "../messaging/messages.ts";
 import { connect } from "../store/hub-db.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { jobsIn, tickNow as tickIn, writeRecord } from "../test-support/job-record.ts";

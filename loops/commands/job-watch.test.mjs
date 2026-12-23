@@ -4,7 +4,7 @@
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { listMessages, sessionMailbox } from "../asks/messages.ts";
+import { listMessages, sessionMailbox } from "../messaging/messages.ts";
 import { jobState, readRecord, readRecords } from "../jobs/door.ts";
 import { processLive } from "../shared/live.ts";
 import { jobsIn, tickNow } from "../test-support/job-record.ts";

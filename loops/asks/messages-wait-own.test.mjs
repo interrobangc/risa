@@ -21,7 +21,7 @@ import { HOMES_FILE } from "../fleet/home.ts";
 import { entries, outboxDir } from "./outbox.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { readerOf, waitForMessages, waitedSessionLive } from "./message.ts";
-import { backlogMailbox, mailboxDir, markShown, sessionMailbox } from "./messages.ts";
+import { backlogMailbox, mailboxDir, markShown, sessionMailbox } from "../messaging/messages.ts";
 import { fileHere, hereCall, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { processOf } from "../shared/processes.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";

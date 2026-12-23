@@ -982,7 +982,7 @@ async function toCoordinator(dir: string, id: string) {
   // filing an ask never needs (a fixture copying loops/ alone, or a list of it, has none).
   const { storeNameOf } = await import("../fleet/peers.ts");
   const { machineName } = await import("../config/machine-name.ts");
-  const { MAX_TEXT, ownMailbox } = await import("./messages.ts");
+  const { MAX_TEXT, ownMailbox } = await import("../messaging/door.ts");
   const { deliverLocal } = await import("./message.ts");
   const project = storeNameOf(loadConfig().config);
   deliverLocal(

@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { consoleSig } from "../asks/messages.ts";
+import { consoleSig } from "../messaging/messages.ts";
 import { gitInit, withOldGit } from "../test-support/git-init.mjs";
 import {
   backlogUrgentReminder,

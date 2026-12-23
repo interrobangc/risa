@@ -1,9 +1,12 @@
-// The hub's message operations (loops/store/hub-ops.ts messages.*) and the database module's
+// The hub's message operations (loops/messaging/hub-messages.ts) and the database module's
 // listen (loops/store/hub-db.ts), on one migrated PGlite for the file; the same on a real
 // Postgres when RISA_TEST_PG_URL is set (CI), each such test in a database of its own.
+import { copyFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import { connect, migrate } from "./hub-db.ts";
-import { OPS } from "./hub-ops.ts";
+import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
+import { protocolSchema } from "./hub-messages.ts";
+import { OPS } from "../store/hub-ops.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -276,5 +279,37 @@ describe.skipIf(!SERVER)("messages on Postgres", () => {
   it("listens as on PGlite", async () => {
     const db = await freshDatabase();
     await listenCase(db);
+  });
+});
+
+describe("a hub below the messages-protocol migration", () => {
+  it("still syncs, lists and takes, and answers HubOld to the rest", async () => {
+    const old = testTempDir("hub-messages-below");
+    for (const f of migrationFiles())
+      if (f.n < protocolSchema()) copyFileSync(join(MIGRATIONS_DIR, f.file), join(old, f.file));
+    const { url, drop } = await freshHub(testTempDir("hub-below"), SERVER, { migrate: false });
+    onTestFinished(drop);
+    const below = await connect(url);
+    try {
+      await migrate(below, { dir: old });
+      const m = message("mill");
+      await sync(below, [m]);
+      expect(await untaken(below, "mill")).toEqual({ records: [m], imported: [] });
+      expect(await taken(below, [m.id], T0)).toEqual({ stamped: 1, deleted: 0 });
+      const args = {
+        project: "bakery",
+        id: m.id,
+        ids: [m.id],
+        reason: "r",
+        machine: "galley",
+        publicKey: "k",
+      };
+      for (const op of Object.keys(OPS).filter(
+        (o) => /^(?:messages|keys)\./.test(o) && !/\.(?:sync|untaken|taken)$/.test(o),
+      ))
+        await expect(OPS[op](below, args), op).rejects.toThrow(HubOld);
+    } finally {
+      await below.end();
+    }
   });
 });

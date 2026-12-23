@@ -17,7 +17,7 @@ import { HOMES_FILE } from "../fleet/home.ts";
 import { HUB_STATE, MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { sentList } from "./message.ts";
 import { PICKUP_DOWN_SEC, PICKUP_SEC, nextPassSec, pickupPass, watchLockOf } from "./message-pickup.ts";
-import { listMessages, mailboxDir } from "./messages.ts";
+import { listMessages, mailboxDir } from "../messaging/messages.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const IDENTITY = {

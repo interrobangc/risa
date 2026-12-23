@@ -15,7 +15,7 @@ import { CLAIMS_FILE } from "../fleet/fleet-claims.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { consoleTarget, namelessTest, routeFor } from "./message.ts";
-import { MAX_TEXT, backlogMailbox, mailboxDir, sessionMailbox } from "./messages.ts";
+import { MAX_TEXT, backlogMailbox, mailboxDir, sessionMailbox } from "../messaging/messages.ts";
 import { entries, outboxDir } from "./outbox.ts";
 import { processOf } from "../shared/processes.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";

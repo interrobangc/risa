@@ -99,7 +99,7 @@
 //
 // While a coordinator and a tender are both live (coordinatorLiveIn, and asks.ts
 // tenderLive over the `tender` record, both from the records folder sessionsDirOf names), a
-// report message under its window (messages.ts leftToTender; REPORT_MIN minutes,
+// report message under its window (report-hold.ts leftToTender; REPORT_MIN minutes,
 // RISA_REPORT_MIN overrides it here) is the tender's (agent-roles-tender): the listing and
 // its --json leave it out, marking nothing, and the plain listing ends with `<n> reports
 // with the tender`; --wait leaves it undelivered and keeps waiting on it, taking it when
@@ -181,46 +181,52 @@ import "../config/config-or-exit.ts";
 import { readBacklog } from "../../backlog/door.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
-import { age, tenderLive } from "./asks.ts";
+import { age } from "./asks.ts";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HOMES_FILE, INBOX_HOME, homesOf } from "../fleet/home.ts";
 import { machineName } from "../config/machine-name.ts";
 import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.ts";
-import { machineKey, signEnvelope } from "./envelope.ts";
 import { askHub, defaultHub, defaultLog, hereHub, unserved, viaHub } from "../store/live-backend.ts";
 import { MachineConfigError } from "../config/machine.ts";
 import {
-  MAX_TEXT,
-  checkText,
-  isText,
-  MessageError,
   MAX_QUEUED,
-  REPORT_MIN,
+  MAX_TEXT,
+  MessageError,
   RISA_SENDER,
   backlogMailbox,
+  checkText,
   createMessage,
   hubFailed,
+  isShownTo,
+  isText,
   listMessages,
   listMessagesHere,
   localId,
   localRecord,
-  movedBox,
-  isShownTo,
+  machineKey,
   markDelivered,
   markDone,
   markDoneHere,
   markShown,
+  movedBox,
   newStoreId,
-  isReport,
-  leftToTender,
   ownMailbox,
   readConsoleKey,
   readNote,
-  reportWindowEnd,
   sessionMailbox,
+  signEnvelope,
   speakerOf,
-} from "./messages.ts";
-import type { NewMessage, Who } from "./messages.ts";
+} from "../messaging/door.ts";
+import type { NewMessage, Who } from "../messaging/door.ts";
+import {
+  heldLine,
+  heldReports,
+  heldRows,
+  isReport,
+  reportMinOf,
+  reportWindowEnd,
+  sessionsDirOf,
+} from "./report-hold.ts";
 import { nextPassSec, pickupPass, watcherLive } from "./message-pickup.ts";
 import { drain, entries, outboxDir, publishKey, put } from "./outbox.ts";
 import type { DrainResult } from "./outbox.ts";
@@ -1561,72 +1567,6 @@ function parse(
   }
   return { opts, rest };
 }
-
-/** The records folder the mailbox's readers test: RISA_SESSIONS_DIR, else the main checkout's. */
-const sessionsDirOf = (main: string, env: NodeJS.ProcessEnv): string =>
-  env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
-
-/**
- * Whether a tender is live in the records folder DIR: asks.ts tenderLive over its
- * `tender` record alone (one process lookup); unreadable: none.
- */
-function tenderLiveIn(dir: string, now: number = Date.now()): boolean {
-  try {
-    const record = readRecord(dir, "tender");
-    if (!record) return false;
-    return tenderLive({
-      sessions: [{ name: "tender", kind: record.kind, live: recordLive(record, { now }) }],
-    });
-  } catch {
-    return false;
-  }
-}
-
-/** The report window, in minutes: RISA_REPORT_MIN (0 or more), else REPORT_MIN. */
-export function reportMinOf(env: NodeJS.ProcessEnv): number {
-  const v = env.RISA_REPORT_MIN;
-  const n = v == null || v === "" ? NaN : Number(v);
-  return Number.isFinite(n) && n >= 0 ? n : REPORT_MIN;
-}
-
-/**
- * The messages LIST leaves to the tender now (messages.ts leftToTender) and those it
- * doesn't. The records are read only when LIST holds an undone report.
- */
-export function heldReports(
-  list: any[],
-  main: string,
-  env: NodeJS.ProcessEnv,
-  now: number = Date.now(),
-): { shown: any[]; held: any[] } {
-  const min = reportMinOf(env);
-  if (!list.some((m: any) => !m.doneAt && isReport(m.text))) return { shown: list, held: [] };
-  const sessions = sessionsDirOf(main, env);
-  const coordinator = coordinatorLiveIn(sessions, now);
-  const live = { coordinator, tender: coordinator && tenderLiveIn(sessions, now) };
-  const shown: any[] = [];
-  const held: any[] = [];
-  for (const m of list) (leftToTender(m, live, now, min) ? held : shown).push(m);
-  return { shown, held };
-}
-
-/**
- * The console's rows for the HELD reports (heldReports' `held`, RISA-2903): each one's id,
- * sender (`from`), `sentAt`, age in seconds, holder (the tender) and hand-over time
- * (reportWindowEnd, ISO), when it becomes the coordinator's. Pure.
- */
-export const heldRows = (held: any[], reportMin: number, now: number) =>
-  held.map((m: any) => ({
-    id: m.id,
-    from: m.from,
-    sentAt: m.sentAt,
-    ageSec: Math.max(0, Math.floor((now - Date.parse(m.sentAt)) / 1000)),
-    holder: "tender",
-    handOverAt: new Date(reportWindowEnd(m, reportMin)).toISOString(),
-  }));
-
-/** The plain listing's closing line for N held reports. */
-export const heldLine = (n: number): string => `${n} reports with the tender`;
 
 /**
  * The sessions whose mail is the project mailbox's: the backlog session and the coordinator

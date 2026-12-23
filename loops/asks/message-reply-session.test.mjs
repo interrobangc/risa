@@ -15,7 +15,7 @@ import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { callerSession } from "../sessions/caller-session.ts";
-import { ownMailbox, sessionMailbox } from "./messages.ts";
+import { ownMailbox, sessionMailbox } from "../messaging/messages.ts";
 import {
   fileHere,
   hubMailbox,
