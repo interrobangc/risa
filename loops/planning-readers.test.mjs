@@ -12,7 +12,7 @@ import { loadConfig } from "./config/config.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { storeFor } from "./store/private-store-write.ts";
 import { SECTION } from "./test-support/backlog-text.ts";
-import { isTopic } from "./cost/cost.ts";
+import { isTopic } from "./commands/cost-facts.ts";
 import { plannerModelFor } from "./sessions/planner-model.ts";
 import { tempDir } from "./test-support/test-temp.mjs";
 

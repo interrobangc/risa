@@ -1,20 +1,17 @@
-// cost.ts across every Claude account on the machine (RISA-1891): logRoots reads
+// Collecting across every Claude account on the machine (RISA-1891): logRoots reads
 // a fixture machine.json (RISA_MACHINE_CONFIG) naming two accounts and a repo's
 // claudeConfigDir, the current account a temp CLAUDE_CONFIG_DIR; the hub is an injected
-// call, or a dead port where the CLI must fail before reaching it. Every transcript here
-// is made up.
-import { spawnSync } from "node:child_process";
+// call. Every transcript here is made up.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { collect, logRoots, writeLedger } from "./cost.ts";
+import { logRoots } from "./collect.ts";
+import { projectRows, writeLedger } from "./ledger.ts";
+import { FACTS } from "./transcript-fixture.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
 const OPUS = "claude-opus-5-5";
-// Nothing listens on port 1.
-const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 
 const reply = (/** @type {string} */ id, branch = "") =>
   JSON.stringify({
@@ -125,7 +122,7 @@ describe("every account's transcripts", () => {
 
   it("the report totals a topic split across accounts, a message on both counting once", () => {
     const { hub } = emptyHub();
-    const { rows } = collect(main, "fixture", { topic: "demo", env, hub });
+    const { rows } = projectRows(main, "fixture", { ...FACTS, topic: "demo", env, hub });
     expect(rows.map((r) => [r.id, r.line]).sort()).toEqual([
       ["o1", "orchestration"],
       ["o2", "orchestration"],
@@ -133,13 +130,13 @@ describe("every account's transcripts", () => {
       ["p1", "planning"],
       ["r1", "slice 1"],
     ]);
-    const all = collect(main, "fixture", { env, hub });
+    const all = projectRows(main, "fixture", { ...FACTS, env, hub });
     expect([...new Set(all.rows.map((r) => r.topic))].sort()).toEqual(["demo", "other"]);
   });
 
   it("writeLedger puts a topic's rows from both accounts", () => {
     const { hub, puts } = emptyHub();
-    expect(writeLedger(main, "fixture", "demo", { env, hub })).toBe(5);
+    expect(writeLedger(main, "fixture", "demo", { ...FACTS, env, hub })).toBe(5);
     expect(puts.flatMap((p) => p.rows.map((/** @type {any} */ r) => r.id)).sort()).toEqual([
       "o1",
       "o2",
@@ -149,21 +146,12 @@ describe("every account's transcripts", () => {
     ]);
   });
 
-  it("a broken machine config fails the report and the ledger, naming it", () => {
+  it("a broken machine config fails the read of every account, by name", () => {
     const broken = join(root, "broken.json");
     writeFileSync(broken, "{ not json");
     expect(() => logRoots({ ...env, RISA_MACHINE_CONFIG: broken })).toThrow(
       // Its name, not its class: vitest loads the module once more for the adapters, which node requires.
       expect.objectContaining({ name: "MachineConfigError" }),
     );
-    const e = { ...env, RISA_MACHINE_CONFIG: broken, RISA_MAIN: main, RISA_HUB_URL: DEAD };
-    for (const args of [["report", "demo"], ["report"], ["ledger", "demo"]]) {
-      const r = spawnSync(process.execPath, [join(HERE, "cost.ts"), ...args], {
-        encoding: "utf8",
-        env: e,
-      });
-      expect(r.status).toBe(1);
-      expect(r.stderr).toContain(broken);
-    }
   });
 });

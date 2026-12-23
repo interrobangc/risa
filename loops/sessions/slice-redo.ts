@@ -5,7 +5,7 @@
 //   { slice, from: "sonnet", to: "opus", why, tokens, at }
 // `why` is check-failed-twice, code-blocker or stepped-up; `tokens` the Sonnet attempt's weighted
 // tokens: weightedTokens (usage/door.ts) summed over the topic's transcript rows the
-// cost reader assigns to `slice <n>` (cost/cost.ts transcriptRows, subagent transcripts
+// cost reader assigns to `slice <n>` (usage's transcriptRows, subagent transcripts
 // included), Sonnet-model rows only.
 //
 // Exports:
@@ -13,9 +13,8 @@
 //   readRedos(main, topic, env)         its lines, parsed; a torn line is skipped with a
 //       stderr line naming it
 //   sonnetTokens(rows, n)               the Sonnet rows' weighted tokens for slice N. Pure.
-//   recordRedo(main, topic, n, why, { env, rows })  appends the line (async: cost/cost.ts, for
-//       transcriptRows, is imported only here, so the `model` CLI loads no cost graph); a second rerun of
-//       the slice, or a reason not in REDO_WHYS, throws RedoRefusal. ROWS (attributed
+//   recordRedo(main, topic, n, why, { env, rows })  appends the line (async);
+//       a second rerun of the slice, or a reason not in REDO_WHYS, throws RedoRefusal. ROWS (attributed
 //       rows) stand in for transcriptRows (tests).
 //   redoModel(main, topic, n, env)      "opus" once recorded, else null
 //   redoCount(main, topic, env)         the number of reruns
@@ -36,8 +35,8 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { weightedTokens } from "../usage/door.ts";
-import { describe } from "../roles/door.ts";
+import { transcriptRows, weightedTokens } from "../usage/door.ts";
+import { describe, roleOfPrompt } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 
 /** The reasons a rerun is recorded for. */
@@ -99,7 +98,9 @@ export async function recordRedo(
   const slice = Number(n);
   if (readRedos(main, topic, env).some((r) => r.slice === slice))
     throw new RedoRefusal(`slice ${slice} of ${topic} has already rerun on opus: no second rerun`);
-  const attributed = rows ?? (await import("../cost/cost.ts")).transcriptRows(main, topic, env).rows;
+  // No plan topic is asked for: that only decides whether planning's rows are kept, never a slice's.
+  const facts = { isTopic: () => false, roleOf: roleOfPrompt };
+  const attributed = rows ?? transcriptRows(main, topic, { env, ...facts }).rows;
   const tokens = sonnetTokens(attributed, slice);
   const redo: Redo = { slice, from: "sonnet", to: rerunModel(), why, tokens, at: new Date().toISOString() };
   const file = redoPath(main, topic, env);
