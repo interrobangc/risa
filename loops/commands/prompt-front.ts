@@ -12,6 +12,7 @@ import type { Prompt } from "../roles/door.ts";
 import { PromptRefusal, STANDING_KINDS, standingPrompt } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { PromptTextError, printWhole } from "../shared/prompt-text.ts";
+import { standingGiven } from "./prompt-given.ts";
 
 /** The kinds of a topic's own work. */
 const TOPIC_KINDS = ["orchestrator", "plan", "slice"] as const;
@@ -22,7 +23,7 @@ async function promptOf(kind: string | undefined, args: string[], env: NodeJS.Pr
   if (kind === "orchestrator" || kind === "plan")
     return (await import("../build/door.ts")).topicPrompt(kind, args, env);
   const standing = STANDING_KINDS.find((k) => k === kind);
-  if (standing) return standingPrompt(standing, args, env);
+  if (standing) return standingPrompt(standing, args, env, standingGiven);
   throw new PromptRefusal(
     `no kind ${kind ?? "given"} (${[...TOPIC_KINDS, ...STANDING_KINDS].join(", ")}, skeptic)`,
   );

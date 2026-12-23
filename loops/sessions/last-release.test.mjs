@@ -27,7 +27,7 @@ const HEAD = `
 const { both } = besideRelease(OLD, HEAD);
 
 describe(`beside ${OLD}`, () => {
-  it("tells each kind the same at each limit, and keeps the same size record", () => {
+  it("speaks to each kind, and keeps a size record of the same files and fields", () => {
     const kinds = ["prd", "plan", "backlog", "inbox", "tender", "coordinator", "side"];
     const [before, now] = both(
       `
@@ -54,9 +54,14 @@ describe(`beside ${OLD}`, () => {
       return say;`,
       JSON.stringify(kinds),
     );
-    expect(now).toEqual(before);
-    // Every kind spoke, and so did the builder and the subagent: the rows compare words, not silence.
-    const spoke = before.filter((/** @type {any} */ r) => Array.isArray(r) && r[2].told);
+    // The files and their fields alone: a reminder's words and its limits are free to change (RISA-5045).
+    const shape = (/** @type {any[]} */ rows) =>
+      rows
+        .filter((r) => !Array.isArray(r))
+        .map((r) => Object.entries(r).map(([f, text]) => [f, Object.keys(JSON.parse(text)).sort()]));
+    expect(shape(now)).toEqual(shape(before));
+    // Every kind spoke, and so did the builder and the subagent.
+    const spoke = now.filter((/** @type {any} */ r) => Array.isArray(r) && r[2].told);
     expect(new Set(spoke.map((/** @type {any} */ r) => r[2].told.to))).toEqual(
       new Set([
         "orchestrator",

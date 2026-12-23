@@ -47,7 +47,7 @@ export { heldText, planHash };
  * draft: being planned: a planner's start sets it, and only a finished plan (`risa land plan/<topic>`) clears it, so a saved draft never starts;
  * lander: its waves land by code (`risa lander start`, fix-lander), allowed on a standing row only, never beside builder;
  * no-card-wait: the topic's card is asked but its plan does not wait on the answer (the user's word only; changes no state);
- * builder: one session builds the whole topic from a plan in parts, with no slices, set by the topic's start unless a setting or the row says otherwise (sessions/builder-default.ts); on a fix topic's standing row, one builder takes each batch of its waiting fixes, set or taken off by hand only while the topic isn't running;
+ * builder: one session builds the whole topic from a plan in parts, with no slices, set by the topic's start unless a setting or the row says otherwise (commands/builder-default.ts); on a fix topic's standing row, one builder takes each batch of its waiting fixes, set or taken off by hand only while the topic isn't running;
  * slices: the topic stays with an orchestrator and slices while builders are the default, never beside builder.
  */
 export const FLAGS = [

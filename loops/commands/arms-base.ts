@@ -3,13 +3,20 @@
 // program starts, the children, and the small readers of files, config and the worktree.
 import { spawnSync } from "node:child_process";
 import { statSync, writeSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { Start } from "./commands.ts";
 import { LOOPS_DIR, hereName, nodeDir, nodeVersion, topicOf, wantedNode } from "./here.ts";
 import type { Env, Here } from "./here.ts";
 import { getValue } from "../config/config.ts";
 import { onPath } from "../config/host.ts";
+import type { Adapter } from "../providers/door.ts";
 import { topicOfName } from "../roles/door.ts";
+
+const require = createRequire(import.meta.url);
+/** The default program's words for a session's start (providers' adapter), loaded on the call: every command loads this file. */
+export const startWords: Adapter["startWords"] = (ask) =>
+  (require("../providers/door.ts") as typeof import("../providers/door.ts")).adapterFor(null).startWords(ask);
 
 /** Writes TEXT whole to descriptor FD; false when the reader has gone (a closed pipe). */
 export function put(fd: number, text: string): boolean {

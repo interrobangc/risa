@@ -349,9 +349,13 @@ fi
 # is still here (rm's own end of its caller, or rm stopping part way and the caller ending
 # anyway) is then no death to the dispatcher's pick, which would reopen it. A reopen
 # (session.sh) clears it.
-# A record that won't parse is marked too: written again, with the mark alone.
-if [[ -z $gone && -n $record ]] &&
-  { said=$(session_record get "$record" 2>&1 >/dev/null) || [[ $said == *"'s record failed"* ]]; }; then
+# A record that won't parse (sessions.ts get's exit 3) is marked too: written again, with the mark alone.
+record_rc=1
+if [[ -z $gone && -n $record ]]; then
+  record_rc=0
+  session_record get "$record" >/dev/null 2>&1 || record_rc=$?
+fi
+if ((record_rc == 0 || record_rc == 3)); then
   session_record set "$record" "removing=$(date -u +%Y-%m-%dT%H:%M:%SZ)" ||
     echo "rm: couldn't mark $record's record as being removed (the dispatcher may reopen it as a death)" >&2
 fi

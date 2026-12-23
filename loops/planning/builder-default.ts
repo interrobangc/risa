@@ -1,7 +1,7 @@
 // Whether a topic's start marks its row `builder` (RISA-4691): new topics and fix topics get one
 // builder session unless a setting, the row or the topic's own state says otherwise. The setting
 // is `builder.default`, in the project's config and the machine's; the project's wins, as
-// `codexReview` does, and with neither set it is on. loops/sessions/builder-default.ts, which
+// `codexReview` does, and with neither set it is on. loops/commands/builder-default.ts, which
 // commands/new.sh runs, hands in both configs and whether the branch holds unlanded code.
 import { sliceSections } from "./slice-fields.ts";
 import { slicesLeft } from "./status.ts";

@@ -6,8 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configIn } from "../config/config.ts";
-import { sh } from "../dispatch/base.ts";
-import { peersOf } from "../fleet/door.ts";
+import { shWord } from "../config/host.ts";
 import { GUIDE_TASKS, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import { PromptRefusal } from "./prompt-kinds.ts";
@@ -33,28 +32,13 @@ function briefAt(file: string | undefined): string {
   return text;
 }
 
-/** The running dispatcher's pid (its lock); null: none runs. */
-function dispatcherPid({ main }: Gathering): string | null {
-  try {
-    const pid = readFileSync(join(main, ".loops", ".dispatch.lock"), "utf8").trim();
-    if (!/^\d+$/.test(pid)) return null;
-    process.kill(Number(pid), 0);
-    return pid;
-  } catch {
-    // fallback: no lock, or one a dead dispatcher left, so none runs.
-    return null;
-  }
-}
-
-/** The other projects a backlog session can reach (RISA-984), and a line on stderr for one that can't be read whole. */
-function peersHere({ main, env }: Gathering) {
-  try {
-    return peersOf(main, env);
-  } catch (e) {
-    console.error(`prompt: the peers can't be read: ${e instanceof Error ? e.message : String(e)}`);
-    return [];
-  }
-}
+/** What a prompt says of other areas, handed in by its front (commands/prompt-front.ts). */
+export type StandingGiven = {
+  /** The running dispatcher's pid in MAIN; null: none runs. */
+  dispatcherPid: (main: string) => string | null;
+  /** The other projects a backlog session of MAIN can reach (RISA-984). */
+  peers: (main: string, env: Env) => PromptFacts["backlog"]["peers"];
+};
 
 /** The fleet's rule and this project's ranks, from the store's last fetched copy (RISA-794). */
 const fleetLine = async ({ main, env }: Gathering) =>
@@ -89,7 +73,7 @@ async function memoryLine({ main, env, project }: Gathering): Promise<string> {
   );
 }
 
-async function backlogPrompt(args: string[], g: Gathering): Promise<Prompt> {
+async function backlogPrompt(args: string[], g: Gathering, given: StandingGiven): Promise<Prompt> {
   const [flag, value] = args;
   const common = commonFacts(g);
   if (flag === "--guide") {
@@ -103,7 +87,7 @@ async function backlogPrompt(args: string[], g: Gathering): Promise<Prompt> {
       );
     const task = GUIDE_TASKS.find((t) => t === value) ?? null;
     if (value && !task) throw new PromptRefusal(`backlog --guide takes one of ${tasks}, not ${value}`);
-    return prompt("backlog-guide", { ...common, task, dispatcher: dispatcherPid(g) });
+    return prompt("backlog-guide", { ...common, task, dispatcher: given.dispatcherPid(g.main) });
   }
   if (args.length && flag !== "--brief" && flag !== "--no-brief")
     throw new PromptRefusal("backlog takes only --brief <file>, --no-brief or --guide [<task>]");
@@ -114,7 +98,7 @@ async function backlogPrompt(args: string[], g: Gathering): Promise<Prompt> {
   return prompt("backlog", {
     ...common,
     brief,
-    peers: peersHere(g),
+    peers: given.peers(g.main, g.env),
     fleetLine: fleet,
     memoryLine: memory,
     waits: waitsFor("backlog", g),
@@ -137,7 +121,7 @@ async function inboxFacts(g: Gathering): Promise<PromptFacts["inbox"]["inbox"]> 
     const [name, own, at] = line.split("\t");
     return name ? [{ project: name, name: own || null, main: at || null }] : [];
   });
-  return { store, command: `node ${sh(script)}`, projects };
+  return { store, command: `node ${shWord(script)}`, projects };
 }
 
 /** NAME's hotfix: who started it, null for the user or nobody said, and the item it fixes. */
@@ -193,11 +177,16 @@ const takesNone = (kind: string, args: string[]) => {
 };
 
 /** KIND's prompt for the command's ARGS, in ENV as shared/lib.sh leaves it. */
-export async function standingPrompt(kind: StandingKind, args: string[], env: Env): Promise<Prompt> {
+export async function standingPrompt(
+  kind: StandingKind,
+  args: string[],
+  env: Env,
+  given: StandingGiven,
+): Promise<Prompt> {
   const g = gathering(env);
   switch (kind) {
     case "backlog":
-      return backlogPrompt(args, g);
+      return backlogPrompt(args, g, given);
     case "inbox": {
       takesNone(kind, args);
       const common = commonFacts(g);

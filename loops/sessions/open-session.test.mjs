@@ -20,7 +20,7 @@ import { projectFolder } from "../test-support/transcripts.ts";
 import { machineProblems } from "../config/machine.ts";
 import { adapterFor } from "../providers/door.ts";
 import { namesOf } from "../roles/persona.ts";
-import { shellWord } from "./start-arms.ts";
+import { shellWord } from "../commands/start-arms.ts";
 import { sweepTabs } from "./tabs.ts";
 import "../test-support/config-fixture.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";

@@ -61,16 +61,7 @@
     {
       "name": "commands",
       "purpose": "The risa front door and its worktree commands: new, rm, ls, stacks, status, recovery and cleanup.",
-      "modules": [
-        "loops/commands/launch.ts",
-        "loops/cost/usage.mjs",
-        "loops/machine.mjs",
-        "loops/prompt.sh",
-        "loops/sessions/builder-default.ts",
-        "loops/sessions/hotfix-arm.ts",
-        "loops/sessions/prototype.ts",
-        "loops/sessions/start-arms.ts"
-      ]
+      "modules": ["loops/commands/launch.ts", "loops/cost/usage.mjs", "loops/machine.mjs", "loops/prompt.sh"]
     },
     {
       "name": "config",

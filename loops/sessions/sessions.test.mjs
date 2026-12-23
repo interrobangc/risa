@@ -946,7 +946,7 @@ describe.concurrent("sessions start through the wrapper", () => {
       `cd ${join(loops, "hotfix-trim")} && ${scripts("sessions/session.sh")} hotfix-trim -- --model opus --permission-mode acceptEdits --remote-control hotfix-trim`,
     );
     // No machine config, auto: commands/arms-hotfix.test.mjs's printed starts.
-    // --open with no tty is a background launch (no tab): sessions/hotfix-arm.test.mjs.
+    // --open with no tty is a background launch (no tab): commands/hotfix-arm.test.mjs.
   });
 
   // --open's start in two halves, each a case (RISA-3981): what the command hands session.sh and

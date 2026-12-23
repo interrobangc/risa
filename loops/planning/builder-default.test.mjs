@@ -1,5 +1,5 @@
 // The rule for a start's `builder` mark (builder-default.ts, RISA-4691): the setting's order and each
-// case that leaves the row. The program is loops/sessions/builder-default.test.mjs's, the write
+// case that leaves the row. The program is loops/commands/builder-default.test.mjs's, the write
 // commands/new.test.mjs's.
 import { describe, expect, it } from "vitest";
 import { builderDefault, markBuilder } from "./builder-default.ts";
