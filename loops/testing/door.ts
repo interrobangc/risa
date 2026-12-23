@@ -6,6 +6,7 @@
 // commands and tests' small copies of loops/ load it, and vitest.config.mjs's own graph reaches it.
 export {
   FAILURE_COLUMNS,
+  checkLogPath,
   checkSignals,
   failureCounts,
   failureKind,

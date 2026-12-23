@@ -9,17 +9,17 @@ import { fileURLToPath } from "node:url";
 import { isFixTopic } from "../review/door.ts";
 import { backlogIds, branchKinds, planningStore } from "../config/config.ts";
 import { projectNamed, sideNames } from "../landing/door.ts";
-import { describe, prompt } from "../roles/door.ts";
+import { prompt, stepsUpTo } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import { commonFacts, gathering, PromptRefusal, runScript, whyOf } from "../sessions/door.ts";
 import type { Env, Gathering } from "../sessions/door.ts";
-import { redoBriefPath, redoModel } from "../sessions/slice-redo.ts";
-import { sliceRunsAlone } from "../sessions/slice-session.ts";
 import { briefAndTail } from "./slice-brief.ts";
 import type { ListedItems } from "./slice-brief.ts";
 import { formatFields, planFile, planText, sliceFields } from "../planning/door.ts";
 import type { SliceFields } from "../planning/door.ts";
-import { attemptTag, recordName, sliceWorktree } from "./slice-name.ts";
+import { attemptTag, redoBriefPath, redoModel } from "./redo-log.ts";
+import { sliceRunsAlone } from "./slice-live.ts";
+import { recordName, sliceWorktree } from "./slice-name.ts";
 import { waitForSlot } from "./slot-wait.ts";
 import { checkoutHere, planningConfig, prdAt } from "./topic-prompt.ts";
 
@@ -231,6 +231,6 @@ export async function slicePrompt([topic, number, ...flags]: string[], env: Env)
     stack: hasStack(place.worktree, fields.stack) ? { portEnv: stack?.portEnv ?? null } : null,
     attempt,
     // Not on the model a rerun takes already, and not yet built again.
-    mayStepUp: !rerun && fields.model !== describe("slice", { when: "reopen" }).model.claude,
+    mayStepUp: !rerun && stepsUpTo("slice", fields.model) !== null,
   });
 }

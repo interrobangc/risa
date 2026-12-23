@@ -13,7 +13,7 @@ import { handoffPath } from "../build/handoff.ts";
 import { decide, hasAction } from "../build/watch-decision.ts";
 import { settingsFrom } from "../build/watch-settings.ts";
 import { nextState, stateAfterRead } from "../build/watch-state.ts";
-import { recordRedo, rerunDuePath } from "./slice-redo.ts";
+import { recordRedo, rerunDuePath } from "../build/redo-log.ts";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
 const M = 60_000;

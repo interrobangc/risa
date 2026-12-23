@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { redoModel } from "../sessions/slice-redo.ts";
+import { redoModel } from "../build/redo-log.ts";
 import {
   buildablePrompt,
   claudeCalls,

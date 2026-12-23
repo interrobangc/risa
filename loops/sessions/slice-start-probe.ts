@@ -21,7 +21,7 @@ import { readFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
 import { formatFields, sliceFields } from "../planning/door.ts";
 import { describe } from "../roles/door.ts";
-import { redoModel } from "./slice-redo.ts";
+import { redoModel } from "../build/redo-log.ts";
 import { agentFor, headlessHere } from "./door.ts";
 import { MachineConfigError, loadMachineConfig, type Machine } from "../config/machine.ts";
 import { drainCheck } from "../dispatch/drain-core.ts";

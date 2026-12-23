@@ -8,7 +8,7 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 - **The kinds `check` and `browser`:** the path of their declaration (folders, slots, commands), which a caller hands to queueing.
 - **The durations table:** its file's name and its files' seconds.
-- **The check log:** its text parsed into runs, a failed run's kind and the counts by kind, the topic a run belongs to, and the signals a run gives.
+- **The check log:** where it is (`checkLogPath`), its text parsed into runs, a failed run's kind and the counts by kind, the topic a run belongs to, and the signals a run gives.
 - **A worktree's passing check:** the commit its record names (`checkedCommit`).
 - **The usual time of a check,** by mode and branch kind, over its last passing runs; and that arithmetic for other samples.
 - **CI as evidence**, loaded when asked, by a function: the client (`ciClient()`: request, list and rerun runs, a commit's runs, find a verdict, its lines, the status lines, the tiers, the exit codes, and an `Io` built from ports), and the requested runs with no verdict yet (`ciOutstanding()`).

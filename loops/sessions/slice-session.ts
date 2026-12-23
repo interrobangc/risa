@@ -32,7 +32,7 @@
 //       --model <m> "<prompt>"` in the worktree, CLAUDE_CONFIG_DIR set to
 //       configDirFor's folder, or the stamped account's (stampAccount). A fresh start (no --continue) first removes the
 //       slice's old hand-off file; its brief in the private store goes after the line below. A rerun's
-//       brief (slice-redo.ts redoBriefPath), fresh or --continue, leads the prompt and is
+//       brief (redo-log.ts redoBriefPath), fresh or --continue, leads the prompt and is
 //       removed once the session started (RISA-3092, RISA-2851). With
 //       --continue and no --brief, the brief is the local draft
 //       (<main>/.loops/.briefs/slice-<topic>-<n>.md, `rotate --self --brief-path`'s)
@@ -69,23 +69,8 @@
 //       prompt, and no RISA_SLICE_HEADLESS (a `codex exec` run ends with its turn: the
 //       prompt's foreground-wait branch); modelOf and the redo escalation stay Claude's
 //   node slice-session.ts redo <topic> <n> <why> [--plan <file>]
-//       readies a slice whose plan model is sonnet for its Opus rerun (RISA-2117,
-//       RISA-2851; WHY: a slice-redo.ts REDO_WHYS reason): stops its headless session if
-//       live, commits the worktree's uncommitted work to the slice branch, tags its tip
-//       sonnet-attempt/<topic>/<n> (nothing removes it: it marks where Sonnet stopped),
-//       removes the slice's hand-off file (the attempt's last hand-off never reads as the
-//       rerun's), then records the rerun; modelOf answers opus from then on. The worktree,
-//       the branch and the slice's merges on the prd branch are kept: the Opus rerun
-//       continues on them (commands/new.sh starts it with --continue on the kept
-//       worktree), and a code-blocker rerun's fix merges on top. An Opus slice, or one
-//       already rerun: prints that there is nothing to rerun, exits 3 and changes nothing.
-//       A failure exits 1. --plan <file> reads the planned model from FILE: a side's
-//       slice, whose plan is the home's (RISA-2877).
-//       A code-blocker rerun first reads the review's blockers for the slice
-//       (slice-redo.ts codeBlockerBrief; none recorded: it refuses, exit 1, before any
-//       change) and writes them to its brief file (redoBriefPath), which its line names;
-//       the start leads its prompt with that brief and removes it once started
-//       (RISA-3092).
+//       readies the slice for its rerun (build/redo.ts) and prints its line. Nothing to rerun: says
+//       so, exits 3 and changes nothing. A failure exits 1.
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -100,38 +85,28 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
-import { planFileIn, planText, sliceFields } from "../planning/door.ts";
 import {
   agentFor,
   dropRecord,
   headlessHere,
-  isHeadless,
   readRecord,
   readRecords,
-  recordLive,
   rotatingNow,
-  sessionIdOf,
-  sessionsDirFor,
   startHolder,
   writeRecord,
 } from "./door.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { accountEnv, accountKey, adapterFor } from "../providers/door.ts";
 import { sliceAccount } from "../scheduling/account-choice.ts";
-import { branchKinds, configPath, loadConfig, toolCommands } from "../config/config.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { handoffPath } from "../build/handoff.ts";
-import { attemptTag, handoffMarker, recordName, sliceWorktree } from "../build/slice-name.ts";
-import {
-  codeBlockerBrief,
-  REDO_WHYS,
-  recordRedo,
-  redoBriefPath,
-  RedoRefusal,
-  redoModel,
-} from "./slice-redo.ts";
+import { NothingToRerun, redo } from "../build/redo.ts";
+import { redoBriefPath } from "../build/redo-log.ts";
+import { Failure, lastLine } from "../build/slice-git.ts";
+import { liveHeadless, liveId, stopHeadless, where } from "../build/slice-live.ts";
+import { modelOf } from "../build/slice-model.ts";
+import { handoffMarker, recordName } from "../build/slice-name.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -221,90 +196,8 @@ export function stampAccount(
 export const withWaits = (line: string, waited: string | undefined) =>
   waited?.trim() ? `${line} (after waiting ${waited.trim()})` : line;
 
-/** The main checkout: RISA_MAIN, else the repo's first worktree from CWD. */
-function mainCheckout(env: NodeJS.ProcessEnv, cwd = process.cwd()) {
-  if (env.RISA_MAIN) return env.RISA_MAIN;
-  const r = spawnSync("git", ["-C", cwd, "worktree", "list", "--porcelain"], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  const first = r.status === 0 ? r.stdout.split("\n")[0]?.replace(/^worktree /, "") : "";
-  if (!first) throw new Failure("not in a git repository");
-  return first;
-}
-
-class Failure extends Error {}
-
 /** Another session holds the slice (exit 3): nothing started, and no agent to spawn. */
 class Held extends Error {}
-
-/** The facts every verb uses. */
-function where(topic: string, n: string, env: NodeJS.ProcessEnv = process.env) {
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(topic ?? "")) throw new Failure(`topic "${topic ?? ""}": not a topic`);
-  if (!/^[0-9]+$/.test(n ?? "")) throw new Failure(`slice number "${n ?? ""}": digits`);
-  const main = mainCheckout(env);
-  const sessions = sessionsDirFor(main, env);
-  return { main, sessions, worktree: sliceWorktree(main, topic, n), name: recordName(topic, n) };
-}
-
-/** Whether NAME's record in SESSIONS is live and headless. */
-function liveHeadless(sessions: string, name: string) {
-  const record = readRecord(sessions, name) as Record<string, any> | null;
-  return !!record && isHeadless(record) && recordLive(record);
-}
-
-/** Whether slice N of TOPIC runs now as a session of its own; a topic or a number that is none never does. */
-export function sliceRunsAlone(topic: string, n: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  try {
-    const { sessions, name } = where(topic, n, env);
-    return liveHeadless(sessions, name);
-  } catch (e) {
-    if (e instanceof Failure) return false;
-    throw e;
-  }
-}
-
-/** The last line of OUT that says something, without a `headless: ` or `session.sh: ` lead. */
-const lastLine = (out: string) =>
-  (
-    out
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .at(-1) ?? ""
-  ).replace(/^(?:headless|session\.sh):\s*/, "");
-
-/** The model a slice runs on with no plan to name one. */
-const sliceModel = () => describe("slice", { when: "open" }).model.claude ?? "";
-
-/** The slice's model from DIR's plan: opus with no plan; a bad Model fails. */
-function planModel(worktree: string, topic: string, n: string) {
-  return planFileModel(planFileIn(worktree, topic, "plan"), n);
-}
-
-/** Slice N's model from the plan file PLAN: opus with no file; a bad Model fails. */
-const planFileModel = (plan: string, n: string) =>
-  existsSync(plan) ? planTextModel(readFileSync(plan, "utf8"), n) : sliceModel();
-
-/** Slice N's model from the plan's text; a bad Model fails. */
-function planTextModel(text: string, n: string) {
-  let fields: ReturnType<typeof sliceFields>;
-  try {
-    fields = sliceFields(text, n);
-  } catch (e) {
-    throw new Failure(`the plan's Model field: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  if (fields.errors.length) throw new Failure(`the plan's Model field: slice ${n}: ${fields.errors.at(-1)}`);
-  return fields.model;
-}
-
-/**
- * The slice's model: opus once its rerun is recorded (slice-redo.ts redoModel), else the
- * worktree's plan's (opus with no plan; a bad Model fails).
- */
-export function modelOf(main: string, worktree: string, topic: string, n: string) {
-  return redoModel(main, topic, n) ?? planModel(worktree, topic, n);
-}
 
 /** The brief home's cap on each store call, in seconds (the whole call: clone, fetch, push). */
 const STORE_TIMEOUT_S = 20;
@@ -406,7 +299,7 @@ function launch(
   refuseHeld();
   const draft = draftPath(w.main, w.name);
   let brief: string | null = null;
-  // A rerun's brief (slice-redo.ts redoBriefPath): a fresh or a continuing start leads with it.
+  // A rerun's brief (redo-log.ts redoBriefPath): a fresh or a continuing start leads with it.
   const redoBrief = redoBriefPath(w.main, topic, n);
   let fromRedo = false;
   // Where the brief came from: the local draft (put back on a failed start) or the store (dropped once started).
@@ -519,25 +412,6 @@ function launch(
   return `started headless: ${w.name} (${w.name}); spawn no agent for this slice`;
 }
 
-/** The headless stop of W's session, when its record is headless; a stop that fails on a live one throws. */
-function stopHeadless(w: ReturnType<typeof where>) {
-  const record = readRecord(w.sessions, w.name) as Record<string, any> | null;
-  if (!isHeadless(record)) return;
-  const s = spawnSync("node", [join(HERE, "headless.ts"), "stop", w.name], {
-    env: { ...process.env, RISA_SESSIONS_DIR: w.sessions },
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  if (s.status !== 0 && liveHeadless(w.sessions, w.name))
-    throw new Failure(lastLine(s.stderr) || `headless stop exited ${s.status}`);
-}
-
-/** The id of W's live session, or "". */
-function liveId(w: ReturnType<typeof where>) {
-  const record = readRecord(w.sessions, w.name);
-  return recordLive(record) ? sessionIdOf(record) : "";
-}
-
 /**
  * `restart`: the headless stop, then `start --continue`. WAS is the session live as the command
  * began: a rotation under way, or a live session that isn't WAS, holds the slice.
@@ -549,122 +423,6 @@ function restart(topic: string, n: string, was: string | undefined, say: (line: 
     throw new Held(startHolder(w.sessions, w.name) ?? `${w.name} was just held by session ${now}`);
   stopHeadless(w);
   start(topic, n, { continuing: true, brief: null }, say);
-}
-
-/**
- * Slice N's plan model as PRD holds it: the slice worktree's plan, else PRD's checkout's,
- * else the plan's home's, a repo topic's on the branch itself (the main checkout, on the trunk, has none).
- */
-function prdPlanModel(w: ReturnType<typeof where>, prd: string, topic: string, n: string) {
-  const dir = existsSync(w.worktree) ? w.worktree : checkedOutAt(w.main, prd);
-  if (dir) return planModel(dir, topic, n);
-  let text: string | null = null;
-  try {
-    const { config } = loadConfig({ path: configPath(process.env, w.main) });
-    text = planText(config, w.main, topic, "plan", { ref: prd });
-  } catch (e) {
-    console.error(`slice-session: ${topic}'s plan can't be read: ${e instanceof Error ? e.message : e}`);
-  }
-  return text === null ? sliceModel() : planTextModel(text, n);
-}
-
-/** A rerun with nothing to do: an Opus slice, or one already rerun (exit 3). */
-class NothingToRerun extends Error {}
-
-/** git in DIR: its trimmed stdout, or a Failure naming git's error. */
-function git(dir: string, ...args: string[]) {
-  const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  if (r.status !== 0)
-    throw new Failure(`git ${args.join(" ")}: ${lastLine(`${r.stderr ?? ""}`) || `exit ${r.status}`}`);
-  return (r.stdout ?? "").trim();
-}
-
-/** git in DIR, or null when it fails. */
-function gitOr(dir: string, ...args: string[]) {
-  try {
-    return git(dir, ...args);
-  } catch {
-    // fallback: its callers ask for a ref that may not exist (rev-parse --verify -q)
-    return null;
-  }
-}
-
-/** The worktree BRANCH is checked out in, from MAIN's worktree list, else null. */
-function checkedOutAt(main: string, branch: string) {
-  let dir: string | null = null;
-  for (const line of git(main, "worktree", "list", "--porcelain").split("\n")) {
-    if (line.startsWith("worktree ")) dir = line.slice("worktree ".length);
-    else if (line === `branch refs/heads/${branch}`) return dir;
-  }
-  return null;
-}
-
-/**
- * `redo`: readies slice N's Opus rerun on its kept worktree and branch (see the header);
- * returns its line. Throws NothingToRerun for an Opus slice or one already rerun, before any change.
- */
-export async function redo(topic: string, n: string, why: string, { plan }: { plan?: string } = {}) {
-  const w = where(topic, n);
-  if (!(REDO_WHYS as readonly string[]).includes(why))
-    throw new Failure(`rerun reason "${why ?? ""}": one of ${REDO_WHYS.join(", ")}`);
-  if (redoModel(w.main, topic, n))
-    throw new NothingToRerun(`slice ${n} of ${topic} has already rerun on opus: nothing to rerun`);
-  const branches = branchKinds();
-  const slice = branches.branch("slice", topic, n);
-  const prd = branches.branch("prd", topic);
-  const planned = plan ? planFileModel(plan, n) : prdPlanModel(w, prd, topic, n);
-  if (!/sonnet/i.test(planned))
-    throw new NothingToRerun(`slice ${n} of ${topic} runs on ${planned}: nothing to rerun`);
-  // A code-blocker rerun's brief: the review's blockers, read before any change.
-  let blockers: Awaited<ReturnType<typeof codeBlockerBrief>> | null = null;
-  if (why === "code-blocker") {
-    try {
-      blockers = await codeBlockerBrief(w.main, topic, n);
-    } catch (e) {
-      if (e instanceof RedoRefusal) throw new Failure(e.message);
-      throw e;
-    }
-  }
-  const tag = attemptTag(topic, n);
-  stopHeadless(w);
-  // The Sonnet attempt, uncommitted work included, kept under the tag.
-  if (existsSync(w.worktree) && git(w.worktree, "status", "--porcelain")) {
-    git(w.worktree, "add", "-A");
-    git(
-      w.worktree,
-      "commit",
-      "-q",
-      "--no-verify",
-      "-m",
-      `chore(${topic}): the sonnet attempt's uncommitted work (slice ${n})`,
-    );
-  }
-  const tip = gitOr(w.main, "rev-parse", "--verify", "-q", `refs/heads/${slice}`);
-  if (tip) {
-    const had = gitOr(w.main, "rev-parse", "--verify", "-q", `refs/tags/${tag}^{commit}`);
-    if (had && had !== tip) throw new Failure(`tag ${tag} already names another commit (${had.slice(0, 7)})`);
-    if (!had) git(w.main, "tag", tag, tip);
-  }
-  // The attempt's last hand-off (a rerun line, a step-up's, a reviewed one) isn't the rerun's;
-  // a continuing start keeps the file, so it goes here.
-  rmSync(handoffPath(w.main, topic, n), { force: true });
-  const kept = tip ?? gitOr(w.main, "rev-parse", "--verify", "-q", `refs/tags/${tag}^{commit}`);
-  await recordRedo(w.main, topic, n, why);
-  const briefFile = redoBriefPath(w.main, topic, n);
-  if (blockers) {
-    mkdirSync(dirname(briefFile), { recursive: true });
-    writeFileSync(briefFile, blockers.text);
-  }
-  return [
-    `slice ${n} of ${topic} reruns on opus (${why})`,
-    kept ? `its sonnet attempt is tag ${tag}` : "it had no branch to keep",
-    ...(blockers
-      ? [
-          `its brief, ${blockers.id}'s blockers, is ${briefFile} (a headless start leads with it, the slice prompt names it)`,
-        ]
-      : []),
-    `start it on opus: ${toolCommands().prd} slice ${topic} ${n}`,
-  ].join("; ");
 }
 
 if (isMain(import.meta.url)) {
