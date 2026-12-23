@@ -13,7 +13,7 @@
 // note per effect: `rank r4 (opus) holds flavor-3: <why>`. The tick reads the ranks from the
 // store's last fetched copy (ranksNow: no network); RISA_FLEET_RANKS=off turns it off.
 
-import { DEFAULT_CAPS, worktreeKind } from "../dispatch/dispatch-pick.ts";
+import { DEFAULT_CAPS, worktreeKind } from "./caps.ts";
 import type { PickFacts } from "../dispatch/dispatch-pick.ts";
 import { RANKS_FILE, parseRanks } from "../../backlog/door.ts";
 import type { Rank, Ranks } from "../../backlog/door.ts";

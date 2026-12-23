@@ -1,5 +1,5 @@
-// The last release's claims beside this one's, ./claims.ts (RISA-5063): every machine reads the claims at its own
-// release, so the file and the cache one writes the other reads, the same bytes for the same value. Every file
+// The last release's claims beside this one's, ./claims.ts and ./budgets.ts (RISA-5063): every machine reads the claims
+// and the budgets at its own release, so the files and the cache one writes the other reads, the same bytes for the same value. Every file
 // here is written by a release's own code from fictional input. v0.44.1 is the release before the claims moved.
 import { describe, expect, it } from "vitest";
 import { besideRelease } from "../test-support/last-release.ts";
@@ -14,6 +14,7 @@ const HEAD = `
   const first = (...paths) => import(paths.map((p) => join(loops, p)).find((p) => fs.existsSync(p)));
   const rules = () => first("scheduling/claim-rules.ts", "fleet/fleet-claims.ts");
   const steps = () => first("scheduling/claims.ts", "fleet/fleet-claims.ts");
+  const budgets = () => first("scheduling/budgets.ts", "fleet/fleet-budget.ts");
   const cache = join(base, "cache");
   const at = (f) => join(base, f);
   const text = (f) => (fs.existsSync(at(f)) ? fs.readFileSync(at(f), "utf8") : null);
@@ -96,6 +97,33 @@ describe(`beside ${OLD}`, () => {
     for (const writer of /** @type {const} */ ([0, 1])) {
       run(writer, CACHE, LIVE);
       expect(run(writer === 0 ? 1 : 0, down).claims).toEqual([JSON.parse(LIVE).claims[0]]);
+    }
+  });
+
+  it("writes the budgets with the same bytes after a set, a replace and a drop, and each reads the other's", () => {
+    const write = `
+      const m = await budgets();
+      fresh();
+      const by = { machine: "galley", project: "bakery", session: "backlog" }, known = { accounts: ["personal", "work", "spare"] };
+      const row = (account, lanes, source) => ({ account, lanes, why: "a reason", source, by, at: "2026-12-23T10:00:00.000Z" });
+      const edit = (f) => store.write("fleet-budget.json", (t) => m.renderBudgets(f(m.parseBudgets(t)).budgets));
+      edit((b) => m.setBudget(b, row("personal", 4, "user"), known));
+      edit((b) => m.setBudget(b, row("work", 19, "opus"), known));
+      edit((b) => m.setBudget(b, row("spare", 1, "user"), known));
+      edit((b) => m.setBudget(b, row("work", 2, "opus"), known));
+      edit((b) => m.dropBudget(b, "personal", "user"));
+      return text("fleet-budget.json");`;
+    const [before, now] = both(write);
+    expect(now).toBe(before);
+    const kept = JSON.parse(now).budgets.map((/** @type {any} */ b) => [b.id, b.account, b.lanes]);
+    expect(kept).toEqual([
+      ["b2", "work", 2],
+      ["b3", "spare", 1],
+    ]);
+    const read = `const m = await budgets(); const got = m.budgetsNow({ store, env: {} }); return { got, again: m.renderBudgets(got) };`;
+    for (const writer of /** @type {const} */ ([0, 1])) {
+      const wrote = run(writer, write);
+      expect(run(writer === 0 ? 1 : 0, read)).toEqual({ got: JSON.parse(wrote), again: wrote });
     }
   });
 });

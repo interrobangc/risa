@@ -19,15 +19,15 @@
 // refusal of: this machine is the project's home (its own dispatcher starts it there);
 // this machine's own record lists the project unready (its reasons) or not at all; the
 // plan isn't on origin's trunk in this machine's fetched copy; the project's dispatcher
-// here can't act (dispatcherHere: no live pid in `.loops/.dispatch.lock`, or paused,
-// draining or limited in `.loops/.dispatch.json`); a `needs` tag the machine lacks; the
+// here can't act (dispatcherVerdict, over facts the caller reads: none runs, or it is
+// paused, draining or limited); a `needs` tag the machine lacks; the
 // load gate is busy; the machine's lane cap is full. firstRunnable (pure) is the first
 // entry it passes.
 //
 // queueNow reads the store's last fetched copy (no network: digestsNow, ranksNow,
 // claimsNow, machinesNow). verdictsHere gathers this machine's side of each verdict (the
 // machine config, the homes file's last fetched copy, the load gate, the lanes, each
-// project's checkout here) for `risa fleet queue` (fleet.ts), which formatQueue renders.
+// project's checkout here, its dispatcher by DISPATCHEROF) for `risa fleet queue` (fleet.ts), which formatQueue renders.
 //
 // awayFacts (pure) is the pick's facts on a machine away from the project's home, reduced
 // to the topics this machine holds a running claim for (`lanes`): their rows, their
@@ -42,27 +42,23 @@
 // (the main checkout clean and on the trunk branch), `fastForward` (the trunk only, to
 // origin's), `ready` (readiness without a fetch) and `start`; a failure after the claim
 // calls `drop` and names the step. `{ placed: topic | null, lines }`.
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { span } from "../shared/span.ts";
 import { ConfigError, branchKinds, configIn, loadConfig, storeNameOf } from "../config/config.ts";
-import { HOMES_FILE, digestsNow, homesOf, machinesNow } from "./door.ts";
-import { claimOf } from "../scheduling/claim-rules.ts";
-import { claimsNow } from "../scheduling/claims.ts";
-import type { Claims } from "../scheduling/claim-rules.ts";
-import type { Digest, MachineRecord } from "./door.ts";
+import { HOMES_FILE, digestsNow, homesOf, machinesNow } from "../fleet/door.ts";
+import { claimOf } from "./claim-rules.ts";
+import { claimsNow } from "./claims.ts";
+import type { Claims } from "./claim-rules.ts";
+import type { Digest, MachineRecord } from "../fleet/door.ts";
+import { DIGEST_STALE_MS } from "./caps.ts";
 import type { Ranks } from "../../backlog/door.ts";
 import type { PickFacts } from "../dispatch/dispatch-pick.ts";
 import { runningLanes } from "../sessions/door.ts";
-import { ranksNow } from "../scheduling/rank-overlay.ts";
+import { ranksNow } from "./rank-overlay.ts";
 import { readLoadGate } from "../queueing/door.ts";
 import { laneCapOf, tagsOf } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import { publishedPlan } from "../planning/door.ts";
-
-/** A digest older than this is stale: left out of the queue, marked in the fleet view. */
-export const DIGEST_STALE_MS = 45 * 60_000;
 
 export type Entry = {
   project: string;
@@ -282,57 +278,19 @@ export function placeTick({
   return { placed: entry.topic, entry, lines: [`fleet: placed ${name} here (claimed from the queue)`] };
 }
 
-/** Whether `kill(pid, 0)` finds PID (EPERM: it does, someone else's). */
-const signalable = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
+/** What a project's dispatcher here says of itself: its lock's pid (null: none), whether that runs, the pause and the drain's state. */
+export type DispatcherFacts = {
+  pid: number | null;
+  alive: boolean;
+  paused: boolean;
+  drain: string | null;
 };
 
-/**
- * Whether PID is alive: signalable, not a zombie or exiting (`ps` stat `Z…` or holding
- * `E`; an empty or failed `ps` says not dying), and still signalable after the `ps` (a
- * zombie reaped in between reads as gone, RISA-3715). A copy of dispatch-tick.ts's
- * `pidAlive`, kept in step with it by sessions/tend-pid.test.mjs (RISA-2518).
- */
-const pidAlive = (pid: number) => {
-  if (!signalable(pid)) return false;
-  const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", timeout: 2000 });
-  const stat = r.status === 0 && typeof r.stdout === "string" ? r.stdout.trim() : "";
-  if (stat.startsWith("Z") || stat.includes("E")) return false;
-  return signalable(pid);
-};
-
-/**
- * Whether the dispatcher of the repo whose main checkout is MAIN can act: a live pid in
- * its `.loops/.dispatch.lock`, and its `.loops/.dispatch.json` neither paused nor draining
- * or limited (the drain's state).
- */
-export function dispatcherHere(
-  main: string,
-  { alive = pidAlive }: { alive?: (pid: number) => boolean } = {},
-): Verdict {
-  const loops = join(main, ".loops");
-  let pid: number | null = null;
-  try {
-    const n = Number(readFileSync(join(loops, ".dispatch.lock"), "utf8").trim());
-    if (Number.isInteger(n) && n > 0) pid = n;
-  } catch {
-    // no lock: no dispatcher
-  }
+/** Whether the dispatcher those facts are of can act: a live one, neither paused nor draining or limited. Pure. */
+export function dispatcherVerdict({ pid, alive, paused, drain }: DispatcherFacts): Verdict {
   if (pid === null) return { ok: false, why: "no dispatcher runs (no .dispatch.lock)" };
-  if (!alive(pid)) return { ok: false, why: `no dispatcher runs (pid ${pid} is gone)` };
-  let state: Record<string, any> = {};
-  try {
-    state = JSON.parse(readFileSync(join(loops, ".dispatch.json"), "utf8")) ?? {};
-  } catch {
-    // no state file: never paused
-  }
-  if (state.paused) return { ok: false, why: "it is paused" };
-  const drain = state.drain?.state;
+  if (!alive) return { ok: false, why: `no dispatcher runs (pid ${pid} is gone)` };
+  if (paused) return { ok: false, why: "it is paused" };
   if (drain === "draining" || drain === "limited") return { ok: false, why: `it is ${drain}` };
   return { ok: true, why: null };
 }
@@ -384,7 +342,8 @@ export function queueNow({
  * This machine's facts for runnableHere on each entry, as a function of the entry: the
  * machine config's lanes and tags, the load gate (GATE, else read), the homes file's last
  * fetched copy, and each project's checkout here (its dispatcher, its plan on origin's
- * trunk). A project with no checkout here: no plan, no dispatcher. SELF: the calling
+ * trunk). DISPATCHEROF: the facts of the dispatcher of a main checkout, asked only of another
+ * project's. A project with no checkout here: no plan, no dispatcher. SELF: the calling
  * dispatcher's own project, whose dispatcher is the caller (its brakes its own to check) and
  * whose plan PUBLISHED says.
  */
@@ -397,6 +356,7 @@ export function hereOf({
   now,
   gate,
   self,
+  dispatcherOf,
 }: {
   store: ReadStore;
   records: Here["records"];
@@ -406,11 +366,13 @@ export function hereOf({
   now: number;
   gate?: { busy?: boolean } | null;
   self?: { project: string; published: (topic: string) => boolean };
+  dispatcherOf: (main: string) => DispatcherFacts;
 }): (e: Entry) => Here {
   let homes: Record<string, { machine: string }> = {};
   try {
     homes = homesOf(store.read(HOMES_FILE, { fetch: false }));
   } catch {
+    // fallback: homes that don't read name none, so no project is this machine's own
     homes = {};
   }
   const mains: Record<string, string> = {};
@@ -441,7 +403,7 @@ export function hereOf({
       dispatcher: own
         ? { ok: true, why: null }
         : main
-          ? dispatcherHere(main)
+          ? dispatcherVerdict(dispatcherOf(main))
           : { ok: false, why: "no checkout of it here" },
     };
   };

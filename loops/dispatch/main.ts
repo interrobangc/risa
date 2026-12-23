@@ -285,11 +285,11 @@
 // not, laneStep renews this machine's live lanes' claims and lands or drops a gone lane's.
 // Away from the home (the homes file names another machine), this machine's running claims
 // are its lanes here: the rotations pass them (RotationGates `lanes`), and the pick over them
-// alone (fleet-queue.ts awayFacts) takes its reopen, or its ask after the last reopen, past
+// alone (scheduling's awayFacts) takes its reopen, or its ask after the last reopen, past
 // the home gate, as does the resume of a lane's session; anything else stays held (the
 // tick's `laneCare` says it took one). RISA_FLEET_PLACEMENT=off: none of it.
 //
-// The placement (fleet-queue.ts placeTick, fleet-placement-2): away from the home, not
+// The placement (scheduling's placeTick, fleet-placement-2): away from the home, not
 // paused, draining or limited, and on a tick that took no claimed lane's reopen, ask or
 // resume, the first offer in the store's queue this machine can run (runnableHere), when it
 // is this project's, is claimed (claimIn, on the start's account), the main checkout checked

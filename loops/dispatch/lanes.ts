@@ -17,6 +17,7 @@ import { updateState } from "./state.ts";
 import { run } from "./run.ts";
 import { readBacklogOf } from "./facts.ts";
 import { accountsNow } from "./drain.ts";
+import { dispatcherHere } from "./dispatcher-here.ts";
 import type { pathsOf } from "./state.ts";
 import type { FleetDigest } from "./run.ts";
 import type { gather } from "./facts.ts";
@@ -426,7 +427,7 @@ export function branchMerged(
 }
 
 /**
- * The tick's placement (fleet-queue.ts placeTick) on a machine away from the project's home:
+ * The tick's placement (scheduling's placeTick) on a machine away from the project's home:
  * the store's queue (last fetched copy) and this machine's facts on it (hereOf; this project's
  * plan by publishedPlan, its dispatcher this one), the claim through claimIn on ACCOUNT's
  * account, the trunk checks on the main checkout (clean, on the trunk branch), the trunk
@@ -473,6 +474,7 @@ export function placeStep(
     now,
     gate,
     self: { project, published: (topic) => publishedPlan(p.main, topic, env) !== null },
+    dispatcherOf: dispatcherHere,
   });
   const trunk = branchKinds(loadConfig({ env }).config).trunk;
   const git = (args: string[]) => run("git", ["-C", p.main, ...args], { timeout: 30_000 });

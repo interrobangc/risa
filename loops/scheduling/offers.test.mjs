@@ -1,24 +1,17 @@
-// The queue (fleet-queue.ts, fleet-placement-2): fleetQueue's order and what it leaves
-// out, runnableHere's refusals, firstRunnable and dispatcherHere as unit cases; and
+// The queue (offers.ts, fleet-placement-2): fleetQueue's order and what it leaves
+// out, runnableHere's refusals, firstRunnable and dispatcherVerdict as unit cases; and
 // `risa fleet queue` run as the fleet CLI against fixtures in a temp bare repo standing in
 // for the inbox store. Temp machine configs, HOMEs, checkouts and clone folders; never
 // ~/.risa. All projects, machines, accounts and topics are fictional.
-import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { CLAIMS_FILE, renderClaims } from "../scheduling/claim-rules.ts";
-import { machineFileFor, machineText } from "./fleet-machine.ts";
-import {
-  DIGEST_STALE_MS,
-  dispatcherHere,
-  firstRunnable,
-  fleetQueue,
-  publishedIn,
-  runnableHere,
-} from "./fleet-queue.ts";
+import { CLAIMS_FILE, renderClaims } from "./claim-rules.ts";
+import { machineFileFor, machineText } from "../fleet/fleet-machine.ts";
+import { dispatcherVerdict, firstRunnable, fleetQueue, hereOf, publishedIn, runnableHere } from "./offers.ts";
+import { DIGEST_STALE_MS } from "./caps.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { runGroup, tempDir, removeTemp } from "../test-support/test-temp.mjs";
@@ -167,7 +160,7 @@ describe("fleetQueue", () => {
 });
 
 const entry = { project: "bakery", topic: "oven-timer", at: AT, needs: ["gpu"], share: 1, running: 0 };
-/** @type {import("./fleet-queue.ts").Here} */
+/** @type {import("./offers.ts").Here} */
 const ready = {
   machine: "mac-a",
   records: /** @type {any} */ ({
@@ -188,9 +181,9 @@ describe("runnableHere", () => {
   });
 
   it("gives each refusal its reason", () => {
-    const why = (/** @type {Partial<import("./fleet-queue.ts").Here>} */ change) =>
+    const why = (/** @type {Partial<import("./offers.ts").Here>} */ change) =>
       runnableHere(entry, { ...ready, ...change });
-    const cases = /** @type {[Partial<import("./fleet-queue.ts").Here>, string][]} */ ([
+    const cases = /** @type {[Partial<import("./offers.ts").Here>, string][]} */ ([
       [{ home: "mac-a" }, "this machine is bakery's home: its own dispatcher starts it"],
       [{ records: {} }, "this machine has no record in the store"],
       [
@@ -255,45 +248,56 @@ describe("firstRunnable", () => {
   });
 });
 
+const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const root = realpathSync(tempDir("fleet-queue-"));
 afterAll(() => removeTemp(root));
 
-describe("dispatcherHere", () => {
-  const main = join(root, "dispatcher-repo");
-  const loops = join(main, ".loops");
-  mkdirSync(loops, { recursive: true });
-  const alive = (/** @type {number} */ pid) => pid === 4242;
-  const state = (/** @type {any} */ s) => writeFileSync(join(loops, ".dispatch.json"), JSON.stringify(s));
+describe("dispatcherVerdict", () => {
+  const live = { pid: 4242, alive: true, paused: false, drain: null };
 
-  it("refuses a repo with no dispatcher, or a gone one", () => {
-    expect(dispatcherHere(main, { alive })).toEqual({
-      ok: false,
-      why: "no dispatcher runs (no .dispatch.lock)",
-    });
-    writeFileSync(join(loops, ".dispatch.lock"), "999\n");
-    expect(dispatcherHere(main, { alive })).toEqual({
-      ok: false,
-      why: "no dispatcher runs (pid 999 is gone)",
-    });
+  it("passes a live dispatcher, and refuses none, a gone one, a paused, a draining and a limited one", () => {
+    const cases = /** @type {const} */ ([
+      [{}, null],
+      [{ drain: "normal" }, null],
+      [{ pid: null, alive: false }, "no dispatcher runs (no .dispatch.lock)"],
+      [{ pid: 999, alive: false }, "no dispatcher runs (pid 999 is gone)"],
+      [{ paused: true }, "it is paused"],
+      [{ drain: "draining" }, "it is draining"],
+      [{ drain: "limited" }, "it is limited"],
+    ]);
+    for (const [change, why] of cases)
+      expect(dispatcherVerdict({ ...live, ...change })).toEqual({ ok: why === null, why });
   });
+});
 
-  it("passes a live one, and refuses it paused, draining or limited", () => {
-    writeFileSync(join(loops, ".dispatch.lock"), "4242\n");
-    expect(dispatcherHere(main, { alive })).toEqual({ ok: true, why: null });
-    state({ paused: true });
-    expect(dispatcherHere(main, { alive }).why).toBe("it is paused");
-    state({ drain: { state: "draining" } });
-    expect(dispatcherHere(main, { alive }).why).toBe("it is draining");
-    state({ drain: { state: "limited" } });
-    expect(dispatcherHere(main, { alive }).why).toBe("it is limited");
-    state({ drain: { state: "normal" } });
-    expect(dispatcherHere(main, { alive }).ok).toBe(true);
+describe("hereOf", () => {
+  it("asks for the dispatcher of another project's checkout here, never the caller's own nor one with none", () => {
+    const asked = /** @type {string[]} */ ([]);
+    const main = join(root, "asked-bakery");
+    mkdirSync(main, { recursive: true });
+    writeFileSync(join(main, "risa.json"), JSON.stringify({ ...sample, name: "bakery" }));
+    const here = hereOf({
+      store: { names: () => [], read: () => null },
+      records: {},
+      machine: "mac-a",
+      config: /** @type {any} */ ({ repos: [{ path: main }] }),
+      env: { HOME: root },
+      now: T,
+      gate: null,
+      self: { project: "orchard", published: () => true },
+      dispatcherOf: (at) => (asked.push(at), { pid: 7, alive: true, paused: true, drain: null }),
+    });
+    const at = (/** @type {string} */ project) => here({ ...entry, project }).dispatcher;
+    expect(at("bakery")).toEqual({ ok: false, why: "it is paused" });
+    expect(at("orchard")).toEqual({ ok: true, why: null });
+    expect(at("cellar")).toEqual({ ok: false, why: "no checkout of it here" });
+    expect(asked).toEqual([main]);
   });
 });
 
 // ---- the CLI ------------------------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
+const FLEET = fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url));
 const IDENTITY = {
   // The store's commits need a git identity: a temp HOME hides the user's.
   GIT_AUTHOR_NAME: "Fleet Test",
@@ -301,10 +305,9 @@ const IDENTITY = {
   GIT_COMMITTER_NAME: "Fleet Test",
   GIT_COMMITTER_EMAIL: "fleet@example.invalid",
 };
-const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const remote = join(root, "store.git");
 const empty = join(root, "empty.git");
-for (const r of [remote, empty]) execFileSync("git", ["init", "-q", "--bare", "-b", "main", r]);
+for (const r of [remote, empty]) runGroup("git", ["init", "-q", "--bare", "-b", "main", r]);
 const writer = storeFor(remote, {
   env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(root, "writer") },
 });
@@ -362,7 +365,7 @@ writeFileSync(
 );
 writeFileSync(join(checkout, "work", "plans", "oven-timer-plan.md"), "# Oven timer\n");
 const git = (/** @type {string[]} */ args) =>
-  execFileSync("git", ["-C", checkout, ...args], { env: { ...process.env, ...IDENTITY }, stdio: "ignore" });
+  runGroup("git", ["-C", checkout, ...args], { env: { ...process.env, ...IDENTITY }, stdio: "ignore" });
 git(["init", "-q", "-b", "main"]);
 git(["add", "-A"]);
 git(["commit", "-q", "-m", "plan"]);
@@ -382,7 +385,7 @@ writeFileSync(
 );
 
 const fleet = (/** @type {string} */ main, /** @type {string[]} */ args) => {
-  const r = spawnSync("node", [FLEET, "--main", main, ...args], {
+  const r = runGroup("node", [FLEET, "--main", main, ...args], {
     encoding: "utf8",
     env: toolChildEnv({
       PATH: process.env.PATH ?? "",
