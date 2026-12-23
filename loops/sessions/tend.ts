@@ -87,14 +87,22 @@
 // question is answered or gone, or that the state marks answered or handed, gives nothing.
 import { renameSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { awaitsAnswer, fromHere, listAsks, asksProjectOf, onHub } from "../attention/door.ts";
+import {
+  awaitsAnswer,
+  fromHere,
+  listAsks,
+  REPORT_MIN,
+  leftToTender,
+  reportMinOf,
+  staleUndone,
+  undoneMinOf,
+} from "../attention/door.ts";
 import { factsPaths } from "./facts-paths.ts";
-import { tenderLive } from "../asks/asks.ts";
 import type { Ask } from "../attention/door.ts";
 import { asksWaiter } from "../asks/asks-listen.ts";
 import { otherRelease, otherReleaseLine } from "../fleet/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
-import { coordinatorLive, COORDINATOR } from "./coordinator-live.ts";
+import { coordinatorLive, COORDINATOR, tenderLive } from "./coordinator-live.ts";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import {
   STALE_S,
@@ -108,18 +116,17 @@ import {
 } from "../dispatch/dispatch-tick.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { listMessagesHere, mayHold, ownMailbox } from "../messaging/door.ts";
-import { REPORT_MIN, leftToTender, reportMinOf, staleUndone, undoneMinOf } from "../asks/report-hold.ts";
 import { liveState, readRecords, passProbe } from "./sessions.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { lockPid } from "../commands/status-extra.ts";
 import { inboxPending } from "./tend-inbox.ts";
-import { asksBackoff, watchLoop } from "./tend-backoff.ts";
+import { asksBackoff, channelProject, watchLoop } from "./tend-backoff.ts";
 import { TENDER, stampShown, tenderDone, tenderMail } from "./tend-mail.ts";
 import { type LiveRecord, WAIT_MIN, waitingItems, waitingSessions } from "./tend-waiting.ts";
 import type { Waiting } from "./tend-waiting.ts";
 import { isLateCard } from "../planning/door.ts";
 
-/** Whether a tender is live: asks.ts tenderLive, exported here for tend's readers. */
+/** Whether a tender is live, exported here for tend's readers. */
 export { tenderLive };
 
 /** Minutes after a nudge before a stall still open goes to the user (RISA_TENDER_NUDGE_MIN). */
@@ -545,7 +552,7 @@ async function plan(p: ReturnType<typeof tendPaths>, { fetch = true } = {}) {
     nudgeMin: minutes(process.env.RISA_TENDER_NUDGE_MIN, NUDGE_MIN),
     cmd: toolCmd.prd,
     backlogCmd: toolCmd.backlog,
-    reportMin: reportMinOf(),
+    reportMin: reportMinOf(process.env),
     waitMin: minutes(process.env.RISA_TEND_WAIT_MIN, WAIT_MIN),
   });
   // The mail items not yet shown to the tender's session: a watch wakes on them even at its first read.
@@ -637,14 +644,9 @@ async function main(argv: string[]) {
         backoff,
         // Backing off, a plain timer: the asks channel's hub is the one not answering.
         wait: async (ms, backingOff) => {
-          let hub = false;
-          try {
-            hub = !backingOff && onHub(p.asks);
-          } catch {
-            // fallback: an unreadable config: poll as on files
-          }
-          if (hub) {
-            waiter ??= asksWaiter({ project: asksProjectOf(p.asks, process.env), env: process.env });
+          const project = backingOff ? null : channelProject(p.asks, process.env);
+          if (project) {
+            waiter ??= asksWaiter({ project, env: process.env });
             return waiter.next(ms);
           }
           if (!backingOff) {

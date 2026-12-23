@@ -89,9 +89,8 @@ import {
   dismissAsk as dismissAskDefault,
   getAsk as getAskDefault,
 } from "../attention/door.ts";
-import { goBetweenLive } from "../asks/asks.ts";
 import { backlogIds, loadConfig, storeNameOf } from "../config/config.ts";
-import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
+import { coordinatorLiveIn, goBetweenLive } from "../sessions/coordinator-live.ts";
 import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.ts";
 import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";

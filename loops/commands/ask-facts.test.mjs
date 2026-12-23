@@ -2,10 +2,22 @@
 // and headless, a wait under a session's process, and no backlog.
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, afterEach, vi } from "vitest";
 import { factsPaths } from "../sessions/facts-paths.ts";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { gatherFacts, gatherSessions, tidyFacts, waitsUnder } from "./ask-facts.ts";
+import {
+  gatherFacts,
+  gatherSessions,
+  tidyFacts,
+  waitsUnder,
+  askerHeadless,
+  askerLabel,
+  goBetweenAttending,
+  pushLabel,
+  relayFacts,
+  whoIsLiveIn,
+  windowsOf,
+} from "./ask-facts.ts";
 
 /** @type {string} */ let main;
 /** @type {string} */ let asks;
@@ -101,5 +113,91 @@ describe("factsPaths", () => {
       sessionsDir: "/s/.sessions",
       heartbeatDir: "/s/.heartbeat",
     });
+  });
+});
+
+describe("who takes an ask before the user", () => {
+  const folder = () => join(main, ".loops", ".sessions");
+  const none = { goBetween: false, tender: false, coordinator: false };
+  /** A session live by this test's own pid, of the kind of its name. */
+  const live = (/** @type {string} */ name) =>
+    writeFileSync(
+      join(folder(), `${name}.json`),
+      JSON.stringify({
+        kind: name,
+        pid: process.pid,
+        started: new Date(Date.now() - process.uptime() * 1000).toISOString(),
+      }),
+    );
+  /** The go-between's own heartbeat, running COMMAND in the background. */
+  const beat = (/** @type {string} */ command, extra = {}) => {
+    const dir = join(main, ".loops", ".heartbeat", "backlog");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "main.json"),
+      JSON.stringify({ pid: process.pid, background: { b1: { command } }, promptAt: PROMPT, ...extra }),
+    );
+  };
+  const PROMPT = "2026-12-20T09:00:00.000Z";
+
+  it("is each one with a live record, and nobody in a folder that can't be read", () => {
+    expect(whoIsLiveIn(asks)).toEqual(none);
+    live("tender");
+    expect(whoIsLiveIn(asks)).toEqual({ ...none, tender: true });
+    live("coordinator");
+    live("backlog");
+    expect(whoIsLiveIn(asks)).toEqual({ goBetween: true, tender: true, coordinator: true });
+    expect(whoIsLiveIn(join(main, "elsewhere", ".loops", ".asks"))).toEqual(none);
+  });
+
+  it("a go-between attends while it watches the asks, or with no heartbeat of its own to say", () => {
+    expect(goBetweenAttending(asks)).toBe(false);
+    live("backlog");
+    expect(goBetweenAttending(asks)).toBe(true);
+    beat("sleep 60");
+    expect(goBetweenAttending(asks)).toBe(false);
+    beat("risa asks --watch");
+    expect(goBetweenAttending(asks)).toBe(true);
+    beat("risa wait any");
+    expect(goBetweenAttending(asks)).toBe(true);
+    // An earlier process's heartbeat says nothing of this one.
+    beat("sleep 60", { pid: 999_999 });
+    expect(goBetweenAttending(asks)).toBe(true);
+  });
+
+  it("the relay's facts name the three, and the user's last prompt to a live go-between", async () => {
+    beat("risa wait any");
+    expect(await relayFacts(asks)).toMatchObject({ live: none, promptAt: null });
+    live("backlog");
+    expect(await relayFacts(asks)).toMatchObject({ live: { ...none, goBetween: true }, promptAt: PROMPT });
+  });
+});
+
+describe("the asker", () => {
+  beforeEach(() => vi.stubEnv("RISA_SESSION_NAME", ""));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("is headless by its record; one with none, or no name, is not", () => {
+    expect(askerHeadless(asks, "dispatch-flour")).toBe(true);
+    expect(askerHeadless(asks, "prd-oven")).toBe(false);
+    expect(askerHeadless(asks, "prd-unknown")).toBe(false);
+    expect(askerHeadless(asks, null)).toBe(false);
+    vi.stubEnv("RISA_SESSION_NAME", "dispatch-flour");
+    expect(askerHeadless(asks, "prd-oven")).toBe(true);
+  });
+
+  it("has no label without a session, or as the dispatcher's own", () => {
+    expect(pushLabel("prd-oven")).toBe("");
+    vi.stubEnv("RISA_SESSION_NAME", "dispatch");
+    expect(pushLabel("prd-oven")).toBe("");
+    expect(askerLabel(asks, null)).toBe("");
+    expect(askerLabel(asks, "dispatch")).toBe("");
+  });
+
+  it("the windows are the environment's minutes, else the rule's", () => {
+    vi.stubEnv("RISA_TENDER_MIN", "2.5");
+    vi.stubEnv("RISA_COORDINATOR_MIN", "soon");
+    vi.stubEnv("RISA_ASK_RELAY_MIN", "");
+    expect(windowsOf()).toEqual({ relayMin: 10, tenderMin: 2.5, coordinatorMin: 15 });
   });
 });

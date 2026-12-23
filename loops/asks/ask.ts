@@ -32,7 +32,7 @@
 //   ask --wait <id> [--timeout <s>]   print the answer once there is one (exit 0); 75 at the timeout.
 //                                     It applies a due default (then says so on a second line).
 //                                     Exit 76: the go-between hasn't relayed it within
-//                                     RISA_ASK_RELAY_MIN (10) minutes (asks.ts relayOverdue) and
+//                                     RISA_ASK_RELAY_MIN (10) minutes (attention's relayOverdue) and
 //                                     the asker's record isn't headless: it marks the ask
 //                                     `push: "asker"` and `pushedAt` (under the lock), prints
 //                                     "Now send a PushNotification: …" and "Then run --wait <id>
@@ -87,7 +87,7 @@
 //                                     kind backlog) is live and, its heartbeat known, its
 //                                     `asks --watch` runs, else `none`: whether to file or ask
 //                                     in the tab
-//   asks --relay [--reports] [--json] the go-between's list (asks.ts relayPlan): the awaiting
+//   asks --relay [--reports] [--json] the go-between's list (attention's relayPlan): the awaiting
 //                                     questions not yet relayed, ranked, each in full with its
 //                                     urgency, reasons and push yes or no (yes: blocks now, a
 //                                     go-between took it, nobody pushed it, and the go-between's
@@ -104,7 +104,7 @@
 //   asks --to-coordinator <id>        the tender hands a question held for it to a live
 //                                     coordinator (asks.ts handToCoordinator: `for: "coordinator"`
 //                                     and `handedAt`), held for it RISA_COORDINATOR_MIN (15)
-//                                     minutes (asks.ts heldFor), and puts one message in the
+//                                     minutes (attention's heldFor), and puts one message in the
 //                                     project's own mailbox opening "The tender: ": the id, its
 //                                     session and question, `answer <id> "<option>" --settled`, `asks
 //                                     --to-user <id>` and when it reaches the user by itself.
@@ -140,7 +140,7 @@
 // RISA_SESSION_NAME, else of --session, is marked headless) has no tool to push with:
 // it is filed with `push: "dispatcher"` and prints "Headless session: the dispatcher
 // pushes this question; nothing to send." in place of that line (the dispatcher's tick
-// sends it through its helper, asks.ts toPush); a report or a decided one is as
+// sends it through its helper, attention's toPush); a report or a decided one is as
 // for any session. While a go-between is live (asks.ts goBetweenLive, over the
 // sessions folder of factsPaths) and, when its heartbeat is known, keeps its `asks --watch`
 // running in the background (goBetweenAttending: one without its watch counts as none,
@@ -148,11 +148,11 @@
 // and prints "The backlog session relays it to the user: send no PushNotification." in
 // place of the push line or the headless one; a headless or ended asker's question the
 // go-between doesn't relay in RISA_ASK_RELAY_MIN minutes, or whose go-between has gone,
-// the dispatcher's tick pushes (asks.ts fallbackPushes). While a tender is live (asks.ts
+// the dispatcher's tick pushes (attention's fallbackPushes). While a tender is live (asks.ts
 // tenderLive) a question filed with --session dispatch-stuck (the dispatcher's stall
 // session) gets `for: "tender"`, is filed `push: "go-between"` whether or not a go-between
 // is live, and prints "The tender takes it: send no PushNotification." in place of the push
-// line: it is held for the tender RISA_TENDER_MIN (30) minutes (asks.ts heldForTender),
+// line: it is held for the tender RISA_TENDER_MIN (30) minutes (attention's heldFor),
 // neither relayed nor pushed, unless the tender hands it over (asks --to-user) or dies first.
 // The tender may hand it on to a live coordinator (asks --to-coordinator): held for it
 // RISA_COORDINATOR_MIN (15) minutes from the hand-over, then the user's as above.
@@ -169,29 +169,7 @@
 // lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
 // the real clock.
 import { readFileSync } from "node:fs";
-import { isHeadless } from "../sessions/headless.ts";
-import {
-  ARCHIVE_DAYS,
-  COORDINATOR_MIN,
-  IDLE_MIN,
-  RELAY_LINE,
-  RELAY_MIN,
-  REPORT_DAYS,
-  TENDER_ASKER,
-  TENDER_LINE,
-  TENDER_MIN,
-  formatRelay,
-  goBetweenLive,
-  handToCoordinator,
-  handToUser,
-  markRelayed,
-  movedPastWhy,
-  pushText,
-  relayFrom,
-  relayPlan,
-  tenderLive,
-  tidyAsks,
-} from "./asks.ts";
+import { ARCHIVE_DAYS, REPORT_DAYS, movedPastWhy, tidyAsks } from "./asks.ts";
 import {
   AskError,
   DEFAULT_WAIT_MIN,
@@ -220,28 +198,46 @@ import {
   validateAsk,
   queueEntries,
   hubOut,
+  IDLE_MIN,
+  RELAY_LINE,
+  TENDER_ASKER,
+  TENDER_LINE,
+  formatRelay,
+  handToCoordinator,
+  handToUser,
+  markRelayed,
+  pushLine,
+  relayFrom,
+  relayPlan,
 } from "../attention/door.ts";
 import { factsPaths } from "../sessions/facts-paths.ts";
-import { tidyFacts, gatherFacts, gatherSessions } from "../commands/ask-facts.ts";
+import {
+  tidyFacts,
+  gatherFacts,
+  gatherSessions,
+  askerHeadless,
+  askerLabel,
+  goBetweenAttending,
+  minutesOf,
+  pushLabel,
+  relayFacts,
+  whoIsLiveIn,
+  windowsOf,
+} from "../commands/ask-facts.ts";
 import type { MoveResult } from "./asks-import.ts";
 import { prdRows, secondCard } from "./card-gate.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { waitAsk, watchAsks } from "./asks-listen.ts";
 import { callerSession } from "../sessions/caller-session.ts";
-import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.ts";
+import { COORDINATOR, coordinatorLiveIn, tenderLive } from "../sessions/coordinator-live.ts";
 import { notify, runBounded } from "../config/host.ts";
-import { machineFlavor } from "../sessions/captain.ts";
-import { sessionLabel } from "../sessions/session-names.ts";
 import { age } from "../shared/age.ts";
-import { defaultDir, readRecord } from "../sessions/sessions.ts";
-import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { SkepticError, getRecord, questionHash, recordVerdict, useRecord } from "./skeptics.ts";
 import type { Wanted } from "./skeptics.ts";
 import { waitCommand } from "../sessions/wait-words.ts";
 import { kindOfName } from "../roles/door.ts";
 import { isLateCard } from "../planning/door.ts";
-import type { LiveSession } from "../commands/ask-facts.ts";
 
 /** What `ask` prints under a queued ask's id (asks-queue.ts). */
 const QUEUED_LINE =
@@ -310,47 +306,6 @@ async function tell(ask: { id: string; kind: string; topic: string; text: string
   }
 }
 
-/**
- * The asking session's label for the push (`Captain Sisko · `): from its record
- * name (RISA_SESSION_NAME) and record, under the machine's flavor; "" under none,
- * without a session, or for the dispatcher's own asks.
- */
-function pushLabel(session: string | null) {
-  const name = process.env.RISA_SESSION_NAME;
-  if (!name || DISPATCHER_SESSIONS.includes(session ?? "") || DISPATCHER_SESSIONS.includes(name)) return "";
-  let record: { kind?: string; remote?: string; by?: string; role?: string } | null = null;
-  try {
-    record = readRecord(defaultDir(), name);
-  } catch {
-    // No records folder to read: the label from the name alone.
-  }
-  const kind = record?.kind || kindOfName(name);
-  if (!kind) return "";
-  const lab = sessionLabel(
-    { name, kind, remote: record?.remote ?? null, by: record?.by ?? null, role: record?.role ?? null },
-    machineFlavor(),
-  );
-  return lab ? `${lab} · ` : "";
-}
-
-/** Whether the asking session is headless: the record of NAME (RISA_SESSION_NAME, else SESSION) in DIR's sessions folder. */
-function askerHeadless(dir: string, session: string | null) {
-  const name = process.env.RISA_SESSION_NAME || session;
-  if (!name) return false;
-  try {
-    const record = readRecord(factsPaths(dir).sessionsDir, name);
-    return isHeadless(record);
-  } catch {
-    return false; // no records folder, or not a session name
-  }
-}
-
-/** A minutes knob from the environment (fractions allowed), else FALLBACK. */
-const minutesOf = (key: string, fallback: number) => {
-  const v = process.env[key];
-  const n = Number(v);
-  return v != null && v !== "" && Number.isFinite(n) && n >= 0 ? n : fallback;
-};
 /** The refusal for TOPIC's card still in this machine's queue (neither filed nor refused), else null. */
 function queuedCard(dir: string, topic: string) {
   const held = queueEntries(dir).find(
@@ -370,11 +325,6 @@ const daysOf = (key: string, fallback: number) => {
 };
 /** RISA_ASK_DEFAULT_MIN: the minutes a defaulting question waits. */
 const waitMinutes = () => minutesOf("RISA_ASK_DEFAULT_MIN", DEFAULT_WAIT_MIN);
-/** RISA_TENDER_MIN: the minutes a stall question is held for a live tender. */
-const tenderMinutes = () => minutesOf("RISA_TENDER_MIN", TENDER_MIN);
-/** RISA_COORDINATOR_MIN: the minutes a question the tender handed on is held for a live coordinator. */
-const coordinatorMinutes = () => minutesOf("RISA_COORDINATOR_MIN", COORDINATOR_MIN);
-
 async function ask(argv: string[]) {
   const { opts, rest } = parse(
     argv,
@@ -498,9 +448,9 @@ async function ask(argv: string[]) {
   }
   const headless = kind === "question" && !opts.decided && askerHeadless(dir, session);
   // A live go-between takes every question first, a headless asker's too (the dispatcher
-  // pushes it once the relay is overdue: asks.ts fallbackPushes); with none, a headless
+  // pushes it once the relay is overdue: attention's fallbackPushes); with none, a headless
   // asker's goes to the dispatcher.
-  // A live tender takes the dispatcher's stall questions first (asks.ts heldForTender),
+  // A live tender takes the dispatcher's stall questions first (attention's heldFor),
   // filed for the go-between, live or not, for when it hands one over or its window ends.
   const open = kind === "question" && !opts.decided;
   // Only the go-between's and the tender's records decide the push: a pass over every record
@@ -546,7 +496,7 @@ async function ask(argv: string[]) {
       console.log("Headless session: the dispatcher pushes this question; nothing to send.");
     else if (record.for === "tender") console.log(TENDER_LINE);
     else if (record.push === "go-between") console.log(RELAY_LINE);
-    else console.log(`Now send a PushNotification: ${pushText(record, pushLabel(session))}`);
+    else console.log(pushLine(record, pushLabel(session)));
     console.log(`Then wait in the background: ${waitCommand(`ask --wait ${record.id}`)}`);
   } else console.log("Filed. No PushNotification for a report: only questions are pushed.");
   await tell(record);
@@ -680,32 +630,8 @@ async function wait(dir: string, id: string, timeout: string | undefined) {
     print: console.log,
     headless: askerHeadless,
     label: pushLabel,
-    relayMin: minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN),
-    tenderMin: tenderMinutes(),
-    coordinatorMin: coordinatorMinutes(),
+    windows: windowsOf(),
   });
-}
-
-/**
- * Whether a go-between attends: live by its record (asks.ts goBetweenLive) and, when its
- * session's own heartbeat (its record's pid, no subagent's) is known, keeping a background
- * command that runs `asks --watch` (RISA-2218), or the one wait, which runs it (`wait any`). No heartbeat under its pid (a fresh
- * session, an earlier pid's, a fixture): live by its record alone.
- */
-function goBetweenAttending(dir: string, sessions: LiveSession[]): boolean {
-  if (!goBetweenLive({ sessions })) return false;
-  const gb = sessions.find((s) => s.name === "backlog" && s.kind === "backlog" && s.live);
-  const pid = Number(gb?.pid);
-  const beats = readHeartbeats(
-    factsPaths(dir).heartbeatDir,
-    (name: string, p: number) => name === "backlog" && Number(p) === pid,
-  ).filter((r: any) => !r.agent);
-  if (!beats.length) return true;
-  return beats.some((r: any) =>
-    Object.values(r.background ?? {}).some(
-      (b: any) => typeof b?.command === "string" && /\basks --watch\b|\bwait any\b/.test(b.command),
-    ),
-  );
 }
 
 async function asks(argv: string[]) {
@@ -786,7 +712,7 @@ async function asks(argv: string[]) {
   }
   if (opts["to-coordinator"] != null) return toCoordinator(dir, opts["to-coordinator"]);
   if (opts["go-between"]) {
-    console.log(goBetweenAttending(dir, gatherSessions(dir, ["backlog"])) ? "live" : "none");
+    console.log(goBetweenAttending(dir) ? "live" : "none");
     return;
   }
   if (opts.watch) return watch(dir);
@@ -797,7 +723,7 @@ async function asks(argv: string[]) {
       ...(await tidyFacts(factsPaths(dir).main)),
       reportDays: daysOf("RISA_ASK_REPORT_DAYS", REPORT_DAYS),
       archiveDays: daysOf("RISA_ASK_ARCHIVE_DAYS", ARCHIVE_DAYS),
-      relayMin: minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN),
+      relayMin: windowsOf().relayMin,
     });
     const ids = (l: any[]) => l.map((a) => a.id);
     if (opts.json)
@@ -811,15 +737,9 @@ async function asks(argv: string[]) {
   }
   if (opts.relay) {
     const now = nowOf();
-    const facts = await gatherFacts(dir);
-    const gb = facts.sessions?.find((s) => s.name === "backlog" && s.kind === "backlog" && s.live);
-    const promptAt = gb
-      ? lastPrompt(factsPaths(dir).heartbeatDir, [{ name: gb.name, pid: Number(gb.pid) }])
-      : null;
-    const plan = relayPlan(listAsks(dir, { owed: isLateCard }), { ...facts, promptAt }, now, {
+    const plan = relayPlan(listAsks(dir, { owed: isLateCard }), await relayFacts(dir), now, {
+      ...windowsOf(),
       idleMin: minutesOf("RISA_ASK_IDLE_MIN", IDLE_MIN),
-      tenderMin: tenderMinutes(),
-      coordinatorMin: coordinatorMinutes(),
       label: (a) => askerLabel(dir, a.session),
     });
     console.log(
@@ -890,10 +810,8 @@ async function review(dir: string, id: string | undefined) {
 async function watch(dir: string) {
   process.exitCode = await watchAsks(dir, {
     print: console.log,
-    sessions: gatherSessions,
-    relayMin: minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN),
-    tenderMin: tenderMinutes(),
-    coordinatorMin: coordinatorMinutes(),
+    live: whoIsLiveIn,
+    windows: windowsOf(),
   });
 }
 
@@ -921,7 +839,7 @@ async function toCoordinator(dir: string, id: string) {
     console.log(`${a.id} not handed: ${why}`);
     return;
   }
-  const until = new Date(relayFrom(a, tenderMinutes(), coordinatorMinutes())).toISOString();
+  const until = new Date(relayFrom(a, windowsOf())).toISOString();
   // Loaded here alone: filing an ask never needs them (a fixture copying a list of loops/ has none).
   const { machineName } = await import("../config/machine-name.ts");
   const { MAX_TEXT, deliverLocal, ownMailbox } = await import("../messaging/door.ts");
@@ -956,30 +874,6 @@ function handOverText(a: any, until: string, max: number) {
   const full = text(shorten(a.text, Math.max(40, room)));
   // Options too long to leave the question room: the tail is cut, the opening kept.
   return full.length <= max ? full : headOf(full, max - 1) + "…";
-}
-
-/** An asker's push label (as pushLabel, but for a session named by the ask): "" without one. */
-function askerLabel(dir: string, session: string | null) {
-  if (!session || DISPATCHER_SESSIONS.includes(session)) return "";
-  let record = null;
-  try {
-    record = readRecord(factsPaths(dir).sessionsDir, session);
-  } catch {
-    // not a session name, or no records folder
-  }
-  const kind = record?.kind || kindOfName(session);
-  if (!kind) return "";
-  const lab = sessionLabel(
-    {
-      name: session,
-      kind,
-      remote: record?.remote ?? null,
-      by: record?.by ?? null,
-      role: record?.role ?? null,
-    },
-    machineFlavor(),
-  );
-  return lab ? `${lab} · ` : "";
 }
 
 /**

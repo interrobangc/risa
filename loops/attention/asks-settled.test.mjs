@@ -14,8 +14,8 @@ import {
   getAsk,
   isListed,
   settleAsk,
-} from "../attention/door.ts";
-import { markRelayed } from "./asks.ts";
+} from "./door.ts";
+import { markRelayed } from "./reach-marks.ts";
 import { asksPart } from "../commands/status-extra.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";

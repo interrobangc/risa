@@ -3,7 +3,6 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  AskError,
   answerAsk,
   createAsk,
   dismissAsk,
@@ -12,22 +11,17 @@ import {
   listAsks,
   reviewGroup,
   settleAsk,
+  markRelayed,
 } from "../attention/door.ts";
 import {
   archiveAsks,
   expireReports,
-  formatRelay,
-  goBetweenLive,
   isArchivable,
   isExpired,
   isLandedReport,
   isLandingReport,
   landingCommitOf,
-  markAskerPush,
-  markRelayed,
   movedPastWhy,
-  relayOverdue,
-  relayPlan,
   tidyAsks,
 } from "./asks.ts";
 import { toolCmd } from "../config/config.ts";
@@ -48,70 +42,6 @@ const question = (extra = {}) =>
     ...extra,
   });
 const report = () => createAsk(dir, { kind: "report", topic: "demo", text: "Wave 1 landed." });
-
-describe("the go-between's relay (asks-relay)", () => {
-  const T = Date.parse("2026-11-29T10:00:00Z");
-  const min = 60_000;
-
-  it("goBetweenLive: only a live record named backlog of kind backlog", () => {
-    expect(goBetweenLive({ sessions: [{ name: "backlog", kind: "backlog", live: true }] })).toBe(true);
-    expect(goBetweenLive({ sessions: [{ name: "backlog", kind: "backlog", live: false }] })).toBe(false);
-    expect(goBetweenLive({ sessions: [{ name: "backlog-triage", kind: "backlog", live: true }] })).toBe(
-      false,
-    );
-    expect(goBetweenLive({})).toBe(false);
-  });
-
-  it("relayOverdue: a go-between's question, unrelayed and unpushed, relayMin past filing", () => {
-    const a = question({ push: "go-between", now: T });
-    expect(relayOverdue(a, T + 9 * min, 10)).toBe(false);
-    expect(relayOverdue(a, T + 10 * min, 10)).toBe(true);
-    expect(relayOverdue({ ...a, relayedAt: "x" }, T + 20 * min, 10)).toBe(false);
-    expect(relayOverdue({ ...a, pushedAt: "x" }, T + 20 * min, 10)).toBe(false);
-    expect(relayOverdue({ ...a, push: undefined }, T + 20 * min, 10)).toBe(false);
-    expect(relayOverdue({ ...a, answeredAt: "x" }, T + 20 * min, 10)).toBe(false);
-  });
-
-  it("relayPlan: unrelayed questions ranked, push for blocked-now go-between ones while the user is away; reports after", () => {
-    const now = question({ push: "go-between", now: T });
-    const soon = question({ push: "go-between", blocks: "soon", now: T });
-    const pushed = question({ push: "go-between", now: T });
-    markRelayed(dir, question({ push: "go-between", now: T }).id, { now: T });
-    const asker = question({ now: T });
-    report();
-    const all = listAsks(dir, { owed: isLateCard }).map((a) =>
-      a.id === pushed.id ? { ...a, pushedAt: "x" } : a,
-    );
-    const plan = relayPlan(all, {}, T + min, { label: () => "Captain Sisko · " });
-    expect(plan.questions.map((q) => [q.id, q.push])).toEqual([
-      [now.id, true],
-      [pushed.id, false],
-      [asker.id, false],
-      [soon.id, false],
-    ]);
-    expect(plan.questions[0].pushLine).toBe("Now send a PushNotification: Captain Sisko · demo: Land now?");
-    expect(plan.reports.map((r) => r.kind)).toEqual(["report"]);
-    const active = relayPlan(all, { promptAt: new Date(T).toISOString() }, T + min, { idleMin: 10 });
-    expect(active.questions.every((q) => !q.push)).toBe(true);
-    const idle = relayPlan(all, { promptAt: new Date(T).toISOString() }, T + 11 * min, { idleMin: 10 });
-    expect(idle.questions[0].push).toBe(true);
-  });
-
-  it("markRelayed sets relayedAt (and pushedAt), refuses a report; markAskerPush only while overdue", () => {
-    const a = question({ push: "go-between", now: T });
-    expect(markAskerPush(dir, a.id, { now: T + min, relayMin: 10 }).pushed).toBe(false);
-    const mine = markAskerPush(dir, a.id, { now: T + 10 * min, relayMin: 10 });
-    expect(mine.pushed).toBe(true);
-    expect(mine.ask).toMatchObject({ push: "asker", pushedAt: new Date(T + 10 * min).toISOString() });
-    expect(markAskerPush(dir, a.id, { now: T + 20 * min, relayMin: 10 }).pushed).toBe(false);
-    const b = question({ push: "go-between", now: T });
-    expect(markRelayed(dir, b.id, { pushed: true, now: T })).toMatchObject({
-      relayedAt: new Date(T).toISOString(),
-      pushedAt: new Date(T).toISOString(),
-    });
-    expect(() => markRelayed(dir, report().id)).toThrow(AskError);
-  });
-});
 
 describe("the tidy: expiry and the archive (asks-relay-2)", () => {
   const T = Date.parse("2026-11-29T10:00:00Z");
@@ -214,21 +144,6 @@ describe("the tidy: expiry and the archive (asks-relay-2)", () => {
     rmSync(join(dir, `.${old.id}.lock`));
     expect(tidyAsks(dir, { owed: isLateCard, now: T }).expired.map((a) => a.id)).toEqual([old.id]);
   });
-
-  it("relayPlan marks a report over a day old stale, and formatRelay says so", () => {
-    const old = rep(T - 2 * day);
-    const fresh = rep(T - hour);
-    const plan = relayPlan(listAsks(dir, { owed: isLateCard }), {}, T);
-    expect(plan.reports.map((r) => [r.id, r.stale === true])).toEqual([
-      [old.id, true],
-      [fresh.id, false],
-    ]);
-    const lines = formatRelay(plan, T, { reports: true }).split("\n");
-    expect(lines.find((l) => l.startsWith(`${old.id} `))).toBe(
-      `${old.id}  demo  2d ago, stale: re-check before passing on: Wave 1 landed.`,
-    );
-    expect(lines.find((l) => l.startsWith(`${fresh.id} `))).toBe(`${fresh.id}  demo  1h ago: Wave 1 landed.`);
-  });
 });
 
 describe("asks --relay counts the reports; the tidy retires landed waves' reports (RISA-1320)", () => {
@@ -237,28 +152,6 @@ describe("asks --relay counts the reports; the tidy retires landed waves' report
   const file = (extra) =>
     createAsk(dir, { kind: "report", topic: "demo", session: "prd-demo", text: "Wave 1 landed.", ...extra });
   const landedIn = (shas) => (sha) => shas.includes(sha);
-
-  it("--relay text gives the questions in full and one line counting the reports; --reports gives the digest", () => {
-    question({ now: T - hour });
-    file({ now: T - 30 * hour });
-    file({ now: T - hour });
-    const plan = relayPlan(listAsks(dir, { owed: isLateCard }), {}, T);
-    const text = formatRelay(plan, T);
-    expect(text).toContain("    Land now?\n    1. yes  (recommended)");
-    expect(text.split("\n").at(-1)).toBe(
-      `reports: 2 (1 stale): ${toolCmd.prd} asks --relay --reports to read them`,
-    );
-    expect(text).not.toContain("Wave 1 landed.");
-    const digest = formatRelay(plan, T, { reports: true });
-    expect(digest).toContain("REPORTS (2; a digest, never pushed)");
-    expect(digest).toContain("a3  demo  1h ago: Wave 1 landed.");
-    expect(digest).not.toContain("reports: 2");
-    // Reports alone still count; nothing at all is nothing to relay.
-    expect(formatRelay({ questions: [], reports: plan.reports }, T)).toBe(
-      `reports: 2 (1 stale): ${toolCmd.prd} asks --relay --reports to read them`,
-    );
-    expect(formatRelay({ questions: [], reports: [] }, T)).toBe("Nothing to relay.");
-  });
 
   it("knows a landing report and the commit it names, never a run or PR number", () => {
     const named = file({

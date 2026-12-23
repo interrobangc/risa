@@ -6,16 +6,17 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { RELAY_MIN, TENDER_LINE, TENDER_MIN, fallbackPushes, heldForTender, relayPlan } from "./asks.ts";
-import { createAsk, listAsks } from "../attention/door.ts";
+import { TENDER_LINE, relayPlan, createAsk, listAsks } from "../attention/door.ts";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
+import { whoIsLive } from "../sessions/coordinator-live.ts";
+
+/** SESSIONS as facts are handed in. */
+const withLive = (/** @type {any} */ facts) => ({ ...facts, live: whoIsLive(facts.sessions ?? []) });
 
 const ASK = new URL("./ask.ts", import.meta.url).pathname;
 const PUSH = /^Now send a PushNotification: /;
-const MIN = 60_000;
-const T0 = Date.parse("2026-11-29T10:00:00Z");
 
 let root, dir, sessionsDir;
 beforeEach(() => {
@@ -113,23 +114,20 @@ describe("asks --to-user", () => {
   it("drops for, and the next relayPlan lists it", () => {
     createAsk(dir, held());
     const facts = { sessions: [tender] };
-    expect(relayPlan(listAsks(dir, { owed: isLateCard }), facts, Date.now()).questions).toEqual([]);
+    expect(relayPlan(listAsks(dir, { owed: isLateCard }), withLive(facts), Date.now()).questions).toEqual([]);
     const r = prd(["asks", "--to-user", "a1"]);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^a1 handed to the user/);
     expect(stored("a1").for).toBeUndefined();
     expect(stored("a1").push).toBe("go-between");
     expect(
-      relayPlan(listAsks(dir, { owed: isLateCard }), facts, Date.now()).questions.map((a) => a.id),
+      relayPlan(listAsks(dir, { owed: isLateCard }), withLive(facts), Date.now()).questions.map((a) => a.id),
     ).toEqual(["a1"]);
     expect(prd(["asks", "--to-user", "a1"]).stdout).toMatch(/^a1 not handed: it isn't held/);
   });
 });
 
 const tender = { name: "tender", kind: "tender", live: true };
-const deadTender = { ...tender, live: false };
-const coordinator = { name: "coordinator", kind: "coordinator", live: true };
-const goBetween = { name: "backlog", kind: "backlog", live: true };
 /** A stall question filed for the tender at T0 (now is Date.now() unless given). */
 const held = (now = Date.now()) => ({
   kind: "question",
@@ -140,41 +138,4 @@ const held = (now = Date.now()) => ({
   push: "go-between",
   for: "tender",
   now,
-});
-
-describe("held for the tender", () => {
-  const ask = () => createAsk(dir, held(T0));
-  const ids = (plan) => plan.questions.map((a) => a.id);
-
-  it("relayPlan leaves it out at 25 minutes and lists it at 31", () => {
-    const a = ask();
-    const facts = { sessions: [tender, goBetween] };
-    expect(heldForTender(a, facts, T0 + 25 * MIN)).toBe(true);
-    expect(ids(relayPlan([a], facts, T0 + 25 * MIN))).toEqual([]);
-    expect(ids(relayPlan([a], facts, T0 + 31 * MIN))).toEqual(["a1"]);
-  });
-
-  it("fallbackPushes with no go-between leaves it out at 25 minutes and hands it over at 31", () => {
-    const a = ask();
-    const facts = { sessions: [tender] };
-    expect(fallbackPushes([a], facts, T0 + 25 * MIN)).toEqual([]);
-    expect(fallbackPushes([a], facts, T0 + 31 * MIN).map((x) => x.id)).toEqual(["a1"]);
-    // A dead tender holds nothing, nor does a live coordinator: handed over at once.
-    expect(fallbackPushes([a], { sessions: [deadTender, coordinator] }, T0 + MIN).map((x) => x.id)).toEqual([
-      "a1",
-    ]);
-  });
-
-  it("with a go-between live, fallbackPushes leaves it out until RISA_ASK_RELAY_MIN after the window's end", () => {
-    const a = ask();
-    const facts = { sessions: [tender, goBetween] };
-    const end = T0 + TENDER_MIN * MIN;
-    expect(fallbackPushes([a], facts, end + MIN)).toEqual([]);
-    expect(fallbackPushes([a], facts, end + (RELAY_MIN - 1) * MIN)).toEqual([]);
-    expect(fallbackPushes([a], facts, end + RELAY_MIN * MIN).map((x) => x.id)).toEqual(["a1"]);
-    // The relay min and the tender's window are knobs.
-    expect(fallbackPushes([a], facts, T0 + 7 * MIN, { relayMin: 2, tenderMin: 5 }).map((x) => x.id)).toEqual([
-      "a1",
-    ]);
-  });
 });

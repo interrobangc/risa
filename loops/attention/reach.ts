@@ -1,0 +1,157 @@
+// How an ask reaches the user: from who is there now, handed in (RelayFacts), which asks are pushed,
+// which are relayed and by whom, which are held first, and what is overdue. Pure: the marks each leaves
+// on the ask are reach-marks.ts's, the words reach-text.ts's.
+//
+// An ask's `push` says who tells the user of it:
+// - null: its asker pushed it as it filed it.
+// - "go-between": a live go-between relays it, and decides whether to push (relayPlan). Nobody relayed
+//   or pushed it in time (relayOverdue): a live attended asker pushes it itself (markAskerPush); any
+//   other's is handed back to the dispatcher (fallbackPushes, handToDispatcher).
+// - "dispatcher": its asker can't push, so the dispatcher's tick does (toPush, markPushed).
+//
+// An ask's `for` names who gets it before the user: "tender" (filed so for a stall question while a tender
+// is live) for tenderMin minutes from its filing, "coordinator" (the tender gave up on it) for
+// coordinatorMin minutes from when it was handed on. A held one (heldFor) is in no relay and no fallback,
+// and its relay's clock starts as its window ends (relayFrom). Dropping `for` sends it on at once.
+import { thisMachine } from "../store/live-backend.ts";
+import { rankAsks } from "./ask-list.ts";
+import type { AskFacts } from "./ask-list.ts";
+import { DISPATCHER_SESSIONS, awaitsAnswer, fromHere, needsUser, openNotice, toldAt } from "./ask-record.ts";
+import type { Ask } from "./ask-record.ts";
+import { pushLine } from "./reach-text.ts";
+
+/** How long a go-between has to relay a question before its asker pushes it, in minutes. */
+export const RELAY_MIN = 10;
+/** How recently the user typed to the go-between to count as there, in minutes. */
+export const IDLE_MIN = 10;
+/** How long a stall question is held for a live tender, in minutes. */
+export const TENDER_MIN = 30;
+/** How long a question the tender handed on is held for a live coordinator, in minutes. */
+export const COORDINATOR_MIN = 15;
+/** The session whose questions a live tender takes first: the dispatcher's stall session. */
+export const TENDER_ASKER = "dispatch-stuck";
+/** How old a report is when it is to be checked again before it is passed on, in ms. */
+export const STALE_MS = 86_400_000;
+
+/** Who is there to take an ask before the user. */
+export type Live = { goBetween: boolean; tender: boolean; coordinator: boolean };
+
+/** Who is there, as handed in: the ranking's facts, who takes an ask, and when the user last typed to the go-between. */
+export type RelayFacts = AskFacts & { live: Live; promptAt?: string | null };
+
+/** How long each holder has a question, and the go-between's time to relay it, in minutes. */
+export type Windows = { relayMin?: number; tenderMin?: number; coordinatorMin?: number };
+
+/** The go-between's list (relayPlan): each question with what to do of it, each report maybe `stale`. */
+export type RelayPlan = { questions: Ask[]; reports: Ask[] };
+
+const MIN = 60_000;
+
+/** The user is still to be told of it: a question awaiting an answer, or an open notice. */
+export const awaitsUser = (ask: Ask): boolean => awaitsAnswer(ask) || openNotice(ask);
+
+/** When a coordinator's question was handed on; with no readable time, when it was asked. */
+const handedOn = (ask: Ask): number => {
+  const at = Date.parse(ask.handedAt ?? "");
+  return Number.isNaN(at) ? Date.parse(ask.askedAt) : at;
+};
+
+/** When a question reaches the go-between: as it was filed, or as its holder's window ends. */
+export function relayFrom(
+  ask: Ask,
+  { tenderMin = TENDER_MIN, coordinatorMin = COORDINATOR_MIN }: Windows = {},
+): number {
+  if (ask.for === "tender") return Date.parse(ask.askedAt) + tenderMin * MIN;
+  if (ask.for === "coordinator") return handedOn(ask) + coordinatorMin * MIN;
+  return Date.parse(ask.askedAt);
+}
+
+/** Whether a question is held for the one it is `for`: they are live, and its window hasn't ended. */
+export const heldFor = (
+  ask: Ask,
+  { live }: Pick<RelayFacts, "live">,
+  now: number = Date.now(),
+  windows: Windows = {},
+): boolean =>
+  ((ask.for === "tender" && live.tender) || (ask.for === "coordinator" && live.coordinator)) &&
+  now < relayFrom(ask, windows);
+
+/** Left with the go-between: nobody relayed or pushed it. */
+const withGoBetween = (ask: Ask): boolean =>
+  awaitsUser(ask) && ask.push === "go-between" && !ask.relayedAt && !ask.pushedAt;
+
+/** Whether the go-between has had an ask for relayMin minutes, from when it reached it, and nobody told the user. */
+export const relayOverdue = (ask: Ask, now: number = Date.now(), windows: Windows = {}): boolean =>
+  withGoBetween(ask) && now - relayFrom(ask, windows) >= (windows.relayMin ?? RELAY_MIN) * MIN;
+
+/** Whether a report is over a day old. */
+export const isStale = (ask: Ask, now: number): boolean => now - Date.parse(ask.askedAt) > STALE_MS;
+
+/** The dispatcher's to push now: this machine's (the filing machine pushes its own), oldest first. */
+export const toPush = (asks: Ask[], { machine = thisMachine() }: { machine?: string } = {}): Ask[] =>
+  asks
+    .filter((a) => a.push === "dispatcher" && !a.pushedAt && awaitsUser(a) && fromHere(a, machine))
+    .sort(
+      (x, y) =>
+        Date.parse(x.askedAt) - Date.parse(y.askedAt) || Number(x.id.slice(1)) - Number(y.id.slice(1)),
+    );
+
+/**
+ * The go-between's list: the questions not relayed and not held, ranked (another machine's as a live,
+ * attended asker's), then the standing reports, oldest first. Each question has `needsUser` (its
+ * needs-you mark), `push` (whether to push it as well: its urgency is now, or it is a notice, nobody
+ * pushed it, and the user hasn't typed for idleMin minutes), `pushLine` when so (LABEL its asker's), and
+ * its default's time as if told now, which is what relaying it stores.
+ */
+export function relayPlan(
+  asks: Ask[],
+  facts: RelayFacts,
+  now: number = Date.now(),
+  {
+    idleMin = IDLE_MIN,
+    label = () => "",
+    machine = thisMachine(),
+    ...windows
+  }: Windows & { idleMin?: number; label?: (ask: Ask) => string; machine?: string } = {},
+): RelayPlan {
+  const typed = Date.parse(facts.promptAt ?? "");
+  const userThere = !Number.isNaN(typed) && now - typed < idleMin * MIN;
+  const ranked = rankAsks(asks, facts, { machine });
+  const questions = ranked
+    .filter((a) => awaitsUser(a) && !a.relayedAt && !heldFor(a, facts, now, windows))
+    .map((filed) => {
+      const a = toldAt(filed, now);
+      const push = withGoBetween(a) && (a.urgency === "now" || openNotice(a)) && !userThere;
+      return { ...a, needsUser: needsUser(a), push, pushLine: push ? pushLine(a, label(a)) : null };
+    });
+  const reports = ranked
+    .filter((a) => a.kind === "report" && !a.doneAt && !openNotice(a))
+    .map((a) => (isStale(a, now) ? { ...a, stale: true } : a));
+  return { questions, reports };
+}
+
+/**
+ * The asks the dispatcher pushes in the go-between's place: left with the go-between, which is gone or
+ * overdue, by an asker that can't push it (the dispatcher's own, a headless or an ended session's, one
+ * with no record). Another machine's is left to that machine's dispatcher, a held one to its holder.
+ */
+export function fallbackPushes(
+  asks: Ask[],
+  facts: Pick<RelayFacts, "live" | "sessions">,
+  now: number = Date.now(),
+  { machine = thisMachine(), ...windows }: Windows & { machine?: string } = {},
+): Ask[] {
+  const sessions = new Map((facts.sessions ?? []).map((s) => [s.name, s]));
+  const canPush = (name: string | null) => {
+    const s = name && !DISPATCHER_SESSIONS.includes(name) ? sessions.get(name) : undefined;
+    return !!s?.live && s.headless !== true;
+  };
+  return asks.filter(
+    (a) =>
+      withGoBetween(a) &&
+      fromHere(a, machine) &&
+      !heldFor(a, facts, now, windows) &&
+      (!facts.live.goBetween || relayOverdue(a, now, windows)) &&
+      !canPush(a.session),
+  );
+}

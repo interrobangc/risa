@@ -2,6 +2,20 @@
 // outage printed `tend: can't list the asks` about 60 times; now the first failure says so
 // once, each try after waits twice as long as the last (from the poll, up to BACKOFF_MAX_MS),
 // and the first success says `tend: hub back after N tries` and starts the poll again.
+import { asksProjectOf, onHub } from "../attention/door.ts";
+
+/**
+ * The project whose asks channel wakes the watch: that of the asks folder DIR on the hub, null on files, and
+ * null on a config that doesn't load (read each time round: it may break while the watch runs).
+ */
+export function channelProject(dir: string, env: Record<string, string | undefined>): string | null {
+  try {
+    return onHub(dir) ? asksProjectOf(dir, env) : null;
+  } catch {
+    // fallback: an unreadable config: poll as on files
+    return null;
+  }
+}
 
 /** The longest wait between tries while the asks can't be listed. */
 export const BACKOFF_MAX_MS = 5 * 60_000;

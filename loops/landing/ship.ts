@@ -501,7 +501,7 @@ async function starterCheck(
 
 /**
  * A coordinator's report's `push`, as `risa ask` sets it for a headless asker: "go-between"
- * while one is live (asks.ts goBetweenLive over the asks folder's sessions, each read by
+ * while one is live (coordinator-live.ts goBetweenLive over the asks folder's sessions, each read by
  * sessions.ts recordLive), else "dispatcher". LIVE (recordLive's probe and daemon) is for tests.
  */
 export async function headlessPush(
@@ -511,7 +511,7 @@ export async function headlessPush(
     "probe" | "daemon"
   > = {},
 ): Promise<"go-between" | "dispatcher"> {
-  const { goBetweenLive } = await import("../asks/asks.ts");
+  const { goBetweenLive } = await import("../sessions/coordinator-live.ts");
   const { factsPaths } = await import("../sessions/facts-paths.ts");
   const { readRecords, recordLive } = await import("../sessions/sessions.ts");
   const now = Date.now();

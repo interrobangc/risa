@@ -20,10 +20,15 @@ import {
   shorten,
   withAskLock,
 } from "./door.ts";
-import { markAskerPush, markPushed, markRelayed, relayPlan } from "../asks/asks.ts";
+import { markAskerPush, markPushed, markRelayed } from "./reach-marks.ts";
+import { relayPlan } from "./reach.ts";
 import { age } from "../shared/age.ts";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
+import { whoIsLive } from "../sessions/coordinator-live.ts";
+
+/** SESSIONS as facts are handed in. */
+const withLive = (/** @type {any} */ facts) => ({ ...facts, live: whoIsLive(facts.sessions ?? []) });
 
 const ASKS = new URL("../attention/door.ts", import.meta.url).href;
 let dir;
@@ -325,7 +330,7 @@ describe("defaults", () => {
 
     it("the go-between's push line names the time the push will set", () => {
       routed({ blocks: "now" });
-      const [q] = relayPlan(listAsks(dir, { owed: isLateCard }), {}, T + 5 * MIN).questions;
+      const [q] = relayPlan(listAsks(dir, { owed: isLateCard }), withLive({}), T + 5 * MIN).questions;
       expect(q.pushLine).toContain(`at ${clock(new Date(T + 35 * MIN).toISOString())} unless answered`);
     });
 
@@ -335,7 +340,7 @@ describe("defaults", () => {
       const told = routed();
       markPushed(dir, told.id, T + 2 * MIN);
       const waits = question({ now: T, push: "go-between" });
-      const plan = relayPlan(listAsks(dir, { owed: isLateCard }), {}, at);
+      const plan = relayPlan(listAsks(dir, { owed: isLateCard }), withLive({}), at);
       const planned = Object.fromEntries(plan.questions.map((q) => [q.id, q.defaultAt]));
       expect(planned).toEqual({
         [first.id]: new Date(T + 35 * MIN).toISOString(),

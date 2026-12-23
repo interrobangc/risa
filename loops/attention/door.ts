@@ -76,6 +76,43 @@ export {
   withAskLock,
   withSent,
 } from "./asks-store.ts";
+export {
+  COORDINATOR_MIN,
+  IDLE_MIN,
+  RELAY_MIN,
+  STALE_MS,
+  TENDER_ASKER,
+  TENDER_MIN,
+  fallbackPushes,
+  heldFor,
+  relayFrom,
+  relayOverdue,
+  relayPlan,
+  toPush,
+} from "./reach.ts";
+export type { Live, RelayFacts, RelayPlan, Windows } from "./reach.ts";
+export {
+  handToCoordinator,
+  handToDispatcher,
+  handToUser,
+  markAskerPush,
+  markPushed,
+  markRelayed,
+  queuePush,
+} from "./reach-marks.ts";
+export { RELAY_LINE, TENDER_LINE, formatRelay, pushLine, pushText } from "./reach-text.ts";
+export {
+  REPORT_MIN,
+  heldLine,
+  heldReports,
+  heldRows,
+  isReport,
+  leftToTender,
+  reportMinOf,
+  reportWindowEnd,
+  staleUndone,
+  undoneMinOf,
+} from "./report-hold.ts";
 export { asksOps } from "./hub-asks.ts";
 export { gateText, statusText } from "./notice-gate.ts";
 export { MAX_TEXT, createNotice, listNotices, noticesDirOf, oneLine, withdrawNotice } from "./notices.ts";

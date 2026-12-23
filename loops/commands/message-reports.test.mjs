@@ -1,5 +1,4 @@
-// A report is left to a live tender (agent-roles-tender slice 3): isReport and leftToTender
-// (report-hold.ts), and `messages` / `messages --wait` / `messages --done` (message.ts) over a
+// A report is left to a live tender (agent-roles-tender slice 3): `messages` / `messages --wait` / `messages --done` (message.ts) over a
 // temp main checkout, mailbox and sessions folder. The live coordinator and tender are
 // sleeping children under records that started with them (as coordinator-mailbox.test.mjs).
 // The mailbox is on the file's one hub (hub-mailbox-fixture.ts, direct-messaging-4).
@@ -7,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { isReport, leftToTender, REPORT_MIN } from "../asks/report-hold.ts";
+import { REPORT_MIN } from "../attention/report-hold.ts";
 import { reportMessage } from "../asks/report.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { fileHere, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
@@ -30,53 +29,6 @@ const REPORT = reportMessage({
   workaround: "reset it",
   session: "slice-lamp-2",
   project: "harbor",
-});
-
-describe("isReport", () => {
-  it("is true for reportMessage's output of either kind", () => {
-    for (const kind of ["fault", "inefficiency"]) {
-      const text = reportMessage({
-        kind,
-        what: "w",
-        evidence: "",
-        workaround: "",
-        session: "s",
-        project: "p",
-      });
-      expect(isReport(text)).toBe(true);
-    }
-  });
-
-  it("is false for a plain message and one merely containing the word", () => {
-    expect(isReport("the release tag moved to v2")).toBe(false);
-    expect(isReport("Report on the tide: Report (fault) from nowhere")).toBe(false);
-    expect(isReport("a Report (fault) from someone, quoted")).toBe(false);
-    expect(isReport(undefined)).toBe(false);
-  });
-});
-
-describe("leftToTender", () => {
-  const now = Date.parse("2026-12-01T12:00:00Z");
-  const at = (min) => ({ text: REPORT, sentAt: new Date(now - min * 60_000).toISOString(), doneAt: null });
-  const both = { tender: true, coordinator: true };
-
-  it("holds a report at 29 minutes with both live, not at 31", () => {
-    expect(REPORT_MIN).toBe(30);
-    expect(leftToTender(at(29), both, now)).toBe(true);
-    expect(leftToTender(at(31), both, now)).toBe(false);
-  });
-
-  it("holds nothing with no tender, no coordinator, a done report or a plain message", () => {
-    expect(leftToTender(at(1), { tender: false, coordinator: true }, now)).toBe(false);
-    expect(leftToTender(at(1), { tender: true, coordinator: false }, now)).toBe(false);
-    expect(leftToTender({ ...at(1), doneAt: new Date(now).toISOString() }, both, now)).toBe(false);
-    expect(leftToTender({ ...at(1), text: "hello" }, both, now)).toBe(false);
-  });
-
-  it("takes the window as a parameter", () => {
-    expect(leftToTender(at(5), both, now, 10)).toBe(true);
-    expect(leftToTender(at(5), both, now, 0)).toBe(false);
-  });
 });
 
 /** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;

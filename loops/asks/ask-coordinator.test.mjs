@@ -9,17 +9,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  COORDINATOR_MIN,
-  RELAY_MIN,
-  TENDER_MIN,
-  fallbackPushes,
-  handToCoordinator,
-  heldFor,
-  markAskerPush,
-  relayOverdue,
-} from "./asks.ts";
-import { answerAsk, createAsk, getAsk } from "../attention/door.ts";
+import { handToCoordinator, answerAsk, createAsk } from "../attention/door.ts";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { hubMailbox, listHere, mailboxHub, pickupHere } from "../test-support/hub-mailbox-fixture.ts";
@@ -105,9 +95,6 @@ const live = (name, kind) =>
   );
 const stored = (id) => JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8"));
 
-const tender = { name: "tender", kind: "tender", live: true };
-const coordinator = { name: "coordinator", kind: "coordinator", live: true };
-const goBetween = { name: "backlog", kind: "backlog", live: true };
 /** A stall question filed for the tender at NOW (Date.now() unless given). */
 const stall = (now = Date.now(), fields = {}) => ({
   kind: "question",
@@ -119,66 +106,6 @@ const stall = (now = Date.now(), fields = {}) => ({
   for: "tender",
   now,
   ...fields,
-});
-/** A question handed to the coordinator at HANDED (filed at T0). */
-const handed = (handedAt = T0 + 40 * MIN) => ({
-  ...createAsk(dir, stall(T0)),
-  for: "coordinator",
-  handedAt: new Date(handedAt).toISOString(),
-});
-const ids = (list) => list.map((a) => a.id);
-
-describe("heldFor", () => {
-  const H = T0 + 40 * MIN;
-
-  it("holds a coordinator's question 14 minutes after handedAt with a coordinator live, not at 16 or with none", () => {
-    const a = handed(H);
-    expect(heldFor(a, { sessions: [coordinator] }, H + 14 * MIN)).toBe(true);
-    expect(heldFor(a, { sessions: [coordinator] }, H + 16 * MIN)).toBe(false);
-    expect(heldFor(a, { sessions: [] }, H + MIN)).toBe(false);
-    expect(heldFor(a, { sessions: [{ ...coordinator, live: false }] }, H + MIN)).toBe(false);
-    // The tender alone holds nothing of the coordinator's.
-    expect(heldFor(a, { sessions: [tender] }, H + MIN)).toBe(false);
-    expect(heldFor(a, { sessions: [coordinator] }, H + 3 * MIN, { coordinatorMin: 2 })).toBe(false);
-  });
-
-  it("holds one with no handedAt from askedAt, never an invalid date", () => {
-    const a = createAsk(dir, stall(T0, { for: "coordinator" }));
-    expect(a.handedAt).toBeUndefined();
-    expect(heldFor(a, { sessions: [coordinator] }, T0 + 14 * MIN)).toBe(true);
-    expect(heldFor(a, { sessions: [coordinator] }, T0 + 16 * MIN)).toBe(false);
-    expect(relayOverdue(a, T0 + (COORDINATOR_MIN + RELAY_MIN - 1) * MIN)).toBe(false);
-    expect(relayOverdue(a, T0 + (COORDINATOR_MIN + RELAY_MIN) * MIN)).toBe(true);
-  });
-});
-
-describe("the fallback and the relay clock", () => {
-  const H = T0 + 40 * MIN;
-
-  it("fallbackPushes skips a held one and takes it once the window passed", () => {
-    const a = handed(H);
-    // No go-between: handed to the dispatcher as soon as the hold ends.
-    expect(fallbackPushes([a], { sessions: [coordinator] }, H + 14 * MIN)).toEqual([]);
-    expect(ids(fallbackPushes([a], { sessions: [coordinator] }, H + 16 * MIN))).toEqual(["a1"]);
-    // A go-between live: once its relay is overdue, counted from the window's end.
-    const facts = { sessions: [coordinator, goBetween] };
-    const end = H + COORDINATOR_MIN * MIN;
-    expect(fallbackPushes([a], facts, end + (RELAY_MIN - 1) * MIN)).toEqual([]);
-    expect(ids(fallbackPushes([a], facts, end + RELAY_MIN * MIN))).toEqual(["a1"]);
-  });
-
-  it("relayOverdue and markAskerPush count from the window's end", () => {
-    createAsk(dir, stall(T0));
-    expect(handToCoordinator(dir, "a1", { now: H }).handed).toBe(true);
-    const a = getAsk(dir, "a1");
-    const end = H + COORDINATOR_MIN * MIN;
-    // Filed long ago: a tender's window would have ended, the coordinator's hasn't.
-    expect(relayOverdue(a, end + (RELAY_MIN - 1) * MIN)).toBe(false);
-    expect(relayOverdue(a, end + RELAY_MIN * MIN)).toBe(true);
-    expect(relayOverdue(a, H + 3 * MIN, 1, TENDER_MIN, 2)).toBe(true);
-    expect(markAskerPush(dir, "a1", { now: end + (RELAY_MIN - 1) * MIN }).pushed).toBe(false);
-    expect(markAskerPush(dir, "a1", { now: end + RELAY_MIN * MIN }).pushed).toBe(true);
-  });
 });
 
 describe("handToCoordinator", () => {

@@ -192,7 +192,7 @@
 // have printed, and is marked `pushedAt` once the helper started; a helper that didn't
 // start is retried next tick (pushStep). A helper that has ended is removed from Claude Code's
 // list by a later tick (push-helpers.ts). Beside the due defaults, the go-between's
-// fallback (asks-relay; asks.ts fallbackPushes): a `push: "go-between"` question nobody
+// fallback (asks-relay; attention's fallbackPushes): a `push: "go-between"` question nobody
 // relayed or pushed, whose relay is RISA_ASK_RELAY_MIN (10) minutes overdue or whose
 // go-between (the main backlog session) has gone, and whose asker is headless, ended or
 // the dispatcher, is handed back (handToDispatcher: `push: "dispatcher"`) for pushStep to

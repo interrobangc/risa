@@ -5,21 +5,27 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createAsk, getAsk, listAsks } from "../attention/door.ts";
 import {
+  createAsk,
+  getAsk,
+  listAsks,
   fallbackPushes,
   handToDispatcher,
   markPushed,
   markRelayed,
   relayPlan,
   toPush,
-} from "../asks/asks.ts";
+} from "../attention/door.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { machineProblems, noticeLinesOf } from "../config/machine.ts";
 import { accountReadings, noticeDue, noticeKey, noticeText, tellUsage } from "./usage-notice.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { tellUsageNotices } from "../dispatch/watchdog.ts";
 import { isLateCard } from "../planning/door.ts";
+import { whoIsLive } from "../sessions/coordinator-live.ts";
+
+/** SESSIONS as facts are handed in. */
+const withLive = (/** @type {any} */ facts) => ({ ...facts, live: whoIsLive(facts.sessions ?? []) });
 
 const T = Date.parse("2026-11-20T10:00:00Z");
 const HOUR = 3_600_000;
@@ -193,7 +199,7 @@ describe("the pushed notice in the asks store", () => {
   it("the go-between pushes it; relayed, it is dismissed", () => {
     const dir = testTempDir("usage-notice-asks-");
     const a = file(dir);
-    const plan = relayPlan(listAsks(dir, { owed: isLateCard }), {}, T + 60_000);
+    const plan = relayPlan(listAsks(dir, { owed: isLateCard }), withLive({}), T + 60_000);
     expect(plan.questions.map((q) => [q.id, q.push])).toEqual([[a.id, true]]);
     expect(plan.questions[0].pushLine).toMatch(/^Now send a PushNotification: usage: Usage: galley/);
     expect(plan.reports).toEqual([]);
@@ -206,9 +212,9 @@ describe("the pushed notice in the asks store", () => {
   it("with no go-between the dispatcher takes it, pushes it once and dismisses it", () => {
     const dir = testTempDir("usage-notice-asks-");
     const a = file(dir);
-    expect(fallbackPushes(listAsks(dir, { owed: isLateCard }), { sessions: [] }, T).map((x) => x.id)).toEqual(
-      [a.id],
-    );
+    expect(
+      fallbackPushes(listAsks(dir, { owed: isLateCard }), withLive({ sessions: [] }), T).map((x) => x.id),
+    ).toEqual([a.id]);
     expect(handToDispatcher(dir, a.id).handed).toBe(true);
     expect(toPush(listAsks(dir, { owed: isLateCard })).map((x) => x.id)).toEqual([a.id]);
     markPushed(dir, a.id, T + 60_000);

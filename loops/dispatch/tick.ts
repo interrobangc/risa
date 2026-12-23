@@ -2,16 +2,17 @@
 // pick, the action and tidy.
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks } from "../asks/asks.ts";
 import {
-  ARCHIVE_DAYS,
+  getAsk,
+  listAsks,
+  settleDue,
+  onHub as asksOnHub,
   RELAY_MIN,
-  REPORT_DAYS,
   fallbackPushes,
   handToDispatcher,
   queuePush,
-  tidyAsks,
-} from "../asks/asks.ts";
-import { getAsk, listAsks, settleDue, onHub as asksOnHub } from "../attention/door.ts";
+} from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
 import { downSince, check as outageCheck } from "../store/hub-outage.ts";
 import {
@@ -146,6 +147,7 @@ import type { RotationGates } from "./dispatch-context.ts";
 import { onOwnAccount, adapterFor } from "../providers/door.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { isLateCard } from "../planning/door.ts";
+import { whoIsLive } from "../sessions/coordinator-live.ts";
 
 /** The project's config, or null when it doesn't load (the orchestrator's model: today's). */
 function configOrNull(env: NodeJS.ProcessEnv) {
@@ -404,6 +406,7 @@ function tickOnce(
             live: r.live,
             headless: isHeadless(r.record),
           })),
+          live: whoIsLive(records.map((r) => ({ name: r.name, kind: r.record.kind, live: r.live }))),
         },
         now,
         { relayMin },
