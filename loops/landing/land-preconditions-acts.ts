@@ -89,14 +89,13 @@ export async function runPreconditions(stage: string, o: Options): Promise<Phase
     hasWorktree: existsSync(o.worktree),
     ...{ force: o.force, byUser: o.byUser },
   };
-  const gitAt = (dir: string, ...args: string[]) => {
-    const r = spawnSync("git", ["-C", dir, ...args], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
+  // Null where git failed, its own words on stderr; `ask` is for a question whose no is an answer.
+  const gitAt = (dir: string, args: string[], stderr: "inherit" | "ignore" = "inherit") => {
+    const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", stderr] });
     return r.status === 0 ? trimmed(r.stdout) : null;
   };
-  const git = (...args: string[]) => gitAt(o.main, ...args);
+  const git = (...args: string[]) => gitAt(o.main, args);
+  const ask = (...args: string[]) => gitAt(o.main, args, "ignore");
 
   /** BODY in a shell that has lib.sh and unsynced.sh, as land.sh's own: $main, $branch and $drift_ref set, WORDS its arguments. */
   const lib = (body: string, ...words: string[]) => {
@@ -167,7 +166,10 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
     return lastPreconditions(
       { ...l, tier: o.tier, why: o.why },
       {
-        dirty: () => gitAt(o.worktree, "status", "--porcelain") !== "",
+        dirty() {
+          const changes = gitAt(o.worktree, ["status", "--porcelain"]);
+          return changes === null ? null : changes !== "";
+        },
         crossGate: () => said(() => crossGate(["check", "--branch", o.branch, "--main", o.main])),
         fence,
         noWorkflow: () => lib('no_ci_workflow "$main" "$drift_ref" "$branch"').code === 0,
@@ -185,9 +187,9 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
   // where that fails, the branch alone is what may be missing.
   const seen = once(() => {
     const head = ["rev-parse", "--absolute-git-dir", "--symbolic-full-name", "HEAD"];
-    const all = git(...head, o.branch);
-    const hasBranch = all !== null || git("rev-parse", "--verify", "--quiet", o.branch) !== null;
-    const [gitDir = "", ref = ""] = (all ?? (hasBranch ? git(...head) : null) ?? "").split("\n");
+    const all = ask(...head, o.branch);
+    const hasBranch = all !== null || ask("rev-parse", "--verify", "--quiet", o.branch) !== null;
+    const [gitDir = "", ref = ""] = (all ?? (hasBranch ? ask(...head) : null) ?? "").split("\n");
     return { hasBranch, gitDir, ref };
   });
   const hook = config.hooks?.docBudget;

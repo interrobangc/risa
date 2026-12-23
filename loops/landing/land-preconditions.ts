@@ -130,7 +130,13 @@ export function firstPreconditions(l: Landing, f: FirstFacts): PhaseResult {
       return ended();
     }
   }
-  if (!f.commits())
+  const commits = f.commits();
+  if (commits === null)
+    return refuse(
+      "precondition",
+      `the commits of ${l.branch} that ${l.base} lacks couldn't be counted (git's error is above): nothing landed`,
+    );
+  if (commits === 0)
     return refuse("precondition", `nothing to land: ${l.branch} has no commits that ${l.base} lacks`);
   // The finish refuses early; it clears the row's draft just before the merge.
   const planned = plan ? finish({ branch: true, check: true }) : go();
@@ -184,8 +190,8 @@ function forceAnswer(l: Landing, f: FirstFacts): PhaseResult {
 export type Said = { code: number; out: string };
 
 export type LastFacts = {
-  /** whether the worktree has uncommitted changes */
-  dirty(): boolean;
+  /** whether the worktree has uncommitted changes; null when git can't say */
+  dirty(): boolean | null;
   crossGate(): Said;
   fence(): PhaseResult;
   /** no CI workflow on the trunk or the tip: no tier to pass (RISA-3192) */
@@ -201,7 +207,13 @@ export type LastFacts = {
  * (`cross_skipped`, `fence_skipped`).
  */
 export function lastPreconditions(l: Landing & { tier: string; why: string }, f: LastFacts): PhaseResult {
-  if (l.hasWorktree && f.dirty()) return refuse("precondition", `uncommitted changes in ${l.worktree}`);
+  const dirty = l.hasWorktree && f.dirty();
+  if (dirty === null)
+    return refuse(
+      "precondition",
+      `whether ${l.worktree} has uncommitted changes couldn't be read (git's error is above): nothing landed`,
+    );
+  if (dirty) return refuse("precondition", `uncommitted changes in ${l.worktree}`);
   const values: Values = {};
   // The cross-repo gate: --force keeps it, --force --by-user skips it.
   const cross = f.crossGate();

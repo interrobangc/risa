@@ -130,7 +130,7 @@ describe("before the drift is judged", () => {
     expect(firstPreconditions(landing({ kind: "plan" }), f)).toMatchObject({
       outcome: "refuse",
       cause: "precondition",
-      why: expect.stringContaining("nothing to land"),
+      why: expect.stringContaining("couldn't be counted"),
     });
     expect(f.finishPlan).not.toHaveBeenCalled();
   });
@@ -175,6 +175,13 @@ describe("after the drift is judged", () => {
 
   it.each([
     ["uncommitted work", {}, { dirty: () => true }, "precondition", "uncommitted changes in /w/x"],
+    [
+      "a worktree git cannot read",
+      {},
+      { dirty: () => null },
+      "precondition",
+      "/w/x has uncommitted changes couldn't be read",
+    ],
     ["a side not ready", {}, { crossGate: () => ({ code: 1, out: "sync it" }) }, "ci", "sync it"],
     [
       "a side not ready, on a skeptic's --force",

@@ -223,12 +223,13 @@ type Options = {
 const trimmed = (s: string | null) => (s ?? "").replace(/\n+$/, "");
 const say = (line: string) => console.log(line);
 const warn = (text: string) => void (text && console.error(text));
+/** Git in DIR: null where it failed, its own words on stderr; `ignore` is for a question whose no is an answer. */
 const gitIn =
-  (dir: string) =>
+  (dir: string, stderr: "inherit" | "ignore" = "inherit") =>
   (...args: string[]) => {
     const r = spawnSync("git", ["-C", dir, ...args], {
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", stderr],
       maxBuffer: 64 * 1024 * 1024,
     });
     return r.status === 0 ? trimmed(r.stdout) : null;
@@ -245,8 +246,8 @@ const readyAt = (o: Options) => () => {
 };
 
 function runContext(o: Options): PhaseResult {
-  const git = gitIn(o.main);
-  const holds = (file: string) => git("cat-file", "-e", `${o.tip}:${file}`) !== null;
+  const ask = gitIn(o.main, "ignore");
+  const holds = (file: string) => ask("cat-file", "-e", `${o.tip}:${file}`) !== null;
   // A tip cut before mjs-to-ts holds the reader as .mjs.
   const reader = ["loops/context-map.ts", "loops/context-map.mjs"].find(holds);
   const format = "loops/checks/format-check.ts";
@@ -299,6 +300,7 @@ async function runTooling(o: Options): Promise<PhaseResult> {
   const project = loadConfig();
   const { config } = project;
   const git = gitIn(o.main);
+  const ask = gitIn(o.main, "ignore");
   const tooling = (files: string[]) => {
     try {
       return Boolean(checkPlanFor(project, { repo: o.main }).planCheck(files, "quick").tooling);
@@ -309,10 +311,11 @@ async function runTooling(o: Options): Promise<PhaseResult> {
   };
   const names = sharedNames(config);
   const inGitDir = (name: string) => () => {
-    const file = join(gitIn(o.worktree)("rev-parse", "--absolute-git-dir") ?? "", name);
-    return existsSync(file) ? (readFileSync(file, "utf8").split("\n")[0] ?? "") : "";
+    const dir = gitIn(o.worktree)("rev-parse", "--absolute-git-dir");
+    const file = join(dir ?? "", name);
+    return dir && existsSync(file) ? (readFileSync(file, "utf8").split("\n")[0] ?? "") : "";
   };
-  const commit = (ref: string) => git("rev-parse", "-q", "--verify", `${ref}^{commit}`);
+  const commit = (ref: string) => ask("rev-parse", "-q", "--verify", `${ref}^{commit}`);
   const tree = () => git("rev-parse", `${o.tip}^{tree}`) ?? "";
   return toolingGate({
     branch: o.branch,
@@ -326,11 +329,12 @@ async function runTooling(o: Options): Promise<PhaseResult> {
     ready: readyAt(o),
     record: {
       tip: o.tip,
-      sameTree: (sha) => git("rev-parse", "-q", "--verify", `${sha}^{tree}`) === tree(),
-      holdsTrunk: () => git("merge-base", "--is-ancestor", o.base, o.tip) !== null,
+      sameTree: (sha) => ask("rev-parse", "-q", "--verify", `${sha}^{tree}`) === tree(),
+      holdsTrunk: () => ask("merge-base", "--is-ancestor", o.base, o.tip) !== null,
       isTrunk: (sha) => commit(sha) !== null && commit(sha) === commit(o.base),
       mergedSince: () =>
-        Boolean(git("rev-list", "--first-parent", "--merges", "-n", "1", o.tip, "--not", o.base)),
+        // A failed read isn't "none": the record isn't trusted and the tests run.
+        git("rev-list", "--first-parent", "--merges", "-n", "1", o.tip, "--not", o.base) !== "",
     },
     checkedLine: inGitDir(names.checked),
     ranLine: inGitDir(names.toolingRun),
