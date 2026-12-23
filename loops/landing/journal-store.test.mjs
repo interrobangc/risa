@@ -7,10 +7,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig, storeNameOf } from "../config/config.ts";
 import { connect } from "../store/hub-db.ts";
-import { OPS, journalSchema } from "../store/hub-ops.ts";
+import { OPS } from "../store/hub-ops.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { journalSchema } from "./hub-journal.ts";
 import { JournalDown, journalOf, landingPids } from "./journal-store.ts";
 
 const onHub = { read: (f) => (f === MARKER_FILE ? markerText(["claims"]) : null) };
