@@ -89,6 +89,31 @@ describe("two projects in one process", () => {
       expect(ids(fmt.parse(FORM, text, { lenient: true }))).toEqual([]);
     }
   });
+
+  it("each is written, numbered and refused in its own project's ids and words, in turn", () => {
+    const own = loadConfig().config;
+    const oak = formOf({ ...own, backlog: { ...own.backlog, idPrefix: "OAK" } });
+    const forms = /** @type {const} */ ([
+      [FORM, DOC, "B"],
+      [oak, DOC.replaceAll("B-", "OAK-"), "OAK"],
+    ]);
+    for (const [form, text, prefix] of [...forms, ...forms]) {
+      const b = fmt.parse(form, text);
+      expect(fmt.nextId(form, b)).toBe(`${prefix}-3`);
+      const again = fmt.parse(form, fmt.render(form, b));
+      expect(again.items.map((i) => i.id)).toEqual([`${prefix}-2`, `${prefix}-1`]);
+      expect(() => fmt.find(form, b, "9")).toThrow(`no item ${prefix}-9`);
+      const archive = { ...b, items: b.items.filter((i) => i.id === `${prefix}-1`) };
+      const open = {
+        ...b,
+        items: b.items.filter((i) => i.id !== `${prefix}-1`),
+        archived: [`${prefix}-1`],
+      };
+      expect(() => fmt.find(form, open, "1")).toThrow(`${prefix}-1 is archived`);
+      expect(fmt.unarchive(form, open, archive, "1").id).toBe(`${prefix}-1`);
+      expect(fmt.archivePreamble(form)).toContain(`show ${prefix}-n`);
+    }
+  });
 });
 
 describe("changes", () => {
