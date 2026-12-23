@@ -1,5 +1,5 @@
 // A start's claim on a slice slot (RISA-2779, RISA-2913), its file and the lock it is taken under; which
-// claim counts is scheduling/slot-reading.ts's to say.
+// claim counts is slot-reading.ts's to say.
 //
 // A claim holds a slot for a slice that isn't live yet: from the poll that found the slot free
 // until the slice is live (its session record or its subagent's first heartbeat counts it) or
@@ -28,15 +28,15 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { machineConfigPath } from "../config/machine.ts";
-import { claimState, spent } from "../scheduling/slot-reading.ts";
-import type { Claim, Starts } from "../scheduling/slot-reading.ts";
+import { claimState, spent } from "./slot-reading.ts";
+import type { Claim, Starts } from "./slot-reading.ts";
 
 /** How long a claim holds a slot past its last sign of progress (RISA-2779, RISA-2913). */
 export const CLAIM_MS = 15 * 60_000;
 
 /**
  * The claims' folder: RISA_SLICE_QUEUE, else beside the machine config, else in the project's LOOPS
- * folder. commands/new.sh and sessions/rotate-into.sh work out the same one.
+ * folder. commands/new.sh works out the same one.
  */
 export const sliceQueue = (env: NodeJS.ProcessEnv, loops: string) =>
   env.RISA_SLICE_QUEUE || join(dirname(machineConfigPath(env) ?? join(loops, "x")), ".slice-queue");

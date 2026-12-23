@@ -90,8 +90,10 @@
         "loops/fleet/rank-checks.ts",
         "loops/sessions/coordinator.ts",
         "loops/sessions/tend-backoff.ts",
+        "loops/sessions/tend-facts.ts",
         "loops/sessions/tend-inbox.ts",
         "loops/sessions/tend-mail.ts",
+        "loops/sessions/tend-plan.ts",
         "loops/sessions/tend-waiting.ts",
         "loops/sessions/tend.ts"
       ]
@@ -144,7 +146,7 @@
     {
       "name": "scheduling",
       "purpose": "What runs next, and where: which account a start, a lane or a swap takes, a project's ranks on the pick, the follow-ons due, who holds a topic, each account's lanes and what is offered to other machines, behind one door (loops/scheduling/PAGE.md).",
-      "modules": ["loops/dispatch/slice-budget.ts", "loops/dispatch/slice-claims.ts"]
+      "modules": []
     },
     {
       "name": "sessions",

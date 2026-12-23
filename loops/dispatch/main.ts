@@ -315,8 +315,16 @@ import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MACHINE_DIR } from "../config/machine.ts";
 import { allowableTopic, readAllowance } from "./drain-core.ts";
-import { URGENT_TOPIC } from "./urgent-hotfix.ts";
-import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo } from "./wave-min.ts";
+import {
+  GO_BY,
+  MAX_WAVE_MIN,
+  URGENT_TOPIC,
+  goText,
+  spendGo,
+  storeWaveMin,
+  waveMinOf,
+  writeGo,
+} from "../scheduling/door.ts";
 import { clearKeepStops } from "./keep-alive.ts";
 import { untilId } from "./dispatch-hold.ts";
 import { pauseCommand } from "./pause-command.ts";

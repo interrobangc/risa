@@ -6,10 +6,10 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { readBranchMerged, readHandoff, recordOf, worktreeHeads } from "../build/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
-import { real } from "../dispatch/slice-claims.ts";
 import { heartbeatDirOf, readHeartbeats, readRecords, recordLive, sessionsDirOf } from "../sessions/door.ts";
 import type { SessionRecord } from "../sessions/door.ts";
 import { parseEtime } from "../shared/processes.ts";
+import { real } from "./slice-claims.ts";
 import { budgetState, quietOf, sayAge, sliceHolders, sliceStarts, staleSlices } from "./slot-reading.ts";
 import type { Beat, Starts } from "./slot-reading.ts";
 

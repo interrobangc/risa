@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-/** The dispatcher's paths but the landing folder (state.ts adds it through landingDirOf, which isn't light). */
+/** The dispatcher's paths but the landing folder and the wave's files (state.ts adds them through their doors, which aren't light). */
 export function pathsOf(main: string, env = process.env) {
   const loops = join(main, ".loops");
   return {
@@ -23,8 +23,6 @@ export function pathsOf(main: string, env = process.env) {
     notices: env.RISA_NOTICES_DIR || join(loops, ".notices"),
     cap: join(loops, ".prd-cap"),
     allow: join(loops, ".drain-allow"),
-    waveMin: join(loops, ".wave-min"),
-    waveGo: join(loops, ".wave-go"),
     usage: env.RISA_USAGE_DIR || join(dirname(env.RISA_SESSIONS_DIR || join(loops, ".sessions")), ".usage"),
   };
 }
@@ -50,6 +48,29 @@ export function updateStateFile<T extends object>(file: string, fn: (s: T) => vo
   writeFileSync(tmp, `${JSON.stringify(s, null, 2)}\n`);
   renameSync(tmp, file);
   return s;
+}
+
+/** The highest --cap: the slots (lib.sh, 1-19). */
+export const MAX_CAP = 19;
+
+/**
+ * The stored --cap (.loops/.prd-cap, lib.sh reads it too), or null when none or not 1-MAX_CAP; UNREAD is told
+ * of a file that is there and can't be read.
+ */
+export function storedCap(
+  file: string,
+  unread = (e: Error) => console.error(`state: ${file} unreadable: ${e.message}`),
+) {
+  let text;
+  try {
+    text = readFileSync(file, "utf8").trim();
+  } catch (e) {
+    // fallback: no stored cap
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") unread(e as Error);
+    return null;
+  }
+  const n = /^[1-9][0-9]?$/.test(text) ? Number(text) : 0;
+  return n >= 1 && n <= MAX_CAP ? n : null;
 }
 
 /**
