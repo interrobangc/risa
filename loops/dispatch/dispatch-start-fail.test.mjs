@@ -87,7 +87,7 @@ describe("a start that meets a stray folder, or that the coordinator ordered and
     /** @type {number} */ n,
     /** @type {Record<string, string>} */ stubs,
   ) => {
-    const { writeGo } = await import(scripts("dispatch/wave-min.ts"));
+    const { writeGo } = await import(scripts("scheduling/wave-min.ts"));
     writeGo(join(fixtureLoops, ".wave-go"), "t", { by, why: "one bug", at: "2026-12-06T00:00:00Z" });
     setRows([{ topic: "t", state: "planned" }]);
     /** @type {string[]} */

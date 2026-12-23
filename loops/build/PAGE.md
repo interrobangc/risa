@@ -17,7 +17,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 
 The reading, the prompts, the start and the stack load on their first call, since the lander and the slot count load the door on every pass; all but the stack answer with a promise.
 
-**Run by path,** the seal's `entries`: `redo-log.ts` (`new.sh` and review's front ask a slice's rerun model), `check-failures.ts` (a slice's check, before and after it), `step-up.ts` (`risa step-up`), `handoff-hook.ts` (a slice's Stop hook, an orchestrator's context hook), and `loops/sessions/slice-context.ts` (a slice's context hook, at the path `RISA_CONTEXT_HOOK` names). **Build starts by path:** `loops/store/brief-home.ts`, `loops/prompt.sh`, `loops/commands/stack.sh`, `loops/commands/backlog-front.ts`, `loops/dispatch/slice-budget.ts`.
+**Run by path,** the seal's `entries`: `redo-log.ts` (`new.sh` and review's front ask a slice's rerun model), `check-failures.ts` (a slice's check, before and after it), `step-up.ts` (`risa step-up`), `handoff-hook.ts` (a slice's Stop hook; an orchestrator's context hook, `loops/sessions/context.ts`, takes its writer by a `require`, the one import past the door), and `loops/sessions/slice-context.ts` (a slice's context hook, at the path `RISA_CONTEXT_HOOK` names). **Build starts by path:** `loops/store/brief-home.ts`, `loops/prompt.sh`, `loops/commands/stack.sh`, `loops/commands/backlog-front.ts`, `loops/scheduling/slice-budget.ts`.
 
 ## What it must never know
 
@@ -46,7 +46,6 @@ Each stays where it is, takes the door, and waits:
 
 - The workshop (new, rm, tidy, gc, recover, the stacks): a topic of its own.
 - The lander (`loops/dispatch/lander*.ts`): after dispatch's page.
-- `slot-wait.ts` starts the slot command at its path in `loops/dispatch/`: scheduling's last part moves it.
 - `idle-command.ts`'s list of other areas' wait commands.
 - A plan's fields (`loops/planning/slice-fields.ts`): planning's.
 

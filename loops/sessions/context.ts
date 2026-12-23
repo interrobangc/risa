@@ -13,7 +13,7 @@
 //   context --all [--json]     every live session (each JSON row's `label`: its flavor label, or null;
 //                              its `model`: the session record's, or null)
 //
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -38,7 +38,6 @@ import {
 import { sessionPidFor } from "./heartbeat.ts";
 import { say } from "./hook-say.ts";
 import { defaultDir, readRecord } from "./record.ts";
-import type { SessionRecord } from "./record.ts";
 
 const require = createRequire(import.meta.url);
 
@@ -94,45 +93,18 @@ export function storeTopic(topic: string, env: NodeJS.ProcessEnv = process.env):
   }
 }
 
-/** The longest a subagent slice's hand-off writer may take: the hook's own limit is 10 s (context-settings.json). */
-const WRITER_MS = 8000;
-
-/**
- * Starts build's hand-off writer (build/handoff-hook.ts subagent) on the event RAW, for an orchestrator's record
- * SESSION alone, and waits for it. By its path, as a process: a hook of its own in the settings would miss
- * every orchestrator already running. What it says goes on to stderr; its failure, or the limit, is thrown.
- */
-function writeSubagentHandoff(raw: string, session: SessionRecord, env: NodeJS.ProcessEnv) {
-  if (session.kind !== "prd") return;
-  const writer = fileURLToPath(new URL("../build/handoff-hook.ts", import.meta.url));
-  const r = spawnSync(process.execPath, [writer, "subagent"], {
-    input: raw,
-    env,
-    encoding: "utf8",
-    stdio: ["pipe", "ignore", "pipe"],
-    timeout: WRITER_MS,
-    killSignal: "SIGKILL",
-  });
-  if (r.status === 0) return void process.stderr.write(r.stderr);
-  // What it warned of may be why it failed: that goes on too, and the failure is said apart.
-  const said = (r.stderr ?? "").trim().split("\n");
-  const warned = said.filter((l: string) => l.startsWith("slice-handoff: "));
-  if (warned.length) process.stderr.write(`${warned.join("\n")}\n`);
-  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
-    throw new Error(`its writer was ended after ${WRITER_MS / 1000} s`);
-  if (r.error) throw r.error;
-  // The error's own line, not a stack's first or node's last.
-  const lines = said.filter((l: string) => !warned.includes(l));
-  throw new Error(
-    lines.find((l: string) => /\bError\b/.test(l)) || lines.at(-1) || `its writer exited ${r.status}`,
-  );
-}
-
 /** The other areas' facts, each module loaded when first used: a copy of the scripts without it has none. */
 const FACTS: HookFacts = {
   wake: wakeStateTender,
   startWatch: hookStartWatch,
-  sliceHandoff: writeSubagentHandoff,
+  // Build's writer, in this process: one of its own costs the stop a second start, and an end sooner than the hook's.
+  sliceHandoff: (raw, session, env) => {
+    if (session.kind !== "prd") return;
+    const {
+      runSubagentHandoff,
+    }: typeof import("../build/handoff-hook.ts") = require("../build/handoff-hook.ts");
+    runSubagentHandoff(raw, env);
+  },
   storeTopic,
   failedLine: (why) => {
     const { failedLine }: typeof import("./agent-job-result.ts") = require("./agent-job-result.ts");

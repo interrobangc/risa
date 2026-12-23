@@ -125,19 +125,25 @@ import { isLateCard } from "../planning/door.ts";
 import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.ts";
 import { WORK_VAR } from "../config/machine.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "../shared/dispatch-names.ts";
-import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
-import { goText } from "./wave-min.ts";
-import { DEFAULT_CAPS, worktreeKind } from "../scheduling/door.ts";
+import {
+  DEFAULT_CAPS,
+  URGENT_TOPIC,
+  goText,
+  hotfixLanes,
+  loneUrgent,
+  strandedClaims,
+  urgentWaiting,
+  worktreeKind,
+} from "../scheduling/door.ts";
 import type { Ask } from "../attention/door.ts";
 import { toldOf } from "../messaging/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
-import type { UrgentItem } from "./urgent-hotfix.ts";
-import type { WaveGo } from "./wave-min.ts";
+import type { UrgentItem, WaveGo } from "../scheduling/door.ts";
 import { ROTATING_GRACE_MS } from "../sessions/door.ts";
 import { kindOfName, topicOfName } from "../roles/door.ts";
 import { usageWord } from "../usage/door.ts";
 
-export { DEFAULT_CAPS, ROTATING_GRACE_MS, URGENT_TOPIC, worktreeKind };
+export { ROTATING_GRACE_MS };
 
 /** A managed session that died is reopened this many times; the next death is an ask. */
 export const MAX_REOPENS = 2;

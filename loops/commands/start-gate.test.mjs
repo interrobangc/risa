@@ -159,7 +159,7 @@ exec '${process.execPath}' "$@"
     ])
       git(main, "config", k, v);
     mkdirSync(join(main, "loops"), { recursive: true });
-    // Every module (dispatch/slice-budget.ts reads sessions, heartbeats and the machine config).
+    // Every module (scheduling/slice-budget.ts reads sessions, heartbeats and the machine config).
     for (const f of readdirSync(LOOPS).filter(loopsCopyFilter))
       copyFileSync(join(LOOPS, f), join(main, "loops", f));
     copyLoopsFolders(join(main, "loops"));

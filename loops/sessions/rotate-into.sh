@@ -201,20 +201,18 @@ wrapped=""
 # Gone, or a zombie waiting for its parent.
 alive() { local s; s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1; [[ -n $s && $s != Z* ]]; }
 # A slice's successor starts on its predecessor's slot (RISA-3646): the slot is claimed for the
-# slice's worktree while the old session still holds it (commands/rotate-front.ts slot --claim, the
-# queue folder build/slot-wait.ts reads), so the --continue prompt finds the claim in force and
+# slice's worktree while the old session still holds it (commands/rotate-front.ts slot --claim, in
+# the folder build/slot-wait.ts reads), so the --continue prompt finds the claim in force and
 # waits for none; the successor's start spends it. A claim not taken says so: the prompt waits.
 # Taken before the waiter's check below: the slot lock can hold it past rotate --self's own wait.
-slot_queue="" slot_path=""
+slot_path=""
 release_slot() {
-  [[ -z $slot_path ]] || node "$bin/commands/rotate-front.ts" slot --release "$slot_path" --state "$slot_queue" >/dev/null 2>&1 || true
+  [[ -z $slot_path ]] || node "$bin/commands/rotate-front.ts" slot --main "$main" --release "$slot_path" >/dev/null 2>&1 || true
 }
 if [[ $kind == slice ]]; then
-  slot_queue=${RISA_SLICE_QUEUE-}
-  [[ -n $slot_queue ]] || slot_queue="$(dirname "${machine_file:-$loops/machine.json}")/.slice-queue"
   slot_path=$rec_dir
   [[ -n $slot_path ]] || slot_path=$dir
-  slot_line=$(node "$bin/commands/rotate-front.ts" slot --main "$main" --claim "$slot_path" --state "$slot_queue") || slot_line=""
+  slot_line=$(node "$bin/commands/rotate-front.ts" slot --main "$main" --claim "$slot_path") || slot_line=""
   case ${slot_line%% *} in
     held | ok) ;;
     *)

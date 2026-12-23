@@ -41,7 +41,7 @@ import {
 } from "./dispatch-fixture.mjs";
 import { parse } from "./main.ts";
 import { prdCapOf } from "./state.ts";
-import { waveMinOf, writeGo } from "./wave-min.ts";
+import { waveMinOf, writeGo } from "../scheduling/door.ts";
 import { workSwitch } from "../config/machine.ts";
 
 useDispatchRepo();

@@ -1,12 +1,12 @@
 // The slice slot command and its files (slice-budget.ts, slice-claims.ts): each flag's line and exit, a claim
 // from its start to its slice being live, starts racing for one slot, and which slices git says are merged. What
-// counts is scheduling/slot-reading.test.mjs's.
+// counts is slot-reading.test.mjs's.
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { worktreeHeads } from "../build/door.ts";
 import { describe, expect, it } from "vitest";
-import { isMergedSlice } from "../scheduling/slot-facts.ts";
-import { liveSlices, staleSlices } from "../scheduling/slot-reading.ts";
+import { isMergedSlice } from "./slot-facts.ts";
+import { liveSlices, staleSlices } from "./slot-reading.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { CLAIM_MS, claimSlot, readClaims, refreshClaim, releaseClaim } from "./slice-claims.ts";
 

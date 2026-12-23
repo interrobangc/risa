@@ -52,5 +52,7 @@
     "worktreeHeads"
   ],
   "leaving": {},
-  "entering": {}
+  "entering": {
+    "loops/build/handoff-hook.ts": "stays: an orchestrator's context hook takes the writer in its own process"
+  }
 }

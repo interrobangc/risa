@@ -1,22 +1,19 @@
 #!/usr/bin/env node
-// The program that writes a slice's hand-off (handoff-write.ts), which a slice's Stop hook and an
-// orchestrator's context hook start by its path. A session keeps the release it started with for the first.
-//
-//   node handoff-hook.ts             a headless slice's Stop hook (stdin: the event): any error exits 0, said on stderr
-//   node handoff-hook.ts subagent    an orchestrator's subagent's stop (stdin: the event its context hook got, which
-//                                    starts this, context.ts): an error exits 1, its reason on stderr
+// The writers of a slice's hand-off (handoff-write.ts), at the path what runs them names: a headless slice's
+// Stop hook, which its settings start (stdin: the event), and an orchestrator's context hook
+// (sessions/context.ts), which takes runSubagentHandoff when it first needs it. A session keeps the release it
+// started with for the first. Any error of the hook exits 0, said on stderr.
 import { readFileSync } from "node:fs";
-import { runHandoffHook, runSubagentHandoff } from "./handoff-write.ts";
+import { runHandoffHook } from "./handoff-write.ts";
 import { isMain } from "../shared/is-main.mjs";
 
+export { runSubagentHandoff } from "./handoff-write.ts";
+
 if (isMain(import.meta.url)) {
-  const subagent = process.argv[2] === "subagent";
   try {
-    (subagent ? runSubagentHandoff : runHandoffHook)(readFileSync(0, "utf8"));
+    runHandoffHook(readFileSync(0, "utf8"));
   } catch (e) {
-    const why = e instanceof Error ? e.message : String(e);
-    console.error(subagent ? why : `slice-handoff: the hook failed: ${why}`);
-    process.exit(subagent ? 1 : 0);
+    console.error(`slice-handoff: the hook failed: ${e instanceof Error ? e.message : String(e)}`);
   }
   process.exit(0);
 }

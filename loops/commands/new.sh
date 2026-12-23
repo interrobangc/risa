@@ -128,7 +128,7 @@ slice_claim_tick() {
 # the slot wait ran; a claim not in force is left as it is.
 slice_claim() {
   [[ -n ${sb_queue-} ]] || return 0
-  node "$(dirname "$0")/../dispatch/slice-budget.ts" "--$1" "$loops/$topic-$n" --state "$sb_queue" ||
+  node "$(dirname "$0")/../scheduling/slice-budget.ts" "--$1" "$loops/$topic-$n" --state "$sb_queue" ||
     echo "couldn't $1 slice $topic-$n's slot claim in $sb_queue/.claims: it holds a slot until it expires" >&2
 }
 # A headless start that failed (its session never launched): set, the claim goes back at exit.
@@ -152,7 +152,7 @@ start_read() {
 }
 start_read_drop() { [[ -z $sr_dir ]] || rm -rf "$sr_dir"; }
 
-# The slice budget (dispatch/slice-budget.ts; RISA-1279): a new slice waits while the
+# The slice budget (scheduling/slice-budget.ts; RISA-1279): a new slice waits while the
 # machine's live slices, across every repo its machine config names, reach the
 # budget (the check slots times 3, or RISA_MAX_SLICES), polling every
 # RISA_LOAD_POLL seconds for at most RISA_SLICE_WAIT (1800), then goes ahead and
@@ -184,9 +184,9 @@ slice_slot_wait() {
   slice_budget() {
     local out rc=0 err
     err=$(mktemp "${TMPDIR:-/tmp}/risa-slice-budget.XXXXXX") || err=/dev/null
-    out=$(node "$(dirname "$0")/../dispatch/slice-budget.ts" --main "$main" --claim "$loops/$topic-$n" --state "$sb_queue" 2>"$err") || rc=$?
+    out=$(node "$(dirname "$0")/../scheduling/slice-budget.ts" --main "$main" --claim "$loops/$topic-$n" --state "$sb_queue" 2>"$err") || rc=$?
     grep -v "^couldn't read whether " "$err" >&2 || true
-    ((rc == 0)) || echo "couldn't read the slice budget or claim a slot for $topic-$n (dispatch/slice-budget.ts exited $rc): starting without a claim" >&2
+    ((rc == 0)) || echo "couldn't read the slice budget or claim a slot for $topic-$n (scheduling/slice-budget.ts exited $rc): starting without a claim" >&2
     echo "${out:-unread - - - -}"
     grep "^couldn't read whether " "$err" || true
     [[ $err == /dev/null ]] || rm -f "$err"
