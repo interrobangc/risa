@@ -19,7 +19,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { cloneName } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { CLAIMS_FILE } from "../fleet/fleet-claims.ts";
+import { CLAIMS_FILE } from "../scheduling/claim-rules.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { namelessTest } from "./message-facts.ts";

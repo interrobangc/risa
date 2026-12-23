@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { readBacklog } from "../../backlog/door.ts";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
-import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.ts";
+import { claimsNow, stale } from "../scheduling/door.ts";
 import { HOMES_FILE, INBOX_HOME, homesOf, repoPeers } from "../fleet/door.ts";
 import { readRecord as readJob } from "../jobs/door.ts";
 import { ownMailbox, sessionMailbox, topicInName } from "../messaging/door.ts";
@@ -286,7 +286,8 @@ export function consoleFacts(
         ]),
       ),
     claimed: (topic) => claimedElsewhere(topic, here().self, here(), { env, hub, log, now }),
-    claimsUnread: (e) => e instanceof ClaimsError,
+    // By name, as the hub's errors are: the claims load on a call, a second copy under vitest.
+    claimsUnread: (e) => e instanceof Error && e.name === "ClaimsError",
     home: () => storeFacts(here().store(), false).homes[here().self]?.machine ?? null,
     homeElsewhere: () => homeElsewhere(here(), env),
   };

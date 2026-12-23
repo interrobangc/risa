@@ -69,13 +69,19 @@ describe("scheduling's page", () => {
     }
   });
 
-  it("loads one module of its own at once, the rest on a call, and never the one that serves the hub", () => {
+  it("loads its two light modules at once, the rest on a call, and never the one that serves the hub", () => {
     const atOnce = Array.from(loadedModules(DOOR), (f) => f.slice(ROOT.length + 1));
     expect(atOnce.filter((f) => contextOf(map, f) === "scheduling").sort()).toEqual([
       "loops/scheduling/account-choice.ts",
+      "loops/scheduling/claim-rules.ts",
       "loops/scheduling/door.ts",
     ]);
     expect(Array.from(loadedModules(DOOR, HERE))).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
+  });
+
+  it("keeps the claims' rules free of every other module, and the hub's child as light as it was", () => {
+    expect(Array.from(loadedModules(join(HERE, "claim-rules.ts")))).toEqual([join(HERE, "claim-rules.ts")]);
+    expect(loadedModules(resolve(HERE, "../store/hub-ops.ts")).size).toBeLessThanOrEqual(111);
   });
 
   it("answers each name it loads on a call", () => {
@@ -83,6 +89,11 @@ describe("scheduling's page", () => {
     expect(door.ranksNow({ store: { read: () => null }, env: {} })).toBeNull();
     const facts = /** @type {any} */ ({ rows: [], worktrees: [] });
     expect(door.applyRanks(facts, null, "shelf")).toEqual({ facts, notes: [] });
+    const claims = door.claimsNow({ store: { read: () => null } });
+    expect(claims).toEqual({ v: 1, claims: [] });
+    expect(door.applyClaims(facts, claims, { project: "shelf", machine: "harbor" }).facts).toBe(facts);
+    expect(door.formatClaims(claims, { now: 0 })).toBe("no claims");
+    expect(door.releaseClaim("/none", "brackets", { env: {}, config: {} })).toEqual({ out: [], err: [] });
   });
 
   it("has no module that runs as a process but the listed ones", () => {

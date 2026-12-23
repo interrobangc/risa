@@ -16,7 +16,7 @@
 # (jobs/service-release.ts: units removed, ports freed, a line each; never fails), stops its
 # waits (job watch --stop-for its prd-/plan- session, --stop-from a slice's
 # worktree; never fails), and for a topic closed with only blocked items left drops this machine's
-# running fleet claim on it (fleet/claim-release.ts; never fails).
+# running fleet claim on it (scheduling/claim-release.ts; never fails).
 #
 # A PRD worktree whose branch is merged into the trunk (or landed there, with only
 # docs past its last landing: landing/landed.ts), whose plan's _Status_ has no slice

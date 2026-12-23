@@ -7,7 +7,7 @@
 //   `rm: couldn't stop <name>'s waits (<why>)` on stderr.
 // - its service copies released (jobs' releaseServices), a line each.
 // - --claim TOPIC: this machine's running fleet claim on a parked topic dropped
-//   (fleet/claim-release.ts releaseClaim).
+//   (scheduling's releaseClaim).
 // - --slice-end BRANCH --merged true|false: the run log's slice-end event
 //   (landing's appendEvent, to --run-log FILE, else MAIN's).
 // - --slice-record NAME --sessions DIR: a slice's session record, read with RISA_SESSIONS_DIR
@@ -73,7 +73,7 @@ export async function runSteps(
   }
   if (steps.claim) {
     try {
-      const { releaseClaim } = await import("../fleet/claim-release.ts");
+      const { releaseClaim } = await import("../scheduling/door.ts");
       const said = releaseClaim(main, steps.claim, { env });
       for (const line of said.out) out(line);
       for (const line of said.err) err(line);
