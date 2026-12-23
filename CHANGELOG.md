@@ -4,6 +4,22 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.39.5
+
+### Changes a project may need to act on
+
+- **Plan paths follow `paths.plans`:** there is now one path to a plan and one read of it at a commit, using `paths.plans` everywhere; a trimmed CRLF plan comes out with LF alone, and the Status reader's two lost cases are back. A project does nothing. (RISA-4925, RISA-4932, RISA-4946, RISA-4947)
+- **Unloadable config is reported for plan folders:** where a plan's folder falls back to `plans/`, a config that doesn't load is now said. A project does nothing. (RISA-4925)
+- **Unreported check signals are visible:** a signal that couldn't be reported now shows on `check-run`'s stderr, and `check-signals` prints one line for the failure and still exits 0. A project does nothing. (RISA-4929)
+- **Signal reporting is its own command:** reporting a check's signals becomes a separate command. A project does nothing. (RISA-4929, RISA-4938)
+
+### Other changes
+
+- **Check log reader moved:** it now lives in `loops/testing/`, a parsed run says whether its line records flakes, and the usual time of a check leaves metrics. (RISA-4929, RISA-4938)
+- **Messaging transport moved:** as Part 3 of the messaging rewrite, the transport moved behind the messaging door with no behaviour change; against Part 1's base, median CPU went from 351 to 335 ms for hub calls, and rose 9% for the context hook and 6.5% for the inbox record hook. (RISA-4928)
+
+## v0.39.4
+
 ## v0.39.3
 
 ## v0.39.2

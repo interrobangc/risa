@@ -129,7 +129,7 @@ const statusTrim = topical("status-trim", (topic, rest, _h, env, start) =>
 const anchors = topical("anchors", (topic, rest, h, env, start) => {
   const trunk = h.env.TRUNK || configText(h, "branches.trunk");
   const plans = configText(h, "paths.plans");
-  return startNode(start, "checks/anchors.ts", [topic, "--base", trunk, "--plans", plans, ...rest], env);
+  return startNode(start, "planning/anchors.ts", [topic, "--base", trunk, "--plans", plans, ...rest], env);
 });
 
 const orchestratorStart = topical("orchestrator start", (topic, rest, h, env, start) => {

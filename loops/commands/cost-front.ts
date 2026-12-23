@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// The cost record (RISA-560): tokens by model for each PRD's planning, its
+// `risa cost`: the front of usage's ledger and reports. The cost record (RISA-560): tokens by model for each PRD's planning, its
 // orchestration and each slice, from Claude Code's transcripts and the ledger.
 //
-//   node loops/cost/cost.ts report [<topic>] [--json]   the table (no topic: one total line per topic)
-//   node loops/cost/cost.ts report [<topic>] --ci       the CI turns' price, a line per topic
+//   node loops/commands/cost-front.ts report [<topic>] [--json]   the table (no topic: one total line per topic)
+//   node loops/commands/cost-front.ts report [<topic>] --ci       the CI turns' price, a line per topic
 //     --since <date> --until <date> (UTC days, inclusive) or --day <date> keep the rows dated
 //     in them (an undated row only counts with no range); --by-day prints a line per day
 //     (the topic's, else every topic's), the undated last. The report reads the hub's cost
@@ -14,177 +14,73 @@
 //     size and speed numbers (cost/ceilings.ts, RISA-2923): doc bytes, CI tier seconds and
 //     prompt lengths against their ceilings, over or under, unknown with a reason (--json's
 //     ceilings). Imported only then: it reads ci/, which a copy of loops/ lacks.
-//   node loops/cost/cost.ts report ... --project <name> | --all   another project's rows, or each
+//   node loops/commands/cost-front.ts report ... --project <name> | --all   another project's rows, or each
 //     project's with rows (costProjects) under a `== <project> ==` line (RISA-1895): hub rows
 //     only for any project but this checkout's (`cost: <project>: hub rows only`), since the
 //     live read maps folders by this checkout's config; --items refuses either but this
 //     project's (its ids, registry and trunk are this checkout's), naming the checkout to run it in
-//   node loops/cost/cost.ts report --items [--since <date>] [--until <date>] [--json]
+//   node loops/commands/cost-front.ts report --items [--since <date>] [--until <date>] [--json]
 //     weighted tokens per landed item, a line per day and kind (fix, design, feature,
 //     hotfix, side, standing-session), the velocity review (items per working lane-hour,
-//     usage/lane-hours.ts) and a total (cost/cost-items.ts): the same rows, the trunk's landings
+//     usage/lane-hours.ts) and a total (usage/cost-items.ts): the same rows, the trunk's landings
 //     and the registry's kinds; then a line per topic, its weighted spend beside its test
 //     churn (cost/cost-churn.ts, from this machine's run log and check log: RISA_RUN_LOG,
 //     RISA_CHECK_LOG, else <main>/.loops/), and --json's byTopic, keyed by topic
 //     Every report form, after printing, writes `cost: unpriced model ids: …` to stderr and
 //     exits 1 when its rows have a model id loops/usage/token-price.ts doesn't price (RISA-1899)
-//   node loops/cost/cost.ts ledger <topic>              put the topic's transcript rows on the hub
-//   node loops/cost/cost.ts ledger --standing           the standing sweep (usage/cost-standing.ts): the
+//   node loops/commands/cost-front.ts ledger <topic>              put the topic's transcript rows on the hub
+//   node loops/commands/cost-front.ts ledger --standing           the standing sweep (usage/cost-standing.ts): the
 //                                                   tagged backlog, inbox, coordinator, tender,
 //                                                   hotfix, side and recovery transcripts changed
 //                                                   since its last run; quiet
 //                                                   with nothing to put or no hub configured;
 //                                                   --backfill first tags the named backlog
 //                                                   sessions' older transcripts (backfillNamed)
-//   node loops/cost/cost.ts report import               put every ledger file's rows on the hub
+//   node loops/commands/cost-front.ts report import               put every ledger file's rows on the hub
 //                                                   (importLedgers), the files left as they are
 //
-// The rows come from usage (loops/usage/collect.ts reads the logs, ledger.ts keeps them on the hub);
-// this command hands in what no log says (loops/commands/cost-facts.ts), the backlog's items, the churn
-// and the run log.
+// The rows, the figures and the lines are usage's; this front reads the words, prints, exits, and hands
+// in what usage doesn't know: whether a name is a topic and the role a prompt opens with (cost-facts.ts),
+// the backlog's items and kinds, the churn (cost/cost-churn.ts) and the run log.
+//
+// A broken project config stops it with one `cost: …` line (exit 2) before anything that reads the
+// config as it loads: so the backlog, the churn and the run log are imported on a call, after that check.
 // The main checkout is RISA_MAIN, else the first worktree of this repo.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { isMain } from "../shared/is-main.mjs";
-import "../config/config-or-exit.ts";
-import { readBacklog } from "../../backlog/door.ts";
-import { costFacts } from "../commands/cost-facts.ts";
+import { join } from "node:path";
 import { backlogIds, branchKinds, configIn, loadConfig, loadConfigOrExit } from "../config/config.ts";
-import {
-  costPerItem,
-  formatItems,
-  formatTopicChurn,
-  itemTopics,
-  landedByDay,
-  topicChurn,
-  topicKinds,
-} from "./cost-items.ts";
-import { churnByTopic } from "./cost-churn.ts";
-import { appendEvent, runLogPath } from "../landing/run-log.ts";
-import { hubEnv } from "../store/live-backend.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
-import { kindOfName } from "../roles/door.ts";
+import { isMain } from "../shared/is-main.mjs";
+import { hubEnv } from "../store/live-backend.ts";
 import {
-  COUNTS,
   backfillNamed,
   costProjects,
-  dayOf,
   hubConfigured,
   hubDownLine,
   hubFault,
   importLedgers,
   isDay,
-  laneHours,
+  itemTopics,
+  itemsBody,
+  landedByDay,
   ledgerDir,
   logRoots,
   notImported,
   projectRows,
+  reportBody,
   sweepStanding,
-  unpricedModels,
+  topicKinds,
+  unpricedLine,
   writeLedger,
 } from "../usage/door.ts";
-import type { Counts, HubFn, Row } from "../usage/door.ts";
+import type { HubFn, ItemsFacts, Row } from "../usage/door.ts";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-
-const COUNT_NAMES = { input: "input", output: "output", cacheRead: "cache read", cacheWrite: "cache write" };
-
-export type Sizes = typeof import("./ceilings.ts");
+export type Sizes = typeof import("../cost/ceilings.ts");
 export type Flags = ReturnType<typeof parseArgs>["flags"];
-export type Summary = ReturnType<typeof summarise>;
 
-const num = (v: unknown) => (typeof v === "number" && v > 0 ? v : 0);
-
-const zero = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
-const FIRST_LINES = ["planning", "orchestration", "builder"];
-const lineOrder = (line: string) =>
-  FIRST_LINES.includes(line)
-    ? FIRST_LINES.indexOf(line) - FIRST_LINES.length
-    : Number(/\d+/.exec(line)?.[0] ?? 1e9);
-
-/**
- * ROWS (attributed) summed: each line (planning, orchestration, the builder, the slices in
- * order) and the total, as tokens by model and the number of messages; and the
- * CI turns: `ci` (the four counts over rows marked ci), `ciShare` (their share
- * of all tokens, 0 to 1) and `ciRuns` (the runs requested). A row without `ci`
- * isn't a CI turn.
- */
-export function summarise(rows: Row[]) {
-  const lines = new Map<string, { line: string; messages: number; models: Record<string, Counts> }>();
-  const total = { messages: 0, models: {} as Record<string, Counts> };
-  const ci = zero();
-  let ciRuns = 0;
-  let all = 0;
-  for (const r of rows) {
-    for (const k of COUNTS) all += num(r[k]);
-    if (r.ci) for (const k of COUNTS) ci[k] += num(r[k]);
-    ciRuns += num(r.runs);
-    const name = r.line ?? "orchestration";
-    let l = lines.get(name);
-    if (!l) lines.set(name, (l = { line: name, messages: 0, models: {} }));
-    for (const into of [l, total]) {
-      into.messages++;
-      const m = (into.models[r.model] ??= zero());
-      for (const k of COUNTS) m[k] += num(r[k]);
-    }
-  }
-  return {
-    lines: [...lines.values()].sort((a, b) => lineOrder(a.line) - lineOrder(b.line)),
-    total,
-    ci,
-    ciShare: all ? sum(ci) / all : 0,
-    ciRuns,
-  };
-}
-
-const sum = (c: Counts) => COUNTS.reduce((n, k) => n + c[k], 0);
-
-/** SUMMARY's CI turns as one line: their tokens, share, runs and tokens per run. */
-export function formatCi(topic: string, s: Summary) {
-  const tokens = sum(s.ci);
-  const share = Math.round(s.ciShare * 1000) / 10;
-  const perRun = s.ciRuns ? Math.round(tokens / s.ciRuns).toLocaleString("en-US") : "-";
-  return `${topic}: CI turns ${tokens.toLocaleString("en-US")} (${share}%), ${s.ciRuns} run${s.ciRuns === 1 ? "" : "s"}, ${perRun} per run`;
-}
-
-/** SUMMARY as a table: a row per line and model, then the total's. */
-export function formatSummary(topic: string, s: Summary) {
-  const rows = [["", "model", ...COUNTS.map((k) => COUNT_NAMES[k])]];
-  for (const l of [...s.lines, { line: "total", ...s.total }])
-    for (const [model, c] of Object.entries(l.models).sort())
-      rows.push([l.line, model, ...COUNTS.map((k) => c[k].toLocaleString("en-US"))]);
-  if (rows.length === 1) return `${topic}: no transcripts or ledger rows`;
-  const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length)));
-  const body = rows.map((r) =>
-    r.map((cell, i) => (i < 2 ? cell.padEnd(widths[i]) : cell.padStart(widths[i]))).join("  "),
-  );
-  return [`${topic} (${s.total.messages} messages)`, ...body.map((l) => `  ${l.trimEnd()}`)].join("\n");
-}
-
-/** A topic's total as one line. */
-export function formatTotal(topic: string, s: Summary) {
-  const models = Object.entries(s.total.models)
-    .sort()
-    .map(([m, c]) => `${m} ${COUNTS.map((k) => `${COUNT_NAMES[k]} ${c[k]}`).join(", ")}`);
-  return `${topic}: ${s.total.messages} messages${models.length ? `; ${models.join("; ")}` : ""}`;
-}
-
-/**
- * ROWS summed per UTC day, the days in order and the undated last (day null).
- */
-export function byDay(rows: Row[]) {
-  const days = new Map<string | null, Row[]>();
-  for (const r of rows) {
-    const d = dayOf(r);
-    if (!days.has(d)) days.set(d, []);
-    days.get(d)?.push(r);
-  }
-  return [...days.keys()]
-    .sort((a, b) => (a === null ? 1 : b === null ? -1 : a < b ? -1 : a > b ? 1 : 0))
-    .map((day) => ({ day, ...summarise(days.get(day) ?? []) }));
-}
+/** MAINDIR's facts for the rows; imported on a call, as they read the backlog. */
+const factsOf = async (mainDir: string) => (await import("./cost-facts.ts")).costFacts(mainDir);
 
 /**
  * Exits 1 naming the problem when the machine config doesn't load: the report and the
@@ -204,7 +100,7 @@ function projectDirsOrExit(env = process.env) {
 
 const mainCheckout = (env = process.env) =>
   env.RISA_MAIN ||
-  execFileSync("git", ["-C", HERE, "worktree", "list", "--porcelain"], { encoding: "utf8" })
+  execFileSync("git", ["-C", import.meta.dirname, "worktree", "list", "--porcelain"], { encoding: "utf8" })
     .split("\n")[0]
     .replace(/^worktree /, "");
 
@@ -266,18 +162,6 @@ function parseArgs(argv: string[]) {
 }
 
 /**
- * The line `risa cost` writes to stderr (then exits 1) after a report over rows with a
- * model id loops/usage/token-price.ts doesn't price (unpricedModels), else "": weighted spend
- * is never silently wrong (RISA-1899). Nothing is looked up at run time.
- */
-export function unpricedLine(rows: { model: string }[]) {
-  const ids = unpricedModels(rows as any);
-  return ids.length
-    ? `cost: unpriced model ids: ${ids.join(", ")} (add them to loops/usage/token-price.ts)`
-    : "";
-}
-
-/**
  * The checkout of the project named PROJECT on this machine: the machine config's repo
  * whose project config names it, else null (none does, or no machine config loads).
  */
@@ -313,7 +197,7 @@ function itemsElsewhere(f: Flags, current: string, env: NodeJS.ProcessEnv) {
  * The report (printReport), then the unpriced line on stderr and exit 1 when its rows
  * have a model id the price table lacks. OPTS inject the env and the hub call (tests).
  */
-export function report(
+export async function report(
   mainDir: string,
   topic: string | undefined,
   f: Flags,
@@ -327,7 +211,7 @@ export function report(
     process.exit(1);
   }
   projectDirsOrExit(env);
-  const rows = printReport(mainDir, topic, f, current, { env, hub: opts.hub, sizes: opts.sizes });
+  const rows = await printReport(mainDir, topic, f, current, { env, hub: opts.hub, sizes: opts.sizes });
   const line = unpricedLine(rows);
   if (line) {
     console.error(line);
@@ -348,69 +232,28 @@ const readOrEmpty = (file: string) => {
 const shiftDay = (day: string | undefined, n: number) =>
   day ? new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10) : undefined;
 
-/**
- * One project's report body: by topic or by day (or --items, this project's only), as
- * printed lines and the JSON body. WIDE: --items' rows for the lane-hours with a range,
- * collected a day wider each side, so a run crossing the range's edge is joined whole
- * before laneHours clips it (RISA-2248); without, ROWS.
- */
-function reportBody(
-  mainDir: string,
-  topic: string | undefined,
-  f: Flags,
-  { rows, malformed, files }: ReturnType<typeof projectRows>,
-  wide: Row[] = rows,
-): { lines: string[]; json: object } {
-  const range = { since: f.since, until: f.until };
-  if (f.items) {
-    const { config } = loadConfig();
-    const read = readBacklog(config, mainDir, { fetch: false, archived: true });
-    const ids = backlogIds(config);
-    const items = [...read.items(), ...read.archivedItems()];
-    const kinds = topicKinds([...read.topics(), ...read.archivedTopics()]);
-    const result = costPerItem({
-      rows,
-      landed: landedByDay(mainDir, branchKinds().trunk, { ...range, ids }),
-      itemTopic: itemTopics(items, ids),
-      kinds,
-      hours: laneHours(wide, { isHotfix: (line) => kindOfName(line) === "hotfix", kinds, ...range }),
-    });
-    const churn = churnByTopic({
+/** What --items needs of MAINDIR: its landings in the range, the backlog's topics and kinds, this machine's churn. */
+async function itemsFacts(mainDir: string, range: { since?: string; until?: string }): Promise<ItemsFacts> {
+  const [{ readBacklog }, { churnByTopic }, { runLogPath }, { flagsChangeModel, kindOfName }] =
+    await Promise.all([
+      import("../../backlog/door.ts"),
+      import("../cost/cost-churn.ts"),
+      import("../landing/run-log.ts"),
+      import("../roles/door.ts"),
+    ]);
+  const { config } = loadConfig();
+  const read = readBacklog(config, mainDir, { fetch: false, archived: true });
+  const ids = backlogIds(config);
+  return {
+    landed: landedByDay(mainDir, branchKinds().trunk, { ...range, ids }),
+    itemTopic: itemTopics([...read.items(), ...read.archivedItems()], ids),
+    kinds: topicKinds([...read.topics(), ...read.archivedTopics()], flagsChangeModel),
+    churn: churnByTopic({
       runLog: readOrEmpty(runLogPath(process.env, mainDir)),
       checkLog: readOrEmpty(process.env.RISA_CHECK_LOG || join(mainDir, ".loops", ".check-times.log")),
       ...range,
-    });
-    const list = topicChurn({ rows, churn });
-    const byTopic = Object.fromEntries(list.map(({ topic, ...t }) => [topic, t]));
-    return {
-      lines: [formatItems(result), ...formatTopicChurn(list)],
-      json: { ...result, byTopic },
-    };
-  }
-  const one = f.ci ? formatCi : formatTotal;
-  if (f.byDay) {
-    const days = byDay(rows);
-    const label = (d: string | null) => `${topic ? `${topic} ` : ""}${d ?? "undated"}`;
-    return {
-      lines: days.length ? days.map((d) => one(label(d.day), d)) : ["cost: no rows in that range"],
-      json: { ...(topic ? { topic } : {}), days },
-    };
-  }
-  if (topic) {
-    const s = summarise(rows);
-    const lines = [f.ci ? formatCi(topic, s) : formatSummary(topic, s)];
-    if (malformed && !f.ci) lines.push(`  ${malformed} malformed line${malformed === 1 ? "" : "s"} skipped`);
-    return { lines, json: { topic, ...s, malformed, files } };
-  }
-  const byTopic = new Map<string, Row[]>();
-  for (const r of rows) {
-    if (!byTopic.has(r.topic)) byTopic.set(r.topic, []);
-    byTopic.get(r.topic)?.push(r);
-  }
-  const all = [...byTopic.keys()].sort().map((t) => ({ topic: t, ...summarise(byTopic.get(t) ?? []) }));
-  return {
-    lines: all.length ? all.map((t) => one(t.topic, t)) : ["cost: no topics with cost rows or transcripts"],
-    json: { topics: all, malformed },
+    }),
+    isHotfix: (line) => kindOfName(line) === "hotfix",
   };
 }
 
@@ -421,7 +264,7 @@ function reportBody(
  * line; a project not CURRENT's is the hub's rows alone (projectRows' LIVE false), said by a
  * `cost: <project>: hub rows only` line.
  */
-function printReport(
+async function printReport(
   mainDir: string,
   topic: string | undefined,
   f: Flags,
@@ -433,10 +276,10 @@ function printReport(
     process.exit(1);
   }
   const range = { since: f.since, until: f.until };
+  const facts = await factsOf(mainDir);
   let reports!: { project: string; live: boolean; got: ReturnType<typeof projectRows>; wide?: Row[] }[];
   let missing!: string[];
   try {
-    const facts = costFacts(mainDir);
     const projects = f.all ? costProjects({ env: hubEnv(env), hub }) : [f.project ?? current];
     reports = projects.map((project) => {
       const live = project === current;
@@ -456,13 +299,18 @@ function printReport(
     process.exit(1);
   }
   const rows = reports.flatMap((r) => r.got.rows);
+  const items = f.items ? await itemsFacts(mainDir, range) : null;
+  const bodyOf = ({ got, wide }: (typeof reports)[number]) =>
+    items
+      ? itemsBody(got.rows, items, { ...range, wide })
+      : reportBody(got, { topic, byDay: f.byDay, ci: f.ci });
   // This checkout's size and speed numbers (RISA-2923), never another project's.
   const sizes = !measures || (f.project && f.project !== current) ? null : measures.ceilings(mainDir);
   const hubOnly = (project: string) => `cost: ${project}: hub rows only`;
   if (f.json) {
     const bodies = reports.map((r) => ({
       ...(f.project || f.all ? { project: r.project, hubOnly: !r.live } : {}),
-      ...reportBody(mainDir, topic, f, r.got, r.wide).json,
+      ...bodyOf(r).json,
     }));
     const body = f.all ? { projects: bodies } : bodies[0];
     const extra = sizes ? { ceilings: sizes } : {};
@@ -472,7 +320,7 @@ function printReport(
   const lines = reports.flatMap((r) => [
     ...(f.all ? [`== ${r.project} ==`] : []),
     ...(r.live ? [] : [hubOnly(r.project)]),
-    ...reportBody(mainDir, topic, f, r.got, r.wide).lines,
+    ...bodyOf(r).lines,
   ]);
   if (f.all && !reports.length) lines.push("cost: no projects with cost rows on the hub");
   if (missing.length) lines.push(`not in the hub yet: ${missing.join(", ")} (risa cost import)`);
@@ -482,7 +330,8 @@ function printReport(
 }
 
 /** The standing sweep: quiet unless it put rows, a fresh run held the lock, or the hub failed it. */
-function standing(mainDir: string, backfill = false) {
+async function standing(mainDir: string, backfill = false) {
+  const { appendEvent, runLogPath } = await import("../landing/run-log.ts");
   const log = runLogPath(process.env, mainDir);
   if (backfill) {
     const got = backfillNamed(mainDir, {
@@ -514,7 +363,8 @@ function standing(mainDir: string, backfill = false) {
     );
 }
 
-function main() {
+async function main() {
+  loadConfigOrExit("cost");
   const [cmd, ...rest] = process.argv.slice(2);
   if (cmd === "-h" || cmd === "--help") return console.log(USAGE);
   if (cmd === "ledger" && rest.includes("--standing")) {
@@ -535,9 +385,10 @@ function main() {
     }
     projectDirsOrExit();
     const project = loadConfigOrExit("cost")!.config.name;
+    const facts = await factsOf(mainDir);
     let counts!: ReturnType<typeof importLedgers>;
     try {
-      counts = importLedgers(mainDir, project, costFacts(mainDir));
+      counts = importLedgers(mainDir, project, facts);
     } catch (e) {
       if (!hubFault(e)) throw e;
       console.error(hubDownLine(e, "nothing was imported"));
@@ -551,9 +402,10 @@ function main() {
     if (!topic) usage();
     projectDirsOrExit();
     const project = loadConfigOrExit("cost")!.config.name;
+    const facts = await factsOf(mainDir);
     let n;
     try {
-      n = writeLedger(mainDir, project, topic, costFacts(mainDir));
+      n = writeLedger(mainDir, project, topic, facts);
     } catch (e) {
       if (!hubFault(e)) throw e;
       console.error(hubDownLine(e, `${topic}'s cost rows weren't put`));
@@ -561,8 +413,8 @@ function main() {
     }
     return console.log(`cost: ${n} messages of ${topic} on the hub for ${project}`);
   }
-  if (!flags.ceilings) return report(mainDir, topic, flags);
-  return import("./ceilings.ts").then((sizes) => report(mainDir, topic, flags, { sizes }));
+  const sizes = flags.ceilings ? await import("../cost/ceilings.ts") : undefined;
+  return report(mainDir, topic, flags, { sizes });
 }
 
-if (isMain(import.meta.url)) main();
+if (isMain(import.meta.url)) await main();

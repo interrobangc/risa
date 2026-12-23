@@ -62,7 +62,7 @@ describe("risa cost report on an unpriced model", () => {
     HOME: root,
   };
   const run = (/** @type {string[]} */ args) =>
-    spawnSync(process.execPath, [join(HERE, "cost.ts"), "report", ...args], {
+    spawnSync(process.execPath, [join(HERE, "cost-front.ts"), "report", ...args], {
       encoding: "utf8",
       env,
       cwd: main,

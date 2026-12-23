@@ -18,3 +18,9 @@ export { LEASE_KINDS } from "./lease-kinds.ts";
 export { TABLE_FILE, readTableFiles } from "./test-table.ts";
 export { usualCheck, usualOfLast } from "./usual-time.ts";
 export type { Usual } from "./usual-time.ts";
+
+export type { Io as CiIo, Run as CiRun } from "./ci-client.ts";
+/** The CI client, loaded when asked: it awaits as it loads, which this door may not. */
+export const ciClient = () => import("./ci-client.ts");
+/** The requested runs with no verdict yet, loaded alone: a small copy of loops/ needs no more of ci/. */
+export const ciOutstanding = () => import("../../ci/outstanding.mjs");

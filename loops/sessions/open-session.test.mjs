@@ -679,11 +679,11 @@ describe("a standing session started headless (RISA-4083)", () => {
   it("runs the standing cost sweep before its background launch", () => {
     const ledger = join(state, "ledger-args");
     const headless = join(main, "loops/sessions/headless.ts");
-    const costDir = join(main, "loops/cost");
-    const cost = join(costDir, "cost.ts");
+    const costDir = join(main, "loops/commands");
+    const cost = join(costDir, "cost-front.ts");
     const kept = readFileSync(headless, "utf8");
     mkdirSync(costDir, { recursive: true });
-    // A background launcher that prints a row and exits, and a cost.ts that notes its arguments.
+    // A background launcher that prints a row and exits, and a cost-front.ts that notes its arguments.
     writeFileSync(headless, 'console.log("bgId=bg-1");\n');
     writeFileSync(
       cost,

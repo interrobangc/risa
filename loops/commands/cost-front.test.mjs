@@ -1,21 +1,17 @@
-// cost.ts: the summary, and the CLI against a
+// `risa cost` by path (cost-front.ts) against a
 // temp projects folder (RISA_CLAUDE_PROJECTS), main checkout (RISA_MAIN) and one hub for
 // the file (freshHub: a test Postgres database, else a `pglite:` folder; RISA_HUB_URL),
 // which the report and the ledger read and write; another freshHub migrated short of
 // cost-kinds stands in for an old hub, a dead port for a down one. Every transcript here
 // is made up.
-import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import { formatCi, summarise } from "./cost.ts";
-import { costFacts } from "../commands/cost-facts.ts";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { costFacts } from "./cost-facts.ts";
 import { loadConfig } from "../config/config.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
-import { FACTS, jsonl, parseTranscript, reply, user } from "../usage/transcript-fixture.ts";
-import { attribute } from "../usage/rows.ts";
+import { jsonl, reply, user } from "../usage/transcript-fixture.ts";
 import { writeLedger } from "../usage/door.ts";
-import { ceilings, docMeasures, tierMeasures } from "./ceilings.ts";
 import { costKindsSchema, costRows, putCostRows } from "../usage/hub-cost.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
@@ -39,7 +35,7 @@ beforeAll(async () => {
 afterAll(() => dropHub());
 afterAll(() => removeTemp(hubRoot));
 
-describe("the CI turns", () => {
+describe("report --ci", () => {
   // A CI run, the message reading it, and two others: half the tokens are CI's.
   const fixture = jsonl(
     reply("c1", { bash: ["cd /x && risa ci run unit --wait"] }),
@@ -47,26 +43,6 @@ describe("the CI turns", () => {
     reply("c3", { bash: ["git status"] }),
     reply("c4"),
   );
-
-  it("summarise gives the CI tokens, their share and the tokens per run", () => {
-    const s = summarise(attribute(parseTranscript(fixture, { worktree: "t" }).rows, "t", FACTS));
-    expect(s.ci).toEqual({ input: 2, output: 4, cacheRead: 6, cacheWrite: 8 });
-    expect(s.ciShare).toBe(0.5);
-    expect(s.ciRuns).toBe(1);
-    expect(formatCi("t", s)).toBe("t: CI turns 20 (50%), 1 run, 20 per run");
-  });
-
-  it("a ledger row without ci counts as not CI", () => {
-    const s = summarise([
-      { id: "x", model: OPUS, input: 5, output: 5, cacheRead: 0, cacheWrite: 0, line: "slice 1" },
-    ]);
-    expect(s).toMatchObject({
-      ci: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      ciShare: 0,
-      ciRuns: 0,
-    });
-    expect(formatCi("t", s)).toBe("t: CI turns 0 (0%), 0 runs, - per run");
-  });
 
   it("report --ci on a temp main with one topic prints its line", () => {
     const root = tempDir("cost-ci-");
@@ -83,7 +59,10 @@ describe("the CI turns", () => {
         RISA_HUB_URL: HUB,
       };
       const run = (...args) =>
-        spawnSync(process.execPath, [join(HERE, "cost.ts"), "report", ...args], { encoding: "utf8", env });
+        runGroup(process.execPath, [join(HERE, "cost-front.ts"), "report", ...args], {
+          encoding: "utf8",
+          env,
+        });
       const line = "demo: CI turns 20 (50%), 1 run, 20 per run\n";
       expect(run("--ci")).toMatchObject({ status: 0, stderr: "", stdout: line });
       expect(run("demo", "--ci")).toMatchObject({ status: 0, stderr: "", stdout: line });
@@ -94,29 +73,7 @@ describe("the CI turns", () => {
   });
 });
 
-describe("summarise", () => {
-  it("totals by model, each line in order", () => {
-    const s = summarise([
-      { id: "1", model: OPUS, input: 1, output: 1, cacheRead: 1, cacheWrite: 1, line: "slice 10" },
-      { id: "2", model: HAIKU, input: 2, output: 2, cacheRead: 2, cacheWrite: 2, line: "slice 2" },
-      { id: "3", model: OPUS, input: 3, output: 3, cacheRead: 3, cacheWrite: 3, line: "orchestration" },
-      { id: "4", model: HAIKU, input: 4, output: 4, cacheRead: 4, cacheWrite: 4, line: "planning" },
-    ]);
-    expect(s.lines.map((l) => l.line)).toEqual(["planning", "orchestration", "slice 2", "slice 10"]);
-    expect(s.total).toEqual({
-      messages: 4,
-      models: {
-        [OPUS]: { input: 4, output: 4, cacheRead: 4, cacheWrite: 4 },
-        [HAIKU]: { input: 6, output: 6, cacheRead: 6, cacheWrite: 6 },
-      },
-    });
-    const one = { id: "1", model: OPUS, input: 1, output: 0, cacheRead: 0, cacheWrite: 0 };
-    const lines = ["slice 2", "builder", "planning"].map((line) => ({ ...one, line }));
-    expect(summarise(lines).lines.map((l) => l.line)).toEqual(["planning", "builder", "slice 2"]);
-  });
-});
-
-describe("cost.ts report and ledger", () => {
+describe("report and ledger", () => {
   let root, main, projects, env;
   const folderOf = (worktree) => join(projects, projectFolder(join(main, ".loops", worktree)));
   const put = (path, text) => {
@@ -124,7 +81,7 @@ describe("cost.ts report and ledger", () => {
     writeFileSync(path, text);
   };
   const cli = (...args) => {
-    const r = spawnSync(process.execPath, [join(HERE, "cost.ts"), ...args], { encoding: "utf8", env });
+    const r = runGroup(process.execPath, [join(HERE, "cost-front.ts"), ...args], { encoding: "utf8", env });
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     return r.stdout;
@@ -261,7 +218,10 @@ describe("risa cost by day and by range, from the hub", () => {
   let env;
   afterAll(() => removeTemp(root));
   const run = (/** @type {string[]} */ args, e = env) =>
-    spawnSync(process.execPath, [join(HERE, "cost.ts"), "report", ...args], { encoding: "utf8", env: e });
+    runGroup(process.execPath, [join(HERE, "cost-front.ts"), "report", ...args], {
+      encoding: "utf8",
+      env: e,
+    });
   const cli = (/** @type {string[]} */ ...args) => {
     const r = run(args);
     expect(r.stderr).toBe("");
@@ -386,60 +346,6 @@ describe("risa cost by day and by range, from the hub", () => {
   });
 });
 
-describe("the report's size and speed numbers (RISA-2923)", () => {
-  it("lists a doc over budget and a tier under its ceiling, and an unreadable source as unknown", () => {
-    const root = tempDir("cost-ceilings-");
-    try {
-      const docs = join(root, "docs");
-      mkdirSync(docs);
-      mkdirSync(join(root, "ci"));
-      writeFileSync(join(docs, "loop.md"), "x".repeat(50));
-      writeFileSync(
-        join(root, "ci/test-times.json"),
-        JSON.stringify({
-          ceiling: 120,
-          tiers: { "core:unit": { ceiling: 20 } },
-          files: { "ci/a.test.mjs": 7 },
-        }),
-      );
-      const list = JSON.stringify([{ file: join(root, "ci/a.test.mjs"), projectName: "core:unit" }]);
-      const vitest = () => ({ ok: true, out: list });
-      expect(docMeasures(docs, { "loop.md": 40 })).toEqual([
-        { kind: "doc-bytes", name: "loop.md", value: 50, ceiling: 40, over: true },
-      ]);
-      expect(tierMeasures(root, vitest)).toEqual([
-        { kind: "tier-seconds", name: "core:unit", value: 7, ceiling: 20, over: false },
-      ]);
-      // Unreadable: no docs folder, a failing tier map, no table.
-      const unknown = { value: null, over: null, why: expect.any(String) };
-      expect(docMeasures(join(root, "gone"))).toEqual([expect.objectContaining(unknown)]);
-      expect(tierMeasures(root, () => ({ ok: false, out: "" }))).toEqual([
-        expect.objectContaining({ ...unknown, name: "core:unit", ceiling: 20 }),
-      ]);
-      expect(tierMeasures(docs, vitest)).toEqual([expect.objectContaining(unknown)]);
-      // No prompt-length row: its ceilings are gone, so it would always be unknown (RISA-2955).
-      const all = ceilings(root, { docs, vitest });
-      expect(new Set(all.map((m) => m.kind))).toEqual(new Set(["doc-bytes", "tier-seconds"]));
-    } finally {
-      removeTemp(root);
-    }
-  });
-
-  it("takes a doc's over flag from docSizes, not its own comparison (RISA-2961)", async () => {
-    // Under its budget by the numbers, so only docSizes' flag can make it over.
-    const row = { name: "loop.md", bytes: 1, budget: 40, over: true };
-    vi.resetModules();
-    vi.doMock("../docs-budget.ts", () => ({ BUDGETS: {}, docSizes: () => [row] }));
-    try {
-      const fresh = await import("./ceilings.ts");
-      expect(fresh.docMeasures("docs")).toEqual([expect.objectContaining({ name: "loop.md", over: true })]);
-    } finally {
-      vi.doUnmock("../docs-budget.ts");
-      vi.resetModules();
-    }
-  });
-});
-
 describe("risa cost --items lane-hours with a range edge inside a run (RISA-2248)", () => {
   const root = tempDir("cost-items-edge-");
   const main = join(root, "main.repo");
@@ -447,11 +353,15 @@ describe("risa cost --items lane-hours with a range edge inside a run (RISA-2248
   let env;
   afterAll(() => removeTemp(root));
   const hours = (/** @type {string[]} */ ...range) => {
-    const r = runGroup(process.execPath, [join(HERE, "cost.ts"), "report", "--items", "--json", ...range], {
-      encoding: "utf8",
-      env,
-      cwd: main,
-    });
+    const r = runGroup(
+      process.execPath,
+      [join(HERE, "cost-front.ts"), "report", "--items", "--json", ...range],
+      {
+        encoding: "utf8",
+        env,
+        cwd: main,
+      },
+    );
     expect(r).toMatchObject({ status: 0, stderr: "" });
     return Math.round(JSON.parse(r.stdout).review.featureHours * 60);
   };
@@ -507,12 +417,12 @@ describe("risa cost --items lane-hours with a range edge inside a run (RISA-2248
   );
 });
 
-describe("cost.ts report import and a broken machine config", () => {
+describe("report import and a broken machine config", () => {
   const root = tempDir("cost-forms-");
   const main = join(root, "main.repo");
   afterAll(() => removeTemp(root));
   const cli = (/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ env) =>
-    runGroup(process.execPath, [join(HERE, "cost.ts"), ...args], {
+    runGroup(process.execPath, [join(HERE, "cost-front.ts"), ...args], {
       encoding: "utf8",
       env: { ...process.env, RISA_MAIN: main, HOME: root, ...env },
     });
@@ -543,6 +453,30 @@ describe("cost.ts report import and a broken machine config", () => {
         stderr: "",
         stdout: "coffee: 1 rows, 0 dated\n",
       });
+    },
+    scaledWait(60_000),
+  );
+
+  it("a broken project config stops it with one line opening cost: and exit 2", () => {
+    const broken = join(root, "risa.json");
+    writeFileSync(broken, "{ not json");
+    for (const args of [["report"], ["ledger", "demo"], ["ledger", "--standing"], ["--help"]]) {
+      const r = cli(args, { RISA_CONFIG: broken, RISA_HUB_URL: DEAD });
+      expect([args, r.status, r.stdout]).toEqual([args, 2, ""]);
+      expect(r.stderr).toMatch(/^cost: [^\n]+\n$/);
+    }
+  });
+
+  it(
+    "--ceilings ends the report with the size and speed numbers, in --json too",
+    () => {
+      const env = { RISA_CLAUDE_PROJECTS: join(root, "no-projects"), RISA_HUB_URL: HUB };
+      const body = JSON.parse(cli(["report", "demo", "--ceilings", "--json"], env).stdout);
+      expect(new Set(body.ceilings.map((/** @type {{ kind: string }} */ m) => m.kind))).toEqual(
+        new Set(["doc-bytes", "tier-seconds"]),
+      );
+      expect(cli(["report", "demo", "--ceilings"], env).stdout).toContain("\nsize and speed ceilings");
+      expect(JSON.parse(cli(["report", "demo", "--json"], env).stdout)).not.toHaveProperty("ceilings");
     },
     scaledWait(60_000),
   );

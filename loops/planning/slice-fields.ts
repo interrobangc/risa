@@ -18,7 +18,7 @@
 // and one pair of backticks around the value or an entry, RISA-1987),
 // and an optional `Model: opus|sonnet` the model its agent runs on (opus when
 // left out; any other model is an error, and the command exits 1); leaving any
-// of them out is fine here (check-plan.mjs's planBudget warns on a missing
+// of them out is fine here (plan-check.ts's planBudget warns on a missing
 // Check). An optional `Repo: <project name>` names the configured project
 // whose code the slice changes (left out, the topic's own repo): a
 // lowercase slug, else an error as a bad Model. (`doc planner`.) The first line
@@ -35,7 +35,7 @@
 //     sliceBuild, or an empty line)
 // A slice's body is also read for line-number anchors (`file.mjs ~158`,
 // `:231`), which go stale on hot files: `lineAnchors` finds them, and
-// `anchors` (checks/anchors.ts) warns on each.
+// `anchors` (anchors.ts) warns on each.
 import { readFileSync } from "node:fs";
 import { headingsOf } from "../shared/headings.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -291,7 +291,7 @@ export function sliceFields(planText: string, n: string | number): SliceFields {
 }
 
 const EXTS = "mjs|cjs|js|jsx|ts|tsx|mts|cts|md|mdx|json|jsonc|ya?ml|sh|bash|sql|css|html|txt|toml|svg|png";
-/** A backticked word ending in one of these extensions names a file (checks/anchors.ts too). */
+/** A backticked word ending in one of these extensions names a file (anchors.ts too). */
 export const FILE_EXT = new RegExp(`\\.(?:${EXTS})$`);
 const FILE_WORD = `[\\w./-]*\\.(?:${EXTS})\\b`;
 /** A file name, maybe backticked, then ~158, :231, line 158 or #L158. */
@@ -434,7 +434,7 @@ export const landedParts = (planText: string): Set<number> =>
   );
 
 /**
- * The slice numbers a plan's (or its history's) tables mark merged (checks/anchors.ts,
+ * The slice numbers a plan's (or its history's) tables mark merged (anchors.ts,
  * check-plan.mjs), and, given `subjects` (`git log --format=%s` of the checked ref,
  * one per line) and `topic`, every slice a subject scoped to that topic names
  * (`feat(<topic>): … (slice 3, RISA-9)`): a plan trimmed with no history file

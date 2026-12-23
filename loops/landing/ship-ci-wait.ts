@@ -12,12 +12,13 @@
 //   waitForCi(sha, { listRuns, sleep, now, limitMin, print })   polls LISTRUNS every 30 s
 //                                until waitStep isn't "wait"; prints "waiting for CI on <sha>"
 //                                once, then a line each 5 min. { step, minutes }.
-//   ghRuns(short)                the default listing: ci-runs.mjs commitRuns (the newest runs
+//   ghRuns(short)                the default listing: the CI client's commitRuns (the newest runs
 //                                merged with --commit, RISA-1712) when git resolves SHORT to a
 //                                full sha here, else listRuns' newest
 import { spawnSync } from "node:child_process";
-import { commitRuns, listRuns } from "../../ci/ci-runs.mjs";
-import { realIo } from "../../ci/ci-io.mjs";
+import { ciClient } from "../testing/door.ts";
+
+const { commitRuns, listRuns, realIo } = await ciClient();
 
 /** How often the wait reads the runs. */
 export const POLL_MS = 30_000;

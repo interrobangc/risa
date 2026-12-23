@@ -6,7 +6,7 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { report } from "./cost.ts";
+import { report } from "./cost-front.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { connect, migrate } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
@@ -145,8 +145,8 @@ describe("risa cost report --project and --all", () => {
   const run = (/** @type {string | undefined} */ topic, /** @type {any} */ f) =>
     report(main, topic, flags(f), { hub });
 
-  it("--project ct prints ct's totals from hub rows only, none of this checkout's live rows", () => {
-    run(undefined, { project: "ct" });
+  it("--project ct prints ct's totals from hub rows only, none of this checkout's live rows", async () => {
+    await run(undefined, { project: "ct" });
     const text = out.join("\n");
     expect(text).toContain("cost: ct: hub rows only");
     expect(text).toContain("jam: 2 messages");
@@ -154,15 +154,15 @@ describe("risa cost report --project and --all", () => {
     expect(text).not.toMatch(/demo|1000|1100/);
   });
 
-  it("the current project still reads its live transcripts beside the hub's rows", () => {
-    run(undefined, {});
+  it("the current project still reads its live transcripts beside the hub's rows", async () => {
+    await run(undefined, {});
     const text = out.join("\n");
     expect(text).toContain("demo: 2 messages");
     expect(text).not.toContain("hub rows only");
   });
 
-  it("--all prints each project under its heading, only the other one hub rows only", () => {
-    run(undefined, { all: true });
+  it("--all prints each project under its heading, only the other one hub rows only", async () => {
+    await run(undefined, { all: true });
     const text = out.join("\n");
     const ct = text.indexOf("== ct ==");
     const sample = text.indexOf("== sample ==");
@@ -174,23 +174,23 @@ describe("risa cost report --project and --all", () => {
     expect(text.slice(sample)).not.toContain("hub rows only");
   });
 
-  it("--items with --all or another project exits 1 with the line, naming that project's checkout", () => {
-    expect(() => run(undefined, { items: true, project: "ct" })).toThrow("exit 1");
+  it("--items with --all or another project exits 1 with the line, naming that project's checkout", async () => {
+    await expect(run(undefined, { items: true, project: "ct" })).rejects.toThrow("exit 1");
     expect(err).toEqual([`cost: --items reads this checkout's project only; run it in ${ctRepo}`]);
     err.length = 0;
-    expect(() => run(undefined, { items: true, project: "attic" })).toThrow("exit 1");
+    await expect(run(undefined, { items: true, project: "attic" })).rejects.toThrow("exit 1");
     expect(err).toEqual(["cost: --items reads this checkout's project only; run it in its checkout"]);
     err.length = 0;
-    expect(() => run(undefined, { items: true, all: true })).toThrow("exit 1");
+    await expect(run(undefined, { items: true, all: true })).rejects.toThrow("exit 1");
     expect(err[0]).toMatch(/^cost: --items reads this checkout's project only; run it in /);
     expect(calls).toEqual([]);
   });
 
-  it("--items --project <this project> runs as --items", () => {
-    run(undefined, { items: true });
+  it("--items --project <this project> runs as --items", async () => {
+    await run(undefined, { items: true });
     const plain = out.join("\n");
     out = [];
-    run(undefined, { items: true, project: "sample" });
+    await run(undefined, { items: true, project: "sample" });
     expect(err).toEqual([]);
     expect(out.join("\n")).toBe(plain);
     expect(plain).not.toBe("");
@@ -201,7 +201,7 @@ describe("parseArgs: --project with --all", () => {
   it("is a usage error", () => {
     const r = runGroup(
       process.execPath,
-      [new URL("./cost.ts", import.meta.url).pathname, "report", "--project", "ct", "--all"],
+      [new URL("./cost-front.ts", import.meta.url).pathname, "report", "--project", "ct", "--all"],
       { encoding: "utf8", env: { ...process.env, RISA_HUB_URL: "" }, limit: 30 },
     );
     expect(r.status).toBe(2);

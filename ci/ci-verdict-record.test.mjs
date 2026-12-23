@@ -1,12 +1,14 @@
 // A CI run's verdict in the run log (`ci-verdict`): requestRun records each verdict
-// it acts on through the Io's recorder, under the source branch's topic, and
-// nothing for a forced-flake proof run, a run left without a verdict, or an Io
+// it acts on through the Io's recorder, under the source branch (the log's writer adds
+// the topic: loops/landing/ci-ports.test.mjs), and nothing for a forced-flake proof run, a run left without a verdict, or an Io
 // with no recorder. A fake git and gh, as ci.test.mjs's.
-import { writeFileSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
+import { realIo } from "./ci-io.mjs";
+import { findVerdict } from "./ci-runs.mjs";
 import { EXIT, requestRun } from "./ci.mjs";
 import { tierData } from "./tier-data.mjs";
 import { sampleFoldersConfig } from "../loops/test-support/config-fixture.mjs";
@@ -85,7 +87,7 @@ const request = (/** @type {any} */ w, /** @type {string} */ branch) =>
   requestRun({ tier: "unit", branch, sha: SHA, waitMin: 5 }, w.io);
 
 describe("a CI verdict in the run log", () => {
-  it("records a green run once, under its branch's topic", async () => {
+  it("hands over a green run once: the branch, commit, tier, verdict and rerun, no topic", async () => {
     const w = world("slice/garden/2", [verdictOf("green")]);
     expect(await request(w, "slice/garden/2")).toBe(EXIT.green);
     expect(w.events).toEqual([
@@ -93,7 +95,6 @@ describe("a CI verdict in the run log", () => {
         kind: "ci-verdict",
         fields: {
           branch: "slice/garden/2",
-          topic: "garden",
           sha: SHA,
           tier: "unit",
           verdict: "green",
@@ -107,14 +108,14 @@ describe("a CI verdict in the run log", () => {
     const w = world("slice/garden/2", [verdictOf("infra"), verdictOf("file")]);
     expect(await request(w, "slice/garden/2")).toBe(EXIT.file);
     expect(w.events).toHaveLength(1);
-    expect(w.events[0].fields).toMatchObject({ verdict: "file", reran: true, topic: "garden" });
+    expect(w.events[0].fields).toMatchObject({ verdict: "file", reran: true });
   });
 
-  it("records a narrowed run under its source branch's topic", async () => {
+  it("records a narrowed run under its source branch", async () => {
     const branch = "slice/garden/2-narrowed-0123abcd";
     const w = world(branch, [verdictOf("green")]);
     await request(w, branch);
-    expect(w.events.map((e) => e.fields)).toMatchObject([{ branch: "slice/garden/2", topic: "garden" }]);
+    expect(w.events.map((e) => e.fields)).toMatchObject([{ branch: "slice/garden/2" }]);
   });
 
   it("records nothing for a forced-flake proof run or a run with no verdict", async () => {
@@ -129,5 +130,26 @@ describe("a CI verdict in the run log", () => {
   it("works as before with an Io that has no recorder", async () => {
     const w = world("slice/garden/2", [verdictOf("green")], false);
     expect(await request(w, "slice/garden/2")).toBe(EXIT.green);
+  });
+
+  it("with no ports, the real Io has no board or recorder: a verdict is waited for and found, and nothing is written", async () => {
+    const dir = tempDir("ci-no-ports-");
+    const before = { ...process.env };
+    process.env.RISA_NOTICES_DIR = join(dir, "notices");
+    process.env.RISA_RUN_LOG = join(dir, "run-log.jsonl");
+    try {
+      const w = world("slice/garden/2", [verdictOf("green")], false);
+      // The real Io whole; the status cache is the machine's, so it is left out.
+      const io = { ...realIo(), cache: undefined, ...w.io };
+      expect([io.board, io.record]).toEqual([undefined, undefined]);
+      expect(await requestRun({ tier: "unit", branch: "slice/garden/2", sha: SHA, waitMin: 5 }, io)).toBe(
+        EXIT.green,
+      );
+      expect(findVerdict({ sha: SHA }, io)).not.toBeNull();
+      expect(readdirSync(dir)).toEqual([]);
+    } finally {
+      process.env = before;
+      removeTemp(dir);
+    }
   });
 });
