@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.37.2
+
 ### Changes a project may need to act on
 
 - **A session start's words and flags:** Flags that a start lifts out are now read as the program reads them, including no tools, several tools, a copy's id and a flag given twice. A start's words are read in any order, a resume or remote control works with no name, and a flag not known here stays beside what may be its value. A corrected record's turns are also read again. A project does nothing. (RISA-4804)
