@@ -9,6 +9,7 @@ import { accountModeOf, accountsOf, laneCapOf, loadMachineConfig, tagsOf } from 
 import { CONFIG_DIR_VAR, accountKey } from "../providers/door.ts";
 import { headroomAccount, laneAccountStep, swapPercent } from "../scheduling/account-choice.ts";
 import { runningRelease } from "../landing/pin.ts";
+import { runningLanes } from "../sessions/running-lanes.ts";
 import { readRecords, recordLive, writeRecord } from "../sessions/sessions.ts";
 import { readAccounts, readUsage, staleMsOf, usageFolder } from "../usage/door.ts";
 import { backlogIds, branchKinds, loadConfig } from "../config/config.ts";
@@ -341,8 +342,8 @@ export function machineTick(
     machine,
   }: { fleet: FleetDigest; env: NodeJS.ProcessEnv; now: number; dryRun: boolean; machine: string },
 ) {
-  const { machineStep, machineRecordOf, runningLanes, readyAll } = fleet;
-  if (!machineStep || !machineRecordOf || !runningLanes || !readyAll) return [];
+  const { machineStep, machineRecordOf, readyAll } = fleet;
+  if (!machineStep || !machineRecordOf || !readyAll) return [];
   const target = fleet.targetOf(loadConfig({ env }).config, env);
   if (!target) return [];
   const build = () => {

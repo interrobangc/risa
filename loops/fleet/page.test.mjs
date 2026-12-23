@@ -161,6 +161,13 @@ describe("fleet's page", () => {
     expect(found).toEqual([]);
   });
 
+  it("has machine modules that name nothing of another area's, the seal's leaving modules included", () => {
+    for (const name of ["fleet-machine", "machine-show", "ready"]) {
+      expect(modules).toContain(`loops/fleet/${name}.ts`);
+      expect(neverWords(textOf(`loops/fleet/${name}.ts`)), name).toEqual([]);
+    }
+  });
+
   it("alone builds its files' names", () => {
     expect(
       ['"homes.json"', "`${name}.machine.json`", '"state-tender.lock"'].every((t) => FILE_NAME.test(t)),

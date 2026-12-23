@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { brakeNotice } from "../ci/blame.mjs";
+import { brakeNotice } from "../ci/brake-notice.mjs";
 import { createNotice } from "./asks/notices.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";

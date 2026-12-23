@@ -20,7 +20,7 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 - Whether a result permits a merge: landing decides.
 - Who asked or why, or what the change is for.
-- What a notice is or how one is told.
+- What a notice is or how one is told. Blame tells its caller what it compared and filed (`onCompared`); the caller posts and withdraws. _Mistake: blame wrote, read and withdrew the notice that stops landings on a broken trunk._
 - Landing's run log or a branch's topic.
 - How the backlog stores an item: CI's filing hands the change over.
 - What usage, sessions or landing make of a check's time.
@@ -64,7 +64,7 @@ CI's filing: which findings of a CI run become items, and which tests are quaran
 - **A browser run's result:** `lease-results.ts` reads it from landing's run log, where alone it is written. It waits for landing's round.
 - The rest of the kinds' declaration: their waiting times and usual holds (`loops/lease.sh`).
 - Evidence written in CI, blame, filing and the durations data (the rest of `ci/` but the gates): the second sub-round.
-- The CI gates (gate, ci-gate, candidate, promote, release-gate): landing's round.
+- The CI gates (gate, ci-gate, candidate, promote, release-gate), and with them the trunk brake's notice (`ci/brake-notice.mjs`: its text, its reading, when it clears, its posting and sweep) and `ci/prior-verdict.mjs`, which takes the release gate's rule: landing's round. The notice's file needs of blame a failure's key, its label, whether it is a brake, and one question: did this verdict run it and pass it (`passedIn`).
 - Selection, the run guard, the hook and tooling steps, the browser runner, `check-budget.ts`: the third sub-round.
 - The context map, and Risa's own checks: their home is not decided.
 

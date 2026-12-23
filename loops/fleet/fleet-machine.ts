@@ -10,10 +10,9 @@
 //     accounts: [{ name, fiveHour, sevenDay, resetsAt, stalled }], tags,
 //     projects: [{ project, ready, why }] }
 //
-// `lanes.cap` is machine.json's `lanes` (null: no machine-wide cap); `running`, the managed
-// orchestrator (`prd`) session records with a live pid across every configured repo
-// (runningLanes). Each account's numbers are its merged usage reading (usage's
-// accountReading); `stalled`, whether a stall holds. `projects`, readyAll's
+// `lanes.cap` is machine.json's `lanes` (null: no machine-wide cap); `running`, the lanes
+// running now, counted by the caller. Each account's numbers are its merged usage reading (usage's
+// accountReading); `stalled`, whether a stall holds. `projects`, ready.ts readyAll's
 // readings from the last fetched copy.
 //
 // machineStep writes it when one is due (machineDue, pure, the digest's rules without the
@@ -35,11 +34,7 @@
 // after the store write (hub-records.ts mirrorLines, RISA-2933). parseMachineRecord refuses a file that isn't JSON or carries another `v`,
 // naming the file.
 import { createHash } from "node:crypto";
-import { join } from "node:path";
 import { listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
-import { readRecords, recordLive } from "../sessions/sessions.ts";
-import { processProbe, type ProcessState } from "../shared/processes.ts";
-import type { Machine } from "../config/machine.ts";
 
 /** The record's format version. */
 export const MACHINE_V = 1;
@@ -306,34 +301,4 @@ export function machinesNow({
     out[r.machine || file.slice(0, -SUFFIX.length)] = r;
   }
   return out;
-}
-
-/**
- * The running orchestrator lanes on this machine: managed `prd` session records with a
- * live pid, over every repo the machine config lists (each one's `.loops/.sessions`); a headless
- * session the daemon moved counts (sessions.ts recordLive, RISA-3355). PROC stands in for ps (tests).
- */
-export function runningLanes(
-  machine: Machine | null,
-  {
-    records = readRecords,
-    proc,
-    now = Date.now(),
-  }: {
-    records?: (dir: string) => { name: string; record: any }[];
-    proc?: (pid: number) => { startedMs: number } | null;
-    now?: number;
-  } = {},
-): number {
-  const probe: (pid: number, at: number) => ProcessState = proc
-    ? (pid) => {
-        const p = proc(pid);
-        return p ? { state: "running", proc: p } : { state: "gone" };
-      }
-    : processProbe;
-  let n = 0;
-  for (const repo of machine?.repos ?? [])
-    for (const { record } of records(join(repo.path, ".loops", ".sessions")))
-      if (record?.managed === true && record.kind === "prd" && recordLive(record, { now, probe })) n++;
-  return n;
 }

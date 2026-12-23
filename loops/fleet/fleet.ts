@@ -22,7 +22,7 @@
 // shows each project's account budget line, and model-set budgets under Decided for you.
 // `prompt-lines`: the backlog prompt's fleet block (promptLines), from the store's last
 // fetched copy only; any failure prints nothing and exits 0, so a render never breaks.
-// `ready`: each repo's readiness on this machine (dispatch/ready.ts). `machines`: each machine's
+// `ready`: each repo's readiness on this machine (ready.ts). `machines`: each machine's
 // record (fleet-machine.ts), one past its 60 minutes marked stale, and `machines drop`
 // (with `digest drop`) deletes one hub row by name, refusing a kind not on the hub, a hub
 // that can't serve, no such row and one written inside its stale limit; `claims`: the claims
@@ -101,12 +101,13 @@ import {
   setRank,
 } from "../../backlog/door.ts";
 import {
+  MACHINE_STALE_MS,
   MACHINE_SUFFIX,
-  STALE_MS as MACHINE_STALE_MS,
   MachineRecordError,
   machineFileFor,
   parseMachineRecord,
-} from "./fleet-machine.ts";
+  readyCli,
+} from "./door.ts";
 import { machineName } from "../config/machine-name.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { DIGEST_STALE_MS, formatQueue, queueNow, verdictsHere } from "./fleet-queue.ts";
@@ -115,7 +116,6 @@ import { HubDown, HubOld } from "../store/hub-db.ts";
 import { dropRecord, listRecords } from "../store/hub-records.ts";
 import { CLAIMS_CACHE, cacheDir, defaultHub, liveBackend, saveClaims } from "../store/live-backend.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
-import { readyCli } from "../dispatch/ready.ts";
 import {
   ANSWERS_SUFFIX,
   FleetError,
@@ -132,7 +132,7 @@ import type { SkepticRecord } from "../asks/skeptics.ts";
 import type { Answers, By, Entry } from "./fleet-asks.ts";
 import type { Claims } from "./fleet-claims.ts";
 import type { Digest } from "./fleet-digest.ts";
-import type { MachineRecord } from "./fleet-machine.ts";
+import type { MachineRecord } from "./door.ts";
 import type { Ledger } from "./fleet-records.ts";
 import type { MarkedRank } from "../../backlog/door.ts";
 import type { Fleet } from "./fleet-view.ts";

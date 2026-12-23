@@ -167,8 +167,8 @@ unsynced_dev_brake() {
     ((tip_brake_rc != 2)) || unread+=("GitHub couldn't be read for origin/$trunk's tip ${origin:0:8}")
   fi
   out=$(node -e '
-    const [blame, notices, dir] = process.argv.slice(1);
-    Promise.all([import(blame), import(notices)])
+    const [brake, notices, dir] = process.argv.slice(1);
+    Promise.all([import(brake), import(notices)])
       .then(([{ noticeKey, parseBrakeNotice }, { listNotices }]) => {
         for (const n of listNotices(dir)) {
           const p = noticeKey(String(n.text)) && parseBrakeNotice(String(n.text));
@@ -176,7 +176,7 @@ unsynced_dev_brake() {
         }
       })
       .catch(() => process.exit(3));
-  ' "$here/../../ci/blame.mjs" "$here/../asks/notices.ts" "${RISA_NOTICES_DIR:-$loops/.notices}" 2>/dev/null) || rc=$?
+  ' "$here/../../ci/brake-notice.mjs" "$here/../asks/notices.ts" "${RISA_NOTICES_DIR:-$loops/.notices}" 2>/dev/null) || rc=$?
   if ((rc != 0)); then
     unread+=("couldn't read the dev-brake notices")
   elif [[ -n $out ]]; then

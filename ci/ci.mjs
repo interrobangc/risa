@@ -71,8 +71,9 @@
 //   ci-runs.mjs     requesting and waiting for a run, reading verdicts, commit
 //                   statuses, finding a commit's verdict (latestVerdict, ci <branch>)
 //   ci-commits.mjs  the throwaway commits of --files and --force-flake
-//   ci-blame.mjs    ci blame, and the sweep of brake notices a trunk verdict
-//                   cleared (the pure rules: blame.mjs)
+//   ci-blame.mjs    ci blame (the pure rules: blame.mjs)
+//   brake-notice.mjs  the notice of a trunk brake: its text, its posting, and the
+//                   sweep of the ones a trunk verdict cleared
 //   ci-gate.mjs     ci gate (the pure rules: gate.mjs)
 //   ci-file.mjs     ci file and ci zone-file
 //   ci-status.mjs   ci status
@@ -82,8 +83,9 @@
 import { toolCmd } from "../loops/config/config.ts";
 import { isMain } from "../loops/shared/is-main.mjs";
 
+import { clearFixedNotices, tellBrakes } from "./brake-notice.mjs";
 import { parseGateArgs, parseReadArgs, parseRunArgs, resolve } from "./ci-args.mjs";
-import { blame, clearFixedNotices, trunkBranch } from "./ci-blame.mjs";
+import { blame, trunkBranch } from "./ci-blame.mjs";
 import { forcedFlakeCommit, narrowedCommit } from "./ci-commits.mjs";
 import { fileFlakes, fileSecondZone, fileZoneVerdict } from "./ci-file.mjs";
 import { gate } from "./ci-gate.mjs";
@@ -212,7 +214,7 @@ export async function main(/** @type {string[]} */ argv, io = realIo(ciPorts()))
       const { ref, json, base, runId, noPush } = parseReadArgs(argv[0], argv.slice(1));
       const { branch, sha } = resolve(io, ref);
       return argv[0] === "blame"
-        ? await blame({ branch, sha, json }, io)
+        ? await blame({ branch, sha, json, onCompared: tellBrakes }, io)
         : fileFlakes({ branch, sha, base, runId, noPush }, io);
     }
     if (argv[0] === "cancel") {
