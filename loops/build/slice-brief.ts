@@ -27,6 +27,7 @@
 // RISA-3447).
 import { backlogIds } from "../config/config.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
+import { planFile } from "../planning/door.ts";
 
 type Ids = { pattern: string; lookupPattern?: string; normalize?: (id: string) => string };
 type Heading = { at: number; level: number; text: string };
@@ -621,17 +622,20 @@ export function sliceBrief({
   prdText,
   n,
   topic,
+  config = {},
   ids,
 }: {
   planText: string;
   prdText: string;
   n: number | string;
   topic: string;
+  /** The project's, whose plans folder the labels name. */
+  config?: Record<string, any>;
   ids?: Ids;
 }) {
   const s = sliceSection(planText, n);
   if (!s) return null;
-  const plan = `plans/${topic}-plan.md`;
+  const plan = planFile(config, topic, "plan");
   const out: string[] = [];
   const add = (label: string, text: string) => out.push(`----- ${label}\n${text}`);
   if (s.wave) add(`${plan}: ${s.wave.name}, its intro`, s.wave.intro);
@@ -642,7 +646,7 @@ export function sliceBrief({
     // The section's citations, plus the names the architecture cites for every slice.
     const cites = citations(s.text, ids);
     for (const name of citations(s.architecture ?? "", ids).names) cites.names.add(name);
-    for (const p of citedParts(prdText, cites)) add(`plans/${topic}-prd.md: ${p.label}`, p.text);
+    for (const p of citedParts(prdText, cites)) add(`${planFile(config, topic, "prd")}: ${p.label}`, p.text);
   }
   out.push("----- end");
   return `${out.join("\n\n")}\n`;
@@ -657,7 +661,13 @@ export type ListedItems = { json: string } | { failed: string };
  * can't be read, or whose text isn't a list, are said in the ending, and by WARN.
  */
 export function briefAndTail(
-  { planText, prdText, n, topic }: { planText: string; prdText: string; n: number; topic: string },
+  {
+    planText,
+    prdText,
+    n,
+    topic,
+    config,
+  }: { planText: string; prdText: string; n: number; topic: string; config?: Record<string, any> },
   items: ListedItems,
   ids: Ids,
   warn: (line: string) => void = () => {},
@@ -677,7 +687,7 @@ export function briefAndTail(
     topicAll(json),
   );
   return {
-    brief: sliceBrief({ planText, prdText, n, topic, ids }),
+    brief: sliceBrief({ planText, prdText, n, topic, config, ids }),
     commitTail: commitTail(n, mine, open, failed, sliceSection(planText, n)?.text ?? ""),
   };
 }

@@ -104,7 +104,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
-import { sliceFields } from "../planning/door.ts";
+import { planFileIn, planText, sliceFields } from "../planning/door.ts";
 import { isHeadless } from "./headless.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { accountEnv, accountKey, adapterFor } from "../providers/door.ts";
@@ -284,30 +284,23 @@ const lastLine = (out: string) =>
       .at(-1) ?? ""
   ).replace(/^(?:headless|session\.sh):\s*/, "");
 
-/** The plans folder, relative to a checkout (`paths.plans`, of the config DIR reads). */
-function plansFolder(dir: string): string {
-  try {
-    return loadConfig({ path: configPath(process.env, dir) }).config.paths?.plans || "plans";
-  } catch {
-    // fallback: a config that doesn't load names no plans folder: the default
-    return "plans";
-  }
-}
-
 /** The model a slice runs on with no plan to name one. */
 const sliceModel = () => describe("slice", { when: "open" }).model.claude ?? "";
 
 /** The slice's model from DIR's plan: opus with no plan; a bad Model fails. */
 function planModel(worktree: string, topic: string, n: string) {
-  return planFileModel(join(worktree, plansFolder(worktree), `${topic}-plan.md`), n);
+  return planFileModel(planFileIn(worktree, topic, "plan"), n);
 }
 
 /** Slice N's model from the plan file PLAN: opus with no file; a bad Model fails. */
-function planFileModel(plan: string, n: string) {
-  if (!existsSync(plan)) return sliceModel();
+const planFileModel = (plan: string, n: string) =>
+  existsSync(plan) ? planTextModel(readFileSync(plan, "utf8"), n) : sliceModel();
+
+/** Slice N's model from the plan's text; a bad Model fails. */
+function planTextModel(text: string, n: string) {
   let fields: ReturnType<typeof sliceFields>;
   try {
-    fields = sliceFields(readFileSync(plan, "utf8"), n);
+    fields = sliceFields(text, n);
   } catch (e) {
     throw new Failure(`the plan's Model field: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -570,21 +563,19 @@ function restart(topic: string, n: string, was: string | undefined, say: (line: 
 
 /**
  * Slice N's plan model as PRD holds it: the slice worktree's plan, else PRD's checkout's,
- * else the plan file on the branch itself (the main checkout, on the trunk, has none).
+ * else the plan's home's, a repo topic's on the branch itself (the main checkout, on the trunk, has none).
  */
 function prdPlanModel(w: ReturnType<typeof where>, prd: string, topic: string, n: string) {
   const dir = existsSync(w.worktree) ? w.worktree : checkedOutAt(w.main, prd);
   if (dir) return planModel(dir, topic, n);
-  const text = gitOr(w.main, "show", `${prd}:${plansFolder(w.main)}/${topic}-plan.md`);
-  if (text === null) return sliceModel();
-  const tmp = mkdtempSync(join(tmpdir(), "risa-redo-plan-"));
+  let text: string | null = null;
   try {
-    const plan = join(tmp, "plan.md");
-    writeFileSync(plan, `${text}\n`);
-    return planFileModel(plan, n);
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
+    const { config } = loadConfig({ path: configPath(process.env, w.main) });
+    text = planText(config, w.main, topic, "plan", { ref: prd });
+  } catch (e) {
+    console.error(`slice-session: ${topic}'s plan can't be read: ${e instanceof Error ? e.message : e}`);
   }
+  return text === null ? sliceModel() : planTextModel(text, n);
 }
 
 /** A rerun with nothing to do: an Opus slice, or one already rerun (exit 3). */

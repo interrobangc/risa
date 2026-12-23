@@ -16,7 +16,17 @@ export {
   save as savePlan,
   show as showPlan,
 } from "./plan-copy.ts";
-export { PLAN_KINDS, planHome, planPath, planText, storeTopics, writePlans } from "./plan-home.ts";
+export {
+  PLAN_KINDS,
+  planFile,
+  planFileIn,
+  planHome,
+  planPath,
+  planText,
+  publishedPlan,
+  storeTopics,
+  writePlans,
+} from "./plan-home.ts";
 export { busyBranches, busyTopics, checkPlans, movePlans } from "./plans-move.ts";
 export {
   FILE_EXT,
@@ -42,6 +52,5 @@ export {
   writeRows,
   writeWaveLine,
 } from "./status.ts";
-export type { PlanKind, ReadOpts as PlanReadOpts } from "./plan-home.ts";
 export type { SliceFields, UnitKind } from "./slice-fields.ts";
 export type { StatusRow } from "./status.ts";

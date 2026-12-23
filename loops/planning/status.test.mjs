@@ -95,6 +95,11 @@ describe("statusRows", () => {
     expect(states(plan(`\`\`\`\n## Sample\n\`\`\`\n\n${rows}`))).toEqual([[1, "started"]]);
   });
 
+  it("takes no table under a later heading", () => {
+    const later = plan("Idle.").replace("None.", table("| Slice | State |", "| 1 | started |"));
+    expect(statusRows(later)).toBeNull();
+  });
+
   it("is null with no table, no section or no plan", () => {
     expect(statusRows(plan("All done."))).toBeNull();
     expect(statusRows("# Plan\n")).toBeNull();
@@ -159,6 +164,9 @@ describe("slicesLeft", () => {
       "Part",
     );
     expect(slicesLeft(parts)).toEqual(["3", "4", "5"]);
+    expect(slicesLeft(parts.replace(/to do|building/g, "landed").replace("## Part 5", "## Notes"))).toEqual(
+      [],
+    );
   });
 
   it("is null with no table to read: unknown, not nothing left", () => {

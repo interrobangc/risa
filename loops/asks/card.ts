@@ -56,6 +56,7 @@ import {
 import { fileLater, laterOf } from "./card-later.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { planFile } from "../planning/door.ts";
 
 // The section's text is card-section.ts's (the skeptic's brief reads it there too).
 export { HEADING, NO_CARD_WAIT, cardSection, readCard, sectionOf, withCard };
@@ -270,7 +271,7 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
   try {
     const config = opts.config ?? loadConfig({ env }).config;
     const root = checkoutRoot(cwd) ?? cwd;
-    const file = join(root, config.paths.plans, `${topic}-prd.md`);
+    const file = join(root, planFile(config, topic, "prd"));
     const shown = relative(cwd, file) || file;
     if (!existsSync(file))
       throw new Refusal(

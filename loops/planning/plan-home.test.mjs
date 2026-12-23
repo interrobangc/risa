@@ -2,15 +2,16 @@
 // folder is the test's own (RISA_INBOX_STORE), the configs are temp files and the
 // main checkout a temp repo, so nothing reads ~/.risa.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig, planningStore } from "../config/config.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { BRANCH, WRITE_LOCK } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
-import { planHome, planPath, planText, storeTopics, writePlans } from "./plan-home.ts";
+import { planFile, planFileIn, planHome, planPath, planText, storeTopics, writePlans } from "./plan-home.ts";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
@@ -135,6 +136,57 @@ describe("planText", () => {
       expect(planText(config, main, "t", "prd", { dir, env })).toBeNull();
     }
     expect(planText(configWith(undefined), main, "t", "plan", { ref: "no-such-ref" })).toBeNull();
+  });
+});
+
+describe("planFile", () => {
+  it("is the path under paths.plans, and under plans where the config names none", () => {
+    expect(planFile(planned(), "t", "plan")).toBe("work/plans/t-plan.md");
+    expect(planFile({}, "t", "history")).toBe("plans/t-history.md");
+  });
+
+  it("goes by the config the checkout reads, whole", () => {
+    const at = join(root, "cfg.json");
+    configWith(undefined);
+    expect(planFileIn(root, "t", "prd", { ...env, RISA_CONFIG: at })).toBe(join(root, "work/plans/t-prd.md"));
+    writeFileSync(at, "{");
+    expect(planFileIn(root, "t", "prd", { ...env, RISA_CONFIG: at })).toBe(join(root, "plans/t-prd.md"));
+  });
+});
+
+describe("a read bounded by fetchMs", () => {
+  /** A git first on the PATH whose network commands hang, each noted in LOG. */
+  const hangingGit = () => {
+    const bin = join(root, "bin");
+    const log = join(root, "network");
+    mkdirSync(bin);
+    const real = String(runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout).trim();
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh\nfor a in "$@"; do case "$a" in fetch|ls-remote) echo "$a" >> '${log}'; exec sleep 60 ;; esac; done\nexec '${real}' "$@"\n`,
+    );
+    chmodSync(join(bin, "git"), 0o755);
+    process.env.PATH = `${bin}:${saved.PATH}`;
+    return log;
+  };
+  afterEach(() => {
+    process.env.PATH = saved.PATH;
+  });
+
+  it("leaves a store that hangs at the bound: the last fetched copy, or an error with none", () => {
+    const main = mainWith({ "README.md": "r\n" });
+    store().write("sample/t-plan.md", () => "store plan\n", "plan", { log: quiet });
+    expect(planHome(planned(), "t", { env })).toBe("store");
+    const log = hangingGit();
+    const start = Date.now();
+    expect(planText(planned(), main, "t", "plan", { env, fetchMs: 2000 })).toBe("store plan\n");
+    const never = { ...env, RISA_INBOX_STORE: join(root, "never") };
+    expect(() => planText(planned(), main, "t", "plan", { env: never, fetchMs: 2000 })).toThrow(
+      /couldn't read the store/,
+    );
+    // One bound over every network command, the ls-remote after a failed fetch too.
+    expect(Date.now() - start).toBeLessThan(scaledWait(10_000));
+    expect(readFileSync(log, "utf8")).toContain("fetch\n");
   });
 });
 
