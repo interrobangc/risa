@@ -22,9 +22,11 @@ describe("waitProcesses", () => {
     expect(waitProcesses(rows).map((r) => r.command)).toEqual(keep);
   });
 
-  it("keeps a wait on message.ts, as on message.mjs", () => {
-    const ts = "node /h/loops/asks/message.ts messages --wait --main /m";
-    expect(waitProcesses([row(100, 1, ts)]).map((r) => r.command)).toEqual([ts]);
+  it("keeps a wait on this release's front and on an older one's message.ts", () => {
+    const waits = ["commands/message-front.ts", "asks/message.ts"].map(
+      (file) => `node /h/loops/${file} messages --wait --main /m`,
+    );
+    expect(waitProcesses(waits.map((c) => row(100, 1, c))).map((r) => r.command)).toEqual(waits);
   });
 });
 

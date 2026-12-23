@@ -49,9 +49,9 @@ export type StopFacts = {
   owner?: number | null;
 };
 
-/** A wait's command line, from its start: never a substring of a longer line (a claude prompt, a shell). */
+/** A wait's command line (this release's front, or an older one's `asks/message`), from its start: never a substring of a longer line (a claude prompt, a shell). */
 const WAIT =
-  /^\S*node\s+\S*\/loops\/(?:(?:asks\/)?message\.(?:mjs|ts)\s+messages\s(?:.*\s)?--wait\b|sessions\/wait-any\.ts\s)/;
+  /^\S*node\s+\S*\/loops\/(?:(?:(?:asks\/)?message|commands\/message-front)\.(?:mjs|ts)\s+messages\s(?:.*\s)?--wait\b|sessions\/wait-any\.ts\s)/;
 
 /** An `asks --watch` process's command line, from its start (`ask.ts`; an older release's ask.mjs). */
 const WATCH = /^\S*node\s+\S*\/loops\/(?:asks\/)?ask\.(?:mjs|ts)\s+asks\s(?:.*\s)?--watch\b/;

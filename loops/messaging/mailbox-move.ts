@@ -67,7 +67,7 @@ function otherRelease(args: string, what: RegExp): string | null {
   return `${realOr(dirname(script))}${sep}`.startsWith(`${realOr(LOOPS)}${sep}`) ? null : script;
 }
 const PICKER = /(?:^|\s)(\S*\/message(?:-pickup)?\.(?:mjs|ts))(?=\s|$)/;
-const WAIT = /(?:^|\s)(\S*\/message\.(?:mjs|ts))\s+messages\s(?:.*\s)?--wait(?=\s|$)/;
+const WAIT = /(?:^|\s)(\S*\/message(?:-front)?\.(?:mjs|ts))\s+messages\s(?:.*\s)?--wait(?=\s|$)/;
 
 /**
  * What of MAIN's still reads or writes files as an older release does, a line each with what to

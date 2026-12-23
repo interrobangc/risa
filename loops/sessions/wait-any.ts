@@ -23,10 +23,11 @@ import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import "../config/config-or-exit.ts";
 import { entries as queueEntries, hubOut } from "../asks/asks-queue.ts";
 import { listStored } from "../asks/asks-store.ts";
 import { getAsk, inOneWait, shorten } from "../asks/asks.ts";
-import { WAIT_ENDED_EXIT, orphanTest } from "../asks/message.ts";
+import { WAIT_ENDED_EXIT, orphanTest } from "../messaging/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { callerOwner, checkoutOf } from "../shared/checkout.ts";
 import {
@@ -364,7 +365,7 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
   let came: Child[] = [];
   let broke: unknown = null;
   try {
-    standing("messages", "a message", ["asks/message.ts", "messages", "--wait", "--main", main]);
+    standing("messages", "a message", ["commands/message-front.ts", "messages", "--wait", "--main", main]);
     if (session === "backlog" && (record ? record.kind === "backlog" : true))
       standing("relay", "other sessions' questions to relay", ["asks/ask.ts", "asks", "--watch"]);
     let lookAt = 0;

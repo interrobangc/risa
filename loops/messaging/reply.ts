@@ -13,6 +13,7 @@ import {
   markDoneHere,
   newStoreId,
 } from "./messages.ts";
+import { formatThread } from "./message-text.ts";
 import { entries, outboxDir } from "./outbox.ts";
 import type { RouteFacts } from "./route.ts";
 import { drainLine, sendResultHere, sendViaHub } from "./send.ts";
@@ -343,12 +344,5 @@ export async function threadLines(
     throw new MessageError(`the hub is down: a thread is read from the hub, and ${id} can't be read now`);
   const { rows, missing } = r.result;
   if (!rows.length) throw new MessageError(`no message ${hubId} on the hub`);
-  const lines: string[] = missing ? [`first message ${missing} is not on the hub`] : [];
-  for (const { record: m } of rows) {
-    const from = `${m.from?.project ?? "?"}${m.from?.session ? `/${m.from.session}` : ""}${m.from?.machine ? ` on ${m.from.machine}` : ""}`;
-    lines.push(
-      `${m.sentAt}  ${from}  to ${m.to}${m.session ? `/${m.session}` : ""}${m.inReplyTo ? `  reply to ${m.inReplyTo}` : ""}  ${m.text}`,
-    );
-  }
-  return lines.join("\n");
+  return formatThread(rows, missing);
 }

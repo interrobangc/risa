@@ -13,7 +13,7 @@ import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { reply, sentList } from "../commands/message-send.ts";
+import { reply, sentList } from "./message-send.ts";
 import { pickup } from "../messaging/pickup.ts";
 import {
   backlogMailbox,
@@ -27,7 +27,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
+const CLI = fileURLToPath(new URL("./message-front.ts", import.meta.url));
 const IDENTITY = {
   GIT_AUTHOR_NAME: "Fleet Test",
   GIT_AUTHOR_EMAIL: "fleet@example.invalid",

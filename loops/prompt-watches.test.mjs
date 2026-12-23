@@ -8,7 +8,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { messagesNote, sessionNote } from "./sessions/context.ts";
 import { flavorLine } from "./roles/persona.ts";
 import { writeRecord } from "./test-support/job-record.ts";
-import { waitMessage } from "./asks/wait-rules.ts";
+import { waitMessage } from "./messaging/wait-message.ts";
 import { makeRepo } from "./sample-project/repo.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
@@ -23,7 +23,7 @@ makeRepo(main, {
   files: { "work/plans/sample-plan.md": PLAN, "work/plans/sample-prd.md": "# PRD: sample\n" },
 });
 // The backlog/ modules the watch module reaches (home.ts's store).
-copyBacklog(main, { cli: false, roots: ["loops/asks/wait-tell.ts", "loops/sessions/context.ts"] });
+copyBacklog(main, { cli: false, roots: ["loops/commands/wait-tell.ts", "loops/sessions/context.ts"] });
 const jobs = join(root, "jobs");
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 

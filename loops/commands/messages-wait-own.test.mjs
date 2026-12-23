@@ -20,8 +20,9 @@ import { storeFor } from "../store/private-store-write.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { readerOf } from "../commands/message-facts.ts";
-import { waitForMessages, waitedSessionLive } from "./message.ts";
+import { heldOf, readerOf } from "./message-facts.ts";
+import { waitForMessages } from "../messaging/wait.ts";
+import { waitedSessionLive } from "../sessions/waited-session.ts";
 import { backlogMailbox, mailboxDir, markShown, sessionMailbox } from "../messaging/messages.ts";
 import { fileHere, hereCall, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { processOf } from "../shared/processes.ts";
@@ -43,7 +44,7 @@ vi.mock("../store/hub.ts", async (original) => {
 });
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CLI = join(HERE, "message.ts");
+const CLI = join(HERE, "message-front.ts");
 // The backlog session's pid: past any pid the OS hands out, so it is never live. A test
 // that waits as the backlog session gives it a live one: an ended session's wait stops
 // (RISA-2744).
@@ -379,16 +380,13 @@ describe("a wait whose session ends", () => {
      * @param {() => Promise<unknown>} at
      */
     const wait = (at) =>
-      waitForMessages(
-        s.box,
+      waitForMessages({
+        dir: s.box,
         env,
-        s.root,
-        () => !busy,
-        null,
-        null,
-        null,
-        "slice-x",
-        () => {
+        held: heldOf(s.root, env),
+        reads: () => !busy,
+        self: "slice-x",
+        live: () => {
           if (failed) throw failed;
           if (++polls === 3) {
             busy = true;
@@ -399,7 +397,7 @@ describe("a wait whose session ends", () => {
           }
           return Boolean(live?.());
         },
-      );
+      });
     return { ...s, proc, wait };
   }
 
@@ -569,7 +567,15 @@ describe("an orchestrator's wait begun before its record", () => {
       const counted = Object.assign(() => (sending || ++passes < 4) && !!live?.(), {
         who: () => live?.who() ?? null,
       });
-      const wait = waitForMessages(box, env, s.main, () => !sending, null, who, null, ORCH, counted);
+      const wait = waitForMessages({
+        dir: box,
+        env,
+        held: heldOf(s.main, env),
+        reads: () => !sending,
+        who,
+        self: ORCH,
+        live: counted,
+      });
       sending = true;
       s.landed();
       await s.send("orchestrator:documents", "may slice 1 split the page?");

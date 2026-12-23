@@ -85,7 +85,7 @@ function mailOf(r: any) {
   return {
     id: `m${r.num}`,
     hubId: r.id,
-    // A wait's wake-up is known by its own store id (wait-rules.ts waitMessage).
+    // A wait's wake-up is known by its own store id (wait-message.ts waitMessage).
     storeId: via === "wait" && storeId ? storeId : r.id,
     from,
     to,

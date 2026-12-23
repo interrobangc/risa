@@ -126,7 +126,7 @@ import { WORK_VAR } from "../config/machine.ts";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.ts";
 import type { Ask } from "../asks/asks.ts";
-import { toldOf } from "../asks/wait-rules.ts";
+import { toldOf } from "../messaging/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
 import type { UrgentItem } from "./urgent-hotfix.ts";
 import type { WaveGo } from "./wave-min.ts";
