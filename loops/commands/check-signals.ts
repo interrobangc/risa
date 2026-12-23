@@ -13,7 +13,7 @@ import { checkSignals, parseLog, signalRun } from "../testing/door.ts";
 export async function reportSignals(
   args: string[],
   env: Record<string, string | undefined>,
-  report?: (signal: { source: string } & ReturnType<typeof checkSignals>[number]) => unknown,
+  report?: (signal: { source: string } & ReturnType<typeof checkSignals>[number]) => { outcome: string },
 ): Promise<void> {
   const opt = (name: string) => {
     const i = args.indexOf(name);
@@ -30,7 +30,11 @@ export async function reportSignals(
   if (!signals.length) return;
   // Loaded only for a signal: most checks give none.
   const tell = report ?? (await import("../asks/signal.ts")).signalReport;
-  for (const s of signals) tell({ source: "check", ...s });
+  for (const s of signals) {
+    const { outcome } = tell({ source: "check", ...s });
+    if (outcome === "refused" || outcome === "error")
+      console.error(`check-signals: ${s.key} wasn't reported: ${outcome}, logged`);
+  }
 }
 
 if (isMain(import.meta.url)) {

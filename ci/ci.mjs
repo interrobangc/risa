@@ -100,6 +100,7 @@ import {
   verdictLines,
 } from "./ci-runs.mjs";
 import { ciStatus } from "./ci-status.mjs";
+import { ciPorts } from "../loops/landing/ci-ports.ts";
 import { runCandidate } from "./candidate.mjs";
 import { runPromote } from "./promote.mjs";
 import { runOverride, runRelease, runReleaseTest } from "./release-gate.mjs";
@@ -158,7 +159,7 @@ function overBudget(io, sha, trunk) {
   return true;
 }
 
-export async function main(/** @type {string[]} */ argv, io = realIo()) {
+export async function main(/** @type {string[]} */ argv, io = realIo(ciPorts())) {
   try {
     if (argv[0] === "run") {
       const { tier, ref, waitMin, files, forceFlake } = parseRunArgs(argv.slice(1));

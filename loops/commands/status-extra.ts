@@ -89,7 +89,7 @@ import { branchKind, readData, usualTime } from "../cost/metrics.ts";
 import { pendingPart } from "../sessions/session-requests.ts";
 import { type LiveState, liveState, passProbe, readRecords } from "../sessions/sessions.ts";
 import { linkPart } from "../landing/link-check.ts";
-import { LEASE_KINDS, usualCheck } from "../testing/door.ts";
+import { LEASE_KINDS, ciClient, usualCheck } from "../testing/door.ts";
 import type { Usual } from "../testing/door.ts";
 import { toldOf } from "../asks/wait-rules.ts";
 import { jobState, readRecords as readJobs, liveWait, serviceLines } from "../jobs/door.ts";
@@ -860,9 +860,10 @@ export const FULL_PARTS: Record<string, Part> = {
   CI: async (env) => {
     const branches = (env.RISA_STATUS_BRANCHES ?? "").split("\n").filter(Boolean);
     if (!branches.length) return "";
-    const { ciStatus, realIo } = await import("../../ci/ci.mjs");
+    const { ciStatus, realIo } = await ciClient();
+    const { ciPorts } = await import("../landing/ci-ports.ts");
     const lines: string[] = [];
-    ciStatus(branches, { ...realIo(), log: (line: string) => void lines.push(line) });
+    ciStatus(branches, { ...realIo(ciPorts()), log: (line: string) => void lines.push(line) });
     return lines.map((l) => `${l}\n`).join("");
   },
   "load gate": async (env) => {

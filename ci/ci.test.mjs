@@ -1775,6 +1775,56 @@ describe("ci status's brake-notice sweep", () => {
   });
 });
 
+// The sweep's other two words, through the board handed in (RISA-4929).
+describe("a trunk verdict read by ci run or ci gate", () => {
+  const trunk = trunkBranch();
+  const test = { job: "unit", file: "a.test.mjs", name: "one" };
+  const id = backlogIds().id(1);
+  const fixed = {
+    id: "n1",
+    text: brakeNotice(id, { ...test, key: findingKey(test), brake: true }, trunk),
+  };
+  const BRANCH = "slice/t/2";
+
+  /** What MAIN's ARGS leave on a board holding the fixed brake's notice; WITHBOARD false: no board handed in. */
+  const left = async (/** @type {string[]} */ args, branch = trunk, withBoard = true) => {
+    const run = { ...running, headBranch: ciRefName("unit", branch) };
+    const w = world({ afterPush: [run], verdict: { ...green, ranTier: "unit" } });
+    const git = w.io.git;
+    const board = [fixed];
+    const io = {
+      ...w.io,
+      // The fix is on the trunk's tip, one commit past the gate's base.
+      git: (/** @type {string[]} */ a) => {
+        const out = { "merge-base": "", "rev-list": SHA, diff: "web/b.ts" }[a[0] ?? ""];
+        return out === undefined ? git(a) : { ok: true, out };
+      },
+      backlogItems: () => [{ id, commit: "c1" }],
+      ...(withBoard && {
+        board: () => ({
+          list: () => [...board],
+          post: () => {},
+          withdraw: (/** @type {string} */ n) =>
+            void board.splice(
+              board.findIndex((x) => x.id === n),
+              1,
+            ),
+        }),
+      }),
+    };
+    expect(await main(args, io)).toBe(EXIT.green);
+    return board.map((n) => n.id);
+  };
+  const runOf = (/** @type {string} */ branch) => ["run", "unit", "--ref", branch, "--wait", "5"];
+
+  it("withdraws a fixed brake's notice, and none for another branch or with no board", async () => {
+    expect(await left(runOf(trunk))).toEqual([]);
+    expect(await left(["gate", trunk, "--tier", "unit", "--base", OTHER])).toEqual([]);
+    expect(await left(runOf(BRANCH), BRANCH)).toEqual(["n1"]);
+    expect(await left(runOf(trunk), trunk, false)).toEqual(["n1"]);
+  });
+});
+
 describe("ci cancel", () => {
   /** A world for cancel: the commit's runs, and whether GitHub answers. */
   const cancelWorld = (/** @type {any[]} */ runs, { reachable = true, cancels = true } = {}) => {
