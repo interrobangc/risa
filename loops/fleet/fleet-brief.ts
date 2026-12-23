@@ -39,7 +39,7 @@ import { projectRoles } from "../sessions/launch-facts.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { askTextOf } from "./fleet-digest.ts";
 import type { Digest } from "./fleet-digest.ts";
-import type { Fleet } from "./peers.ts";
+import type { Fleet } from "./fleet-view.ts";
 import { RANKS_FILE } from "../../backlog/door.ts";
 import { machineName } from "../config/machine-name.ts";
 import { accountChoice, accountEnv, accountsProgram } from "../providers/door.ts";

@@ -182,8 +182,16 @@ import { readBacklog } from "../../backlog/door.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { age } from "./asks.ts";
-import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
-import { HOMES_FILE, INBOX_HOME, homesOf } from "../fleet/home.ts";
+import {
+  CONFIG_NAME,
+  ConfigError,
+  configIn,
+  inboxStore,
+  loadConfig,
+  storeNameOf,
+  toolCmd,
+} from "../config/config.ts";
+import { HOMES_FILE, INBOX_HOME, homesOf, repoPeers } from "../fleet/door.ts";
 import { machineName } from "../config/machine-name.ts";
 import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.ts";
 import { askHub, defaultHub, defaultLog, hereHub, unserved, viaHub } from "../store/live-backend.ts";
@@ -236,7 +244,6 @@ import {
   sessionsDirOf,
 } from "./report-hold.ts";
 import { pickupFacts } from "../commands/pickup-facts.ts";
-import { repoPeers, storeNameOf } from "../fleet/peers.ts";
 import { processProbe } from "../shared/processes.ts";
 import {
   SESSION_NAME_RULE,

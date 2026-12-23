@@ -13,9 +13,8 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileS
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadConfig } from "../config/config.ts";
+import { loadConfig, storeNameOf } from "../config/config.ts";
 import { lineInFile } from "./land-line.ts";
-import { storeNameOf } from "../fleet/peers.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { recordVerdict } from "../asks/skeptics.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
