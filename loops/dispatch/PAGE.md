@@ -13,10 +13,13 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **Its code:** the hash of a checkout's code (`codeHash`), the release the `risa` link runs (`linkedRoot`), which of the two a dispatcher follows (`codeTarget`), whether it is stale (`staleCode`), and the project's main checkout (`mainCheckout`) and worktrees (`worktreesOf`).
 - **Its asks:** the names they carry (`DISPATCH_SESSION`, `STUCK_SESSION`), the answers an idle topic's offers (`STUCK_IDLE_OPTIONS`).
 - **Its log:** the line for a pause the hub lifted (`HUB_RESUMED`), and when it last resumed (`lastResume`).
+- **The marks beside it:** the down record (`readDownRecord`), the kept intent to reopen it (`readIntent`), a running recover (`readRecoverLock`), whether a checkout is marked to stay down (`stayDownMark`), and the lock as the inventory judges it (`readDispatchLock`).
+  - `readDispatchLock` keeps no lock, a stale one and a zombie's apart, and a zombie's is live; `lockHolder` answers null for all three.
+  - The door's `pidAlive` is `lockHolder`'s check: a zombie is dead. The other check is on no door.
 - **Follow-ups:** the jobs a stuck check counts as live (`liveJobs`), the words of the job tick (`tickWords`), the states an unblock judges by (`waitStates`).
 - **Supervision:** whether the dispatcher's service is installed (`serviceInstalled`).
 
-The door is light: `risa status`, the tender and `risa recover` load it on every run. The follow-ups and the supervision load on their first call; the rest is light and loads with it. It never reaches the tick, its steps or the front, on a call either.
+The door is light: `risa status`, the tender and `risa recover` load it on every run. The marks, the follow-ups and the supervision load on their first call; the rest is light and loads with it. It never reaches the tick, its steps or the front, on a call either.
 
 **Run by path** (the seal's `entries`), each with its flags, lines and exits. `loops/dispatch.mjs`, `autostart.ts` and `dispatcher-service.ts` never move: older releases import or look for them there. `loops/dispatch.mjs` goes on exporting `index.ts`'s names for those.
 

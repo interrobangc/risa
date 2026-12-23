@@ -12,7 +12,8 @@ import { lastResume } from "./resume-line.ts";
 import { hubCall } from "../store/hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { alive, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { alive, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { readDispatchLock } from "./marks.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
@@ -252,6 +253,31 @@ describe("pnpm prd watchdog (stub recover)", () => {
       expect(readPause(project, opts)).toMatchObject(PAUSE);
       expect(followers(project, opts)).toEqual([]);
     });
+  });
+
+  it("tells no lock, a stale one, a live one and a zombie's apart", async () => {
+    const lock = join(loops, ".dispatch.lock");
+    onTestFinished(() => rmSync(lock, { force: true }));
+    const read = (/** @type {string | null} */ text) => {
+      if (text === null) rmSync(lock, { force: true });
+      else writeFileSync(lock, text);
+      return readDispatchLock(main);
+    };
+    expect(read(null)).toEqual({ lock: "none", pid: null });
+    expect(read("not a pid\n")).toEqual({ lock: "stale", pid: null });
+    expect(read(`${DEAD_PID}\n`)).toEqual({ lock: "stale", pid: DEAD_PID });
+    expect(read(`${process.pid}\n`)).toEqual({ lock: "live", pid: process.pid });
+    // The exec'd sleep never reaps its finished child: a zombie, which kill(pid, 0) still finds.
+    const child = spawnGroup("sh", ["-c", "sleep 0 & echo $!; exec sleep 60"], {
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    onTestFinished(() => child.stopGroup());
+    const zombie = await new Promise((r) => child.stdout.once("data", (d) => r(Number(String(d)))));
+    const stat = () => runGroup("ps", ["-o", "stat=", "-p", String(zombie)], { encoding: "utf8" }).stdout;
+    for (const end = Date.now() + scaledWait(10_000); !stat().startsWith("Z") && Date.now() < end;)
+      await new Promise((r) => setTimeout(r, 50));
+    expect(stat()).toMatch(/^Z/);
+    expect(read(`${zombie}\n`)).toEqual({ lock: "live", pid: zombie });
   });
 
   it("a state file it can't parse leaves a line saying so (RISA-2817)", () => {

@@ -349,7 +349,7 @@ import { endHook, loadHome, nowOf, refreshHome, setOnEnd } from "./run.ts";
 import { worktreesOf } from "./worktrees.ts";
 import { realWatcher, stopWatcher } from "./watcher.ts";
 import { tick } from "./tick.ts";
-import { dropIntent, keepIntent, signalIntent } from "./watchdog.ts";
+import { dropIntent, keepIntent, signalIntent } from "./marks.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
 import { handOver, NO_HAND_OVER } from "../sessions/door.ts";
 import { send } from "../commands/message-send.ts";

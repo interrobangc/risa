@@ -17,7 +17,7 @@ import { holdStep } from "./drain.ts";
 import { parse } from "./main.ts";
 import { pauseCommand } from "./pause-command.ts";
 import { logEntry, pathsOf } from "./state.ts";
-import { syncHubPause } from "./watchdog.ts";
+import { syncHubPause } from "./watchdog-notices.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 
 const NOW = Date.parse("2026-12-01T09:00:00Z");

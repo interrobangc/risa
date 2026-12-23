@@ -1,5 +1,5 @@
 // The dispatcher's own service unit (dispatcher-service.ts) in `autostart install|remove|status`: what
-// fleet's autostart job is handed. install replaces a loose dispatcher through `dispatch --restart`, but
+// fleet's autostart job is handed, with the lines of what stands over the watchdog (`supervision`). install replaces a loose dispatcher through `dispatch --restart`, but
 // never restarts one the unit already runs (a relink reruns install on every release); remove stops the
 // unit's dispatcher on purpose, then restarts it loose.
 import { spawnSync } from "node:child_process";
@@ -11,6 +11,8 @@ import { ownCall } from "../sessions/door.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
 // lock-holder.ts, not state.ts: state.ts reaches the whole dispatcher and the front door (RISA-4173)
 import { lockHolder, pathsOf, readStateFile, stopHolder, updateStateFile } from "./lock-holder.ts";
+import { readStayDown, readWatchdogState, stayDownMark } from "./marks.ts";
+import type { WatchdogState } from "./watchdog-rules.ts";
 
 /** Whether the dispatcher's state FILE says --stop stopped it. */
 const stoppedByStop = (file: string): boolean =>
@@ -76,7 +78,7 @@ export async function install(main: string, env: NodeJS.ProcessEnv) {
   const holder = lockHolder(p.lock);
   const stopped = () => stoppedByStop(p.state);
   // `down --stay` with no stop mark: a loaded unit would start at the next login anyway
-  if (holder === null && existsSync(join(p.loops, ".stay-down.json")) && !stopped()) markStayDown(p.state);
+  if (holder === null && stayDownMark(main) && !stopped()) markStayDown(p.state);
   const on = dispatcherService.loaded(env);
   const unitPid = on ? dispatcherService.pid(env) : null;
   const what = `${changed ? "Installed" : "Kept"} ${file}`;
@@ -123,4 +125,35 @@ export function status(main: string, env: NodeJS.ProcessEnv): boolean {
     (dispatcherService.loaded(env) || stoppedByStop(pathsOf(main, env).state));
   if (!service) console.log(`  not running as a service: ${toolCmd.prd} autostart install`);
   return service;
+}
+
+const unreadable = (file: string, why: string) => console.error(`autostart: reading ${file} failed: ${why}`);
+
+/**
+ * What stands over the watchdog in MAIN, for status: the stay-down mark, its last decision, its last recover,
+ * and a spend limit it can't answer for. Each line only when there is something to say.
+ */
+export async function supervision(main: string, env: NodeJS.ProcessEnv): Promise<string[]> {
+  const out: string[] = [];
+  const stay = readStayDown(main, unreadable);
+  if (stay)
+    out.push(
+      `  stay-down since ${stay.at ?? "?"}${stay.why ? ` (${stay.why})` : ""}: nothing comes back until ${toolCmd.prd} recover`,
+    );
+  const st = readWatchdogState<WatchdogState>(main, unreadable);
+  if (st?.lastLine) out.push(`  last decision: ${st.lastLine}`);
+  if (st?.lastAttempt)
+    out.push(
+      `  last recover: ${new Date(st.lastAttempt).toISOString()}${st.failures ? `, ${st.failures} failed in a row (backing off)` : ", succeeded"}`,
+    );
+  try {
+    const { readUsage, usageFolder } = await import("../usage/door.ts");
+    if ((await readUsage(env.RISA_USAGE_DIR || usageFolder(main), { env })).spendLimit)
+      out.push(
+        "  a spend limit is configured: the watchdog won't recover while limited, but only turning extra usage off in the account fully guarantees no extra spend",
+      );
+  } catch (e) {
+    console.error(`autostart: reading the spend limit failed: ${(e as Error).message}`);
+  }
+  return out;
 }

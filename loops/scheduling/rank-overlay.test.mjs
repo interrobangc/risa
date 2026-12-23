@@ -13,7 +13,7 @@ import { BUDGET_FILE } from "./caps.ts";
 import { digestsNow } from "../fleet/fleet-digest.ts";
 import { applyRanks, ranksNow } from "./rank-overlay.ts";
 import { RANKS_FILE } from "../../backlog/door.ts";
-import { nowOf } from "../dispatch/watchdog.ts";
+import { nowOf } from "../dispatch/watchdog-facts.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import {

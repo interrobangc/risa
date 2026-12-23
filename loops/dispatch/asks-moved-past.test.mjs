@@ -1,5 +1,5 @@
 // The watchdog retires reports the state has moved past (RISA-1502): attention/tidy.ts
-// supersededLanding, and dispatch/watchdog.ts retireReports (the asks tidy with the trunk check)
+// supersededLanding, and dispatch/watchdog-notices.ts retireReports (the asks tidy with the trunk check)
 // over a temp asks folder and a fixture git repo. Fictional topics and commits.
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { createAsk, getAsk } from "../attention/door.ts";
 import { fromOrchestrator } from "../sessions/session-names.ts";
 import { supersededLanding } from "../attention/tidy.ts";
-import { retireReports } from "./watchdog.ts";
+import { retireReports } from "./watchdog-notices.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
