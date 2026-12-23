@@ -4,9 +4,10 @@
 // link to the real .pnpm path, which import.meta.url names), so this compares the
 // realpaths of both instead.
 //
-// headOf and gitMissingPath are here too: helpers small enough for every context's `.mjs` to load
+// headOf, gitMissingPath and isAncestor are here too: helpers small enough for every context's `.mjs` to load
 // (a new module would be `.ts`, which a project's node_modules copy and the mailbox modules can't
 // import).
+import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -39,3 +40,14 @@ export const headOf = (s, n) => (s.length <= n ? s : s.slice(0, n).replace(/[\ud
  */
 export const gitMissingPath = (stderr) =>
   /^fatal: path '.*' (does not exist in|exists on disk, but not in) '.*'$/m.test(stderr);
+
+/**
+ * Whether commit A is an ancestor of B, or B itself, in REPO. Unknown commits: no.
+ * @param {string} repo
+ * @param {string | null} a
+ * @param {string | null} b
+ */
+export const isAncestor = (repo, a, b) =>
+  a !== null &&
+  b !== null &&
+  spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", a, b], { stdio: "ignore" }).status === 0;

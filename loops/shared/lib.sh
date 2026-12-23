@@ -630,7 +630,7 @@ while IFS= read -r _k; do
   _b=$(config_get "$_k" 2>/dev/null) && ci_lists+=("$_b")
 done < <(config_get _ciListKeys)
 # The files trunk_drift skips: config.ts's DRIFT_SKIP_KEYS, from dump's _driftSkipKeys
-# lines; land's carry check reads the same keys (codex-review's driftSkipped, RISA-3065).
+# lines; land's carry check reads the same keys (ci-paths.ts's driftSkipped, RISA-3065).
 drift_skipped=()
 while IFS= read -r _k; do
   _b=$(config_get "$_k" 2>/dev/null) && [[ -n $_b ]] && drift_skipped+=("$_b")
@@ -1616,12 +1616,12 @@ pr_for() {
   host_cli gh pr list -R "$repo" --head "$1" --base "$trunk" --state open --json number -q '.[0].number // empty'
 }
 
-# pr_state NUMBER → the PR's state as GraphQL JSON (landing/codex-review.ts's PR_QUERY):
+# pr_state NUMBER → the PR's state as GraphQL JSON (landing/codex-query.ts's PR_QUERY):
 # head, reviews, review threads, comments and reactions.
 pr_state() {
   local repo query
   repo=$(gh_repo) || return 1
-  query=$(ts_node --input-type=module -e "import { PR_QUERY } from '$loops_lib_dir/landing/codex-review.ts'; process.stdout.write(PR_QUERY)")
+  query=$(ts_node --input-type=module -e "import { PR_QUERY } from '$loops_lib_dir/landing/codex-query.ts'; process.stdout.write(PR_QUERY)")
   host_cli gh api graphql -F owner="${repo%%/*}" -F name="${repo#*/}" -F number="$1" -f query="$query"
 }
 

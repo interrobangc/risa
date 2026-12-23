@@ -5,8 +5,10 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { codeGo, creditsGo, landGo } from "./land-skeptic.ts";
-import { CODEX_LOGIN, carried, verdictLine } from "./codex-review.ts";
+import { codeDecision, codeGo, creditsDecision, creditsGo, landGo } from "./land-skeptic.ts";
+import { carried } from "./carry-refusals.ts";
+import { CODEX_LOGIN } from "./codex-query.ts";
+import { verdictLine } from "./codex-review.ts";
 import { getRecord, recordVerdict } from "../review/door.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -40,6 +42,137 @@ function setup() {
     recordVerdict(store, { kind: "code", verdict, why: "read the diff", topic: TOPIC, tip, round: 1 }).id;
   return { repo, store, git, commit, code };
 }
+
+const TIP = "a".repeat(40);
+const OLD = "b".repeat(40);
+const OLDER = "c".repeat(40);
+/** A code record of VERDICT on TIP. */
+const read = (id, verdict, tip = TIP) => ({ id, kind: "code", topic: TOPIC, tip, verdict, why: `why ${id}` });
+
+describe("the code gate's walk, on values", () => {
+  const plain = { why: null, map: false, pairs: false, lists: [], renames: [], context: false };
+  /** The decision on RECORDS, newest first, with what it asked. CARRIES and TESTS: the tips that do. */
+  const decide = (
+    records,
+    { carries = {}, tests = {}, refreshed = false, nothing = false, round = 1 } = {},
+  ) => {
+    const asked = [];
+    const note = (what, answer) => (asked.push(what), answer);
+    const r = codeDecision(
+      { records, topic: TOPIC, tip: TIP },
+      {
+        carry: (from) =>
+          note(
+            `carry ${from[0]}`,
+            from in carries ? { ...plain, ...carries[from] } : { ...plain, why: "no" },
+          ),
+        tests: (from) =>
+          note(
+            `tests ${from[0]}`,
+            from in tests ? { why: null, tests: tests[from] } : { why: "no", tests: [] },
+          ),
+        refreshed: () => refreshed,
+        nothingToReview: () => note("nothing", nothing),
+        nextRound: () => note("round", round),
+      },
+    );
+    return { ...r, asked };
+  };
+
+  it.each(["go", "override"])("a %s on the tip passes, and asks nothing of the checkout", (verdict) => {
+    expect(decide([read("s1", verdict)])).toMatchObject({ ok: true, record: { id: "s1" }, asked: [] });
+  });
+
+  it("blockers on the tip refuse, naming them and the round to run", () => {
+    const r = decide([read("s1", "blockers")], { round: 2 });
+    expect(r).toMatchObject({ ok: false, record: { id: "s1" }, round: 2 });
+    expect(r.line).toContain("s1 found blockers");
+    expect(r.line).toContain("--round 2");
+  });
+
+  it("a go carries from an older tip, naming what came since", () => {
+    const took = {
+      map: true,
+      pairs: true,
+      lists: ["ci/list.txt"],
+      renames: [{ from: "1-a.sql", to: "2-a.sql" }],
+    };
+    const r = decide([read("s1", "go", OLD)], { carries: { [OLD]: took }, refreshed: true });
+    expect(r).toMatchObject({ ok: true, record: { id: "s1" } });
+    for (const word of [
+      OLD.slice(0, 7),
+      "context-map",
+      "context-pairs",
+      "ci/list.txt",
+      "2-a.sql",
+      "test-times",
+    ])
+      expect(r.line).toContain(word);
+  });
+
+  it("a go carries past the reviewed diff's tests, where nothing else does", () => {
+    const r = decide([read("s1", "go", OLD)], { tests: { [OLD]: ["x.test.mjs"] } });
+    expect(r.ok).toBe(true);
+    expect(r.line).toContain("x.test.mjs");
+    expect(r.asked).toEqual(["carry b", "tests b"]);
+  });
+
+  it("blockers that carry stop the walk before an older go could", () => {
+    const carries = { [OLD]: {}, [OLDER]: {} };
+    const r = decide([read("s2", "blockers", OLD), read("s1", "go", OLDER)], { carries });
+    expect(r).toMatchObject({ ok: false, record: { id: "s2" } });
+    expect(r.asked).not.toContain("carry c");
+  });
+
+  it("walks past a record that doesn't carry to an older one that does", () => {
+    const r = decide([read("s2", "blockers", OLD), read("s1", "go", OLDER)], { carries: { [OLDER]: {} } });
+    expect(r).toMatchObject({ ok: true, record: { id: "s1" } });
+  });
+
+  it("no record passes a diff with nothing to review, and refuses any other", () => {
+    expect(decide([], { nothing: true })).toMatchObject({ ok: true, asked: ["nothing"] });
+    expect(decide([])).toMatchObject({ ok: false, record: null, round: 1 });
+    // Blockers stand, whatever the diff is.
+    expect(decide([read("s1", "blockers")], { nothing: true }).ok).toBe(false);
+  });
+
+  it("names no review to run at the blockers' own tip, nor past round 3", () => {
+    for (const round of [0, 4]) {
+      const r = decide([read("s1", "blockers")], { round });
+      expect(r).toMatchObject({ ok: false, round });
+      expect(r.line).not.toContain("prompt skeptic code");
+    }
+  });
+});
+
+describe("the credits gate, on values", () => {
+  const own = (record, ok = true) => ({ ok, record, line: "own" });
+  const decide = (given, mine) => creditsDecision({ given, topic: TOPIC, tip: TIP, own: mine });
+
+  it("with no code record given, is the code gate's answer", () => {
+    for (const mine of [own(read("s1", "go")), own(null, false)]) expect(decide([], mine)).toBe(mine);
+  });
+
+  it("passes on a given go or override of the tip, and on one that carries to it", () => {
+    for (const verdict of ["go", "override"]) {
+      const r = read("s1", verdict);
+      expect(decide([r], own(r))).toMatchObject({ ok: true, record: r });
+    }
+    const old = read("s1", "go", OLD);
+    expect(decide([old], own(old))).toMatchObject({ ok: true, record: old });
+  });
+
+  it.each([
+    ["another topic's", { ...read("s1", "go"), topic: "other" }, own(null, false), "other's code review"],
+    ["one that found blockers", read("s1", "blockers"), own(null, false), "s1 found blockers"],
+    ["one a newer record overrules", read("s1", "go"), own(read("s2", "blockers"), false), "newer than s1"],
+    ["one of another tip", read("s1", "go", OLD), own(null, false), "s1 judged bbbbbbb"],
+  ])("refuses %s, and says so", (_, given, mine, says) => {
+    const r = decide([given], mine);
+    expect(r.ok).toBe(false);
+    expect(r.line).toContain(says);
+  });
+});
 
 describe("creditsGo: --no-review with Codex out of credits", () => {
   it("passes on a code go for the tip, found on its own or given by --skeptic", () => {

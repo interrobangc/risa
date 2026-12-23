@@ -65,8 +65,15 @@ export const answerStep = onCall(answer, "answerStep");
 const ship = (): typeof import("./ship.ts") => require("./ship.ts");
 export const runShip = onCall(ship, "runShip");
 
-const lists = (): typeof import("./codex-review.ts") => require("./codex-review.ts");
+const lists = (): typeof import("./ci-paths.ts") => require("./ci-paths.ts");
 export const ciListPaths = onCall(lists, "ciListPaths");
+
+const finish = (): typeof import("./plan-finish.ts") => require("./plan-finish.ts");
+export const finishPlan = onCall(finish, "finishPlan");
+export const finishSays = onCall(finish, "finishSays");
+
+const credits = (): typeof import("./codex-credits.ts") => require("./codex-credits.ts");
+export const codexOut = onCall(credits, "codexOut");
 
 const ports = (): typeof import("./ci-ports.ts") => require("./ci-ports.ts");
 export const ciPorts = onCall(ports, "ciPorts");

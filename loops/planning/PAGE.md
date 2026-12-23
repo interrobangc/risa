@@ -62,7 +62,7 @@ A fact of another area is a value the caller hands in: whether the branch holds 
 
 Each stays where it is, takes only the door, and waits:
 
-- `loops/landing/plan-finish.ts` and `land.sh`'s plan text: landing's round.
+- `loops/landing/plan-finish.ts` (its command hands it the asks) and `land.sh`'s plan text: landing's round.
 - `loops/build/slice-brief.ts` and `slice-prompt.ts`: build's.
 - The shell scripts that name a plan's path: their own domains' rounds.
 - `plans-move.ts` goes when every project is on the hub.

@@ -25,15 +25,9 @@
 import { execFileSync } from "node:child_process";
 import { isMain } from "../shared/is-main.mjs";
 
-import {
-  CONTEXT_MAP,
-  CONTEXT_PAIRS,
-  carryReport,
-  renamesTook,
-  TEST_TIMES,
-  testsRefusal,
-  withTestTimes,
-} from "./codex-review.ts";
+import { type CarryReport, carryReport, renamesTook } from "./carry.ts";
+import { testsRefusal } from "./carry-refusals.ts";
+import { CONTEXT_MAP, CONTEXT_PAIRS, TEST_TIMES, withTestTimes } from "./ci-paths.ts";
 import type { Rename } from "./renumbered.ts";
 import { loadConfigOrExit, toolCmd } from "../config/config.ts";
 import {
@@ -163,6 +157,23 @@ function nothingToReview(repo: string, trunk: string, tip: string, docs: string)
   }
 }
 
+/** What the code gate's walk asks of the checkout, each as it needs it. FROM: an older, reviewed tip. */
+export type CodeFacts = {
+  /** whether a review at FROM carries to the tip, and what the carry took */
+  carry: (from: string) => CarryReport;
+  /** why more than the reviewed diff's own tests and docs changed since FROM (null: only they), and those tests */
+  tests: (from: string) => { why: string | null; tests: string[] };
+  /** whether the branch refreshed the durations table since FROM */
+  refreshed: (from: string) => boolean;
+  /** whether the branch's diff is only docs and that table */
+  nothingToReview: () => boolean;
+  /** the round the gate needs next (review's codeNextRound) */
+  nextRound: () => number;
+};
+
+/** A code gate's answer: its line, the record it found, and on a refusal the round to run. */
+export type CodeAnswer = { ok: boolean; line: string; record?: any; round?: number };
+
 /**
  * A topic wave's code review on TIP: the topic's code records, newest first, give the
  * first whose tip is TIP, or whose older tip carries to TIP (carryRefusal: only plain
@@ -176,26 +187,14 @@ function nothingToReview(repo: string, trunk: string, tip: string, docs: string)
  * a non-test file or a test file new to the diff still needs its own review), so an older go
  * never carries past a newer blockers. A go or override passes, as does no record on a diff
  * with nothing to review (nothingToReview: RISA-4203); blockers or no record else refuses,
- * naming the review to run and its round (codeNextRound; none past round-3 blockers). `repo` is a checkout holding the tip and
- * the trunk; `docs` the docs files' RegExp source (Markdown); `lists` CI's lists
- * (codex-review's ciListPaths by default).
+ * naming the review to run and its round (codeNextRound; none past round-3 blockers). RECORDS
+ * are the topic's code records, newest first; FACTS are asked as the walk needs them. Pure.
  */
-export function codeGo(
-  dir: string,
-  topic: string,
-  tip: string,
-  trunk: string,
-  repo: string,
-  docs: string = MARKDOWN,
-  lists?: string[],
-): { ok: boolean; line: string; record?: any; round?: number } {
+export function codeDecision(
+  { records, topic, tip }: { records: any[]; topic: string; tip: string },
+  facts: CodeFacts,
+): CodeAnswer {
   const short = (sha: string) => sha.slice(0, 7);
-  const records = listRecords(dir, { topic })
-    .filter((r: any) => r.kind === "code")
-    .reverse();
-  // A commit changing only the durations table (its refresh before the last landing)
-  // carries the review like a docs commit; one changing any other file with it doesn't.
-  const carries = withTestTimes(docs);
   let found: any = null;
   let carried: string | null = null;
   let tookMap = false;
@@ -211,7 +210,7 @@ export function codeGo(
     }
     // Any verdict carries: a newer blockers on an older tip stops the walk before an
     // older go could carry past it.
-    const seen = carryReport(repo, trunk, r.tip as string, tip, carries, { overlap: true, lists });
+    const seen = facts.carry(r.tip as string);
     if (!seen.why) {
       [found, carried, tookMap, tookLists, shifted] = [r, r.tip, seen.map, seen.lists, seen.context];
       tookPairs = seen.pairs;
@@ -220,14 +219,14 @@ export function codeGo(
     }
     // A fix to the reviewed diff's own tests only (a baseline, say) keeps the review, as
     // Codex's clean does (RISA-4056, RISA-4051).
-    const tests = testsRefusal(repo, trunk, r.tip as string, tip, carries);
+    const tests = facts.tests(r.tip as string);
     if (!tests.why) {
       [found, carried, tookTests] = [r, r.tip, tests.tests];
       break;
     }
   }
   const took = [
-    carried && refreshedTimes(repo, trunk, carried, tip) && `a ${TEST_TIMES} refresh`,
+    carried && facts.refreshed(carried) && `a ${TEST_TIMES} refresh`,
     tookMap && CONTEXT_MAP,
     tookPairs && `${CONTEXT_PAIRS} counts`,
     tookLists.length && `the trunk's CI lists (${tookLists.join(", ")})`,
@@ -245,14 +244,14 @@ export function codeGo(
     return { ok: true, record: found, line: `code review: go on ${short(tip)} (${found.id})${from}` };
   if (found?.verdict === "override")
     return { ok: true, record: found, line: `code review: override ${found.id}: ${found.why}${from}` };
-  if (!found && nothingToReview(repo, trunk, tip, docs))
+  if (!found && facts.nothingToReview())
     return {
       ok: true,
       line: `code review: none needed on ${short(tip)}, the diff is only docs and a ${TEST_TIMES} refresh`,
     };
   // The round the gate needs next: 3 on a fix once round 2 is spent, none at its blockers'
   // tip (a fix first: RISA-3137) or past round-3 blockers (RISA-2975).
-  const round = codeNextRound(dir, topic, tip, repo);
+  const round = facts.nextRound();
   const why = found
     ? `${found.id} found blockers${carried ? ` on ${short(carried)}, and ${since} came since` : ""}`
     : "no code review is recorded";
@@ -271,24 +270,56 @@ export function codeGo(
 }
 
 /**
- * `--no-review` with Codex out of credits (land.sh credits_gate, RISA-2329, RISA-2656): the
- * code skeptic's review of TIP stands in for Codex. The code ids given (`--skeptic`) decide
- * when there are any: one whose go or override is for TIP, or the record codeGo carries to
- * TIP, passes, unless a newer code record codeGo finds for TIP found blockers (named); a
- * code record on another tip refuses, naming both tips. Given no code id
- * (none, or only land records, no stand-in), codeGo finds the review on its own.
+ * codeDecision on the records in DIR and the checkout REPO, which holds the tip and the trunk; `docs` the
+ * docs files' RegExp source (Markdown); `lists` CI's lists (ci-paths.ts's ciListPaths by default).
  */
-export function creditsGo(
+export function codeGo(
   dir: string,
   topic: string,
   tip: string,
   trunk: string,
   repo: string,
-  ids: string[] = [],
   docs: string = MARKDOWN,
-): { ok: boolean; line: string; record?: any } {
-  const own = codeGo(dir, topic, tip, trunk, repo, docs);
-  const given: any[] = ids.map((id) => getRecord(dir, id)).filter((r: any) => r?.kind === "code");
+  lists?: string[],
+): CodeAnswer {
+  const records = listRecords(dir, { topic })
+    .filter((r: any) => r.kind === "code")
+    .reverse();
+  // A commit changing only the durations table (its refresh before the last landing)
+  // carries the review like a docs commit; one changing any other file with it doesn't.
+  const carries = withTestTimes(docs);
+  return codeDecision(
+    { records, topic, tip },
+    {
+      carry: (from) => carryReport(repo, trunk, from, tip, carries, { overlap: true, lists }),
+      tests: (from) => testsRefusal(repo, trunk, from, tip, carries),
+      refreshed: (from) => refreshedTimes(repo, trunk, from, tip),
+      nothingToReview: () => nothingToReview(repo, trunk, tip, docs),
+      nextRound: () => codeNextRound(dir, topic, tip, repo),
+    },
+  );
+}
+
+/**
+ * `--no-review` with Codex out of credits (land.sh credits_gate, RISA-2329, RISA-2656): the
+ * code skeptic's review of TIP stands in for Codex. The code ids given (`--skeptic`) decide
+ * when there are any: one whose go or override is for TIP, or the record codeGo carries to
+ * TIP, passes, unless a newer code record codeGo finds for TIP found blockers (named); a
+ * code record on another tip refuses, naming both tips. Given no code id
+ * (none, or only land records, no stand-in), codeGo finds the review on its own. OWN is codeGo's
+ * answer, GIVEN the code records of the ids. Pure.
+ */
+export function creditsDecision({
+  given,
+  topic,
+  tip,
+  own,
+}: {
+  given: any[];
+  topic: string;
+  tip: string;
+  own: CodeAnswer;
+}): CodeAnswer {
   if (!given.length) return own;
   const short = (sha?: string) => String(sha ?? "").slice(0, 7);
   const reasons: string[] = [];
@@ -309,6 +340,21 @@ export function creditsGo(
       );
   }
   return { ok: false, record: own.record, line: `code review: ${reasons.join("; ")}. ${own.line}` };
+}
+
+/** creditsDecision on the records in DIR and the checkout REPO (as codeGo). */
+export function creditsGo(
+  dir: string,
+  topic: string,
+  tip: string,
+  trunk: string,
+  repo: string,
+  ids: string[] = [],
+  docs: string = MARKDOWN,
+): CodeAnswer {
+  const own = codeGo(dir, topic, tip, trunk, repo, docs);
+  const given = ids.map((id) => getRecord(dir, id)).filter((r: any) => r?.kind === "code");
+  return creditsDecision({ given, topic, tip, own });
 }
 
 type Opts = {

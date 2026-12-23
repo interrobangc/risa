@@ -55,7 +55,6 @@
   ],
   "temporary": {
     "gitOut": "landing's round",
-    "isAncestor": "landing's round",
     "mergedSlices": "build's or landing's round",
     "revertedSlices": "build's or landing's round",
     "trunkRef": "landing's round"
