@@ -622,6 +622,9 @@ export async function syncHubPause(
   opts: import("./dispatch-pause.ts").HubOpts = {},
 ): Promise<string[]> {
   const { configPath, loadConfig, storeNameOf } = await import("../config/config.ts");
+  // A config that doesn't load is thrown here, for the caller's one line: dispatch-pause.ts reaches
+  // config-or-exit.ts, which would end the watchdog as it loads.
+  loadConfig();
   const { syncPause } = await import("./dispatch-pause.ts");
   const { thisMachine } = await import("../store/live-backend.ts");
   const p = pathsOf(main, env);

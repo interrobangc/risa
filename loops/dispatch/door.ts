@@ -3,10 +3,10 @@
 // in PAGE.md.
 //
 // `risa status`, the tender and `risa recover` load it on every run, so what loads with it is light: the
-// names, the lock and the state's readers, the code stamp, the heartbeat, the service's state. The rest
-// loads on a call. Neither ever reaches the tick, its steps or the front (page.test.mjs). It loads with
-// require() too, so with no top-level await, and with a config that is missing or broken: nothing here
-// reads it, or ends the process, as it loads.
+// names, the lock and the state's readers, the code stamp, the heartbeat. The rest loads on a call.
+// Neither ever reaches the tick, its steps or the front (page.test.mjs). It loads with require() too, so
+// with no top-level await, and with a config that is missing or broken: nothing here reads it, or ends
+// the process, as it loads.
 import { createRequire } from "node:module";
 import { readStateFile } from "./lock-holder.ts";
 import type { DispatchState } from "./state.ts";
@@ -28,7 +28,6 @@ export {
   tickAgeS,
 } from "./dispatch-tick.ts";
 export { HUB_RESUMED, lastResume } from "./resume-line.ts";
-export { serviceInstalled } from "./dispatcher-service.ts";
 export { worktreesOf } from "./worktrees.ts";
 
 /** The dispatcher's state as it is in FILE (`pathsOf`'s `state`), {} when there is none. */
@@ -45,6 +44,9 @@ export const liveJobs = onCall(stuck, "liveJobs");
 
 const jobs = (): typeof import("./tick-jobs.ts") => require("./tick-jobs.ts");
 export const tickWords = onCall(jobs, "tickWords");
+
+const service = (): typeof import("./dispatcher-service.ts") => require("./dispatcher-service.ts");
+export const serviceInstalled = onCall(service, "serviceInstalled");
 
 const unblock = (): typeof import("./unblock-states.ts") => require("./unblock-states.ts");
 export const waitStates = onCall(unblock, "waitStates");

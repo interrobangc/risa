@@ -15,10 +15,8 @@ const SEND = fileURLToPath(new URL("./message-send.ts", import.meta.url));
 
 /** Those that read the config as they load, before the check: a stack trace and exit 1 (RISA-4978 fixes them). */
 const KNOWN = new Set([
-  "commands/status-extra.ts",
   "dispatch/lander.ts",
   "dispatch/queue.ts",
-  "sessions/tend.ts",
 ]);
 /** Every other program whose load reaches the send, and those that check for themselves: the pickup, the wait's tell, a lost job's follow-up and the landing's reading of a verdict, whose exit land.sh acts on. */
 const PROGRAMS = [

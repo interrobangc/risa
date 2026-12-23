@@ -66,7 +66,7 @@ describe("dispatch's page", () => {
   it("loads the follow-ups on a call, and never the tick, its steps, the front or the hub's operations", () => {
     const atOnce = loadedModules(DOOR);
     const all = loadedModules(DOOR, HERE);
-    for (const f of ["dispatch-stuck.ts", "tick-jobs.ts", "unblock-states.ts"]) {
+    for (const f of ["dispatch-stuck.ts", "dispatcher-service.ts", "tick-jobs.ts", "unblock-states.ts"]) {
       expect(all.has(join(HERE, f)), f).toBe(true);
       expect(atOnce.has(join(HERE, f)), f).toBe(false);
     }
