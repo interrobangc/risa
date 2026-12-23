@@ -54,7 +54,6 @@ Review knows texts and verdicts, never work. What is reviewed arrives as text an
 
 Each stays where it is, takes only the door, and waits:
 
-- The slice subjects (`slice-subjects.ts`: `mergedSlices`, `revertedSlices`): build's or landing's round takes them.
 - The `--redo` line a blockers record prints for a slice (`findings.ts`): build's round.
 - Two git helpers the command takes here (`gitOut`, `trunkRef`): landing's round.
 - Landing's gates (`land-skeptic.ts`, `check-and-land.ts`, `plan-finish.ts`, `file-findings.ts`), Codex and CodeRabbit: landing's round.

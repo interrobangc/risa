@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { promptSources } from "../commands/prompt-sources.ts";
 import { readClaims, slicePath } from "../dispatch/slice-claims.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -153,12 +154,12 @@ afterEach(() => void vi.restoreAllMocks());
 const inOrder = (sections, a, b) => sections.includes(a) && sections.indexOf(a) < sections.indexOf(b);
 /** The prompt for ARGS, with nothing on stderr. @param {string} args @param {Record<string, string>} [env] */
 const slice = async (args, env = {}) => {
-  const made = await slicePrompt(args.split(" "), { ...repo.env, ...env });
+  const made = await slicePrompt(args.split(" "), { ...repo.env, ...env }, promptSources);
   expect(said).toEqual([]);
   return made;
 };
 const refused = (/** @type {string} */ args, env = {}) =>
-  slicePrompt(args.split(" ").filter(Boolean), { ...repo.env, ...env }).then(
+  slicePrompt(args.split(" ").filter(Boolean), { ...repo.env, ...env }, promptSources).then(
     () => "not refused",
     (e) => `${e.constructor.name}: ${e.message}`,
   );
@@ -305,25 +306,31 @@ describe("how a slice's commit subjects end", () => {
 
   it("is by the topic's items a start has read already", async () => {
     writeFileSync(itemsFile, JSON.stringify([{ id: "B-31", status: "in-progress", title: "x", notes: "" }]));
-    expect((await slice("T 1", { RISA_SLICE_ITEMS: itemsFile })).text).toContain("(slice 1, B-31)");
+    expect((await slice("T 1", { RISA_SLICE_ITEMS: itemsFile }, promptSources)).text).toContain(
+      "(slice 1, B-31)",
+    );
   });
 
   it("asks where they can't be read, saying why here and in the prompt, never guessing an id", async () => {
     writeFileSync(itemsFile, "{nope");
-    const { text } = await slicePrompt(["T", "1"], { ...repo.env, RISA_SLICE_ITEMS: itemsFile });
+    const { text } = await slicePrompt(
+      ["T", "1"],
+      { ...repo.env, RISA_SLICE_ITEMS: itemsFile },
+      promptSources,
+    );
     expect(said).toEqual([expect.stringMatching(/^prompt: no backlog items for the commit tail: .*JSON/)]);
     expect(text).toMatch(/couldn't be read \(the list .*JSON.*\): ask your orchestrator/);
   });
 
   it("reads them from the backlog otherwise, and carries on without them when that fails", async () => {
     const env = { ...repo.env, RISA_SLICE_ITEMS: "" };
-    await slicePrompt(["T", "1"], env);
+    await slicePrompt(["T", "1"], env, promptSources);
     expect(said).toEqual([]);
     const broken = join(repo.main, "plans/backlog.md");
     const was = readFileSync(broken, "utf8");
     writeFileSync(broken, "no backlog\n");
     try {
-      const { text } = await slicePrompt(["T", "1"], env);
+      const { text } = await slicePrompt(["T", "1"], env, promptSources);
       expect(said).toEqual([expect.stringMatching(/^prompt: T's backlog items can't be read: \S/)]);
       expect(text).toContain("couldn't be read (");
     } finally {

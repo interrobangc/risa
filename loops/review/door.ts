@@ -27,7 +27,6 @@ export { codeNextRound, codeRecordsSince } from "./rounds.ts";
 export { readRules } from "./review-rules.ts";
 export { lastAnswer } from "./last-answer.ts";
 export { gitOut, trunkRef } from "./code-diff.ts";
-export { mergedSlices, revertedSlices } from "./slice-subjects.ts";
 export type { Goal } from "./card-goals.ts";
 export type { CodeReviewed } from "./code-review.ts";
 export type { ItemText } from "./skeptic-briefs.ts";

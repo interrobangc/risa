@@ -11,6 +11,7 @@
 // from the config when a caller passes none), never read at import.
 import { dirname } from "node:path";
 
+import { sliceIn } from "../loops/shared/slice-subjects.ts";
 import { isQuarantined } from "./ci-lists.mjs";
 import { findingKey } from "./finding-key.mjs";
 import { ciTiers } from "./tier-data.mjs";
@@ -405,8 +406,8 @@ export function slicesNear(merges, file) {
   const dir = `${dirname(file)}/`;
   const slices = new Set();
   for (const m of merges) {
-    const n = /\(slice (\d+)/.exec(m.subject)?.[1];
-    if (n && m.files.some((f) => f.startsWith(dir))) slices.add(Number(n));
+    const n = sliceIn(m.subject);
+    if (n !== null && m.files.some((f) => f.startsWith(dir))) slices.add(n);
   }
   return [...slices].sort((a, b) => a - b);
 }
@@ -472,11 +473,11 @@ export function blameSlices(merges, f) {
     /** @type {Set<number>} */ const adders = new Set();
     let importOnly = true;
     for (const m of merges) {
-      const n = /\(slice (\d+)/.exec(m.subject)?.[1];
-      if (!n) continue;
+      const n = sliceIn(m.subject);
+      if (n === null) continue;
       const addedFile = (m.added ?? []).some(named);
       const addedImport = (m.lines ?? []).some((l) => importsIn(l).some(named));
-      if (addedFile || addedImport) adders.add(Number(n));
+      if (addedFile || addedImport) adders.add(n);
       if (addedFile) importOnly = false;
     }
     if (adders.size)
@@ -493,11 +494,11 @@ export function blameSlices(merges, f) {
     /** @type {Set<number>} */ const slices = new Set();
     /** @type {Set<string>} */ const hit = new Set();
     for (const m of merges) {
-      const n = /\(slice (\d+)/.exec(m.subject)?.[1];
-      if (!n) continue;
+      const n = sliceIn(m.subject);
+      if (n === null) continue;
       const touched = paths.filter((p) => of(m).includes(p));
       if (!touched.length) continue;
-      slices.add(Number(n));
+      slices.add(n);
       for (const p of touched) hit.add(p);
     }
     if (slices.size)
