@@ -482,7 +482,7 @@ beforeAll(() => {
     roots: [
       "commands/cli.ts",
       "sessions/sessions.ts",
-      "asks/message-pickup.ts",
+      "commands/message-pickup.ts",
       "sessions/session-names.ts",
       "sessions/captain.ts",
       "config/host.ts",
@@ -1048,7 +1048,7 @@ describe.concurrent("pnpm prd end", () => {
   // never fails the end.
   it("warns on stderr when an ended session's mailbox drop fails", async (context) => {
     const { loops, sessions, scripts, run } = await setup(context);
-    const pickup = scripts("asks/message-pickup.ts");
+    const pickup = scripts("commands/message-pickup.ts");
     renameSync(pickup, `${pickup}.away`);
     try {
       // file form: goes with direct-messaging-5 (it reads only whether the folder exists)

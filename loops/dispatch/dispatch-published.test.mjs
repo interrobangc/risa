@@ -3,9 +3,9 @@
 // project is a temp repo whose config RISA_CONFIG names; the clones folder is the
 // test's (RISA_INBOX_STORE), so nothing reads ~/.risa or this checkout.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse, render } from "../test-support/backlog-text.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -105,5 +105,14 @@ describe("publishedPlan", () => {
     writeConfig(false);
     expect(publishedPlan(dir, "u", env)).toBe(REPO_PLAN);
     expect(publishedPlan(dir, "t", env)).toBeNull();
+  });
+
+  it("gives none for a store never fetched and out of reach, and says why", () => {
+    writeConfig(true);
+    rmSync(storeRemote, { recursive: true });
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(publishedPlan(dir, "t", env)).toBeNull();
+    expect(said.mock.calls.flat().join("\n")).toMatch(/t's published plan unread: couldn't read the store/);
+    said.mockRestore();
   });
 });

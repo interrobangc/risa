@@ -1,4 +1,4 @@
-// The pickup of a moved checkout (message-pickup.ts, direct-messaging-3 slice 4): its project
+// The pickup of a moved checkout (pickup.ts, direct-messaging-3 slice 4): its project
 // mailbox holds `.on-hub`, so it files rows into mailboxes on the hub and keeps the note. One
 // freshHub serves the file, a hub call being OPS on one connection in this process; each test
 // has a project, checkout and hub state folder (HOME) of its own. Projects, machines and
@@ -7,11 +7,13 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { pickupFacts } from "../commands/pickup-facts.ts";
 import { storeFor } from "../store/private-store-write.ts";
-import { publicKeyOf, signEnvelope } from "../messaging/envelope.ts";
+import { publicKeyOf, signEnvelope } from "./envelope.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
-import { SESSION_KEEP_MS, pickup, pickupPass, watch } from "./message-pickup.ts";
-import { NOTE, ON_HUB, mailboxDir, readNote, writeNote } from "../messaging/messages.ts";
+import { SESSION_KEEP_MS, pickup, pickupPass } from "./pickup.ts";
+import { watch } from "./watcher.ts";
+import { NOTE, ON_HUB, mailboxDir, readNote, writeNote } from "./messages.ts";
 import { put } from "./outbox.ts";
 import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
@@ -100,7 +102,16 @@ const message = (
   );
 const send = (/** @type {any[]} */ ...entries) => OPS["messages.sync"](db, { entries });
 const take = (/** @type {any} */ opts = {}) =>
-  pickup({ main, project, env, hub, stateDir: join(main, "state"), out: quiet, live: new Set(), ...opts });
+  pickup({
+    main,
+    project,
+    env,
+    hub,
+    stateDir: join(main, "state"),
+    out: quiet,
+    liveSessions: () => new Set(),
+    ...opts,
+  });
 /** The open messages of the box NAME here, as `m<N> text`. */
 const mail = async (/** @type {string} */ name) =>
   (await OPS["mailbox.list"](db, { project, machine: "alpha", box: name })).map(
@@ -134,7 +145,7 @@ describe("the pickup of a moved checkout", () => {
       bad,
       long,
     );
-    const r = await take({ live: new Set(["prd-tarts"]) });
+    const r = await take({ liveSessions: () => new Set(["prd-tarts"]) });
     expect(r.delivered).toHaveLength(4);
     expect(r.removed).toHaveLength(4);
     expect(r.dropped).toEqual([bad.id]);
@@ -324,7 +335,7 @@ describe("a moved checkout's outbox", () => {
     const stateDir = join(main, "state");
     const wake = { machine: "alpha", session: "slice-tarts-1", keep: true };
     put(message("the oven is free", wake), { dir: join(stateDir, "outbox") });
-    await pickupPass({ main, env, hub, stateDir, err: quiet });
+    await pickupPass({ main, facts: pickupFacts, env, hub, stateDir, err: quiet });
     expect(await mail("slice-tarts-1")).toEqual(["m1 the oven is free"]);
   });
 
@@ -339,7 +350,7 @@ describe("a moved checkout's outbox", () => {
       const exits = process.listeners("exit");
       // The watcher's connection is the file's own; closing it must not close that.
       const opened = async () => ({ ...db, end: async () => {} });
-      const running = watch({ main, env, connect: opened, hub, away: true });
+      const running = watch({ main, facts: pickupFacts, env, connect: opened, hub, away: true });
       try {
         const by = Date.now() + scaledWait(5000);
         while (!(await untaken()).length && Date.now() < by) await new Promise((r) => setTimeout(r, 50));

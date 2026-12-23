@@ -14,7 +14,7 @@ import { prefsText as readPrefs } from "../roles/door.ts";
 import { anchorsRun } from "../checks/anchors.ts";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { isFieldsLine, mergedSlices, openRows, sliceSections } from "../planning/door.ts";
+import { isFieldsLine, mergedSlices, openRows, planFile, sliceSections } from "../planning/door.ts";
 import { jobState, readRecords } from "../jobs/door.ts";
 import { ageOf } from "../shared/age.ts";
 import { mainCheckout } from "../shared/checkout.ts";
@@ -77,7 +77,7 @@ export function digestLines({
   planText,
   historyText = "",
   merged = mergedSlices([planText, historyText]),
-  planPath = `plans/${topic}-plan.md`,
+  planPath = planFile({}, topic, "plan"),
   jobs,
   anchors,
   prefsText,
@@ -180,8 +180,9 @@ export function startDigest({
   const top = spawnSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
   if (top.status !== 0 || !top.stdout.trim()) throw new Error(`start digest: ${cwd} is not in a git repo`);
   const repo = top.stdout.trim();
-  const planFile = join(repo, plans, `${topic}-plan.md`);
-  if (!existsSync(planFile)) throw new Error(`start digest: no plan at ${planFile}`);
+  const inRepo = (kind: "plan" | "history") => planFile({ paths: { plans } }, topic, kind);
+  const plan = join(repo, inRepo("plan"));
+  if (!existsSync(plan)) throw new Error(`start digest: no plan at ${plan}`);
   const run = anchorsRun({ topic, repo, ref: trunk, plans });
   const anchors: DigestAnchors = {
     summary: run.summary,
@@ -191,15 +192,15 @@ export function startDigest({
   const jobs = readRecords({ env, cwd });
   const main = mainCheckout(cwd);
   const worktree = main ? join(main, ".loops", topic) : null;
-  const historyFile = join(repo, plans, `${topic}-history.md`);
+  const historyFile = join(repo, inRepo("history"));
   const { config, root } = loadConfig({ env });
   return digestLines({
     topic,
     checkout: worktree && existsSync(worktree) ? realpathSync(worktree) : worktree,
-    planText: readFileSync(planFile, "utf8"),
+    planText: readFileSync(plan, "utf8"),
     historyText: existsSync(historyFile) ? readFileSync(historyFile, "utf8") : "",
     merged: run.merged,
-    planPath: join(plans, `${topic}-plan.md`),
+    planPath: inRepo("plan"),
     jobs,
     anchors,
     prefsText: readPrefs(config, root, { env }),

@@ -21,14 +21,8 @@ import { jobStep } from "./steps.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
 import { accountsNow, autoSwapOf, drainOf, drainStep, swapOf } from "./drain.ts";
 import { resumeActs, resumePrep } from "./resume.ts";
-import {
-  WATCH_LOCK,
-  inboxKey,
-  recordWatchedInbox,
-  watchHolder,
-  watchedInbox,
-  watcherAction,
-} from "./watcher.ts";
+import { inboxKey, recordWatchedInbox, watchLockOf, watchedInbox } from "../messaging/door.ts";
+import { watchHolder, watcherAction } from "./watcher.ts";
 import { accountNameOf, laneAccountsTick, laneTick } from "./lanes.ts";
 import { loginsOf } from "./login-check.ts";
 import type { pathsOf } from "./state.ts";
@@ -416,7 +410,7 @@ export function homeStepOf(
 }
 
 /**
- * The message watcher (message-pickup.ts), after the home step and paused or not: a
+ * The message watcher (messaging's), after the home step and paused or not: a
  * message is not work. Only the long-running loop passes a real one; a dry run prints.
  * Home mode where this machine holds the home, away mode where the home is elsewhere or
  * unknown. A live one is stopped only for RISA_MESSAGES_WATCH=off: one whose project has no
@@ -444,7 +438,7 @@ export function watcherStep(
     homeLines: string[];
   },
 ) {
-  const lockFile = join(p.loops, WATCH_LOCK);
+  const lockFile = watchLockOf(p.main);
   const holder = watchHolder(p);
   const live = holder?.watcher ? holder.pid : null;
   if (!((home && holds !== null) || (holds === null && live && (watcher || dryRun)))) return;

@@ -60,15 +60,7 @@ export {
 } from "./facts.ts";
 export { LANDER_TIMEOUT_MS, landerStep, processLines } from "./steps.ts";
 export { DRAIN_SESSION, accountsNow } from "./drain.ts";
-export {
-  WATCH_INBOX,
-  WATCH_LOCK,
-  realWatcher,
-  recordWatchedInbox,
-  stopWatcher,
-  watchedInbox,
-  watcherAction,
-} from "./watcher.ts";
+export { realWatcher, stopWatcher, watcherAction } from "./watcher.ts";
 export {
   branchMerged,
   laneAccountsTick,

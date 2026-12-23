@@ -35,7 +35,7 @@ import { isHeadless } from "./headless.ts";
 import { reportGoneCompanion } from "./companion-gone.ts";
 import { readRecord, type SessionRecord } from "./sessions.ts";
 import { toolCmd } from "../config/config.ts";
-import { hookStartWatch } from "../asks/watch-start.ts";
+import { hookStartWatch } from "../messaging/door.ts";
 
 /** The headless slice's reminder for SIZE: past hard, rotate now; else judge at the next boundary. Pure. */
 export function sliceReminder(size: number) {

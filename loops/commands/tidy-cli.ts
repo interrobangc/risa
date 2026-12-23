@@ -257,9 +257,9 @@ export function collectOldJobs(main: string, env: Record<string, string | undefi
 }
 
 /**
- * The branches whose tip's tree still carries planning files under plans/ (RISA-1236):
+ * The branches whose tip's tree still carries planning files under PLANS, the config's paths.plans (RISA-1236):
  * each local branch and each origin/ remote-tracking branch, never TRUNK, a branch in
- * KEPT, origin/HEAD or a ci/ ref. The plans/ files tracked on TRUNK's tip (or
+ * KEPT, origin/HEAD or a ci/ ref. The files there tracked on TRUNK's tip (or
  * origin/TRUNK's, without a local one) are kept by design and don't count. Under
  * `inbox.planning` the planning files live in the store: a branch made before the move
  * still has them, and pushing it leaks them.
@@ -268,6 +268,7 @@ export function collectPlanningLeaks(
   main: string,
   trunk: string,
   kept: string[] = [],
+  plans = "plans",
 ): { ref: string; remote: boolean; files: string[] }[] {
   const trunkRef = git(main, ["rev-parse", "--verify", "--quiet", trunk]).ok ? trunk : `origin/${trunk}`;
   const skip = (name: string) =>
@@ -281,7 +282,7 @@ export function collectPlanningLeaks(
       .filter((r) => !skip(r.slice("origin/".length)))
       .map((ref) => ({ ref, remote: true })),
   ];
-  const plansOf = plansReader(main, [trunkRef, ...refs.map((r) => r.ref)]);
+  const plansOf = plansReader(main, [trunkRef, ...refs.map((r) => r.ref)], plans);
   const byDesign = new Set(plansOf(trunkRef));
   return refs.flatMap(({ ref, remote }) => {
     const files = plansOf(ref).filter((f) => !byDesign.has(f));
@@ -290,18 +291,19 @@ export function collectPlanningLeaks(
 }
 
 /**
- * The plans/ files of each of REFS, as `git ls-tree -r --name-only <ref> -- plans/` lists
- * them, from one `cat-file` naming each ref's plans/ tree and one ls-tree per distinct tree
+ * The files under PLANS of each of REFS, as `git ls-tree -r --name-only <ref> -- <plans>/` lists
+ * them, from one `cat-file` naming each ref's tree there and one ls-tree per distinct tree
  * (RISA-4038: a ls-tree a branch, ~160 on a busy checkout). When that cat-file fails, each
  * ref is listed alone.
  */
-function plansReader(main: string, refs: string[]) {
-  const alone = (ref: string) => lines(git(main, ["ls-tree", "-r", "--name-only", ref, "--", "plans/"]).out);
+function plansReader(main: string, refs: string[], plans: string) {
+  const alone = (ref: string) =>
+    lines(git(main, ["ls-tree", "-r", "--name-only", ref, "--", `${plans}/`]).out);
   const r = spawnSync(
     "git",
     ["--no-optional-locks", "-C", main, "cat-file", "--batch-check=%(objectname) %(objecttype)"],
     {
-      input: refs.map((ref) => `${ref}:plans\n`).join(""),
+      input: refs.map((ref) => `${ref}:${plans}\n`).join(""),
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"],
     },
@@ -322,7 +324,7 @@ function plansReader(main: string, refs: string[]) {
     if (!files.has(tree))
       files.set(
         tree,
-        lines(git(main, ["ls-tree", "-r", "--name-only", tree]).out).map((f) => `plans/${f}`),
+        lines(git(main, ["ls-tree", "-r", "--name-only", tree]).out).map((f) => `${plans}/${f}`),
       );
     return files.get(tree) as string[];
   };
@@ -1101,8 +1103,9 @@ export function collectTidyFacts({
     });
 
   // Branches still carrying planning files, only when they belong in the store.
-  const planning = !!planningStore(loadConfig().config);
-  const planningLeaks = planning ? collectPlanningLeaks(main, landTrunk, kinds.kept) : [];
+  const { config } = loadConfig();
+  const planning = !!planningStore(config);
+  const planningLeaks = planning ? collectPlanningLeaks(main, landTrunk, kinds.kept, config.paths.plans) : [];
 
   // Live claudes in each topic's prd/ and slice worktrees.
   const claudes: { topic: string; pid: number; worktree: string }[] = [];

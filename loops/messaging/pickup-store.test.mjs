@@ -10,13 +10,15 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { pickupFacts } from "../commands/pickup-facts.ts";
 import { storeIdOf } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { HUB_STATE, MARKER_FILE, cacheDir, markerText } from "../store/live-backend.ts";
-import { HEAD_SEC, PICKUP_SEC, QUIET_KINDS, WATCH_SEC, hubWatchStep, watch } from "./message-pickup.ts";
+import { PICKUP_SEC } from "./pickup.ts";
+import { HEAD_SEC, QUIET_KINDS, WATCH_SEC, hubWatchStep, watch } from "./watcher.ts";
 import { hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -192,14 +194,14 @@ describe("the watcher on the hub, woken by the store", () => {
       const term = process.listeners("SIGTERM");
       const exits = process.listeners("exit");
       const opened = async () => ({ ...db, end: async () => {} });
-      const running = watch({ main, env: envA, connect: opened, hub });
+      const running = watch({ main, facts: pickupFacts, env: envA, connect: opened, hub });
       const fetched = () => ours.read("note.md", { fetch: false });
       try {
         // Started: its first fetch has the marker; listening on both channels.
         const by = Date.now() + scaledWait(5000);
         while (ours.read(MARKER_FILE, { fetch: false }) === null && Date.now() < by)
           await new Promise((r) => setTimeout(r, 50));
-        await new Promise((r) => setTimeout(r, 500));
+        await new Promise((r) => setTimeout(r, scaledWait(500)));
         theirs.write("note.md", () => "moved\n", "a note from mac-b", { log: quiet });
         await OPS["store.moved"](db, { store: storeIdOf("git@example.invalid:someone/else.git") });
         await new Promise((r) => setTimeout(r, scaledWait(1000)));

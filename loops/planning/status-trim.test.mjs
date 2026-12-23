@@ -13,7 +13,9 @@ import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { sliceRows, sliceSections } from "./slice-fields.ts";
 
 /** The sample project's config: its trunk is main, and the repo has no dev (RISA-1419). */
-const SAMPLE = loadConfig({ path: SAMPLE_CONFIG }).config;
+const ELSEWHERE = loadConfig({ path: SAMPLE_CONFIG }).config;
+/** The sample config with its plans in plans/, where these tests' repos keep them. */
+const SAMPLE = { ...ELSEWHERE, paths: { ...ELSEWHERE.paths, plans: "plans" } };
 
 const plan = (rows) => `# Plan: Fixes (x)
 
@@ -93,13 +95,13 @@ describe("trimStatus on a fixes plan", () => {
     expect(status).toContain("| Slice | Item | State | Merge |");
   });
 
-  it("trims a plan with CRLF line ends the same (RISA-4925)", () => {
+  it("trims a plan with CRLF line ends the same, into LF alone (RISA-4925)", () => {
     const crlf = trimStatus(before.replace(/\n/g, "\r\n"), {
       topic: "fixes-x",
       isLanded,
       date: "2026-11-24",
     });
-    expect(crlf.plan.replace(/\r/g, "")).toBe(r.plan);
+    expect(crlf.plan).toBe(r.plan);
     expect([crlf.rows, crlf.paragraphs]).toEqual([r.rows, r.paragraphs]);
   });
 
@@ -685,6 +687,20 @@ describe("the CLI", () => {
     );
   });
 
+  it("trims a plan kept where paths.plans says, its history beside it, and names both paths", async () => {
+    mkdirSync(join(repo, "work/plans"), { recursive: true });
+    const file = join(repo, "work/plans/fixes-u-plan.md");
+    writeFileSync(file, plan(ROWS).replace("fixes-x", "fixes-u"));
+    const r = await cli("fixes-u", "--base", "main", { config: ELSEWHERE });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("to work/plans/fixes-u-history.md");
+    expect(readFileSync(file, "utf8")).toContain("[`work/plans/fixes-u-history.md`](fixes-u-history.md)");
+    expect(existsSync(join(repo, "work/plans/fixes-u-history.md"))).toBe(true);
+    // The same plan with the config naming plans/: not there.
+    const none = await cli("fixes-u", "--base", "main");
+    expect(none).toEqual({ code: 1, out: `status-trim: no plans/fixes-u-plan.md in ${repo}` });
+  });
+
   it("--next counts the plan and its history", async () => {
     const r = await cli("fixes-x", "--next");
     expect(r).toEqual({ code: 0, out: "7" });
@@ -813,9 +829,9 @@ describe("a plan of parts (RISA-4686)", () => {
     const sha = g("rev-parse", "--short=8", "HEAD");
     const rows = `| 1 | Lamp | 1 | landed | ${sha} |\n| 2 | Wick | 2 | to do | |`;
     const sections = "## Part 1: Lamp\n\nOne.\n\n## Part 2: Wick\n\nTwo.\n";
-    mkdirSync(join(repo, "plans"));
+    mkdirSync(join(repo, "work/plans"), { recursive: true });
     writeFileSync(
-      join(repo, "plans/lamp-plan.md"),
+      join(repo, "work/plans/lamp-plan.md"),
       `# Plan: lamp\n\n## Status\n\n**Hand-off (2026-12-01).** The old one.\n\n**Hand-off (2026-12-02).** The latest.\n\n| Part | Title | Wave | State | Merge |\n| - | - | - | - | - |\n${rows}\n\n${sections}`,
     );
     const env = { ...process.env, RISA_CONFIG: SAMPLE_CONFIG };
@@ -828,7 +844,7 @@ describe("a plan of parts (RISA-4686)", () => {
       },
     );
     expect(r.status).toBe(0);
-    const after = readFileSync(join(repo, "plans/lamp-plan.md"), "utf8");
+    const after = readFileSync(join(repo, "work/plans/lamp-plan.md"), "utf8");
     expect(after).not.toContain("The old one.");
     expect(sliceRows(after).map((x) => x.slice)).toEqual([1, 2]);
     expect(sliceSections(after).map((x) => x.n)).toEqual([1, 2]);

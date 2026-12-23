@@ -25,7 +25,7 @@
 // down), or { sent: false, down: true } when the hub can't serve (a promise of it when the
 // hub call returns one).
 //
-// The id is the one loops/messaging/messages.ts newStoreId gives: the file's name, the hub row's key
+// The id is the one messages.ts newStoreId gives: the file's name, the hub row's key
 // and the mailbox's storeId. Imports no package.
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
@@ -33,9 +33,8 @@ import { dirname, join } from "node:path";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { cacheDir, defaultHub, defaultLog, hubEnv, viaHub } from "../store/live-backend.ts";
 import { HUB_VAR, MachineConfigError, loadMachineConfig } from "../config/machine.ts";
+import { machineKey, signEnvelope } from "./envelope.ts";
 import {
-  machineKey,
-  signEnvelope,
   MessageError,
   createMessage,
   dropNotice,
@@ -43,7 +42,7 @@ import {
   mailboxDir,
   movedBox,
   sessionMailbox,
-} from "../messaging/door.ts";
+} from "./messages.ts";
 
 /** The outbox's folder name, under the cache folder. */
 export const OUTBOX = "outbox";
@@ -115,7 +114,7 @@ export function entries({ dir = outboxDir() }: { dir?: string } = {}): any[] {
       const r = JSON.parse(readFileSync(join(dir, name), "utf8"));
       if (r && typeof r.id === "string" && fileOf(r.id) === name) list.push(r);
     } catch {
-      // Not an entry.
+      // fallback: not an entry
     }
   }
   const at = (r: any): number => Date.parse(r.sentAt) || 0;
@@ -286,7 +285,7 @@ const remove = (dir: string, id: string): void => gone(join(dir, fileOf(id)));
 
 /**
  * The main checkout of the project whose store name is PROJECT on this machine: the machine
- * config's repo whose config names it (the checkouts the peers list gives, loops/fleet/peers.ts,
+ * config's repo whose config names it (the checkouts the peers list gives,
  * the asking repo's own included), else null. A repo whose config won't load is passed over.
  */
 export function checkoutHere(project: string, env: NodeJS.ProcessEnv = process.env): string | null {

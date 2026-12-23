@@ -39,13 +39,15 @@ const importing = (from, fromContext, to, toContext) =>
     { messaging: seal },
   );
 
-/** Every module FILE loads as it loads, by its static relative imports. @param {string} file @param {Set<string>} [seen] */
+/** Every module FILE loads as it loads, and on a call from this folder, by its relative imports. @param {string} file @param {Set<string>} [seen] */
 function reached(file, seen = new Set()) {
   if (seen.has(file)) return seen;
   seen.add(file);
   const text = readFileSync(file, "utf8");
   const from = /^(?:import|export)\s+(?!type\b)[^"';]*?from\s+"(\.[^"]+)"|^import\s+"(\.[^"]+)"/gm;
-  for (const [, named, bare] of text.matchAll(from)) reached(resolve(dirname(file), named ?? bare), seen);
+  const onCall = /(?<!typeof )\b(?:import|require)\("(\.[^"]+)"\)/g;
+  const found = [...text.matchAll(from), ...(dirname(file) === HERE ? text.matchAll(onCall) : [])];
+  for (const [, named, bare] of found) reached(resolve(dirname(file), named ?? bare), seen);
   return seen;
 }
 
@@ -60,6 +62,7 @@ describe("messaging's page", () => {
     expect(Object.keys(required)).toEqual(expect.arrayContaining(seal.exports));
     const all = Array.from(reached(join(HERE, "door.ts")));
     expect(all).toContain(resolve(HERE, "../store/hub-db.ts"));
+    expect(all).toContain(join(HERE, "watcher.ts"));
     expect(all).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
   });
 

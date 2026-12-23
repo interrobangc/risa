@@ -22,7 +22,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { createMessage, listMessages, mailboxDir, sessionMailbox } from "../messaging/messages.ts";
 import { hubFile, hubMailbox, hubStage, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { WATCH_SETTLE_MS, WATCH_SETTLE_POLL_MS, sliceIdle } from "./message.ts";
-import { PICKUP_SEC } from "./message-pickup.ts";
+import { PICKUP_SEC } from "../messaging/pickup.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 

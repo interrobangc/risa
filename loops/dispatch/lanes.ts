@@ -25,6 +25,7 @@ import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { Claims, Offer } from "../fleet/fleet-claims.ts";
 import type { MachineAccount } from "../config/machine.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { publishedPlan as publishedText } from "../planning/door.ts";
 
 // ---- the digest ------------------------------------------------------------------
 
@@ -381,41 +382,12 @@ export function machineTick(
   return r.lines;
 }
 
-/**
- * TOPIC's plan file on origin's trunk (the last fetched copy), or null: not there, or no
- * git to read it. With `inbox.planning`, the plan's home answers (`plans show … --ref
- * origin/<trunk>`): the store's copy for a store topic. What the offer needs before the
- * fleet sees it.
- */
+/** TOPIC's published plan by the project's config, or null: none, or one that can't be read (said). What the offer needs before the fleet sees it. */
 export function publishedPlan(main: string, topic: string, env: NodeJS.ProcessEnv = process.env) {
   try {
-    const config = loadConfig({ env }).config;
-    const trunk = `origin/${branchKinds(config).trunk}`;
-    const opts = {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 10_000,
-    } as const;
-    if (config.inbox?.planning === true)
-      return execFileSync(
-        process.execPath,
-        [
-          ...TS_HOOK_ARGS,
-          join(HERE, "commands/backlog-front.ts"),
-          "plans",
-          "show",
-          topic,
-          "plan",
-          "--ref",
-          trunk,
-        ],
-        { ...opts, cwd: main, env },
-      );
-    return execFileSync("git", ["-C", main, "show", `${trunk}:${config.paths.plans}/${topic}-plan.md`], opts);
+    return publishedText(loadConfig({ env }).config, main, topic, { env });
   } catch (e) {
-    // fallback: a read that ran and exited non-zero: no plan there
-    if (typeof (e as { status?: unknown }).status !== "number")
-      console.error(`lanes: ${topic}'s published plan unread: ${(e as Error).message}`);
+    console.error(`lanes: ${topic}'s published plan unread: ${(e as Error).message}`);
     return null;
   }
 }

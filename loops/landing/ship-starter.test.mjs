@@ -342,7 +342,7 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
         "loops/config/config.ts",
         "loops/sessions/headless.ts",
         "loops/sessions/planner-model.ts",
-        "loops/asks/message-pickup.ts",
+        "loops/commands/message-pickup.ts",
         "loops/commands/prompt-front.ts",
         ...SESSION_FILES.roots,
       ],

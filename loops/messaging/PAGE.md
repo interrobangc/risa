@@ -21,11 +21,11 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 - What a message means, or what its sender is waiting for. _Mistake: the hold on a report message sat in the mailbox._ The rule is `loops/asks/report-hold.ts`'s.
 - What a job is: a wait's tell is the caller's follow-up running a message command. _Today: wait-tell.ts asks sessions whether the backlog session is live._
-- A session's record, its heartbeat, whether it is live or headless, who the caller is. _Today: message.ts, the pickup, the sweep, the mailbox's move and the stop of waits read the records._ The caller hands in the sessions it may address and the caller's own name.
-- Where another project or machine lives. _Today: message.ts and the pickup take fleet's home, claims and peers._ The route facts are handed in.
+- A session's record, its heartbeat, whether it is live or headless, who the caller is. _Today: message.ts and the sweep read the records._ The pickup, the mailbox's move and the stop of waits are handed theirs (`PickupFacts`, `MoveFacts`, the record's reader). The caller hands in the sessions it may address and the caller's own name.
+- Where another project or machine lives. _Today: message.ts takes fleet's home, claims and peers._ The route facts are handed in.
 - The backlog's topics, or how a role names its sessions. _Today: message.ts reads both._ Handed in.
 - How a session is told inside its program (the inbox socket, the post). _Today: the sweep imports sessions' post, which imports the mailbox back._ The post is a callback.
-- A release's version rules. _Today: the mailbox's move takes landing's comparison._ It is the shared helpers'.
+- A release's version rules. _Mistake: the mailbox's move took landing's comparison._ It is `loops/shared/versions.ts`'s.
 - What a notice is. _Mistake: the mailbox took its counter from the notice board._ A folder's counter is `loops/shared/folder-seq.ts`'s.
 
 **Others must never:**
@@ -36,7 +36,7 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 ## How to abstract here
 
-An address is resolved from facts handed in; another area's act (post to a session, write a record, hold a report) is a callback or a predicate. A fact that is slow to read or can fail is a function, called only where it is needed. Messaging imports providers' door for what a program's transcript holds, jobs' door for a wait's record, and nothing above.
+An address is resolved from facts handed in; another area's act (post to a session, write a record, hold a report) is a callback or a predicate. A fact that is slow to read or can fail is a function, called only where it is needed. One command's path is held here: the watcher is started as `loops/commands/message-pickup.ts`. Messaging imports providers' door for what a program's transcript holds, jobs' door for a wait's record, and nothing above.
 
 ## Not here yet
 
@@ -65,7 +65,7 @@ Older releases and risa-console read these.
 
 `seal.json` and `page.test.mjs` in this folder:
 
-- **The door's names:** it exports only the listed ones, and loads with `require()`.
+- **The door's names:** it exports only the listed ones, and loads with `require()`, the pickup, the watcher and the move on a call.
 - **The imports:** none but the base and the two doors, none past this door, and never the store's `hub-ops.ts`, which imports the door.
 - **The words:** no module names another area's module, a session's heartbeat or the homes file.
 - **The entries:** no module here runs as a process.

@@ -7,13 +7,21 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { CLAIMS_FILE, renderClaims } from "./fleet-claims.ts";
 import { machineFileFor, machineText } from "./fleet-machine.ts";
-import { DIGEST_STALE_MS, dispatcherHere, firstRunnable, fleetQueue, runnableHere } from "./fleet-queue.ts";
+import {
+  DIGEST_STALE_MS,
+  dispatcherHere,
+  firstRunnable,
+  fleetQueue,
+  publishedIn,
+  runnableHere,
+} from "./fleet-queue.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { runGroup, tempDir, removeTemp } from "../test-support/test-temp.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 
 const AT = "2026-11-29T12:00:00.000Z";
@@ -420,5 +428,38 @@ describe("risa fleet queue", () => {
   it("prints an empty queue as its line", () => {
     expect(fleet(lonely, ["queue"])).toBe("no offers in the queue\n");
     expect(JSON.parse(fleet(lonely, ["queue", "--json"]))).toEqual([]);
+  });
+});
+
+describe("publishedIn", () => {
+  it("reads the plan on origin's trunk by the other project's own config, and gives none for a missing one", () => {
+    const main = realpathSync(tempDir("published-in-"));
+    try {
+      const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+      const g = (/** @type {string[]} */ ...a) =>
+        expect(
+          runGroup("git", ["-C", main, "-c", "user.name=T", "-c", "user.email=t@example.com", ...a]).status,
+        ).toBe(0);
+      g("init", "-q", "-b", "dev");
+      writeFileSync(
+        join(main, "risa.json"),
+        JSON.stringify({ ...raw, paths: { ...raw.paths, plans: "work/plans" } }),
+      );
+      mkdirSync(join(main, "work/plans"), { recursive: true });
+      writeFileSync(join(main, "work/plans/t-plan.md"), "# Plan: t\n");
+      g("add", ".");
+      g("commit", "-qm", "plan");
+      expect(publishedIn(main, "t")).toBe(false);
+      g("update-ref", "refs/remotes/origin/dev", "HEAD");
+      expect(publishedIn(main, "t")).toBe(true);
+      expect(publishedIn(main, "u")).toBe(false);
+      writeFileSync(join(main, "risa.json"), "{");
+      const said = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect(publishedIn(main, "t")).toBe(false);
+      expect(said).toHaveBeenCalledOnce();
+      said.mockRestore();
+    } finally {
+      removeTemp(main);
+    }
   });
 });

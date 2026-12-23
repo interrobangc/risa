@@ -1,6 +1,6 @@
 // Drop notices (direct-messaging slice 9, US 6): every message dropped unread tells its
-// sender. The hub's pickup (loops/asks/message-pickup.ts) on one in-memory PGlite hub, its rows
-// signed by keys made here; the outbox's 7-day expiry (loops/asks/outbox.ts drain) with the hub
+// sender. The hub's pickup (loops/messaging/pickup.ts) on one in-memory PGlite hub, its rows
+// signed by keys made here; the outbox's 7-day expiry (loops/messaging/outbox.ts drain) with the hub
 // down (its checkout on the file's one hub: hub-mailbox-fixture.ts, direct-messaging-4); and
 // messages.ts dropNotice itself. The projects (sample, other), machines (alpha,
 // beta) and session names are fictional; temp dirs come from loops/test-support/test-temp.mjs.
@@ -10,12 +10,12 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { publicKeyOf, signEnvelope, verifyEnvelope } from "../messaging/envelope.ts";
+import { publicKeyOf, signEnvelope, verifyEnvelope } from "./envelope.ts";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { SESSION_KEEP_MS, pickup } from "./message-pickup.ts";
-import { RISA_SENDER, dropNotice, listMessages, mailboxDir, sessionMailbox } from "../messaging/messages.ts";
+import { SESSION_KEEP_MS, pickup } from "./pickup.ts";
+import { RISA_SENDER, dropNotice, listMessages, mailboxDir, sessionMailbox } from "./messages.ts";
 import { KEEP_MS, drain, entries, put } from "./outbox.ts";
 import { hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -97,7 +97,7 @@ function home() {
       env,
       hub,
       stateDir: join(dir, "state"),
-      live: new Set(),
+      liveSessions: () => new Set(),
     });
   return { run };
 }

@@ -178,7 +178,7 @@ import { isShownTo, listMessages, mayHold, sessionMailbox } from "../messaging/d
 import { isFinal, readHandoff } from "./slice-handoff.ts";
 import { workerFacts } from "../commands/workers.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
-import { statusRows } from "../planning/door.ts";
+import { planFileIn, statusRows } from "../planning/door.ts";
 import { liveJobs } from "../dispatch/dispatch-stuck.ts";
 import { readBranchMerged } from "./slice-merged.ts";
 import { stackDownAtHandoff } from "./handoff-stack.ts";
@@ -1169,7 +1169,7 @@ export function reading({
   });
   let plan: Record<string, string> = {};
   try {
-    const text = readFileSync(join(loops, topic, "plans", `${topic}-plan.md`), "utf8");
+    const text = readFileSync(planFileIn(join(loops, topic), topic, "plan", env), "utf8");
     plan = Object.fromEntries((statusRows(text) ?? []).map((r) => [r.n, r.state]));
   } catch (e) {
     // No plan: no _Status_ states.

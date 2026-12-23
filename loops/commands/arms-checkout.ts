@@ -32,6 +32,7 @@ import { configText, folder, handedOn, isFile, put, refuse, startNode, useNode }
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { DEFAULT_MIGRATIONS, isMigration } from "../landing/land-migrations.ts";
 import { GitFailed, staleImports } from "./sync-renamed.ts";
+import { PLAN_KINDS, planFile } from "../planning/door.ts";
 
 /**
  * The library runner's options: whether the function sits in landing/unsynced.sh too, and whether the
@@ -602,7 +603,7 @@ function syncIn(args: string[], h: Here, env: Env): number {
   /** sync_aside: the plan files the trunk moved to the store and the branch still tracks, set aside. */
   const aside = (): string => {
     const plans = need(h, "paths.plans");
-    const files = ["prd", "plan", "history"].map((kind) => `${plans}/${topic}-${kind}.md`);
+    const files = PLAN_KINDS.map((kind) => planFile({ paths: { plans } }, topic, kind));
     if (!git(["diff", "--name-only", "--diff-filter=D", `HEAD...${trunk}`, "--", ...files]).out) return "";
     return read(node(PLAN_SYNC, ["aside", topic, dir, trunk], {}));
   };

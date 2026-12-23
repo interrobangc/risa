@@ -205,7 +205,7 @@
 // live it prints the relay line, and none starts; a stall question addressed to a live
 // tender (asks.ts TENDER_LINE) starts none either, and logs it as held for the tender.
 //
-// The message watcher (message-pickup.ts watch): for a project with `inbox`, each tick
+// The message watcher (messaging's watch): for a project with `inbox`, each tick
 // of the long-running loop, after the home step and paused or not, starts one detached
 // when none is live (.loops/.messages-watch.lock's pid; watcherAction): in home mode
 // when this machine holds the home, and in away mode (`--away`: only messages for this

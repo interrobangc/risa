@@ -37,7 +37,7 @@
 // The skeptic dir is --skeptic-dir, else skeptics.ts's skepticDir for the main checkout; the backlog is this tool's (`commands/backlog-front.ts`, run in --repo).
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { asksDir as mainAsksDir, stampCard, verifyCard } from "../asks/card-gate.ts";
@@ -45,7 +45,14 @@ import { NO_CARD_WAIT, sectionOf } from "../asks/card-section.ts";
 import { loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import "../config/config-or-exit.ts";
-import { formatted, localPath, planHome, planPath, planText as savedPlanText } from "../planning/door.ts";
+import {
+  formatted,
+  localPath,
+  planFile,
+  planHome,
+  planPath,
+  planText as savedPlanText,
+} from "../planning/door.ts";
 import {
   SkepticError,
   markPlanStart,
@@ -83,7 +90,9 @@ const backlog = (repo: string, args: string[]) => {
  */
 export function cardFormatPath(config: Record<string, any>, repo: string, topic: string): string {
   const local = localPath(config, repo, topic, "prd");
-  return existsSync(local) ? local : (planPath(config, topic, "prd") ?? `${topic}-prd.md`);
+  return existsSync(local)
+    ? local
+    : (planPath(config, topic, "prd") ?? basename(planFile(config, topic, "prd")));
 }
 
 /** The files BRANCH changes against TRUNK (three dots) under PLANS. */
