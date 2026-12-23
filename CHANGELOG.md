@@ -4,6 +4,19 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.37.2
+
+### Changes a project may need to act on
+
+- **A session start's words and flags:** Flags that a start lifts out are now read as the program reads them, including no tools, several tools, a copy's id and a flag given twice. A start's words are read in any order, a resume or remote control works with no name, and a flag not known here stays beside what may be its value. A corrected record's turns are also read again. A project does nothing. (RISA-4804)
+- **Push helper on older pinned releases:** The push helper now starts from an older pinned release too, and a person's own flags are kept as given. A project does nothing. (RISA-4804)
+- **Records of an unknown program:** One such record no longer ends a reader's whole pass: its liveness reads unknown with the cause, its turns and size read none, and the pass goes on. `recover`'s wait for Claude now stops with the reason when no account can be told, instead of retrying in silence. A project does nothing. (RISA-4804)
+
+### Other changes
+
+- **Session launch settings made in one place:** An adapter now turns one launch into its own arguments, environment and settings, for both terminal and background. A resume records its folder as trusted in the account it runs on, a Codex start writes nothing of Claude Code's, and a driver whose companion keeps dying stays bound until the companion itself says to go on. (RISA-4804)
+- **Context hook settings sources:** The context hook now names where its settings come from. (RISA-4804)
+
 ## v0.37.1
 
 ### Other changes
