@@ -36,7 +36,7 @@ import { backlogConfig } from "./backlog-config.ts";
 type Landed = typeof import("../landing/landed.ts");
 type Tail = ReturnType<Landed["tailOf"]>;
 type Row = import("../landing/landed.ts").RegistryRow;
-type CloseOut = Awaited<ReturnType<typeof import("../../backlog/door.ts").closeOut>>;
+type CloseOut = ReturnType<typeof import("../../backlog/door.ts").closeOut>;
 
 /** The flags as given: each `--key value`. */
 export type Asked = Record<string, string | undefined>;
@@ -204,9 +204,9 @@ async function registryStep(
     const { storeTopics } = await import("../planning/plan-home.ts");
     const { areasIn } = await import("../context-map.ts");
     const { loadConfig } = await import("../config/config.ts");
-    const handed = { planned: storeTopics, areas: areasIn };
-    close = await (await import("../../backlog/door.ts")).closeOut(loadConfig(), handed);
-    return (rows = await close.rows());
+    const handed = { env: process.env, planned: storeTopics, areas: areasIn };
+    close = (await import("../../backlog/door.ts")).closeOut(loadConfig(), process.cwd(), handed);
+    return (rows = close.rows());
   };
 
   try {
@@ -244,7 +244,7 @@ async function registryStep(
           const backlog = close;
           let sweptOk = false;
           try {
-            const swept = await backlog.sweep(topic);
+            const swept = backlog.sweep(topic);
             sweptOk = true;
             if (swept.length)
               console.log(
@@ -257,7 +257,7 @@ async function registryStep(
           }
           let items: import("../landing/landed.ts").Item[] | null = null;
           try {
-            items = await backlog.items(topic);
+            items = backlog.items(topic);
           } catch (e) {
             console.error(`rm: couldn't read ${topic}'s items: ${message(e)}`);
           }

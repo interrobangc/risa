@@ -1,10 +1,8 @@
-// The run context of `risa backlog` (RISA-3903): one per run, made by backlog.mjs from the
-// config and the environment, and passed first to every function the split modules export.
-// It holds the config-derived settings and paths, the git helpers, who writes and the day,
-// and what a command reads once (its areas, its branch). What it read of the backlog is no part of
-// it: that is a value (storage/homes.ts Copy). The in-process tests
-// (test-backlog-inproc.mjs) evaluate backlog.mjs afresh per run while these modules stay
-// loaded, so no module here keeps state of its own: a new run starts from a new context.
+// One run of the backlog: made once per command or read from the config, the environment and the
+// folder its caller hands in, and passed first to what acts on it. It holds the settings and paths
+// the config gives, the git helpers, who writes and the day. What it read of the backlog is no part
+// of it: that is a value (storage/homes.ts Copy). What a run asks of git or its caller once, it
+// keeps in `once`, which a copy of the run shares.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -16,10 +14,11 @@ import type { Areas } from "./topic-rows.ts";
 import type { Form } from "./form.ts";
 import * as fmt from "./items.ts";
 import { inboxStore, planningStore } from "../loops/config/config.ts";
-import type { loadConfigOrExit } from "../loops/config/config.ts";
+import type { loadConfig } from "../loops/config/config.ts";
 
-/** A project config, as loadConfigOrExit gives it. */
-export type Config = NonNullable<ReturnType<typeof loadConfigOrExit>>["config"];
+/** A project's config and the file it is from, as loadConfig gives them. */
+export type LoadedConfig = Pick<ReturnType<typeof loadConfig>, "config" | "path">;
+type Config = LoadedConfig["config"];
 
 /**
  * The topics with a plan in CONFIG's private store, asked of the caller, who knows where plans
@@ -50,6 +49,8 @@ export interface BacklogRun {
   /** Reads the repo's areas; null: not handed in, and a claim of one refuses where there is a map. */
   areas: ReadAreas | null;
   config: Config;
+  /** The environment its caller runs in: it finds the store's clones and the hub, and says who writes. */
+  env: Record<string, string | undefined>;
   /** What the parsers need of it (form.ts). */
   form: Form;
   /** The config file this run loaded. */
@@ -101,27 +102,18 @@ export interface BacklogRun {
   myBranch: () => string;
   /** Who writes: BACKLOG_BY, else the branch off the trunk, else git's user.name. */
   who: () => string;
-  /** The remote copies of staging and main containment found, each ref's sha; only containment's own fetch drops it. */
-  remoteSeen: Map<string, string> | null;
-  /** The command's hub calls, in this process on one connection (RISA-4475); undefined: hubCall's child. */
+  /** READ's answer, asked once a run by its name; `again`: asked anew. */
+  once: <T>(name: string, read: () => T, opts?: { again?: boolean }) => T;
+  /** The run's hub calls, in this process on one connection (RISA-4475); undefined: hubCall's child. */
   hub: import("./storage/confirm.ts").Hub | undefined;
   /** Whether a fetch checks the frozen files: only for the commands that fetch the store for a reason of their own (prd, ingest, doctor). */
   checkDrift: boolean;
   /** What this run found that its caller must tell (notices.ts). */
   notices: Notice[];
-  /** frozenDrift's answer, once a command: undefined until asked. */
-  drift: import("./storage/frozen.ts").Drift | null | undefined;
-  /** The repo's areas, read once when first asked; null with no map (RISA-1908). */
-  areasRead: Areas | null | undefined;
-  /** This checkout's branch and git user, each read once per command (RISA-3645). */
-  own: { branch?: string; user?: string };
 }
 
 /** A usage error: the message on stderr, exit 2. */
 export class UsageError extends fmt.BacklogError {}
-
-/** The commands that queue on a moved project. */
-export const SIX = new Set(["add", "set", "note", "claim", "release", "done"]);
 
 /**
  * A git child that stalls (seen once: hash-object waiting on stdin under heavy load) fails
@@ -129,6 +121,9 @@ export const SIX = new Set(["add", "set", "note", "claim", "release", "done"]);
  * write leaves dev as it was.
  */
 export const GIT_TIMEOUT_MS = 120_000;
+
+/** Who writes, and the day. */
+export const by = (run: BacklogRun): { by: string; date: string } => ({ by: run.who(), date: run.today() });
 
 /** A file's text, or null when it's missing. */
 export const readText = (path: string): string | null =>
@@ -149,28 +144,20 @@ const tryGit = (cwd: string, ...args: string[]): string | null => {
   }
 };
 
-/**
- * The run's context, from CONFIG (loaded from CONFIG_FILE), ENV and the folder the command
- * runs in (HERE): two git reads (the worktrees, the git folders), as the script made at its start.
- */
+/** What a run is made with. */
+export interface RunOpts extends Partial<Handed> {
+  env: Record<string, string | undefined>;
+  /** The folder it runs in: the project's main checkout is found from there, and a write's branch. */
+  here: string;
+  checkDrift?: boolean;
+  hub?: BacklogRun["hub"];
+  warn?: (line: string) => void;
+}
+
+/** A run on CONFIG: two git reads (the worktrees, the git folders). */
 export function newRun(
-  config: Config,
-  env: Record<string, string | undefined>,
-  {
-    configFile,
-    checkDrift = false,
-    planned = null,
-    areas = null,
-    here = process.cwd(),
-    warn = (line) => console.error(line),
-  }: {
-    configFile: string;
-    checkDrift?: boolean;
-    planned?: Planned | null;
-    areas?: ReadAreas | null;
-    here?: string;
-    warn?: (line: string) => void;
-  },
+  { config, path: configFile }: LoadedConfig,
+  { env, here, checkDrift = false, planned, areas, hub, warn = (line) => console.error(line) }: RunOpts,
 ): BacklogRun {
   const REL: string = config.paths.backlog;
   const INBOX_REL: string = config.paths.inbox;
@@ -186,6 +173,11 @@ export function newRun(
     "--git-dir",
     "--git-common-dir",
   ).split("\n");
+  const seen = new Map<string, unknown>();
+  const once: BacklogRun["once"] = (name, read, { again = false } = {}) => {
+    if (again || !seen.has(name)) seen.set(name, read());
+    return seen.get(name) as ReturnType<typeof read>;
+  };
   const gitRaw: GitRaw = (cwd, args, { input, env: extra } = {}) =>
     execFileSync("git", ["-C", cwd, ...args], {
       encoding: "utf8",
@@ -196,9 +188,10 @@ export function newRun(
       timeout: GIT_TIMEOUT_MS,
     });
   const run: BacklogRun = {
-    planned,
-    areas,
+    planned: planned ?? null,
+    areas: areas ?? null,
     config,
+    env,
     form: formOf(config),
     configFile,
     TRUNK: env.BACKLOG_BRANCH ?? config.branches.trunk,
@@ -245,19 +238,16 @@ export function newRun(
       const d = new Date(run.nowMs());
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     },
-    myBranch: () => (run.own.branch ??= tryGit(here, "branch", "--show-current") || ""),
+    myBranch: () => once("branch", () => tryGit(here, "branch", "--show-current") || ""),
     who: () => {
       if (env.BACKLOG_BY) return env.BACKLOG_BY;
       const b = run.myBranch();
-      return b && b !== run.TRUNK ? b : (run.own.user ??= tryGit(here, "config", "user.name") || "unknown");
+      return b && b !== run.TRUNK ? b : once("user", () => tryGit(here, "config", "user.name") || "unknown");
     },
-    remoteSeen: null,
-    hub: undefined,
+    once,
+    hub,
     checkDrift,
     notices: [],
-    drift: undefined,
-    areasRead: undefined,
-    own: {},
   };
   return run;
 }

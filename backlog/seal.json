@@ -19,6 +19,7 @@
     "closeOut",
     "closedRanks",
     "dropRank",
+    "fileReport",
     "heldText",
     "isCheckpoint",
     "isFinished",

@@ -8,7 +8,6 @@ import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { createMessage, listMessages } from "./messages.ts";
 import { reportMessage } from "./report.ts";
-import { sureMatch } from "./report-file.ts";
 
 const CLI = fileURLToPath(new URL("./report.ts", import.meta.url));
 const TAG = "[signal job-failed:quick]";
@@ -184,15 +183,5 @@ describe("report file", () => {
     });
     expect(file(id).status).toBe(1);
     expect(undone()).toEqual([id]);
-  });
-});
-
-describe("sureMatch", () => {
-  const m = (id, status, exact = "title") => ({ id, status, exact, title: "", commit: "" });
-
-  it("takes an open one over a finished, and never a score alone", () => {
-    expect(sureMatch([m("a", "landed"), m("b", "ready")])?.id).toBe("b");
-    expect(sureMatch([m("a", "landed"), m("b", "triaged", null)])?.id).toBe("a");
-    expect(sureMatch([m("a", "triaged", null)])).toBeNull();
   });
 });

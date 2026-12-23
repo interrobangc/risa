@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scaledWait } from "../../loops/test-support/test-limits.mjs";
 import { runGroup, spawnGroup } from "../../loops/test-support/test-temp.mjs";
-import { markRefused, put, putResult, refused } from "./queue.ts";
+import { markRefused, put, putResult, refused, refusedText } from "./queue.ts";
 import {
   DAY,
   QUEUE_MODULE,
@@ -429,4 +429,20 @@ describe("a refused entry whose command ran it elsewhere", () => {
     },
     scaledWait(120_000),
   );
+});
+
+describe("the message of refused entries", () => {
+  it("fits a message however long the entries are, naming the first and counting the rest", () => {
+    const long = (/** @type {number} */ n) => ({
+      ...entry(["note", `B-${n}`, "mud ".repeat(900)]),
+      n,
+      refused: `no item B-${n}`,
+    });
+    const one = refusedText([long(1)]);
+    expect(one.length).toBeLessThan(2_000);
+    expect(one).toMatch(/f1 note B-1 mud .*\(no item B-1\)/);
+    const many = refusedText(Array.from({ length: 40 }, (_, i) => long(i + 1)));
+    expect(many.length).toBeLessThan(2_000);
+    expect(many).toContain("and 35 more");
+  });
 });

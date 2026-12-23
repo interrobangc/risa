@@ -811,7 +811,9 @@ describe("a moved project without its hub", () => {
     const env = baseEnv(hubSide, { RISA_HUB_URL: "" });
     Object.assign(process.env, env);
     try {
-      expect(() => tickRead(hubSide.dir, { fetch: true })).toThrow(
+      const config = loadConfig({ path: env.RISA_CONFIG, env });
+      const given = { env, fetch: true, planned: () => [], areas: () => null };
+      expect(() => tickRead(config, hubSide.dir, given)).toThrow(
         expect.objectContaining({
           name: "HubDown",
           backlog: true,

@@ -1,20 +1,19 @@
 // `risa backlog ingest` and `similar` (RISA-3903): the new inbox lines filed as items, and
 // the store inbox's filed lines removed once their items are on origin's trunk. Every
-// function takes the run (backlog-context.ts) first.
+// function takes the run (run.ts) first.
 import * as amend from "../storage/amend.ts";
 import * as fmt from "../items.ts";
 import * as inboxFmt from "./inbox-format.ts";
 import type { Form } from "../form.ts";
 import * as edits from "./inbox-edit.ts";
 import { pushBacklogAhead } from "./origin.ts";
-import { toolCmd } from "../../loops/config/config.ts";
 import { pickup } from "./backlog-inbox.ts";
 import { checkFrozen, current, onHubNow, projectStore } from "../storage/homes.ts";
 import { showAt, withLock } from "../storage/trunk-home.ts";
-import { ingest, similarPool } from "../backlog-shared.ts";
+import { ingest, lookAlikes } from "./filing.ts";
 import { write } from "../storage/write.ts";
 import { noteWait } from "../wait-note.ts";
-import type { BacklogRun } from "../backlog-context.ts";
+import type { BacklogRun } from "../run.ts";
 
 type Item = import("../items.ts").Item;
 type Filed = ReturnType<typeof ingest>;
@@ -137,7 +136,7 @@ export function ingestCommand(run: BacklogRun): void {
   }
   // Before the lock: dev-sync takes it too.
   noteWait(`dev-sync (a fetch of ${run.REMOTE}, then the backlog lock)`, () =>
-    pickup(run, `${toolCmd.backlog} ingest`),
+    pickup(run, `${run.form.tool.backlog} ingest`),
   );
   // A store's file is read before the lock (a fetch); its lines are filed under it.
   const storeText = STORE
@@ -168,13 +167,8 @@ export function ingestCommand(run: BacklogRun): void {
 export function similarCommand(run: BacklogRun, pos: string[], opts: { json?: unknown } = {}): void {
   const text = pos.join(" ");
   if (!text.trim()) throw new fmt.BacklogError("usage: similar <text…> [--json]");
-  const copy = current(run);
-  const pool = similarPool(run, copy.backlog({ lenient: true }).items, copy);
-  const matches = inboxFmt.similarItems(run.form, text, pool);
-  if (opts.json) {
-    const commits = new Map(pool.map((i) => [i.id, i.commit]));
-    return console.log(JSON.stringify(matches.map((m) => ({ ...m, commit: commits.get(m.id) ?? "" }))));
-  }
+  const matches = lookAlikes(run, current(run), text);
+  if (opts.json) return console.log(JSON.stringify(matches));
   for (const m of matches) console.log(inboxFmt.similarLine(m));
   if (!matches.length) console.log("no look-alikes");
 }

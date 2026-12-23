@@ -3,9 +3,9 @@
 // writer came first, so it must work out everything it does from what it is given. The trunk makes
 // one commit (trunk-home.ts); the store one commit and the hub one write of the rows (homes.ts
 // writeBacklog). Every write also works out the derived statuses from local refs, with no fetch.
-import type { BacklogRun } from "../backlog-context.ts";
-import { readText } from "../backlog-context.ts";
-import { refreshStatuses } from "../backlog-shared.ts";
+import type { BacklogRun } from "../run.ts";
+import { readText } from "../run.ts";
+import { refreshStatuses } from "../statuses.ts";
 import { parseInbox } from "../inbox/inbox-format.ts";
 import * as fmt from "../items.ts";
 import * as amend from "./amend.ts";
@@ -228,6 +228,7 @@ function toStore<T>(
       () => amend.writeMessage(messageOf(run, w, done())),
       {
         inbox: opts.storeInbox,
+        env: run.env,
         hub: run.hub,
         queue: sent,
         stopOnSwitch: opts.stopOnSwitch,

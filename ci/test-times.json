@@ -9,8 +9,8 @@
     }
   },
   "files": {
-    "backlog/backlog.test.mjs": 23.5,
     "backlog/blocked.test.mjs": 5.6,
+    "backlog/command.test.mjs": 23.5,
     "backlog/inbox/inbox-edit.test.mjs": 0,
     "backlog/inbox/inbox-ingest.test.mjs": 7,
     "backlog/inbox/inbox-merge.test.mjs": 0,

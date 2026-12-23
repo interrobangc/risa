@@ -11,11 +11,11 @@
 // triaged item, and a landed topic keeps its lane for an inbox item still naming it.
 import * as amend from "./storage/amend.ts";
 import * as fmt from "./items.ts";
-import { containment } from "./backlog-shared.ts";
+import { containment } from "./statuses.ts";
 import { current } from "./storage/homes.ts";
 import { write } from "./storage/write.ts";
-import { by } from "./backlog-filing.ts";
-import type { BacklogRun } from "./backlog-context.ts";
+import { by } from "./run.ts";
+import type { BacklogRun } from "./run.ts";
 import type { Copy } from "./storage/homes.ts";
 
 type Item = import("./items.ts").Item;

@@ -50,7 +50,7 @@ interface Move {
   by: string;
   backlogFiles: string[];
   withLock: <T>(fn: () => T) => T;
-  env?: Record<string, string | undefined>;
+  env: Record<string, string | undefined>;
   log?: (line: string) => void;
 }
 
@@ -142,7 +142,7 @@ export function moveBacklog(o: Move): string[] {
   const why = notPrivate(repo, "the backlog's store");
   if (why) throw new fmt.BacklogError(why);
 
-  const store = storeFor(repo, { env: o.env ?? process.env });
+  const store = storeFor(repo, { env: o.env });
   const held = () => [to.backlog, to.archive].filter((f) => store.read(f, { fetch: false }) !== null);
   const holds = (files: string[]) =>
     new fmt.BacklogError(

@@ -45,10 +45,10 @@ function storePlan(
 
 /** TOPIC's start reads in the main checkout MAIN, from one fetch of the store. */
 export function startRead(main: string, topic: string, env: NodeJS.ProcessEnv = process.env): StartRead {
-  const { config } = loadConfig({ path: configPath(env, main), env });
+  const loaded = loadConfig({ path: configPath(env, main), env });
   // The one fetch: the plan's home asks first, and every later read takes that copy.
-  const plan = storePlan(config, main, topic, env);
-  const { notices, ...read } = sliceRead(main, topic, { env, planned: storeTopics, areas: areasIn });
+  const plan = storePlan(loaded.config, main, topic, env);
+  const { notices, ...read } = sliceRead(loaded, main, topic, { env, planned: storeTopics, areas: areasIn });
   sendNotices(notices, () => {});
   return { plan, ...read };
 }

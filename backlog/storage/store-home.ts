@@ -13,7 +13,7 @@ export type Env = Record<string, string | undefined>;
  * `fetch: false` reads the store clone's last fetched copy with no network; `env`
  * finds the store's clones (RISA_INBOX_STORE).
  */
-export type ReadOpts = { fetch?: boolean; env?: Env };
+export type ReadOpts = { fetch?: boolean; env: Env };
 
 /** The project's files in the store, for one known to have them. */
 export const filesOf = (config: Config) =>
@@ -50,7 +50,7 @@ export function parseSwitch(text: string): Record<string, any> {
  */
 export function readSwitch(
   config: Config,
-  { fetch = true, env = process.env }: ReadOpts,
+  { fetch = true, env }: ReadOpts,
 ): { value: Record<string, any> | null; fetched: boolean } {
   const planning = planningStore(config);
   if (!planning) return { value: null, fetched: false };
@@ -70,7 +70,7 @@ export function readSwitch(
  * The project's switch file from the store's clone, parsed; null when absent (the backlog
  * is in git). With `fetch` a clone without it fetches once; one holding it never does.
  */
-export const onHub = (config: Config, opts: ReadOpts = {}) => readSwitch(config, opts).value;
+export const onHub = (config: Config, opts: ReadOpts) => readSwitch(config, opts).value;
 
 // ---- the write --------------------------------------------------------------
 

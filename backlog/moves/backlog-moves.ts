@@ -1,6 +1,6 @@
 // The moves off the trunk to the private store (RISA-3903): `inbox to-repo` (inbox-move.ts) and
 // the backlog's half of `to-store` (backlog-move.ts), whose word is its caller's, since the plans
-// move with it. Loaded only for them. Every function takes the run (backlog-context.ts) first.
+// move with it. Loaded only for them. Every function takes the run (run.ts) first.
 import { isAbsolute, relative } from "node:path";
 import * as amend from "../storage/amend.ts";
 import * as fmt from "../items.ts";
@@ -10,7 +10,7 @@ import * as backlogMove from "./backlog-move.ts";
 import { pickup } from "../inbox/backlog-inbox.ts";
 import { current } from "../storage/homes.ts";
 import { withLock } from "../storage/trunk-home.ts";
-import type { BacklogRun } from "../backlog-context.ts";
+import type { BacklogRun } from "../run.ts";
 import type { Row } from "../topics.ts";
 
 /** The config's path in the main checkout; refused when it isn't in it. */
@@ -30,6 +30,7 @@ export function inboxToRepo(run: BacklogRun, args: string[]): void {
   const configRel = configRelOf(run);
   const lines = inboxMover.moveToRepo(url, {
     form: run.form,
+    env: run.env,
     main: run.mainCheckout,
     gitDir: run.gitDir,
     name: run.NAME,
@@ -90,6 +91,7 @@ export function storeMove(run: BacklogRun): StoreMove {
     message: (text, lines) => amend.writeMessage({ tool: "to-store", ids: [], text, lines }),
     move: () =>
       backlogMove.moveBacklog({
+        env: run.env,
         main: run.mainCheckout,
         gitDir: run.gitDir,
         store: STORE,

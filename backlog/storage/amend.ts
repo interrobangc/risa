@@ -1,5 +1,5 @@
 // When a backlog write folds into dev's HEAD instead of adding a commit, and
-// the messages either way. Pure: backlog.mjs gathers the facts from git.
+// the messages either way. Pure: trunk-home.ts gathers the facts from git.
 //
 // Every backlog commit ends with trailers the tool writes and nothing else
 // does:

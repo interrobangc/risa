@@ -1,20 +1,17 @@
-// `risa backlog`'s filing commands: the six that queue on a moved project (add, set, note, claim,
-// release, done), each as a plan, and reopen, hotfix-landed, refresh and commit. Every function
-// takes the run (backlog-context.ts) first; backlog-cli.ts loads this module only for these
-// commands and for the filing queue (storage/drain.ts), which runs the plan of each entry.
+// The six changes that queue on a moved project (add, set, note, claim, release, done), each worked
+// out from its words as a plan: the change, its commit's subject and the lines it prints. A command
+// runs one at once (storage/drain.ts runSix), and the filing queue the plan of each entry it holds.
 import * as amend from "./storage/amend.ts";
 import * as fmt from "./items.ts";
 import * as inboxFmt from "./inbox/inbox-format.ts";
 import { LookAlikeStop } from "./inbox/inbox-edit.ts";
-import { toolCmd } from "../loops/config/config.ts";
-import { UsageError } from "./backlog-context.ts";
+import { looksLikeNote, similarPool } from "./inbox/filing.ts";
+import { UsageError, by } from "./run.ts";
 import { ids } from "./arguments.ts";
-import { current, onHubNow } from "./storage/homes.ts";
-import { containment, hotfixNamed, looksLikeNote, refreshStatuses, similarPool } from "./backlog-shared.ts";
-import { write } from "./storage/write.ts";
-import { refuseFiling } from "./backlog-topics.ts";
+import { containment } from "./statuses.ts";
+import { refuseFiling } from "./topic-facts.ts";
 import { followRedirect } from "./topic-rows.ts";
-import type { BacklogRun } from "./backlog-context.ts";
+import type { BacklogRun } from "./run.ts";
 import type { Opts } from "./arguments.ts";
 import type { Change, Describe, WriteContext } from "./storage/write.ts";
 
@@ -33,11 +30,8 @@ const target = (run: BacklogRun, b: Backlog, ctx: WriteContext, id: string, arch
     ? fmt.find(run.form, ctx.archive(), id)
     : fmt.find(run.form, b, id, { archivedFlag: true });
 
-/** Who writes, and the day. */
-export const by = (run: BacklogRun): { by: string; date: string } => ({ by: run.who(), date: run.today() });
-
 /** "B-1: …", "B-1, B-2, B-3 +2: …" */
-const about = (list: string[], what: string): Describe => ({
+export const about = (list: string[], what: string): Describe => ({
   ids: list,
   text: `${amend.idList(list)}: ${what}`,
 });
@@ -175,7 +169,7 @@ export function planOf(
             const touches = pairs.some((p) => /^(status|commit)=/.test(p));
             if (touches && fmt.DERIVED.includes(it.status) && !it.commit)
               throw new fmt.BacklogError(
-                `${id}: status ${it.status} follows from a commit; use ${toolCmd.backlog} done ${id}, or set commit= too, or leave it triaged`,
+                `${id}: status ${it.status} follows from a commit; use ${run.form.tool.backlog} done ${id}, or set commit= too, or leave it triaged`,
               );
             if (note !== undefined) fmt.addNote(it, { text: note, ...ctx() });
             changed.push(it);
@@ -294,56 +288,4 @@ export function planOf(
     }
   }
   throw new fmt.BacklogError(`unknown command "${cmd}"`);
-}
-
-/** `reopen B-n --why <text>`: a finished item (archived too: moved back) to triaged. */
-export function reopen(run: BacklogRun, pos: string[], opts: Opts): void {
-  const usage = `usage: reopen ${run.form.ids.prefix}n --why <text>`;
-  const why = opts.why;
-  if (pos.length !== 1 || typeof why !== "string" || !why.trim()) throw new fmt.BacklogError(usage);
-  const [id = ""] = ids(run, pos);
-  write(run, "reopen", about([id], "reopen"), (b, c) => {
-    if (b.archived?.includes(id)) fmt.unarchive(run.form, b, c.archive(), id);
-    fmt.reopen(run.form, b, id, { why, ...by(run) });
-  });
-  console.log(`reopened ${id}`);
-}
-
-/** `hotfix-landed <branch> <tip>` (RISA-1744): a landed hotfix's named in-progress items, whatever topic owns them. */
-export function hotfixLanded(run: BacklogRun, pos: string[]): void {
-  const [branch, tip] = pos;
-  if (!branch || !tip || pos.length > 2)
-    throw new fmt.BacklogError(`usage: ${toolCmd.backlog} hotfix-landed <branch> <tip>`);
-  const named = hotfixNamed(run, tip);
-  const some = current(run)
-    .backlog()
-    .items.some((it) => it.status === "in-progress" && named.has(it.id));
-  const done: string[] = some
-    ? write(
-        run,
-        "hotfix-landed",
-        (list: string[]) => ({ ids: list, text: `${amend.idList(list)}: landed by ${branch}` }),
-        (b) => fmt.landNamed(b, named, branch, by(run)),
-      )
-    : [];
-  console.log(`landed: ${done.length ? done.join(", ") : "none"}`);
-}
-
-/** `refresh [--no-fetch]`: the derived statuses written. */
-export function refresh(run: BacklogRun, opts: Opts): void {
-  const changed = write(run, "refresh", { ids: [], text: "refresh derived statuses" }, (b) =>
-    refreshStatuses(run, b, !opts["no-fetch"]),
-  );
-  console.log(changed.length ? changed.join("\n") : "no status changes");
-}
-
-/** `commit [message]`: hand edits of the files committed (nothing on the hub or in the store). */
-export function commit(run: BacklogRun, pos: string[]): void {
-  if (onHubNow(run, { fetch: true })) return console.log("nothing to commit: the backlog is on the hub");
-  if (run.PLANNING)
-    return console.log(`nothing to commit: the backlog is in the inbox store (${run.PLANNING.repo})`);
-  write(run, "commit", { ids: [], text: pos.join(" ") || "hand edits" }, (_b, c) => {
-    c.commitHandEdits = true;
-  });
-  console.log("committed");
 }

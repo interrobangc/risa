@@ -1,137 +1,87 @@
-// `risa backlog`'s read commands (RISA-3903): list, show, the archive of finished items,
-// the findings and the doctor that fixes them. Every function takes the run
-// (backlog-context.ts) first.
+// `doctor`: everything wrong with a backlog that its own files, git, the store and the filing queue
+// can show, and the write that fixes what any write would.
+import { isAbsolute, relative } from "node:path";
 import * as fmt from "./items.ts";
 import * as inboxFmt from "./inbox/inbox-format.ts";
-import * as reg from "./topics.ts";
 import * as checks from "./topic-checks.ts";
-import { toolCmd } from "../loops/config/config.ts";
-import { checkFrozen, current, driftNow } from "./storage/homes.ts";
-import * as queue from "./storage/queue.ts";
-import type { Opts } from "./arguments.ts";
-import type { Copy } from "./storage/homes.ts";
-import {
-  archivedRows,
-  containment,
-  refreshStatuses,
-  storeFindings,
-  strandedFindings,
-  type Finding,
-} from "./backlog-shared.ts";
-import { write, type WriteContext } from "./storage/write.ts";
+import * as reg from "./topics.ts";
 import { dropFiled, settleStore } from "./inbox/backlog-ingest.ts";
-import { readText, type BacklogRun } from "./backlog-context.ts";
+import { isBacklogOnly } from "./inbox/origin.ts";
+import { containment } from "./statuses.ts";
+import { checkFrozen, current, driftNow, projectStore } from "./storage/homes.ts";
+import * as queue from "./storage/queue.ts";
+import { showAt } from "./storage/trunk-home.ts";
+import { write } from "./storage/write.ts";
+import { archivedRows } from "./topic-facts.ts";
+import { readText } from "./run.ts";
+import type { Copy } from "./storage/homes.ts";
+import type { BacklogRun } from "./run.ts";
 
-type Item = import("./items.ts").Item;
-type Backlog = import("./items.ts").Backlog;
-
-/** `list`'s rows: the items of COPY that OPTS' filters keep, each with its status from git. */
-export function listedItems(run: BacklogRun, opts: Opts, copy: Copy = current(run)) {
-  const items = [
-    ...copy.backlog().items,
-    ...(opts.all ? (copy.archive()?.items ?? []).map((i) => ({ ...i, archived: true })) : []),
-  ];
-  const status = containment(run, false);
-  status.prime(items);
-  return items
-    .map((i) => ({ ...i, status: status(i) }))
-    .filter((i) => opts.all || !["live", "dropped"].includes(i.status))
-    .filter((i) => !opts.prd || i.prd === opts.prd)
-    .filter((i) => !opts.status || i.status === opts.status)
-    .filter((i) => !opts.type || i.type === opts.type)
-    .filter((i) => !opts.owner || i.owner === opts.owner);
+/** A finding. */
+interface Finding {
+  id: string;
+  problem: string;
+  fixable: boolean;
+  store?: boolean;
 }
 
-export function list(run: BacklogRun, opts: Opts): void {
-  const rows = listedItems(run, opts);
-  if (opts.json)
-    return console.log(JSON.stringify(opts.notes ? rows : rows.map(({ notes: _notes, ...r }) => r)));
-  const w = (k: "id" | "type" | "status" | "prd" | "owner", min: number) =>
-    Math.max(min, ...rows.map((r) => r[k].length));
-  const ws = {
-    id: w("id", 4),
-    type: w("type", 4),
-    status: w("status", 6),
-    prd: w("prd", 3),
-    owner: w("owner", 5),
-  };
-  const line = (
-    r: Record<"id" | "type" | "status" | "prd" | "owner" | "title", string> & { waits?: string },
-  ) =>
-    [
-      r.id.padEnd(ws.id),
-      r.type.padEnd(ws.type),
-      r.status.padEnd(ws.status),
-      r.prd.padEnd(ws.prd),
-      r.owner.padEnd(ws.owner),
-      r.waits ? `waits on ${r.waits} · ${r.title}` : r.title,
-    ].join("  ");
-  console.log(line({ id: "ID", type: "TYPE", status: "STATUS", prd: "PRD", owner: "OWNER", title: "TITLE" }));
-  for (const r of rows) console.log(line(r));
-  if (!rows.length) console.log("(no items)");
-}
-
-export function show(run: BacklogRun, id: string): void {
-  const copy = current(run);
-  let it: Item;
-  let archived = false;
-  try {
-    it = fmt.find(run.form, copy.backlog(), id);
-  } catch (e) {
-    const archive = copy.archive();
-    if (!archive || !archive.items.some((i) => i.id === fmt.normId(run.form, id))) throw e;
-    it = fmt.find(run.form, archive, id);
-    archived = true;
-  }
-  const status = containment(run, false)(it);
-  console.log(`${it.id} · ${it.type} · ${it.title}${archived ? ` (archived in ${run.ARCHIVE_NAME})` : ""}`);
-  for (const f of fmt.FIELDS.filter((f) => f !== "waits" || it.waits))
-    console.log(
-      `  ${f}: ${f === "status" && status !== it.status ? `${status} (file says ${it.status})` : it[f as keyof Item]}`,
-    );
-  for (const f of fmt.OPTIONAL_FIELDS) if (it[f as keyof Item]) console.log(`  ${f}: ${it[f as keyof Item]}`);
-  if (it.notes) console.log(`\n${it.notes}`);
+/** Store lines filed (their key in an item's note of COPY) but still in the store: the doctor's. */
+function storeFindings(run: BacklogRun, copy: Copy): Finding[] {
+  const st = run.STORE as { repo: string; file: string };
+  const text = projectStore(run).read(st.file);
+  if (text === null) return [];
+  const archived = copy.archived()?.items ?? [];
+  const keys = inboxFmt.inboxKeys([...copy.backlog({ lenient: true }).items, ...archived]);
+  return inboxFmt.newInboxEntries(run.form, text).flatMap((e) => {
+    const id = keys.get(inboxFmt.lineKey(e));
+    return id
+      ? [
+          {
+            id,
+            problem: `is filed, but its line ("${inboxFmt.titleFromBullet(e.text).slice(0, 60)}") is still in the inbox store (${st.repo} ${st.file}); ingest removes it${run.PLANNING ? "" : ` once ${id} is on ${run.REMOTE}/${run.TRUNK}`}`,
+            fixable: true,
+            store: true,
+          },
+        ]
+      : [];
+  });
 }
 
 /**
- * Move finished items (landed, staging, live, dropped, by their status from
- * git) to the archive with their notes, and their bullets out of the inbox.
- * With `wanted` ids, only those; one that isn't finished refuses them all.
+ * Local backlog commits not on origin's trunk once origin's trunk config sets
+ * `inbox.planning` (a move pulled nowhere here yet): stranded, the doctor's. Fetches
+ * origin's trunk first, best effort.
  */
-export function archiveFinished(
-  run: BacklogRun,
-  b: Backlog,
-  ctx: WriteContext,
-  wanted: string[] = [],
-): Item[] {
-  refreshStatuses(run, b);
-  const named = wanted.map((id) => fmt.find(run.form, b, id));
-  const open = named.filter((i) => !fmt.FINISHED.includes(i.status));
-  if (open.length)
-    throw new fmt.BacklogError(
-      `${open.map((i) => `${i.id} is ${i.status}`).join(", ")}, not finished; nothing archived`,
-    );
-  const done = wanted.length ? named : b.items.filter((i) => fmt.FINISHED.includes(i.status));
-  if (!done.length) return [];
-  const archive = ctx.archive();
-  for (const it of done) {
-    if (archive.items.some((a) => a.id === it.id))
-      throw new fmt.BacklogError(
-        `${it.id} is already in ${run.ARCHIVE_NAME} (run ${toolCmd.backlog} doctor)`,
-      );
-    archive.items.push(it);
+function strandedFindings(run: BacklogRun): Finding[] {
+  const { mainCheckout, REMOTE, TRUNK } = run;
+  const configRel = relative(mainCheckout, run.configFile);
+  if (configRel.startsWith("..") || isAbsolute(configRel)) return [];
+  const tracking = `refs/remotes/${REMOTE}/${TRUNK}`;
+  run.tryGit(mainCheckout, "fetch", "--quiet", REMOTE, TRUNK);
+  const text = showAt(run, tracking, configRel);
+  if (text === null) return [];
+  try {
+    if (JSON.parse(text).inbox?.planning !== true) return [];
+  } catch {
+    return [];
   }
-  b.items = b.items.filter((i) => !done.includes(i));
-  const gone = done.map((i) => i.id);
-  ctx.inbox.edit = (text: string) => inboxFmt.removeInboxEntries(run.form, text, gone);
-  return done;
+  const ahead = (run.tryGit(mainCheckout, "rev-list", `${tracking}..refs/heads/${TRUNK}`) ?? "")
+    .split("\n")
+    .filter(Boolean);
+  return ahead
+    .filter((sha) => isBacklogOnly(mainCheckout, sha, run.BACKLOG_FILES))
+    .map((sha) => ({
+      id: sha.slice(0, 7),
+      problem: `is a backlog commit ("${run.git(mainCheckout, "log", "-1", "--format=%s", sha)}") not on ${REMOTE}/${TRUNK}, whose backlog moved to the inbox store (${(run.STORE as { repo: string }).repo}): it is stranded; redo it after the pickup (dev-sync)`,
+      fixable: false,
+    }));
 }
 
 /**
  * Everything wrong with the backlog. Each finding is { id, problem, fixable }.
  * Fixable ones (stale statuses, the summary) are what any write repairs.
  */
-export function findings(run: BacklogRun): Finding[] {
+function findings(run: BacklogRun): Finding[] {
   const { ARCHIVE_NAME, BACKLOG_NAME, PLANNING, STORE, QUEUE_DIR, mainCheckout, inboxFile, git } = run;
   const out: Finding[] = [];
   const copy = current(run);

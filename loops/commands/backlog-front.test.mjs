@@ -13,6 +13,7 @@ import {
   entryFiles,
   envOf,
   notesOf,
+  put,
   setClock,
   side,
   toldOnHub,
@@ -21,7 +22,7 @@ import {
 import { tickRead, telling } from "../../backlog/door.ts";
 import { sendNotices } from "../asks/backlog-notices.ts";
 import { send } from "../asks/message.ts";
-import { put } from "../../backlog/storage/queue.ts";
+import { loadConfig } from "../config/config.ts";
 import { storeTopics, writePlans } from "../planning/plan-home.ts";
 import { writePrefs } from "../roles/prefs-home.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
@@ -47,6 +48,11 @@ const onSide = (fn) => {
     Object.assign(process.env, saved);
   }
 };
+/** The tick's read of the side. */
+const tick = (opts = {}) =>
+  onSide(() =>
+    tickRead(loadConfig(), side.dir, { env: process.env, planned: storeTopics, areas: () => null, ...opts }),
+  );
 const stateOf = (/** @type {{ topic: string, state: string }[]} */ rows) =>
   rows.find((r) => r.topic === "garden")?.state;
 
@@ -143,8 +149,7 @@ describe("a topic planned only in the store", () => {
 
   it("is planned in the tick's read and a start's", () => {
     plan("garden");
-    const tick = onSide(() => tickRead(side.dir, { fetch: true, planned: storeTopics, areas: () => null }));
-    expect(stateOf(tick.rows)).toBe("planned");
+    expect(stateOf(tick({ fetch: true }).rows)).toBe("planned");
     const start = onSide(() => startRead(side.dir, "garden"));
     expect(stateOf(start.rows ?? [])).toBe("planned");
     expect(start.plan).toBe("# garden\n");
@@ -231,7 +236,7 @@ describe("what the backlog finds that must be told", () => {
 
   it("comes back from the tick's read until it is told", async () => {
     await refusedEntry();
-    const read = () => onSide(() => tickRead(side.dir, { planned: storeTopics, areas: () => null })).notices;
+    const read = () => tick().notices;
     const [notice] = read();
     expect(notice).toMatchObject({ main: side.dir, project: "sample", ids: ["f1"] });
     expect(toldOnHub()).toEqual([]);
@@ -242,7 +247,7 @@ describe("what the backlog finds that must be told", () => {
   });
 
   /** The notices a reader finds, not sent. */
-  const found = () => onSide(() => tickRead(side.dir, { planned: storeTopics, areas: () => null })).notices;
+  const found = () => tick().notices;
 
   it("is told once though a sender died after its send, and more was refused since", async () => {
     await refusedEntry();

@@ -1,5 +1,5 @@
 // The held PRDs in `status` (status-extra.ts's holds parts; RISA-4483: ls.sh started four Nodes for
-// them). Loaded only by those parts, and the backlog's modules only once the config below is chosen.
+// them). Loaded only by those parts.
 import { mainOf } from "../config/machine.ts";
 import { backlogConfig } from "./backlog-config.ts";
 
@@ -35,33 +35,23 @@ export function holdsText(rows: HeldRow[], heldText: (r: HeldRow) => string, sho
   return lines.length ? `Holds\n${lines.map((l) => `  ${l}\n`).join("")}` : "";
 }
 
-/**
- * The holds part, read in this process. The backlog reads its config from the environment and
- * its repo from the working folder, so both are the main checkout's for the read alone.
- */
+/** The holds part, read in this process, by the main checkout's config and in its folder. */
 export async function holdsPart(env: NodeJS.ProcessEnv, short = false): Promise<string> {
   const main = env.RISA_MAIN || mainOf(process.cwd());
-  const config = backlogConfig(env, main);
-  const cwd = process.cwd();
-  const { RISA_CONFIG, RISA_CONFIG_FOUND } = process.env;
-  try {
-    if (main) process.chdir(main);
-    if (config) {
-      process.env.RISA_CONFIG = config;
-      // Chosen, not found from the current folder: config.ts never trades it for another's.
-      delete process.env.RISA_CONFIG_FOUND;
-    }
-    const { heldText, prdRows } = await import("../../backlog/door.ts");
-    const { storeTopics } = await import("../planning/plan-home.ts");
-    const { areasIn } = await import("../context-map.ts");
-    const { loadConfig } = await import("../config/config.ts");
-    const { rows, notices } = await prdRows(loadConfig(), { planned: storeTopics, areas: areasIn });
-    if (notices.length) (await import("../asks/backlog-notices.ts")).sendNotices(notices);
-    return holdsText(rows, heldText, short);
-  } finally {
-    process.chdir(cwd);
-    if (RISA_CONFIG !== undefined) process.env.RISA_CONFIG = RISA_CONFIG;
-    else delete process.env.RISA_CONFIG;
-    if (RISA_CONFIG_FOUND !== undefined) process.env.RISA_CONFIG_FOUND = RISA_CONFIG_FOUND;
+  const here = main ?? process.cwd();
+  const chosen = backlogConfig(env, main);
+  const readEnv = { ...process.env };
+  if (chosen) {
+    readEnv.RISA_CONFIG = chosen;
+    // Chosen, not found from the current folder: config.ts never trades it for another's.
+    delete readEnv.RISA_CONFIG_FOUND;
   }
+  const { heldText, prdRows } = await import("../../backlog/door.ts");
+  const { storeTopics } = await import("../planning/plan-home.ts");
+  const { areasIn } = await import("../context-map.ts");
+  const { configPath, loadConfig } = await import("../config/config.ts");
+  const config = loadConfig({ path: configPath(readEnv, here), env: readEnv });
+  const { rows, notices } = prdRows(config, here, { env: readEnv, planned: storeTopics, areas: areasIn });
+  if (notices.length) (await import("../asks/backlog-notices.ts")).sendNotices(notices);
+  return holdsText(rows, heldText, short);
 }

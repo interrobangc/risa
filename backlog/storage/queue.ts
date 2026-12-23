@@ -1,7 +1,7 @@
 // The filing queue (fleet-backlog slice 4): the only code that reads or writes a moved
 // project's queue folder, `<main>/.loops/.backlog-queue`. On a moved project the six
 // queueing commands (add, note, set, done, claim, release) each write an entry here first,
-// and a drain (backlog.mjs drainQueue) sends the entries to the hub in number order.
+// and a drain (drain.ts drainQueue) sends the entries to the hub in number order.
 //
 // - `id.json` ({ id, at }): the queue's own id, made exclusively the first time (a linked
 //   temp file), so two first users agree on one. The hub counts each queue's entries under
@@ -231,11 +231,23 @@ export function markRefused(dir: string, n: number, message: string, at: number)
   });
 }
 
-/** What tells of the refused entries LIST. */
-export const refusedText = (list: QueueEntry[]): string =>
-  `backlog: queued while the hub was down, then refused: ${list
-    .map((e) => `f${e.n} ${e.argv.join(" ")} (${e.refused})`)
-    .join("; ")}`;
+/** The longest text telling of refused entries: under what a message may hold, so its send never fails for length. */
+const REFUSED_MAX = 1_800;
+
+/**
+ * What tells of the refused entries LIST, whole where it fits; else each entry cut short, then the
+ * first of them and a count. The same text for the same entries.
+ */
+export function refusedText(list: QueueEntry[]): string {
+  const head = "backlog: queued while the hub was down, then refused: ";
+  const cut = (s: string, to: number) => (s.length > to ? `${s.slice(0, to - 1)}…` : s);
+  const whole = list.map((e) => `f${e.n} ${e.argv.join(" ")} (${e.refused})`);
+  if (head.length + whole.join("; ").length <= REFUSED_MAX) return head + whole.join("; ");
+  const short = list.map((e) => `f${e.n} ${cut(e.argv.join(" "), 150)} (${cut(String(e.refused), 150)})`);
+  const shown = short.slice(0, 5);
+  const more = short.length - shown.length;
+  return `${head}${shown.join("; ")}${more ? `; and ${more} more` : ""} (the backlog's doctor lists them whole)`;
+}
 
 /**
  * The refused entries NS not told yet, by the message each goes in: the one an earlier try, or

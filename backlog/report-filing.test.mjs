@@ -1,0 +1,80 @@
+// A report's filing (report-filing.ts): which item a report surely is, and, on the hub, that a filing
+// made while the hub was down is found by its marker once it is filed, never made twice. Where each
+// report ends on files is loops/asks/report-file.test.mjs's.
+import { describe, expect, it } from "vitest";
+import { loadConfig } from "../loops/config/config.ts";
+import { fileReport, sureMatch } from "./report-filing.ts";
+import {
+  down,
+  entryFiles,
+  envOf,
+  hubItems,
+  notesOf,
+  side,
+  useQueueFixture,
+} from "./test-backlog-queue-fixture.mjs";
+
+useQueueFixture("report-filing-");
+
+/** REPORT filed on the side, OVER its environment. */
+const file = (/** @type {any} */ report, /** @type {Record<string, string>} */ over = {}) => {
+  const env = envOf(over);
+  return fileReport(loadConfig({ path: side.config, env }), side.dir, report, { env });
+};
+const REPORT = {
+  title: "The well pump rattles",
+  note: "Report m4 (fault) from prd-x in pond: it rattles.",
+  marker: "Report m4 (fault) from prd-x in pond",
+  topic: "garden",
+};
+
+describe("sureMatch", () => {
+  const m = (
+    /** @type {string} */ id,
+    /** @type {string} */ status,
+    exact = /** @type {any} */ ("title"),
+  ) => ({
+    id,
+    status,
+    exact,
+    title: "",
+    commit: "",
+  });
+
+  it("takes an open one over a finished, and never a score alone", () => {
+    expect(sureMatch([m("a", "landed"), m("b", "ready")])?.id).toBe("b");
+    expect(sureMatch([m("a", "landed"), m("b", "triaged", null)])?.id).toBe("a");
+    expect(sureMatch([m("a", "triaged", null)])).toBeNull();
+  });
+});
+
+describe("a report on the hub", () => {
+  it("is filed once, and a rerun finds it and tells the project the first run left out", () => {
+    expect(file(REPORT).filed).toEqual({ end: "added", lines: ["added B-4"] });
+    expect(entryFiles()).toEqual([]);
+    expect(file({ ...REPORT, notify: "pond" }).filed).toEqual({ end: "had", item: "B-4" });
+    const made = hubItems().filter((/** @type {any} */ i) => i.title === REPORT.title);
+    expect(made).toHaveLength(1);
+    expect(made[0].notes.match(/Report m4/g)).toHaveLength(1);
+    expect(made[0].notify).toBe("pond");
+  });
+
+  it("with the hub down is refused with the command's line, nothing queued", () => {
+    expect(() => file(REPORT, down)).toThrow(/^backlog: the hub is down .*nothing was read or written$/);
+    expect(entryFiles()).toEqual([]);
+  });
+
+  it("notes the open item it is, by its title or by name", () => {
+    const gate = { ...REPORT, title: "Gate creaks in the wind", marker: undefined };
+    expect(file(gate).filed).toMatchObject({ end: "noted", item: { id: "B-1" } });
+    expect(notesOf("B-1")).toContain(REPORT.note);
+    expect(file({ ...REPORT, marker: undefined, item: "2" }).filed).toMatchObject({
+      end: "noted",
+      item: { id: "B-2" },
+    });
+    expect(file({ ...REPORT, marker: undefined, item: "B-99" }).filed).toEqual({
+      end: "no-item",
+      item: "B-99",
+    });
+  });
+});

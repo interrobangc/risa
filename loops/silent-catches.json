@@ -1,6 +1,7 @@
 {
-  "backlog/backlog-context.ts": 2,
-  "backlog/backlog-shared.ts": 2,
+  "backlog/run.ts": 2,
+  "backlog/doctor.ts": 1,
+  "backlog/statuses.ts": 1,
   "backlog/inbox/backlog-inbox.ts": 1,
   "backlog/inbox/origin.ts": 4,
   "backlog/moves/backlog-move.ts": 3,

@@ -8,8 +8,8 @@ import { planningStore } from "../../loops/config/config.ts";
 import { withLock as withLockAt } from "../../loops/shared/lock.ts";
 import { sleepSync } from "../../loops/store/private-store-read.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
-import { readText } from "../backlog-context.ts";
-import type { BacklogRun } from "../backlog-context.ts";
+import { readText } from "../run.ts";
+import type { BacklogRun } from "../run.ts";
 import { BacklogError } from "../items.ts";
 import * as amend from "./amend.ts";
 
@@ -44,12 +44,12 @@ export function checkTrunk(run: BacklogRun): string {
  * write when the store holds the project's backlog (a move not pulled here). Best
  * effort: one fetch (none with FETCH false), else the last fetched copy, else it goes ahead.
  */
-export function guardMoved({ STORE, PLANNING }: BacklogRun, { fetch }: { fetch: boolean }): void {
+export function guardMoved({ STORE, PLANNING, env }: BacklogRun, { fetch }: { fetch: boolean }): void {
   if (!STORE || PLANNING) return;
   const to = planningStore({ inbox: { repo: STORE.repo, file: STORE.file, planning: true } });
   let text = null;
   try {
-    text = storeFor(STORE.repo).read((to as { backlog: string }).backlog, { fetch });
+    text = storeFor(STORE.repo, { env }).read((to as { backlog: string }).backlog, { fetch });
   } catch {
     // fallback: no clone to make, or no store to reach: the write goes ahead
   }

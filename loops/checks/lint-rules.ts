@@ -352,7 +352,7 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "backlog/moves/to-store.test.mjs",
     "backlog/storage/store-home.test.mjs",
     "backlog/storage/trunk-home.test.mjs",
-    "backlog/backlog.test.mjs",
+    "backlog/command.test.mjs",
     "backlog/inbox/inbox-ingest.test.mjs",
     "backlog/moves/inbox-move.test.mjs",
     "backlog/inbox/inbox-store-cli.test.mjs",

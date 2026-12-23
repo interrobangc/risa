@@ -76,6 +76,21 @@ const outside = () =>
       (f) => !/\.test\.|\/test-|-fixture\.|\/test-support\/|(sample|fixture)-project\/|\.d\.m?ts$/.test(f),
     );
 
+/** The tests outside backlog/ and what they share: they use the door, or a helper made for tests. */
+const outsideTests = () =>
+  String(
+    runGroup("git", ["-C", ROOT, "ls-files", "-co", "--exclude-standard", "loops", "ci", "release"], {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    }).stdout,
+  )
+    .split("\n")
+    .filter((f) => /\.test\.mjs$|\/test-|-fixture\.|\/test-support\//.test(f));
+/** The one helper that hands them the parsers. */
+const TEXT_HELPER = "loops/test-support/backlog-text.ts";
+/** An import, or a mock, of a module here but the door and a test's helper. */
+const PAST_DOOR = /(?:from|import\(|mock\()\s*"(?:\.\.\/)+backlog\/(?!door\.ts"|test-)[^"]+"/g;
+
 describe("backlog's page", () => {
   it("lists every name the door exports, and none it doesn't", () => {
     const listed = [...seal.exports, ...Object.keys(seal.temporary)];
@@ -85,7 +100,8 @@ describe("backlog's page", () => {
   it("the door loads with require(), and so does what it loads on a call", () => {
     const require = createRequire(import.meta.url);
     expect(Object.keys(require("./door.ts")).sort()).toEqual(Object.keys(door).sort());
-    for (const m of ["./tick-read.ts", "./inbox/inbox-format.ts"]) expect(() => require(m), m).not.toThrow();
+    for (const m of ["./tick-read.ts", "./report-filing.ts", "./notices.ts"])
+      expect(() => require(m), m).not.toThrow();
   });
 
   it("finds a forbidden word in code, and none in a comment or inside another word", () => {
@@ -110,6 +126,15 @@ describe("backlog's page", () => {
     expect(outsideWords('join(HERE, "../../backlog/backlog.mjs")')).toEqual(["backlog.mjs"]);
     expect(outsideWords("node backlog/inbox/inbox-merge.ts")).toEqual(["backlog/inbox/inbox-merge.ts"]);
     expect(outsideWords('from "../../backlog/door.ts"; // backlog/items.ts')).toEqual([]);
+  });
+
+  it("is kept by the tests outside: none imports past the door but the one helper", () => {
+    expect('from "../../backlog/items.ts"; from "../../backlog/door.ts"'.match(PAST_DOOR)).toHaveLength(1);
+    const past = outsideTests().filter((f) => readFileSync(join(ROOT, f), "utf8").match(PAST_DOOR));
+    expect(past).toContain(TEXT_HELPER);
+    // Each writes a stand-in repo's files, and imports none.
+    const written = past.filter((f) => !/^loops\/(?:checks|test-support)\/.*\.test\.mjs$/.test(f));
+    expect(written).toEqual([TEXT_HELPER]);
   });
 
   it("is kept by all other code: none names its files or modules, but those listed with a reason", () => {
