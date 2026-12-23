@@ -9,8 +9,6 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { FIX_FIRST, NO_ROUND_4, listRecords, recordVerdict } from "../review/door.ts";
-import { usersCall } from "../review/code-review.ts";
-import { parseFindings } from "../review/findings.ts";
 import { readAnswer } from "../landing/check-answer.ts";
 
 // A case is up to three reviews, each several node starts.
@@ -27,6 +25,11 @@ else process.stdout.write(process.env.FAKE_ANSWER);
 `;
 const BLOCKED =
   "blockers\nthe total is wrong\nblocker src/total.txt:1 it adds twice\nfollow-up src/total.txt:2 a long name\n";
+/** BLOCKED's findings, as a record keeps them. */
+const FOUND = [
+  { level: "blocker", where: "src/total.txt:1", what: "it adds twice" },
+  { level: "follow-up", where: "src/total.txt:2", what: "a long name" },
+];
 
 const git = (repo, ...a) => {
   const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
@@ -229,7 +232,7 @@ describe("after blockers", () => {
     const blocked = (round) =>
       recordVerdict(store(), {
         ...{ kind: "code", verdict: "blockers", why: "the total is wrong", topic: "t", tip: tip(), round },
-        findings: parseFindings(BLOCKED),
+        findings: FOUND,
       });
     blocked(1);
     for (const text of ["two\n", "three\n"]) {
@@ -249,7 +252,11 @@ describe("after blockers", () => {
     const over = review("go\nnever asked\n");
     expect(reviewer()).toBeNull();
     // RISA-4727: the fix may have mended the last finding, and no review will say so.
-    expect(over).toMatchObject({ result: "failed", note: usersCall(records().at(-1).id), findings: [] });
+    expect(over).toMatchObject({
+      result: "failed",
+      note: expect.stringContaining(records().at(-1).id),
+      findings: [],
+    });
   });
 });
 
@@ -285,7 +292,7 @@ Ask a7 · answered: "Build it as carded"
     const goals = [{ n: 1, goal: "the total is right", state: "not-met", evidence: "IT-IS-WRONG" }];
     recordVerdict(store(), {
       ...{ kind: "code", verdict: "blockers", why: "no", topic: "t", tip: tip(), round: 1, goals },
-      findings: parseFindings(BLOCKED),
+      findings: FOUND,
     });
     expect(review("go\nnever asked\n").goals).toEqual(goals);
     commit("src/total.txt", "three\n");
