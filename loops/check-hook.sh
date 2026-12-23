@@ -35,7 +35,7 @@
 # breach (exit 1), naming what the hook names; below, where it runs.
 #
 # The load gate (RISA-3445): check-run.sh hands its lane over in RISA_CHECK_GATE
-# (checks/check-gate.sh's check_gate), and the check waits for the load after its static step and
+# (testing/check-gate.sh's check_gate), and the check waits for the load after its static step and
 # before its tests (with the hook, before the hook), so a typecheck, lint or format
 # failure ends the check at once, never after a load wait. The wait beats in the
 # state's `load-wait`, which check-run.sh leaves out of its budget, its silence
@@ -175,8 +175,8 @@ set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=shared/lib.sh
 source "$here/shared/lib.sh"
-# shellcheck source=checks/check-gate.sh
-source "$here/checks/check-gate.sh"
+# shellcheck source=testing/check-gate.sh
+source "$here/testing/check-gate.sh"
 
 plan_steps=0 plan_files=0 plan_budget=0
 [[ ${1:-} != --steps ]] || { plan_steps=1; shift; }
@@ -627,12 +627,12 @@ hold_quarantined() {
 # all_tests: the repo's tracked test files, one per line.
 all_tests() { git -C "$top" ls-files -- '*.test.*' '*.spec.*'; }
 # unit_tier: the project's unit tier, the test files its durations table
-# (TABLE_FILE, read by readTableFiles in checks/test-table.ts) times that exist
+# (TABLE_FILE, read by readTableFiles in testing/test-table.ts) times that exist
 # here, browser tests left out, one per line (RISA-2799); with no readable table,
 # one line on stderr saying why, and false.
 unit_tier() {
   local table
-  table="$(cd "$here" && pwd)/checks/test-table.ts"
+  table="$(cd "$here" && pwd)/testing/test-table.ts"
   (cd "$top" && TEST_TABLE=$table node --input-type=module -e '
     import { existsSync } from "node:fs";
     const { TABLE_FILE, readTableFiles } = await import(process.env.TEST_TABLE);

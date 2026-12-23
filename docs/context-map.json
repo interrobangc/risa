@@ -201,6 +201,11 @@
       ]
     },
     {
+      "name": "testing",
+      "purpose": "Tooling validation behind one door: for now the kinds of lease it owns and what their runs recorded, the durations table, a check's own load gate and the test workers' share (loops/testing/PAGE.md).",
+      "modules": []
+    },
+    {
       "name": "usage",
       "purpose": "What agents used and what it cost: readings against an account's limits, token rows and their prices, the ledger and the reports, behind one door (loops/usage/PAGE.md).",
       "modules": []

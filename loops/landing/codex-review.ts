@@ -78,7 +78,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { CI_LIST_KEYS, DRIFT_SKIP_KEYS, getValue, loadConfig } from "../config/config.ts";
-import { TABLE_FILE } from "../checks/test-table.ts";
+import { TABLE_FILE } from "../testing/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { DEFAULT_MIGRATIONS } from "./land-migrations.ts";
 import { numberOf, renumbered, type Rename } from "./renumbered.ts";

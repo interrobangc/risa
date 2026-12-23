@@ -1,0 +1,13 @@
+{
+  "door": "loops/testing/door.ts",
+  "entries": [
+    "loops/testing/check-gate.ts",
+    "loops/testing/lease-results.ts",
+    "loops/testing/test-table.ts",
+    "loops/testing/worker-share.ts"
+  ],
+  "imports": ["config", "queueing"],
+  "leaving": { "loops/check-times.ts": "Part 2" },
+  "exports": ["LEASE_KINDS", "TABLE_FILE", "readTableFiles"],
+  "temporary": {}
+}

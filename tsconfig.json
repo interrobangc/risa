@@ -55,6 +55,7 @@
     "shared",
     "store",
     "test-support",
+    "testing",
     "usage"
   ],
   "checkJsSkip": [
