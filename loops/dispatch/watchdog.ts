@@ -714,7 +714,8 @@ async function main() {
   if (!dry) {
     // The state tender, whatever this run decides; its failure never fails the watchdog.
     const { ensureTender } = await import("../fleet/door.ts");
-    const t = await ensureTender({ main: mainDir, env });
+    const entry = fileURLToPath(new URL("../commands/state-tender.ts", import.meta.url));
+    const t = await ensureTender({ main: mainDir, entry, env });
     if (t.did === "started" || t.did === "replaced")
       console.log(`${stamp(nowOf(env))} state tender ${t.did} (pid ${t.pid ?? "?"})`);
     else if (t.did === "failed") console.log(`${stamp(nowOf(env))} state tender failed: ${t.message}`);

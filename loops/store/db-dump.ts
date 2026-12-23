@@ -10,6 +10,7 @@
 //   local address, a name resolving to one, localhost); a pglite: URL is not.
 // - nightlyDue({ now, host, files, lastTry, toReport }) (pure): the tender's cheap ask.
 //   nightlyState(dir): its inputs from the dumps folder and the state file.
+// - nightlyIfDue({ url, env, now, log, start, hubHost }): the tender's ask each round, which starts it.
 // - nightly({ env, run, report, now, alive, pid, drill }): the run itself, recording in the
 //   state file (state.json beside the dumps) per part (`dump`, `drill`) the last success,
 //   the run of failures and the line last reported. After the dump, failed or not, DRILL
@@ -532,6 +533,35 @@ export function startNightly(env: Record<string, string | undefined>) {
   child.on("error", () => {});
   child.unref();
   return child.pid ?? 0;
+}
+
+/**
+ * The tender's ask, each round: on the machine of the hub at URL (HUBHOST), when nightlyDue says so from
+ * the dumps folder's state file, start the nightly run (START, its pid) and LOG it. The try's time is
+ * written to that file first (the run writes its own pid over it), so the next round or a restarted tender
+ * finds it, whatever the run has done by then, and starts no second one.
+ */
+export async function nightlyIfDue({
+  url,
+  env,
+  now,
+  log,
+  start = startNightly,
+  hubHost = isHubHost,
+}: {
+  url: string;
+  env: Record<string, string | undefined>;
+  now: number;
+  log: (line: string) => void;
+  start?: (env: Record<string, string | undefined>) => number;
+  hubHost?: (url: string) => Promise<boolean>;
+}) {
+  if (!(await hubHost(url))) return;
+  const dumps = dumpsDir(env);
+  const s = nightlyState(dumps);
+  if (!nightlyDue({ now, host: true, files: s.files, lastTry: s.lastTry, toReport: s.toReport })) return;
+  writeState(dumps, { ...s.state, try: { at: new Date(now).toISOString(), pid: 0 } });
+  log(`started the nightly dump (pid ${start(env)})`);
 }
 
 /**

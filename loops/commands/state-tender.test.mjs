@@ -38,6 +38,8 @@ function world() {
       { name: "larder", dir: "~/.claude-larder" },
     ],
   });
+  // Tried just now: the test hub is on this machine, whose tender would start the real nightly dump.
+  put(join(home, ".risa", "hub-dumps", "state.json"), { try: { at: new Date().toISOString(), pid: 0 } });
   const env = childEnv({
     HOME: home,
     RISA_MACHINE_CONFIG: config,

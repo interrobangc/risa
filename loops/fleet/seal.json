@@ -14,7 +14,6 @@
     "config",
     "providers",
     "jobs",
-    "loops/store/db-dump.ts",
     "loops/store/hub-db.ts",
     "loops/store/hub-records.ts",
     "loops/store/hub-rotate.ts",

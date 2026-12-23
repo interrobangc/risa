@@ -741,7 +741,11 @@ function releaseKeep({
 
   // The installed watchdog job: no host or no job file is no job. A config that doesn't load is neither:
   // read as no job, the release it runs would go.
-  jobLabel();
+  try {
+    jobLabel();
+  } catch (e) {
+    return fail(`the watchdog job's name can't be read (${messageOf(e)})`);
+  }
   const job = (() => {
     try {
       return where(env as NodeJS.ProcessEnv);

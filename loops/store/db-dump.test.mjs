@@ -17,6 +17,7 @@ import {
   isHubHost,
   nightly,
   nightlyDue,
+  nightlyIfDue,
   nightlyState,
   readState,
   realRun,
@@ -360,7 +361,9 @@ describe("the tender's start", () => {
   /** One or more tender rounds at NOW on HOME's env, with the starter counted. */
   async function tender(/** @type {Record<string, string | undefined>} */ env, now = at(4), rounds = 1) {
     let started = 0;
-    await tenderRun(stubScanners(), {
+    const start = () => (started++, 4242);
+    const nightly = (/** @type {any} */ o) => nightlyIfDue({ ...o, start, hubHost: async () => true });
+    await tenderRun(stubScanners({ nightly }), {
       env: { ...env, RISA_HUB_URL: "postgres://fleet:x@127.0.0.1:1/fleet" },
       connect: async () => {
         throw new HubDown("down");
@@ -369,8 +372,6 @@ describe("the tender's start", () => {
       now: () => now,
       sleep: async () => {},
       rounds,
-      hubHost: async () => true,
-      start: () => (started++, 4242),
     });
     return started;
   }
@@ -400,7 +401,8 @@ describe("the tender's start", () => {
   it("off the hub's host (a pglite: URL), the real check answers no: none started", async () => {
     const { env } = home();
     let started = 0;
-    await tenderRun(stubScanners(), {
+    const start = () => (started++, 4242);
+    await tenderRun(stubScanners({ nightly: (o) => nightlyIfDue({ ...o, start }) }), {
       env: { ...env, RISA_HUB_URL: `pglite:${join(testTempDir("db-dump-pg-"), "hub")}` },
       connect: async () => {
         throw new HubDown("down");
@@ -409,7 +411,6 @@ describe("the tender's start", () => {
       now: () => at(4),
       sleep: async () => {},
       rounds: 1,
-      start: () => (started++, 4242),
     });
     expect(started).toBe(0);
     expect(existsSync(dumpsDir(env))).toBe(false);

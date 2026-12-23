@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { limitsFor } from "../sessions/context.ts";
-import { SCAN_SEC, tenderFacts, withHubFacts } from "./tender-facts.ts";
+import { SCAN_SEC, recordFacts, tenderFacts, withHubFacts } from "./tender-facts.ts";
 import { scanners } from "../commands/state-tender.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
@@ -359,6 +359,21 @@ describe("session and job records", () => {
     expect(got.filter((f) => f.kind === "session-record")).toEqual([]);
     expect(got.filter((f) => f.kind === "job")).toHaveLength(2);
     expect(lines).toEqual([expect.stringContaining("the records folder is unreadable")]);
+  });
+
+  it("leaves out a repo's jobs when they fail to read, says so, and keeps its session records", () => {
+    const { path } = repo();
+    /** @type {string[]} */
+    const lines = [];
+    const got = recordFacts(
+      { project: "bakery", path, log: (line) => lines.push(line) },
+      scanners().sessionRecords,
+      () => {
+        throw new Error("the jobs folder is unreadable");
+      },
+    );
+    expect(got.map((f) => f.key)).toEqual(["bakery/cool", "bakery/oven"]);
+    expect(lines).toEqual([expect.stringContaining("the jobs folder is unreadable")]);
   });
 
   it("publishes each job record keyed by project and id; a removed record's fact goes at the next pass", () => {

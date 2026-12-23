@@ -20,9 +20,8 @@ import { join } from "node:path";
 import { AskError } from "./asks.ts";
 import { ConfigError, checkoutRoot } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { releaseOf } from "../shared/this-release.ts";
 import { MachineConfigError, mainOf } from "../config/machine.ts";
-import { DEDUPE_MS, KINDS, ReportError, SIGNAL_TAG, readRunLog, runReport } from "./report.ts";
+import { DEDUPE_MS, KINDS, ReportError, SIGNAL_TAG, readRunLog, risaVersion, runReport } from "./report.ts";
 import { appendEvent } from "../landing/run-log.ts";
 
 /** How far back rescues count toward one being due, in ms. */
@@ -137,7 +136,7 @@ export function signalReport(
   if (env.RISA_SIGNAL === "off") return { outcome: "off", lines: [] };
   try {
     const tag = signalTag(key);
-    const running = version ?? releaseOf() ?? "unknown";
+    const running = version ?? risaVersion() ?? "unknown";
     const argv = [
       `${what} ${tag}`,
       "--kind",

@@ -22,8 +22,10 @@ An installed release runs some of the next one's files by path, so these stay wh
 - `loops/landing/install.ts`: `bin/risa`, an older release's ship, and `loops/commands/launch.ts`, which runs its own release's.
 - `loops/dispatch/autostart.ts`: an older release's install imports it from the release it installs, and runs it.
 - `loops/dispatch/dispatcher-service.ts`: dispatch's own code. An older release looks for the file in the pinned release and, without it, removes the dispatcher's unit.
-- `loops/commands/state-tender.ts`: the tender's process, which hands in the scanners. Fleet starts it: the one command it names. An older release's tender ran `loops/fleet/state-tender.ts`; it is found by its lock, whatever its path.
+- `loops/commands/state-tender.ts`: the tender's process, which hands in the scanners. The watchdog starts it through `ensureTender`, naming the file: fleet names no command. An older release's tender ran `loops/fleet/state-tender.ts`; it is found by its lock, whatever its path.
 - `loops/landing/upgrade.ts` and `loops/landing/workspace.ts`: the commands' own fronts.
+
+**Its modules:** `home.ts` and `peers.ts` (projects), `fleet-machine.ts`, `machine-show.ts` and `ready.ts` (machines), `fleet-digest.ts` (the digest), `state-tender.ts` (the loop), `state-tender-start.ts`, `tender-facts.ts` (the scanners and the facts), `tender-tails.ts`, `tender-hub.ts` (what it puts there), `tender-text.ts`, `tender-wake.ts`, `state-accounts.ts`, `state-facts.ts` (the hub operations), `state-view.ts`, `install.ts` and `install-hooks.ts`, `link-check.ts`, `pin.ts`, `pin-write.ts`, `pin-bump.ts`, `service-root.ts`, `upgrade.ts`, `workspace.ts` and `workspace-steps.ts`, `autostart.ts`, `autostart-install.ts` and `autostart-status.ts`, `unit-words.ts`.
 
 ## What it must never know
 

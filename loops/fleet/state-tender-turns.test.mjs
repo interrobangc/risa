@@ -40,13 +40,12 @@ async function tender(turns, { projectConfig = "" } = {}) {
   });
   const env = { HOME: home, RISA_HUB_URL: url, RISA_MACHINE_CONFIG: config, RISA_MACHINE_NAME: "galley" };
   const code = await run(
-    { ...scanners(), turns },
+    { ...scanners(), turns, nightly: async () => {} },
     {
       env,
       connect: async () => ({ ...db, end: async () => {} }),
       sleep: async () => {},
       rounds: 2,
-      hubHost: async () => false,
     },
   );
   const reader = createReader((text) => db.query(text));

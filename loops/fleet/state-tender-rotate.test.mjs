@@ -135,8 +135,6 @@ async function tend(env, h, rounds, between = []) {
     now: () => clock,
     collect: () => FACTS,
     rounds,
-    hubHost: async () => false,
-    start: () => 0,
     sleep: async (ms) => {
       clock += ms;
       await between[i++]?.();

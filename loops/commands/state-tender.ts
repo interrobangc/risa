@@ -14,6 +14,7 @@ import type { Cursor } from "../messaging/door.ts";
 import { activityRows } from "../sessions/activity.ts";
 import { readPending, readRecords, sessionsDirOf } from "../sessions/sessions.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { nightlyIfDue } from "../store/db-dump.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { readAccounts, staleMsOf, usageFolder } from "../usage/door.ts";
 
@@ -45,6 +46,7 @@ export function scanners(): Scanners {
         refused,
       }),
     call: (db, op, args) => (OPS as Record<string, (db: any, args: any) => Promise<any>>)[op](db, args),
+    nightly: (o) => nightlyIfDue(o),
   };
 }
 

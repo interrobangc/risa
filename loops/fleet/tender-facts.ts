@@ -73,6 +73,8 @@ export type Scanners = AccountScanners & {
   ) => Promise<unknown>;
   /** The hub's operations. */
   call: HubCall;
+  /** Asked each round: starts the nightly dump of the hub at URL when this machine holds it and it is due. */
+  nightly: (o: { url: string; env: Env; now: number; log: (line: string) => void }) => Promise<unknown>;
 };
 
 /** Seconds between scans. */

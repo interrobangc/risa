@@ -19,10 +19,7 @@
 //   Its lasting row, the hub's next password and the turns go through tender-hub.ts, whose faults
 //   never stop it or close the hub. SIGTERM and SIGINT remove the lock,
 //   close the connection and exit 0. Lines go to `~/.risa/state-tender.log` with a time.
-//   Each round, on the hub's host (store/db-dump.ts isHubHost), when nightlyDue says so from
-//   the dumps folder's state file, it starts `store/db-dump.ts nightly` detached (START), the
-//   try's time written to the state file first, never awaiting it: a restarted tender reads the
-//   try from the file and starts no second run.
+//   Each round it asks for the hub's nightly dump (the scanners' `nightly`), whose fault is logged.
 import { appendFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -30,7 +27,6 @@ import { machineName } from "../config/machine-name.ts";
 import { HUB_VAR, MACHINE_DIR, loadMachineConfig } from "../config/machine.ts";
 import { lockHolder, releaseLock, takeLock } from "../shared/pid-lock.ts";
 import { releaseOf } from "../shared/this-release.ts";
-import { dumpsDir, isHubHost, nightlyDue, nightlyState, startNightly, writeState } from "../store/db-dump.ts";
 import { connect as connectHub, schemaOf } from "../store/hub-db.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { FACTS_SCHEMA, TTL_SEC, publishFacts } from "./state-facts.ts";
@@ -119,8 +115,7 @@ export function tenderStep(
 
 /**
  * The tender, on SCANNERS: returns its exit code (0) once ROUNDS are done (ONCE: one); for ever otherwise.
- *   collect: the round's facts (tenderFacts on SCANNERS), for tests: with it no rows go to `turns`;
- *   start: the nightly run's starter (startNightly; its pid); hubHost: isHubHost, for tests
+ *   collect: the round's facts (tenderFacts on SCANNERS), for tests: with it no rows go to `turns`
  */
 export async function run(
   scanners: Scanners,
@@ -132,8 +127,6 @@ export async function run(
     sleep = (ms, since) => wakeSleep({ file: wakeFile(env), ms, since }),
     once = false,
     rounds = once ? 1 : Infinity,
-    start = startNightly,
-    hubHost = isHubHost,
   }: {
     env?: Record<string, string | undefined>;
     connect?: (url: string, opts?: { env?: Record<string, string | undefined> }) => Promise<any>;
@@ -142,8 +135,6 @@ export async function run(
     sleep?: (ms: number, since: number) => Promise<any>;
     once?: boolean;
     rounds?: number;
-    start?: (env: Record<string, string | undefined>) => number;
-    hubHost?: (url: string) => Promise<boolean>;
   } = {},
 ) {
   const dir = join(env.HOME || homedir(), MACHINE_DIR);
@@ -214,20 +205,6 @@ export async function run(
   process.on("SIGINT", onInt);
   log(`started, pid ${process.pid}, release ${releaseOf() ?? "unknown"}, as ${machine}`);
 
-  // The try's time is the state file's, never this loop's: a restarted tender starts none.
-  const nightlyIfDue = async () => {
-    if (!(await hubHost(hubUrl()))) return;
-    const dumps = dumpsDir(env);
-    const s = nightlyState(dumps);
-    const at = now();
-    if (!nightlyDue({ now: at, host: true, files: s.files, lastTry: s.lastTry, toReport: s.toReport }))
-      return;
-    // The try's time first (the run writes its own pid over it): a round or a restarted
-    // tender after this one finds it, whatever the run has done by then.
-    writeState(dumps, { ...s.state, try: { at: new Date(at).toISOString(), pid: 0 } });
-    log(`started the nightly dump (pid ${start(env)})`);
-  };
-
   let facts: Fact[] | null = null;
   let state: TenderState = {};
   try {
@@ -239,7 +216,7 @@ export async function run(
         log(`the scan failed, keeping the last facts: ${message(e)}`);
       }
       try {
-        await nightlyIfDue();
+        await scanners.nightly({ url: hubUrl(), env, now: now(), log });
       } catch (e) {
         log(`the nightly run's check failed: ${message(e)}`);
       }

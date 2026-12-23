@@ -229,7 +229,8 @@ describe("run", () => {
           planOf: () => ({ key: "plan-of-the-baker", drainLine: 90 }),
           turns: async () => {},
           call: async () => [],
-        }, { rounds: 1, hubHost: async () => false }).then((code) => console.log(JSON.stringify({ code, seen })));`;
+          nightly: async () => {},
+        }, { rounds: 1 }).then((code) => console.log(JSON.stringify({ code, seen })));`;
       const r = runGroup(process.execPath, ["-e", code], {
         encoding: "utf8",
         limit: 30,
