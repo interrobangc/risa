@@ -1,5 +1,5 @@
 // Session requests on the hub (fleet-state-4, RISA-1532): a hub-backed project's requests
-// through loops/sessions/session-requests.ts's own exports, on a migrated hub (freshHub) reached
+// through loops/sessions/request-store.ts's and request-decision.ts's own exports, on a migrated hub (freshHub) reached
 // by the real hub call, the project found from the checkout holding `.loops/.requests` (its
 // config's inbox store's marker lists claims). Machines, projects and sessions are fictional.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -12,21 +12,21 @@ import { OPS } from "../store/hub-ops.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { applyWatch, cancelRequest, settleRequest } from "./request-decision.ts";
 import {
   RequestsDown,
-  applyWatch,
-  cancelRequest,
   createRequest,
-  pendingPart,
   readAllRequests,
   readRequest,
   readRequests,
   requestHubRetry,
-  settleRequest,
   stampRequest,
-} from "./session-requests.ts";
+} from "./request-store.ts";
+import { pendingPart } from "./request-text.ts";
 
-const MODULE = new URL("./session-requests.ts", import.meta.url).href;
+/** What a child process calls: the store and the decision. */
+const MODULES = ["request-store", "request-decision"].map((m) => new URL(`./${m}.ts`, import.meta.url).href);
+const FRONT = new URL("../commands/session-front.ts", import.meta.url).pathname;
 const PROJECT = "harbour";
 const DAY = 24 * 3600_000;
 /** The test Postgres: a race of two processes needs a hub both can open at once (no PGlite folder). */
@@ -69,7 +69,11 @@ const child = (machine, code) =>
   new Promise((done) => {
     const c = spawnGroup(
       "node",
-      ["--input-type=module", "-e", `const m = await import(${JSON.stringify(MODULE)});\n${code}`],
+      [
+        "--input-type=module",
+        "-e",
+        `const [a, b] = await Promise.all(${JSON.stringify(MODULES)}.map((f) => import(f))); const m = { ...a, ...b };\n${code}`,
+      ],
       {
         env: { ...process.env, ...hubEnv, RISA_MACHINE_NAME: machine },
         stdio: ["ignore", "pipe", "pipe"],
@@ -190,7 +194,7 @@ describe("session requests on the hub", () => {
   it("ends another process's wait on the state this one sets", async () => {
     const r = as("mac-a", () => createRequest(dir, { name: "swell" }));
     const waiting = new Promise((done) => {
-      const c = spawnGroup("node", [new URL(MODULE).pathname, "wait", r.id, "--timeout", "30"], {
+      const c = spawnGroup("node", [FRONT, "wait", r.id, "--timeout", "30"], {
         env: { ...process.env, ...hubEnv, RISA_REQUESTS_DIR: dir, RISA_SESSIONS_DIR: join(root, "sessions") },
         stdio: ["ignore", "pipe", "pipe"],
         limit: 60,

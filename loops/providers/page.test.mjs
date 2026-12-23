@@ -44,6 +44,14 @@ describe("providers' page", () => {
     expect(Object.keys(door).sort()).toEqual(listed.sort());
   });
 
+  it("has the start's words and the remote name on every adapter, as its page names them", () => {
+    const page = readFileSync(join(HERE, "PAGE.md"), "utf8");
+    for (const word of /** @type {const} */ (["startWords", "remoteName"])) {
+      expect(page).toContain(`\`${word}\``);
+      for (const a of door.adapters()) expect(typeof a[word], `${a.id} ${word}`).toBe("function");
+    }
+  });
+
   it("finds a forbidden word inside a name, and not inside another word", () => {
     expect(neverWords("mailboxOf RISA_LANE_COUNT recoveryPrd")).toEqual([
       "mailbox",

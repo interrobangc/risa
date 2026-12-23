@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createRequest } from "../sessions/session-requests.ts";
+import { createRequest } from "../sessions/request-store.ts";
 import { JournalDown, journalOf } from "../landing/journal-store.ts";
 import { limitActions } from "./drain-core.ts";
 import { landingSessions } from "./drain.ts";

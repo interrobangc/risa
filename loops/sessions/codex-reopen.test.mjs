@@ -8,7 +8,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { carryOnPrompt, chooseCommand } from "./open-session.ts";
+import { carryOnPrompt, chooseCommand } from "./open-choice.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runShort } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";

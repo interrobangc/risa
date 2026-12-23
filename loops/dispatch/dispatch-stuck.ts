@@ -20,7 +20,7 @@
 //   - reopened (RISA-1303): its record says it was reopened on its conversation
 //     (its `reopened` marker, the time session.sh --headless --resume woke it:
 //     that command is `claude --bg <prompt>`, RISA-1313; else `--continue` or
-//     `--resume` in its command; reopenedAtOf: the opener, sessions/open-session.ts, gives it
+//     `--resume` in its command; reopenedAtOf: the opener, sessions/open-choice.ts, gives it
 //     a first message, and this is the backstop when it still takes none) and no
 //     heartbeat of its own came after that open (the marker, else its record's
 //     `started`) for RISA_STUCK_NOTIFIED_MIN; asked as `notified` is. A
@@ -329,7 +329,7 @@ const iso = (n: number) => new Date(n).toISOString();
 
 const mins = (n: number) => `${Math.max(0, Math.round(n / MIN))}m`;
 
-/** A reopen's flags in a record's command: claude's --continue or --resume (sessions/open-session.ts). */
+/** A reopen's flags in a record's command: claude's --continue or --resume (sessions/open-choice.ts). */
 // An escaped space (printf %q's, inside the prompt) doesn't part arguments.
 const REOPEN = /(?:^|[^\\]\s)(?:--continue|--resume|-c|-r)(?:\s|$)/;
 

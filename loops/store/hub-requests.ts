@@ -1,6 +1,6 @@
 // Session requests on the hub (fleet-state-4, RISA-1532): the requests.* operations of
 // hub-ops.ts, over db/migrations/NNN-session-requests.sql. The one writer of session_requests;
-// its one caller is loops/sessions/session-requests.ts, the hub backend of a hub-backed project.
+// its one caller is loops/sessions/request-store.ts, the hub backend of a hub-backed project.
 //
 // A row is { id, machine, state, changedAt, record }: RECORD the request's document (its id and
 // state among its fields), CHANGEDAT the row's last change as an ISO time to the microsecond,

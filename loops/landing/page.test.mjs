@@ -60,8 +60,6 @@ const BUILT_ELSEWHERE = {
     "the ships folder's default: the route table loads two modules, and stays light",
   "loops/commands/usage.ts": "the help's words",
   "loops/dispatch/lander.ts": "whether Codex is out of credits: Part 4 gives it on the door",
-  "loops/sessions/release-cycle.ts":
-    "another project's journal: rewrite-sessions-12's Part 4 takes the line away",
   "loops/shared/run-log-path.ts": "where the run log is, for those that may not import landing",
 };
 

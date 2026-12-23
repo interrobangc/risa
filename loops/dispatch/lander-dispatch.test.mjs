@@ -34,12 +34,12 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
+  copyHub,
 } from "./dispatch-fixture.mjs";
 import { readWave } from "./lander-store.ts";
 import { commands as startCommands } from "./lander-start.ts";
 import { readRecord, writeRecord } from "../sessions/record.ts";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
-import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
@@ -59,7 +59,7 @@ beforeAll(async () => {
   ({ url: hubUrl, drop: dropHub } = await freshHub(join(hubRoot, "hub")));
   // The hub child the copy's store spawns, the hub's migrations it reads its schema from, and
   // the packages it loads.
-  copyLoops(main, { roots: ["loops/store/hub-ops.ts"] });
+  copyHub();
   cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
   if (!existsSync(join(main, "node_modules")))
     symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));

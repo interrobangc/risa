@@ -181,6 +181,12 @@ export type LaunchWords = {
   others: string[];
 };
 
+/** What a caller asks of a session it opens, but for its prompt. */
+export type StartAsk = Pick<LaunchWords, "model" | "permissionMode" | "remote"> & {
+  /** The only tools it has; null or none: every one. */
+  only?: readonly string[] | null;
+};
+
 /** A launch, one shape for every program: an adapter makes it its own arguments, or refuses what it can't run. */
 export type Launch = {
   name: string;
@@ -280,6 +286,16 @@ export interface Adapter {
   readonly sessionVars: readonly string[];
   /** WORDS read as a launch's. Throws on what it doesn't take, naming it. */
   words(words: readonly string[]): LaunchWords;
+  /**
+   * The words that ask for START, the other way round from `words`; what the program doesn't take
+   * (`can`) is left out. The prompt is the caller's to put last: most are a shell's `"$(…)"`.
+   */
+  startWords(start: StartAsk): string[];
+  /**
+   * What follows the remote-control flag on a process's command line (ps's), to the line's end, or
+   * null without one: ps shows no quotes, so where the name ends is for the caller to tell.
+   */
+  remoteName(args: string): string | null;
   /** The command a session starts as, for its record: the words it was given follow. */
   command(background: boolean, env?: NodeJS.ProcessEnv): string;
   /** Why the program ENV finds is too old for what a launch gives it, or what kept it from being asked; neither: it will do. */

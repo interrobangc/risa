@@ -12,7 +12,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createRequest, requestLine } from "../sessions/session-requests.ts";
+import { createRequest } from "../sessions/request-store.ts";
+import { requestLine } from "../sessions/request-text.ts";
 import { releaseScript } from "../sessions/release-script.ts";
 import { loadConfig } from "../config/config.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";

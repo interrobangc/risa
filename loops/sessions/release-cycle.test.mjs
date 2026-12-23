@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { cycleLandings } from "../commands/cycle-facts.ts";
 import { cycleSessions } from "./release-cycle.ts";
 import { writeRecord } from "./record.ts";
 import { journalOf, landingDirOf } from "../landing/journal-store.ts";
@@ -31,17 +32,18 @@ describe("a session start never passes another project's landing folder through 
     writeRecord(sessions, "tender", { kind: "tender", pid: 4242, managed: true, release: "1.0.0" });
     /** @type {Record<string, string | undefined>[]} */
     const opened = [];
+    const env = {
+      RISA_MAIN: alpha,
+      RISA_SESSIONS_DIR: sessions,
+      RISA_LANDING_DIR: join(bravo, ".loops", ".landing"),
+    };
     const acts = cycleSessions({
       main: alpha,
       root,
-      env: {
-        RISA_MAIN: alpha,
-        RISA_SESSIONS_DIR: sessions,
-        RISA_LANDING_DIR: join(bravo, ".loops", ".landing"),
-      },
+      env,
       work: { on: true, why: "" },
       live: () => true,
-      landing: () => false,
+      ...cycleLandings({ main: alpha, env }),
       render: (folder) => (folder === root ? "new prompt" : "old prompt"),
       run: (_cmd, args, { env }) => {
         if (args[0].endsWith("open-session.sh")) opened.push(env);
