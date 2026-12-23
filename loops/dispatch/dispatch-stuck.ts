@@ -94,13 +94,10 @@ import { jobState, liveWait as live } from "../jobs/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 import { topicOfName } from "../roles/door.ts";
+import { STUCK_IDLE_OPTIONS } from "./names.ts";
 
-/** The `session` of the stuck questions and reports: apart from the reopen and context ones. */
-export const STUCK_SESSION = "dispatch-stuck";
 /** The answers a stuck question offers. */
 export const STUCK_OPTIONS = ["rotate it now", "leave it"];
-/** The answers the question about an idle standing topic offers (RISA-1124): no mid-wave rotation. */
-export const STUCK_IDLE_OPTIONS = ["close it out", "leave it"];
 /** The answers a stalled planner's question offers (RISA-2225): no rotation. */
 export const STUCK_PLAN_OPTIONS = ["leave it"];
 

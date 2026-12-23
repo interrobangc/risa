@@ -5,8 +5,6 @@ import { describe, expect, it } from "vitest";
 import { stateOf } from "../test-support/backlog-text.ts";
 import {
   DEFAULT_CAPS,
-  DISPATCH_SESSION,
-  KEEP_SESSION,
   MAX_REOPENS,
   REOPEN_OPTIONS,
   ROTATING_GRACE_MS,
@@ -28,6 +26,7 @@ import {
   waitedItems,
   worktreeKind,
 } from "./dispatch-pick.ts";
+import { DISPATCH_SESSION, KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { NEVER_HOT } from "../config/config.ts";
 import { parseWorktrees } from "../dispatch.mjs";
 

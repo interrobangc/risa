@@ -25,7 +25,7 @@
 //
 // Run it from the home folder: there no project's pin applies, so the release the `risa`
 // link points at runs; inside a project pinned to an older release the word is unknown.
-import { lockHolder } from "../dispatch/lock-holder.ts";
+import { lockHolder } from "../dispatch/door.ts";
 import { workspaceMain } from "../fleet/door.ts";
 import { SESSION_STATE } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";

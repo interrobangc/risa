@@ -16,7 +16,8 @@ import {
 import type { LaunchFound } from "../sessions/door.ts";
 import { launchBin } from "./base.ts";
 import { resultOf } from "./steps.ts";
-import { nowOf, run, runLimit } from "./run.ts";
+import { nowOf, run } from "./run.ts";
+import { runLimit } from "./worktrees.ts";
 import { updateState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
 

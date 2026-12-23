@@ -21,8 +21,8 @@ import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer, listAsks } from "../atten
 import { loadConfig } from "../config/config.ts";
 import { MIGRATIONS_DIR, connect, migrate } from "../store/hub-db.ts";
 import { CONTEXT_SESSION } from "../dispatch/dispatch-context.ts";
-import { DISPATCH_SESSION, KEEP_SESSION } from "../dispatch/dispatch-pick.ts";
-import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
+import { DISPATCH_SESSION, KEEP_SESSION } from "../shared/dispatch-names.ts";
+import { STUCK_SESSION } from "../dispatch/names.ts";
 import { LOGIN_SESSION } from "../dispatch/login-check.ts";
 import { CAP_SESSION } from "../dispatch/watchdog.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";

@@ -12,7 +12,7 @@
 import { join } from "node:path";
 import { WAIT_MIN, waitingSessions } from "../sessions/tend-waiting.ts";
 import { HERE } from "./base.ts";
-import { KEEP_SESSION } from "./dispatch-pick.ts";
+import { KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { TENDER_KIND } from "./keep-alive.ts";
 import { run } from "./run.ts";
 import { readState, updateState } from "./state.ts";
