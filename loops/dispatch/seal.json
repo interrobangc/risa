@@ -6,7 +6,6 @@
     "loops/dispatch/drain-core.ts",
     "loops/dispatch/lander.ts",
     "loops/dispatch/queue.ts",
-    "loops/dispatch/slice-budget.ts",
     "loops/dispatch/start-digest.ts",
     "loops/dispatch/watchdog.ts"
   ],
@@ -95,8 +94,6 @@
     "loops/dispatch/drain-core.ts": "Part 6",
     "loops/dispatch/lander-model.ts": "the lander's topic",
     "loops/dispatch/lander-store.ts": "the lander's topic",
-    "loops/dispatch/slice-budget.ts": "rewrite-scheduling-16",
-    "loops/dispatch/slice-claims.ts": "rewrite-scheduling-16",
     "loops/dispatch/state.ts": "Part 7",
     "loops/dispatch/urgent-hotfix.ts": "rewrite-scheduling-16",
     "loops/dispatch/wave-min.ts": "rewrite-scheduling-16",

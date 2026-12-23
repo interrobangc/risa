@@ -19,7 +19,7 @@ import { basename, dirname, join } from "node:path";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { countLiveSlices, readSlices } from "../dispatch/slice-budget.ts";
+import { readSlices } from "../scheduling/slot-facts.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { BASE, STEEP, scaledWait } from "../test-support/test-limits.mjs";
@@ -323,7 +323,7 @@ exec '${process.execPath}' "$@"
         );
       beat("a2", "u-2", null);
       beat("a3", "u-3", "2026-11-30T00:00:00Z");
-      expect(countLiveSlices([main]).sort()).toEqual([join(loops, "u-1"), join(loops, "u-2")]);
+      expect(readSlices([main]).live.sort()).toEqual([join(loops, "u-1"), join(loops, "u-2")]);
       // A record whose session is gone: named stale, never counted.
       writeFileSync(
         join(loops, ".sessions", "slice-u-3.json"),

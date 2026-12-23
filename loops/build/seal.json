@@ -15,6 +15,7 @@
     "providers",
     "review",
     "roles",
+    "scheduling",
     "sessions",
     "testing",
     "usage"
@@ -50,8 +51,6 @@
     "watchDirOf",
     "worktreeHeads"
   ],
-  "leaving": {
-    "loops/dispatch/slice-claims.ts": "scheduling's round"
-  },
+  "leaving": {},
   "entering": {}
 }

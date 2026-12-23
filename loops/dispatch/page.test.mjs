@@ -5,6 +5,7 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { brokenSeals } from "../checks/context-report.ts";
+import { contextOf, loadMap } from "../context-map.ts";
 import { loadedModules } from "../test-support/loaded-modules.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -16,6 +17,7 @@ const DOOR = join(HERE, "door.ts");
 /** @type {{ door: string, entries: string[], imports: string[], exports: string[], leaving: Record<string, string>, entering: Record<string, string> }} */
 const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
 const page = readFileSync(join(HERE, "PAGE.md"), "utf8");
+const map = loadMap(ROOT);
 const FOLDER = seal.door.replace(/door\.ts$/, "");
 const read = (/** @type {string} */ path) => readFileSync(join(ROOT, path), "utf8");
 
@@ -87,7 +89,11 @@ describe("dispatch's page", () => {
 
   it("lists every program here", () => {
     const run = readdirSync(HERE).filter(
-      (f) => f.endsWith(".ts") && /\bisMain\(/.test(read(`${FOLDER}${f}`)),
+      // By the map: the slot command is scheduling's, in this folder until its last part.
+      (f) =>
+        f.endsWith(".ts") &&
+        contextOf(map, `${FOLDER}${f}`) === "dispatch" &&
+        /\bisMain\(/.test(read(`${FOLDER}${f}`)),
     );
     expect(["loops/dispatch.mjs", ...run.map((f) => `${FOLDER}${f}`)].sort()).toEqual(
       [...seal.entries].sort(),
