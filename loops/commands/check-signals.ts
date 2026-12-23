@@ -4,7 +4,7 @@
 //   node loops/commands/check-signals.ts --log <file> [--start <start> --checkout <name>]
 //     the signals of the run with that identity (else the log's last), each reported (source
 //     `check`), judging that run even when another check's line follows it. Without --log,
-//     RISA_CHECK_LOG. Exits 0 whatever happens: a signal never fails the check.
+//     RISA_CHECK_LOG. Exits 0 whatever happens, a failure said in one line: a signal never fails the check.
 import { existsSync, readFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
 import { checkSignals, parseLog, signalRun } from "../testing/door.ts";
@@ -36,8 +36,8 @@ export async function reportSignals(
 if (isMain(import.meta.url)) {
   try {
     await reportSignals(process.argv.slice(2), process.env);
-  } catch {
-    // fallback: a signal never fails the check
+  } catch (e) {
+    console.error(`check-signals: the check's signals weren't reported: ${(e as Error).message}`);
   }
   process.exit(0);
 }

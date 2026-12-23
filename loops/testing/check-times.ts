@@ -1,8 +1,8 @@
 // The check log (.loops/.check-times.log, written by check-run.sh) and its
 // summary: `check --times [--since <date>]`, and the signals a check gives
 // (checkSignals and signalRun; the command check-signals.ts reports them once
-// check-run.sh has written the line). The one place that knows the log's format:
-// others take parsed runs from the door. Pure functions, plus a small CLI at the bottom.
+// check-run.sh has written the line). This file and lease-results.ts beside it alone
+// know the log's format: others take parsed runs from the door. Pure functions, plus a small CLI at the bottom.
 //
 // A line has twenty-four tab-separated fields: start, worktree, branch, mode,
 // reason, seconds, load at start, load at end, exit code, test files run, test

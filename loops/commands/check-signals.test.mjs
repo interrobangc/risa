@@ -58,7 +58,14 @@ describe("a check's signals", () => {
     expect(await reported([])).toEqual([]);
   });
 
-  it("by its path, exits 0 and says nothing: signals off, a missing log, or a log that can't be read", () => {
+  it("passes on a report that throws, which the command alone answers", async () => {
+    const refuse = () => {
+      throw new Error("refused");
+    };
+    await expect(reportSignals(["--log", twoRuns()], {}, refuse)).rejects.toThrow("refused");
+  });
+
+  it("by its path, exits 0: silent with signals off or no log, one line for a log that can't be read", () => {
     const log = twoRuns();
     const run = (/** @type {string} */ file) => {
       const r = runGroup(process.execPath, [SCRIPT, "--log", file, ...as(OTHER)], {
@@ -72,6 +79,9 @@ describe("a check's signals", () => {
     // A folder in the log's place: reading it throws.
     const folder = testTempDir("check-signals-folder-");
     expect(existsSync(folder)).toBe(true);
-    expect(run(folder)).toEqual({ status: 0, out: "" });
+    expect(run(folder)).toEqual({
+      status: 0,
+      out: expect.stringMatching(/^check-signals: the check's signals weren't reported: EISDIR.*\n$/),
+    });
   });
 });
