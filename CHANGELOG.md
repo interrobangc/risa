@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.38.0
+
 ### Changes a project may need to act on
 
 - **Refusal messages hold every entry:** A project does nothing; a refusal's message now always holds every entry put in it, whichever reader sends it. (RISA-4799)
