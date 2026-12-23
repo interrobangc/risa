@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// ask | asks | answer: the asks queue's command line (the store is asks.ts).
+// ask | asks | answer: the asks queue's command line (the store is attention's).
 //
 //   ask --topic <t> --question <text> [--option <a>]… [--recommend <a|n> --defaults|--waits]
 //       [--blocks now|soon|no]        file a question: --blocks says how blocking it is (blocked
@@ -38,14 +38,14 @@
 //                                     "Now send a PushNotification: …" and "Then run --wait <id>
 //                                     again."; the next --wait waits on. A headless asker's never
 //                                     exits 76 (the dispatcher pushes for it)
-//   asks [--json]                     the open asks, ranked (asks.ts rankAsks): questions by
+//   asks [--json]                     the open asks, ranked (ask-list.ts rankAsks): questions by
 //                                     urgency (its --blocks, raised to now when its asker is a
 //                                     live PRD session, runs ask --wait on it, or a registry row is
 //                                     after its topic), then by how many reasons raised it, then
 //                                     oldest first, each with its urgency and reasons (a
 //                                     defaulting one with its countdown); then reports; then the
 //                                     ones decided for you until dismissed. The facts come from
-//                                     the asks folder (asks.ts factsPaths): the sessions folder,
+//                                     the asks folder (facts-paths.ts): the sessions folder,
 //                                     the process table and the main checkout's backlog registry,
 //                                     each optional. --json lists oldest first, each ask with
 //                                     its urgency and reasons
@@ -55,14 +55,14 @@
 //                                     or on a done topic (a registry row flagged done, or an
 //                                     archived one; never `upstream`), expire (dismissed,
 //                                     `expired: true`), and so does an orchestrator's landing
-//                                     report once its wave is in the trunk (asks.ts
+//                                     report once its wave is in the trunk (tidy.ts
 //                                     isLandedReport: the commit it names is an ancestor of the
 //                                     trunk; naming none, over a day old on a done or idle
 //                                     topic; marked `landed: true`), and answered or
 //                                     dismissed asks over RISA_ASK_ARCHIVE_DAYS (1) day old move to
 //                                     the archive (read-only, still found by id), and each question
 //                                     whose relay is RISA_ASK_RELAY_MIN (10) minutes overdue is
-//                                     marked as needing the user (asks.ts markOverdue). Prints one
+//                                     marked as needing the user (tidy.ts markOverdue). Prints one
 //                                     line (--json: { expired, archived, marked } as id lists); exit 0
 //   asks --full                       the review (RISA-1703): the listed asks, ranked, each
 //                                     report's text in full, leaving out the reports the state
@@ -77,7 +77,7 @@
 //                                     past, the one line saying so)
 //   asks --archived [--cards] [--topic <t>] [--json]
 //                                     the archived asks, oldest first, one line each with its
-//                                     answer (asks.ts formatArchived; RISA-2333): --cards only
+//                                     answer (ask-text.ts formatArchived; RISA-2333): --cards only
 //                                     cards, --topic only that topic's; --json in full
 //   asks --done <id>                  dismiss one (a read report, a question no longer needed)
 //   asks --done a1,a2,…               dismiss each (under its lock), one line per id: a missing or

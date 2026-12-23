@@ -165,8 +165,11 @@ describe("attention's page", () => {
     const imports = (/** @type {string} */ text) => /["'][^"']*\basks-import\.ts["']/.test(codeIn(text));
     expect(modules.filter((f) => f !== MOVE && imports(textOf(f)))).toEqual([]);
     expect(outside.filter((f) => imports(readFileSync(join(ROOT, f), "utf8"))).sort()).toEqual([
+      // `risa asks --move` runs it. All three go with it, once every project is on the hub.
       "loops/commands/asks-front.ts",
+      // `risa tidy` deletes the files it sent.
       "loops/commands/tidy-cli.ts",
+      // The tick says a folder is still in files (moveNote); dispatch's round.
       "loops/dispatch/tick-steps.ts",
     ]);
   });
