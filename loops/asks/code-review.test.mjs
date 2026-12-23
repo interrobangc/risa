@@ -3,6 +3,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codeReview, readCodeAnswer, usersCall } from "./code-review.ts";
 import { parseFindings } from "./findings.ts";
@@ -67,7 +68,7 @@ const review = (script, more = {}) => {
       turnLine: "",
       hook: "/h",
       hookLink: "/l",
-      env: { PATH: process.env.PATH },
+      env: childEnv({ PATH: process.env.PATH }),
     }),
     brief: () => "Judge it.",
     record: (round, { verdict, why, answer }) =>

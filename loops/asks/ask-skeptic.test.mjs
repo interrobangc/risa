@@ -1,6 +1,6 @@
 // `risa ask --evidence` and `--reworded` (ask-skeptic.ts): the question filed past a skeptic the
 // command runs itself, a stand-in `claude` whose answer each test sets.
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -126,6 +126,32 @@ describe("ask --evidence", () => {
     nothing();
     const kept = /are in (\S+)/.exec(r.stderr)[1];
     expect(existsSync(join(kept, "brief.md"))).toBe(true);
+  });
+
+  it("names an empty evidence file before a missing rules doc, filing nothing", () => {
+    // A config with no rules docs beside it, so only what is read first is named.
+    const bare = join(env.TMPDIR, "bare");
+    mkdirSync(bare);
+    copyFileSync(join(repo, "risa.json"), join(bare, "risa.json"));
+    const empty = join(bare, "evidence.md");
+    writeFileSync(empty, " \n");
+    const from = (file) =>
+      ask(
+        "ask\nIt costs money.\n",
+        ["--question", "Fix the gate?", "--defaults", "--recommend", "Oil it", "--evidence", file],
+        {
+          RISA_CONFIG: join(bare, "risa.json"),
+        },
+      );
+    const first = from(empty);
+    expect(first.status).toBe(1);
+    expect(first.stderr).toContain(`${empty} is empty`);
+    const filled = from(join(root, "evidence.md"));
+    expect(filled.status).toBe(1);
+    expect(filled.stderr).not.toContain("is empty");
+    expect(filled.stderr).toMatch(/needs \S+, and it's missing/);
+    expect(ran()).toBe(false);
+    nothing();
   });
 
   it("ends the skeptic's every process at the time limit, recording and filing nothing", () => {
