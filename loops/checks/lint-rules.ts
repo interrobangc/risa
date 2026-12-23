@@ -397,7 +397,6 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/commands/usage-front.test.mjs",
     "loops/usage/limits.test.mjs",
     "loops/landing/carry.test.mjs",
-    "loops/landing/codex-verdict.test.mjs",
     "loops/landing/sync-changelog.test.mjs",
     "loops/sessions/bye.test.mjs",
     "loops/sessions/captain.test.mjs",

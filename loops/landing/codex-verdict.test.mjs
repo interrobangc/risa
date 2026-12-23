@@ -11,9 +11,9 @@
 // limit comment and marked its summary "failed"; no-environment is the same PR
 // with Codex's "create an environment for this repo" comment instead. too-long is clean with its
 // threads' page saying there's another (built by hand).
-import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { runGroup } from "../test-support/test-temp.mjs";
 import { isCodex } from "./codex-query.ts";
 import { verdictFields, verdictLine, verdictText } from "./codex-review.ts";
 import { noEnvironmentAt, outOfCreditsAt, verdict } from "./codex-verdict.ts";
@@ -350,7 +350,7 @@ describe("codex-review verdict", () => {
   });
 
   it("prints JSON, a line or text from the command line", () => {
-    const run = (...args) => execFileSync("node", [CLI, path("findings"), ...args], { encoding: "utf8" });
+    const run = (...args) => runGroup("node", [CLI, path("findings"), ...args], { encoding: "utf8" }).stdout;
     expect(JSON.parse(run()).state).toBe("findings");
     expect(run("--line")).toBe("codex: 2 open findings on b131ab7\n");
     expect(run("--text")).toContain("thread PRRT_kwDOVx-WLM66Riu7");
