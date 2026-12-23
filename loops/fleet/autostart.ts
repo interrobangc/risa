@@ -9,7 +9,7 @@
 // the user's own `autostart install`. This module keeps the job's text, its readers and
 // the command's words; install and remove are autostart-install.ts's, status
 // autostart-status.ts's, each loaded on demand. The command is its front's, which hands in
-// the dispatcher's unit and the account's usage reading (main's Handed).
+// the dispatcher's unit and the watchdog's own lines (main's Handed).
 //
 // otherRelease (RISA-1436): the installed job when it runs another release's
 // watchdog (an old form's), or when its launcher is gone, for `status --short`, `tend`
@@ -394,12 +394,12 @@ export type Handed = {
     /** Prints its lines; whether it is as it should be. */
     status: (main: string, env: NodeJS.ProcessEnv) => boolean;
   };
-  /** The account's usage reading of the project at MAIN. */
-  usage: (main: string, env: NodeJS.ProcessEnv) => Promise<{ spendLimit?: unknown }>;
+  /** What stands over the watchdog in the project at MAIN: status's last lines of the job, as printed. */
+  supervision: (main: string, env: NodeJS.ProcessEnv) => Promise<string[]>;
 };
 
 /** `autostart install|remove|status --main DIR` (ARGV, the words after autostart); prints, and exits as the header says. */
-export async function main(argv: string[], { service, usage }: Handed): Promise<void> {
+export async function main(argv: string[], { service, supervision }: Handed): Promise<void> {
   const cmd = argv[0];
   let mainDir = "";
   for (let i = 1; i < argv.length; i++) {
@@ -410,7 +410,9 @@ export async function main(argv: string[], { service, usage }: Handed): Promise<
   if (cmd === "install") await (await import("./autostart-install.ts")).install(mainDir, service);
   else if (cmd === "remove") await (await import("./autostart-install.ts")).remove(mainDir, service);
   else if (cmd === "status")
-    process.exit((await (await import("./autostart-status.ts")).status(mainDir, { service, usage })) ? 0 : 1);
+    process.exit(
+      (await (await import("./autostart-status.ts")).status(mainDir, { service, supervision })) ? 0 : 1,
+    );
   else {
     console.error(`usage: ${toolCmd.prd} autostart install|remove|status`);
     process.exit(2);

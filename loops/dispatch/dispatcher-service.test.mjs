@@ -30,6 +30,15 @@ const strings = (text, key) => {
 const stringOf = (text, key) =>
   new RegExp(String.raw`<key>${key}</key>\s*<string>([^<]*)</string>`).exec(text)?.[1];
 
+describe("everyOf", () => {
+  it("reads v0.45.0's own lines, launchd's and systemd's", () => {
+    const words = ["dispatch", "--every", "90", "--service"].map((w) => `    <string>${w}</string>`);
+    expect(everyOf(words.join("\n"))).toBe(90);
+    expect(everyOf('ExecStart="/opt/risa/bin/risa" dispatch --every 45 --service')).toBe(45);
+    expect(everyOf('ExecStart="/opt/risa/bin/risa" dispatch --service')).toBeNull();
+  });
+});
+
 describe("render", () => {
   const o = { main: "/home/x/repo", path: "/n/bin:/usr/bin", tool: "/opt/risa/loops", every: 60 };
   it("launchd: keeps the dispatcher alive after a failure, throttled, in a login session", () => {

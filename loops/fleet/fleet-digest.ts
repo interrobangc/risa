@@ -38,7 +38,7 @@
 // row's state and flags, lanes, the drain state, paused, the offer) differ from the last written
 // digest and a minute has passed ("urgent"); anything but `at` differs and 5 minutes have
 // passed ("changed"); or 30 minutes have passed ("heartbeat"). The last write's hashes
-// and time are the dispatcher's own state (`fleet` in .dispatch.json). A dry run prints
+// and time are the dispatcher's own state (its `fleet`). A dry run prints
 // what it would write; a store failure is one line and a retry at the next due tick.
 // Once the inbox store's marker lists `digests` (fleet-state-2-2), the write is a row on
 // the hub (hub-records.ts putRecord, kind `digest`, key the project) and no store commit;

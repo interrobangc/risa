@@ -17,7 +17,7 @@
 // it, since both are cleared once the thing is back and the report must still name it. When
 // nothing is down it closes with one report naming each thing and when it went down and came
 // back; past stillDownMin with anything down it files one ask, once per incident. A capped
-// dispatcher (watchdog.ts CAP_RESTARTS) is the cap's ask's: it neither opens nor holds an
+// dispatcher (watchdog-rules.ts CAP_RESTARTS) is the cap's ask's: it neither opens nor holds an
 // incident, and the report only names it.
 //
 // tick({ main, env, run, out, now, bootAt }) reads the working repos, files through RUN
@@ -31,11 +31,14 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadMachineConfig } from "../config/machine.ts";
-import { pidAlive } from "../commands/inventory-facts.ts";
 import { downSince } from "../store/hub-outage.ts";
 import { cacheDir } from "../store/live-backend.ts";
 import { INTERVAL_SECS } from "../fleet/door.ts";
-import { CAP_RESTARTS, CAP_SESSION, pathsOf, restartsIn } from "./watchdog.ts";
+import { pathsOf } from "./lock-holder.ts";
+import { pidAlive, readIntent, readWatchdogState } from "./marks.ts";
+import { pathsOf as watchdogPaths } from "./watchdog-facts.ts";
+import { CAP_RESTARTS, CAP_SESSION, restartsIn } from "./watchdog-rules.ts";
+import type { WatchdogState } from "./watchdog-rules.ts";
 
 const MIN_MS = 60_000;
 /** No tick for over this many watchdog intervals opens an incident. */
@@ -228,38 +231,27 @@ export function quiet({
   return down && working ? "dispatcher" : "on";
 }
 
-const readObject = (p: string) => {
-  try {
-    const v = JSON.parse(readFileSync(p, "utf8"));
-    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
-  } catch {
-    // fallback: a missing or broken state file reads as none, as watchdog.ts's own readObject
-    return null;
-  }
-};
-
 /**
  * REPO's dispatcher, from its files: running (its lock's pid alive), capped (CAP_RESTARTS in its
  * watchdog's window), down (a lock whose pid is gone, or a kept intent to reopen), else stopped
  * (no lock and no intent: a clean stop, or never started).
  */
-export function projectFact(repo: string, now: number, env: NodeJS.ProcessEnv = process.env): ProjectFact {
-  const p = pathsOf(repo, env);
+export function projectFact(repo: string, now: number): ProjectFact {
   const name = basename(repo);
   const lockPid = (() => {
     try {
-      return Number(readFileSync(join(p.loops, ".dispatch.lock"), "utf8").trim()) || 0;
+      return Number(readFileSync(pathsOf(repo).lock, "utf8").trim()) || 0;
     } catch {
       // fallback: no lock file: no dispatcher holds it
       return null;
     }
   })();
-  const w = readObject(p.state) ?? {};
+  const w = readWatchdogState<WatchdogState>(repo) ?? {};
   const since = typeof w.incident?.since === "number" ? w.incident.since : null;
   const failed = Array.isArray(w.lastFailed) ? w.lastFailed.map(String) : [];
   if (lockPid !== null && pidAlive(lockPid)) return { name, state: "running" };
   if (restartsIn(w.restarts, now).length >= CAP_RESTARTS) return { name, state: "capped", since, failed };
-  if (lockPid !== null || readObject(p.intent)) return { name, state: "down", since, failed };
+  if (lockPid !== null || readIntent(repo)) return { name, state: "down", since, failed };
   return { name, state: "stopped" };
 }
 
@@ -284,7 +276,7 @@ async function file(
   out: (l: string) => void,
   args: string[],
 ): Promise<string | null> {
-  const asks = pathsOf(main, env).asks;
+  const asks = watchdogPaths(main, env).asks;
   const r = run("node", [ASK, "ask", "--topic", "watchdog", ...args, "--session", CAP_SESSION], {
     cwd: main,
     env: { ...env, RISA_ASKS_DIR: asks },
@@ -325,7 +317,7 @@ export async function tick({
       now,
       bootAt,
       hubDown: downSince({ env, now }),
-      projects: repos.map((r) => projectFact(r.path, now, env)),
+      projects: repos.map((r) => projectFact(r.path, now)),
       record,
       stillDownMin: env.RISA_STILL_DOWN_MIN && Number.isFinite(n) && n >= 0 ? n : STILL_DOWN_MIN,
     });

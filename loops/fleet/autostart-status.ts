@@ -1,33 +1,19 @@
 // autostart status (autostart.ts's main loads this on demand): the watchdog's job
-// installed and loaded, each tool it needs resolving on its PATH, the stay-down mark,
-// the watchdog's last decision and attempt, then the dispatcher service's lines
-// (handed in); false when something is off.
+// installed and loaded, each tool it needs resolving on its PATH, then what is handed in: what
+// stands over the watchdog, and the dispatcher service's lines; false when something is off.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
 import { toolCmd } from "../config/config.ts";
 import { TOOLS, which } from "../config/unit-path.ts";
 import { HERE, type Handed, jobLabel, jobOf, pathOf, runsRelease, unitPathOf, where } from "./autostart.ts";
 
-const readObject = (p: string) => {
-  try {
-    const v = JSON.parse(readFileSync(p, "utf8"));
-    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
-  } catch (e) {
-    // fallback: no such file
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`autostart: reading ${p} failed: ${(e as Error).message}`);
-    return null;
-  }
-};
-
 export async function status(
   main: string,
-  { service, usage }: Handed,
+  { service, supervision }: Handed,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<boolean> {
-  const watchdog = await watchdogStatus(main, env, usage);
+  const watchdog = await watchdogStatus(main, env, supervision);
   const up = service.status(main, env);
   return watchdog && up;
 }
@@ -35,7 +21,7 @@ export async function status(
 async function watchdogStatus(
   main: string,
   env: NodeJS.ProcessEnv,
-  usage: Handed["usage"],
+  supervision: Handed["supervision"],
 ): Promise<boolean> {
   const w = where(env);
   let ok = true;
@@ -77,25 +63,6 @@ async function watchdogStatus(
       `  ${t}: ${p ?? `doesn't resolve on the job's PATH (install it, then ${toolCmd.prd} autostart install)`}`,
     );
   }
-  const loops = join(main, ".loops");
-  const stay = readObject(join(loops, ".stay-down.json"));
-  if (stay)
-    console.log(
-      `  stay-down since ${stay.at ?? "?"}${stay.why ? ` (${stay.why})` : ""}: nothing comes back until ${toolCmd.prd} recover`,
-    );
-  const st = readObject(join(loops, ".watchdog.json"));
-  if (st?.lastLine) console.log(`  last decision: ${st.lastLine}`);
-  if (st?.lastAttempt)
-    console.log(
-      `  last recover: ${new Date(st.lastAttempt).toISOString()}${st.failures ? `, ${st.failures} failed in a row (backing off)` : ", succeeded"}`,
-    );
-  try {
-    if ((await usage(main, env)).spendLimit)
-      console.log(
-        "  a spend limit is configured: the watchdog won't recover while limited, but only turning extra usage off in the account fully guarantees no extra spend",
-      );
-  } catch (e) {
-    console.error(`autostart: reading the spend limit failed: ${(e as Error).message}`);
-  }
+  for (const l of await supervision(main, env)) console.log(l);
   return ok;
 }
