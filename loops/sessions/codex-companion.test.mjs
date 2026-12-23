@@ -117,6 +117,19 @@ describe("a Codex session's mail", CASE, () => {
   });
 });
 
+it(
+  "a companion's command from the last release, which names no program, still takes mail",
+  CASE,
+  async () => {
+    const module = new URL("./codex-companion.ts", import.meta.url).pathname;
+    const s = startSession({ companion: [process.execPath, module] });
+    s.writeRecord();
+    const { id } = s.mail(SECRET);
+    await wait(() => shown(s.message(id)), "the message shown");
+    expect(s.logged("companion died")).toEqual([]);
+  },
+);
+
 describe("a companion killed in a hand-over", CASE, () => {
   // The real companion, which kills itself once: just before, or just after, it first says STEP.
   const DYING = `

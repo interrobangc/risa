@@ -45,7 +45,7 @@ import {
 } from "../asks/messages.ts";
 import { usageDirOf, writeReading } from "../cost/usage.ts";
 import { wakeTender } from "../fleet/tender-wake.ts";
-import { adapterFor } from "../providers/door.ts";
+import { adapterFor, adapters } from "../providers/door.ts";
 import type { CompanionSay, DriverTell, HandedText } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { writeCodexSize } from "./context.ts";
@@ -457,8 +457,10 @@ export function main(
     const i = args.indexOf(flag);
     return i < 0 ? undefined : Number(args[i + 1]);
   };
-  const cli = args[args.indexOf("--cli") + 1];
-  if (!args.includes("--cli") || !cli) throw new Error("codex-companion: needs --cli <program>");
+  const at = args.indexOf("--cli");
+  // A driver v0.37.2 or before started runs this with no --cli: it is of the first program that takes a companion.
+  const cli = at < 0 ? adapters().find((a) => a.can.companion)?.id : args[at + 1];
+  if (!cli) throw new Error("codex-companion: needs --cli <program>");
   const c = companion({
     env: process.env,
     cli,

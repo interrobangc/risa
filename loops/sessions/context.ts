@@ -681,13 +681,11 @@ export function withInbox<T extends Record<string, unknown>>(record: T, env: Nod
   return next as T;
 }
 
-/** The hook events that record the inbox socket (recordInbox): a turn's start, each finished call, its end. */
-export const INBOX_EVENTS: readonly string[] = ["UserPromptSubmit", "PostToolUse", "Stop"];
-
-/** Whether the hook INPUT is one that records the inbox socket (INBOX_EVENTS, or no event named). Pure. */
-export const inboxEvent = (input: any): boolean => {
+/** Whether the hook INPUT of RECORD's session is one that records its inbox socket: its program's `postEvents`, or no event named. */
+export const inboxEvent = (input: any, record: { cli?: unknown }): boolean => {
+  if (!can(record, "posts")) return false;
   const event = input?.hook_event_name;
-  return event === undefined || event === null || INBOX_EVENTS.includes(event);
+  return event === undefined || event === null || !!adapterFor(record).postEvents?.includes(event);
 };
 
 /**
@@ -992,7 +990,7 @@ export function hookTurn(
     // fallback: the heartbeat never hurts the size watch, and the hook says nothing (an unwritable heartbeat folder)
   }
   if (WAKE_EVENTS.has(input?.hook_event_name)) wakeStateTender(env);
-  if (inboxEvent(input)) {
+  if (inboxEvent(input, session)) {
     try {
       recordInbox(env, input);
     } catch (e) {

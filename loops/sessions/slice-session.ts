@@ -107,7 +107,7 @@ import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { sliceFields } from "../build/slice-fields.ts";
 import { isHeadless } from "./headless.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
-import { accountsProgram, accountEnv, accountKey, adapterFor } from "../providers/door.ts";
+import { accountEnv, accountKey, adapterFor } from "../providers/door.ts";
 import { sliceAccount } from "../scheduling/account-choice.ts";
 import { branchKinds, configPath, loadConfig, toolCommands } from "../config/config.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
@@ -172,7 +172,8 @@ export function configDirFor(
 ): string | undefined {
   const prd = records.find((r) => r.name === `prd-${topic}`)?.record;
   if (prd && typeof prd.configDir === "string" && prd.configDir) return prd.configDir;
-  return accountsProgram().account.key(env) ?? undefined;
+  // As it is named: the default folder named outright is an account of its own, none named is not.
+  return env.CLAUDE_CONFIG_DIR || undefined;
 }
 
 /**

@@ -35,7 +35,7 @@ import {
   trustFolder,
 } from "../claude/home.ts";
 import { account } from "../claude/login.ts";
-import { dropSettings, launchSettings, markForPosts } from "../claude/settings.ts";
+import { POST_EVENTS, dropSettings, launchSettings, markForPosts } from "../claude/settings.ts";
 import { version } from "../claude/version.ts";
 import { launchWords } from "../claude/words.ts";
 import { wrote } from "../claude/wrote.ts";
@@ -392,6 +392,7 @@ function find({ name, cwd, files, homes, table }: LeftLaunch): LaunchFound {
 export const adapter: Adapter = {
   id: CLAUDE,
   label: "Claude",
+  postEvents: POST_EVENTS,
   wrote,
   account,
   sessionVars: SESSION_VARS,

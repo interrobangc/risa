@@ -270,6 +270,8 @@ export interface Adapter {
   /** What a person calls it. */
   readonly label: string;
   readonly can: Capabilities;
+  /** The hook events, for a program with `can.posts`, at which a session's socket can be noted: those `Launch.posts`' hook runs on. */
+  readonly postEvents?: readonly string[];
   /** What it wrote of its sessions, and where (transcripts.ts). */
   readonly wrote: Written;
   /** Its accounts: their logins and plans (login.ts). */

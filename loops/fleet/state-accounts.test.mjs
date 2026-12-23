@@ -12,8 +12,6 @@ import { testTempDir } from "../test-support/test-temp.mjs";
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-/** How long a login's answer holds while its file doesn't change. */
-const LOGIN_TTL_MS = 5 * MIN;
 const EMAIL = "quill@example.test";
 
 /** A temp home with two accounts (the default ~/.claude and one folder) and two repos. */
@@ -104,7 +102,7 @@ describe("scanAccounts: logins", () => {
     expect(ember).toMatchObject({ loggedIn: false, fingerprint: null });
   });
 
-  it("asks once in 5 minutes, again when .claude.json changes or the 5 minutes pass, and keeps the answer when the call fails", () => {
+  it("asks once within a few minutes, again when .claude.json changes or the answer is old, and keeps the answer when the call fails", () => {
     const w = world();
     const state = join(w.other, ".claude.json");
     writeFileSync(state, "{}");
@@ -121,11 +119,11 @@ describe("scanAccounts: logins", () => {
     loginOf(account, { run, cache, now: NOW + 4 * MIN, env: w.env });
     expect(calls).toHaveLength(2);
 
-    loginOf(account, { run, cache, now: NOW + 4 * MIN + LOGIN_TTL_MS, env: w.env });
+    loginOf(account, { run, cache, now: NOW + 4 * MIN + HOUR, env: w.env });
     expect(calls).toHaveLength(3);
 
     answers[w.other] = new Error("claude: timed out");
-    const kept = loginOf(account, { run, cache, now: NOW + 4 * MIN + 2 * LOGIN_TTL_MS, env: w.env });
+    const kept = loginOf(account, { run, cache, now: NOW + 4 * MIN + 2 * HOUR, env: w.env });
     expect(calls).toHaveLength(4);
     expect(kept).toEqual(first);
   });

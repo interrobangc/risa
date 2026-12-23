@@ -56,6 +56,8 @@ describe("the pure parts", () => {
     expect(configDirFor(records, "t", { CLAUDE_CONFIG_DIR: "/mine" })).toBe("/claude-t");
     expect(configDirFor(records, "v", { CLAUDE_CONFIG_DIR: "/mine" })).toBe("/mine");
     expect(configDirFor([{ name: "prd-t", record: {} }], "t", {})).toBeUndefined();
+    // The default folder named outright still names it.
+    expect(configDirFor(records, "v", { HOME: "/h", CLAUDE_CONFIG_DIR: "/h/.claude" })).toBe("/h/.claude");
   });
 });
 

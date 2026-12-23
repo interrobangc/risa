@@ -7,6 +7,7 @@ import { adapterFor } from "../providers/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { inboxEvent } from "./context.ts";
 import { launchOf } from "./launch-facts.ts";
 
 /** @type {string} */ let root;
@@ -98,6 +99,15 @@ describe("a session's launch", () => {
     expect(hook(gather("hotfix"))).toBe("inbox-record.ts");
     expect(hook(gather("hotfix", { background: true }))).toBe("context.ts");
     expect(hook(gather("slice", { background: true }))).toBe("slice-context.ts");
+  });
+
+  it("where it has no hooks of its own, each it is given notes the session's socket", () => {
+    const events = Object.keys(settings("hotfix").hooks);
+    expect(events).toContain("UserPromptSubmit");
+    for (const hook_event_name of events)
+      expect(inboxEvent({ hook_event_name }, {}), hook_event_name).toBe(true);
+    expect(inboxEvent({ hook_event_name: "PreToolUse" }, {})).toBe(false);
+    expect(inboxEvent({ hook_event_name: "Stop" }, { cli: "codex" })).toBe(false);
   });
 
   it("a side agent in a terminal has the context hook beside its job result writer, and no permissions", () => {

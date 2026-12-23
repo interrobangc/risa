@@ -779,7 +779,7 @@ if (isMain(import.meta.url)) {
   const at = argv.indexOf("--cli");
   const cliArg = at >= 0 ? argv.splice(at, 2)[1] : null;
   const [cmd = "", topic = "", allowFile = ""] = argv;
-  if (unknownProgram(cliArg)) {
+  if ((at >= 0 && !cliArg) || unknownProgram(cliArg)) {
     console.error("usage: drain-core.ts check [--cli <program>] [<topic> [<allow-file>]]");
     process.exit(2);
   }

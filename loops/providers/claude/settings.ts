@@ -154,7 +154,7 @@ const withEnv = (settings: Settings, vars: Record<string, string>): Settings => 
 });
 
 /** When a session's own socket can be noted: a turn's start, each finished call, its end. */
-const POST_EVENTS = ["UserPromptSubmit", "PostToolUse", "Stop"];
+export const POST_EVENTS: readonly string[] = ["UserPromptSubmit", "PostToolUse", "Stop"];
 
 /** SETTINGS ready to take posts: accepted unattended, marked by POSTS' vars, and with its hook when it has none of its own. */
 export function takingPosts(settings: Settings, { vars, hook }: Posts): Settings {
