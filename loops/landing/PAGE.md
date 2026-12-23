@@ -84,6 +84,7 @@ A landing in flight resumes under a newer release, and older ones read the same 
 - **Git:** `release/v<x>`, `merge-back/v<x>`, tags `v<x>`, the trailer `Risa-Land-Prepare`, a merge's subject.
 - **GitHub:** a PR body's lines, `@codex review`, the context `release-gate`. `<ciContext>/<tier>` on a commit is testing's (`ci/ci-runs.mjs` writes it); landing only reads it.
 - **Exits:** `land.sh` 0, 1 refused, 2 usage or unreadable, 3 an ask or the journal, 5 red, 75 the hub or a lease; `review.sh` 0 clean, 1 findings, 2 waiting or stale, 3 failed, 4 out of credits or off, 5 no environment, 75.
+- **The `docBudget` hook** gets `land <base> --head <commit> --repo <main checkout>` and nothing else of the landing's: exit 1 is over the budget, any other but 0 a hook that failed; both refuse.
 - **Names:** `land.sh` and `install.ts`, by which other programs know a landing or an install by its command line; the variables `RISA_RUN_LOG`, `RISA_LANDING_DIR`, `RISA_SHIPS_DIR`, `RISA_LAND_*`, `RISA_SHIP_*`.
 
 ## What keeps this page true

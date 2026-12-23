@@ -218,8 +218,9 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
               spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout,
             );
             const words = ["land", base, "--head", head, "--repo", o.main];
-            // Evaluated in a subshell, as lib.sh's run_hook does: a hook that breaks keeps the exit it has there.
-            const evaluated = `set -uo pipefail; c=$1; shift; (eval "$c" '"$@"')`;
+            // Evaluated, as lib.sh's run_hook does, so one that can't be parsed exits as it does there; in a
+            // shell of its own, with none of land.sh's names: one that reads them has failed, 127.
+            const evaluated = `set -uo pipefail; c=$1; shift; eval "$c" '"$@"'`;
             const shell = ["-c", evaluated, "docBudget", hook, ...words];
             return exitOf(spawnSync("bash", shell, { cwd: top || o.main, stdio: "inherit" }));
           },
