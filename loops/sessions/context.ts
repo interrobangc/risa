@@ -13,7 +13,7 @@
 //   context --all [--json]     every live session (each JSON row's `label`: its flavor label, or null;
 //                              its `model`: the session record's, or null)
 //
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -39,6 +39,7 @@ import { sessionPidFor } from "./heartbeat.ts";
 import { say } from "./hook-say.ts";
 import { defaultDir, readRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
+import { waitWithin } from "./wait-within.ts";
 
 const require = createRequire(import.meta.url);
 
@@ -94,38 +95,34 @@ export function storeTopic(topic: string, env: NodeJS.ProcessEnv = process.env):
   }
 }
 
-/** The longest a subagent slice's hand-off writer may take: the hook's own limit is 10 s (context-settings.json). */
-const WRITER_MS = 8000;
+/** The longest the hook waits for a subagent slice's hand-off writer: its own limit is 10 s (context-settings.json). */
+const WRITER_MS = 5000;
+/** The writer's own end, in seconds. */
+const WRITER_ENDS = 60;
 
 /**
  * Starts build's hand-off writer (build/handoff-hook.ts subagent) on the event RAW, for an orchestrator's record
  * SESSION alone, and waits for it. By its path, as a process: a hook of its own in the settings would miss
- * every orchestrator already running. What it says goes on to stderr; its failure, or the limit, is thrown.
+ * every orchestrator already running. Past the limit it goes on alone: ended, the slice's hand-off would be
+ * lost, as nothing writes it later (RISA-5090). What it says goes on to stderr; its failure is thrown.
  */
 function writeSubagentHandoff(raw: string, session: SessionRecord, env: NodeJS.ProcessEnv) {
   if (session.kind !== "prd") return;
   const writer = fileURLToPath(new URL("../build/handoff-hook.ts", import.meta.url));
-  const r = spawnSync(process.execPath, [writer, "subagent"], {
-    input: raw,
-    env,
-    encoding: "utf8",
-    stdio: ["pipe", "ignore", "pipe"],
-    timeout: WRITER_MS,
-    killSignal: "SIGKILL",
-  });
-  if (r.status === 0) return void process.stderr.write(r.stderr);
+  const command = [process.execPath, writer, "subagent"];
+  const { code, said } = waitWithin(command, { input: raw, env, ms: WRITER_MS, ends: WRITER_ENDS });
+  if (code === 0) return void process.stderr.write(said);
   // What it warned of may be why it failed: that goes on too, and the failure is said apart.
-  const said = (r.stderr ?? "").trim().split("\n");
-  const warned = said.filter((l: string) => l.startsWith("slice-handoff: "));
+  const lines = said.trim().split("\n");
+  const warned = lines.filter((l) => l.startsWith("slice-handoff: "));
   if (warned.length) process.stderr.write(`${warned.join("\n")}\n`);
-  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
-    throw new Error(`its writer was ended after ${WRITER_MS / 1000} s`);
-  if (r.error) throw r.error;
+  if (code === null)
+    return void console.error(
+      `context: the slice hand-off is still being written after ${WRITER_MS / 1000} s`,
+    );
   // The error's own line, not a stack's first or node's last.
-  const lines = said.filter((l: string) => !warned.includes(l));
-  throw new Error(
-    lines.find((l: string) => /\bError\b/.test(l)) || lines.at(-1) || `its writer exited ${r.status}`,
-  );
+  const rest = lines.filter((l) => !warned.includes(l));
+  throw new Error(rest.find((l) => /\bError\b/.test(l)) || rest.at(-1) || `its writer exited ${code}`);
 }
 
 /** The other areas' facts, each module loaded when first used: a copy of the scripts without it has none. */

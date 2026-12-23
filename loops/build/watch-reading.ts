@@ -144,7 +144,7 @@ export function reading({ topic, env, sources, now = Date.now(), raise = false }
     return Object.fromEntries((statusRows(text) ?? []).map((r) => [r.n, r.state]));
   });
   const asks = orNone<any[]>("the asks", [], () => awaitingAsks(asksDir).filter((a) => a.topic === topic));
-  const { slices, unread, ...read } = readSlices(facts, topic, { main, plan });
+  const { slices, unread, ...read } = readSlices(facts, topic, { main, plan, now });
   const mail = readUnreadMail(slices, records, { main, env, now });
   const jobs = orNone<WatchJob[]>("the jobs", [], () => sources.liveJobs({ env, main }));
   const prev = readState(watchDir, topic);
@@ -176,6 +176,9 @@ export function reading({ topic, env, sources, now = Date.now(), raise = false }
     at: iso(now),
     clockFrom: clockFrom === null ? null : iso(clockFrom),
     gapSeconds,
+    writers: slices.flatMap(({ n, name }) =>
+      read.writers[n] ? [`${name}: its hand-off: ${read.writers[n].said}`] : [],
+    ),
     unread,
     mailLeftOut: mail.leftOut,
     ...d,
@@ -210,6 +213,7 @@ export function formatReading(r: ReturnType<typeof reading>) {
     lines.push(`${x.name.padEnd(w)}  ${x.state.padEnd(11)}  ${x.action.padEnd(7)}  ${x.reason}`.trimEnd());
   if (r.orchestrator) lines.push(`orchestrator: ${r.orchestrator.state}`);
   if (r.finding) lines.push(`finding${r.finding.raised ? " (raised)" : ""}: ${r.finding.text}`);
+  lines.push(...(r.writers ?? []));
   if (r.unread?.length) lines.push(sayUnread(r.unread));
   if (r.mailLeftOut?.length) lines.push(sayLeftOut(r.mailLeftOut));
   return `${lines.join("\n")}\n`;

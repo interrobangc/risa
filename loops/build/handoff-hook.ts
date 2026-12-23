@@ -6,13 +6,15 @@
 //   node handoff-hook.ts subagent    an orchestrator's subagent's stop (stdin: the event its context hook got, which
 //                                    starts this, context.ts): an error exits 1, its reason on stderr
 import { readFileSync } from "node:fs";
-import { runHandoffHook, runSubagentHandoff } from "./handoff-write.ts";
+import { runHandoffHook, runSubagentWriter } from "./handoff-write.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 if (isMain(import.meta.url)) {
   const subagent = process.argv[2] === "subagent";
   try {
-    (subagent ? runSubagentHandoff : runHandoffHook)(readFileSync(0, "utf8"));
+    const raw = readFileSync(0, "utf8");
+    if (subagent) runSubagentWriter(raw, process.env, Math.round(performance.timeOrigin));
+    else runHandoffHook(raw);
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
     console.error(subagent ? why : `slice-handoff: the hook failed: ${why}`);

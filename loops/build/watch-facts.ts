@@ -12,7 +12,7 @@
 // the agent's process tree), nor with work after its stop: a live process in its worktree, a call, a
 // commit or a change (RISA-1496). A wait it declared (`risa job watch`) is kept apart (RISA-1708).
 //
-// A lost hand-off (RISA-2557): the session gone, no job or wait of its own running and no final hand-off
+// A lost hand-off (RISA-2557): the session gone, no job, wait or hand-off writer of its own running and no final hand-off
 // of HEAD, where a check passed on HEAD or the slice was headless (RISA-2752, RISA-2417). Not one whose
 // branch or tip is in the topic's already (RISA-4468), nor one its row says is done.
 import { branchKinds, toolCmd } from "../config/config.ts";
@@ -65,6 +65,7 @@ const isMigration = (p: string) => /(^|\/)(migrations|drizzle)\//.test(p);
 /**
  * The watch's facts for TOPIC, from the worker reader's. Pure.
  *   `asks`: the open questions of the topic; `handoffs`: each slice's hand-off file, by number;
+ *   `writers`: what each slice's hand-off writer is at (handoff-writer.ts), by number;
  *   `handoffsMerged`: whether each slice's hand-off `head` is in its PRD branch, by number;
  *   `branchesMerged`: whether each slice's branch tip is merged into its PRD branch, by number;
  *   `tipsMerged`: whether each slice's tip, with commits past its fork, is in its PRD branch
@@ -88,6 +89,7 @@ export type WatchFactsInput = {
   asks: any[];
   merging?: Record<string, boolean>;
   handoffs?: Record<string, any>;
+  writers?: Record<string, { writing: boolean; said: string }>;
   handoffsMerged?: Record<string, boolean>;
   branchesMerged?: Record<string, boolean>;
   tipsMerged?: Record<string, boolean>;
@@ -132,6 +134,7 @@ export function watchFacts({
   asks,
   merging = {},
   handoffs = {},
+  writers = {},
   handoffsMerged = {},
   branchesMerged = {},
   tipsMerged = {},
@@ -219,6 +222,7 @@ export function watchFacts({
       (checked || Boolean(f.headless)) &&
       !(h?.final === true && (head === null || h.head === head)) &&
       gone &&
+      !writers[n]?.writing &&
       !job &&
       !wait &&
       !statusDone({ status: plan[n] ?? null, statusStale }) &&

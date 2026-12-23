@@ -48,6 +48,7 @@ import type { AgentRun } from "../providers/door.ts";
 import { namesTopic, sliceOfPrompt, topicOfName } from "../roles/door.ts";
 import { hookSession } from "../sessions/door.ts";
 import { handoffPath, handoffSlice, isFinal, readHandoff, sliceOfName } from "./handoff.ts";
+import { markWriter, unmarkWriter } from "./handoff-writer.ts";
 import { sliceWorktree } from "./slice-name.ts";
 
 /**
@@ -116,6 +117,42 @@ export function runSubagentHandoff(
   env: NodeJS.ProcessEnv = process.env,
   now: number = Date.now(),
 ): string | null {
+  const stop = subagentStop(raw, env);
+  return stop && writeStop(stop, now);
+}
+
+/** A hand-off written this long after its writer's start came after its hook had stopped waiting (context.ts). */
+const LATE_MS = 5000;
+
+/** What a late writer finds when its hand-off is no longer the slice's newest word. */
+class Overtaken extends Error {}
+
+/**
+ * The same as a process of its own, started at STARTED, whose hook may stop waiting for it: marked while it
+ * writes (handoff-writer.ts), and writing nothing over what came after its start.
+ */
+export function runSubagentWriter(raw: string, env: NodeJS.ProcessEnv, started: number): string | null {
+  const stop = subagentStop(raw, env);
+  if (!stop) return null;
+  const writer = { mainDir: stop.mainDir, topic: stop.topic, agent: stop.event.agent };
+  const mark = { pid: process.pid, at: started };
+  markWriter(writer, mark);
+  try {
+    const file = writeStop(stop, started, started);
+    const took = Date.now() - started;
+    if (file && took > LATE_MS)
+      markWriter(writer, { ...mark, said: `written late, after ${Math.round(took / 1000)} s` });
+    else unmarkWriter(writer);
+    return file;
+  } catch (e) {
+    markWriter(writer, { ...mark, said: `not written: ${e instanceof Error ? e.message : String(e)}` });
+    if (e instanceof Overtaken) return null;
+    throw e;
+  }
+}
+
+/** The stop RAW is of, when it is a subagent's of the recorded orchestrator; else null. */
+function subagentStop(raw: string, env: NodeJS.ProcessEnv) {
   const input = JSON.parse(raw);
   const event = hookInput(input);
   if (event?.event !== "SubagentStop") return null;
@@ -123,6 +160,18 @@ export function runSubagentHandoff(
   if (session?.kind !== "prd") return null;
   const topic = session.topic ?? topicOfName(session.name, "prd");
   if (!topic || !/^[\w-]+$/.test(event.agent)) return null;
+  return { input, event, session, topic, mainDir: dirname(dirname(session.sessions)) };
+}
+
+/**
+ * Writes the hand-off of STOP at NOW, or null when it is none. SINCE: throws Overtaken when a hand-off or a
+ * commit of the slice is newer than that.
+ */
+function writeStop(
+  { input, event, session, topic, mainDir }: NonNullable<ReturnType<typeof subagentStop>>,
+  now: number,
+  since?: number,
+): string | null {
   const { wrote } = adapterFor(session.record);
   const transcript = wrote.agentLog(event);
   if (!transcript) return null;
@@ -140,7 +189,6 @@ export function runSubagentHandoff(
   // own hand-off line names the slice.
   const n = subagentSlice(run, topic) ?? (namesTopic(run.prompt, topic) ? handoffSlice(report.text) : null);
   if (n === null) return null;
-  const mainDir = dirname(dirname(session.sessions));
   const tree = sliceWorktree(mainDir, topic, n);
   const file = handoffPath(mainDir, topic, n);
   // RISA-1484: only the report's own hand-off line makes it final.
@@ -156,6 +204,10 @@ export function runSubagentHandoff(
     (typeof old?.firstFinalAt === "string" && old.firstFinalAt) ||
     (old?.final === true && typeof old.at === "string" ? old.at : null) ||
     (final ? at : null);
+  if (since !== undefined) {
+    if (Date.parse(String(old?.at)) > since) throw new Overtaken("a later stop wrote one first");
+    if (committedAt(tree) > since) throw new Overtaken("the slice has a newer commit");
+  }
   writeAtomic(file, {
     at,
     head,
@@ -187,10 +239,13 @@ function earlierOf(old: any, final: boolean, head: string | null) {
 function staleFinal(mainDir: string, topic: string, n: number | string, tree: string) {
   const old = readHandoff(mainDir, topic, n);
   if (old?.final !== true) return true;
-  const committed = Number(git(tree, ["log", "-1", "--format=%ct", "HEAD"])) * 1000;
+  const committed = committedAt(tree);
   const at = Date.parse(String(old.at));
   return Number.isFinite(committed) && at < committed;
 }
+
+/** When TREE's last commit was made (ms); 0 with none. */
+const committedAt = (tree: string) => Number(git(tree, ["log", "-1", "--format=%ct", "HEAD"])) * 1000;
 
 const git = (cwd: string, args: string[]): string | null => {
   try {
