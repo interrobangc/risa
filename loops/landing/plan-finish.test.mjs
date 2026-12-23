@@ -1,4 +1,4 @@
-// Finishing a plan (landing/plan-finish.ts, through land.sh's plan/ path) on land-store's
+// Finishing a plan (landing/plan-finish.ts, commands/plan-finish-front.ts, through land.sh's plan/ path) on land-store's
 // fixture: a store topic flagged draft lands only on the plan skeptic's verdict made
 // since its draft began (a go, or a send-back on a held row or one an ask used), with or without a
 // plan branch, and a branch carrying plan files refuses. The stub backlog's one row
@@ -17,9 +17,10 @@ import { archiveAsks } from "../attention/tidy.ts";
 import { storeHooks } from "../attention/asks-store.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { root, repo, config, git, commit, usePreparedLandRepo } from "../test-support/land-fixture.mjs";
+import { askPort, askWaitCommand, asksDir } from "../commands/card-facts.ts";
 import { REFUSAL_CODE_PREFIX, finishPlan } from "./plan-finish.ts";
 import { markPlanStart, questionHash, recordVerdict, useRecord } from "../review/door.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const REAL_BACKLOG = new URL("../commands/backlog-front.ts", import.meta.url).pathname;
 const IDENTITY = {
@@ -121,6 +122,32 @@ describe("finishing a store topic's plan", () => {
   // Here alone: the two describes below judge finishPlan in this process, with no repo.
   usePreparedLandRepo(prepare);
   beforeEach(startLanding);
+
+  // A landing under way when the front came still starts the old path: the same words and exits.
+  it("plan-finish.ts as a program answers as its front does: a refusal, a go and a usage error", () => {
+    checkout(null);
+    const run = (program, ...args) => {
+      const path = join(repo, "loops", program);
+      const r = runGroup("node", [path, ...args], {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...env, PRD_SET_LOG: log(), ROW_FLAGS: JSON.stringify(["draft"]) },
+      });
+      return { status: r.status, out: r.stdout, err: r.stderr };
+    };
+    const both = (...args) => {
+      const old = run("landing/plan-finish.ts", ...args);
+      expect(old).toEqual(run("commands/plan-finish-front.ts", ...args));
+      return old;
+    };
+    const check = ["throwaway-x", "--repo", repo, "--trunk", "dev", "--skeptic-dir", skeptics, "--check"];
+    const refused = both(...check);
+    expect(refused.status, refused.err).toBe(1);
+    expect(refused.err).toContain(REFUSAL_CODE_PREFIX);
+    verdict("go", 90 * MIN);
+    expect(both(...check)).toMatchObject({ status: 0, err: "" });
+    expect(both("--skeptic-dir", skeptics).status).toBe(2);
+  });
 
   it("lands a draft with no plan branch on a go older than an hour, clearing draft", () => {
     checkout(null);
@@ -289,7 +316,8 @@ describe("the card gate at a plan's finish", () => {
       rows: () => [{ topic: "demo", flags }],
       prdSet: (t, change) => sets.push(`${t} ${change}`),
       planText: () => text,
-      asksDir: () => asks,
+      asks: () => askPort(asks),
+      waitLine: askWaitCommand,
       now: T0 + 30 * MIN,
       ...extra,
     });
@@ -415,13 +443,15 @@ describe("the card gate at a plan's finish", () => {
     expect(isLateCard(getAsk(asks, open.id))).toBe(false);
   });
 
-  it("reads the RISA_ASKS_DIR folder by default", () => {
+  it("reads the RISA_ASKS_DIR folder, as its command hands it in", () => {
     const go = card();
     answerAsk(asks, go.id, AS_CARDED, { now: T0 + MIN });
     const was = process.env.RISA_ASKS_DIR;
     process.env.RISA_ASKS_DIR = asks;
     try {
-      expect(finish(["draft"], withSection(getAsk(asks, go.id)), { asksDir: undefined }).ok).toBe(true);
+      expect(finish(["draft"], withSection(getAsk(asks, go.id)), { asks: () => askPort(asksDir()) }).ok).toBe(
+        true,
+      );
     } finally {
       if (was === undefined) delete process.env.RISA_ASKS_DIR;
       else process.env.RISA_ASKS_DIR = was;
@@ -445,7 +475,7 @@ describe("the card gate at a plan's finish", () => {
     };
     const go = card();
     answerAsk(asks, go.id, AS_CARDED, { now: T0 + MIN });
-    refusedCard(finish(["draft"], withSection(getAsk(asks, go.id)), { asksDir: down }), "rerun");
+    refusedCard(finish(["draft"], withSection(getAsk(asks, go.id)), { asks: down }), "rerun");
     refusedCard(finish(["draft"], null, { planText: down }), "rerun");
   });
 
@@ -504,6 +534,8 @@ describe("the plan pass at a plan's finish", () => {
       rows: () => [{ topic: "demo", flags }],
       prdSet: (t, change) => sets.push(`${t} ${change}`),
       planText: () => null,
+      asks: () => askPort("/nowhere"),
+      waitLine: askWaitCommand,
     });
 
   it("finishes on a pass-1 go or findings", () => {

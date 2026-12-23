@@ -4,12 +4,12 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import type { Command } from "../commands/commands.ts";
-import { LOOPS_DIR } from "../commands/here.ts";
-import type { Env } from "../commands/here.ts";
-import { child, configText, handedOn, nodeChild, put, refuse } from "../commands/arms-base.ts";
-import { codeOf } from "../commands/arms-checkout.ts";
-import { nameRefusal } from "./hotfix-arm.ts";
+import type { Command } from "./commands.ts";
+import { LOOPS_DIR } from "./here.ts";
+import type { Env } from "./here.ts";
+import { child, configText, handedOn, nodeChild, put, refuse } from "./arms-base.ts";
+import { codeOf } from "./arms-checkout.ts";
+import { nameRefusal } from "./hotfix-options.ts";
 
 /** Why the existing DIR can't be taken as the review worktree on BRANCH, or "". */
 function notReusable(dir: string, branch: string, env: Env): string {

@@ -53,7 +53,7 @@ A fact of another area is a value the caller hands in: whether the branch holds 
 - `plan-check.ts`: a slice's or part's budget and the rules beside it, and `--plan`'s run over a file; `loops/check-plan.ts` hands it the running topics, hot files spelled out as path prefixes.
 - `anchors.ts`: a plan's file and symbol names against a base.
 - `planner-model.ts`, `builder-topic.ts`: the topic's row, read through backlog's door, and what it says of the planner's model and the builder. As programs they end on a broken config with one line.
-- `builder-default.ts`: the rule for a start's `builder` mark; `loops/sessions/builder-default.ts` is the program round it, and asks landing whether the branch holds code.
+- `builder-default.ts`: the rule for a start's `builder` mark; `loops/commands/builder-default.ts` is the program round it, and asks landing whether the branch holds code.
 - `card-gate.ts`: the gate a finish and a second card pass. `hot-topics.ts`: the running topics' hot files.
 - `card-text.ts`: the card's section and its fields' marks. `card-later.ts`: its later parts, read and filed.
 - `plans-move.ts`: the plans' half of the one-time move to the store (`risa backlog to-store`), and which topics are too busy to move. `loops/commands/backlog-moves.ts` joins it to the backlog's half and hands in who claims a topic.
@@ -62,7 +62,7 @@ A fact of another area is a value the caller hands in: whether the branch holds 
 
 Each stays where it is, takes only the door, and waits:
 
-- `loops/landing/plan-finish.ts` and `land.sh`'s plan text: landing's round.
+- `loops/landing/plan-finish.ts` (its command hands it the asks) and `land.sh`'s plan text: landing's round.
 - `loops/build/slice-brief.ts` and `slice-prompt.ts`: build's.
 - The shell scripts that name a plan's path: their own domains' rounds.
 - `plans-move.ts` goes when every project is on the hub.

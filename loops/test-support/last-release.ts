@@ -9,6 +9,15 @@ import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 const REPO = join(import.meta.dirname, "../..");
 
+/** Unpack release TAG's code from this clone into a temp folder of its own, which it returns. */
+export function unpackRelease(tag: string): string {
+  const dir = tempDir("last-release-");
+  const script = 'set -o pipefail; git -C "$1" archive "$2" loops backlog package.json | tar -x -C "$3"';
+  const r = runGroup("bash", ["-c", script, "unpack", REPO, tag, dir], { encoding: "utf8" });
+  expect(r.status, `${tag} can't be unpacked (git fetch --tags): ${r.stderr}`).toBe(0);
+  return dir;
+}
+
 /**
  * The release TAG and this one, for the tests of one file. `run(at, body, …rest)` runs HEAD then BODY, an
  * async function's, in the old release (0) or this one (1), and gives its JSON value; `both` runs it in
@@ -18,12 +27,8 @@ export function besideRelease(tag: string, head: string) {
   let repos: string[] = [];
   let files = "";
   beforeAll(() => {
-    const old = tempDir("last-release-");
     files = tempDir("last-release-files-");
-    repos = [old, REPO];
-    const script = 'set -o pipefail; git -C "$1" archive "$2" loops backlog package.json | tar -x -C "$3"';
-    const r = runGroup("bash", ["-c", script, "unpack", REPO, tag, old], { encoding: "utf8" });
-    expect(r.status, `${tag} can't be unpacked (git fetch --tags): ${r.stderr}`).toBe(0);
+    repos = [unpackRelease(tag), REPO];
   });
   afterAll(() => [repos[0], files].filter(Boolean).forEach((dir) => removeTemp(dir)));
 

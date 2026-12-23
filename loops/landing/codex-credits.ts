@@ -27,7 +27,7 @@ import { topicOfBranch } from "./run-log.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** The verdict fields the mark reads (landing/codex-review.ts's verdict). */
+/** The verdict fields the mark reads (codex-verdict.ts's verdict). */
 export type Verdict = {
   state?: string;
   carriedFrom?: string | null;
@@ -40,6 +40,9 @@ type Mark = { since?: string; pr?: number; head?: string | null; branch?: string
 
 /** Did Codex itself answer on the head: a findings verdict, or a clean one not carried from an older head? */
 export const realReview = (v: Verdict) => v.state === "findings" || (v.state === "clean" && !v.carriedFrom);
+
+/** Whether Codex is out of credits, as the mark in MAIN, the main checkout, says. */
+export const codexOut = (main: string): boolean => existsSync(join(main, ".loops", ".codex-credits.json"));
 
 const readMark = (file: string): Mark | null => {
   try {

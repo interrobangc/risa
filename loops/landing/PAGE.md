@@ -12,17 +12,17 @@ The only thing other code may use; `seal.json` lists its names.
 - **The journal** of a landing's steps: `journalOf`, which throws `JournalDown` when the hub can't say; the live landings' processes (`landingPids`), its folder (`landingDirOf`), another project's (`foreignLanding`).
 - **Landed facts:** the topics that landed (`landedTopics`), those with code past it (`landedWithCode`), whether a branch holds code (`holdsCode`), its last landing (`lastLanding`), all of them (`landingsOf`), what it carries past the last (`tailOf`); the slices left (`planLeft`); a topic's items (`itemsOf`), those left (`itemsLeft`, `workItemsLeft`), by state (`blockedOf`, `inProgressOf`, `triagedOf`, `parkedPhrase`); the flags that mark it done (`doneFlags`).
 - **Releases:** the records (`listReleases`), the one that carries an item (`releaseCarrying`), whether one is safe (`isSafe`); a ship (`runShip`), told by its command who asks and how to send; the proposal to tag one, steps of the tick, which hands in its session, its report and its state's writer (`tagHere`, `tagStep`, `answerStep`).
-- **Gates and CI:** the code review's go (`codeGo`); the ports testing's client is built with (`ciPorts`), the trunk's sweep (`trunkSweep`); the names of a topic's side in another project (`projectNamed`, `sideNames`, `sideRepos`, `readMarker`).
+- **Gates and CI:** the code review's go (`codeGo`); whether Codex is out of credits (`codexOut`); a plan's finish and what it says (`finishPlan`, `finishSays`), its command handing in the asks; the ports testing's client is built with (`ciPorts`), the trunk's sweep (`trunkSweep`); the names of a topic's side in another project (`projectNamed`, `sideNames`, `sideRepos`, `readMarker`).
 - **For a check:** its answer file (`writeAnswer`), the paths CI's lists name (`ciListPaths`), a hotfix's branch and record (`hotfixOf`, `hotfixRecord`).
 - **Until they are placed** (`temporary` in `seal.json`): for Risa's own ship, `release/ship.ts`, the line (`queueLive`, `defaultCall`, `enter`, `place`, `commit`, `leave`, `QueueDown`, `QueueRefused`), its hold (`startHold`, `running`, `stopHold`, `turn`) and the changelog (`applyInMerge`, `splitChangelog`); for dispatch's two files here, `forgetLocalBranches` and `noRotation`.
 
-**Taken by path**, never through the door (`entering` in `seal.json`), because each of their takers must stay light: `land-note.ts` by the hub's operations, `run-log.ts` by the session hook, `land-migrations.ts` by the front door's arms, `land-denials.ts` and `refusal-cause.ts` by the metrics. The rest of `entering` ends with the part or the round it names.
+**Taken by path**, never through the door (`entering` in `seal.json`), because each of their takers must stay light: `land-note.ts` and `hub-journal.ts` (the journal's operations) by the hub's operations, `run-log.ts` by the session hook, `land-migrations.ts` by the front door's arms, `land-denials.ts` and `refusal-cause.ts` by the metrics. The rest of `entering` ends with the part or the round it names.
 
 **Run by path** (`entries` in `seal.json`): the landing's scripts and the programs they start, and the gates in `ci/`, which projects' workflows call where they are. `install.ts`, `upgrade.ts`, `workspace.ts` and `machine-move.ts` are fleet's, `finish.ts` dispatch's.
 
 ## What it must never know
 
-- How a test runs or how a review is done: testing and review supply evidence and verdicts. _Today: `codex-review.ts` asks Codex and reads it._
+- How a test runs or how a review is done: testing and review supply evidence and verdicts. _Today: `codex-query.ts` and `codex-verdict.ts` ask Codex's state and read it._
 - How turns are ordered: queueing knows. How a wait is kept alive: it hands jobs a check command.
 - The dispatcher's state, lock, pick or constants.
 - How a session is found, ended or recorded. _Today: `land.sh` asks a session's record who opened a hotfix._
@@ -33,12 +33,12 @@ The only thing other code may use; `seal.json` lists its names.
 
 - Build the path of the run log, the journal or a ship record, or write an event themselves. `loops/shared/run-log-path.ts` says where the log is, for those that may not import landing. _Mistakes: eleven places did._
 - Decide "may this merge", or read a landing's outcome from an exit or a log line. _Mistake: the lander does._
-- Read `.codex-credits.json`. _Mistake: the lander does._
+- Read `.codex-credits.json`: the door says whether Codex is out of credits (`codexOut`).
 - Reach past the door.
 
 ## How to abstract here
 
-Landing knows targets, gates and what happened, never how evidence is made or who is waiting. A gate takes evidence and answers go or a cause; a new requirement is a gate in the list, never a branch in the script. The decision is a pure function, tested on values; the program beside it gathers and prints, and a costly fact is a function, asked where the decision needs it (`ci-answer.ts` by `ci-check.ts`, `cross-gate.ts` on `cross-facts.ts`, `fenceRefusal`, `migrationClash`, `dropLanded`). What happened is asked of the record through the door, never read from a file, an exit or a line.
+Landing knows targets, gates and what happened, never how evidence is made or who is waiting. A gate takes evidence and answers go or a cause; a new requirement is a gate in the list, never a branch in the script. The decision is a pure function, tested on values; the program beside it gathers and prints, and a costly fact is a function, asked where the decision needs it (`ci-answer.ts` by `ci-check.ts`, `cross-gate.ts` on `cross-facts.ts`, `fenceRefusal`, `migrationClash`, `dropLanded`, `codeDecision`, `creditsDecision`). What happened is asked of the record through the door, never read from a file, an exit or a line.
 
 ## Receiving from jobs
 
@@ -61,7 +61,7 @@ Landing reports: their home in the private store, `landing-home.ts` (`backlog/PA
 Each stays where it is, takes only the door, and waits:
 
 - `finish.ts` and `land-idle.ts`, steps of the tick: dispatch's round.
-- The reviewer half of `codex-review.ts`, `codex-credits.ts`, `codex-types.ts` and `coderabbit-*.ts`: review's next topic.
+- The reviewer: `codex-query.ts`, `codex-verdict.ts`, `codex-credits.ts`, `codex-types.ts` and `coderabbit-*.ts`: review's next topic.
 - `release/ship.ts`, Risa's own ship hooks: the user's to place.
 - `install.ts`, `upgrade.ts`, `workspace.ts` and `machine-move.ts`: fleet's, at their paths.
 - Other areas' events in the run log.

@@ -31,8 +31,8 @@ import {
   sessionFacts,
   sessionsDirFor,
   sessionsDirOf,
+  sliceIdle,
 } from "../sessions/door.ts";
-import { sliceIdle } from "../sessions/slice-idle.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";

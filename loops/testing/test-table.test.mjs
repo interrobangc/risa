@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { TABLE_FILE as CI_TABLE_FILE } from "../../ci/test-times.mjs";
-import { TEST_TIMES } from "../landing/codex-review.ts";
+import { TEST_TIMES } from "../landing/ci-paths.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { checkGate } from "./check-gate.ts";
 import { SMALL_CHECK_SECS, TABLE_FILE, estimateSeconds, smallCheck } from "./test-table.ts";
@@ -34,7 +34,7 @@ describe("a small check (RISA-2714)", () => {
     // No bound from lease.sh: no pass on the expected time alone.
     expect(smallCheck({ estimate: null, expected: 70 })).toBe(false);
   });
-  it("names the checkout's real table, the one ci/test-times.mjs and landing/codex-review.ts read (RISA-2781)", () => {
+  it("names the checkout's real table, the one ci/test-times.mjs and landing/ci-paths.ts read (RISA-2781)", () => {
     expect(existsSync(join(HERE, "../..", TABLE_FILE))).toBe(true);
     expect([CI_TABLE_FILE, TEST_TIMES]).toEqual([TABLE_FILE, TABLE_FILE]);
   });

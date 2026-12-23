@@ -8,9 +8,9 @@
 import type { Env, Here } from "./here.ts";
 import { arms } from "./arms.ts";
 import { checkoutArms } from "./arms-checkout.ts";
-import { startArms } from "../sessions/start-arms.ts";
-import { hotfixArms } from "../sessions/hotfix-arm.ts";
-import { prototypeArms } from "../sessions/prototype.ts";
+import { startArms } from "./start-arms.ts";
+import { hotfixArms } from "./hotfix-arm.ts";
+import { prototypeArms } from "./prototype.ts";
 import { help } from "./usage.ts";
 
 /** The front door's start: replaces the process with FILE, ARGV (its first: the program's name) and ENV. */

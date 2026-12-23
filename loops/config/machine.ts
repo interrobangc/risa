@@ -76,7 +76,7 @@
 // wins, type by type (landing/codex-types.ts). The same caveat as hub's.
 // `builder` (optional, top level; RISA-4691): `{ "default": false }`, whether new topics and fix
 // topics get a builder, on when left out; a project's own `builder.default` wins
-// (sessions/builder-default.ts). The same caveat as hub's.
+// (commands/builder-default.ts). The same caveat as hub's.
 // An area's own group (`jobs`; RISA-4773): the settings its settings.json marks for a machine
 // (settings.ts, setting.ts); a project's own value wins. The same caveat as hub's.
 //

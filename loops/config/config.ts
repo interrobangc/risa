@@ -344,7 +344,7 @@ export const SHAPE: [string, string][] = [
   ["codexReview.fixTopic", "flag?"],
   ["codexReview.hotfix", "flag?"],
   // Whether new topics and fix topics get a builder (RISA-4691): on unless set here or in the
-  // machine config's `builder.default` (this one wins; sessions/builder-default.ts).
+  // machine config's `builder.default` (this one wins; commands/builder-default.ts).
   ["builder.default", "flag?"],
   // A service the project runs on a machine that opts in (jobs/service-config.ts, ~/.risa/services.json):
   // its command (required in a declared service, which jobs/service-config.ts checks), its health
@@ -849,7 +849,7 @@ export function flatten(config: Config): [string, string][] {
 
 /**
  * The config keys naming CI's lists, the trunk's to own (a sync takes them: commands/arms-checkout.ts's
- * sync; a go carries past them: codex-review's ciListPaths). The one copy: lib.sh reads it
+ * sync; a go carries past them: landing's ciListPaths). The one copy: lib.sh reads it
  * from `dump` (its `_ciListKeys` lines), so the shell's list can't drift (RISA-2717).
  */
 export const CI_LIST_KEYS = Object.freeze(["paths.brakeList", "paths.quarantine"]);
@@ -858,7 +858,7 @@ export const CI_LIST_KEYS = Object.freeze(["paths.brakeList", "paths.quarantine"
  * The config keys naming the files sync's drift test skips (lib.sh's trunk_drift): the
  * backlog's files, which backlog commits change on the trunk, and CI's lists. The one copy:
  * lib.sh reads it from `dump` (its `_driftSkipKeys` lines), and land's carry check
- * (codex-review's driftSkipped) treats a change to these alone as sync does: nothing to
+ * (landing's driftSkipped) treats a change to these alone as sync does: nothing to
  * review (RISA-3065).
  */
 export const DRIFT_SKIP_KEYS = Object.freeze([
