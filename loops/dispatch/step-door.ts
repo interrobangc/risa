@@ -155,8 +155,11 @@ export interface StepDoor {
   markRequest(id: string, fields: Parameters<typeof markRequest>[2]): void;
   /** Marks request ID as being opened now; throws a request's error when it was cancelled meanwhile. */
   stampRequest(id: string, now: number): void;
-  /** Opens the session request R asks for: null when it is up, else why not. */
-  openRequest(r: Parameters<typeof requestLine>[0]["request"]): string | null;
+  /**
+   * What opens the session request R asks for: null when it is up, else why not. Its line is built here, before R is
+   * stamped: a line that can't be built leaves R as it was.
+   */
+  openerOf(r: Parameters<typeof requestLine>[0]["request"]): () => string | null;
   /** Whether SESSION is live, dead or unknown, by its record read now. */
   sessionState(session: string): LiveState["state"];
   settleRequest(id: string, fields: Parameters<typeof settleRequest>[2]): void;
@@ -376,22 +379,22 @@ function requestDoor({
   env,
 }: DoorFacts): Pick<
   StepDoor,
-  "applyWatch" | "markRequest" | "stampRequest" | "openRequest" | "sessionState" | "settleRequest"
+  "applyWatch" | "markRequest" | "stampRequest" | "openerOf" | "sessionState" | "settleRequest"
 > {
   return {
     applyWatch: (due, now) => applyWatch(p.requests, due, now),
     markRequest: (id, fields) => void markRequest(p.requests, id, fields),
     stampRequest: (id, now) => void stampRequest(p.requests, id, now),
-    openRequest(request) {
+    openerOf(request) {
       const wrapper = releaseScript(launchBin({ main: p.main, env }), "session.sh");
-      // The line is the session's background launch (session.sh --headless): it exits once the
-      // session is listed, and its refusal (no start) refuses the request.
-      const r = run("bash", ["-c", requestLine({ request, main: p.main, wrapper, sh })], {
-        cwd: p.main,
-        env,
-      });
-      // The opener's last line says why: it dies on stderr.
-      return r.ok ? null : (wordsLeft(r.err) ?? wordsLeft(r.out) ?? "the opener failed with no reason");
+      const line = requestLine({ request, main: p.main, wrapper, sh });
+      return () => {
+        // The line is the session's background launch (session.sh --headless): it exits once the
+        // session is listed, and its refusal (no start) refuses the request.
+        const r = run("bash", ["-c", line], { cwd: p.main, env });
+        // The opener's last line says why: it dies on stderr.
+        return r.ok ? null : (wordsLeft(r.err) ?? wordsLeft(r.out) ?? "the opener failed with no reason");
+      };
     },
     sessionState: (session) => liveState(readRecord(p.sessions, session)).state,
     settleRequest: (id, fields) => void settleRequest(p.requests, id, fields),

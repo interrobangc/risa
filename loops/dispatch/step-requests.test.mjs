@@ -33,7 +33,7 @@ describe("a session request", () => {
   it("is stamped before its session opens, then settled and told", () => {
     const { acted, said, calls, names } = act({});
     expect(acted).toBe(true);
-    expect(names).toEqual(["stampRequest", "openRequest", "settleRequest", "notice"]);
+    expect(names).toEqual(["stampRequest", "open", "settleRequest", "notice"]);
     expect(calls[2]).toEqual(["settleRequest", "r1", { state: "opened", confirmed: false, now: NOW }]);
     expect(said).toEqual(["session request r1: opened backlog-loaf"]);
   });
@@ -51,6 +51,16 @@ describe("a session request", () => {
     const { calls, names } = act({ action: "serve" });
     expect(names).toEqual(["settleRequest", "notice"]);
     expect(calls[0]?.[2]).toMatchObject({ state: "opened", confirmed: true });
+  });
+
+  it("whose opener's line can't be built, is neither stamped nor settled", () => {
+    const { door, calls } = fakeDoor({});
+    const openerOf = () => {
+      throw new Error("no wrapper");
+    };
+    const d = /** @type {any} */ ({ action: "open", request, why: "" });
+    expect(() => actOnRequest(d, NOW, { ...door, openerOf }, () => {})).toThrow("no wrapper");
+    expect(calls).toEqual([]);
   });
 
   it("cancelled since the tick read it, is passed over", () => {

@@ -40,7 +40,7 @@ export function processLines(env = process.env, processes: () => ProcessTable = 
 /** What this step reads and acts through (step-door.ts). */
 type Door = Pick<
   StepDoor,
-  "sessionState" | "stampRequest" | "openRequest" | "settleRequest" | "tell" | "notice"
+  "sessionState" | "stampRequest" | "openerOf" | "settleRequest" | "tell" | "notice"
 >;
 type Facts = Pick<StepFacts, "p" | "g" | "env">;
 type Outcome = Parameters<StepDoor["settleRequest"]>[1];
@@ -99,6 +99,7 @@ export function actOnRequest(d: Exclude<Decision, { action: "none" }>, now: numb
   let opened = served;
   let why = d.why;
   if (d.action === "open") {
+    const open = door.openerOf(request);
     // Stamped first, so its session's start is told from any earlier one (session wait).
     // A request cancelled since this tick read it is passed over: no open, no settle (RISA-3790).
     try {
@@ -108,7 +109,7 @@ export function actOnRequest(d: Exclude<Decision, { action: "none" }>, now: numb
       say(`session request ${request.id}: skipped (${e.message})`);
       return false;
     }
-    const failed = door.openRequest(request);
+    const failed = open();
     opened = failed === null;
     if (failed !== null) why = failed;
   }

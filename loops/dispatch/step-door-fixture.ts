@@ -96,7 +96,7 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     ),
     markRequest: (id, fields) => noted("markRequest", id, fields),
     stampRequest: (id) => noted("stampRequest", id),
-    openRequest: (r) => (noted("openRequest", r.session), answers.unopened ?? null),
+    openerOf: (r) => () => (noted("open", r.session), answers.unopened ?? null),
     sessionState: (session) => (noted("sessionState", session), answers.state ?? "live"),
     settleRequest: (id, fields) => noted("settleRequest", id, fields),
     update: (change) => change(state),
