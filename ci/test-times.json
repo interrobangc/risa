@@ -549,7 +549,7 @@
     "loops/landing/tag-step.test.mjs": 1.1,
     "loops/landing/upgrade-front.test.mjs": 1.5,
     "loops/landing/wait-check.test.mjs": 3.5,
-    "loops/lane-account.test.mjs": 0.8,
+    "loops/dispatch/step-lanes.test.mjs": 0.8,
     "loops/lease-load.test.mjs": 15.9,
     "loops/lease-priority.test.mjs": 27.3,
     "loops/lease-queue.test.mjs": 21.2,

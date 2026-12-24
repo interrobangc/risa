@@ -5,16 +5,16 @@
 // is a temp, fictional one.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import "./test-support/config-fixture.mjs";
-import { unpinFolders } from "./commands/account-front.ts";
-import { laneAccountStep } from "./scheduling/account-choice.ts";
-import { handOffLine } from "./sessions/handoff-line.ts";
-import { hookDecision } from "./sessions/context-reminder.ts";
-import { swapNotice } from "./sessions/context-hook.ts";
-import { processOf } from "./shared/processes.ts";
-import { childEnv } from "./test-support/test-env.mjs";
+import "../test-support/config-fixture.mjs";
+import { unpinFolders } from "../commands/account-front.ts";
+import { laneAccountStep } from "../scheduling/account-choice.ts";
+import { handOffLine } from "../sessions/handoff-line.ts";
+import { hookDecision } from "../sessions/context-reminder.ts";
+import { swapNotice } from "../sessions/context-hook.ts";
+import { processOf } from "../shared/processes.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const HOUR = 3_600_000;
@@ -267,7 +267,7 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
     JSON.parse(readFileSync(join(p.sessions, `${name}.json`), "utf8"));
 
   it("writes each move to the lane's record, and nothing with the switch off or on a dry run", async () => {
-    const { laneAccountsTick } = await import("./dispatch/step-calls-fixture.ts");
+    const { laneAccountsTick } = await import("./step-calls-fixture.ts");
     const acct = /** @type {any} */ ({ account: "/acct/harbor" });
     const at = (extra = {}, dryRun = false) =>
       laneAccountsTick(/** @type {any} */ (p), {
@@ -332,7 +332,7 @@ describe("the lane step under accountMode (laneAccountsTick)", () => {
         RISA_MACHINE_CONFIG: machine,
         RISA_ACCOUNT_STATE: join(root, "account.json"),
       });
-      const { laneAccountsTick } = await import("./dispatch/step-calls-fixture.ts");
+      const { laneAccountsTick } = await import("./step-calls-fixture.ts");
       laneAccountsTick(/** @type {any} */ ({ usage, sessions }), {
         fleet: null,
         env,
@@ -360,7 +360,7 @@ describe("a swap unpins the lanes of every repo on the machine (unpinFolders, RI
     { name: "personal", dir: "/acct/personal" },
     { name: "work", dir: "/acct/work" },
   ];
-  const ACCOUNT = new URL("./commands/account-front.ts", import.meta.url).pathname;
+  const ACCOUNT = new URL("../commands/account-front.ts", import.meta.url).pathname;
 
   it("unpins each listed repo's lanes, keeps a pinned repo's stamp, and skips one with no records' folder", () => {
     const root = testTempDir("lane-account-machine-");

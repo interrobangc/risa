@@ -12,7 +12,6 @@
     "config",
     "fleet",
     "jobs",
-    "landing",
     "messaging",
     "planning",
     "providers",
@@ -20,6 +19,7 @@
     "roles",
     "sessions",
     "usage",
+    "loops/landing/door.ts",
     "loops/store/hub-kinds.ts",
     "loops/store/hub-outage.ts",
     "loops/store/live-backend.ts"
