@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.49.0
+
 ### Changes a project may need to act on
 
 - **`rm` behavior and messages:** `rm` now asks build's rules and reads all of a side's slice folders before removing the first. A worktree it can't enter says `rm: <dir> can't be entered`, and folders it can't list or read end its checks with the reason. It ends with 1 if git won't delete a slice's branch, or if deciding the branch's fate fails after the worktree is gone. A project does nothing. (RISA-5140)
