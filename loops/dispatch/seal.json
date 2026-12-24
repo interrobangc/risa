@@ -92,7 +92,6 @@
   "entering": {
     "loops/dispatch.mjs": "Part 7",
     "loops/dispatch/base.ts": "Part 7",
-    "loops/dispatch/dispatch-pick.ts": "Part 10",
     "loops/dispatch/lander-model.ts": "the lander's topic",
     "loops/dispatch/lander-store.ts": "the lander's topic",
     "loops/dispatch/state.ts": "Part 7",

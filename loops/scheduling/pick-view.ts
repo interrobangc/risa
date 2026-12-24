@@ -1,0 +1,173 @@
+// What the pick's rules read (pick.ts), worked out once from the facts: the rows by topic, what runs, what a
+// drain or a question holds. Pure, and nothing here decides.
+
+import { fromHere } from "../attention/door.ts";
+import { branchKinds } from "../config/config.ts";
+import { WORK_VAR } from "../config/machine.ts";
+import { isLateCard } from "../planning/door.ts";
+import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
+import { usageWord } from "../usage/door.ts";
+import { DEFAULT_CAPS } from "./caps.ts";
+import { drainHolds } from "./drain-state.ts";
+import { entryOf } from "./pick-facts.ts";
+import { openQuestions, worktreeOf } from "./pick-holds.ts";
+import { outsideWaits } from "./pick-standing.ts";
+import { URGENT_TOPIC, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
+import type { Ask } from "../attention/door.ts";
+import type { PickAsk, PickFacts, PickRow, PickSession } from "./pick-facts.ts";
+
+export type DrainKind = "prd" | "plan" | "hotfix";
+
+/** The view of FACTS each rule reads. */
+export function pickView(facts: PickFacts) {
+  // An idle urgent row with a stranded claim waiting (urgent-hotfix.ts) is planned: it has work.
+  const urgentStranded = facts.urgentItems ? urgentWaiting(facts).length : 0;
+  // A planned urgent row's waiting count has only its triaged items: its stranded claims are
+  // startable work too (RISA-2175). An idle row turned planned counts them in `waiting` already.
+  const urgentRow = (facts.rows ?? []).find((r) => r.topic === URGENT_TOPIC);
+  const strandedExtra = urgentRow && urgentRow.state !== "idle" ? strandedClaims(facts) : [];
+  const rows = (facts.rows ?? []).map((r): PickRow =>
+    r.topic === URGENT_TOPIC && r.state === "idle" && urgentStranded
+      ? { ...r, state: "planned", waiting: urgentStranded }
+      : r,
+  );
+  const caps = { ...DEFAULT_CAPS, ...facts.caps };
+  const now = facts.now ?? Date.now();
+  const byTopic = new Map(rows.map((r) => [r.topic, r]));
+  const order = new Map(rows.map((r, i) => [r.topic, i]));
+  const sessions = new Map((facts.sessions ?? []).map((s) => [s.name, s]));
+  const reopens = facts.reopens ?? {};
+  const planRestarts = facts.planRestarts ?? {};
+  // A planner's restarts are counted per topic (rules 2 and 6); an orchestrator's per session.
+  const reopensOf = (w: { kind: string; topic: string; session: string }): number =>
+    (w.kind === "plan" ? entryOf(planRestarts, w.topic) : reopens[w.session]) ?? 0;
+  const flags = (r: PickRow | undefined): string[] => r?.flags ?? [];
+  /** Why a landed topic stays down (rule 8), or null; never a standing one. */
+  const landedWhy = (topic: string): string | null => {
+    const l = entryOf(facts.landed, topic);
+    if (!l || flags(byTopic.get(topic)).includes("standing")) return null;
+    return `landed in dev as ${l.sha.slice(0, 7)} with no slice left`;
+  };
+  // Near or past a usage limit: nothing new opens (scheduling's drain).
+  // A start or reopen (`prd`) or a plan (`plan`) is judged by the drain of the program its role runs on:
+  // its own account's (none read: unknown, never holds) for a kind in ownKinds, else the accounts'. A lone
+  // urgent item's hotfix (`hotfix`) is an interactive role, on the default program: always the accounts'.
+  const ownOf = (kind: DrainKind) => (kind === "hotfix" ? undefined : facts.ownKinds?.[kind]);
+  const heldOf = (kind: DrainKind, s?: PickSession) => {
+    const own = ownOf(kind);
+    const d = own ? facts.ownDrains?.[own] : facts.drain;
+    const login = own ? undefined : s?.loginHeld !== undefined ? s.loginHeld : facts.loginHeld?.[kind];
+    if (login && d?.state !== "limited")
+      return { state: "draining" as const, why: login, allow: null, login: true };
+    return d && d.state !== "normal" ? { ...d, login: false } : null;
+  };
+  const whyOfHeld = (kind: DrainKind, s?: PickSession) => {
+    const h = heldOf(kind, s);
+    if (h?.login) return h.why;
+    return h ? `${usageWord(ownOf(kind))} is ${h.state}: ${h.why}` : "";
+  };
+  // The drain named when nothing is picked: a hotfix's only while a lone urgent item waits for one.
+  const heldKind =
+    (["prd", "plan", ...(loneUrgent(facts) ? (["hotfix"] as const) : [])] as const).find((k) => heldOf(k)) ??
+    null;
+  const planHeldWhy = whyOfHeld("plan");
+  // Whether the drain, or a logged-out account, holds TOPIC's KIND.
+  const holds = (topic: string, kind: DrainKind = "prd", s?: PickSession): boolean => {
+    const h = heldOf(kind, s);
+    return !!h && drainHolds(h, topic);
+  };
+  // The work switch (rule 9): off, nothing new starts or is planned in this repo.
+  const workOff =
+    facts.work && !facts.work.on
+      ? `the work switch is off (${facts.work.why}; ${WORK_VAR}=1 turns it on for one process)`
+      : null;
+
+  // An open question is one that awaits an answer and holds its topic: a defaulted one has its answer.
+  const asks = openQuestions(facts.asks ?? []);
+  // A late card (asks.ts isLateCard) holds its row from starting until a replan or a dismissal.
+  const lateOf = (topic: string): PickAsk | undefined =>
+    (facts.asks ?? []).find((a) => a.topic === topic && isLateCard(a as Ask));
+  const questionOf = (topic: string): PickAsk | undefined => asks.find((a) => a.topic === topic);
+  const reopenAskOf = (topic: string): PickAsk | undefined =>
+    asks.find((a) => a.topic === topic && a.session === DISPATCH_SESSION && fromHere(a, facts.machine));
+
+  const worktrees = (facts.worktrees ?? [])
+    .flatMap((w) => {
+      const k = worktreeOf(w);
+      return k ? [{ ...w, ...k, session: `${k.kind}-${k.topic}` }] : [];
+    })
+    .sort((a, b) => (order.get(a.topic) ?? Infinity) - (order.get(b.topic) ?? Infinity));
+  const prdWorktrees = worktrees.filter((w) => w.kind === "prd");
+  const planWorktrees = worktrees.filter((w) => w.kind === "plan");
+  const running = new Set([
+    ...prdWorktrees.map((w) => w.topic),
+    ...rows.filter((r) => r.state === "running").map((r) => r.topic),
+  ]);
+  const runningRows = [...running].map((t) => byTopic.get(t) ?? { topic: t, state: "running" });
+
+  /** Whether TOPIC has work in flight that its items don't show: a slice worktree, or a builder's unlanded code. */
+  const inFlight = (topic: string): boolean =>
+    !!facts.unlanded?.includes(topic) ||
+    (facts.worktrees ?? []).some((w) => branchKinds().sliceOf(w.branch)?.topic === topic);
+  const standing = (r: PickRow | undefined): boolean => flags(r).includes("standing");
+  const urgent = (r: PickRow): boolean => r.topic === URGENT_TOPIC;
+  // A standing row's waiting items the project files in another topic, with no go: none is its work (RISA-4233).
+  const redirected = (r: PickRow): number =>
+    standing(r) && !urgent(r) && r.redirect && !entryOf(facts.waveGo, r.topic) ? (r.waiting ?? 0) : 0;
+  // A standing row with no item of its own open (triaged or in-progress) and nothing in flight: nothing to reopen for.
+  const idleStanding = (r: PickRow | undefined): boolean =>
+    !!r && standing(r) && (r.open ?? r.waiting ?? 0) - redirected(r) <= 0 && !inFlight(r.topic);
+  // A planned row's start is judged by its CLI's drain: the urgent topic's, while a lone urgent item
+  // waits, is a hotfix (on Claude), not an orchestrator's start.
+  const startKind = (r: PickRow): DrainKind => (urgent(r) && loneUrgent(facts) ? "hotfix" : "prd");
+  // The waiting items an orchestrator could start now: less those a live declared wait names (RISA-1972).
+  // A planned urgent row's stranded claims are startable too (RISA-2175).
+  const startable = (r: PickRow): number =>
+    (r.waiting ?? 0) -
+    (standing(r) ? outsideWaits(r, facts.waited).length : 0) +
+    (urgent(r) ? strandedExtra.length : 0);
+  // What counts toward the wave minimum: the startable items less the waiting features, no fix a
+  // slice cuts (RISA-2285; one on a declared wait is already out of startable).
+  const cuttable = (r: PickRow): number =>
+    redirected(r) ? 0 : startable(r) - (r.featureIds ?? []).filter((id) => !facts.waited?.[id]).length;
+  // Under the wave minimum with no go (rule 5): a standing topic other than the urgent one that no path starts.
+  const short = (r: PickRow): boolean =>
+    standing(r) && !urgent(r) && cuttable(r) < caps.fixesMin && !entryOf(facts.waveGo, r.topic);
+
+  return {
+    strandedExtra,
+    rows,
+    caps,
+    now,
+    byTopic,
+    sessions,
+    reopens,
+    planRestarts,
+    reopensOf,
+    flags,
+    landedWhy,
+    whyOfHeld,
+    heldKind,
+    planHeldWhy,
+    holds,
+    workOff,
+    asks,
+    lateOf,
+    questionOf,
+    reopenAskOf,
+    worktrees,
+    planWorktrees,
+    running,
+    runningRows,
+    inFlight,
+    standing,
+    urgent,
+    redirected,
+    idleStanding,
+    startKind,
+    startable,
+    cuttable,
+    short,
+  };
+}
+export type PickView = ReturnType<typeof pickView>;

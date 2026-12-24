@@ -35,6 +35,8 @@ export {
 } from "./drain-state.ts";
 export type { Drain } from "./drain-state.ts";
 export type { DispatcherFacts } from "./offers.ts";
+export { MAX_REOPENS, REOPEN_OPTIONS, SHARE_WHY } from "./pick-facts.ts";
+export type { Pick, PickFacts, PickRow, PickSession, Reason, SelfEnd, StandingRun } from "./pick-facts.ts";
 export {
   URGENT_TOPIC,
   claimedBy,
@@ -141,3 +143,25 @@ export const readAllowance = onCall(drainFactsModule, "readAllowance");
 export const readDrain = onCall(drainFactsModule, "readDrain");
 export const sessionDrains = onCall(drainFactsModule, "sessionDrains");
 export const swapGraceMs = onCall(drainFactsModule, "swapGraceMs");
+
+const pickModule = (): typeof import("./pick.ts") => require("./pick.ts");
+export const pick = onCall(pickModule, "pick");
+
+const pickHoldsModule = (): typeof import("./pick-holds.ts") => require("./pick-holds.ts");
+export const openQuestions = onCall(pickHoldsModule, "openQuestions");
+export const planRestartsKept = onCall(pickHoldsModule, "planRestartsKept");
+
+const pickStandingModule = (): typeof import("./pick-standing.ts") => require("./pick-standing.ts");
+export const coordinatorOrdered = onCall(pickStandingModule, "coordinatorOrdered");
+export const goUnparks = onCall(pickStandingModule, "goUnparks");
+export const selfEndMemory = onCall(pickStandingModule, "selfEndMemory");
+export const standingMemory = onCall(pickStandingModule, "standingMemory");
+export const standingRun = onCall(pickStandingModule, "standingRun");
+export const waitedItems = onCall(pickStandingModule, "waitedItems");
+
+const pickWordsModule = (): typeof import("./pick-words.ts") => require("./pick-words.ts");
+export const coordinatorTells = onCall(pickWordsModule, "coordinatorTells");
+export const formatPick = onCall(pickWordsModule, "formatPick");
+
+const nextPickModule = (): typeof import("./next-pick.ts") => require("./next-pick.ts");
+export const nextPick = onCall(nextPickModule, "nextPick");

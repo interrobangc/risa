@@ -52,7 +52,7 @@ import type { Claims } from "./claim-rules.ts";
 import type { Digest, MachineRecord } from "../fleet/door.ts";
 import { DIGEST_STALE_MS } from "./caps.ts";
 import type { Ranks } from "../../backlog/door.ts";
-import type { PickFacts } from "../dispatch/dispatch-pick.ts";
+import type { PickFacts } from "./pick-facts.ts";
 import { runningLanes } from "../sessions/door.ts";
 import { ranksNow } from "./rank-overlay.ts";
 import { readLoadGate } from "../queueing/door.ts";

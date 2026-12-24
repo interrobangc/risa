@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAsk, getAsk } from "../attention/door.ts";
 import { HELPER_SESSION, REOPEN_RESET_MS } from "../dispatch.mjs";
-import { REOPEN_OPTIONS } from "./dispatch-pick.ts";
+import { REOPEN_OPTIONS } from "../scheduling/pick-facts.ts";
 import {
   git,
   main,

@@ -10,6 +10,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 
 - **Accounts:** which account a slice (`sliceAccount`), a start (`headroomAccount`), a lane (`laneAccountStep`) or a swap by hand (`swapTarget`, `swapText`) takes; the automatic swap's line, target, decision and state (`swapPercent`, `usableTarget`, `autoSwapDecision`, `autoSwapState`); the lanes a swap unpins (`clearLaneAccounts`).
 - **The drain:** how close an account is to its usage limits, and what that means. The state (`drainDecision` from a merged reading, `readDrain` from the readings' folder, `sessionDrains` for each session on its own account) at the lines of the machine config and the environment (`drainSettings`, `drainLineFor`, an account's plan by `planOf`); what it lets through (`drainHolds`, `probeAllowed`, `drainCheck` for a new slice), the one topic allowed past it (`allowableTopic`, `readAllowance`); what becomes of each live session at a limit (`limitActions`) and after a swap (`swapActions`, its grace `swapGraceMs`), never one that runs a landing (`landingUnder`); whose limit counts (`sessionAccount`, `fallbackAccount`) and which stalls still hold (`stalledSessions`); the marks an ended session carries (`LIMITED_ERROR`, `SWAP_ERROR`, killed after `END_WAIT_MS`). The type `Drain` is this state; `AccountDrain` is one account's reading and line, as the automatic swap weighs it. Dispatch ends and marks the sessions.
+- **The pick:** what the dispatcher does next and why each other topic waits (`pick`), and the choice between that, a due resume and a claimed lane's (`nextPick`), as lines (`formatPick`); its numbers and words (`MAX_REOPENS`, `REOPEN_OPTIONS`, `SHARE_WHY`); the questions that hold a topic (`openQuestions`); a planner's restarts that still count (`planRestartsKept`). The standing topics' memory, which the dispatcher keeps: a start's (`standingRun`, `standingMemory`), a self-ended orchestrator's (`selfEndMemory`), the items a declared wait names (`waitedItems`), whether a go is what starts one (`goUnparks`) and whose order it is (`coordinatorOrdered`), and what the coordinator is told of a parked one (`coordinatorTells`).
 - **Ranks:** a project's ranks applied to the facts of the pick (`applyRanks`), and the ranks now (`ranksNow`).
 - **Claims:** which machine runs each topic. The value and its rules (`CLAIMS_FILE`, `parseClaims`, `renderClaims`, `ClaimsError`, `claimName`, `stale`); the claims now, and one store write or hub edit each to claim, renew, land or drop one (`claimsNow`, `claimIn`, `renewIn`, `landIn`, `dropIn`); what the tick does with them (`applyClaims`, `homeStep`, `laneStep`, `runningHere`); a parked topic's claim let go at its removal (`releaseClaim`); the list a command prints (`claimsListed`, `formatClaims`, `cacheNote`).
 - **Budgets and caps:** how many lanes an account may run across its projects. The record (`BUDGET_FILE`, `parseBudgets`), one store write each to set or drop one (`setBudgetIn`, `dropBudgetIn`), a budget on the facts of the pick and the budgets now (`applyBudget`, `budgetsNow`), what a command says of one (`accountsOf`, `sharesOf`, `budgetHead`, `sharesText`, `modelBudgets`); the most lanes a rank or a budget may give (`MAX_ROW_LANES`), what the pick takes when none is named (`DEFAULT_CAPS`), and which topic a branch is a lane of (`worktreeKind`).
@@ -18,7 +19,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **The wave minimum:** how many items a fixes topic waits for before it starts, and a go for one wave below it. The minimum, what set it and its bound (`waveMinOf`, `storeWaveMin`, `MAX_WAVE_MIN`); a go given, read, spent and said, and who may give one (`writeGo`, `readGoes`, `spendGo`, `goText`, `GO_BY`); where both are kept (`waveFiles`), which the dispatcher's own paths take.
 - **Urgent routing:** the topic that goes first (`URGENT_TOPIC`), its items waiting and those a hotfix left (`urgentWaiting`, `strandedClaims`, `claimedBy`), the one that starts as a hotfix (`loneUrgent`), and the lanes such hotfixes hold (`hotfixLanes`).
 
-The choice of an account, the caps, the claims' rules, what a drain is, the wave minimum and the urgent routing load with the door; the rest loads on its first call.
+The choice of an account, the caps, the claims' rules, what a drain is, the pick's few numbers, the wave minimum and the urgent routing load with the door; the rest loads on its first call.
 
 **Taken past the door, and staying:** `claim-rules.ts` by the hub's child (`loops/store/hub-ops.ts`), which loads on every hub call. It imports nothing.
 
@@ -29,7 +30,7 @@ The choice of an account, the caps, the claims' rules, what a drain is, the wave
 - How the backlog or its ranks are stored: it is handed parsed rows and ranks. _Today: `checkpoint-due.ts` starts the backlog's command as a child. The backlog door's `prdRows` wants the plans' list, the areas and a sender for notices, which a command front gathers, and no name there gives an archived topic's stored `after`._
 - How a session is started or ended, or what its record holds: sessions knows. _Mistake: a swap rewrote records by path._
 - What an account is or how one logs in: providers knows.
-- How the tick runs, what its state file or lock holds. The caller hands in what a dispatcher says of itself. _Today: the pick's facts, a type, come from `dispatch-pick.ts`._
+- How the tick runs, what its state file or lock holds. The caller hands in what a dispatcher says of itself.
 - How a slice is built or what its hand-off says: build's door answers whether a slice is merged or idle.
 - How the hub stores a row: claims and budgets are values, and the live backend carries them.
 
@@ -49,12 +50,12 @@ What is stored never changes with the code: claims and budgets are read by every
 
 Each stays where it is and waits:
 
-- The pick (`dispatch-pick.ts`), lane placement (`lanes.ts`), the swap's reopen (`swap-reopen.ts`), and the pause: dispatch's round.
+- Lane placement (`lanes.ts`), the swap's reopen (`swap-reopen.ts`), and the pause: dispatch's round.
 - `queue.ts`, `dead-lane.ts` and `loops/fleet/ready.ts`: whose they are is dispatch's page to say.
 
 ## Imports
 
-The base (config, shared), the doors of backlog, build, fleet, planning, providers, queueing, roles, sessions and usage, and `loops/store/live-backend.ts` for the claims' reading. What the seal's `leaving` names goes with its part or with dispatch's round.
+The base (config, shared), the doors of attention, backlog, build, fleet, jobs (a type), messaging, planning, providers, queueing, roles, sessions and usage, and `loops/store/live-backend.ts` for the claims' reading. What the seal's `leaving` names goes with its part or with dispatch's round.
 
 ## The claims
 
@@ -63,6 +64,10 @@ The base (config, shared), the doors of backlog, build, fleet, planning, provide
 ## The drain
 
 `drain-state.ts` is what a drain is and lets through, with no imports; `drain-rules.ts` decides, from values; `drain-facts.ts` reads the lines, the plan, the allowance and the readings, and is the program. A swap is weighed in `account-choice.ts`, which is handed the lines. Moved from dispatch (RISA-5075): no line of the deciding changed.
+
+## The pick
+
+`pick.ts` says what the dispatcher does next, and why each other topic waits; its rules are listed at its head. `pick-view.ts` works out what the rules read, once; `pick-reopen.ts` (rule 2), `pick-start.ts` (4 and 5) and `pick-plan.ts` (6) are the rules; `next-pick.ts` chooses between picks. `pick-facts.ts` is what the pick reads and answers, with no imports; `pick-holds.ts` what holds a topic back; `pick-standing.ts` the standing topics' memory, which the dispatcher keeps; `pick-words.ts` its lines and its tells to the coordinator. Moved from dispatch (RISA-5075): no line of the deciding changed.
 
 ## The slice slots
 

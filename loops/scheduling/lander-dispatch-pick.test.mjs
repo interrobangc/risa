@@ -1,10 +1,10 @@
 // The dispatcher's pick and the opener for a lander wave (fix-lander slice 8, RISA-2064): rule
-// 2's lander cases (dispatch-pick.ts) and the opener's fresh start for a marked record
+// 2's lander cases (scheduling/pick.ts) and the opener's fresh start for a marked record
 // (open-session.ts). Pure. All fictional: a bakery project, topic `crust`.
 import { describe, expect, it } from "vitest";
 import { toolCmd } from "../config/config.ts";
 import { chooseCommand } from "../sessions/open-choice.ts";
-import { pick } from "./dispatch-pick.ts";
+import { pick } from "./pick.ts";
 
 const NOW = Date.parse("2026-12-04T09:00:00.000Z");
 

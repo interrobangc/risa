@@ -11,7 +11,7 @@
 //     topic (by topic, or by the session's name) came after that landing. A
 //     refused or failed rotate (landing's noRotation: its opener failed, or
 //     --self saw no start) isn't one: the lane is still held. Then, with no slice
-//     worktree of the topic, no open question for it (dispatch-pick.ts
+//     worktree of the topic, no open question for it (scheduling/pick.ts
 //     openQuestions, the pick's questionOf), idle by finish.ts's idleOf (no
 //     call running in any heartbeat record, the last event at least the window
 //     old) and nothing runnable (a standing row: commands/close-verdict.ts standingClose's
@@ -46,8 +46,8 @@
 import { branchKinds } from "../config/config.ts";
 import { rotationGate } from "./dispatch-context.ts";
 import type { RotationGates } from "./dispatch-context.ts";
-import { openQuestions } from "./dispatch-pick.ts";
-import type { PickFacts } from "./dispatch-pick.ts";
+import { openQuestions } from "../scheduling/door.ts";
+import type { PickFacts } from "../scheduling/door.ts";
 import { idleOf } from "./finish.ts";
 import type { Heartbeat } from "./finish.ts";
 import { claimedItems, standingClose } from "../commands/close-verdict.ts";

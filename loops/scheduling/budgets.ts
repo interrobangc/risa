@@ -21,7 +21,7 @@
 import { FleetError, RECORDS_V, SOURCES } from "../fleet/fleet-records.ts";
 import type { Ranks } from "../../backlog/door.ts";
 import type { By } from "../shared/written-by.ts";
-import type { PickFacts } from "../dispatch/dispatch-pick.ts";
+import type { PickFacts } from "./pick-facts.ts";
 import { BUDGET_FILE, DEFAULT_CAPS, MAX_ROW_LANES, worktreeKind } from "./caps.ts";
 
 export type Budget = {

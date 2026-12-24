@@ -10,7 +10,7 @@ import { noteLogin } from "../providers/door.ts";
 import { runStopFailure } from "../usage/door.ts";
 import { tenderFacts } from "../fleet/door.ts";
 import { stubScanners } from "../test-support/stub-scanners.ts";
-import { pick } from "./dispatch-pick.ts";
+import { pick } from "../scheduling/pick.ts";
 import { laneAccountsTick, startAccountOf } from "./lanes.ts";
 import { forgetLogins, loggedInEnv, loginsOf, startHeld } from "./login-check.ts";
 import { LOGGED_IN, loginAsks } from "./step-login.ts";

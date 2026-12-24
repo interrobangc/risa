@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { END_WAIT_MS, SWAP_ERROR } from "../scheduling/drain-state.ts";
-import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
+import { ROTATING_GRACE_MS } from "../sessions/door.ts";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
 import { finishStep } from "./step-calls-fixture.ts";
 

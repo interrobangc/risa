@@ -19,7 +19,7 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { pick } from "../dispatch/dispatch-pick.ts";
+import { pick } from "../scheduling/pick.ts";
 import {
   T0,
   asks as fixtureAsks,

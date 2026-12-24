@@ -16,16 +16,7 @@ import {
 } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
 import { downSince, check as outageCheck } from "../store/hub-outage.ts";
-import {
-  MAX_REOPENS,
-  coordinatorOrdered,
-  coordinatorTells,
-  formatPick,
-  goUnparks,
-  pick,
-  planRestartsKept,
-  standingRun,
-} from "./dispatch-pick.ts";
+import type { Pick as DispatchPick } from "../scheduling/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { laneCapOf, loadMachineConfig } from "../config/machine.ts";
 import {
@@ -49,12 +40,21 @@ import { cycleLandings, cycleTarget } from "../commands/cycle-facts.ts";
 import { deadLaneStep } from "./dead-lane.ts";
 import { adoptLaunched, removeStart, settleLeftStep } from "./launch-left.ts";
 import {
+  MAX_REOPENS,
   URGENT_TOPIC,
+  coordinatorOrdered,
+  coordinatorTells,
   drainSettings,
+  formatPick,
   goText,
+  goUnparks,
   loneUrgent,
+  nextPick,
+  pick,
+  planRestartsKept,
   spendGo,
   stalledSessions,
+  standingRun,
   writeGo,
 } from "../scheduling/door.ts";
 import { keptKinds, hubConfigured, workOffWhy, START_GRACE_MS } from "./keep-alive.ts";
@@ -146,7 +146,6 @@ import type { FleetDigest } from "./run.ts";
 import type { Watcher } from "./watcher.ts";
 import type { Release } from "../landing/door.ts";
 import type { Ranks } from "../../backlog/door.ts";
-import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 import { adapterFor } from "../providers/door.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
@@ -612,56 +611,16 @@ function tickOnce(
     out(`tick: the usage readings couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
   }
   for (const s of facts.sessions) if (!s.live && stalls.has(s.name)) s.stalled = true;
-  let choice: DispatchPick = pick(pickFacts);
-  // The pick's own reasons, before the home gate rewrites them: the dead lanes' (dead-lane.ts).
-  const pickReasons = choice.reasons;
-  // A resume takes the tick's action: the pick's waits a tick.
   const resumeOpen = resume.decision.acts.find((a) => a.type === "open");
-  if (resumeOpen?.type === "open")
-    choice = {
-      action: "resume",
-      session: resumeOpen.session,
-      worktree: resumeOpen.worktree,
-      why: resumeOpen.why,
-      reasons: [
-        ...(choice.topic && choice.action !== "none"
-          ? [{ topic: choice.topic, why: `waits a tick: the resume of ${resumeOpen.session} goes first` }]
-          : []),
-        ...choice.reasons,
-      ],
-    };
-  // Away from the home with claimed lanes (fleet-placement-2): the pick over those lanes alone
-  // (awayFacts); its reopen or reopen ask of a claimed topic passes the home gate, as does the
-  // resume of a claimed lane's session. laneCare: the tick takes one (placement waits on it).
-  let laneCare = false;
-  const laneSession = (s: string | undefined) => lanes.some((t) => s === `prd-${t}` || s === `plan-${t}`);
-  if (homeBlocked && lanes.length) {
-    if (choice.action === "resume" && laneSession(choice.session)) laneCare = true;
-    else if (fleet?.awayFacts) {
-      const lane = pick(fleet.awayFacts(pickFacts, { lanes }));
-      if ((lane.action === "reopen" || lane.action === "ask") && lane.topic && lanes.includes(lane.topic)) {
-        laneCare = true;
-        const held = choice.action !== "none" && choice.topic && choice.topic !== lane.topic;
-        choice = {
-          ...lane,
-          reasons: [
-            ...lane.reasons,
-            ...(held ? [{ topic: choice.topic, why: `waits: ${homeBlocked}` }] : []),
-          ],
-        };
-      }
-    }
-  }
-  // Another machine's home: the pick's start, plan, reopen, ask or resume waits.
-  if (homeBlocked && !laneCare && choice.action !== "none")
-    choice = {
-      action: "none",
-      why: homeBlocked,
-      reasons: [
-        ...(choice.topic ? [{ topic: choice.topic, why: `waits: ${homeBlocked}` }] : []),
-        ...choice.reasons,
-      ],
-    };
+  // laneCare: the tick takes a claimed lane's reopen, ask or resume (placement waits on it).
+  const next = nextPick(pickFacts, {
+    resume: resumeOpen?.type === "open" ? resumeOpen : null,
+    lanes,
+    homeBlocked,
+    away: fleet?.awayFacts,
+  });
+  let choice: DispatchPick = next.choice;
+  const { pickReasons, laneCare } = next;
   // The home's start (scheduling's homeStep): it claims first, a refused claim skips it
   // naming the holder; one this machine can't run (the gate, the machine's lane cap) is the
   // digest's offer while its plan is on origin's trunk.

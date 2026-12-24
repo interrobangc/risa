@@ -39,7 +39,7 @@ import {
   neverHot,
   toolCommands,
 } from "./config.ts";
-import { hotCollision } from "../dispatch/dispatch-pick.ts";
+import { hotCollision } from "../scheduling/pick-holds.ts";
 import { projectProblems } from "../project-check.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";

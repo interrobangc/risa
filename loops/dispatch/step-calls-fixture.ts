@@ -2,7 +2,6 @@
 // each taken with takeStep as the tick takes it, its lines given to OUT.
 import type { Journal, Release } from "../landing/door.ts";
 import { deadLaneStep as deadLane } from "./dead-lane.ts";
-import type { Reason } from "./dispatch-pick.ts";
 import { finishStep as finish } from "./step-finish.ts";
 import { holdStep as hold } from "./step-hold.ts";
 import { resumeStep } from "./step-resume.ts";
@@ -16,6 +15,7 @@ import { tenderWaitStep as tenderWait } from "./tender-wait-step.ts";
 
 type Call = { dryRun: boolean; env?: NodeJS.ProcessEnv; out: (line: string) => void; tell?: Tell };
 type Drain = Limits["drain"];
+type Reason = Parameters<typeof deadLane.step>[1]["reasons"][number];
 type Paths = StepFacts["p"];
 type Gathered = StepFacts["g"];
 
