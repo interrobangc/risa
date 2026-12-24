@@ -10,8 +10,9 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 // The main fixes-perf landed RISA-4746 on, the last to change tidy: no release holds it yet.
-const both = sides("f63ca916b");
 const TIDY = "commands/tidy-cli.ts";
+// every-act.ts (laid down by its scenario) imports tidy; a --yes runs rm.sh, and its report ask-front.ts, by paths built at run time.
+const both = sides("f63ca916b", [TIDY, "commands/rm.sh", "commands/ask-front.ts"]);
 const env = { RISA_JOB_KEEP_DAYS: "" };
 const OLD = new Date(Date.now() - 30 * 86400_000);
 /** @typedef {import("../test-support/old-new-fixture.ts").Scratch} Scratch */
