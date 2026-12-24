@@ -38,6 +38,7 @@ import { configPath, getValue, loadConfig } from "../config/config.ts";
 import { docBudgetArgs } from "../config/hooks.ts";
 import { onPath } from "../config/host.ts";
 import { describe } from "../roles/door.ts";
+import { plannerFlags } from "../planning/door.ts";
 import { SKEPTIC_DIR_VAR, skepticDir } from "../review/skeptic-dir.ts";
 import { topicFolder } from "../shared/topic-folder.ts";
 import { commandUsage, namesOf } from "./usage.ts";
@@ -197,8 +198,9 @@ const slice: Command = (_word, args, h, start) => {
   return workOff("slice", h, env) ?? startScript(start, "commands/new.sh", ["slice", ...args], env);
 };
 
-/** The model the hint's orchestrator runs on. */
-const hintModel = () => describe("prd", { when: "open" }).model.claude ?? "";
+/** The model the hint's orchestrator runs on: TOPIC's row's flags may name it (RISA-5141); an unread row has none. */
+const hintModel = (topic: string, main: string, env: Env) =>
+  describe("prd", { when: "open", flags: plannerFlags(topic, main, { env }) }).model.claude ?? "";
 
 /**
  * start: the topic, `--by-user` taken out wherever it stands, the work switch; the topic's
@@ -233,7 +235,7 @@ const startTopic: Command = (_word, args, h, start) => {
     put(
       1,
       `Worktree ${name} already exists at ${dir}.\n\nOpen its orchestrator in a new terminal:\n` +
-        `  cd ${dir} && ${LOOPS_DIR}/sessions/session.sh prd-${name} -- --model ${hintModel()} --remote-control prd-${name} "$(${LOOPS_DIR}/prompt.sh orchestrator ${name})"\n`,
+        `  cd ${dir} && ${LOOPS_DIR}/sessions/session.sh prd-${name} -- --model ${hintModel(name, h.main, env)} --remote-control prd-${name} "$(${LOOPS_DIR}/prompt.sh orchestrator ${name})"\n`,
     );
     return 0;
   }

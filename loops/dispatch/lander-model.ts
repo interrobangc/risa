@@ -7,8 +7,10 @@
 // lander's tick, cleared by `risa lander start`) gives the usual one, whatever the row and the keys
 // say; else, for a row with the `lander` flag, the project's `lander.model`, else the
 // machine's `sessions.landerModel`, else the usual one; for any other row, or none, the record's
-// model, else the usual one. The model is agent roles' (roles/table.ts): this turns a row, a
-// record and the two keys into its facts. A row or a config that can't be read is passed as
+// model, else the usual one. A row's other flags go in as they are: one that names the session's
+// model (`builder-fable`, RISA-5141) counts on a row without `lander`, before the record's model.
+// The model is agent roles' (roles/table.ts): this turns a row, a record and the two keys into
+// its facts. A row or a config that can't be read is passed as
 // null and gives today's answer.
 import { landerModelOf } from "../config/machine.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
@@ -19,14 +21,14 @@ import type { RoleFacts } from "../roles/door.ts";
 const nameOr = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 
 /**
- * Whether the row carries the `lander` flag: as lander.ts reads it (`lander: true`), or in
- * its `flags` list as the backlog prints it.
+ * The row's flags: its `flags` list as the backlog prints it, and `lander` where the row carries
+ * it as lander.ts reads it (`lander: true`).
  */
-function flagged(row: unknown): boolean {
-  if (!row || typeof row !== "object") return false;
+function flagsOf(row: unknown): string[] {
+  if (!row || typeof row !== "object") return [];
   const r = row as { lander?: unknown; flags?: unknown };
-  if (r.lander === true) return true;
-  return Array.isArray(r.flags) && r.flags.some((f) => /^lander\b/.test(String(f)));
+  const flags = Array.isArray(r.flags) ? r.flags.map(String) : [];
+  return r.lander === true ? ["lander", ...flags] : flags;
 }
 
 export function orchestratorModel({
@@ -48,7 +50,7 @@ export function orchestratorModel({
     record?.landerBack != null
       ? {}
       : {
-          flags: flagged(row) ? ["lander"] : [],
+          flags: flagsOf(row),
           configured: nameOr(lander?.model) ?? nameOr(landerModelOf(machine)),
           recorded: { provider: DEFAULT_PROGRAM, model: nameOr(record?.model) },
         };
