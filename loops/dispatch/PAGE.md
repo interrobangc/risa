@@ -14,7 +14,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **Its asks:** the names they carry (`DISPATCH_SESSION`, `STUCK_SESSION`), the answers an idle topic's offers (`STUCK_IDLE_OPTIONS`).
 - **Its log:** when it last resumed (`lastResumeHere`); its last entry's first line (`lastLineHere`); a line added to it (`logHere`).
 - **What it goes by:** the facts a tick would gather, and its pause (`gatherHere`, handed what sends the backlog's notices): a standing topic's close is judged on them.
-- **The marks beside it:** the down record (`readDownRecord`), the kept intent to reopen it (`readIntent`), a running recover (`readRecoverLock`), whether a checkout is marked to stay down (`stayDownMark`), and the lock as the inventory judges it (`readDispatchLock`).
+- **The marks beside it:** the kept intent to reopen it (`readIntent`) and the lock as the inventory judges it (`readDispatchLock`); and, asked of build's door, the down record (`readDownRecord`), a running recover (`readRecoverLock`) and whether a checkout is marked to stay down (`stayDownMark`).
   - `readDispatchLock` keeps no lock, a stale one and a zombie's apart, and a zombie's is live; `lockHolder` answers null for all three.
   - The door's `pidAlive` is `lockHolder`'s check: a zombie is dead. The other check is on no door.
 - **Follow-ups:** the jobs a stuck check counts as live (`liveJobs`), the words of the job tick (`tickWords`), the states an unblock judges by (`waitStates`, handed the reader of the fleet's digests).
@@ -25,7 +25,7 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 
 **Run by path** (the seal's `entries`), each with its flags, lines and exits. `loops/dispatch.mjs`, `autostart.ts` and `dispatcher-service.ts` never move: older releases import or look for them there. `loops/dispatch.mjs` goes on exporting `index.ts`'s names for those. It is a door on commands' front, `loops/commands/dispatch-front.ts`, which hands the dispatcher what only the commands can gather (`handed.ts`); so both take `index.ts`, and the front `main.ts`, past the door for good (`entering`). The tender (`tend.ts`, its plan in `tend-plan.ts`, its facts in `tend-facts.ts`) and the coordinator's program (`coordinator.ts`) are dispatch's and stay in `loops/sessions/`: `loops/attention/asks-import.ts` of every older release knows a running tender by the path `sessions/tend.ts` alone. Two more fronts are commands' and take the door: `risa finish`, which stays at `loops/landing/finish.ts`, and `risa queue` (`loops/commands/queue-front.ts`).
 
-**Shell that reads or writes a file here,** and stays: `dispatch_pid` in `loops/shared/lib.sh` (the lock), `loops/commands/recover.sh` (the lock, the log, the stay-down mark, the intent), `loops/commands/down.sh` (the stay-down mark).
+**Shell that reads or writes a file here,** and stays: `dispatch_pid` in `loops/shared/lib.sh` (the lock), `loops/commands/recover.sh` (the lock, the log, the intent).
 
 ## What it must never know
 
@@ -39,7 +39,7 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 
 ## Others must never
 
-- Read or write `.dispatch.json`, `.dispatch.lock`, `.dispatch.log`, `.watchdog.json`, `.stay-down.json`, `.dispatch-intent.json` or the incident file by path, or build those paths. _Mistake: fourteen files did._
+- Read or write `.dispatch.json`, `.dispatch.lock`, `.dispatch.log`, `.watchdog.json`, `.dispatch-intent.json` or the incident file by path, or build those paths. _Mistake: fourteen files did._
 - Judge whether a dispatcher is alive from a pid or a `ps` line themselves.
 - Call a step of the tick, or import anything of this folder but the door. The seal's `entering` names who still does, by module, each with the part that ends it.
 - Add a branch to the tick for a new rule: a rule goes behind its area's door, and the tick asks.
@@ -71,7 +71,7 @@ The base (config, shared), the doors the seal names, and of the store the outage
 
 ## Formats that must not change
 
-- **In `.loops/`:** `.dispatch.lock`; `.dispatch.json` (`lastTickAt`, `finish.reported` and `tagProposal` in it, and the older `stuck.lastTickAt`, still read); the resume lines in `.dispatch.log`; `.prd-cap`; `.drain-allow`; `.watchdog.json`; `.dispatch-intent.json`; `.stay-down.json`; `.headless/push-helpers.json`.
+- **In `.loops/`:** `.dispatch.lock`; `.dispatch.json` (`lastTickAt`, `finish.reported` and `tagProposal` in it, and the older `stuck.lastTickAt`, still read); the resume lines in `.dispatch.log`; `.prd-cap`; `.drain-allow`; `.watchdog.json`; `.dispatch-intent.json`; `.headless/push-helpers.json`.
 - **On the machine:** `incident.json`, `login-asks/<account>.json`; the launchd and systemd unit files, and the words they run (`risa dispatch --every N --service`, `risa watchdog`).
 - **The hub's kinds:** `dispatch-pause`, `pin-bump`, the watchdog's notices.
 - **Commands:** every flag, line and exit of `risa dispatch`, `watchdog`, `autostart`, `tend`, `coordinator`, `finish` and `queue`.

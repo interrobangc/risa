@@ -4,7 +4,7 @@
 // It and what it imports load with require() too, so with no top-level await, and with a config that is
 // missing or broken. The lander and the slot count load it on every pass, so what is heavy loads on a
 // call: the watch's reading, the prompts (whose module ends the process on a broken config), a slice's
-// start and the stack's way down.
+// start, the stack's way down, the slots and the down marks.
 import { createRequire } from "node:module";
 export { handoffPath, handoffSlice, isFinal, readHandoff, sliceOfName } from "./handoff.ts";
 export { sliceMark } from "../shared/slice-subjects.ts";
@@ -32,6 +32,49 @@ export const lastWatch: typeof import("./watch-state.ts").lastWatch = (...args) 
 /** Writes the hand-off of the subagent slice whose stop an event is (handoff-write.ts), for an orchestrator's context hook. */
 export const runSubagentHandoff: typeof import("./handoff-write.ts").runSubagentHandoff = (...args) =>
   (require("./handoff-write.ts") as typeof import("./handoff-write.ts")).runSubagentHandoff(...args);
+
+const slots = (): typeof import("./slots.ts") => require("./slots.ts");
+
+/** Every stack slot leased in a checkout: its folder and the worktree it names (slots.ts). */
+export const slotLeases: typeof import("./slots.ts").slotLeases = (...args) => slots().slotLeases(...args);
+
+/** The names a checkout's slots hold. */
+export const slotNames: typeof import("./slots.ts").slotNames = (...args) => slots().slotNames(...args);
+
+/** The folder of the slot a worktree holds, or null. */
+export const slotOf: typeof import("./slots.ts").slotOf = (...args) => slots().slotOf(...args);
+
+/** A slot leased for a worktree; false when it is held. */
+export const leaseSlot: typeof import("./slots.ts").leaseSlot = (...args) => slots().leaseSlot(...args);
+
+/** Every lease a worktree holds, dropped. */
+export const releaseSlot: typeof import("./slots.ts").releaseSlot = (...args) => slots().releaseSlot(...args);
+
+const downMarks = (): typeof import("./down-marks.ts") => require("./down-marks.ts");
+
+/** A checkout's down record and its path (down-marks.ts). */
+export const readDownRecord: typeof import("./down-marks.ts").readDownRecord = (...args) =>
+  downMarks().readDownRecord(...args);
+
+/** The down record written at the path down.sh gives. */
+export const writeDownRecord: typeof import("./down-marks.ts").writeDownRecord = (...args) =>
+  downMarks().writeDownRecord(...args);
+
+/** A checkout's stay-down mark, or null. */
+export const readStayDown: typeof import("./down-marks.ts").readStayDown = (...args) =>
+  downMarks().readStayDown(...args);
+
+/** Whether a checkout has a stay-down mark, readable or not. */
+export const stayDownMark: typeof import("./down-marks.ts").stayDownMark = (...args) =>
+  downMarks().stayDownMark(...args);
+
+/** The stay-down mark written at the path down.sh gives. */
+export const writeStayDown: typeof import("./down-marks.ts").writeStayDown = (...args) =>
+  downMarks().writeStayDown(...args);
+
+/** Whether a recover runs in a checkout, and its pid. */
+export const readRecoverLock: typeof import("./down-marks.ts").readRecoverLock = (...args) =>
+  downMarks().readRecoverLock(...args);
 
 // These load with import(), so each answers with a promise: what they reach awaits at its top, or ends
 // the process on a broken config, and require() refuses the first.

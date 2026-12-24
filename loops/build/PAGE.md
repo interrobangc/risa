@@ -14,11 +14,20 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **The watch:** `reading`, one pass over a topic's slices, and `nextReading`, the first with something to act on, both on what `loops/commands/watch-sources.ts` hands them; `formatReading`, one in words; `readHandoffOut` and `markSlice`, what an orchestrator then does; `lastWatch` and `watchDirOf`, a topic's pending actions and marks for one that acts on them.
 - **A slice's session:** `startSlice` and `restartSlice` (started, held by another session, or failed and why), handed how scheduling picks an account; `sliceHolder` and `sliceLive`, who runs it now; `redoSlice`, a rerun readied; `startProbe`, what a start reads first. `loops/commands/slice-front.ts` and `slice-probe-front.ts` run them.
 - **A subagent slice's hand-off:** `runSubagentHandoff`, written in an orchestrator's context hook at the subagent's stop.
+- **The workshop's slots:** `slotLeases` (every stack slot leased and the worktree it names), `slotNames`, `slotOf` (a worktree's), `leaseSlot`, `releaseSlot`. `loops/commands/slot-front.ts` runs them for the scripts.
+- **The workshop's marks:** the down record (`readDownRecord`, `writeDownRecord`), the stay-down mark (`readStayDown`, `stayDownMark`, `writeStayDown`) and whether a recover runs (`readRecoverLock`, handed how a pid is judged alive). Dispatch passes the readings on.
 - **Prompts:** `topicPrompt` and `slicePrompt`, on what `loops/commands/prompt-sources.ts` hands them of landing and the dispatcher; `headlessPrompt`.
 
-The reading, the prompts, the start, the hand-off's writer and the stack load on their first call, since the lander and the slot count load the door on every pass; all but the writer and the stack answer with a promise.
+The reading, the prompts, the start, the hand-off's writer, the stack, the slots and the marks load on their first call, since the lander and the slot count load the door on every pass; all but the writer, the stack, the slots and the marks answer with a promise.
 
 **Run by path,** the seal's `entries`: `redo-log.ts` (`new.sh` and review's front ask a slice's rerun model), `check-failures.ts` (a slice's check, before and after it), `step-up.ts` (`risa step-up`), `handoff-hook.ts` (a slice's Stop hook), and `loops/sessions/slice-context.ts` (a slice's context hook, at the path `RISA_CONTEXT_HOOK` names). **Build starts by path:** `loops/store/brief-home.ts`, `loops/prompt.sh`, `loops/commands/stack.sh`, `loops/commands/backlog-front.ts`, `loops/scheduling/slice-budget.ts`.
+
+## The workshop
+
+The half of build that makes and clears the places work happens: a topic's or slice's worktree and branch, the stack slot it runs on, and the clearing after. Its scripts (`new.sh`, `rm.sh`, `recover.sh`, `down.sh`, `stack.sh`, `gc.sh`, `reclaim.sh`, `tidy-cli.ts`, in `loops/commands`) stay at their paths, since a dispatcher starts them from the project's pinned release.
+
+- **A stack slot** is `.loops/.slots/<n>/name`; the exclusive `mkdir` of its folder is the lock, which an older release's shell takes too. A slice's slot is another thing, scheduling's.
+- **It must never know** why a worktree is made or may go: which topic is done, what a session is doing and what runs next are handed in.
 
 ## What it must never know
 
@@ -33,6 +42,7 @@ The reading, the prompts, the start, the hand-off's writer and the stack load on
 
 - Read or write a hand-off, a watch file, a redo log or a slice's brief by path.
 - Build or parse a slice's session name, branch, worktree or commit subject themselves.
+- Build a stack slot's path, the down record's, the stay-down mark's or the recover lock's. `page.test.mjs` lists the scripts that still do, each with its reason.
 - Reach past the door. `page.test.mjs` lists who still spells a hand-off's path, the watch's folder or a slice's record name by hand, each with its reason; the seal's `entering`, who still takes a module by its path.
 
 ## How to abstract here
@@ -45,7 +55,8 @@ What is stored never changes with the code: a slice started by an older release 
 
 Each stays where it is, takes the door, and waits:
 
-- The workshop (new, rm, tidy, gc, recover, the stacks): a topic of its own.
+- The workshop's rules, still in its scripts and `loops/commands` (rewrite-workshop-20): inventory, recover and down (part 2); tidy (part 3); rm (part 4); new (part 5); stack, gc and reclaim (part 6).
+- The status view (`loops/commands/ls.sh`, `status-extra.ts`, `status-holds.ts`, `workers.ts`): rewrite-workshop-20-later.
 - The lander (`loops/dispatch/lander*.ts`): after dispatch's page.
 - `idle-command.ts`'s list of other areas' wait commands.
 - A plan's fields (`loops/planning/slice-fields.ts`): planning's.

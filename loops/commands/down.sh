@@ -43,9 +43,7 @@ refuse_live_under_test down
 record=$loops/.down.json
 mkdir -p "$loops"
 if ((stay)); then
-  node -e 'const [f, why] = process.argv.slice(1); const fs = require("node:fs");
-    fs.writeFileSync(f + ".tmp", JSON.stringify({ at: new Date().toISOString(), why: why || "'"${prd_cmd}"' down --stay" }, null, 2) + "\n");
-    fs.renameSync(f + ".tmp", f);' "$loops/.stay-down.json" "$why"
+  node "$bin/recover-lib.ts" stay "$loops/.stay-down.json" "${why:-$prd_cmd down --stay}"
   echo "Stay-down: nothing comes back by itself (the watchdog leaves it) until ${prd_cmd} recover by hand."
 fi
 inv=$(node "$bin/inventory-facts.ts" --main "$main" --json)

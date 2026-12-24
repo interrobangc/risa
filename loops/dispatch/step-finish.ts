@@ -1,8 +1,7 @@
 // The finish of a landed topic as a step of the tick (RISA-5075): after the pick, one
 // topic a tick. It reads each landed topic's facts, finish.ts decides and picks one, and its sessions are
 // ended and its worktree removed, or why not is reported, through the step's door.
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { slotNames } from "../build/door.ts";
 import { branchKinds } from "../config/config.ts";
 import { doneFlags, landedTopics, landedWithCode } from "../landing/door.ts";
 import { kindOfName } from "../roles/door.ts";
@@ -25,21 +24,6 @@ export type Candidate = {
 };
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-/** The names the slots in LOOPS hold. */
-function slotNames(loops: string, say: Say) {
-  const names = new Set<string>();
-  const dir = join(loops, ".slots");
-  for (const n of existsSync(dir) ? readdirSync(dir) : [])
-    try {
-      names.add(readFileSync(join(dir, n, "name"), "utf8").trim());
-    } catch (e) {
-      // fallback: no name file, or a stray file among the slots: not a slot
-      const code = (e as NodeJS.ErrnoException).code;
-      if (code !== "ENOENT" && code !== "ENOTDIR") say(`resume: slot ${n} couldn't be read: ${messageOf(e)}`);
-    }
-  return names;
-}
 
 /**
  * The topics that may have something left: with a worktree (TREES), a slot or a row not done, never a standing
@@ -64,7 +48,10 @@ function readFinish({ p, g, env }: StepFacts, reported: string[], say: Say): Can
       return t && !t.includes("/") ? [t] : [];
     }),
   );
-  const topics = leftTopics(rows, trees, slotNames(p.loops, say));
+  const slots = slotNames(p.loops, (slot, e) =>
+    say(`resume: slot ${slot} couldn't be read: ${messageOf(e)}`),
+  );
+  const topics = leftTopics(rows, trees, slots);
   const trunk = env.TRUNK || kinds.trunk;
   const plain = landedTopics(p.main, topics, trunk, { rows });
   const rest = topics.filter((t) => !plain[t]);

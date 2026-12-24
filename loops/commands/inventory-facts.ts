@@ -21,6 +21,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { slotLeases } from "../build/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { DEFAULT_MIN_FREE_GB, formatInventory, inventory } from "./inventory.ts";
 import type { Facts, LockFacts } from "./inventory.ts";
@@ -187,17 +188,15 @@ export function collectFacts({
 
   const locks: LockFacts[] = [];
   // Slot leases: stale when the worktree that holds one is gone.
-  const slots = join(loops, ".slots");
-  for (const n of dirs(slots)) {
-    const holder = readOr(join(slots, n, "name")).trim();
-    const alive = !!holder && names.has(holder);
+  for (const { slot, dir, name } of slotLeases(loops)) {
+    const alive = !!name && names.has(name);
     locks.push({
       kind: "slot",
-      path: join(slots, n),
-      holder: holder || "nobody",
+      path: dir,
+      holder: name || "nobody",
       pid: null,
       alive,
-      why: alive ? "its worktree exists" : `slot ${n}: no worktree ${holder || "named"}`,
+      why: alive ? "its worktree exists" : `slot ${slot}: no worktree ${name || "named"}`,
     });
   }
   // The dispatcher's lock (dispatch.mjs): its pid. Stale when that pid is gone

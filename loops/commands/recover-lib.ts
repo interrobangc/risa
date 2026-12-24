@@ -7,6 +7,8 @@
 //       second `down` never forgets what the first stopped), then prints what is
 //       up now, one "<kind>\t<name>" line each: server, stack, test-db,
 //       dispatcher (its pid).
+//   node recover-lib.ts stay <path> <why>
+//       Writes the stay-down mark to <path>.
 //   node recover-lib.ts actions                     stdin: the inventory (JSON).
 //       Prints its actions, one "<step>\t<target>" line each.
 //   node recover-lib.ts until HH:MM <now-epoch-secs>
@@ -16,7 +18,8 @@
 //       Takes recover's single-instance lock for <pid> (the dispatcher's
 //       takeLock: atomic, a dead holder's taken over). Exit 0 when <pid> holds
 //       it; else prints the live holder's pid and exits 75.
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { writeDownRecord, writeStayDown } from "../build/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 /**
@@ -91,6 +94,12 @@ async function main() {
     }
     return;
   }
+  if (cmd === "stay") {
+    const [path, why] = args;
+    if (!path || !why) throw new Error("stay: give the mark's path and why");
+    writeStayDown(path, why);
+    return;
+  }
   const inv = JSON.parse(readFileSync(0, "utf8"));
   if (cmd === "actions") {
     for (const a of inv.actions) console.log(`${a.step}\t${a.target ?? ""}`);
@@ -101,14 +110,13 @@ async function main() {
     const at = i >= 0 ? args[i + 1] : new Date().toISOString();
     const now = upNow(inv);
     const record = mergeRecord(now, readJson(path), at);
-    writeFileSync(`${path}.tmp`, `${JSON.stringify(record, null, 2)}\n`);
-    renameSync(`${path}.tmp`, path);
+    writeDownRecord(path, record);
     for (const n of now.servers) console.log(`server\t${n}`);
     for (const n of now.stacks) console.log(`stack\t${n}`);
     if (now.testDb) console.log("test-db\t");
     if (now.dispatcher) console.log(`dispatcher\t${inv.dispatcher.pid ?? ""}`);
   } else {
-    console.error(`recover-lib: unknown command ${cmd} (record, actions, until, lock)`);
+    console.error(`recover-lib: unknown command ${cmd} (record, stay, actions, until, lock)`);
     process.exit(2);
   }
 }

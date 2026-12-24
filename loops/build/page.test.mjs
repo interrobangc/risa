@@ -60,6 +60,21 @@ const SPELLED_ELSEWHERE = {
   "loops/commands/usage.ts": "the help's words",
 };
 
+/** A stack slot's folder, or a down mark's, in a path; the shell's `$leases` is the first. */
+const MARKS = /["'`/]\.(?:slots|down\.json|stay-down\.json|recover\.lock)(?![\w.-])|\$\{?leases\b/;
+
+/** Who else builds one, and what ends it. */
+const MARKS_ELSEWHERE = {
+  "loops/commands/down.sh":
+    "an argument of recover-lib.ts' words, which a changed word would end: not this topic",
+  "loops/commands/ls.sh": "$leases: rewrite-workshop-20-later",
+  "loops/commands/recover.sh":
+    "an argument of recover-lib.ts' words, which a changed word would end: not this topic",
+  "loops/commands/stack-lib.sh": "$leases: rewrite-workshop-20 part 6",
+  "loops/commands/stack.sh": "$leases: rewrite-workshop-20 part 6",
+  "loops/shared/lib.sh": "$leases, which ls.sh walks: rewrite-workshop-20-later",
+};
+
 describe("build's page", () => {
   it("lists every name the door exports, and none it doesn't, each on the page", () => {
     expect(Object.keys(door).sort()).toEqual([...seal.exports].sort());
@@ -141,6 +156,12 @@ describe("build's page", () => {
   it("alone spells them, but the listed", () => {
     const found = outside.filter((f) => SPELLED.test(codeIn(read(f)))).sort();
     expect(found).toEqual(Object.keys(SPELLED_ELSEWHERE));
+  });
+
+  it("alone builds a slot's path and a down mark's, one module each, but the listed", () => {
+    const building = (/** @type {string[]} */ some) => some.filter((f) => MARKS.test(codeIn(read(f)))).sort();
+    expect(building(outside)).toEqual(Object.keys(MARKS_ELSEWHERE));
+    expect(building(own)).toEqual(["loops/build/down-marks.ts", "loops/build/slots.ts"]);
   });
 
   it("spells a hand-off's folder, a slice's record name and a model in one module each", () => {
