@@ -142,7 +142,11 @@ describe("the gate over each state of the card", () => {
     expect(secondCard(port, "demo", rows())).toBeNull();
     const ask = card();
     expect(secondCard(port, "demo", rows())).toMatch(/a1 is still waiting: wait on it \(`wait for a1`\)/);
+    // A redraft names the card it takes the place of, that one alone and only while it waits (RISA-5113).
+    expect(secondCard(port, "demo", { ...rows(), replaces: "a1" })).toBeNull();
+    expect(secondCard(port, "demo", { ...rows(), replaces: "a9" })).toMatch(/a9 isn't demo's waiting card/);
     answer(ask.id, "Go");
+    expect(secondCard(port, "demo", { ...rows(), replaces: "a1" })).toMatch(/a1 isn't demo's waiting card/);
     expect(secondCard(port, "demo", rows())).toMatch(/a1 was answered 'Go': plan to it/);
     expect(secondCard(port, "demo", rows("replan"))).toBeNull();
     answer(ask.id, "Steer: smaller");
