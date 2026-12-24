@@ -22,6 +22,7 @@ import type { Budgets } from "./budgets.ts";
 import type { MachineRecord } from "../fleet/door.ts";
 import { accountKey } from "../providers/door.ts";
 import type { Account, AccountState } from "../providers/door.ts";
+import { SWAP_ERROR } from "./drain-state.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -141,9 +142,6 @@ type SwapFacts = {
   loggedOut?: ReadonlySet<string>;
 };
 
-/** The stall error an account swap's end writes (drain-state.ts SWAP_ERROR): no limit of its own. */
-const SWAP_STALL = "swap";
-
 /**
  * The account an automatic swap may move to: swapTarget's rule (the other account with the
  * lowest reading, one with none counting as unused) over the usable ones only: its reading
@@ -165,7 +163,7 @@ export function usableTarget({
     if (Object.hasOwn(left, a.name) || loggedOut?.has(a.name)) return false;
     const d = drains[a.name];
     const stalls = Array.isArray(d?.usage?.stalled) ? d.usage.stalled : [];
-    if (stalls.some((s) => s?.error !== SWAP_STALL)) return false;
+    if (stalls.some((s) => s?.error !== SWAP_ERROR)) return false;
     const p = readingPercent(d?.usage, now);
     return p === null || !d || p < d.line;
   });
@@ -246,7 +244,7 @@ function headroomReading(
   const stalls = Array.isArray(reading?.stalled) ? reading.stalled : [];
   return {
     percent: readingPercent(reading, now),
-    stalled: stalls.some((s) => s?.error !== SWAP_STALL),
+    stalled: stalls.some((s) => s?.error !== SWAP_ERROR),
     from: null,
     last,
     limited,
@@ -447,7 +445,7 @@ export function autoSwapDecision({
       : [],
   );
   const stalls = (Array.isArray(usage?.stalled) ? usage.stalled : []).flatMap((s) =>
-    s.error !== SWAP_STALL && s.resetsAt !== null && s.resetsAt > now ? [s.resetsAt] : [],
+    s.error !== SWAP_ERROR && s.resetsAt !== null && s.resetsAt > now ? [s.resetsAt] : [],
   );
   if (!over.length && !stalls.length) return null;
   const target = usableTarget({ accounts, current, drains, state, now, loggedOut });
