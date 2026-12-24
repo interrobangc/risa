@@ -16,7 +16,7 @@ import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.ts";
 import { OPS, recordsSchema } from "./hub-ops.ts";
 import { MARKER_FILE, markerText, parseMarker } from "./live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { VERBS as FLEET_VERBS } from "../fleet/fleet.ts";
+import { VERBS as FLEET_VERBS } from "../commands/fleet-front.ts";
 import { dbMain } from "./db-cli.ts";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

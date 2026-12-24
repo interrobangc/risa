@@ -157,13 +157,17 @@ describe("ready.ts, a project's readiness here", () => {
     expect(readyCli(["nowhere"], { env }).code).toBe(2);
   });
 
-  // The command: `risa fleet ready` is fleet.ts's `ready` verb, which wins over a
+  // The command: `risa fleet ready` is fleet-front.ts's `ready` verb, which wins over a
   // project named "ready" as the other verbs do.
   const fleet = (/** @type {string[]} */ args) =>
-    spawnSync("node", [fileURLToPath(new URL("./fleet.ts", import.meta.url)), ...args, "--main", main], {
-      encoding: "utf8",
-      env,
-    });
+    spawnSync(
+      "node",
+      [fileURLToPath(new URL("../commands/fleet-front.ts", import.meta.url)), ...args, "--main", main],
+      {
+        encoding: "utf8",
+        env,
+      },
+    );
 
   it("runs as `fleet ready`: its lines, and exit 1 on any unready", () => {
     const gone = join(t, "gone");

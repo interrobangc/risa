@@ -10,13 +10,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { digestOf, digestText } from "./fleet-digest.ts";
+import { digestOf, digestText } from "../fleet/fleet-digest.ts";
 import { questionHash, recordVerdict, useRecord } from "../review/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
-const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
+const FLEET = fileURLToPath(new URL("./fleet-front.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-hard-"));
 afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

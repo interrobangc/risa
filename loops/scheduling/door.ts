@@ -43,6 +43,16 @@ export type { Drain } from "./drain-state.ts";
 export type { DispatcherFacts } from "./offers.ts";
 export type { HubOpts as PauseHubOpts, PauseHere, PauseState } from "./pause.ts";
 export type { PausedDispatcher } from "./pause-command.ts";
+export {
+  LEDGER_FILE,
+  FleetError as RecordError,
+  addPref,
+  checkTarget,
+  dropPref,
+  parseLedger,
+  renderLedger,
+} from "./ledger.ts";
+export type { Ledger } from "./ledger.ts";
 export { pauseText } from "./pause-words.ts";
 export { MAX_REOPENS, REOPEN_OPTIONS, SHARE_WHY } from "./pick-facts.ts";
 export type { Pick, PickFacts, PickRow, PickSession, Reason, SelfEnd, StandingRun } from "./pick-facts.ts";
@@ -94,6 +104,12 @@ export const untilId = onCall(pauseModule, "untilId");
 
 const pauseCommandModule = (): typeof import("./pause-command.ts") => require("./pause-command.ts");
 export const pauseCommand = onCall(pauseCommandModule, "pauseCommand");
+
+const rankChecksModule = (): typeof import("./rank-checks.ts") => require("./rank-checks.ts");
+export const checkCites = onCall(rankChecksModule, "checkCites");
+export const checkLanes = onCall(rankChecksModule, "checkLanes");
+export const closedIn = onCall(rankChecksModule, "closedIn");
+export const decidedForYou = onCall(rankChecksModule, "decidedForYou");
 
 const rankOverlayModule = (): typeof import("./rank-overlay.ts") => require("./rank-overlay.ts");
 export const applyRanks = onCall(rankOverlayModule, "applyRanks");

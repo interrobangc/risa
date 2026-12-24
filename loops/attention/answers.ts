@@ -34,6 +34,8 @@ import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "../store/
 import { byText } from "../shared/written-by.ts";
 import type { By } from "../shared/written-by.ts";
 
+/** An answers file's name ending: `<project>.answers.json`. */
+export const ANSWERS_SUFFIX = ".answers.json";
 /** The answers file's format version. */
 export const ANSWERS_V = 1;
 /** An applied entry older than this is dropped at the next add. */
@@ -62,7 +64,7 @@ export type Answers = { v: 1; seq: number; answers: Entry[] };
 export type Mark = { n: number } & Applied;
 
 /** The store file of PROJECT's answers. */
-export const answersFileFor = (project: string) => `${project}.answers.json`;
+export const answersFileFor = (project: string) => `${project}${ANSWERS_SUFFIX}`;
 
 const iso = (now?: number) => new Date(now ?? Date.now()).toISOString();
 

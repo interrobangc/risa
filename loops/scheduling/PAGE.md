@@ -2,7 +2,7 @@
 
 Accepted by rewrite-review under the user's delegation, not by the user (RISA-5063). It replaces a stub (RISA-4784), whose lines it keeps.
 
-**What it is:** scheduling decides what runs next, and where: what can start, which goes first, how many lanes there are, and which machine and account a lane gets. When a usage limit is near, it says what that holds and what must end. It keeps the records those answers rest on: who has claimed a topic, what each account may run, what is offered to other machines, how many slices may run on this one. It never starts, ends or watches a session, and never runs the tick: it answers the tick's questions.
+**What it is:** scheduling decides what runs next, and where: what can start, which goes first, how many lanes there are, and which machine and account a lane gets. When a usage limit is near, it says what that holds and what must end. It keeps the records those answers rest on: who has claimed a topic, what each account may run, what is offered to other machines, how many slices may run on this one, and the ledger, the user's own words about priority. It never starts, ends or watches a session, and never runs the tick: it answers the tick's questions.
 
 ## Its door
 
@@ -13,7 +13,8 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **The pick:** what the dispatcher does next and why each other topic waits (`pick`), and the choice between that, a due resume and a claimed lane's (`nextPick`), as lines (`formatPick`); its numbers and words (`MAX_REOPENS`, `REOPEN_OPTIONS`, `SHARE_WHY`); the questions that hold a topic (`openQuestions`); a planner's restarts that still count (`planRestartsKept`). The standing topics' memory, which the dispatcher keeps: a start's (`standingRun`, `standingMemory`), a self-ended orchestrator's (`selfEndMemory`), the items a declared wait names (`waitedItems`), whether a go is what starts one (`goUnparks`) and whose order it is (`coordinatorOrdered`), and what the coordinator is told of a parked one (`coordinatorTells`).
 - **Closing a standing topic:** whether its hand-over closes it, on the pick's own facts, and why (`standingClose`, `belowWave`), with the go a rotation spends (`handOverGo`); whether a replan closes it now (`replanClose`); whether a removal clears its hot files (`clearsHot`); and the items it has claimed (`claimedItems`).
 - **The pause:** whether the dispatcher picks anything. The command (`pauseCommand`), a machine's copy brought in line with the hub's row (`syncPause`), a lift on the hub (`liftPause`), a pause until an item ships (`untilId` reads the item, `holdLifts` says which release lifts it), the project's name there (`pauseProject`), a pause in words (`pauseText`). The copy is in the dispatcher's state: `syncPause` and `pauseCommand` are handed its read and write.
-- **Ranks:** a project's ranks applied to the facts of the pick (`applyRanks`), and the ranks now (`ranksNow`).
+- **Ranks:** a project's ranks applied to the facts of the pick (`applyRanks`), and the ranks now (`ranksNow`); what a rank is checked against, its lanes and its cites (`checkLanes`, `checkCites`), which are closed (`closedIn`) and which a model decided for the user (`decidedForYou`).
+- **The ledger:** the user's words about priority, verbatim. The value and its edits (`LEDGER_FILE`, `parseLedger`, `renderLedger`, `addPref`, `dropPref`), whether a project and a topic are ones the digests know (`checkTarget`), and the error of a refused record, the budgets' too (`RecordError`).
 - **Claims:** which machine runs each topic. The value and its rules (`CLAIMS_FILE`, `parseClaims`, `renderClaims`, `ClaimsError`, `claimName`, `stale`); the claims now, and one store write or hub edit each to claim, renew, land or drop one (`claimsNow`, `claimIn`, `renewIn`, `landIn`, `dropIn`); what the tick does with them (`applyClaims`, `homeStep`, `laneStep`, `runningHere`); a parked topic's claim let go at its removal (`releaseClaim`); the list a command prints (`claimsListed`, `formatClaims`, `cacheNote`).
 - **Budgets and caps:** how many lanes an account may run across its projects. The record (`BUDGET_FILE`, `parseBudgets`), one store write each to set or drop one (`setBudgetIn`, `dropBudgetIn`), a budget on the facts of the pick and the budgets now (`applyBudget`, `budgetsNow`), what a command says of one (`accountsOf`, `sharesOf`, `budgetHead`, `sharesText`, `modelBudgets`); the most lanes a rank or a budget may give (`MAX_ROW_LANES`), what the pick takes when none is named (`DEFAULT_CAPS`), and which topic a branch is a lane of (`worktreeKind`).
 - **Offers:** the starts other machines offer, in placement's order, and whether this one can run each (`queueNow`, `hereOf`, `verdictsHere`, `formatQueue`); one placement away from the project's home, its effects handed in (`placeTick`); the pick's facts there (`awayFacts`); how old a digest may be (`DIGEST_STALE_MS`).
@@ -21,7 +22,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **The wave minimum:** how many items a fixes topic waits for before it starts, and a go for one wave below it. The minimum, what set it and its bound (`waveMinOf`, `storeWaveMin`, `MAX_WAVE_MIN`); a go given, read, spent and said, and who may give one (`writeGo`, `readGoes`, `spendGo`, `goText`, `GO_BY`); where both are kept (`waveFiles`), which the dispatcher's own paths take.
 - **Urgent routing:** the topic that goes first (`URGENT_TOPIC`), its items waiting and those a hotfix left (`urgentWaiting`, `strandedClaims`, `claimedBy`), the one that starts as a hotfix (`loneUrgent`), and the lanes such hotfixes hold (`hotfixLanes`).
 
-The choice of an account, the caps, the claims' rules, what a drain is, the pause's words, the pick's few numbers, the wave minimum and the urgent routing load with the door; the rest loads on its first call.
+The choice of an account, the caps, the claims' rules, the ledger, what a drain is, the pause's words, the pick's few numbers, the wave minimum and the urgent routing load with the door; the rest loads on its first call.
 
 **Taken past the door, and staying:** `claim-rules.ts` by the hub's child (`loops/store/hub-ops.ts`), which loads on every hub call. It imports nothing.
 
@@ -56,11 +57,15 @@ Each stays where it is and waits:
 
 ## Imports
 
-The base (config, shared), the doors of attention, backlog, build, fleet, jobs (a type), landing (which release carries an item), messaging, planning, providers, queueing, roles, sessions and usage, and of the store `live-backend.ts` for the claims' reading, `hub-kinds.ts` and `hub-outage.ts` for the pause's row. What the seal's `leaving` names goes with its part or with dispatch's round.
+The base (config, shared), the doors of attention, backlog, build, fleet, jobs (a type), landing (which release carries an item), messaging, planning, providers, queueing, roles, sessions and usage, and of the store `live-backend.ts` for the claims' reading, `hub-kinds.ts` and `hub-outage.ts` for the pause's row. The seal's `leaving` is empty.
 
 ## The claims
 
 `claim-rules.ts` is the value and its edits, `claims.ts` the store and the hub, `claim-steps.ts` what the tick does, `claims-view.ts` the list, `claim-release.ts` the removal. A running claim held elsewhere refuses another's, stale or not (RISA-4168): `stale` only marks it.
+
+## The ledger
+
+`ledger.ts` is the value and its edits, stored as `fleet-ledger.json` (`v` 1), whose bytes never change with the code; it imports the base alone. `rank-checks.ts` is what a rank is checked against, and asks the backlog's door what a place and a closed rank are. Moved from the fleet folder (RISA-5105): no line of the deciding changed. Its error keeps its class name, `FleetError`; the door calls it `RecordError`, since the fleet command has an error of that name.
 
 ## The drain
 

@@ -24,11 +24,11 @@ import {
   parseDigest,
   statusFileFor,
 } from "./fleet-digest.ts";
-import { basisOf } from "./fleet-brief.ts";
+import { basisOf } from "../commands/fleet-brief.ts";
 import { machineRecordOf, machineStep } from "./fleet-machine.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { formatFleet } from "./fleet.ts";
+import { formatFleet } from "../commands/fleet-text.ts";
 import {
   env as fixtureEnv,
   main,

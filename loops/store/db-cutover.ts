@@ -54,8 +54,7 @@ import {
 } from "../fleet/door.ts";
 import type { Claims } from "../scheduling/door.ts";
 import { CLAIMS_FILE, parseClaims, renderClaims } from "../scheduling/door.ts";
-import { parseAnswers } from "../attention/door.ts";
-import { ANSWERS_SUFFIX } from "../fleet/fleet.ts";
+import { ANSWERS_SUFFIX, parseAnswers } from "../attention/door.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, migrationFiles, redact, schemaOf, versionBelow } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
 import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker, thisMachine } from "./live-backend.ts";

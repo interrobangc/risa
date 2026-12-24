@@ -117,7 +117,7 @@ describe("a text that can't be written whole", () => {
 });
 
 describe("the backlog's reads of the fleet", () => {
-  const FLEET = "loops/fleet/fleet.ts";
+  const FLEET = "loops/commands/fleet-front.ts";
   /** The backlog prompt with SCRIPT as the fleet's command, and the sections it chose. */
   const withFleet = (/** @type {string} */ script, /** @type {string} */ name) => {
     const file = join(root, name);
