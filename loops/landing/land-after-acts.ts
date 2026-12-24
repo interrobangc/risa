@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { noticesDirOf } from "../attention/door.ts";
+import { isDocsFile } from "../check-plan.ts";
 import { loadConfig } from "../config/config.ts";
 import { planFile, slicesLeft } from "../planning/door.ts";
 import { markLanded } from "../review/door.ts";
@@ -514,6 +515,8 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
       else warn("couldn't post the install notice (ignored)");
     },
     services() {
+      if (changed.length && changed.every(isDocsFile))
+        return say("services not restarted: the landing changed only docs");
       const { landed: commit, head, ref } = checkout();
       if (!commit) return warn("no landed commit to restart services on (ignored)");
       const holds = () => isAncestor(o.main, commit, "HEAD");

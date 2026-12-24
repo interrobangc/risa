@@ -164,6 +164,15 @@ describe("the steps past a merge, from a journal", () => {
     expect(readFileSync(join(repo, ".git", "risa-land-install.log"), "utf8")).toBe("out of date\n");
   });
 
+  it("restarts no service for a landing of docs alone (RISA-5117)", () => {
+    const skipped = "services not restarted: the landing changed only docs";
+    cutOff();
+    expect(run().stdout).not.toContain(skipped);
+    cutOff();
+    writeFileSync(journal(), readFileSync(journal(), "utf8").replace("web/b.ts", "docs/guide.md"));
+    expect(run().stdout).toContain(skipped);
+  });
+
   describe("the main checkout's install", () => {
     const log = () => join(repo, ".git", "risa-land-install.log");
     /** The steps run again with COMMAND as the install, CHANGED what the landing changed. */
