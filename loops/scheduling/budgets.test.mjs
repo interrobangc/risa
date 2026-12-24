@@ -19,7 +19,7 @@ import {
 } from "./budgets.ts";
 import { BUDGET_FILE, MAX_ROW_LANES } from "./caps.ts";
 import { digestOf, digestText } from "../fleet/fleet-digest.ts";
-import { FleetError } from "../fleet/fleet-records.ts";
+import { FleetError } from "./ledger.ts";
 import { parseRanks, setRank } from "../../backlog/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";

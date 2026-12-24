@@ -16,7 +16,7 @@
 // later steps add a verb and its lines there. `brief`: the fleet brief (fleet-brief.ts).
 // `answer`: an answer to a project's ask, through the store (attention's addAnswer); the view
 // shows each one not yet applied and each refused one under its project. `rank`,
-// `ranks`, `prefer`, `prefs`: the ledger (fleet-records.ts) and the backlog's ranks, each write one store write;
+// `ranks`, `prefer`, `prefs`: the ledger (scheduling's) and the backlog's ranks, each write one store write;
 // the view shows each project's ranks beside its rows and a **Decided for you** section.
 // `budget`: the account budgets (scheduling's), each write one store write; the view
 // shows each project's account budget line, and model-set budgets under Decided for you.
@@ -59,17 +59,28 @@ import {
   BUDGET_FILE,
   ClaimsError,
   DIGEST_STALE_MS,
+  LEDGER_FILE,
+  RecordError,
   accountsOf,
+  addPref,
   budgetHead,
   cacheNote,
+  checkCites,
+  checkLanes,
+  checkTarget,
   claimsListed,
+  closedIn,
+  decidedForYou,
   dropBudgetIn,
   dropIn,
+  dropPref,
   formatClaims,
   formatQueue,
   modelBudgets,
   parseBudgets,
+  parseLedger,
   queueNow,
+  renderLedger,
   setBudgetIn,
   sharesOf,
   sharesText,
@@ -88,17 +99,6 @@ import {
   readyCli,
   statusFileFor,
 } from "./door.ts";
-import {
-  LEDGER_FILE,
-  FleetError as RecordError,
-  addPref,
-  checkTarget,
-  dropPref,
-  parseLedger,
-  renderLedger,
-  settingsOf,
-} from "./fleet-records.ts";
-import { checkCites, checkLanes, closedIn, decidedForYou } from "./rank-checks.ts";
 import {
   BacklogError,
   RANKS_FILE,
@@ -133,8 +133,8 @@ import { type SkepticRecord, checkFable, getRecord, namedSkepticDir } from "../r
 import type { Answers, Entry } from "../attention/door.ts";
 import type { By } from "../shared/written-by.ts";
 import type { Digest, MachineRecord } from "./door.ts";
-import type { Ledger } from "./fleet-records.ts";
-import type { MarkedRank } from "../../backlog/door.ts";
+import type { Ledger } from "../scheduling/door.ts";
+import type { MarkedRank, Rank } from "../../backlog/door.ts";
 import type { Fleet } from "./fleet-view.ts";
 
 /** A digest older than this is marked stale (and left out of the queue). */
@@ -344,6 +344,14 @@ function block(
   }
   return lines;
 }
+
+/** A rank's settings: "order 1, hold, lanes 2". */
+const settingsOf = (r: Rank) =>
+  [
+    ...(typeof r.order === "number" ? [`order ${r.order}`] : []),
+    ...(r.hold === true ? ["hold"] : r.hold === false ? ["no hold"] : []),
+    ...(typeof r.lanes === "number" ? [`lanes ${r.lanes}`] : []),
+  ].join(", ");
 
 /** A rank's line: "r2 bakery-2: order 1 (opus): why [cites p1] (closed)". */
 function rankLine(r: MarkedRank, withProject = true) {

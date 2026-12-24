@@ -1,11 +1,11 @@
-// What fleet asks of a rank (RISA-794), past what the backlog refuses itself: its lanes against the
+// What a rank is checked against (RISA-794), past what the backlog refuses itself: its lanes against the
 // highest cap, its cites against the ledger, and which are closed or decided for the user, by the digests.
-// Apart from fleet-records.ts, which programs load where no backlog/ is beside loops/. Pure.
+// Apart from ledger.ts, which programs load where no backlog/ is beside loops/. Pure.
 import { closedRanks, placeOf } from "../../backlog/door.ts";
 import type { MarkedRank, NewRank, Ranks } from "../../backlog/door.ts";
-import { MAX_ROW_LANES } from "../scheduling/door.ts";
-import { FleetError } from "./fleet-records.ts";
-import type { Digests, Ledger, Pref } from "./fleet-records.ts";
+import { MAX_ROW_LANES } from "./caps.ts";
+import { FleetError } from "./ledger.ts";
+import type { Digests, Ledger, Pref } from "./ledger.ts";
 
 /** Refuses ROW's lanes outside 0 to MAX_ROW_LANES, on a project row (the backlog refuses the rest). Pure. */
 export function checkLanes({ project, topic = null, order = null, lanes = null }: NewRank) {

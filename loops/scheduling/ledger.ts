@@ -1,14 +1,14 @@
-// The fleet's records (RISA-794): the user's ledger, a store file written from any configured checkout
-// (`risa fleet prefer`), and what the ranks' and budgets' records share. What fleet asks of a rank is in
-// rank-checks.ts, and the rank records themselves are the backlog's (backlog/ranks.ts). Pure: the command reads the store and runs
-// these on the tip's copy in one store write.
+// The ledger of the user's words (RISA-794): a store file written from any configured checkout
+// (`risa fleet prefer`), and what the ranks' and budgets' records share. What a rank is checked against is
+// in rank-checks.ts, and the rank records themselves are the backlog's (backlog/ranks.ts). It imports the
+// base alone: it loads with the door, and where no backlog/ is beside loops/. Pure: the command reads the
+// store and runs these on the tip's copy in one store write.
 //
 //   fleet-ledger.json: { v: 1, seq, prefs: [{ id, text, scope, at, by, droppedAt }] }
 //
 // A pref's `scope` is a project's name or `all`; a dropped pref keeps its entry, with droppedAt set.
 
 import { parseListFile } from "../shared/list-file.ts";
-import type { Rank } from "../../backlog/door.ts";
 import type { By } from "../shared/written-by.ts";
 
 /** The ledger's store name. */
@@ -95,11 +95,3 @@ export function dropPref(ledger: Ledger, id: string, now?: number): { ledger: Le
   const pref = { ...old, droppedAt: iso(now) };
   return { ledger: { ...ledger, prefs: ledger.prefs.map((p) => (p === old ? pref : p)) }, pref };
 }
-
-/** A rank's settings: "order 1, hold, lanes 2". */
-export const settingsOf = (r: Rank) =>
-  [
-    ...(typeof r.order === "number" ? [`order ${r.order}`] : []),
-    ...(r.hold === true ? ["hold"] : r.hold === false ? ["no hold"] : []),
-    ...(typeof r.lanes === "number" ? [`lanes ${r.lanes}`] : []),
-  ].join(", ");

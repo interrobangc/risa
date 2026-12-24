@@ -18,11 +18,11 @@
 // the larger of each one's running lanes and its share. It only lowers: it never raises a
 // cap, stops a running lane or changes a row. budgetsNow reads the store's
 // last fetched copy (no network); RISA_FLEET_BUDGET=off turns the budget off.
-import { FleetError, RECORDS_V, SOURCES } from "../fleet/fleet-records.ts";
 import type { Ranks } from "../../backlog/door.ts";
 import type { By } from "../shared/written-by.ts";
 import type { PickFacts } from "./pick-facts.ts";
 import { BUDGET_FILE, DEFAULT_CAPS, MAX_ROW_LANES, worktreeKind } from "./caps.ts";
+import { FleetError, RECORDS_V, SOURCES } from "./ledger.ts";
 
 export type Budget = {
   id: string;
