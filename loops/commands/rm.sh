@@ -398,6 +398,21 @@ if [[ -z $gone && -n $cost_topic ]] && ! cost_out=$(node "$(dirname "$0")/cost-f
   echo "cost ledger: ${why:-it failed} (rm goes on)" >&2
 fi
 
+# stop_worktree_listeners NAME DIR → stops each listener worktree_listeners finds in
+# DIR (one no serve record names: started some other way), as serve_stop_recorded
+# stops a recorded one, and names each pid and port it stopped (RISA-3335).
+stop_worktree_listeners() {
+  local found pid port pids=()
+  found=$(worktree_listeners "$2")
+  [[ -n $found ]] || return 0
+  while IFS=$'\t' read -r pid port; do
+    [[ " ${pids[*]-} " == *" $pid "* ]] || pids+=("$pid")
+  done <<<"$found"
+  stop_pids "${pids[@]}"
+  while IFS=$'\t' read -r pid port; do
+    echo "Stopped a listener left in $1 with no serve record: pid $pid, port $port"
+  done <<<"$found"
+}
 # Its dev server (RISA-3335): one `serve` recorded stops before the stack and the worktree
 # go, by the same stop `serve --stop` runs (serve_stack: the hook's stop, then the record's
 # pids); with the worktree gone, the record's pids alone. A failure never stops the removal.
