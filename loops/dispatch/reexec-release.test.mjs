@@ -1,6 +1,6 @@
 // A dispatcher of an older release goes on as this one's in the middle of its run (RISA-5075), as it does on every
 // machine when a release is installed: the `risa` link moves, and between two ticks it starts the new code in
-// its own place. The older code is unpacked from its tag (last-release.ts).
+// its own place (./run-loop.ts). The older code is unpacked from its tag (last-release.ts).
 import { describe, expect, it } from "vitest";
 import { besideRelease } from "../test-support/last-release.ts";
 

@@ -35,6 +35,7 @@ export function lastLineHere(file: string): string | null {
     }
     text = buf.toString("utf8");
   } catch {
+    // fallback: no log yet, or one that can't be read: no last line
     return null;
   }
   const heads = text.split("\n").filter((l) => l && !/^\s/.test(l));

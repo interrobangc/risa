@@ -23,7 +23,6 @@ import {
 } from "../scheduling/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { backlogOn } from "./backlog-child.ts";
-import { sendNotices } from "./backlog-notices.ts";
 
 type Row = { topic: string; flags?: string[] };
 const firstLine = (e: unknown) => String((e as Error)?.message ?? e).split("\n")[0];
@@ -42,8 +41,9 @@ async function standingRun(
     if (!rows.find((r) => r.topic === topic)?.flags?.includes("standing")) return { code: 1 };
     const claimed = claimedItems(main, topic);
     if (claimed.length) return { code: 1 };
-    // Loaded here: the dispatcher imports this module.
+    // Loaded here: most topics are no standing one, and need neither.
     const { gatherHere, logHere, pathsOf } = await import("../dispatch/door.ts");
+    const { sendNotices } = await import("./backlog-notices.ts");
     const { facts, paused } = gatherHere(main, sendNotices);
     const why = standingClose(facts, topic, { claimed, paused });
     const spend = handOverGo(facts, topic, why);

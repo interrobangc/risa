@@ -42,7 +42,7 @@
   "loops/commands/here.ts": 6,
   "loops/commands/inventory-facts.ts": 2,
   "loops/commands/recover-lib.ts": 1,
-  "loops/commands/status-extra.ts": 2,
+  "loops/commands/status-extra.ts": 1,
   "loops/commands/tidy-cli.ts": 15,
   "loops/commands/usage-front.ts": 1,
   "loops/commands/workers.ts": 4,
