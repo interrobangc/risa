@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.46.6
+
 ### Changes a project may need to act on
 
 - **`--fresh` in later landing stages:** `--fresh` is now refused past the first two stages, so a project passes `--fresh` only in those two (RISA-5042)
