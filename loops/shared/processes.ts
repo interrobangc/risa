@@ -297,7 +297,8 @@ export const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArray
 //     writer while the pid still has that start: no ages and no `ps`. Ages misjudge there once the
 //     clock is stepped forward, since `ps`'s elapsed time doesn't follow the wall clock (RISA-5213).
 //     A file with no start in it (macOS, where both ages move with one clock) is judged by ages,
-//     as is one whose text can't be read: its age needs no read of it (RISA-5217).
+//     as is one whose text can't be read, where no start is kept: its age needs no read of it
+//     (RISA-5217). Where starts are kept, an unread file may hold one, and its writer is `unknown`.
 //     The boot's id goes beside the ticks: a later boot's process can have both the pid and the
 //     tick (RISA-5214). A process that is there and whose /proc entry can't be read (another
 //     user's under hidepid) is `unknown` as one `ps` can't read is, never gone (RISA-5215);
@@ -419,16 +420,20 @@ export function writerOf(file: string, pid: number, opts: WriterOpts = {}): Writ
     return { state: "unknown", cause: `${file} can't be read (${(e as NodeJS.ErrnoException).code})` };
   }
   let named = "";
+  let unread = "";
   try {
     named = readFileSync(file, "utf8").trim();
   } catch (e) {
     // fallback: gone meanwhile; else unread, and its age still says whose it is (RISA-5217)
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return { state: "gone" };
+    unread = `${file} can't be read (${(e as NodeJS.ErrnoException).code})`;
   }
-  if (START.test(named)) {
+  if (unread || START.test(named)) {
     const has = start(pid);
     if (has === null) return { state: "gone" };
     if (typeof has === "object") return { state: "unknown", cause: has.unread };
+    // Where starts are kept, the unread file may hold one, and ages misjudge there after a clock step.
+    if (has !== undefined && unread) return { state: "unknown", cause: unread };
     if (has !== undefined) return { state: sameStart(named, has) ? "running" : "gone" };
   }
   const now = Date.now();

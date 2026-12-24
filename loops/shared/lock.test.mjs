@@ -368,13 +368,27 @@ describe("withLock over a stale lock", () => {
       mkdirSync(named);
       return named;
     };
-    // No start from the kernel: an unread file holds none to compare.
-    const reads = { waitMs: 400, start: () => "777" };
+    // No start kept, as on macOS: ages judge.
+    const reads = { waitMs: 400, start: () => undefined };
 
     it("is its holder's while that process is as old as it: the waiter gives up", () => {
       unreadable();
       aged();
       expect(() => withLock(lock, () => "taken", reads)).toThrow(`held by pid ${process.pid}); try again`);
+    });
+
+    it("where starts are kept it may hold one, and ages misjudge after a clock step: its holder is unknown, and kept", () => {
+      const named = unreadable();
+      const before = Date.now() / 1000 - process.uptime() - 3600;
+      utimesSync(named, before, before);
+      aged();
+      expect(() => withLock(lock, () => "taken", { waitMs: 400, start: () => "777" })).toThrow(
+        new RegExp(
+          `held by pid ${process.pid}, which couldn't be read: .*holder\\.${process.pid} can't be read \\(EISDIR\\)`,
+        ),
+      );
+      // No process with the pid is no holder, read or not.
+      expect(withLock(lock, () => "taken", { waitMs: 400, start: () => null })).toBe("taken");
     });
 
     it("names nobody once a later process has its pid: the old lock is taken", () => {
