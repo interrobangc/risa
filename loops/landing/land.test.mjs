@@ -468,6 +468,17 @@ describe.concurrent("land.sh's doc budget", () => {
       const broken = await landWith(withConfig(c, (cf) => (cf.hooks.docBudget = "sh -c 'exit 3'")));
       expect(broken.status).not.toBe(0);
       expect(broken.stderr).toContain("the doc budget (the config's docBudget hook) failed to run (exit 3)");
+      // One that can't be parsed, or that reads a name of land.sh's own, is no breach either, nor a pass.
+      for (const [hook, exit] of [
+        ["if then", 2],
+        ['echo "$main"; :', 127],
+      ]) {
+        const failed = await landWith(withConfig(c, (cf) => (cf.hooks.docBudget = hook)));
+        expect(failed.status, failed.stderr + failed.stdout).toBe(1);
+        expect(failed.stderr).toContain(
+          `the doc budget (the config's docBudget hook) failed to run (exit ${exit})`,
+        );
+      }
       expect(broken.stderr).not.toContain("grows a doc");
       // Not skipped: the key it can't read stops the landing.
       const r = await landWith(

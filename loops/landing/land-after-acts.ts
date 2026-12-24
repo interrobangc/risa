@@ -34,7 +34,7 @@ import { type Item, itemsLeft } from "./landed-items.ts";
 import { doneFlags } from "./landed.ts";
 import { hookLines, nextSteps } from "./landing-hook.ts";
 import { type PhaseResult, writePhase } from "./phase-result.ts";
-import { quarantineLines } from "./quarantine-drop.ts";
+import { type QuarantineLines, quarantineLines } from "./quarantine-drop.ts";
 import { queueLive } from "./land-line.ts";
 
 const HERE = import.meta.dirname;
@@ -94,7 +94,7 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
       out: (s) => void (out += s),
       err: (s) => void (err += `${s}\n`),
     });
-    return { code, out, err: lastLine(trimmed(err)) };
+    return { code, out, err: trimmed(err) };
   };
   const prd = config.tool.prd;
   const resumeCommand = `${prd} land --resume ${o.branch}`;
@@ -233,14 +233,22 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
       return say(`couldn't write the to-test file: its body (${body}) is gone`);
     }
     if (!local) git("fetch", "-q", "origin", o.trunk);
-    const text = readFileSync(body, "utf8").replace(LANDED_AS, landedCommit("--short"));
+    const text = () => readFileSync(body, "utf8").replace(LANDED_AS, landedCommit("--short"));
     if (!reportFile) {
       const from = `${body.replace(/\.md$/, "")}.landed.md`;
-      writeFileSync(from, text);
-      const wrote = store("write", "--name", f.toTestStem ?? "", "--from", from);
+      // A copy that can't be made is a store that can't be written: the checkout's file has it then.
+      let wrote: { status: number | null; stdout?: string; stderr?: string };
+      let failed = "couldn't write the landing report to the store";
+      try {
+        writeFileSync(from, text());
+        wrote = store("write", "--name", f.toTestStem ?? "", "--from", from);
+      } catch (e) {
+        wrote = { status: 1, stderr: (e as Error).message };
+        failed = "couldn't make the landing report's copy for the store";
+      }
       remove(from);
       if (wrote.status === 0) {
-        reportName = trimmed(wrote.stdout);
+        reportName = trimmed(wrote.stdout ?? "");
         note("toTestName", reportName);
         cutOff("to-test-written");
         return say(shown(reportName));
@@ -250,13 +258,13 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
         /^landings: /,
         "",
       );
-      say(`couldn't write the landing report to the store: ${why || "landings write failed"}`);
+      say(`${failed}: ${why || "landings write failed"}`);
       reportFile = freeFile(f.toTestStem ?? "");
       note("toTest", reportFile);
     }
     try {
       mkdirSync(dirname(reportFile), { recursive: true });
-      writeFileSync(reportFile, text);
+      writeFileSync(reportFile, text());
       say(`to-test file: ${reportFile}`);
     } catch (e) {
       console.error((e as Error).message);
@@ -359,7 +367,7 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
   const installed = (commit: string): string => {
     const command = config.commands?.install ?? "";
     const wanted = "dependencies changed, but the main checkout's install didn't run";
-    if (command && installsNothing(command)) {
+    if (installsNothing(command)) {
       const why = `commands.install is \`${command.trim()}\`, which installs nothing`;
       say(`${wanted}: ${why}. Install the new dependencies in ${o.main} by hand`);
       return why;
@@ -377,7 +385,7 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
       const r = spawnSync(
         "bash",
         // As land.sh's own shell: a pipeline fails with any of its commands.
-        ["-c", `set -uo pipefail\n{ ${command || "exit 127"}\n} > "$1" 2>&1`, "install", log],
+        ["-c", `set -uo pipefail\n{ ${command}\n} > "$1" 2>&1`, "install", log],
         { cwd: o.main },
       );
       if (r.status === 0) {
@@ -385,7 +393,8 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
         remove(log);
         return "";
       }
-      for (const line of trimmed(readFileSync(log, "utf8")).split("\n").slice(-20)) say(`  ${line}`);
+      const said = trimmed(readFileSync(log, "utf8"));
+      for (const line of said ? said.split("\n").slice(-20) : []) say(`  ${line}`);
       why = "the install failed";
       kept = ` (its log: ${log})`;
     }
@@ -393,12 +402,16 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
     return why;
   };
 
+  // The one thing read before the steps that only one of them needs: it stops none of the others.
   const quarantine = await quarantineLines({
     main: o.main,
     topic,
     trunk: o.trunk,
     closing: f.closing ?? "",
     list: config.paths?.quarantine ?? "",
+  }).catch((e: Error): QuarantineLines => {
+    const drop = () => warn(`the quarantine's lines for ${f.closing} stay: ${e.message} (ignored)`);
+    return { owed: () => false, drop };
   });
 
   const acts: Acts = {
@@ -574,25 +587,9 @@ if (isMain(import.meta.url)) {
     },
   });
   try {
-    writePhase(
-      v.out,
-      await runAfter(
-        {
-          from: v.from,
-          branch: v.branch,
-          main: v.main,
-          loops: v.loops,
-          trunk: v.trunk,
-          worktree: v.worktree,
-          skepticDir: v["skeptic-dir"],
-          landPid: Number(v["land-pid"]),
-          resume: v.resume,
-          localOnly: v["local-only"],
-          backlogConfig: v["backlog-config"],
-        },
-        v.queued,
-      ),
-    );
+    const o = { ...v, skepticDir: v["skeptic-dir"], landPid: Number(v["land-pid"]) };
+    const chosen = { localOnly: v["local-only"], backlogConfig: v["backlog-config"] };
+    writePhase(v.out, await runAfter({ ...o, ...chosen }, v.queued));
   } catch (e) {
     if (!(e instanceof JournalFailed)) throw e;
     writePhase(v.out, { outcome: "refuse", cause: "fence", why: e.message, exit: 1 });

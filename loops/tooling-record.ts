@@ -18,7 +18,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { configPath, loadConfig } from "./config/config.ts";
+import { configPath, loadConfig, sharedNames } from "./config/config.ts";
 import { isMain } from "./shared/is-main.mjs";
 
 type Env = Record<string, string | undefined>;
@@ -114,7 +114,7 @@ export function toolingRunStart(
   const dir = top.stdout.trim();
   const tree = worktreeTree(dir);
   if (!tree) return null;
-  const file = join(gitDir.stdout.trim(), `${known.name}-tooling-run`);
+  const file = join(gitDir.stdout.trim(), sharedNames({ name: known.name }).toolingRun);
   const capped = join(mkdtempSync(join(tmpdir(), "risa-tooling-capped-")), "capped");
   const run = { command: known.command, tree, file, dir, capped };
   // Until its end says otherwise: one killed before it can write leaves no older pass standing.

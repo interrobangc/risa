@@ -41,7 +41,7 @@ The only thing other code may use; `seal.json` lists its names.
 
 Landing knows targets, gates and what happened, never how evidence is made or who is waiting. A gate takes evidence and answers go or a cause; a new requirement is a gate in the list, never a branch in the script. The decision is a pure function, tested on values; the program beside it gathers and prints, and a costly fact is a function, asked where the decision needs it (`ci-answer.ts` by `ci-check.ts`, `cross-gate.ts` on `cross-facts.ts`, `fenceRefusal`, `migrationClash`, `dropLanded`, `codeDecision`, `creditsDecision`).
 
-A phase of a landing is such a decision and one program, which `land.sh` starts by `run_phase` (`run-phase.sh`): it writes go, sync or a refusal with its cause to a file (`phase-result.ts`), and no file is a refusal. The steps past the merge are one: `land-after.ts` has their order, `land-after-acts.ts` what they do. A new phase's modules join `SCRIPT_PARTS` in `loops/check-plan.ts`, or a slice's check misses the suites that start only `land.sh`.
+A phase of a landing is such a decision and one program, which `land.sh` starts by `run_phase` (`run-phase.sh`): it writes go, sync or a refusal with its cause to a file (`phase-result.ts`), and no file is a refusal. The steps past the merge are one: `land-after.ts` has their order, `land-after-acts.ts` what they do. The refusals before and after the gates are another (`land-preconditions.ts`, `land-preconditions-acts.ts`, with `land-authorize.ts` for who allows a `--force` or a `--no-review`), and so are the checks of the tip on this machine (`tip-checks.ts`). A new phase's modules join `SCRIPT_PARTS` in `loops/check-plan.ts`, or a slice's check misses the suites that start only `land.sh`.
 
 What happened is asked of the record through the door, never read from a file, an exit or a line.
 
@@ -84,6 +84,7 @@ A landing in flight resumes under a newer release, and older ones read the same 
 - **Git:** `release/v<x>`, `merge-back/v<x>`, tags `v<x>`, the trailer `Risa-Land-Prepare`, a merge's subject.
 - **GitHub:** a PR body's lines, `@codex review`, the context `release-gate`. `<ciContext>/<tier>` on a commit is testing's (`ci/ci-runs.mjs` writes it); landing only reads it.
 - **Exits:** `land.sh` 0, 1 refused, 2 usage or unreadable, 3 an ask or the journal, 5 red, 75 the hub or a lease; `review.sh` 0 clean, 1 findings, 2 waiting or stale, 3 failed, 4 out of credits or off, 5 no environment, 75.
+- **The `docBudget` hook** gets `land <base> --head <commit> --repo <main checkout>` and nothing else of the landing's: exit 1 is over the budget, any other but 0 a hook that failed; both refuse.
 - **Names:** `land.sh` and `install.ts`, by which other programs know a landing or an install by its command line; the variables `RISA_RUN_LOG`, `RISA_LANDING_DIR`, `RISA_SHIPS_DIR`, `RISA_LAND_*`, `RISA_SHIP_*`.
 
 ## What keeps this page true

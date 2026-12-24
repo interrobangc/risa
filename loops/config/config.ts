@@ -1102,6 +1102,8 @@ export function sharedNames(config: Config = loadConfig().config) {
     backlogLock: `${name}-backlog.lock`,
     /** the commit a worktree's check passed on, in its git dir */
     checked: `${name}-checked`,
+    /** a worktree's record of its last tooling run (tooling-record.ts), in its git dir */
+    toolingRun: `${name}-tooling-run`,
     /** the inbox merge's scratch file, in the git dir */
     inboxMerged: `${name}-inbox-merged`,
     /** an unsynced landing's merge marker, in the worktree's git dir */

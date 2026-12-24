@@ -25,14 +25,11 @@
 // cause (`cause: "card"`, exit CARD_EXIT).
 //
 // The command is commands/plan-finish-front.ts, which hands in the asks and the command that waits on one.
-// This file as a program starts it, for a landing under way as the front lands: its land.sh, read before,
-// starts this path.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { planningStore, toolCmd } from "../config/config.ts";
-import { isMain } from "../shared/is-main.mjs";
 import {
   type AskPort,
   NO_CARD_WAIT,
@@ -268,13 +265,4 @@ export function finishSays(topic: string, r: FinishResult): { out: string[]; err
     r.idle && IDLE_LINE,
   ];
   return { out: out.filter((l) => typeof l === "string"), err: [], code: 0 };
-}
-
-if (isMain(import.meta.url)) {
-  const front = join(import.meta.dirname, "../commands/plan-finish-front.ts");
-  const args = [...TS_HOOK_ARGS, front, ...process.argv.slice(2)];
-  const ran = spawnSync(process.execPath, args, { stdio: "inherit" });
-  if (ran.status === null)
-    console.error(`plan-finish: ${front} didn't finish: ${ran.error?.message ?? `ended by ${ran.signal}`}`);
-  process.exitCode = ran.status ?? 2;
 }
