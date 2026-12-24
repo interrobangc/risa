@@ -79,10 +79,13 @@ const WORKSHOP = [
   ...[
     "down-marks",
     "inventory",
+    "new-rules",
+    "new-start",
     "recover-rules",
     "rm-registry",
     "rm-rules",
     "slice-merged",
+    "slot-wait",
     "slots",
     "tidy",
     "tidy-facts",

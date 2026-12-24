@@ -13,6 +13,9 @@ export { handoffMarker, recordName, recordOf, sliceWorktree } from "./slice-name
 export type { Facts, LockFacts } from "./inventory.ts";
 export type { DoneSoFar, Tail } from "./rm-registry.ts";
 export type { FirstFacts, Prefixes } from "./rm-rules.ts";
+export type { AddFacts, ForwardFacts } from "./new-rules.ts";
+export type { FirstFacts as NewFirstFacts, LastFacts, SliceFacts } from "./new-start.ts";
+export type { StartWait } from "./slot-wait.ts";
 export type { SliceSources } from "./slice-prompt.ts";
 export type { StartGiven, StartOptions, StartOutcome } from "./slice-start.ts";
 export type { Finding, TidyBranch, TidyLoose, TidyRelease, TidyReleases } from "./tidy-facts.ts";
@@ -119,6 +122,15 @@ export const rmRules = (): typeof import("./rm-rules.ts") => require("./rm-rules
 
 /** What rm decides of a topic's row: done, parked, work left, --replan's tail (rm-registry.ts), loaded on the first call. */
 export const rmRegistry = (): typeof import("./rm-registry.ts") => require("./rm-registry.ts");
+
+/** What new decides of a worktree before it makes one, a rule each (new-rules.ts), loaded on the first call. */
+export const newRules = (): typeof import("./new-rules.ts") => require("./new-rules.ts");
+
+/** The order of a start's refusals: newFirst, newSlice, newLast (new-start.ts), loaded on the first call. */
+export const newStart = (): typeof import("./new-start.ts") => require("./new-start.ts");
+
+/** A start's wait for a slice slot (slot-wait.ts' waitAtStart, its limits and its queue), loaded on the first call. */
+export const slotWait = (): typeof import("./slot-wait.ts") => require("./slot-wait.ts");
 
 const slots = (): typeof import("./slots.ts") => require("./slots.ts");
 
