@@ -1,12 +1,16 @@
-// The registry step of rm's checks (rm-checks.ts, the header's 3): whether a finished PRD marks its topic done,
-// its tail, the close-out sweep, --replan's tail, a held topic's way out and the refusals for work left.
+// The registry step of rm's checks (rm-checks.ts, the header's 3): it reads what build's rules ask (build/rm-registry.ts),
+// in their order, and says what they answer: whether a finished PRD marks its topic done, its tail, the close-out
+// sweep, --replan's tail, a held topic's way out and the refusals for work left.
+import { rmRegistry } from "../build/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { type Asked, git, merged, message, refuse } from "./rm-read.ts";
 
 type Landed = typeof import("../landing/door.ts");
-type Tail = ReturnType<Landed["tailOf"]>;
 type Row = import("../landing/door.ts").RegistryRow;
 type CloseOut = ReturnType<typeof import("../../backlog/door.ts").closeOut>;
+type DoneSoFar = import("../build/door.ts").DoneSoFar;
+
+const lastLine = (e: unknown) => message(e).trim().split("\n").at(-1) ?? "";
 
 /** The plan's path in the repo, as a message names it. */
 async function planName(topic: string): Promise<string> {
@@ -19,15 +23,122 @@ async function planName(topic: string): Promise<string> {
     return planFile({}, topic, "plan");
   }
 }
+
 /** Whether TOPIC, held in ROWS, has no commit, edit or live session of its own (RISA-2227). */
 async function heldAlone(a: Asked, topic: string, rows: Row[] | null): Promise<boolean> {
   const { main = "", dir = "", branch = "", trunk = "", sessions = "" } = a;
-  if (!rows?.find((r) => r.topic === topic)?.flags.includes("hold")) return false;
-  if (git(main, "rev-list", "--count", `${trunk}..${branch}`) !== "0") return false;
-  if (git(dir, "status", "--porcelain") !== "") return false;
-  const { liveState, readRecord } = await import("../sessions/door.ts");
-  return !["prd", "plan"].some((k) => liveState(readRecord(sessions, `${k}-${topic}`)).state === "live");
+  const held = !!rows?.find((r) => r.topic === topic)?.flags.includes("hold");
+  // Loaded only for a held topic, as ever.
+  const door = held ? await import("../sessions/door.ts") : null;
+  return rmRegistry().heldAlone({
+    held,
+    ahead: () => git(main, "rev-list", "--count", `${trunk}..${branch}`),
+    changes: () => git(dir, "status", "--porcelain"),
+    live: () =>
+      ["prd", "plan"].some(
+        (k) => door?.liveState(door.readRecord(sessions, `${k}-${topic}`)).state === "live",
+      ),
+  });
 }
+
+/** The topic's rows and close-out, read once: `read` throws what the registry's reading threw. */
+function registry(configFault: unknown) {
+  const got = { rows: null as Row[] | null, close: null as CloseOut | null, tried: false };
+  const read = async () => {
+    got.tried = true;
+    if (configFault) throw configFault;
+    const { storeTopics } = await import("../planning/door.ts");
+    const { areasIn } = await import("../context-map.ts");
+    const { loadConfig } = await import("../config/config.ts");
+    const handed = { env: process.env, planned: storeTopics, areas: areasIn };
+    got.close = (await import("../../backlog/door.ts")).closeOut(loadConfig(), process.cwd(), handed);
+    got.rows = got.close.rows();
+  };
+  return { got, read };
+}
+
+/** The close-out (RISA-1293): the topic's in-progress items land first, then its items say whether it is done. */
+function closeOutOf(landed: Landed, backlog: CloseOut, topic: string) {
+  const rules = rmRegistry();
+  let sweptOk = false;
+  try {
+    const said = rules.sweptLine(topic, backlog.sweep(topic));
+    sweptOk = true;
+    if (said) console.log(said);
+  } catch (e) {
+    console.log(rules.sweepFailedLine(topic, lastLine(e)));
+  }
+  let items: import("../landing/door.ts").Item[] | null = null;
+  try {
+    items = backlog.items(topic);
+  } catch (e) {
+    console.error(`rm: couldn't read ${topic}'s items: ${message(e)}`);
+  }
+  const read = items;
+  const open = read && landed.itemsLeft(read);
+  return rules.itemsVerdict({
+    open: open || null,
+    sweptOk,
+    workOpen: () =>
+      landed.workItemsLeft(
+        open ?? [],
+        landed.inProgressOf(read ?? []),
+        [],
+        landed.blockedOf(read ?? []),
+        landed.triagedOf(read ?? []),
+      ).length,
+    parkedPhrase: () => landed.parkedPhrase(read ?? []),
+  });
+}
+
+/** Whether the topic is marked done, and what is left of it: the done check, each line said as it is found. */
+async function doneCheck(
+  a: Asked,
+  topic: string,
+  plan: string | null,
+  at: {
+    landed: Landed;
+    inTrunk: boolean;
+    tail: import("../build/door.ts").Tail | null;
+    reg: ReturnType<typeof registry>;
+  },
+) {
+  const { main = "", branch = "", trunk = "" } = a;
+  const { landed, reg } = at;
+  const rules = rmRegistry();
+  const found = { done: false, parked: false, flags: [] as string[], workLeft: "", undone: "" };
+  const take = (so: DoneSoFar) => {
+    for (const why of so.says) console.log(rules.undoneLine(topic, why));
+    found.workLeft ||= so.workLeft;
+    found.undone ||= so.undone;
+  };
+  const start = rules.doneStart({ inTrunk: at.inTrunk, tail: at.tail, branch, trunk });
+  take(start);
+  if (!start.readsPlan) return found;
+  const left = landed.planLeft(main, branch, trunk, plan ?? "");
+  if (!left) {
+    take(rules.noTable(await planName(topic), branch));
+    return found;
+  }
+  // The registry first, so a standing topic (or one done already) says so and is never refused.
+  try {
+    await reg.read();
+  } catch (e) {
+    take(rules.rowsUnread(lastLine(e)));
+  }
+  const flags = reg.got.rows && landed.doneFlags(reg.got.rows, topic);
+  const name = flags && !("skip" in flags) && left.length ? await planName(topic) : "";
+  const next = rules.afterRows({ flags: flags || null, left, planName: () => name });
+  take(next);
+  if (!next.closeOut || !reg.got.close || !flags || "skip" in flags) return found;
+  const verdict = closeOutOf(landed, reg.got.close, topic);
+  take(verdict);
+  found.done = verdict.done;
+  found.parked = verdict.parked;
+  if (verdict.done) found.flags = flags.flags;
+  return found;
+}
+
 /** The registry step's facts for rm.sh (the header's 3). */
 export async function registryStep(
   a: Asked,
@@ -36,186 +147,66 @@ export async function registryStep(
   configFault: unknown,
 ): Promise<Record<string, string>> {
   const { main = "", dir = "", name = "", branch = "", trunk = "" } = a;
-  const { force, replan, gone } = a;
-  const own = a["own-session"];
   const landed: Landed = await import("../landing/door.ts");
-  const facts: Record<string, string> = {};
-  const undoneLine = (why: string) => console.log(`Not marking ${topic} done: ${why}`);
+  const rules = rmRegistry();
   const inTrunk = merged(main, branch, trunk);
-  let read: Tail | null = null;
-  const tailNow = (): Tail => (read ??= landed.tailOf(main, branch, trunk, topic));
-
-  let done = "";
-  let workLeft = "";
-  let undone = "";
-  let rows = null as Row[] | null;
-  let rowsTried = false;
-  let close = null as CloseOut | null;
-  const readRows = async () => {
-    rowsTried = true;
-    if (configFault) throw configFault;
-    const { storeTopics } = await import("../planning/door.ts");
-    const { areasIn } = await import("../context-map.ts");
-    const { loadConfig } = await import("../config/config.ts");
-    const handed = { env: process.env, planned: storeTopics, areas: areasIn };
-    close = (await import("../../backlog/door.ts")).closeOut(loadConfig(), process.cwd(), handed);
-    return (rows = close.rows());
-  };
-
+  const reg = registry(configFault);
   try {
-    // A branch never landed says nothing: it is simply kept.
-    const kind = inTrunk ? "merged" : tailNow().kind;
-    if (kind === "code") {
-      undone = `${branch} has ${tailNow().commits} commit(s) past its last landing in ${trunk} that aren't Markdown only`;
-      undoneLine(undone);
-    } else if (kind !== "unlanded") {
-      const left = landed.planLeft(main, branch, trunk, plan ?? "");
-      if (!left)
-        undoneLine(
-          `${await planName(topic)} has no _Status_ slice table to read, and no landing of ${branch} brought code`,
-        );
-      else {
-        // The registry first, so a standing topic (or one done already) says so and is never refused.
-        try {
-          await readRows();
-        } catch (e) {
-          const why = message(e).trim().split("\n").at(-1) ?? "";
-          undoneLine(why);
-          workLeft = `the PRD registry couldn't be read (${why})`;
-        }
-        const flags = rows && landed.doneFlags(rows, topic);
-        if (!flags) {
-          // unread: said above
-        } else if ("skip" in flags) undoneLine(flags.skip);
-        else if (left.length) {
-          undoneLine(`slices ${left.join(" ")} are still to run (${await planName(topic)})`);
-          workLeft = `slices ${left.join(" ")} are still to run`;
-        } else if (close) {
-          // The close-out (RISA-1293): no slice left, so the topic's in-progress items land first;
-          // inbox and triaged ones are still work left. A sweep that fails leaves them
-          // in-progress, so left.
-          const backlog = close;
-          let sweptOk = false;
-          try {
-            const swept = backlog.sweep(topic);
-            sweptOk = true;
-            if (swept.length)
-              console.log(
-                `Close-out: no slice of ${topic} is left, so its in-progress items landed: ${swept.join(", ")}`,
-              );
-          } catch (e) {
-            console.log(
-              `The close-out sweep of ${topic} failed: ${message(e).trim().split("\n").at(-1) ?? ""}`,
-            );
-          }
-          let items: import("../landing/door.ts").Item[] | null = null;
-          try {
-            items = backlog.items(topic);
-          } catch (e) {
-            console.error(`rm: couldn't read ${topic}'s items: ${message(e)}`);
-          }
-          const open = items && landed.itemsLeft(items);
-          if (!items || !open) {
-            undoneLine("its items (unreadable) aren't landed yet");
-            workLeft = "its items couldn't be read"; // RISA-1976: never closed unread
-          } else if (!open.length) {
-            done = topic;
-            facts.flags = flags.flags.join(",");
-          } else if (
-            // Only blocked or triaged items left (RISA-1268, RISA-2504): the topic closes, its
-            // worktree freed, but isn't marked done; triaged follow-ups keep their prd= for the
-            // backlog session to rehome. A failed sweep's in-progress items are still work left.
-            sweptOk &&
-            !landed.workItemsLeft(
-              open,
-              landed.inProgressOf(items),
-              [],
-              landed.blockedOf(items),
-              landed.triagedOf(items),
-            ).length
-          ) {
-            undoneLine(landed.parkedPhrase(items) || `${open.join(", ")} blocked`); // RISA-3930
-            facts.parked = topic;
-          } else {
-            workLeft = `${open.join(", ")} aren't landed yet`;
-            undoneLine(workLeft);
-          }
-        }
-      }
-    }
-
-    // --replan: a topic not marked done lands its Markdown tail all the same (plan-only too: the
-    // _Status_ after the landing is what the replanner reads on the trunk). Decided before anything
-    // is removed, so a refusal leaves the worktree as it was.
-    if (replan && !done && !inTrunk && tailNow().kind !== "merged") {
-      const { kind: raw, commits: n } = tailNow();
-      if (raw === "code")
-        refuse(
-          `rm --replan: ${branch} has ${n} commit(s) past its last landing in ${trunk} that aren't Markdown only: land them first; nothing was removed`,
-        );
-      if (raw === "unlanded") refuse(`rm --replan: ${branch} hasn't landed in ${trunk}; nothing was removed`);
-      if (git(main, "symbolic-ref", "--quiet", "--short", "HEAD") !== trunk)
-        refuse(
-          `rm --replan: the main checkout isn't on ${trunk} to land ${branch}'s ${n} commit(s) past its last landing; nothing was removed`,
-        );
-      if (git(main, "merge-tree", "--write-tree", trunk, branch) === null)
-        refuse(
-          `rm --replan: ${branch}'s ${n} commit(s) past its last landing don't merge cleanly into ${trunk}; nothing was removed`,
-        );
-      facts.replan_tail = raw;
-      facts.tail_n = String(n);
-    }
-    // The tail is landed or dropped only for a topic it now marks done.
-    if (done) {
-      facts.done = done;
-      if (!inTrunk && tailNow().kind !== "merged") {
-        facts.tail = tailNow().kind;
-        facts.tail_n = String(tailNow().commits);
-      }
-    }
-    // With no worktree, marking done is all rm is for: short of it, nothing changes.
-    if (gone && !done)
-      refuse(
-        `rm: ${name} has no worktree at ${dir} and isn't done (above), so nothing was changed: from the main checkout, run \`cd ${main} && ${toolCmd.prd} start ${name}\` to put it back, finish and land what's left there, then \`${toolCmd.prd} rm ${name}\``,
-      );
-    // A held topic with nothing of its own (RISA-2227): its worktree is all that makes it run,
-    // so it goes without --force, its hold kept and nothing marked done.
-    if (workLeft && !force && !replan && !gone && (await heldAlone(a, topic, rows))) {
-      workLeft = "";
-      facts.held_free = topic;
-    }
-    // Work left (RISA-1248): a merged topic isn't a finished one, so nothing goes without --force.
-    // From inside its own session --force is refused too (below), so that refusal names no
-    // --force (RISA-2655).
-    if (workLeft && !force && !replan)
-      refuse(
-        own
-          ? `rm: ${topic} isn't done (${workLeft}), and this is its own session inside ${name}, so nothing was removed: finish or move what is left (its follow-ups to another topic, or \`${toolCmd.backlog} move\`), then \`${toolCmd.prd} rm ${name}\``
-          : `rm: ${topic} isn't done (${workLeft}), so nothing was removed: finish it, or remove it anyway with \`${toolCmd.prd} rm ${name} --force\``,
-      );
-    // From inside, its own session ends with the worktree, the lines rm prints unread; a topic left
-    // undone (work left under --force, or a code tail) then reads planned to the dispatcher, which
-    // starts it again on its kept branch (RISA-2505). So from inside, a topic rm won't mark done
-    // refuses, --force too, removing nothing.
-    undone = workLeft || undone;
-    if (own && undone && !replan)
-      refuse(
-        `rm: ${topic} isn't done (${undone}), and this is its own session inside ${name}: removing it would end the session with ${topic}'s row not done, for the dispatcher to start again; nothing was removed: finish or move what is left, then \`${toolCmd.prd} rm ${name}\``,
-      );
+    // A branch in the trunk has no tail to read.
+    const tail = inTrunk ? null : landed.tailOf(main, branch, trunk, topic);
+    const found = await doneCheck(a, topic, plan, { landed, inTrunk, tail, reg });
+    // --replan: decided before anything is removed, so a refusal leaves the worktree as it was.
+    const replanTail = rules.replanTail({
+      replan: !!a.replan,
+      done: found.done,
+      inTrunk,
+      tail,
+      branch,
+      trunk,
+      mainOn: () => git(main, "symbolic-ref", "--quiet", "--short", "HEAD"),
+      mergesClean: () => git(main, "merge-tree", "--write-tree", trunk, branch) !== null,
+    });
+    if (replanTail && "refuse" in replanTail) refuse(replanTail.refuse);
+    // Read before the rule, which asks it only for work left that nothing else lets through.
+    const asksHeld = !!found.workLeft && !a.force && !a.replan && !a.gone;
+    const alone = asksHeld ? await heldAlone(a, topic, reg.got.rows) : false;
+    const end = rules.registryEnd({
+      ...found,
+      topic,
+      name,
+      dir,
+      main,
+      gone: !!a.gone,
+      force: !!a.force,
+      replan: !!a.replan,
+      own: !!a["own-session"],
+      heldAlone: () => alone,
+      prdCmd: toolCmd.prd,
+      backlogCmd: toolCmd.backlog,
+    });
+    if ("refuse" in end) refuse(end.refuse);
+    const facts = rules.registryFacts({
+      ...found,
+      topic,
+      replanTail: replanTail && !("refuse" in replanTail) ? replanTail : null,
+      inTrunk,
+      tail,
+      heldFree: "heldFree" in end && end.heldFree,
+    });
     // A standing topic's wave set its row's hot files; with its worktree gone they go too. The
     // registry is read here only when the step above didn't get to it.
-    if (!rowsTried)
+    if (!reg.got.tried)
       try {
-        await readRows();
+        await reg.read();
       } catch (e) {
         console.error(`rm: couldn't read the PRD registry for ${topic}'s hot files: ${message(e)}`);
       }
     const { clearsHot } = await import("../scheduling/door.ts");
-    if (rows && clearsHot(rows, topic)) facts.clear_hot = topic;
+    if (reg.got.rows && clearsHot(reg.got.rows, topic)) facts.clear_hot = topic;
     return facts;
   } finally {
-    const notices = close?.notices() ?? [];
+    const notices = reg.got.close?.notices() ?? [];
     if (notices.length) (await import("./backlog-notices.ts")).sendNotices(notices);
-    close?.drop();
+    reg.got.close?.drop();
   }
 }

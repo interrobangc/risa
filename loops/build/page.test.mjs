@@ -81,6 +81,7 @@ const WORKSHOP = [
     "down-marks",
     "inventory",
     "recover-rules",
+    "rm-registry",
     "slice-merged",
     "slots",
     "tidy",
@@ -91,6 +92,7 @@ const WORKSHOP = [
     "tidy-work",
   ].map((f) => `loops/build/${f}.ts`),
   ...["inventory-facts", "recover-lib", "slot-front"].map((f) => `loops/commands/${f}.ts`),
+  ...["read", "registry-step"].map((f) => `loops/commands/rm-${f}.ts`),
   ...["tidy-acts", "tidy-cli", "tidy-read", "tidy-sources"].map((f) => `loops/commands/${f}.ts`),
   ...["machine", "rows", "work"].map((f) => `loops/commands/tidy-sources-${f}.ts`),
 ];
