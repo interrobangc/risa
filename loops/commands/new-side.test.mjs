@@ -28,6 +28,7 @@ import {
   newShEnv,
   runNewSh,
 } from "../test-support/new-sh-fixture.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const fields = (extra) => `Stack: no · Reads: none · Tests: unit${extra}`;
@@ -69,6 +70,8 @@ ${fields(" · Repo: side")}
 `;
 
 describe("commands/new.sh slice in another repo (RISA-820)", () => {
+  // A slice in a side is three runs of new.sh, each several node starts: one compile cache for the file.
+  const compileCache = useCompileCache();
   let root, home, side, off, env;
   const newSh = (...args) => runNewSh(home, env, args);
   const heads = (repo) => git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/");
@@ -113,7 +116,7 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
         ],
       }),
     );
-    env = newShEnv(root, { RISA_MACHINE_CONFIG: machine, RISA_WORK_SELF: "" });
+    env = newShEnv(root, { RISA_MACHINE_CONFIG: machine, RISA_WORK_SELF: "", ...compileCache(root) });
     // Each repo's config is found through the machine config, as on a real machine.
     for (const k of [
       "RISA_CONFIG",
