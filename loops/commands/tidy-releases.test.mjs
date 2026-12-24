@@ -4,8 +4,9 @@
 import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { RELEASE_KEEP, tidy } from "./tidy.ts";
-import { removeRelease } from "./tidy-cli.ts";
+import { RELEASE_KEEP } from "../build/tidy-facts.ts";
+import { tidy } from "../build/tidy.ts";
+import { removeRelease } from "./tidy-acts.ts";
 import { processOf } from "../shared/processes.ts";
 import { jobLabel, plist } from "../fleet/autostart.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";

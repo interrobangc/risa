@@ -26,7 +26,7 @@ import { updateMarker } from "../attention/asks-store.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { connect } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
-import { tidy } from "./tidy.ts";
+import { tidy } from "../build/tidy.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
