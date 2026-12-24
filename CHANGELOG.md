@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.47.0
+
 ### Changes a project may need to act on
 
 - **Resume with an unreadable checkout or config:** a landing resume that can't read the checkout or the config now asks the user and keeps the journal. A project does nothing. (RISA-5042)
