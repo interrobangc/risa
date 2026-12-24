@@ -22,7 +22,10 @@ const FOLDER = seal.door.replace(/door\.ts$/, "");
 const read = (/** @type {string} */ path) => readFileSync(join(ROOT, path), "utf8");
 
 /** What the door never loads, at once or on a call: the tick, its steps, the front, the hub's operations. */
-const STEPS = readdirSync(HERE).filter((f) => /^step(-.*)?\.ts$/.test(f));
+const STEPS = [
+  ...readdirSync(HERE).filter((f) => /^step(-.*)?\.ts$/.test(f)),
+  ...["dead-lane.ts", "launch-left.ts", "tender-wait-step.ts", "watcher.ts"],
+];
 const NEVER = [...STEPS, "tick.ts", "steps.ts", "main.ts", "../store/hub-ops.ts"].map((f) =>
   resolve(HERE, f),
 );

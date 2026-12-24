@@ -1,8 +1,8 @@
 // The facts a message pickup and the watcher need that aren't messaging's (PickupFacts): the project's
 // home, the sessions live here, whether the dispatcher runs, and how a session is told of its mail.
-import { pathsOf } from "../dispatch/door.ts";
+import { dispatcherHere } from "../dispatch/door.ts";
 import { homeOf } from "../fleet/door.ts";
-import { liveHolder, sweepInboxes } from "../messaging/door.ts";
+import { sweepInboxes } from "../messaging/door.ts";
 import type { PickupFacts } from "../messaging/door.ts";
 import {
   coordinatorLiveIn,
@@ -63,9 +63,18 @@ export const sweep = ({
     held: (list) => heldHere(list, args.main, args.env, now),
   });
 
+/** The pickup's own check: a zombie and another user's process both count as running. */
+const alive = (pid: number): boolean => {
+  try {
+    return process.kill(pid, 0);
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
 export const pickupFacts: PickupFacts = {
   home: (store, project) => homeOf(store, project),
   liveSessions,
-  dispatcherLive: (main) => liveHolder(pathsOf(main).lock) !== null,
+  dispatcherLive: (main) => dispatcherHere(main, { alive }).alive,
   sweep,
 };
