@@ -188,7 +188,7 @@
 //
 // Each tick, not while limited, it pushes a headless session's question (RISA-438: the
 // session has no PushNotification tool, so `ask` filed it with `push: "dispatcher"`): the
-// oldest unpushed open one goes through the helper (base.ts launchHelper) with the line `ask` would
+// oldest unpushed open one goes through the helper (session-line.ts launchHelper) with the line `ask` would
 // have printed, and is marked `pushedAt` once the helper started; a helper that didn't
 // start is retried next tick (pushStep). A helper that has ended is removed from Claude Code's
 // list by a later tick (push-helpers.ts). Beside the due defaults, the go-between's

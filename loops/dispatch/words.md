@@ -102,7 +102,7 @@ Change nothing. End by running exactly one:
 pass when all three hold; send-back otherwise, the why naming what fails.
 {{/fragment}}
 
-The prompt of the one-shot helper that pushes a notice (base.ts's `helperPrompt`). `line` is the
+The prompt of the one-shot helper that pushes a notice (session-line.ts's `helperPrompt`). `line` is the
 notice, quoted.
 
 {{fragment helper}}

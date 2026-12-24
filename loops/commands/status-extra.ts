@@ -54,15 +54,7 @@
 //                              RISA_CHECK_LOG) are beside the sessions folder; the worktrees
 //                              ls.sh has read are in RISA_STATUS_WORKTREES (workers.ts readProgress)
 import { spawn } from "node:child_process";
-import {
-  closeSync,
-  existsSync,
-  openSync,
-  readSync,
-  statSync,
-  writeFileSync,
-  writeSync,
-} from "node:fs";
+import { closeSync, existsSync, openSync, readSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";

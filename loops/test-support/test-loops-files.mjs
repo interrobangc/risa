@@ -8,7 +8,7 @@
 //   from the repo root) through relative imports, the same walk as backlogFiles
 //   (reachable), plus opts.extra: the files no import reaches that a fixture names
 //   itself (shell scripts, JSON, a module a command spawns). A file
-//   in a subfolder keeps its path (dispatch/base.ts); one under node_modules never counts.
+//   in a subfolder keeps its path (dispatch/state.ts); one under node_modules never counts.
 //   A shell script in the set is followed too (RISA-2875): a module it runs or a script it
 //   sources by a loops/ path (`node "$(dirname "$0")/../build/redo-log.ts"`,
 //   `source "$loops_lib_dir/shared/lib.sh"`) joins, and that module's imports follow, so a new
@@ -26,7 +26,7 @@
 //   declaration file, so a .ts module a command needs is never dropped.
 // - copyLoopsFolders(dest, root): for the flat copies that list loops/ with loopsCopyFilter: the
 //   code subfolders (dispatch/), each a folder with a module loopsCopyFilter takes that is
-//   a TypeScript module that is not a -fixture file (codeHash's rule, dispatch/base.ts), and
+//   a TypeScript module that is not a -fixture file (codeHash's rule, dispatch/code-stamp.ts), and
 //   shared/, copied beside them into DEST (the loops folder the site copies into). A
 //   -fixture.ts in a folder that qualifies is still copied: fixtures may import it.
 // - Any of these copies takes the Markdown a copied module reads by a literal path too

@@ -179,7 +179,7 @@ function machineOrNull(env: NodeJS.ProcessEnv) {
  * mailbox (null: unreadable), which the loop's sleep wakes past. With dryRun it only
  * picks and prints. Its gather, resume and finish read the trunk's landing facts once
  * (withTickMemo, RISA-3585). A hub error thrown out of it writes the heartbeat first: the loop
- * rides it out (state.ts hubOutage), so the dispatcher isn't stuck (RISA-4565).
+ * rides it out (loop.ts hubOutage), so the dispatcher isn't stuck (RISA-4565).
  * Its commands' heartbeats (beatRuns) end with it.
  */
 export const tick = (...args: Parameters<typeof tickOnce>) =>
