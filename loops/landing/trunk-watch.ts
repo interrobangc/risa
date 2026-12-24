@@ -66,7 +66,7 @@ export async function trunkClash(
     );
     return null;
   }
-  return { commit, files: conflictedFiles(a.dir, commit, a.tip) };
+  return { commit, files: conflictedFiles(a.dir, commit, a.tip, lists, { settles: true }) };
 }
 
 /** What a clash's check says: the commit, the files, and the way on. */

@@ -1,7 +1,17 @@
 // A session's one wait (wait-any.ts, RISA-4702), run as a session runs it, over its real child
 // waits, on a project of files: an asks folder, a jobs folder and the sessions' mailboxes. Each case
 // files, answers, sends or ends something and reads what the wait printed and how it exited.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  watch,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +25,7 @@ import { writeRecord } from "../test-support/job-record.ts";
 import { liveProcess } from "../test-support/mailbox-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { HEARD_MS } from "./heard.ts";
+import { HEARD_MS, heardFile, readHeard } from "./heard.ts";
 
 vi.setConfig({ testTimeout: scaledWait(60_000) });
 
@@ -450,6 +460,32 @@ describe("a job waited on in the foreground", () => {
     expect(out).toMatch(/demo-1.*exit 4/);
   });
 
+  it("a first heard file is made under the lock: what a foreground wait recorded meanwhile is kept (RISA-5211)", async () => {
+    const file = heardFile(main, "prd-demo");
+    const since = ago(DAY);
+    job("demo-1", ended());
+    // A foreground wait holds the file's lock as the session's first wait starts, and finds no file.
+    mkdirSync(`${file}.lock`, { recursive: true });
+    // The wait is at the lock once it has asked the lock's age: its clock probe, beside the lock.
+    let asked = false;
+    const watcher = watch(dirname(file), (_, name) => (asked ||= String(name).includes(".lock.clock.")));
+    try {
+      const w = start("prd-demo", ["--timeout", String(scaledWait(4000) / 1000)]);
+      await vi.waitFor(() => expect(asked, w.out).toBe(true), { timeout: scaledWait(15_000), interval: 20 });
+      // Held off, it has written no file of its own; the foreground wait records its job and lets go.
+      expect(existsSync(file)).toBe(false);
+      writeFileSync(file, JSON.stringify({ since, heard: { "demo-1": ago(0) } }));
+      rmSync(`${file}.lock`, { recursive: true });
+      expect(await w.exit, w.out).toBe(75);
+      expect(w.out).not.toContain("demo-1");
+    } finally {
+      watcher.close();
+    }
+    const kept = readHeard(file);
+    expect(kept?.since).toBe(since);
+    expect(Object.keys(kept?.heard ?? {})).toEqual(["demo-1"]);
+  });
+
   it("a running wait doesn't end on a job a live foreground wait watches, and tells one whose watcher is gone", async () => {
     const end = job("demo-1");
     const w = start();
@@ -467,11 +503,19 @@ describe("a job waited on in the foreground", () => {
 
     job("demo-2", ended());
     mark("demo-2", liveProcess().pid);
+    // A mark an hour older than the process with its pid: a killed wait's, its number taken since (RISA-5210).
+    job("demo-4", ended());
+    const taker = liveProcess().pid;
+    mark("demo-4", taker);
+    const before = Date.now() / 1000 - 3600;
+    utimesSync(join(main, `.loops/.waits/prd-demo.watching/demo-4.${taker}`), before, before);
     job("demo-3", ended());
     mark("demo-3", 2 ** 22 + 1);
     const { code, out } = await wait();
     expect(code, out).toBe(0);
     expect(out).toContain("demo-3");
+    expect(out).toContain("demo-4");
     expect(out).not.toContain("demo-2");
+    expect(readdirSync(join(main, ".loops/.waits/prd-demo.watching"))).toHaveLength(1);
   });
 });

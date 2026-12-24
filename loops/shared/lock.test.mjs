@@ -22,6 +22,7 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { withLock } from "./lock.ts";
+import { startIn } from "./processes.ts";
 
 const LOCK_MJS = new URL("./lock.ts", import.meta.url).href;
 let root, lock;
@@ -224,13 +225,30 @@ describe("withLock over a stale lock", () => {
     expect(existsSync(lock)).toBe(false);
   });
 
-  it("a holder ps can't read isn't known gone: its lock is kept", () => {
+  it("a holder ps can't read isn't known gone: its lock is kept, and the waiter says why (RISA-5212)", () => {
     rmSync(lock, { recursive: true });
-    const probe = () => ({ state: "unknown", cause: "ps failed (EAGAIN)" });
-    withLock(lock, () => {
-      aged();
-      expect(() => withLock(lock, () => "taken", { waitMs: 400, probe })).toThrow(/is locked/);
-    });
+    // No start from the kernel, as on macOS: where it gives one, ps isn't asked at all.
+    const reads = {
+      probe: () => ({ state: "unknown", cause: "ps failed (EAGAIN)" }),
+      start: () => undefined,
+    };
+    withLock(
+      lock,
+      () => {
+        aged();
+        expect(() => withLock(lock, () => "taken", { waitMs: 400, ...reads })).toThrow(
+          `held by pid ${process.pid}, which couldn't be read: ps failed (EAGAIN)); try again`,
+        );
+      },
+      reads,
+    );
+  });
+
+  it("a holder ps can't read whose pid isn't there is gone: its old lock is taken (RISA-5212)", () => {
+    writeFileSync(join(lock, `holder.${2 ** 22 + 1}`), "");
+    aged();
+    const probe = () => ({ state: "unknown", cause: "ps failed (ENOENT)" });
+    expect(withLock(lock, () => "taken", { waitMs: 400, probe })).toBe("taken");
   });
 
   it("a holder file older than the process with its number names nobody: the pid was taken again", () => {
@@ -240,6 +258,53 @@ describe("withLock over a stale lock", () => {
     utimesSync(named, before, before);
     aged();
     expect(withLock(lock, () => "taken", { waitMs: 400 })).toBe("taken");
+  });
+
+  // Where the kernel keeps a process's start no clock step moves, the owner file holds it (RISA-5213).
+  describe("an owner file holding its holder's start", () => {
+    /** This process named the holder, of start "777", its file an hour older than the process: a clock stepped forward. */
+    const stepped = () => {
+      const named = join(lock, `holder.${process.pid}`);
+      writeFileSync(named, "777");
+      const before = Date.now() / 1000 - process.uptime() - 3600;
+      utimesSync(named, before, before);
+      aged();
+    };
+    const waiting = (/** @type {string | null | undefined} */ has) => () =>
+      withLock(lock, () => "taken", { waitMs: 400, start: () => has });
+
+    it("the holder writes its own", () => {
+      rmSync(lock, { recursive: true });
+      const held = withLock(lock, () => readFileSync(join(lock, `holder.${process.pid}`), "utf8"), {
+        start: () => "777",
+      });
+      expect(held).toBe("777");
+    });
+
+    it("is its holder's while the pid has that start, however old the file looks", () => {
+      stepped();
+      expect(waiting("777")).toThrow(`held by pid ${process.pid}); try again`);
+    });
+
+    it("names nobody once the pid has another start, or no process", () => {
+      stepped();
+      expect(waiting("888")()).toBe("taken");
+      mkdirSync(lock);
+      stepped();
+      expect(waiting(null)()).toBe("taken");
+    });
+
+    it("the start is read past a command with spaces and brackets, and a zombie has none", () => {
+      const rest = "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 4242 20 21";
+      expect(startIn(`77 (a) b (c)) S ${rest}`)).toBe("4242");
+      expect(startIn(`77 (node) Z ${rest}`)).toBe(null);
+      expect(startIn("77 (node) S 1 2")).toBe(undefined);
+    });
+
+    it("is judged by ages where no start can be read", () => {
+      stepped();
+      expect(waiting(undefined)()).toBe("taken");
+    });
   });
 
   it("an old lock naming a holder that is gone is taken", () => {

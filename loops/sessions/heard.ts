@@ -5,14 +5,15 @@
 //
 // The heard file is `.loops/.waits/<session>.json`, { since, heard: { <id>: <when> } }. A job a
 // foreground wait watches has a mark beside it while that wait runs,
-// `.loops/.waits/<session>.watching/<job id>.<pid>`: one whose process is gone counts for nothing
-// and is removed when read, so a wait killed at its tool's time limit leaves the job to the one
-// wait. A record is added under the file's lock (`<file>.lock`), so two waits never lose each other's.
+// `.loops/.waits/<session>.watching/<job id>.<pid>`: one whose process is gone, or whose pid a
+// later process took (writerOf, RISA-5210), counts for nothing and is removed when read,
+// so a wait killed at its tool's time limit leaves the job to the one wait. The file is written under its lock only (`<file>.lock`), a session's first too, so two waits
+// never lose each other's.
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gitCommonDir } from "../shared/checkout.ts";
-import { processLive } from "../shared/live.ts";
-import { withLock } from "../shared/lock.ts";
+import { fsNow, withLock } from "../shared/lock.ts";
+import { nameWriter, writerOf } from "../shared/processes.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { callerSession } from "./caller-session.ts";
 import { readRecord, sessionsDirOf } from "./record.ts";
@@ -43,8 +44,8 @@ export function readHeard(file: string): Heard | null {
   return null;
 }
 
-/** Writes the heard file whole, those heard over HEARD_MS ago left out. */
-export function writeHeard(file: string, { since, heard }: Heard, now: number): void {
+/** Writes the heard file whole, those heard over HEARD_MS ago left out: under its lock only. */
+function writeHeard(file: string, { since, heard }: Heard, now: number): void {
   const kept = Object.fromEntries(Object.entries(heard).filter(([, at]) => now - ms(at) < HEARD_MS));
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
@@ -56,22 +57,32 @@ export function writeHeard(file: string, { since, heard }: Heard, now: number): 
  * Adds IDS, heard at NOW, to the heard file FILE, under its lock: a foreground wait and the one wait
  * may each record at once, and neither's ids are lost. A new file starts at SINCE.
  */
-export function recordHeard(file: string, ids: string[], since: string, now = Date.now()): void {
+export function recordHeard(file: string, ids: string[], since: string, now = Date.now()): Heard {
   mkdirSync(dirname(file), { recursive: true });
-  withLock(`${file}.lock`, () => {
+  return withLock(`${file}.lock`, () => {
     const known = readHeard(file) ?? { since, heard: {} };
     const at = new Date(now).toISOString();
     const told = Object.fromEntries(ids.map((id) => [id, at]));
-    writeHeard(file, { since: known.since, heard: { ...known.heard, ...told } }, now);
+    const all = { since: known.since, heard: { ...known.heard, ...told } };
+    writeHeard(file, all, now);
+    return all;
   });
 }
+
+/**
+ * A session's first heard file FILE, starting at SINCE, made under its lock as any record is
+ * (RISA-5211): what a foreground wait recorded since the caller found none is kept, and given.
+ */
+export const startHeard = (file: string, since: string, now = Date.now()): Heard =>
+  recordHeard(file, [], since, now);
 
 /** The folder of the marks of the foreground waits that go with the heard file FILE. */
 const watchingDir = (file: string): string => file.replace(/\.json$/, ".watching");
 
 /**
  * Whether a foreground wait that still runs watches job ID, by the marks beside the heard file FILE.
- * A mark whose process is gone is removed as it is read.
+ * A mark whose process is gone, or whose pid a process younger than the mark has, is removed as it
+ * is read.
  */
 export function watched(file: string, id: string): boolean {
   const dir = watchingDir(file);
@@ -84,8 +95,9 @@ export function watched(file: string, id: string): boolean {
   }
   let live = false;
   for (const name of names.filter((n) => n.startsWith(`${id}.`))) {
+    // Its writer's only: a later process with the pid is no watcher (RISA-5210). One ps can't read keeps it.
     const pid = Number(name.slice(id.length + 1));
-    if (Number.isInteger(pid) && pid > 0 && processLive(pid)) live = true;
+    if (writerOf(join(dir, name), pid, { fileNow: () => fsNow(dir) }).state !== "gone") live = true;
     else rmSync(join(dir, name), { force: true });
   }
   return live;
@@ -113,7 +125,7 @@ export function foregroundWait(
   return (id) => {
     const mark = join(watchingDir(file), `${id}.${process.pid}`);
     mkdirSync(dirname(mark), { recursive: true });
-    writeFileSync(mark, "");
+    nameWriter(mark);
     return (sawItThrough) => {
       try {
         if (!sawItThrough || !over(id)) return;
