@@ -5,6 +5,7 @@
 import {
   chmodSync,
   cpSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -25,6 +26,8 @@ const DIRS = ["loops", "backlog", "ci"];
 
 /** What a scratch repository offers a scenario: git in it, a file laid down under it, and its folders. */
 export type Scratch = {
+  /** the folder that holds all of it: leases/, jobs/, tmp/ and releases/ stand for the machine's */
+  root: string;
   main: string;
   loops: string;
   state: string;
@@ -110,6 +113,7 @@ function scratch(tree: string, scripts: string[], lay: (s: Scratch) => void) {
   git("add", ".");
   git("commit", "-q", "-m", "chore: init");
   lay({
+    root,
     main,
     loops,
     state,
@@ -137,8 +141,8 @@ function filesUnder(dir: string, at = ""): Record<string, string> {
   return out;
 }
 
-/** The two trees, the old one at TAG. */
-export function sides(tag: string) {
+/** The two trees, the old one at TAG (or a commit, when no release has it yet). ALSO: scripts (paths from loops/) a scenario's own files run, or a run starts by a path the walk can't read. */
+export function sides(tag: string, also: string[] = []) {
   let trees: string[] = [];
   beforeAll(() => {
     // This side is the checkout as it stands: nothing of it is copied but what a scenario's scripts reach.
@@ -152,7 +156,7 @@ export function sides(tag: string) {
    * and times are written alike, since the two runs differ in nothing else that may.
    */
   return (lay: (s: Scratch) => void, runs: Run[], onFinished: OnFinished) =>
-    Promise.all(trees.map((tree) => side(tree, lay, runs, onFinished)));
+    Promise.all(trees.map((tree) => side(tree, lay, runs, also, onFinished)));
 }
 
 /** The case's own onTestFinished: cases run side by side, and the global one is whichever ends first. */
@@ -174,13 +178,24 @@ const ended = (
   });
 
 /** One side of a scenario: RUNS in TREE's scratch repository. */
-async function side(tree: string, lay: (s: Scratch) => void, runs: Run[], onFinished: OnFinished) {
-  const s = scratch(tree, [...new Set(runs.map((r) => r.script))], lay);
+async function side(
+  tree: string,
+  lay: (s: Scratch) => void,
+  runs: Run[],
+  also: string[],
+  onFinished: OnFinished,
+) {
+  // A script the scenario lays down itself is in neither tree: what it runs is named in ALSO.
+  const reached = [...new Set([...runs.map((r) => r.script), ...also])].filter((f) =>
+    existsSync(join(tree, "loops", f)),
+  );
+  const s = scratch(tree, reached, lay);
   const alike = (text: string) =>
     text
       .replaceAll(s.root, "<root>")
       .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, "<time>")
       .replace(/\b[0-9a-f]{40}\b/g, "<commit>")
+      .replace(/"ageSecs": \d+/g, '"ageSecs": <age>')
       .replaceAll(String(process.pid), "<pid>");
   const said = [];
   for (const { script, args = [], env = {}, cwd = "." } of runs) {
@@ -192,6 +207,9 @@ async function side(tree: string, lay: (s: Scratch) => void, runs: Run[], onFini
   const left = {
     loops: JSON.parse(alike(JSON.stringify(filesUnder(join(s.main, ".loops"))))),
     state: filesUnder(s.env.SAMPLE_STACK_STATE as string),
+    machine: ["leases", "jobs", "tmp"].flatMap((d) =>
+      existsSync(join(s.root, d)) ? Object.keys(filesUnder(join(s.root, d))).map((f) => `${d}/${f}`) : [],
+    ),
     refs: s.git("for-each-ref", "--format=%(refname)").split("\n"),
     worktrees: alike(s.git("worktree", "list", "--porcelain")),
   };
