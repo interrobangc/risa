@@ -209,6 +209,22 @@ describe("messages --wait in a moved checkout", () => {
     expect(printed[2]).toMatch(/^m2 .*butter too$/);
   });
 
+  it("isn't ended by an old message's drop notice, which comes with the next mail (RISA-5136)", async () => {
+    const drop = (/** @type {string} */ sent) => ({
+      from: { ...FROM, session: "risa" },
+      inReplyTo: "bakery-1",
+      text: `Your message bakery-1 to pantry --to prd-tarts, sent ${sent}, was dropped unread: it has ended`,
+    });
+    const text = (/** @type {number} */ hours) => drop(new Date(Date.now() - hours * 3600_000).toISOString());
+    const old = text(30);
+    await wait(box, { 2: () => file("", old.text, old), 5: () => file("", "flour is here") });
+    expect(printed).toHaveLength(1);
+    expect(printed[0]).toMatch(/was dropped unread[\s\S]*flour is here/);
+    const fresh = text(1);
+    await wait(box, { 2: () => file("", fresh.text, fresh) });
+    expect(printed[1]).toMatch(/was dropped unread/);
+  });
+
   it("takes mail moved in from a file under a number lower than the last it dealt with", async () => {
     const record = { id: "m2", from: FROM, to: project, text: "from a file", sentAt: ANNA.started };
     const entries = [{ id: `${project}-old`, box: "", record }];
