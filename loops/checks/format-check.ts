@@ -99,7 +99,10 @@ async function sharded(flags: string[], targets: string[], dir: string, cache: s
       child.stdout.setEncoding("utf8").on("data", (d: string) => (ran.out += d));
       child.stderr.setEncoding("utf8").on("data", (d: string) => (ran.err += d));
       child.on("error", (e: Error) => (ran.err += `format: Prettier could not run: ${e.message}\n`));
-      child.on("close", (code: number | null) => resolve({ ...ran, status: code ?? 1 }));
+      child.on("close", (code: number | null) =>
+        // A spawn that failed closes with a negative code: a failure too, never the lowest status.
+        resolve({ ...ran, status: code !== null && code >= 0 ? code : 1 }),
+      );
     });
   const parts = shardsOf(targets);
   const all = await Promise.all(parts.map((files, i) => (files.length ? one(files, i) : null)));

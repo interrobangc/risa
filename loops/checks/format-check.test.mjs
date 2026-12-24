@@ -10,6 +10,7 @@ import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {
+  formatAll,
   formatTargets,
   MAX_WRITE_PASSES,
   prettierFormat,
@@ -190,6 +191,23 @@ describe("--fix", () => {
     expect(parts.flat().sort()).toEqual([...names].sort());
     const fewer = shardsOf(names.slice(1), 4);
     expect(fewer).toEqual(parts.map((part) => part.filter((f) => f !== names[0])));
+  });
+
+  it("fails when Prettier can't start, checking or fixing", async () => {
+    const wt = worktree();
+    const node = process.execPath;
+    const err = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    process.execPath = join(tmp, "no-node");
+    try {
+      vi.stubEnv("CI", "");
+      expect(await formatAll("--check", wt)).toBe(1);
+      expect(await formatAll("--fix", wt)).toBe(1);
+      expect(err.mock.calls.join("")).toContain("Prettier could not run");
+    } finally {
+      process.execPath = node;
+      err.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("fails on a file it can't parse, locally and in CI", () => {
