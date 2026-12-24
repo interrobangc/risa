@@ -15,7 +15,7 @@
 // <machine>`: the project is the current repo's config name (`—` outside one), the
 // machine home.ts's machineName. A refusal, a StoreError or a MachineConfigError
 // exits 1; for a write, saying nothing was written.
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor } from "../store/private-store-write.ts";
@@ -76,6 +76,16 @@ export const appended = (base: string | null, heading: string, text: string) => 
 /** stdin's text, or null when it is a terminal (nothing piped in). */
 const processStdin = () => (process.stdin.isTTY ? null : readFileSync(0, "utf8"));
 
+/** Writes TEXT whole to standard output by descriptor; quiet when the reader has gone (a closed pipe). */
+function print(text: string): void {
+  const buf = Buffer.from(text);
+  try {
+    for (let at = 0; at < buf.length;) at += writeSync(1, buf, at);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EPIPE") throw e;
+  }
+}
+
 /**
  * Runs one `risa research` command. Throws a ResearchRefusal, StoreError or
  * MachineConfigError; the CLI exits 1 on each. ARGV is the arguments after `research`;
@@ -88,7 +98,7 @@ export function research(
     cwd = process.cwd(),
     now = new Date(),
     stdin = processStdin,
-    out = (text) => process.stdout.write(text),
+    out = print,
     log = (line) => console.error(line),
   }: {
     env?: Record<string, string | undefined>;
