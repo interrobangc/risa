@@ -2,6 +2,7 @@
 // it with a stub rotate, a stub rotate-into.sh (started detached: its calls are waited for),
 // a stub claude for the push helper's background start and the real asks. All sessions and
 // sizes are fictional.
+import { commandUnder, runsPrdCommand } from "../test-support/dispatch-calls.ts";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -20,12 +21,10 @@ import { namesOf } from "../roles/persona.ts";
 import {
   CONTEXT_OPTIONS,
   CONTEXT_SESSION,
-  commandUnder,
   contextAnswer,
   contextDecision,
   contextDefault,
   rotationGate,
-  runsPrdCommand,
 } from "./dispatch-context.ts";
 import { MAX_REOPENS } from "../scheduling/pick-facts.ts";
 import { pick } from "../scheduling/pick.ts";

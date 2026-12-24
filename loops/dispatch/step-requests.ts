@@ -1,37 +1,26 @@
 // The session requests as a step of the tick (cut from steps.ts, RISA-5075), after the keep-alive (a kept session it
 // opens counts) and before the starts: the oldest pending one is opened, served or refused.
 import { readFileSync } from "node:fs";
-import { createNotice } from "../attention/door.ts";
 import {
   coordinatorText,
   DEFAULT_MAX_BACKLOG_SESSIONS,
   fromCoordinator,
-  liveState,
-  readRecord,
   readRequests,
-  releaseScript,
   requestDecision,
   isRequestError,
-  requestLine,
   requestNotice,
-  settleRequest,
-  stampRequest,
 } from "../sessions/door.ts";
-import type { LiveState } from "../sessions/door.ts";
-import { COORDINATOR_KIND, DISPATCH_SESSION, TENDER_KIND } from "../shared/dispatch-names.ts";
+import { COORDINATOR_KIND, TENDER_KIND } from "../shared/dispatch-names.ts";
 import { processTable } from "../shared/processes.ts";
-import { sh } from "../shared/shell-word.ts";
 import { staleProcesses } from "./facts.ts";
 import type { ProcessTable, gather } from "./facts.ts";
 import { START_GRACE_MS, workOffWhy } from "./keep-alive.ts";
-import { launchBin } from "./launch-bin.ts";
-import { run } from "./run.ts";
 import { positive, readState } from "./state.ts";
-import type { pathsOf } from "./state.ts";
-import type { Step } from "./step.ts";
-import { mailboxTell, tellCoordinator } from "./tell.ts";
-import type { Tell } from "./tell.ts";
+import { stepDoor } from "./step-door.ts";
+import type { StepDoor } from "./step-door.ts";
+import type { Say, Step, StepFacts } from "./step.ts";
 
+const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type GatherRecord = ReturnType<typeof gather>["records"][number];
 
 /**
@@ -48,37 +37,26 @@ export function processLines(env = process.env, processes: () => ProcessTable = 
   }
 }
 
+/** What this step reads and acts through (step-door.ts). */
+type Door = Pick<
+  StepDoor,
+  "sessionState" | "stampRequest" | "openerOf" | "settleRequest" | "tell" | "notice"
+>;
+type Facts = Pick<StepFacts, "p" | "g" | "env">;
+type Outcome = Parameters<StepDoor["settleRequest"]>[1];
+type Decision = ReturnType<typeof requestDecision>;
+
 /**
- * The oldest pending session request: opened or refused, with a notice either way, and a
- * refusal of the coordinator's told to its mailbox (TELL). Returns whether it acted.
+ * What to do with the oldest pending request. OPENING: the kept sessions opened this tick.
  * A request the tick's gathered record would serve is served only when a fresh read of that
- * record (RECHECK, liveState by default) doesn't find its session ended: a rotation earlier in
- * the tick can leave the gathered one stale, and an ended one goes the open path (RISA-4513),
- * judged on a fresh process list: the gathered one may still hold its line (RISA-4537).
+ * record doesn't find its session ended: a rotation earlier in the tick can leave the gathered one
+ * stale, and an ended one goes the open path (RISA-4513), judged on a fresh process list: the
+ * gathered one may still hold its line (RISA-4537).
  */
-export function requestStep(
-  p: ReturnType<typeof pathsOf>,
-  g: ReturnType<typeof gather>,
-  {
-    dryRun,
-    env,
-    out,
-    starting,
-    tell = mailboxTell(p, env),
-    recheck = (record) => liveState(record).state,
-  }: {
-    dryRun: boolean;
-    env: NodeJS.ProcessEnv;
-    out: (l: string) => void;
-    starting: string[];
-    tell?: Tell;
-    recheck?: (record: ReturnType<typeof readRecord>) => LiveState["state"];
-  },
-) {
+function decided({ p, g, env }: Facts, opening: string[], door: Pick<Door, "sessionState">): Decision {
   const now = g.facts.now;
-  const state = readState(p.state);
   // A kept session opened moments ago counts until it is up.
-  const opening = Object.entries(state.keepAlive ?? {})
+  const justOpened = Object.entries(readState(p.state).keepAlive ?? {})
     .filter(([, e]) => typeof e.openedAt === "number" && now - e.openedAt < START_GRACE_MS)
     .map(([kind]) => kind);
   const requests = readRequests(p.requests);
@@ -94,102 +72,90 @@ export function requestStep(
       })),
       processes: processLines(env, g.processes),
       // The tender and the coordinator are no backlog sessions: their opens never count toward the limit.
-      starting: [...starting, ...opening].filter((k) => k !== TENDER_KIND && k !== COORDINATOR_KIND),
+      starting: [...opening, ...justOpened].filter((k) => k !== TENDER_KIND && k !== COORDINATOR_KIND),
       max: positive(env.RISA_MAX_BACKLOG_SESSIONS, DEFAULT_MAX_BACKLOG_SESSIONS),
       now,
       env,
       startGraceMs: START_GRACE_MS,
       workOff: workOffWhy(g.facts.work),
     });
-  let d = decide(null);
+  const d = decide(null);
   // Served by a gathered live record: read it again now; ended, the request is decided without it.
   const servedBy = d.action === "serve" ? d.request.session : null;
-  if (
-    servedBy &&
-    g.records.some((r: GatherRecord) => r.name === servedBy && r.live) &&
-    recheck(readRecord(p.sessions, servedBy)) === "dead"
-  ) {
-    staleProcesses(g.processes);
-    d = decide(servedBy);
-  }
-  if (d.action === "none") {
-    if (dryRun && d.why !== "no pending request") out(`session request: waits (${d.why})`);
-    return false;
-  }
+  const gathered = servedBy && g.records.some((r: GatherRecord) => r.name === servedBy && r.live);
+  if (!gathered || door.sessionState(servedBy) !== "dead") return d;
+  staleProcesses(g.processes);
+  return decide(servedBy);
+}
+
+/**
+ * Does D: opens, serves or refuses its request, with a notice either way, and a refusal of the
+ * coordinator's told to its mailbox. Returns whether it acted.
+ */
+export function actOnRequest(d: Exclude<Decision, { action: "none" }>, now: number, door: Door, say: Say) {
   const { request } = d;
-  if (dryRun) {
-    out(`session request ${request.id}: would ${d.action} ${request.session} (${d.why})`);
-    return false;
-  }
   // A request whose session is up already is served by it: opened and confirmed at once (RISA-4453).
   const served = d.action === "serve";
   let opened = served;
   let why = d.why;
   if (d.action === "open") {
-    const bin = launchBin({ main: p.main, env });
-    const line = requestLine({ request, main: p.main, wrapper: releaseScript(bin, "session.sh"), sh });
+    const open = door.openerOf(request);
     // Stamped first, so its session's start is told from any earlier one (session wait).
     // A request cancelled since this tick read it is passed over: no open, no settle (RISA-3790).
     try {
-      stampRequest(p.requests, request.id, now);
+      door.stampRequest(request.id, now);
     } catch (e) {
       if (!isRequestError(e)) throw e;
-      out(`session request ${request.id}: skipped (${e.message})`);
+      say(`session request ${request.id}: skipped (${e.message})`);
       return false;
     }
-    // The line is the session's background launch (session.sh --headless): it exits once the
-    // session is listed, and its refusal (no start) refuses the request.
-    const r = run("bash", ["-c", line], { cwd: p.main, env });
-    opened = r.ok;
-    // The opener's last line says why: it dies on stderr.
-    const last = (t: string) =>
-      t
-        .split("\n")
-        .map((l) => l.trim())
-        .filter(Boolean)
-        .pop();
-    if (!r.ok) why = last(r.err) ?? last(r.out) ?? "the opener failed with no reason";
+    const failed = open();
+    opened = failed === null;
+    if (failed !== null) why = failed;
   }
-  settleRequest(p.requests, request.id, {
+  const outcome: Outcome & { state: "opened" | "refused" } = {
     state: opened ? "opened" : "refused",
     ...(opened && !served ? {} : { why }),
     confirmed: served,
     now,
-  });
-  out(
+  };
+  door.settleRequest(request.id, outcome);
+  say(
     `session request ${request.id}: ${served ? `served (${why})` : opened ? `opened ${request.session}` : `refused (${why})`}`,
   );
   // The coordinator reads no board notice: its refused request is told to its mailbox too (RISA-2230).
   if (!opened && fromCoordinator(request))
-    tellCoordinator(p, request, coordinatorText(request, { outcome: "refused", why }), { tell, out });
+    door.tell(request, coordinatorText(request, { outcome: "refused", why }), say);
   try {
-    createNotice(p.notices, {
-      text: requestNotice(request, { opened, why }),
-      session: DISPATCH_SESSION,
-      minutes: 360,
-      now,
-    });
+    door.notice(requestNotice(request, { opened, why }), now);
   } catch (e) {
-    // The requester reads it in `session requests`.
-    const noticeFailed = e instanceof Error ? e.message : String(e);
-    out(`  its notice failed: ${noticeFailed}`);
-    try {
-      settleRequest(p.requests, request.id, {
-        state: opened ? "opened" : "refused",
-        ...(opened && !served ? {} : { why }),
-        confirmed: served,
-        noticeFailed,
-        now,
-      });
-    } catch (err) {
-      // fallback: the request is gone; only its note is lost
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT")
-        out(
-          `steps: settling request ${d.request.id} failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
-    }
+    noteUnsent(request.id, { ...outcome, noticeFailed: wordsOf(e) }, door, say);
   }
   return true;
+}
+
+/** Notes on request ID that its notice failed: the requester reads it in `session requests`. */
+function noteUnsent(id: string, outcome: Outcome, door: Pick<Door, "settleRequest">, say: Say) {
+  say(`  its notice failed: ${outcome.noticeFailed}`);
+  try {
+    door.settleRequest(id, outcome);
+  } catch (e) {
+    // fallback: the request is gone; only its note is lost
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      say(`steps: settling request ${id} failed: ${wordsOf(e)}`);
+  }
+}
+
+/** The step on FACTS through DOOR. OPENING: the kept sessions opened this tick. Returns whether it acted. */
+export function takeRequest(facts: Facts, dryRun: boolean, opening: string[], door: Door, say: Say): boolean {
+  const d = decided(facts, opening, door);
+  if (d.action === "none") {
+    if (dryRun && d.why !== "no pending request") say(`session request: waits (${d.why})`);
+    return false;
+  }
+  if (!dryRun) return actOnRequest(d, facts.g.facts.now, door, say);
+  say(`session request ${d.request.id}: would ${d.action} ${d.request.session} (${d.why})`);
+  return false;
 }
 
 /**
@@ -200,12 +166,10 @@ export const requestsStep: Step<{ opening: string[] }> = {
   name: "session request",
   runs: ({ limited, hubDown }) => !limited && !hubDown,
   fails: "said",
-  step({ p, g, env, mode, tell }, { opening }, say) {
-    const { dryRun, homeBlocked } = mode;
-    if (homeBlocked) {
-      if (dryRun) say(`session request: waits (${homeBlocked})`);
-      return false;
-    }
-    return requestStep(p, g, { dryRun, env, out: say, starting: opening, ...(tell ? { tell } : {}) });
+  step(facts, { opening }, say) {
+    const { dryRun, homeBlocked } = facts.mode;
+    if (!homeBlocked) return takeRequest(facts, dryRun, opening, stepDoor(facts), say);
+    if (dryRun) say(`session request: waits (${homeBlocked})`);
+    return false;
   },
 };

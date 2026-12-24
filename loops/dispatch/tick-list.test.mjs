@@ -1,6 +1,6 @@
-// The tick's list (tick-list.ts, RISA-5075) read as the tick reads it, with no step taken: its names in order, what
-// stops each step and what its failure does; and the runner (step-list.ts) on fake steps, one of each failure rule.
-import { readFileSync } from "node:fs";
+// The tick's list (tick-list.ts, RISA-5075) read as the tick reads it, with no step taken: every step in
+// it once, what stops one, the orders that matter and what each is handed; and the runner (step-list.ts) on fake steps, one of each failure rule.
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HubDown } from "../store/hub-db.ts";
@@ -17,85 +17,48 @@ const MODES = {
   "hub down": { hubDown: true },
 };
 
-/** What stops LINE's step, by its own condition, and what its failure does. @param {(typeof LIST)[number] | (typeof EARLY)[number]} line */
-const ruleOf = ({ name, step }) => {
-  const runs = (/** @type {object} */ more) => step.runs({ ...MODE, ...more });
-  const modes = Object.entries(MODES);
-  if (runs({})) return [name, modes.flatMap(([m, more]) => (runs(more) ? [] : [m])).join(", "), step.fails];
-  return [name, modes.flatMap(([m, more]) => (runs(more) ? [`only ${m}`] : [])).join(", "), step.fails];
-};
+/** Every line, the ones before the facts first. */
+const ALL = [...EARLY, ...LIST];
+const lineOf = (/** @type {string} */ name) => ALL.find((l) => l.name === name);
+/** The names of LIST's steps that a tick with nothing in its way takes and this change to it stops. */
+const stoppedBy = (/** @type {object} */ more) =>
+  LIST.filter(({ step }) => step.runs(MODE) && !step.runs({ ...MODE, ...more })).map((l) => l.name);
 
-/** Each step in order: its name, what stops it, and its failure: a line and on, thrown, or the tick's end with the hub's. */
-const BEFORE_THE_FACTS = [
-  ["outage check", "dry", "said"],
-  ["asks queue", "", "throws"],
-  ["pause sync", "dry", "throws"],
-  ["cut-off starts", "dry", "throws"],
+/** Not on a dry run, which changes nothing: */
+const NOT_DRY = [
+  // each would write the state, so the next real tick would take for done what never was;
+  ...["memory", "counts", "tidy clock", "machine move", "tag proposal"],
+  // each would settle, tidy or answer asks;
+  ...["coordinator", "due defaults", "asks tidy", "ask fallback", "answers", "keep-alive answers"],
+  // each starts a program or a session, or moves something, and has its words on the pick's or the dry words' lines.
+  ...["push helpers", "release cycle", "resume acts", "start", "hotfix", "reopen", "ask", "tidy", "pin bump"],
 ];
-const ON_THE_FACTS = [
-  ["memory", "dry", "throws"],
-  ["coordinator", "dry, hub down", "throws"],
-  ["hold", "only paused", "throws"],
-  ["due defaults", "dry, hub down", "ends"],
-  ["asks tidy", "dry, hub down", "said"],
-  ["ask fallback", "dry, hub down", "said"],
-  ["answers", "dry, hub down", "ends"],
-  ["counts", "dry, hub down", "throws"],
-  ["keep-alive answers", "dry, hub down", "ends"],
-  ["tidy clock", "dry, hub down", "throws"],
-  ["limits", "", "throws"],
-  ["start account", "hub down", "throws"],
-  ["login", "hub down", "said"],
-  ["account state", "hub down", "throws"],
-  ["home", "", "throws"],
-  ["machine move", "dry, hub down", "throws"],
-  ["tag proposal", "dry, away, hub down", "throws"],
-  ["move notice", "hub down", "throws"],
-  ["watcher", "", "throws"],
-  ["other machines' answers", "hub down", "said"],
-  ["ranks", "hub down", "throws"],
-  ["claims", "", "throws"],
-  ["claimed", "hub down", "throws"],
-  ["resume", "", "said"],
-  ["resuming", "", "throws"],
-  ["stalled", "hub down", "throws"],
-  ["pick", "", "throws"],
-  ["home start", "away, hub down", "throws"],
-  ["placing", "paused, hub down", "throws"],
-  ["hold words", "only dry", "throws"],
-  ["pick words", "", "throws"],
-  ["digest", "hub down", "said"],
-  ["machine record", "hub down", "said"],
-  ["unblock", "hub down", "said"],
-  ["lane accounts", "", "said"],
-  ["lane claims", "", "said"],
-  ["pickup", "", "throws"],
-  ["drain", "", "said"],
-  ["jobs", "", "said"],
-  ["lander", "hub down", "throws"],
-  ["swap reopen", "hub down", "said"],
-  ["context", "limited, hub down", "said"],
-  ["stuck", "limited, hub down", "said"],
-  ["push helpers", "dry, hub down", "said"],
-  ["push", "limited, hub down", "said"],
-  ["finish", "paused, hub down", "said"],
-  ["dead lanes", "paused, hub down", "said"],
-  ["land-idle", "paused, hub down", "said"],
-  ["inbox trust", "hub down", "throws"],
-  ["inbox report", "hub down", "said"],
-  ["tender wait", "hub down", "said"],
-  ["keep-alive", "hub down", "throws"],
-  ["release cycle", "dry, paused, away, hub down", "said"],
-  ["session watch", "hub down", "said"],
-  ["session requests", "limited, hub down", "said"],
-  ["dry words", "only dry", "throws"],
-  ["resume acts", "dry", "said"],
-  ["start", "dry, hub down", "throws"],
-  ["hotfix", "dry, hub down", "throws"],
-  ["reopen", "dry, hub down", "throws"],
-  ["ask", "dry, hub down", "throws"],
-  ["tidy", "dry, paused, hub down", "throws"],
-  ["pin bump", "dry, away, hub down", "throws"],
+/**
+ * With the hub down, only these go on: they read and write this machine's files, its processes and the usage
+ * readings, or decide from what was read. Anything else starts, plans, asks or writes to the store.
+ */
+const HUB_DOWN = [
+  ...["memory", "limits", "home", "watcher", "claims", "resume", "resuming", "pick", "pick words"],
+  ...["lane accounts", "lane claims", "pickup", "drain", "jobs", "resume acts"],
+];
+/** Not while paused: each would start something, or end what a paused dispatcher leaves as it is. */
+const NOT_PAUSED = ["placing", "finish", "dead lanes", "land-idle", "release cycle", "tidy"];
+/** Not at the usage limit: each would have a session take a turn, or open one. */
+const NOT_LIMITED = ["context", "stuck", "push", "session requests"];
+/** Not away from the project's home: the home does it, once. */
+const HOME_ONLY = ["tag proposal", "home start", "release cycle", "pin bump"];
+
+/** What must come before what, and why. @type {[string, string, string][]} */
+const ORDER = [
+  ["hold", "pick", "a pause lifted this tick picks this tick"],
+  ["answers", "pick", "an answered question holds its topic no more"],
+  ["claims", "pick", "a topic another machine runs is never picked here"],
+  ["limits", "start account", "the account is chosen by the readings"],
+  ["home", "machine move", "a moved home is seen before its machine is"],
+  ["resuming", "pick", "a session about to resume is no death to the pick"],
+  ...["start", "hotfix", "reopen", "ask", "resume acts"].map(
+    (act) => /** @type {[string, string, string]} */ (["pick", act, "the choice comes before its act"]),
+  ),
 ];
 
 /** A line's `takes` on RESULTS, in a tick given GIVEN. */
@@ -116,12 +79,74 @@ const next = (/** @type {object} */ choice, laneCare = false) => ({
 });
 
 describe("the tick's list", () => {
-  it("has each step once, in order, with what stops it and what its failure does", () => {
-    expect(EARLY.map(ruleOf)).toEqual(BEFORE_THE_FACTS);
-    expect(LIST.map(ruleOf)).toEqual(ON_THE_FACTS);
-    const names = [...EARLY, ...LIST].map((l) => l.name);
-    expect(new Set(names).size).toBe(names.length);
+  it("has every step of the folder, each once", async () => {
+    const files = readdirSync(import.meta.dirname).filter(
+      (f) => /^step-.*\.ts$/.test(f) && !/fixture/.test(f),
+    );
+    const modules = await Promise.all(
+      files.map((f) => import(/* @vite-ignore */ join(import.meta.dirname, f))),
+    );
+    /** @type {(v: any) => boolean} */
+    const isStep = (v) => typeof v?.runs === "function" && typeof v.step === "function" && "fails" in v;
+    const steps = modules.flatMap((m) => Object.values(m).filter(isStep));
+    const listed = ALL.map((l) => l.step);
+    // A step written and in no line would never be taken, with nothing said.
+    expect(steps.filter((s) => !listed.includes(s)).map((s) => s.name)).toEqual([]);
+    expect(new Set(listed).size).toBe(ALL.length);
+    expect(new Set(ALL.map((l) => l.name)).size).toBe(ALL.length);
     for (const name of TIDY_WAITS) expect(LIST.find((l) => l.name === name)?.acts, name).toBe(true);
+  });
+
+  it("stops what each kind of tick must not do", () => {
+    const sorted = (/** @type {string[]} */ names) => [...names].sort();
+    expect(sorted(stoppedBy(MODES.dry))).toEqual(sorted(NOT_DRY));
+    expect(sorted(stoppedBy(MODES.paused))).toEqual(sorted(NOT_PAUSED));
+    expect(sorted(stoppedBy(MODES.limited))).toEqual(sorted(NOT_LIMITED));
+    expect(sorted(stoppedBy(MODES.away))).toEqual(sorted(HOME_ONLY));
+    const on = LIST.filter(({ step }) => step.runs(MODE) && step.runs({ ...MODE, hubDown: true }));
+    expect(sorted(on.map((l) => l.name))).toEqual(sorted(HUB_DOWN));
+    // The three a plain tick has no use for: the words of a dry run, and the lift of a pause.
+    const never = LIST.filter(({ step }) => !step.runs(MODE)).map((l) => l.name);
+    expect(sorted(never)).toEqual(["dry words", "hold", "hold words"]);
+    expect(["dry words", "hold words"].every((n) => lineOf(n)?.step.runs({ ...MODE, dryRun: true }))).toBe(
+      true,
+    );
+    expect(lineOf("hold")?.step.runs({ ...MODE, paused: true })).toBe(true);
+  });
+
+  it("keeps the orders a wrong one would act on", () => {
+    const at = (/** @type {string} */ name) => LIST.findIndex((l) => l.name === name);
+    for (const [first, then, why] of ORDER) {
+      expect(at(first), first).toBeGreaterThan(-1);
+      expect(at(first), `${first} before ${then}: ${why}`).toBeLessThan(at(then));
+    }
+    // The pin's bump lands a commit of its own: with everything else said and done.
+    expect(LIST.at(-1)?.name).toBe("pin bump");
+  });
+
+  it("hands each step only what a step before it gives, on every kind of tick it runs on", () => {
+    /** Anything a step may have given: each of its fields is another, but the two that end a `takes` early. */
+    const given = /** @type {any} */ (
+      new Proxy(() => given, {
+        get: (_, k) => (k === "laneCare" ? false : typeof k === "symbol" ? undefined : given),
+      })
+    );
+    const changes = Object.values(MODES);
+    for (let bits = 0; bits < 2 ** changes.length; bits++) {
+      const mode = Object.assign({ ...MODE }, ...changes.filter((_, i) => bits & (1 << i)));
+      /** @type {Record<string, any>} */
+      const results = {};
+      for (const { name, step, takes, as } of LIST) {
+        if (!step.runs(mode)) continue;
+        const t = /** @type {any} */ ({ given, env: {}, g: given, results, acted: new Set() });
+        expect(() => takes(t), `${name}, on a tick with ${JSON.stringify(mode)}`).not.toThrow();
+        if (as) results[as] = given;
+      }
+    }
+  });
+
+  it("does with a failure one of the three things written", () => {
+    expect(ALL.filter((l) => !["said", "throws", "ends"].includes(l.step.fails))).toEqual([]);
   });
 
   it("is where the tick alone gets its steps", () => {

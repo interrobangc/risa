@@ -9,7 +9,8 @@ import {
   stuckDecision,
   stuckSettings,
 } from "./dispatch-stuck.ts";
-import { busyUnder, liveBackground, onlyWaits } from "./live-work.ts";
+import { busyUnder } from "../test-support/dispatch-calls.ts";
+import { liveBackground, onlyWaits } from "./live-work.ts";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./names.ts";
 
 describe("the stuck decision", () => {

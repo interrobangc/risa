@@ -27,8 +27,8 @@ const STEPS = readdirSync(HERE).filter(
     /^step(-.*)?\.ts$/.test(f) ||
     (f.endsWith(".ts") && /^export (async )?(function|const) \w+Step\b/m.test(read(`${FOLDER}${f}`))),
 );
-const NEVER = [...STEPS, "tick.ts", "tick-list.ts", "main.ts", "../store/hub-ops.ts"].map((f) =>
-  resolve(HERE, f),
+const NEVER = [...STEPS, "tick.ts", "tick-list.ts", "main.ts", "run-loop.ts", "../store/hub-ops.ts"].map(
+  (f) => resolve(HERE, f),
 );
 
 /** The door's own light modules: what a taker of the door pays for it. One more is said with every taker's new load. */
@@ -123,11 +123,9 @@ describe("dispatch's page", () => {
         contextOf(map, `${FOLDER}${f}`) === "dispatch" &&
         /\bisMain\(/.test(read(`${FOLDER}${f}`)),
     );
-    // The tender, the coordinator's program and the finish stay where they were (PAGE.md says why).
-    const there = ["loops/landing/finish.ts", "loops/sessions/coordinator.ts", "loops/sessions/tend.ts"];
-    expect(["loops/dispatch.mjs", ...run.map((f) => `${FOLDER}${f}`), ...there].sort()).toEqual(
-      [...seal.entries].sort(),
-    );
+    // The tender and the coordinator's program stay where they were (PAGE.md says why).
+    const there = ["loops/sessions/coordinator.ts", "loops/sessions/tend.ts"];
+    expect([...run.map((f) => `${FOLDER}${f}`), ...there].sort()).toEqual([...seal.entries].sort());
   });
 
   it("has a tender and a coordinator's program that name no file of the dispatcher's", () => {

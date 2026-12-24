@@ -147,7 +147,9 @@ export function loginAsks(
   }
 }
 
-type Facts = Pick<StepFacts, "p" | "g" | "env" | "tell"> & { mode: Pick<Mode, "dryRun" | "hubDown"> };
+type Facts = Pick<StepFacts, "p" | "g" | "env" | "handed" | "tell"> & {
+  mode: Pick<Mode, "dryRun" | "hubDown">;
+};
 type Gathered = Facts["g"];
 
 /**

@@ -11,7 +11,7 @@
 //
 // Never a session opened by hand (its record not managed), one with no recorded release
 // (started before it was recorded), or a coordinator with a landing under way (a landing/land.sh
-// process or a landing journal's pid under it, commands/cycle-facts.ts): that one is left,
+// process or a landing journal's pid under it, dispatch/cycle-facts.ts): that one is left,
 // and its line says why; a later tick cycles it once the landing is done. A prompt that
 // renders the same has its record's release moved up to the target's, so it isn't
 // rendered again. An older release whose folder is gone counts as changed.
@@ -128,7 +128,7 @@ export function workOf(main: string, env: Env): { on: boolean; why: string } {
 /**
  * Cycle MAIN's managed tender and coordinator started on a release below ROOT's (the target
  * tool folder). LANDINGDIR: MAIN's landings, as the sessions it opens read them; LANDINGBUSY: whether
- * a landing runs under a pid, asked for the coordinator alone (commands/cycle-facts.ts gives these and
+ * a landing runs under a pid, asked for the coordinator alone (dispatch/cycle-facts.ts gives these and
  * ROOT). OPENING is called with a kind just before its reopen; the function it returns, if any, is
  * called when that reopen fails. The rest are for tests: LIVE (a record's liveness), RENDER (a release
  * folder's prompt for a role, or null when it can't be read), RUN (end-session.sh and open-session.sh),

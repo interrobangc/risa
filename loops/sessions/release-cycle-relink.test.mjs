@@ -7,7 +7,7 @@ import { keepAliveDecision } from "../dispatch/keep-alive.ts";
 import { JournalDown } from "../landing/journal-store.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { cycleLandings, cycleTarget } from "../commands/cycle-facts.ts";
+import { cycleLandings, cycleTarget } from "../dispatch/cycle-facts.ts";
 import { cycleAfterRelink, cycledEntry, cycleSessions } from "./release-cycle.ts";
 import { readRecord, writeRecord } from "./record.ts";
 

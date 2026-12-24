@@ -1,4 +1,4 @@
-// loops/dispatch/main.ts (moved from loops/dispatch.mjs): flags, start lines and the main function; --help prints lines 2 to 33.
+// loops/dispatch/main.ts (moved from loops/dispatch.mjs): the front, each command in its order; --help prints lines 2 to 33.
 // dispatch: the dispatcher. Started once in a terminal tab of its own
 // and left there; every tick it gathers the facts, asks the pick
 // (scheduling/pick.ts) for one action and does it, then logs the action and
@@ -297,201 +297,34 @@
 // it becomes this tick's start past the home gate (the worktree, the record, the session); a
 // failure after the claim, the start case's included, drops it (dropIn). A dry run prints
 // `fleet: would place …` and writes no claim. RISA_FLEET_PLACEMENT=off: none.
-import { spawn, spawnSync } from "node:child_process";
-import {
-  closeSync,
-  existsSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { spawnSync } from "node:child_process";
+import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, sep } from "node:path";
+import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { toolCmd } from "../config/config.ts";
 import { MACHINE_DIR } from "../config/machine.ts";
-import {
-  GO_BY,
-  MAX_WAVE_MIN,
-  URGENT_TOPIC,
-  allowableTopic,
-  goText,
-  readAllowance,
-  spendGo,
-  storeWaveMin,
-  untilId,
-  waveMinOf,
-  writeGo,
-} from "../scheduling/door.ts";
-import { clearKeepStops } from "./keep-alive.ts";
-import { pauseCommand } from "./pause-here.ts";
-import { createNotice } from "../attention/door.ts";
-import { pinWarningAt, risaBin } from "../fleet/door.ts";
-import { branchKinds, toolCmd } from "../config/config.ts";
-import type { backlogIds } from "../config/config.ts";
-import { CODE_AT_START, OWN_ROOT } from "./launch-bin.ts";
-import { HERE } from "./code-stamp.ts";
-import { liveMainRefusal } from "./live-main.ts";
-import { sh } from "../shared/shell-word.ts";
-import { followsLink, linkedRoot, mainCheckout, staleness } from "./code-stamp.ts";
-import {
-  MAX_CAP,
-  everyOf,
-  lockHolder,
-  pathsOf,
-  prdCapOf,
-  readState,
-  stopHolder,
-  updateState,
-} from "./state.ts";
+import { handOver } from "../sessions/door.ts";
 import { firstLine } from "../shared/first-line.ts";
-import { hubOutage, newMail, runLoop, undeliveredIds } from "./loop.ts";
-import { logEntry, stamp } from "./log.ts";
-import { releaseLock } from "./lock.ts";
-import { takeLock } from "./lock.ts";
-import { endHook, setOnEnd } from "./loop.ts";
-import { loadHome, refreshHome } from "./project-load.ts";
+import { parse } from "./args.ts";
+import type { Asked } from "./args.ts";
 import { nowOf } from "./cadence.ts";
-import { worktreesOf } from "./worktrees.ts";
-import { realWatcher, stopWatcher } from "./watcher.ts";
+import { mainCheckout } from "./code-stamp.ts";
+import { serviceInstalled } from "./dispatcher-service.ts";
+import { liveMainRefusal } from "./live-main.ts";
+import { logEntry } from "./log.ts";
+import { endHook } from "./loop.ts";
+import { pauseCommand } from "./pause-here.ts";
+import { loadHome } from "./project-load.ts";
+import { restartLoose, restartThroughService } from "./restart.ts";
+import { runDispatcher } from "./run-loop.ts";
+import { setAllowance, setCap, setWaveGo, setWaveMin } from "./settings.ts";
+import type { Log } from "./settings.ts";
+import type { Handed } from "./handed.ts";
+import { lockHolder, pathsOf, stopHolder } from "./state.ts";
 import { tick } from "./tick.ts";
-import { dropIntent, keepIntent, signalIntent } from "./marks.ts";
-import * as dispatcherService from "./dispatcher-service.ts";
-import { handOver, NO_HAND_OVER } from "../sessions/door.ts";
-import { send } from "../commands/message-send.ts";
 
-// ---- the command line ------------------------------------------------------------
-
-export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null = null) {
-  const o: {
-    every: number;
-    once: boolean;
-    dryRun: boolean;
-    json: boolean;
-    pause: string | null;
-    until: string | null;
-    resume: boolean;
-    project: string | null;
-    stop: boolean;
-    restart: boolean;
-    everySet: boolean;
-    restarted: string | null;
-    cap: string | null;
-    allow: string | null;
-    waveMin: string | null;
-    waveGo: string | null;
-    by: string | null;
-    why: string | null;
-    reexec: string | null;
-    service: boolean;
-    help?: boolean;
-  } = {
-    every: 60,
-    once: false,
-    dryRun: false,
-    json: false,
-    pause: null,
-    until: null,
-    resume: false,
-    project: null,
-    stop: false,
-    restart: false,
-    everySet: false,
-    restarted: null,
-    cap: null,
-    allow: null,
-    waveMin: null,
-    waveGo: null,
-    by: null,
-    why: null,
-    reexec: null,
-    service: false,
-  };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "--every") {
-      o.every = Number(argv[++i]);
-      if (!(o.every > 0)) throw new Error("--every takes a number of seconds");
-      o.everySet = true;
-    } else if (a === "--once") o.once = true;
-    else if (a === "--dry-run") o.dryRun = true;
-    else if (a === "--json") o.json = true;
-    else if (a === "--pause") o.pause = argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : "";
-    else if (a === "--until") {
-      // Its shape is checked below, once a --project after it has been read.
-      o.until = argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : "";
-      // `--pause --until RISA-n <why>`: the why may follow the id.
-      if (argv[i + 1] && !argv[i + 1].startsWith("--") && o.pause === "") o.pause = argv[++i];
-    } else if (a === "--resume") o.resume = true;
-    else if (a === "--project") {
-      o.project = argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : "";
-      if (!o.project) throw new Error("--project takes a project's name");
-    } else if (a === "--stop") o.stop = true;
-    else if (a === "--restart") o.restart = true;
-    else if (a === "--restarted") o.restarted = argv[++i] ?? "";
-    // (internal: the stopped one's pid, passed by --restart: its keep-alive stops are kept)
-    else if (a === "--cap") {
-      const v = argv[++i] ?? "";
-      if (v !== "default" && !(/^[0-9]+$/.test(v) && Number(v) >= 1 && Number(v) <= MAX_CAP))
-        throw new Error(`--cap takes a number from 1 to ${MAX_CAP}, or default`);
-      o.cap = v;
-    } else if (a === "--allow") {
-      const v = argv[++i] ?? "";
-      if (v !== "none" && !allowableTopic(v)) throw new Error("--allow takes a topic, or none");
-      o.allow = v;
-    } else if (a === "--wave-min") {
-      const v = argv[++i] ?? "";
-      if (v !== "default" && !(/^[1-9][0-9]?$/.test(v) && Number(v) <= MAX_WAVE_MIN))
-        throw new Error(`--wave-min takes a number from 1 to ${MAX_WAVE_MIN}, or default`);
-      o.waveMin = v;
-    } else if (a === "--wave-go") {
-      const v = argv[++i] ?? "";
-      if (!allowableTopic(v)) throw new Error("--wave-go takes a topic");
-      o.waveGo = v;
-      if (argv[i + 1] === "none") o.why = argv[++i];
-    } else if (a === "--by") {
-      const v = argv[++i] ?? "";
-      if (!GO_BY.includes(v)) throw new Error(`--by takes ${GO_BY.join(" or ")}`);
-      o.by = v;
-    } else if (a === "--why") {
-      o.why = (argv[++i] ?? "").trim();
-      if (!o.why) throw new Error("--why takes a reason");
-    } else if (a === "--reexec") o.reexec = argv[++i] ?? "";
-    // (internal: the old code's hash, passed by the re-exec)
-    else if (a === "--service") o.service = true;
-    // (internal: a start by the dispatcher service's unit, dispatcher-service.ts)
-    else if (a === "-h" || a === "--help") o.help = true;
-    else
-      throw new Error(
-        `dispatch: unknown argument ${a} (--every <s>, --once, --dry-run, --json, --pause [<why>] [--until <id>] [--project <name>], --resume [--project <name>], --stop, --restart, --cap <n>|default, --allow <topic>|none, --wave-min <n>|default, --wave-go <topic> --by user|coordinator --why <text>)`,
-      );
-  }
-  // Another project's ids are pauseCommand's to check: left as typed.
-  if (o.until !== null && (o.project === null || !o.until)) {
-    const id = untilId(o.until, ids ?? undefined);
-    if (!id) throw new Error("--until takes an item id (RISA-n)");
-    o.until = id;
-  }
-  if (o.project !== null && o.pause === null && !o.resume)
-    throw new Error("--project goes with --pause or --resume");
-  if (o.until !== null && o.pause === null) throw new Error("--until goes with --pause");
-  if (o.json && !o.once && !o.dryRun) throw new Error("--json goes with --once or --dry-run");
-  if ((o.by !== null || o.why !== null) && o.waveGo === null)
-    throw new Error("--by and --why go with --wave-go");
-  if (o.waveGo !== null && o.why !== "none" && (o.by === null || o.why === null))
-    throw new Error("--wave-go takes --by user|coordinator and --why <text> (or none, to take it back)");
-  return o;
-}
-
-/**
- * The log entry a start (or a re-exec, or a restart) writes: HEAD, then PIN (fleet/pin.ts's
- * warning that the project pins another risa than the release running) when there is one.
- */
-export const startLines = (head: string, pin: string | null) => (pin ? [head, pin] : [head]);
+type Paths = ReturnType<typeof pathsOf>;
 
 /** A path's real form, or the path itself when it can't be resolved. */
 const realOr = (path: string) => {
@@ -522,230 +355,81 @@ export function projectMain(env: NodeJS.ProcessEnv = process.env, cwd = process.
   return { main: checkout, why: null };
 }
 
-/** A restart's first step: TERM the lock's holder and wait for it; one that won't go exits 1. Its pid, or null. */
-async function stopForRestart(p: ReturnType<typeof pathsOf>) {
-  const was = lockHolder(p.lock);
-  if (was && !(await stopHolder(p, was, "--restart"))) {
-    console.error(
-      `${toolCmd.prd}: sent TERM to the dispatcher (pid ${was}); it hasn't exited, so none was started`,
-    );
-    process.exit(1);
-  }
-  return was;
-}
-
-/**
- * A restart's last step: wait RISA_DISPATCH_START_SECS (60) for a new lock holder (not WAS)
- * whose start the state records. None in time exits 1, naming WHAT was started.
- */
-async function newHolder(
-  p: ReturnType<typeof pathsOf>,
-  was: number | null,
-  what: string,
-  gone: () => string | null = () => null,
-) {
-  const limit = Number(process.env.RISA_DISPATCH_START_SECS || 60) * 1000;
-  const deadline = Date.now() + limit;
-  while (Date.now() < deadline) {
-    const pid = lockHolder(p.lock);
-    const code = readState(p.state).code;
-    if (pid && pid !== was && code?.pid === pid) return { pid, hash: code.hash };
-    // The started process is gone without a start: no lock is coming, so say so now (RISA-4113).
-    const died = gone();
-    if (died) {
-      console.error(`${toolCmd.prd}: ${died}`);
-      return process.exit(1);
-    }
-    await new Promise((res) => setTimeout(res, 100));
-  }
-  console.error(
-    `${toolCmd.prd}: the new dispatcher didn't take its lock within ${limit / 1000}s (${what}); its output is in ${p.log}`,
-  );
-  return process.exit(1);
-}
-
-/** The last error-like line LOG gained past byte FROM, or null (RISA-4113). */
-function lastErrorLine(log: string, from: number) {
-  let text: string;
+/** What O asks, or this process ended: the command line refused. */
+function asked(argv: string[]): Asked {
   try {
-    text = readFileSync(log).subarray(from).toString("utf8");
-  } catch {
-    // fallback: no log to read: the error names the log file alone
-    return null;
-  }
-  const lines = text
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
-  const errors = lines.filter((l) => /error|fail|couldn't|cannot|can't|not found|stopped \(/i.test(l));
-  return errors.at(-1) ?? null;
-}
-
-/**
- * --restart (and a plain start) with the service installed: stop the holder as --stop does,
- * clear the stop mark and record the stopped pid (the service's start reads it as
- * --restarted, so keep-alive stops are kept), rewrite the unit when --every changed, then
- * unload and load it (the holder is gone, so the unload TERMs nothing; the load starts the
- * unit on its current file) and wait for the new lock holder. Takes no lock itself.
- */
-async function restartThroughService(
-  p: ReturnType<typeof pathsOf>,
-  o: ReturnType<typeof parse>,
-  log: (lines: string[], now: number) => void,
-) {
-  const was = await stopForRestart(p);
-  const from = was ?? (o.restarted && Number(o.restarted) > 0 ? Number(o.restarted) : null);
-  const before = readState(p.state).restartedFrom ?? null;
-  updateState(p.state, (s) => {
-    s.stopped = null;
-    s.restartedFrom = from;
-  });
-  let every = dispatcherService.unitEvery();
-  try {
-    if (o.everySet && o.every !== every) {
-      dispatcherService.write(p.main, { every: o.every });
-      every = o.every;
-    }
-    dispatcherService.reload();
-  } catch (e) {
-    // The mark is for the start this hands keep-alive stops to; none came, so put it back.
-    updateState(p.state, (s) => {
-      s.restartedFrom = before;
-    });
-    console.error(`${toolCmd.prd}: couldn't start the dispatcher service: ${firstLine(e)}`);
-    process.exit(1);
-  }
-  const now = await newHolder(p, was, "the service was reloaded");
-  log(
-    [`restart: pid ${was ?? "none"} -> ${now.pid} through the service, code ${now.hash ?? "unknown"}`],
-    nowOf(),
-  );
-  console.log(
-    `Restarted the dispatcher through its service: pid ${was ?? "none"} -> ${now.pid}, code ${now.hash ?? "unknown"} (every ${every ?? "?"}s${from ? ", keep-alive kept" : ""}).`,
-  );
-}
-
-async function main() {
-  let o: ReturnType<typeof parse>;
-  try {
-    o = parse(process.argv.slice(2));
+    return parse(argv);
   } catch (e) {
     console.error(`${toolCmd.prd}: ${e instanceof Error ? e.message : e}`);
-    process.exit(2);
-    return;
+    return process.exit(2);
   }
-  if (o.help) {
-    const text = readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n");
-    console.log(
-      text
-        .slice(1, 33)
-        .map((l: string) => l.replace(/^\/\/ ?/, ""))
-        .join("\n"),
-    );
-    return;
-  }
+}
+
+/** --help: this file's own head, lines 2 to 33. */
+function printHelp() {
+  const text = readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n");
+  console.log(
+    text
+      .slice(1, 33)
+      .map((l: string) => l.replace(/^\/\/ ?/, ""))
+      .join("\n"),
+  );
+}
+
+/** A setting O changes, changed; whether it was one. */
+function changed(p: Paths, o: Asked, log: Log): boolean {
+  if (o.cap !== null) setCap(p, o.cap, log);
+  else if (o.waveMin !== null) setWaveMin(p, o.waveMin, log);
+  // parse lets no go through without the two.
+  else if (o.waveGo !== null) setWaveGo(p, o.waveGo, { by: o.by as string, why: o.why as string }, log);
+  else if (o.allow !== null) setAllowance(p, o.allow, log);
+  else return false;
+  return true;
+}
+
+/** --pause and --resume. */
+function pause(p: Paths, o: Asked) {
+  if (o.pause !== null && o.resume) throw new Error("--pause or --resume, not both");
+  const { code, lines } = pauseCommand({ ...o, main: p.main, now: nowOf() });
+  (code ? console.error : console.log)(lines.join("\n"));
+  process.exitCode = code;
+}
+
+/** --stop. */
+async function stop(p: Paths) {
+  const holder = lockHolder(p.lock);
+  if (!holder) return console.log("No dispatcher is running.");
+  console.log(
+    (await stopHolder(p, holder, "--stop"))
+      ? `Stopped the dispatcher (pid ${holder}).`
+      : `Sent TERM to the dispatcher (pid ${holder}); it hasn't exited yet.`,
+  );
+}
+
+/** A backlog session's restart is the live coordinator's: asked for, and nothing stopped (RISA-4701). Its exit, or null: not handed over. */
+const restartHandedOver = (p: Paths, o: Asked, { send }: Handed) =>
+  handOver({
+    main: p.main,
+    env: process.env,
+    request: {
+      what: "the dispatcher's restart",
+      text: `Restart the dispatcher. Run: ${toolCmd.prd} dispatch --restart${o.everySet ? ` --every ${o.every}` : ""}`,
+    },
+    send,
+  });
+
+async function main(handed: Handed) {
+  const o = asked(process.argv.slice(2));
+  if (o.help) return printHelp();
   const project = projectMain();
   if (project.main === null) {
     console.error(`${toolCmd.prd}: ${project.why}`);
     process.exit(1);
   }
   const p = pathsOf(project.main);
-  const log = (lines: string[], now: number) => logEntry(p, lines, now);
-
-  if (o.cap !== null) {
-    const now = nowOf();
-    const before = prdCapOf(p.cap);
-    mkdirSync(p.loops, { recursive: true });
-    if (o.cap === "default") {
-      if (existsSync(p.cap)) unlinkSync(p.cap);
-    } else {
-      const tmp = `${p.cap}.${process.pid}`;
-      writeFileSync(tmp, `${o.cap}\n`);
-      renameSync(tmp, p.cap);
-    }
-    const after = prdCapOf(p.cap);
-    const line = `PRD cap ${after.cap} (${after.from}; was ${before.cap})`;
-    log([line], now);
-    try {
-      createNotice(p.notices, { text: `${line}: running PRDs finish; new starts wait under it`, now });
-    } catch (e) {
-      // the cap is stored; a notice that can't post changes nothing
-      log([`main: the cap notice couldn't post: ${e instanceof Error ? e.message : String(e)}`], now);
-    }
-    const holder = lockHolder(p.lock);
-    const running = worktreesOf(p.main).filter((w) => branchKinds().is(w.branch, "prd")).length;
-    console.log(
-      `${line}. ${running} PRD worktrees now: ${
-        running >= after.cap
-          ? `none start until fewer than ${after.cap} remain (running ones finish)`
-          : `${after.cap - running} more may start`
-      }; ${holder ? `the dispatcher (pid ${holder}) reads it on its next tick` : "no dispatcher is running"}.`,
-    );
-    return;
-  }
-  if (o.waveMin !== null) {
-    const now = nowOf();
-    const before = waveMinOf(p.waveMin);
-    mkdirSync(p.loops, { recursive: true });
-    storeWaveMin(p.waveMin, o.waveMin);
-    const after = waveMinOf(p.waveMin);
-    const line = `wave minimum ${after.min} (${after.from}; was ${before.min})`;
-    log([line], now);
-    const holder = lockHolder(p.lock);
-    console.log(
-      `${line}: a non-urgent fixes topic starts, or cuts its next wave, with ${after.min} waiting; ${holder ? `the dispatcher (pid ${holder}) reads it on its next tick` : "no dispatcher is running"}.`,
-    );
-    return;
-  }
-  // A wave go gathers no facts, so it names no running topic holding hot files: the dry run
-  // before it does (scheduling/pick-holds.ts hotKeepers, RISA-2150), and the go's start logs them.
-  if (o.waveGo !== null) {
-    const now = nowOf();
-    const topic = o.waveGo;
-    let line;
-    if (o.why === "none")
-      line = `${topic}: ${spendGo(p.waveGo, topic) ? "its wave go is taken back" : "had no wave go"}`;
-    else {
-      const go = { by: o.by as string, why: o.why as string, at: stamp(now) };
-      writeGo(p.waveGo, topic, go);
-      line =
-        topic === URGENT_TOPIC
-          ? `${topic}: one wave for a lone urgent item, not a hotfix, on ${goText(go)}`
-          : `${topic}: one wave below the wave minimum (${waveMinOf(p.waveMin).min}) on ${goText(go)}`;
-    }
-    log([line], now);
-    console.log(`${line}.`);
-    return;
-  }
-  if (o.allow !== null) {
-    const now = nowOf();
-    const before = readAllowance(p.allow);
-    mkdirSync(p.loops, { recursive: true });
-    if (o.allow === "none") {
-      if (existsSync(p.allow)) unlinkSync(p.allow);
-    } else {
-      const tmp = `${p.allow}.${process.pid}`;
-      writeFileSync(tmp, `${o.allow}\n`);
-      renameSync(tmp, p.allow);
-    }
-    const after = readAllowance(p.allow);
-    const line = after
-      ? `drain allowance: ${after} starts, plans, reopens and resumes past the drain line, until the stop (was ${before ?? "none"})`
-      : `drain allowance: none (was ${before ?? "none"})`;
-    log([line], now);
-    const holder = lockHolder(p.lock);
-    console.log(
-      `${line}; ${holder ? `the dispatcher (pid ${holder}) reads it on its next tick` : "no dispatcher is running"}.`,
-    );
-    return;
-  }
-  if (o.pause !== null || o.resume) {
-    if (o.pause !== null && o.resume) throw new Error("--pause or --resume, not both");
-    const { code, lines } = pauseCommand({ ...o, main: p.main, now: nowOf() });
-    (code ? console.error : console.log)(lines.join("\n"));
-    process.exitCode = code;
-    return;
-  }
+  const log: Log = (lines, now) => logEntry(p, lines, now);
+  if (changed(p, o, log)) return;
+  if (o.pause !== null || o.resume) return pause(p, o);
   // A stop, a restart or a start acts on the live fleet: never from a test (RISA-4205).
   // A dry run's skip only when it acts on nothing: --dry-run beside --stop or --restart still does.
   const live = o.dryRun && !o.stop && !o.restart ? null : liveMainRefusal("dispatch", project.main);
@@ -753,304 +437,27 @@ async function main() {
     console.error(live);
     process.exit(1);
   }
-  if (o.stop) {
-    const holder = lockHolder(p.lock);
-    if (!holder) {
-      console.log("No dispatcher is running.");
-      return;
-    }
-    console.log(
-      (await stopHolder(p, holder, "--stop"))
-        ? `Stopped the dispatcher (pid ${holder}).`
-        : `Sent TERM to the dispatcher (pid ${holder}); it hasn't exited yet.`,
-    );
-    return;
-  }
-  // A backlog session's restart is the live coordinator's: asked for, and nothing stopped (RISA-4701).
+  if (o.stop) return stop(p);
   if (o.restart) {
-    const every = o.everySet ? ` --every ${o.every}` : "";
-    const handed = handOver({
-      main: p.main,
-      env: process.env,
-      request: {
-        what: "the dispatcher's restart",
-        text: `Restart the dispatcher. Run: ${toolCmd.prd} dispatch --restart${every}`,
-      },
-      send,
-    });
-    if (handed !== null) {
-      process.exitCode = handed;
+    const exit = restartHandedOver(p, o, handed);
+    if (exit !== null) {
+      process.exitCode = exit;
       return;
     }
   }
   // With the service installed, a restart and a plain start go through it: never a loose copy beside it.
-  if (
-    (o.restart || (!o.service && !o.once && !o.dryRun && o.reexec === null)) &&
-    dispatcherService.serviceInstalled()
-  ) {
-    await restartThroughService(p, o, log);
-    return;
-  }
-  if (o.restart) {
-    const held = lockHolder(p.lock);
-    const every = o.everySet ? o.every : (held && everyOf(held, readState(p.state))) || 60;
-    const was = await stopForRestart(p);
-    // Through the tool's command, so the new one runs the release it points to now.
-    // The watchdog's PATH may hold no `risa`: for risa itself, this release's absolute bin/risa
-    // (the project's pin still applies); another tool command runs as it is.
-    const cmd = toolCmd.prd === "risa" ? sh(risaBin(HERE)) : toolCmd.prd;
-    const line = `cd ${sh(p.main)} && ${cmd} dispatch --every ${every}${was ? ` --restarted ${was}` : ""}`;
-    // A detached process of its own (a node process: it needs no terminal), its output in the
-    // dispatcher's log.
-    // Its exit before it holds the lock ends the wait at once, naming the log (RISA-4113).
-    let exited: string | null = null;
-    const from = existsSync(p.log) ? statSync(p.log).size : 0;
-    try {
-      const out = openSync(p.log, "a");
-      const child = spawn("bash", ["-c", line], {
-        cwd: p.main,
-        detached: true,
-        // The caller's mark is this restart's alone: the sessions it opens hand over (RISA-4701).
-        env: { ...process.env, [NO_HAND_OVER]: undefined },
-        stdio: ["ignore", out, out],
-      });
-      child.on("exit", (code: number | null, sig: NodeJS.Signals | null) => {
-        exited = sig ? `signal ${sig}` : `code ${code}`;
-      });
-      child.on("error", (e: Error) => {
-        exited = `error: ${e.message}`;
-      });
-      child.unref();
-      closeSync(out);
-    } catch (e) {
-      console.error(`${toolCmd.prd}: couldn't start the dispatcher: ${(e as Error).message}`);
-      process.exit(1);
-    }
-    const now = await newHolder(p, was, "it was started", () => {
-      if (exited === null) return null;
-      const last = lastErrorLine(p.log, from);
-      return `the new dispatcher exited (${exited}) before taking its lock; its reason is in ${p.log}${last ? `: ${last}` : ""}`;
-    });
-    log([`restart: pid ${was ?? "none"} -> ${now.pid}, code ${now.hash ?? "unknown"}`], nowOf());
-    console.log(
-      `Restarted the dispatcher: pid ${was ?? "none"} -> ${now.pid}, code ${now.hash ?? "unknown"} (every ${every}s${was ? ", keep-alive kept" : ""}).`,
-    );
-    return;
-  }
+  const plainStart = !o.service && !o.once && !o.dryRun && o.reexec === null;
+  if ((o.restart || plainStart) && serviceInstalled()) return restartThroughService(p, o, log);
+  if (o.restart) return restartLoose(p, o, log);
   await loadHome();
-  if (o.dryRun) {
-    const t = tick(p, { dryRun: true, ...(o.json ? { say: () => {} } : {}) });
-    if (o.json) console.log(JSON.stringify(t.summary ?? null));
-    return;
-  }
-
-  // A start by the service honours a deliberate stop: --stop keeps it down, a reboot
-  // included, until --restart clears the mark; a stray signal's or a crash's mark doesn't.
-  const before = readState(p.state);
-  if (o.service && o.reexec === null && before.stopped?.by === "--stop") {
-    log(
-      ["service start: stopped on purpose by --stop: the service stays down until dispatch --restart"],
-      nowOf(),
-    );
-    process.exit(0);
-  }
-  const lock = takeLock(p.lock);
-  if (!lock.ok && o.service) {
-    // An exit 0, so a loose dispatcher someone started never sets off the service's restarts.
-    log([`service start: a dispatcher is already running (pid ${lock.pid}); this one exits`], nowOf());
-    process.exit(0);
-  }
-  if (!lock.ok) {
-    console.error(`${toolCmd.prd}: a dispatcher is already running (pid ${lock.pid}); --stop ends it`);
-    process.exit(1);
-  }
-  // Every way out logs why and marks the state stopped (RISA-1037), once: a gone pid
-  // with no mark is then a crash or a SIGKILL.
-  let ended = false;
-  const markEnd = (
-    why: string,
-    {
-      line = `stopped (${why})`,
-      release = true,
-      by = "",
-    }: { line?: string | null; release?: boolean; by?: string } = {},
-  ) => {
-    if (ended) return;
-    ended = true;
-    const now = nowOf();
-    try {
-      if (line) log([line], now);
-    } catch {
-      // fallback: no log: the mark still says why
-    }
-    try {
-      updateState(p.state, (s) => {
-        s.stopped = { pid: process.pid, stoppedAt: stamp(now), why, ...(by ? { by } : {}) };
-        s.stopRequest = null;
-      });
-    } catch {
-      // fallback: an unwritable state: the log line says why
-    }
-    if (release) releaseLock(p.lock);
-  };
-  setOnEnd(markEnd);
-  const stop = (sig: string) => {
-    if (ended) return;
-    const req = readState(p.state).stopRequest;
-    const by = req?.pid === process.pid ? req!.by : "";
-    // A signal no stop request sent keeps the intent to reopen, so the watchdog's next
-    // tick recovers it (RISA-3416), and so does a --restart's, so a successor that never
-    // starts is reopened (RISA-4204); any other deliberate stop keeps none and drops one an
-    // earlier stray signal left, so the watchdog doesn't reopen what was stopped on purpose.
-    const intent = o.once ? null : signalIntent(sig, by, nowOf());
-    if (!o.once)
-      try {
-        if (intent) keepIntent(p.main, intent);
-        else dropIntent(p.main);
-      } catch (e) {
-        console.error(
-          `${toolCmd.prd}: couldn't ${intent ? "keep" : "drop"} the dispatcher's intent to reopen: ${firstLine(e)}`,
-        );
-      }
-    markEnd(sig, { line: `stopped (${sig})${by ? ` by ${by}` : ""}`, by });
-    process.exit(0);
-  };
-  const crash = (what: string, e: unknown) => {
-    console.error(e instanceof Error ? (e.stack ?? firstLine(e)) : e);
-    markEnd(`${what}: ${firstLine(e)}`);
-    process.exit(1);
-  };
-  process.on("SIGTERM", () => stop("SIGTERM"));
-  process.on("SIGINT", () => stop("SIGINT"));
-  process.on("SIGHUP", () => stop("SIGHUP"));
-  process.on("uncaughtException", (e: unknown) => crash("uncaught exception", e));
-  process.on("unhandledRejection", (e: unknown) => crash("unhandled rejection", e));
-  process.on("exit", (code: number) => {
-    if (!o.once) markEnd(`exit ${code}`);
-    releaseLock(p.lock);
-  });
-
-  const reexeced = o.reexec;
-  // A start by the service after a --restart through it: the stopped one's pid, as --restarted.
-  const restarted = o.restarted ?? (o.service && before.restartedFrom ? String(before.restartedFrom) : null);
-  // Whether it follows the `risa` link (a release install) or its own checkout.
-  const follows = !o.once && followsLink(OWN_ROOT, linkedRoot());
-  if (!o.once) {
-    // A start begins again after "stop keeping it alive" (a re-exec or a --restart is no start).
-    updateState(p.state, (s) => {
-      if (s.keepAlive && !reexeced && restarted === null) s.keepAlive = clearKeepStops(s.keepAlive);
-      s.stopped = null;
-      s.restartedFrom = null;
-      s.stopRequest = null;
-      delete s.busy; // a killed dispatcher's: no command of this one's
-      s.code = {
-        hash: CODE_AT_START,
-        pid: process.pid,
-        at: stamp(nowOf()),
-        root: OWN_ROOT,
-        follows,
-        every: o.every,
-      };
-    });
-    const what = reexeced
-      ? `re-exec'd on new code ${CODE_AT_START} (was ${reexeced}; `
-      : restarted !== null
-        ? `restarted (was pid ${restarted}; `
-        : "started (";
-    const pin = pinWarningAt(OWN_ROOT);
-    log(startLines(`${what}pid ${process.pid}, every ${o.every}s)`, pin), nowOf());
-    // A live watcher runs the old code: stopped, the next tick starts it on this one.
-    const stopped = stopWatcher(p);
-    if (stopped)
-      log([`messages: stopped the watcher (pid ${stopped}): the next tick starts it on this code`], nowOf());
-    if (pin) console.log(pin);
-    console.log(
-      `Dispatcher ${reexeced ? `re-exec'd on new code ${CODE_AT_START}` : "running"} (pid ${process.pid}, every ${o.every}s). --pause, --resume, --stop from any shell.`,
-    );
-  }
-  let last = "";
-  let check = null as ReturnType<typeof staleness> | null;
-  // The undelivered message ids the last tick saw: one it didn't wakes the sleep, so a message is seen at once.
-  let seen: string[] = [];
-  const hub = hubOutage((l) => console.log(`${stamp(nowOf())} ${l}`));
-  const end = await runLoop({
-    onError: hub.onError,
-    every: o.every,
-    once: o.once,
-    woken: () => newMail(seen, undeliveredIds(p.main) ?? []),
-    started: CODE_AT_START,
-    current: () => (check = staleness({ started: CODE_AT_START, own: OWN_ROOT, follows })).hash,
-    step: async () => {
-      // Another took the lock (or it was removed): this one ends rather than tick beside it.
-      let held = null;
-      try {
-        held = readFileSync(p.lock, "utf8").trim();
-      } catch (e) {
-        // fallback: removed; markEnd below says so
-        if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-          log(
-            [`main: the lock file couldn't be read: ${e instanceof Error ? e.message : String(e)}`],
-            nowOf(),
-          );
-      }
-      if (held !== String(process.pid)) {
-        markEnd(`lost its lock (${held ? `it names pid ${held}` : "the lock file is gone"})`, {
-          release: false,
-        });
-        process.exit(1);
-      }
-      // The home gate as the config is now (a stat; read again only when it changed).
-      const home = await refreshHome();
-      const now = nowOf();
-      const quiet: string[] = [];
-      const t = tick(p, {
-        say: (l) => quiet.push(l),
-        every: o.every,
-        home,
-        watcher: o.once ? null : realWatcher,
-      });
-      seen = t.mail ?? [];
-      const text = t.lines.join("\n");
-      if (o.once || t.acted || text !== last) {
-        log(t.lines, now);
-        if (o.json) console.log(JSON.stringify(t.summary ?? null));
-        else console.log(`${stamp(now)} ${quiet.join("\n")}`);
-      }
-      last = text;
-      hub.clear();
-    },
-  });
-  if (end.stale) {
-    log(
-      [
-        `re-exec: the tool's code changed (${end.from} -> ${end.to}); restarting between ticks on ${check?.script}`,
-      ],
-      nowOf(),
-    );
-    const script = check?.script ?? join(HERE, "dispatch.mjs");
-    console.log(
-      `${stamp(nowOf())} re-exec: new code ${end.to} in ${dirname(dirname(script))} (was ${end.from})`,
-    );
-    const own = process.argv
-      .slice(2)
-      .filter((a: string, i: number, all: string[]) => a !== "--reexec" && all[i - 1] !== "--reexec");
-    const args = [...process.execArgv, script, ...own, "--reexec", end.from ?? "-"];
-    const env = process.env;
-    // The re-exec's line is above; the new code's start clears the mark.
-    markEnd(`re-exec onto new code ${end.to}`, { line: null, release: false });
-    // The same pid keeps the lock (takeLock takes its own pid's back) and the tab.
-    if (typeof process.execve === "function")
-      process.execve(process.execPath, [process.execPath, ...args], env);
-    releaseLock(p.lock);
-    const r = spawnSync(process.execPath, args, { stdio: "inherit", env });
-    process.exit(r.status ?? 1);
-  }
-  releaseLock(p.lock);
+  if (!o.dryRun) return runDispatcher(p, o, log, handed);
+  const t = tick(p, { dryRun: true, handed, ...(o.json ? { say: () => {} } : {}) });
+  if (o.json) console.log(JSON.stringify(t.summary ?? null));
 }
 
-/** What the door runs as a command: the main function, its error ending the run through the end hook. */
-export function runMain() {
-  main().catch((e) => {
+/** What the door runs as a command: the main function, given HANDED, its error ending the run through the end hook. */
+export function runMain(handed: Handed) {
+  main(handed).catch((e) => {
     console.error(`${toolCmd.prd}: ${e instanceof Error ? e.message : String(e)}`);
     endHook()?.(`error: ${firstLine(e)}`);
     process.exit(1);

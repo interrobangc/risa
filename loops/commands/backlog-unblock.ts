@@ -1,10 +1,15 @@
 // `risa backlog unblock [--dry-run] [--json] [--tell]` (RISA-1268, RISA-3903): the backlog says what
 // its blocked items wait for, dispatch gathers those states, and the backlog flips the items whose
 // wait is over, in one write. `--tell` then sends one message naming them. Loaded only for it.
+import { createRequire } from "node:module";
 import { send } from "./message-send.ts";
 import { storeNameOf } from "../config/config.ts";
 import { waitStates } from "../dispatch/door.ts";
 import type { Resolved, WordRun } from "../../backlog/door.ts";
+
+const require = createRequire(import.meta.url);
+/** The fleet's digests, loaded only when another project's item is waited for. */
+const fleetView = (): typeof import("../fleet/fleet-view.ts") => require("../fleet/fleet-view.ts");
 
 /** R's state as the command has always printed it: a wait that ended with no go is met when it was answered. */
 const printed = ({ state, seen }: Pick<Resolved, "state" | "seen">) =>
@@ -33,7 +38,11 @@ export async function unblock(w: WordRun): Promise<void> {
   const { config, main, opts } = w;
   const dry = !!opts["dry-run"];
   const blocked = await w.unblocking();
-  const { states, warnings } = waitStates(main, blocked);
+  const { states, warnings } = waitStates(main, {
+    waits: blocked.waits,
+    prefix: blocked.prefix,
+    fleetOf: () => fleetView().fleetOf({ main }),
+  });
   for (const warning of warnings) console.error(`backlog: unblock: ${warning}`);
   const items = blocked.unblock(states, { dry });
   const flips = items.filter((i) => i.flip);

@@ -6,7 +6,6 @@
 import { waitOnItem } from "../../backlog/door.ts";
 import { getAsk, asksDirOf, askOrMessage, askState, messageState, messagesById } from "../attention/door.ts";
 import { backlogMailbox, listMessages, ownMailbox } from "../messaging/door.ts";
-import { fleetOf } from "../fleet/fleet-view.ts";
 import type { Wait } from "../../backlog/door.ts";
 
 /** The states by the item's own words for its wait, and what couldn't be read. */
@@ -14,6 +13,9 @@ export interface States {
   states: Record<string, Wait>;
   warnings: string[];
 }
+
+/** The fleet's digests, by project, and the store they are in (null: none). */
+export type Fleet = { store: string | null; projects: Record<string, any> };
 
 const firstLine = (e: unknown) => String(e instanceof Error ? e.message : e).split("\n")[0];
 
@@ -70,16 +72,16 @@ export function itemStates(
  * reader that fails, no store, or no digest for a waited-on project (a store that couldn't be
  * fetched reads as none): one warning.
  */
-function fromFleet(main: string, waits: string[], prefix: string): States {
+function fromFleet(waits: string[], prefix: string, fleetOf: () => Fleet): States {
   const others = waits.filter((w) => !askOrMessage(w) && split(w)?.prefix !== prefixOf(prefix));
   if (!others.length) return { states: {}, warnings: [] };
   const none = (why: string): States => ({
     states: {},
     warnings: [`${why}: other projects' waits stay unknown`],
   });
-  let fleet: ReturnType<typeof fleetOf>;
+  let fleet: Fleet;
   try {
-    fleet = fleetOf({ main });
+    fleet = fleetOf();
   } catch (e) {
     return none(`the fleet's digests can't be read (${firstLine(e)})`);
   }
@@ -141,12 +143,12 @@ function fromHere(main: string, waits: string[], env: NodeJS.ProcessEnv): States
   };
 }
 
-/** The states of WAITS for the project at MAIN, whose items have PREFIX. */
+/** The states of WAITS for the project at MAIN, whose items have PREFIX. FLEETOF reads the digests, asked only for another project's item. */
 export function waitStates(
   main: string,
-  { waits, prefix }: { waits: string[]; prefix: string },
+  { waits, prefix, fleetOf }: { waits: string[]; prefix: string; fleetOf: () => Fleet },
   env: NodeJS.ProcessEnv = process.env,
 ): States {
-  const [fleet, here] = [fromFleet(main, waits, prefix), fromHere(main, waits, env)];
+  const [fleet, here] = [fromFleet(waits, prefix, fleetOf), fromHere(main, waits, env)];
   return { states: { ...fleet.states, ...here.states }, warnings: [...fleet.warnings, ...here.warnings] };
 }

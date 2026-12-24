@@ -1,7 +1,7 @@
 // The parts of the tick that are a child process of their own (cut from steps.ts and tick-steps.ts, RISA-5075),
 // beside the pick, never in its way: the pickup of what was pushed, the job tick and the lander's.
 import { dirname, join } from "node:path";
-import { frontDoor } from "../commands/launch.ts";
+import { frontDoor } from "../shared/front-door.ts";
 import { toolCmd } from "../config/config.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
 import type { Drain } from "../scheduling/door.ts";

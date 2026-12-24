@@ -237,31 +237,28 @@ export type StuckAction =
 export const topicHeld = (asks: any[], topic: string, except?: string) =>
   asks.some((a) => a.topic === topic && a.id !== except && holdsTopic(a));
 
-/**
- * The stall a watched session is in, or null. Pure.
- */
-export function stallOf(
-  s: StuckSession,
-  beats: any[],
-  f: {
-    busy: boolean;
-    job?: boolean;
-    openAsk: boolean;
-    watch: WatchState;
-    marks: { slice: string; at: string }[];
-    eff: (t: number | null) => number | null;
-    limitMs: number;
-    notifiedMs?: number;
-    now: number;
-    slices?: any[];
-    sliceActive?: boolean;
-    sliceJob?: boolean;
-    live?: string[];
-    background?: boolean;
-    held?: boolean;
-  },
-): { kind: "quiet" | "watch" | "notified" | "reopened"; since: number; why: string } | null {
-  const own = beats.find((h) => !h.agent);
+/** What a session's stall is judged from, beside its own heartbeats (stallOf). */
+type StallFacts = {
+  busy: boolean;
+  job?: boolean;
+  openAsk: boolean;
+  watch: WatchState;
+  marks: { slice: string; at: string }[];
+  eff: (t: number | null) => number | null;
+  limitMs: number;
+  notifiedMs?: number;
+  now: number;
+  slices?: any[];
+  sliceActive?: boolean;
+  sliceJob?: boolean;
+  live?: string[];
+  background?: boolean;
+  held?: boolean;
+};
+type Stall = { kind: "quiet" | "watch" | "notified" | "reopened"; since: number; why: string };
+
+/** Reopened, and no turn of OWN, its heartbeat, since. */
+function reopenedStall(s: StuckSession, own: any, f: StallFacts): Stall | null {
   // Reopened, and no turn of its own since (RISA-1303): it needs no heartbeat, since a
   // reopened session's pid is new; an open question of its topic explains the wait.
   if (typeof s.reopenedAt === "number" && !f.openAsk) {
@@ -274,56 +271,28 @@ export function stallOf(
         why: `it was reopened ${mins(f.now - s.reopenedAt)} ago and hasn't taken a turn since (Risa can't wake an idle session; a SendMessage to it may)`,
       };
   }
-  if (!own) return null;
-  // A stamp before the session's own start is an earlier session's, not its (RISA-4122).
-  const started = typeof s.startedAt === "number" ? s.startedAt : null;
-  const ownT = (t: number | null) => (t !== null && started !== null && t < started ? null : t);
-  // A slice agent of it with a heartbeat inside the limit: the session waits on it. A
-  // headless slice's agent is its own session (`f.slices`: those sessions' records, RISA-1496).
-  // `f.sliceActive`: a slice of it at work by the other signs (RISA-2643, RISA-3002).
-  const agentRecent =
-    !!f.sliceActive ||
-    [...beats.filter((h) => h.agent), ...(f.slices ?? [])].some((h) => {
-      const t = f.eff(latest([h.lastStart, h.lastEnd, h.stoppedAt]));
-      return t !== null && f.now - t < f.limitMs;
-    });
-  // A notification after its turn ended, and nothing since: no busy command or open
-  // question explains that (RISA-1033). An active slice agent does: a waiting
+  return null;
+}
+
+/** A notification after its turn ended, OWN being its heartbeat, and nothing since. NOTIFIED: its time, one of this session. */
+function notifiedStall(own: any, notified: number | null, waited: boolean, f: StallFacts): Stall | null {
+  // No busy command or open question explains that (RISA-1033). An active slice agent does: a waiting
   // orchestrator's transcript ends on a notification, often its agent's (RISA-1478), and
-  // so does a slice's running job: its agent waits on it, its stop recorded (RISA-1496).
+  // so does a slice's running job: its agent waits on it, its stop recorded (RISA-1496). WAITED: either.
+  if (notified === null || waited || !own.stoppedAt || Object.keys(own.running ?? {}).length) return null;
   const turn = latest([own.lastStart, own.lastEnd, own.stoppedAt]);
-  if (
-    ownT(s.notifiedAt ?? null) !== null &&
-    !agentRecent &&
-    !f.sliceJob &&
-    own.stoppedAt &&
-    !Object.keys(own.running ?? {}).length &&
-    (turn === null || (s.notifiedAt as number) > turn)
-  ) {
-    const notifiedAt = s.notifiedAt as number;
-    const since = f.eff(notifiedAt) as number;
-    if (f.now - since >= (f.notifiedMs ?? 10 * MIN))
-      return {
-        kind: "notified",
-        since,
-        why: `a notification reached it ${mins(f.now - notifiedAt)} ago and it hasn't taken a turn since (Risa can't wake an idle session; a SendMessage to it may)`,
-      };
-  }
-  const calls = Object.values<any>(own.running ?? {}).filter(
-    (c) => !["Agent", "Task"].includes(c?.tool) && !onlyWaits(c?.command),
-  );
-  if (f.busy || f.job || f.background || calls.length || f.openAsk) return null;
-  // Its newest turn stamp, `risa activity`'s source (RISA-4122); none of its own: unknown,
-  // never the clock's reset, so no age is invented and nothing is filed on that alone.
-  const ownLast = ownT(latest([own.lastStart, own.lastEnd, own.stoppedAt, own.busyAt]));
-  const last = ownLast === null ? null : f.eff(ownLast);
-  // A topic the user holds, with no slice worktree, is idle by their word (RISA-3144).
-  if (last !== null && !agentRecent && !f.held && f.now - last >= f.limitMs)
-    return {
-      kind: "quiet",
-      since: last,
-      why: `no tool call for ${mins(f.now - last)}, no agent of it active and nothing running`,
-    };
+  if (turn !== null && notified <= turn) return null;
+  const since = f.eff(notified) as number;
+  if (f.now - since < (f.notifiedMs ?? 10 * MIN)) return null;
+  return {
+    kind: "notified",
+    since,
+    why: `a notification reached it ${mins(f.now - notified)} ago and it hasn't taken a turn since (Risa can't wake an idle session; a SendMessage to it may)`,
+  };
+}
+
+/** The oldest of its slices' watch actions left unhandled past the limit. */
+function watchStall(f: StallFacts): Stall | null {
   let oldest = null;
   for (const [n, a] of Object.entries(f.watch?.actions ?? {})) {
     // A slice with no worktree left (its wave landed): an action the watch never
@@ -341,6 +310,46 @@ export function stallOf(
       why: `slice ${oldest.n}'s watch action (${oldest.action}) has waited ${mins(f.now - oldest.since)} unhandled`,
     };
   return null;
+}
+
+/**
+ * The stall a watched session is in, or null. Pure.
+ */
+export function stallOf(s: StuckSession, beats: any[], f: StallFacts): Stall | null {
+  const own = beats.find((h) => !h.agent);
+  const reopened = reopenedStall(s, own, f);
+  if (reopened) return reopened;
+  if (!own) return null;
+  // A stamp before the session's own start is an earlier session's, not its (RISA-4122).
+  const started = typeof s.startedAt === "number" ? s.startedAt : null;
+  const ownT = (t: number | null) => (t !== null && started !== null && t < started ? null : t);
+  // A slice agent of it with a heartbeat inside the limit: the session waits on it. A
+  // headless slice's agent is its own session (`f.slices`: those sessions' records, RISA-1496).
+  // `f.sliceActive`: a slice of it at work by the other signs (RISA-2643, RISA-3002).
+  const agentRecent =
+    !!f.sliceActive ||
+    [...beats.filter((h) => h.agent), ...(f.slices ?? [])].some((h) => {
+      const t = f.eff(latest([h.lastStart, h.lastEnd, h.stoppedAt]));
+      return t !== null && f.now - t < f.limitMs;
+    });
+  const notified = notifiedStall(own, ownT(s.notifiedAt ?? null), agentRecent || !!f.sliceJob, f);
+  if (notified) return notified;
+  const calls = Object.values<any>(own.running ?? {}).filter(
+    (c) => !["Agent", "Task"].includes(c?.tool) && !onlyWaits(c?.command),
+  );
+  if (f.busy || f.job || f.background || calls.length || f.openAsk) return null;
+  // Its newest turn stamp, `risa activity`'s source (RISA-4122); none of its own: unknown,
+  // never the clock's reset, so no age is invented and nothing is filed on that alone.
+  const ownLast = ownT(latest([own.lastStart, own.lastEnd, own.stoppedAt, own.busyAt]));
+  const last = ownLast === null ? null : f.eff(ownLast);
+  // A topic the user holds, with no slice worktree, is idle by their word (RISA-3144).
+  if (last !== null && !agentRecent && !f.held && f.now - last >= f.limitMs)
+    return {
+      kind: "quiet",
+      since: last,
+      why: `no tool call for ${mins(f.now - last)}, no agent of it active and nothing running`,
+    };
+  return watchStall(f);
 }
 
 /**
@@ -368,6 +377,149 @@ function sliceAtWork(
         Object.values<any>(h.running ?? {}).some((c) => ["Agent", "Task"].includes(c?.tool)) &&
         slices.some((a) => a.agent && a.session === h.session && a.pid === h.pid && recent(a))),
   );
+}
+
+/** What a tick's stuck actions are decided from (stuckDecision). */
+export type StuckFacts = {
+  sessions: StuckSession[];
+  heartbeats?: any[];
+  running?: Set<string>;
+  jobs?: ReturnType<typeof liveJobs>;
+  asks?: any[];
+  watch?: Record<string, { state: WatchState; marks: { slice: string; at: string }[]; live?: string[] }>;
+  entries?: Record<string, StuckEntry>;
+  reported?: string[];
+  paused?: boolean;
+  clockFrom?: number | null;
+  limitMs: number;
+  notifiedMs?: number;
+  now: number;
+  gates?: RotationGates;
+  idleWhy?: (topic: string) => string | null;
+  background?: Set<string>;
+  held?: Set<string>;
+};
+type Fresh = { s: StuckSession; stall: Stall };
+const isPlanner = (s: StuckSession) => s.kind === "plan";
+
+/** The stall S is in now. ASKID: its own question, which holds nothing; EFF: a time as the clock counts it. */
+function stallNow(
+  s: StuckSession,
+  askId: string | undefined,
+  eff: (t: number | null) => number | null,
+  facts: Required<
+    Pick<
+      StuckFacts,
+      "sessions" | "heartbeats" | "running" | "jobs" | "asks" | "watch" | "limitMs" | "notifiedMs" | "now"
+    >
+  > &
+    Required<Pick<StuckFacts, "background" | "held">>,
+) {
+  const { sessions, heartbeats, running, jobs, asks, watch, limitMs, notifiedMs, now } = facts;
+  const { background, held } = facts;
+  const topic = s.topic as string;
+  // A planner: the quiet rule alone (RISA-2225), its subagents' heartbeats its own beats'.
+  const planner = isPlanner(s);
+  // A live headless slice session of the topic: its own heartbeat is its agent's
+  // (RISA-1496), and its agents' (its code skeptic, a rework agent) are its too (RISA-2643).
+  const slices = heartbeats.filter(
+    (h) =>
+      !planner &&
+      topicOfName(String(h.session ?? ""), "slice") === topic &&
+      sessions.some((x) => x.live && x.name === h.session && x.pid === h.pid),
+  );
+  const sliceActive = !planner && sliceAtWork(slices, background, eff, now, limitMs);
+  return stallOf(
+    planner ? { ...s, notifiedAt: null, reopenedAt: null } : s,
+    heartbeats.filter((h) => h.session === s.name && h.pid === s.pid),
+    {
+      busy: running.has(s.name),
+      job: topicJob(s, jobs) !== null,
+      sliceJob: !planner && sliceJob(topic, jobs) !== null,
+      openAsk: topicHeld(asks, topic, askId),
+      watch: planner ? null : (watch[topic]?.state ?? null),
+      marks: planner ? [] : (watch[topic]?.marks ?? []),
+      live: planner ? undefined : watch[topic]?.live,
+      eff,
+      limitMs,
+      notifiedMs,
+      now,
+      slices,
+      sliceActive,
+      background: background.has(s.name),
+      held: !planner && held.has(topic),
+    },
+  );
+}
+
+/** What entry E's stall, one S is still in, calls for now: its question's answer, and the act it asked for. */
+function onEntry(
+  s: StuckSession,
+  e: StuckEntry,
+  byId: Map<string, any>,
+  { limitMs, now, gates }: { limitMs: number; now: number; gates: RotationGates },
+): StuckAction[] {
+  const actions: StuckAction[] = [];
+  let answer = e.answer ?? null;
+  if (!answer && e.askId) {
+    const a = byId.get(e.askId);
+    if (a && awaitsAnswer(a)) return [];
+    // A planner's question offers no rotation: any answer leaves it.
+    answer = a?.answeredAt && !isPlanner(s) ? stuckAnswer(a.answer, e.idle === true) : "leave";
+    actions.push({ type: "answered", session: s.name, answer, askId: e.askId });
+  }
+  if (isPlanner(s) || (answer !== "rotate" && answer !== "close")) return actions;
+  if (e.triedAt && now - e.triedAt < limitMs) return actions;
+  const topic = s.topic as string;
+  const gated = rotationGate(s.kind, gates, topic);
+  actions.push(
+    gated
+      ? { type: "gated", session: s.name, why: gated }
+      : { type: answer, session: s.name, pid: s.pid, topic },
+  );
+  return actions;
+}
+
+/** Several quiet (or notified, or reopened) at once: those, for one report and no question. */
+function quietTogether(fresh: Fresh[], limitMs: number): Fresh[] {
+  const quiet = fresh.filter((f) => ["quiet", "notified", "reopened"].includes(f.stall.kind));
+  const together = quiet.filter((a) =>
+    quiet.some((b) => b !== a && Math.abs(a.stall.since - b.stall.since) <= limitMs),
+  );
+  return together.length >= 2 ? together : [];
+}
+
+/** The report of those quiet TOGETHER, once per key. */
+function reportOf(together: Fresh[], reported: string[]): StuckAction[] {
+  if (!together.length) return [];
+  const names = together.map((t) => t.s.name).sort();
+  const since = Math.min(...together.map((t) => t.stall.since));
+  const key = `${names.join(",")}@${iso(since)}`;
+  if (reported.includes(key)) return [];
+  const text = `${names.join(", ")} went quiet together since ${iso(since)}: a usage limit or a network loss? No question asked; nothing is rotated`;
+  return [{ type: "report", key, sessions: names, text }];
+}
+
+/** The question a new STALL of S gets. */
+function questionOf({ s, stall }: Fresh, idleWhy: (topic: string) => string | null): StuckAction {
+  const topic = s.topic as string;
+  const asked = { type: "ask" as const, session: s.name, pid: s.pid, topic, since: stall.since };
+  if (isPlanner(s))
+    return {
+      ...asked,
+      text: `${s.name} looks stuck: ${stall.why}. A planner idle on its plan skeptic whose agent died never hears back: tell it to run its plan skeptic again (SendMessage ${s.name}), or leave it?`,
+      options: STUCK_PLAN_OPTIONS,
+      idle: false,
+    };
+  const idle = idleWhy(topic);
+  return {
+    ...asked,
+    text: idle
+      ? `${s.name} is idle and holding a lane: ${topic} is a standing topic with no slice in flight and nothing runnable (${idle}); ${stall.why}. Close it out (risa rm), or leave it?`
+      : `${s.name} looks stuck: ${stall.why}. Rotate it now (mid-wave), or leave it?`,
+    options: idle ? STUCK_IDLE_OPTIONS : STUCK_OPTIONS,
+    idle: !!idle,
+  };
 }
 
 /**
@@ -399,27 +551,8 @@ export function stuckDecision({
   idleWhy = () => null,
   background = new Set(),
   held = new Set(),
-}: {
-  sessions: StuckSession[];
-  heartbeats?: any[];
-  running?: Set<string>;
-  jobs?: ReturnType<typeof liveJobs>;
-  asks?: any[];
-  watch?: Record<string, { state: WatchState; marks: { slice: string; at: string }[]; live?: string[] }>;
-  entries?: Record<string, StuckEntry>;
-  reported?: string[];
-  paused?: boolean;
-  clockFrom?: number | null;
-  limitMs: number;
-  notifiedMs?: number;
-  now: number;
-  gates?: RotationGates;
-  idleWhy?: (topic: string) => string | null;
-  background?: Set<string>;
-  held?: Set<string>;
-}): StuckAction[] {
+}: StuckFacts): StuckAction[] {
   if (paused) return [];
-  const actions: StuckAction[] = [];
   const byId = new Map(asks.map((a) => [a.id, a]));
   const openOf = (e: StuckEntry | undefined) => {
     const a = e?.askId ? byId.get(e.askId) : null;
@@ -427,125 +560,38 @@ export function stuckDecision({
   };
   const eff = (t: number | null) =>
     t === null ? clockFrom : clockFrom === null ? t : Math.max(t, clockFrom);
-  const watched = sessions.filter(stuckWatched);
-
-  const fresh: { s: StuckSession; stall: NonNullable<ReturnType<typeof stallOf>> }[] = [];
+  const facts = {
+    sessions,
+    heartbeats,
+    running,
+    jobs,
+    asks,
+    watch,
+    limitMs,
+    notifiedMs,
+    now,
+    background,
+    held,
+  };
+  const acts: StuckAction[] = [];
+  const fresh: Fresh[] = [];
   const stuck: Set<string> = new Set();
-  for (const s of watched) {
-    const topic = s.topic as string;
+  for (const s of sessions.filter(stuckWatched)) {
     const e = entries[s.name]?.pid === s.pid ? entries[s.name] : undefined;
-    // A planner: the quiet rule alone (RISA-2225), its subagents' heartbeats its own beats'.
-    const planner = s.kind === "plan";
-    // A live headless slice session of the topic: its own heartbeat is its agent's
-    // (RISA-1496), and its agents' (its code skeptic, a rework agent) are its too (RISA-2643).
-    const slices = heartbeats.filter(
-      (h) =>
-        !planner &&
-        topicOfName(String(h.session ?? ""), "slice") === topic &&
-        sessions.some((x) => x.live && x.name === h.session && x.pid === h.pid),
-    );
-    const sliceActive = !planner && sliceAtWork(slices, background, eff, now, limitMs);
-    const stall = stallOf(
-      planner ? { ...s, notifiedAt: null, reopenedAt: null } : s,
-      heartbeats.filter((h) => h.session === s.name && h.pid === s.pid),
-      {
-        busy: running.has(s.name),
-        job: topicJob(s, jobs) !== null,
-        sliceJob: !planner && sliceJob(topic, jobs) !== null,
-        openAsk: topicHeld(asks, topic, e?.askId),
-        watch: planner ? null : (watch[topic]?.state ?? null),
-        marks: planner ? [] : (watch[topic]?.marks ?? []),
-        live: planner ? undefined : watch[topic]?.live,
-        eff,
-        limitMs,
-        notifiedMs,
-        now,
-        slices,
-        sliceActive,
-        background: background.has(s.name),
-        held: !planner && held.has(topic),
-      },
-    );
+    const stall = stallNow(s, e?.askId, eff, facts);
     if (!stall) continue;
     if (!e) {
       fresh.push({ s, stall });
       continue;
     }
     stuck.add(s.name);
-    let answer = e.answer ?? null;
-    if (!answer && e.askId) {
-      const a = byId.get(e.askId);
-      if (a && awaitsAnswer(a)) continue;
-      // A planner's question offers no rotation: any answer leaves it.
-      answer = a?.answeredAt && !planner ? stuckAnswer(a.answer, e.idle === true) : "leave";
-      actions.push({ type: "answered", session: s.name, answer, askId: e.askId });
-    }
-    if (
-      !planner &&
-      (answer === "rotate" || answer === "close") &&
-      !(e.triedAt && now - e.triedAt < limitMs)
-    ) {
-      const gated = rotationGate(s.kind, gates, topic);
-      actions.push(
-        gated
-          ? { type: "gated", session: s.name, why: gated }
-          : { type: answer, session: s.name, pid: s.pid, topic },
-      );
-    }
+    acts.push(...onEntry(s, e, byId, { limitMs, now, gates }));
   }
-
+  const together = quietTogether(fresh, limitMs);
   // An entry whose stall is over, or whose session is gone or another, clears first.
   const clears = Object.entries(entries)
     .filter(([session]) => !stuck.has(session))
-    .map(([session, e]) => ({ type: "clear", session, askId: openOf(e) }) as StuckAction);
-  actions.unshift(...clears);
-
-  // Several quiet (or notified, or reopened) at once: one report, no question.
-  const quiet = fresh.filter((f) => ["quiet", "notified", "reopened"].includes(f.stall.kind));
-  const together = quiet.filter((a) =>
-    quiet.some((b) => b !== a && Math.abs(a.stall.since - b.stall.since) <= limitMs),
-  );
-  if (together.length >= 2) {
-    const names = together.map((t) => t.s.name).sort();
-    const since = Math.min(...together.map((t) => t.stall.since));
-    const key = `${names.join(",")}@${iso(since)}`;
-    if (!reported.includes(key))
-      actions.push({
-        type: "report",
-        key,
-        sessions: names,
-        text: `${names.join(", ")} went quiet together since ${iso(since)}: a usage limit or a network loss? No question asked; nothing is rotated`,
-      });
-  }
-  for (const { s, stall } of fresh) {
-    if (together.some((t) => t.s === s)) continue;
-    const topic = s.topic as string;
-    if (s.kind === "plan") {
-      actions.push({
-        type: "ask",
-        session: s.name,
-        pid: s.pid,
-        topic,
-        since: stall.since,
-        text: `${s.name} looks stuck: ${stall.why}. A planner idle on its plan skeptic whose agent died never hears back: tell it to run its plan skeptic again (SendMessage ${s.name}), or leave it?`,
-        options: STUCK_PLAN_OPTIONS,
-        idle: false,
-      });
-      continue;
-    }
-    const idle = idleWhy(topic);
-    actions.push({
-      type: "ask",
-      session: s.name,
-      pid: s.pid,
-      topic,
-      since: stall.since,
-      text: idle
-        ? `${s.name} is idle and holding a lane: ${topic} is a standing topic with no slice in flight and nothing runnable (${idle}); ${stall.why}. Close it out (risa rm), or leave it?`
-        : `${s.name} looks stuck: ${stall.why}. Rotate it now (mid-wave), or leave it?`,
-      options: idle ? STUCK_IDLE_OPTIONS : STUCK_OPTIONS,
-      idle: !!idle,
-    });
-  }
-  return actions;
+    .map(([session, e]): StuckAction => ({ type: "clear", session, askId: openOf(e) }));
+  const asked = fresh.filter((f) => !together.includes(f)).map((f) => questionOf(f, idleWhy));
+  return [...clears, ...acts, ...reportOf(together, reported), ...asked];
 }

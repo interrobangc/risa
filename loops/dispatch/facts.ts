@@ -3,19 +3,14 @@
 import { realpathSync } from "node:fs";
 import { hostname } from "node:os";
 import { doneTopicsOf, listAsks, TENDER_LINE } from "../attention/door.ts";
-import { sendNotices } from "../commands/backlog-notices.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { jobState, readRecords as readJobRecords, liveWait } from "../jobs/door.ts";
 import {
   heartbeatDirOf,
   isHeadless,
   liveState,
-  pendingPid,
   readHeartbeats,
   readRecord,
-  readRecords,
-  recordChangedAt,
-  startingNames,
   wrappedAs,
   writeRecord,
 } from "../sessions/door.ts";
@@ -52,9 +47,11 @@ import { backlogIds, branchKinds, configPath, loadConfig, toolCmd } from "../con
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { endSession } from "./end-session.ts";
+import { recordsNow, sessionFacts } from "./facts-sessions.ts";
+import type { Handed } from "./handed.ts";
 import { nowOf } from "./cadence.ts";
 import { worktreesOf } from "./worktrees.ts";
-import type { Drain, PickSession, UrgentItem } from "../scheduling/door.ts";
+import type { Drain, UrgentItem } from "../scheduling/door.ts";
 
 /** A tick's scope for the landed guard's trunk facts (landed.ts withTickMemo, RISA-3585). */
 export { withTickMemo };
@@ -327,6 +324,8 @@ export function urgentItemsOf(
 /** The tick's backlog read; CLOSED, the ids of the items left out, only in a read that was the digest's too. */
 export type BacklogRead = { rows: any[]; items?: TickItem[]; blocked?: number; closed?: string[] };
 
+type BacklogHow = Pick<Handed, "sendNotices"> & { digest?: boolean; fetch?: boolean };
+
 /**
  * The one backlog read, in this process with no node child (RISA-4473, backlog/tick-read.ts): the
  * items with the rows, not a list and a show each (RISA-3725); DIGEST, the fleet digest's items
@@ -334,9 +333,12 @@ export type BacklogRead = { rows: any[]; items?: TickItem[]; blocked?: number; c
  * store's backlog (a plain list reads the last fetched copy, RISA-1250). The hub down, too old or
  * not configured throws HubDown carrying the backlog command's line, any other failure an error
  * naming the command; a timed-out git call too, never read as an empty registry, which could
- * start or close work.
+ * start or close work. SENDNOTICES sends what the backlog has to tell.
  */
-export function readBacklogOf(main: string, { digest = false, fetch = false } = {}): BacklogRead {
+export function readBacklogOf(
+  main: string,
+  { digest = false, fetch = false, sendNotices }: BacklogHow,
+): BacklogRead {
   try {
     // MAIN's own config, not that of the folder the tick started in (RISA-4578).
     const config = loadConfig({ path: configPath(process.env, main) });
@@ -353,6 +355,41 @@ export function readBacklogOf(main: string, { digest = false, fetch = false } = 
   }
 }
 
+type Row = { topic: string; state: string; flags?: string[] };
+type Tree = { branch: string };
+const topicOn = (w: Tree) => branchKinds().nameOf(w.branch, "prd");
+
+/** The landed guard's candidates (scheduling/pick.ts, rule 8): a planned row, or a prd/ worktree's topic. */
+const landable = (rows: Row[], worktrees: Tree[]) => [
+  ...new Set([
+    ...rows.filter((r) => r.state === "planned" && !r.flags?.includes("standing")).map((r) => r.topic),
+    ...worktrees.flatMap((w) => {
+      const t = topicOn(w);
+      return t && !t.includes("/") ? [t] : [];
+    }),
+  ]),
+];
+
+/**
+ * The fix topics with work still to land: their builder marks fixes done before their landing (RISA-4689), so
+ * only the branch says so. Read for the marked rows with a worktree alone.
+ */
+const unlandedOf = (main: string, rows: Row[], worktrees: Tree[]) =>
+  worktrees.flatMap((w) => {
+    const t = topicOn(w);
+    const flags = rows.find((r) => r.topic === t)?.flags ?? [];
+    return t && flags.includes("standing") && flags.includes("builder") && holdsCode(main, t) ? [t] : [];
+  });
+
+/**
+ * The standing starts remembered (RISA-1569: a topic that closed with nothing runnable stays parked), with no
+ * backlog read: as they stand, since recomputed from no rows it would forget them all.
+ */
+const memoryKept = (standing: NonNullable<DispatchState["standing"]>) => ({
+  runs: standing,
+  parked: Object.fromEntries(Object.entries(standing).filter(([, r]) => r.parked)),
+});
+
 /**
  * Everything the pick needs, and the records for the bookkeeping. ASKS false (the outage
  * tick's): no asks read, an empty list. BACKLOG false (a tick's with the hub down, the backlog on
@@ -364,82 +401,38 @@ export function readBacklogOf(main: string, { digest = false, fetch = false } = 
  */
 export function gather(
   p: ReturnType<typeof pathsOf>,
-  env = process.env,
+  env: NodeJS.ProcessEnv,
   {
     asks = true,
     backlog: readBacklog = true,
-    digest = (_state: DispatchState, _now: number) => false as boolean,
-  } = {},
+    digest = () => false,
+    sendNotices,
+  }: Pick<Handed, "sendNotices"> & {
+    asks?: boolean;
+    backlog?: boolean;
+    digest?: (state: DispatchState, now: number) => boolean;
+  },
 ) {
   // The rows, the open items and the blocked count, from the one read; unread: no rows, undefined.
   const read: BacklogRead = readBacklog
-    ? readBacklogOf(p.main, { fetch: true, digest: digest(readState(p.state), nowOf(env)) })
+    ? readBacklogOf(p.main, { fetch: true, digest: digest(readState(p.state), nowOf(env)), sendNotices })
     : { rows: [] };
   const { rows, items, blocked } = read;
-  // readRecords drops the unreadable (null) ones.
-  const found = readRecords(p.sessions) as { name: string; record: Record<string, any> }[];
-  const records = found.map(({ name, record }) => {
-    // When it went rotating: the record's own time if it has one, else the file's mtime (the
-    // last write is rotate-into.sh's marking), so an old marking reads as old, never as just now.
-    let rotatingAt: string | number | null = record.rotating
-      ? ((record as { rotatingAt?: string }).rotatingAt ?? null)
-      : null;
-    if (record.rotating && rotatingAt === null)
-      try {
-        rotatingAt = recordChangedAt(p.sessions, name);
-      } catch (e) {
-        // fallback: the record went since its read
-        if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-          console.error(`warning: facts: stat of ${name}'s record failed: ${(e as Error).message}`);
-      }
-    // A headless session the daemon moved to a new pid reads live (RISA-3340); a failed
-    // ps or daemon read is unknown, never a death.
-    const probed = liveState(record);
-    const live = probed.state === "live";
-    // A session.sh still starting it (its start claim, RISA-1961): live to the pick and the
-    // keep-alive, so neither opens a second one while its wrapper is slow to reach claude.
-    return {
-      name,
-      record,
-      live,
-      unknown: probed.state === "unknown",
-      starting: !live && pendingPid(p.sessions, name) !== null,
-      rotatingAt,
-    };
-  });
+  const records = recordsNow(p.sessions);
   // ps refused (a sandbox): no record's liveness is known, and the pick reads none as a death (RISA-1193).
   const psFailed = processOf(process.pid) === null;
   const state = readState(p.state);
   const gate = readLoadGate(env);
   const worktrees = worktreesOf(p.main);
-  // The landed guard's candidates (scheduling/pick.ts, rule 8): a planned row, or a prd/ worktree's topic.
-  const candidates = new Set([
-    ...rows
-      .filter(
-        (r: { state: string; flags?: string[] }) => r.state === "planned" && !r.flags?.includes("standing"),
-      )
-      .map((r: { topic: string }) => r.topic),
-    ...worktrees.flatMap((w) => {
-      const t = branchKinds().nameOf(w.branch, "prd");
-      return t && !t.includes("/") ? [t] : [];
-    }),
-  ]);
-  // The standing starts it remembers (RISA-1569): a topic that closed with nothing runnable stays parked.
-  // With no backlog read, the memory as it stands: recomputed from no rows it would forget them all.
-  const memory = readBacklog
-    ? standingMemory(state.standing ?? {}, { rows, worktrees })
-    : {
-        runs: state.standing ?? {},
-        parked: Object.fromEntries(Object.entries(state.standing ?? {}).filter(([, r]) => r.parked)),
-      };
+  const standing = state.standing ?? {};
+  const memory = readBacklog ? standingMemory(standing, { rows, worktrees }) : memoryKept(standing);
   const gathered = {
     state,
     records,
     gate,
     // The tick's one process table, read when a step first asks, again after one ends a session (tickProcesses).
     processes: tickProcesses(),
-    // The backlog read's open items and blocked count (RISA-3725): the dry run's no-row lines
-    // and the unblock pass read them; undefined, unread.
+    // The backlog read's open items and blocked count (RISA-3725), for the unblock pass; undefined, unread.
     items,
     blocked,
     // The closed items' ids, in a read that was the digest's too (RISA-3734); else undefined.
@@ -449,42 +442,11 @@ export function gather(
       parked: memory.parked,
       rows,
       worktrees,
-      // A fix topic's builder marks its fixes done before their landing (RISA-4689): only its branch
-      // says they are still to land. Read for the marked rows with a worktree alone.
-      unlanded: worktrees.flatMap((w) => {
-        const t = branchKinds().nameOf(w.branch, "prd");
-        const flags = rows.find((r: { topic: string }) => r.topic === t)?.flags ?? [];
-        return t && flags.includes("standing") && flags.includes("builder") && holdsCode(p.main, t)
-          ? [t]
-          : [];
-      }),
+      unlanded: unlandedOf(p.main, rows, worktrees),
       landed: readBacklog
-        ? withItemsLanded(p.main, landedTopics(p.main, [...candidates], undefined, { rows }))
+        ? withItemsLanded(p.main, landedTopics(p.main, landable(rows, worktrees), undefined, { rows }))
         : {},
-      sessions: [
-        ...records.map((r) => ({
-          name: r.name,
-          live: r.live || r.starting,
-          managed: r.record.managed === true,
-          rotating: r.record.rotating === true,
-          rotatingAt: r.rotatingAt,
-          ...(r.record.bye ? { bye: r.record.bye } : {}),
-          ...(r.record.removing ? { removing: r.record.removing } : {}),
-          ...(r.record.lander ? { lander: String(r.record.lander) } : {}),
-          ...(selfEndedOf(r.record)
-            ? { selfEnded: String(r.record.selfEnded), ...selfEndItemsOf(r.record) }
-            : {}),
-          ...(psFailed || r.unknown ? { unknown: true } : {}),
-        })),
-        // A name whose first session.sh is still starting: a start claim, no record yet (RISA-1961).
-        ...startingNames(p.sessions, new Set(records.map((r) => r.name))).map((name) => ({
-          name,
-          live: true,
-          managed: false,
-          rotating: false,
-          rotatingAt: null,
-        })),
-      ] as PickSession[],
+      sessions: sessionFacts(p.sessions, records, psFailed),
       asks: asks ? listAsks(p.asks, { owed: isLateCard }) : [],
       machine: thisMachine(env),
       reopens: state.reopens ?? {},
@@ -516,34 +478,6 @@ export function gather(
   // with no backlog read, kept as the state holds them: from no rows they would be wrong.
   const selfEnds = readBacklog ? selfEndMemory(state.selfEnds ?? {}, gathered.facts) : (state.selfEnds ?? {});
   return { ...gathered, selfEnds, facts: { ...gathered.facts, selfEnds } };
-}
-
-/**
- * Whether RECORD's session ended itself since its last start (end-session.sh's selfEnded,
- * RISA-3188): a mark older than its start is a session.sh from before the mark was cleared.
- */
-export function selfEndedOf(record: { selfEnded?: unknown; started?: unknown }) {
-  if (typeof record.selfEnded !== "string") return false;
-  const ended = Date.parse(record.selfEnded);
-  const started = typeof record.started === "string" ? Date.parse(record.started) : NaN;
-  return Number.isNaN(ended) || Number.isNaN(started) || ended >= started;
-}
-
-/**
- * The waiting ids RECORD's self-end recorded (end-session.sh's selfEndItems, a JSON array,
- * RISA-3324), as a session fact; none (an older release's mark): no field; unreadable: no field,
- * with a warning on stderr.
- */
-export function selfEndItemsOf(record: { selfEndItems?: unknown }): { selfEndItems?: string[] } {
-  if (typeof record.selfEndItems !== "string") return {};
-  let ids: unknown;
-  try {
-    ids = JSON.parse(record.selfEndItems);
-  } catch (e) {
-    console.error(`warning: unreadable selfEndItems ${record.selfEndItems}: ${(e as Error).message}`);
-    return {};
-  }
-  return Array.isArray(ids) && ids.every((id) => typeof id === "string") ? { selfEndItems: ids } : {};
 }
 
 /**

@@ -12,6 +12,7 @@ import { applyWatch, settleRequest, watchDecision } from "./request-decision.ts"
 import { createRequest, readRequests, stampRequest } from "./request-store.ts";
 import { takeStep } from "../dispatch/step.ts";
 import { watchStep } from "../dispatch/step-watch.ts";
+import { HANDED } from "../commands/dispatch-front.ts";
 import { alive, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 
@@ -241,7 +242,7 @@ describe("the tick's watch step", () => {
   const step = (p, { now, records = [], retry = true, dryRun = false }) => {
     const g = /** @type {any} */ ({ facts: { now }, records });
     const mode = { dryRun, paused: false, limited: !retry, homeBlocked: null, hubDown: false };
-    const facts = { p: /** @type {any} */ (p), g, env: process.env, every: 60, mode };
+    const facts = { p: /** @type {any} */ (p), g, env: process.env, every: 60, mode, handed: HANDED };
     const { result, lines } = takeStep(watchStep, facts, {});
     return { acted: result, lines };
   };
@@ -391,7 +392,8 @@ describe("the coordinator's mailbox (RISA-2230)", () => {
   const step = (p, env, { now, records = [] }) => {
     const g = /** @type {any} */ ({ facts: { now }, records });
     const mode = { dryRun: false, paused: false, limited: false, homeBlocked: null, hubDown: false };
-    return takeStep(watchStep, { p: /** @type {any} */ (p), g, env, every: 60, mode }, {}).result;
+    const facts = { p: /** @type {any} */ (p), g, env, every: 60, mode, handed: HANDED };
+    return takeStep(watchStep, facts, {}).result;
   };
 
   it("tells a failed request of the coordinator's once, with its why and the retry", () => {

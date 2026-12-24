@@ -1,6 +1,6 @@
 // The wave minimum (RISA-1658): a non-urgent fixes topic starts, and cuts its next wave at a
 // hand-over, only with this many items waiting; else it waits, or closes and frees its lane.
-// The dispatcher's pick (scheduling/pick.ts rule 5) and the hand-over (commands/close-verdict.ts standingClose)
+// The dispatcher's pick (pick.ts rule 5) and the hand-over (close-rules.ts standingClose)
 // read it as caps.fixesMin.
 //
 //   - waveMinOf(file, env): the minimum and what set it: the stored `dispatch --wave-min`

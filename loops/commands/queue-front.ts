@@ -12,11 +12,11 @@ import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { lockHolder, mainCheckout, pathsOf, readState } from "./index.ts";
+import { lockHolder, mainCheckout, pathsOf, readState } from "../dispatch/door.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const BACKLOG = join(HERE, "../commands/backlog-front.ts");
+const BACKLOG = join(HERE, "backlog-front.ts");
 
 /** The line queue prints, from whether a dispatcher runs (its pid) and whether it is paused. */
 export function queueLine(

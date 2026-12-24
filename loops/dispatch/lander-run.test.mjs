@@ -18,7 +18,7 @@ import {
   stepWave,
   tickAll,
 } from "./lander.ts";
-import { frontDoor } from "../commands/launch.ts";
+import { frontDoor } from "../shared/front-door.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";

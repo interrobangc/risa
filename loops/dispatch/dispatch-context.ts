@@ -32,7 +32,7 @@
 // question's matching (session "dispatch") never sees them.
 import { awaitsAnswer } from "../attention/door.ts";
 import { kilo } from "../sessions/door.ts";
-import { commandLineArgs } from "../commands/route.ts";
+import type { Handed } from "./handed.ts";
 
 /** The `session` of the context questions: not DISPATCH_SESSION, so a reopen never reads one. */
 export const CONTEXT_SESSION = "dispatch-context";
@@ -117,16 +117,22 @@ const isWait = (rest: string) =>
 /**
  * Whether a command line runs a `risa`, `prd` or `backlog` command that a rotation must not
  * cut: a shell line naming one, or a process of the front door or a route's file
- * (commandLineArgs). A wait on a question, a message or a watch never counts.
+ * (COMMANDLINEARGS). A wait on a question, a message or a watch never counts.
  */
-export function runsPrdCommand(args: string) {
+export function runsPrdCommand(args: string, commandLineArgs: CommandOf) {
   if ([...(args ?? "").matchAll(PRD_COMMAND)].some((m) => !isWait(m[1]))) return true;
   const command = commandLineArgs(args ?? "");
   return command !== null && !isWait(command);
 }
 
+export type CommandOf = Handed["commandLineArgs"];
+
 /** Whether a process under PID (never PID itself: its arguments hold the prompt) runs one. */
-export function commandUnder(pid: number, table: Map<number, { ppid: number; args: string }>) {
+export function commandUnder(
+  pid: number,
+  table: Map<number, { ppid: number; args: string }>,
+  commandLineArgs: CommandOf,
+) {
   const children: Map<number, number[]> = new Map();
   for (const [p, row] of table) children.set(row.ppid, [...(children.get(row.ppid) ?? []), p]);
   const seen = new Set([pid]);
@@ -135,10 +141,86 @@ export function commandUnder(pid: number, table: Map<number, { ppid: number; arg
     const p = todo.pop() as number;
     if (seen.has(p)) continue;
     seen.add(p);
-    if (runsPrdCommand(table.get(p)?.args ?? "")) return true;
+    if (runsPrdCommand(table.get(p)?.args ?? "", commandLineArgs)) return true;
     todo.push(...(children.get(p) ?? []));
   }
   return false;
+}
+
+/** What a tick's context actions are decided from (contextDecision). */
+export type ContextDecisionFacts = {
+  sessions: ContextSession[];
+  sizes?: Record<string, any>;
+  entries?: Record<string, ContextEntry>;
+  asks?: Record<string, any>;
+  running?: Set<string>;
+  briefs?: Record<string, number>;
+  paused?: boolean;
+  limit: number;
+  inboxLimit?: number;
+  waitMs: number;
+  now: number;
+  gates?: RotationGates;
+};
+
+/** What the answer "rotate" on S's question does now. */
+function rotateNow(
+  s: ContextSession,
+  topic: string,
+  rec: any,
+  { gates, running, briefs }: { gates: RotationGates; running: Set<string>; briefs: Record<string, number> },
+): ContextAction {
+  const { name: session, pid } = s;
+  const gated = rotationGate(s.kind, gates, s.topic);
+  if (gated) return { type: "gated", session, why: gated };
+  if (running.has(session)) return { type: "hold", session };
+  if (s.kind === "inbox") return { type: "rotate-inbox", session, pid, topic };
+  if (s.kind !== "backlog") return { type: "rotate", session, pid, topic };
+  const delivered = Date.parse(rec.nudgeDeliveredAt ?? "");
+  const brief = briefs[session] !== undefined && briefs[session] > delivered;
+  return { type: "rotate-backlog", session, pid, topic, brief };
+}
+
+/** What S, whose size REC says is over its limit, needs now; E: its entry. */
+function overLimit(
+  s: ContextSession,
+  rec: any,
+  e: ContextEntry | null,
+  facts: Required<Pick<ContextDecisionFacts, "asks" | "running" | "briefs" | "waitMs" | "now" | "gates">>,
+): ContextAction[] {
+  const { asks, waitMs, now } = facts;
+  if (s.rotating) return [];
+  const { name: session, pid } = s;
+  // A backlog or inbox session has no topic: its questions and reports go under its name.
+  const topic = s.kind === "prd" ? (s.topic as string) : session;
+  const actions: ContextAction[] = [];
+  let answer = e?.answer ?? null;
+  if (!answer && e?.askId) {
+    const ask = asks[e.askId];
+    if (ask && awaitsAnswer(ask)) return [];
+    answer = ask?.answeredAt ? contextAnswer(ask.answer) : "leave";
+    actions.push({ type: "answered", session, pid, answer, askId: e.askId });
+  }
+  if (answer === "leave") return actions;
+  if (rec.keep && Date.parse(rec.keep.until) > now) return actions;
+
+  if (answer === "rotate") {
+    if (!(e?.triedAt && now - e.triedAt < waitMs)) actions.push(rotateNow(s, topic, rec, facts));
+    return actions;
+  }
+  if (rec.nudgeDeliveredAt) {
+    if (now - Date.parse(rec.nudgeDeliveredAt) >= waitMs)
+      actions.push({
+        type: "ask",
+        session,
+        pid,
+        topic,
+        text: contextQuestion(session, rec.size, s.kind),
+        recommend: contextDefault(s.kind),
+      });
+  } else if (!rec.nudgeAt && rec.hardOverAt && now - Date.parse(rec.hardOverAt) >= waitMs)
+    actions.push({ type: "nudge", session, pid });
+  return actions;
 }
 
 /**
@@ -159,20 +241,7 @@ export function contextDecision({
   waitMs,
   now,
   gates = {},
-}: {
-  sessions: ContextSession[];
-  sizes?: Record<string, any>;
-  entries?: Record<string, ContextEntry>;
-  asks?: Record<string, any>;
-  running?: Set<string>;
-  briefs?: Record<string, number>;
-  paused?: boolean;
-  limit: number;
-  inboxLimit?: number;
-  waitMs: number;
-  now: number;
-  gates?: RotationGates;
-}): ContextAction[] {
+}: ContextDecisionFacts): ContextAction[] {
   // `limit` is the hard limit.
   if (paused) return [];
   const actions: ContextAction[] = [];
@@ -197,53 +266,12 @@ export function contextDecision({
 
   for (const s of watched.values()) {
     const session = s.name;
-    const pid = s.pid;
-    // A backlog or inbox session has no topic: its questions and reports go under its name.
-    const topic = s.kind === "prd" ? (s.topic as string) : session;
-    const e = entries[session]?.pid === pid ? entries[session] : null;
-    const rec = sizes[session]?.pid === pid ? sizes[session] : null;
+    const e = entries[session]?.pid === s.pid ? entries[session] : null;
+    const rec = sizes[session]?.pid === s.pid ? sizes[session] : null;
     const hard = s.kind === "inbox" ? inboxLimit : limit;
-    if (!(typeof rec?.size === "number" && rec.size > hard)) {
-      if (e && e.answer !== "leave") actions.push({ type: "clear", session, askId: openAsk(e) });
-      continue;
-    }
-    if (s.rotating) continue;
-
-    let answer = e?.answer ?? null;
-    if (!answer && e?.askId) {
-      const ask = asks[e.askId];
-      if (ask && awaitsAnswer(ask)) continue;
-      answer = ask?.answeredAt ? contextAnswer(ask.answer) : "leave";
-      actions.push({ type: "answered", session, pid, answer, askId: e.askId });
-    }
-    if (answer === "leave") continue;
-    if (rec.keep && Date.parse(rec.keep.until) > now) continue;
-
-    if (answer === "rotate") {
-      if (e?.triedAt && now - e.triedAt < waitMs) continue;
-      const gated = rotationGate(s.kind, gates, s.topic);
-      if (gated) actions.push({ type: "gated", session, why: gated });
-      else if (running.has(session)) actions.push({ type: "hold", session });
-      else if (s.kind === "backlog") {
-        const delivered = Date.parse(rec.nudgeDeliveredAt ?? "");
-        const brief = briefs[session] !== undefined && briefs[session] > delivered;
-        actions.push({ type: "rotate-backlog", session, pid, topic, brief });
-      } else if (s.kind === "inbox") actions.push({ type: "rotate-inbox", session, pid, topic });
-      else actions.push({ type: "rotate", session, pid, topic });
-      continue;
-    }
-    if (rec.nudgeDeliveredAt) {
-      if (now - Date.parse(rec.nudgeDeliveredAt) >= waitMs)
-        actions.push({
-          type: "ask",
-          session,
-          pid,
-          topic,
-          text: contextQuestion(session, rec.size, s.kind),
-          recommend: contextDefault(s.kind),
-        });
-    } else if (!rec.nudgeAt && rec.hardOverAt && now - Date.parse(rec.hardOverAt) >= waitMs)
-      actions.push({ type: "nudge", session, pid });
+    if (typeof rec?.size === "number" && rec.size > hard)
+      actions.push(...overLimit(s, rec, e, { asks, running, briefs, waitMs, now, gates }));
+    else if (e && e.answer !== "leave") actions.push({ type: "clear", session, askId: openAsk(e) });
   }
   return actions;
 }

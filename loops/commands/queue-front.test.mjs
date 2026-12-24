@@ -1,4 +1,4 @@
-// `pnpm prd queue <topic>` (dispatch/queue.ts) against a throwaway repo with the loops
+// `pnpm prd queue <topic>` (commands/queue-front.ts) against a throwaway repo with the loops
 // and backlog scripts copied in: it moves the registry row first and returns
 // with one line. A dispatcher is only its lock (this test's own pid); nothing
 // here starts a session, a worktree or a dispatcher.
@@ -14,12 +14,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { queueLine } from "./queue.ts";
+import { queueLine } from "./queue-front.ts";
 import "../test-support/config-fixture.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
-import { DEFAULT_NAMES, usage } from "../commands/usage.ts";
+import { DEFAULT_NAMES, usage } from "./usage.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();

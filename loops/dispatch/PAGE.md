@@ -12,27 +12,29 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **Its heartbeat:** the last tick's age (`tickAgeS`), in minutes (`minutesOf`), the limit past which a live one is stuck (`staleLimitS`, `STALE_S`, `isStuck`); whether a process is alive or as good as gone (`pidAlive`, `pidDying`); stop one (`stopPid`).
 - **Its code:** the hash of a checkout's code (`codeHash`), the release the `risa` link runs (`linkedRoot`), which of the two a dispatcher follows (`codeTarget`), whether it is stale (`staleCode`), and the project's main checkout (`mainCheckout`) and worktrees (`worktreesOf`).
 - **Its asks:** the names they carry (`DISPATCH_SESSION`, `STUCK_SESSION`), the answers an idle topic's offers (`STUCK_IDLE_OPTIONS`).
-- **Its log:** when it last resumed (`lastResumeHere`); a line added to it (`logHere`).
-- **What it goes by:** the facts a tick would gather, and its pause (`gatherHere`): a standing topic's close is judged on them.
+- **Its log:** when it last resumed (`lastResumeHere`); its last entry's first line (`lastLineHere`); a line added to it (`logHere`).
+- **What it goes by:** the facts a tick would gather, and its pause (`gatherHere`, handed what sends the backlog's notices): a standing topic's close is judged on them.
 - **The marks beside it:** the down record (`readDownRecord`), the kept intent to reopen it (`readIntent`), a running recover (`readRecoverLock`), whether a checkout is marked to stay down (`stayDownMark`), and the lock as the inventory judges it (`readDispatchLock`).
   - `readDispatchLock` keeps no lock, a stale one and a zombie's apart, and a zombie's is live; `lockHolder` answers null for all three.
   - The door's `pidAlive` is `lockHolder`'s check: a zombie is dead. The other check is on no door.
-- **Follow-ups:** the jobs a stuck check counts as live (`liveJobs`), the words of the job tick (`tickWords`), the states an unblock judges by (`waitStates`).
+- **Follow-ups:** the jobs a stuck check counts as live (`liveJobs`), the words of the job tick (`tickWords`), the states an unblock judges by (`waitStates`, handed the reader of the fleet's digests).
+- **A finish by hand:** `risa finish` on its arguments (`finishCommand`, handed what reports a signal).
 - **Supervision:** whether the dispatcher's service is installed (`serviceInstalled`).
 
-The door is light: `risa status`, the tender and `risa recover` load it on every run. The dispatcher here, the facts and the log, its last resume, the marks, the follow-ups and the supervision load on their first call; the rest is light and loads with it. It never reaches the tick, its steps or the front, on a call either.
+The door is light: `risa status`, the tender and `risa recover` load it on every run. The dispatcher here, the facts and the log, its last resume, the marks, the follow-ups, a finish and the supervision load on their first call; the rest is light and loads with it. It never reaches the tick, its steps or the front, on a call either.
 
-**Run by path** (the seal's `entries`), each with its flags, lines and exits. `loops/dispatch.mjs`, `autostart.ts` and `dispatcher-service.ts` never move: older releases import or look for them there. `loops/dispatch.mjs` goes on exporting `index.ts`'s names for those. The tender (`tend.ts`, its plan in `tend-plan.ts`, its facts in `tend-facts.ts`) and the coordinator's program (`coordinator.ts`) are dispatch's and stay in `loops/sessions/`: `loops/attention/asks-import.ts` of every older release knows a running tender by the path `sessions/tend.ts` alone. `risa finish` (`loops/landing/finish.ts`) stays at its path, a program over `finish-facts.ts`, `finish.ts` and `finish-act.ts`.
+**Run by path** (the seal's `entries`), each with its flags, lines and exits. `loops/dispatch.mjs`, `autostart.ts` and `dispatcher-service.ts` never move: older releases import or look for them there. `loops/dispatch.mjs` goes on exporting `index.ts`'s names for those. It is a door on commands' front, `loops/commands/dispatch-front.ts`, which hands the dispatcher what only the commands can gather (`handed.ts`); so both take `index.ts`, and the front `main.ts`, past the door for good (`entering`). `fleet-view.ts` is there for `risa backlog unblock`, which hands its reader in, until the fleet files' topic. The tender (`tend.ts`, its plan in `tend-plan.ts`, its facts in `tend-facts.ts`) and the coordinator's program (`coordinator.ts`) are dispatch's and stay in `loops/sessions/`: `loops/attention/asks-import.ts` of every older release knows a running tender by the path `sessions/tend.ts` alone. Two more fronts are commands' and take the door: `risa finish`, which stays at `loops/landing/finish.ts`, and `risa queue` (`loops/commands/queue-front.ts`).
 
 **Shell that reads or writes a file here,** and stays: `dispatch_pid` in `loops/shared/lib.sh` (the lock), `loops/commands/recover.sh` (the lock, the log, the stay-down mark, the intent), `loops/commands/down.sh` (the stay-down mark).
 
 ## What it must never know
 
 - Which topic goes next, how many lanes there are, which account or machine a lane gets, whether a start is held: scheduling answers. The dispatcher keeps the pause's copy and the marks of a swap in its state, and scheduling is handed them (`pause-here.ts`).
-- How a session is started, what its record or its command line holds: sessions' door starts, ends and reads one. _Today: five modules take `loops/commands/launch.ts`; `everyOf` reads `ps`._
+- How a session is started, what its record or its command line holds: sessions' door starts, ends and reads one. _Today: `everyOf` reads `ps`._
 - How a slice is built, watched or merged, or what a lander keeps: build answers. _Today: `step-children.ts`, `start-door.ts` and `tick-jobs.ts` read the lander's store and model._
 - Whether a landing may merge, what a ship or a tag proposal holds: landing answers. _Today: `machine-move.ts` by path: the fleet's round, landing's door later._
-- How an ask, a message, a job, a usage reading or a backlog row is stored: each area's door. _Today: `asks-import.ts` by path, which attention keeps off its door until every project is on the hub, and six modules of `loops/commands/`._
+- How an ask, a message, a job, a usage reading or a backlog row is stored: each area's door. _Today: `asks-import.ts` by path, which attention keeps off its door until every project is on the hub._
+- How a message is sent, a signal reported, a notice of the backlog's passed on or a command line read by the front door's names: commands gather those from every area, so their front hands them in (`handed.ts`), and they are passed on as arguments, from `runMain` and the tick into each step's facts. No module keeps them, so nothing here can run without them unnoticed. _Mistake: ten modules imported commands._ _Today: `lander.ts` takes `watch-sources.ts`._
 - How the hub stores a row: it is handed "the hub is down" as a value.
 
 ## Others must never
@@ -51,6 +53,8 @@ The shape is `step.ts`: a step has a name, the condition it runs under (`runs`),
 The order is `tick-list.ts`: a few steps before the facts, the rest on them. A line of it names the step, what it is handed (null: what it needs isn't there, so it isn't taken), the name its result is kept under, whether its words wait for the pick's, and whether what it did counts as acting. `step-list.ts` takes the lines; `tick.ts` reads the facts between the two lists (`gather-tick.ts`) and hands back the result. With the hub down it is the same list, and `runs` leaves out what starts, plans, reopens, asks or writes to the store.
 
 The steps: before the pick, what a tick remembers (`step-memory.ts`), the asks (`step-asks.ts`), the limits and the start's account (`step-limits.ts`), the logins (`step-login.ts`) and the home (`step-home.ts`); then the claims (`step-claims.ts`), the pick and its words (`step-pick.ts`), what the home or a placing makes of it (`step-place.ts`, `place.ts`); beside it, one file each; last its acts (`step-start.ts`, `step-act.ts`) and the tidy (`step-tidy.ts`).
+
+The front is a module a subject too: its flags (`args.ts`), the command line's cases (`main.ts`), its settings (`settings.ts`), a restart (`restart.ts`), its first lines (`start-lines.ts`) and the dispatcher as it runs, its re-exec included (`run-loop.ts`).
 
 Beside the steps, a module a subject: the state's type and its one writer (`state.ts`), its log (`log.ts`), the loop, its wake and a hub that is down (`loop.ts`), the periods and the clock (`cadence.ts`), what the project's config turns on (`project-load.ts`), a command run (`run.ts`), a session's end (`end-session.ts`), its command line (`session-line.ts`) and the release it runs from (`launch-bin.ts`). The state and the facts reach no step.
 

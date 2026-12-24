@@ -13,7 +13,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { holdStep } from "./step-calls-fixture.ts";
-import { parse } from "./main.ts";
+import { parse } from "./args.ts";
 import { pauseCommand, syncPause } from "./pause-here.ts";
 import { logEntry } from "./log.ts";
 import { pathsOf } from "./state.ts";

@@ -1,13 +1,13 @@
 // The start as a step of the tick (cut from tick.ts, RISA-5075): the pick's topic or plan gets its worktree, its
 // session's record and a background launch, through the start's door (start-door.ts). One that never ran is undone
 // and counted; at MAX_REOPENS the pick asks instead.
-import { belowWave } from "../commands/close-verdict.ts";
 import { toolCmd } from "../config/config.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { adapterFor } from "../providers/door.ts";
 import {
   MAX_REOPENS,
   URGENT_TOPIC,
+  belowWave,
   coordinatorOrdered,
   goText,
   goUnparks,

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { pick } from "../scheduling/pick.ts";
 import { readGoes, spendGo, writeGo } from "../scheduling/door.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { belowWave, clearsHot, handOverGo, replanClose, standingClose } from "./close-verdict.ts";
+import { belowWave, clearsHot, handOverGo, replanClose, standingClose } from "../scheduling/close-rules.ts";
 
 describe("a hand-over's verdict", () => {
   it("clears hot files only for a standing row that has some", () => {

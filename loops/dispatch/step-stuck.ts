@@ -75,7 +75,7 @@ function watchesOf(watched: StuckSession[], { p, g, env }: StepFacts) {
 function workOf(
   watched: StuckSession[],
   { sessions, heartbeats }: { sessions: StuckSession[]; heartbeats: any[] },
-  { p, g, env }: StepFacts,
+  { p, g, env, handed }: StepFacts,
   say: Say,
 ) {
   const none = {
@@ -93,7 +93,9 @@ function workOf(
     // held below
     say(`steps: the process list couldn't be read: ${messageOf(e)}`);
   }
-  const running = new Set(watched.filter((s) => !table || busyUnder(s.pid, table)).map((s) => s.name));
+  const running = new Set(
+    watched.filter((s) => !table || busyUnder(s.pid, table, handed.commandLineArgs)).map((s) => s.name),
+  );
   // Its background commands, and its live slices' (RISA-1641, RISA-2261, RISA-2643).
   const background = backgroundSessions(watched, sessions, heartbeats, table);
   // The jobs (jobs/door.ts), each one's state read: a running one of a watched session's topic

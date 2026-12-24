@@ -4,10 +4,10 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, afterEach, vi } from "vitest";
 import { factsPaths } from "../sessions/facts-paths.ts";
+import { tidyFacts } from "../landing/tidy-facts.ts";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import {
   gatherFacts,
-  tidyFacts,
   askerHeadless,
   askerLabel,
   goBetweenAttending,

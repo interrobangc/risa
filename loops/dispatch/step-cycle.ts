@@ -1,7 +1,7 @@
 // The release cycle as a step of the tick (RISA-1559, RISA-5075): a managed tender or coordinator on an older release
 // whose prompt changed is ended and reopened on the release this project launches on (sessions' release-cycle.ts).
 import { dirname } from "node:path";
-import { cycleLandings, cycleTarget } from "../commands/cycle-facts.ts";
+import { cycleLandings, cycleTarget } from "./cycle-facts.ts";
 import type { Drain } from "../scheduling/door.ts";
 import { cycleSessions, cycledEntry } from "../sessions/door.ts";
 import { hubConfigured, keptKinds } from "./keep-alive.ts";

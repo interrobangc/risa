@@ -40,7 +40,7 @@ import {
   T0,
   until,
 } from "./dispatch-fixture.mjs";
-import { parse } from "./main.ts";
+import { parse } from "./args.ts";
 import { prdCapOf } from "./state.ts";
 import { waveMinOf, writeGo } from "../scheduling/door.ts";
 import { workSwitch } from "../config/machine.ts";

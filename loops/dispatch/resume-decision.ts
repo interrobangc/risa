@@ -90,27 +90,8 @@ export const sessionOfBranch = (branch: string) => {
   return kind && topic && !topic.includes("/") ? `${kind}-${topic}` : null;
 };
 
-/**
- * This tick's resume. Pure.
- * facts.landing: sessions with a landing marker or a landing under them; commands: live sessions
- *   running a `prd` command (null: the process table couldn't be read); journals: the landing
- *   journals, each with its session and whether its pid runs
- */
-export function resumeDecision({
-  marks,
-  sessions,
-  worktrees,
-  rows = [],
-  claimed = {},
-  landing = new Set(),
-  journals = [],
-  commands = new Set(),
-  drain,
-  ownDrains,
-  paused = false,
-  now,
-  endWaitMs = END_WAIT_MS,
-}: {
+/** What a tick's resume is decided from (resumeDecision). */
+export type ResumeFacts = {
   marks: ResumeMark[];
   sessions: ResumeSession[];
   worktrees: { name: string; branch: string }[];
@@ -128,35 +109,31 @@ export function resumeDecision({
   paused?: boolean;
   now: number;
   endWaitMs?: number;
-}): ResumeDecision {
-  const out: ResumeDecision = {
-    claim: [],
-    clear: [],
-    report: null,
-    drop: [],
-    acts: [],
-    waits: [],
-    reports: [],
-  };
-  const records = new Map(sessions.map((s) => [s.name, s]));
-  /** session → its worktree */
-  const trees = new Map<string, string>();
-  for (const w of worktrees) {
-    const s = sessionOfBranch(w.branch);
-    if (s) trees.set(s, w.name);
-  }
-  // The drain a session is resumed by: its record's CLI's, as open-session.ts reopens it by that
-  // CLI (not the machine config's, which may have changed since it started).
-  const drainOf = (session: string) => {
-    const own = onOwnAccount(records.get(session)?.cli);
-    if (!own) return drain;
-    return ownDrains?.[own.id] ?? { state: "normal" as const, why: `no ${own.label} reading` };
-  };
-  const topicOf = (session: string) => topicOfName(session, "prd") ?? topicOfName(session, "plan") ?? session;
-  const rowOf = (session: string) => rows.find((r) => r.topic === topicOf(session));
-  const claims: Record<string, Claim> = { ...claimed };
+};
 
-  // ---- the marks whose reset has passed ----
+/** What each claim is judged on, looked up by session. */
+type Known = {
+  records: Map<string, ResumeSession>;
+  /** session → its worktree */
+  trees: Map<string, string>;
+  drainOf: (session: string) => {
+    state: "normal" | "draining" | "limited";
+    why: string;
+    allow?: string | null;
+  };
+  now: number;
+};
+/** A dead claimed session that may be resumed now. */
+type Ready = { session: string; worktree: string; at: number; swap: boolean };
+
+/** The marks whose reset has passed: each claimed, cleared or reported. CLAIMS: every claim now, the ones before among them. */
+function claimMarks(
+  marks: ResumeMark[],
+  claimed: Record<string, Claim>,
+  { records, trees, drainOf, now }: Known,
+) {
+  const out: Pick<ResumeDecision, "claim" | "clear" | "report"> = { claim: [], clear: [], report: null };
+  const claims = { ...claimed };
   const hand: string[] = [];
   for (const m of [...marks].sort((a, b) => a.session.localeCompare(b.session))) {
     if (drainOf(m.session).state === "limited") continue;
@@ -183,54 +160,111 @@ export function resumeDecision({
       sessions: hand,
       text: `${hand.join(", ")} stopped on a usage limit that has now reset. The dispatcher resumes only the sessions it started, never one opened by hand: carry on in ${hand.length === 1 ? "it" : "them"} (${toolCmd.prd} open <name> if ${hand.length === 1 ? "it has" : "they have"} ended).`,
     };
+  return { ...out, claims };
+}
 
-  // ---- each claim ----
-  const ready: { session: string; worktree: string; at: number; swap: boolean }[] = [];
-  for (const [session, c] of Object.entries(claims)) {
-    const rec = records.get(session);
-    const worktree = trees.get(session);
-    const row = rowOf(session);
-    const started = timeOf(rec?.started ?? null);
-    if (!worktree) out.drop.push({ session, why: "its worktree is gone" });
-    else if (!rec?.managed) out.drop.push({ session, why: "it has no managed record" });
-    else if (row?.state === "done") out.drop.push({ session, why: "its topic is done" });
-    else if (started !== null && c.since !== null && started > c.since && !(rec.pid && rec.pid === c.pid))
-      out.drop.push({ session, why: "it came back meanwhile (a session started after the stall)" });
-    else if (paused) out.waits.push({ session, why: "the dispatcher is paused" });
-    else if (drainHolds(drainOf(session), topicOf(session)))
-      out.waits.push({
-        session,
-        why: `${usageWord(records.get(session)?.cli)} is ${drainOf(session).state}`,
-      });
-    else if (row?.flags?.includes("hold")) out.waits.push({ session, why: "its topic is on hold" });
-    else if (landing.has(session) || journals.some((j) => j.session === session)) {
-      out.waits.push({ session, why: "it has a landing marker: a landing first" });
-      const mine = journals.filter((j) => j.session === session);
-      const gone = mine.find(
-        (j) =>
-          !j.live && !(c.journalReported?.branch === j.branch && c.journalReported?.started === j.started),
-      );
-      if (gone && !mine.some((j) => j.live))
-        out.reports.push({
-          session,
-          journal: { branch: gone.branch, started: gone.started },
-          text: `${session} stopped on a usage limit that has reset, but its resume waits on a landing journal for ${gone.branch}${gone.started ? ` (started ${gone.started})` : ""} whose landing is no longer running. Run ${toolCmd.prd} land --resume ${gone.branch} from the main checkout to finish or undo that landing; the resume follows on a later tick.`,
-        });
-    } else if (rec.live) {
-      const pid = Number(rec.pid);
-      if (commands === null) out.waits.push({ session, why: "the process table can't be read" });
-      else if (commands.has(session)) out.waits.push({ session, why: `it runs a ${toolCmd.prd} command` });
-      else if (c.termPid === pid && c.termAt != null && now - c.termAt >= endWaitMs)
-        out.acts.push({ type: "kill", session, pid });
-      else if (c.termPid === pid) out.waits.push({ session, why: "sent TERM; waiting for it to end" });
-      else out.acts.push({ type: "end", session, pid });
-    } else {
-      const rotatedAt = timeOf(rec.rotatingAt ?? null);
-      if (rec.rotating && (rotatedAt === null || now - rotatedAt < ROTATING_GRACE_MS))
-        out.waits.push({ session, why: "it is being rotated" });
-      else ready.push({ session, worktree, at: c.at, swap: c.error === SWAP_ERROR });
-    }
+/** A claim held by a landing: it waits, and a dead landing's journal is reported once. */
+function waitForLanding(session: string, c: Claim, journals: ResumeJournal[], out: ResumeDecision) {
+  out.waits.push({ session, why: "it has a landing marker: a landing first" });
+  const mine = journals.filter((j) => j.session === session);
+  const gone = mine.find(
+    (j) => !j.live && !(c.journalReported?.branch === j.branch && c.journalReported?.started === j.started),
+  );
+  if (gone && !mine.some((j) => j.live))
+    out.reports.push({
+      session,
+      journal: { branch: gone.branch, started: gone.started },
+      text: `${session} stopped on a usage limit that has reset, but its resume waits on a landing journal for ${gone.branch}${gone.started ? ` (started ${gone.started})` : ""} whose landing is no longer running. Run ${toolCmd.prd} land --resume ${gone.branch} from the main checkout to finish or undo that landing; the resume follows on a later tick.`,
+    });
+}
+
+/** One claim C of SESSION judged into OUT; READY takes one that may be resumed. */
+function judgeClaim(
+  session: string,
+  c: Claim,
+  facts: Known & Pick<ResumeFacts, "rows" | "paused" | "landing" | "journals" | "commands" | "endWaitMs">,
+  out: ResumeDecision,
+  ready: Ready[],
+) {
+  const { records, trees, drainOf, now } = facts;
+  const { rows = [], paused, landing, journals = [], commands, endWaitMs = END_WAIT_MS } = facts;
+  const topic = topicOfName(session, "prd") ?? topicOfName(session, "plan") ?? session;
+  const rec = records.get(session);
+  const worktree = trees.get(session);
+  const row = rows.find((r) => r.topic === topic);
+  const started = timeOf(rec?.started ?? null);
+  if (!worktree) return void out.drop.push({ session, why: "its worktree is gone" });
+  if (!rec?.managed) return void out.drop.push({ session, why: "it has no managed record" });
+  if (row?.state === "done") return void out.drop.push({ session, why: "its topic is done" });
+  if (started !== null && c.since !== null && started > c.since && !(rec.pid && rec.pid === c.pid))
+    return void out.drop.push({ session, why: "it came back meanwhile (a session started after the stall)" });
+  if (paused) return void out.waits.push({ session, why: "the dispatcher is paused" });
+  if (drainHolds(drainOf(session), topic))
+    return void out.waits.push({
+      session,
+      why: `${usageWord(records.get(session)?.cli)} is ${drainOf(session).state}`,
+    });
+  if (row?.flags?.includes("hold")) return void out.waits.push({ session, why: "its topic is on hold" });
+  if (landing?.has(session) || journals.some((j) => j.session === session)) {
+    return waitForLanding(session, c, journals, out);
   }
+  if (rec.live) {
+    const pid = Number(rec.pid);
+    if (commands === null) return void out.waits.push({ session, why: "the process table can't be read" });
+    if (commands?.has(session))
+      return void out.waits.push({ session, why: `it runs a ${toolCmd.prd} command` });
+    if (c.termPid === pid && c.termAt != null && now - c.termAt >= endWaitMs)
+      return void out.acts.push({ type: "kill", session, pid });
+    if (c.termPid === pid) return void out.waits.push({ session, why: "sent TERM; waiting for it to end" });
+    return void out.acts.push({ type: "end", session, pid });
+  }
+  const rotatedAt = timeOf(rec.rotatingAt ?? null);
+  if (rec.rotating && (rotatedAt === null || now - rotatedAt < ROTATING_GRACE_MS))
+    return void out.waits.push({ session, why: "it is being rotated" });
+  ready.push({ session, worktree, at: c.at, swap: c.error === SWAP_ERROR });
+}
+
+/**
+ * This tick's resume. Pure.
+ * facts.landing: sessions with a landing marker or a landing under them; commands: live sessions
+ *   running a `prd` command (null: the process table couldn't be read); journals: the landing
+ *   journals, each with its session and whether its pid runs
+ */
+export function resumeDecision({
+  marks,
+  sessions,
+  worktrees,
+  rows = [],
+  claimed = {},
+  landing = new Set(),
+  journals = [],
+  commands = new Set(),
+  drain,
+  ownDrains,
+  paused = false,
+  now,
+  endWaitMs = END_WAIT_MS,
+}: ResumeFacts): ResumeDecision {
+  const records = new Map(sessions.map((s) => [s.name, s]));
+  /** session → its worktree */
+  const trees = new Map<string, string>();
+  for (const w of worktrees) {
+    const s = sessionOfBranch(w.branch);
+    if (s) trees.set(s, w.name);
+  }
+  // The drain a session is resumed by: its record's CLI's, as open-session.ts reopens it by that
+  // CLI (not the machine config's, which may have changed since it started).
+  const drainOf = (session: string) => {
+    const own = onOwnAccount(records.get(session)?.cli);
+    if (!own) return drain;
+    return ownDrains?.[own.id] ?? { state: "normal" as const, why: `no ${own.label} reading` };
+  };
+  const known: Known = { records, trees, drainOf, now };
+  const { claims, ...marked } = claimMarks(marks, claimed, known);
+  const out: ResumeDecision = { ...marked, drop: [], acts: [], waits: [], reports: [] };
+  const ready: Ready[] = [];
+  const facts = { ...known, rows, paused, landing, journals, commands, endWaitMs };
+  for (const [session, c] of Object.entries(claims)) judgeClaim(session, c, facts, out, ready);
   ready.sort((a, b) => a.at - b.at || a.session.localeCompare(b.session));
   const [first, ...rest] = ready;
   if (first)

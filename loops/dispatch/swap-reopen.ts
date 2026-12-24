@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { readHandoff, sliceOfName } from "../build/door.ts";
-import { frontDoor } from "../commands/launch.ts";
+import { frontDoor } from "../shared/front-door.ts";
 import { isIdle, isMergedSlice, sliceQueue } from "../scheduling/door.ts";
 import type { SwapEnded } from "../scheduling/door.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/door.ts";

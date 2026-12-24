@@ -25,6 +25,7 @@ import { spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, realpathSync, statSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { frontDoor } from "../shared/front-door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { lookup, recordOf } from "./route.ts";
 import type { Route } from "./routes.ts";
@@ -54,11 +55,6 @@ export type Inputs = {
  */
 function isDbMigrate(args: string[]): boolean {
   return args[0] === "db" && args[1] === "migrate" && ` ${args.slice(2).join(" ")} `.includes(" --db ");
-}
-
-/** The front door's command: the program and its file, from the release at ROOT. */
-export function frontDoor(root: string): string[] {
-  return ["node", join(root, "loops/commands/cli.ts")];
 }
 
 /** The program and arguments to run for the line; null when none can run on this Node. */

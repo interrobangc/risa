@@ -93,7 +93,7 @@ function readResume(
   for (const r of g.records) {
     if (!r.live || !r.record.pid || !table) continue;
     if (landingUnder(r.record.pid, table, pids)) landing.add(r.name);
-    if (commandUnder(r.record.pid, table)) commands?.add(r.name);
+    if (commandUnder(r.record.pid, table, facts.handed.commandLineArgs)) commands?.add(r.name);
   }
   return {
     marks,

@@ -6,6 +6,7 @@ import { loadConfig } from "../config/config.ts";
 import { downSince } from "../store/hub-outage.ts";
 import { nowOf } from "./cadence.ts";
 import { gather } from "./facts.ts";
+import type { Handed } from "./handed.ts";
 import { hubOut } from "./loop.ts";
 import { readState, updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
@@ -60,7 +61,7 @@ export const outageBeat = (p: Paths, env: NodeJS.ProcessEnv) =>
 const outageLine = (e: { name?: string; message: string; backlog?: unknown }) =>
   e.backlog === true ? backlogOutageLine(e.message) : e.name === "HubOld" ? HUB_OLD_LINE : HUB_DOWN_LINE;
 
-type How = {
+type How = Pick<Handed, "sendNotices"> & {
   dryRun: boolean;
   env: NodeJS.ProcessEnv;
   /** Whether this tick builds the fleet digest, so the one backlog read brings its items too (RISA-3734). */
@@ -76,13 +77,17 @@ export type TickFacts = { g: StepFacts["g"]; hubDown: boolean };
  * 69) they are gathered again without what lives there: no asks (an empty list), no rows, the standing memory
  * left as it is. That is said once per outage (`hubDown`, cleared by the next tick that gathers in full).
  */
-export function gatherTick(p: Paths, { dryRun, env, digest, backlogHub }: How, say: Say): TickFacts | null {
+export function gatherTick(
+  p: Paths,
+  { dryRun, env, digest, backlogHub, sendNotices }: How,
+  say: Say,
+): TickFacts | null {
   const failed = (e: unknown) => {
     say(`nothing: couldn't gather the facts (${wordsOf(e)})`);
     return null;
   };
   try {
-    return { g: gather(p, env, { digest }), hubDown: false };
+    return { g: gather(p, env, { digest, sendNotices }), hubDown: false };
   } catch (e) {
     const out = hubOut(e);
     const asksHub = out && asksOnHub(p.asks);
@@ -98,7 +103,7 @@ export function gatherTick(p: Paths, { dryRun, env, digest, backlogHub }: How, s
       outageBeat(p, env);
     }
     try {
-      return { g: gather(p, env, { asks: !asksHub, backlog: !moved }), hubDown: true };
+      return { g: gather(p, env, { asks: !asksHub, backlog: !moved, sendNotices }), hubDown: true };
     } catch (again) {
       return failed(again);
     }

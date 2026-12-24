@@ -161,39 +161,35 @@ export function idleOf(
   return { call, ago, minutes: Math.max(0, Math.floor(ago / 60_000)), idle: !call && ago >= idleMs };
 }
 
-/** null: a report already filed for this key. */
-export function finishDecision(facts: FinishFacts): FinishDecision | null {
+/** What the topic can't be judged past: a standing one, one not landed, or a fact that can't be read; else null. */
+function notJudged(facts: FinishFacts, branch: string): FinishDecision | null {
   const { topic } = facts;
-  const branch = facts.branch ?? branchKinds().branch("prd", topic);
+  const wait = (why: string, waits: string): FinishDecision => ({ kind: "wait", topic, why, waits: [waits] });
   if (facts.row?.flags?.includes("standing"))
     return { kind: "running", topic, why: `${topic} is standing: it never finishes` };
   if (facts.registryError)
-    return {
-      kind: "wait",
-      topic,
-      why: "the PRD registry can't be read",
-      waits: [`the PRD registry can't be read (${facts.registryError})`],
-    };
+    return wait("the PRD registry can't be read", `the PRD registry can't be read (${facts.registryError})`);
   if (facts.journalError)
-    return {
-      kind: "wait",
-      topic,
-      why: "the landing journal can't be read",
-      waits: [`the landing journal can't be read, so a landing may be under way (${facts.journalError})`],
-    };
+    return wait(
+      "the landing journal can't be read",
+      `the landing journal can't be read, so a landing may be under way (${facts.journalError})`,
+    );
   if (!facts.landed)
     return { kind: "running", topic, why: `${branch} hasn't landed with nothing left to run` };
   // Merged is not finished (RISA-1248): the plan's slices and the items, as commands/rm.sh's done check reads them.
   if (facts.itemsLeft === null)
-    return {
-      kind: "wait",
-      topic,
-      why: `${topic}'s items can't be read`,
-      waits: [`${topic}'s items can't be read (${toolCmd.backlog} list --all --prd ${topic})`],
-    };
+    return wait(
+      `${topic}'s items can't be read`,
+      `${topic}'s items can't be read (${toolCmd.backlog} list --all --prd ${topic})`,
+    );
+  return null;
+}
+
+/** LEFT: the work a landed topic still has. PARKED: its items that close with it, but keep it from done. */
+function workOf(facts: FinishFacts): { left: string[]; parked: string[] } {
   const left: string[] = [];
   if (facts.slicesLeft === null)
-    left.push(`${facts.planPath ?? planFile({}, topic, "plan")} has no _Status_ slice table to read`);
+    left.push(`${facts.planPath ?? planFile({}, facts.topic, "plan")} has no _Status_ slice table to read`);
   else if (facts.slicesLeft?.length) left.push(`slices ${facts.slicesLeft.join(", ")} are still to run`);
   // No slice left: the in-progress items are the close-out sweep's (commands/rm.sh), not work left (RISA-1293).
   // Nor blocked ones (RISA-1268) or triaged ones (RISA-4392): the topic closes, its worktree freed, but
@@ -211,7 +207,91 @@ export function finishDecision(facts: FinishFacts): FinishDecision | null {
     const of = facts.slicesLeft?.length === 0 ? (facts.itemsLeft ?? []).filter((id) => ids.includes(id)) : [];
     return of.length ? [`${of.join(", ")} ${word}`] : [];
   };
-  const parked = [...parkedAs("blocked", facts.itemsBlocked), ...parkedAs("triaged", facts.itemsTriaged)];
+  return {
+    left,
+    parked: [...parkedAs("blocked", facts.itemsBlocked), ...parkedAs("triaged", facts.itemsTriaged)],
+  };
+}
+
+/** What a finish waits for: a landing under way, a session at work. */
+function waitsOf(facts: FinishFacts): string[] {
+  const now = facts.now ?? Date.now();
+  const idleMs = (facts.idleMin ?? IDLE_MIN) * 60_000;
+  const waits: string[] = [];
+  if (facts.journal)
+    waits.push(
+      `a landing of ${facts.journal.branch} is in flight (its journal is at ${facts.journal.step ?? "?"}; if it was cut off: ${toolCmd.prd} land --resume ${facts.journal.branch})`,
+    );
+  for (const s of facts.sessions ?? []) {
+    const hb = s.heartbeats ?? [];
+    if (!hb.length) continue; // a report reason (keptBy)
+    const { call, idle, minutes } = idleOf(hb, now, idleMs);
+    if (call) waits.push(`${s.name} is running a call (${call.tool ?? "a tool"})`);
+    else if (!idle) waits.push(`${s.name}'s last event was ${minutes} min ago`);
+  }
+  return waits;
+}
+
+/** Why a topic with its worktree WT is kept. */
+function keptBy(facts: FinishFacts, wt: NonNullable<FinishFacts["worktree"]>): Reason[] {
+  const reasons: Reason[] = [];
+  if (wt.dirty)
+    reasons.push({
+      reason: "dirty",
+      why: `its worktree ${wt.name} has uncommitted changes`,
+      line: `commit or drop them in ${wt.dir}`,
+    });
+  const slices = facts.sliceWorktrees ?? [];
+  if (slices.length)
+    reasons.push({
+      reason: "slices",
+      why: `slice worktrees ${slices.join(", ")} are left`,
+      line: slices.map((n) => `${toolCmd.prd} rm ${n}`).join("; "),
+    });
+  const unrecorded = facts.unrecorded ?? [];
+  if (unrecorded.length)
+    reasons.push({
+      reason: "unrecorded",
+      why: `a claude no session record names works in ${wt.name} (pid ${unrecorded.join(", ")})`,
+      line: "ask it, then close it",
+    });
+  for (const s of (facts.sessions ?? []).filter((s) => !(s.heartbeats ?? []).length))
+    reasons.push({
+      reason: "no-heartbeat",
+      why: `${s.name} (pid ${s.pid}) is live with no heartbeat record, so whether it is idle is unknown`,
+      line: `ask it, then ${toolCmd.prd} end ${s.name}`,
+    });
+  return reasons;
+}
+
+/** What is left of a topic with no worktree: its slot, its row not done. PARKED: whether an item keeps the row so. */
+function leftOver(facts: FinishFacts, parked: boolean): Reason[] {
+  const { topic } = facts;
+  const reasons: Reason[] = [];
+  if (facts.slot)
+    reasons.push({
+      reason: "slot",
+      why: `its slot ${facts.slot} is left with no worktree`,
+      line: `${toolCmd.prd} tidy --yes`,
+    });
+  // A blocked or triaged item keeps the row from done (RISA-1268): no line offers to mark it.
+  const flags = facts.row && !parked ? doneFlags([facts.row], topic) : null;
+  if (flags && "flags" in flags)
+    reasons.push({
+      reason: "row",
+      why: `its registry row isn't done`,
+      line: `${toolCmd.backlog} prd set ${topic} flags=${flags.flags.join(",")}`,
+    });
+  return reasons;
+}
+
+/** null: a report already filed for this key. */
+export function finishDecision(facts: FinishFacts): FinishDecision | null {
+  const { topic } = facts;
+  const branch = facts.branch ?? branchKinds().branch("prd", topic);
+  const early = notJudged(facts, branch);
+  if (early) return early;
+  const { left, parked } = workOf(facts);
   const notDone = parked.length ? `; ${parked.join("; ")}: not marked done` : "";
   if (left.length)
     return {
@@ -219,103 +299,40 @@ export function finishDecision(facts: FinishFacts): FinishDecision | null {
       topic,
       why: `${branch} has landed, but its work isn't done: ${left.join("; ")}`,
     };
-
-  const now = facts.now ?? Date.now();
-  const idleMs = (facts.idleMin ?? IDLE_MIN) * 60_000;
-  const sessions = facts.sessions ?? [];
-  const waits: string[] = [];
-  if (facts.journal)
-    waits.push(
-      `a landing of ${facts.journal.branch} is in flight (its journal is at ${facts.journal.step ?? "?"}; if it was cut off: ${toolCmd.prd} land --resume ${facts.journal.branch})`,
-    );
-  for (const s of sessions) {
-    const hb = s.heartbeats ?? [];
-    if (!hb.length) continue; // a report reason, below
-    const { call, idle, minutes } = idleOf(hb, now, idleMs);
-    if (call) waits.push(`${s.name} is running a call (${call.tool ?? "a tool"})`);
-    else if (!idle) waits.push(`${s.name}'s last event was ${minutes} min ago`);
-  }
+  const waits = waitsOf(facts);
   if (waits.length) return { kind: "wait", topic, why: waits.join("; "), waits };
 
-  const reasons: Reason[] = [];
+  const wt = facts.worktree ?? null;
+  const reasons = wt ? keptBy(facts, wt) : leftOver(facts, parked.length > 0);
   if (facts.tail === "code")
-    reasons.push({
+    reasons.unshift({
       reason: "code",
       why: `${branch} has ${plural(facts.tailCommits ?? 0, "commit")} past its last landing that aren't Markdown only`,
       line: `land it (${toolCmd.prd} land ${branch}) or drop it by hand`,
     });
-  const wt = facts.worktree ?? null;
-  if (wt) {
-    if (wt.dirty)
-      reasons.push({
-        reason: "dirty",
-        why: `its worktree ${wt.name} has uncommitted changes`,
-        line: `commit or drop them in ${wt.dir}`,
-      });
-    const slices = facts.sliceWorktrees ?? [];
-    if (slices.length)
-      reasons.push({
-        reason: "slices",
-        why: `slice worktrees ${slices.join(", ")} are left`,
-        line: slices.map((n) => `${toolCmd.prd} rm ${n}`).join("; "),
-      });
-    const unrecorded = facts.unrecorded ?? [];
-    if (unrecorded.length)
-      reasons.push({
-        reason: "unrecorded",
-        why: `a claude no session record names works in ${wt.name} (pid ${unrecorded.join(", ")})`,
-        line: "ask it, then close it",
-      });
-    for (const s of sessions.filter((s) => !(s.heartbeats ?? []).length))
-      reasons.push({
-        reason: "no-heartbeat",
-        why: `${s.name} (pid ${s.pid}) is live with no heartbeat record, so whether it is idle is unknown`,
-        line: `ask it, then ${toolCmd.prd} end ${s.name}`,
-      });
-  } else {
-    if (facts.slot)
-      reasons.push({
-        reason: "slot",
-        why: `its slot ${facts.slot} is left with no worktree`,
-        line: `${toolCmd.prd} tidy --yes`,
-      });
-    // A blocked or triaged item keeps the row from done (RISA-1268): no line offers to mark it.
-    const flags = facts.row && !parked.length ? doneFlags([facts.row], topic) : null;
-    if (flags && "flags" in flags)
-      reasons.push({
-        reason: "row",
-        why: `its registry row isn't done`,
-        line: `${toolCmd.backlog} prd set ${topic} flags=${flags.flags.join(",")}`,
-      });
-    if (!reasons.length)
-      return {
-        kind: "clean",
-        topic,
-        why: parked.length ? `landed${notDone}` : "landed, and nothing is left",
-      };
-  }
   if (reasons.length) {
-    const key = reportKey(
-      topic,
-      reasons.map((r) => r.reason),
-      facts.tip,
-    );
+    const names = reasons.map((r) => r.reason);
+    const key = reportKey(topic, names, facts.tip);
     if ((facts.reported ?? []).includes(key)) return null;
     return { kind: "report", topic, why: reasons.map((r) => r.why).join("; "), reasons, key };
   }
+  if (!wt)
+    return {
+      kind: "clean",
+      topic,
+      why: parked.length ? `landed${notDone}` : "landed, and nothing is left",
+    };
   // An unread folder is never "not here" (RISA-4588): the next try reads it again.
-  if (wt && facts.unread?.length) {
+  if (facts.unread?.length) {
     const why = `the folder of a live claude can't be read (pid ${facts.unread.join(", ")}), so it may work in ${wt.name}`;
     return { kind: "wait", topic, why, waits: [why] };
   }
-  const end = sessions.map((s) => s.name);
-  return {
-    kind: "act",
-    topic,
-    why: `landed${facts.tail && facts.tail !== "merged" ? ` (a ${facts.tail} tail)` : ""}, and ${end.length ? `${end.join(", ")} ${end.length === 1 ? "is" : "are"} idle` : "no session is live"}${notDone}`,
-    end,
-    rm: true,
-  };
+  const end = (facts.sessions ?? []).map((s) => s.name);
+  const tail = facts.tail && facts.tail !== "merged" ? ` (a ${facts.tail} tail)` : "";
+  const idle = end.length
+    ? `${end.join(", ")} ${end.length === 1 ? "is" : "are"} idle`
+    : "no session is live";
+  return { kind: "act", topic, why: `landed${tail}, and ${idle}${notDone}`, end, rm: true };
 }
 
 /** The decision as text lines. */

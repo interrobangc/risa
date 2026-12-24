@@ -46,7 +46,11 @@ const gathered = (): typeof import("./gather-here.ts") => require("./gather-here
 export const gatherHere = onCall(gathered, "gatherHere");
 
 const log = (): typeof import("./log.ts") => require("./log.ts");
+export const lastLineHere = onCall(log, "lastLineHere");
 export const logHere = onCall(log, "logHere");
+
+const finish = (): typeof import("./finish-command.ts") => require("./finish-command.ts");
+export const finishCommand = onCall(finish, "finishCommand");
 
 const resumes = (): typeof import("./resume-line.ts") => require("./resume-line.ts");
 export const lastResumeHere = onCall(resumes, "lastResumeHere");
