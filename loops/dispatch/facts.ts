@@ -46,9 +46,8 @@ import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { endSession, nowOf } from "./run.ts";
 import { worktreesOf } from "./worktrees.ts";
-import type { UrgentItem } from "../scheduling/door.ts";
+import type { Drain, UrgentItem } from "../scheduling/door.ts";
 import type { PickSession } from "./dispatch-pick.ts";
-import type { Drain } from "./drain-core.ts";
 
 /** A tick's scope for the landed guard's trunk facts (landed.ts withTickMemo, RISA-3585). */
 export { withTickMemo };

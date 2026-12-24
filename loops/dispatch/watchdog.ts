@@ -34,7 +34,7 @@
 // paused dispatcher, a down record with no reboot since, or a clean
 // `dispatch --stop` (its lock gone) leave everything alone. So does a usage
 // reading that says limited (a recover would open sessions that spend): the
-// drain's own rule (drain-core.ts readDrain, probeAllowed), so the watchdog and the
+// drain's own rule (scheduling's readDrain, probeAllowed), so the watchdog and the
 // dispatcher never disagree. And a recover already running.
 //
 // A failed recover backs off (10, 20, then every 30 minutes) and only the first
@@ -70,7 +70,7 @@
 // machine; a failure is one line, and the copy stands.
 //
 // Env: the drain's (RISA_USAGE_STOP, RISA_USAGE_DRAIN, over the machine config's `usage`
-// lines; RISA_USAGE_WATCH, RISA_USAGE_STALE_MIN: drain-core.ts),
+// lines; RISA_USAGE_WATCH, RISA_USAGE_STALE_MIN: scheduling's),
 // RISA_BOOT_TIME (tests: the last boot, epoch seconds), RISA_CLOCK_FILE
 // (tests: the current epoch second), RISA_RECOVER_BIN (tests: commands/recover.sh),
 // RISA_SESSIONS_DIR, RISA_USAGE_DIR, RISA_ASKS_DIR, RISA_ASK_REPORT_DAYS,

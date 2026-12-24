@@ -4,7 +4,7 @@
 //     --allow: the topics a drain lets on; --fields: the plan's text on stdin, its fields read for slice N.
 import { readFileSync } from "node:fs";
 import { startProbe } from "../build/door.ts";
-import { drainCheck } from "../dispatch/drain-core.ts";
+import { drainCheck } from "../scheduling/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 if (isMain(import.meta.url)) {
@@ -19,7 +19,7 @@ if (isMain(import.meta.url)) {
     process.exit(2);
   }
   const plan = fields >= 0 ? readFileSync(0, "utf8") : null;
-  // A drain reading that can't be had never refuses (drain-core.ts check's exit 0).
+  // A drain reading that can't be had never refuses (drainCheck: null).
   const drain = (held: string, program: string) => drainCheck(held, allow, program);
   process.stdout.write(`${(await startProbe({ main, topic, n, plan, drain })).join("\n")}\n`);
 }

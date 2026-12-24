@@ -1,4 +1,6 @@
-// The drain: how close the plan's limits are, and what the dispatcher does about it.
+// The drain's rules (RISA-5075): how close the plan's limits are, and what the dispatcher does about it.
+// Values in, values out: drain-facts.ts reads the lines, the allowance and the readings, and drain-state.ts is
+// what a drain is.
 //
 // drainDecision (pure) turns the usage reading (usage's accountReading) into one of
 //   normal    nothing held;
@@ -6,7 +8,7 @@
 //             99% of the weekly, on every plan; the machine config's `usage.drain` moves
 //             either, machine.ts USAGE_LINES; RISA_USAGE_DRAIN, when set, is both):
 //             no start, plan or reopen (`dispatch --resume` doesn't override it),
-//             and a new slice worktree is refused (commands/new.sh slice runs `drain-core.ts check`);
+//             and a new slice worktree is refused (drain-facts.ts drainCheck);
 //   limited   a plan window at its stop line or more (99.5% of either by default; the
 //             machine config's `usage.stop`; RISA_USAGE_STOP, when set, is both), a reading showing overage
 //             (a plan window at 100%: extra usage, if it's on, is being spent), or a session
@@ -16,22 +18,22 @@
 //             and a side agent (kind `side`: JOB_KINDS, a job agent's session, in a tab
 //             since RISA-1926 or headless) are ended as managed ones, though their records
 //             aren't managed (its orchestrator restarts a slice; a side's job fails). Hand-opened sessions, and backlog and inbox
-//             sessions (the kept kinds: keep-alive.ts), are never ended: one report names them. Nothing opens a claude while limited (no helper, keep-alive,
+//             sessions (KEPT_KINDS), are never ended: one report names them. Nothing opens a claude while limited (no helper, keep-alive,
 //             session request, rotation or `claude -p` probe: a probe would spend on extra
 //             usage and succeed, so it can't show the limit has reset); resuming goes by the
-//             reading's reset time. With a usable backup account (`backup`: scheduling's
+//             reading's reset time. With a usable backup account (`backup`: account-choice.ts
 //             usableTarget), a window at the stop line under 100% is draining, not limited:
 //             the automatic swap moves the work; a stall or overage still limits, and
 //             so does the stop line for a session pinned to its folder (a swap never moves it);
 // with the reset time. An unknown reading (none, or all over RISA_USAGE_STALE_MIN old)
 // never drains: with a session live longer than that, it files one report per incident.
 // RISA_USAGE_WATCH=off: always normal. The lines are read from the machine config at each
-// call (drainSettings), so the dispatcher takes an edit at its next tick, with no restart.
+// call (drain-facts.ts drainSettings), so the dispatcher takes an edit at its next tick, with no restart.
 // The allowance (`dispatch --allow <topic>`, .loops/.drain-allow, read every tick): while
 // draining, that one topic still starts, plans, reopens, resumes and makes slice worktrees
 // (drainHolds); at the stop (limited) it ends like the rest.
 //
-// sessionDrains (pure): each session's drain on its own account's readings (a reading's
+// sessionDrains (drain-facts.ts): each session's drain on its own account's readings (a reading's
 // `account`, usage's limits.ts), so a session on another Claude config folder is drained, and ended
 // when limited, on that account's numbers, not the dispatcher's; a session of a program with an
 // account of its own (its reading under one, or its record's `cli` with no reading) on that one's (fallbackAccount).
@@ -48,43 +50,20 @@
 // swap, never ended.
 // landingUnder (pure): whether a session runs a landing (landing/land.sh, or a landing journal's pid,
 // among its descendants).
-//
-//   node drain-core.ts [--json]   the drain state, from the readings (RISA_USAGE_DIR), and the
-//                             lines ("drain lines 5h 98%, 7d 99%; stop lines 5h 99.5%, 7d 99.5%")
-//   node drain-core.ts check [<topic> [<allow-file>]]
-//                             commands/new.sh slice's gate: exit 3 with the reason while draining (unless
-//                             TOPIC is the allowance in ALLOW-FILE) or limited; else 0 (and 0 on
-//                             any error: watching never hurts the work)
-import { timeOf } from "../shared/time-of.ts";
-import { readFileSync } from "node:fs";
-import { span } from "../shared/span.ts";
 import { toolCmd } from "../config/config.ts";
-import { accountsProgram, isOwnAccount, onOwnAccount, unknownProgram } from "../providers/door.ts";
-import { isMain } from "../shared/is-main.mjs";
-import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "./keep-alive.ts";
-import { loadMachineConfig, usageLinesOf } from "../config/machine.ts";
-import {
-  accountReading,
-  clock,
-  envAccount,
-  readUsage,
-  stallHolds,
-  staleMsOf,
-  usageDirOf,
-  usageWord,
-} from "../usage/door.ts";
-import type { Merged, Reading } from "../usage/door.ts";
+import { isOwnAccount } from "../providers/door.ts";
 import { topicOfName } from "../roles/door.ts";
+import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "../shared/dispatch-names.ts";
+import { span } from "../shared/span.ts";
+import { timeOf } from "../shared/time-of.ts";
+import { clock, stallHolds } from "../usage/door.ts";
+import type { Merged, Reading } from "../usage/door.ts";
+import { END_WAIT_MS, LIMITED_ERROR, SWAP_ERROR } from "./drain-state.ts";
+import type { Drain } from "./drain-state.ts";
 
 /** Sessions' reading files as usage reads them. */
-type Readings = readonly (Reading | null)[];
+export type Readings = readonly (Reading | null)[];
 
-/** A session sent TERM this long ago and still live is sent KILL (as `end` does). */
-export const END_WAIT_MS = 10_000;
-/** The stall error the dispatcher's own stop writes. */
-export const LIMITED_ERROR = "limited";
-/** The stall error an account swap's end writes (swapActions): resumed at once, on the new account. */
-export const SWAP_ERROR = "swap";
 /** How long after a swap the sessions still on the old account have to hand off, in minutes. */
 export const SWAP_GRACE_MIN = 15;
 
@@ -101,167 +80,9 @@ const ENDED_KINDS = [...HEADLESS_KINDS, ...JOB_KINDS];
 /** A session's kind: its record's, else its name's prefix. */
 const kindOf = (s: { name: string; kind?: string }) => s.kind ?? s.name.replace(/-.*$/, "");
 
-const percentOf = (v: string | undefined, d: number) => {
-  const n = Number(v);
-  return v && Number.isFinite(n) && n > 0 ? n : d;
-};
-
-/**
- * A plan's name by its key: the account's rate-limit tier (`.claude.json`
- * `oauthAccount.organizationRateLimitTier`), else its organization type. A key with no
- * entry is named from the key itself (planLabel), so a new tier reads as a plan. The lines no longer follow the plan (RISA-1402): every plan drains and
- * stops at the same lines (drainSettings).
- */
-export const PLAN_LABELS: Record<string, string> = {
-  default_claude_max_20x: "Max 20x",
-  default_claude_max_5x: "Max 5x",
-  default_claude_pro: "Pro",
-  claude_pro: "Pro",
-  claude_max: "Max",
-};
-
-/**
- * A plan key's name: PLAN_LABELS', else the key without a leading `default_` and `claude_`,
- * `_` as spaces, first letter capitalised (`default_claude_ultra` is "Ultra"); the key when
- * nothing is left (RISA-1656).
- */
-export function planLabel(key: string): string {
-  if (Object.hasOwn(PLAN_LABELS, key)) return PLAN_LABELS[key];
-  const words = key
-    .replace(/^default_/, "")
-    .replace(/^claude_/, "")
-    .replace(/_/g, " ")
-    .trim();
-  return words ? words[0].toUpperCase() + words.slice(1) : key;
-}
-
-/** An account's plan (planOf). */
-export type Plan = { key: string; label: string };
-
-/**
- * The lower drain line of the two windows (drainSettings' `drain`), now, whatever PLAN: what
- * fleet/state-accounts.ts takes its headroom from (it reads the machine config, as drainSettings).
- */
-export const drainLineFor = (_plan?: Plan | null, env: Record<string, string | undefined> = process.env) =>
-  drainSettings(env).drain;
-
-/**
- * ACCOUNT's plan (its folder, absolute or `~/…`; null for the default one) and its label here.
- * Null when its program doesn't say.
- */
-export function planOf(
-  account: string | null | undefined,
-  env: Record<string, string | undefined> = process.env,
-): Plan | null {
-  const key = accountsProgram().account.plan(account, env);
-  return key === null ? null : { key, label: planLabel(key) };
-}
-
 /** A line per plan window, in percent. */
 export type WindowLines = { fiveHour: number; weekly: number };
 export type UsageLines = { drain: WindowLines; stop: WindowLines };
-
-/**
- * The usage lines the machine config sets (`usage`: machine.ts usageLinesOf), read now, so
- * an edit counts at the next call; the defaults (machine.ts USAGE_LINES) with none, or with
- * one that doesn't load (`machine.ts check` names its problems). ENV names the file
- * (RISA_MACHINE_CONFIG, HOME) over the process's own.
- */
-export function configuredLines(env: Record<string, string | undefined> = process.env): UsageLines {
-  try {
-    return usageLinesOf(loadMachineConfig({ env: { ...process.env, ...env } }));
-  } catch {
-    return usageLinesOf(null);
-  }
-}
-
-/** "5h 98%, 7d 99%", or "98%" when both windows' lines are the same. */
-const sayLines = (w: WindowLines) =>
-  w.fiveHour === w.weekly ? `${w.fiveHour}%` : `5h ${w.fiveHour}%, 7d ${w.weekly}%`;
-
-/**
- * The lines and the switch, from the environment and LINES (default: the machine config's,
- * read now: configuredLines). Each window has its own drain and stop line; RISA_USAGE_DRAIN
- * and RISA_USAGE_STOP, when set, are both windows' and win over the config. A drain line is
- * never above its window's stop line. `drain` and `stop` are the lower of the two windows'
- * (what a caller with one number reads); `lines` each window's; `line` names a line that isn't
- * the default ("RISA_USAGE_DRAIN: drain line 80%", "machine config: drain lines 5h 97%, 7d
- * 99%"), else null. The plan no longer moves the lines (RISA-1402): PLAN is ignored.
- */
-export function drainSettings(
-  env: Record<string, string | undefined> = process.env,
-  _plan: Plan | null = null,
-  lines: UsageLines = configuredLines(env),
-) {
-  const set = percentOf(env.RISA_USAGE_DRAIN, 0);
-  const setStop = percentOf(env.RISA_USAGE_STOP, 0);
-  const stop = {
-    fiveHour: setStop || lines.stop.fiveHour,
-    weekly: setStop || lines.stop.weekly,
-  };
-  const drain = {
-    fiveHour: Math.min(set || lines.drain.fiveHour, stop.fiveHour),
-    weekly: Math.min(set || lines.drain.weekly, stop.weekly),
-  };
-  const preset = usageLinesOf(null);
-  const moved = (a: WindowLines, b: WindowLines) => a.fiveHour !== b.fiveHour || a.weekly !== b.weekly;
-  const by = set
-    ? "RISA_USAGE_DRAIN"
-    : moved(drain, preset.drain) || moved(stop, preset.stop)
-      ? setStop
-        ? "RISA_USAGE_STOP"
-        : "machine config"
-      : null;
-  const word = drain.fiveHour === drain.weekly ? "drain line" : "drain lines";
-  return {
-    drain: Math.min(drain.fiveHour, drain.weekly),
-    stop: Math.min(stop.fiveHour, stop.weekly),
-    lines: { drain, stop },
-    off: env.RISA_USAGE_WATCH === "off",
-    line: by && `${by}: ${word} ${sayLines(drain)}`,
-  };
-}
-
-/** The topic name an allowance may hold (a registry topic: letters, digits, dashes). */
-const TOPIC_RE = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
-
-/** Whether TEXT is a topic an allowance may name. */
-export const allowableTopic = (text: string) => TOPIC_RE.test(text);
-
-/** The stored allowance (`dispatch --allow`, .loops/.drain-allow): its topic, or null when none. */
-export function readAllowance(file: string | null | undefined) {
-  if (!file) return null;
-  let text;
-  try {
-    text = readFileSync(file, "utf8").trim();
-  } catch {
-    return null;
-  }
-  return allowableTopic(text) ? text : null;
-}
-
-export type Drain = {
-  state: "normal" | "draining" | "limited";
-  resetsAt: number | null;
-  why: string;
-  /** No current reading while a session has been live longer than staleMs (report it). */
-  unknown: boolean;
-  /** The topic let past the drain line (drainHolds), set only while draining. */
-  allow?: string | null;
-};
-
-/**
- * Whether DRAIN holds TOPIC (no start, plan, reopen, resume or slice worktree): limited always;
- * draining unless TOPIC is its allowance. Pure.
- */
-export function drainHolds(
-  drain: Pick<Drain, "state"> & { allow?: string | null },
-  topic: string | null | undefined,
-) {
-  if (drain.state === "limited") return true;
-  if (drain.state !== "draining") return false;
-  return !topic || drain.allow !== topic;
-}
 
 export type DrainOpts = {
   /** Both windows' lines, with `stop`. */
@@ -409,72 +230,6 @@ export function sessionAccount(readings: Readings, session: string, fallback: st
   const r = readings.find((x) => x && typeof x === "object" && String(x.session) === session);
   return r ? (r.account ?? null) : fallback;
 }
-
-/**
- * The account a session with no reading is judged by: its program's own, for one
- * whose record's CLI has one, else ACCOUNT (the dispatcher's own). Pure but for ENV.
- */
-export function fallbackAccount(
-  cli: string | null | undefined,
-  account: string | null,
-  env: Record<string, string | undefined> = process.env,
-) {
-  return onOwnAccount(cli)?.account.key(env) ?? account;
-}
-
-/**
- * Each session's drain, from its own account's readings only. A session's account is its
- * reading's (`account`, absent for Claude Code's default); one with no reading takes ACCOUNT
- * (the dispatcher's own: envAccount), or its program's own (CLIS, its
- * record's `cli`: fallbackAccount). With PLANOF, each account's lines are
- * drainSettings' over ENV (the same on every plan since RISA-1402). Pure but for what PLANOF
- * and drainSettings read. READINGS: every session's (usage's readReadings); NAMES: the sessions.
- * BACKUP: whether a session on an account has a usable backup (drainDecision's `backup`): the
- * current one with a usable target, the one a swap left, for a session whose folder follows
- * the current account (a pinned one never moves).
- */
-export function sessionDrains(
-  readings: Readings,
-  names: string[],
-  {
-    account = null,
-    clis = {},
-    planOf: planFor,
-    env = {},
-    backup: backupFor,
-    ...opts
-  }: Omit<DrainOpts, "backup"> & {
-    account?: string | null;
-    /** Each session's CLI, its record's `cli` (the default program when absent). */
-    clis?: Record<string, string | null | undefined>;
-    planOf?: (account: string | null) => Plan | null;
-    env?: Record<string, string | undefined>;
-    backup?: (account: string | null, session: string) => boolean;
-  },
-): Record<string, Drain> {
-  const byAccount = new Map<string, Drain>();
-  const out: Record<string, Drain> = {};
-  for (const name of names) {
-    const a = sessionAccount(readings, name, fallbackAccount(clis[name], account, env));
-    const backup = backupFor?.(a, name) === true;
-    const key = JSON.stringify([a, backup]);
-    let d = byAccount.get(key);
-    if (!d) {
-      // A program's own account has no plan (the lines are the same on every plan).
-      const own = planFor ? drainSettings(env, isOwnAccount(a) ? null : planFor(a)) : null;
-      const { usage } = accountReading(readings, a, { now: opts.now, staleMs: opts.staleMs });
-      d = drainDecision(usage, {
-        ...opts,
-        ...(own ? { drain: own.drain, stop: own.stop, lines: own.lines, line: own.line } : {}),
-        ...(backup ? { backup: true } : {}),
-      });
-      byAccount.set(key, d);
-    }
-    out[name] = d;
-  }
-  return out;
-}
-
 /**
  * The sessions whose stall mark still holds at NOW (its reset ahead): a dead one is never
  * reopened by the pick (dispatch-pick.ts `stalled`), only resumed after its reset
@@ -483,9 +238,6 @@ export function sessionDrains(
 export function stalledSessions(readings: Readings, now: number) {
   return new Set(readings.filter((r) => stallHolds(r?.stalled, now)).map((r) => String(r?.session)));
 }
-
-/** Whether anything may run a claude to probe the limit (`claude -p`): never while limited. Pure. */
-export const probeAllowed = (d: Drain) => d.state !== "limited";
 
 /**
  * Whether a session runs a landing: a landing/land.sh (or the land command) process, or a landing journal's
@@ -605,10 +357,6 @@ export function limitActions({
   }
   return out;
 }
-
-/** The swap's grace from ENV (RISA_SWAP_GRACE_MIN, minutes), in ms. */
-export const swapGraceMs = (env: Record<string, string | undefined> = process.env) =>
-  percentOf(env.RISA_SWAP_GRACE_MIN, SWAP_GRACE_MIN) * 60_000;
 
 /** The account state file's: the account moved to, the one moved from, when. */
 export type SwapState = { account: string; from?: string | null; at?: string | number | null };
@@ -733,72 +481,4 @@ export function swapActions({
       })`
     : "";
   return { holding: names.length > 0, why, held: names, kept: kept.map((s) => s.name), old, actions };
-}
-
-/** The drain state from the readings in DIR, for scripts, at the lines read now (drainSettings). */
-export function readDrain(
-  dir: string | null,
-  {
-    now = Date.now(),
-    env = process.env,
-    allow = null,
-    cli = null,
-  }: {
-    now?: number;
-    env?: Record<string, string | undefined>;
-    allow?: string | null;
-    cli?: string | null;
-  } = {},
-) {
-  const staleMs = staleMsOf(env);
-  const settings = drainSettings(env);
-  const reading = readUsage(dir, { now, env, account: fallbackAccount(cli, envAccount(env), env) });
-  return drainDecision(reading, { ...settings, now, staleMs, allow });
-}
-
-/** Why a held drain refuses a new slice worktree (`check`'s line, drainCheck's). */
-const drainRefusal = (d: Drain, cli: string | null) =>
-  `${usageWord(cli)} is ${d.state}: ${d.why}; no new slice worktree until it resets (RISA_USAGE_WATCH=off overrides; while draining, ${toolCmd.prd} dispatch --allow <topic> lets one topic past)`;
-
-/**
- * `check`'s refusal of a new slice worktree of TOPIC, judged by CLI's usage with the allowance in
- * ALLOW_FILE, or null: no drain holds it, or no reading can be had (watching never hurts the work).
- */
-export function drainCheck(topic: string, allowFile: string | null, cli: string | null) {
-  let d: Drain;
-  try {
-    d = readDrain(usageDirOf(), { allow: readAllowance(allowFile), cli });
-  } catch {
-    // fallback: a reading that can't be had never refuses (watching never hurts the work)
-    return null;
-  }
-  return drainHolds(d, topic) ? drainRefusal(d, cli) : null;
-}
-
-if (isMain(import.meta.url)) {
-  const argv = process.argv.slice(2);
-  const at = argv.indexOf("--cli");
-  const cliArg = at >= 0 ? argv.splice(at, 2)[1] : null;
-  const [cmd = "", topic = "", allowFile = ""] = argv;
-  if ((at >= 0 && !cliArg) || unknownProgram(cliArg)) {
-    console.error("usage: drain-core.ts check [--cli <program>] [<topic> [<allow-file>]]");
-    process.exit(2);
-  }
-  if (cmd === "check") {
-    const why = drainCheck(topic, allowFile, cliArg);
-    if (why === null) process.exit(0);
-    process.stdout.write(`${why}\n`);
-    process.exit(3);
-  }
-  const plan = planOf(envAccount(process.env));
-  const { lines, line } = drainSettings(process.env, plan);
-  const d = readDrain(usageDirOf());
-  const said = `${line ? `${line}; ` : ""}drain lines ${sayLines(lines.drain)}; stop lines ${sayLines(lines.stop)}`;
-  if (cmd === "--json")
-    process.stdout.write(`${JSON.stringify({ ...d, plan, lines, line: said }, null, 2)}\n`);
-  else if (cmd === "") process.stdout.write(`Drain: ${d.state}: ${d.why}\nLine: ${said}\n`);
-  else {
-    console.error("usage: drain-core.ts [--json] | check [<topic> [<allow-file>]]");
-    process.exit(2);
-  }
 }

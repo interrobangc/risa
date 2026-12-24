@@ -3,8 +3,8 @@
 // end is no keep-alive quick death, and a keep-alive open refuses on an account
 // state that changed after the tick read its facts. Pure calls only; every name is made up.
 import { describe, expect, it } from "vitest";
-import { SWAP_GRACE_MIN, swapActions } from "./drain-core.ts";
-import { keepAliveDecision, keepOpenStale } from "./keep-alive.ts";
+import { SWAP_GRACE_MIN, swapActions } from "./drain-rules.ts";
+import { keepAliveDecision, keepOpenStale } from "../dispatch/keep-alive.ts";
 
 const MIN = 60_000;
 const NOW = Date.parse("2031-03-04T10:00:00Z");

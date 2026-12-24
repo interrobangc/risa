@@ -102,7 +102,7 @@ export function swapPercent(env: Env = process.env): number {
 
 /**
  * An account's merged reading (usage's accountReading, read through accountKey) and
- * its own drain line (dispatch/drain-core.ts drainSettings)
+ * its own drain line (drain-facts.ts drainSettings)
  */
 export type AccountDrain = { usage: AccountReading | null | undefined; line: number };
 
@@ -139,7 +139,7 @@ type SwapFacts = {
   loggedOut?: ReadonlySet<string>;
 };
 
-/** The stall error an account swap's end writes (dispatch/drain-core.ts SWAP_ERROR): no limit of its own. */
+/** The stall error an account swap's end writes (drain-state.ts SWAP_ERROR): no limit of its own. */
 const SWAP_STALL = "swap";
 
 /**
@@ -450,7 +450,7 @@ export function autoSwapState(state: AccountState | null, decision: SwapDecision
 
 /**
  * `swap`'s lines: the move, and what follows it. GRACEMIN: the dispatcher's grace
- * (dispatch/drain-core.ts swapGraceMs), in minutes. Pure.
+ * (drain-facts.ts swapGraceMs), in minutes. Pure.
  */
 export function swapText(
   from: Account,

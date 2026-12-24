@@ -124,7 +124,7 @@ describe("the code check between ticks (B-809)", () => {
 describe("re-exec on new code (B-809)", () => {
   it("a landing on the main checkout re-execs the running dispatcher between ticks: same pid and lock, new code", async () => {
     setRows([]);
-    const file = scripts("dispatch/drain-core.ts");
+    const file = scripts("scheduling/drain-rules.ts");
     const before = readFileSync(file, "utf8");
     const child = spawn("node", [scripts("dispatch.mjs"), "--every", "1"], {
       cwd: main,

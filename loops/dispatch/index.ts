@@ -52,7 +52,8 @@ export { configStamp, loadHome, refreshHome, run } from "./run.ts";
 export { doneTopicsFor, gather, noRowLines, supersededOf, urgentItemsOf, withItemsLanded } from "./facts.ts";
 export { parseWorktrees, worktreesOf } from "./worktrees.ts";
 export { LANDER_TIMEOUT_MS, landerStep, processLines } from "./steps.ts";
-export { DRAIN_SESSION, accountsNow } from "./drain.ts";
+export { accountsNow } from "./drain-reading.ts";
+export { DRAIN_SESSION } from "./step-end.ts";
 export { realWatcher, stopWatcher, watcherAction } from "./watcher.ts";
 export {
   branchMerged,
@@ -75,6 +76,6 @@ export { parse, startLines } from "./main.ts";
 
 export type { DispatchState } from "./state.ts";
 export type { FleetDigest } from "./run.ts";
-export type { AccountsNow } from "./drain.ts";
+export type { AccountsNow } from "./drain-reading.ts";
 export type { PinMarks } from "./step-pin.ts";
 export type { Watcher } from "./watcher.ts";

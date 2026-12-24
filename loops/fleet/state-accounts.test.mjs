@@ -4,7 +4,7 @@
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { drainLineFor } from "../dispatch/drain-core.ts";
+import { drainLineFor } from "../scheduling/drain-facts.ts";
 import { adapterFor } from "../providers/door.ts";
 import { scanners } from "../commands/state-tender.ts";
 import { stubScanners } from "../test-support/stub-scanners.ts";

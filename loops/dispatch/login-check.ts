@@ -6,43 +6,24 @@
 //     so a reopen or rotation leaves it. With no other account startHeld holds the kinds whose
 //     role opens on it (the pick's loginHeld, the keep-alive's unready); a logged-out program
 //     with an account of its own holds its kinds as a drain does;
-//   - loginAsks files one pushed question per account and incident, never defaulting, with the
-//     line that logs it in, and tells the coordinator's mailbox. It closes the question itself
-//     once the account is logged in.
+//   - step-login.ts files one pushed question per account and incident, and closes it.
 // An account whose login was refused, or whose billing failed, counts as logged out whatever its
 // status reads (refusalOf, RISA-4275), until the user answers that they logged in
 // or a later turn on it succeeds.
-//
-// One question a machine, however many projects' dispatchers run: the one that writes
-// `<account>.json` in `login-asks`, beside the account state file, files it ({ at, asks: its
-// asks folder, id }), and whichever next finds the account logged in closes it.
 // An unknown login (a failed or slow status call) changes nothing. RISA_LOGIN_CHECK=off: none.
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
-import { dismissAsk, getAsk } from "../attention/door.ts";
 import {
   CONFIG_DIR_VAR,
   accountChoice,
   accountKey,
-  accountStatePath,
   accountsProgram,
   adapters,
   loginCheckOff,
-  noteLogin,
   refusalOf,
 } from "../providers/door.ts";
 import type { LoginCache, LoginRun } from "../providers/door.ts";
 import { envAccount } from "../usage/door.ts";
 import { countsAs } from "../roles/door.ts";
-
-/** The asker of the login questions (asks.ts DISPATCHER_SESSIONS). */
-export const LOGIN_SESSION = "dispatch-login";
-/** The question's answers. */
-export const LOGGED_IN = "I logged it in";
-export const LEAVE_OUT = "Leave it logged out";
-/** A marker with no ask after this long is a filing that died. */
-const FILING_MS = 10 * 60_000;
 
 /** One login read: its name, its folder (null: the default) or, for a program's own account, that program's id, when it was read, the line that logs it in and the error that refused it, when one did. */
 export type Login = {
@@ -151,128 +132,10 @@ export function loggedInEnv(env: NodeJS.ProcessEnv, logins: Logins | null | unde
   return other ? { ...env, [CONFIG_DIR_VAR]: other.dir ?? "~/.claude" } : env;
 }
 
-type Marker = { at: number; asks?: string; id?: string; rechecked?: boolean };
-
 /** How L is out, in words: its status reads so, or its login or billing was refused. */
-const outWords = (l: Login) =>
+export const outWords = (l: Login) =>
   !l.refused
     ? "is logged out"
     : l.refused === "billing_error"
       ? "had its billing refused"
       : "had its login refused";
-
-/** What the question says. SESSIONS: this project's live ones on the account. Pure. */
-export function loginText(l: Login, { machine, sessions }: { machine: string; sessions: string[] }) {
-  const what = l.own ? l.name : `the ${accountsProgram().label} account ${l.name}`;
-  const open = sessions.length ? ` Still open on it here, unable to work: ${sessions.join(", ")}.` : "";
-  if (l.refused) {
-    const fix =
-      l.refused === "billing_error"
-        ? `Settle its billing, or log in again there: ${l.line}.`
-        : `Log in again there: ${l.line}.`;
-    return `${what} ${outWords(l)} on ${machine}, though its login status may still read logged in: nothing new starts on it.${open} ${fix} Then answer "${LOGGED_IN}": its status can't show that it works again, so this closes by itself only when a later turn on it succeeds.`;
-  }
-  return `${what} is logged out on ${machine}: nothing new starts on it until it is logged in.${open} Run there: ${l.line}. This question closes by itself once it is logged in; if it stays open after that, answer "${LOGGED_IN}".`;
-}
-
-/**
- * Files, rechecks and closes the login questions, one per logged-out account and machine.
- * FILE files one and returns its ask id (null: it failed, tried again next tick); TELL tells
- * the coordinator's mailbox. SESSIONS: this project's live sessions, by the account they are on.
- */
-export function loginAsks(
-  logins: Logins,
-  {
-    asks,
-    env,
-    now,
-    machine,
-    sessions,
-    file,
-    tell,
-    out,
-  }: {
-    asks: string;
-    env: NodeJS.ProcessEnv;
-    now: number;
-    machine: string;
-    sessions: (login: Login) => string[];
-    file: (text: string, options: string[]) => string | null;
-    tell: (text: string) => void;
-    out: (l: string) => void;
-  },
-) {
-  const beside = accountStatePath(env);
-  if (!beside) return;
-  const dir = join(dirname(beside), "login-asks");
-  for (const l of logins.all) {
-    if (l.loggedIn === null) continue;
-    const marker = join(dir, `${encodeURIComponent(l.name)}.json`);
-    const m = readMarker(marker);
-    if (l.loggedIn) {
-      if (!m) continue;
-      // An answer from before the logout (another dispatcher's cache) closes nothing: read again.
-      if (l.at <= m.at) {
-        forgetLogins();
-        continue;
-      }
-      const ask = m.asks && m.id ? getAsk(m.asks, m.id) : null;
-      if (ask && m.asks && !ask.doneAt && !ask.answeredAt) dismissAsk(m.asks, ask.id, { now });
-      unlinkSync(marker);
-      out(`login: ${l.name} is logged in again${ask ? `; ask ${ask.id} closed` : ""}`);
-      continue;
-    }
-    if (m?.asks && m.id) {
-      // Answered "logged in" but still out: read once more, then asked again.
-      const ask = getAsk(m.asks, m.id);
-      if (ask?.answer !== LOGGED_IN) continue;
-      if (l.refused && l.dir !== undefined) {
-        // The answer clears the refusals before it (the marker goes once the login reads good);
-        // one since is asked about again.
-        if (noteLogin(env, l.dir, { goodAt: Date.parse(ask.answeredAt ?? "") })) unlinkSync(marker);
-        else forgetLogins();
-        continue;
-      }
-      if (m.rechecked) unlinkSync(marker);
-      else {
-        writeFileSync(marker, JSON.stringify({ ...m, rechecked: true }));
-        forgetLogins();
-      }
-      continue;
-    }
-    if (m && now - m.at < FILING_MS) continue;
-    if (m) unlinkSync(marker);
-    mkdirSync(dir, { recursive: true });
-    try {
-      writeFileSync(marker, JSON.stringify({ at: now }), { flag: "wx" });
-    } catch (e) {
-      // Another project's dispatcher took it.
-      if ((e as NodeJS.ErrnoException).code === "EEXIST") continue;
-      throw e;
-    }
-    const text = loginText(l, { machine, sessions: sessions(l) });
-    let id: string | null = null;
-    try {
-      id = file(text, [LOGGED_IN, LEAVE_OUT]);
-    } finally {
-      if (!id) unlinkSync(marker);
-    }
-    if (!id) continue;
-    writeFileSync(marker, JSON.stringify({ at: now, asks, id }));
-    out(`login: ${l.name} ${outWords(l)}: asked (${id})`);
-    tell(
-      `${text} The user is asked (${id}). A session named there needs a rotation once its account is settled.`,
-    );
-  }
-}
-
-function readMarker(file: string): Marker | null {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
-    // A marker cut short by a crash: one whose filing died.
-    if (e instanceof SyntaxError) return { at: 0 };
-    throw e;
-  }
-}

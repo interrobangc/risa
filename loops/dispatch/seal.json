@@ -3,7 +3,6 @@
   "entries": [
     "loops/dispatch.mjs",
     "loops/dispatch/autostart.ts",
-    "loops/dispatch/drain-core.ts",
     "loops/dispatch/lander.ts",
     "loops/dispatch/queue.ts",
     "loops/dispatch/start-digest.ts",
@@ -94,7 +93,6 @@
     "loops/dispatch.mjs": "Part 7",
     "loops/dispatch/base.ts": "Part 7",
     "loops/dispatch/dispatch-pick.ts": "Part 10",
-    "loops/dispatch/drain-core.ts": "Part 6",
     "loops/dispatch/lander-model.ts": "the lander's topic",
     "loops/dispatch/lander-store.ts": "the lander's topic",
     "loops/dispatch/state.ts": "Part 7",

@@ -3,8 +3,9 @@
 // has no managed record, yet the usage kill ends it and the swap holds a slice; the resume
 // only clears a slice's mark. Every session and reading here is made up.
 import { describe, expect, it } from "vitest";
-import { END_WAIT_MS, LIMITED_ERROR, SWAP_ERROR, limitActions, swapActions } from "./drain-core.ts";
-import { resumeDecision } from "./resume-decision.ts";
+import { limitActions, swapActions } from "./drain-rules.ts";
+import { END_WAIT_MS, LIMITED_ERROR, SWAP_ERROR } from "./drain-state.ts";
+import { resumeDecision } from "../dispatch/resume-decision.ts";
 
 const MIN = 60_000;
 const NOW = Date.parse("2026-11-28T12:00:00Z");

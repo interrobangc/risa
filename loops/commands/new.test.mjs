@@ -501,9 +501,7 @@ ${data(text)}`,
         .split("\n")
         .filter((l) => l.includes("/loops/commands/"))
         .filter((l) =>
-          /slice-fields\.ts|redo-log\.ts|agent-cli\.ts|drain-core\.ts|slice-front\.ts enabled|slice-probe-front\.ts/.test(
-            l,
-          ),
+          /slice-fields\.ts|redo-log\.ts|agent-cli\.ts|slice-front\.ts enabled|slice-probe-front\.ts/.test(l),
         );
       return { ...r, reads };
     };

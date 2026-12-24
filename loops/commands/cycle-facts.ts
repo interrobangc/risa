@@ -3,7 +3,7 @@
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ConfigError, configIn, loadConfig } from "../config/config.ts";
-import { landingUnder } from "../dispatch/drain-core.ts";
+import { landingUnder } from "../scheduling/door.ts";
 import { binLink, linkedVersion } from "../fleet/door.ts";
 import { JournalDown, foreignLanding, journalOf, landingDirOf, landingPids } from "../landing/door.ts";
 import type { Journal } from "../landing/door.ts";

@@ -144,7 +144,7 @@ import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config
 import { autostartScript, binLink, linkStep, pinnedBelow, relink } from "../loops/fleet/door.ts";
 import { compareVersions, versionParts } from "../loops/shared/versions.ts";
 import { optionalPeers } from "../loops/shared/optional-peers.ts";
-import { probeAllowed } from "../loops/dispatch/drain-core.ts";
+import { probeAllowed } from "../loops/scheduling/door.ts";
 import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.ts";
 import { MAX_WRITE_PASSES, prettierFormat } from "../loops/checks/format-check.ts";
 import { describe } from "../loops/roles/door.ts";

@@ -4,7 +4,8 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { liveMainRefusal } from "./base.ts";
-import { drainDecision, probeAllowed } from "./drain-core.ts";
+import { drainDecision } from "../scheduling/drain-rules.ts";
+import { probeAllowed } from "../scheduling/drain-state.ts";
 import {
   LEAVE_DOWN,
   RESTART_IT,

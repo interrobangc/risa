@@ -1,4 +1,4 @@
-// What became of each session an account swap ended (RISA-4609). drain.ts marks it here (`swapEnded`
+// What became of each session an account swap ended (RISA-4609). step-drain.ts marks it here (`swapEnded`
 // in the dispatcher's state) as it ends it; each tick then settles the marks:
 //
 //   - a session live again under another pid is logged as reopened, with its account, only then;
@@ -18,11 +18,10 @@ import { accountKey } from "../providers/door.ts";
 import { heartbeatDirOf, readHeartbeats, readRecord, recordLive } from "../sessions/door.ts";
 import { readHandoff, sliceOfName } from "../build/door.ts";
 import { HERE, launchBin } from "./base.ts";
-import { drainHolds } from "./drain-core.ts";
 import { run } from "./run.ts";
-import { isIdle, isMergedSlice, sliceQueue } from "../scheduling/door.ts";
+import { drainHolds, isIdle, isMergedSlice, sliceQueue } from "../scheduling/door.ts";
+import type { Drain } from "../scheduling/door.ts";
 import { readState, updateState } from "./state.ts";
-import type { Drain } from "./drain-core.ts";
 import type { pathsOf } from "./state.ts";
 
 /** How long after a swap ended a session it may stay down before that is logged and told. */

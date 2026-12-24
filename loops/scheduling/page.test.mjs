@@ -88,6 +88,7 @@ describe("scheduling's page", () => {
       "loops/scheduling/caps.ts",
       "loops/scheduling/claim-rules.ts",
       "loops/scheduling/door.ts",
+      "loops/scheduling/drain-state.ts",
       "loops/scheduling/urgent-hotfix.ts",
       "loops/scheduling/wave-min.ts",
     ]);
@@ -104,6 +105,11 @@ describe("scheduling's page", () => {
       expect(Array.from(loadedModules(join(HERE, own))), own).not.toContain(
         resolve(HERE, "../dispatch/dispatch-pick.ts"),
       );
+  });
+
+  it("says what a drain is without any other module", () => {
+    const own = join(HERE, "drain-state.ts");
+    expect(Array.from(loadedModules(own))).toEqual([own]);
   });
 
   it("counts a slice's slot by its own four files, no other of scheduling's", () => {
@@ -125,6 +131,9 @@ describe("scheduling's page", () => {
     expect(door.modelBudgets(door.parseBudgets(null))).toEqual([]);
     expect(door.formatQueue([], { now: 0 })).toBe("no offers in the queue");
     expect(door.awayFacts(facts, { lanes: [] }).rows).toEqual([]);
+    const usage = { fiveHour: { percent: 98.5, resetsAt: null }, sevenDay: null, known: true };
+    const at = { ...door.drainSettings({}), now: 0, staleMs: 1 };
+    expect(door.drainDecision(/** @type {any} */ (usage), at).state).toBe("draining");
     expect(door.isIdle({ session: "slice-a-1", stoppedAt: "2026-03-04T12:00:00.000Z" })).toBe(true);
     expect(door.isMergedSlice("/none", "no-number")).toEqual({ merged: false, error: null });
     expect(door.sliceQueue({ RISA_SLICE_QUEUE: "/slots" }, "/none")).toBe("/slots");

@@ -20,9 +20,9 @@ import {
   settleRequest,
   stampRequest,
 } from "../sessions/door.ts";
-import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
+import { COORDINATOR_KIND, DISPATCH_SESSION, TENDER_KIND } from "../shared/dispatch-names.ts";
 import { tickWords } from "./tick-jobs.ts";
-import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction, workOffWhy } from "./keep-alive.ts";
+import { START_GRACE_MS, keepAnswerAction, workOffWhy } from "./keep-alive.ts";
 import { processTable } from "../shared/processes.ts";
 import { landerWork } from "./lander-store.ts";
 import { toolCmd } from "../config/config.ts";

@@ -1,9 +1,9 @@
 // The keep-alive's decision (keep-alive.ts). Pure: facts in, one decision per kind out.
 import { describe, expect, it } from "vitest";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
+import { KEPT_KINDS } from "../shared/dispatch-names.ts";
 import {
   KEEP_OPTIONS,
-  KEPT_KINDS,
   MAX_QUICK_DEATHS,
   QUICK_DEATH_MS,
   START_GRACE_MS,

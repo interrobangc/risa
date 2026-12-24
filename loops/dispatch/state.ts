@@ -178,7 +178,7 @@ export type DispatchState = {
     hub?: boolean;
     pending?: { at: string; why: string; until?: string; by?: string };
   } | null;
-  /** The `at` of the hub pause whose lift here has begun (drain.ts holdStep): its report is still due. */
+  /** The `at` of the hub pause whose lift here has begun (step-hold.ts): its report is still due. */
   pauseLifting?: string;
   /** The machine whose follower mark is on the hub (dispatch-pause.ts syncPause). */
   pauseFollower?: string;

@@ -1,7 +1,7 @@
 // The resume's acts (step-resume.ts) on a fake door: no folder, no process. Its decision is
 // resume-decision.test.mjs's, its landing journals resume-journal.test.mjs's.
 import { describe, expect, it } from "vitest";
-import { DRAIN_SESSION } from "./drain.ts";
+import { DRAIN_SESSION } from "./step-end.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
 import { actOnResume, actsHere, claimResumes, nothingResumed } from "./step-resume.ts";
 
