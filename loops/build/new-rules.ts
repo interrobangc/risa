@@ -427,3 +427,46 @@ export const moveRefusal = (branch: string, base: string): Line => `could not mo
 /** What is said of a branch that is there and is checked out as it stands. */
 export const resumeLine = (branch: string, base: string): string =>
   `branch ${branch} exists: checking it out (base ${base} ignored)`;
+
+/** What adding the worktree reads and does, each when it is reached. */
+export type AddFacts = {
+  kind: string;
+  dir: string;
+  branch: string;
+  base: string;
+  /** a store topic's planner: detached at the base, no branch */
+  detached: boolean;
+  /** --plan-file as given, "" for none: a side's slice, whose base is forwarded only here */
+  planFile: string;
+  branchExists: () => boolean;
+  /** the branch's commits the base lacks */
+  ahead: () => number;
+  /** the base's commits the branch lacks */
+  behind: () => number;
+  /** the branch's ref moved to the base; false when git wouldn't */
+  moveBranch: () => boolean;
+  /** the forward of a behind base (forwardBase), its line said */
+  forward: () => void;
+  say: (line: string) => void;
+};
+
+/**
+ * How the worktree is added: git's words after `worktree add`, or why not. A branch that is there is checked
+ * out (a hotfix's with nothing of its own moved to the base first); else it is cut from the base.
+ */
+export function worktreeAdd(f: AddFacts): { refuse: string } | { add: string[] } {
+  if (f.detached) return { add: ["--detach", f.dir, f.base] };
+  if (!f.branchExists()) {
+    if (f.kind === "slice" && f.planFile) f.forward();
+    return { add: ["-b", f.branch, f.dir, f.base] };
+  }
+  let moved = false;
+  if (f.kind === "hotfix") {
+    const { move, line } = hotfixBranchMove({ ...f, ahead: f.ahead(), behind: f.behind() });
+    if (move && !f.moveBranch()) return { refuse: moveRefusal(f.branch, f.base) };
+    if (line) f.say(line);
+    moved = move;
+  }
+  if (!moved) f.say(resumeLine(f.branch, f.base));
+  return { add: [f.dir, f.branch] };
+}

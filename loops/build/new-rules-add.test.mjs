@@ -92,3 +92,97 @@ describe("a planner's detached checkout", () => {
     expect(rules.homeDetaches("")).toBe(false);
   });
 });
+
+describe("the worktree's adding", () => {
+  /** @param {Partial<import("./new-rules.ts").AddFacts>} over */
+  const facts = (over = {}) => {
+    /** @type {string[]} */
+    const did = [];
+    const late = (/** @type {string} */ name, /** @type {any} */ value) => () => (did.push(name), value);
+    /** @type {import("./new-rules.ts").AddFacts} */
+    const f = {
+      kind: "prd",
+      dir: "/r/.loops/shelf",
+      branch: "prd/shelf",
+      base: "dev",
+      detached: false,
+      planFile: "",
+      branchExists: late("branchExists", false),
+      ahead: late("ahead", 0),
+      behind: late("behind", 0),
+      moveBranch: late("moveBranch", true),
+      forward: late("forward", undefined),
+      say: (line) => void did.push(`say ${line}`),
+      ...over,
+    };
+    return { f, did };
+  };
+
+  it("cuts a new branch from its base", () => {
+    const { f, did } = facts();
+    expect(rules.worktreeAdd(f)).toEqual({ add: ["-b", "prd/shelf", "/r/.loops/shelf", "dev"] });
+    expect(did).toEqual(["branchExists"]);
+  });
+
+  it("detaches a store topic's planner at its base, reading no branch", () => {
+    const { f, did } = facts({ kind: "plan", detached: true });
+    expect(rules.worktreeAdd(f)).toEqual({ add: ["--detach", "/r/.loops/shelf", "dev"] });
+    expect(did).toEqual([]);
+  });
+
+  it("forwards the behind base of a side's new slice just before it is cut, and no other's", () => {
+    const side = facts({ kind: "slice", planFile: "/tmp/plan.md" });
+    rules.worktreeAdd(side.f);
+    expect(side.did).toEqual(["branchExists", "forward"]);
+    const home = facts({ kind: "slice" });
+    rules.worktreeAdd(home.f);
+    expect(home.did).toEqual(["branchExists"]);
+    const resumed = facts({ kind: "slice", planFile: "/tmp/plan.md", branchExists: () => true });
+    rules.worktreeAdd(resumed.f);
+    expect(resumed.did).toEqual(["say branch prd/shelf exists: checking it out (base dev ignored)"]);
+  });
+
+  it("checks out a branch that is there, saying its base is ignored", () => {
+    const { f, did } = facts({ branchExists: () => true });
+    expect(rules.worktreeAdd(f)).toEqual({ add: ["/r/.loops/shelf", "prd/shelf"] });
+    expect(did).toEqual(["say branch prd/shelf exists: checking it out (base dev ignored)"]);
+  });
+
+  const hotfix = {
+    kind: "hotfix",
+    branch: "hotfix/leak",
+    dir: "/r/.loops/hotfix-leak",
+    branchExists: () => true,
+  };
+
+  it("moves an old hotfix branch with nothing of its own to the base, and says only that", () => {
+    const { f, did } = facts({ ...hotfix, behind: () => 3 });
+    expect(rules.worktreeAdd(f)).toEqual({ add: ["/r/.loops/hotfix-leak", "hotfix/leak"] });
+    expect(did).toEqual([
+      "ahead",
+      "moveBranch",
+      "say hotfix/leak was 3 commit(s) behind dev with nothing of its own: moved to dev",
+    ]);
+  });
+
+  it("refuses when git won't move it", () => {
+    const { f, did } = facts({ ...hotfix, behind: () => 3, moveBranch: () => false });
+    expect(rules.worktreeAdd(f)).toEqual({ refuse: "could not move hotfix/leak to dev" });
+    expect(did).toEqual(["ahead"]);
+  });
+
+  it("keeps a hotfix branch with commits of its own, saying how far behind it is, then that it is checked out", () => {
+    const { f, did } = facts({ ...hotfix, ahead: () => 2, behind: () => 3 });
+    expect(rules.worktreeAdd(f)).toEqual({ add: ["/r/.loops/hotfix-leak", "hotfix/leak"] });
+    expect(did).toEqual([
+      "say hotfix/leak has 2 commit(s) of its own and is 3 commit(s) behind dev: kept as is; its land will merge dev",
+      "say branch hotfix/leak exists: checking it out (base dev ignored)",
+    ]);
+  });
+
+  it("checks out a hotfix branch that isn't behind as any other", () => {
+    const { f, did } = facts({ ...hotfix, ahead: () => 2 });
+    rules.worktreeAdd(f);
+    expect(did).toEqual(["behind", "say branch hotfix/leak exists: checking it out (base dev ignored)"]);
+  });
+});
