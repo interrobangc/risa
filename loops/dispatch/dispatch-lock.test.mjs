@@ -33,6 +33,7 @@ import {
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { processLive } from "../shared/live.ts";
 import { accountNameOf } from "../scheduling/door.ts";
 
 useDispatchRepo();
@@ -372,7 +373,7 @@ describe("taking over a stale lock (B-454)", () => {
 });
 
 describe("tidy", () => {
-  it("runs once the six hours have passed, not before, and never on a tick that acted", () => {
+  it("starts once the hour has passed, not before, and never on a tick that acted", async () => {
     ok();
     expect(dstate().lastTidy).toBe(T0 * 1000);
     setClock(T0 + TIDY_EVERY_MS / 1000 - 1);
@@ -383,13 +384,33 @@ describe("tidy", () => {
     setRows([{ topic: "a", state: "planned" }]);
     ok();
     expect(calls("tidy")).toEqual([]);
-    // The next idle tick tidies, once.
+    // The next idle tick starts one, and a later one says how it went.
     setRows([]);
+    expect(ok()).toContain("tidy --yes: started (pid ");
+    await until(() => calls("tidy").length === 1 && !processLive(dstate().tidy.pid));
     expect(ok()).toContain("tidy --yes: removed 0 safe ones");
     expect(calls("tidy")).toEqual(["--yes"]);
-    ok();
-    expect(calls("tidy")).toEqual(["--yes"]);
+    expect(dstate().tidy).toBeUndefined();
     expect(dstate().lastTidy).toBe((T0 + TIDY_EVERY_MS / 1000) * 1000);
+  });
+
+  it("starts no second one while one runs, and says one that ended without a result", async () => {
+    ok();
+    const hour = TIDY_EVERY_MS / 1000;
+    writeFileSync(scripts("commands/tidy-cli.ts"), 'console.log("half way"); setInterval(() => {}, 1000);\n');
+    setClock(T0 + hour);
+    ok();
+    const { pid } = dstate().tidy;
+    try {
+      setClock(T0 + 2 * hour);
+      expect(ok()).not.toContain("tidy");
+      expect(dstate().tidy.pid).toBe(pid);
+      await until(() => readFileSync(join(loops, ".tidy.log"), "utf8").includes("half way"));
+    } finally {
+      process.kill(pid, "SIGKILL");
+    }
+    await until(() => !processLive(pid));
+    expect(ok()).toContain("tidy --yes: failed, it ended with no result (half way)");
   });
 });
 
