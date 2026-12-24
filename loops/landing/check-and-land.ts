@@ -48,6 +48,7 @@ import { type Attempt, Groups } from "./check-groups.ts";
 import { prepare } from "./check-prepare.ts";
 import { TIMED_OUT, sideBySide } from "./check-side.ts";
 import { lateLines } from "./codex-late.ts";
+import { CHECKED_ENV } from "./land-preconditions.ts";
 import { type OpenFinding, fileFindings, openFindings } from "./file-findings.ts";
 import { journalOf } from "./journal-store.ts";
 import { hotfixRecord, landTarget } from "./land-target.ts";
@@ -310,7 +311,7 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   const earlier = landings();
   const code = await groups.run(d.risa, land, {
     cwd: d.dir,
-    env: { ...d.env, RISA_LAND_CHECKED: tip },
+    env: { ...d.env, [CHECKED_ENV]: tip },
     land: true,
   });
   d.out(

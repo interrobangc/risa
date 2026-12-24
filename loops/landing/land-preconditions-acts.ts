@@ -30,6 +30,7 @@ import { brakeFacts, devBrake, verdictSays } from "./dev-brake.ts";
 import { askFence, said } from "./fence-word.ts";
 import { main as journalCommand } from "./land-journal.ts";
 import {
+  CHECKED_ENV,
   type Finish,
   type Landing,
   finishAnswer,
@@ -44,8 +45,6 @@ import { type Where, lib as shell, libQuiet as shellQuiet } from "./shell-lib.ts
 import { wordFor } from "./skeptic-word.ts";
 
 const HERE = import.meta.dirname;
-/** Set by `check-and-land` for its `land`: the commit its checks passed, the worktree clean when they started. */
-export const CHECKED_ENV = "RISA_LAND_CHECKED";
 
 type Options = {
   branch: string;

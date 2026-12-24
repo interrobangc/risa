@@ -214,6 +214,9 @@ export type LastFacts = {
   say(line: string): void;
 };
 
+/** Set by `check-and-land` for its `land`: the commit its checks passed, the worktree clean when they started. */
+export const CHECKED_ENV = "RISA_LAND_CHECKED";
+
 /**
  * The refusals after the drift is judged. A go names what the landing goes on with: `tier`,
  * `tier_why` and `tierline`, `checkline` when no CI run is due, and the gates a --force --by-user skipped

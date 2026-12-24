@@ -1,6 +1,5 @@
 // The checks `risa check-and-land` (check-and-land.ts) runs side by side on one tip: the code review,
 // the GitHub tests, Codex and `hooks.landCheck`. All end, or the time limit ends what is left.
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { codeNextRound } from "../review/door.ts";
 import { groupAlive, killGroupNow } from "../shared/run-group.ts";
@@ -124,14 +123,21 @@ export async function sideBySide(
     const open = f.goals(topic, tip).map((goal, i) => ({ n: i + 1, goal, state: "unanswered" as const }));
     return { ...answer, goals: open };
   };
+  let lateCalls = 0;
   const codex = async (onStart: (pid: number) => void) => {
     const [json, log] = [a.file("codex.json"), a.file("codex.log")];
     const args = ["--no-pin", "review", a.name, "--wait", minutes, "--json"];
     const code = await groups.run(a.risa, args, { cwd: a.dir, env: a.env, log, out: json, onStart });
     const answer = codexAnswer(code, json, log);
     if ("out" in answer) return answer;
-    const cli = (command: string) => (more: string[]) =>
-      spawnSync(a.risa, ["--no-pin", command, ...more], { cwd: a.dir, env: a.env, encoding: "utf8" });
+    // In the attempt's groups, like every check: the time limit ends one that hangs.
+    const cli = (command: string) => async (more: string[]) => {
+      const n = (lateCalls += 1);
+      const [out, err] = [a.file(`codex-late-${n}.out`), a.file(`codex-late-${n}.log`)];
+      const o = { cwd: a.dir, env: a.env, log: err, out };
+      const status = await groups.run(a.risa, ["--no-pin", command, ...more], o);
+      return { status, stdout: readFileSync(out, "utf8"), stderr: readFileSync(err, "utf8") };
+    };
     return fileLate(answer, {
       branch: a.branch,
       name: a.name,
@@ -140,17 +146,22 @@ export async function sideBySide(
     });
   };
 
-  /** The project's hook. One that leaves the worktree changed checked something other than the tip. */
+  /**
+   * The project's hook, which reads the worktree's files: one changed since the tip was taken, before the
+   * hook or by it, means it checked something other than the commit that would land.
+   */
   const landCheck = async (onStart: (pid: number) => void): Promise<CheckAnswer> => {
-    const before = a.git("status", "--porcelain");
-    const answer = await runHook(a, "landCheck", onStart);
-    if (answer) return answer;
-    const after = a.git("status", "--porcelain");
-    return after && after !== before
-      ? failed(
-          `hooks.landCheck left ${a.dir} changed: commit what it wrote, or have it write nothing\n${after}`,
-        )
-      : passed("exit 0");
+    const changed = (when: string) => {
+      const left = a.git("status", "--porcelain");
+      const why = `${a.dir} changed ${when}, so hooks.landCheck doesn't answer for ${tip.slice(0, 7)}: commit or discard it`;
+      return left ? failed(`${why}\n${left}`) : null;
+    };
+    return (
+      changed("before the hook ran") ??
+      (await runHook(a, "landCheck", onStart)) ??
+      changed("while the hook ran") ??
+      passed("exit 0")
+    );
   };
 
   a.out(`check-and-land: the checks, side by side on ${tip.slice(0, 7)}, for up to ${a.waitMin} min`);
