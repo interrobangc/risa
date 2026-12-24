@@ -15,3 +15,7 @@ export const topicRefusal = (topic: string): Line =>
   /^[a-z0-9][a-z0-9-]*$/.test(topic)
     ? ""
     : `refused: topic "${topic}": lowercase letters, digits and dashes, starting with a letter or digit`;
+
+/** --restart or --continue asked of another kind than a slice, or "". */
+export const sliceOnlyRefusal = (f: { kind: string; restart: boolean; continuing: boolean }): Line =>
+  (f.restart || f.continuing) && f.kind !== "slice" ? "--restart and --continue are a slice's" : "";

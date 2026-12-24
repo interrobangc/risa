@@ -14,4 +14,12 @@ describe("a start's words", () => {
         `refused: topic "${topic}": lowercase letters, digits and dashes, starting with a letter or digit`,
       );
   });
+
+  it("keeps --restart and --continue for a slice", () => {
+    const line = "--restart and --continue are a slice's";
+    expect(rules.sliceOnlyRefusal({ kind: "prd", restart: true, continuing: false })).toBe(line);
+    expect(rules.sliceOnlyRefusal({ kind: "hotfix", restart: false, continuing: true })).toBe(line);
+    expect(rules.sliceOnlyRefusal({ kind: "slice", restart: true, continuing: true })).toBe("");
+    expect(rules.sliceOnlyRefusal({ kind: "plan", restart: false, continuing: false })).toBe("");
+  });
 });
