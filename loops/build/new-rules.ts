@@ -35,3 +35,6 @@ export const prdCapRefusal = (f: {
   !f.exists && f.count >= f.max
     ? `already ${f.count} PRD worktrees (cap ${f.max}; from ${f.from}: ${f.prdCmd} dispatch --cap <n> changes it)`
     : "";
+
+/** A slice's number that isn't digits, or "". */
+export const sliceNumberRefusal = (n: string): Line => (/^[0-9]+$/.test(n) ? "" : "slice number: digits");

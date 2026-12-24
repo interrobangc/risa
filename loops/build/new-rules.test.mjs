@@ -40,4 +40,10 @@ describe("a start's words", () => {
       rules.prdCapRefusal({ exists: false, count: 0, max: 0, from: "RISA_MAX_PRDS", prdCmd: "risa" }),
     ).toBe("already 0 PRD worktrees (cap 0; from RISA_MAX_PRDS: risa dispatch --cap <n> changes it)");
   });
+
+  it("wants a slice's number in digits", () => {
+    for (const n of ["1", "07", "120"]) expect(rules.sliceNumberRefusal(n)).toBe("");
+    for (const n of ["one", "1a", "-1", "1.5", " 1"])
+      expect(rules.sliceNumberRefusal(n)).toBe("slice number: digits");
+  });
 });
