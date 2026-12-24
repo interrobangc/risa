@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Fable for a topic's own session:** to start and rotate a `prd-<topic>` session on Fable, a project runs `risa backlog prd set <topic> flags+=builder-fable`; the flag counts from the next fresh start or hand-over, while a stopped session reopened with its conversation keeps the model that conversation ran on, and running sessions are not ended or restarted. Without the flag, a start uses Opus and a reopen or rotation uses the recorded model as before; a lander row's setting still comes first, no other session reads the flag, and the line `risa start <topic>` prints reflects the row's flags. (RISA-5141)
+
 ## v0.48.0
 
 ### Changes a project may need to act on
