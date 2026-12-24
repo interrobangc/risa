@@ -56,7 +56,6 @@ const SPELLED = /["'`/]\.(?:handoffs|watch)(?![\w.-])|["'`]slice-\$/;
 
 /** Who else spells one, and why. */
 const SPELLED_ELSEWHERE = {
-  "loops/commands/rm.sh": "the workshop's round",
   "loops/commands/usage.ts": "the help's words",
 };
 
@@ -81,6 +80,8 @@ const WORKSHOP = [
     "down-marks",
     "inventory",
     "recover-rules",
+    "rm-registry",
+    "rm-rules",
     "slice-merged",
     "slots",
     "tidy",
@@ -91,6 +92,7 @@ const WORKSHOP = [
     "tidy-work",
   ].map((f) => `loops/build/${f}.ts`),
   ...["inventory-facts", "recover-lib", "slot-front"].map((f) => `loops/commands/${f}.ts`),
+  ...["checks", "fate", "first", "read", "registry-step", "steps"].map((f) => `loops/commands/rm-${f}.ts`),
   ...["tidy-acts", "tidy-cli", "tidy-read", "tidy-sources"].map((f) => `loops/commands/${f}.ts`),
   ...["machine", "rows", "work"].map((f) => `loops/commands/tidy-sources-${f}.ts`),
 ];

@@ -1,7 +1,9 @@
 // rm-steps.ts: the steps commands/rm.sh takes once a worktree is removed, in one Node
 // (RISA-4430: each was its own Node start, about two seconds apiece on a loaded Mac). In
-// order, each as it ran on its own, none failing rm:
+// order, each as it ran on its own, none failing rm but the first and the last:
 //
+// - --slot-loops LOOPS: the worktree's stack slot released (build's releaseSlot), which rm.sh asks
+//   only when some slot is leased. A release that fails ends here with 12, nothing else done.
 // - --stop-for SESSION / --stop-from WORKTREE: its waits stopped (job-watch.ts
 //   stopWatches, from MAIN), a line each; one that fails prints
 //   `rm: couldn't stop <name>'s waits (<why>)` on stderr.
@@ -14,8 +16,12 @@
 //   set to DIR (the last step). A dead one's end is
 //   recorded (RISA-3500), as `sessions.ts mark-dead` does; a live one exits 10, for rm to end
 //   through end-session.sh (RISA-2110).
+// - --fate 1 with rm-fate.ts' flags: what becomes of the branch (rm-fate.ts runFate), in this
+//   Node for a slice, which has nothing between its steps and that; not when its session is live
+//   (10: rm.sh ends it, then runs rm-fate.ts itself). A branch git won't delete ends with 11; a
+//   step before it that threw, with 20: the fate is still rm.sh's to ask.
 //
-// Each module is loaded only when its step runs. Exits 0, or 10 as above.
+// Each module is loaded only when its step runs. Exits 0, or 10, 11, 12 or 20 as above.
 //
 // CLI (commands/rm.sh's; never through bin/risa):
 //   node rm-steps.ts --main <main> --dir <worktree> --name <name> [step flags…]
@@ -40,7 +46,26 @@ export function parseSteps(args: string[]): Steps {
   return steps;
 }
 
-/** Runs STEPS, printing through OUT and ERR: 10 when the slice's session is live, else 0. */
+/** The slice's session record: whether it is live (rm.sh ends it); a dead one's end is recorded. */
+async function sliceRecord(steps: Steps, env: NodeJS.ProcessEnv, err: (line: string) => void) {
+  const record = steps["slice-record"];
+  if (!record || !steps.sessions) return false;
+  try {
+    // As `RISA_SESSIONS_DIR=<dir> sessions.ts live|mark-dead` read it: the last step, so no other sees it.
+    env.RISA_SESSIONS_DIR = steps.sessions;
+    const { liveState, readRecord, writeRecord } = await import("../sessions/door.ts");
+    const r = readRecord(steps.sessions, record);
+    const state = liveState(r).state;
+    if (state === "live") return true;
+    if (r && r.pid && !r.ended && state === "dead")
+      writeRecord(steps.sessions, record, { ended: new Date().toISOString() }, { ifPid: r.pid });
+  } catch {
+    err(`rm: couldn't record ${record}'s end`);
+  }
+  return false;
+}
+
+/** Runs STEPS, printing through OUT and ERR: 10 when the slice's session is live, 11 and 12 as the header says, else 0. */
 export async function runSteps(
   steps: Steps,
   {
@@ -50,6 +75,16 @@ export async function runSteps(
   }: { env?: NodeJS.ProcessEnv; out?: (line: string) => void; err?: (line: string) => void } = {},
 ): Promise<number> {
   const { main, dir, name } = steps;
+  if (steps["slot-loops"]) {
+    try {
+      (await import("../build/door.ts")).releaseSlot(steps["slot-loops"], name);
+    } catch (e) {
+      err(message(e));
+      // The line the shell's release_slot ended rm with.
+      err(`slot-front.ts release ${name}: failed (exit 1)`);
+      return 12;
+    }
+  }
   const waits = steps["stop-for"]
     ? ["--stop-for", steps["stop-for"]]
     : steps["stop-from"]
@@ -90,30 +125,27 @@ export async function runSteps(
       merged: steps.merged === "true",
     });
   }
-  const record = steps["slice-record"];
-  if (record && steps.sessions) {
-    try {
-      // As `RISA_SESSIONS_DIR=<dir> sessions.ts live|mark-dead` read it: the last step, so no other sees it.
-      env.RISA_SESSIONS_DIR = steps.sessions;
-      const { liveState, readRecord, writeRecord } = await import("../sessions/door.ts");
-      const r = readRecord(steps.sessions, record);
-      const state = liveState(r).state;
-      if (state === "live") return 10;
-      if (r && r.pid && !r.ended && state === "dead")
-        writeRecord(steps.sessions, record, { ended: new Date().toISOString() }, { ifPid: r.pid });
-    } catch {
-      err(`rm: couldn't record ${record}'s end`);
-    }
+  if (await sliceRecord(steps, env, err)) return 10;
+  if (!steps.fate) return 0;
+  const { fateFailed, runFate } = await import("./rm-fate.ts");
+  try {
+    return runFate(steps) ? 11 : 0;
+  } catch (e) {
+    err(fateFailed(e));
+    return 11;
   }
-  return 0;
 }
 
 if (isMain(import.meta.url)) {
   let code = 0;
+  // Read before the flags are parsed: flags that won't parse leave the fate to rm.sh too.
+  const fate = process.argv.includes("--fate");
   try {
     code = await runSteps(parseSteps(process.argv.slice(2)));
   } catch (e) {
     console.error(message(e));
+    // A step that threw never failed rm; the branch's fate, not reached, is then rm.sh's to ask (20: no exit of Node's own, as 13 is).
+    if (fate) code = 20;
   }
   process.exit(code);
 }

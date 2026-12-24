@@ -1064,22 +1064,6 @@ worktree_listeners() {
       END { flush() }' | sort -u
 }
 
-# stop_worktree_listeners NAME DIR → stops each listener worktree_listeners finds in
-# DIR (one no serve record names: started some other way), as serve_stop_recorded
-# stops a recorded one, and names each pid and port it stopped (RISA-3335).
-stop_worktree_listeners() {
-  local found pid port pids=()
-  found=$(worktree_listeners "$2")
-  [[ -n $found ]] || return 0
-  while IFS=$'\t' read -r pid port; do
-    [[ " ${pids[*]-} " == *" $pid "* ]] || pids+=("$pid")
-  done <<<"$found"
-  stop_pids "${pids[@]}"
-  while IFS=$'\t' read -r pid port; do
-    echo "Stopped a listener left in $1 with no serve record: pid $pid, port $port"
-  done <<<"$found"
-}
-
 # served_file DIR → the log of DIR's successful serve calls (serve_stack), in
 # its git dir; nothing when DIR isn't a checkout.
 served_file() {

@@ -54,6 +54,8 @@
     "releaseSlot",
     "reportText",
     "restartSlice",
+    "rmRegistry",
+    "rmRules",
     "runSubagentHandoff",
     "sayUnread",
     "saysReport",

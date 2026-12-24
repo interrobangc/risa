@@ -2,68 +2,56 @@
 // a plain rm started one for each question, about a dozen, and more per side of a cross-repo
 // topic). In order, each refusal ending it with nothing removed:
 //
-// 1. A cross-repo topic's sides (landing/cross.ts, RISA-820): each `Repo` of its plan, found on
+// 1. The first refusals (build's rmFirst, build/rm-rules.ts, on what rm-first.ts reads): where the
+//    name's work is, a removal cut off earlier, --replan's combinations, uncommitted changes, an
+//    unsaved plan copy, live slice worktrees, a caller standing inside the worktree.
+// 2. A cross-repo topic's sides (landing/cross.ts, RISA-820): each `Repo` of its plan, found on
 //    this machine, with its marker; an unmerged one refuses without --force.
-// 2. The cost hub (--cost: usage/ledger.ts checkHub), which takes the ledger before the worktree
+// 3. The cost hub (usage/ledger.ts checkHub), which takes the ledger before the worktree
 //    goes: down or too old refuses. No hub configured: a line, and rm records nothing.
-// 3. The registry step (--registry on a prd/ worktree): whether the topic is marked done, its
+// 4. The registry step (--registry on a prd/ worktree): whether the topic is marked done, its
 //    tail, the close-out sweep of its in-progress items, --replan's tail, a held topic's way out
 //    and the refusals for work left. rm.sh's header says what each means.
+// 5. Whether git's admin folder for the worktree can be written (RISA-4378).
 //
 // The lines for the user go to stdout and stderr as they come; the facts rm.sh goes on with are
 // `key=value` lines on fd 3, written only when every check passed. Exit 1: refused (said on
-// stderr), or anything that went wrong here: rm.sh removes nothing unless this exits 0.
+// stderr), or anything that went wrong here; a git read that ended the script under `set -e` ends
+// this with git's words and exit. rm.sh removes nothing unless this exits 0. One refusal is the
+// script's to say: `left=<line>` on fd 3 with exit 1, before which it releases what a cut-off
+// removal left.
 //
-// The facts: cost=ok|none (with --cost), side=<name>\t<main>\t<topic>\t<worktree>\t<config> (one
-// a side), done=<topic>, flags=<its flags>, tail=<kind>, tail_n=<commits>, replan_tail=<kind>,
-// parked=<topic>, held_free=<topic>, clear_hot=<topic>, backlog_config=<path> (the config the
-// backlog's later writes take, so rm.sh need not look it up again).
+// The facts: gone=1, branch=, record=, detached_plan=, slice_merged=true|false, end_self=<pid>,
+// real_dir=, cost_topic=, topic=, home_topic=, slice_record=<a slice's session record>, tail_act=drop|land, mark=1 (the record is marked as
+// being removed), config=<path> or config_unset=1 (the config the later steps take, when the one
+// set goes with the worktree; config_said=<line> what looking for it said), cost=ok|none,
+// side=<name>\t<main>\t<topic>\t<worktree>\t<config> (one a side), done=<topic>, flags=<its flags>,
+// tail=<kind>, tail_n=<commits>, replan_tail=<kind>, parked=<topic>, held_free=<topic>,
+// clear_hot=<topic>, backlog_config=<path> (the config the backlog's later writes take, so rm.sh
+// need not look it up again), and checked=1 last: rm.sh removes nothing on an answer without it.
 //
 // The backlog's modules run here on the config `risa backlog` takes (backlog-config.ts) from the
 // main checkout, chosen before any of them loads.
 //
 // CLI (commands/rm.sh's; never through bin/risa):
-//   node rm-checks.ts --main <main> --dir <worktree> --name <name> --project <name> --branch <b>
-//     --trunk <trunk> --sessions <dir> [--topic <prd topic>] [--plan file|branch|home]
-//     [--cost 1] [--registry 1] [--gone 1] [--force 1] [--replan 1] [--own-session 1]
-import { execFileSync } from "node:child_process";
-import { readFileSync, writeSync } from "node:fs";
-import { join } from "node:path";
+//   node rm-checks.ts --main <main> --loops <its .loops> --dir <worktree> --name <name>
+//     --project <name> --trunk <trunk> --sessions <dir> --prefixes "<prd> <slice> <plan> <hotfix>"
+//     [--force 1] [--keep 1] [--registry 1] [--replan 1] [--planning 1]
+//   node rm-checks.ts side-dirs <project> <home topic> <side topic> <side main>
+//     a cross-repo side's slice folders to remove, one name a line (build's sideDirs)
+import { spawnSync } from "node:child_process";
+import { readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { recordOf, rmRules } from "../build/door.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { toolCmd } from "../config/config.ts";
 import { backlogConfig } from "./backlog-config.ts";
+import { captured, firstFacts, siblingsOf } from "./rm-first.ts";
+import { type Asked, Ended, Refused, git, merged, message, refuse } from "./rm-read.ts";
+import { registryStep } from "./rm-registry-step.ts";
 
-type Landed = typeof import("../landing/door.ts");
-type Tail = ReturnType<Landed["tailOf"]>;
-type Row = import("../landing/door.ts").RegistryRow;
-type CloseOut = ReturnType<typeof import("../../backlog/door.ts").closeOut>;
+const HERE = import.meta.dirname;
 
-/** The flags as given: each `--key value`. */
-export type Asked = Record<string, string | undefined>;
-
-/** A refusal: its line, nothing removed. */
-class Refused extends Error {}
-const refuse = (line: string): never => {
-  throw new Refused(line);
-};
-
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-/** git's output in DIR, trimmed, or null when it fails (an unknown ref, "not an ancestor"). */
-function git(dir: string, ...args: string[]): string | null {
-  try {
-    return execFileSync("git", ["-C", dir, ...args], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      maxBuffer: 64 * 1024 * 1024,
-    }).trim();
-  } catch {
-    // fallback: every caller reads null as "can't say", which never lets a removal through
-    return null;
-  }
-}
-const merged = (repo: string, branch: string, into: string) =>
-  git(repo, "merge-base", "--is-ancestor", branch, into) !== null;
+export type { Asked } from "./rm-read.ts";
 
 /** `--key value` pairs; an unknown shape throws. */
 export function parseAsked(args: string[]): Asked {
@@ -93,18 +81,6 @@ async function planOf(a: Asked, main: string, topic: string): Promise<string | n
     if ((e as NodeJS.ErrnoException).code !== "ENOENT")
       console.error(`rm: couldn't read ${topic}'s plan: ${message(e)}`);
     return null;
-  }
-}
-
-/** The plan's path in the repo, as a message names it. */
-async function planName(topic: string): Promise<string> {
-  const { planFile } = await import("../planning/door.ts");
-  const { loadConfig } = await import("../config/config.ts");
-  try {
-    return planFile(loadConfig().config, topic, "plan");
-  } catch (e) {
-    console.error(`rm: the config doesn't load, so ${topic}'s plan is named in plans/: ${message(e)}`);
-    return planFile({}, topic, "plan");
   }
 }
 
@@ -177,248 +153,192 @@ async function costHub(project: string): Promise<"ok" | "none"> {
   }
 }
 
-/** Whether TOPIC, held in ROWS, has no commit, edit or live session of its own (RISA-2227). */
-async function heldAlone(a: Asked, topic: string, rows: Row[] | null): Promise<boolean> {
-  const { main = "", dir = "", branch = "", trunk = "", sessions = "" } = a;
-  if (!rows?.find((r) => r.topic === topic)?.flags.includes("hold")) return false;
-  if (git(main, "rev-list", "--count", `${trunk}..${branch}`) !== "0") return false;
-  if (git(dir, "status", "--porcelain") !== "") return false;
-  const { liveState, readRecord } = await import("../sessions/door.ts");
-  return !["prd", "plan"].some((k) => liveState(readRecord(sessions, `${k}-${topic}`)).state === "live");
+/** `plans status` of TOPIC's pulled copy in DIR, as the backlog's own run gives it on the config chosen for it; "" when it gave none. */
+function planStatusOf(main: string, dir: string, configFault: unknown) {
+  return (topic: string): string => {
+    if (configFault) return "";
+    const r = spawnSync(
+      process.execPath,
+      [join(HERE, "backlog-front.ts"), "plans", "status", topic, "--dir", dir],
+      {
+        cwd: main,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    );
+    return captured(r.stdout ?? "");
+  };
 }
 
-/** The registry step's facts for rm.sh (the header's 3). */
-async function registryStep(
-  a: Asked,
-  topic: string,
-  plan: string | null,
-  configFault: unknown,
-): Promise<Record<string, string>> {
-  const { main = "", dir = "", name = "", branch = "", trunk = "" } = a;
-  const { force, replan, gone } = a;
-  const own = a["own-session"];
-  const landed: Landed = await import("../landing/door.ts");
-  const facts: Record<string, string> = {};
-  const undoneLine = (why: string) => console.log(`Not marking ${topic} done: ${why}`);
-  const inTrunk = merged(main, branch, trunk);
-  let read: Tail | null = null;
-  const tailNow = (): Tail => (read ??= landed.tailOf(main, branch, trunk, topic));
-
-  let done = "";
-  let workLeft = "";
-  let undone = "";
-  let rows = null as Row[] | null;
-  let rowsTried = false;
-  let close = null as CloseOut | null;
-  const readRows = async () => {
-    rowsTried = true;
-    if (configFault) throw configFault;
-    const { storeTopics } = await import("../planning/door.ts");
-    const { areasIn } = await import("../context-map.ts");
-    const { loadConfig } = await import("../config/config.ts");
-    const handed = { env: process.env, planned: storeTopics, areas: areasIn };
-    close = (await import("../../backlog/door.ts")).closeOut(loadConfig(), process.cwd(), handed);
-    return (rows = close.rows());
-  };
-
-  try {
-    // A branch never landed says nothing: it is simply kept.
-    const kind = inTrunk ? "merged" : tailNow().kind;
-    if (kind === "code") {
-      undone = `${branch} has ${tailNow().commits} commit(s) past its last landing in ${trunk} that aren't Markdown only`;
-      undoneLine(undone);
-    } else if (kind !== "unlanded") {
-      const left = landed.planLeft(main, branch, trunk, plan ?? "");
-      if (!left)
-        undoneLine(
-          `${await planName(topic)} has no _Status_ slice table to read, and no landing of ${branch} brought code`,
-        );
-      else {
-        // The registry first, so a standing topic (or one done already) says so and is never refused.
-        try {
-          await readRows();
-        } catch (e) {
-          const why = message(e).trim().split("\n").at(-1) ?? "";
-          undoneLine(why);
-          workLeft = `the PRD registry couldn't be read (${why})`;
-        }
-        const flags = rows && landed.doneFlags(rows, topic);
-        if (!flags) {
-          // unread: said above
-        } else if ("skip" in flags) undoneLine(flags.skip);
-        else if (left.length) {
-          undoneLine(`slices ${left.join(" ")} are still to run (${await planName(topic)})`);
-          workLeft = `slices ${left.join(" ")} are still to run`;
-        } else if (close) {
-          // The close-out (RISA-1293): no slice left, so the topic's in-progress items land first;
-          // inbox and triaged ones are still work left. A sweep that fails leaves them
-          // in-progress, so left.
-          const backlog = close;
-          let sweptOk = false;
-          try {
-            const swept = backlog.sweep(topic);
-            sweptOk = true;
-            if (swept.length)
-              console.log(
-                `Close-out: no slice of ${topic} is left, so its in-progress items landed: ${swept.join(", ")}`,
-              );
-          } catch (e) {
-            console.log(
-              `The close-out sweep of ${topic} failed: ${message(e).trim().split("\n").at(-1) ?? ""}`,
-            );
-          }
-          let items: import("../landing/door.ts").Item[] | null = null;
-          try {
-            items = backlog.items(topic);
-          } catch (e) {
-            console.error(`rm: couldn't read ${topic}'s items: ${message(e)}`);
-          }
-          const open = items && landed.itemsLeft(items);
-          if (!items || !open) {
-            undoneLine("its items (unreadable) aren't landed yet");
-            workLeft = "its items couldn't be read"; // RISA-1976: never closed unread
-          } else if (!open.length) {
-            done = topic;
-            facts.flags = flags.flags.join(",");
-          } else if (
-            // Only blocked or triaged items left (RISA-1268, RISA-2504): the topic closes, its
-            // worktree freed, but isn't marked done; triaged follow-ups keep their prd= for the
-            // backlog session to rehome. A failed sweep's in-progress items are still work left.
-            sweptOk &&
-            !landed.workItemsLeft(
-              open,
-              landed.inProgressOf(items),
-              [],
-              landed.blockedOf(items),
-              landed.triagedOf(items),
-            ).length
-          ) {
-            undoneLine(landed.parkedPhrase(items) || `${open.join(", ")} blocked`); // RISA-3930
-            facts.parked = topic;
-          } else {
-            workLeft = `${open.join(", ")} aren't landed yet`;
-            undoneLine(workLeft);
-          }
-        }
-      }
+/** Whether git's removal can write its admin folders: a probe file proves it, since a sandbox may deny a write that the mode allows (RISA-4378). */
+function adminWritable(a: Asked): void {
+  const { dir = "", name = "" } = a;
+  const rules = rmRules();
+  for (const folder of rules.adminFolders(git(dir, "rev-parse", "--absolute-git-dir") ?? "", dirname)) {
+    const probe = join(folder, `.risa-rm-probe-${process.pid}`);
+    try {
+      writeFileSync(probe, "");
+    } catch {
+      // fallback: no write there is the refusal itself
+      refuse(rules.cantWriteRefusal(name, folder));
     }
-
-    // --replan: a topic not marked done lands its Markdown tail all the same (plan-only too: the
-    // _Status_ after the landing is what the replanner reads on the trunk). Decided before anything
-    // is removed, so a refusal leaves the worktree as it was.
-    if (replan && !done && !inTrunk && tailNow().kind !== "merged") {
-      const { kind: raw, commits: n } = tailNow();
-      if (raw === "code")
-        refuse(
-          `rm --replan: ${branch} has ${n} commit(s) past its last landing in ${trunk} that aren't Markdown only: land them first; nothing was removed`,
-        );
-      if (raw === "unlanded") refuse(`rm --replan: ${branch} hasn't landed in ${trunk}; nothing was removed`);
-      if (git(main, "symbolic-ref", "--quiet", "--short", "HEAD") !== trunk)
-        refuse(
-          `rm --replan: the main checkout isn't on ${trunk} to land ${branch}'s ${n} commit(s) past its last landing; nothing was removed`,
-        );
-      if (git(main, "merge-tree", "--write-tree", trunk, branch) === null)
-        refuse(
-          `rm --replan: ${branch}'s ${n} commit(s) past its last landing don't merge cleanly into ${trunk}; nothing was removed`,
-        );
-      facts.replan_tail = raw;
-      facts.tail_n = String(n);
-    }
-    // The tail is landed or dropped only for a topic it now marks done.
-    if (done) {
-      facts.done = done;
-      if (!inTrunk && tailNow().kind !== "merged") {
-        facts.tail = tailNow().kind;
-        facts.tail_n = String(tailNow().commits);
-      }
-    }
-    // With no worktree, marking done is all rm is for: short of it, nothing changes.
-    if (gone && !done)
-      refuse(
-        `rm: ${name} has no worktree at ${dir} and isn't done (above), so nothing was changed: from the main checkout, run \`cd ${main} && ${toolCmd.prd} start ${name}\` to put it back, finish and land what's left there, then \`${toolCmd.prd} rm ${name}\``,
-      );
-    // A held topic with nothing of its own (RISA-2227): its worktree is all that makes it run,
-    // so it goes without --force, its hold kept and nothing marked done.
-    if (workLeft && !force && !replan && !gone && (await heldAlone(a, topic, rows))) {
-      workLeft = "";
-      facts.held_free = topic;
-    }
-    // Work left (RISA-1248): a merged topic isn't a finished one, so nothing goes without --force.
-    // From inside its own session --force is refused too (below), so that refusal names no
-    // --force (RISA-2655).
-    if (workLeft && !force && !replan)
-      refuse(
-        own
-          ? `rm: ${topic} isn't done (${workLeft}), and this is its own session inside ${name}, so nothing was removed: finish or move what is left (its follow-ups to another topic, or \`${toolCmd.backlog} move\`), then \`${toolCmd.prd} rm ${name}\``
-          : `rm: ${topic} isn't done (${workLeft}), so nothing was removed: finish it, or remove it anyway with \`${toolCmd.prd} rm ${name} --force\``,
-      );
-    // From inside, its own session ends with the worktree, the lines rm prints unread; a topic left
-    // undone (work left under --force, or a code tail) then reads planned to the dispatcher, which
-    // starts it again on its kept branch (RISA-2505). So from inside, a topic rm won't mark done
-    // refuses, --force too, removing nothing.
-    undone = workLeft || undone;
-    if (own && undone && !replan)
-      refuse(
-        `rm: ${topic} isn't done (${undone}), and this is its own session inside ${name}: removing it would end the session with ${topic}'s row not done, for the dispatcher to start again; nothing was removed: finish or move what is left, then \`${toolCmd.prd} rm ${name}\``,
-      );
-    // A standing topic's wave set its row's hot files; with its worktree gone they go too. The
-    // registry is read here only when the step above didn't get to it.
-    if (!rowsTried)
-      try {
-        await readRows();
-      } catch (e) {
-        console.error(`rm: couldn't read the PRD registry for ${topic}'s hot files: ${message(e)}`);
-      }
-    const { clearsHot } = await import("../scheduling/door.ts");
-    if (rows && clearsHot(rows, topic)) facts.clear_hot = topic;
-    return facts;
-  } finally {
-    const notices = close?.notices() ?? [];
-    if (notices.length) (await import("./backlog-notices.ts")).sendNotices(notices);
-    close?.drop();
+    rmSync(probe, { force: true });
   }
 }
 
-/** Every check ASKED names, in order; the facts' lines. Throws Refused. */
-export async function runChecks(a: Asked): Promise<string[]> {
-  const { main = "", project = "", topic } = a;
-  const facts: string[] = [];
-  let configFault: unknown = null;
+/** The record's file as the mark asks of it: read, there but unreadable, or not there (as `sessions.ts get` ended 0, 3 or 1). */
+async function recordState(sessions: string, record: string): Promise<"read" | "unreadable" | "none"> {
+  const { readRecordStrict } = await import("../sessions/door.ts");
+  const there = () =>
+    statSync(join(sessions, `${record}.json`), { throwIfNoEntry: false }) ? "unreadable" : "none";
+  try {
+    return readRecordStrict(sessions, record) ? "read" : there();
+  } catch {
+    // fallback: a file that won't read or parse is there all the same; a name no record can have has none
+    return there();
+  }
+}
+
+/** The config the steps after the removal take, when the one set goes with the worktree; what looking for it said. */
+async function repointOf(env: NodeJS.ProcessEnv, main: string, realDir: string): Promise<string[]> {
+  const config = env.RISA_CONFIG ?? "";
+  let configFolder = "";
+  try {
+    configFolder = config ? realpathSync(dirname(config)) : "";
+  } catch {
+    // fallback: a folder that can't be entered is no worktree's
+  }
+  const { ConfigError, configIn } = await import("../config/config.ts");
+  let said = "";
+  const to = rmRules().configRepoint({
+    config,
+    configFolder,
+    realDir,
+    mainConfig: () => {
+      try {
+        return configIn(main);
+      } catch (e) {
+        if (!(e instanceof ConfigError)) throw e;
+        said = e.message;
+        return null;
+      }
+    },
+  });
+  if (!to) return [];
+  return "set" in to ? [`config=${to.set}`] : [...(said ? [`config_said=${said}`] : []), "config_unset=1"];
+}
+
+/** A refusal before which what a cut-off removal left is released: rm.sh's to do, then to say. */
+class Left extends Error {}
+
+/** The backlog's config chosen for this process, as its own run takes it: its fact line, or the fault. */
+function chooseConfig(main: string): { facts: string[]; fault: unknown } {
   try {
     const config = backlogConfig(process.env, main);
-    if (config) {
-      process.env.RISA_CONFIG = config;
-      // Chosen, not found from the current folder: config.ts never trades it for another's.
-      delete process.env.RISA_CONFIG_FOUND;
-      facts.push(`backlog_config=${config}`);
-    }
+    if (!config) return { facts: [], fault: null };
+    process.env.RISA_CONFIG = config;
+    // Chosen, not found from the current folder: config.ts never trades it for another's.
+    delete process.env.RISA_CONFIG_FOUND;
+    return { facts: [`backlog_config=${config}`], fault: null };
   } catch (e) {
-    configFault = e; // told where the registry is read, as a registry it can't read
+    return { facts: [], fault: e }; // told where the registry is read, as a registry it can't read
   }
+}
+
+/** Every check, in order; the facts' lines. Throws Refused, Left or Ended. HERE: the folder rm was called from. */
+export async function runChecks(a: Asked, here: string): Promise<string[]> {
+  const { main = "", dir = "", project = "", sessions = "" } = a;
+  const [prd = "", slice = "", plan = "", hotfix = ""] = (a.prefixes ?? "").split(" ");
+  const env = { ...process.env };
+  const { facts, fault } = chooseConfig(main);
   process.chdir(main);
-  const plan = topic ? await planOf(a, main, topic) : null;
-  if (topic && plan !== null) for (const s of await sidesOf(a, topic, plan)) facts.push(`side=${s}`);
-  if (a.cost) {
-    const hub = await costHub(project);
+  const rules = rmRules();
+  const first = rules.rmFirst(
+    firstFacts({
+      asked: a,
+      prefixes: { prd, slice, plan, hotfix },
+      env,
+      here,
+      planStatus: planStatusOf(main, dir, fault),
+    }),
+  );
+  if ("refuse" in first) throw first.left ? new Left(first.refuse) : new Refused(first.refuse);
+  const { checks, branch, gone, record } = first;
+  if (checks.says) console.log(checks.says);
+  // What the checks below read of the worktree, as rm.sh handed it before.
+  const b: Asked = { ...a, branch, topic: checks.topic, plan: checks.planAt, gone: gone ? "1" : undefined };
+  if (first.endSelf) b["own-session"] = "1";
+  const { topic } = checks;
+  const text = topic ? await planOf(b, main, topic) : null;
+  if (topic && text !== null) for (const s of await sidesOf(b, topic, text)) facts.push(`side=${s}`);
+  let hub = env.RISA_RM_HUB ?? "";
+  if (checks.cost) {
+    hub = await costHub(project);
     facts.push(`cost=${hub}`);
     if (hub === "none") console.log("cost ledger: no hub configured, not recorded");
   }
-  if (a.registry && topic)
-    for (const [k, v] of Object.entries(await registryStep(a, topic, plan, configFault)))
-      facts.push(`${k}=${v}`);
-  return facts;
+  if (checks.registry && topic)
+    for (const [k, v] of Object.entries(await registryStep(b, topic, text, fault))) facts.push(`${k}=${v}`);
+  if (!gone) adminWritable(a);
+  const state = !gone && record ? await recordState(sessions, record) : "none";
+  const tail = facts.find((f) => f.startsWith("tail="))?.slice(5) ?? "";
+  return [
+    ...facts,
+    ...(gone ? ["gone=1"] : []),
+    `branch=${branch}`,
+    `record=${record}`,
+    `detached_plan=${first.detachedPlan}`,
+    `slice_merged=${first.sliceMerged}`,
+    `end_self=${first.endSelf}`,
+    `real_dir=${first.realDir}`,
+    `cost_topic=${hub === "none" ? "" : first.costTopic}`,
+    `topic=${topic}`,
+    `home_topic=${first.homeTopic}`,
+    ...(branch.startsWith(slice) ? [`slice_record=${recordOf(a.name ?? "")}`] : []),
+    `tail_act=${rules.tailAct(tail)}`,
+    ...(rules.marksRemoving({ gone, record, state: () => state }) ? ["mark=1"] : []),
+    ...(await repointOf(env, main, first.realDir)),
+    "checked=1",
+  ];
+}
+
+/** A cross-repo side's slice folders to remove, one name a line (build's sideDirs), in the shell's order. */
+async function sideDirsOf([project = "", homeTopic = "", sideTopic = "", sideMain = ""]: string[]) {
+  const { sideNames } = await import("../landing/door.ts");
+  const { loadConfig } = await import("../config/config.ts");
+  const { configFor } = await import("../config/machine.ts");
+  // The side's config from its main checkout, as `cross.ts names --main` read it.
+  const config = loadConfig({ path: configFor({ top: sideMain, main: sideMain }) }).config;
+  const names = sideNames(project, homeTopic, config);
+  const folders = siblingsOf(join(sideMain, ".loops"), `${sideTopic}-`);
+  return rmRules().sideDirs({ sideTopic, folders, sliceBranch: (n) => names.slice(n) });
 }
 
 if (isMain(import.meta.url)) {
+  let here = "";
   try {
-    const facts = await runChecks(parseAsked(process.argv.slice(2)));
-    writeSync(3, facts.map((l) => `${l}\n`).join(""));
+    here = process.cwd();
+  } catch {
+    // fallback: called from a folder that is gone, as the shell's `pwd -P` gave nothing
+  }
+  const [word, ...rest] = process.argv.slice(2);
+  try {
+    if (word === "side-dirs") for (const d of await sideDirsOf(rest)) console.log(d);
+    else
+      writeSync(3, (await runChecks(parseAsked([word ?? "", ...rest]), here)).map((l) => `${l}\n`).join(""));
   } catch (e) {
-    console.error(
-      e instanceof Refused
-        ? e.message
-        : `rm: the checks before the removal failed (${message(e)}); nothing was removed`,
-    );
-    process.exitCode = 1;
+    if (e instanceof Left) writeSync(3, `left=${e.message}\n`);
+    else if (word === "side-dirs" && !(e instanceof Ended))
+      // Asked a side at its turn: an earlier side may be gone by now.
+      console.error(
+        `rm: a side's slice folders couldn't be read (${message(e)}); the sides not yet removed stay`,
+      );
+    else if (!(e instanceof Ended))
+      console.error(
+        e instanceof Refused
+          ? e.message
+          : `rm: the checks before the removal failed (${message(e)}); nothing was removed`,
+      );
+    process.exitCode = e instanceof Ended ? e.status : 1;
   }
 }
