@@ -5,7 +5,7 @@ import { loadConfig } from "../config/config.ts";
 import { accountKey } from "../providers/door.ts";
 import { accountNameOf } from "../scheduling/door.ts";
 import { runningLanes } from "../sessions/door.ts";
-import { readAccounts, staleMsOf, usageFolder } from "../usage/door.ts";
+import { readAccounts, staleMsOf, usageFolders } from "../usage/door.ts";
 import { accountsNow } from "./drain-reading.ts";
 import type { FleetDigest } from "./run.ts";
 import { updateState } from "./state.ts";
@@ -20,7 +20,7 @@ function accountsRead({ p, g, env }: Facts, m: ReturnType<typeof loadMachineConf
   const own = listed.length ? null : accountsNow(env).account;
   const keys = listed.length ? listed : [{ name: accountNameOf(own, env), key: own }];
   const byAccount = readAccounts({
-    folders: [p.usage, ...(m?.repos ?? []).map((r) => usageFolder(r.path))],
+    folders: usageFolders(p.usage, m?.repos),
     accounts: keys.map((a) => a.key),
     now: g.facts.now,
     staleMs: staleMsOf(env),

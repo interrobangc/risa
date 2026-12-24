@@ -6,7 +6,7 @@ import type { MachineAccount } from "../config/machine.ts";
 import { loadConfig } from "../config/config.ts";
 import { CONFIG_DIR_VAR, accountKey } from "../providers/door.ts";
 import { readRecords, recordLive, sessionsDirOf } from "../sessions/door.ts";
-import { readAccounts, staleMsOf, usageFolder } from "../usage/door.ts";
+import { readAccounts, staleMsOf, usageFolders } from "../usage/door.ts";
 import { headroomAccount, laneAccountStep, swapPercent } from "./account-choice.ts";
 import type { LaneChange } from "./account-choice.ts";
 import type { budgetsNow } from "./budgets.ts";
@@ -58,8 +58,7 @@ function accountFactsOf(p: Paths, { fleet, env, now, acct }: Facts) {
   const accounts = accountsOf(m);
   if (!accounts.length) return null;
   const byAccount = readAccounts({
-    // This repo's own readings, then each configured repo's.
-    folders: [p.usage, ...(m?.repos ?? []).map((r) => usageFolder(r.path))],
+    folders: usageFolders(p.usage, m?.repos),
     accounts: accounts.map((a) => accountKey(a.dir, env)),
     now,
     staleMs: staleMsOf(env),

@@ -10,8 +10,6 @@ import { createRequire } from "node:module";
 export {
   autoSwapDecision,
   autoSwapState,
-  headroomAccount,
-  laneAccountStep,
   sliceAccount,
   swapPercent,
   swapTarget,
