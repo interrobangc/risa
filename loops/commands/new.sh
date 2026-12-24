@@ -869,6 +869,9 @@ fi
 if [[ $kind == prd && -z ${RISA_CROSS_HOME:-} ]]; then
   echo
   echo "Start its orchestrator in a new terminal:"
-  model=$(node "$loops_lib_dir/roles/role.ts" prd --when open) || die "couldn't read an orchestrator's model (roles/role.ts)"
+  # Its row's flags may name the model (builder-fable, RISA-5141); an unread row has none.
+  flags_json='[]'
+  [[ -z $row_flags || $row_flags == - ]] || flags_json="[\"${row_flags//,/\",\"}\"]"
+  model=$(node "$loops_lib_dir/roles/role.ts" prd --when open --flags "$flags_json") || die "couldn't read an orchestrator's model (roles/role.ts)"
   echo "  cd $dir && $loops_lib_dir/sessions/session.sh prd-$topic -- --model $(fact model_claude "$model") --remote-control prd-$topic \"\$($loops_lib_dir/prompt.sh orchestrator $topic)\""
 fi
