@@ -14,6 +14,7 @@ import {
   MAX_WRITE_PASSES,
   prettierFormat,
   runFormat,
+  shardsOf,
   UNSTABLE_MESSAGE,
 } from "./format-check.ts";
 
@@ -171,6 +172,24 @@ describe("--fix", () => {
     expect(check(wt).status).toBe(0);
     // The check reads the names here: the fix isn't in the commit it judges.
     expect(readFileSync(join(state, "formatted"), "utf8").trim().split("\n")).toEqual(["notes.md"]);
+  });
+
+  // RISA-4807
+  it("finds a file gone bad since a cached pass, and keeps each file in one shard", () => {
+    const wt = worktree();
+    const notes = join(wt, "notes.md");
+    writeFileSync(notes, "# Notes\n");
+    for (let i = 0; i < 2; i++) expect(fix(wt, {}).status).toBe(0);
+    writeFileSync(notes, UNFORMATTED);
+    expect(check(wt).status).toBe(1);
+    expect(fix(wt, {}).stdout).toContain("notes.md");
+    expect(readFileSync(notes, "utf8")).toBe("# Plan\n\n- one\n- two\n");
+
+    const names = Array.from({ length: 40 }, (_, i) => `src/file-${i}.ts`);
+    const parts = shardsOf(names, 4);
+    expect(parts.flat().sort()).toEqual([...names].sort());
+    const fewer = shardsOf(names.slice(1), 4);
+    expect(fewer).toEqual(parts.map((part) => part.filter((f) => f !== names[0])));
   });
 
   it("fails on a file it can't parse, locally and in CI", () => {
