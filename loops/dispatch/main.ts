@@ -697,7 +697,7 @@ async function main() {
     return;
   }
   // A wave go gathers no facts, so it names no running topic holding hot files: the dry run
-  // before it does (scheduling/pick.ts hotKeepers, RISA-2150), and the go's start logs them.
+  // before it does (scheduling/pick-holds.ts hotKeepers, RISA-2150), and the go's start logs them.
   if (o.waveGo !== null) {
     const now = nowOf();
     const topic = o.waveGo;

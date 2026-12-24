@@ -228,12 +228,12 @@ export type DispatchState = {
   restartedFrom?: number | null;
   designSent?: Record<string, string>;
   standing?: Record<string, StandingRun>;
-  // Each self-ended orchestrator's topic at its end (RISA-3188, scheduling/pick.ts selfEndMemory).
+  // Each self-ended orchestrator's topic at its end (RISA-3188, scheduling/pick-standing.ts selfEndMemory).
   selfEnds?: Record<string, SelfEnd>;
   // The stray .loops folders whose refused start was logged (RISA-2232), dropped once gone.
   strayFolders?: string[];
   // The coordinator's mailbox messages sent, key (`park:`, `start:`, `hotfix:`, `dead:`) → when (RISA-2257):
-  // a repeat tick sends none; scheduling/pick.ts coordinatorTells drops a key once its cause passed.
+  // a repeat tick sends none; scheduling/pick-words.ts coordinatorTells drops a key once its cause passed.
   coordinatorTold?: Record<string, string>;
   // Each topic whose worktree has no orchestrator and none coming → since when (RISA-4392, dead-lane.ts).
   deadLanes?: Record<string, string>;

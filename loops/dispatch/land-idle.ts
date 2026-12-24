@@ -11,7 +11,7 @@
 //     topic (by topic, or by the session's name) came after that landing. A
 //     refused or failed rotate (landing's noRotation: its opener failed, or
 //     --self saw no start) isn't one: the lane is still held. Then, with no slice
-//     worktree of the topic, no open question for it (scheduling/pick.ts
+//     worktree of the topic, no open question for it (scheduling/pick-holds.ts
 //     openQuestions, the pick's questionOf), idle by finish.ts's idleOf (no
 //     call running in any heartbeat record, the last event at least the window
 //     old) and nothing runnable (a standing row: commands/close-verdict.ts standingClose's
