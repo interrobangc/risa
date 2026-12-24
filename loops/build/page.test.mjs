@@ -82,6 +82,7 @@ const WORKSHOP = [
     "inventory",
     "recover-rules",
     "rm-registry",
+    "rm-rules",
     "slice-merged",
     "slots",
     "tidy",
