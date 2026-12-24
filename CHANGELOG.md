@@ -4,6 +4,18 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.48.0
+
+### Changes a project may need to act on
+
+- **A wave's go is logged once:** the dispatcher now logs a wave's go only once. A project does nothing. (RISA-5075)
+
+### Other changes
+
+- **Session request opener order:** a session request's opener is built before the request is stamped, as before. (RISA-5130)
+- **Narrower loading in dispatch:** the asks command loads landing only for a tidy or a review, and a hand-over loads the notices' sender only for a standing topic. (RISA-5075)
+- **Dispatch restructuring:** the front is split by subject (flags, settings, restart and the loop's run) and hands the dispatcher the commands' facts, the close rules move to scheduling, the tidy's facts move to landing, long decisions are cut into functions, and the tick's list is held by rules. (RISA-5075, RISA-5127, RISA-5129, RISA-5130, RISA-5131)
+
 ## v0.47.0
 
 ### Changes a project may need to act on
