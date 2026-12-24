@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **Dispatch internals reorganized:** the state reaches no step, run and base are cut by subject, and every outside reader, the pickup included, asks the door; a pickup judges whether the dispatcher is alive as before, a zombie too (RISA-5075, RISA-5103)
+
 ## v0.46.6
 
 ### Changes a project may need to act on
