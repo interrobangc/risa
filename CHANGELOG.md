@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.46.0
+
 ### Changes a project may need to act on
 
 - **Dispatcher cap:** A project does nothing: the dispatcher here now reads its cap when asked, and reports one it can't read (RISA-5075).
