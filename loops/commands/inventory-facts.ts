@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Collects the facts inventory.ts classifies: every .loops worktree (git), its
+// Collects the facts build's inventory classifies: every .loops worktree (git), its
 // stack and containers (the stack hooks), its dev server (lsof), the locks and their
 // holders, the dispatcher and its restart intent, which sessions it manages,
 // a running recover, migrates cut off, the down record and free disk. Read-only: it runs only git, the stack hooks' read-only forms (engine status, ready, test-db facts), `lsof` and
@@ -21,10 +21,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { slotLeases } from "../build/door.ts";
+import { formatInventory, inventory, minFreeGb, sliceMerged, slotLeases } from "../build/door.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { DEFAULT_MIN_FREE_GB, formatInventory, inventory } from "./inventory.ts";
-import type { Facts, LockFacts } from "./inventory.ts";
+import type { Facts, LockFacts } from "../build/door.ts";
 import { type Journal, JournalDown, journalOf } from "../landing/door.ts";
 import { branchKinds, sharedNames, toolCmd } from "../config/config.ts";
 import { fact, runHook } from "../config/hooks.ts";
@@ -84,17 +83,6 @@ export function parentOf(branch: string, trunk = branchKinds().trunk) {
   return s ? branchKinds().branch("prd", s.topic) : trunk;
 }
 
-/** stack-lib.sh's slice_merged: the slice's tip is a merge's second parent in its PRD branch. */
-function sliceMerged(dir: string, branch: string, env: NodeJS.ProcessEnv) {
-  if (!branchKinds().sliceOf(branch)) return false;
-  const parent = parentOf(branch);
-  const tip = git(dir, ["rev-parse", "HEAD"], env);
-  if (!tip.ok || !git(dir, ["rev-parse", "--verify", "--quiet", parent], env).ok) return false;
-  if (!git(dir, ["merge-base", "--is-ancestor", tip.out, parent], env).ok) return false;
-  const merges = git(dir, ["log", "--merges", "--format=%P", "-n", "2000", parent], env).out;
-  return lines(merges).some((l) => l.split(" ").slice(1).includes(tip.out));
-}
-
 /**
  * A worktree's stack facts from the stack hook (stackReady): its project,
  * container counts and stopped-since. The hook prints ready= on every answer
@@ -133,6 +121,164 @@ export function freeGb(dir: string, env: NodeJS.ProcessEnv = process.env) {
   return r.ok && Number.isFinite(kb) ? Math.round((kb / 1024 / 1024) * 10) / 10 : null;
 }
 
+/** What one collecting reads by. */
+type Reading = { main: string; loops: string; env: NodeJS.ProcessEnv; now: number };
+
+/** No stackEngine hook (127): a project with no engine to start, so it never "doesn't answer". */
+function engineUp(env: NodeJS.ProcessEnv): boolean {
+  const engine = runHook("stackEngine", ["status"], { env });
+  return engine.status === 127 || fact("running", engine.out) === "yes";
+}
+
+const migrateDir = (loops: string) => join(loops, ".migrate");
+
+/** Migrates recover's stack step started and never finished (.loops/.migrate/<name>, holding when it started): a crash cut them off. */
+const migratesCutOff = (loops: string) =>
+  new Map(files(migrateDir(loops)).map((n) => [n, readOr(join(migrateDir(loops), n)).trim() || "?"]));
+
+function worktreeFacts(
+  { loops, env }: Reading,
+  { dockerUp, migrating }: { dockerUp: boolean; migrating: Map<string, string> },
+): Facts["worktrees"] {
+  const trunk = env.TRUNK || "dev";
+  const trees = dirs(loops).filter((name) => existsSync(join(loops, name, ".git")));
+  return trees.map((name) => {
+    const dir = join(loops, name);
+    const branch = git(dir, ["branch", "--show-current"], env).out;
+    const ready = readyFacts(dir, env);
+    const stack = ready.stack;
+    const port = ready.webPort;
+    const up = stack && dockerUp ? ready.up : 0;
+    const all = stack && dockerUp ? ready.all : 0;
+    return {
+      name,
+      branch,
+      parent: parentOf(branch, trunk),
+      merged: branchKinds().sliceOf(branch) !== null && sliceMerged(dir, parentOf(branch), env),
+      dirty: git(dir, ["status", "--porcelain"], env).out !== "",
+      stack,
+      containersUp: up,
+      containersAll: all,
+      // With no containers left the hook gives the env file's age; the inventory wants none then.
+      stoppedSecs: stack && dockerUp && up === 0 && all > 0 ? ready.stoppedSecs : null,
+      webPort: port,
+      serverRunning: port ? listening(port, env) : false,
+      ...(ready.failed ? { stackFailed: true } : {}),
+      ...(migrating.has(name) ? { migrating: migrating.get(name) } : {}),
+    };
+  });
+}
+
+/** Slot leases: stale when the worktree that holds one is gone. */
+const slotLocks = (loops: string, names: Set<string>): LockFacts[] =>
+  slotLeases(loops).map(({ slot, dir, name }) => {
+    const alive = !!name && names.has(name);
+    return {
+      kind: "slot",
+      path: dir,
+      holder: name || "nobody",
+      pid: null,
+      alive,
+      why: alive ? "its worktree exists" : `slot ${slot}: no worktree ${name || "named"}`,
+    };
+  });
+
+/** The dispatcher, and its lock: stale when its pid is gone (a crash, or a restart with it running), which recover clears and reopens it. */
+function dispatcherFacts(main: string) {
+  const path = pathsOf(main).lock;
+  const { lock, pid } = readDispatchLock(main);
+  const alive = lock === "live";
+  const why = alive ? `the dispatcher, pid ${pid}, is running` : `the dispatcher's pid ${pid ?? "?"} is gone`;
+  const held: LockFacts = { kind: "dispatch", path, holder: `${toolCmd.prd} dispatch`, pid, alive, why };
+  return { dispatcher: { running: alive, pid, lock: path }, locks: lock === "none" ? [] : [held] };
+}
+
+/** Migrate markers whose worktree is gone: nothing to rerun, so the marker is stale. */
+const migrateLocks = (loops: string, migrating: Map<string, string>, names: Set<string>): LockFacts[] =>
+  [...migrating]
+    .filter(([n]) => !names.has(n))
+    .map(([n, at]) => ({
+      kind: "migrate",
+      path: join(migrateDir(loops), n),
+      holder: n,
+      pid: null,
+      alive: false,
+      why: `a migrate of ${n} cut off at ${at}, and ${n} has no worktree now`,
+    }));
+
+/** The backlog lock: no pid; the next backlog command takes over one older than 30 s. */
+function backlogLocks({ main, env, now }: Reading): LockFacts[] {
+  const common = git(main, ["rev-parse", "--git-common-dir"], env);
+  if (!common.ok) return [];
+  const path = join(resolve(main, common.out), sharedNames().backlogLock);
+  if (!existsSync(path)) return [];
+  const age = now - statSync(path).mtimeMs;
+  const alive = age <= BACKLOG_LOCK_STALE_MS;
+  const why = `${Math.round(age / 1000)}s old${alive ? "" : `, over ${BACKLOG_LOCK_STALE_MS / 1000}s`}`;
+  return [{ kind: "backlog", path, holder: `${toolCmd.backlog}`, pid: null, alive, why }];
+}
+
+/**
+ * Machine-wide leases (queueing's): reported; a dead holder is taken over by the next taker.
+ * The old browser folder's are left out: no taker takes one over, so there is nothing to clear.
+ */
+const leaseLocks = ({ loops, env }: Reading): LockFacts[] =>
+  listLeases({ main: dirname(loops) }, { kinds: LEASE_KINDS, env })
+    .filter((l) => l.role === "holder" && !l.old)
+    .map((l) => ({
+      kind: "lease",
+      path: l.path,
+      holder: [l.worktree, l.label].filter(Boolean).join(": ") || l.kind,
+      pid: l.pid,
+      alive: l.alive,
+      why: `${l.kind} lease, pid ${l.pid ?? "?"} ${l.alive ? "running" : "gone"}`,
+    }));
+
+/** No testDb hook is no test database to bring up; `installed=no`: no Postgres here, or none ever set up, and a hook that doesn't say is one there. */
+function testDbFacts(env: NodeJS.ProcessEnv, dockerUp: boolean) {
+  const testDb = runHook("testDb", ["facts"], { env });
+  return {
+    running: testDb.status === 127 || (dockerUp && fact("running", testDb.out) === "yes"),
+    installed: testDb.status === 127 || fact("installed", testDb.out) !== "no",
+  };
+}
+
+/** Which session records the dispatcher manages (session.sh --managed). */
+function managedSessions(main: string, env: NodeJS.ProcessEnv): string[] {
+  try {
+    return readRecords(sessionsDirFor(main, env))
+      .filter(({ record }) => record?.managed === true)
+      .map(({ name }) => name);
+  } catch (e) {
+    // A missing folder is no records, not this: the list is short, so say so.
+    console.error(`inventory: the session records weren't read: ${(e as Error).message}`);
+    return [];
+  }
+}
+
+/**
+ * Landings cut off midway (landing/land-journal.ts): one record each. A hub that can't be asked is
+ * no "no landings": the facts say so (landingsError).
+ */
+function landingFacts(
+  { loops, env }: Reading,
+  journal: Pick<Journal, "list"> | undefined,
+): Pick<Facts, "landings" | "landingsError"> {
+  try {
+    const landings = (journal ?? journalOf({ env, root: loops })).list().map((r) => ({
+      branch: String(r.branch ?? ""),
+      path: String(r.path ?? ""),
+      step: String(r.step ?? ""),
+      at: String(r.at ?? ""),
+      file: String(r.file ?? `hub:${String(r.branch ?? "")}`),
+    }));
+    return { landings };
+  } catch (e) {
+    if (!(e instanceof JournalDown)) throw e;
+    return { landings: [], landingsError: e.message };
+  }
+}
+
 export function collectFacts({
   main,
   env = process.env,
@@ -145,161 +291,22 @@ export function collectFacts({
   /** the landing journal (the tests'); default the project's, through the store */
   journal?: Pick<Journal, "list">;
 }): Facts {
-  const trunk = env.TRUNK || "dev";
-  const loops = join(main, ".loops");
-  // No stackEngine hook (127): a project with no engine to start, so it never
-  // "doesn't answer"; likewise no testDb hook is no test database to bring up.
-  const engine = runHook("stackEngine", ["status"], { env });
-  const dockerUp = engine.status === 127 || fact("running", engine.out) === "yes";
-
-  // Migrates recover's stack step started and never finished (.loops/.migrate/<name>,
-  // holding when it started): a crash cut them off.
-  const migrateDir = join(loops, ".migrate");
-  const migrating = new Map(files(migrateDir).map((n) => [n, readOr(join(migrateDir, n)).trim() || "?"]));
-
-  const worktrees = [];
-  for (const name of dirs(loops)) {
-    const dir = join(loops, name);
-    if (!existsSync(join(dir, ".git"))) continue;
-    const branch = git(dir, ["branch", "--show-current"], env).out;
-    const ready = readyFacts(dir, env);
-    const stack = ready.stack;
-    const port = ready.webPort;
-    const up = stack && dockerUp ? ready.up : 0;
-    const all = stack && dockerUp ? ready.all : 0;
-    worktrees.push({
-      name,
-      branch,
-      parent: parentOf(branch, trunk),
-      merged: sliceMerged(dir, branch, env),
-      dirty: git(dir, ["status", "--porcelain"], env).out !== "",
-      stack,
-      containersUp: up,
-      containersAll: all,
-      // With no containers left the hook gives the env file's age; the inventory wants none then.
-      stoppedSecs: stack && dockerUp && up === 0 && all > 0 ? ready.stoppedSecs : null,
-      webPort: port,
-      serverRunning: port ? listening(port, env) : false,
-      ...(ready.failed ? { stackFailed: true } : {}),
-      ...(migrating.has(name) ? { migrating: migrating.get(name) } : {}),
-    });
-  }
+  const at: Reading = { main, loops: join(main, ".loops"), env, now };
+  const dockerUp = engineUp(env);
+  const migrating = migratesCutOff(at.loops);
+  const worktrees = worktreeFacts(at, { dockerUp, migrating });
   const names = new Set(worktrees.map((w) => w.name));
-
-  const locks: LockFacts[] = [];
-  // Slot leases: stale when the worktree that holds one is gone.
-  for (const { slot, dir, name } of slotLeases(loops)) {
-    const alive = !!name && names.has(name);
-    locks.push({
-      kind: "slot",
-      path: dir,
-      holder: name || "nobody",
-      pid: null,
-      alive,
-      why: alive ? "its worktree exists" : `slot ${slot}: no worktree ${name || "named"}`,
-    });
-  }
-  // The dispatcher's lock (dispatch.mjs): its pid. Stale when that pid is gone
-  // (a crash, or a restart with it running): recover clears it and reopens it.
-  const dispatchLock = pathsOf(main).lock;
-  const { lock, pid } = readDispatchLock(main);
-  const alive = lock === "live";
-  const dispatcher = { running: alive, pid, lock: dispatchLock };
-  if (lock !== "none")
-    locks.push({
-      kind: "dispatch",
-      path: dispatchLock,
-      holder: `${toolCmd.prd} dispatch`,
-      pid,
-      alive,
-      why: alive ? `the dispatcher, pid ${pid}, is running` : `the dispatcher's pid ${pid ?? "?"} is gone`,
-    });
-  // Migrate markers whose worktree is gone: nothing to rerun, so the marker is stale.
-  for (const [n, at] of migrating)
-    if (!names.has(n))
-      locks.push({
-        kind: "migrate",
-        path: join(migrateDir, n),
-        holder: n,
-        pid: null,
-        alive: false,
-        why: `a migrate of ${n} cut off at ${at}, and ${n} has no worktree now`,
-      });
-  // The dispatcher's restart intent: recover writes it
-  // before clearing a stale lock and deletes it once the new dispatcher holds its lock.
+  const slots = slotLocks(at.loops, names);
+  const { dispatcher, locks: dispatch } = dispatcherFacts(main);
+  const markers = migrateLocks(at.loops, migrating, names);
   const dispatchIntent = readIntent(main);
-  // A running recover: one at a time.
   const recover = readRecoverLock(main);
-  // The backlog lock: no pid; the next backlog command takes over one older than 30 s.
-  const common = git(main, ["rev-parse", "--git-common-dir"], env);
-  if (common.ok) {
-    const lock = join(resolve(main, common.out), sharedNames().backlogLock);
-    if (existsSync(lock)) {
-      const age = now - statSync(lock).mtimeMs;
-      const alive = age <= BACKLOG_LOCK_STALE_MS;
-      locks.push({
-        kind: "backlog",
-        path: lock,
-        holder: `${toolCmd.backlog}`,
-        pid: null,
-        alive,
-        why: `${Math.round(age / 1000)}s old${alive ? "" : `, over ${BACKLOG_LOCK_STALE_MS / 1000}s`}`,
-      });
-    }
-  }
-  // Machine-wide leases (queueing's): reported; a dead holder is taken over by the next taker.
-  // The old browser folder's are left out: no taker takes one over, so there is nothing to clear.
-  for (const l of listLeases({ main: dirname(loops) }, { kinds: LEASE_KINDS, env })) {
-    if (l.role !== "holder" || l.old) continue;
-    locks.push({
-      kind: "lease",
-      path: l.path,
-      holder: [l.worktree, l.label].filter(Boolean).join(": ") || l.kind,
-      pid: l.pid,
-      alive: l.alive,
-      why: `${l.kind} lease, pid ${l.pid ?? "?"} ${l.alive ? "running" : "gone"}`,
-    });
-  }
-
+  const locks = [...slots, ...dispatch, ...markers, ...backlogLocks(at), ...leaseLocks(at)];
   const down = readDownRecord(main);
-
-  const testDb = runHook("testDb", ["facts"], { env });
-  const testDbRunning = testDb.status === 127 || (dockerUp && fact("running", testDb.out) === "yes");
-  // installed=no: no Postgres here, or none ever set up; a hook that doesn't say is one there.
-  const testDbInstalled = testDb.status === 127 || fact("installed", testDb.out) !== "no";
-
-  // Which session records the dispatcher manages (session.sh --managed).
-  let managed: string[] = [];
-  try {
-    managed = readRecords(sessionsDirFor(main, env))
-      .filter(({ record }) => record?.managed === true)
-      .map(({ name }) => name);
-  } catch (e) {
-    // A missing folder is no records, not this: the list is short, so say so.
-    console.error(`inventory: the session records weren't read: ${(e as Error).message}`);
-  }
-
-  // Landings cut off midway (landing/land-journal.ts): one record each.
-  // A hub that can't be asked is no "no landings": the facts say so (landingsError).
-  let landings: Facts["landings"] = [];
-  let landingsError: string | undefined;
-  try {
-    landings = (journal ?? journalOf({ env, root: loops })).list().map((r) => ({
-      branch: String(r.branch ?? ""),
-      path: String(r.path ?? ""),
-      step: String(r.step ?? ""),
-      at: String(r.at ?? ""),
-      file: String(r.file ?? `hub:${String(r.branch ?? "")}`),
-    }));
-  } catch (e) {
-    if (!(e instanceof JournalDown)) throw e;
-    landingsError = e.message;
-  }
-
-  const min = Number(env.RISA_MIN_FREE_GB);
+  const testDb = testDbFacts(env, dockerUp);
+  const managed = managedSessions(main, env);
   return {
-    landings,
-    ...(landingsError ? { landingsError } : {}),
+    ...landingFacts(at, journal),
     worktrees,
     locks,
     dispatcher,
@@ -307,14 +314,11 @@ export function collectFacts({
     recover,
     managed,
     docker: { running: dockerUp },
-    testDb: { running: testDbRunning, installed: testDbInstalled },
+    testDb,
     downRecord: down.record,
     downRecordPath: down.path,
     ...(down.error ? { downRecordError: down.error } : {}),
-    disk: {
-      freeGb: freeGb(main, env),
-      minGb: env.RISA_MIN_FREE_GB && min >= 0 ? min : DEFAULT_MIN_FREE_GB,
-    },
+    disk: { freeGb: freeGb(main, env), minGb: minFreeGb(env.RISA_MIN_FREE_GB) },
   };
 }
 

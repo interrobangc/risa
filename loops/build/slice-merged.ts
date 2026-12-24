@@ -1,7 +1,7 @@
 // Whether a slice's branch is merged into its topic's prd branch: the one reading the watch
 // (readBranchesMerged, watch-git.ts) and the slice budget (scheduling/slice-budget.ts) share
 // (RISA-2577), so the two never disagree.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { basename } from "node:path";
 
 /**
@@ -59,6 +59,27 @@ export function readBranchMerged(
     const text = String(err.stderr ?? "").trim() || err.message || String(e);
     return { merged: false, error: text.split("\n")[0] };
   }
+}
+
+/**
+ * Whether the HEAD of DIR, a slice's worktree, is a second-or-later parent of one of PARENT's last 2,000 merges,
+ * as the inventory and tidy ask (stack-lib.sh's slice_merged). It is not readBranchMerged's rule: a merge
+ * PARENT reached only through another merged branch counts here, and what git can't read is a plain no.
+ */
+export function sliceMerged(dir: string, parent: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const git = (args: string[]) => {
+    const r = spawnSync("git", ["--no-optional-locks", "-C", dir, ...args], {
+      encoding: "utf8",
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    return { ok: r.status === 0, out: (r.stdout ?? "").trim() };
+  };
+  const tip = git(["rev-parse", "HEAD"]);
+  if (!tip.ok || !git(["rev-parse", "--verify", "--quiet", parent]).ok) return false;
+  if (!git(["merge-base", "--is-ancestor", tip.out, parent]).ok) return false;
+  const merges = git(["log", "--merges", "--format=%P", "-n", "2000", parent]).out;
+  return merges.split("\n").some((l: string) => l.split(" ").slice(1).includes(tip.out));
 }
 
 /** The slices whose merge git couldn't read (each counted not merged), for people, or "". Pure. */

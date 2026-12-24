@@ -75,6 +75,19 @@ const MARKS_ELSEWHERE = {
   "loops/shared/lib.sh": "$leases, which ls.sh walks: rewrite-workshop-20-later",
 };
 
+/** The workshop's modules: build's own, and the fronts its scripts call. Each part of rewrite-workshop-20 adds its. */
+const WORKSHOP = [
+  ...["down-marks", "inventory", "recover-rules", "slice-merged", "slots"].map((f) => `loops/build/${f}.ts`),
+  ...["inventory-facts", "recover-lib", "slot-front"].map((f) => `loops/commands/${f}.ts`),
+];
+
+/** The lines of each top-level function of TEXT, by name: from its first to the next statement at the margin. @param {string} text */
+const functionLines = (text) =>
+  text.split(/\n(?=[^\s})])/).flatMap((block) => {
+    const name = /^(?:export )?(?:(?:async )?function\*? |const (?=\w+ = [^;]*?=>))(\w+)/.exec(block)?.[1];
+    return name ? [{ name, lines: block.trimEnd().split("\n").length }] : [];
+  });
+
 describe("build's page", () => {
   it("lists every name the door exports, and none it doesn't, each on the page", () => {
     expect(Object.keys(door).sort()).toEqual([...seal.exports].sort());
@@ -156,6 +169,22 @@ describe("build's page", () => {
   it("alone spells them, but the listed", () => {
     const found = outside.filter((f) => SPELLED.test(codeIn(read(f)))).sort();
     expect(found).toEqual(Object.keys(SPELLED_ELSEWHERE));
+  });
+
+  it("keeps each of the workshop's modules under 600 lines and each function of one under 80", () => {
+    const long = `const a = 1;\nfunction big(\n  x: string,\n): void {\n${"  a();\n\n".repeat(50)}}\n\nconst one = () => 1;\n`;
+    expect(functionLines(long)).toEqual([
+      { name: "big", lines: 104 },
+      { name: "one", lines: 1 },
+    ]);
+    for (const f of WORKSHOP) {
+      const text = read(f);
+      expect(text.split("\n").length, f).toBeLessThanOrEqual(600);
+      expect(
+        functionLines(text).filter((fn) => fn.lines > 80),
+        f,
+      ).toEqual([]);
+    }
   });
 
   it("alone builds a slot's path and a down mark's, one module each, but the listed", () => {

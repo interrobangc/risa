@@ -94,7 +94,6 @@ while (($#)); do
 done
 [[ -z $at || $at =~ ^([01]?[0-9]|2[0-3]):[0-5][0-9]$ ]] || die "recover: --at takes a 24-hour time, HH:MM (got $at)"
 ((dry == 0)) || [[ -z $at && $wait == 0 ]] || die "recover: --dry-run doesn't wait; drop --at and --wait"
-((dry == 1)) || refuse_live_under_test recover
 
 inventory() { node "$bin/inventory-facts.ts" --main "$main" "$@"; }
 
@@ -103,6 +102,19 @@ locked=0 busy=0 reason="" failed=()
 
 # die: as lib.sh's, remembering why for the unattended report.
 die() { echo "$*" >&2; reason=$*; exit 1; }
+
+# ask WORD ARG… → one of recover's rules (recover-lib.ts), its key=value lines in $answer. One
+# that prints none failed, which is never an answer: it ends the recover.
+ask() {
+  local rc=0
+  answer=$(node "$bin/recover-lib.ts" "$@") || rc=$?
+  ((rc == 0)) && [[ $answer == *=* ]] || die "recover: recover-lib.ts $1 failed (exit $rc)"
+}
+
+if ((dry == 0)); then
+  ask live recover "$main"
+  [[ $answer == refused= ]] || die "${answer#refused=}"
+fi
 
 # take_lock → hold .loops/.recover.lock (a dead holder's is taken over); another
 # live recover holding it: say so and exit 75, having done nothing.
@@ -127,11 +139,11 @@ release_lock() {
 # report TEXT → one report in the asks queue (unattended: nobody watches this
 # terminal). Filing it failing is only a warning.
 report() {
-  [[ ${RISA_RECOVER_REPORT:-on} != off ]] || { echo "recover: (not reported again this incident) $1" >&2; return 0; }
-  if [[ ${RISA_RECOVER_REPORT:-on} == dispatcher && -z $reason && ${#failed[@]} -eq 1 && ${failed[0]} == dispatcher ]]; then
-    echo "recover: (the dispatcher alone: the machine's incident reports it) $1" >&2
-    return 0
-  fi
+  # A rule that fails files it: an unread rule never keeps a failure quiet.
+  local instead
+  instead=$(node "$bin/recover-lib.ts" report "${RISA_RECOVER_REPORT:-on}" "$reason" ${failed[@]+"${failed[@]}"}) || instead=""
+  instead=${instead#instead=}
+  [[ -z $instead ]] || { echo "recover: ($instead) $1" >&2; return 0; }
   RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} node "$bin/ask-front.ts" ask --topic recover --session recover \
     --report "$1" </dev/null >/dev/null 2>&1 || echo "recover: couldn't file the report: $1" >&2
 }
@@ -161,9 +173,10 @@ wait_until() {
   local left step=${RISA_RECOVER_STEP_SECS:-300}
   [[ $step =~ ^[0-9]+$ ]] && ((step > 0)) || die "recover: RISA_RECOVER_STEP_SECS must be a whole number of seconds"
   while :; do
-    left=$(($1 - $(now_secs)))
+    ask wait "$1" "$(now_secs)" "$step"
+    left=${answer#sleep=}
     ((left > 0)) || return 0
-    sleep $((left < step ? left : step))
+    sleep "$left"
   done
 }
 
@@ -204,14 +217,10 @@ start_engine() {
 # clear_lock PATH → remove a stale lock the inventory named (only lock paths).
 # The dispatcher's stays while its intent couldn't be kept: it's the only record.
 clear_lock() {
-  case $1 in
-    "$loops"/.slots/* | "$loops"/.dispatch.lock | */"$project_name"-backlog.lock | "$loops"/.migrate/*) ;;
-    *) echo "  not a lock path, left alone: $1" >&2; return 1 ;;
-  esac
-  if [[ $1 == "$loops/.dispatch.lock" && ! -f $intent ]]; then
-    echo "  kept the dispatcher's stale lock: its intent to reopen isn't kept" >&2
-    return 1
-  fi
+  local kept=0
+  [[ ! -f $intent ]] || kept=1
+  ask clear "$main" "$1" "$kept"
+  [[ $answer == stays= ]] || { echo "  ${answer#stays=}" >&2; return 1; }
   rm -rf "$1"
   echo "• cleared stale lock ${1#"$main"/}"
 }
@@ -252,7 +261,7 @@ reopen_dispatcher() {
 # one was already marked: a failure before that (the stack's start, its
 # database's wait, no stack at all) is no migrate cut off.
 stack_up() {
-  local dir=$loops/$1 marker=$loops/.migrate/$1 facts err rc=0 had=""
+  local dir=$loops/$1 marker=$loops/.migrate/$1 facts err rc=0 had=0
   echo "• stack $1"
   if [[ -f $marker ]]; then
     had=1
@@ -264,23 +273,10 @@ stack_up() {
   facts=$(stack_hook stackStart "$dir" </dev/null 2>"$err") || rc=$?
   [[ ! -s $err ]] || sed 's/^/  /' "$err"
   rm -f "$err"
-  if ((rc != 0)); then
-    [[ -n $had || $(fact migrating "$facts") == yes ]] || rm -f "$marker"
-    return 1
-  fi
-  rm -f "$marker"
+  ask marker "$rc" "$had" "$(fact migrating "$facts")"
+  [[ $answer == marker=keep ]] || rm -f "$marker"
+  ((rc == 0)) || return 1
   echo "  up and migrated ($(fact project "$facts"))"
-}
-
-# holds_dispatcher → 0 when `failed` holds a lock or the dispatcher's intent (or, for the
-# recovery agent after it, the dispatcher's own reopen: its intent is still kept). A test
-# Postgres, stack or server that didn't come up holds neither.
-holds_dispatcher() {
-  local f
-  for f in ${failed[@]+"${failed[@]}"}; do
-    case $f in "lock "* | "the dispatcher's intent" | dispatcher) return 0 ;; esac
-  done
-  return 1
 }
 
 # after_infrastructure SESSION… → the last step, once the machine is back: the
@@ -288,24 +284,26 @@ holds_dispatcher() {
 # messages the live sessions and reopens the dead ones; with --no-agent, or when
 # a lock or the dispatcher (or its intent) didn't recover, it only lists them.
 after_infrastructure() {
-  (($#)) || { echo; echo "No PRD or plan sessions to carry on or reopen."; return 0; }
+  local n trees=() k v next=""
+  for n in "$@"; do trees+=("$loops/$n"); done
+  ask after "$agent" "$unattended" "$#" ${trees[@]+"${trees[@]}"} ${failed[@]+"${failed[@]}"}
+  next=$(fact next "$answer")
+  [[ $next != none ]] || { echo; echo "No PRD or plan sessions to carry on or reopen."; return 0; }
   echo
   echo "Sessions to carry on or reopen (each PRD and plan worktree):"
-  local n w
-  for n in "$@"; do
-    w=$loops/$n
-    echo "  $(session_name "$w")  in $w"
-  done
+  while IFS='=' read -r k v; do
+    [[ $k != session ]] || echo "  ${v%%$'\t'*}  in ${v#*$'\t'}"
+  done <<<"$answer"
   echo
-  if holds_dispatcher; then
+  if [[ $next == held ]]; then
     echo "Not opening the recovery agent until everything above recovers. Then: ${prd_cmd} recover"
-  elif ((agent == 0)); then
+  elif [[ $next == list ]]; then
     echo "--no-agent: to message and reopen them, run ${prd_cmd} recover again without it, or ${prd_cmd} open <name> for each."
   else
     local wrapper prompt
     wrapper=$(cd "$bin/.." && pwd)/sessions/session.sh
     prompt=$("$bin/../prompt.sh" recover)
-    if ((unattended)); then
+    if [[ $next == background ]]; then
       echo "Starting the recovery agent (claude --remote-control recover) as a background session, in the main checkout."
       (cd "$main" && "$wrapper" recover --kind recovery --headless -- --remote-control recover "$prompt") </dev/null 2>&1 | sed 's/^/  /'
       ((PIPESTATUS[0] == 0)) || { echo "  couldn't start the recovery agent" >&2; failed+=("the recovery agent"); }
@@ -315,13 +313,6 @@ after_infrastructure() {
       cd "$main" && exec "$wrapper" recover --kind recovery -- --remote-control recover "$prompt"
     fi
   fi
-}
-
-# session_name DIR → prd-<topic> or plan-<topic> (as commands/inventory.ts's sessionName).
-session_name() {
-  local b
-  b=$(git -C "$1" branch --show-current 2>/dev/null)
-  case $b in "$prd_prefix"*) echo "prd-${b#"$prd_prefix"}" ;; "$plan_prefix"*) echo "plan-${b#"$plan_prefix"}" ;; *) basename "$1" ;; esac
 }
 
 run_actions() {
@@ -351,7 +342,8 @@ run_actions() {
         # Held only by a lock that couldn't be cleared or the intent that couldn't be kept; a
         # test Postgres, stack or server that didn't come up stays in `failed` (listed, exit 1)
         # but no longer keeps the dispatcher shut.
-        if holds_dispatcher; then
+        ask holds ${failed[@]+"${failed[@]}"}
+        if [[ $answer == holds=yes ]]; then
           echo "• the dispatcher: not reopened while something above didn't recover (its intent is kept)"
         else
           reopen_dispatcher || failed+=("dispatcher")

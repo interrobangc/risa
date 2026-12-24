@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { fact, factList, runHook, startHook } from "./hooks.ts";
 import { collectFacts } from "../commands/inventory-facts.ts";
-import { inventory } from "../commands/inventory.ts";
+import { inventory } from "../build/inventory.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";

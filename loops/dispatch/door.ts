@@ -62,6 +62,9 @@ export const readIntent = onCall(marks, "readIntent");
 export const readRecoverLock = onCall(marks, "readRecoverLock");
 export const stayDownMark = onCall(marks, "stayDownMark");
 
+const live = (): typeof import("./live-main.ts") => require("./live-main.ts");
+export const liveMainRefusal = onCall(live, "liveMainRefusal");
+
 const work = (): typeof import("./live-work.ts") => require("./live-work.ts");
 export const liveJobs = onCall(work, "liveJobs");
 

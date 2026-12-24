@@ -39,7 +39,8 @@ while (($#)); do
   shift
 done
 
-refuse_live_under_test down
+refused=$(node "$bin/recover-lib.ts" live down "$main") && [[ $refused == refused=* ]] || die "down: recover-lib.ts live failed"
+[[ $refused == refused= ]] || die "${refused#refused=}"
 record=$loops/.down.json
 mkdir -p "$loops"
 if ((stay)); then
