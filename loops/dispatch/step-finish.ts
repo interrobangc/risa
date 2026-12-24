@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { branchKinds } from "../config/config.ts";
 import { doneFlags, landedTopics, landedWithCode } from "../landing/door.ts";
 import { kindOfName } from "../roles/door.ts";
-import type { Drain } from "./drain-core.ts";
+import type { Drain } from "../scheduling/door.ts";
 import { gatherFinish } from "./finish-facts.ts";
 import { failedKey, finishDecision, finishPick } from "./finish.ts";
 import type { FinishDecision } from "./finish.ts";

@@ -27,7 +27,7 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 
 ## What it must never know
 
-- Which topic goes next, how many lanes there are, which account or machine a lane gets, whether a start is held: scheduling answers. _Today: the pick, the lanes, the pause, the swap and the drain's decision are in this folder, and `tick.ts` decides between picks._
+- Which topic goes next, how many lanes there are, which account or machine a lane gets, whether a start is held: scheduling answers. _Today: the pick, the lanes, the pause and the swap's reopen are in this folder, and `tick.ts` decides between picks._
 - How a session is started, what its record or its command line holds: sessions' door starts, ends and reads one. _Today: five modules take `loops/commands/launch.ts`; `everyOf` reads `ps`._
 - How a slice is built, watched or merged, or what a lander keeps: build answers. _Today: `steps.ts`, `tick.ts` and `tick-jobs.ts` read the lander's store and model._
 - Whether a landing may merge, what a ship or a tag proposal holds: landing answers. _Today: `machine-move.ts` by path._
@@ -45,7 +45,7 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 
 The tick is a list, not a function. Each step is a module of three things: what it reads from the facts; a decision that is a pure function of plain values (dispatch's own for its own matters: stuck, context, keep-alive, resume, the watchdog; another area's door for everything else); and an act that goes through a door and returns the lines it said. The tick names the steps in order with the condition each runs under (dry run, paused, limited, home elsewhere, the hub down), so the order is read and tested without running a step. No step reads another's variables: each gets the facts, and what earlier steps returned by name. A decision is tested with values and no folder, an act with a fake door. A new unattended behaviour is one step module and one line in the list.
 
-The shape is `step.ts`: a step has a name, the condition it runs under, and what it does with the facts and the earlier results; `takeStep` gives back its lines and its result, and a step that fails keeps the lines it had said. The act's door is `step-door.ts`, built there alone; `step-door-fixture.ts` is the fake. A step whose failure must end the tick says so (`throws`). _So far: the starts cut off part way (`launch-left.ts`), the resume (`step-resume.ts`), the context follow-up (`step-context.ts`), the stuck check (`step-stuck.ts`), the pushes (`step-push.ts`), the finish (`step-finish.ts`), the dead lanes (`dead-lane.ts`), the land-idle backstop (`step-land-idle.ts`), the keep-alive (`step-keep-alive.ts`, `tender-wait-step.ts`), the start watch (`step-watch.ts`) and the pin bump (`step-pin.ts`). The rest of `steps.ts`, `tick-steps.ts` and the tick itself are not in this shape yet._
+The shape is `step.ts`: a step has a name, the condition it runs under, and what it does with the facts and the earlier results; `takeStep` gives back its lines and its result, and a step that fails keeps the lines it had said. The act's door is `step-door.ts`, built there alone; `step-door-fixture.ts` is the fake. A step whose failure must end the tick says so (`throws`). _So far: the starts cut off part way (`launch-left.ts`), the pause that lifts itself (`step-hold.ts`), the logins (`step-login.ts`), the drain's ends and the account swap (`step-drain.ts`, `step-end.ts`), the resume (`step-resume.ts`), the context follow-up (`step-context.ts`), the stuck check (`step-stuck.ts`), the pushes (`step-push.ts`), the finish (`step-finish.ts`), the dead lanes (`dead-lane.ts`), the land-idle backstop (`step-land-idle.ts`), the keep-alive (`step-keep-alive.ts`, `tender-wait-step.ts`), the start watch (`step-watch.ts`) and the pin bump (`step-pin.ts`). The rest of `steps.ts`, `tick-steps.ts` and the tick itself are not in this shape yet._
 
 What is stored and what is printed for another program never changes with the code: the lock and the state are read by every release on the machine, the watchdog of one release stops and starts the dispatcher of another, and a dispatcher re-execs into a newer release mid-run (`last-release.test.mjs`).
 
@@ -53,7 +53,7 @@ What is stored and what is printed for another program never changes with the co
 
 - The lander (`lander*.ts`), one topic's wave: build's second topic, its merge verdict asked of landing's door and its review of review's. Only its import lines change here.
 - `loops/fleet/fleet.ts`, `fleet-brief.ts`, `fleet-view.ts`, `fleet-records.ts` and `rank-checks.ts`: a proposal of their own, once scheduling's topic has ended.
-- The pick, the lanes, the pause, the swap's reopen and the drain's decision: scheduling's, with this one.
+- The pick, the lanes, the pause and the swap's reopen: scheduling's, with this one.
 - The dispatcher's fields in a session's record (`lander`, `landerBack`, `account`, `accountAt`): existing data, the user's to change.
 
 ## Imports

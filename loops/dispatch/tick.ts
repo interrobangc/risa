@@ -13,7 +13,6 @@ import {
   RELAY_MIN,
   fallbackPushes,
   handToDispatcher,
-  queuePush,
 } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
 import { downSince, check as outageCheck } from "../store/hub-outage.ts";
@@ -28,7 +27,6 @@ import {
   standingRun,
 } from "./dispatch-pick.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
-import { drainSettings, stalledSessions } from "./drain-core.ts";
 import { laneCapOf, loadMachineConfig } from "../config/machine.ts";
 import {
   agentFor,
@@ -50,7 +48,15 @@ import { belowWave } from "../commands/close-verdict.ts";
 import { cycleLandings, cycleTarget } from "../commands/cycle-facts.ts";
 import { deadLaneStep } from "./dead-lane.ts";
 import { adoptLaunched, removeStart, settleLeftStep } from "./launch-left.ts";
-import { URGENT_TOPIC, goText, loneUrgent, spendGo, writeGo } from "../scheduling/door.ts";
+import {
+  URGENT_TOPIC,
+  drainSettings,
+  goText,
+  loneUrgent,
+  spendGo,
+  stalledSessions,
+  writeGo,
+} from "../scheduling/door.ts";
 import { keptKinds, hubConfigured, workOffWhy, START_GRACE_MS } from "./keep-alive.ts";
 import { answerStep, listReleases, tagHere, tagStep } from "../landing/door.ts";
 import { signalReport } from "../commands/report-facts.ts";
@@ -91,16 +97,17 @@ import { takeStep } from "./step.ts";
 import type { Step } from "./step.ts";
 import { contextStep } from "./step-context.ts";
 import { finishStep } from "./step-finish.ts";
+import { holdStep } from "./step-hold.ts";
 import { inboxReportStep, keepAliveStep } from "./step-keep-alive.ts";
 import { landIdleStep } from "./step-land-idle.ts";
+import { loginStep } from "./step-login.ts";
 import { hubPinMarks, pinStep } from "./step-pin.ts";
 import { helpersStep, pushStep } from "./step-push.ts";
 import { stuckStep } from "./step-stuck.ts";
 import { watchStep } from "./step-watch.ts";
 import { mailboxTell, tellOnce } from "./tell.ts";
 import type { Tell } from "./tell.ts";
-import { accountStateAt, holdStep } from "./drain.ts";
-import { LOGIN_SESSION, loginAsks, startHeld } from "./login-check.ts";
+import { accountStateAt } from "./drain-reading.ts";
 import { swapReopenStep } from "./swap-reopen.ts";
 import { syncPause } from "./dispatch-pause.ts";
 import {
@@ -141,7 +148,7 @@ import type { Release } from "../landing/door.ts";
 import type { Ranks } from "../../backlog/door.ts";
 import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { RotationGates } from "./dispatch-context.ts";
-import { onOwnAccount, adapterFor } from "../providers/door.ts";
+import { adapterFor } from "../providers/door.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { isLateCard } from "../planning/door.ts";
 
@@ -169,32 +176,6 @@ function machineOrNull(env: NodeJS.ProcessEnv) {
     console.error(`tick: the machine config didn't load: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
-}
-
-/**
- * Files a login question (login-check.ts loginAsks) that waits for its answer; its ask id, or null.
- * With no go-between to relay it, it is the push step's, which tries each tick until it goes out.
- */
-function fileLoginAsk(
-  p: ReturnType<typeof pathsOf>,
-  text: string,
-  options: string[],
-  { env, out }: { env: NodeJS.ProcessEnv; out: (l: string) => void },
-): string | null {
-  const args = ["ask", "--topic", "login", "--question", text, "--session", LOGIN_SESSION, "--waits"];
-  for (const x of options) args.push("--option", x);
-  const r = run("node", [releaseAsk(launchBin({ main: p.main, env })), ...args], {
-    cwd: p.main,
-    env: { ...env, RISA_ASKS_DIR: p.asks },
-  });
-  const id = r.ok ? r.out.split("\n")[0].trim() : "";
-  if (!/^a\d+$/.test(id)) {
-    out(`login: filing the question failed: ${resultOf(r)}`);
-    return null;
-  }
-  if (pushLineOf(r.out) === null) out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
-  else queuePush(p.asks, id);
-  return id;
 }
 
 // ---- one tick --------------------------------------------------------------------
@@ -353,8 +334,8 @@ function tickOnce(
       tellOnce(p, t.key, t.text, { tell: tellTo(), out, now });
     }
     // The pause that lifts when its item ships (--pause --until), before the pick.
-    if (facts.paused && g.state.paused?.until)
-      holdStep(p, g, { env, out, list: releases, ...(hub ? { hub } : {}) });
+    const holding = { p, g, env, mode: { dryRun, paused: facts.paused } };
+    takeStep(holdStep, holding, { releases, hub }).lines.forEach(out);
     // Due defaults first, so a question whose session died still settles and
     // its reopened session finds the answer (a dry run writes nothing).
     let settled: Ask[] = [];
@@ -504,45 +485,10 @@ function tickOnce(
 
   // The usage limits: the drain decision and the account swap (limitsOf).
   const { acct, auto, drain, swap, swapError, limited } = limitsOf(p, g, env, out);
-  // The logins (login-check.ts, RISA-4269): with no logged-in account to open on, nothing starts.
+  // The logins (step-login.ts, RISA-4269): with no logged-in account to open on, nothing starts.
   const { logins } = acct;
-  try {
-    const other = () => startAccountOf(p, { fleet, env, now, acct });
-    for (const kind of ["prd", "plan", "hotfix"]) {
-      if (facts.ownKinds[kind]) continue;
-      const why = startHeld(logins, kind, kind === "hotfix" ? undefined : other);
-      if (why) facts.loginHeld = { ...facts.loginHeld, [kind]: why };
-    }
-    // A reopen is judged on its session's own account.
-    if (logins)
-      for (const s of facts.sessions) {
-        const r = records.find((x) => x.name === s.name)?.record;
-        const kind = r?.kind;
-        if (s.live || (kind !== "prd" && kind !== "plan")) continue;
-        s.loginHeld = onOwnAccount(r?.cli) ? null : startHeld(logins, kind, other, r?.account);
-      }
-    if (logins && !dryRun)
-      loginAsks(logins, {
-        asks: p.asks,
-        env,
-        now,
-        machine: thisMachine(env),
-        sessions: (l) =>
-          records
-            .filter(({ name, live, record: r }) => {
-              if (!live || onOwnAccount(r.cli)?.id !== l.own) return false;
-              if (l.own) return true;
-              const opens = logins.of(r.kind ?? name.replace(/-.*$/, ""));
-              return ((opens.follows && r.account) || opens.name) === l.name;
-            })
-            .map((r) => r.name),
-        file: (text, options) => fileLoginAsk(p, text, options, { env, out }),
-        tell: tellTo(),
-        out,
-      });
-  } catch (e) {
-    out(`login: ${e instanceof Error ? e.message : String(e)}`);
-  }
+  const other = () => startAccountOf(p, { fleet, env, now, acct });
+  takeStep(loginStep, { p, g, env, tell, mode: { dryRun } }, { logins, other }).lines.forEach(out);
   // The account state as this tick read it: a keep-alive open checks it again (RISA-2574).
   const keepFacts = { accountAt: accountStateAt(env) };
   // The home (home.ts, a project with `inbox` only): another machine's stops this one.

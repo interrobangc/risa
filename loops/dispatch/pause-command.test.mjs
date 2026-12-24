@@ -1,5 +1,5 @@
 // `dispatch --pause` and `--resume` (loops/dispatch/pause-command.ts) over temp checkouts and an
-// in-memory hub call, and the lift of a pause that waits for an item (drain.ts holdStep) on the
+// in-memory hub call, and the lift of a pause that waits for an item (step-hold.ts) on the
 // same; and the command as a child process against a hub of the file's own. Projects, machines and
 // items are fictional.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { syncPause } from "./dispatch-pause.ts";
-import { holdStep } from "./drain.ts";
+import { holdStep } from "./step-calls-fixture.ts";
 import { parse } from "./main.ts";
 import { pauseCommand } from "./pause-command.ts";
 import { logEntry, pathsOf } from "./state.ts";

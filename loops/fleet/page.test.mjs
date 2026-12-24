@@ -128,7 +128,7 @@ describe("fleet's page", () => {
     for (const [to, context] of [
       ["loops/sessions/sessions.ts", "sessions"],
       ["loops/review/door.ts", "review"],
-      ["loops/dispatch/drain-core.ts", "dispatch"],
+      ["loops/dispatch/keep-alive.ts", "dispatch"],
       ["loops/landing/releases.ts", "landing"],
       ["backlog/door.ts", "backlog"],
       ["loops/store/hub-ops.ts", "store"],

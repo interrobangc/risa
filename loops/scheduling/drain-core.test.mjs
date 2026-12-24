@@ -16,33 +16,32 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { pick } from "./dispatch-pick.ts";
+import { pick } from "../dispatch/dispatch-pick.ts";
 import {
-  END_WAIT_MS,
-  SWAP_ERROR,
-  SWAP_GRACE_MIN,
-  drainDecision,
-  drainHolds,
+  configuredLines,
   drainLineFor,
   drainSettings,
-  configuredLines,
+  planLabel,
+  planOf,
+  readAllowance,
+  sessionDrains,
+  swapGraceMs,
+} from "./drain-facts.ts";
+import {
+  SWAP_GRACE_MIN,
+  drainDecision,
   isLanding,
   landingUnder,
   limitActions,
-  planLabel,
-  planOf,
-  probeAllowed,
-  readAllowance,
   sessionAccount,
-  sessionDrains,
   stalledSessions,
   swapActions,
-  swapGraceMs,
-} from "./drain-core.ts";
-import { readState } from "./state.ts";
-import { resumeDecision } from "./resume-decision.ts";
-import { resumePrep } from "./step-calls-fixture.ts";
-import { REOPEN_MS, markSwapEnded, swapDeps, swapReopenStep } from "./swap-reopen.ts";
+} from "./drain-rules.ts";
+import { END_WAIT_MS, SWAP_ERROR, drainHolds, probeAllowed } from "./drain-state.ts";
+import { readState } from "../dispatch/state.ts";
+import { resumeDecision } from "../dispatch/resume-decision.ts";
+import { resumePrep } from "../dispatch/step-calls-fixture.ts";
+import { REOPEN_MS, markSwapEnded, swapDeps, swapReopenStep } from "../dispatch/swap-reopen.ts";
 import { accountReading, markStalled, readReadings } from "../usage/door.ts";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";

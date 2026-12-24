@@ -10,7 +10,7 @@
 // so the next tick retries.
 import { WAIT_MIN, waitingSessions } from "../sessions/tend-waiting.ts";
 import { KEEP_SESSION } from "../shared/dispatch-names.ts";
-import { TENDER_KIND } from "./keep-alive.ts";
+import { TENDER_KIND } from "../shared/dispatch-names.ts";
 import { readState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";

@@ -96,6 +96,39 @@ const FINISH_READ = `
   const { readReported } = await first("dispatch/finish-act.ts", "landing/finish.ts");
   return readReported(base);
 `;
+/**
+ * The allowance as `dispatch --allow` writes it, and the state after a drain on it that also notes a swap:
+ * both files' bytes. No session is live, so nothing is ended.
+ */
+const DRAIN = `
+  fresh();
+  process.env.RISA_MAIN = base;
+  const { pathsOf } = await from("dispatch.mjs");
+  const allow = [join(code, "..", "dispatch.mjs"), "--allow", "bread"];
+  const r = require("node:child_process").spawnSync(process.execPath, allow, { encoding: "utf8", cwd: base, env: process.env });
+  if (r.status !== 0) throw new Error(r.stderr);
+  const p = pathsOf(base, process.env);
+  fs.writeFileSync(p.state, rest[0]);
+  const drain = { state: "draining", why: "5h 98.5%", resetsAt: null, unknown: false, allow: "bread" };
+  const swap = { step: { old: {}, kept: [], held: [], holding: false, why: "", actions: [] },
+    swap: { account: "lantern", from: "harbor", at: "2026-01-01T09:00:00.000Z" }, reported: ["inbox"], table: true, stored: false };
+  const g = { facts: { now: AT * 1000 }, records: [], state: {}, processes: () => new Map() };
+  const lines = [], out = (l) => lines.push(l), env = process.env, acct = { account: null };
+  const old = join(code, "..", "dispatch/drain.ts");
+  if (fs.existsSync(old)) (await import(old)).drainStep(p, g, drain, { dryRun: false, env, out, account: null, swap });
+  else {
+    const { drainStep } = await from("dispatch/step-drain.ts"), { takeStep } = await from("dispatch/step.ts");
+    const facts = { p, g, env, mode: { dryRun: false } };
+    takeStep(drainStep, facts, { drain, acct, auto: null, swap }).lines.forEach(out);
+  }
+  return { allow: fs.readFileSync(p.allow, "utf8"), state: fs.readFileSync(p.state, "utf8"), lines };
+`;
+const DRAIN_READ = `
+  const { readAllowance } = await first("scheduling/drain-facts.ts", "dispatch/drain-core.ts");
+  const { pathsOf, readState } = await from("dispatch.mjs");
+  const p = pathsOf(base, process.env), { drain, swap } = readState(p.state);
+  return { allow: readAllowance(p.allow), drain, swap };
+`;
 
 describe(`beside ${OLD}`, () => {
   const { both, run } = besideRelease(OLD, HEAD);
@@ -147,6 +180,25 @@ describe(`beside ${OLD}`, () => {
       const [before, now] = both(FINISH_READ);
       expect(now).toEqual(["pie\tcode\t1", "cake\tdirty\tdef"]);
       expect(now).toEqual(before);
+    }
+    expect(left[1]).toEqual(left[0]);
+  });
+
+  it("writes the same allowance, drain and swap, and reads the other's", () => {
+    const state = {
+      lastTickAt: 1767261600000,
+      drain: { state: "limited", unknownReported: true, reported: ["deep"] },
+    };
+    const left = [];
+    for (const writer of /** @type {const} */ ([0, 1])) {
+      left.push(run(writer, DRAIN, JSON.stringify(state)));
+      const [before, now] = both(DRAIN_READ);
+      expect(now).toEqual(before);
+      expect(now).toEqual({
+        allow: "bread",
+        drain: { state: "draining", unknownReported: false, reported: [], allow: "bread" },
+        swap: { at: "2026-01-01T09:00:00.000Z", reported: ["inbox"] },
+      });
     }
     expect(left[1]).toEqual(left[0]);
   });

@@ -4,7 +4,7 @@
 //   node loops/commands/state-tender.ts run     the tender, until it is stopped
 //   node loops/commands/state-tender.ts facts   this machine's facts once, as JSON (the hub drill's)
 import { loadMachineConfig } from "../config/machine.ts";
-import { drainLineFor, planOf } from "../dispatch/drain-core.ts";
+import { drainLineFor, planOf } from "../scheduling/door.ts";
 import { runTender, tenderFacts, tenderFault } from "../fleet/door.ts";
 import type { Scanners } from "../fleet/door.ts";
 import { publishTurns } from "../messaging/door.ts";

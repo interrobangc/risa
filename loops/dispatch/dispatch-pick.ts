@@ -40,9 +40,9 @@
 //      limit passes it over as any reopen. Marked `opened` (that reopen taken) it is an ordinary
 //      dead session.
 //   3. Busy: no start and no plan (reopens still happen). Draining or limited
-//      (drain-core.ts, facts.drain): no start, plan, reopen or reopen ask, except that
+//      (scheduling's, facts.drain): no start, plan, reopen or reopen ask, except that
 //      while draining the allowance's topic (facts.drain.allow: `dispatch --allow`)
-//      still may (drain-core.ts drainHolds).
+//      still may (scheduling's drainHolds).
 //   4. A `planned` topic may `start` when a slot is free, every `After` topic
 //      is `done` or landed (rule 8's guard: a finished topic whose row stayed planned,
 //      RISA-4334), no running topic shares a hot-file prefix with it, no earlier
@@ -193,7 +193,7 @@ export type PickWorktree = { name: string; branch: string; detached?: boolean };
  * selfEndItems: its topic's waiting ids at that end, as the end recorded them (RISA-3324);
  * bye: when it signed off with `risa bye` (its record's `bye`; session.sh clears it on each start), so its end is no death (RISA-2902);
  * resuming: the resume after a limit has claimed it (dispatch/resume-decision.ts); stalled: its stall mark's
- * reset is still ahead (drain-core.ts stalledSessions); unknown: ps failed, so `live` is no reading
+ * reset is still ahead (scheduling's stalledSessions); unknown: ps failed, so `live` is no reading
  */
 export type PickSession = {
   name: string;
@@ -721,7 +721,7 @@ export function pick(facts: PickFacts): Pick {
     if (!l || flags(byTopic.get(topic)).includes("standing")) return null;
     return `landed in dev as ${l.sha.slice(0, 7)} with no slice left`;
   };
-  // Near or past a usage limit: nothing new opens (drain-core.ts).
+  // Near or past a usage limit: nothing new opens (scheduling's drain).
   // A start or reopen (`prd`) or a plan (`plan`) is judged by the drain of the program its role runs on:
   // its own account's (none read: unknown, never holds) for a kind in ownKinds, else the accounts'. A lone
   // urgent item's hotfix (`hotfix`) is an interactive role, on the default program: always the accounts'.
@@ -744,7 +744,7 @@ export function pick(facts: PickFacts): Pick {
     (["prd", "plan", ...(loneUrgent(facts) ? (["hotfix"] as const) : [])] as const).find((k) => heldOf(k)) ??
     null;
   const planHeldWhy = whyOfHeld("plan");
-  // Whether the drain holds TOPIC's KIND: as drain-core.ts drainHolds (not imported: drain-core.ts imports keep-alive.ts, which imports this).
+  // Whether the drain holds TOPIC's KIND: as scheduling's drainHolds.
   const holds = (topic: string, kind: DrainKind = "prd", s?: PickSession): boolean => {
     const h = heldOf(kind, s);
     return !!h && !(h.state === "draining" && h.allow && h.allow === topic);

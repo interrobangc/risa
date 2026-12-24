@@ -518,7 +518,7 @@ dir=$loops/$name
 [[ -e $dir && -z ${redo:-} ]] && { echo "$dir already exists" >&2; exit 1; }
 git -C "$main" rev-parse --verify --quiet "$base" >/dev/null || { echo "no branch $base" >&2; exit 1; }
 
-# The drain (dispatch/drain-core.ts): no new slice worktree near or past a usage limit, but while
+# The drain (scheduling/drain-rules.ts): no new slice worktree near or past a usage limit, but while
 # draining the allowance's topic (dispatch --allow) still makes them. A reading
 # that can't be had never refuses (watching never hurts the work).
 if [[ $kind == slice ]]; then

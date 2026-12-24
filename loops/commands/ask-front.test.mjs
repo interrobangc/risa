@@ -23,7 +23,7 @@ import { MIGRATIONS_DIR, connect, migrate } from "../store/hub-db.ts";
 import { CONTEXT_SESSION } from "../dispatch/dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { STUCK_SESSION } from "../dispatch/names.ts";
-import { LOGIN_SESSION } from "../dispatch/login-check.ts";
+import { LOGIN_SESSION } from "../dispatch/step-login.ts";
 import { CAP_SESSION } from "../dispatch/watchdog-rules.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

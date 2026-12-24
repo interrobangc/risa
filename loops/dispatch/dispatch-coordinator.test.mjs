@@ -6,7 +6,8 @@
 import { cpSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { COORDINATOR_KIND, KEPT_KINDS, hubConfigured, keepAliveDecision, keptKinds } from "./keep-alive.ts";
+import { COORDINATOR_KIND, KEPT_KINDS } from "../shared/dispatch-names.ts";
+import { hubConfigured, keepAliveDecision, keptKinds } from "./keep-alive.ts";
 import { createRequest } from "../sessions/request-store.ts";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

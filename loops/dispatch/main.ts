@@ -25,7 +25,7 @@
 //                                           it, and a plain start, reload the service instead
 //   dispatch --cap <n>|default     the PRD cap (lanes), read every tick: running PRDs finish
 //   dispatch --allow <topic>|none  between the drain line and the stop, TOPIC still starts, plans,
-//                                           reopens and resumes (read every tick; drain-core.ts drainHolds)
+//                                           reopens and resumes (read every tick; scheduling's drainHolds)
 //   dispatch --wave-min <n>|default  the wave minimum (wave-min.ts, RISA-1658), read every tick: a
 //                                           non-urgent fixes topic starts, or cuts its next wave, only
 //                                           with N waiting
@@ -97,7 +97,7 @@
 // paused), it runs `tidy --yes`. It needs no terminal: every session it opens is a
 // background one.
 //
-// Each tick first takes the drain decision (drain-core.ts) from the usage readings
+// Each tick first takes the drain decision (scheduling/drain-rules.ts) from the usage readings
 // (usage's readings, .loops/.usage/), at the lines read from the machine config each tick (its
 // `usage`, so an edit counts at the next tick; RISA-1402): draining (98% of the 5-hour
 // window or 99% of the weekly by default; RISA_USAGE_DRAIN overrides both) holds starts,
@@ -115,7 +115,7 @@
 // it files one report per incident. RISA_USAGE_WATCH=off turns it off.
 // With the machine config's `accounts`, the drain judges the current account (the account state,
 // the one new sessions open on), never the dispatcher's own environment's. After an account
-// swap (its state file, drain-core.ts swapActions), a managed orchestrator or planner still on
+// swap (its state file, scheduling's swapActions), a managed orchestrator or planner still on
 // the old account holds the pick as draining; past RISA_SWAP_GRACE_MIN (15) it is ended
 // (a landing first finishes), marked stalled `swap`, and the resume reopens it at once on
 // the current account; backlog, inbox and hand-opened ones get one report per swap.
@@ -314,12 +314,13 @@ import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MACHINE_DIR } from "../config/machine.ts";
-import { allowableTopic, readAllowance } from "./drain-core.ts";
 import {
   GO_BY,
   MAX_WAVE_MIN,
   URGENT_TOPIC,
+  allowableTopic,
   goText,
+  readAllowance,
   spendGo,
   storeWaveMin,
   waveMinOf,

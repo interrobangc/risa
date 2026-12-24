@@ -1,0 +1,40 @@
+// What a drain is, and what it lets through (RISA-5075): the decision is drain-rules.ts's, its readings
+// drain-facts.ts's. No imports: the door loads it at once, and the watchdog and a ship take it from there.
+
+/** A session sent TERM this long ago and still live is sent KILL (as `end` does). */
+export const END_WAIT_MS = 10_000;
+/** The stall error the dispatcher's own stop writes. */
+export const LIMITED_ERROR = "limited";
+/** The stall error an account swap's end writes (swapActions): resumed at once, on the new account. */
+export const SWAP_ERROR = "swap";
+/** The topic name an allowance may hold (a registry topic: letters, digits, dashes). */
+const TOPIC_RE = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
+
+/** Whether TEXT is a topic an allowance may name. */
+export const allowableTopic = (text: string) => TOPIC_RE.test(text);
+
+export type Drain = {
+  state: "normal" | "draining" | "limited";
+  resetsAt: number | null;
+  why: string;
+  /** No current reading while a session has been live longer than staleMs (report it). */
+  unknown: boolean;
+  /** The topic let past the drain line (drainHolds), set only while draining. */
+  allow?: string | null;
+};
+
+/**
+ * Whether DRAIN holds TOPIC (no start, plan, reopen, resume or slice worktree): limited always;
+ * draining unless TOPIC is its allowance. Pure.
+ */
+export function drainHolds(
+  drain: Pick<Drain, "state"> & { allow?: string | null },
+  topic: string | null | undefined,
+) {
+  if (drain.state === "limited") return true;
+  if (drain.state !== "draining") return false;
+  return !topic || drain.allow !== topic;
+}
+
+/** Whether anything may run a claude to probe the limit (`claude -p`): never while limited. Pure. */
+export const probeAllowed = (d: Drain) => d.state !== "limited";

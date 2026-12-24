@@ -7,7 +7,7 @@ import "../test-support/config-fixture.mjs";
 import { accountStatus, statusText, useState, useText } from "./account-front.ts";
 import { toolCmd } from "../config/config.ts";
 import { readAccountState, writeAccountState } from "../providers/door.ts";
-import { drainSettings } from "../dispatch/drain-core.ts";
+import { drainSettings } from "../scheduling/drain-facts.ts";
 import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const ACCOUNT = new URL("./account-front.ts", import.meta.url).pathname;

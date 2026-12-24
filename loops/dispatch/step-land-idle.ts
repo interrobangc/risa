@@ -3,7 +3,7 @@
 // rotate run through the step's door.
 import { toolCmd } from "../config/config.ts";
 import type { RotationGates } from "./dispatch-context.ts";
-import type { Drain } from "./drain-core.ts";
+import type { Drain } from "../scheduling/door.ts";
 import { LAND_IDLE_MIN, LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide } from "./land-idle.ts";
 import type { LandIdleAction, LandIdleState } from "./land-idle.ts";
 import { readState } from "./state.ts";

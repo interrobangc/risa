@@ -12,7 +12,8 @@ import { tenderFacts } from "../fleet/door.ts";
 import { stubScanners } from "../test-support/stub-scanners.ts";
 import { pick } from "./dispatch-pick.ts";
 import { laneAccountsTick, startAccountOf } from "./lanes.ts";
-import { LOGGED_IN, forgetLogins, loggedInEnv, loginAsks, loginsOf, startHeld } from "./login-check.ts";
+import { forgetLogins, loggedInEnv, loginsOf, startHeld } from "./login-check.ts";
+import { LOGGED_IN, loginAsks } from "./step-login.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 

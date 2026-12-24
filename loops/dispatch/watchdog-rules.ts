@@ -2,8 +2,8 @@
 // decision and recover's exit the next state (`nextState`), and what a capped tick does with its ask
 // (`capStep`). No file, clock or process is read here.
 import { toolCmd } from "../config/config.ts";
-import { probeAllowed } from "./drain-core.ts";
-import type { Drain } from "./drain-core.ts";
+import { probeAllowed } from "../scheduling/door.ts";
+import type { Drain } from "../scheduling/door.ts";
 import { STALE_S, isStuck, minutesOf } from "./dispatch-tick.ts";
 import { stamp } from "./marks.ts";
 
@@ -91,7 +91,7 @@ export function restartsIn(restarts: string[] | undefined, now: number) {
 }
 
 /**
- * Whether the drain says limited: the dispatcher's own rule (drain-core.ts), so the two never
+ * Whether the drain says limited: the dispatcher's own rule (scheduling's), so the two never
  * disagree; nothing may open a claude then. Pure.
  */
 export function limitedOf(d: Drain | null | undefined) {
