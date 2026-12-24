@@ -131,3 +131,10 @@ export function replanRefusal(f: {
   if (f.keep) return "rm --replan: not with --keep-branch (the merged branch goes)";
   return "";
 }
+
+/** Whether the worktree's changes are read for the refusal below. */
+export const dirtyAsked = (f: { gone: boolean; force: boolean }): boolean => !f.gone && !f.force;
+
+/** A worktree with uncommitted changes, or "". @param changes `git status --porcelain`'s answer, "" when git gave none */
+export const dirtyRefusal = (dir: string, changes: string): Line =>
+  changes ? `${dir} has uncommitted changes (commit them, or pass --force)` : "";
