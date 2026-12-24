@@ -370,3 +370,6 @@ export const stacklessChoice = (f: { stack: string; hasStackUp: boolean; name: s
 /** A worktree folder that is there already (a rerun goes on in its own), or "". */
 export const existsRefusal = (f: { dir: string; exists: boolean; redo: string }): Line =>
   f.exists && !f.redo ? `${f.dir} already exists` : "";
+
+/** A base git doesn't know, or "". */
+export const baseRefusal = (base: string, there: boolean): Line => (there ? "" : `no branch ${base}`);

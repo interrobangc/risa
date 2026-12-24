@@ -53,4 +53,9 @@ describe("the last refusals", () => {
     expect(rules.existsRefusal({ ...at, redo: "code-blocker" })).toBe("");
     expect(rules.existsRefusal({ ...at, exists: false })).toBe("");
   });
+
+  it("refuses a base git doesn't know", () => {
+    expect(rules.baseRefusal("prd/shelf", false)).toBe("no branch prd/shelf");
+    expect(rules.baseRefusal("prd/shelf", true)).toBe("");
+  });
 });
