@@ -120,8 +120,9 @@ describe("a dispatch tick", () => {
     answer(asked.id, "rotate it now");
     setClock(T0 + 60);
 
-    const { pathsOf } = await import(scripts("dispatch.mjs"));
-    const { gather, tickProcesses } = await import(scripts("dispatch/facts.ts"));
+    const { gather, pathsOf } = await import(scripts("dispatch.mjs"));
+    const { HANDED } = await import(scripts("commands/dispatch-front.ts"));
+    const { tickProcesses } = await import(scripts("dispatch/facts.ts"));
     const { processLines } = await import(scripts("dispatch/step-requests.ts"));
     const { takeStep } = await import(scripts("dispatch/step.ts"));
     const { stuckStep } = await import(scripts("dispatch/step-stuck.ts"));
@@ -135,7 +136,8 @@ describe("a dispatch tick", () => {
     const p = pathsOf(main, env);
     const g = { ...gather(p, env, { backlog: false }), processes: tickProcesses(ps) };
     const mode = { dryRun: false, paused: false, limited: false, homeBlocked: null, hubDown: false };
-    expect(takeStep(stuckStep, { p, g, env, every: 60, mode }, { gates: {} }).result).toBe(true);
+    const facts = { p, g, env, every: 60, mode, handed: HANDED };
+    expect(takeStep(stuckStep, facts, { gates: {} }).result).toBe(true);
     expect(calls("rotate")).toEqual(["x --mid-wave --reason stuck"]);
     // The keep-alive's read (RISA_PROCESS_FILE unset, as on a machine): the table without prd-x.
     expect(processLines({ ...env, RISA_PROCESS_FILE: "" }, g.processes)).toEqual([]);
@@ -205,8 +207,7 @@ describe("one gather's children (RISA-3585)", () => {
     // Four planned rows, one with a prd/ branch: the landed guard reads all four.
     setRows(["crust", "dough", "oven", "rye"].map((topic) => ({ topic, state: "planned" })));
     worktree("crust", "prd/crust");
-    const { pathsOf } = await import(scripts("dispatch.mjs"));
-    const { gather } = await import(scripts("dispatch/facts.ts"));
+    const { gather, pathsOf } = await import(scripts("dispatch.mjs"));
     // In process, as the tick runs it: its children read this process's env.
     for (const [k, v] of Object.entries({ ...env, PATH: `${psBin}:${env.PATH}` })) vi.stubEnv(k, v);
     try {
@@ -247,8 +248,7 @@ describe("a builder's code not landed (RISA-4689)", () => {
       git(dir, "add", `${topic}.ts`);
       git(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "fix: it");
     }
-    const { pathsOf } = await import(scripts("dispatch.mjs"));
-    const { gather } = await import(scripts("dispatch/facts.ts"));
+    const { gather, pathsOf } = await import(scripts("dispatch.mjs"));
     for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
     try {
       expect(gather(pathsOf(main, env), env).facts.unlanded).toEqual(["fixes-lamp"]);

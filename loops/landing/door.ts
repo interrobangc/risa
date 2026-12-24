@@ -88,3 +88,6 @@ export const trunkSweep = onCall(ports, "trunkSweep");
 const changelog = (): typeof import("./sync-changelog.ts") => require("./sync-changelog.ts");
 export const applyInMerge = onCall(changelog, "applyInMerge");
 export const splitChangelog = onCall(changelog, "splitChangelog");
+
+const tidy = (): typeof import("./tidy-facts.ts") => require("./tidy-facts.ts");
+export const tidyFacts = onCall(tidy, "tidyFacts");

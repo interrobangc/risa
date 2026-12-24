@@ -1,11 +1,11 @@
-// What the tidy retires reports on (tidy.ts), read from a project's backlog and its git (cut from
+// What attention's tidy retires reports on, read from a project's backlog and its git (cut from
 // commands/ask-facts.ts, RISA-5075).
 import { execFileSync } from "node:child_process";
 import { loadConfig } from "../config/config.ts";
-import { doneTopicsOf } from "./tidy.ts";
+import { doneTopicsOf } from "../attention/door.ts";
 
 /**
- * What `asks --tidy` retires reports on, from MAIN: doneTopics (doneTopicsOf: the
+ * What `asks --tidy` retires reports on, from MAIN: doneTopics (attention's doneTopicsOf: the
  * registry rows flagged done and the archive's rows), settledTopics (those and the rows the
  * backlog's topicState calls idle: standing, no prd worktree, no triaged item) and landed (a
  * commit is an ancestor of the local trunk or its origin copy). Whose a report is, its caller adds. The backlog is read

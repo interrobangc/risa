@@ -14,7 +14,7 @@ The only thing other code may use. The code moves in by parts (RISA-4986); `seal
 - **Answers from elsewhere:** an answer given on another machine or in the console, applied here.
 - **Reports:** send a report, file one (the backlog is called to file it, messaging to tell of it), the hold of a report for the tender, the signal. Handed in, as ports: the send, the run log, the backlog's notices, whether a commit is in a release.
 - **The notice board:** raise, list, withdraw, the gate's lines for a session and for status.
-- **The tidy:** expire, archive, mark overdue, given which topics are done and which commits landed; and those facts, read from a project's backlog and git as it is called (`tidyFacts`). Whose a report is, the caller says.
+- **The tidy:** expire, archive, mark overdue, given which topics are done and which commits landed.
 - **Formats:** an ask's lines for a list, a review, an archive.
 - **Hub operations** for the store to serve: the asks' and the answers'.
 

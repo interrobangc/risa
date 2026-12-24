@@ -30,10 +30,10 @@ import {
   relayPlan,
   shorten,
   tidyAsks,
-  tidyFacts,
   watchAsks,
 } from "../attention/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
+import { tidyFacts } from "../landing/door.ts";
 import { isLateCard } from "../planning/door.ts";
 import { coordinatorLiveIn, factsPaths, fromOrchestrator } from "../sessions/door.ts";
 import { age } from "../shared/age.ts";

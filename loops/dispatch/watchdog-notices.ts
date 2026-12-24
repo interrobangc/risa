@@ -24,7 +24,8 @@ export async function retireReports(
   env: NodeJS.ProcessEnv = process.env,
   { config, now }: { config?: any; now?: number } = {},
 ) {
-  const { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks, tidyFacts } = await import("../attention/door.ts");
+  const { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks } = await import("../attention/door.ts");
+  const { tidyFacts } = await import("../landing/door.ts");
   const { fromOrchestrator } = await import("../sessions/door.ts");
   const { isLateCard } = await import("../planning/door.ts");
   const { configPath, loadConfig } = await import("../config/config.ts");
