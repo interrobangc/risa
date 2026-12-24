@@ -78,4 +78,25 @@ describe("before and after the removal", () => {
     expect([marks("read"), marks("unreadable"), marks("none")]).toEqual([true, true, false]);
     expect([marks("read", true), marks("read", false, "")]).toEqual([false, false]);
   });
+  it("trades a config inside the worktree for the main checkout's, or for none", () => {
+    const at = {
+      config: "/r/.loops/shelf/risa.json",
+      configFolder: "/r/.loops/shelf",
+      realDir: "/r/.loops/shelf",
+    };
+    expect(rules.configRepoint({ ...at, mainConfig: () => "/r/risa.json" })).toEqual({ set: "/r/risa.json" });
+    expect(rules.configRepoint({ ...at, configFolder: "/r/.loops/shelf/.risa", mainConfig: () => null })).toEqual({ unset: true }); // prettier-ignore
+    expect(rules.configRepoint({ ...at, configFolder: "/r", mainConfig: () => "/r/risa.json" })).toBeNull();
+    expect(
+      rules.configRepoint({ ...at, configFolder: "/r/.loops/shelf-2", mainConfig: () => "x" }),
+    ).toBeNull();
+    expect(rules.configRepoint({ ...at, config: "", mainConfig: () => "x" })).toBeNull();
+    expect(rules.configRepoint({ ...at, configFolder: "", mainConfig: () => "x" })).toBeNull();
+  });
+  it("with no worktree left, trades any config set for the main checkout's: today's answer, kept", () => {
+    const anywhere = { config: "/etc/risa.json", configFolder: "/etc", realDir: "" };
+    expect(rules.configRepoint({ ...anywhere, mainConfig: () => "/r/risa.json" })).toEqual({
+      set: "/r/risa.json",
+    });
+  });
 });

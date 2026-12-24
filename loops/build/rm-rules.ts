@@ -253,3 +253,23 @@ export const marksRemoving = (f: {
   /** the record's file: read, there but unreadable, or not there (or its reading failed) */
   state: () => "read" | "unreadable" | "none";
 }): boolean => !f.gone && !!f.record && f.state() !== "none";
+
+/**
+ * A config read from inside the worktree goes with it: the steps after the removal take the main checkout's
+ * (`set`), or none when it has none (`unset`); null leaves it. With no worktree left (REALDIR ""), any config
+ * set counts as inside it: today's answer, kept.
+ */
+export function configRepoint(f: {
+  /** RISA_CONFIG, "" when unset */
+  config: string;
+  /** its folder's real path, "" when it can't be entered */
+  configFolder: string;
+  realDir: string;
+  /** the main checkout's config, null when it has none or two */
+  mainConfig: () => string | null;
+}): { set: string } | { unset: true } | null {
+  if (!f.config || !f.configFolder) return null;
+  if (f.configFolder !== f.realDir && !f.configFolder.startsWith(`${f.realDir}/`)) return null;
+  const found = f.mainConfig();
+  return found ? { set: found } : { unset: true };
+}
