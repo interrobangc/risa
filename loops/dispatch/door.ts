@@ -42,6 +42,12 @@ const onCall = <M, K extends keyof M>(load: () => M, name: K): M[K] =>
 const here = (): typeof import("./dispatcher-here.ts") => require("./dispatcher-here.ts");
 export const dispatcherHere = onCall(here, "dispatcherHere");
 
+const gathered = (): typeof import("./gather-here.ts") => require("./gather-here.ts");
+export const gatherHere = onCall(gathered, "gatherHere");
+
+const log = (): typeof import("./log.ts") => require("./log.ts");
+export const logHere = onCall(log, "logHere");
+
 const resumes = (): typeof import("./resume-line.ts") => require("./resume-line.ts");
 export const lastResumeHere = onCall(resumes, "lastResumeHere");
 

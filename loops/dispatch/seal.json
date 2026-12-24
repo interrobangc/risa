@@ -43,11 +43,13 @@
     "codeHash",
     "codeTarget",
     "dispatcherHere",
+    "gatherHere",
     "isStuck",
     "lastResumeHere",
     "linkedRoot",
     "liveJobs",
     "lockHolder",
+    "logHere",
     "mainCheckout",
     "minutesOf",
     "pathsOf",
@@ -89,11 +91,8 @@
     "loops/store/private-store-write.ts": "the proposal Part 6 starts with"
   },
   "entering": {
-    "loops/dispatch.mjs": "Part 7",
-    "loops/dispatch/base.ts": "Part 7",
     "loops/dispatch/lander-model.ts": "the lander's topic",
     "loops/dispatch/lander-store.ts": "the lander's topic",
-    "loops/dispatch/state.ts": "Part 7",
     "loops/fleet/fleet-brief.ts": "the proposal Part 6 starts with",
     "loops/fleet/fleet-records.ts": "the proposal Part 6 starts with",
     "loops/fleet/fleet.ts": "the proposal Part 6 starts with"

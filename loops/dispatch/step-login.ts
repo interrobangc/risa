@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { dismissAsk, getAsk } from "../attention/door.ts";
 import { accountStatePath, accountsProgram, noteLogin, onOwnAccount } from "../providers/door.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { HELPER_SESSION } from "./base.ts";
+import { HELPER_SESSION } from "./names.ts";
 import { forgetLogins, outWords, startHeld } from "./login-check.ts";
 import type { Login, Logins } from "./login-check.ts";
 import { stepDoor } from "./step-door.ts";

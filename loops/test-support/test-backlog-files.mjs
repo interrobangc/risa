@@ -12,7 +12,7 @@
 // - copyBacklog(repo, opts): copies them into REPO/backlog/ (made if missing), and the
 //   loops/ modules the same walk passes through into REPO/loops/ (RISA-1491: a backlog/
 //   module importing loops/store/hub.ts failed about 11 fixtures), a subfolder's file into
-//   the same subfolder (loops/dispatch/base.ts), each only where REPO has no file of
+//   the same subfolder (loops/dispatch/state.ts), each only where REPO has no file of
 //   that path, so a loops/ stub a fixture wrote first stays.
 //   opts.cli false copies no loops/commands/backlog-front.ts, the command: a fixture that
 //   stubs it writes its own before or after.

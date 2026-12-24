@@ -1,6 +1,15 @@
 // Taking the dispatcher's lock, and recover's (cut from state.ts): the takeover of a dead holder's under a
 // guard. Reading a lock and stopping its holder are lock-holder.ts's.
-import { mkdirSync, readdirSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmdirSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { lockHolder } from "./lock-holder.ts";
 
@@ -176,3 +185,12 @@ export function takeLock(
     }
   }
 }
+
+/** Removes the lock when this process holds it. */
+export const releaseLock = (lock: string) => {
+  try {
+    if (Number(readFileSync(lock, "utf8").trim()) === process.pid) unlinkSync(lock);
+  } catch {
+    // fallback: gone
+  }
+};

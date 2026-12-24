@@ -4,7 +4,7 @@
 import type { Release } from "../landing/door.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { HOLD_SESSION } from "./base.ts";
+import { HOLD_SESSION } from "./names.ts";
 import { holdLifts, liftPause, pauseProject } from "../scheduling/door.ts";
 import type { PauseHubOpts } from "../scheduling/door.ts";
 import type { DispatchState } from "./state.ts";

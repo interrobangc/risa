@@ -1,144 +1,20 @@
-// The dispatcher's state (moved from loops/dispatch.mjs): the loop and its wake on
-// new mail, the paths under .loops/, the PRD cap, the state file and the log. The lock's
-// reads and stop, the paths and the state file's read and write are lock-holder.ts's (light,
-// RISA-4173), re-exported here; taking the lock is lock.ts's.
+// The dispatcher's state file: its type, its read, and `updateState`, its one writer; with it the paths under
+// .loops/ and the caps as set. lock-holder.ts has the file's own read and write, untyped and light, and the
+// lock's reads and stop, which are re-exported here (RISA-4173).
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
-import { listMessages, movedBox, ownMailbox, readNote } from "../messaging/door.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
-import { staleCode } from "./code-stamp.ts";
-import { pathsOf as lockPaths, readStateFile, storedCap, updateStateFile } from "./lock-holder.ts";
+import { landingDirOf } from "../landing/door.ts";
+import { waveFiles } from "../scheduling/door.ts";
+import type { Offer, PauseState, SelfEnd, StandingRun, SwapEnded } from "../scheduling/door.ts";
+import type { DigestState, HomeState, MachineState } from "../fleet/door.ts";
 import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "./dispatch-stuck.ts";
 import type { KeepState } from "./keep-alive.ts";
-import type { DigestState, HomeState, MachineState } from "../fleet/door.ts";
-import { hubOut } from "./tick-steps.ts";
-import type { Claim } from "./resume-decision.ts";
 import type { LandIdleState } from "./land-idle.ts";
-import { landingDirOf } from "../landing/door.ts";
-import { firstLine } from "../shared/first-line.ts";
-import { waveFiles } from "../scheduling/door.ts";
-import type { Offer, PauseState, SelfEnd, StandingRun, SwapEnded } from "../scheduling/door.ts";
+import { pathsOf as lockPaths, readStateFile, storedCap, updateStateFile } from "./lock-holder.ts";
+import type { Claim } from "./resume-decision.ts";
 
-export { firstLine } from "../shared/first-line.ts";
 export { MAX_CAP, alive, lockHolder, stopHolder, storedCap } from "./lock-holder.ts";
-
-/**
- * The dispatcher's loop: STEP (one tick), then a sleep of EVERY seconds, until
- * stopped. Before each tick but the first, CURRENT (the tool's own code
- * hash) is compared with STARTED: changed, it returns { stale: true } without
- * ticking, so the caller re-execs between ticks. --once ticks once. With WOKEN the
- * sleep runs in steps of at most a second and ends early once WOKEN() is true (a new
- * message in the mailbox); without it the sleep is one call.
- */
-export async function runLoop({
-  every,
-  once = false,
-  step,
-  started,
-  current,
-  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
-  woken,
-  onError,
-}: {
-  every: number;
-  once?: boolean;
-  step: () => unknown;
-  started: string | null;
-  current: () => string | null;
-  sleep?: (ms: number) => Promise<unknown>;
-  woken?: () => boolean;
-  /** A step threw E: the extra ms to wait on top of EVERY and go on, or null to rethrow. */
-  onError?: (e: unknown) => number | null;
-}) {
-  for (let n = 0; ; n++) {
-    if (n > 0) {
-      const now = current();
-      if (staleCode(started, now)) return { stale: true, from: started, to: now };
-    }
-    let extra = 0;
-    try {
-      await step();
-    } catch (e) {
-      const wait = onError ? onError(e) : null;
-      if (wait === null || once) throw e;
-      extra = wait;
-    }
-    if (once) return { stale: false };
-    if (extra) await sleep(extra);
-    if (!woken) {
-      await sleep(every * 1000);
-      continue;
-    }
-    for (let left = every * 1000; left > 0; left -= 1000) {
-      await sleep(Math.min(1000, left));
-      if (left > 1000 && woken()) break;
-    }
-  }
-}
-
-/**
- * The loop's onError for a down hub: a hub error (hubOut) says one line per outage through SAY
- * and gives the backoff, 5 s doubling to 60 s; any other error gives null. CLEAR, after a step
- * that ended cleanly, resets both.
- */
-export function hubOutage(say: (line: string) => void) {
-  let backoff = 0;
-  let told = false;
-  return {
-    onError(e: unknown) {
-      if (!hubOut(e)) return null;
-      if (!told) {
-        say(`dispatch: the hub went down (${firstLine(e)}); the dispatcher waits and goes on`);
-        told = true;
-      }
-      backoff = backoff ? Math.min(backoff * 2, 60) : 5;
-      return backoff * 1000;
-    },
-    clear() {
-      backoff = 0;
-      told = false;
-    },
-  };
-}
-
-/**
- * Whether the mailbox holds a message the last tick didn't see: any id in UNDELIVERED
- * not in SEEN.
- */
-export function newMail(seen: Iterable<string>, undelivered: Iterable<string>) {
-  const known = new Set(seen);
-  for (const id of undelivered) if (!known.has(id)) return true;
-  return false;
-}
-
-/**
- * The ids of the undelivered messages in MAIN's own mailbox (messages.ts ownMailbox),
- * oldest first; null when it can't be read. In a moved checkout they are the pickup's note's
- * (messages.ts readNote; none yet: null), never a hub call. Each tick lists them (its `mail`), and the
- * loop's sleep wakes on one the tick didn't see.
- */
-let mailTold: string | null = null;
-export function undeliveredIds(main: string, env = process.env) {
-  try {
-    const dir = ownMailbox(main, env);
-    const at = movedBox(dir);
-    const note = at && readNote(dir);
-    const ids = at
-      ? note && (note.boxes[at.box]?.unshown ?? []).map((n) => `m${n}`)
-      : listMessages(dir)
-          .filter((m) => !m.deliveredAt)
-          .map((m) => String(m.id));
-    mailTold = null;
-    return ids;
-  } catch (e) {
-    // Once per failure: the loop's sleep reads it every second.
-    const told = `state: the mailbox unreadable: ${(e as Error).message}`;
-    if (told !== mailTold) console.error(told);
-    mailTold = told;
-    return null;
-  }
-}
 
 /**
  * This project's name (its config's `name`), the suffix session.sh qualifies a Remote Control name
@@ -239,18 +115,6 @@ export const updateState = (file: string, fn: (s: DispatchState) => void) =>
 /** Writes the pause's part of the state, and no other. */
 export const setPauseHere = (file: string, fn: (s: PauseState) => void) => updateState(file, fn);
 
-/** NOW as the log's and the state's time: ISO to the second. */
-export const stamp = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
-
-/** Adds one entry to the dispatch log: NOW and its first line, the rest indented under it. */
-export function logEntry({ loops, log }: { loops: string; log: string }, lines: string[], now: number) {
-  mkdirSync(loops, { recursive: true });
-  appendFileSync(
-    log,
-    lines.map((l, i) => (i ? (l.startsWith("  ") ? l : `  ${l}`) : `${stamp(now)} ${l}`)).join("\n") + "\n",
-  );
-}
-
 /** Counts one restart of TOPIC's planner in S (scheduling/pick.ts rules 2 and 6). */
 export const countRestart = (s: DispatchState, topic: string) => {
   s.planRestarts = { ...s.planRestarts, [topic]: (s.planRestarts?.[topic] ?? 0) + 1 };
@@ -264,15 +128,6 @@ export function everyOf(pid: number, state: DispatchState) {
   const m = /(?:^|\s)--every\s+([0-9.]+)(?:\s|$)/.exec(r.stdout ?? "");
   return m && Number(m[1]) > 0 ? Number(m[1]) : null;
 }
-
-/** Removes the lock when this process holds it. */
-export const releaseLock = (lock: string) => {
-  try {
-    if (Number(readFileSync(lock, "utf8").trim()) === process.pid) unlinkSync(lock);
-  } catch {
-    // fallback: gone
-  }
-};
 
 /** S as a positive number, else D. */
 export const positive = (s: string | undefined, d: number) => (s && Number(s) > 0 ? Number(s) : d);

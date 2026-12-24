@@ -2,6 +2,7 @@
 // dispatcher's hold on a topic and how it words a command. Each loads its area on the call, so a prompt loads
 // only what its kind needs.
 import { fileURLToPath } from "node:url";
+import { sh } from "../shared/shell-word.ts";
 import type { SliceSources, TopicSources } from "../build/door.ts";
 
 export const promptSources: SliceSources & TopicSources = {
@@ -13,6 +14,5 @@ export const promptSources: SliceSources & TopicSources = {
   },
   landerHolds: async (topic, { env, cwd }) =>
     (await import("../dispatch/lander-store.ts")).hasMarker(topic, { env: env as NodeJS.ProcessEnv, cwd }),
-  planChecker: async () =>
-    (await import("../dispatch/base.ts")).sh(fileURLToPath(new URL("../check-plan.mjs", import.meta.url))),
+  planChecker: async () => sh(fileURLToPath(new URL("../check-plan.mjs", import.meta.url))),
 };

@@ -150,7 +150,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
   it("warns and rotates when the verdict can't be read", async () => {
     setUp(idle());
     const { s, pid } = await fxSession();
-    const dispatcher = join(main, "loops/dispatch.mjs");
+    const dispatcher = join(main, "loops/dispatch/gather-here.ts");
     const saved = readFileSync(dispatcher, "utf8");
     writeFileSync(dispatcher, 'throw new Error("the dispatcher broke");\n');
     try {

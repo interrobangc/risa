@@ -72,19 +72,16 @@ import { readReadings } from "../usage/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { tenderWaitStep } from "./tender-wait-step.ts";
-import {
-  HELPER_SESSION,
-  OWN_ROOT,
-  REOPEN_RESET_MS,
-  SETUP_TIMEOUT_MS,
-  answerAction,
-  launchBin,
-  launchHelper,
-  sessionLine,
-  tidyDue,
-} from "./base.ts";
-import { countRestart, readState, undeliveredIds, updateState } from "./state.ts";
-import { backlog, fleetModule, homeModule, nowOf, run, setOnRun } from "./run.ts";
+import { HELPER_SESSION } from "./names.ts";
+import { OWN_ROOT, launchBin } from "./launch-bin.ts";
+import { REOPEN_RESET_MS, SETUP_TIMEOUT_MS, tidyDue } from "./cadence.ts";
+import { answerAction } from "./reopen-answer.ts";
+import { launchHelper, sessionLine } from "./session-line.ts";
+import { countRestart, readState, updateState } from "./state.ts";
+import { undeliveredIds } from "./loop.ts";
+import { backlog, run, setOnRun } from "./run.ts";
+import { fleetModule, homeModule } from "./project-load.ts";
+import { nowOf } from "./cadence.ts";
 import {
   doneTopicsFor,
   endSuperseded,
@@ -125,7 +122,6 @@ import {
   claimsOf,
   drainJobsStep,
   homeStepOf,
-  hubOut,
   knob,
   laneSteps,
   limitsOf,
@@ -136,10 +132,11 @@ import {
   queueStep,
   resumeActStep,
   resumeOf,
-  watcherStep,
 } from "./tick-steps.ts";
+import { hubOut } from "./loop.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
-import type { FleetDigest } from "./run.ts";
+import type { FleetDigest } from "./project-load.ts";
+import { watcherStep } from "./watcher.ts";
 import type { Watcher } from "./watcher.ts";
 import type { Release } from "../landing/door.ts";
 import type { Ranks } from "../../backlog/door.ts";
@@ -182,7 +179,7 @@ function machineOrNull(env: NodeJS.ProcessEnv) {
  * mailbox (null: unreadable), which the loop's sleep wakes past. With dryRun it only
  * picks and prints. Its gather, resume and finish read the trunk's landing facts once
  * (withTickMemo, RISA-3585). A hub error thrown out of it writes the heartbeat first: the loop
- * rides it out (state.ts hubOutage), so the dispatcher isn't stuck (RISA-4565).
+ * rides it out (loop.ts hubOutage), so the dispatcher isn't stuck (RISA-4565).
  * Its commands' heartbeats (beatRuns) end with it.
  */
 export const tick = (...args: Parameters<typeof tickOnce>) =>
@@ -513,7 +510,8 @@ function tickOnce(
   // The move's notices (fleet-state-3): a checkout still in files, a moved one's strays.
   moveNoticeStep(p, { dryRun, env, now, away, hub, out });
   // The message watcher (messaging's), after the home step and paused or not.
-  watcherStep(p, { home, holds, homeRead, watcher, dryRun, env, homeLines });
+  const watching = { home: Boolean(home), holds, homeRead, watcher };
+  homeLines.push(...takeStep(watcherStep, { p, env, mode: { dryRun } }, watching).lines);
   // The answers given on other machines (attention's answersStep), only while this machine holds
   // the home: applied before the pick, so this tick's pick sees them.
   if (fleet?.answersStep && home && holds === true)

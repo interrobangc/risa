@@ -1,6 +1,6 @@
 // Which code a dispatcher runs (cut from base.ts): the hash of the tool's code, the release the `risa`
 // link runs now, whether a dispatcher's code is stale against it, and the main checkout. Light: the door
-// loads it at once. The hash a dispatcher started with is base.ts's (CODE_AT_START), never here: it is
+// loads it at once. The hash a dispatcher started with is launch-bin.ts's (CODE_AT_START), never here: it is
 // read as the dispatcher loads.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";

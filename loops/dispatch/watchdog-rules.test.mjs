@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { liveMainRefusal } from "./base.ts";
+import { liveMainRefusal } from "./live-main.ts";
 import { drainDecision } from "../scheduling/drain-rules.ts";
 import { probeAllowed } from "../scheduling/drain-state.ts";
 import {

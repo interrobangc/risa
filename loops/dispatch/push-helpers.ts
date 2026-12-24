@@ -1,4 +1,4 @@
-// The push helper's clean-up (RISA-3266): a helper (base.ts launchHelper) ends itself once it
+// The push helper's clean-up (RISA-3266): a helper (session-line.ts launchHelper) ends itself once it
 // has pushed, but its stopped session stays in Claude Code's list, and it can't remove itself
 // after its own stop. So each launch's job is kept on disk, beside the settings files of the
 // sessions folder (a dispatcher restart loses none), and a later tick removes the ones that

@@ -178,6 +178,67 @@ const RESUME = `
   const said = command({ resume: true });
   return { said, lines: sync(), left: left() };
 `;
+/** What a release's dispatcher leaves for WORLD, with PID for a live one: its state, lock, cap and marks. */
+const WORLD = `
+  fresh();
+  const [world, pid] = [rest[0], Number(rest[1])];
+  const { pathsOf, takeLock, updateState } = await from("dispatch.mjs");
+  const { signalIntent, keepIntent } = await marks();
+  const p = pathsOf(base, process.env), now = AT * 1000;
+  const ago = (s) => now - s * 1000;
+  const state = {
+    running: { lastTickAt: ago(20) },
+    stale: { lastTickAt: ago(20) },
+    stuck: { lastTickAt: ago(7200) },
+    "stuck, as an older release says it": { stuck: { lastTickAt: ago(7200) } },
+    paused: { lastTickAt: ago(20), paused: { at: new Date(ago(60)).toISOString(), why: "the oven is out" } },
+    stopped: { lastTickAt: ago(20), stopped: { pid: 99999999, stoppedAt: new Date(ago(9)).toISOString(), why: "SIGTERM" } },
+  }[world];
+  updateState(p.state, (s) => void Object.assign(s, state));
+  if (world !== "stopped") takeLock(p.lock, { pid: world === "stale" ? 99999999 : pid });
+  else keepIntent(base, signalIntent("SIGTERM", "", ago(9)));
+  return Object.fromEntries([p.state, p.lock].map((f) => [f, fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null]));
+`;
+/** The dispatcher as the release's own readers give it, and whether it takes the lock: one it takes it frees. */
+const TAKE = `
+  const { lockHolder, pathsOf, readState, storedCap, takeLock } = await from("dispatch.mjs");
+  const p = pathsOf(base, process.env);
+  const holder = lockHolder(p.lock), took = takeLock(p.lock, { pid: process.pid });
+  if (took.ok) fs.unlinkSync(p.lock);
+  return { holder, took, cap: storedCap(p.cap), state: readState(p.state) };
+`;
+/** `dispatch --cap 3`, and the bytes it leaves. */
+const CAP = `
+  fresh();
+  process.env.RISA_MAIN = base;
+  require("node:child_process").execFileSync("git", ["init", "-q", base]); // it counts the worktrees
+  const args = [join(code, "..", "dispatch.mjs"), "--cap", "3"];
+  const r = require("node:child_process").spawnSync(process.execPath, args, { encoding: "utf8", cwd: base, env: process.env });
+  if (r.status !== 0) throw new Error(r.stderr);
+  return fs.readFileSync(mark(".prd-cap"), "utf8");
+`;
+/** The dispatcher at DISPATCH (another release's) started here, stopped by this one, its lock taken. */
+const STOP = `
+  fresh();
+  const off = ["RISA_KEEP_SESSIONS", "RISA_MESSAGES_WATCH", "RISA_USAGE_WATCH", "RISA_PICKUP_EVERY"];
+  const env = { ...process.env, RISA_MAIN: base, ...Object.fromEntries(off.map((k) => [k, "off"])) };
+  delete env.RISA_CLOCK_FILE;
+  const child = require("node:child_process").spawn(process.execPath, [rest[0], "--every", "1"], { cwd: base, env, stdio: ["ignore", "ignore", "pipe"] });
+  let err = "", gone = null;
+  child.stderr.on("data", (d) => (err += d));
+  const exited = new Promise((r) => child.on("exit", (c, s) => r((gone = c ?? s))));
+  const { lockHolder, pathsOf, readState, stopHolder, takeLock } = { ...(await from("dispatch.mjs")), ...(await first("dispatch/state.ts")) };
+  const p = pathsOf(base, env);
+  // Up once it holds its lock and has recorded its code.
+  while (!(lockHolder(p.lock) === child.pid && readState(p.state).code?.pid === child.pid)) {
+    if (gone !== null) throw new Error("the dispatcher ended (" + gone + "): " + err);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  const freed = await stopHolder(p, child.pid, "--stop");
+  const code = await exited;
+  const { pid, why, by } = readState(p.state).stopped;
+  return { freed, code, its: pid === child.pid, why, by, took: takeLock(p.lock, { pid: process.pid }) };
+`;
 
 describe(`beside ${OLD}`, () => {
   const { both, run } = besideRelease(OLD, HEAD);
@@ -269,6 +330,48 @@ describe(`beside ${OLD}`, () => {
       left.push([set, lifted]);
     }
     expect(left[1]).toEqual(left[0]);
+  });
+
+  it.each([
+    ["running", "live", true],
+    ["stale", "stale", false],
+    ["stuck", "live", true],
+    ["stuck, as an older release says it", "live", true],
+    ["paused", "live", true],
+    ["stopped", "none", false],
+  ])(
+    "leaves a dispatcher %s that each release's watchdog and dispatcher take as its own",
+    (world, lock, held) => {
+      const left = [];
+      for (const writer of /** @type {const} */ ([0, 1])) {
+        left.push(run(writer, WORLD, world, String(process.pid)));
+        const [before, now] = both(READ);
+        expect(now).toEqual(before);
+        expect(now.facts.dispatcher.lock).toBe(lock);
+        left.push(before);
+        const takes = both(TAKE).map((t) => ({ ...t, took: { ok: t.took.ok, by: t.took.pid ?? null } }));
+        expect(takes[1]).toEqual(takes[0]);
+        expect(takes[1].took).toEqual({ ok: !held, by: held ? process.pid : null });
+        // The next reader finds the lock as it was left, but for one that was taken.
+        left.push(takes[0]);
+      }
+      expect(left.slice(3)).toEqual(left.slice(0, 3));
+    },
+  );
+
+  it("stores the same lane cap, and reads the other's", () => {
+    for (const writer of /** @type {const} */ ([0, 1])) {
+      expect(run(writer, CAP)).toBe("3\n");
+      expect(both(TAKE).map((t) => t.cap)).toEqual([3, 3]);
+    }
+  });
+
+  it("stops a dispatcher of that release and takes its lock, as that release does this one's", () => {
+    const dispatchers = both(`return join(code, "..", "dispatch.mjs");`);
+    for (const stopper of /** @type {const} */ ([1, 0]))
+      expect(run(stopper, STOP, dispatchers[1 - stopper])).toEqual({
+        ...{ freed: true, code: 0, its: true, why: "SIGTERM", by: "--stop", took: { ok: true } },
+      });
   });
 
   it("writes the dispatcher's and the watchdog's units, the same bytes on launchd and systemd", () => {

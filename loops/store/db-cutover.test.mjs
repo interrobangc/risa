@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { storeFor } from "./private-store-write.ts";
 import { KINDS, cutover, dispatchersHere, tooOld } from "./db-cutover.ts";
 import { CLAIMS_FILE, parseClaims, renderClaims } from "../scheduling/claim-rules.ts";
@@ -276,6 +276,22 @@ describe("the parts", () => {
     writeFileSync(join(mains[0], ".loops", ".dispatch.lock"), "4242\n");
     writeFileSync(join(mains[1], ".loops", ".dispatch.lock"), "4343\n");
     expect(dispatchersHere(mains, { alive: (pid) => pid === 4242 })).toEqual([mains[0]]);
+  });
+
+  it("dispatchersHere says which lock it can't read, and nothing of a missing one or of the state file", () => {
+    const dir = testTempDir("db-cutover-unread-");
+    const [bakery, pantry, cellar] = ["bakery", "pantry", "cellar"].map((n) => join(dir, n));
+    mkdirSync(join(bakery, ".loops", ".dispatch.lock"), { recursive: true }); // there, and no file to read
+    mkdirSync(join(pantry, ".loops"), { recursive: true });
+    writeFileSync(join(pantry, ".loops", ".dispatch.lock"), "4242\n");
+    writeFileSync(join(pantry, ".loops", ".dispatch.json"), "{");
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => said.mockRestore());
+    expect(dispatchersHere([bakery, pantry, cellar], { alive: () => true })).toEqual([pantry]);
+    expect(said).toHaveBeenCalledTimes(1);
+    expect(String(said.mock.calls[0][0])).toContain(
+      `the dispatch lock in ${bakery} could not be read: EISDIR`,
+    );
   });
 });
 

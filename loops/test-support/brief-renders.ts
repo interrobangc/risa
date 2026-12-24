@@ -15,7 +15,7 @@ import { pinBumpBrief } from "../fleet/pin-bump.ts";
 import { headlessPrompt } from "../build/door.ts";
 import { carryOnPrompt } from "../sessions/open-choice.ts";
 import { agentPrompt } from "../sessions/agent-job-prompt.ts";
-import { helperPrompt } from "../dispatch/base.ts";
+import { helperPrompt } from "../dispatch/session-line.ts";
 import { shipBrief } from "../landing/ship-request.ts";
 import { draftPrompt } from "../../release/ship.ts";
 

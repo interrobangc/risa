@@ -5,7 +5,7 @@ import { listAsks, pushText, toPush, toldAt } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
 import { isLateCard } from "../planning/door.ts";
 import { machineFlavor, sessionLabel } from "../sessions/door.ts";
-import { HELPER_SESSION } from "./base.ts";
+import { HELPER_SESSION } from "./names.ts";
 import { loggedInEnv } from "./login-check.ts";
 import type { Logins } from "./login-check.ts";
 import { removeEndedHelpers } from "./push-helpers.ts";

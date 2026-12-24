@@ -81,7 +81,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { liveMainRefusal } from "./base.ts";
+import { liveMainRefusal } from "./live-main.ts";
 import { stopPid } from "./dispatch-tick.ts";
 import { keepIntent, stamp, writeWatchdogState } from "./marks.ts";
 import { capAskerOf, capTick } from "./watchdog-cap.ts";

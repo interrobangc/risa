@@ -79,6 +79,19 @@ describe("dispatcherHere", () => {
     expect(told).toEqual([join(main, ".loops", ".dispatch.json")]);
   });
 
+  it("tells who asks of a lock it can't read, which is no dispatcher, and not of a missing one", () => {
+    const main = checkout(null);
+    /** @type {string[]} */
+    const told = [];
+    const unread = (/** @type {string} */ file) => void told.push(file);
+    expect(dispatcherHere(main, { alive, unread })).toEqual(none);
+    expect(told).toEqual([]);
+    const lock = join(main, ".loops", ".dispatch.lock");
+    mkdirSync(lock); // there, and no file to read
+    expect(dispatcherHere(main, { alive, unread })).toEqual(none);
+    expect(told).toEqual([lock]);
+  });
+
   it("tells of a cap file it can't read once the cap is asked for, and not before", () => {
     const main = checkout("4242\n");
     const cap = join(main, ".loops", ".prd-cap");

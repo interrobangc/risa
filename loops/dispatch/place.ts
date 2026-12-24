@@ -6,7 +6,7 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { publishedPlan as publishedText } from "../planning/door.ts";
 import { dispatcherHere } from "./dispatcher-here.ts";
 import { run } from "./run.ts";
-import type { FleetDigest } from "./run.ts";
+import type { FleetDigest } from "./project-load.ts";
 import type { pathsOf } from "./state.ts";
 
 /** TOPIC's published plan by the project's config, or null: none, or one that can't be read (said). What the offer needs before the fleet sees it. */

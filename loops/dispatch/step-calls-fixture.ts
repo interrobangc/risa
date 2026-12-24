@@ -16,6 +16,7 @@ import { settleSwapped } from "./step-reopen.ts";
 import type { SwapDeps } from "./swap-reopen.ts";
 import type { Tell } from "./tell.ts";
 import { tenderWaitStep as tenderWait } from "./tender-wait-step.ts";
+import { watcherStep as watcher } from "./watcher.ts";
 
 type Call = { dryRun: boolean; env?: NodeJS.ProcessEnv; out: (line: string) => void; tell?: Tell };
 type Drain = Limits["drain"];
@@ -36,6 +37,23 @@ function call<Earlier, Result>(
   lines.forEach(out);
   return result;
 }
+
+export const watcherStep = (
+  p: Paths,
+  {
+    home,
+    dryRun,
+    env,
+    homeLines,
+    ...earlier
+  }: { home: unknown; dryRun: boolean; env: NodeJS.ProcessEnv; homeLines: string[] } & Omit<
+    Parameters<typeof watcher.step>[1],
+    "home"
+  >,
+) =>
+  void homeLines.push(
+    ...takeStep(watcher, { p, env, mode: { dryRun } }, { ...earlier, home: Boolean(home) }).lines,
+  );
 
 /** What a step that reads only the time is handed. */
 const at = (now: number) => ({ facts: { now } }) as Gathered;

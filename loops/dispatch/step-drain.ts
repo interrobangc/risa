@@ -23,7 +23,7 @@ import { span } from "../shared/span.ts";
 import { readReadings, staleMsOf } from "../usage/door.ts";
 import { drainSessions, landingSessions, stallsOf } from "./drain-reading.ts";
 import type { AccountsNow, AutoSwap, SwapNow } from "./drain-reading.ts";
-import { headlessNames } from "./run.ts";
+import { headlessNames } from "./end-session.ts";
 import { readState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";

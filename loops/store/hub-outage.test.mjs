@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { HubDown, HubOld } from "./hub-db.ts";
 import { heldHub } from "./hub-worker.ts";
-import { hubOutage, runLoop } from "../dispatch/state.ts";
+import { hubOutage, runLoop } from "../dispatch/loop.ts";
 import { OUTAGE_FILE, SEEN_DIR, check, gateLine, line } from "./hub-outage.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
