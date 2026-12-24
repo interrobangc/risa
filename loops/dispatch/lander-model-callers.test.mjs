@@ -134,6 +134,21 @@ describe("the opener's orchestrator model", () => {
     expect(opener({}, { ...opts, row: reader(PLAIN) })).toContain("--model opus ");
   });
 
+  it("a lander row with no key set reopens as before: its saved model, else opus; with builder-fable, Fable", () => {
+    const opts = { config: project(undefined), machine: null };
+    for (const record of [{ model: "haiku" }, { model: "fable" }, {}, null]) {
+      const row = reader(FLAGGED);
+      expect(opener(record, { ...opts, row })).toBe(chooseCommand({ ...base, record }).command);
+      expect(row.calls).toBe(1);
+    }
+    const both = { topic: "crust", flags: ["standing", "lander", "builder-fable"] };
+    expect(opener({ model: "haiku" }, { ...opts, row: reader(both) })).toContain("--model fable ");
+    // With the key set the lander's setting stays first.
+    expect(
+      opener({ model: "haiku" }, { config: project("sonnet"), machine: null, row: reader(both) }),
+    ).toContain("--model sonnet ");
+  });
+
   it("reads the row unless the wave was handed back; a failed read: today's", () => {
     const throwing = reader(FLAGGED, true);
     const today = chooseCommand({ ...base, record: { model: "haiku" } }).command;

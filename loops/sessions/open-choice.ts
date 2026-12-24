@@ -53,8 +53,9 @@
 // An orchestrator's model (orchestratorModelFor, dispatch/lander-model.ts, RISA-1884): opus for a record
 // with `landerBack` (a wave handed back); else its row's answer (read time-limited, as
 // plannerModelFor reads a planner's: a `lander` row takes the project's `lander.model` or the
-// machine's `sessions.landerModel`, a `builder-fable` row Fable, RISA-5141); else, or when the row
-// can't be read, the recorded model, else opus.
+// machine's `sessions.landerModel`, and with neither set is as a row without the flag; a
+// `builder-fable` row takes Fable, RISA-5141); else, or when the row can't be read, the recorded
+// model, else opus.
 //
 // session.sh is named by absolute path from the checkout running the opener, so
 // a worktree older than the wrapper (not yet synced with dev) still reopens.
@@ -115,6 +116,7 @@ import type { Machine } from "../config/machine.ts";
 import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.ts";
 import {
   DEFAULT_PERMISSION_MODE,
+  landerModelOf,
   loadMachineConfig,
   permissionModeOf,
   tenderToolsOf,
@@ -491,11 +493,18 @@ function configOrNull(main: string, env: NodeJS.ProcessEnv) {
   }
 }
 
+/** ROW's flags but `lander`, as the backlog prints them; none for a row that didn't read. */
+function otherFlags(row: unknown): string[] {
+  const flags = row && typeof row === "object" ? (row as { flags?: unknown }).flags : null;
+  return Array.isArray(flags) ? flags.map(String).filter((f) => !/^lander\b/.test(f)) : [];
+}
+
 /**
  * The model TOPIC's orchestrator reopens on (dispatch/lander-model.ts, RISA-1884). The row is read
  * (ROW) only when the answer can depend on it: never for a record with `landerBack`. Its flags
- * may name the model (RISA-5141), so no setting spares the read. A read that throws gives the
- * answer of a row with no flags: the record's model, else opus.
+ * may name the model (RISA-5141), so no setting spares the read; with neither `lander.model` nor
+ * the machine's `sessions.landerModel` set, its `lander` flag doesn't count. A read that throws
+ * gives the answer of a row with no flags: the record's model, else opus.
  * config and machine default to the project's and the machine's.
  */
 export function orchestratorModelFor(
@@ -535,6 +544,8 @@ export function orchestratorModelFor(
     );
     row = null;
   }
+  // With neither key set a lander row is as any other here: its record's model counts, as before.
+  if (!cfg?.lander?.model && !landerModelOf(mach)) row = { flags: otherFlags(row) };
   return orchestratorModel({ when: "reopen", row, config: cfg, machine: mach, record });
 }
 
