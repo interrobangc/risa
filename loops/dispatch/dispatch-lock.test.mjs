@@ -397,7 +397,11 @@ describe("tidy", () => {
   it("starts no second one while one runs, and says one that ended without a result", async () => {
     ok();
     const hour = TIDY_EVERY_MS / 1000;
-    writeFileSync(scripts("commands/tidy-cli.ts"), 'console.log("half way"); setInterval(() => {}, 1000);\n');
+    // It ends by itself: detached, it would outlive a killed test.
+    writeFileSync(
+      scripts("commands/tidy-cli.ts"),
+      'console.log("half way"); setTimeout(() => {}, 120_000);\n',
+    );
     setClock(T0 + hour);
     ok();
     const { pid } = dstate().tidy;
