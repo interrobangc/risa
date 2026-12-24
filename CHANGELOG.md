@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.46.5
+
 ### Other changes
 
 - **The pick moves into scheduling:** the pick is now scheduling's, cut by subject into a view and a function for each rule; the choice between picks is scheduling's too, and the pick asks `drainHolds` (RISA-5075, RISA-5118)
