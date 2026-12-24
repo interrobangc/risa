@@ -17,7 +17,7 @@
 // The lane's account (laneAccountStep, pure; the dispatcher writes `account` and `accountAt`
 // each tick): a lane whose record account is at the swap line or stalled moves to the
 // headroomAccount pick among the others, and the context hook tells it once to hand off.
-import type { Merged } from "../usage/door.ts";
+import type { LastUse, Merged } from "../usage/door.ts";
 import type { Budgets } from "./budgets.ts";
 import type { MachineRecord } from "../fleet/door.ts";
 import { accountKey } from "../providers/door.ts";
@@ -180,12 +180,21 @@ export function usableTarget({
   return "account" in r ? r.account : null;
 }
 
+/** LAST's fullest window not reset by NOW, in percent; null with none. Pure. */
+function lastPercent(
+  last: { windows?: { percent: number; resetsAt: unknown }[] } | undefined,
+  now: number,
+): number | null {
+  const percents = (last?.windows ?? []).filter((w) => (msOf(w.resetsAt) ?? 0) > now).map((w) => w.percent);
+  return percents.length ? Math.max(...percents) : null;
+}
+
 /**
  * One account's reading for headroomAccount: the local merged reading (READING), or the
  * newest machine record's entry for NAME in FLEET when that record is newer than the local
  * reading (or the local one knows nothing) and its reset hasn't passed; an entry with no
  * percent and no stall says nothing, and is passed by. `last`: the highest last figure any
- * machine's record gives whose window hasn't reset. `unsaid`: a record names the account with no
+ * machine's record gives whose window hasn't reset; `limited`: one says a limit a session left it at holds. `unsaid`: a record names the account with no
  * figure and doesn't say its last (an older release's), so how used it is isn't known. `from`: the machine
  * whose record gave it, null for the local reading. Pure.
  */
@@ -194,19 +203,28 @@ function headroomReading(
   reading: AccountReading | null | undefined,
   fleet: Record<string, MachineRecord>,
   now: number,
-): { percent: number | null; stalled: boolean; from: string | null; last: number | null; unsaid: boolean } {
+): {
+  percent: number | null;
+  stalled: boolean;
+  from: string | null;
+  last: number | null;
+  limited: boolean;
+  unsaid: boolean;
+} {
   const localAt = reading?.known ? msOf(reading.at) : null;
   let last: number | null = null;
+  let limited = false;
   let unsaid = false;
   let best: { at: number; machine: string; entry: MachineRecord["accounts"][number] } | null = null;
   for (const [machine, r] of Object.entries(fleet ?? {})) {
     const entry = (r?.accounts ?? []).find((a) => a?.name === name);
     const at = msOf(r?.at);
     if (!entry || at === null) continue;
-    if (typeof entry.lastPercent === "number" && (msOf(entry.lastResetsAt) ?? 0) > now)
-      last = Math.max(last ?? 0, entry.lastPercent);
+    const figure = lastPercent(entry.last, now);
+    if (figure !== null) last = Math.max(last ?? 0, figure);
+    if ((msOf(entry.last?.limitedUntil) ?? 0) > now) limited = true;
     if (typeof entry.fiveHour !== "number" && typeof entry.sevenDay !== "number" && !entry.stalled) {
-      if (entry.lastPercent === undefined) unsaid = true;
+      if (!entry.last) unsaid = true;
       continue;
     }
     const resets = msOf(entry.resetsAt);
@@ -221,6 +239,7 @@ function headroomReading(
       stalled: best.entry.stalled === true,
       from: best.machine,
       last,
+      limited,
       unsaid,
     };
   }
@@ -230,6 +249,7 @@ function headroomReading(
     stalled: stalls.some((s) => s?.error !== SWAP_STALL),
     from: null,
     last,
+    limited,
     unsaid,
   };
 }
@@ -238,10 +258,8 @@ function headroomReading(
 type HeadroomFacts = {
   accounts: Account[];
   readings?: Readings;
-  /** Each account's last figure, however old, while its window hasn't reset (usage's lastPercent), by name. */
-  lastPercents?: Record<string, number | null | undefined>;
-  /** The accounts on which a session met a rate limit that still holds, before moving off (usage's leftLimited), by name. */
-  leftLimited?: ReadonlySet<string>;
+  /** What was last known of each account on this machine, however old (usage's `last`), by name. */
+  lasts?: Record<string, LastUse | undefined>;
   fleet?: Record<string, MachineRecord>;
   budgets?: Budgets | null;
   lanesByAccount?: Record<string, number>;
@@ -253,22 +271,23 @@ type HeadroomFacts = {
 
 /**
  * The account a new start opens on: the one with the most headroom. Pure. Among ACCOUNTS
- * (the machine config's, in its order), those logged out (LOGGEDOUT), stalled (one a session left at its limit too: LEFTLIMITED), at or over their drain line (DRAINS,
+ * (the machine config's, in its order), those logged out (LOGGEDOUT), stalled (one a session left at its limit too: LASTS, and a
+ * machine record's while no machine has a fresh reading), at or over their drain line (DRAINS,
  * by name: the line in percent, or an AccountDrain's `line`), or with as many lanes
  * (LANESBYACCOUNT) as their fleet budget (BUDGETS, budgets.ts) allows are passed
  * over; of the rest, the lowest of each one's highest window percent (readingPercent),
  * a reading in any machine's record (FLEET, machinesNow's, by account name) counting over
  * the local one (READINGS: each account's merged reading, by name) when newer. An account
- * with no reading counts at its last figure (LASTPERCENTS, or a machine record's when higher),
+ * with no reading counts at its last figure (LASTS, or a machine record's when higher),
  * for the drain line too, else as unused (0), as swapTarget has it; one a record names without
- * saying its last figure sorts after the others; a tie keeps the config's order. Null with no accounts, or
+ * saying its last figure, or with lanes on it and no figure at all (a read that fails), sorts
+ * after the others; a tie keeps the config's order. Null with no accounts, or
  * when every one is passed over.
  */
 export function headroomAccount({
   accounts,
   readings = {},
-  lastPercents = {},
-  leftLimited,
+  lasts = {},
   fleet = {},
   budgets = null,
   lanesByAccount = {},
@@ -281,30 +300,32 @@ export function headroomAccount({
   const usable = [];
   for (const [i, a] of accounts.entries()) {
     const r = headroomReading(a.name, readings[a.name], fleet, now);
-    const lasts = [lastPercents[a.name], r.last].filter((p) => typeof p === "number");
-    const percent = r.percent ?? (lasts.length ? Math.max(...lasts) : null);
-    const unsaid = r.percent === null && r.unsaid;
+    const known = [lastPercent(lasts[a.name], now), r.last].filter((p) => p !== null);
+    const percent = r.percent ?? (known.length ? Math.max(...known) : null);
+    const limited = (lasts[a.name]?.limitedUntil ?? 0) > now || (r.percent === null && r.limited);
     const d = drains[a.name];
     const line = typeof d === "number" ? d : typeof d?.line === "number" ? d.line : null;
     const budget = budgets?.budgets?.find((b) => b.account === a.name);
     const lanes = lanesByAccount[a.name] ?? 0;
+    // Not idle, or not known to be: lanes on it with no figure at all (a read that fails), or a record that doesn't say.
+    const unsure = r.percent === null && (r.unsaid || (percent === null && lanes > 0));
     if (loggedOut?.has(a.name)) passed.push(`${a.name} logged out`);
-    else if (r.stalled || leftLimited?.has(a.name)) passed.push(`${a.name} stalled`);
+    else if (r.stalled || limited) passed.push(`${a.name} stalled`);
     else if (line !== null && percent !== null && percent >= line)
       passed.push(`${a.name} at ${Math.round(percent)}%, at or over its drain line ${line}%`);
     else if (budget && lanes >= budget.lanes)
       passed.push(`${a.name} at its budget's ${budget.lanes} lane${budget.lanes === 1 ? "" : "s"}`);
-    else usable.push({ a, i, r, percent, unsaid });
+    else usable.push({ a, i, r, percent, unsure });
   }
   if (!usable.length) return null;
   usable.sort(
-    (x, y) => Number(x.unsaid) - Number(y.unsaid) || (x.percent ?? 0) - (y.percent ?? 0) || x.i - y.i,
+    (x, y) => Number(x.unsure) - Number(y.unsure) || (x.percent ?? 0) - (y.percent ?? 0) || x.i - y.i,
   );
-  const { a, r, percent, unsaid } = usable[0];
+  const { a, r, percent, unsure } = usable[0];
   const source = r.percent === null ? " when last read" : r.from ? ` (${r.from}'s record, newer)` : "";
   const reading =
     percent === null
-      ? `no reading${unsaid ? "" : ", taken as unused"}`
+      ? `no reading${unsure ? "" : ", taken as unused"}`
       : `${Math.round(percent)}% used${source}`;
   const head = usable.length > 1 ? `the most headroom, ${reading}` : `the one usable, ${reading}`;
   return { account: a, why: `${head}${passed.length ? `; passed over ${passed.join(", ")}` : ""}` };
@@ -328,8 +349,7 @@ export function laneAccountStep({
   lanes,
   accounts,
   readings = {},
-  lastPercents = {},
-  leftLimited,
+  lasts = {},
   fleet = {},
   budgets = null,
   lanesByAccount,
@@ -359,8 +379,7 @@ export function laneAccountStep({
     const pick = headroomAccount({
       accounts: accounts.filter((a) => a.name !== from.name && (onto === undefined || a.name === onto)),
       readings,
-      lastPercents,
-      leftLimited,
+      lasts,
       fleet,
       budgets,
       lanesByAccount: count,

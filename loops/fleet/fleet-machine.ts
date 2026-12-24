@@ -7,14 +7,14 @@
 // machineRecordOf (pure) builds it from the facts the tick gathered:
 //
 //   { v: 1, machine, at, load: { five, cores, busy }, lanes: { cap, running },
-//     accounts: [{ name, fiveHour, sevenDay, resetsAt, stalled, lastPercent, lastResetsAt }], tags,
+//     accounts: [{ name, fiveHour, sevenDay, resetsAt, stalled, last }], tags,
 //     projects: [{ project, ready, why }] }
 //
 // `lanes.cap` is machine.json's `lanes` (null: no machine-wide cap); `running`, the lanes
 // running now, counted by the caller. Each account's numbers are its merged usage reading (usage's
-// accountReading); `stalled`, whether a stall holds; `lastPercent` and `lastResetsAt`, its
-// last figure however old while its window hasn't reset (null: none; left out by a release before
-// RISA-4771, which then says nothing of an idle account). `projects`, ready.ts readyAll's
+// accountReading); `stalled`, whether a stall holds; `last` ({ windows: [{ percent, resetsAt }],
+// limitedUntil }), what was last known of it, however old, while it can still hold (left out by a release
+// before RISA-4771, which then says nothing of an idle account). `projects`, ready.ts readyAll's
 // readings from the last fetched copy.
 //
 // machineStep writes it when one is due (machineDue, pure, the digest's rules without the
@@ -83,8 +83,7 @@ export type MachineRecord = {
     sevenDay: number | null;
     resetsAt: string | null;
     stalled: boolean;
-    lastPercent?: number | null;
-    lastResetsAt?: string | null;
+    last?: { windows: { percent: number; resetsAt: string | null }[]; limitedUntil: string | null };
   }[];
   tags: string[];
   projects: { project: string; ready: boolean; why: string[] }[];
@@ -111,8 +110,7 @@ export function machineRecordOf({
   accounts: {
     name: string;
     usage: Record<string, any> | null;
-    lastPercent?: number | null;
-    lastResetsAt?: number | null;
+    last?: { windows: { percent: number; resetsAt: number }[]; limitedUntil: number | null };
   }[];
   tags: string[];
   projects: { project: string; ready: boolean; why: string[] }[];
@@ -127,13 +125,18 @@ export function machineRecordOf({
       busy: Boolean(load.busy),
     },
     lanes: { cap: lanes.cap ?? null, running: lanes.running },
-    accounts: accounts.map(({ name, usage, lastPercent, lastResetsAt }) => ({
+    accounts: accounts.map(({ name, usage, last }) => ({
       name,
       fiveHour: usage?.known ? (usage.fiveHour?.percent ?? null) : null,
       sevenDay: usage?.known ? (usage.sevenDay?.percent ?? null) : null,
       resetsAt: usage?.known || usage?.stalled?.length ? iso(usage.resetsAt) : null,
       stalled: Boolean(usage?.stalled?.length),
-      ...(lastPercent === undefined ? {} : { lastPercent, lastResetsAt: iso(lastResetsAt) }),
+      ...(last && {
+        last: {
+          windows: last.windows.map((w) => ({ percent: w.percent, resetsAt: iso(w.resetsAt) })),
+          limitedUntil: iso(last.limitedUntil),
+        },
+      }),
     })),
     tags: [...tags],
     projects: projects.map((p) => ({ project: p.project, ready: p.ready, why: [...p.why] })),
@@ -271,8 +274,8 @@ function lastFiguresOf(r: MachineRecord): MachineRecord {
     const figures = [a.fiveHour, a.sevenDay].filter((p) => typeof p === "number");
     return {
       ...a,
-      ...(a.lastPercent === undefined && figures.length
-        ? { lastPercent: Math.max(...figures), lastResetsAt: a.resetsAt }
+      ...(!a.last && figures.length
+        ? { last: { windows: [{ percent: Math.max(...figures), resetsAt: a.resetsAt }], limitedUntil: null } }
         : {}),
       fiveHour: null,
       sevenDay: null,

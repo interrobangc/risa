@@ -16,19 +16,25 @@ import { timeOf } from "../shared/time-of.ts";
 import { STALL_NO_RESET_MS, mergeReadings, readReadings, stallHolds, usageDirOf } from "./limits.ts";
 import type { Merged, Reading } from "./limits.ts";
 
-/** An account's merged reading; beside it, so never in a stored fact by accident, its two times and its last figure. */
+/**
+ * What was last known of an account, however old, while it can still hold: use only grows until a window
+ * resets. What a session knew of it before moving to another account counts.
+ */
+export type LastUse = {
+  /** Its plan windows whose reset is still ahead. */
+  windows: { percent: number; resetsAt: number }[];
+  /** When a rate limit met by a session that has since left it ends (one with no reset: five hours on); null with none, or once a figure of the account has changed since. */
+  limitedUntil: number | null;
+};
+
+/** An account's merged reading; beside it, so never in a stored fact by accident, its two times and its last use. */
 export type AccountUsage = {
   usage: Merged;
   /** The newest time in its readings, a stale one's too; null with none. */
   readAt: number | null;
   /** When the last of its stalls that still hold ends (one with no reset: five hours on); null with none. */
   stalledUntil: number | null;
-  /** Its fullest plan window whose reset is still ahead, in percent, however old the reading: use only grows until a reset. What a session knew of it before moving to another account counts. Null with none. */
-  lastPercent: number | null;
-  /** When that window resets; null with none. */
-  lastResetsAt: number | null;
-  /** Whether a rate limit met by a session that has since left it still holds: its reset is ahead, and no figure of the account has changed since. */
-  leftLimited: boolean;
+  last: LastUse;
 };
 
 /** MAIN's readings folder. */
@@ -66,9 +72,6 @@ export function accountReading(
     .filter((l) => (l?.account ?? null) === account);
   const all = [...mine, ...left];
   const ever = mergeReadings(all, { now, staleMs: Infinity });
-  const fullest = [ever.fiveHour, ever.sevenDay]
-    .filter((w) => w !== null && w.resetsAt !== null)
-    .sort((a, b) => (b?.percent ?? 0) - (a?.percent ?? 0) || (b?.resetsAt ?? 0) - (a?.resetsAt ?? 0))[0];
   // A figure that changed after the limit came with an answered call: the account works again.
   const changedAt =
     most(all.flatMap((r) => Object.values(r?.windows ?? {}).map((w) => timeOf(w?.changedAt)))) ?? 0;
@@ -78,11 +81,19 @@ export function accountReading(
     stalledUntil: most(
       usage.stalled.map((s) => s.resetsAt ?? (s.at === null ? null : s.at + STALL_NO_RESET_MS)),
     ),
-    lastPercent: fullest?.percent ?? null,
-    lastResetsAt: fullest?.resetsAt ?? null,
-    leftLimited: left.some(
-      (l) => stallHolds(l?.stalled, now) && changedAt <= (timeOf(l?.stalled?.at) ?? Infinity),
-    ),
+    last: {
+      windows: [ever.fiveHour, ever.sevenDay].flatMap((w) =>
+        w && w.resetsAt !== null ? [{ percent: w.percent, resetsAt: w.resetsAt }] : [],
+      ),
+      limitedUntil: most(
+        left.flatMap(({ stalled: s }) => {
+          const at = timeOf(s?.at);
+          return stallHolds(s, now) && changedAt <= (at ?? Infinity)
+            ? [timeOf(s?.resetsAt) ?? (at === null ? null : at + STALL_NO_RESET_MS)]
+            : [];
+        }),
+      ),
+    },
   };
 }
 

@@ -7,6 +7,7 @@ import { loadConfig } from "../config/config.ts";
 import { CONFIG_DIR_VAR, accountKey } from "../providers/door.ts";
 import { readRecords, recordLive, sessionsDirOf } from "../sessions/door.ts";
 import { readAccounts, staleMsOf, usageFolders } from "../usage/door.ts";
+import type { LastUse } from "../usage/door.ts";
 import { headroomAccount, laneAccountStep, swapPercent } from "./account-choice.ts";
 import type { LaneChange } from "./account-choice.ts";
 import type { budgetsNow } from "./budgets.ts";
@@ -46,7 +47,7 @@ export function accountNameOf(key: string | null, env: NodeJS.ProcessEnv) {
 
 /**
  * The account facts placement reads (RISA-1194): the machine config's accounts, each one's
- * merged reading over every configured repo's usage folder and its last figure, its plan's drain line, the live
+ * merged reading over every configured repo's usage folder and its last use, its plan's drain line, the live
  * managed lanes on each (a record's `account`, else the current one's) over every configured
  * repo, this repo's own live managed lanes, and from the inbox store's last fetched copy the
  * machine records and the account budgets. Null with RISA_FLEET_PLACEMENT=off, no accounts,
@@ -65,14 +66,12 @@ function accountFactsOf(p: Paths, { fleet, env, now, acct }: Facts) {
   });
   const watch = !drainSettings(env).off;
   const readings: Record<string, any> = {};
-  const lastPercents: Record<string, number | null | undefined> = {};
-  const leftLimited = new Set<string>();
+  const lasts: Record<string, LastUse | undefined> = {};
   const drains: Record<string, number> = {};
   for (const a of accounts) {
     const key = accountKey(a.dir, env);
     readings[a.name] = byAccount.get(key)?.usage;
-    lastPercents[a.name] = byAccount.get(key)?.lastPercent;
-    if (byAccount.get(key)?.leftLimited) leftLimited.add(a.name);
+    lasts[a.name] = byAccount.get(key)?.last;
     if (watch) drains[a.name] = drainSettings(env, planOf(key, env)).drain;
   }
   const current = accounts.find((a) => accountKey(a.dir, env) === acct.account)?.name ?? accounts[0].name;
@@ -105,8 +104,7 @@ function accountFactsOf(p: Paths, { fleet, env, now, acct }: Facts) {
   return {
     accounts,
     readings,
-    lastPercents,
-    leftLimited,
+    lasts,
     drains,
     lanesByAccount,
     lanes,

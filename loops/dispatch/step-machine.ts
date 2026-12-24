@@ -14,7 +14,7 @@ import type { Mode, Step, StepFacts } from "./step.ts";
 type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: Pick<Mode, "dryRun" | "hubDown"> };
 type Earlier = { fleet: FleetDigest; machine: string };
 
-/** Each account's merged reading, and its last figure, over every configured repo's folder; with none listed, the current one's. */
+/** Each account's merged reading, and its last use, over every configured repo's folder; with none listed, the current one's. */
 function accountsRead({ p, g, env }: Facts, m: ReturnType<typeof loadMachineConfig>) {
   const listed = accountsOf(m).map((a) => ({ name: a.name, key: accountKey(a.dir, env) }));
   const own = listed.length ? null : accountsNow(env).account;
@@ -26,8 +26,8 @@ function accountsRead({ p, g, env }: Facts, m: ReturnType<typeof loadMachineConf
     staleMs: staleMsOf(env),
   });
   return keys.map(({ name, key }) => {
-    const { usage = null, lastPercent = null, lastResetsAt = null } = byAccount.get(key) ?? {};
-    return { name, usage, lastPercent, lastResetsAt };
+    const read = byAccount.get(key);
+    return { name, usage: read?.usage ?? null, last: read?.last };
   });
 }
 

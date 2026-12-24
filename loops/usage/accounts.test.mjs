@@ -105,13 +105,13 @@ describe("accountReading", () => {
     expect(r.readAt).toBe(NOW - HOUR);
   });
 
-  it("gives the fullest unreset window's last figure however old, and none once it has reset", () => {
+  it("gives each unreset window's last figure however old, and none once it has reset", () => {
     const win = (/** @type {number} */ percent, /** @type {number | null} */ resetsAt) => ({ percent, at: iso(NOW - 3 * HOUR), resetsAt: resetsAt && iso(resetsAt) }); // prettier-ignore
     const last = (/** @type {any} */ windows) =>
-      accountReading([{ session: "s1", windows }], null, opts).lastPercent;
-    expect(last({ fiveHour: win(90, NOW - HOUR), sevenDay: win(40, NOW + HOUR) })).toBe(40);
-    expect(last({ fiveHour: win(60, NOW + HOUR), sevenDay: win(40, NOW + HOUR) })).toBe(60);
-    expect(last({ fiveHour: win(90, NOW - HOUR), sevenDay: win(40, null) })).toBeNull();
+      accountReading([{ session: "s1", windows }], null, opts).last.windows.map((w) => w.percent);
+    expect(last({ fiveHour: win(90, NOW - HOUR), sevenDay: win(40, NOW + HOUR) })).toEqual([40]);
+    expect(last({ fiveHour: win(60, NOW + HOUR), sevenDay: win(40, NOW + HOUR) })).toEqual([60, 40]);
+    expect(last({ fiveHour: win(90, NOW - HOUR), sevenDay: win(40, null) })).toEqual([]);
   });
 
   it("keeps what a session knew of the account it left: through a stall there, a stall mark and a move to Codex", () => {
@@ -125,13 +125,13 @@ describe("accountReading", () => {
         limits: { fiveHour: { percent, resetsAt: NOW + HOUR } },
       });
     const last = (/** @type {string} */ account) =>
-      readAccounts({ folders: [dir], accounts: [account], ...opts }).get(account);
+      readAccounts({ folders: [dir], accounts: [account], ...opts }).get(account)?.last;
     read("/acct/ember", 70, NOW - 5 * MIN);
     markStalled(dir, session, { account: "/acct/quiet", error: "swap", now: NOW - 4 * MIN });
-    expect(last("/acct/ember")).toMatchObject({ lastPercent: 70, leftLimited: false });
+    expect(last("/acct/ember")).toMatchObject({ windows: [{ percent: 70 }], limitedUntil: null });
     markStalled(dir, session, { account: "/acct/ember", resetsAt: NOW + HOUR, now: NOW - 3 * MIN });
     read("codex:/acct/codex", 5, NOW - 2 * MIN);
-    expect(last("/acct/ember")).toMatchObject({ lastPercent: 70, leftLimited: true });
+    expect(last("/acct/ember")).toMatchObject({ windows: [{ percent: 70 }], limitedUntil: NOW + HOUR });
     expect(readReadings(dir)).toHaveLength(1);
   });
 

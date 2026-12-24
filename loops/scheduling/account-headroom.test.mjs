@@ -26,6 +26,11 @@ const reading = (five, seven = null, { ago = 60_000, stalled = [] } = {}) => ({
   sevenDay: seven === null ? null : { percent: seven, resetsAt: NOW + 48 * HOUR },
   stalled,
 });
+/** An account's last use: one window at PERCENT, an hour from its reset unless RESETSAT says. */
+const last = (/** @type {number} */ percent, resetsAt = NOW + HOUR) => ({
+  windows: [{ percent, resetsAt }],
+  limitedUntil: null,
+});
 /** A machine record (fleet-machine.ts) written AGO ms before NOW, with ACCOUNTS' entries. */
 const record = (machine, ago, accounts) => ({
   v: 1,
@@ -176,11 +181,11 @@ describe("headroomAccount", () => {
   });
 
   it("counts an idle account at its last figure, for the pick and the drain line", () => {
-    const pick = (/** @type {number} */ last) =>
+    const pick = (/** @type {number} */ percent) =>
       headroomAccount({
         accounts: ACCOUNTS,
         readings: { harbor: reading(50), lantern: reading(null) },
-        lastPercents: { harbor: 50, lantern: last },
+        lasts: { harbor: last(50), lantern: last(percent) },
         drains: { harbor: 95, lantern: 95 },
         now: NOW,
       });
@@ -193,13 +198,15 @@ describe("headroomAccount", () => {
     const stall = [{ session: "prd-x", at: NOW - 1000, error: "rate_limit", resetsAt: NOW + HOUR }];
     const facts = {
       accounts: ACCOUNTS,
-      fleet: { "mill-b": record("mill-b", 0, [{ name: "lantern", lastPercent: null }]) },
+      fleet: {
+        "mill-b": record("mill-b", 0, [{ name: "lantern", last: { windows: [], limitedUntil: null } }]),
+      },
       now: NOW,
     };
     const stalled = { harbor: reading(50), lantern: reading(null, null, { stalled: stall }) };
     expect(headroomAccount({ ...facts, readings: stalled })?.account.name).toBe("harbor");
     const idle = { harbor: reading(50), lantern: reading(null) };
-    expect(headroomAccount({ ...facts, readings: idle, lastPercents: { lantern: 70 } })?.account.name).toBe(
+    expect(headroomAccount({ ...facts, readings: idle, lasts: { lantern: last(70) } })?.account.name).toBe(
       "harbor",
     );
   });
@@ -209,18 +216,32 @@ describe("headroomAccount", () => {
       headroomAccount({
         accounts: ACCOUNTS,
         readings: { harbor: reading(62), lantern: reading(null) },
-        lastPercents: { lantern: 59 },
+        lasts: { lantern: last(59) },
         fleet: { "mill-b": record("mill-b", 0, [{ name: "lantern", ...entry }]) },
         now: NOW,
       })?.account.name;
     const ahead = new Date(NOW + HOUR).toISOString();
     expect(pick({ sevenDay: 77, resetsAt: ahead })).toBe("harbor");
-    // Idle there too: its last figure counts until its reset.
-    expect(pick({ lastPercent: 77, lastResetsAt: ahead })).toBe("harbor");
-    expect(pick({ lastPercent: 77, lastResetsAt: new Date(NOW - 1).toISOString() })).toBe("lantern");
-    expect(pick({ lastPercent: null, lastResetsAt: null })).toBe("lantern");
+    // Idle there too: each window's last figure counts until its own reset, and a limit left there until it ends.
+    const lastThere = (/** @type {any[]} */ windows, limitedUntil = null) => ({
+      last: { windows, limitedUntil },
+    });
+    const past = new Date(NOW - 1).toISOString();
+    const week = { percent: 77, resetsAt: ahead };
+    expect(pick(lastThere([{ percent: 90, resetsAt: past }, week]))).toBe("harbor");
+    expect(pick(lastThere([{ ...week, resetsAt: past }]))).toBe("lantern");
+    expect(pick(lastThere([]))).toBe("lantern");
+    expect(pick(lastThere([], ahead))).toBe("harbor");
     // An older release's record doesn't say its last figure: the account is no first choice.
     expect(pick({})).toBe("harbor");
+  });
+
+  it("takes no account with lanes on it for unused when its reading fails", () => {
+    const readings = { harbor: reading(62), lantern: reading(null) };
+    const pick = (/** @type {number} */ lanes) =>
+      headroomAccount({ accounts: ACCOUNTS, readings, lanesByAccount: { lantern: lanes }, now: NOW })?.account
+        .name;
+    expect([pick(0), pick(2)]).toEqual(["lantern", "harbor"]);
   });
 
   it("breaks ties by the config's order", () => {
