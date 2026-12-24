@@ -245,3 +245,11 @@ export const adminFolders = (admin: string, parent: (path: string) => string): s
 /** A folder of git's it can't write, so nothing is removed. */
 export const cantWriteRefusal = (name: string, folder: string): string =>
   `rm: can't write ${folder} (git's admin folder for ${name}), so git couldn't finish removing it; nothing was removed: run rm from outside this sandbox (the dispatcher's close-out does)`;
+
+/** Whether its session record is marked as being removed: one that is there, readable or not. */
+export const marksRemoving = (f: {
+  gone: boolean;
+  record: string;
+  /** the record's file: read, there but unreadable, or not there (or its reading failed) */
+  state: () => "read" | "unreadable" | "none";
+}): boolean => !f.gone && !!f.record && f.state() !== "none";

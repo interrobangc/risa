@@ -72,4 +72,10 @@ describe("before and after the removal", () => {
     expect(rules.adminFolders("", parent)).toEqual([]);
     expect(rules.cantWriteRefusal("shelf", "/r/.git/worktrees")).toContain("can't write /r/.git/worktrees (git's admin folder for shelf)"); // prettier-ignore
   });
+  it("marks a record that is there, readable or not, and none with the worktree gone", () => {
+    const marks = (/** @type {any} */ state, gone = false, record = "prd-shelf") =>
+      rules.marksRemoving({ gone, record, state: () => state });
+    expect([marks("read"), marks("unreadable"), marks("none")]).toEqual([true, true, false]);
+    expect([marks("read", true), marks("read", false, "")]).toEqual([false, false]);
+  });
 });
