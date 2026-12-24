@@ -251,8 +251,7 @@ type StallFacts = {
   slices?: any[];
   sliceActive?: boolean;
   sliceJob?: boolean;
-  /** a live declared wait of its topic (`job watch`): it waits by design, a notification no stall (RISA-5126) */
-  declaredWait?: boolean;
+  declaredWait?: boolean; // a live `job watch` of its topic: it waits by design (RISA-5126)
   live?: string[];
   background?: boolean;
   held?: boolean;
@@ -280,8 +279,7 @@ function reopenedStall(s: StuckSession, own: any, f: StallFacts): Stall | null {
 function notifiedStall(own: any, notified: number | null, waited: boolean, f: StallFacts): Stall | null {
   // No busy command or open question explains that (RISA-1033). An active slice agent does: a waiting
   // orchestrator's transcript ends on a notification, often its agent's (RISA-1478), and
-  // so does a slice's running job: its agent waits on it, its stop recorded (RISA-1496), and a wait it
-  // declared: it is blocked by design, the wait's own telling what wakes it (RISA-5126). WAITED: any.
+  // so does a slice's running job (RISA-1496), and a wait it declared (RISA-5126). WAITED: any.
   if (notified === null || waited || !own.stoppedAt || Object.keys(own.running ?? {}).length) return null;
   const turn = latest([own.lastStart, own.lastEnd, own.stoppedAt]);
   if (turn !== null && notified <= turn) return null;
