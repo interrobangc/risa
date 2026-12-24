@@ -2,7 +2,9 @@
 // with withLock; a shell (lib.sh with_backlog_lock) makes a free one itself, and takes one that
 // stands with this file's command, `take <dir> [what]`, so there is one set of rules:
 //
-//   - a lock older than 30 s is from a crashed writer and is taken over;
+//   - a lock older than 30 s is from a crashed writer and is taken over; but one a module holds
+//     (withLock) names its holder in an owner file (holder.<pid>), and while that process runs the
+//     lock is its own, however old: a slow writer is never joined by a second (RISA-5185);
 //   - the takeover is made under a guard (`<lock>.takeover`, also a directory):
 //     only the guard's holder re-checks the lock and replaces a still-stale one,
 //     so of two waiters on one stale lock exactly one takes it and the other
@@ -149,6 +151,24 @@ function clearStaleGuard(guard: string, onGuardStale?: () => void): void {
   }
 }
 
+/** A lock's file naming the process that holds it. */
+const HOLDER = "holder.";
+
+/** Whether LOCKDIR names a holder that is still running; a lock naming none (a shell's) has none. */
+function heldLive(lockDir: string): boolean {
+  try {
+    return readdirSync(lockDir).some(
+      (n: string) => n.startsWith(HOLDER) && ownerAlive(`${OWNER}${n.slice(HOLDER.length)}`),
+    );
+  } catch {
+    // fallback: gone, released meanwhile: no holder
+    return false;
+  }
+}
+
+/** Whether LOCKDIR is a crashed writer's: older than STALE_MS, and no running holder named. */
+const stale = (lockDir: string): boolean => older(lockDir, STALE_MS) && !heldLive(lockDir);
+
 /** The class a timeout throws, and the seams a test lines waiters up with. */
 export interface LockOpts {
   Error?: new (msg: string) => Error;
@@ -174,7 +194,7 @@ function takeStale(lockDir: string, opts: LockOpts): boolean {
   let taken = false;
   try {
     // Re-checked under the guard: another waiter may have taken it fresh since.
-    if (older(lockDir, STALE_MS)) {
+    if (stale(lockDir)) {
       opts.onTaking?.();
       rmSync(lockDir, { recursive: true, force: true });
       try {
@@ -210,7 +230,7 @@ function takeLock(lockDir: string, opts: LockOpts = {}): void {
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     }
-    if (older(lockDir, STALE_MS)) {
+    if (stale(lockDir)) {
       opts.onStale?.();
       if (takeStale(lockDir, opts)) break;
     }
@@ -229,6 +249,11 @@ function takeLock(lockDir: string, opts: LockOpts = {}): void {
 export function withLock<T>(lockDir: string, fn: () => T, opts: LockOpts = {}): T {
   takeLock(lockDir, opts);
   try {
+    try {
+      writeFileSync(`${lockDir}/${HOLDER}${process.pid}`, "");
+    } catch {
+      // fallback: a lock that can't name its holder is held by the 30 s rule, as a shell's is
+    }
     return fn();
   } finally {
     rmSync(lockDir, { recursive: true, force: true });

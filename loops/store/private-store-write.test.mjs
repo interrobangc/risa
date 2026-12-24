@@ -139,7 +139,7 @@ describe("read and write", () => {
     expect(onRemote("rev-parse", BRANCH)).toBe(before);
   });
 
-  it("gives up after TRIES refused pushes, naming git's last push error, with nothing written", () => {
+  it("gives up after TRIES refused pushes, naming git's last push error and the seconds they took, with nothing written", () => {
     const a = store();
     a.write(FILE, add("base"), "base");
     refuse("all");
@@ -157,7 +157,7 @@ describe("read and write", () => {
     expect(tried).toThrow(StoreError);
     expect(tried).toThrow(
       new RegExp(
-        `refused ${TRIES} pushes.*: ! \\[remote rejected\\] .*pre-receive hook declined.*; nothing was written`,
+        `refused ${TRIES} pushes over \\d+ s .*: ! \\[remote rejected\\] .*pre-receive hook declined.*; nothing was written`,
       ),
     );
     expect(edits).toBe(2 * TRIES);
