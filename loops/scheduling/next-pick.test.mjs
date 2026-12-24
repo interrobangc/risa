@@ -56,4 +56,12 @@ describe("the choice between picks", () => {
     const away = next(facts, { resume: RESUME, homeBlocked: BLOCKED });
     expect([away.choice.action, away.laneCare]).toEqual(["none", false]);
   });
+
+  it("gives the start the load gate alone holds, for the fleet to offer: at home, with nothing else to do", () => {
+    const { choice, behindLoad } = next({ rows: [START], busy: true });
+    expect([choice.action, behindLoad?.action, behindLoad?.topic]).toEqual(["none", "start", "bread"]);
+    expect(next({ rows: [START] }).behindLoad).toBeNull();
+    expect(next({ rows: [START], busy: true }, { homeBlocked: BLOCKED }).behindLoad).toBeNull();
+    expect(next({ rows: [LANE, START], ...DIED, busy: true }, { resume: RESUME }).behindLoad).toBeNull();
+  });
 });

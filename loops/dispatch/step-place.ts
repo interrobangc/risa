@@ -2,33 +2,32 @@
 // offered when this machine can't run it; away from it, one of the queue's offers is placed here (place.ts).
 // Scheduling decides both.
 import { laneCapOf, loadMachineConfig } from "../config/machine.ts";
-import { pick } from "../scheduling/door.ts";
 import type { Offer, Pick as DispatchPick } from "../scheduling/door.ts";
 import { runningLanes } from "../sessions/door.ts";
 import { placeStep, publishedPlan } from "./place.ts";
 import type { FleetDigest } from "./project-load.ts";
-import type { PickFacts, Target } from "./step-claims.ts";
+import type { Target } from "./step-claims.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StartAccount } from "./step-limits.ts";
+import type { Next } from "./step-pick.ts";
 import type { Step } from "./step.ts";
 
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type Fleet = FleetDigest & Required<Pick<FleetDigest, "homeStep" | "claimIn">>;
-type Where = { target: Target; machine: string; choice: DispatchPick; account: StartAccount["nameOf"] };
+type Where = { target: Target; machine: string; account: StartAccount["nameOf"] };
 
 /** What the home made of the pick: whether it starts here, what is offered instead, and the choice now. */
 export type Started = { start: boolean; offer: Offer | null; choice: DispatchPick };
 
 /**
- * The start the home claims or offers: the pick's own, or the one the load gate held (READ's `busy`). A lone
- * urgent item's hotfix is held by the gate and the lane cap as a start is (RISA-1743). Pure.
+ * The start the home claims or offers: the pick's own, or the one the load gate held. A lone urgent item's
+ * hotfix is held by the gate and the lane cap as a start is (RISA-1743). Pure.
  */
-export const candidateOf = (choice: DispatchPick, read: PickFacts): DispatchPick | null =>
-  choice.action === "start" || choice.action === "hotfix"
-    ? choice
-    : choice.action === "none" && read.busy
-      ? pick({ ...read, busy: false })
-      : null;
+export const candidateOf = ({
+  choice,
+  behindLoad,
+}: Pick<Next, "choice" | "behindLoad">): DispatchPick | null =>
+  choice.action === "start" || choice.action === "hotfix" ? choice : behindLoad;
 
 /** CHOICE once the home doesn't start CANDIDATE, by WHY. Pure. */
 export function notStarted(choice: DispatchPick, topic: string, why: string): DispatchPick {
@@ -41,16 +40,17 @@ export function notStarted(choice: DispatchPick, topic: string, why: string): Di
  * The home's start (scheduling's homeStep): it claims first, a refused claim skips it naming the holder; one this
  * machine can't run (the gate, the machine's lane cap) is the digest's offer while its plan is on origin's trunk.
  */
-export const homeStartStep: Step<Where & { fleet: Fleet; read: PickFacts }, Started | null> = {
+export const homeStartStep: Step<Where & { fleet: Fleet; next: Next }, Started | null> = {
   name: "fleet",
   runs: ({ homeBlocked, hubDown }) => !homeBlocked && !hubDown,
   fails: "throws",
-  step(facts, { fleet, target, machine, choice, account, read }, say) {
+  step(facts, { fleet, target, machine, account, next }, say) {
     const { p, g, env, mode } = facts;
     const { now } = g.facts;
     const { project, store } = target;
     const { dryRun } = mode;
-    const candidate = candidateOf(choice, read);
+    const { choice } = next;
+    const candidate = candidateOf(next);
     let started: ReturnType<Fleet["homeStep"]>;
     try {
       const m = loadMachineConfig({ env });
@@ -100,7 +100,7 @@ export type PlacingFleet = Required<FleetDigest>;
  * The placement (scheduling's placeTick), away from the home with no brake on: the queue's first offer this machine
  * can run, when it is this project's.
  */
-export const placingStep: Step<Where & { fleet: PlacingFleet }, Placed> = {
+export const placingStep: Step<Where & { fleet: PlacingFleet; choice: DispatchPick }, Placed> = {
   name: "fleet",
   runs: ({ paused, hubDown }) => !paused && !hubDown,
   fails: "throws",

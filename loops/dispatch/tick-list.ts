@@ -271,7 +271,7 @@ const PICK: Line<Taken, Results>[] = [
       const target = need(t, "claims").claimsTarget;
       if (!fleet?.homeStep || !fleet.claimIn || !target) return null;
       const machine = need(t, "home").homeMe;
-      return { fleet, target, machine, choice: choiceOf(t), account: accountFor(t), read: readOf(t) };
+      return { fleet, target, machine, next: need(t, "next"), account: accountFor(t) };
     },
     as: "started",
     held: "home",

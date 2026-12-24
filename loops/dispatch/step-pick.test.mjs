@@ -79,8 +79,9 @@ describe("the pick's words", () => {
 
 it("offers the start the load gate held, and says why a start the home refused waits", () => {
   const start = choice({ action: "start", topic: "ebb" });
-  expect(candidateOf(start, /** @type {any} */ ({ busy: true }))).toBe(start);
-  expect(candidateOf(choice({}), /** @type {any} */ ({ busy: false }))).toBeNull();
+  expect(candidateOf({ choice: start, behindLoad: null })).toBe(start);
+  expect(candidateOf({ choice: choice({}), behindLoad: start })).toBe(start);
+  expect(candidateOf({ choice: choice({}), behindLoad: null })).toBeNull();
   const reasons = [
     { topic: "ebb", why: "old" },
     { topic: "flow", why: "waits" },

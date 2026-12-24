@@ -17,7 +17,8 @@ export type NextHow = {
 
 /**
  * What the tick does next. pickReasons: the pick's own reasons, before a resume or the home gate rewrites
- * them; laneCare: it is a claimed lane's, which another machine's home doesn't hold.
+ * them; laneCare: it is a claimed lane's, which another machine's home doesn't hold; behindLoad: the pick the
+ * load gate alone holds at the project's home, for the fleet to offer (RISA-5122), else null.
  */
 export function nextPick(facts: PickFacts, { resume, lanes, homeBlocked, away }: NextHow) {
   let choice: Pick = pick(facts);
@@ -70,5 +71,7 @@ export function nextPick(facts: PickFacts, { resume, lanes, homeBlocked, away }:
       ],
     };
 
-  return { choice, pickReasons, laneCare };
+  const behindLoad =
+    facts.busy && !homeBlocked && choice.action === "none" ? pick({ ...facts, busy: false }) : null;
+  return { choice, pickReasons, laneCare, behindLoad };
 }
