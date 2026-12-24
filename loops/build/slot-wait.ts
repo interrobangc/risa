@@ -95,3 +95,19 @@ export function startReading(text: string) {
     /^(\S*)[ \t]*(\S*)[ \t]*(\S*)[ \t]*(\S*)[ \t]*(.*)$/.exec(first) ?? [];
   return { state, count, budget, stale, live, unread: at < 0 ? "" : text.slice(at + 1) };
 }
+
+/**
+ * A start's place among the machine's waiting starts, and the files of waiters that are gone. A waiter's file
+ * is named `<its start's second, twelve digits>-<its pid>`; those before MINE count while their pid is alive.
+ * @param names the files in the queue's folder
+ */
+export function queuePlace(names: string[], mine: string, alive: (pid: string) => boolean) {
+  let place = 1;
+  const gone: string[] = [];
+  for (const name of names) {
+    if (!name.includes("-") || !(name < mine)) continue;
+    if (alive(name.slice(name.lastIndexOf("-") + 1))) place++;
+    else gone.push(name);
+  }
+  return { place, gone };
+}
