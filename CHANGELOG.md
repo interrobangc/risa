@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.46.1
+
 ### Changes a project may need to act on
 
 - **Plan location:** `land.sh` reads the plan at `paths.plans`; a project keeps its plan at the path set by that key (RISA-5042, RISA-5085, RISA-5086, RISA-5088, RISA-5089)
