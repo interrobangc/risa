@@ -3,7 +3,7 @@
 // and rm ends non-zero where the shell's own step ended it. Each front is broken in the fixture's copy.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { git, makeRepo, newShEnv } from "../test-support/new-sh-fixture.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -143,6 +143,23 @@ ${side}
       () => rm("wide", "--no-registry"),
     );
     expect(readFileSync(log, "utf8"), r.stderr).toBe("x-wide-1\nx-wide-2\n");
+  });
+
+  it("folders that can't be listed end the checks: no list is never read as no folders", async () => {
+    const { siblingsOf } = await import("./rm-first.ts");
+    const { Ended } = await import("./rm-read.ts");
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("PATH", join(root, "nowhere"));
+    try {
+      expect(() => siblingsOf(tree(""))).toThrow(Ended);
+      expect(said.mock.calls.join("")).toMatch(
+        /^rm: couldn't list the folders in .*\.loops \(spawnSync bash ENOENT\)$/,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+      said.mockRestore();
+    }
+    expect(siblingsOf(tree(""), "no-such-").map((s) => s.name)).toEqual(["no-such-*"]);
   });
 
   it("a slot that can't be released ends rm once the worktree is gone, its record kept, as the shell's release did", () => {

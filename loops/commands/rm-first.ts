@@ -78,7 +78,14 @@ export function siblingsOf(loops: string, prefix = ""): { name: string; branch: 
       stdio: ["ignore", "pipe", "ignore"],
     },
   );
-  return (listed.stdout ?? "")
+  // A list that wasn't read is no empty list: a slice's worktree would go unseen, and its topic's with it.
+  if (listed.error || listed.status !== 0) {
+    console.error(
+      `rm: couldn't list the folders in ${loops} (${listed.error?.message ?? `bash ended with ${listed.status ?? listed.signal}`})`,
+    );
+    throw new Ended(1);
+  }
+  return listed.stdout
     .split("\0")
     .filter(Boolean)
     .map((d: string) => ({
