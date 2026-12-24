@@ -34,9 +34,6 @@ import type { Logins } from "./login-check.ts";
 import { readState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
 
-/** The `session` of the drain's own reports. */
-export const DRAIN_SESSION = "dispatch-usage";
-
 /**
  * account: the account the dispatcher judges by; swap: the state file's swap, while its
  * account is the current one; auto: what the automatic swap needs (none without accounts,
