@@ -27,7 +27,7 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 
 ## What it must never know
 
-- Which topic goes next, how many lanes there are, which account or machine a lane gets, whether a start is held: scheduling answers. _Today: the lanes, the pause and the swap's reopen are in this folder, and `tick.ts` decides between picks._
+- Which topic goes next, how many lanes there are, which account or machine a lane gets, whether a start is held: scheduling answers. _Today: the lanes, the pause and the swap's reopen are in this folder._
 - How a session is started, what its record or its command line holds: sessions' door starts, ends and reads one. _Today: five modules take `loops/commands/launch.ts`; `everyOf` reads `ps`._
 - How a slice is built, watched or merged, or what a lander keeps: build answers. _Today: `steps.ts`, `tick.ts` and `tick-jobs.ts` read the lander's store and model._
 - Whether a landing may merge, what a ship or a tag proposal holds: landing answers. _Today: `machine-move.ts` by path._

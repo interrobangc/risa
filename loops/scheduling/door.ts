@@ -162,3 +162,6 @@ export const waitedItems = onCall(pickStandingModule, "waitedItems");
 const pickWordsModule = (): typeof import("./pick-words.ts") => require("./pick-words.ts");
 export const coordinatorTells = onCall(pickWordsModule, "coordinatorTells");
 export const formatPick = onCall(pickWordsModule, "formatPick");
+
+const nextPickModule = (): typeof import("./next-pick.ts") => require("./next-pick.ts");
+export const nextPick = onCall(nextPickModule, "nextPick");
