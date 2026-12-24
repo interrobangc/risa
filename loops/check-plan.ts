@@ -819,9 +819,18 @@ export function scriptTests(
 export const SCRIPT_PARTS: [script: string, parts: string[]][] = [
   [
     "loops/landing/land.sh",
-    ["land-after", "land-after-acts", "land-report", "landing-hook", "phase-result", "quarantine-drop"].map(
-      (name) => `loops/landing/${name}.ts`,
-    ),
+    [
+      "land-after",
+      "land-after-acts",
+      "land-authorize",
+      "land-preconditions",
+      "land-preconditions-acts",
+      "land-report",
+      "landing-hook",
+      "phase-result",
+      "quarantine-drop",
+      "tip-checks",
+    ].map((name) => `loops/landing/${name}.ts`),
   ],
 ];
 

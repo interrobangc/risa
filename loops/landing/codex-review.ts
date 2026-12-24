@@ -15,9 +15,6 @@ import { carried } from "./carry-refusals.ts";
 import { CONTEXT_MAP, CONTEXT_PAIRS } from "./ci-paths.ts";
 import type { Verdict } from "./codex-verdict.ts";
 
-/** For a landing under way as this file lands: its lib.sh, read before, asks for the query here. */
-export { PR_QUERY } from "./codex-query.ts";
-
 /** One line, for reports: "codex: clean on abc1234". */
 export function verdictLine(v: Verdict): string {
   switch (v.state) {

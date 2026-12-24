@@ -209,7 +209,7 @@ describe("landing/land.sh --resume", () => {
     const body = () => join(root, "landing", "prd-throwaway-x.to-test.md");
     const report = () => join(repo, "to-test", "2026-12-23-1529-throwaway-x.md");
     /** Its journal of PATH cut off right after its STEP, with the lines after `at`. */
-    const wrote = (path, step, tip, after = "") => `{
+    const wrote = (path, step, tip, after = "", flakes = "") => `{
   "started": "2026-12-23T20:29:44.788Z",
   "branch": "prd/throwaway-x",
   "path": "${path}",
@@ -223,7 +223,7 @@ describe("landing/land.sh --resume", () => {
   "toTestStem": "",
   "toTestBody": "${body()}",
   "changed": "web/b.ts",
-  "gateFlakes": "",
+  "gateFlakes": "${flakes}",
   "gateBase": "",
   "gateRun": "",
   "pid": "1",
@@ -241,36 +241,53 @@ describe("landing/land.sh --resume", () => {
       ["pr", "flakes", "dev-sync", NOTICED],
       ["pr", "splits", "flakes", NOTICED],
       ["local", "splits", "flakes", NOTICED],
-    ])("the %s path, cut off at %s: finished, each step after it done once", (path, at, step, after) => {
-      branch({ "web/b.ts": "2" });
-      const tip = git("rev-parse", "prd/throwaway-x");
-      const old = git("rev-parse", "dev");
-      git("merge", "-q", "--no-ff", "-m", "feat(throwaway-x): t (B-1)", "prd/throwaway-x");
-      const landed = git("rev-parse", "dev");
-      git("push", "-q", "origin", "dev");
-      // GitHub made the PR's merge: the main checkout has it from dev-sync on.
-      if (path === "pr" && !["flakes", "splits"].includes(at)) git("reset", "-q", "--hard", old);
-      mkdirSync(dirname(body()), { recursive: true });
-      writeFileSync(body(), "# Landed: x\n\nas `@@LANDED_AS@@`\n");
-      const written = !["mark", "to-test"].includes(at);
-      if (written) {
-        mkdirSync(dirname(report()), { recursive: true });
-        writeFileSync(report(), "written before the cut\n");
-      }
-      writeFileSync(journal(), wrote(path, step, tip, after));
-      const r = resume("prd/throwaway-x", { GH_PR_STATE: "MERGED" });
-      expect(r.status, r.stderr + r.stdout).toBe(0);
-      expect(r.stdout).toContain(`was cut off at its ${step} step (the ${path} path`);
-      expect(git("rev-parse", "dev")).toBe(landed);
-      expect(readFileSync(report(), "utf8")).toBe(
-        written
-          ? "written before the cut\n"
-          : `# Landed: x\n\nas \`${git("rev-parse", "--short", landed)}\`\n`,
-      );
-      expect(notices()).toHaveLength(after ? 0 : 1);
-      expect(merges()).toEqual([]);
-      expect(readdirSync(join(root, "landing"))).toEqual([]);
-    });
+      ["pr", "after splits", "splits", NOTICED],
+      ["pr", "flakes, with some to file", "flakes", NOTICED, "1"],
+    ])(
+      "the %s path, cut off at %s: finished, each step after it done once",
+      (path, at, step, after, flakes) => {
+        const filed = join(root, "filed");
+        if (flakes)
+          commit(
+            {
+              "ci/ci.mjs": `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(filed)}, process.argv.slice(2, 4).join(" ") + "\\n");\n`,
+            },
+            "a filing that says it ran",
+          );
+        branch({ "web/b.ts": "2" });
+        const tip = git("rev-parse", "prd/throwaway-x");
+        const old = git("rev-parse", "dev");
+        git("merge", "-q", "--no-ff", "-m", "feat(throwaway-x): t (B-1)", "prd/throwaway-x");
+        const landed = git("rev-parse", "dev");
+        git("push", "-q", "origin", "dev");
+        // GitHub made the PR's merge: the main checkout has it from dev-sync on.
+        if (path === "pr" && ["mark", "to-test", "notice", "dev-sync"].includes(at))
+          git("reset", "-q", "--hard", old);
+        mkdirSync(dirname(body()), { recursive: true });
+        writeFileSync(body(), "# Landed: x\n\nas `@@LANDED_AS@@`\n");
+        const written = !["mark", "to-test"].includes(at);
+        if (written) {
+          mkdirSync(dirname(report()), { recursive: true });
+          writeFileSync(report(), "written before the cut\n");
+        }
+        writeFileSync(journal(), wrote(path, step, tip, after, flakes));
+        const r = resume("prd/throwaway-x", { GH_PR_STATE: "MERGED" });
+        expect(r.status, r.stderr + r.stdout).toBe(0);
+        expect(r.stdout).toContain(`was cut off at its ${step} step (the ${path} path`);
+        expect(git("rev-parse", "dev")).toBe(landed);
+        expect(readFileSync(report(), "utf8")).toBe(
+          written
+            ? "written before the cut\n"
+            : `# Landed: x\n\nas \`${git("rev-parse", "--short", landed)}\`\n`,
+        );
+        expect(notices()).toHaveLength(after ? 0 : 1);
+        expect(existsSync(filed) && readFileSync(filed, "utf8")).toBe(
+          flakes ? "file prd/throwaway-x\n" : false,
+        );
+        expect(merges()).toEqual([]);
+        expect(readdirSync(join(root, "landing"))).toEqual([]);
+      },
+    );
   });
 
   describe("on the local path", () => {
