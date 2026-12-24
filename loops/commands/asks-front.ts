@@ -33,7 +33,6 @@ import {
   watchAsks,
 } from "../attention/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
-import { tidyFacts } from "../landing/door.ts";
 import { isLateCard } from "../planning/door.ts";
 import { coordinatorLiveIn, factsPaths, fromOrchestrator } from "../sessions/door.ts";
 import { age } from "../shared/age.ts";
@@ -48,6 +47,9 @@ import {
   whoIsLiveIn,
   windowsOf,
 } from "./ask-facts.ts";
+
+/** What the tidy retires a report on. Landing loads here, on a tidy or a review: a list or a watch needs none of it. */
+const retiredBy = async (dir: string) => (await import("../landing/door.ts")).tidyFacts(factsPaths(dir).main);
 
 export async function asks(argv: string[]) {
   const { opts, rest } = parse(
@@ -135,7 +137,7 @@ export async function asks(argv: string[]) {
     const { expired, archived, marked } = tidyAsks(dir, {
       owed: isLateCard,
       now: nowOf(),
-      ...(await tidyFacts(factsPaths(dir).main)),
+      ...(await retiredBy(dir)),
       fromOrchestrator,
       reportDays: daysOf("RISA_ASK_REPORT_DAYS", REPORT_DAYS),
       archiveDays: daysOf("RISA_ASK_ARCHIVE_DAYS", ARCHIVE_DAYS),
@@ -197,7 +199,7 @@ async function review(dir: string, id: string | undefined) {
   const past = {
     now,
     days: daysOf("RISA_ASK_REPORT_DAYS", REPORT_DAYS),
-    ...(await tidyFacts(factsPaths(dir).main)),
+    ...(await retiredBy(dir)),
     fromOrchestrator,
   };
   if (id != null) {
