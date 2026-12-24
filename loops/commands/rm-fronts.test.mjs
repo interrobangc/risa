@@ -1,0 +1,167 @@
+// ./rm.sh when one of its fronts fails (rewrite-workshop-20): a front's failure is never read as its answer.
+// Before the removal the script ends with nothing removed; after it, nothing more is skipped than what failed,
+// and rm ends non-zero where the shell's own step ended it. Each front is broken in the fixture's copy.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { git, makeRepo, newShEnv } from "../test-support/new-sh-fixture.ts";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+
+describe("rm.sh, a front of its own failing", () => {
+  let root = "";
+  let repo = "";
+  /** @type {Record<string, string | undefined>} */
+  let env = {};
+  const tree = (/** @type {string} */ name) => join(repo, ".loops", name);
+  const rm = (/** @type {string[]} */ ...args) => {
+    const r = runGroup("bash", [join(repo, "loops/commands/rm.sh"), ...args], {
+      cwd: repo,
+      env,
+      encoding: "utf8",
+    });
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+  };
+  /** The fixture's copy of FILE (a path from loops/) as CHANGE makes it, for RUN; then as it was. @template T @param {string} file @param {(text: string) => string} change @param {() => T} run */
+  const broken = (file, change, run) => {
+    const path = join(repo, "loops", file);
+    const was = readFileSync(path, "utf8");
+    expect(change(was), file).not.toBe(was);
+    writeFileSync(path, change(was));
+    try {
+      return run();
+    } finally {
+      writeFileSync(path, was);
+    }
+  };
+  const thrown = (/** @type {string} */ text) => `throw new Error("broken on purpose");\n${text}`;
+  /** A worktree NAME on BRANCH from FROM, with the slot and record an older release leaves. @param {string} name @param {string} branch @param {string} from @param {string} slot @param {string} record */
+  const laid = (name, branch, from, slot, record) => {
+    git(repo, "worktree", "add", "-q", "-b", branch, tree(name), from);
+    for (const dir of [`.slots/${slot}`, ".sessions"]) mkdirSync(tree(dir), { recursive: true });
+    writeFileSync(tree(`.slots/${slot}/name`), `${name}\n`);
+    writeFileSync(tree(`.sessions/${record}.json`), `${JSON.stringify({ name: record, pid: 999999 })}\n`);
+  };
+  const there = (/** @type {string[]} */ ...paths) => paths.map((p) => existsSync(tree(p)));
+  const record = (/** @type {string} */ name) =>
+    JSON.parse(readFileSync(tree(`.sessions/${name}.json`), "utf8"));
+
+  beforeAll(() => {
+    root = tempDir("rm-fronts-");
+    repo = join(root, "repo");
+    env = newShEnv(root, { HOME: join(root, "home"), RISA_MAIN: repo, RISA_MACHINE_CONFIG: "" });
+    mkdirSync(join(root, "home"));
+    env.RISA_CONFIG = makeRepo(repo, { tool: true });
+    git(repo, "branch", "prd/kit", "dev");
+  });
+  afterAll(() => removeTemp(root));
+
+  it("the checks that throw end rm before anything is removed or marked", () => {
+    laid("mill", "prd/mill", "dev", "2", "prd-mill");
+    const r = broken("commands/rm-checks.ts", thrown, () => rm("mill", "--no-registry"));
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toContain("broken on purpose");
+    expect(r.stdout).toBe("");
+    expect(there("mill", ".slots/2", ".sessions/prd-mill.json")).toEqual([true, true, true]);
+    expect(record("prd-mill").removing).toBeUndefined();
+    expect(git(repo, "branch", "--list", "prd/mill")).not.toBe("");
+  });
+
+  it("the checks that end well and say nothing of the worktree remove nothing", () => {
+    laid("quiet", "prd/quiet", "dev", "3", "prd-quiet");
+    // No branch, no record, no path: what git then refuses is the script's end, the worktree as it was.
+    const r = broken(
+      "commands/rm-checks.ts",
+      () => "process.exit(7);\n",
+      () => rm("quiet", "--no-registry"),
+    );
+    expect(r.status, r.stderr).toBe(7);
+    expect(there("quiet", ".slots/3", ".sessions/prd-quiet.json")).toEqual([true, true, true]);
+  });
+
+  it("the checks that end well with half an answer remove nothing", () => {
+    laid("half", "prd/half", "dev", "10", "prd-half");
+    const stub =
+      'import { writeSync } from "node:fs";\nwriteSync(3, "branch=prd/half\\nrecord=prd-half\\n");\n';
+    const r = broken(
+      "commands/rm-checks.ts",
+      () => stub,
+      () => rm("half", "--no-registry"),
+    );
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toBe("rm: rm-checks.ts ended without its whole answer; nothing was removed\n");
+    expect(there("half", ".slots/10", ".sessions/prd-half.json")).toEqual([true, true, true]);
+    expect(record("prd-half").removing).toBeUndefined();
+  });
+
+  it("a side's slice folders that can't be read end rm with the home's worktree kept", () => {
+    laid("far", "prd/far", "dev", "4", "prd-far");
+    const facts = [
+      "branch=prd/far",
+      "record=prd-far",
+      "checked=1",
+      `side=side\t${root}/none\tx-far\t${root}/none/.loops/x-far\t${root}/none/risa.json`,
+    ];
+    const stub = `import { writeSync } from "node:fs";\nif (process.argv[2] === "side-dirs") {\n  console.error("side-dirs broken on purpose");\n  process.exit(1);\n}\nwriteSync(3, ${JSON.stringify(`${facts.join("\n")}\n`)});\n`;
+    const r = broken(
+      "commands/rm-checks.ts",
+      () => stub,
+      () => rm("far", "--no-registry"),
+    );
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toContain("side-dirs broken on purpose");
+    expect(r.stdout).not.toContain("Removed");
+    expect(there("far", ".slots/4", ".sessions/prd-far.json")).toEqual([true, true, true]);
+  });
+
+  it("a slot that can't be released ends rm once the worktree is gone, its record kept, as the shell's release did", () => {
+    laid("held", "prd/held", "dev", "5", "prd-held");
+    const fails = (/** @type {string} */ text) =>
+      text.replace(
+        "export function releaseSlot(loops: string, name: string) {",
+        (m) => `${m}\n  throw new Error("broken on purpose");`,
+      );
+    const r = broken("build/slots.ts", fails, () => rm("held", "--no-registry"));
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toContain("broken on purpose\nslot-front.ts release held: failed (exit 1)\n");
+    expect(r.stdout).not.toContain("Removed");
+    expect(there("held", ".slots/5", ".sessions/prd-held.json")).toEqual([false, true, true]);
+    expect(git(repo, "branch", "--list", "prd/held")).not.toBe("");
+  });
+
+  it("the steps after the removal that throw fail nothing: the record goes and the branch gets its fate", () => {
+    laid("kit-1", "slice/kit/1", "prd/kit", "6", "slice-kit-1");
+    const r = broken("commands/rm-steps.ts", thrown, () => rm("kit-1"));
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain(
+      "rm: kit-1's steps after its removal stopped part way (commands/rm-steps.ts, exit 1)",
+    );
+    expect(r.stdout).toContain("Removed kit-1 and its branch slice/kit/1 (merged into prd/kit)");
+    expect(there("kit-1")).toEqual([false]);
+    expect(git(repo, "branch", "--list", "slice/kit/1")).toBe("");
+  });
+
+  it("a step that throws before a slice's fate leaves the fate to the script, which asks it", () => {
+    laid("kit-2", "slice/kit/2", "prd/kit", "7", "slice-kit-2");
+    const fails = (/** @type {string} */ text) =>
+      text.replace('  if (steps["slice-end"]) {', (m) => `  throw new Error("broken on purpose");\n${m}`);
+    const r = broken("commands/rm-steps.ts", fails, () => rm("kit-2"));
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toBe("broken on purpose\n");
+    expect(r.stdout).toContain("Removed kit-2 and its branch slice/kit/2 (merged into prd/kit)");
+    expect(there("kit-2", ".slots/7")).toEqual([false, false]);
+    expect(git(repo, "branch", "--list", "slice/kit/2")).toBe("");
+  });
+
+  it.each([
+    ["a topic's", "bay", "prd/bay", "dev", ["--no-registry"]],
+    ["a slice's", "kit-3", "slice/kit/3", "prd/kit", []],
+  ])("%s fate that throws ends rm non-zero with the branch left as it is", (_, name, branch, from, args) => {
+    laid(name, branch, from, name === "bay" ? "8" : "9", name === "bay" ? "prd-bay" : "slice-kit-3");
+    const r = broken("commands/rm-fate.ts", thrown, () => rm(name, ...args));
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toContain("broken on purpose");
+    expect(r.stdout).not.toContain("Removed");
+    expect(there(name)).toEqual([false]);
+    expect(git(repo, "branch", "--list", branch)).not.toBe("");
+  });
+});
