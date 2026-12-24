@@ -20,6 +20,7 @@ type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: Pick<Mode, "dryRun"> }
 export const laneAccountsStep: Step<{ fleet: FleetDigest | null; acct: AccountsNow }, void, Facts> = {
   name: "lane account",
   runs: () => true,
+  fails: "said",
   step({ p, g, env, mode }, { fleet, acct }, say) {
     const { changes, lines } = laneAccounts(p, { fleet, env, now: g.facts.now, acct });
     if (mode.dryRun) return lines.forEach((l) => say(`would move ${l}`));
@@ -89,6 +90,7 @@ type Earlier = {
 export const laneClaimsStep: Step<Earlier, void, Facts> = {
   name: "fleet: the lane step",
   runs: () => true,
+  fails: "said",
   step({ p, g, env, mode: { dryRun } }, earlier, say) {
     const { fleet, target, claims, machine, home, rows, claimed, worktrees = [], account } = earlier;
     if (!fleet?.laneStep || !fleet.renewIn || !fleet.landIn || !fleet.dropIn) return;

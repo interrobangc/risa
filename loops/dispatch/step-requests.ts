@@ -1,16 +1,13 @@
-// Steps of the tick not yet in step.ts's shape: the keep-alive's answers, the session requests, the job tick
-// and the lander's; and the opening of a hotfix of the dispatcher's own.
+// The session requests as a step of the tick (cut from steps.ts, RISA-5075), after the keep-alive (a kept session it
+// opens counts) and before the starts: the oldest pending one is opened, served or refused.
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { createNotice, getAsk } from "../attention/door.ts";
+import { createNotice } from "../attention/door.ts";
 import {
   coordinatorText,
   DEFAULT_MAX_BACKLOG_SESSIONS,
   fromCoordinator,
   liveState,
-  ownCall,
   readRecord,
-  readRecords,
   readRequests,
   releaseScript,
   requestDecision,
@@ -20,25 +17,20 @@ import {
   settleRequest,
   stampRequest,
 } from "../sessions/door.ts";
-import { COORDINATOR_KIND, DISPATCH_SESSION, TENDER_KIND } from "../shared/dispatch-names.ts";
-import { tickWords } from "./tick-jobs.ts";
-import { START_GRACE_MS, keepAnswerAction, workOffWhy } from "./keep-alive.ts";
-import { processTable } from "../shared/processes.ts";
-import { landerWork } from "./lander-store.ts";
-import { toolCmd } from "../config/config.ts";
-import { HERE } from "./code-stamp.ts";
-import { SETUP_TIMEOUT_MS } from "./cadence.ts";
-import { launchBin } from "./launch-bin.ts";
-import { sh } from "../shared/shell-word.ts";
-import { frontDoor } from "../commands/launch.ts";
-import { positive, readState, updateState } from "./state.ts";
-import { run } from "./run.ts";
-import { staleProcesses } from "./facts.ts";
-import { mailboxTell, tellCoordinator, tellOnce } from "./tell.ts";
-import type { Tell } from "./tell.ts";
-import type { pathsOf } from "./state.ts";
-import type { ProcessTable, gather } from "./facts.ts";
 import type { LiveState } from "../sessions/door.ts";
+import { COORDINATOR_KIND, DISPATCH_SESSION, TENDER_KIND } from "../shared/dispatch-names.ts";
+import { processTable } from "../shared/processes.ts";
+import { sh } from "../shared/shell-word.ts";
+import { staleProcesses } from "./facts.ts";
+import type { ProcessTable, gather } from "./facts.ts";
+import { START_GRACE_MS, workOffWhy } from "./keep-alive.ts";
+import { launchBin } from "./launch-bin.ts";
+import { run } from "./run.ts";
+import { positive, readState } from "./state.ts";
+import type { pathsOf } from "./state.ts";
+import type { Step } from "./step.ts";
+import { mailboxTell, tellCoordinator } from "./tell.ts";
+import type { Tell } from "./tell.ts";
 
 type GatherRecord = ReturnType<typeof gather>["records"][number];
 
@@ -54,76 +46,6 @@ export function processLines(env = process.env, processes: () => ProcessTable = 
     console.error(`steps: the process list couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
-}
-
-/** Applies the answers to the keep-alive's own questions. */
-export function settleKeepAnswers(p: ReturnType<typeof pathsOf>, out: (l: string) => void) {
-  for (const [kind, entry] of Object.entries(readState(p.state).keepAlive ?? {})) {
-    if (!entry.asked) continue;
-    const { id } = entry.asked;
-    const a = getAsk(p.asks, id);
-    if (a && !a.answeredAt && !a.doneAt) continue;
-    const what = a?.answeredAt ? keepAnswerAction(a.answer) : null;
-    updateState(p.state, (s) => {
-      const keep = (s.keepAlive ??= {});
-      if (what === "open") delete keep[kind];
-      else if (what === "stop") keep[kind] = { stopped: true };
-      else if (keep[kind]) delete keep[kind].asked;
-    });
-    out(
-      what === "open"
-        ? `ask ${id} answered "${a?.answer}": ${kind} may be opened again`
-        : what === "stop"
-          ? `ask ${id} answered "${a?.answer}": ${kind} isn't kept alive until the dispatcher next starts`
-          : `ask ${id} ${a?.answeredAt ? `answered "${a.answer}" (unclear)` : a ? "dismissed" : "is gone"}: asking again`,
-    );
-  }
-}
-
-/** A run's outcome in a line: its last line, or how it failed. */
-export const resultOf = (r: { ok: boolean; code: number | null; out: string; err: string }) =>
-  r.ok
-    ? r.out.split("\n").pop() || "ok"
-    : `failed (exit ${r.code ?? "timeout"}): ${(r.err || r.out).split("\n").pop()}`;
-
-/**
- * Opens a hotfix of the dispatcher's own (a lone urgent item's, RISA-1659; a pin bump's,
- * RISA-3587): `hotfix <name> [--item <id>] --by <who> --open [<brief>]` through the front door of
- * the release at BIN (launchBin's loops folder). It makes the worktree, starts its session in the
- * background (a start's open path) and claims or files its item.
- * A failed one changes nothing here, so a later tick retries, and is told to the coordinator's
- * mailbox once per KEY (RISA-2257). WHAT names the work in the lines. Returns whether it opened.
- */
-export function openHotfix(
-  p: ReturnType<typeof pathsOf>,
-  h: { name: string; by: "agent" | "coordinator"; what: string; key: string; item?: string; brief?: string },
-  { bin, tell, out, now }: { bin: string; tell: Tell; out: (l: string) => void; now: number },
-): boolean {
-  const [door, ...doorArgs] = frontDoor(dirname(bin));
-  const item = h.item ? ["--item", h.item] : [];
-  const brief = h.brief ? [h.brief] : [];
-  const r = run(door as string, [...doorArgs, "hotfix", h.name, ...item, "--by", h.by, "--open", ...brief], {
-    cwd: p.main,
-    env: ownCall(),
-    timeout: SETUP_TIMEOUT_MS,
-  });
-  out(
-    `  hotfix-${h.name} for ${h.what}: ${resultOf(r)}${r.ok ? "" : `; ${h.what} is left waiting, a later tick retries`}`,
-  );
-  if (r.ok) return true;
-  const byHand = h.item
-    ? `, or open it yourself: \`${toolCmd.prd} hotfix ${h.name} --item ${h.item} --by coordinator --open\``
-    : "";
-  tellOnce(
-    p,
-    h.key,
-    [
-      `The dispatcher's hotfix-${h.name} for ${h.what} didn't open: ${resultOf(r)}.`,
-      `Clears: fix that; a later tick retries${byHand}.`,
-    ].join("\n"),
-    { tell, out, now },
-  );
-  return false;
 }
 
 /**
@@ -270,72 +192,20 @@ export function requestStep(
   return true;
 }
 
-// ---- the job tick ----------------------------------------------------------------
-
 /**
- * The job tick (jobs/tick.ts, RISA-1202): `job.ts tick` with tick-jobs.ts tickWords
- * (and --dry-run on a dry tick) in the main checkout, each line it prints logged as
- * `jobs: <line>`; one that fails is one line, never the tick's failure.
+ * Not while limited: opening one would spend extra usage. Another machine's home: a requested session waits with
+ * the rest. OPENING: the kept sessions opened this tick. Returns whether it acted.
  */
-export function jobStep(
-  p: ReturnType<typeof pathsOf>,
-  { dryRun, env, out }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void },
-) {
-  const args = [
-    join(HERE, "jobs", "job.ts"),
-    "tick",
-    ...tickWords({ env, cwd: p.main }),
-    ...(dryRun ? ["--dry-run"] : []),
-  ];
-  const r = run("node", args, { cwd: p.main, env });
-  for (const l of r.out.split("\n")) if (l.trim()) out(`jobs: ${l}`);
-  if (!r.ok)
-    out(`jobs: the job tick failed (exit ${r.code ?? "timeout"}): ${r.err.split("\n").pop() || "no output"}`);
-}
-
-// ---- the lander tick ---------------------------------------------------------------
-
-/** The lander tick's own limit (fix-lander, PRD _The switch_): 90 seconds. */
-export const LANDER_TIMEOUT_MS = 90_000;
-
-/**
- * The lander tick (fix-lander, PRD _The switch_): `dispatch/lander.ts tick --drain <DRAIN>` (and
- * --dry-run on a dry tick) of this release, in the main checkout, with its own limit
- * (TIMEOUT, LANDER_TIMEOUT_MS), each line it prints logged as `lander: <line>`; one that fails
- * or runs past its limit is one line, never the tick's failure. With no marker and no session
- * record marked `running` (lander-store.ts landerWork) no child is spawned: its load alone costs
- * most of a second a tick (RISA-3006). A failed read of either is one line, and the child runs
- * as before: it says what failed.
- */
-export function landerStep(
-  p: ReturnType<typeof pathsOf>,
-  drain: string,
-  {
-    dryRun,
-    env,
-    out,
-    timeout = LANDER_TIMEOUT_MS,
-  }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void; timeout?: number },
-) {
-  let due = true;
-  try {
-    due = landerWork(readRecords(p.sessions), { env, cwd: p.main });
-  } catch (e) {
-    out(
-      `lander: the lander's marker or records couldn't be read (${e instanceof Error ? e.message : e}); the lander tick runs`,
-    );
-  }
-  if (!due) return;
-  const args = [
-    join(HERE, "dispatch", "lander.ts"),
-    "tick",
-    "--drain",
-    drain,
-    ...(dryRun ? ["--dry-run"] : []),
-  ];
-  const r = run("node", args, { cwd: p.main, env, timeout });
-  for (const l of r.out.split("\n")) if (l.trim()) out(`lander: ${l}`);
-  if (r.ok) return;
-  if (r.code === null) out(`lander: the lander tick ended: ${r.err}`);
-  else out(`lander: the lander tick failed (exit ${r.code}): ${r.err.split("\n").pop() || "no output"}`);
-}
+export const requestsStep: Step<{ opening: string[] }> = {
+  name: "session request",
+  runs: ({ limited, hubDown }) => !limited && !hubDown,
+  fails: "said",
+  step({ p, g, env, mode, tell }, { opening }, say) {
+    const { dryRun, homeBlocked } = mode;
+    if (homeBlocked) {
+      if (dryRun) say(`session request: waits (${homeBlocked})`);
+      return false;
+    }
+    return requestStep(p, g, { dryRun, env, out: say, starting: opening, ...(tell ? { tell } : {}) });
+  },
+};

@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAsk } from "../attention/door.ts";
 import { moveAsks } from "../attention/asks-import.ts";
 import { ON_HUB, mailboxDir, writeNote } from "../messaging/messages.ts";
-import { HUB_DOWN_LINE } from "../dispatch/tick-steps.ts";
+import { HUB_DOWN_LINE } from "../dispatch/gather-tick.ts";
 import {
   asks,
   env,

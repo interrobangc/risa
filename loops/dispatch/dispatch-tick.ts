@@ -3,7 +3,7 @@
 // longer ticks isn't taken for a healthy one. Read-only over the dispatcher's state file
 // (.loops/.dispatch.json `lastTickAt`, epoch ms, written every tick, paused or not; an
 // older release kept it under `stuck.lastTickAt`); stopPid is the one thing that acts.
-// A tick waiting on a command it bounds (`busy`, tick.ts beatRuns) is alive until that
+// A tick waiting on a command it bounds (`busy`, step-memory.ts beatRuns) is alive until that
 // command's limit, and each one's end is a heartbeat, so several slow launches in one tick
 // never read as stuck (RISA-4618); one past its limit, or a tick waiting on nothing, does.
 //

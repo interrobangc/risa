@@ -267,6 +267,7 @@ export function actOnStuck(actions: StuckAction[], facts: Facts, door: StepDoor,
 export const stuckStep: Step<{ gates: RotationGates }> = {
   name: "stuck",
   runs: (mode) => !mode.limited && !mode.hubDown,
+  fails: "said",
   step(facts, { gates }, say) {
     if (facts.env.RISA_STUCK_WATCH === "off") return false;
     const read = readStuck(facts, gates, say);

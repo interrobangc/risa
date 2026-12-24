@@ -28,15 +28,16 @@ import { HERE } from "./code-stamp.ts";
 import { launchBin } from "./launch-bin.ts";
 import { launchHelper } from "./session-line.ts";
 import { accountStateAt } from "./drain-reading.ts";
-import { noPushWhy, pushLineOf } from "./facts.ts";
+import { endSuperseded, noPushWhy, pushLineOf } from "./facts.ts";
 import { applyFinish } from "./finish-act.ts";
 import type { FinishDecision } from "./finish.ts";
 import { endSession } from "./end-session.ts";
-import { run } from "./run.ts";
+import { openHotfix } from "./open-hotfix.ts";
+import { resultOf, run } from "./run.ts";
 import { updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 import type { Say, StepFacts } from "./step.ts";
-import { openHotfix, resultOf } from "./steps.ts";
+
 import { markSwapEnded, swapDeps } from "./swap-reopen.ts";
 import type { SwapDeps } from "./swap-reopen.ts";
 import { mailboxTell, tellCoordinator, tellOnce } from "./tell.ts";
@@ -76,6 +77,8 @@ export interface StepDoor {
   settle(id: string, now: number): void;
   /** Starts the helper that pushes LINE to the user's phone. */
   push(line: string): Failed | null;
+  /** Starts that helper too, saying how it went either way. */
+  helper(line: string): Outcome;
   /** Leaves question ID to the push step, which tries each tick until it goes out. */
   queuePush(id: string): void;
   /** Marks question ID pushed. */
@@ -104,6 +107,12 @@ export interface StepDoor {
   restartSlice: SwapDeps["restart"];
   /** Why a slice a swap ended needs no reopening, or null, read now. */
   sliceDone: SwapDeps["done"];
+  /** Ends the earlier sessions a launch of SESSION supersedes; false, ending none: one is mid-call. */
+  supersede(session: string, say: Say): boolean;
+  /** Reopens the dead session of WORKTREE in the background. */
+  reopen(worktree: string): Outcome;
+  /** Writes FIELDS into SESSION's record. */
+  writeRecord(session: string, fields: Parameters<typeof writeRecord>[2]): void;
   /** SESSION's record, read now. */
   recordOf(session: string): ReturnType<typeof readRecord>;
   /** Writes the account state FILE: the account new sessions open on. */
@@ -188,7 +197,7 @@ function detach(
   }
 }
 
-type Asks = "ask" | "report" | "settle" | "push" | "queuePush" | "markPushed";
+type Asks = "ask" | "report" | "settle" | "push" | "helper" | "queuePush" | "markPushed";
 
 /** The questions, the reports and the pushes. */
 function askDoor({ p, env }: DoorFacts): Pick<StepDoor, Asks> {
@@ -201,6 +210,7 @@ function askDoor({ p, env }: DoorFacts): Pick<StepDoor, Asks> {
       env: { ...env, RISA_ASKS_DIR: p.asks },
     });
   };
+  const helper = (line: string) => launchHelper({ main: p.main, sessions: p.sessions, line, env, run });
   return {
     ask({ topic, text, session, options, recommend, pinned }) {
       const silence = recommend === undefined ? ["--waits"] : ["--recommend", recommend, "--defaults"];
@@ -215,9 +225,10 @@ function askDoor({ p, env }: DoorFacts): Pick<StepDoor, Asks> {
       whyNot(askTool(["--topic", topic, "--report", text, "--session", session])),
     settle: (id, now) => void dismissAsk(p.asks, id, { now }),
     push(line) {
-      const r = launchHelper({ main: p.main, sessions: p.sessions, line, env, run });
+      const r = helper(line);
       return r.ok ? null : failedOf(r);
     },
+    helper: (line) => outcomeOf(helper(line)),
     queuePush: (id) => void queuePush(p.asks, id),
     markPushed: (id, now) => void markPushed(p.asks, id, now),
   };
@@ -271,6 +282,9 @@ type Sessions =
   | "claimSlice"
   | "restartSlice"
   | "sliceDone"
+  | "supersede"
+  | "reopen"
+  | "writeRecord"
   | "recordOf"
   | "swapAccount"
   | "isUp"
@@ -281,6 +295,11 @@ type Sessions =
 
 /** The sessions it opens, wakes and ends, and a landed topic's end. */
 function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
+  /** What a kept kind and a dead worktree's session are opened by alike. */
+  const open = (what: string) => {
+    const script = releaseScript(launchBin({ main: p.main, env }), "open-session.sh");
+    return outcomeOf(run("bash", [script, what], { cwd: p.main }));
+  };
   return {
     end: (s) => endSession(p, env, s),
     wake(worktree) {
@@ -311,10 +330,10 @@ function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
         exit: undefined,
         rotating: undefined,
       }),
-    openKept(kind) {
-      const script = releaseScript(launchBin({ main: p.main, env }), "open-session.sh");
-      return outcomeOf(run("bash", [script, kind], { cwd: p.main }));
-    },
+    openKept: open,
+    reopen: open,
+    supersede: (session, say) => endSuperseded(p, env, session, say, g.processes),
+    writeRecord: (session, fields) => void writeRecord(p.sessions, session, fields),
     finish(d, name) {
       const did = applyFinish(d, { main: p.main, env: { ...env, RISA_ASKS_DIR: p.asks }, name });
       // An act ends sessions and removes the worktree: later steps read ps again (RISA-3046).

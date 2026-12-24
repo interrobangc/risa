@@ -15,13 +15,12 @@ import {
 } from "../sessions/door.ts";
 import type { LaunchFound } from "../sessions/door.ts";
 import { launchBin } from "./launch-bin.ts";
-import { resultOf } from "./steps.ts";
 import { nowOf } from "./cadence.ts";
-import { run } from "./run.ts";
+import { resultOf, run } from "./run.ts";
 import { runLimit } from "./worktrees.ts";
 import { updateState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
-import type { Mode, Say, Step, StepFacts } from "./step.ts";
+import type { EarlyFacts, Say, Step } from "./step.ts";
 
 /** How long after a removal began a cut-off one is tried again: past any try still running. */
 export const REMOVAL_RETRY_MS = 5 * 60_000;
@@ -181,9 +180,6 @@ export function settleOne(left: Left, now: number, door: LeftDoor, say: Say): bo
   return false;
 }
 
-/** What the settling is handed: it runs before the tick's facts are gathered. */
-type EarlyFacts = Pick<StepFacts, "p" | "env"> & { mode: Pick<Mode, "dryRun"> };
-
 /**
  * Settles every start left with a record that names no pid. Returns the sessions that may be live
  * unrecorded: none of them is reopened this tick. A removal is never forced here: files that are
@@ -192,7 +188,7 @@ type EarlyFacts = Pick<StepFacts, "p" | "env"> & { mode: Pick<Mode, "dryRun"> };
 export const settleLeftStep: Step<object, Set<string>, EarlyFacts> = {
   name: "cut-off starts",
   runs: (mode) => !mode.dryRun,
-  throws: true,
+  fails: "throws",
   step({ p, env }, _earlier, say) {
     const now = nowOf(env);
     const door = leftDoor(p, env);

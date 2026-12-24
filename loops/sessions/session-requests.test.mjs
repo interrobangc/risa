@@ -17,7 +17,7 @@ import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { START_GRACE_MS } from "../dispatch/keep-alive.ts";
-import { requestStep } from "../dispatch/steps.ts";
+import { requestStep } from "../dispatch/step-requests.ts";
 import { MAX_TEXT, listNotices } from "../attention/door.ts";
 import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";

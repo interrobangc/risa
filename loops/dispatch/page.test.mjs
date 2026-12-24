@@ -27,7 +27,7 @@ const STEPS = readdirSync(HERE).filter(
     /^step(-.*)?\.ts$/.test(f) ||
     (f.endsWith(".ts") && /^export (async )?(function|const) \w+Step\b/m.test(read(`${FOLDER}${f}`))),
 );
-const NEVER = [...STEPS, "tick.ts", "steps.ts", "main.ts", "../store/hub-ops.ts"].map((f) =>
+const NEVER = [...STEPS, "tick.ts", "tick-list.ts", "main.ts", "../store/hub-ops.ts"].map((f) =>
   resolve(HERE, f),
 );
 

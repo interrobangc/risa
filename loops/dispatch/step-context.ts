@@ -169,6 +169,7 @@ export function actOnContext(actions: ContextAction[], facts: Facts, door: StepD
 export const contextStep: Step<{ gates: RotationGates }> = {
   name: "context",
   runs: (mode) => !mode.limited && !mode.hubDown,
+  fails: "said",
   step(facts, { gates }, say) {
     if (facts.env.RISA_CONTEXT_WATCH === "off") return false;
     const read = readContext(facts, gates, say);

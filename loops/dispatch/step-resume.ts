@@ -17,7 +17,7 @@ import { stepDoor } from "./step-door.ts";
 import type { DoorFacts, StepDoor } from "./step-door.ts";
 import type { Mode, Say, Step } from "./step.ts";
 
-/** What it is handed: the outage tick, which has no more, takes it too. */
+/** What it is handed: with the hub down there is no more. */
 export type ResumeFacts = DoorFacts & { mode: Pick<Mode, "dryRun"> };
 /**
  * DRAIN: what holds a resume. LANES: away from the home, this machine's claimed lanes, whose sessions alone
@@ -182,6 +182,7 @@ export function claimResumes(d: ResumeDecision, door: StepDoor, say: Say) {
 export const resumeStep: Step<Earlier, Resumed, ResumeFacts> = {
   name: "resume",
   runs: () => true,
+  fails: "said",
   step(facts, earlier, say) {
     const { p, mode } = facts;
     const { lanes } = earlier;
@@ -200,6 +201,21 @@ export const resumeStep: Step<Earlier, Resumed, ResumeFacts> = {
     const resuming = resumingOf(claimed, decision);
     for (const s of Object.keys(all)) if (!mine(s)) resuming.add(s);
     return { decision, resuming };
+  },
+};
+
+/**
+ * Marks in the facts each session the resume takes. RESUME null: its step failed, and whatever was claimed
+ * before stays the resume's. Returns what it decided.
+ */
+export const resumingStep: Step<{ resume: Resumed | null }, Resumed, ResumeFacts> = {
+  name: "resume",
+  runs: () => true,
+  fails: "throws",
+  step({ p, g }, { resume: decided }) {
+    const resume = decided ?? nothingResumed(Object.keys(readState(p.state).resume?.claimed ?? {}));
+    for (const s of g.facts.sessions) if (resume.resuming.has(s.name)) s.resuming = true;
+    return resume;
   },
 };
 
@@ -251,6 +267,7 @@ export function actOnResume(
 export const resumeActsStep: Step<{ acts: ResumeAct[] }, boolean, ResumeFacts> = {
   name: "resume",
   runs: (mode) => !mode.dryRun,
+  fails: "said",
   step: (facts, { acts }, say) =>
     acts.length > 0 &&
     actOnResume(acts, { now: facts.g.facts.now, headless: headlessNames(facts.g) }, stepDoor(facts), say),

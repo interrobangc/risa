@@ -26,6 +26,8 @@ type Answers = {
   records?: Record<string, ReturnType<StepDoor["recordOf"]>>;
   /** Whether a hotfix doesn't open. */
   noHotfix?: boolean;
+  /** Whether the session a launch supersedes is mid-call. */
+  midCall?: boolean;
 };
 const failure = (failed: string) => ({ failed, exit: 1, said: `failed (exit 1): ${failed}` });
 
@@ -42,6 +44,7 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     report: (r) => (noted("report", r), answers.report ?? null),
     settle: (id) => noted("settle", id),
     push: (line) => (noted("push", line), answers.push === undefined ? null : failure(answers.push)),
+    helper: (line) => (noted("helper", line), outcome),
     queuePush: (id) => noted("queuePush", id),
     markPushed: (id) => noted("markPushed", id),
     rotate: (r) => (noted("rotate", r), answers.rotate ?? null),
@@ -57,6 +60,9 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     claimSlice: (worktree) => (noted("claimSlice", worktree), answers.noSlot ?? null),
     restartSlice: (topic, n) => (noted("restartSlice", topic, n), answers.restart ?? null),
     sliceDone: () => answers.sliceDone ?? null,
+    supersede: (session) => (noted("supersede", session), !answers.midCall),
+    reopen: (worktree) => (noted("reopen", worktree), outcome),
+    writeRecord: (session, fields) => noted("writeRecord", session, fields),
     recordOf: (session) => answers.records?.[session] ?? null,
     swapAccount: (file, state) => noted("swapAccount", file, state),
     isUp: (kind) => answers.up?.includes(kind) === true,
