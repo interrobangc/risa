@@ -361,6 +361,31 @@ describe("withLock over a stale lock", () => {
     });
   });
 
+  // An owner file that can't be read (a folder stands in: root reads any file) is judged by its age (RISA-5217).
+  describe("an owner file that can't be read", () => {
+    const unreadable = () => {
+      const named = join(lock, `holder.${process.pid}`);
+      mkdirSync(named);
+      return named;
+    };
+    // No start from the kernel: an unread file holds none to compare.
+    const reads = { waitMs: 400, start: () => "777" };
+
+    it("is its holder's while that process is as old as it: the waiter gives up", () => {
+      unreadable();
+      aged();
+      expect(() => withLock(lock, () => "taken", reads)).toThrow(`held by pid ${process.pid}); try again`);
+    });
+
+    it("names nobody once a later process has its pid: the old lock is taken", () => {
+      const named = unreadable();
+      const before = Date.now() / 1000 - process.uptime() - 3600;
+      utimesSync(named, before, before);
+      aged();
+      expect(withLock(lock, () => "taken", reads)).toBe("taken");
+    });
+  });
+
   it("an old lock naming a holder that is gone is taken", () => {
     writeFileSync(join(lock, `holder.${2 ** 22 + 1}`), "");
     aged();

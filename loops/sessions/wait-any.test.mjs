@@ -8,6 +8,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   watch,
   writeFileSync,
@@ -517,5 +518,20 @@ describe("a job waited on in the foreground", () => {
     expect(out).toContain("demo-4");
     expect(out).not.toContain("demo-2");
     expect(readdirSync(join(main, ".loops/.waits/prd-demo.watching"))).toHaveLength(1);
+  });
+
+  it("a mark that can't be read is kept, and the wait says so, with the cause, once (RISA-5217)", async () => {
+    job("demo-1", ended());
+    // A mark nothing can stat, root neither: a link to itself.
+    const dir = join(main, ".loops/.waits/prd-demo.watching");
+    mkdirSync(dir, { recursive: true });
+    const pid = liveProcess().pid;
+    symlinkSync(`demo-1.${pid}`, join(dir, `demo-1.${pid}`));
+    const { code, out } = await wait("prd-demo", 2);
+    expect(code, out).toBe(75);
+    const said = out.split("\n").filter((l) => l.includes("job demo-1 isn't told"));
+    expect(said, out).toHaveLength(1);
+    expect(said[0]).toMatch(new RegExp(`\\(pid ${pid}\\).*couldn't be read: .*can't be read \\(ELOOP\\)`));
+    expect(readdirSync(dir)).toHaveLength(1);
   });
 });

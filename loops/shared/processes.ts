@@ -296,7 +296,8 @@ export const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArray
 //     boot, /proc/<pid>/stat), the writer puts its own in the file (nameWriter), and it is the
 //     writer while the pid still has that start: no ages and no `ps`. Ages misjudge there once the
 //     clock is stepped forward, since `ps`'s elapsed time doesn't follow the wall clock (RISA-5213).
-//     A file with no start in it (macOS, where both ages move with one clock) is judged by ages.
+//     A file with no start in it (macOS, where both ages move with one clock) is judged by ages,
+//     as is one whose text can't be read: its age needs no read of it (RISA-5217).
 //     The boot's id goes beside the ticks: a later boot's process can have both the pid and the
 //     tick (RISA-5214). A process that is there and whose /proc entry can't be read (another
 //     user's under hidepid) is `unknown` as one `ps` can't read is, never gone (RISA-5215);
@@ -409,15 +410,20 @@ export type WriterOpts = { probe?: Probe; start?: Start; fileNow?: () => number 
 export function writerOf(file: string, pid: number, opts: WriterOpts = {}): WriterState {
   const { probe = processProbe, start = kernelStart, fileNow = Date.now } = opts;
   if (!Number.isInteger(pid) || pid <= 0 || isGone(pid)) return { state: "gone" };
-  let named: string;
   let written: number;
   try {
-    named = readFileSync(file, "utf8").trim();
     written = statSync(file).mtimeMs;
   } catch (e) {
     // fallback: the file went meanwhile, and nothing of its writer's stands; one that can't be read says nothing of it
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return { state: "gone" };
     return { state: "unknown", cause: `${file} can't be read (${(e as NodeJS.ErrnoException).code})` };
+  }
+  let named = "";
+  try {
+    named = readFileSync(file, "utf8").trim();
+  } catch (e) {
+    // fallback: gone meanwhile; else unread, and its age still says whose it is (RISA-5217)
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { state: "gone" };
   }
   if (START.test(named)) {
     const has = start(pid);

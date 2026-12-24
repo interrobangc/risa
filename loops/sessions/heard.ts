@@ -79,10 +79,14 @@ export const startHeard = (file: string, since: string, now = Date.now()): Heard
 /** The folder of the marks of the foreground waits that go with the heard file FILE. */
 const watchingDir = (file: string): string => file.replace(/\.json$/, ".watching");
 
+/** The marks this process has said it keeps unread: each is said once, not at every look. */
+const saidKept = new Set<string>();
+
 /**
  * Whether a foreground wait that still runs watches job ID, by the marks beside the heard file FILE.
  * A mark whose process is gone, or whose pid a process younger than the mark has, is removed as it
- * is read.
+ * is read. One whose writer can't be read is kept, its job untold meanwhile, and that is said on
+ * stderr with the cause (RISA-5217).
  */
 export function watched(file: string, id: string): boolean {
   const dir = watchingDir(file);
@@ -97,8 +101,20 @@ export function watched(file: string, id: string): boolean {
   for (const name of names.filter((n) => n.startsWith(`${id}.`))) {
     // Its writer's only: a later process with the pid is no watcher (RISA-5210). One ps can't read keeps it.
     const pid = Number(name.slice(id.length + 1));
-    if (writerOf(join(dir, name), pid, { fileNow: () => fsNow(dir) }).state !== "gone") live = true;
-    else rmSync(join(dir, name), { force: true });
+    const mark = join(dir, name);
+    const writer = writerOf(mark, pid, { fileNow: () => fsNow(dir) });
+    if (writer.state === "gone") {
+      rmSync(mark, { force: true });
+      continue;
+    }
+    live = true;
+    if (writer.state === "unknown" && !saidKept.has(mark)) {
+      saidKept.add(mark);
+      console.error(
+        `wait any: job ${id} isn't told while a foreground wait's mark on it stands (pid ${pid}), ` +
+          `and that process couldn't be read: ${writer.cause}`,
+      );
+    }
   }
   return live;
 }
