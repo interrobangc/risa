@@ -81,4 +81,12 @@ describe("a start's words", () => {
     expect(rules.sliceOptions(["--redo", ""], none)).toEqual({ missing: "redo" });
     expect(rules.sliceOptions(["--restart", "--redo"], none)).toEqual({ missing: "redo" });
   });
+
+  it("refuses a rerun with a restart or a --continue start", () => {
+    const line = "--redo continues the slice itself: not with --restart or --continue";
+    expect(rules.redoRefusal({ redo: "code-blocker", restart: true, continuing: false })).toBe(line);
+    expect(rules.redoRefusal({ redo: "code-blocker", restart: false, continuing: true })).toBe(line);
+    expect(rules.redoRefusal({ redo: "code-blocker", restart: false, continuing: false })).toBe("");
+    expect(rules.redoRefusal({ redo: "", restart: true, continuing: true })).toBe("");
+  });
 });

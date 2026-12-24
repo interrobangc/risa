@@ -62,3 +62,9 @@ export function sliceOptions(rest: string[], before: { restart: boolean; continu
   }
   return { restart, continuing, redo };
 }
+
+/** A rerun asked with a restart or a --continue start, or "". */
+export const redoRefusal = (f: { redo: string; restart: boolean; continuing: boolean }): Line =>
+  f.redo && (f.restart || f.continuing)
+    ? "--redo continues the slice itself: not with --restart or --continue"
+    : "";
