@@ -15,6 +15,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **A slice's session:** `startSlice` and `restartSlice` (started, held by another session, or failed and why), handed how scheduling picks an account; `sliceHolder` and `sliceLive`, who runs it now; `redoSlice`, a rerun readied; `startProbe`, what a start reads first. `loops/commands/slice-front.ts` and `slice-probe-front.ts` run them.
 - **A subagent slice's hand-off:** `runSubagentHandoff`, written in an orchestrator's context hook at the subagent's stop.
 - **The workshop's slots:** `slotLeases` (every stack slot leased and the worktree it names), `slotNames`, `slotOf` (a worktree's), `leaseSlot`, `releaseSlot`. `loops/commands/slot-front.ts` runs them for the scripts.
+- **The inventory:** what each worktree is and what a recover does about it, in order (`inventory`, on the facts `loops/commands/inventory-facts.ts` hands it), as text (`formatInventory`), and the free disk under which it is low (`minFreeGb`).
 - **The workshop's marks:** the down record (`readDownRecord`, `writeDownRecord`), the stay-down mark (`readStayDown`, `stayDownMark`, `writeStayDown`) and whether a recover runs (`readRecoverLock`, handed how a pid is judged alive). Dispatch passes the readings on.
 - **Prompts:** `topicPrompt` and `slicePrompt`, on what `loops/commands/prompt-sources.ts` hands them of landing and the dispatcher; `headlessPrompt`.
 

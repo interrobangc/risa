@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Collects the facts inventory.ts classifies: every .loops worktree (git), its
+// Collects the facts build's inventory classifies: every .loops worktree (git), its
 // stack and containers (the stack hooks), its dev server (lsof), the locks and their
 // holders, the dispatcher and its restart intent, which sessions it manages,
 // a running recover, migrates cut off, the down record and free disk. Read-only: it runs only git, the stack hooks' read-only forms (engine status, ready, test-db facts), `lsof` and
@@ -21,10 +21,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { slotLeases } from "../build/door.ts";
+import { formatInventory, inventory, minFreeGb, slotLeases } from "../build/door.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { DEFAULT_MIN_FREE_GB, formatInventory, inventory } from "./inventory.ts";
-import type { Facts, LockFacts } from "./inventory.ts";
+import type { Facts, LockFacts } from "../build/door.ts";
 import { type Journal, JournalDown, journalOf } from "../landing/door.ts";
 import { branchKinds, sharedNames, toolCmd } from "../config/config.ts";
 import { fact, runHook } from "../config/hooks.ts";
@@ -296,7 +295,6 @@ export function collectFacts({
     landingsError = e.message;
   }
 
-  const min = Number(env.RISA_MIN_FREE_GB);
   return {
     landings,
     ...(landingsError ? { landingsError } : {}),
@@ -313,7 +311,7 @@ export function collectFacts({
     ...(down.error ? { downRecordError: down.error } : {}),
     disk: {
       freeGb: freeGb(main, env),
-      minGb: env.RISA_MIN_FREE_GB && min >= 0 ? min : DEFAULT_MIN_FREE_GB,
+      minGb: minFreeGb(env.RISA_MIN_FREE_GB),
     },
   };
 }

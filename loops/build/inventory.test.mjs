@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { collectFacts } from "./inventory-facts.ts";
+import { collectFacts } from "../commands/inventory-facts.ts";
 import { JournalDown } from "../landing/journal-store.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { actionLine, classify, formatInventory, inventory, STEPS } from "./inventory.ts";

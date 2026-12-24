@@ -26,7 +26,7 @@ import { isMain } from "../shared/is-main.mjs";
  * What a `down` stops now: stacks with a running container, dev servers that
  * answer, the shared test Postgres, and the dispatcher.
  */
-export function upNow(inv: ReturnType<typeof import("./inventory.ts").inventory>) {
+export function upNow(inv: ReturnType<typeof import("../build/door.ts").inventory>) {
   return {
     stacks: inv.worktrees.filter((w) => w.stack && w.containersUp > 0).map((w) => w.name),
     servers: inv.worktrees.filter((w) => w.webPort && w.serverRunning).map((w) => w.name),

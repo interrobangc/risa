@@ -1,5 +1,5 @@
 // The throwaway repo recover*.test.mjs share (`pnpm prd recover` and `pnpm prd down`:
-// commands/recover.sh, commands/down.sh, commands/recover-lib.ts, commands/inventory-facts.ts, commands/inventory.ts): these
+// commands/recover.sh, commands/down.sh, commands/recover-lib.ts, commands/inventory-facts.ts, build/inventory.ts): these
 // scripts copied in, real git worktrees (a PRD, its slices, a planner), slot leases,
 // the sample project's stub stack hook (its state and calls shared with the fakes),
 // and fake lsof, open, sleep, claude, nvm and osascript (notifications only): nothing touches real containers, servers, slots, sessions, tabs, asks or

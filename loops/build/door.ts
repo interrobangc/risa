@@ -10,6 +10,7 @@ export { handoffPath, handoffSlice, isFinal, readHandoff, sliceOfName } from "./
 export { sliceMark } from "../shared/slice-subjects.ts";
 export { readBranchMerged, sayUnread, worktreeHeads } from "./slice-merged.ts";
 export { handoffMarker, recordName, recordOf } from "./slice-name.ts";
+export type { Facts, LockFacts } from "./inventory.ts";
 export type { SliceSources } from "./slice-prompt.ts";
 export type { StartGiven, StartOptions, StartOutcome } from "./slice-start.ts";
 export type { TopicSources } from "./topic-prompt.ts";
@@ -32,6 +33,20 @@ export const lastWatch: typeof import("./watch-state.ts").lastWatch = (...args) 
 /** Writes the hand-off of the subagent slice whose stop an event is (handoff-write.ts), for an orchestrator's context hook. */
 export const runSubagentHandoff: typeof import("./handoff-write.ts").runSubagentHandoff = (...args) =>
   (require("./handoff-write.ts") as typeof import("./handoff-write.ts")).runSubagentHandoff(...args);
+
+const inventories = (): typeof import("./inventory.ts") => require("./inventory.ts");
+
+/** What each worktree is and what a recover does about it, from the facts (inventory.ts). */
+export const inventory: typeof import("./inventory.ts").inventory = (...args) =>
+  inventories().inventory(...args);
+
+/** An inventory as text. */
+export const formatInventory: typeof import("./inventory.ts").formatInventory = (...args) =>
+  inventories().formatInventory(...args);
+
+/** The free disk under which it is low. */
+export const minFreeGb: typeof import("./inventory.ts").minFreeGb = (...args) =>
+  inventories().minFreeGb(...args);
 
 const slots = (): typeof import("./slots.ts") => require("./slots.ts");
 

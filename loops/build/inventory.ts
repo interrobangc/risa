@@ -70,6 +70,12 @@ export const STEPS = [
 ];
 export const DEFAULT_MIN_FREE_GB = 10;
 
+/** The free disk under which it is low: ASKED (RISA_MIN_FREE_GB) when it is a number of GB, else the default. */
+export function minFreeGb(asked: string | undefined): number {
+  const min = Number(asked);
+  return asked && min >= 0 ? min : DEFAULT_MIN_FREE_GB;
+}
+
 export type WorktreeFacts = {
   /** Its directory name in .loops. */
   name: string;
@@ -213,7 +219,7 @@ export function inventory(facts: Facts) {
   const stale = locks.filter((l) => !l.alive && l.kind !== "lease");
   const live = locks.filter((l) => l.alive);
   const takenOver = locks.filter((l) => !l.alive && l.kind === "lease");
-  const record = facts.downRecord ?? null;
+  const brought = facts.downRecord ?? null;
   const dockerUp = facts.docker?.running ?? false;
   const warnings = [];
 
@@ -247,20 +253,20 @@ export function inventory(facts: Facts) {
     return false;
   };
   // Only a test Postgres that ran before: the down record's, else one the hook has set up.
-  const wantTestDb = facts.testDb?.installed !== false && (record ? record.testDb === true : true);
+  const wantTestDb = facts.testDb?.installed !== false && (brought ? brought.testDb === true : true);
   if (wantTestDb && !(dockerUp && facts.testDb?.running))
     add({
       step: "test-db up",
-      why: record ? "the down record had it running" : "the shared test Postgres isn't running",
+      why: brought ? "the down record had it running" : "the shared test Postgres isn't running",
     });
 
   let stacks: typeof worktrees;
   let servers: typeof worktrees;
-  if (record) {
-    stacks = (record.stacks ?? [])
+  if (brought) {
+    stacks = (brought.stacks ?? [])
       .filter((n) => known(n, "stack"))
       .map((n) => byName.get(n) as (typeof worktrees)[number]);
-    servers = (record.servers ?? [])
+    servers = (brought.servers ?? [])
       .filter((n) => known(n, "server"))
       .map((n) => byName.get(n) as (typeof worktrees)[number]);
   } else {
@@ -284,7 +290,7 @@ export function inventory(facts: Facts) {
       add({
         step: "stack up",
         target: w.name,
-        why: record ? `the down record had ${w.stack} up` : `${w.class}: ${w.stack} is down`,
+        why: brought ? `the down record had ${w.stack} up` : `${w.class}: ${w.stack} is down`,
       });
   }
   for (const w of servers) {
@@ -296,15 +302,15 @@ export function inventory(facts: Facts) {
     add({
       step: "serve",
       target: w.name,
-      why: record ? `the down record had :${w.webPort} running` : `prd: nothing listens on :${w.webPort}`,
+      why: brought ? `the down record had :${w.webPort} running` : `prd: nothing listens on :${w.webPort}`,
     });
   }
   const dispatcherUp = facts.dispatcher?.running === true;
   const lockGone = stale.some((l) => l.kind === "dispatch");
   const intent = facts.dispatchIntent ?? null;
-  if (!dispatcherUp && (record?.dispatcher === true || lockGone || intent)) {
+  if (!dispatcherUp && (brought?.dispatcher === true || lockGone || intent)) {
     const why =
-      record?.dispatcher === true
+      brought?.dispatcher === true
         ? "the down record had the dispatcher running"
         : lockGone
           ? `the dispatcher's lock is stale (pid ${facts.dispatcher?.pid ?? "?"} is gone): it was running`
@@ -337,7 +343,7 @@ export function inventory(facts: Facts) {
       session: sessionName(w),
       ...(managed.has(sessionName(w)) ? { managed: true } : {}),
     });
-  if (record)
+  if (brought)
     add({ step: "delete-down-record", target: facts.downRecordPath, why: "used once, then deleted" });
 
   const rank = (a: Action) => STEPS.indexOf(a.step);
@@ -359,7 +365,7 @@ export function inventory(facts: Facts) {
     locks: { stale, live, takenOver },
     docker: { running: dockerUp },
     testDb: { running: dockerUp && !!facts.testDb?.running },
-    downRecord: record,
+    downRecord: brought,
     dispatcher: {
       running: dispatcherUp,
       pid: dispatcherUp ? (facts.dispatcher?.pid ?? null) : null,

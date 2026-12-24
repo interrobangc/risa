@@ -1,9 +1,9 @@
 // recover-lib.ts: the down record and the --at clock, as pure functions; and the
-// test Postgres step its record drives (commands/inventory.ts), with recover on the fixture.
+// test Postgres step its record drives (build/inventory.ts), with recover on the fixture.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { inventory } from "./inventory.ts";
+import { inventory } from "../build/inventory.ts";
 import { calls, drop, loops, put, recover, useRecoverRepo } from "../test-support/recover-fixture.mjs";
 import { mergeRecord, nextTime, upNow } from "./recover-lib.ts";
 

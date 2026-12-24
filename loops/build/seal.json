@@ -21,15 +21,18 @@
     "usage"
   ],
   "exports": [
+    "formatInventory",
     "formatReading",
     "handoffMarker",
     "handoffPath",
     "handoffSlice",
     "headlessPrompt",
+    "inventory",
     "isFinal",
     "lastWatch",
     "leaseSlot",
     "markSlice",
+    "minFreeGb",
     "nextReading",
     "readBranchMerged",
     "readDownRecord",

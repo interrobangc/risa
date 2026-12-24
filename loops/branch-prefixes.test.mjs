@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prdOf } from "./testing/check-times.ts";
 import { worktreeKind } from "./scheduling/door.ts";
 import { parentOf } from "./commands/inventory-facts.ts";
-import { classify } from "./commands/inventory.ts";
+import { classify } from "./build/inventory.ts";
 import { branchKind } from "./cost/metrics.ts";
 import { sessionOfBranch } from "./dispatch/resume-decision.ts";
 import { topicOfBranch } from "./landing/run-log.ts";
