@@ -273,3 +273,20 @@ export function configRepoint(f: {
   const found = f.mainConfig();
   return found ? { set: found } : { unset: true };
 }
+
+/**
+ * A cross-repo side's slice worktrees to remove before its topic's: `<topic>-<n>` folders on the branch the side
+ * gives slice N, in the order handed in.
+ */
+export const sideDirs = (f: {
+  sideTopic: string;
+  /** the folders named `<sideTopic>-*` and the branch each is on ("" for none) */
+  folders: { name: string; branch: string }[];
+  sliceBranch: (n: string) => string;
+}): string[] =>
+  f.folders
+    .filter(({ name, branch }) => {
+      const n = name.startsWith(`${f.sideTopic}-`) ? after(name, `${f.sideTopic}-`) : "";
+      return /^[0-9]+$/.test(n) && branch === f.sliceBranch(n);
+    })
+    .map((s) => s.name);

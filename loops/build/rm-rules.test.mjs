@@ -99,4 +99,17 @@ describe("before and after the removal", () => {
       set: "/r/risa.json",
     });
   });
+  it("takes a side's slice folders: numbered, and on the branch the side gives that slice", () => {
+    const folders = [
+      { name: "home-shelf-1", branch: "slice/home-shelf/1" },
+      { name: "home-shelf-2", branch: "wip" },
+      { name: "home-shelf-x", branch: "slice/home-shelf/x" },
+      { name: "home-shelf-10", branch: "slice/home-shelf/10" },
+    ];
+    const sliceBranch = (/** @type {string} */ n) => `slice/home-shelf/${n}`;
+    expect(rules.sideDirs({ sideTopic: "home-shelf", folders, sliceBranch })).toEqual([
+      "home-shelf-1",
+      "home-shelf-10",
+    ]);
+  });
 });
