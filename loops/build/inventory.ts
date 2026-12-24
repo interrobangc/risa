@@ -206,29 +206,35 @@ const recoveryOrder = <T extends { name: string; class: string }>(list: T[]): T[
     (a, b) => (a.class === "prd" ? 0 : 1) - (b.class === "prd" ? 0 : 1) || a.name.localeCompare(b.name),
   );
 
-/**
- * The inventory: one entry per worktree, the locks split into stale and live,
- * the disk, warnings, and the ordered actions.
- */
-export function inventory(facts: Facts) {
-  const worktrees = (facts.worktrees ?? [])
-    .map((w) => ({ ...w, ...classify(w) }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  const byName = new Map(worktrees.map((w) => [w.name, w]));
-  const locks = facts.locks ?? [];
-  const stale = locks.filter((l) => !l.alive && l.kind !== "lease");
-  const live = locks.filter((l) => l.alive);
-  const takenOver = locks.filter((l) => !l.alive && l.kind === "lease");
-  const brought = facts.downRecord ?? null;
-  const dockerUp = facts.docker?.running ?? false;
-  const warnings = [];
+/** A worktree with its class. */
+type Classed = WorktreeFacts & { class: string; why: string };
+/** What one subject adds: its actions in order within a step, and its warnings. */
+type Part = { actions: Action[]; warnings: string[] };
+type Locks = { stale: LockFacts[]; live: LockFacts[]; takenOver: LockFacts[] };
 
+function lockSplit(locks: LockFacts[]): Locks {
+  return {
+    stale: locks.filter((l) => !l.alive && l.kind !== "lease"),
+    live: locks.filter((l) => l.alive),
+    takenOver: locks.filter((l) => !l.alive && l.kind === "lease"),
+  };
+}
+
+function diskOf(facts: Facts) {
   const minGb = facts.disk?.minGb ?? DEFAULT_MIN_FREE_GB;
   const freeGb = facts.disk?.freeGb ?? null;
-  const disk = { freeGb, minGb, low: freeGb != null && freeGb < minGb };
+  return { freeGb, minGb, low: freeGb != null && freeGb < minGb };
+}
+
+/** What couldn't be read, or needs saying, before anything is planned. */
+function readingWarnings(
+  facts: Facts,
+  { disk, takenOver, worktrees }: { disk: ReturnType<typeof diskOf>; takenOver: LockFacts[]; worktrees: Classed[] }, // prettier-ignore
+): string[] {
+  const warnings: string[] = [];
   if (disk.low)
     warnings.push(
-      `free disk is ${freeGb} GB, under ${minGb} GB: new stacks may be refused (${toolCmd.prd} reclaim)`,
+      `free disk is ${disk.freeGb} GB, under ${disk.minGb} GB: new stacks may be refused (${toolCmd.prd} reclaim)`,
     );
   if (facts.landingsError)
     warnings.push(`can't read the cut-off landings, so none are listed: ${facts.landingsError}`);
@@ -239,118 +245,146 @@ export function inventory(facts: Facts) {
     warnings.push(
       `${w.name}: a migrate was cut off (started ${w.migrating})${w.stack ? "; the stack step reruns it" : ", and it has no stack now"}`,
     );
+  return warnings;
+}
 
+/** The engine, and the locks whose holder is gone. */
+function engineAndLocks(dockerUp: boolean, stale: LockFacts[]): Action[] {
   const actions: Action[] = [];
-  const add = (a: Action) => actions.push(a);
-
-  if (!dockerUp) add({ step: "docker start", why: "Docker doesn't answer" });
+  if (!dockerUp) actions.push({ step: "docker start", why: "Docker doesn't answer" });
   for (const l of stale)
-    add({ step: "clear-lock", target: l.path, why: l.why ?? `${l.kind} lock whose holder is gone` });
+    actions.push({ step: "clear-lock", target: l.path, why: l.why ?? `${l.kind} lock whose holder is gone` });
+  return actions;
+}
 
-  const known = (name: string, what: string) => {
-    if (byName.has(name)) return true;
-    warnings.push(`the down record lists ${what} ${name}, which has no worktree now: skipped`);
-    return false;
-  };
-  // Only a test Postgres that ran before: the down record's, else one the hook has set up.
-  const wantTestDb = facts.testDb?.installed !== false && (brought ? brought.testDb === true : true);
-  if (wantTestDb && !(dockerUp && facts.testDb?.running))
-    add({
-      step: "test-db up",
-      why: brought ? "the down record had it running" : "the shared test Postgres isn't running",
+/** Only a test Postgres that ran before: the down record's, else one the hook has set up. */
+function testDatabase(facts: Facts, dockerUp: boolean): Action[] {
+  const brought = facts.downRecord ?? null;
+  const wanted = facts.testDb?.installed !== false && (brought ? brought.testDb === true : true);
+  if (!wanted || (dockerUp && facts.testDb?.running)) return [];
+  const why = brought ? "the down record had it running" : "the shared test Postgres isn't running";
+  return [{ step: "test-db up", why }];
+}
+
+/** The stacks and servers to bring back: the down record's, else those a prd or an active slice has. */
+function wantedUp(worktrees: Classed[], brought: Facts["downRecord"]) {
+  if (!brought)
+    return {
+      stacks: recoveryOrder(worktrees.filter((w) => (w.class === "prd" || w.class === "active") && w.stack)),
+      servers: recoveryOrder(worktrees.filter((w) => w.class === "prd" && w.stack)),
+      warnings: [],
+    };
+  const byName = new Map(worktrees.map((w) => [w.name, w]));
+  const warnings: string[] = [];
+  const known = (names: string[] | undefined, what: string) =>
+    (names ?? []).flatMap((name) => {
+      const w = byName.get(name);
+      if (!w) warnings.push(`the down record lists ${what} ${name}, which has no worktree now: skipped`);
+      return w ?? [];
     });
+  return { stacks: known(brought.stacks, "stack"), servers: known(brought.servers, "server"), warnings };
+}
 
-  let stacks: typeof worktrees;
-  let servers: typeof worktrees;
-  if (brought) {
-    stacks = (brought.stacks ?? [])
-      .filter((n) => known(n, "stack"))
-      .map((n) => byName.get(n) as (typeof worktrees)[number]);
-    servers = (brought.servers ?? [])
-      .filter((n) => known(n, "server"))
-      .map((n) => byName.get(n) as (typeof worktrees)[number]);
-  } else {
-    stacks = recoveryOrder(worktrees.filter((w) => (w.class === "prd" || w.class === "active") && w.stack));
-    servers = recoveryOrder(worktrees.filter((w) => w.class === "prd" && w.stack));
-  }
-  // A cut-off migrate reruns whether or not its stack is listed or up.
+/** Each stack that isn't up, and each whose migrate was cut off, listed or not, up or not. */
+function stacksUp(
+  worktrees: Classed[],
+  stacks: Classed[],
+  { dockerUp, recorded }: { dockerUp: boolean; recorded: boolean },
+): Part {
+  const part: Part = { actions: [], warnings: [] };
   const cutOff = recoveryOrder(worktrees.filter((w) => w.migrating && w.stack && !stacks.includes(w)));
   for (const w of [...stacks, ...cutOff]) {
     if (!w.stack) {
-      warnings.push(`the down record lists stack ${w.name}, which has no stack now: skipped`);
+      part.warnings.push(`the down record lists stack ${w.name}, which has no stack now: skipped`);
       continue;
     }
-    if (w.migrating)
-      add({
-        step: "stack up",
-        target: w.name,
-        why: `a migrate was cut off (started ${w.migrating}): rerun it`,
-      });
-    else if (!(dockerUp && stackIsUp(w)))
-      add({
-        step: "stack up",
-        target: w.name,
-        why: brought ? `the down record had ${w.stack} up` : `${w.class}: ${w.stack} is down`,
-      });
+    if (!w.migrating && dockerUp && stackIsUp(w)) continue;
+    const down = recorded ? `the down record had ${w.stack} up` : `${w.class}: ${w.stack} is down`;
+    const why = w.migrating ? `a migrate was cut off (started ${w.migrating}): rerun it` : down;
+    part.actions.push({ step: "stack up", target: w.name, why });
   }
+  return part;
+}
+
+function serversUp(servers: Classed[], recorded: boolean): Part {
+  const part: Part = { actions: [], warnings: [] };
   for (const w of servers) {
     if (!w.webPort) {
-      warnings.push(`${w.name} has no dev server port: no server to start`);
+      part.warnings.push(`${w.name} has no dev server port: no server to start`);
       continue;
     }
     if (w.serverRunning) continue;
-    add({
-      step: "serve",
-      target: w.name,
-      why: brought ? `the down record had :${w.webPort} running` : `prd: nothing listens on :${w.webPort}`,
-    });
+    const why = recorded
+      ? `the down record had :${w.webPort} running`
+      : `prd: nothing listens on :${w.webPort}`;
+    part.actions.push({ step: "serve", target: w.name, why });
   }
-  const dispatcherUp = facts.dispatcher?.running === true;
-  const lockGone = stale.some((l) => l.kind === "dispatch");
+  return part;
+}
+
+/** The dispatcher reopened when it ran: the down record says so, its lock is stale, or an intent was kept. */
+function dispatcherBack(facts: Facts, stale: LockFacts[]): Action[] {
   const intent = facts.dispatchIntent ?? null;
-  if (!dispatcherUp && (brought?.dispatcher === true || lockGone || intent)) {
-    const why =
-      brought?.dispatcher === true
-        ? "the down record had the dispatcher running"
-        : lockGone
-          ? `the dispatcher's lock is stale (pid ${facts.dispatcher?.pid ?? "?"} is gone): it was running`
-          : `an earlier recover kept its intent to reopen it${intent?.at ? ` (${intent.at})` : ""}`;
-    if (!intent) add({ step: "keep-dispatch-intent", why: `before any lock is cleared: ${why}` });
-    add({ step: "dispatch", why });
-  }
-  if (dispatcherUp && intent)
-    add({ step: "drop-dispatch-intent", why: "the dispatcher runs: the kept intent is done with" });
-  const landings = (facts.landings ?? []).filter((l) => l.branch);
-  for (const l of landings)
-    add({
-      step: "resume-landing",
-      target: l.branch,
-      why: `its landing was cut off at the ${l.step ?? "unknown"} step${l.at ? ` (${l.at})` : ""}: ${toolCmd.prd} land --resume ${l.branch}, first`,
-    });
+  if (facts.dispatcher?.running === true)
+    return intent
+      ? [{ step: "drop-dispatch-intent", why: "the dispatcher runs: the kept intent is done with" }]
+      : [];
+  const recorded = facts.downRecord?.dispatcher === true;
+  const lockGone = stale.some((l) => l.kind === "dispatch");
+  if (!recorded && !lockGone && !intent) return [];
+  const why = recorded
+    ? "the down record had the dispatcher running"
+    : lockGone
+      ? `the dispatcher's lock is stale (pid ${facts.dispatcher?.pid ?? "?"} is gone): it was running`
+      : `an earlier recover kept its intent to reopen it${intent?.at ? ` (${intent.at})` : ""}`;
+  const keep = { step: "keep-dispatch-intent", why: `before any lock is cleared: ${why}` };
+  return [...(intent ? [] : [keep]), { step: "dispatch", why }];
+}
+
+const landingsToResume = (landings: LandingFacts[]): Action[] =>
+  landings.map((l) => ({
+    step: "resume-landing",
+    target: l.branch,
+    why: `its landing was cut off at the ${l.step ?? "unknown"} step${l.at ? ` (${l.at})` : ""}: ${toolCmd.prd} land --resume ${l.branch}, first`,
+  }));
+
+/** The merged slices gc may take, the sessions to carry on, and the down record once used. */
+function afterwards(worktrees: Classed[], facts: Facts): Action[] {
   const managed = new Set(facts.managed ?? []);
-  for (const w of worktrees.filter((w) => w.class === "merged"))
-    add({
+  const merged = worktrees
+    .filter((w) => w.class === "merged")
+    .map((w) => ({
       step: "offer-gc",
       target: w.name,
       why: w.dirty ? `${w.why}; commit or discard its changes first` : w.why,
       ...(w.dirty ? { dirty: true } : {}),
-    });
-  for (const w of recoveryOrder(worktrees.filter((w) => w.class === "prd" || w.class === "plan")))
-    add({
-      step: "open-session",
-      target: w.name,
-      why: `session ${sessionName(w)}: tell it to carry on, or reopen it when none is live`,
-      session: sessionName(w),
-      ...(managed.has(sessionName(w)) ? { managed: true } : {}),
-    });
-  if (brought)
-    add({ step: "delete-down-record", target: facts.downRecordPath, why: "used once, then deleted" });
+    }));
+  const open = recoveryOrder(worktrees.filter((w) => w.class === "prd" || w.class === "plan")).map((w) => ({
+    step: "open-session",
+    target: w.name,
+    why: `session ${sessionName(w)}: tell it to carry on, or reopen it when none is live`,
+    session: sessionName(w),
+    ...(managed.has(sessionName(w)) ? { managed: true } : {}),
+  }));
+  const used = { step: "delete-down-record", target: facts.downRecordPath, why: "used once, then deleted" };
+  return [...merged, ...open, ...(facts.downRecord ? [used] : [])];
+}
 
-  const rank = (a: Action) => STEPS.indexOf(a.step);
-  actions.sort((a, b) => rank(a) - rank(b)); // stable: keeps the order within a step
-
+/** The inventory's facts as its readers take them. */
+function reported(
+  facts: Facts,
+  parts: {
+    worktrees: Classed[];
+    locks: Locks;
+    landings: LandingFacts[];
+    actions: Action[];
+    dockerUp: boolean;
+  },
+) {
+  const { actions, dockerUp } = parts;
+  const dispatcherUp = facts.dispatcher?.running === true;
   return {
-    worktrees: worktrees.map((w) => ({
+    worktrees: parts.worktrees.map((w) => ({
       name: w.name,
       class: w.class,
       why: w.why,
@@ -362,30 +396,64 @@ export function inventory(facts: Facts) {
       serverRunning: !!w.serverRunning,
       migrating: w.migrating ?? null,
     })),
-    locks: { stale, live, takenOver },
+    locks: parts.locks,
     docker: { running: dockerUp },
     testDb: { running: dockerUp && !!facts.testDb?.running },
-    downRecord: brought,
+    downRecord: facts.downRecord ?? null,
     dispatcher: {
       running: dispatcherUp,
       pid: dispatcherUp ? (facts.dispatcher?.pid ?? null) : null,
       reopen: actions.some((a) => a.step === "dispatch"),
-      intent,
+      intent: facts.dispatchIntent ?? null,
     },
     recover: {
       running: facts.recover?.running === true,
       pid: facts.recover?.running ? (facts.recover.pid ?? null) : null,
     },
-    disk,
-    landings: landings.map((l) => ({
+    disk: diskOf(facts),
+    landings: parts.landings.map((l) => ({
       branch: l.branch,
       path: l.path ?? null,
       step: l.step ?? null,
       at: l.at ?? null,
     })),
-    warnings,
-    actions,
   };
+}
+
+/**
+ * The inventory: one entry per worktree, the locks split into stale and live,
+ * the disk, warnings, and the ordered actions.
+ */
+export function inventory(facts: Facts) {
+  const worktrees = (facts.worktrees ?? [])
+    .map((w) => ({ ...w, ...classify(w) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const locks = lockSplit(facts.locks ?? []);
+  const dockerUp = facts.docker?.running ?? false;
+  const recorded = !!facts.downRecord;
+  const landings = (facts.landings ?? []).filter((l) => l.branch);
+
+  const wanted = wantedUp(worktrees, facts.downRecord);
+  const stacks = stacksUp(worktrees, wanted.stacks, { dockerUp, recorded });
+  const servers = serversUp(wanted.servers, recorded);
+  const warnings = [
+    ...readingWarnings(facts, { disk: diskOf(facts), takenOver: locks.takenOver, worktrees }),
+    ...wanted.warnings,
+    ...stacks.warnings,
+    ...servers.warnings,
+  ];
+  const rank = (a: Action) => STEPS.indexOf(a.step);
+  const actions = [
+    ...engineAndLocks(dockerUp, locks.stale),
+    ...testDatabase(facts, dockerUp),
+    ...stacks.actions,
+    ...servers.actions,
+    ...dispatcherBack(facts, locks.stale),
+    ...landingsToResume(landings),
+    ...afterwards(worktrees, facts),
+  ].sort((a, b) => rank(a) - rank(b)); // stable: keeps the order within a step
+
+  return { ...reported(facts, { worktrees, locks, landings, actions, dockerUp }), warnings, actions };
 }
 
 /** One action as a line: "stack up t-2".  */
