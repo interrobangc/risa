@@ -2,40 +2,51 @@
 // a plain rm started one for each question, about a dozen, and more per side of a cross-repo
 // topic). In order, each refusal ending it with nothing removed:
 //
-// 1. A cross-repo topic's sides (landing/cross.ts, RISA-820): each `Repo` of its plan, found on
+// 1. The first refusals (build's rmFirst, build/rm-rules.ts, on what rm-first.ts reads): where the
+//    name's work is, a removal cut off earlier, --replan's combinations, uncommitted changes, an
+//    unsaved plan copy, live slice worktrees, a caller standing inside the worktree.
+// 2. A cross-repo topic's sides (landing/cross.ts, RISA-820): each `Repo` of its plan, found on
 //    this machine, with its marker; an unmerged one refuses without --force.
-// 2. The cost hub (--cost: usage/ledger.ts checkHub), which takes the ledger before the worktree
+// 3. The cost hub (usage/ledger.ts checkHub), which takes the ledger before the worktree
 //    goes: down or too old refuses. No hub configured: a line, and rm records nothing.
-// 3. The registry step (--registry on a prd/ worktree): whether the topic is marked done, its
+// 4. The registry step (--registry on a prd/ worktree): whether the topic is marked done, its
 //    tail, the close-out sweep of its in-progress items, --replan's tail, a held topic's way out
 //    and the refusals for work left. rm.sh's header says what each means.
+// 5. Whether git's admin folder for the worktree can be written (RISA-4378).
 //
 // The lines for the user go to stdout and stderr as they come; the facts rm.sh goes on with are
 // `key=value` lines on fd 3, written only when every check passed. Exit 1: refused (said on
-// stderr), or anything that went wrong here: rm.sh removes nothing unless this exits 0.
+// stderr), or anything that went wrong here; a git read that ended the script under `set -e` ends
+// this with git's words and exit. rm.sh removes nothing unless this exits 0. One refusal is the
+// script's to say: `left=<line>` on fd 3 with exit 1, before which it releases what a cut-off
+// removal left.
 //
-// The facts: cost=ok|none (with --cost), side=<name>\t<main>\t<topic>\t<worktree>\t<config> (one
-// a side), done=<topic>, flags=<its flags>, tail=<kind>, tail_n=<commits>, replan_tail=<kind>,
-// parked=<topic>, held_free=<topic>, clear_hot=<topic>, backlog_config=<path> (the config the
-// backlog's later writes take, so rm.sh need not look it up again).
+// The facts: gone=1, branch=, record=, detached_plan=, slice_merged=true|false, end_self=<pid>,
+// real_dir=, cost_topic=, topic=, home_topic=, slice_record=<a slice's session record>, tail_act=drop|land, mark=1 (the record is marked as
+// being removed), config=<path> or config_unset=1 (the config the later steps take, when the one
+// set goes with the worktree; config_said=<line> what looking for it said), cost=ok|none,
+// side=<name>\t<main>\t<topic>\t<worktree>\t<config> (one a side), done=<topic>, flags=<its flags>,
+// tail=<kind>, tail_n=<commits>, replan_tail=<kind>, parked=<topic>, held_free=<topic>,
+// clear_hot=<topic>, backlog_config=<path> (the config the backlog's later writes take, so rm.sh
+// need not look it up again), and checked=1 last: rm.sh removes nothing on an answer without it.
 //
 // The backlog's modules run here on the config `risa backlog` takes (backlog-config.ts) from the
 // main checkout, chosen before any of them loads.
 //
 // CLI (commands/rm.sh's; never through bin/risa):
-//   node rm-checks.ts --main <main> --dir <worktree> --name <name> --project <name> --branch <b>
-//     --trunk <trunk> --sessions <dir> [--topic <prd topic>] [--plan file|branch|home]
-//     [--cost 1] [--registry 1] [--gone 1] [--force 1] [--replan 1] [--own-session 1]
+//   node rm-checks.ts --main <main> --loops <its .loops> --dir <worktree> --name <name>
+//     --project <name> --trunk <trunk> --sessions <dir> --prefixes "<prd> <slice> <plan> <hotfix>"
+//     [--force 1] [--keep 1] [--registry 1] [--replan 1] [--planning 1]
 //   node rm-checks.ts side-dirs <project> <home topic> <side topic> <side main>
 //     a cross-repo side's slice folders to remove, one name a line (build's sideDirs)
 import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { rmRules } from "../build/door.ts";
+import { recordOf, rmRules } from "../build/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { backlogConfig } from "./backlog-config.ts";
-import { captured, siblingsOf } from "./rm-first.ts";
-import { type Asked, Refused, git, merged, message, refuse } from "./rm-read.ts";
+import { captured, firstFacts, siblingsOf } from "./rm-first.ts";
+import { type Asked, Ended, Refused, git, merged, message, refuse } from "./rm-read.ts";
 import { registryStep } from "./rm-registry-step.ts";
 
 const HERE = import.meta.dirname;
@@ -217,34 +228,78 @@ async function repointOf(env: NodeJS.ProcessEnv, main: string, realDir: string):
   return "set" in to ? [`config=${to.set}`] : [...(said ? [`config_said=${said}`] : []), "config_unset=1"];
 }
 
-/** Every check ASKED names, in order; the facts' lines. Throws Refused. */
-export async function runChecks(a: Asked): Promise<string[]> {
-  const { main = "", project = "", topic } = a;
-  const facts: string[] = [];
-  let configFault: unknown = null;
+/** A refusal before which what a cut-off removal left is released: rm.sh's to do, then to say. */
+class Left extends Error {}
+
+/** The backlog's config chosen for this process, as its own run takes it: its fact line, or the fault. */
+function chooseConfig(main: string): { facts: string[]; fault: unknown } {
   try {
     const config = backlogConfig(process.env, main);
-    if (config) {
-      process.env.RISA_CONFIG = config;
-      // Chosen, not found from the current folder: config.ts never trades it for another's.
-      delete process.env.RISA_CONFIG_FOUND;
-      facts.push(`backlog_config=${config}`);
-    }
+    if (!config) return { facts: [], fault: null };
+    process.env.RISA_CONFIG = config;
+    // Chosen, not found from the current folder: config.ts never trades it for another's.
+    delete process.env.RISA_CONFIG_FOUND;
+    return { facts: [`backlog_config=${config}`], fault: null };
   } catch (e) {
-    configFault = e; // told where the registry is read, as a registry it can't read
+    return { facts: [], fault: e }; // told where the registry is read, as a registry it can't read
   }
+}
+
+/** Every check, in order; the facts' lines. Throws Refused, Left or Ended. HERE: the folder rm was called from. */
+export async function runChecks(a: Asked, here: string): Promise<string[]> {
+  const { main = "", dir = "", project = "", sessions = "" } = a;
+  const [prd = "", slice = "", plan = "", hotfix = ""] = (a.prefixes ?? "").split(" ");
+  const env = { ...process.env };
+  const { facts, fault } = chooseConfig(main);
   process.chdir(main);
-  const plan = topic ? await planOf(a, main, topic) : null;
-  if (topic && plan !== null) for (const s of await sidesOf(a, topic, plan)) facts.push(`side=${s}`);
-  if (a.cost) {
-    const hub = await costHub(project);
+  const rules = rmRules();
+  const first = rules.rmFirst(
+    firstFacts({
+      asked: a,
+      prefixes: { prd, slice, plan, hotfix },
+      env,
+      here,
+      planStatus: planStatusOf(main, dir, fault),
+    }),
+  );
+  if ("refuse" in first) throw first.left ? new Left(first.refuse) : new Refused(first.refuse);
+  const { checks, branch, gone, record } = first;
+  if (checks.says) console.log(checks.says);
+  // What the checks below read of the worktree, as rm.sh handed it before.
+  const b: Asked = { ...a, branch, topic: checks.topic, plan: checks.planAt, gone: gone ? "1" : undefined };
+  if (first.endSelf) b["own-session"] = "1";
+  const { topic } = checks;
+  const text = topic ? await planOf(b, main, topic) : null;
+  if (topic && text !== null) for (const s of await sidesOf(b, topic, text)) facts.push(`side=${s}`);
+  let hub = env.RISA_RM_HUB ?? "";
+  if (checks.cost) {
+    hub = await costHub(project);
     facts.push(`cost=${hub}`);
     if (hub === "none") console.log("cost ledger: no hub configured, not recorded");
   }
-  if (a.registry && topic)
-    for (const [k, v] of Object.entries(await registryStep(a, topic, plan, configFault)))
-      facts.push(`${k}=${v}`);
-  return facts;
+  if (checks.registry && topic)
+    for (const [k, v] of Object.entries(await registryStep(b, topic, text, fault))) facts.push(`${k}=${v}`);
+  if (!gone) adminWritable(a);
+  const state = !gone && record ? await recordState(sessions, record) : "none";
+  const tail = facts.find((f) => f.startsWith("tail="))?.slice(5) ?? "";
+  return [
+    ...facts,
+    ...(gone ? ["gone=1"] : []),
+    `branch=${branch}`,
+    `record=${record}`,
+    `detached_plan=${first.detachedPlan}`,
+    `slice_merged=${first.sliceMerged}`,
+    `end_self=${first.endSelf}`,
+    `real_dir=${first.realDir}`,
+    `cost_topic=${hub === "none" ? "" : first.costTopic}`,
+    `topic=${topic}`,
+    `home_topic=${first.homeTopic}`,
+    ...(branch.startsWith(slice) ? [`slice_record=${recordOf(a.name ?? "")}`] : []),
+    `tail_act=${rules.tailAct(tail)}`,
+    ...(rules.marksRemoving({ gone, record, state: () => state }) ? ["mark=1"] : []),
+    ...(await repointOf(env, main, first.realDir)),
+    "checked=1",
+  ];
 }
 
 /** A cross-repo side's slice folders to remove, one name a line (build's sideDirs), in the shell's order. */
@@ -260,19 +315,25 @@ async function sideDirsOf([project = "", homeTopic = "", sideTopic = "", sideMai
 }
 
 if (isMain(import.meta.url)) {
+  let here = "";
   try {
-    const [word, ...rest] = process.argv.slice(2);
+    here = process.cwd();
+  } catch {
+    // fallback: called from a folder that is gone, as the shell's `pwd -P` gave nothing
+  }
+  const [word, ...rest] = process.argv.slice(2);
+  try {
     if (word === "side-dirs") for (const d of await sideDirsOf(rest)) console.log(d);
-    else {
-      const facts = await runChecks(parseAsked(process.argv.slice(2)));
-      writeSync(3, facts.map((l) => `${l}\n`).join(""));
-    }
+    else
+      writeSync(3, (await runChecks(parseAsked([word ?? "", ...rest]), here)).map((l) => `${l}\n`).join(""));
   } catch (e) {
-    console.error(
-      e instanceof Refused
-        ? e.message
-        : `rm: the checks before the removal failed (${message(e)}); nothing was removed`,
-    );
-    process.exitCode = 1;
+    if (e instanceof Left) writeSync(3, `left=${e.message}\n`);
+    else if (!(e instanceof Ended))
+      console.error(
+        e instanceof Refused
+          ? e.message
+          : `rm: the checks before the removal failed (${message(e)}); nothing was removed`,
+      );
+    process.exitCode = e instanceof Ended ? e.status : 1;
   }
 }
