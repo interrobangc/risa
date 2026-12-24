@@ -270,7 +270,7 @@ export function changedLine(prev: Stored, drain: Drain): string | null {
 }
 
 /** What a dry run says of the stored allowance ALLOWED. Pure. */
-export function allowanceLine(allowed: string, state: Drain["state"]): string {
+function allowanceLine(allowed: string, state: Drain["state"]): string {
   const does = {
     draining: "starts, plans, reopens and resumes past the drain line",
     limited: "ended at the stop: nothing starts",
