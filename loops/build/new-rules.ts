@@ -68,3 +68,24 @@ export const redoRefusal = (f: { redo: string; restart: boolean; continuing: boo
   f.redo && (f.restart || f.continuing)
     ? "--redo continues the slice itself: not with --restart or --continue"
     : "";
+
+/**
+ * What a slice asked with --restart or --continue does about a worktree that is there: its session restarted,
+ * its session started with the --continue prompt, or the start going on as a new slice's.
+ * @param f.exists the slice's worktree folder is there
+ * @param f.crossHome RISA_CROSS_HOME, "" when unset or empty: a side starts no session
+ * @param f.enabled whether this machine starts slices headless, asked only when it decides
+ */
+export function restartChoice(f: {
+  restart: boolean;
+  continuing: boolean;
+  exists: boolean;
+  dir: string;
+  crossHome: string;
+  enabled: () => boolean;
+}): { refuse: string } | { does: "restart" | "continue" | "go" } {
+  if (!f.restart && !(f.continuing && f.exists)) return { does: "go" };
+  if (!f.exists) return { refuse: `--restart: no worktree ${f.dir}` };
+  if (f.restart) return { does: "restart" };
+  return { does: !f.crossHome && f.enabled() ? "continue" : "go" };
+}

@@ -90,3 +90,52 @@ describe("a start's words", () => {
     expect(rules.redoRefusal({ redo: "", restart: true, continuing: true })).toBe("");
   });
 });
+
+describe("a slice asked with --restart or --continue", () => {
+  /** @param {Partial<Parameters<typeof rules.restartChoice>[0]>} over */
+  const choice = (over = {}) => {
+    let asked = 0;
+    const found = rules.restartChoice({
+      restart: false,
+      continuing: false,
+      exists: true,
+      dir: "/r/.loops/shelf-2",
+      crossHome: "",
+      enabled: () => (asked++, true),
+      ...over,
+    });
+    return { found, asked };
+  };
+
+  it("goes on as a new slice's start with neither, asking nothing", () => {
+    expect(choice()).toEqual({ found: { does: "go" }, asked: 0 });
+    expect(choice({ exists: false })).toEqual({ found: { does: "go" }, asked: 0 });
+  });
+
+  it("restarts the session of a worktree that is there, whatever the machine starts", () => {
+    expect(choice({ restart: true })).toEqual({ found: { does: "restart" }, asked: 0 });
+    expect(choice({ restart: true, continuing: true, crossHome: "/h" })).toEqual({
+      found: { does: "restart" },
+      asked: 0,
+    });
+  });
+
+  it("refuses a restart with no worktree", () => {
+    expect(choice({ restart: true, exists: false }).found).toEqual({
+      refuse: "--restart: no worktree /r/.loops/shelf-2",
+    });
+  });
+
+  it("starts a --continue session on a worktree that is there, where the machine starts slices headless", () => {
+    expect(choice({ continuing: true })).toEqual({ found: { does: "continue" }, asked: 1 });
+  });
+
+  it("goes on as a new slice's start for a --continue with no worktree, on a machine that starts none, or in a side", () => {
+    expect(choice({ continuing: true, exists: false })).toEqual({ found: { does: "go" }, asked: 0 });
+    expect(choice({ continuing: true, enabled: () => false }).found).toEqual({ does: "go" });
+    expect(choice({ continuing: true, crossHome: "/home/.loops/t" })).toEqual({
+      found: { does: "go" },
+      asked: 0,
+    });
+  });
+});
