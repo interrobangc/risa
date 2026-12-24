@@ -366,3 +366,7 @@ export function kindNames(f: {
 /** What is said when a stack was asked of a repo with no stack hooks: it gets none. "" when nothing changes. */
 export const stacklessChoice = (f: { stack: string; hasStackUp: boolean; name: string }): Line =>
   f.stack !== "0" && !f.hasStackUp ? `no stack hooks in the config: ${f.name} gets no stack` : "";
+
+/** A worktree folder that is there already (a rerun goes on in its own), or "". */
+export const existsRefusal = (f: { dir: string; exists: boolean; redo: string }): Line =>
+  f.exists && !f.redo ? `${f.dir} already exists` : "";

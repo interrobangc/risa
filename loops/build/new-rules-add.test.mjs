@@ -46,4 +46,11 @@ describe("the last refusals", () => {
     expect(rules.stacklessChoice({ stack: "1", hasStackUp: true, name: "shelf" })).toBe("");
     expect(rules.stacklessChoice({ stack: "0", hasStackUp: false, name: "shelf" })).toBe("");
   });
+
+  it("refuses a folder that is there, but a rerun's own", () => {
+    const at = { dir: "/r/.loops/shelf-2", exists: true, redo: "" };
+    expect(rules.existsRefusal(at)).toBe("/r/.loops/shelf-2 already exists");
+    expect(rules.existsRefusal({ ...at, redo: "code-blocker" })).toBe("");
+    expect(rules.existsRefusal({ ...at, exists: false })).toBe("");
+  });
 });
