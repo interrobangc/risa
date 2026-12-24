@@ -32,6 +32,7 @@ import {
 import type { LiveState, watchDecision } from "../sessions/door.ts";
 import { writeAccountState } from "../providers/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
+import { lastLine as lastWords } from "../shared/last-line.ts";
 import { sh } from "../shared/shell-word.ts";
 import { updateRecord } from "../shared/update-record.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
@@ -365,14 +366,6 @@ function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
   };
 }
 
-/** The opener's last words. */
-const wordsLeft = (t: string) =>
-  t
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .pop();
-
 /** The session requests, and the session one asks for. */
 function requestDoor({
   p,
@@ -393,7 +386,7 @@ function requestDoor({
         // session is listed, and its refusal (no start) refuses the request.
         const r = run("bash", ["-c", line], { cwd: p.main, env });
         // The opener's last line says why: it dies on stderr.
-        return r.ok ? null : (wordsLeft(r.err) ?? wordsLeft(r.out) ?? "the opener failed with no reason");
+        return r.ok ? null : lastWords(r.err) || lastWords(r.out) || "the opener failed with no reason";
       };
     },
     sessionState: (session) => liveState(readRecord(p.sessions, session)).state,

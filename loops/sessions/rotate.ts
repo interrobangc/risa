@@ -1,5 +1,5 @@
 // Whether a rotation for context waits for the slices at work, and rotate.sh's program for it and for a
-// brief's check. Whether a hand-over closes the topic is the dispatcher's rule (commands/close-verdict.ts).
+// brief's check. Whether a hand-over closes the topic is scheduling's rule (scheduling/close-rules.ts).
 //
 //   - contextHold({ rows, slices, record, hard }): the slices a mid-wave
 //     rotation for context would cut off at work (a worktree whose _Status_ row
