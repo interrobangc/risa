@@ -157,7 +157,7 @@ const orchestrator = role("prd", {
   names: { lead: "prd-", topic: true },
   as: { project: "orchestrator" },
   // A lander row's setting first; then the row's model flag, which wins over the model it last ran
-  // on, so a flag set while it runs counts from its next start or hand-over.
+  // on, so a flag set while it runs counts from its next fresh start or hand-over (a resume keeps its model).
   models: {
     open: { usual: OPUS, from: ["flagged", "flags"], flag: "lander", flags: BUILDER_FLAGS },
     reopen: { usual: OPUS, from: ["flagged", "flags", "recorded"], flag: "lander", flags: BUILDER_FLAGS },

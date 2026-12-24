@@ -43,7 +43,7 @@ export { heldText, planHash };
  * plan-skeptic-fable: its plan pass runs on Fable; code-skeptic-fable: its waves' code reviews run on Fable;
  * skeptic-fable: both; design-fable: all Fable (its planner, its plan pass, its code reviews). Without them all three run on Opus
  * (the `design` flag is retired, RISA-2677);
- * builder-fable: its own session (`prd-<topic>`, its builder) runs on Fable from its next start, reopen or hand-over; without it, on Opus or the model it last ran on;
+ * builder-fable: its own session (`prd-<topic>`, its builder) runs on Fable from its next fresh start or hand-over (a resumed conversation keeps its model); without it, on Opus or the model it last ran on;
  * replan: the dispatcher sends the topic back to its planner to replan the whole PRD, before it runs or, once running, at its next hand-over after a landing (the replanner clears it once its plan has landed);
  * draft: being planned: a planner's start sets it, and only a finished plan (`risa land plan/<topic>`) clears it, so a saved draft never starts;
  * lander: its waves land by code (`risa lander start`, fix-lander), allowed on a standing row only, never beside builder;
