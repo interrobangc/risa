@@ -16,7 +16,7 @@ import { forgetLogins, outWords, startHeld } from "./login-check.ts";
 import type { Login, Logins } from "./login-check.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
-import type { Say, Step, StepFacts } from "./step.ts";
+import type { Mode, Say, Step, StepFacts } from "./step.ts";
 
 /** The asker of the login questions (asks.ts DISPATCHER_SESSIONS). */
 export const LOGIN_SESSION = "dispatch-login";
@@ -147,7 +147,7 @@ export function loginAsks(
   }
 }
 
-type Facts = Pick<StepFacts, "p" | "g" | "env" | "tell"> & { mode: { dryRun: boolean } };
+type Facts = Pick<StepFacts, "p" | "g" | "env" | "tell"> & { mode: Pick<Mode, "dryRun" | "hubDown"> };
 type Gathered = Facts["g"];
 
 /**
@@ -207,7 +207,8 @@ export function fileLoginAsk(
 /** Whatever the tick may start: with no logged-in account to open on, nothing does. */
 export const loginStep: Step<{ logins: Logins | null | undefined; other: () => unknown }, void, Facts> = {
   name: "login",
-  runs: () => true,
+  runs: ({ hubDown }) => !hubDown,
+  fails: "said",
   step(facts, { logins, other }, say) {
     const { p, g, env, mode } = facts;
     holdStarts(g, logins, other);

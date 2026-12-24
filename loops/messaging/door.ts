@@ -53,7 +53,7 @@ export type { Held } from "./wait.ts";
 export { TOPIC_NAME, toldOf, waitMessage } from "./wait-message.ts";
 export type { Told } from "./wait-message.ts";
 export { pidOf, stopFromHere, stopOwned } from "./wait-stop.ts";
-export { liveHolder, watchLockOf } from "./watch-lock.ts";
+export { watchLockOf } from "./watch-lock.ts";
 export { inboxKey, recordWatchedInbox, watchedInbox } from "./watch-record.ts";
 export { WATCHER_ARGS, hookStartWatch, spawnWatcher } from "./watch-start.ts";
 

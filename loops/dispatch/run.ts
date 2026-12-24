@@ -8,7 +8,7 @@ import { runLimit } from "./worktrees.ts";
 /** A command run() has in flight: its short name and the longest it may take (ms). */
 export type RunWatch = (busy: { what: string; limitMs: number } | null) => void;
 
-/** Told as each command run() starts, and with null as it ends (tick.ts beatRuns). */
+/** Told as each command run() starts, and with null as it ends (step-memory.ts beatRuns). */
 let onRun: RunWatch | null = null;
 
 /** Sets the watch on run()'s commands; null drops it. */
@@ -34,3 +34,9 @@ export const run = (cmd: string, args: string[], opts: Record<string, any> = {})
 /** This release's own backlog command, run in MAIN. */
 export const backlog = (main: string, args: string[]) =>
   run("node", [...TS_HOOK_ARGS, join(HERE, "commands/backlog-front.ts"), ...args], { cwd: main });
+
+/** A run's outcome in a line: its last line, or how it failed. */
+export const resultOf = (r: { ok: boolean; code: number | null; out: string; err: string }) =>
+  r.ok
+    ? r.out.split("\n").pop() || "ok"
+    : `failed (exit ${r.code ?? "timeout"}): ${(r.err || r.out).split("\n").pop()}`;

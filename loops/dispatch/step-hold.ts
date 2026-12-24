@@ -10,9 +10,9 @@ import type { PauseHubOpts } from "../scheduling/door.ts";
 import type { DispatchState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
-import type { Say, Step, StepFacts } from "./step.ts";
+import type { Mode, Say, Step, StepFacts } from "./step.ts";
 
-type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: { dryRun: boolean; paused: boolean } };
+type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: Pick<Mode, "dryRun" | "paused" | "hubDown"> };
 /** RELEASES: how the hub's are listed. HUB: the hub call a test hands in. */
 type Earlier = {
   releases: (opts: { env: NodeJS.ProcessEnv }) => Release[];
@@ -110,8 +110,8 @@ export function liftWords(
 /** On a real tick, paused. What it clears, the facts of this tick show too: the pick reads them. */
 export const holdStep: Step<Earlier, void, Facts> = {
   name: "pause",
-  runs: ({ dryRun, paused }) => !dryRun && paused,
-  throws: true,
+  runs: ({ dryRun, paused, hubDown }) => !dryRun && paused && !hubDown,
+  fails: "throws",
   step(facts, earlier, say) {
     const { g, env } = facts;
     if (!g.state.paused?.until) return;

@@ -85,6 +85,7 @@ export function actOnLandIdle(actions: LandIdleAction[], facts: Facts, door: Ste
 export const landIdleStep: Step<{ drain: Drain; gates: RotationGates }> = {
   name: "land-idle",
   runs: (mode) => !mode.paused && !mode.hubDown,
+  fails: "said",
   step(facts, { drain, gates }, say) {
     if (drain.state !== "normal") return false;
     const { p, g, env, mode } = facts;

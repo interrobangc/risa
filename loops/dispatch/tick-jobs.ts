@@ -1,5 +1,5 @@
 // What the job tick is given here (RISA-4773): the command that hears of a lost job, and the jobs a
-// lander still names. The dispatcher's own tick (steps.ts jobStep) and `risa job tick` both pass them.
+// lander still names. The dispatcher's own tick (step-children.ts jobStep) and `risa job tick` both pass them.
 import { join } from "node:path";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { shellWord } from "../shared/rerun-words.ts";

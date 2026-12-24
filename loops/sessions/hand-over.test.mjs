@@ -48,7 +48,7 @@ beforeAll(() => {
       .map((f) => `loops/commands/${f}.ts`)
       .concat([
         "loops/dispatch.mjs",
-        "loops/dispatch/steps.ts",
+        "loops/dispatch/open-hotfix.ts",
         "loops/commands/message-send.ts",
         "loops/sessions/sessions.ts",
       ]),
@@ -231,7 +231,7 @@ describe("with a coordinator live", () => {
   it("the dispatcher's own hotfix opens, whoever's name it inherited", () => {
     record("backlog", "backlog");
     const open = `
-      import { openHotfix } from ${JSON.stringify(join(main, "loops/dispatch/steps.ts"))};
+      import { openHotfix } from ${JSON.stringify(join(main, "loops/dispatch/open-hotfix.ts"))};
       const hotfix = { name: "x", by: "agent", what: "B-1", key: "k", item: "B-1" };
       const opts = { bin: ${JSON.stringify(join(main, "loops"))}, tell: () => {}, out: console.log, now: Date.now() };
       process.exitCode = openHotfix({ main: ${JSON.stringify(main)} }, hotfix, opts) ? 0 : 1;`;

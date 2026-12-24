@@ -67,6 +67,7 @@ export function actOnDeadLanes(
 export const deadLaneStep: Step<{ reasons: Reason[] }> = {
   name: "dead lane",
   runs: (mode) => !mode.paused && !mode.hubDown,
+  fails: "said",
   step(facts, { reasons }, say) {
     const { now } = facts.g.facts;
     const was = readState(facts.p.state);

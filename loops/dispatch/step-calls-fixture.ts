@@ -88,9 +88,11 @@ export const holdStep = (
     hub?: Parameters<typeof hold.step>[1]["hub"];
   },
 ) =>
-  takeStep(hold, { p, g, env, mode: { dryRun: false, paused: true } }, { releases: list, hub }).lines.forEach(
-    out,
-  );
+  takeStep(
+    hold,
+    { p, g, env, mode: { dryRun: false, paused: true, hubDown: false } },
+    { releases: list, hub },
+  ).lines.forEach(out);
 
 type Taken<S> = S extends Step<infer Earlier, any, any> ? Earlier : never;
 type Now = { env: NodeJS.ProcessEnv; now: number; dryRun: boolean };
@@ -100,7 +102,7 @@ function linesOf<Earlier>(
   { p, g }: { p: Paths; g?: Partial<Gathered> },
   { env, now, dryRun, ...earlier }: Earlier & Now,
 ) {
-  const facts = { p, g: { ...g, facts: { ...g?.facts, now } }, env, mode: { dryRun } };
+  const facts = { p, g: { ...g, facts: { ...g?.facts, now } }, env, mode: { dryRun, hubDown: false } };
   return takeStep(step, facts, earlier as Earlier).lines;
 }
 
@@ -127,7 +129,7 @@ export function swapReopenStep(
   { dryRun, env = process.env, out, tell, deps }: Call & { deps: SwapDeps },
 ) {
   const g = { facts: { now, rows, paused }, records } as Gathered;
-  const facts = { p, g, env, tell, mode: { dryRun } };
+  const facts = { p, g, env, tell, mode: { dryRun, hubDown: false } };
   const slices = { claimSlice: deps.claim, restartSlice: deps.restart, sliceDone: deps.done };
   return settleSwapped(facts, earlier, { ...stepDoor(facts), ...slices }, out);
 }

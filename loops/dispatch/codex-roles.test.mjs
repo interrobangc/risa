@@ -254,7 +254,7 @@ const THIRD = (/** @type {string} */ from) => `
 import { sessionLine } from "${from}/dispatch/session-line.ts";
 import { pick } from "${from}/scheduling/pick.ts";
 import { pathsOf } from "${from}/dispatch/state.ts";
-import { limitsOf } from "${from}/dispatch/tick-steps.ts";
+import { limitsOf } from "${from}/dispatch/step-limits.ts";
 import { loadMachineConfig } from "${from}/config/machine.ts";
 import { agentFor } from "${from}/sessions/agent-cli.ts";
 const [main] = process.argv.slice(1);
@@ -276,7 +276,13 @@ console.log(JSON.stringify({
 describe("a third agent program in dispatch", () => {
   it("gets a start, a drain reading and a login fact from its one new file", () => {
     const repo = testTempDir("dispatch-third-");
-    copyLoops(repo, { roots: ["loops/dispatch/tick-steps.ts", "loops/sessions/headless.ts"] });
+    copyLoops(repo, {
+      roots: [
+        "loops/dispatch/step-limits.ts",
+        "loops/dispatch/session-line.ts",
+        "loops/sessions/headless.ts",
+      ],
+    });
     const from = join(repo, "loops");
     writeFileSync(join(from, "providers", "adapters", "parrot.ts"), PARROT);
     const usage = join(repo, "usage");

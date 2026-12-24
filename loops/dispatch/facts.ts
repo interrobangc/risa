@@ -355,7 +355,7 @@ export function readBacklogOf(main: string, { digest = false, fetch = false } = 
 
 /**
  * Everything the pick needs, and the records for the bookkeeping. ASKS false (the outage
- * tick's): no asks read, an empty list. BACKLOG false (the outage tick's, the backlog on
+ * tick's): no asks read, an empty list. BACKLOG false (a tick's with the hub down, the backlog on
  * the hub, fleet-backlog): no backlog command runs: no rows, urgent items, design facts or
  * landed topics, and the standing memory as the state holds it, not recomputed from rows.
  * The hub down throws HubDown carrying the backlog command's line (readBacklogOf). DIGEST says

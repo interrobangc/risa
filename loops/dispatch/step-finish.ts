@@ -129,6 +129,7 @@ export function actOnFinish(
 export const finishStep: Step<{ drain: Drain }> = {
   name: "finish",
   runs: (mode) => !mode.paused && !mode.hubDown,
+  fails: "said",
   step(facts, { drain }, say) {
     if (drain.state !== "normal") return false;
     const reported = readState(facts.p.state).finish?.reported ?? [];

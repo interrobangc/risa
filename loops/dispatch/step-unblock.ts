@@ -10,7 +10,7 @@ import { run } from "./run.ts";
 import { updateState } from "./state.ts";
 import type { Mode, Step, StepFacts } from "./step.ts";
 
-type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: Pick<Mode, "dryRun"> };
+type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: Pick<Mode, "dryRun" | "hubDown"> };
 /** HOME: the project has one. HOLDS: this machine holds it; null: nobody says. */
 type Earlier = { home: boolean; holds: boolean | null };
 type Unblocked = {
@@ -55,7 +55,8 @@ function pass({ p, env, mode: { dryRun } }: Facts): string[] {
  */
 export const unblockStep: Step<Earlier, void, Facts> = {
   name: "unblock: failed",
-  runs: () => true,
+  runs: ({ hubDown }) => !hubDown,
+  fails: "said",
   step(facts, { home, holds }, say) {
     const { p, g, env, mode } = facts;
     const now = g.facts.now;

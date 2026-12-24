@@ -73,7 +73,7 @@
     "worktreesOf"
   ],
   "leaving": {
-    "loops/attention/asks-import.ts": "Part 8",
+    "loops/attention/asks-import.ts": "off attention's door until every project is on the hub",
     "loops/checks/check-digest.ts": "the lander's topic",
     "loops/commands/ask-facts.ts": "Part 9",
     "loops/commands/backlog-notices.ts": "Part 9",
@@ -85,7 +85,7 @@
     "loops/commands/route.ts": "Part 9",
     "loops/commands/topic-folder.ts": "Part 9",
     "loops/commands/watch-sources.ts": "the lander's topic",
-    "loops/landing/machine-move.ts": "Part 8",
+    "loops/landing/machine-move.ts": "the fleet's round: landing's door, or the fleet files' topic",
     "loops/store/hub-records.ts": "the proposal Part 6 starts with",
     "loops/store/private-store-read.ts": "the proposal Part 6 starts with",
     "loops/store/private-store-write.ts": "the proposal Part 6 starts with"

@@ -11,6 +11,7 @@ import {
   keptKinds,
 } from "./keep-alive.ts";
 import type { KeepDecision, KeepOpenFacts } from "./keep-alive.ts";
+import { inboxDirOf, inboxUntrusted } from "../sessions/door.ts";
 import { startHeld } from "./login-check.ts";
 import type { Logins } from "./login-check.ts";
 import { COORDINATOR_KIND, KEEP_SESSION, TENDER_KIND } from "../shared/dispatch-names.ts";
@@ -39,6 +40,17 @@ export function actOnInbox(why: string | null, reported: boolean, door: StepDoor
   return true;
 }
 
+/** Why the inbox session isn't opened yet: its folder isn't trusted (Claude Code's own files, only read). */
+export type InboxTrust = { untrusted: string | null };
+export const inboxTrustStep: Step<object, InboxTrust> = {
+  name: "keep-alive inbox",
+  runs: (mode) => !mode.hubDown,
+  fails: "throws",
+  step: ({ g, env }) => ({
+    untrusted: inboxUntrusted(inboxDirOf(g.records.find((r) => r.name === "inbox")?.record, env)),
+  }),
+};
+
 /**
  * One report while the inbox session can't open (UNTRUSTED: sessions' line, naming the folder and the
  * command); a tick with it trusted clears the record, so a later untrusted spell reports again.
@@ -46,6 +58,7 @@ export function actOnInbox(why: string | null, reported: boolean, door: StepDoor
 export const inboxReportStep: Step<{ untrusted: string | null }> = {
   name: "keep-alive inbox",
   runs: (mode) => !mode.hubDown,
+  fails: "said",
   step(facts, { untrusted }, say) {
     const reported = readState(facts.p.state).inboxReported === true;
     if (!facts.mode.dryRun) return actOnInbox(untrusted, reported, stepDoor(facts), say);
@@ -163,7 +176,7 @@ export function actOnKept(decisions: KeepDecision[], facts: Facts, door: StepDoo
 export const keepAliveStep: Step<Earlier, Kept> = {
   name: "keep-alive",
   runs: (mode) => !mode.hubDown,
-  throws: true,
+  fails: "throws",
   step(facts, earlier, say) {
     const { dryRun } = facts.mode;
     const decisions = keepAliveDecision(readKept(facts, earlier));

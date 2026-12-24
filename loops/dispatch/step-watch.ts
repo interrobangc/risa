@@ -137,6 +137,7 @@ export function actOnWatch(
 export const watchStep: Step = {
   name: "session watch",
   runs: (mode) => !mode.hubDown,
+  fails: "said",
   step(facts, _earlier, say) {
     const { limited, homeBlocked, paused, dryRun } = facts.mode;
     const read = readWatch(facts);

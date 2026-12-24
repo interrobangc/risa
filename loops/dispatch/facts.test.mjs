@@ -122,7 +122,7 @@ describe("a dispatch tick", () => {
 
     const { pathsOf } = await import(scripts("dispatch.mjs"));
     const { gather, tickProcesses } = await import(scripts("dispatch/facts.ts"));
-    const { processLines } = await import(scripts("dispatch/steps.ts"));
+    const { processLines } = await import(scripts("dispatch/step-requests.ts"));
     const { takeStep } = await import(scripts("dispatch/step.ts"));
     const { stuckStep } = await import(scripts("dispatch/step-stuck.ts"));
     // The table as ps would show it: prd-x's claude until its rotation ends it.
