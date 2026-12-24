@@ -34,7 +34,7 @@
     "checks -> testing": 3,
     "commands -> attention": 24,
     "commands -> backlog": 24,
-    "commands -> build": 21,
+    "commands -> build": 22,
     "commands -> checks": 5,
     "commands -> config": 111,
     "commands -> cost": 4,

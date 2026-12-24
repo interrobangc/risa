@@ -95,7 +95,7 @@ const WORKSHOP = [
     "tidy-work",
   ].map((f) => `loops/build/${f}.ts`),
   ...["inventory-facts", "recover-lib", "slot-front"].map((f) => `loops/commands/${f}.ts`),
-  ...["first"].map((f) => `loops/commands/new-${f}.ts`),
+  ...["first", "wait"].map((f) => `loops/commands/new-${f}.ts`),
   ...["checks", "fate", "first", "read", "registry-step", "steps"].map((f) => `loops/commands/rm-${f}.ts`),
   ...["tidy-acts", "tidy-cli", "tidy-read", "tidy-sources"].map((f) => `loops/commands/${f}.ts`),
   ...["machine", "rows", "work"].map((f) => `loops/commands/tidy-sources-${f}.ts`),
