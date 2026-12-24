@@ -113,6 +113,38 @@ describe("rm.sh, a front of its own failing", () => {
     expect(there("far", ".slots/4", ".sessions/prd-far.json")).toEqual([true, true, true]);
   });
 
+  it("a side's rm that reads its stdin takes none of the side's other slice folders", () => {
+    laid("wide", "prd/wide", "dev", "10", "prd-wide");
+    const log = join(root, "sides.log");
+    const side = `side=side\t${repo}\tx-wide\t${root}/none\t${env.RISA_CONFIG}`;
+    // The home's answer names a side; each of the side's own rm reads all of its stdin, as a hook of its may.
+    const stub = `import { appendFileSync, readFileSync, writeSync } from "node:fs";
+const args = process.argv.slice(2);
+if (args[0] === "side-dirs") console.log("x-wide-1\\nx-wide-2");
+else {
+  const name = args[args.indexOf("--name") + 1];
+  if (name === "wide") writeSync(3, ${JSON.stringify(`branch=prd/wide
+record=prd-wide
+checked=1
+${side}
+`)});
+  else {
+    try {
+      readFileSync(0);
+    } catch {}
+    appendFileSync(${JSON.stringify(log)}, name + "\\n");
+    writeSync(3, "gone=1\\nbranch=\\nrecord=\\nchecked=1\\n");
+  }
+}
+`;
+    const r = broken(
+      "commands/rm-checks.ts",
+      () => stub,
+      () => rm("wide", "--no-registry"),
+    );
+    expect(readFileSync(log, "utf8"), r.stderr).toBe("x-wide-1\nx-wide-2\n");
+  });
+
   it("a slot that can't be released ends rm once the worktree is gone, its record kept, as the shell's release did", () => {
     laid("held", "prd/held", "dev", "5", "prd-held");
     const fails = (/** @type {string} */ text) =>

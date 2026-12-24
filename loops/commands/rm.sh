@@ -260,10 +260,12 @@ side_rm() {
 for entry in ${sides[@]+"${sides[@]}"}; do
   IFS=$'\t' read -r side side_main s_topic s_worktree side_config <<<"$entry"
   side_dirs=$(node "$loops_lib_dir/commands/rm-checks.ts" side-dirs "$project_name" "$home_topic" "$s_topic" "$side_main")
-  while IFS= read -r d; do
+  # The list on a descriptor of its own: a side's rm and its hooks keep the caller's stdin, and one that
+  # reads it takes none of the names.
+  while IFS= read -r d <&9; do
     [[ -n $d ]] || continue
     side_rm "$side_main" "$d" "$side_config" || die "rm: couldn't remove side $side's $d ($side_main); $name stays"
-  done <<<"$side_dirs"
+  done 9<<<"$side_dirs"
   if [[ -d $s_worktree ]]; then
     side_rm "$side_main" "$s_topic" "$side_config" || die "rm: couldn't remove side $side's $s_topic ($side_main); $name stays"
   else
