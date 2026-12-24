@@ -1,5 +1,6 @@
 // The checks `risa check-and-land` (check-and-land.ts) runs side by side on one tip: the code review,
-// the GitHub tests, Codex and `hooks.landCheck`. All end, or the time limit ends what is left.
+// the GitHub tests, Codex and `hooks.landCheck`. All end, or the time limit ends what is left; or the
+// trunk moving into a conflict with the tip does (trunk-watch.ts), as `land` would refuse it then.
 import { readFileSync } from "node:fs";
 import { codeNextRound } from "../review/door.ts";
 import { groupAlive, killGroupNow } from "../shared/run-group.ts";
@@ -8,6 +9,10 @@ import { type Attempt, lastWord, runHook, since } from "./check-groups.ts";
 import { fileLate, hasLate } from "./codex-late.ts";
 import { codeGo } from "./land-skeptic.ts";
 import type { CheckRun } from "./landing-report.ts";
+import { type Clash, clashNote, watchTrunk } from "./trunk-watch.ts";
+
+/** The check a trunk moved into a conflict is reported as. */
+export const TRUNK_CHECK = "trunk";
 
 /** The exit code for a check still out at the time limit. */
 export const TIMED_OUT = 75;
@@ -56,14 +61,17 @@ export type SideFacts = {
   goals(topic: string, tip: string): string[];
 };
 
-/** The checks of attempt A, and whether the code review passed on the user's word alone. */
+/**
+ * The checks of attempt A, and whether the code review passed on the user's word alone. A trunk that
+ * moved into a conflict meanwhile is one more check, TRUNK_CHECK, failed, and first.
+ */
 export async function sideBySide(
   a: Attempt,
   f: SideFacts,
 ): Promise<{ checks: CheckRun[]; onTheirWord: boolean }> {
   const { tip, groups, trunk, topic } = a;
   /** One side-by-side check: started at once, its group ended when it answers or at the limit. */
-  const ends: (() => void)[] = [];
+  const ends: ((why: string) => void)[] = [];
   const pids: number[] = [];
   /** The late filing's commands, among PIDS. */
   const filing: number[] = [];
@@ -80,9 +88,7 @@ export async function sideBySide(
     const at = Date.now();
     running.add(check);
     let own: number | null = null;
-    const limit = new Promise<Out>((resolve) =>
-      ends.push(() => resolve({ out: `no answer within ${a.waitMin} min` })),
-    );
+    const limit = new Promise<Out>((resolve) => ends.push((why) => resolve({ out: why })));
     const onStart = (pid: number) => {
       own = pid;
       pids.push(pid);
@@ -191,11 +197,24 @@ export async function sideBySide(
   };
 
   a.out(`check-and-land: the checks, side by side on ${tip.slice(0, 7)}, for up to ${a.waitMin} min`);
-  const limit = setTimeout(() => {
+  /** Ends what is still out, each saying WHY, and the late filing's commands at once. */
+  const endAll = (why: string) => {
     over = true;
-    ends.forEach((end) => end());
+    ends.forEach((end) => end(why));
     filingEnded = groups.end(filing.filter(groupAlive));
-  }, a.waitMin * 60_000);
+  };
+  const began = Date.now();
+  const limit = setTimeout(() => endAll(`no answer within ${a.waitMin} min`), a.waitMin * 60_000);
+  let clash: Clash | null = null;
+  const watching: number[] = [];
+  const unwatch = watchTrunk(
+    a,
+    (pid) => watching.push(pid),
+    (found) => {
+      clash = found;
+      endAll(`ended: ${a.config.branches.trunk} moved into a conflict with the tip`);
+    },
+  );
   const two = [
     beside("code review", review),
     beside("GitHub tests", child("github-tests", f.ciFile, [a.branch])),
@@ -204,8 +223,13 @@ export async function sideBySide(
   const rest = Promise.all([...two, ...hook]);
   const checks = await Promise.all([...two, beside("Codex", codex, (answer) => late(answer, rest)), ...hook]);
   clearTimeout(limit);
+  unwatch();
   // What a filing ended at the limit left running is gone before the call goes on.
   await filingEnded;
+  await groups.end(watching.filter(groupAlive));
   if (checks.some((c) => c.result === "out")) await groups.end(pids.filter(groupAlive));
-  return { checks, onTheirWord };
+  const moved = clash as Clash | null;
+  if (!moved) return { checks, onTheirWord };
+  const stopped = a.record({ check: TRUNK_CHECK, ...failed(clashNote(a, moved)), ...since(began) });
+  return { checks: [stopped, ...checks], onTheirWord };
 }
