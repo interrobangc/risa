@@ -19,6 +19,31 @@ export function publishedPlan(main: string, topic: string, env: NodeJS.ProcessEn
   }
 }
 
+const ok = { ok: true, why: null };
+
+/** The checks on MAIN's checkout before a start is placed: clean and on TRUNK, then fast-forwarded to origin's. */
+function checkoutChecks(main: string, trunk: string) {
+  const git = (args: string[]) => run("git", ["-C", main, ...args], { timeout: 30_000 });
+  const lastLine = (r: { out: string; err: string; code: number | null }) =>
+    (r.err || r.out).split("\n").pop() || `exit ${r.code ?? "timeout"}`;
+  return {
+    onTrunk() {
+      const dirty = git(["status", "--porcelain", "--untracked-files=no"]);
+      if (!dirty.ok) return { ok: false, why: `git status ${lastLine(dirty)}` };
+      if (dirty.out.trim()) return { ok: false, why: "the main checkout has uncommitted changes" };
+      const on = git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+      const branch = on.ok ? on.out.trim() : "";
+      if (branch === trunk) return ok;
+      const at = branch ? `on ${branch}` : "no branch";
+      return { ok: false, why: `the main checkout isn't on ${trunk} (${at})` };
+    },
+    fastForward() {
+      const ff = git(["merge", "--ff-only", "--quiet", `origin/${trunk}`]);
+      return ff.ok ? ok : { ok: false, why: lastLine(ff) };
+    },
+  };
+}
+
 /**
  * The tick's placement (scheduling's placeTick) on a machine away from the project's home:
  * the store's queue (last fetched copy) and this machine's facts on it (hereOf; this project's
@@ -70,22 +95,16 @@ export function placeStep(
     dispatcherOf: dispatcherHere,
   });
   const trunk = branchKinds(loadConfig({ env }).config).trunk;
-  const git = (args: string[]) => run("git", ["-C", p.main, ...args], { timeout: 30_000 });
-  const lastLine = (r: { out: string; err: string; code: number | null }) =>
-    (r.err || r.out).split("\n").pop() || `exit ${r.code ?? "timeout"}`;
-  const ok = { ok: true, why: null };
+  const trip = { project, queue, here, now };
   if (dryRun) {
     const r = fleet.placeTick({
-      project,
-      queue,
-      here,
+      ...trip,
       claim: () => ({ ok: true, holder: machine }),
       onTrunk: () => ok,
       fastForward: () => ok,
       ready: () => ok,
       start: () => ok,
       drop: () => {},
-      now,
     });
     if (r.placed)
       out(
@@ -94,30 +113,12 @@ export function placeStep(
     return null;
   }
   const r = fleet.placeTick({
-    project,
-    queue,
-    here,
+    ...trip,
     claim: (e, { at }) => {
       const got = fleet.claimIn(store, { project, topic: e.topic, machine, account: account(e.topic), at });
       return { ok: got.holder?.machine === machine, holder: got.holder?.machine ?? null };
     },
-    onTrunk: () => {
-      const dirty = git(["status", "--porcelain", "--untracked-files=no"]);
-      if (!dirty.ok) return { ok: false, why: `git status ${lastLine(dirty)}` };
-      if (dirty.out.trim()) return { ok: false, why: "the main checkout has uncommitted changes" };
-      const on = git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
-      const branch = on.ok ? on.out.trim() : "";
-      if (branch !== trunk)
-        return {
-          ok: false,
-          why: `the main checkout isn't on ${trunk} (${branch ? `on ${branch}` : "no branch"})`,
-        };
-      return ok;
-    },
-    fastForward: () => {
-      const ff = git(["merge", "--ff-only", "--quiet", `origin/${trunk}`]);
-      return ff.ok ? ok : { ok: false, why: lastLine(ff) };
-    },
+    ...checkoutChecks(p.main, trunk),
     ready: () => {
       const r = fleet.readinessOf({ main: p.main, env, fetch: false, machine: m });
       return r.ready ? ok : { ok: false, why: r.why.join("; ") };
@@ -127,7 +128,6 @@ export function placeStep(
       return ok;
     },
     drop: (e) => void fleet.dropIn(store, { project, topic: e.topic, by: machine }),
-    now,
   });
   for (const l of r.lines) out(l);
   return r.placed;

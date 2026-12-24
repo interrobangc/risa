@@ -449,7 +449,7 @@ export function reportDoor(p: DoorFacts["p"], env: NodeJS.ProcessEnv, hub: HubCa
 /** The door of the steps taken on FACTS. */
 export function stepDoor(facts: DoorFacts): StepDoor {
   const { p, env } = facts;
-  const tell = facts.tell ?? mailboxTell(p, env, facts.handed.send);
+  const tell = facts.tell ?? mailboxTell(p, env, (m) => facts.handed.send(m));
   return {
     ...askDoor(facts),
     ...rotationDoor(facts),

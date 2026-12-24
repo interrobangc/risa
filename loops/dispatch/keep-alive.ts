@@ -123,6 +123,47 @@ export function clearKeepStops(keep: KeepState | undefined) {
   return next;
 }
 
+/** What the end of KIND's session since its last open means, SINCEOPEN ms ago: a question, or another open. */
+function onEnd(kind: string, e: KeepEntry, s: KeepSession | undefined, sinceOpen: number): KeepDecision {
+  // A sign-off with `risa bye` since the last open is a clean end, not a death, and ends the run (RISA-1494).
+  const byeAt = asTime(s?.bye);
+  const signedOff = !Number.isNaN(byeAt) && byeAt >= (e.openedAt ?? -Infinity);
+  // Ended by the account swap since the last open: no death, the count left as it was (RISA-2574).
+  const swapped = typeof e.swapped === "number" && e.swapped >= (e.openedAt ?? -Infinity);
+  const deaths =
+    (e.deaths ?? 0) >= MAX_QUICK_DEATHS
+      ? e.deaths
+      : signedOff
+        ? 0
+        : swapped
+          ? (e.deaths ?? 0)
+          : sinceOpen < QUICK_DEATH_MS
+            ? (e.deaths ?? 0) + 1
+            : 0;
+  if ((deaths as number) >= MAX_QUICK_DEATHS)
+    return {
+      kind,
+      action: "ask" as const,
+      why: `${kind} died ${MAX_QUICK_DEATHS} times soon after opening`,
+      deaths,
+      text: `The ${kind} session died ${MAX_QUICK_DEATHS} times within ${QUICK_DEATH_MS / 60_000} minutes of opening. Open it again, or stop keeping it alive until the dispatcher next starts?`,
+      options: KEEP_OPTIONS,
+    };
+  const why = swapped
+    ? `${kind} was ended by the account swap`
+    : deaths
+      ? `${kind} died soon after opening (${deaths} of ${MAX_QUICK_DEATHS})`
+      : signedOff
+        ? `${kind} signed off (risa bye)`
+        : `no live ${kind} session`;
+  return {
+    kind,
+    action: "open" as const,
+    why,
+    deaths,
+  };
+}
+
 /** One decision per kept kind. */
 export function keepAliveDecision({
   kinds = keptKinds(),
@@ -171,43 +212,7 @@ export function keepAliveDecision({
     const sinceOpen = e.openedAt === undefined ? Infinity : now - e.openedAt;
     if ((e.deaths ?? 0) < MAX_QUICK_DEATHS && sinceOpen < START_GRACE_MS) return none("just opened");
 
-    // A sign-off with `risa bye` since the last open is a clean end, not a death, and ends the run (RISA-1494).
-    const byeAt = asTime(s?.bye);
-    const signedOff = !Number.isNaN(byeAt) && byeAt >= (e.openedAt ?? -Infinity);
-    // Ended by the account swap since the last open: no death, the count left as it was (RISA-2574).
-    const swapped = typeof e.swapped === "number" && e.swapped >= (e.openedAt ?? -Infinity);
-    const deaths =
-      (e.deaths ?? 0) >= MAX_QUICK_DEATHS
-        ? e.deaths
-        : signedOff
-          ? 0
-          : swapped
-            ? (e.deaths ?? 0)
-            : sinceOpen < QUICK_DEATH_MS
-              ? (e.deaths ?? 0) + 1
-              : 0;
-    if ((deaths as number) >= MAX_QUICK_DEATHS)
-      return {
-        kind,
-        action: "ask" as const,
-        why: `${kind} died ${MAX_QUICK_DEATHS} times soon after opening`,
-        deaths,
-        text: `The ${kind} session died ${MAX_QUICK_DEATHS} times within ${QUICK_DEATH_MS / 60_000} minutes of opening. Open it again, or stop keeping it alive until the dispatcher next starts?`,
-        options: KEEP_OPTIONS,
-      };
-    const why = swapped
-      ? `${kind} was ended by the account swap`
-      : deaths
-        ? `${kind} died soon after opening (${deaths} of ${MAX_QUICK_DEATHS})`
-        : signedOff
-          ? `${kind} signed off (risa bye)`
-          : `no live ${kind} session`;
-    return {
-      kind,
-      action: "open" as const,
-      why,
-      deaths,
-    };
+    return onEnd(kind, e, s, sinceOpen);
   });
 }
 

@@ -1,4 +1,4 @@
-// What the dispatcher is handed by the program that starts it (loops/dispatch.mjs, RISA-5075), since its facts
+// What the dispatcher is handed by the program that starts it (loops/commands/dispatch-front.ts, RISA-5075), since its facts
 // come from every area: how a message is sent, a notice or a signal reported, and a command line read. It is
 // passed on as an argument, from the tick's options into each step's facts; no module keeps it.
 import type { Notice } from "../../backlog/door.ts";

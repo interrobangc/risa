@@ -1,0 +1,75 @@
+// The session requests' step (step-requests.ts) through a fake door: what it does with one request, and in
+// what order. The whole step on real files is dispatch-requests.test.mjs's.
+import { describe, expect, it } from "vitest";
+import { fakeDoor } from "./step-door-fixture.ts";
+import { actOnRequest, requestsStep } from "./step-requests.ts";
+
+const NOW = 1767261600000;
+const request = { id: "r1", kind: "backlog", name: "loaf", session: "backlog-loaf", from: "backlog" };
+
+/**
+ * @param {{ action?: string, asker?: string, answers?: Parameters<typeof fakeDoor>[0],
+ *   fault?: { act: string, error: Error } }} given
+ */
+const act = ({ action = "open", asker = "backlog", answers = {}, fault }) => {
+  const { door, calls } = fakeDoor(answers);
+  /** @type {string[]} */
+  const said = [];
+  const failing = fault && {
+    [fault.act]: () => {
+      throw fault.error;
+    },
+  };
+  const d = /** @type {any} */ ({
+    action,
+    request: { ...request, from: asker },
+    why: "the limit is reached",
+  });
+  const acted = actOnRequest(d, NOW, { ...door, ...failing }, (l) => void said.push(l));
+  return { acted, said, calls, names: calls.map((c) => c[0]) };
+};
+
+describe("a session request", () => {
+  it("is stamped before its session opens, then settled and told", () => {
+    const { acted, said, calls, names } = act({});
+    expect(acted).toBe(true);
+    expect(names).toEqual(["stampRequest", "openRequest", "settleRequest", "notice"]);
+    expect(calls[2]).toEqual(["settleRequest", "r1", { state: "opened", confirmed: false, now: NOW }]);
+    expect(said).toEqual(["session request r1: opened backlog-loaf"]);
+  });
+
+  it("is refused with the opener's words, and the coordinator's own told to its mailbox too", () => {
+    const answers = { unopened: "the name is taken" };
+    const { calls, names, said } = act({ answers });
+    expect(names).not.toContain("tell");
+    expect(calls[2]?.[2]).toMatchObject({ state: "refused", why: "the name is taken", confirmed: false });
+    expect(said).toEqual(["session request r1: refused (the name is taken)"]);
+    expect(act({ answers, asker: "coordinator" }).names).toContain("tell");
+  });
+
+  it("is served, with nothing opened, by a session that is up", () => {
+    const { calls, names } = act({ action: "serve" });
+    expect(names).toEqual(["settleRequest", "notice"]);
+    expect(calls[0]?.[2]).toMatchObject({ state: "opened", confirmed: true });
+  });
+
+  it("cancelled since the tick read it, is passed over", () => {
+    const error = Object.assign(new Error("r1 was cancelled"), { requestRefused: true });
+    const { acted, names } = act({ fault: { act: "stampRequest", error } });
+    expect([acted, names]).toEqual([false, []]);
+  });
+
+  it("keeps the note of a notice that failed", () => {
+    const { calls, said } = act({ fault: { act: "notice", error: new Error("the board is full") } });
+    expect(calls.at(-1)?.[2]).toMatchObject({ state: "opened", noticeFailed: "the board is full" });
+    expect(said.at(-1)).toBe("  its notice failed: the board is full");
+  });
+
+  it("isn't taken while limited or with the hub down", () => {
+    const mode = /** @type {any} */ ({ limited: false, hubDown: false });
+    expect(requestsStep.runs(mode)).toBe(true);
+    expect(
+      requestsStep.runs({ ...mode, limited: true }) || requestsStep.runs({ ...mode, hubDown: true }),
+    ).toBe(false);
+  });
+});

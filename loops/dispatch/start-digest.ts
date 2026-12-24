@@ -76,6 +76,30 @@ function withoutSlices(lines: string[], heads: Set<string>) {
 const isTopicJob = (r: JobRecord, topic: string, checkout: string | null) =>
   r.data?.topic === topic || r.owner === `prd-${topic}` || (checkout !== null && r.checkout === checkout);
 
+/** The first wave of the OPEN slices, each with its heading and fields line in SECTIONS. */
+function openWave(open: { n: number; wave: number }[], sections: ReturnType<typeof sliceSections>) {
+  const wave = open.length ? Math.min(...open.map((o) => o.wave)) : null;
+  const wanted = wave === null ? [] : open.filter((o) => o.wave === wave).map((o) => o.n);
+  const waveLines = wanted.flatMap((n) => {
+    const s = sections.find((x) => x.n === n);
+    if (!s) return [];
+    const fields = s.body.split("\n").find(isFieldsLine);
+    return [s.heading, ...(fields ? [fields.trim()] : [])];
+  });
+  return { wave, waveLines };
+}
+
+const jobLine = (r: JobRecord, state: string, now: number) =>
+  `${r.id} ${state} ${ageOf(now - Date.parse(r.started))} ${(r.shown ?? r.cmd ?? []).join(" ")}`;
+
+/** The bold leads of the preferences' list items. */
+const boldsOf = (prefsText: string) =>
+  prefsText
+    .split(/\r?\n/)
+    .map((l) => /^\s*-\s+\*\*(.+?)\*\*/.exec(l))
+    .filter((m): m is RegExpExecArray => !!m)
+    .map((m) => `- ${m[1]!.replace(/[.:]$/, "")}`);
+
 /** The digest's lines, in the PRD's order. */
 export function digestLines({
   topic,
@@ -126,27 +150,16 @@ export function digestLines({
       ? `${left} merged slice section(s) left out: \`${planPath}\`, heading \`### Slice <n>\``
       : "no merged slice sections left out",
   ]);
-  const open = status?.open ?? [];
-  const wave = open.length ? Math.min(...open.map((o) => o.wave)) : null;
-  const wanted = wave === null ? [] : open.filter((o) => o.wave === wave).map((o) => o.n);
-  const waveLines = wanted.flatMap((n) => {
-    const s = sections.find((x) => x.n === n);
-    if (!s) return [];
-    const fields = s.body.split("\n").find(isFieldsLine);
-    return [s.heading, ...(fields ? [fields.trim()] : [])];
-  });
+  const { wave, waveLines } = openWave(status?.open ?? [], sections);
   part(wave === null || !waveLines.length ? "The open wave" : `The open wave (wave ${wave})`, [
     ...(waveLines.length ? waveLines : ["no open wave"]),
   ]);
 
   const live = jobs
     .filter((r) => isTopicJob(r, topic, checkout))
-    .filter((r) => ["waiting", "running"].includes(jobState(r, alive?.(r))))
-    .map((r) => {
-      const state = jobState(r, alive?.(r));
-      const cmd = (r.shown ?? r.cmd ?? []).join(" ");
-      return `${r.id} ${state} ${ageOf(now - Date.parse(r.started))} ${cmd}`;
-    });
+    .map((r) => ({ r, state: jobState(r, alive?.(r)) }))
+    .filter(({ state }) => ["waiting", "running"].includes(state))
+    .map(({ r, state }) => jobLine(r, state, now));
   part("Jobs", live.length ? live : ["none"]);
 
   const flagged = anchors.misses.length + anchors.warnings.length > 0;
@@ -157,13 +170,8 @@ export function digestLines({
       : ["clean"],
   );
 
-  const bolds = (prefsText ?? "")
-    .split(/\r?\n/)
-    .map((l) => /^\s*-\s+\*\*(.+?)\*\*/.exec(l))
-    .filter((m): m is RegExpExecArray => !!m)
-    .map((m) => `- ${m[1]!.replace(/[.:]$/, "")}`);
   part("Preferences", [
-    ...(prefsText === null ? ["no preferences doc"] : bolds),
+    ...(prefsText === null ? ["no preferences doc"] : boldsOf(prefsText)),
     "full text: `risa backlog prefs show`",
   ]);
   return trimEnd(out);

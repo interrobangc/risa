@@ -19,7 +19,7 @@ The only thing other code may use; `seal.json` lists its names.
 
 **Taken by path**, never through the door (`entering` in `seal.json`), because each of their takers must stay light: `land-note.ts` and `hub-journal.ts` (the journal's operations) by the hub's operations, `run-log.ts` by the session hook, `land-migrations.ts` by the front door's arms, `land-denials.ts` and `refusal-cause.ts` by the metrics. The rest of `entering` ends with the part or the round it names.
 
-**Run by path** (`entries` in `seal.json`): the landing's scripts and the programs they start, and the gates in `ci/`, which projects' workflows call where they are. `install.ts`, `upgrade.ts`, `workspace.ts` and `machine-move.ts` are fleet's; `finish.ts` is dispatch's, in the context map and in its seal's `entries`.
+**Run by path** (`entries` in `seal.json`): the landing's scripts and the programs they start, and the gates in `ci/`, which projects' workflows call where they are. `install.ts`, `upgrade.ts`, `workspace.ts` and `machine-move.ts` are fleet's; `finish.ts` is a front of commands' on dispatch's door.
 
 ## What it must never know
 
