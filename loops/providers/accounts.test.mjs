@@ -8,7 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readUsage, runStatusLine } from "../usage/door.ts";
 import { recordedAccount } from "../sessions/record.ts";
 import { clearLaneAccounts } from "../scheduling/lane-accounts.ts";
-import { stampAccount } from "../sessions/slice-session.ts";
+import { sliceAccount } from "../scheduling/account-choice.ts";
+import { stampAccount } from "../sessions/start-headless.ts";
 import "../test-support/config-fixture.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -345,19 +346,27 @@ describe("Claude Code's files", () => {
         env: e,
       })?.dir;
     const record = (/** @type {string} */ name) => join(sessions, `${name}.json`);
+    const stamp = (
+      /** @type {number} */ n,
+      /** @type {{ continuing: boolean, env: NodeJS.ProcessEnv }} */ how,
+    ) =>
+      stampAccount({
+        ...{ name: `slice-t-${n}`, kind: "slice", topic: "t", sessions, beside: "prd-t" },
+        ...{ account: sliceAccount, ...how },
+      });
     // The orchestrator runs on personal: its slice's record and launch carry that folder.
     const orchestrator = { ...e, CLAUDE_CONFIG_DIR: personal };
-    expect(stampAccount(sessions, "t", 1, { continuing: false, env: orchestrator })).toEqual({
+    expect(stamp(1, { continuing: false, env: orchestrator })).toEqual({
       dir: personal,
       made: true,
     });
     expect(JSON.parse(readFileSync(record("slice-t-1"), "utf8")).account).toBe("personal");
     expect(launch("slice-t-1")).toBe(personal);
     // A --continue from a caller naming none keeps it.
-    expect(stampAccount(sessions, "t", 1, { continuing: true, env: e }).dir).toBeUndefined();
+    expect(stamp(1, { continuing: true, env: e }).dir).toBeUndefined();
     expect(launch("slice-t-1")).toBe(personal);
     // No account on the caller: today's default, the current account (work, the variable unset).
-    expect(stampAccount(sessions, "t", 2, { continuing: false, env: e })).toEqual({
+    expect(stamp(2, { continuing: false, env: e })).toEqual({
       dir: undefined,
       made: false,
     });

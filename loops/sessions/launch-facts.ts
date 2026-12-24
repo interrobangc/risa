@@ -42,7 +42,7 @@ const stopCommand = (script: string, ...args: string[]) =>
 /** A kind's own work as it stops: a slice's hand-off writer (RISA-912), a side's job result writer (RISA-1202). */
 export const ownStop = (kind: string): string[] =>
   kind === "slice"
-    ? [stopCommand("slice-handoff.ts")]
+    ? [stopCommand("../build/handoff-hook.ts")]
     : kind === "side"
       ? [stopCommand("agent-job-result.ts", "stop-hook")]
       : [];

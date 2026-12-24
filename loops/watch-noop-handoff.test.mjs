@@ -50,7 +50,7 @@ function fixture() {
     RISA_WATCH_WAKE: "off",
   };
   const watch = (/** @type {string[]} */ ...args) => {
-    const r = runGroup("node", [join(HERE, "sessions", "watch.ts"), "T", "--json", ...args], {
+    const r = runGroup("node", [join(HERE, "commands", "watch-front.ts"), "T", "--json", ...args], {
       encoding: "utf8",
       env,
     });

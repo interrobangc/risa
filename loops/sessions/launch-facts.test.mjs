@@ -123,7 +123,7 @@ describe("a session's launch", () => {
 
   it("a slice's hand-off writer goes with it in the background alone; a prd has none", () => {
     expect(gather("slice", { background: true }).hooks?.stop).toEqual([
-      expect.stringMatching(/^node ".*\/slice-handoff\.ts" .*\|\| true$/),
+      expect.stringMatching(/^node ".*\/handoff-hook\.ts" .*\|\| true$/),
     ]);
     expect(gather("slice").hooks?.stop).toEqual([]);
     expect(gather("prd", { background: true }).hooks?.stop).toEqual([]);

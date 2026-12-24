@@ -1,5 +1,5 @@
-// An orchestrator's subagent stops (RISA-1352, RISA-5043): its context hook (context.ts) starts build's
-// hand-off writer by its path, waits for it and never fails with it. The hook runs as a command, on
+// An orchestrator's subagent stops (RISA-1352, RISA-5043): its context hook (context.ts) takes build's
+// hand-off writer into its own process, and never fails with it. The hook runs as a command, on
 // throwaway .loops folders; the writer is the real one, or a stand-in beside a copy of the hook. All
 // prompt and report text is fictional.
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -78,15 +78,16 @@ describe("an orchestrator's subagent's stop", () => {
     /** @type {string} */ let copy;
     /** @type {string} */ let hook;
     const writer = (/** @type {string} */ code) =>
-      writeFileSync(join(dirname(hook), "slice-handoff.ts"), code);
+      writeFileSync(join(dirname(hook), "../build/door.ts"), code);
     beforeAll(() => {
       copy = tempDir("context-handoff-copy-");
       copyLoops(copy, { roots: ["loops/sessions/context.ts"] });
       hook = join(copy, "loops/sessions/context.ts");
     });
     afterAll(() => removeTemp(copy));
-    const TELLS = `const fs = require("node:fs");
-      fs.writeFileSync(process.env.TOLD, JSON.stringify({ args: process.argv.slice(2), raw: fs.readFileSync(0, "utf8"), env: process.env }));`;
+    const TELLS = `import { writeFileSync } from "node:fs";
+      export const runSubagentHandoff = (raw, env) =>
+        writeFileSync(process.env.TOLD, JSON.stringify({ raw, env }));`;
 
     it("hands it the event and the environment as they came", () => {
       const f = fixture("prd-shelf", { kind: "prd" });
@@ -94,12 +95,11 @@ describe("an orchestrator's subagent's stop", () => {
       writer(TELLS);
       expect(run(hook, f, { TOLD: told }).status).toBe(0);
       const got = JSON.parse(readFileSync(told, "utf8"));
-      expect(got.args).toEqual(["subagent"]);
       expect(got.raw).toBe(f.raw);
       expect(got.env).toMatchObject({ ...f.env, TOLD: told });
     });
 
-    it("starts it for no other kind of session", () => {
+    it("takes it for no other kind of session", () => {
       writer(TELLS);
       for (const kind of ["plan", "backlog", "hotfix"]) {
         const f = fixture(`${kind}-shelf`, { kind });
@@ -109,32 +109,18 @@ describe("an orchestrator's subagent's stop", () => {
       }
     });
 
-    it("passes on what it says, and says in one line that it failed", () => {
+    it("says in one line that it failed, thrown or not to be loaded, and goes on", () => {
       const f = fixture("prd-shelf", { kind: "prd" });
-      writer(`console.error("slice-handoff: a fictional warning");`);
-      expect(run(hook, f)).toMatchObject({ status: 0, stderr: "slice-handoff: a fictional warning\n" });
-      writer(`console.error("a fictional fault"); process.exit(1);`);
-      expect(run(hook, f)).toMatchObject({
-        status: 0,
-        stderr: "context: the slice hand-off wasn't written: a fictional fault\n",
-      });
-      // What it warned of first may say why.
-      writer(`console.error("slice-handoff: a fictional warning\\na fictional fault"); process.exit(1);`);
-      expect(run(hook, f)).toMatchObject({
-        status: 0,
-        stderr:
-          "slice-handoff: a fictional warning\ncontext: the slice hand-off wasn't written: a fictional fault\n",
-      });
-    });
-
-    it("ends one that hangs at its limit, within the hook's own", () => {
-      const f = fixture("prd-shelf", { kind: "prd" });
-      writer("setInterval(() => {}, 1000);");
-      const r = run(hook, f);
-      expect(r.status).toBe(0);
-      expect(r.stderr).toMatch(
-        /^context: the slice hand-off wasn't written: its writer was ended after \d+ s\n$/,
-      );
+      const failed = /^context: the slice hand-off wasn't written: .*a fictional fault\n$/;
+      for (const code of [
+        `export const runSubagentHandoff = () => { throw new Error("a fictional fault"); };`,
+        `throw new Error("a fictional fault");`,
+      ]) {
+        writer(code);
+        const r = run(hook, f);
+        expect(r.status).toBe(0);
+        expect(r.stderr).toMatch(failed);
+      }
     });
   });
 });

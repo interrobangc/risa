@@ -170,7 +170,7 @@ export function withFilesList<T>(env: Env, sub: Env, run: () => T): T {
 
 /**
  * The check's run in the worktree DIR, as the bash arm's subshell: `use_node` there; a `slice
- * hand-off` check then runs sessions/slice-failures.ts before-check first (stdio inherited): a
+ * hand-off` check then runs build/check-failures.ts before-check first (stdio inherited): a
  * Sonnet slice told to hand off for its rerun (its rerun-due file, no rerun recorded) gets no
  * third check, exiting 3 before the budget, the hook's helpers or the lease, so it never queues
  * for a lease only to refuse (RISA-3285, RISA-3718). Then the
@@ -186,7 +186,7 @@ function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
   const sub: Env = { ...env };
   if (!useNode(dir, h.main, sub)) return 1;
   if (p.why === "slice hand-off") {
-    const due = spawnSync("node", [join(LOOPS_DIR, "sessions", "slice-failures.ts"), "before-check", dir], {
+    const due = spawnSync("node", [join(LOOPS_DIR, "build", "check-failures.ts"), "before-check", dir], {
       cwd: dir,
       env: sub,
       stdio: "inherit",

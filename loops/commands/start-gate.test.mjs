@@ -120,7 +120,7 @@ describe("the scripts that wait or warn", () => {
     writeFileSync(
       join(bin, "node"),
       `#!/usr/bin/env bash
-if [[ -z \${REAL_LAUNCH:-} && \${1:-} == */sessions/slice-session.ts && \${2:-} == start ]]; then exit 0; fi
+if [[ -z \${REAL_LAUNCH:-} && \${1:-} == */commands/slice-front.ts && \${2:-} == start ]]; then exit 0; fi
 if [[ -n \${NO_PARTS:-} && \${1:-} == */status-extra.ts ]]; then exit 0; fi
 exec '${process.execPath}' "$@"
 `,

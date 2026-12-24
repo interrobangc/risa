@@ -117,7 +117,7 @@ describe(`beside ${OLD}`, () => {
   // The command itself: a mark, then a reading of a topic with no worktree, which writes the state.
   const COMMAND = `
     const env = { ...process.env, RISA_SESSIONS_DIR: sessions, RISA_WATCH_DIR: join(base, "watch"), RISA_WATCH_WAKE: "off", RISA_ASKS_DIR: join(base, "asks"), RISA_JOBS_DIR: join(base, "jobs"), RISA_LEASE_ROOT: join(base, "lease"), RISA_BROWSER_LEASES: "" };
-    const watch = (...args) => execFileSync(process.execPath, [join(code, "watch.ts"), "shelf", ...args], { env, encoding: "utf8" });
+    const watch = (...args) => execFileSync(process.execPath, [join(code, fs.existsSync(join(code, "watch.ts")) ? "watch.ts" : "../commands/watch-front.ts"), "shelf", ...args], { env, encoding: "utf8" });
   `;
 
   it("writes the watch's state with the same bytes, and reads the other's marks and state alike", () => {
@@ -153,12 +153,13 @@ describe(`beside ${OLD}`, () => {
     const m = Object.assign({}, ...(await Promise.all((cut ? ["redo-log", "check-failures", "step-up"].map((f) => "../build/" + f + ".ts") : ["slice-redo.ts", "slice-failures.ts", "slice-step-up.ts"]).map(from))));
     const env = { ...process.env, RISA_MAIN: base, RISA_WATCH_DIR: "" }, log = join(base, "check.log");
     const redos = join(base, ".loops", ".watch", "shelf");
-    const program = (name, ...args) => {
+    const program = (old, now, ...args) => {
+      const name = cut ? "../build/" + now + ".ts" : old + ".ts";
       const r = require("node:child_process").spawnSync(process.execPath, [join(code, name), ...args], { env, cwd: tree, encoding: "utf8" });
       return [r.status, r.stdout, r.stderr];
     };
-    const before = () => program("slice-failures.ts", "before-check", tree);
-    const models = () => [2, 3].map((n) => program("slice-redo.ts", "model", base, "shelf", String(n)));
+    const before = () => program("slice-failures", "check-failures", "before-check", tree);
+    const models = () => [2, 3].map((n) => program("slice-redo", "redo-log", "model", base, "shelf", String(n)));
     const files = () => Object.fromEntries(fs.readdirSync(redos).sort().map((f) => [f, fs.readFileSync(join(redos, f), "utf8")]));
   `;
   const FAIL = `
@@ -170,13 +171,13 @@ describe(`beside ${OLD}`, () => {
     const said = [];
     for (const at of ["2026-12-23T10:00:00Z", "2026-12-23T11:00:00Z"]) {
       fs.appendFileSync(log, failed(at));
-      said.push(program("slice-failures.ts", "after-check", tree, "--log", log));
+      said.push(program("slice-failures", "check-failures", "after-check", tree, "--log", log));
     }
   `;
   const RECORD = `
     await m.recordRedo(base, "shelf", 2, "check-failed-twice", { env, rows: [{ line: "slice 2", model: "claude-sonnet-5-5", input: 100, output: 10 }] });
     git("checkout", "-q", "-b", "slice/shelf/3");
-    const up = program("slice-step-up.ts", "the lock is a no-go area");
+    const up = program("slice-step-up", "step-up", "the lock is a no-go area");
   `;
 
   it("says a rerun is due, records it and steps a slice up with the same bytes, but for the time", () => {

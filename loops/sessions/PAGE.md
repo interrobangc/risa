@@ -12,6 +12,7 @@ The only thing other code may use. The code moves in by parts (RISA-5020); `seal
 - **Liveness:** whether a record's session is live, being rotated or starting; the coordinator, the go-between and the tender; the caller's own session.
 - **Session facts** (`sessionFacts`, one value over the records, all or some named): each session's name, kind, topic, pid and start (`started`, a string: the record's field as it stands, absent when the record has none, never judged), and whether it is live and headless; asked by name, whether it runs and under which pid, when the user last typed, what it keeps in the background, and whether an ask waits under it. What reads the process table or a heartbeat runs when first asked for, once. Where to post, and the scans of a machine's sessions (`scanSessions`, `presenceFacts`, `processCwds`), load on a call.
 - **Start and reopen**, headless or hosted: which command brings a session back (`chooseFor`, `chooseMainFor`), handed what other areas know of its topic (`OpenFacts`, from `loops/commands/open-front.ts`). A program's own words for a start are its adapter's (`startWords`); the one a script still adds is `session.sh`'s `--permission-mode`, to a start that names none.
+- **A headless session for another area** (`startHeadless`, `stopHeadless`): it says what the session is, what it runs on and whose session it goes beside, with how an account is picked as a function; the answer is started, held by another session, or failed and why. Build's slices.
 - **Requests** for a session: filed, listed, settled and withdrawn (`request-store.ts`), decided from values (`requestDecision`, `watchDecision`: the dispatcher hands in its start grace and why nothing opens), and worded (`request-text.ts`). `risa session` is `loops/commands/session-front.ts`'s.
 - **The release cycle and the hand-over:** which standing sessions a new release restarts, handed the release and the landings (`loops/commands/cycle-facts.ts`); a request that is the live coordinator's, handed the send.
 - **End and rotate:** what ending a session needs (`endCommand`), a sign-off judged from values (`byeCommand`, handed what other areas know as `ByeGiven`), and the facts a hand-over goes on with (`rotateInto`, handed two answers of planning's as `IntoGiven`). Whether a topic closes in place of a hand-over is not sessions' to say: `rotate.sh` asks `loops/commands/close-verdict.ts` and acts on its exit code.
@@ -71,19 +72,19 @@ Not here yet:
 
 Each stays in this folder, belongs to another area by `docs/context-map.json`, takes the door, and waits:
 
-- `slice-*.ts` but `slice-idle.ts`: build's round; `watch.ts`, the front of build's watch, goes with it.
+- `slice-context.ts`: build's hook, thin, at the path `RISA_CONTEXT_HOOK` names it by.
 
 Ours, but not judged here: `research.ts`, which has no home named; the dispatcher's own fields in the record (`lander`, `landerBack`, `account`, `accountAt`), set through the door by name.
 
 ## Imports
 
-The base (config, shared, and of the store the modules the seal names), and the doors of roles, providers, messaging, jobs and attention. Three more doors are a true need, each of a program run by path with nobody above it: fleet's (the Codex companion and the hook wake the tender), usage's (the companion passes a reading on), the backlog's (a job's one-shot run is let into its queue folder). Two modules of areas past their round are taken by name: `loops/landing/run-log.ts` (the heartbeat logs a conversation's id) and `loops/review/skeptic-agents.ts` (a start by path gives the session its skeptics); both run where one more process is too slow. What `leaving` names goes with its part or its area's round. `pnpm contexts` fails on any other, by `seal.json` in this folder.
+The base (config, shared, and of the store the modules the seal names), and the doors of roles, providers, messaging, jobs and attention. Three more doors are a true need, each of a program run by path with nobody above it: fleet's (the Codex companion and the hook wake the tender), usage's (the companion passes a reading on), the backlog's (a job's one-shot run is let into its queue folder). Build's door is loaded by the context hook alone, at an orchestrator's subagent's stop, to write that slice's hand-off. Two modules of areas past their round are taken by name: `loops/landing/run-log.ts` (the heartbeat logs a conversation's id) and `loops/review/skeptic-agents.ts` (a start by path gives the session its skeptics). All three run where one more process is too slow. What `leaving` names goes with its part or its area's round. `pnpm contexts` fails on any other, by `seal.json` in this folder.
 
-**The commands its scripts start**, each because a script can be handed no function, but the first, a program because it is build's and the hook may import none of it:
+**The commands its scripts start**, each because a script can be handed no function:
 
-- `context.ts`: build's `slice-handoff.ts subagent` (a subagent slice's hand-off, at an orchestrator's subagent's stop), waited for at most 8 s.
-- `rotate.sh`: `rotate-front.ts` (the plan's saved state, outstanding runs and rows), `close-verdict.ts` (close or go on), `rm.sh` (the close itself) and `stack-lib.sh`.
-- `rotate-into.sh`: `rotate-front.ts` (the hand-over's facts, a slice's slot), `prompt.sh` (the next session's prompt), `cli.ts` (`risa inbox`, checked, then run) and the store's `brief-home.ts` (where a brief is kept).
+- `launch-facts.ts`: build's `handoff-hook.ts`, a slice's Stop hook, in the settings it writes: the program that writes its hand-off.
+- `rotate.sh`: `rotate-front.ts` (the plan's saved state, outstanding runs and rows), `slice-front.ts live` (whether a slice's own session is live), `close-verdict.ts` (close or go on), `rm.sh` (the close itself) and `stack-lib.sh`.
+- `rotate-into.sh`: `rotate-front.ts` (the hand-over's facts, a slice's slot), `slice-front.ts start` (a slice's next session), `prompt.sh` (the next session's prompt), `cli.ts` (`risa inbox`, checked, then run) and the store's `brief-home.ts` (where a brief is kept).
 - `end-session.sh`: `end-front.ts` (the waiting ids) and `message-pickup.ts` (drops the ended session's mailbox).
 - `open-session.sh`: `open-front.ts` (what other areas know of the topic).
 - `session.sh`: `cost-front.ts` (what the session spent) and planning's `builder-topic.ts` (whether its topic has a builder).

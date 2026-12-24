@@ -15,11 +15,11 @@ import { handoffPath } from "./handoff.ts";
 import { codeBlockerBrief } from "./redo-brief.ts";
 import { attemptTag, REDO_WHYS, recordRedo, redoBriefPath, RedoRefusal, redoModel } from "./redo-log.ts";
 import { Failure, git } from "./slice-git.ts";
-import { stopHeadless, where } from "./slice-live.ts";
+import { stopSlice, where } from "./slice-live.ts";
 import { planFileModel, prdPlanModel } from "./slice-model.ts";
 
 /** A rerun with nothing to do: a slice on the rerun's model, or one already rerun (exit 3). */
-export class NothingToRerun extends Error {}
+class NothingToRerun extends Error {}
 
 /** git in DIR, or null when it fails. */
 function gitOr(dir: string, ...args: string[]) {
@@ -31,11 +31,28 @@ function gitOr(dir: string, ...args: string[]) {
   }
 }
 
+/** What came of a rerun: its line, that there was nothing to rerun, or why it failed. */
+export type RedoOutcome = { line: string } | { nothing: string } | { failed: string };
+
 /**
- * Readies slice N's rerun for WHY; returns its line. PLAN: the file its planned model is read from, for a
- * side's slice, whose plan is the home's (RISA-2877). Throws NothingToRerun before any change.
+ * Readies slice N's rerun for WHY. PLAN: the file its planned model is read from, for a side's slice, whose
+ * plan is the home's (RISA-2877). With nothing to rerun it changes nothing.
  */
-export async function redo(topic: string, n: string, why: string, { plan }: { plan?: string } = {}) {
+export async function redoSlice(
+  topic: string,
+  n: string,
+  why: string,
+  options: { plan?: string } = {},
+): Promise<RedoOutcome> {
+  try {
+    return { line: await redo(topic, n, why, options) };
+  } catch (e) {
+    const said = e instanceof Error ? e.message : String(e);
+    return e instanceof NothingToRerun ? { nothing: said } : { failed: said };
+  }
+}
+
+async function redo(topic: string, n: string, why: string, { plan }: { plan?: string }) {
   const w = where(topic, n);
   if (!(REDO_WHYS as readonly string[]).includes(why))
     throw new Failure(`rerun reason "${why ?? ""}": one of ${REDO_WHYS.join(", ")}`);
@@ -58,7 +75,7 @@ export async function redo(topic: string, n: string, why: string, { plan }: { pl
     }
   }
   const tag = attemptTag(topic, n);
-  stopHeadless(w);
+  stopSlice(w);
   // The Sonnet attempt, uncommitted work included, kept under the tag.
   if (existsSync(w.worktree) && git(w.worktree, "status", "--porcelain")) {
     git(w.worktree, "add", "-A");

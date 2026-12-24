@@ -31,7 +31,7 @@ type Config = Record<string, any>;
 type CodeInput = NonNullable<Parameters<typeof briefParts>[1]["code"]>;
 
 const BUILDER = join(import.meta.dirname, "../planning/builder-topic.ts");
-const REDO = join(import.meta.dirname, "../sessions/slice-redo.ts");
+const REDO = join(import.meta.dirname, "../build/redo-log.ts");
 
 const refuse = (why: string): never => {
   throw new SkepticError(why);
@@ -106,7 +106,7 @@ function mergedOf(repo: string, base: string | undefined, tip: string, topic: st
 }
 
 /**
- * TOPIC's slice rerun model (slice-redo.ts's `model` CLI, a child),
+ * TOPIC's slice rerun model (redo-log.ts's `model` CLI, a child),
  * read from REPO's main checkout: opus once rerun, else null. A failure fails the command.
  */
 function rerunOf(repo: string, topic: string): (n: number) => string | null {
@@ -115,7 +115,7 @@ function rerunOf(repo: string, topic: string): (n: number) => string | null {
     const r = spawnSync(process.execPath, [REDO, "model", main, topic, String(n)], { encoding: "utf8" });
     if (r.stderr) process.stderr.write(r.stderr);
     if (r.status !== 0)
-      refuse(`slice-redo.ts model ${topic} ${n}: ${(r.error?.message || `exit ${r.status}`).trim()}`);
+      refuse(`redo-log.ts model ${topic} ${n}: ${(r.error?.message || `exit ${r.status}`).trim()}`);
     return r.stdout.trim() || null;
   };
 }

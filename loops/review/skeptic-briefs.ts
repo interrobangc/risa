@@ -394,7 +394,7 @@ export function briefParts(
 
 /**
  * The slices a code brief lists, each with its model: the rerun's first (RERUN, a slice's rerun
- * model or null: slice-redo.ts), else the plan's (sliceFields; opus when unmarked): those
+ * model or null: build/redo-log.ts), else the plan's (sliceFields; opus when unmarked): those
  * the tip merged (MERGED, their numbers), else all of them, and why (`all`: "unnamed", no merge names a
  * slice of the plan; "unread", MERGED is null: git couldn't read the merges, RISA-2815), RISA-2808.
  * No MERGED given (undefined) lists all quietly. Pure.

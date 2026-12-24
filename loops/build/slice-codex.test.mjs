@@ -1,4 +1,4 @@
-// A slice builder on Codex (codex-adapter-later slice 6): slice-session.ts start, restart and
+// A slice builder on Codex (codex-adapter-later slice 6): slice-front.ts start, restart and
 // enabled on a machine config whose `agents.slice` names codex, against the fake app-server
 // (test-support/fake-codex-app-server.ts) first on PATH as `codex`, each run recording to its own
 // file and naming the next thread; the Stop command its hooks hold writes the hand-off for the
@@ -21,7 +21,7 @@ import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, runShort, tempDir } from "../test-support/test-temp.mjs";
-import { handoffPath } from "../build/handoff.ts";
+import { handoffPath } from "./handoff.ts";
 
 vi.setConfig({ testTimeout: scaledWait(60_000), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -29,9 +29,9 @@ vi.setConfig({ testTimeout: scaledWait(60_000), hookTimeout: scaledWait(BASE.hoo
 const scaledSecs = (/** @type {number} */ ms) => Math.ceil(scaledWait(ms) / 1000);
 
 const SLICE_ROOTS = [
-  "sessions/slice-session.ts",
+  "commands/slice-front.ts",
   "sessions/headless.ts",
-  "sessions/slice-handoff.ts",
+  "build/handoff-hook.ts",
   "sessions/slice-context.ts",
   "sessions/agent-cli.ts",
   "planning/slice-fields.ts",
@@ -85,7 +85,7 @@ describe("slice builders on Codex", () => {
   const machines = {};
   const git = (cwd, ...a) => runShort("git", ["-C", cwd, ...a], { encoding: "utf8" }).stdout.trim();
   const launcher = (args, extra = {}) => {
-    const r = runShort("node", [join(main, "loops/sessions/slice-session.ts"), ...args], {
+    const r = runShort("node", [join(main, "loops/commands/slice-front.ts"), ...args], {
       cwd: main,
       // The launch's wait ends as the session shows, so a long one costs nothing.
       env: { ...env, RISA_HEADLESS_WAIT: String(scaledSecs(30_000)), ...extra },
@@ -234,7 +234,7 @@ describe("slice builders on Codex", () => {
     const hooks = call.argv.find((a) => a.startsWith("hooks="));
     const commands = [...hooks.matchAll(/command = ("(?:[^"\\]|\\.)*")/g)]
       .map((m) => JSON.parse(m[1]))
-      .filter((c) => c.includes("slice-handoff.ts"));
+      .filter((c) => c.includes("handoff-hook.ts"));
     expect(commands).toHaveLength(1);
     const stop = (sessionId) =>
       runShort("sh", ["-c", commands[0]], {

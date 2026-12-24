@@ -1,7 +1,7 @@
 // A headless slice rotates itself (RISA-912): `rotate --self --brief <f>` from a
 // slice worktree whose slice-<topic>-<n> record is the calling session's live
 // headless one stops it (headless.ts stop) and starts a fresh one through
-// sessions/slice-session.ts start --continue, the brief first; any other slice shell is
+// commands/slice-front.ts start --continue, the brief first; any other slice shell is
 // refused as before; a fresh start that fails leaves its refusal. Against
 // test-support/rotate-fixture.mjs's throwaway repo, with a stub prompt.sh and a stub claude
 // that answers `--bg` (a sleeping node process of its own as the session),
@@ -186,7 +186,7 @@ const briefFile = () => {
 
 describe("a restart beside a rotation (RISA-3511)", () => {
   const launcher = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) =>
-    run("sessions/slice-session.ts", args, { ...slEnv, ...extra }, dir);
+    run("commands/slice-front.ts", args, { ...slEnv, ...extra }, dir);
   const writeRec = (/** @type {Record<string, unknown>} */ fields) =>
     writeFileSync(join(sessions, `${NAME}.json`), JSON.stringify({ ...readRec(), ...fields }));
   const starts = () => calls().filter((c) => c[0] === "--bg" || c[0] === "stop");
@@ -390,7 +390,7 @@ describe("rotate --self from a headless slice", () => {
     };
     /** The slice launcher, as `risa slice w 2 [--restart]` runs it. */
     const launcher = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra) => {
-      const r = runGroup(process.execPath, [scripts("sessions/slice-session.ts"), ...args], {
+      const r = runGroup(process.execPath, [scripts("commands/slice-front.ts"), ...args], {
         cwd: dir,
         encoding: "utf8",
         env: { ...env, ...slEnv, ...extra },

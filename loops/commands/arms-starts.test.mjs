@@ -28,7 +28,7 @@ const NODE_STUBS = [
   "loops/attention/notice.ts",
   "loops/commands/skeptic-front.ts",
   "loops/sessions/wait-any.ts",
-  "loops/sessions/watch.ts",
+  "loops/commands/watch-front.ts",
   "loops/dispatch/queue.ts",
   "loops/planning/status-trim.ts",
 ];
@@ -378,7 +378,7 @@ const PROGRAM = {
   skeptic: "commands/skeptic-front.ts",
   notice: "attention/notice.ts",
   notices: "attention/notice.ts",
-  watch: "sessions/watch.ts",
+  watch: "commands/watch-front.ts",
   "status-trim": "planning/status-trim.ts",
   anchors: "planning/anchors.ts",
   metrics: "cost/metrics.ts",

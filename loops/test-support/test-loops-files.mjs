@@ -10,7 +10,7 @@
 //   itself (shell scripts, JSON, a module a command spawns). A file
 //   in a subfolder keeps its path (dispatch/base.ts); one under node_modules never counts.
 //   A shell script in the set is followed too (RISA-2875): a module it runs or a script it
-//   sources by a loops/ path (`node "$(dirname "$0")/sessions/slice-redo.ts"`,
+//   sources by a loops/ path (`node "$(dirname "$0")/../build/redo-log.ts"`,
 //   `source "$loops_lib_dir/shared/lib.sh"`) joins, and that module's imports follow, so a new
 //   module commands/new.sh spawns no longer breaks the fixtures that copy commands/new.sh (commands/stack.test.mjs:
 //   17 tests). A name in a comment, or one built from a variable alone, never counts.

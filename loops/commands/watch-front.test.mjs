@@ -1,4 +1,4 @@
-// The watch's command (watch.ts) on a throwaway .loops: no real worktree, session, ask or log. What it
+// The watch's command (watch-front.ts) on a throwaway .loops: no real worktree, session, ask or log. What it
 // decides is build's (build/watch-*.test.mjs).
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -28,7 +28,7 @@ describe("the command", () => {
     RISA_WATCH_WAKE: "off",
   });
   const watchWith = (extra, ...args) =>
-    spawnSync("node", [join(HERE, "watch.ts"), "topic", ...args], {
+    spawnSync("node", [join(HERE, "watch-front.ts"), "topic", ...args], {
       encoding: "utf8",
       env: { ...env(), ...extra },
     });

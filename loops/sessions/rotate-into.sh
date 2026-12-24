@@ -24,7 +24,7 @@
 # (emptied) once the start succeeded; a store that fails or takes over 20 s warns once and the
 # hand-off goes on with the local file. Nothing here reads a brief from the store.
 # A slice's --brief is put the same way before its start and dropped once the start
-# succeeded; a failed start keeps both copies for --restart (sessions/slice-session.ts reads
+# succeeded; a failed start keeps both copies for --restart (commands/slice-front.ts reads
 # the local draft, else the store's copy, on any machine).
 # A backlog-<name> whose record has role researcher (session-roles, RISA-2082) reopens
 # the same way with --role researcher and the researcher prompt (prompt.sh researcher
@@ -65,7 +65,7 @@
 #    kept, its path in the line (RISA-4043).
 #
 # A slice (RISA-912: rotate --self from its own session) needs its live headless record of
-# kind slice at that pid. Step 3 is `sessions/slice-session.ts start <topic> <n> --continue
+# kind slice at that pid. Step 3 is `commands/slice-front.ts start <topic> <n> --continue
 # --rotation [--brief <file>]` in its worktree: the brief leading its prompt (deleted once it
 # started). Before step 1 it claims the slice's slot while the old session holds it
 # (RISA-3646), so the successor's --continue prompt waits for no slot. A start that fails
@@ -298,7 +298,7 @@ if [[ $kind == slice ]]; then
   stored=""
   [[ -z $brief ]] || ! (cd "$main" && put_brief) || stored=1
   code=0
-  out=$(node "$bin/sessions/slice-session.ts" start "$topic" "$slice_n" --continue --rotation ${brief:+--brief "$brief"} 2>&1) || code=$?
+  out=$(node "$bin/commands/slice-front.ts" start "$topic" "$slice_n" --continue --rotation ${brief:+--brief "$brief"} 2>&1) || code=$?
   [[ -z $out ]] || echo "$out"
   if ((code == 0)); then
     [[ -z $brief ]] || rm -f "$brief"

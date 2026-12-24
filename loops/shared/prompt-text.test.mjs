@@ -28,7 +28,7 @@ const fill = (text, values = {}, on = [], shared = SHARED) =>
 
 describe("wordsAt", () => {
   it("loads a file by its URL or path, and a missing one fails naming its path from the root", () => {
-    const words = new URL("../sessions/words.md", import.meta.url);
+    const words = new URL("../build/words.md", import.meta.url);
     expect(marksOf(wordsAt(words)).map((m) => m.name)).toContain("headless");
     expect(wordsAt(fileURLToPath(words))).toEqual(wordsAt(words));
     expect(() => wordsAt(new URL("../sessions/no-such.md", import.meta.url))).toThrow(

@@ -39,7 +39,7 @@ export function mergedSlices(subjects: string[], topic: string): Set<number> {
 }
 
 /**
- * The subject of a redo's revert commit: sessions/slice-session.ts redo wrote it before its
+ * The subject of a redo's revert commit: the redo wrote it before its
  * rerun kept the slice's merges (RISA-2851); revertedSlices still reads it in history (RISA-3097). Pure.
  */
 function rerunRevertSubject(topic: string, n: number | string): string {

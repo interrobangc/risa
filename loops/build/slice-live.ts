@@ -1,12 +1,15 @@
 // Where a slice runs and whether it does (RISA-5043): its folders and record, its live session, and that
 // session's stop.
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { isHeadless, readRecord, recordLive, sessionIdOf, sessionsDirFor } from "../sessions/door.ts";
-import { Failure, lastLine, mainCheckout } from "./slice-git.ts";
+import {
+  isHeadless,
+  readRecord,
+  recordLive,
+  sessionIdOf,
+  sessionsDirFor,
+  stopHeadless,
+} from "../sessions/door.ts";
+import { Failure, mainCheckout } from "./slice-git.ts";
 import { recordName, sliceWorktree } from "./slice-name.ts";
-
-const HEADLESS = fileURLToPath(new URL("../sessions/headless.ts", import.meta.url));
 
 /** The facts every verb uses. */
 export function where(topic: string, n: string, env: NodeJS.ProcessEnv = process.env) {
@@ -34,17 +37,10 @@ export function sliceRunsAlone(topic: string, n: string, env: NodeJS.ProcessEnv 
   }
 }
 
-/** The headless stop of W's session, when its record is headless; a stop that fails on a live one throws. */
-export function stopHeadless(w: ReturnType<typeof where>) {
-  const record = readRecord(w.sessions, w.name) as Record<string, any> | null;
-  if (!isHeadless(record)) return;
-  const s = spawnSync("node", [HEADLESS, "stop", w.name], {
-    env: { ...process.env, RISA_SESSIONS_DIR: w.sessions },
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  if (s.status !== 0 && liveHeadless(w.sessions, w.name))
-    throw new Failure(lastLine(s.stderr) || `headless stop exited ${s.status}`);
+/** Stops W's session when it is headless; one that runs on throws. */
+export function stopSlice(w: ReturnType<typeof where>) {
+  const why = stopHeadless(w.name, w.sessions);
+  if (why) throw new Failure(why);
 }
 
 /** The id of W's live session, or "". */
