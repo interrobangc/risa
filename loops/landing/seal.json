@@ -101,6 +101,7 @@
     "itemsOf",
     "journalOf",
     "landStart",
+    "landedCommit",
     "landedTopics",
     "landedWithCode",
     "landingDirOf",

@@ -4,6 +4,7 @@
 //
 //   landingOf       pure: the events, the branch, the job's start and its exit
 //   landingOutcome  reads the run log, and for a landing the trunk's merge of the branch
+//   landedCommit    that merge alone, for whoever asks once the landing's job is gone
 //   reviewOf        pure: the events, the topic, the PR, the head, the job's start and its exit
 //   reviewOutcome   reads the run log
 //
@@ -54,10 +55,16 @@ export function landingOf(events: Events, branch: string, since: string | null, 
   };
 }
 
-/**
- * landingOf over the run log FILE; a landing adds `sha`, BRANCH's newest merge on TRUNK in REPO, then
- * on origin's, or null.
- */
+/** BRANCH's newest merge on TRUNK in REPO, then on origin's (lastLanding: git only), or null. */
+export function landedCommit(repo: string, branch: string, trunk: string): string | null {
+  for (const ref of [trunk, `origin/${trunk}`]) {
+    const l = lastLanding(repo, branch, ref);
+    if (l?.sha) return l.sha;
+  }
+  return null;
+}
+
+/** landingOf over the run log FILE; a landing adds `sha`, its commit on TRUNK in REPO (landedCommit). */
 export function landingOutcome(q: {
   file: string;
   repo: string;
@@ -68,11 +75,7 @@ export function landingOutcome(q: {
 }): Landing & { sha?: string | null } {
   const o = landingOf(readRunLog(q.file), q.branch, q.since, q.exit);
   if (o.state !== "landed") return o;
-  for (const ref of [q.trunk, `origin/${q.trunk}`]) {
-    const l = lastLanding(q.repo, q.branch, ref);
-    if (l?.sha) return { ...o, sha: l.sha };
-  }
-  return { ...o, sha: null };
+  return { ...o, sha: landedCommit(q.repo, q.branch, q.trunk) };
 }
 
 /** What a review's job came to. */

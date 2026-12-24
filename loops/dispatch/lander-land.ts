@@ -29,7 +29,7 @@ import { fileMeasure, measureDue } from "./lander-measure.ts";
 import {
   appendEvent,
   landingOutcome,
-  lastLanding,
+  landedCommit,
   readRunLog,
   reviewOutcome,
   runLogPath,
@@ -198,18 +198,13 @@ function prOf(wave: any) {
 }
 
 /**
- * The wave's landing SHA on the trunk (its merge of the PRD branch), or null. Asked of git through
- * landing's door, as the outcome's `sha` is: the work after a landing runs as a job of its own,
- * once the land job's record has left the wave, so there is no job left to ask about.
+ * The wave's landing SHA on the trunk (its merge of the PRD branch), or null: landing's door's
+ * answer, the one the outcome's `sha` is. The work after a landing runs as a job of its own, once
+ * the land job's record has left the wave, so there is no job left to ask an outcome of.
  */
 function landedSha(deps: any, topic: string) {
   if (deps.landedSha) return deps.landedSha(topic);
-  const trunk = trunkOf(deps);
-  for (const ref of [trunk, `origin/${trunk}`]) {
-    const l = lastLanding(deps.mainDir, prdOf(deps, topic), ref);
-    if (l?.sha) return l.sha;
-  }
-  return null;
+  return landedCommit(deps.mainDir, prdOf(deps, topic), trunkOf(deps));
 }
 
 /** The exceptions of the wave by case: { [case]: count }. */

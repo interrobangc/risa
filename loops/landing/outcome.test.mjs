@@ -4,7 +4,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { landingOf, landingOutcome, reviewOf, reviewOutcome } from "./door.ts";
+import { landedCommit, landingOf, landingOutcome, reviewOf, reviewOutcome } from "./door.ts";
 import { CAUSES } from "./phase-result.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -218,6 +218,9 @@ describe("the readers", () => {
   it("exit 0 with this job's merge of the branch on the trunk is landed, sha that merge", () => {
     const merge = branch("garden");
     expect(ask("garden", 0)).toMatchObject({ state: "landed", sha: merge });
+    // The same commit, asked alone: what the lander's report reads once the job is gone.
+    expect(landedCommit(repo, "prd/garden", "dev")).toBe(merge);
+    expect(landedCommit(repo, "prd/never", "dev")).toBeNull();
   });
 
   it("exit 0 with nothing landed gives an earlier merge of the branch, when the trunk holds one", () => {
