@@ -370,3 +370,23 @@ export function originFate(f: {
     failed: `couldn't delete origin/${f.branch} (git push origin --delete ${f.branch})`,
   };
 }
+
+/** Why rm ends non-zero once all is removed: a finished topic's row it couldn't mark done. "" with none left. */
+export function rowLeftRefusal(f: {
+  name: string;
+  main: string;
+  rowLeft: boolean;
+  markDone: string;
+  flags: string;
+  /** the session rm would end, called from inside its worktree: its record, "" from anywhere else */
+  endsRecord: string;
+  prdCmd: string;
+  backlogCmd: string;
+}): Line {
+  if (!f.rowLeft) return "";
+  const how = `mark it with \`cd ${f.main} && ${f.prdCmd} rm ${f.markDone}\` (it marks the row and deletes the kept branch; or \`${f.backlogCmd} prd set ${f.markDone} flags=${f.flags}\`)`;
+  const gone = `rm: ${f.name}'s worktree is gone but ${f.markDone}'s row isn't marked done (above)`;
+  return f.endsRecord
+    ? `${gone}, so ${f.endsRecord} isn't ended: ${how}, then \`${f.prdCmd} end\``
+    : `${gone}: ${how}`;
+}

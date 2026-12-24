@@ -174,4 +174,23 @@ describe("the branch's fate", () => {
       failed: "couldn't delete origin/prd/shelf (git push origin --delete prd/shelf)",
     });
   });
+  it("ends rm non-zero for a row left, telling its own session it isn't ended", () => {
+    const at = {
+      name: "shelf",
+      main: "/r",
+      markDone: "shelf",
+      flags: "done",
+      prdCmd: "risa",
+      backlogCmd: "risa backlog",
+    };
+    expect(rules.rowLeftRefusal({ ...at, rowLeft: false, endsRecord: "prd-shelf" })).toBe("");
+    const how =
+      "mark it with `cd /r && risa rm shelf` (it marks the row and deletes the kept branch; or `risa backlog prd set shelf flags=done`)";
+    expect(rules.rowLeftRefusal({ ...at, rowLeft: true, endsRecord: "" })).toBe(
+      `rm: shelf's worktree is gone but shelf's row isn't marked done (above): ${how}`,
+    );
+    expect(rules.rowLeftRefusal({ ...at, rowLeft: true, endsRecord: "prd-shelf" })).toBe(
+      `rm: shelf's worktree is gone but shelf's row isn't marked done (above), so prd-shelf isn't ended: ${how}, then \`risa end\``,
+    );
+  });
 });
