@@ -136,7 +136,7 @@ describe("dispatch's page", () => {
   });
 
   it("is alone in spelling its files' names, but for the shell, a help text and a refusal's words", () => {
-    const spelled = /\.dispatch\.(lock|json|log)|\.dispatch-intent|\.watchdog\.json|\.stay-down\.json/;
+    const spelled = /\.dispatch\.(lock|json|log)|\.dispatch-intent|\.watchdog\.json/;
     const code = (/** @type {string} */ f) =>
       read(f)
         .split("\n")
@@ -152,8 +152,7 @@ describe("dispatch's page", () => {
     );
     expect(others).toContain("loops/sessions/tend-facts.ts");
     expect(others.filter((f) => code(f).some((l) => spelled.test(l))).sort()).toEqual([
-      "loops/commands/down.sh", // the stay-down mark, written with no program of this release
-      "loops/commands/recover.sh", // the lock, the log, the stay-down mark and the intent
+      "loops/commands/recover.sh", // the lock, the log and the intent
       "loops/commands/usage.ts", // a help text
       "loops/scheduling/offers.ts", // a refusal's words
       "loops/shared/lib.sh", // the lock, for the shell commands

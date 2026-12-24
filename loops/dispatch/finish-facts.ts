@@ -1,9 +1,10 @@
 // What finish.ts decides from, for one topic: git, the registry, the session records, the process table
 // (the providers' oursIn), the heartbeat folder and the landing journals.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { slotOf } from "../build/door.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import {
   type Journal,
@@ -141,23 +142,6 @@ function workFacts(
     itemsBlocked: blockedOf(read ?? []),
     itemsTriaged: triagedOf(read ?? []),
   };
-}
-
-/** The slot of the worktree NAME under LOOPS, or null. */
-function slotOf(loops: string, name: string): string | null {
-  const slots = join(loops, ".slots");
-  let slot: string | null = null;
-  if (existsSync(slots))
-    for (const n of readdirSync(slots)) {
-      let holder = "";
-      try {
-        holder = readFileSync(join(slots, n, "name"), "utf8").trim();
-      } catch {
-        // fallback: not a slot
-      }
-      if (holder === name) slot = join(slots, n);
-    }
-  return slot;
 }
 
 /** The topic's live sessions with their heartbeats, and the live claudes in DIR, its worktree, no record of it names. */
