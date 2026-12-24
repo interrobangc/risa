@@ -40,14 +40,18 @@ export function reopenRule(facts: PickFacts, view: PickView) {
   const down = new Set<string>();
   // The lanes at work beside a dead session's own: each other running topic whose orchestrator isn't known
   // gone (a topic with no worktree here counts, as it does for a start), and each urgent hotfix. A dead
-  // session's worktree is no lane at work, though a start still counts it.
+  // session's worktree is no lane at work, though a start still counts it; one whose lane is kept for it
+  // (its wave the lander's, stopped on a usage limit, being rotated) is.
   const urgentHotfixes = hotfixLanes(facts).length;
   const gone = new Set(
     worktrees
       .filter((o) => o.kind === "prd")
       .filter((o) => {
         const os = sessions.get(o.session);
-        return !os?.live && !os?.unknown;
+        const rotatedAt = asTime(os?.rotatingAt);
+        const rotating = !!os?.rotating && (Number.isNaN(rotatedAt) || now - rotatedAt < ROTATING_GRACE_MS);
+        const kept = os?.lander === "running" || os?.resuming || os?.stalled || rotating;
+        return !os?.live && !os?.unknown && !kept;
       })
       .map((o) => o.topic),
   );

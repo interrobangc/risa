@@ -216,6 +216,12 @@ describe("rule 2: dead sessions", () => {
     expect(go(facts(["b", "c"]))).toMatchObject({ action: "reopen", topic: "a" });
     // Its own lane kept, under a higher cap.
     expect(go(facts(others, { prds: 4 }))).toMatchObject({ action: "reopen", topic: "a" });
+    // A lane kept for a session that is coming back is taken: the lander's wave, a usage limit, a rotation.
+    for (const kept of [{ lander: "running" }, { resuming: true }, { stalled: true }, { rotating: true }]) {
+      const f = facts(["b", "c"]);
+      f.sessions[3] = session("prd-d", { live: false, ...kept });
+      expect(whyOf(go(f), "a"), JSON.stringify(kept)).toContain("waits for a lane");
+    }
     // An urgent hotfix is a lane at work too.
     const hotfixed = facts(["b", "c"]);
     hotfixed.worktrees.push({ name: "hotfix-urgent-7", branch: "hotfix/urgent-7" });
