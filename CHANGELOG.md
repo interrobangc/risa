@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.48.0
+
 ### Changes a project may need to act on
 
 - **A wave's go is logged once:** the dispatcher now logs a wave's go only once. A project does nothing. (RISA-5075)
