@@ -17,9 +17,8 @@ import type { Claim } from "./resume-decision.ts";
 import type { LandIdleState } from "./land-idle.ts";
 import { landingDirOf } from "../landing/door.ts";
 import type { SwapEnded } from "./swap-reopen.ts";
-import type { SelfEnd, StandingRun } from "./dispatch-pick.ts";
 import { waveFiles } from "../scheduling/door.ts";
-import type { Offer } from "../scheduling/door.ts";
+import type { Offer, SelfEnd, StandingRun } from "../scheduling/door.ts";
 
 export { MAX_CAP, alive, lockHolder, stopHolder, storedCap } from "./lock-holder.ts";
 
@@ -229,12 +228,12 @@ export type DispatchState = {
   restartedFrom?: number | null;
   designSent?: Record<string, string>;
   standing?: Record<string, StandingRun>;
-  // Each self-ended orchestrator's topic at its end (RISA-3188, dispatch-pick.ts selfEndMemory).
+  // Each self-ended orchestrator's topic at its end (RISA-3188, scheduling/pick.ts selfEndMemory).
   selfEnds?: Record<string, SelfEnd>;
   // The stray .loops folders whose refused start was logged (RISA-2232), dropped once gone.
   strayFolders?: string[];
   // The coordinator's mailbox messages sent, key (`park:`, `start:`, `hotfix:`, `dead:`) → when (RISA-2257):
-  // a repeat tick sends none; dispatch-pick.ts coordinatorTells drops a key once its cause passed.
+  // a repeat tick sends none; scheduling/pick.ts coordinatorTells drops a key once its cause passed.
   coordinatorTold?: Record<string, string>;
   // Each topic whose worktree has no orchestrator and none coming → since when (RISA-4392, dead-lane.ts).
   deadLanes?: Record<string, string>;
@@ -260,7 +259,7 @@ export function logEntry({ loops, log }: { loops: string; log: string }, lines: 
   );
 }
 
-/** Counts one restart of TOPIC's planner in S (dispatch-pick.ts rules 2 and 6). */
+/** Counts one restart of TOPIC's planner in S (scheduling/pick.ts rules 2 and 6). */
 export const countRestart = (s: DispatchState, topic: string) => {
   s.planRestarts = { ...s.planRestarts, [topic]: (s.planRestarts?.[topic] ?? 0) + 1 };
 };

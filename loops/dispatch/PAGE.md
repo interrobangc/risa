@@ -27,7 +27,7 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 
 ## What it must never know
 
-- Which topic goes next, how many lanes there are, which account or machine a lane gets, whether a start is held: scheduling answers. _Today: the pick, the lanes, the pause and the swap's reopen are in this folder, and `tick.ts` decides between picks._
+- Which topic goes next, how many lanes there are, which account or machine a lane gets, whether a start is held: scheduling answers. _Today: the lanes, the pause and the swap's reopen are in this folder, and `tick.ts` decides between picks._
 - How a session is started, what its record or its command line holds: sessions' door starts, ends and reads one. _Today: five modules take `loops/commands/launch.ts`; `everyOf` reads `ps`._
 - How a slice is built, watched or merged, or what a lander keeps: build answers. _Today: `steps.ts`, `tick.ts` and `tick-jobs.ts` read the lander's store and model._
 - Whether a landing may merge, what a ship or a tag proposal holds: landing answers. _Today: `machine-move.ts` by path._
@@ -53,7 +53,7 @@ What is stored and what is printed for another program never changes with the co
 
 - The lander (`lander*.ts`), one topic's wave: build's second topic, its merge verdict asked of landing's door and its review of review's. Only its import lines change here.
 - `loops/fleet/fleet.ts`, `fleet-brief.ts`, `fleet-view.ts`, `fleet-records.ts` and `rank-checks.ts`: a proposal of their own, once scheduling's topic has ended.
-- The pick, the lanes, the pause and the swap's reopen: scheduling's, with this one.
+- The lanes, the pause and the swap's reopen: scheduling's, with this one.
 - The dispatcher's fields in a session's record (`lander`, `landerBack`, `account`, `accountAt`): existing data, the user's to change.
 
 ## Imports

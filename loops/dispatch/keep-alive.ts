@@ -32,7 +32,7 @@
 // machine has one, whatever the other repos in the machine config (the on-demand
 // front door of RISA-1169 is gone). A project homed elsewhere waits (dispatch.mjs's
 // home gate, `unready`).
-import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
+import { ROTATING_GRACE_MS } from "../sessions/door.ts";
 import { WORK_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "../shared/dispatch-names.ts";

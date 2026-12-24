@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { pick } from "../dispatch/dispatch-pick.ts";
+import { pick } from "./pick.ts";
 import { applyBudget, budgetsNow } from "./budgets.ts";
 import { BUDGET_FILE } from "./caps.ts";
 import { digestsNow } from "../fleet/fleet-digest.ts";

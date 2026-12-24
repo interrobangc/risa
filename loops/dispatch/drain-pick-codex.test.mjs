@@ -6,7 +6,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { adapterFor } from "../providers/door.ts";
-import { pick } from "./dispatch-pick.ts";
+import { pick } from "../scheduling/pick.ts";
 import { drainOf } from "./drain-reading.ts";
 import { resumeDecision } from "./resume-decision.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";

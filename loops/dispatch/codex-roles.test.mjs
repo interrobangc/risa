@@ -252,7 +252,7 @@ describe("the tick starts a Codex orchestrator headless", () => {
 /** What dispatch makes of an orchestrator on the parrot, and its session started: each answer, as JSON. */
 const THIRD = (/** @type {string} */ from) => `
 import { sessionLine } from "${from}/dispatch/base.ts";
-import { pick } from "${from}/dispatch/dispatch-pick.ts";
+import { pick } from "${from}/scheduling/pick.ts";
 import { pathsOf } from "${from}/dispatch/state.ts";
 import { limitsOf } from "${from}/dispatch/tick-steps.ts";
 import { loadMachineConfig } from "${from}/config/machine.ts";

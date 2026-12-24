@@ -1,7 +1,7 @@
 // loops/dispatch/main.ts (moved from loops/dispatch.mjs): flags, start lines and the main function; --help prints lines 2 to 33.
 // dispatch: the dispatcher. Started once in a terminal tab of its own
 // and left there; every tick it gathers the facts, asks the pick
-// (dispatch-pick.ts) for one action and does it, then logs the action and
+// (scheduling/pick.ts) for one action and does it, then logs the action and
 // why it passed every other topic over.
 //
 //   dispatch [--every <seconds>]   tick every SECONDS (default 60) until stopped
@@ -130,7 +130,7 @@
 // release, never on a paused tick nor in the outage tick, with 90 seconds of its own; each line
 // logged as `lander: <line>`, a failure or a timeout one line. With no lander marker and no
 // session record marked `running` it prints nothing. A lander topic's orchestrator marked
-// `open` (its wave done) is reopened once, uncounted (dispatch-pick.ts rule 2), its record set
+// `open` (its wave done) is reopened once, uncounted (scheduling/pick.ts rule 2), its record set
 // `lander=opened` as it is taken.
 //
 // Then, before the pick, the resume after a limit (resume-decision.ts): each managed orchestrator
@@ -697,7 +697,7 @@ async function main() {
     return;
   }
   // A wave go gathers no facts, so it names no running topic holding hot files: the dry run
-  // before it does (dispatch-pick.ts hotKeepers, RISA-2150), and the go's start logs them.
+  // before it does (scheduling/pick.ts hotKeepers, RISA-2150), and the go's start logs them.
   if (o.waveGo !== null) {
     const now = nowOf();
     const topic = o.waveGo;

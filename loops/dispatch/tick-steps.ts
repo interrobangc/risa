@@ -15,7 +15,7 @@ import {
 } from "../attention/door.ts";
 import { moveNote } from "../attention/asks-import.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
-import { formatPick } from "./dispatch-pick.ts";
+import { formatPick } from "../scheduling/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { onHub as backlogOnHub } from "../../backlog/door.ts";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
@@ -39,8 +39,7 @@ import type { pathsOf } from "./state.ts";
 import type { FleetDigest, homeModule } from "./run.ts";
 import type { AccountsNow } from "./drain-reading.ts";
 import type { Watcher } from "./watcher.ts";
-import type { Pick as DispatchPick } from "./dispatch-pick.ts";
-import type { Claims } from "../scheduling/door.ts";
+import type { Claims, Pick as DispatchPick } from "../scheduling/door.ts";
 import type { check as outageCheck } from "../store/hub-outage.ts";
 import { countsAs } from "../roles/door.ts";
 import { adapters, onOwnAccount } from "../providers/door.ts";

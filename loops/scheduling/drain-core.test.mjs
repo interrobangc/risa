@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { pick } from "../dispatch/dispatch-pick.ts";
+import { pick } from "./pick.ts";
 import {
   configuredLines,
   drainLineFor,

@@ -11,7 +11,7 @@
 //   merged into origin's trunk and drops it otherwise, and drops a landed claim once the home's own row reads
 //   done.
 import { branchKinds } from "../config/config.ts";
-import type { PickFacts } from "../dispatch/dispatch-pick.ts";
+import type { PickFacts } from "./pick-facts.ts";
 import { claimName } from "./claim-rules.ts";
 import type { Claim, Claims } from "./claim-rules.ts";
 

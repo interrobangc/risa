@@ -16,16 +16,7 @@ import {
 } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
 import { downSince, check as outageCheck } from "../store/hub-outage.ts";
-import {
-  MAX_REOPENS,
-  coordinatorOrdered,
-  coordinatorTells,
-  formatPick,
-  goUnparks,
-  pick,
-  planRestartsKept,
-  standingRun,
-} from "./dispatch-pick.ts";
+import type { Pick as DispatchPick } from "../scheduling/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { laneCapOf, loadMachineConfig } from "../config/machine.ts";
 import {
@@ -49,12 +40,20 @@ import { cycleLandings, cycleTarget } from "../commands/cycle-facts.ts";
 import { deadLaneStep } from "./dead-lane.ts";
 import { adoptLaunched, removeStart, settleLeftStep } from "./launch-left.ts";
 import {
+  MAX_REOPENS,
   URGENT_TOPIC,
+  coordinatorOrdered,
+  coordinatorTells,
   drainSettings,
+  formatPick,
   goText,
+  goUnparks,
   loneUrgent,
+  pick,
+  planRestartsKept,
   spendGo,
   stalledSessions,
+  standingRun,
   writeGo,
 } from "../scheduling/door.ts";
 import { keptKinds, hubConfigured, workOffWhy, START_GRACE_MS } from "./keep-alive.ts";
@@ -146,7 +145,6 @@ import type { FleetDigest } from "./run.ts";
 import type { Watcher } from "./watcher.ts";
 import type { Release } from "../landing/door.ts";
 import type { Ranks } from "../../backlog/door.ts";
-import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 import { adapterFor } from "../providers/door.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";

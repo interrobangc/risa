@@ -5,7 +5,6 @@ import { hostname } from "node:os";
 import { doneTopicsOf, listAsks, TENDER_LINE } from "../attention/door.ts";
 import { sendNotices } from "../commands/backlog-notices.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.ts";
 import { jobState, readRecords as readJobRecords, liveWait } from "../jobs/door.ts";
 import {
   heartbeatDirOf,
@@ -33,7 +32,15 @@ import {
   workItemsLeft,
 } from "../landing/door.ts";
 import { withTickMemo } from "../shared/tick-memo.ts";
-import { URGENT_TOPIC, claimedBy, readGoes, waveMinOf } from "../scheduling/door.ts";
+import {
+  URGENT_TOPIC,
+  claimedBy,
+  readGoes,
+  selfEndMemory,
+  standingMemory,
+  waitedItems,
+  waveMinOf,
+} from "../scheduling/door.ts";
 import { readLoadGate } from "../queueing/door.ts";
 import { isOurs, isService } from "../providers/door.ts";
 import "../config/config-or-exit.ts";
@@ -46,8 +53,7 @@ import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { endSession, nowOf } from "./run.ts";
 import { worktreesOf } from "./worktrees.ts";
-import type { Drain, UrgentItem } from "../scheduling/door.ts";
-import type { PickSession } from "./dispatch-pick.ts";
+import type { Drain, PickSession, UrgentItem } from "../scheduling/door.ts";
 
 /** A tick's scope for the landed guard's trunk facts (landed.ts withTickMemo, RISA-3585). */
 export { withTickMemo };
@@ -405,7 +411,7 @@ export function gather(
   const state = readState(p.state);
   const gate = readLoadGate(env);
   const worktrees = worktreesOf(p.main);
-  // The landed guard's candidates (dispatch-pick.ts, rule 8): a planned row, or a prd/ worktree's topic.
+  // The landed guard's candidates (scheduling/pick.ts, rule 8): a planned row, or a prd/ worktree's topic.
   const candidates = new Set([
     ...rows
       .filter(
@@ -540,7 +546,7 @@ export function selfEndItemsOf(record: { selfEndItems?: unknown }): { selfEndIte
 }
 
 /**
- * The items the live declared waits in MAIN's jobs name (RISA-1972, dispatch-pick.ts
+ * The items the live declared waits in MAIN's jobs name (RISA-1972, scheduling/pick.ts
  * waitedItems): a standing topic whose waiting items are all among them doesn't start.
  * Ids keyed as the backlog names them (a former B-772 as RISA-772). Unreadable jobs: none.
  */
