@@ -346,3 +346,27 @@ export function branchFate(f: FateFacts): Fate {
     return { act: "delete", says: `${what} and its branch ${branch} (merged into ${parent})`, origin: true };
   return keep(`${what}; kept ${branch}: it isn't merged into ${parent} yet`);
 }
+
+/**
+ * A merged branch's leftover on origin: deleted only when origin's tip is in the parent too (a later push to it
+ * would be lost). Nothing with no tip read (offline, no origin, no such branch).
+ */
+export function originFate(f: {
+  branch: string;
+  parent: string;
+  /** origin's tip of the branch, "" for none */
+  tip: string;
+  tipMerged: () => boolean;
+}): { act: "delete"; said: string; failed: string } | { act: "keep"; says: string } | null {
+  if (!f.tip) return null;
+  if (!f.tipMerged())
+    return {
+      act: "keep",
+      says: `Kept origin/${f.branch}: its tip isn't merged into ${f.parent} (or isn't fetched yet)`,
+    };
+  return {
+    act: "delete",
+    said: `Deleted origin/${f.branch} (merged into ${f.parent})`,
+    failed: `couldn't delete origin/${f.branch} (git push origin --delete ${f.branch})`,
+  };
+}

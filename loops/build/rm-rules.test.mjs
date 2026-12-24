@@ -161,4 +161,17 @@ describe("the branch's fate", () => {
     });
     expect(fate({ ...unmerged, dropTail: "empty" }).says).toContain("(they change nothing)");
   });
+  it("deletes origin's leftover only when its tip is merged too, and says nothing with no tip", () => {
+    const at = { branch: "prd/shelf", parent: "dev" };
+    expect(rules.originFate({ ...at, tip: "", tipMerged: () => true })).toBeNull();
+    expect(rules.originFate({ ...at, tip: "abc", tipMerged: () => false })).toEqual({
+      act: "keep",
+      says: "Kept origin/prd/shelf: its tip isn't merged into dev (or isn't fetched yet)",
+    });
+    expect(rules.originFate({ ...at, tip: "abc", tipMerged: () => true })).toEqual({
+      act: "delete",
+      said: "Deleted origin/prd/shelf (merged into dev)",
+      failed: "couldn't delete origin/prd/shelf (git push origin --delete prd/shelf)",
+    });
+  });
 });
