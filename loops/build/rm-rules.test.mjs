@@ -63,3 +63,13 @@ describe("the checks that follow", () => {
     expect(rules.checksAsked({ ...base, branch: "plan/shelf" })).toMatchObject({ topic: "", registry: false, cost: true }); // prettier-ignore
   });
 });
+
+describe("before and after the removal", () => {
+  it("proves git's two admin folders writable for a linked worktree only", () => {
+    const parent = (/** @type {string} */ p) => p.slice(0, p.lastIndexOf("/"));
+    expect(rules.adminFolders("/r/.git/worktrees/shelf", parent)).toEqual(["/r/.git/worktrees/shelf", "/r/.git/worktrees"]); // prettier-ignore
+    expect(rules.adminFolders("/r/.git", parent)).toEqual([]);
+    expect(rules.adminFolders("", parent)).toEqual([]);
+    expect(rules.cantWriteRefusal("shelf", "/r/.git/worktrees")).toContain("can't write /r/.git/worktrees (git's admin folder for shelf)"); // prettier-ignore
+  });
+});

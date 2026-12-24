@@ -237,3 +237,11 @@ export function checksAsked(f: {
   } else if (f.costTopic) asked.cost = true;
   return asked;
 }
+
+/** The folders git's removal writes, which rm proves it can write first: none for what is no linked worktree. @param admin the worktree's absolute git dir, "" when git gave none */
+export const adminFolders = (admin: string, parent: (path: string) => string): string[] =>
+  admin.includes("/worktrees/") ? [admin, parent(admin)] : [];
+
+/** A folder of git's it can't write, so nothing is removed. */
+export const cantWriteRefusal = (name: string, folder: string): string =>
+  `rm: can't write ${folder} (git's admin folder for ${name}), so git couldn't finish removing it; nothing was removed: run rm from outside this sandbox (the dispatcher's close-out does)`;
