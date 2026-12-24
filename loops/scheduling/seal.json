@@ -12,17 +12,17 @@
     "config",
     "fleet",
     "jobs",
-    "loops/landing/door.ts",
-    "loops/store/hub-kinds.ts",
-    "loops/store/hub-outage.ts",
-    "loops/store/live-backend.ts",
+    "landing",
     "messaging",
     "planning",
     "providers",
     "queueing",
     "roles",
     "sessions",
-    "usage"
+    "usage",
+    "loops/store/hub-kinds.ts",
+    "loops/store/hub-outage.ts",
+    "loops/store/live-backend.ts"
   ],
   "exports": [
     "BUDGET_FILE",

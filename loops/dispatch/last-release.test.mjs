@@ -5,9 +5,14 @@ import { describe, expect, it } from "vitest";
 import { besideRelease } from "../test-support/last-release.ts";
 
 const OLD = "v0.45.0";
-/** Ended, no release having taken one from there: with the offers behind scheduling's door (RISA-5063), then
- * the lanes' and the unblock pass, steps now (RISA-5075). */
-const ENDED = ["branchMerged", "laneAccountsTick", "laneTick", "optionalImport", "unblockStep"];
+/** Ended: no release's code took one from there. */
+const ENDED = [
+  "branchMerged", // its one caller's own now (step-lanes.ts)
+  "laneAccountsTick", // a step, called another way (step-lanes.ts laneAccountsStep)
+  "laneTick", // the same (laneClaimsStep)
+  "optionalImport", // went with the offers behind scheduling's door (RISA-5063)
+  "unblockStep", // a step, called another way (step-unblock.ts)
+];
 
 /** Its argv: the release's loops/sessions folder, a folder of files both write in, then what the test hands on. */
 const HEAD = `
