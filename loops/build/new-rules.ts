@@ -396,3 +396,34 @@ export const detachedWithout = (inRepo: boolean): "yes" | "ask" => (inRepo ? "as
 
 /** Whether a topic the repo holds is detached all the same: its plans' home is the store. @param home "" when it can't be read */
 export const homeDetaches = (home: string): boolean => home === "store";
+
+/**
+ * What an existing hotfix branch on an old base does: with nothing of its own it moves to the base; with
+ * commits of its own it stays, and a line says how far behind it is.
+ * @param f.ahead its commits the base lacks
+ * @param f.behind the base's commits it lacks
+ */
+export function hotfixBranchMove(f: { branch: string; base: string; ahead: number; behind: number }): {
+  move: boolean;
+  line: string;
+} {
+  const { branch, base, ahead, behind } = f;
+  if (behind > 0 && ahead === 0)
+    return {
+      move: true,
+      line: `${branch} was ${behind} commit(s) behind ${base} with nothing of its own: moved to ${base}`,
+    };
+  if (behind > 0)
+    return {
+      move: false,
+      line: `${branch} has ${ahead} commit(s) of its own and is ${behind} commit(s) behind ${base}: kept as is; its land will merge ${base}`,
+    };
+  return { move: false, line: "" };
+}
+
+/** A hotfix branch git wouldn't move. */
+export const moveRefusal = (branch: string, base: string): Line => `could not move ${branch} to ${base}`;
+
+/** What is said of a branch that is there and is checked out as it stands. */
+export const resumeLine = (branch: string, base: string): string =>
+  `branch ${branch} exists: checking it out (base ${base} ignored)`;
