@@ -86,3 +86,23 @@ export function namesOf(f: { name: string; branch: string; gone: boolean; prefix
     homeTopic: branch.startsWith(prd) ? after(branch, prd) : branch,
   };
 }
+
+/** Whether the worktree's changes are read for a removal cut off earlier: it is here, unforced, and has a record. */
+export const cutOffAsked = (f: { gone: boolean; force: boolean; record: string }): boolean =>
+  !f.gone && !f.force && !!f.record;
+
+/**
+ * How many files an earlier removal, cut off part way, had deleted, to put back first; 0 for none. Only when
+ * deletions are all that differs (an edit or a new file is somebody's work) and its record is marked removing.
+ * @param f.changes `git status --porcelain`'s lines
+ */
+export function cutOffFiles(f: { changes: string; removing: () => boolean }): number {
+  if (!f.changes) return 0;
+  const lines = f.changes.split("\n");
+  if (lines.some((l) => !l.startsWith(" D "))) return 0;
+  return f.removing() ? lines.length : 0;
+}
+
+/** What is said when they are put back. */
+export const cutOffLine = (name: string, files: number): string =>
+  `rm: an earlier removal of ${name} was cut off; finishing it (${files} file(s) it had deleted put back first)`;
