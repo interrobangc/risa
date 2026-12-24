@@ -40,6 +40,8 @@ export type Limits = {
   acct: Pick<AccountsNow, "account">;
   auto: AutoSwap | null;
   swap: SwapNow | null;
+  /** The line of a swap that couldn't be read, or null. */
+  swapError?: string | null;
 };
 type Stored = NonNullable<DispatchState["drain"]>;
 
@@ -290,9 +292,11 @@ export function keepDrain(prev: Stored, next: Stored, acted: boolean, door: Pick
 export const drainStep: Step<Limits, boolean, Facts> = {
   name: "usage",
   runs: () => true,
+  fails: "said",
   step(facts, limits, say) {
     const { p, g, env, mode } = facts;
-    const { drain, auto, swap } = limits;
+    const { drain, auto, swap, swapError } = limits;
+    if (swapError) say(swapError);
     const { dryRun } = mode;
     const now = g.facts.now;
     const door = stepDoor(facts);

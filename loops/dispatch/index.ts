@@ -47,19 +47,15 @@ export { configStamp, loadHome, refreshHome } from "./project-load.ts";
 export { run } from "./run.ts";
 export { doneTopicsFor, gather, noRowLines, supersededOf, urgentItemsOf, withItemsLanded } from "./facts.ts";
 export { parseWorktrees, worktreesOf } from "./worktrees.ts";
-export { LANDER_TIMEOUT_MS, landerStep, processLines } from "./steps.ts";
+export { LANDER_TIMEOUT_MS, landerStep } from "./step-children.ts";
+export { processLines } from "./step-requests.ts";
 export { accountsNow } from "./drain-reading.ts";
 export { DRAIN_SESSION } from "./step-end.ts";
 export { realWatcher, stopWatcher, watcherAction } from "./watcher.ts";
 export { placeStep, publishedPlan } from "./place.ts";
 export { startAccountOf } from "../scheduling/door.ts";
-export {
-  BACKLOG_HUB_DOWN_LINE,
-  HUB_DOWN_LINE,
-  HUB_OLD_LINE,
-  backlogOutageLine,
-  moveNoticeStep,
-} from "./tick-steps.ts";
+export { BACKLOG_HUB_DOWN_LINE, HUB_DOWN_LINE, HUB_OLD_LINE, backlogOutageLine } from "./gather-tick.ts";
+export { moveNoticeStep } from "./step-notice.ts";
 export { tick } from "./tick.ts";
 export { parse, startLines } from "./main.ts";
 

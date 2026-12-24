@@ -22,7 +22,7 @@ import { stepDoor } from "./step-door.ts";
 import type { DoorFacts, StepDoor } from "./step-door.ts";
 import type { Mode, Say, Step } from "./step.ts";
 
-type Facts = DoorFacts & { mode: Pick<Mode, "dryRun"> };
+type Facts = DoorFacts & { mode: Pick<Mode, "dryRun" | "hubDown"> };
 /** CURRENT: the current account (accountKey's form). WAITS: why the resume left a session this tick. */
 type Earlier = {
   drain: Pick<Drain, "state" | "why"> & { allow?: string | null };
@@ -157,6 +157,7 @@ export function settleSwapped(facts: Facts, earlier: Earlier, door: Door, say: S
 
 export const reopenStep: Step<Earlier, boolean, Facts> = {
   name: "account swap",
-  runs: () => true,
+  runs: ({ hubDown }) => !hubDown,
+  fails: "said",
   step: (facts, earlier, say) => settleSwapped(facts, earlier, stepDoor(facts), say),
 };

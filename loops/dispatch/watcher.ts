@@ -96,7 +96,7 @@ type Earlier = { home: boolean; holds: boolean | null; homeRead: boolean; watche
 export const watcherStep: Step<Earlier, void, Facts> = {
   name: "messages",
   runs: () => true,
-  throws: true,
+  fails: "throws",
   step({ p, env, mode: { dryRun } }, { home, holds, homeRead, watcher }, say) {
     const lockFile = watchLockOf(p.main);
     const holder = watchHolder(p);

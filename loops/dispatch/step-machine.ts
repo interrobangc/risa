@@ -11,7 +11,7 @@ import type { FleetDigest } from "./project-load.ts";
 import { updateState } from "./state.ts";
 import type { Mode, Step, StepFacts } from "./step.ts";
 
-type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: Pick<Mode, "dryRun"> };
+type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: Pick<Mode, "dryRun" | "hubDown"> };
 type Earlier = { fleet: FleetDigest; machine: string };
 
 /** Each account's merged reading over every configured repo's folder; with none listed, the current one's. */
@@ -30,7 +30,8 @@ function accountsRead({ p, g, env }: Facts, m: ReturnType<typeof loadMachineConf
 
 export const machineRecordStep: Step<Earlier, void, Facts> = {
   name: "fleet",
-  runs: () => true,
+  runs: ({ hubDown }) => !hubDown,
+  fails: "said",
   step(facts, { fleet, machine }, say) {
     const { p, g, env, mode } = facts;
     const now = g.facts.now;

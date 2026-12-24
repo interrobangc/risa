@@ -46,6 +46,7 @@ export function pushOne(a: Ask, line: string, now: number, door: StepDoor, say: 
 export const pushStep: Step<{ logins: Logins | null | undefined }> = {
   name: "push",
   runs: (mode) => !mode.limited && !mode.hubDown,
+  fails: "said",
   step(facts, { logins }, say) {
     const { p, g, mode } = facts;
     const env = loggedInEnv(facts.env, logins);
@@ -62,6 +63,7 @@ export const pushStep: Step<{ logins: Logins | null | undefined }> = {
 export const helpersStep: Step = {
   name: "push helper",
   runs: (mode) => !mode.dryRun && !mode.hubDown,
+  fails: "said",
   step({ p }, _earlier, say) {
     removeEndedHelpers(p.sessions, say);
     return false;

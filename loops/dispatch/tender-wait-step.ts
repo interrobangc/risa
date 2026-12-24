@@ -60,6 +60,7 @@ export function actOnWait(wait: Wait, door: StepDoor, say: Say): boolean {
 export const tenderWaitStep: Step = {
   name: "keep-alive tender",
   runs: (mode) => !mode.hubDown,
+  fails: "said",
   step(facts, _earlier, say) {
     const { p, g, env, mode } = facts;
     if (env.RISA_TENDER === "off") return false;
