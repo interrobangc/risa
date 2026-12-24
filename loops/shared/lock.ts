@@ -4,7 +4,10 @@
 //
 //   - a lock older than 30 s is from a crashed writer and is taken over; but one a module holds
 //     (withLock) names its holder in an owner file (holder.<pid>), and while that process runs the
-//     lock is its own, however old: a slow writer is never joined by a second (RISA-5185);
+//     lock is its own, however old: a slow writer is never joined by a second (RISA-5185). The
+//     holder is that process only if it started before the owner file was written: a number
+//     taken by a later process, after a restart of the machine or not, names nobody. A waiter
+//     that gives up names the holder's pid;
 //   - the takeover is made under a guard (`<lock>.takeover`, also a directory):
 //     only the guard's holder re-checks the lock and replaces a still-stale one,
 //     so of two waiters on one stale lock exactly one takes it and the other
@@ -34,6 +37,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { processOf } from "./processes.ts";
 
 const STALE_MS = 30_000;
 const GUARD_STALE_MS = 10_000;
@@ -44,8 +48,10 @@ const NOTICE_MS = 5_000;
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** The error a waiter throws when the lock stays held; the caller supplies its class. */
-const lockedError = (Err: new (msg: string) => Error, lockDir: string, what: string) =>
-  new Err(`${what} is locked (${lockDir}); try again`);
+const lockedError = (Err: new (msg: string) => Error, lockDir: string, what: string) => {
+  const pid = liveHolder(lockDir);
+  return new Err(`${what} is locked (${lockDir}${pid === null ? "" : `, held by pid ${pid}`}); try again`);
+};
 
 /**
  * Now on the filesystem's clock: a probe's mtime, written beside `path`; the
@@ -154,20 +160,29 @@ function clearStaleGuard(guard: string, onGuardStale?: () => void): void {
 /** A lock's file naming the process that holds it. */
 const HOLDER = "holder.";
 
-/** Whether LOCKDIR names a holder that is still running; a lock naming none (a shell's) has none. */
-function heldLive(lockDir: string): boolean {
+/** ps gives a process's age in whole seconds: a start this much after the owner file is still its writer's. */
+const START_SLACK_MS = 5_000;
+
+/**
+ * The pid LOCKDIR names as its holder, when that process still runs; null for a lock naming none (a
+ * shell's), one whose holder is gone, and one whose number a later process has: the holder started
+ * before it wrote the file.
+ */
+function liveHolder(lockDir: string): number | null {
   try {
-    return readdirSync(lockDir).some(
-      (n: string) => n.startsWith(HOLDER) && ownerAlive(`${OWNER}${n.slice(HOLDER.length)}`),
-    );
+    for (const name of readdirSync(lockDir).filter((n: string) => n.startsWith(HOLDER))) {
+      const pid = Number(name.slice(HOLDER.length));
+      const proc = Number.isInteger(pid) && pid > 0 ? processOf(pid) : null;
+      if (proc && proc.startedMs <= statSync(`${lockDir}/${name}`).mtimeMs + START_SLACK_MS) return pid;
+    }
   } catch {
     // fallback: gone, released meanwhile: no holder
-    return false;
   }
+  return null;
 }
 
 /** Whether LOCKDIR is a crashed writer's: older than STALE_MS, and no running holder named. */
-const stale = (lockDir: string): boolean => older(lockDir, STALE_MS) && !heldLive(lockDir);
+const stale = (lockDir: string): boolean => older(lockDir, STALE_MS) && liveHolder(lockDir) === null;
 
 /** The class a timeout throws, and the seams a test lines waiters up with. */
 export interface LockOpts {

@@ -217,11 +217,20 @@ describe("withLock over a stale lock", () => {
     const waiting = () => withLock(lock, () => "taken", { waitMs: 400 });
     const got = withLock(lock, () => {
       aged();
-      expect(waiting).toThrow(/is locked/);
+      expect(waiting).toThrow(new RegExp(`is locked \\(.*, held by pid ${process.pid}\\); try again`));
       return readdirSync(lock);
     });
     expect(got).toEqual([`holder.${process.pid}`]);
     expect(existsSync(lock)).toBe(false);
+  });
+
+  it("a holder file older than the process with its number names nobody: the pid was taken again", () => {
+    const named = join(lock, `holder.${process.pid}`);
+    writeFileSync(named, "");
+    const before = Date.now() / 1000 - process.uptime() - 3600;
+    utimesSync(named, before, before);
+    aged();
+    expect(withLock(lock, () => "taken", { waitMs: 400 })).toBe("taken");
   });
 
   it("an old lock naming a holder that is gone is taken", () => {
