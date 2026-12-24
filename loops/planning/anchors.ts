@@ -681,6 +681,10 @@ export function gitBase(repo: string, ref: string, { exclude = [] }: { exclude?:
           maxBuffer: 1 << 28,
         },
       );
+      if (r.error || (r.status ?? 2) > 1)
+        console.error(
+          `anchors: the one grep for all words failed (${r.error?.message ?? (r.stderr.trim() || `exit ${r.status}`)}): asking for each alone`,
+        );
       const seen = new Set((r.stdout ?? "").split("\n"));
       for (const word of asked) if (seen.has(word)) found.set(word, true);
     },
