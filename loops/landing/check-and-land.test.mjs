@@ -318,6 +318,47 @@ describe("side by side", () => {
     );
   });
 
+  it("at the time limit Codex's answer stands: its findings, and what it filed before a filing hung (RISA-5167, RISA-5170)", async () => {
+    const found = (n, priority) => ({
+      path: "src/two.txt",
+      line: n,
+      priority,
+      body: `case ${n}`,
+      threadId: `T_${n}`,
+    });
+    const says = (findings) =>
+      on(
+        "review",
+        `[[ $* == *--reply* ]] && exit 0; echo '${JSON.stringify({ state: "findings", findings, passes: 3 })}'; exit 1`,
+      );
+    const wait = ["--wait", String(scaledWait(6000) / 60_000)];
+    // Another check still out: nothing is filed, and Codex's findings are all in the report.
+    says([found(1, "P1"), found(2, "P2")]);
+    on("backlog", `[[ $2 != add ]] || echo "added RISA-77"`);
+    answers("tests", { hang: true });
+    const out = await land(wait);
+    expect(out.code).toBe(75);
+    expect(out.text).toContain("P1 case 1");
+    expect(out.text).toMatch(/P2 case 2 \(below P1 on pass 3, but NOT FILED: GitHub tests didn't pass/);
+    expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("backlog add");
+
+    // The second finding's add hangs: the limit ends it, and the first is still named and kept.
+    says([found(1, "P2"), found(2, "P3")]);
+    on(
+      "backlog",
+      `[[ $2 == add ]] || exit 0; [[ ! -e $CASE/added ]] || exec sleep 600; touch "$CASE/added"; echo "added RISA-77"`,
+    );
+    answers("tests", { result: "passed", note: "green", findings: [] });
+    const hung = await land(wait);
+    expect(hung.code, hung.text).toBe(1);
+    expect(hung.text).toContain("filed as RISA-77, its thread resolved: P2 case 1");
+    expect(hung.text).toContain("P3 case 2 (below P1 on pass 3, but NOT FILED");
+    expect(events().filter((e) => e.kind === "land-late")).toMatchObject([
+      { item: "RISA-77", what: "P2 case 1" },
+    ]);
+    expect(calls()).not.toContain("land");
+  });
+
   it("Codex ending its own wait is still out, in its own words", async () => {
     on("review", `echo "Codex didn't take up the re-review" >&2; exit 75`);
     const r = await land();

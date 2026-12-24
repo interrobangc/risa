@@ -65,13 +65,15 @@ export async function sideBySide(
   /** One side-by-side check: started at once, its group ended when it answers or at the limit. */
   const ends: (() => void)[] = [];
   const pids: number[] = [];
+  /** The late filing's commands, among PIDS. */
+  const filing: number[] = [];
   const running = new Set<string>();
   /** Whether the time limit has fired. */
   let over = false;
   const beside = async (
     check: string,
     run: (onStart: (pid: number) => void) => Promise<CheckAnswer | Out>,
-    /** what its answer becomes once the other checks have ended: no part of its own time */
+    /** what its answer becomes once the other checks have ended: no part of its own time; it ends by itself at the limit */
     after?: (answer: CheckAnswer) => Promise<CheckAnswer>,
   ): Promise<CheckRun> => {
     const at = Date.now();
@@ -89,16 +91,8 @@ export async function sideBySide(
     const took = since(at);
     // What a check that ended left running (a killed reviewer's own commands) goes with it.
     if (own !== null && !("out" in answer)) killGroupNow(own);
-    if (after && !("out" in answer)) {
-      const first = answer;
-      const late = await Promise.race([after(first).catch(unrun), limit]);
-      answer =
-        "out" in late
-          ? {
-              out: `it answered (${first.note}); the time limit came before its findings below P1 were filed`,
-            }
-          : late;
-    }
+    // Never raced against the limit: its answer, and what it had filed by then, must outlast it.
+    if (after && !("out" in answer)) answer = await after(answer).catch(unrun);
     const ended: Omit<CheckRun, "check" | "start" | "seconds"> =
       "out" in answer ? { result: "out", note: answer.out, findings: [], others: [] } : answer;
     const run_ = a.record({ check, ...ended, ...took });
@@ -149,13 +143,21 @@ export async function sideBySide(
    */
   const late = async (answer: CheckAnswer, rest: Promise<CheckRun[]>): Promise<CheckAnswer> => {
     if (!hasLate(answer)) return answer;
+    // REST ends at the limit at the latest, each check still out an `out`.
     const not = (await rest).filter((c) => c.result !== "passed").map((c) => c.check);
-    // Its group among the attempt's (`pids`), so the time limit ends one that hangs; never the check's own
-    // (`onStart`), whose group is ended as it answers.
+    // Its group among the attempt's (`pids`), never the check's own (`onStart`), whose group is ended as
+    // it answers; and among `filing`, which the limit ends at once, so that fileLate goes on to say what
+    // it filed and what it didn't.
     const cli = (command: string) => async (more: string[]) => {
       const n = (lateCalls += 1);
       const [out, err] = [a.file(`codex-late-${n}.out`), a.file(`codex-late-${n}.log`)];
-      const o = { cwd: a.dir, env: a.env, log: err, out, onStart: (pid: number) => void pids.push(pid) };
+      const o = {
+        cwd: a.dir,
+        env: a.env,
+        log: err,
+        out,
+        onStart: (pid: number) => void (pids.push(pid), filing.push(pid)),
+      };
       const status = await groups.run(a.risa, ["--no-pin", command, ...more], o);
       return { status, stdout: readFileSync(out, "utf8"), stderr: readFileSync(err, "utf8") };
     };
@@ -191,6 +193,7 @@ export async function sideBySide(
   const limit = setTimeout(() => {
     over = true;
     ends.forEach((end) => end());
+    void groups.end(filing.filter(groupAlive));
   }, a.waitMin * 60_000);
   const two = [
     beside("code review", review),

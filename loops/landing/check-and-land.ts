@@ -252,7 +252,11 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   const side = { reviewFile, ciFile, goals, records, byUser: o.byUser };
   const { checks, onTheirWord } = await sideBySide(a, side);
   // Kept for the report of the call that lands: this one may hold yet, or stop at ready (RISA-5169).
-  for (const filed of lateOf(checks)) appendEvent(runLog, "land-late", { topic, branch, ...filed });
+  for (const filed of lateOf(checks))
+    if (!appendEvent(runLog, "land-late", { topic, branch, ...filed }))
+      d.out(
+        `${runLog} can't be written, so a later call's report won't name this late Codex finding, filed and its thread resolved: name it in the landing report yourself:\n  - ${filed.item}: ${filed.where}: ${filed.what}`,
+      );
   let toFile: OpenFinding[];
   try {
     toFile = openAt(tip);
