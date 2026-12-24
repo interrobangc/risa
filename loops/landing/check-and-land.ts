@@ -12,12 +12,12 @@
 //      is committed), the migration clash, the project's static check (the store's plan copies
 //      formatted first; skipped when this tip already passed it: a `land-static` event), `pr` (the push, and Codex's ask; skipped when the open PR already holds the tip);
 //   3. side by side on that tip (check-side.ts): the code review (commands/code-review-front.ts), the GitHub tests
-//      (ci-check.ts), Codex (`review --wait`) and `hooks.landCheck`. All end, or the time limit (--wait, 45 minutes
+//      (ci-check.ts), Codex (`review --wait`; from a PR's third pass its findings below P1 are filed, not fixed: codex-late.ts) and `hooks.landCheck`. All end, or the time limit (--wait, 45 minutes
 //      for them together, so that the whole call mostly ends within the hour its session's
 //      prompt cache lives, RISA-4720) ends what is left. As each ends, a line says which are still out;
 //   4. one report of everything (landing-report.ts), the whole logs in a folder under $TMPDIR;
-//   5. all passed, and the branch still at the tip with a clean worktree: `land`, which decides for
-//      itself, its refusals as ever. --stop-at-ready stops before it; the same call without it
+//   5. all passed, and the branch still at the tip (a file changed since, uncommitted, is left out and named; RISA_LAND_CHECKED tells `land` the tip): `land`, which decides for
+//      itself, its refusals as ever, the plan saved first if it was edited since (RISA-4948). --stop-at-ready stops before it; the same call without it
 //      lands later, reusing what still holds. A hotfix lands through its PR; one the user
 //      started (its session record) stops there too, until --pr says they gave their word. Past
 //      round-3 blockers no review is left to run: --by-user, the user's word, passes the code review
@@ -47,6 +47,8 @@ import { isMain } from "../shared/is-main.mjs";
 import { type Attempt, Groups } from "./check-groups.ts";
 import { prepare } from "./check-prepare.ts";
 import { TIMED_OUT, sideBySide } from "./check-side.ts";
+import { lateLines } from "./codex-late.ts";
+import { CHECKED_ENV } from "./land-preconditions.ts";
 import { type OpenFinding, fileFindings, openFindings } from "./file-findings.ts";
 import { journalOf } from "./journal-store.ts";
 import { hotfixRecord, landTarget } from "./land-target.ts";
@@ -153,12 +155,11 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   if (!hotfix && !d.isBuilder(topic))
     throw new Refused(`${topic} isn't a builder's topic: land it by the landing skill's steps`);
   if (dirty()) throw new Refused(`commit your work first: ${d.dir} has uncommitted changes`);
+  const backlog = (args: string[]) =>
+    spawnSync(d.risa, ["--no-pin", "backlog", ...args], { cwd: d.dir, env: d.env, encoding: "utf8" });
+  const planStatus = () => backlog(["plans", "status", topic]);
   if (!hotfix) {
-    const plan = spawnSync(d.risa, ["--no-pin", "backlog", "plans", "status", topic], {
-      cwd: d.dir,
-      env: d.env,
-      encoding: "utf8",
-    });
+    const plan = planStatus();
     if (plan.status !== 0)
       throw new Refused(
         `save the plan first (risa backlog plans save ${topic}): ${(plan.stdout || plan.stderr || "").trim()}`,
@@ -261,16 +262,20 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   if (checks.some((c) => c.result === "out")) return TIMED_OUT;
   if (checks.some((c) => c.result !== "passed")) return 1;
 
-  const left = dirty();
+  // A moved branch isn't what the checks saw. A file changed since, uncommitted, is no part of the
+  // commit they passed: it is left out and named, and that commit lands (RISA-5064).
   const now = git("rev-parse", "HEAD");
-  if (left || now !== tip) {
+  if (now !== tip) {
     d.out(
-      `nothing landed: the checks passed ${tip.slice(0, 7)}, and ${
-        left ? `${d.dir} has uncommitted changes since:\n${left}` : `${branch} is at ${now.slice(0, 7)} now`
-      }\nCommit what you mean to land, then run the same command again.`,
+      `nothing landed: the checks passed ${tip.slice(0, 7)}, and ${branch} is at ${now.slice(0, 7)} now\nCommit what you mean to land, then run the same command again.`,
     );
     return 1;
   }
+  const left = dirty();
+  if (left)
+    d.out(
+      `left out of this landing: ${d.dir} has uncommitted changes since the checks started, no part of ${tip.slice(0, 7)}, which they passed:\n${left}`,
+    );
   // The user chooses how a hotfix they started lands: --pr is their word for it.
   const word = hotfix && !o.pr && d.usersHotfix(topic);
   if (o.stopAtReady || word) {
@@ -283,6 +288,19 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     d.out(`ready: ${branch} at ${tip.slice(0, 7)}. The same command ${how}, lands it.`);
     return 0;
   }
+  // `land` refuses a plan copy with unsaved edits, which the plan's _Status_ gets while the checks run. The
+  // copy is no part of the tip they passed.
+  if (!hotfix && planStatus().status !== 0) {
+    const message = `docs(${topic}): the plan as its landing starts`;
+    const saved = backlog(["plans", "save", topic, "-m", message]);
+    if (saved.status !== 0) {
+      d.out(
+        `nothing landed: the checks passed ${tip.slice(0, 7)}, and the plan edited since couldn't be saved: ${(saved.stderr || saved.stdout || "").trim()}\nSave it (risa backlog plans save ${topic}), then run the same command again.`,
+      );
+      return 1;
+    }
+    d.out(`saved ${topic}'s plan, edited since the checks started`);
+  }
   const noCredits = checks.some((c) => c.codexState === "out-of-credits");
   // A hotfix's land takes the user's word only beside --no-review.
   const noReview = hotfix && (noCredits || onTheirWord);
@@ -291,11 +309,18 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   land.push("-m", o.subject);
   const landings = () => landingsOf(readRunLog(runLog), branch);
   const earlier = landings();
-  const code = await groups.run(d.risa, land, { cwd: d.dir, env: d.env, land: true });
+  const code = await groups.run(d.risa, land, {
+    cwd: d.dir,
+    env: { ...d.env, [CHECKED_ENV]: tip },
+    land: true,
+  });
   d.out(
-    [...goalLines(checks), "For the landing report, the times of each attempt:", ...timesLines(times)].join(
-      "\n",
-    ),
+    [
+      ...goalLines(checks),
+      ...lateLines(checks),
+      "For the landing report, the times of each attempt:",
+      ...timesLines(times),
+    ].join("\n"),
   );
   if (code !== 0) d.out(`risa land ended with exit ${code}: its words are above`);
   // `land` can merge and still end non-zero (a flake it couldn't file): its run log's end says which.
@@ -313,9 +338,7 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
       }
     };
     const under = !hotfix && (code === 0 || !stopped()) && d.rowOpen(topic) ? topic : null;
-    const run = (args: string[]) =>
-      spawnSync(d.risa, ["--no-pin", "backlog", ...args], { cwd: d.dir, env: d.env, encoding: "utf8" });
-    const lines = fileFindings(toFile, { branch, topic: under, run });
+    const lines = fileFindings(toFile, { branch, topic: under, run: backlog });
     d.out(["The code reviews' small findings, as backlog items:", ...lines].join("\n"));
   }
   return code;

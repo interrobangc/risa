@@ -1,4 +1,5 @@
 // `messages --wait`: blocks until a mailbox holds mail for its caller, prints it and stamps it shown.
+// A notice of an old message's drop ends no wait by itself (isOldDrop).
 //
 // Whose mail it is, whether the caller's session is live, what is held from it and how a pickup runs are
 // handed in (WaitFacts). A wait ends once it printed any ("taken"), once its session has ended or its
@@ -12,6 +13,7 @@ import type { Unsure } from "./wait-end.ts";
 import {
   MessageError,
   hubFailed,
+  isOldDrop,
   isShownTo,
   lineOf,
   listMessages,
@@ -244,7 +246,8 @@ export async function waitForMessages({
     );
     asked = true;
     const waiting = kept.shown;
-    if (waiting.length) {
+    // Old drops alone end no wait: they are printed with the next mail that does (RISA-5136).
+    if (waiting.length && !waiting.every(isOldDrop)) {
       // Left behind for another reader: not dealt with.
       if (reads && !reads()) {
         mail.again();
@@ -318,7 +321,7 @@ export async function waitForMessages({
  * and done (another reader may have taken one: only those this call stamped are printed);
  * returns whether it printed any. UNSURE is stampToPrint's, kept by a wait between its tries: a
  * message in it is printed even when done by now, as another reader marks done what it
- * finds stamped, printed or not.
+ * finds stamped, printed or not. Old drops alone are left for the next mail (isOldDrop).
  */
 export function takeOwn(
   own: string,
@@ -328,7 +331,7 @@ export function takeOwn(
   const waiting = listMessages(own, { now, done: unsure.size > 0 }).filter(
     (m: any) => unsure.has(m.id) || !(m.deliveredAt || m.doneAt),
   );
-  if (!waiting.length) return false;
+  if (waiting.every(isOldDrop)) return false;
   const stamped = stampToPrint(
     waiting,
     unsure,

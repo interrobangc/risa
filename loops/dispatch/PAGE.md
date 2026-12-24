@@ -23,7 +23,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 
 The door is light: `risa status`, the tender and `risa recover` load it on every run. The dispatcher here, the facts and the log, its last resume, the marks, the follow-ups, a finish and the supervision load on their first call; the rest is light and loads with it. It never reaches the tick, its steps or the front, on a call either.
 
-**Run by path** (the seal's `entries`), each with its flags, lines and exits. `loops/dispatch.mjs`, `autostart.ts` and `dispatcher-service.ts` never move: older releases import or look for them there. `loops/dispatch.mjs` goes on exporting `index.ts`'s names for those. It is a door on commands' front, `loops/commands/dispatch-front.ts`, which hands the dispatcher what only the commands can gather (`handed.ts`); so both take `index.ts`, and the front `main.ts`, past the door for good (`entering`). `fleet-view.ts` is there for `risa backlog unblock`, which hands its reader in, until the fleet files' topic. The tender (`tend.ts`, its plan in `tend-plan.ts`, its facts in `tend-facts.ts`) and the coordinator's program (`coordinator.ts`) are dispatch's and stay in `loops/sessions/`: `loops/attention/asks-import.ts` of every older release knows a running tender by the path `sessions/tend.ts` alone. Two more fronts are commands' and take the door: `risa finish`, which stays at `loops/landing/finish.ts`, and `risa queue` (`loops/commands/queue-front.ts`).
+**Run by path** (the seal's `entries`), each with its flags, lines and exits. `loops/dispatch.mjs`, `autostart.ts` and `dispatcher-service.ts` never move: older releases import or look for them there. `loops/dispatch.mjs` goes on exporting `index.ts`'s names for those. It is a door on commands' front, `loops/commands/dispatch-front.ts`, which hands the dispatcher what only the commands can gather (`handed.ts`); so both take `index.ts`, and the front `main.ts`, past the door for good (`entering`). The tender (`tend.ts`, its plan in `tend-plan.ts`, its facts in `tend-facts.ts`) and the coordinator's program (`coordinator.ts`) are dispatch's and stay in `loops/sessions/`: `loops/attention/asks-import.ts` of every older release knows a running tender by the path `sessions/tend.ts` alone. Two more fronts are commands' and take the door: `risa finish`, which stays at `loops/landing/finish.ts`, and `risa queue` (`loops/commands/queue-front.ts`).
 
 **Shell that reads or writes a file here,** and stays: `dispatch_pid` in `loops/shared/lib.sh` (the lock), `loops/commands/recover.sh` (the lock, the log, the intent).
 
@@ -34,7 +34,7 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 - How a slice is built, watched or merged, or what a lander keeps: build answers. _Today: `step-children.ts`, `start-door.ts` and `tick-jobs.ts` read the lander's store and model._
 - Whether a landing may merge, what a ship or a tag proposal holds: landing answers. _Today: `machine-move.ts` by path: the fleet's round, landing's door later._
 - How an ask, a message, a job, a usage reading or a backlog row is stored: each area's door. _Today: `asks-import.ts` by path, which attention keeps off its door until every project is on the hub._
-- How a message is sent, a signal reported, a notice of the backlog's passed on or a command line read by the front door's names: commands gather those from every area, so their front hands them in (`handed.ts`), and they are passed on as arguments, from `runMain` and the tick into each step's facts. No module keeps them, so nothing here can run without them unnoticed. _Mistake: ten modules imported commands._ _Today: `lander.ts` takes `watch-sources.ts`._
+- How a message is sent, a signal reported, a notice of the backlog's passed on or a command line read by the front door's names: commands gather those from every area, so their front hands them in (`handed.ts`), and they are passed on as arguments, from `runMain` and the tick into each step's facts. No module keeps them, so nothing here can run without them unnoticed. _Mistake: ten modules imported commands._
 - How the hub stores a row: it is handed "the hub is down" as a value.
 
 ## Others must never
@@ -63,7 +63,6 @@ What is stored and what is printed for another program never changes with the co
 ## Not here yet
 
 - The lander (`lander*.ts`), one topic's wave: build's second topic, its merge verdict asked of landing's door and its review of review's. Only its import lines change here.
-- `loops/fleet/fleet.ts`, `fleet-brief.ts`, `fleet-view.ts`, `fleet-records.ts` and `rank-checks.ts`: a proposal of their own, once scheduling's topic has ended.
 - The dispatcher's fields in a session's record (`lander`, `landerBack`, `account`, `accountAt`): existing data, the user's to change.
 
 ## Imports

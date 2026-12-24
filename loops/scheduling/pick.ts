@@ -128,7 +128,8 @@ import { reopenRule } from "./pick-reopen.ts";
 import { startRule } from "./pick-start.ts";
 import { pickView } from "./pick-view.ts";
 import { hotKeepersNote } from "./pick-words.ts";
-import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.ts";
+import { loneUrgent } from "./urgent-hotfix.ts";
+import { URGENT_TOPIC } from "./caps.ts";
 import { goText } from "./wave-min.ts";
 import type { Pick, PickFacts, PickRow, Reason } from "./pick-facts.ts";
 

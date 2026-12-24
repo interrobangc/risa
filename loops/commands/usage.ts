@@ -337,7 +337,7 @@ export function usage(n: Names): string {
 
   Asks (questions and reports for the dev keeper, in the main checkout's .loops/.asks)
     ask --topic <t> --question <text> --evidence <file> [--option <a>]… [--recommend <a|n> --defaults|--waits]
-        [--blocks now|soon|no] [--card [--no-wait]]
+        [--blocks now|soon|no] [--card [--no-wait] [--replaces <id>]]
                               run a fresh skeptic on a question (10 min at most: use the background), then file it,
                               or file what it decided; 1: no verdict, nothing filed; 3: nothing filed, it wants other
                               wording: file the corrected question with --reworded <id> in place of --evidence.

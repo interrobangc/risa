@@ -15,71 +15,36 @@
 // scheduling's drainDecision on the account a new backlog session here opens on; probeAllowed),
 // runs the writer once and writes the record in one store write. The dispatcher never
 // calls it.
-//
-// runClaude: one print run of the Claude CLI (claudeBin, so RISA_CLAUDE_BIN), on
-// the account a new backlog session here would open on (accountChoice), with
-// the prompt on stdin and a 5-minute timeout. Its flags, as the installed CLI's --help
-// names them: `-p` (--print: print the reply and exit), `--model sonnet` (its `model`
-// option, sonnet by default), `--tools ""` (no
-// built-in tools), `--strict-mcp-config` (no MCP servers: none are given) and
-// `--no-session-persistence` (no session saved to disk), then `--settings` with what the
-// tender drops (roles/table.ts: claude.ai connectors, plugins, skills). It runs in the temp folder, so no
-// project's CLAUDE.md is read.
-import { spawnSync } from "node:child_process";
+// The run itself is the one-shot writer's (fleet-writer.ts). The stored record has a folder here, not an owner.
 import { createHash } from "node:crypto";
-import { tmpdir } from "node:os";
+import { RANKS_FILE } from "../../backlog/door.ts";
+import { toolCmd } from "../config/config.ts";
+import { machineName } from "../config/machine-name.ts";
+import { hubUrlOf, loadMachineConfig } from "../config/machine.ts";
+import { askTextOf } from "../fleet/door.ts";
+import type { Digest } from "../fleet/door.ts";
+import { LEDGER_FILE, probeAllowed } from "../scheduling/door.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
+import { span } from "../shared/span.ts";
+import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { REMOVE } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
-import { span } from "../shared/span.ts";
-import { toolCmd } from "../config/config.ts";
-import { drainDecision, drainSettings, planOf, probeAllowed } from "../scheduling/door.ts";
-import { describe } from "../roles/door.ts";
-import { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, projectRoles } from "../sessions/door.ts";
-import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
-import { askTextOf } from "./door.ts";
-import type { Digest } from "./door.ts";
 import type { Fleet } from "./fleet-view.ts";
-import { RANKS_FILE } from "../../backlog/door.ts";
-import { machineName } from "../config/machine-name.ts";
-import { accountChoice, accountEnv, accountsProgram } from "../providers/door.ts";
-import { hubUrlOf, loadMachineConfig } from "../config/machine.ts";
-import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
-import { envAccount, readUsage, staleMsOf, usageFolderFor } from "../usage/door.ts";
+import { MODEL, writerDrain } from "./fleet-writer.ts";
 
+/** The records the brief weighs (their files arrive with the ranks and the ledger). */
+export { LEDGER_FILE, RANKS_FILE };
 /** The old stored brief's file: now only deleted from the store, once, on a hub write. */
 export const BRIEF_FILE = "fleet-brief.json";
-/** The records the brief weighs (their files arrive with the ranks and the ledger). */
-export { RANKS_FILE };
-export const LEDGER_FILE = "fleet-ledger.json";
+
 export const BRIEF_V = 1;
-const GETS = describe("fleet-brief", { when: "job" });
-/** The writer's model (a print run's default). */
-export const MODEL = GETS.model.claude ?? "";
-/**
- * The writer's command line on MODEL ("": the account's own default), under its ENV: one run that reads
- * the prompt on its stdin, has the tools its role names and no server, leaves no conversation behind, and
- * drops what its role does.
- */
-export const writerLine = (env: Record<string, string | undefined>, model = MODEL) =>
-  accountsProgram().oneShot({
-    prompt: null,
-    cwd: tmpdir(),
-    model,
-    turnLine: ONE_SHOT_TURN_LINE,
-    sandbox: "read-only",
-    only: GETS.tools.claude?.only ?? undefined,
-    drops: describe("fleet-brief", { when: "job", roles: projectRoles(env) }).drops,
-    alone: true,
-    hook: DEFAULT_HOOK,
-    hookLink: CONTEXT_LINK,
-    env: env as NodeJS.ProcessEnv,
-  });
-/** The print run's timeout. */
-export const RUN_TIMEOUT_MS = 5 * 60_000;
+
 /** Each project's item list in the prompt: its first this many. */
 export const PROMPT_ITEMS = 40;
+
 /** The prompt's size cap. */
 export const PROMPT_MAX_BYTES = 100 * 1024;
+
 /** A digest older than this is stale (the fleet view's line). */
 const STALE_MS = 45 * 60_000;
 
@@ -117,6 +82,7 @@ export function parseBrief(text: string | null): Brief | null {
 
 /** The hub record's kind and key for the brief (a hub-configured machine). */
 export const BRIEF_KIND = "fleet-brief";
+
 export const BRIEF_KEY = "fleet";
 
 /** Whether a hub is configured here (machine.ts hubUrlOf: RISA_HUB_URL, else `hub.url`). */
@@ -181,7 +147,7 @@ export function briefDue(
 const bytes = (s: string) => Buffer.byteLength(s);
 
 /**
- * A part of the fleet brief's prompt (loops/fleet/words.md), read when called: VALUES
+ * A part of the fleet brief's prompt (loops/commands/words.md), read when called: VALUES
  * filled in, the sections named in ON printed.
  */
 const part = (name: string, values: Record<string, string | number> = {}, on: string[] = []) =>
@@ -306,56 +272,6 @@ export function briefPrompt({
   let end = PROMPT_MAX_BYTES - bytes(tail);
   while (bytes(text.slice(0, end)) > PROMPT_MAX_BYTES - bytes(tail)) end -= 1024;
   return `${text.slice(0, end)}${tail}`;
-}
-
-/** The env a claude started for a new backlog session in MAIN gets. */
-const writerEnv = (main: string, env: Record<string, string | undefined>) =>
-  accountEnv(env, accountChoice({ main, pin: GETS.as.login, env })?.dir);
-
-/** The drain state of the account a new backlog session in MAIN opens on, as the tick reads it. */
-export function writerDrain(main: string, env: Record<string, string | undefined>, now: number) {
-  const account = envAccount(writerEnv(main, env));
-  return drainDecision(readUsage(usageFolderFor(main, env), { now, env, account }), {
-    ...drainSettings(env, planOf(account, env)),
-    now,
-    staleMs: staleMsOf(env),
-  });
-}
-
-/**
- * One print run of the Claude CLI on PROMPT, on MODEL (the brief's by default); its reply.
- * Throws an Error naming the failure.
- */
-export function runClaude(
-  prompt: string,
-  {
-    env = process.env,
-    main,
-    model = MODEL,
-  }: { env?: Record<string, string | undefined>; main: string; model?: string },
-) {
-  const run = writerEnv(main, env);
-  const [bin = "", ...args] = writerLine(run, model);
-  const r = spawnSync(bin, args, {
-    input: prompt,
-    encoding: "utf8",
-    env: run,
-    cwd: tmpdir(),
-    timeout: RUN_TIMEOUT_MS,
-    killSignal: "SIGKILL",
-    maxBuffer: 16 * 1024 * 1024,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-  if (r.error) {
-    const code = (r.error as NodeJS.ErrnoException).code;
-    throw new Error(code === "ETIMEDOUT" ? `timed out after ${span(RUN_TIMEOUT_MS)}` : r.error.message);
-  }
-  if (r.signal) throw new Error(`${bin} was killed (${r.signal})`);
-  if (r.status !== 0) {
-    const why = (r.stderr || r.stdout || "").trim().split("\n")[0];
-    throw new Error(`${bin} exited ${r.status}${why ? `: ${why}` : ""}`);
-  }
-  return r.stdout;
 }
 
 /**

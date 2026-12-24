@@ -16,6 +16,7 @@ import {
   RELAY_LINE,
   TENDER_LINE,
   createAsk,
+  dismissUnanswered,
   filedReach,
   hubOut,
   pushLine,
@@ -90,6 +91,7 @@ export async function fileAsk(
       "skeptic",
       "evidence",
       "reworded",
+      "replaces",
       "chose",
       "blocks",
     ],
@@ -103,6 +105,8 @@ export async function fileAsk(
   const kind: "question" | "report" = opts.question != null ? "question" : "report";
   const waitMin = waitMinutes();
   if (opts["no-wait"] && !opts.card) fail("--no-wait goes with --card: only a card is filed unwaited");
+  if (opts.replaces != null && !opts.card)
+    fail("--replaces goes with --card: a redraft's, naming the card it replaces");
   if (opts.card) {
     if (opts.topic == null) fail("a card names its topic: add --topic <topic>");
     if (kind === "report") fail("a card is a question: drop --report");
@@ -145,7 +149,7 @@ export async function fileAsk(
   };
   // Everything that can refuse the question comes first: using the record spends it.
   let { chose, recommended } = validateAsk(input as Parameters<typeof validateAsk>[0]);
-  if (input.card) refuseCard(dir, input.topic, opts.skeptic);
+  if (input.card) refuseCard(dir, input.topic, opts.skeptic, opts.replaces);
   const session = opts.session || process.env.RISA_SESSION || opts["here-session"] || null;
   if (opts.evidence != null) {
     // Loaded here alone: only this way of filing runs a skeptic.
@@ -178,7 +182,7 @@ export async function fileAsk(
       input.defaults = false;
     }
     // The skeptic took its time: another session may have filed the card meanwhile.
-    if (input.card) refuseCard(dir, input.topic, got.id);
+    if (input.card) refuseCard(dir, input.topic, got.id, opts.replaces);
   } else if (opts.reworded != null) opts.skeptic = rewordVerdict(opts, input, session);
   const skeptic = kind === "question" ? spendVerdict(opts, input, chose) : null;
   if (opts["unless-same"]) {
@@ -225,6 +229,7 @@ export async function fileAsk(
     now: nowOf(),
   });
   console.log(record.id);
+  if (opts.replaces != null) console.log(retireCard(dir, opts.replaces, record));
   if (record.queued) {
     console.log(QUEUED_LINE);
     if (opts.decided)
@@ -250,8 +255,24 @@ export async function fileAsk(
   await tell(record);
 }
 
-/** Refuse TOPIC's card when it can't be filed: its verdict (SKEPTICID) is a plan's, or it has one already. */
-function refuseCard(dir: string, topic: string, skepticId: string | undefined) {
+/** Dismisses the card ID, which RECORD's takes the place of (RISA-5113), unless the user answered it meanwhile; what it did, in a line. */
+export function retireCard(dir: string, id: string, record: { id: string; queued?: unknown }): string {
+  const byHand = `dismiss it with ${toolCmd.prd} asks --done ${id}`;
+  if (record.queued) return `${id} still waits, the hub out of reach: once it is back, ${byHand}`;
+  try {
+    // Read and dismissed under the ask's one lock: an answer given in between is never dismissed unread.
+    const { written, ask: old } = dismissUnanswered(dir, id, { now: nowOf() });
+    if (old.answeredAt)
+      return `${id} was answered "${old.answer}" as this one was filed: read that answer first; ${record.id} waits beside it`;
+    if (!written) return `${id} was already dismissed: ${record.id} takes its place`;
+    return `${id} is dismissed: ${record.id} takes its place`;
+  } catch (e) {
+    return `${id} couldn't be dismissed (${e instanceof Error ? e.message : String(e)}): ${byHand}`;
+  }
+}
+
+/** Refuse TOPIC's card when it can't be filed: its verdict (SKEPTICID) is a plan's, or it has one already that REPLACES doesn't name. */
+function refuseCard(dir: string, topic: string, skepticId: string | undefined, replaces?: string) {
   // A plan record's `your call` is a plain --waits question, never a second card: read
   // without spending, before the second-card gate (RISA-2334).
   const skDir = namedSkepticDir();
@@ -276,7 +297,7 @@ function refuseCard(dir: string, topic: string, skepticId: string | undefined) {
   let why = queuedCard(dir, topic);
   if (!why) {
     try {
-      why = secondCard(askPort(dir), topic, { rows, waitLine: askWaitCommand });
+      why = secondCard(askPort(dir), topic, { rows, waitLine: askWaitCommand, replaces });
     } catch (e) {
       // A hub out of reach: createAsk queues the card here (asks-store.ts). Only HubDown
       // queues: a too-old hub (HubOld) would fail createAsk after the skeptic record is

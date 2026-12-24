@@ -203,6 +203,8 @@ export type Said = { code: number; out: string };
 export type LastFacts = {
   /** whether the worktree has uncommitted changes; null when git can't say */
   dirty(): boolean | null;
+  /** the worktree is at the commit `check-and-land` says its checks passed: changes since are left out (RISA-5064) */
+  atChecked?(): boolean;
   crossGate(): Said;
   fence(): PhaseResult;
   /** no CI workflow on the trunk or the tip: no tier to pass (RISA-3192) */
@@ -211,6 +213,9 @@ export type LastFacts = {
   propose(): { tier: string; why: string; status: string } | null;
   say(line: string): void;
 };
+
+/** Set by `check-and-land` for its `land`: the commit its checks passed, the worktree clean when they started. */
+export const CHECKED_ENV = "RISA_LAND_CHECKED";
 
 /**
  * The refusals after the drift is judged. A go names what the landing goes on with: `tier`,
@@ -224,7 +229,9 @@ export function lastPreconditions(l: Landing & { tier: string; why: string }, f:
       "precondition",
       `whether ${l.worktree} has uncommitted changes couldn't be read (git's error is above): nothing landed`,
     );
-  if (dirty) return refuse("precondition", `uncommitted changes in ${l.worktree}`);
+  // What changed while check-and-land's checks ran is no part of the commit they passed, which lands.
+  if (dirty && !f.atChecked?.()) return refuse("precondition", `uncommitted changes in ${l.worktree}`);
+  if (dirty) f.say(`uncommitted changes in ${l.worktree} are left out: the checked commit lands`);
   const values: Values = {};
   // The cross-repo gate: --force keeps it, --force --by-user skips it.
   const cross = f.crossGate();

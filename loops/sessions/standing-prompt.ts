@@ -44,7 +44,7 @@ export type StandingGiven = {
 const fleetLine = async ({ main, env }: Gathering) =>
   (await outputOf(
     "the fleet",
-    fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url)),
+    fileURLToPath(new URL("../commands/fleet-front.ts", import.meta.url)),
     ["prompt-lines", "--main", main],
     { env },
   )) ?? "";

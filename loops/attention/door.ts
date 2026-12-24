@@ -57,6 +57,7 @@ export {
   createAsk,
   dismissAsk,
   dismissAsks,
+  dismissUnanswered,
   getAsk,
   settleAsk,
   settleDue,
@@ -93,6 +94,7 @@ export { asksOps } from "./hub-asks.ts";
 export { doneTopicsOf, movedPastWhy, tidyAsks } from "./tidy.ts";
 export { answersOps } from "./hub-answers.ts";
 export {
+  ANSWERS_SUFFIX,
   AnswerError,
   KEEP_MS,
   addAnswer,

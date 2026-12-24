@@ -90,17 +90,26 @@ describe("scheduling's page", () => {
       "loops/scheduling/claim-rules.ts",
       "loops/scheduling/door.ts",
       "loops/scheduling/drain-state.ts",
+      "loops/scheduling/ledger.ts",
       "loops/scheduling/pause-words.ts",
       "loops/scheduling/pick-facts.ts",
-      "loops/scheduling/urgent-hotfix.ts",
       "loops/scheduling/wave-min.ts",
     ]);
+    // The urgent routing brings the roles, which nearly doubled the door's load (RISA-5101).
+    expect(atOnce.filter((f) => f.startsWith("loops/roles/"))).toEqual([]);
     expect(Array.from(loadedModules(DOOR, HERE))).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
   });
 
   it("keeps the claims' rules free of every other module, and the hub's child as light as it was", () => {
     expect(Array.from(loadedModules(join(HERE, "claim-rules.ts")))).toEqual([join(HERE, "claim-rules.ts")]);
     expect(loadedModules(resolve(HERE, "../store/hub-ops.ts")).size).toBeLessThanOrEqual(112);
+  });
+
+  it("keeps the ledger free of the backlog", () => {
+    const loaded = Array.from(loadedModules(join(HERE, "ledger.ts")), (f) => f.slice(ROOT.length + 1));
+    expect(loaded).toContain("loops/shared/list-file.ts");
+    expect(loaded.filter((f) => !f.startsWith("loops/shared/"))).toEqual(["loops/scheduling/ledger.ts"]);
+    expect(read("loops/scheduling/ledger.ts")).not.toMatch(/from "[^"]*backlog\//);
   });
 
   it("reads the ranks and the budgets without the pick", () => {
@@ -128,6 +137,12 @@ describe("scheduling's page", () => {
     expect(door.ranksNow({ store: { read: () => null }, env: {} })).toBeNull();
     const facts = /** @type {any} */ ({ rows: [], worktrees: [] });
     expect(door.applyRanks(facts, null, "shelf")).toEqual({ facts, notes: [] });
+    const ledger = door.parseLedger(null);
+    expect(door.checkCites(ledger, { project: "shelf", why: "a reason", source: "opus" })).toBeUndefined();
+    expect(door.checkLanes({ project: "shelf", why: "a reason", source: "opus", lanes: 2 })).toBeUndefined();
+    const noRanks = { v: /** @type {const} */ (1), seq: 0, ranks: [] };
+    expect(door.closedIn(noRanks, {})).toEqual([]);
+    expect(door.decidedForYou(noRanks, ledger, {})).toEqual([]);
     expect(door.budgetsNow({ store: { read: () => null }, env: {} })).toBeNull();
     expect(door.modelBudgets(door.parseBudgets(null))).toEqual([]);
     expect(door.formatQueue([], { now: 0 })).toBe("no offers in the queue");

@@ -145,7 +145,7 @@ import { autostartScript, binLink, linkStep, pinnedBelow, relink } from "../loop
 import { compareVersions, versionParts } from "../loops/shared/versions.ts";
 import { optionalPeers } from "../loops/shared/optional-peers.ts";
 import { probeAllowed } from "../loops/scheduling/door.ts";
-import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.ts";
+import { runClaude, writerDrain } from "../loops/commands/fleet-writer.ts";
 import { MAX_WRITE_PASSES, prettierFormat } from "../loops/checks/format-check.ts";
 import { describe } from "../loops/roles/door.ts";
 import { fragmentText, wordsAt } from "../loops/shared/prompt-text.ts";

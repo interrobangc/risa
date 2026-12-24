@@ -58,9 +58,6 @@ const SPELLED = /["'`/]\.(?:handoffs|watch)(?![\w.-])|["'`]slice-\$/;
 const SPELLED_ELSEWHERE = {
   "loops/commands/rm.sh": "the workshop's round",
   "loops/commands/usage.ts": "the help's words",
-  "loops/dispatch/lander-start.ts": "the lander's round",
-  "loops/dispatch/lander-wake.ts": "the lander's round: a brief of its own",
-  "loops/dispatch/lander.ts": "the lander's round",
 };
 
 /** A stack slot's folder, or a down mark's, in a path; the shell's `$leases` is the first. */

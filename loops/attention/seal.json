@@ -12,6 +12,7 @@
     "messaging"
   ],
   "exports": [
+    "ANSWERS_SUFFIX",
     "ARCHIVE_DAYS",
     "AnswerError",
     "AskError",
@@ -57,6 +58,7 @@
     "decidedHow",
     "dismissAsk",
     "dismissAsks",
+    "dismissUnanswered",
     "doneTopicsOf",
     "drainQueue",
     "fallbackPushes",

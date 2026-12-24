@@ -30,6 +30,7 @@ import { brakeFacts, devBrake, verdictSays } from "./dev-brake.ts";
 import { askFence, said } from "./fence-word.ts";
 import { main as journalCommand } from "./land-journal.ts";
 import {
+  CHECKED_ENV,
   type Finish,
   type Landing,
   finishAnswer,
@@ -123,6 +124,10 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
         dirty() {
           const changes = gitIn(o.worktree)("status", "--porcelain");
           return changes === null ? null : changes !== "";
+        },
+        atChecked() {
+          const checked = process.env[CHECKED_ENV];
+          return !!checked && gitIn(o.worktree)("rev-parse", "HEAD")?.trim() === checked;
         },
         crossGate: () => said(() => crossGate(["check", "--branch", o.branch, "--main", o.main])),
         fence,

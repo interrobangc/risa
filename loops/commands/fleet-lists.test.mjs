@@ -7,12 +7,12 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { CLAIMS_FILE, renderClaims } from "../scheduling/claim-rules.ts";
-import { machineFileFor, machineText } from "./fleet-machine.ts";
+import { machineFileFor, machineText } from "../fleet/fleet-machine.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 
-const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
+const FLEET = fileURLToPath(new URL("./fleet-front.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-lists-"));
 afterAll(() => removeTemp(root));
 const remote = join(root, "store.git");

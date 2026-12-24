@@ -33,6 +33,7 @@ You are the hotfix agent for "{{topic}}": one contained fix, outside the PRD flo
 {{> report}}
 {{> temp-files}}
 {{> bye}}{{#close}}
+{{> stop-yours}}
 - **Once your `{{prd}} rm` has removed this hotfix**, run `{{prd}} bye` at once, checking in with no one: the removal took your mailbox, so no go would come.
 - **Done without a removal** (nothing to fix), check in with {{#to-orchestrator}}that orchestrator{{/to-orchestrator}}{{^to-orchestrator}}the coordinator{{/to-orchestrator}}, and on its go run `{{prd}} bye`.{{/close}}
 {{#fix}}

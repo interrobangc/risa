@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "./private-store-write.ts";
 import { dbMain, storePins } from "./db-cli.ts";
 import { digestOf, digestStep, digestText, digestsNow, statusFileFor } from "../fleet/fleet-digest.ts";
-import { FleetError, fleetOf } from "../fleet/fleet.ts";
+import { FleetError, fleetOf } from "../commands/fleet-view.ts";
 import { HubDown, connect } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
 import { MARKER_FILE, markerText } from "./live-backend.ts";
@@ -20,7 +20,7 @@ import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
-const FLEET = fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url));
+const FLEET = fileURLToPath(new URL("../commands/fleet-front.ts", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const NOW = Date.parse("2026-12-01T09:00:00.000Z");

@@ -94,7 +94,7 @@
 // the tick carries on.
 //
 // Every TIDY_EVERY_MS (one hour), on a tick that does nothing else (and isn't
-// paused), it runs `tidy --yes`. It needs no terminal: every session it opens is a
+// paused), it starts `tidy --yes` beside the ticks (step-tidy.ts). It needs no terminal: every session it opens is a
 // background one.
 //
 // Each tick first takes the drain decision (scheduling/drain-rules.ts) from the usage readings
@@ -126,7 +126,7 @@
 // another lost one reported once. Each line it prints is logged
 // as `jobs: <line>`; a failure is one line, and the tick carries on.
 //
-// Right after it, the lander tick (fix-lander): `node dispatch/lander.ts tick --drain <state>` of this
+// Right after it, the lander tick (fix-lander): `node commands/lander-front.ts tick --drain <state>` of this
 // release, never on a paused tick nor in the outage tick, with 90 seconds of its own; each line
 // logged as `lander: <line>`, a failure or a timeout one line. With no lander marker and no
 // session record marked `running` it prints nothing. A lander topic's orchestrator marked

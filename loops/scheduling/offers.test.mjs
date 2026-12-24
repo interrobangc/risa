@@ -297,7 +297,7 @@ describe("hereOf", () => {
 
 // ---- the CLI ------------------------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url));
+const FLEET = fileURLToPath(new URL("../commands/fleet-front.ts", import.meta.url));
 const IDENTITY = {
   // The store's commits need a git identity: a temp HOME hides the user's.
   GIT_AUTHOR_NAME: "Fleet Test",

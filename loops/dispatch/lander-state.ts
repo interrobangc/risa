@@ -16,7 +16,8 @@ import { configPath, loadConfig } from "../config/config.ts";
 import { fromUserLines, planFile } from "../planning/door.ts";
 import { statusWord } from "./lander-plan.ts";
 import { readBack, readWave } from "./lander-store.ts";
-import { dispatcherRunning, gatherFacts } from "./lander.ts";
+import { gatherFacts } from "./lander.ts";
+import { dispatcherOf } from "./lander-start.ts";
 
 /** The most lines the state prints. */
 export const STATE_LINES = 60;
@@ -408,7 +409,7 @@ export const commands: Record<string, (argv: string[], deps: any) => Promise<num
         head.push(`a hand-back is asked for (${wave.backAsked.why}): it waits on ${wave.machine}'s steps`);
     } else {
       if (!final) {
-        const d = deps.dispatcher ? deps.dispatcher() : dispatcherRunning(deps.env, deps.now());
+        const d = dispatcherOf(deps);
         if (!d.running) head.push(`this wave is not being stepped: ${d.why}`);
       }
       const back = readBack(wave.project, topic, deps.hub);

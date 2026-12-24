@@ -8,10 +8,10 @@ The page rewrite-review accepted on 2026-12-23 under the user's delegation (the 
 
 The only thing other code may use; `seal.json` lists its names.
 
-- **The run log:** append an event (`appendEvent`), read them (`readRunLog`), where it is (`runLogPath`), a branch's topic (`topicOfBranch`), which outcomes of a rotation left the session as it was (`noRotation`, read by dispatch), its last attempt: landed or not, the step, the cause, the why (`lastAttempt`). One log: another area's event keeps its own kind and fields.
+- **The run log:** append an event (`appendEvent`), read them (`readRunLog`), where it is (`runLogPath`), a branch's topic (`topicOfBranch`), which outcomes of a rotation left the session as it was (`noRotation`, read by dispatch), its last attempt: landed or not, the step, the cause, the why (`lastAttempt`); what a review's job came to, from its exit and the log's `codex` event: clean, findings with their count, head and PR, off, waiting or failed (`reviewOf` on events, `reviewOutcome` on the log). One log: another area's event keeps its own kind and fields.
 - **The journal** of a landing's steps: `journalOf`, which throws `JournalDown` when the hub can't say; the live landings' processes (`landingPids`), its folder (`landingDirOf`), another project's (`foreignLanding`).
 - **A landing's start:** its log line, the skeptic folder and whether the line is live (`landStart`); its branch's failed attempts and a rescue by hand, as signals (`signalRetries`, `recordRescue`). The command hands in who reports.
-- **Landed facts:** the topics that landed (`landedTopics`), those with code past it (`landedWithCode`), whether a branch holds code (`holdsCode`), its last landing (`lastLanding`), all of them (`landingsOf`), what it carries past the last (`tailOf`); the slices left (`planLeft`); a topic's items (`itemsOf`), those left (`itemsLeft`, `workItemsLeft`), by state (`blockedOf`, `inProgressOf`, `triagedOf`, `parkedPhrase`); the flags that mark it done (`doneFlags`); what attention's tidy retires a report on, the topics done or settled and whether a commit is on the trunk (`tidyFacts`); whose the report is, its caller says. It remembers the trunk's branches between questions: whoever removes one says so (`forgetLocalBranches`, dispatch at a finish).
+- **Landed facts:** the topics that landed (`landedTopics`), those with code past it (`landedWithCode`), whether a branch holds code (`holdsCode`), its last landing (`lastLanding`), all of them (`landingsOf`), what a landing's job came to, from its exit and the log's `land-end`: landed, busy, or refused with its cause and why (`landingOf` on events; `landingOutcome` on the log, adding a landing's commit on the trunk, which `landedCommit` gives alone), what it carries past the last (`tailOf`); the slices left (`planLeft`); a topic's items (`itemsOf`), those left (`itemsLeft`, `workItemsLeft`), by state (`blockedOf`, `inProgressOf`, `triagedOf`, `parkedPhrase`); the flags that mark it done (`doneFlags`); what attention's tidy retires a report on, the topics done or settled and whether a commit is on the trunk (`tidyFacts`); whose the report is, its caller says. It remembers the trunk's branches between questions: whoever removes one says so (`forgetLocalBranches`, dispatch at a finish).
 - **Releases:** the records (`listReleases`), the one that carries an item (`releaseCarrying`), whether one is safe (`isSafe`); a ship (`runShip`), told by its command who asks and how to send; the proposal to tag one, steps of the tick, which hands in its session, its report and its state's writer (`tagHere`, `tagStep`, `answerStep`).
 - **Gates and CI:** the code review's go (`codeGo`); whether Codex is out of credits (`codexOut`); a plan's finish and what it says (`finishPlan`, `finishSays`), its command handing in the asks; the ports testing's client is built with (`ciPorts`), the trunk's sweep (`trunkSweep`); the names of a topic's side in another project (`projectNamed`, `sideNames`, `sideRepos`, `readMarker`).
 - **For a check:** its answer file (`writeAnswer`), the paths CI's lists name (`ciListPaths`), a hotfix's branch and record (`hotfixOf`, `hotfixRecord`).
@@ -33,7 +33,7 @@ The only thing other code may use; `seal.json` lists its names.
 **Others must never:**
 
 - Build the path of the run log, the journal or a ship record, or write an event themselves. `loops/shared/run-log-path.ts` says where the log is, for those that may not import landing. _Mistakes: eleven places did._
-- Decide "may this merge", or read a landing's outcome from an exit or a log line. _Mistake: the lander does._
+- Decide "may this merge", or read a landing's outcome from an exit or a log line.
 - Read `.codex-credits.json`: the door says whether Codex is out of credits (`codexOut`).
 - Reach past the door.
 
@@ -43,7 +43,7 @@ The only thing other code may use; `seal.json` lists its names.
 
 1. **The path.** A `prd/` branch lands through its PR (`--local` only as the fallback, on the user's word), a `plan/` branch by a local merge, a hotfix by either: the user chooses for one they started, its own session otherwise.
 2. **The start** (`land-start.ts`): the run log's line, the branch's retry signal, whether the queue is live.
-3. **Before any gate** (`land-preconditions.ts`): a landing cut off midway, unsaved plans, the plan's finish, the doc budget, whose word a `--force` stands on, then uncommitted work, the cross-repo gate, the landing check and the tier. A tier below the proposal needs `--why`; a project with no CI workflow has no tier to force.
+3. **Before any gate** (`land-preconditions.ts`): a landing cut off midway, unsaved plans, the plan's finish, the doc budget, whose word a `--force` stands on, then uncommitted work (but what changed since `check-and-land`'s checks started, at the commit they passed: left out, and said), the cross-repo gate, the landing check and the tier. A tier below the proposal needs `--why`; a project with no CI workflow has no tier to force.
 4. **The PR and the reviews** (`pr-ready.ts`, `code-gate.ts`): the PR is opened if none is, its head is the local tip, Codex's verdict and a topic's code review carry to it or refuse. The code review is read again after each sync and just before the merge.
 5. **The queue** (`land-queue-cli.ts`, `tip-queue.ts`), where the project's claims are on the hub: entered after the last refusal that tests nothing, held by a process that renews the entry. Only the head brings the trunk up, judges the drift, syncs and gates. A lost head goes back in, never hot; three losses refuse. `--hot` passes every entry but a head that has begun its merge. A merge that conflicts at the head keeps its place for an hour.
 6. **The drift** (`tip-judge.ts`, `dev-brought.ts`): a trunk that shares no file with the branch and brought nothing risky needs no sync: the merge is typechecked aside and the unsynced tip lands. Otherwise `tip-sync.ts` syncs, three times at most, and the synced tip goes through the gate.
@@ -83,7 +83,7 @@ Landing reports: their home in the private store, `landing-home.ts` (`backlog/PA
 
 Each stays where it is, takes only the door, and waits:
 
-- The reviewer: `codex-query.ts`, `codex-verdict.ts`, `codex-credits.ts`, `codex-types.ts` and `coderabbit-*.ts`: review's next topic.
+- The reviewer: `codex-query.ts`, `codex-verdict.ts`, `codex-credits.ts`, `codex-late.ts` (a late pass's findings below P1, filed), `codex-types.ts` and `coderabbit-*.ts`: review's next topic.
 - `release/ship.ts`, Risa's own ship hooks: the user's to place.
 - `install.ts`, `upgrade.ts`, `workspace.ts` and `machine-move.ts`: fleet's, at their paths.
 - Other areas' events in the run log.

@@ -152,11 +152,21 @@ describe("dispatch's page", () => {
     );
     expect(others).toContain("loops/sessions/tend-facts.ts");
     expect(others.filter((f) => code(f).some((l) => spelled.test(l))).sort()).toEqual([
+      "loops/commands/lander-front.ts", // whether a dispatcher runs here, for the lander: the lock and the state beside the sessions folder
       "loops/commands/recover.sh", // the lock, the log and the intent
       "loops/commands/usage.ts", // a help text
       "loops/scheduling/offers.ts", // a refusal's words
       "loops/shared/lib.sh", // the lock, for the shell commands
     ]);
+  });
+
+  it("lets no module of the fleet command in or out past a door, nor the store take one", () => {
+    const listed = [...Object.keys(seal.leaving), ...Object.keys(seal.entering)];
+    expect(listed.length).toBeGreaterThan(0);
+    expect(listed.filter((f) => /\/fleet[\w-]*\.ts$/.test(f))).toEqual([]);
+    const { allowed } = JSON.parse(readFileSync(join(ROOT, "loops/checks/context-pairs.json"), "utf8"));
+    expect(allowed).toHaveProperty(["store -> attention"]);
+    expect(allowed).not.toHaveProperty(["store -> commands"]);
   });
 
   it("refuses an import past another area's door, and one past this", () => {

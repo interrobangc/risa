@@ -219,6 +219,22 @@ describe("review.sh --wait on a stale head (RISA-1766)", () => {
     expect(comments()).toHaveLength(1);
   });
 
+  it("Codex answering with an error of its own is asked once more; a second error ends the wait (RISA-5012)", () => {
+    const errored = JSON.parse(readFileSync(fixture("stale"), "utf8"));
+    const body =
+      "Codex Review: Something went wrong. Try again later by commenting “@codex review”.\n\n```\nUnknown error\n```";
+    const createdAt = "2099-01-01T09:45:05Z";
+    errored.comments.nodes.push({ author: { login: "chatgpt-codex-connector" }, body, createdAt });
+    const file = join(root, "errored.json");
+    writeFileSync(file, JSON.stringify(errored));
+    expect(waitOn({ PR_FIXTURE: file, PR_FIXTURE_ASKED: fixture("clean") }, "stale").status).toBe(0);
+    expect(comments()).toHaveLength(1);
+    const r = waitOn({ PR_FIXTURE: file, PR_FIXTURE_ASKED: file }, "stale");
+    expect(r.status).toBe(75);
+    expect(r.stderr).toContain("an error of its own twice");
+    expect(comments()).toHaveLength(2);
+  });
+
   it("a push during the wait asks once more, for the new head, not a full timeout", () => {
     const moved = join(root, "moved.json");
     writeFileSync(

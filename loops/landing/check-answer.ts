@@ -12,6 +12,10 @@ export type CheckFinding = {
   level?: string;
   /** Codex's thread id, which the builder answers */
   thread?: string;
+  /** Codex's priority (`P0` to `P3`), null where its finding has no badge */
+  priority?: string | null;
+  /** the backlog item a late Codex finding below P1 was filed as (codex-late.ts) */
+  item?: string;
 };
 
 /**
@@ -32,6 +36,8 @@ export type CheckAnswer = {
   goals?: (Goal | { n: number; goal: string; state: "unanswered" })[];
   /** Codex's state where it gave no review (`out-of-credits`, `no-environment`, `off`) */
   codexState?: string;
+  /** how many passes Codex has answered on the PR, this one counted */
+  codexPasses?: number;
   /** files with the whole text, beside the check's own log */
   files?: string[];
 };

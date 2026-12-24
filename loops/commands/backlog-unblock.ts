@@ -9,7 +9,7 @@ import type { Resolved, WordRun } from "../../backlog/door.ts";
 
 const require = createRequire(import.meta.url);
 /** The fleet's digests, loaded only when another project's item is waited for. */
-const fleetView = (): typeof import("../fleet/fleet-view.ts") => require("../fleet/fleet-view.ts");
+const fleetView = (): typeof import("./fleet-view.ts") => require("./fleet-view.ts");
 
 /** R's state as the command has always printed it: a wait that ended with no go is met when it was answered. */
 const printed = ({ state, seen }: Pick<Resolved, "state" | "seen">) =>

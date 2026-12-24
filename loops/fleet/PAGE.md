@@ -50,12 +50,15 @@ Every start of a command and every hub call loads the door, so what is heavy loa
 
 ## Not here yet
 
-Each file stays where it is, off fleet's context on the map (`docs/context-map.json`), and waits:
+Each stays where it is and waits:
 
-- `fleet.ts`, `fleet-brief.ts`, `fleet-view.ts` (the join of digests, answers, ranks, ledger and budgets), `fleet-records.ts`, `rank-checks.ts`: the round that builds dispatch.
 - The reboot timer (the watchdog's) and the pin step (`loops/dispatch/step-pin.ts`): dispatch's round.
 - `loops/store/db-cutover.ts`, `db-drill.ts` and `loops/commands/backlog-moves.ts` name claims and budgets files.
 - A split of `loops/config/machine.ts`: the base's.
+
+## The fleet command
+
+`risa fleet`, its joined view of digests, answers, ranks, ledger and budgets, and its written brief are commands' (`loops/commands/fleet-*.ts`), the ledger scheduling's: this folder holds fleet's own modules only. The brief's record (`fleet-brief.json`, the hub's kind `fleet-brief`) has a folder there, not an owner: whose it is isn't settled.
 
 ## Imports
 

@@ -74,20 +74,13 @@
   "leaving": {
     "loops/attention/asks-import.ts": "off attention's door until every project is on the hub",
     "loops/checks/check-digest.ts": "the lander's topic",
-    "loops/commands/watch-sources.ts": "the lander's topic",
-    "loops/landing/machine-move.ts": "the fleet's round: landing's door, or the fleet files' topic",
-    "loops/store/hub-records.ts": "the proposal Part 6 starts with",
-    "loops/store/private-store-read.ts": "the proposal Part 6 starts with",
-    "loops/store/private-store-write.ts": "the proposal Part 6 starts with"
+    "loops/landing/machine-move.ts": "the fleet's round: landing's door, or the fleet files' topic"
   },
   "entering": {
     "loops/dispatch/lander-model.ts": "the lander's topic",
+    "loops/dispatch/lander.ts": "rewrite-lander-19, landing B: the lander's front in commands hands it its facts",
     "loops/dispatch/lander-store.ts": "the lander's topic",
-    "loops/fleet/fleet-brief.ts": "the proposal Part 6 starts with",
-    "loops/fleet/fleet-records.ts": "the proposal Part 6 starts with",
-    "loops/fleet/fleet.ts": "the proposal Part 6 starts with",
     "loops/dispatch/index.ts": "for good: older releases import loops/dispatch.mjs for its names",
-    "loops/dispatch/main.ts": "for good: commands' front hands its command line the commands' facts",
-    "loops/fleet/fleet-view.ts": "the fleet files' topic: backlog unblock hands its reader in"
+    "loops/dispatch/main.ts": "for good: commands' front hands its command line the commands' facts"
   }
 }

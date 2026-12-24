@@ -17,7 +17,14 @@ export {
   usableTarget,
 } from "./account-choice.ts";
 export type { AccountDrain, AccountReading } from "./account-choice.ts";
-export { BUDGET_FILE, DEFAULT_CAPS, DIGEST_STALE_MS, MAX_ROW_LANES, worktreeKind } from "./caps.ts";
+export {
+  BUDGET_FILE,
+  DEFAULT_CAPS,
+  DIGEST_STALE_MS,
+  MAX_ROW_LANES,
+  URGENT_TOPIC,
+  worktreeKind,
+} from "./caps.ts";
 export type { Budgets } from "./budgets.ts";
 export { CLAIMS_FILE, ClaimsError, claimName, parseClaims, renderClaims, stale } from "./claim-rules.ts";
 export type { Claims } from "./claim-rules.ts";
@@ -36,18 +43,20 @@ export type { Drain } from "./drain-state.ts";
 export type { DispatcherFacts } from "./offers.ts";
 export type { HubOpts as PauseHubOpts, PauseHere, PauseState } from "./pause.ts";
 export type { PausedDispatcher } from "./pause-command.ts";
+export {
+  LEDGER_FILE,
+  FleetError as RecordError,
+  addPref,
+  checkTarget,
+  dropPref,
+  parseLedger,
+  renderLedger,
+} from "./ledger.ts";
+export type { Ledger } from "./ledger.ts";
 export { pauseText } from "./pause-words.ts";
 export { MAX_REOPENS, REOPEN_OPTIONS, SHARE_WHY } from "./pick-facts.ts";
 export type { Pick, PickFacts, PickRow, PickSession, Reason, SelfEnd, StandingRun } from "./pick-facts.ts";
 export type { SwapEnded, SwapVerdict } from "./swap-rules.ts";
-export {
-  URGENT_TOPIC,
-  claimedBy,
-  hotfixLanes,
-  loneUrgent,
-  strandedClaims,
-  urgentWaiting,
-} from "./urgent-hotfix.ts";
 export type { UrgentItem } from "./urgent-hotfix.ts";
 export {
   GO_BY,
@@ -67,6 +76,13 @@ const require = createRequire(import.meta.url);
 const onCall = <M, K extends keyof M>(load: () => M, name: K): M[K] =>
   // One module's own function, its arguments passed on as they come.
   ((...args: unknown[]) => (load()[name] as (...a: unknown[]) => unknown)(...args)) as M[K];
+
+const urgentHotfixModule = (): typeof import("./urgent-hotfix.ts") => require("./urgent-hotfix.ts");
+export const claimedBy = onCall(urgentHotfixModule, "claimedBy");
+export const hotfixLanes = onCall(urgentHotfixModule, "hotfixLanes");
+export const loneUrgent = onCall(urgentHotfixModule, "loneUrgent");
+export const strandedClaims = onCall(urgentHotfixModule, "strandedClaims");
+export const urgentWaiting = onCall(urgentHotfixModule, "urgentWaiting");
 
 const laneAccountsModule = (): typeof import("./lane-accounts.ts") => require("./lane-accounts.ts");
 export const clearLaneAccounts = onCall(laneAccountsModule, "clearLaneAccounts");
@@ -88,6 +104,12 @@ export const untilId = onCall(pauseModule, "untilId");
 
 const pauseCommandModule = (): typeof import("./pause-command.ts") => require("./pause-command.ts");
 export const pauseCommand = onCall(pauseCommandModule, "pauseCommand");
+
+const rankChecksModule = (): typeof import("./rank-checks.ts") => require("./rank-checks.ts");
+export const checkCites = onCall(rankChecksModule, "checkCites");
+export const checkLanes = onCall(rankChecksModule, "checkLanes");
+export const closedIn = onCall(rankChecksModule, "closedIn");
+export const decidedForYou = onCall(rankChecksModule, "decidedForYou");
 
 const rankOverlayModule = (): typeof import("./rank-overlay.ts") => require("./rank-overlay.ts");
 export const applyRanks = onCall(rankOverlayModule, "applyRanks");
