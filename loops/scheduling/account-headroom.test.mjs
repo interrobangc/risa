@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { autoSwapDecision, autoSwapState, headroomAccount, leftAccounts } from "./account-choice.ts";
 import { CONFIG_DIR_VAR } from "../providers/door.ts";
-import { accountReading } from "../usage/door.ts";
+import { accountReading, writeReading } from "../usage/door.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 
@@ -298,6 +298,34 @@ describe("the dispatcher's start account (startAccountOf)", () => {
     expect(pick()).toBe("harbor");
     write("prd-b", "/acct/lantern", 80, 2 * HOUR, now - 60_000);
     expect(pick()).toBe("lantern");
+  });
+
+  it("keeps the figure of the account a session moved off, over its reopen under the same name (RISA-4771)", async () => {
+    const { startAccountOf } = await import("./lanes.ts");
+    const now = Date.now();
+    const usage = join(root, "usage-moved");
+    mkdirSync(usage, { recursive: true });
+    const reads = (account, percent, at, resetsAt = now + HOUR) =>
+      writeReading(usage, {
+        session: "prd-x",
+        account,
+        now: at,
+        limits: { fiveHour: { percent, resetsAt } },
+      });
+    const pick = (at = now) =>
+      startAccountOf(/** @type {any} */ ({ ...p, usage }), {
+        fleet: null,
+        env,
+        now: at,
+        acct: /** @type {any} */ ({ account: "/acct/lantern" }),
+      });
+    reads("/acct/harbor", 99, now - 120_000);
+    reads("/acct/lantern", 10, now - 60_000, now + 3 * HOUR);
+    reads("/acct/lantern", 11, now, now + 3 * HOUR);
+    expect(pick()?.account.name).toBe("lantern");
+    expect(pick()?.why).toMatch(/passed over harbor at 99%/);
+    // Its window reset: harbor is unused again.
+    expect(pick(now + 2 * HOUR)?.account.name).toBe("harbor");
   });
 
   it("picks right for a missing, an old and a normal reading of both accounts", async () => {

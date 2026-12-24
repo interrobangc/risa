@@ -13,7 +13,7 @@
 import { join } from "node:path";
 import { isOwnAccount } from "../providers/door.ts";
 import { timeOf } from "../shared/time-of.ts";
-import { STALL_NO_RESET_MS, mergeReadings, readReadings, usageDirOf } from "./limits.ts";
+import { STALL_NO_RESET_MS, mergeReadings, readReadings, stallHolds, usageDirOf } from "./limits.ts";
 import type { Merged, Reading } from "./limits.ts";
 
 /** An account's merged reading; beside it, so never in a stored fact by accident, its two times and its last figure. */
@@ -23,7 +23,7 @@ export type AccountUsage = {
   readAt: number | null;
   /** When the last of its stalls that still hold ends (one with no reset: five hours on); null with none. */
   stalledUntil: number | null;
-  /** Its fullest plan window whose reset is still ahead, in percent, however old the reading: use only grows until a reset. Null with none. */
+  /** Its fullest plan window whose reset is still ahead, in percent, however old the reading: use only grows until a reset. What a session knew of it before moving to another account counts, 100 while a rate limit it met there holds. Null with none. */
   lastPercent: number | null;
 };
 
@@ -57,16 +57,19 @@ export function accountReading(
 ): AccountUsage {
   const mine = readings.filter((r) => (r?.account ?? null) === account);
   const usage = mergeReadings(mine, { now, staleMs });
-  const ever = mergeReadings(mine, { now, staleMs: Infinity });
+  const left = readings
+    .flatMap((r) => (Array.isArray(r?.left) ? r.left : []))
+    .filter((l) => (l?.account ?? null) === account);
+  const ever = mergeReadings([...mine, ...left], { now, staleMs: Infinity });
   return {
     usage,
     readAt: most(mine.map(newestOf)),
     stalledUntil: most(
       usage.stalled.map((s) => s.resetsAt ?? (s.at === null ? null : s.at + STALL_NO_RESET_MS)),
     ),
-    lastPercent: most(
-      [ever.fiveHour, ever.sevenDay].map((w) => (w && w.resetsAt !== null ? w.percent : null)),
-    ),
+    lastPercent: left.some((l) => stallHolds(l?.stalled, now))
+      ? 100
+      : most([ever.fiveHour, ever.sevenDay].map((w) => (w && w.resetsAt !== null ? w.percent : null))),
   };
 }
 
@@ -84,8 +87,9 @@ export function readAccounts({
   staleMs: number;
   read?: (dir: string) => Reading[];
 }): Map<string | null, AccountUsage> {
-  const all = [...new Set(folders)]
-    .flatMap((dir) => (dir ? read(dir) : []))
-    .filter((r) => !isOwnAccount(r.account));
-  return new Map(accounts.map((key) => [key, accountReading(all, key, { now, staleMs })]));
+  // A program's own readings stay in: one may hold what its session knew of a Claude account it left.
+  const all = [...new Set(folders)].flatMap((dir) => (dir ? read(dir) : []));
+  return new Map(
+    accounts.map((key) => [key, accountReading(isOwnAccount(key) ? [] : all, key, { now, staleMs })]),
+  );
 }
