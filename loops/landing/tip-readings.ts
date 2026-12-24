@@ -157,7 +157,7 @@ export function readings(o: Options, state: TipState) {
       return refs.filter((ref) => ask("merge-base", "--is-ancestor", ref, o.branch) === null);
     },
     mergeOf: (ref) => trialMerge(o.main, ref, o.branch, lists, { settles: true }),
-    conflicted: (ref) => conflictedFiles(o.main, ref, o.branch),
+    conflicted: (ref) => conflictedFiles(o.main, ref, o.branch, lists, { settles: true }),
     round() {
       const words = ["--dir", o["skeptic-dir"], "--topic", l.topic, "--tip", tip(), "--repo", o.main];
       const r = spawnSync("node", [SKEPTIC, "round", ...words], {
