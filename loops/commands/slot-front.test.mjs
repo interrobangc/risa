@@ -34,6 +34,17 @@ describe("the shell's slot leases", () => {
     expect(existsSync(join(loops, ".slots/2"))).toBe(false);
   });
 
+  it("see a lease in a checkout whose path has a pattern's characters", () => {
+    const loops = join(testTempDir("slot-front-"), "a[1]*b");
+    mkdirSync(loops);
+    const r = shell(
+      loops,
+      "lease_slot 2 rye; leased_by rye && echo rye; release_slot rye; leased_by rye || echo gone",
+    );
+    expect(r.stdout.trim().split("\n"), r.stderr).toEqual(["rye", "gone", "went on"]);
+    expect(existsSync(join(loops, ".slots/2"))).toBe(false);
+  });
+
   it.each([
     ["lease_slot", "lease_slot 1 rye || echo held"],
     ["leased_by", "! leased_by rye || echo rye"],

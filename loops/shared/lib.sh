@@ -806,7 +806,12 @@ slot_front() {
 lease_slot() { slot_front lease "$1" "$2"; }
 
 # any_slot → true when some slot is leased: with none, there is no program to start for the two below.
-any_slot() { compgen -G "$leases/*" >/dev/null; }
+# The folder's name is taken as written, whatever characters a checkout's path has.
+any_slot() {
+  local d
+  for d in "$leases"/*; do [[ -e $d ]] && return 0; done
+  return 1
+}
 
 # release_slot NAME → drop every lease NAME holds.
 release_slot() { ! any_slot || slot_front release "$1"; }
