@@ -221,7 +221,8 @@ describe("review.sh --wait on a stale head (RISA-1766)", () => {
 
   it("Codex answering with an error of its own is asked once more; a second error ends the wait (RISA-5012)", () => {
     const errored = JSON.parse(readFileSync(fixture("stale"), "utf8"));
-    const body = "Something went wrong. Try again later by commenting “@codex review”.";
+    const body =
+      "Codex Review: Something went wrong. Try again later by commenting “@codex review”.\n\n```\nUnknown error\n```";
     const createdAt = "2099-01-01T09:45:05Z";
     errored.comments.nodes.push({ author: { login: "chatgpt-codex-connector" }, body, createdAt });
     const file = join(root, "errored.json");

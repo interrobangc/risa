@@ -231,7 +231,11 @@ describe("codex-review verdict", () => {
       pr.comments.nodes.push({ author: { login }, body, createdAt, updatedAt: createdAt });
     says("a-human", "@codex review", "2099-01-01T09:41:55Z");
     expect(verdict(pr).erroredAt).toBeUndefined();
-    says("chatgpt-codex-connector", "Something went wrong. Try again later.", "2099-01-01T09:45:05Z");
+    says(
+      "chatgpt-codex-connector",
+      "Codex Review: Something went wrong. Try again later by commenting “@codex review”.\n\n```\nUnknown error\n```",
+      "2099-01-01T09:45:05Z",
+    );
     expect(verdict(pr)).toMatchObject({ state: "stale", erroredAt: "2099-01-01T09:45:05Z" });
     says("a-human", "@codex review", "2099-01-01T09:46:00Z");
     expect(verdict(pr).erroredAt).toBeUndefined();

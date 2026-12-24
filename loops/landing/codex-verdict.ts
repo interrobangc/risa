@@ -48,7 +48,8 @@ const RECEIPT = /<!--\s*codex-review-receipt:v1\s*-->/;
 const RECEIPT_COMMIT = /\*\*Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`/i;
 const OUT_OF_CREDITS = /reached your Codex usage limits/i;
 const NO_ENVIRONMENT = /create an environment for this repo/i;
-const WENT_WRONG = /^\W*something went wrong\b/i;
+/** Codex's own words: "Codex Review: Something went wrong. Try again later by commenting …". */
+const WENT_WRONG = /^\W*(?:codex review\W+)?something went wrong\b/i;
 
 /** Codex's code-review state line (`codex-review-state:v1`'s code_review). */
 type CodeReview = {
