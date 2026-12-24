@@ -295,6 +295,9 @@ describe("a hotfix", () => {
       "bye",
     ]);
     expect(hotfix({ by: "orchestrator", item: "SAM-77" }).text).toContain("SAM-77");
+    // Each ends with `rm`, the user's too: both are told to stop what they started first (RISA-5172).
+    for (const one of [hotfix(), hotfix({ by: "coordinator" })])
+      expect(one.text).toContain("Stop what you started before your last step");
   });
 
   it("works in its own worktree and branch, and names the project's file for its doc", () => {
@@ -414,6 +417,9 @@ describe("the builder", () => {
     expect(builder({ auto: true }).sections.at(-1)).toBe("run-through");
     expect(builder({ resume: true }).sections.slice(-2)).toEqual(["resume", "attended"]);
     expect(builder({ fixes: true }).sections).toContain("fixes-builder");
+    // A fix topic's builder ends with `rotate`: it is told to stop what it started too (RISA-5171).
+    for (const one of [builder(), builder({ fixes: true })])
+      expect(one.text).toContain("Stop what you started before your last step");
   });
 });
 

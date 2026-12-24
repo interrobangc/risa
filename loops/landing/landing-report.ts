@@ -2,6 +2,7 @@
 // to fix in one list, what doesn't block, and the times of every attempt since the topic's last
 // landing. Pure: check-and-land.ts prints it and writes the run log's `land-check` events it reads.
 import type { CheckAnswer, CheckFinding } from "./check-answer.ts";
+import type { LateFiled } from "./codex-late.ts";
 import type { OpenFinding } from "./file-findings.ts";
 
 /** A check as it ended: its answer, or `out`, still running at the time limit. */
@@ -124,6 +125,12 @@ export const landingsOf = (events: Record<string, any>[], branch: string): numbe
 /** The ids of the findings `--fixed` named on BRANCH since its last landing (`land-fixed` events). */
 export const fixedOf = (events: Record<string, any>[], branch: string): string[] =>
   sinceLanding(events, branch).flatMap((e) => (e.kind === "land-fixed" ? (e.ids as string[]) : []));
+
+/** The late Codex findings filed on BRANCH's calls since its last landing (`land-late` events). */
+export const lateFiled = (events: Record<string, any>[], branch: string): LateFiled[] =>
+  sinceLanding(events, branch).flatMap((e) =>
+    e.kind === "land-late" ? [{ item: String(e.item), where: String(e.where), what: String(e.what) }] : [],
+  );
 
 /**
  * BRANCH's attempts in the run log's EVENTS since its last landing: their checks' times, and the
