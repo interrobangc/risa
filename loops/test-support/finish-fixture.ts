@@ -1,4 +1,4 @@
-// The checkout the finish tests (landing/finish-cli.test.mjs, landing/finish-tick.test.mjs) run
+// The checkout the finish tests (landing/finish-cli.test.mjs, dispatch/finish-tick.test.mjs) run
 // finish.ts, rm.sh and the dispatcher in: a throwaway repo with those scripts and the backlog tool
 // copied in, the sample project's stack hooks, a stub claude, fake osascript and lsof, and the
 // sessions, heartbeat, landing journals and asks in the throwaway folder: nothing here reads or

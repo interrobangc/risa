@@ -76,5 +76,5 @@ export { parse, startLines } from "./main.ts";
 export type { DispatchState } from "./state.ts";
 export type { FleetDigest } from "./run.ts";
 export type { AccountsNow } from "./drain.ts";
-export type { PinMarks } from "./resume.ts";
+export type { PinMarks } from "./step-pin.ts";
 export type { Watcher } from "./watcher.ts";

@@ -79,6 +79,23 @@ const UNITS = `
     ...job.render(kind, { ...o, label: "bakery.watchdog" }),
   ]);
 `;
+/** The state file before a finish, with fields of other steps'; what is added to its reported keys; its bytes after. */
+const FINISH = `
+  fresh();
+  const { addReported } = await first("dispatch/finish-act.ts", "landing/finish.ts");
+  const state = mark(".dispatch.json");
+  const left = [];
+  addReported(base, "bread\\tcode\\tabc");
+  left.push(fs.readFileSync(state, "utf8"));
+  fs.writeFileSync(state, rest[0]);
+  for (const key of ["cake\\tdirty\\tdef", "cake\\tdirty\\tdef"]) addReported(base, key);
+  left.push(fs.readFileSync(state, "utf8"));
+  return left;
+`;
+const FINISH_READ = `
+  const { readReported } = await first("dispatch/finish-act.ts", "landing/finish.ts");
+  return readReported(base);
+`;
 
 describe(`beside ${OLD}`, () => {
   const { both, run } = besideRelease(OLD, HEAD);
@@ -118,6 +135,18 @@ describe(`beside ${OLD}`, () => {
       const [before, now] = both(INCIDENT_READ);
       expect(now).toEqual(before);
       expect(now).toMatchObject({ quiet: true, record: { incident: { asked: false } } });
+    }
+    expect(left[1]).toEqual(left[0]);
+  });
+
+  it("writes the same state after a finish, and reads the keys the other reported", () => {
+    const state = { lastTickAt: 1767261600000, finish: { reported: ["pie\tcode\t1"] }, landIdle: {} };
+    const left = [];
+    for (const writer of /** @type {const} */ ([0, 1])) {
+      left.push(run(writer, FINISH, JSON.stringify(state)));
+      const [before, now] = both(FINISH_READ);
+      expect(now).toEqual(["pie\tcode\t1", "cake\tdirty\tdef"]);
+      expect(now).toEqual(before);
     }
     expect(left[1]).toEqual(left[0]);
   });

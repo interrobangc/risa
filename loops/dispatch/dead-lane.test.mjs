@@ -3,9 +3,10 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DEAD_LANE_MIN, deadLaneStep, deadLanes } from "./dead-lane.ts";
+import { DEAD_LANE_MIN, deadLanes } from "./dead-lane.ts";
 import { coordinatorTells, pick } from "./dispatch-pick.ts";
 import { readState } from "./state.ts";
+import { deadLaneStep } from "./step-calls-fixture.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-03-01T12:00:00Z");

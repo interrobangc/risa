@@ -5,6 +5,7 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { brokenSeals } from "../checks/context-report.ts";
+import { contextOf, loadMap } from "../context-map.ts";
 import { loadedModules } from "../test-support/loaded-modules.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -18,6 +19,7 @@ const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
 /** @type {{ gates: string[] }} */
 const testing = JSON.parse(readFileSync(resolve(HERE, "../testing/seal.json"), "utf8"));
 const page = readFileSync(join(HERE, "PAGE.md"), "utf8");
+const map = loadMap(ROOT);
 const FOLDER = seal.door.replace(/door\.ts$/, "");
 const read = (/** @type {string} */ path) => readFileSync(join(ROOT, path), "utf8");
 
@@ -106,7 +108,10 @@ describe("landing's page", () => {
 
   it("lists every program here, and the gates in ci/ testing leaves to it", () => {
     const run = readdirSync(HERE).filter(
-      (f) => f.endsWith(".sh") || (f.endsWith(".ts") && /\bisMain\(/.test(read(`${FOLDER}${f}`))),
+      // By the map: `risa finish` is dispatch's, kept at its path here.
+      (f) =>
+        contextOf(map, `${FOLDER}${f}`) === "landing" &&
+        (f.endsWith(".sh") || (f.endsWith(".ts") && /\bisMain\(/.test(read(`${FOLDER}${f}`)))),
     );
     expect([...run.map((f) => `${FOLDER}${f}`), ...testing.gates].sort()).toEqual([...seal.entries].sort());
   });

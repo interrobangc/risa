@@ -19,7 +19,8 @@ import { resultOf } from "./steps.ts";
 import { nowOf, run } from "./run.ts";
 import { runLimit } from "./worktrees.ts";
 import { updateState } from "./state.ts";
-import type { pathsOf } from "./state.ts";
+import type { DispatchState, pathsOf } from "./state.ts";
+import type { Mode, Say, Step, StepFacts } from "./step.ts";
 
 /** How long after a removal began a cut-off one is tried again: past any try still running. */
 export const REMOVAL_RETRY_MS = 5 * 60_000;
@@ -87,67 +88,122 @@ export function removeStart(
   return gone.ok ? `${name} removed` : `removing ${name} ${resultOf(gone)}`;
 }
 
+/** What the settling reads and does, one start at a time; a test hands the act a fake. */
+export interface LeftDoor {
+  hasFolder(name: string): boolean;
+  adopt(session: string, name: string, say: Say): LaunchFound["state"];
+  /** Tries a cut-off removal again; how it went. */
+  remove(left: Left): string;
+  /** Clears what a removal cut off past the folder left, its record with it; or how that was cut off again. */
+  clear(left: Left): string | null;
+  update(change: (state: DispatchState) => void): void;
+}
+
+/** A start left with a record that names no pid: its session, its worktree's name, and when a removal began. */
+export type Left = {
+  session: string;
+  kind: "prd" | "plan";
+  topic: string;
+  name: string;
+  removing?: string;
+};
+
+function leftDoor(p: Paths, env: NodeJS.ProcessEnv): LeftDoor {
+  const bin = () => launchBin({ main: p.main, env });
+  return {
+    hasFolder: (name) => existsSync(join(p.loops, name)),
+    adopt: (session, name, say) => adoptLaunched(p, session, name, say),
+    remove: (left) => removeStart(p, { ...left, resumed: true }, { bin: bin(), now: nowOf(env) }),
+    clear({ session, name }) {
+      // rm releases what is left of it (services, slot, dev server), then says there is no worktree.
+      const r = runRm(p, bin(), name);
+      if (r.code === null) return resultOf(r);
+      // Git's entry for it, if left, reads as a worktree still.
+      const dir = join(p.loops, name);
+      const listed = execFileSync("git", ["-C", p.main, "worktree", "list", "--porcelain"], {
+        encoding: "utf8",
+        timeout: runLimit(),
+      });
+      if (listed.split("\n").includes(`worktree ${dir}`))
+        execFileSync("git", ["-C", p.main, "worktree", "remove", "--force", dir], {
+          timeout: runLimit(),
+          stdio: "pipe",
+        });
+      dropRecord(p.sessions, session);
+      return null;
+    },
+    update: (change) => void updateState(p.state, change),
+  };
+}
+
+/** Whether a removal begun at REMOVING is tried again at NOW; a mark that doesn't parse is old. Pure. */
+export const removalDue = (removing: string | undefined, now: number) =>
+  !!removing && !(now - Date.parse(removing) < REMOVAL_RETRY_MS);
+
+/** The starts left in SESSIONS: the dispatcher's own, with no pid, no end and no launch still pending. */
+function* readLeft(sessions: string): Generator<Left> {
+  for (const { name: session, record } of readRecords(sessions)) {
+    const { kind, topic, removing } = record;
+    if ((kind !== "prd" && kind !== "plan") || !topic || !record.managed || record.pid || record.ended)
+      continue;
+    // Asked as its turn comes: settling another may take minutes.
+    if (pendingPid(sessions, session) !== null) continue;
+    yield { session, kind, topic, name: kind === "plan" ? session : topic, removing };
+  }
+}
+
+/** Settles one start through DOOR. Returns whether its session may be live, unrecorded. */
+export function settleOne(left: Left, now: number, door: LeftDoor, say: Say): boolean {
+  const { session, kind, topic, name, removing } = left;
+  if (door.hasFolder(name)) {
+    const state = door.adopt(session, name, say);
+    // It came up after all: its failed launch no longer counts toward the ask.
+    if (state === "live")
+      door.update((st) => {
+        if (st.codexFailed?.[session] === undefined) return;
+        delete st.codexFailed[session];
+        if (kind === "plan") delete st.planRestarts?.[topic];
+        else delete st.reopens?.[session];
+      });
+    if (state === "none" && removalDue(removing, now))
+      say(`  ${session}: its removal was cut off: ${door.remove(left)}`);
+    return state === "unknown";
+  }
+  if (!removing) return false;
+  // Cut off past the folder. Cut off again, the record stays for the next try.
+  const cut = door.clear(left);
+  say(
+    cut === null
+      ? `  ${session}: its removal was cut off past the worktree: its record cleared`
+      : `  ${session}: its removal was cut off past the worktree: ${cut}`,
+  );
+  return false;
+}
+
+/** What the settling is handed: it runs before the tick's facts are gathered. */
+type EarlyFacts = Pick<StepFacts, "p" | "env"> & { mode: Pick<Mode, "dryRun"> };
+
 /**
  * Settles every start left with a record that names no pid. Returns the sessions that may be live
  * unrecorded: none of them is reopened this tick. A removal is never forced here: files that are
  * not its own deletions are somebody's, and rm refuses them.
  */
-export function settleLeft(
-  p: Paths,
-  { env, out, find = findLaunched }: { env: NodeJS.ProcessEnv; out: (l: string) => void; find?: Find },
-): Set<string> {
-  const unsettled = new Set<string>();
-  const now = nowOf(env);
-  for (const { name: session, record } of readRecords(p.sessions)) {
-    const { kind, topic, removing } = record;
-    if ((kind !== "prd" && kind !== "plan") || !topic || !record.managed || record.pid || record.ended)
-      continue;
-    if (pendingPid(p.sessions, session) !== null) continue;
-    const name = kind === "plan" ? session : topic;
-    const dir = join(p.loops, name);
-    try {
-      if (existsSync(dir)) {
-        const state = adoptLaunched(p, session, name, out, find);
-        // It came up after all: its failed launch no longer counts toward the ask.
-        if (state === "live")
-          updateState(p.state, (st) => {
-            if (st.codexFailed?.[session] === undefined) return;
-            delete st.codexFailed[session];
-            if (kind === "plan") delete st.planRestarts?.[topic];
-            else delete st.reopens?.[session];
-          });
-        if (state === "unknown") unsettled.add(session);
-        if (state !== "none" || !removing) continue;
-        // A mark that doesn't parse is old.
-        if (now - Date.parse(removing) < REMOVAL_RETRY_MS) continue;
-        const bin = launchBin({ main: p.main, env });
-        out(
-          `  ${session}: its removal was cut off: ${removeStart(p, { kind, topic, name, resumed: true }, { bin, now })}`,
+export const settleLeftStep: Step<object, Set<string>, EarlyFacts> = {
+  name: "cut-off starts",
+  runs: (mode) => !mode.dryRun,
+  throws: true,
+  step({ p, env }, _earlier, say) {
+    const now = nowOf(env);
+    const door = leftDoor(p, env);
+    const unsettled = new Set<string>();
+    for (const left of readLeft(p.sessions))
+      try {
+        if (settleOne(left, now, door, say)) unsettled.add(left.session);
+      } catch (e) {
+        say(
+          `  ${left.session}: settling its cut-off start failed: ${e instanceof Error ? e.message : String(e)}`,
         );
-      } else if (removing) {
-        // Cut off past the folder: rm releases what is left of it (services, slot, dev server), then
-        // says there is no worktree. Cut off again, the record stays for the next try.
-        const r = runRm(p, launchBin({ main: p.main, env }), name);
-        if (r.code === null) {
-          out(`  ${session}: its removal was cut off past the worktree: ${resultOf(r)}`);
-          continue;
-        }
-        // Git's entry for it, if left, reads as a worktree still.
-        const listed = execFileSync("git", ["-C", p.main, "worktree", "list", "--porcelain"], {
-          encoding: "utf8",
-          timeout: runLimit(),
-        });
-        if (listed.split("\n").includes(`worktree ${dir}`))
-          execFileSync("git", ["-C", p.main, "worktree", "remove", "--force", dir], {
-            timeout: runLimit(),
-            stdio: "pipe",
-          });
-        dropRecord(p.sessions, session);
-        out(`  ${session}: its removal was cut off past the worktree: its record cleared`);
       }
-    } catch (e) {
-      out(`  ${session}: settling its cut-off start failed: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }
-  return unsettled;
-}
+    return unsettled;
+  },
+};

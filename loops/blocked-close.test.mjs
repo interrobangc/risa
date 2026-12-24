@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { pick } from "./dispatch/dispatch-pick.ts";
 import { withItemsLanded } from "./dispatch.mjs";
-import { finishDecision } from "./landing/finish.ts";
+import { finishDecision } from "./dispatch/finish.ts";
 import { blockedOf, inProgressOf, itemsLeft, parkedPhrase, workItemsLeft } from "./landing/landed-items.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";

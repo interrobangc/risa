@@ -107,8 +107,8 @@ describe("dispatch's page", () => {
         contextOf(map, `${FOLDER}${f}`) === "dispatch" &&
         /\bisMain\(/.test(read(`${FOLDER}${f}`)),
     );
-    // The tender and the coordinator's program stay in sessions' folder (PAGE.md says why).
-    const there = ["loops/sessions/coordinator.ts", "loops/sessions/tend.ts"];
+    // The tender, the coordinator's program and the finish stay where they were (PAGE.md says why).
+    const there = ["loops/landing/finish.ts", "loops/sessions/coordinator.ts", "loops/sessions/tend.ts"];
     expect(["loops/dispatch.mjs", ...run.map((f) => `${FOLDER}${f}`), ...there].sort()).toEqual(
       [...seal.entries].sort(),
     );
@@ -125,7 +125,7 @@ describe("dispatch's page", () => {
     const own = `${FOLDER}keep-alive.ts`;
     for (const [to, context] of [
       ["loops/commands/launch.ts", "commands"],
-      ["loops/landing/finish.ts", "landing"],
+      ["loops/landing/landed.ts", "landing"],
       ["loops/scheduling/claims.ts", "scheduling"],
       ["loops/store/hub-ops.ts", "store"],
     ])

@@ -5,9 +5,11 @@
 // to the coordinator's mailbox once, and again only after its lane was freed or ran in between.
 import { toolCmd } from "../config/config.ts";
 import type { Reason } from "./dispatch-pick.ts";
-import { readState, updateState } from "./state.ts";
-import type { pathsOf } from "./state.ts";
-import { tellOnce } from "./tell.ts";
+import { readState } from "./state.ts";
+import type { DispatchState } from "./state.ts";
+import { stepDoor } from "./step-door.ts";
+import type { StepDoor } from "./step-door.ts";
+import type { Say, Step } from "./step.ts";
 
 /** How long a lane may be dead before the coordinator is told. */
 export const DEAD_LANE_MIN = 30;
@@ -34,40 +36,43 @@ export function deadLanes(
   return { since: next, due };
 }
 
-/** The dead-lane step: the marks and the told keys kept in the state, each due lane told once. */
-export function deadLaneStep(
-  p: ReturnType<typeof pathsOf>,
-  reasons: Reason[],
-  {
-    dryRun,
-    tell,
-    out,
-    now,
-  }: { dryRun: boolean; tell: (text: string) => void; out: (l: string) => void; now: number },
-): void {
-  const state = readState(p.state);
-  const { since, due } = deadLanes(state.deadLanes, reasons, now);
-  if (dryRun) {
-    for (const d of due) out(`dead lane: ${d.topic}, ${d.minutes} min (${d.why})`);
-    return;
-  }
-  const spent = Object.keys(state.coordinatorTold ?? {}).filter(
+type Lanes = ReturnType<typeof deadLanes>;
+
+/** Keeps the marks and the told keys in the state, WAS what it held, and tells of each due lane once. */
+export function actOnDeadLanes(
+  { since, due }: Lanes,
+  { was, now }: { was: Pick<DispatchState, "deadLanes" | "coordinatorTold">; now: number },
+  door: Pick<StepDoor, "update" | "tellOnce">,
+  say: Say,
+) {
+  const spent = Object.keys(was.coordinatorTold ?? {}).filter(
     (k) => k.startsWith("dead:") && !(k.slice("dead:".length) in since),
   );
-  if (spent.length || JSON.stringify(since) !== JSON.stringify(state.deadLanes ?? {}))
-    updateState(p.state, (s) => {
+  if (spent.length || JSON.stringify(since) !== JSON.stringify(was.deadLanes ?? {}))
+    door.update((s) => {
       s.deadLanes = since;
       if (!Object.keys(since).length) delete s.deadLanes;
       for (const k of spent) delete s.coordinatorTold?.[k];
     });
-  for (const d of due)
-    tellOnce(
-      p,
-      `dead:${d.topic}`,
-      [
-        `${d.topic}'s lane is dead: no orchestrator for ${d.minutes} min, and none is coming: ${d.why}.`,
-        `It still holds its lane and its fleet claim, so topics behind it wait. Clears: \`${toolCmd.prd} finish ${d.topic} --dry-run\` says what is left; \`${toolCmd.prd} rm ${d.topic}\` frees it.`,
-      ].join("\n"),
-      { tell, out, now },
-    );
+  for (const d of due) {
+    const text = [
+      `${d.topic}'s lane is dead: no orchestrator for ${d.minutes} min, and none is coming: ${d.why}.`,
+      `It still holds its lane and its fleet claim, so topics behind it wait. Clears: \`${toolCmd.prd} finish ${d.topic} --dry-run\` says what is left; \`${toolCmd.prd} rm ${d.topic}\` frees it.`,
+    ].join("\n");
+    door.tellOnce(`dead:${d.topic}`, text, now, say);
+  }
 }
+
+/** Not while paused: the pick then gives no reasons, and the marks stay as they are. It never counts as acting. */
+export const deadLaneStep: Step<{ reasons: Reason[] }> = {
+  name: "dead lane",
+  runs: (mode) => !mode.paused && !mode.hubDown,
+  step(facts, { reasons }, say) {
+    const { now } = facts.g.facts;
+    const was = readState(facts.p.state);
+    const lanes = deadLanes(was.deadLanes, reasons, now);
+    if (!facts.mode.dryRun) actOnDeadLanes(lanes, { was, now }, stepDoor(facts), say);
+    else for (const d of lanes.due) say(`dead lane: ${d.topic}, ${d.minutes} min (${d.why})`);
+    return false;
+  },
+};

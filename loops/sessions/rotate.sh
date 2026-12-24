@@ -49,7 +49,7 @@
 # seen to start; failed, with its line, when rotate-into doesn't start or --self's
 # wait sees no start (RISA-1168); closed; replan; refused, with its
 # line), midWave and the reason when given (RISA-1040: a landing with no
-# rotation after it shows; landing/land-idle.ts counts neither failed nor refused).
+# rotation after it shows; dispatch/land-idle.ts counts neither failed nor refused).
 #
 # Then it starts rotate-into.sh detached (its own process session, so the old session's stop
 # never takes it along), its output in <sessions>/<name>.rotate.log, and returns at once, so

@@ -1,5 +1,5 @@
 // The dispatcher's background launches (offload-runner-0): base.ts's launchHelper starts the push
-// helper as a Claude Code background session of its own kind, and resume.ts's wake brings a
+// helper as a Claude Code background session of its own kind, and wake.ts's wake brings a
 // stopped headless session back after a usage limit with `--bg --resume`, neither through
 // open-session.sh. Against the shared stub claude (bg-claude-stub.ts) and a stub prompt.sh; the
 // row's pid is a real sleeping process of the test's.
@@ -93,7 +93,7 @@ beforeAll(async () => {
   copyLoops(tool, {
     roots: [
       "loops/dispatch/base.ts",
-      "loops/dispatch/resume.ts",
+      "loops/dispatch/wake.ts",
       "loops/dispatch/run.ts",
       "loops/dispatch/state.ts",
       "loops/sessions/headless.ts",
@@ -139,7 +139,7 @@ beforeAll(async () => {
     delete env[k];
   base = await import(join(tool, "loops/dispatch/base.ts"));
   helpers = await import(join(tool, "loops/dispatch/push-helpers.ts"));
-  resume = await import(join(tool, "loops/dispatch/resume.ts"));
+  resume = await import(join(tool, "loops/dispatch/wake.ts"));
   runMod = await import(join(tool, "loops/dispatch/run.ts"));
   statePaths = await import(join(tool, "loops/dispatch/state.ts"));
 }, scaledWait(60_000));

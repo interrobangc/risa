@@ -144,7 +144,7 @@
 // it takes only this machine's claimed lanes' marks, claims and sessions (prd-<topic> and
 // plan-<topic>), leaving every other mark and claim as it was for their home (RISA-1220).
 //
-// After the pick, the finish of a landed topic (landing/finish.ts, finishStep): a non-standing
+// After the pick, the finish of a landed topic (finish.ts, step-finish.ts): a non-standing
 // topic landed in the trunk (landedTopics or landedWithCode) with a worktree, a slot or a
 // row not done left. A merged topic with a slice or an item left is running, not finished
 // (RISA-1248), and rule 8's landed facts leave out one with an item left, so it's reopened.
@@ -158,7 +158,7 @@
 // its fleet claim. One still so after DEAD_LANE_MIN (30) minutes is told once to the
 // coordinator's mailbox, with the line that clears it. State: .dispatch.json `deadLanes`.
 //
-// Then the land-idle backstop (landing/land-idle.ts, landIdleStep): a managed live prd-<topic>
+// Then the land-idle backstop (land-idle.ts, step-land-idle.ts): a managed live prd-<topic>
 // session of a standing topic, or one flagged replan, that landed after it started, has no
 // rotate event since, and sat idle RISA_LAND_IDLE_MIN (10) minutes with nothing runnable
 // gets one report (session `land-idle`); idle for twice that, the dispatcher runs

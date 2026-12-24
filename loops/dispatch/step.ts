@@ -3,6 +3,7 @@
 // reads another's variables: it gets the facts, and what earlier steps returned by name.
 import type { gather } from "./facts.ts";
 import type { pathsOf } from "./state.ts";
+import type { Tell } from "./tell.ts";
 
 /** What this tick may do: all a step's condition reads. */
 export interface Mode {
@@ -22,27 +23,35 @@ export interface StepFacts {
   env: NodeJS.ProcessEnv;
   every: number;
   mode: Mode;
+  /** How the coordinator is told; unset: a message to its mailbox. */
+  tell?: Tell | null;
 }
 
 /** Adds a line to what the step said. */
 export type Say = (line: string) => void;
 
-/** EARLIER: the results of earlier steps it takes, by name. RESULT: what it returns, whether it acted by default. */
-export interface Step<Earlier = object, Result = boolean> {
+/**
+ * EARLIER: the results of earlier steps it takes, by name. RESULT: what it returns, whether it acted by
+ * default. FACTS: what it is handed, less than the tick's for one that runs before they are gathered.
+ */
+export interface Step<Earlier = object, Result = boolean, Facts extends { mode: object } = StepFacts> {
   /** Its lines begin with it, and so does the line of its failure. */
   name: string;
   /** The condition it runs under. Pure. */
-  runs: (mode: Mode) => boolean;
-  step: (facts: StepFacts, earlier: Earlier, say: Say) => Result;
+  runs: (mode: Facts["mode"]) => boolean;
+  /** Its failure ends the tick, thrown on as it is; unset: one line, and the tick goes on. */
+  throws?: true;
+  step: (facts: Facts, earlier: Earlier, say: Say) => Result;
 }
 
 /**
  * STEP taken in a tick: the lines it said and its result, null when its condition says no or it failed. A
- * failure is one line under its name, after what it had said by then, and the tick goes on.
+ * failure is one line under its name, after what it had said by then, and the tick goes on; one that THROWS
+ * has it thrown on.
  */
-export function takeStep<Earlier, Result>(
-  { name, runs, step }: Step<Earlier, Result>,
-  facts: StepFacts,
+export function takeStep<Earlier, Result, Facts extends { mode: object } = StepFacts>(
+  { name, runs, throws, step }: Step<Earlier, Result, Facts>,
+  facts: Facts,
   earlier: Earlier,
 ): { lines: string[]; result: Result | null } {
   const lines: string[] = [];
@@ -50,6 +59,7 @@ export function takeStep<Earlier, Result>(
   try {
     return { lines, result: step(facts, earlier, (l) => lines.push(l)) };
   } catch (e) {
+    if (throws) throw e;
     lines.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
     return { lines, result: null };
   }

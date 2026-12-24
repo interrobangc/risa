@@ -1,11 +1,11 @@
-// The resume tick's landing journals (resume.ts resumePrep, landing-queue-3 slice 6): read through
+// The resume tick's landing journals (step-resume.ts, landing-queue-3 slice 6): read through
 // the journal store, each record handed to the decision as live or dead by its pid, and a journal
 // that can't be read (JournalDown) holding every claimed session, none ended or reopened. The
 // store is injected; every session, pid and branch here is made up.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { resumePrep } from "./resume.ts";
+import { resumePrep } from "./step-calls-fixture.ts";
 import { JournalDown } from "../landing/journal-store.ts";
 import { markStalled } from "../usage/door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";

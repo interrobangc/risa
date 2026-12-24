@@ -1,5 +1,5 @@
 // The session opener's old path. What chooses is open-choice.ts, and its program commands/open-front.ts,
-// which open-session.sh starts. The dispatcher's resume (dispatch/resume.ts wake) starts this file by path
+// which open-session.sh starts. The dispatcher's resume (dispatch/wake.ts) starts this file by path
 // and reads its JSON, and its release may not be this one, so the path, both forms and the exits stay:
 //
 //   node open-session.ts <worktree dir> [--carry-on]

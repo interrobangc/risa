@@ -14,7 +14,7 @@ import type { KeepState } from "./keep-alive.ts";
 import type { DigestState, HomeState, MachineState } from "../fleet/door.ts";
 import { hubOut } from "./tick-steps.ts";
 import type { Claim } from "./resume-decision.ts";
-import type { LandIdleState } from "../landing/land-idle.ts";
+import type { LandIdleState } from "./land-idle.ts";
 import { landingDirOf } from "../landing/door.ts";
 import type { SwapEnded } from "./swap-reopen.ts";
 import type { SelfEnd, StandingRun } from "./dispatch-pick.ts";
