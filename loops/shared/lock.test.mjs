@@ -21,6 +21,8 @@ import { join } from "node:path";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { withLock } from "./lock.ts";
+
 const LOCK_MJS = new URL("./lock.ts", import.meta.url).href;
 let root, lock;
 
@@ -202,5 +204,48 @@ describe("withLock over a stale lock", () => {
     expect(await waiter("a", ["a"])).toEqual({ status: 0, err: "" });
     expect(existsSync(join(root, "seen-a"))).toBe(false);
     expect(log()).toEqual(["in a", "out a"]);
+  });
+
+  // The lock made to look a minute old, as a slow writer's is after its tries (RISA-5185).
+  const aged = () => {
+    const old = Date.now() / 1000 - 60;
+    utimesSync(lock, old, old);
+  };
+
+  it("a lock whose holder still runs is its own however old: the waiter gives up (RISA-5185)", () => {
+    rmSync(lock, { recursive: true });
+    const waiting = () => withLock(lock, () => "taken", { waitMs: 400 });
+    const got = withLock(lock, () => {
+      aged();
+      expect(waiting).toThrow(new RegExp(`is locked \\(.*, held by pid ${process.pid}\\); try again`));
+      return readdirSync(lock);
+    });
+    expect(got).toEqual([`holder.${process.pid}`]);
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it("a holder ps can't read isn't known gone: its lock is kept", () => {
+    rmSync(lock, { recursive: true });
+    const probe = () => ({ state: "unknown", cause: "ps failed (EAGAIN)" });
+    withLock(lock, () => {
+      aged();
+      expect(() => withLock(lock, () => "taken", { waitMs: 400, probe })).toThrow(/is locked/);
+    });
+  });
+
+  it("a holder file older than the process with its number names nobody: the pid was taken again", () => {
+    const named = join(lock, `holder.${process.pid}`);
+    writeFileSync(named, "");
+    const before = Date.now() / 1000 - process.uptime() - 3600;
+    utimesSync(named, before, before);
+    aged();
+    expect(withLock(lock, () => "taken", { waitMs: 400 })).toBe("taken");
+  });
+
+  it("an old lock naming a holder that is gone is taken", () => {
+    writeFileSync(join(lock, `holder.${2 ** 22 + 1}`), "");
+    aged();
+    expect(withLock(lock, () => "taken", { waitMs: 400 })).toBe("taken");
+    expect(existsSync(lock)).toBe(false);
   });
 });

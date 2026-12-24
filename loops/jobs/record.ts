@@ -273,6 +273,13 @@ export function listed(
   return !followUpOver(job);
 }
 
+/** Whether job R is over: ended, its follow-up with it, or lost for good. */
+export const jobOver = (r: JobRecord): boolean => {
+  const state = jobState(r);
+  if (state === "lost") return !comesBack(r);
+  return !["waiting", "running"].includes(state) && followUpOver(r);
+};
+
 /**
  * Whether the tick starts R again under its id once its runner is lost (and its command's
  * group dead): a waiting job, a wait not asked to stop, or a `rearm` one not yet re-armed.
