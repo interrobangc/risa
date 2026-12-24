@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { gitCommonDir } from "../shared/checkout.ts";
 import { withLock } from "../shared/lock.ts";
 import { isSessionName } from "../shared/session-name.ts";
-import { writerOf } from "../shared/writer.ts";
+import { nameWriter, writerOf } from "../shared/writer.ts";
 import { callerSession } from "./caller-session.ts";
 import { readRecord, sessionsDirOf } from "./record.ts";
 
@@ -125,7 +125,7 @@ export function foregroundWait(
   return (id) => {
     const mark = join(watchingDir(file), `${id}.${process.pid}`);
     mkdirSync(dirname(mark), { recursive: true });
-    writeFileSync(mark, "");
+    nameWriter(mark);
     return (sawItThrough) => {
       try {
         if (!sawItThrough || !over(id)) return;

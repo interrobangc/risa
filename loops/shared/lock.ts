@@ -10,7 +10,9 @@
 //     names nobody (shared/writer.ts holds the rule). A process that is there and that `ps`
 //     can't read is not known gone, and keeps its lock; one signal 0 can't find is gone, whatever
 //     `ps` does (RISA-5212). A waiter that gives up names the holder's pid, and why it couldn't
-//     be read;
+//     be read. Where the kernel keeps a process's start that no clock step moves (Linux), the
+//     owner file holds its holder's, and the holder is the process that still has it, whatever
+//     the clocks say (RISA-5213);
 //   - the takeover is made under a guard (`<lock>.takeover`, also a directory):
 //     only the guard's holder re-checks the lock and replaces a still-stale one,
 //     so of two waiters on one stale lock exactly one takes it and the other
@@ -40,7 +42,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { type Probe, fsNow, writerOf } from "./writer.ts";
+import { type Probe, type Start, fsNow, nameWriter, writerOf } from "./writer.ts";
 
 const STALE_MS = 30_000;
 const GUARD_STALE_MS = 10_000;
@@ -51,8 +53,8 @@ const NOTICE_MS = 5_000;
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** The error a waiter throws when the lock stays held; the caller supplies its class. */
-const lockedError = (Err: new (msg: string) => Error, lockDir: string, what: string, probe?: Probe) => {
-  const holder = liveHolder(lockDir, probe);
+const lockedError = (Err: new (msg: string) => Error, lockDir: string, what: string, reads?: Reads) => {
+  const holder = liveHolder(lockDir, reads);
   const unread = holder?.unread ? `, which couldn't be read: ${holder.unread}` : "";
   const by = holder ? `, held by pid ${holder.pid}${unread}` : "";
   return new Err(`${what} is locked (${lockDir}${by}); try again`);
@@ -149,20 +151,27 @@ function clearStaleGuard(guard: string, onGuardStale?: () => void): void {
 /** A lock's file naming the process that holds it. */
 const HOLDER = "holder.";
 
+/** How a named holder's process is read: `ps` and the kernel's start, or a test's stand-ins. */
+type Reads = { probe?: Probe; start?: Start };
+
 /** A lock's running holder: its pid, and why `ps` couldn't read it when it couldn't. */
 type Holder = { pid: number; unread?: string };
 
 /**
  * The process LOCKDIR names as its holder, when it still runs; null for a lock naming none (a
  * shell's), one whose holder is gone, and one whose number a later process has (writerOf: the holder
- * is at least as old as its file). A process that is there and that PROBE can't read isn't known to
- * be gone: it holds, and the cause is given (RISA-5212).
+ * is at least as old as its file, or has the start the file holds). A process that is there and that
+ * READS's probe can't read isn't known to be gone: it holds, and the cause is given (RISA-5212).
  */
-function liveHolder(lockDir: string, probe?: Probe): Holder | null {
+function liveHolder(lockDir: string, reads: Reads = {}): Holder | null {
   try {
     for (const name of readdirSync(lockDir).filter((n: string) => n.startsWith(HOLDER))) {
       const pid = Number(name.slice(HOLDER.length));
-      const writer = writerOf(`${lockDir}/${name}`, pid, { probe, clockAt: lockDir });
+      const writer = writerOf(`${lockDir}/${name}`, pid, {
+        probe: reads.probe,
+        start: reads.start,
+        clockAt: lockDir,
+      });
       if (writer.state === "running") return { pid };
       if (writer.state === "unknown") return { pid, unread: writer.cause };
     }
@@ -173,8 +182,8 @@ function liveHolder(lockDir: string, probe?: Probe): Holder | null {
 }
 
 /** Whether LOCKDIR is a crashed writer's: older than STALE_MS, and no running holder named. */
-const stale = (lockDir: string, probe?: Probe): boolean =>
-  older(lockDir, STALE_MS) && liveHolder(lockDir, probe) === null;
+const stale = (lockDir: string, reads?: Reads): boolean =>
+  older(lockDir, STALE_MS) && liveHolder(lockDir, reads) === null;
 
 /** The class a timeout throws, and the seams a test lines waiters up with. */
 export interface LockOpts {
@@ -190,6 +199,8 @@ export interface LockOpts {
   onWait?: () => void;
   /** How a named holder's process is read (default processProbe; a test's stand-in). */
   probe?: Probe;
+  /** How a process's start is read from the kernel (default kernelStart; a test's stand-in). */
+  start?: Start;
 }
 
 /** True when this caller now holds `lockDir`, taken over from a stale holder under the guard. */
@@ -203,7 +214,7 @@ function takeStale(lockDir: string, opts: LockOpts): boolean {
   let taken = false;
   try {
     // Re-checked under the guard: another waiter may have taken it fresh since.
-    if (stale(lockDir, opts.probe)) {
+    if (stale(lockDir, opts)) {
       opts.onTaking?.();
       rmSync(lockDir, { recursive: true, force: true });
       try {
@@ -239,7 +250,7 @@ function takeLock(lockDir: string, opts: LockOpts = {}): void {
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     }
-    if (stale(lockDir, opts.probe)) {
+    if (stale(lockDir, opts)) {
       opts.onStale?.();
       if (takeStale(lockDir, opts)) break;
     }
@@ -249,7 +260,7 @@ function takeLock(lockDir: string, opts: LockOpts = {}): void {
       told = true;
       opts.onWait?.();
     }
-    if (waited > waitMs) throw lockedError(opts.Error ?? Error, lockDir, opts.what ?? "it", opts.probe);
+    if (waited > waitMs) throw lockedError(opts.Error ?? Error, lockDir, opts.what ?? "it", opts);
     sleep(150);
   }
 }
@@ -259,7 +270,7 @@ export function withLock<T>(lockDir: string, fn: () => T, opts: LockOpts = {}): 
   takeLock(lockDir, opts);
   try {
     try {
-      writeFileSync(`${lockDir}/${HOLDER}${process.pid}`, "");
+      nameWriter(`${lockDir}/${HOLDER}${process.pid}`, opts.start);
     } catch {
       // fallback: a lock that can't name its holder is held by the 30 s rule, as a shell's is
     }
