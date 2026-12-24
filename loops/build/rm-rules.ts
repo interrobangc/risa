@@ -138,3 +138,18 @@ export const dirtyAsked = (f: { gone: boolean; force: boolean }): boolean => !f.
 /** A worktree with uncommitted changes, or "". @param changes `git status --porcelain`'s answer, "" when git gave none */
 export const dirtyRefusal = (dir: string, changes: string): Line =>
   changes ? `${dir} has uncommitted changes (commit them, or pass --force)` : "";
+
+/** A store topic's pulled copy with edits not saved to the store, which no flag drops, or "". */
+export function unsavedPlanRefusal(f: {
+  name: string;
+  /** `plans status`' answer: saved, unsaved: <kinds> (a second line naming the safe step), or "" unasked */
+  planStatus: string;
+  planTopic: string;
+  backlogCmd: string;
+}): Line {
+  if (!f.planStatus.startsWith("unsaved:")) return "";
+  const cut = f.planStatus.indexOf("\n");
+  if (cut >= 0)
+    return `rm: ${f.name} has unsaved plan edits (${f.planStatus.slice(0, cut)}): ${f.planStatus.slice(cut + 1)}`;
+  return `rm: ${f.name} has unsaved plan edits: ${f.backlogCmd} plans save ${f.planTopic} first`;
+}
