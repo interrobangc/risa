@@ -439,4 +439,35 @@ describe("a slice's model and stack", () => {
     );
     expect(rules.rerunRefusal({ topic: "shelf", n: "2", rerunFailed: "" })).toBe("");
   });
+
+  it("takes its stack from the plan's Stack field, no plan or no field meaning none", () => {
+    expect(rules.sliceStack({ n: "2", planned: "yes", stack: "" })).toEqual({
+      line: "plan: slice 2 says Stack: yes",
+      stack: "1",
+    });
+    expect(rules.sliceStack({ n: "2", planned: "no", stack: "" })).toEqual({
+      line: "plan: slice 2 says Stack: no",
+      stack: "0",
+    });
+    expect(rules.sliceStack({ n: "2", planned: null, stack: "" })).toEqual({
+      line: "plan: slice 2 says Stack: no",
+      stack: "0",
+    });
+    expect(rules.sliceStack({ n: "2", planned: "Yes", stack: "" }).stack).toBe("0");
+    expect(rules.sliceStack({ n: "2", planned: "", stack: "" })).toEqual({
+      line: "plan: slice 2 says Stack: ",
+      stack: "0",
+    });
+  });
+
+  it("lets --stack and --no-stack override the plan, saying so", () => {
+    expect(rules.sliceStack({ n: "2", planned: "no", stack: "1" })).toEqual({
+      line: "plan: slice 2 says Stack: no (overridden by --stack/--no-stack)",
+      stack: "1",
+    });
+    expect(rules.sliceStack({ n: "2", planned: "yes", stack: "0" })).toEqual({
+      line: "plan: slice 2 says Stack: yes (overridden by --stack/--no-stack)",
+      stack: "0",
+    });
+  });
 });

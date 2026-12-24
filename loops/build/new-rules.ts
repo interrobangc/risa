@@ -307,3 +307,19 @@ export const rerunRefusal = (f: { topic: string; n: string; rerunFailed: string 
   f.rerunFailed
     ? `couldn't read slice ${f.topic}-${f.n}'s rerun model (build/redo-log.ts model): ${f.rerunFailed}`
     : "";
+
+/**
+ * A slice's stack and what is said of it: the plan's Stack field decides, unless --stack or --no-stack did.
+ * @param f.planned the plan's Stack field, null when it gives none (or there is no plan)
+ * @param f.stack --stack as "1", --no-stack as "0", "" for neither
+ */
+export function sliceStack(f: { n: string; planned: string | null; stack: string }): {
+  line: string;
+  stack: string;
+} {
+  const planned = f.planned ?? "no";
+  return {
+    line: `plan: slice ${f.n} says Stack: ${planned}${f.stack ? " (overridden by --stack/--no-stack)" : ""}`,
+    stack: f.stack || (planned === "yes" ? "1" : "0"),
+  };
+}
