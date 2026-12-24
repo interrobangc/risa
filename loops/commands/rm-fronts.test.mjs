@@ -162,6 +162,20 @@ ${side}
     expect(siblingsOf(tree(""), "no-such-").map((s) => s.name)).toEqual(["no-such-*"]);
   });
 
+  it("a side's slice folders that can't be read say so in words of their own: an earlier side may be gone", () => {
+    const r = runGroup(
+      process.execPath,
+      [join(repo, "loops/commands/rm-checks.ts"), "side-dirs", "p", "far", "x-far", join(root, "none")],
+      { cwd: repo, env, encoding: "utf8" },
+    );
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toMatch(
+      /^rm: a side's slice folders couldn't be read \(.*\); the sides not yet removed stay\n$/,
+    );
+    expect(r.stderr).not.toContain("nothing was removed");
+    expect(r.stdout).toBe("");
+  });
+
   it("a slot that can't be released ends rm once the worktree is gone, its record kept, as the shell's release did", () => {
     laid("held", "prd/held", "dev", "5", "prd-held");
     const fails = (/** @type {string} */ text) =>

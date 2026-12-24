@@ -328,6 +328,11 @@ if (isMain(import.meta.url)) {
       writeSync(3, (await runChecks(parseAsked([word ?? "", ...rest]), here)).map((l) => `${l}\n`).join(""));
   } catch (e) {
     if (e instanceof Left) writeSync(3, `left=${e.message}\n`);
+    else if (word === "side-dirs" && !(e instanceof Ended))
+      // Asked a side at its turn: an earlier side may be gone by now.
+      console.error(
+        `rm: a side's slice folders couldn't be read (${message(e)}); the sides not yet removed stay`,
+      );
     else if (!(e instanceof Ended))
       console.error(
         e instanceof Refused
