@@ -65,10 +65,9 @@
     },
     {
       "name": "dispatch",
-      "purpose": "The dispatcher and what runs unattended: its pick, keep-alive, drain, holds, stuck follow-ups, and the watchdog.",
+      "purpose": "The dispatcher and what runs unattended: its pick, keep-alive, the acts of a drain, holds, stuck follow-ups, and the watchdog.",
       "modules": [
         "loops/dispatch.mjs",
-        "loops/dispatch/drain-core.ts",
         "loops/fleet/fleet-brief.ts",
         "loops/fleet/fleet-records.ts",
         "loops/fleet/fleet-view.ts",
@@ -132,7 +131,7 @@
     },
     {
       "name": "scheduling",
-      "purpose": "What runs next, and where: which account a start, a lane or a swap takes, a project's ranks on the pick, the follow-ons due, who holds a topic, each account's lanes and what is offered to other machines, behind one door (loops/scheduling/PAGE.md).",
+      "purpose": "What runs next, and where: when a usage limit holds it, which account a start, a lane or a swap takes, a project's ranks on the pick, the follow-ons due, who holds a topic, each account's lanes and what is offered to other machines, behind one door (loops/scheduling/PAGE.md).",
       "modules": []
     },
     {

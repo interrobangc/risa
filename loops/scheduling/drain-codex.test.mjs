@@ -5,7 +5,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { limitActions, sessionDrains, swapActions, SWAP_GRACE_MIN } from "./drain-core.ts";
+import { sessionDrains } from "./drain-facts.ts";
+import { SWAP_GRACE_MIN, limitActions, swapActions } from "./drain-rules.ts";
 import { adapterFor, isOwnAccount } from "../providers/door.ts";
 import { accountReadings, readReadings, readUsage } from "../usage/door.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";

@@ -238,7 +238,7 @@ describe("the modules a shell script runs (RISA-2875)", () => {
         "commands/new.sh",
         "shared/lib.sh",
         "build/redo-log.ts",
-        "dispatch/drain-core.ts",
+        "scheduling/drain-rules.ts",
       ]),
     );
   });

@@ -12,7 +12,7 @@
 //
 // writeBrief: reads the stored brief and the two records from the store's last fetched
 // copy, decides, refuses while this account's drain state is limited (the tick's reading:
-// dispatch/drain-core.ts drainDecision on the account a new backlog session here opens on; probeAllowed),
+// scheduling's drainDecision on the account a new backlog session here opens on; probeAllowed),
 // runs the writer once and writes the record in one store write. The dispatcher never
 // calls it.
 //
@@ -32,7 +32,7 @@ import { REMOVE } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { span } from "../shared/span.ts";
 import { toolCmd } from "../config/config.ts";
-import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.ts";
+import { drainDecision, drainSettings, planOf, probeAllowed } from "../scheduling/door.ts";
 import { describe } from "../roles/door.ts";
 import { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, projectRoles } from "../sessions/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";

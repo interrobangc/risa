@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createRequest } from "../sessions/request-store.ts";
 import { JournalDown, journalOf } from "../landing/journal-store.ts";
-import { limitActions } from "./drain-core.ts";
-import { landingSessions } from "./drain.ts";
+import { limitActions } from "../scheduling/drain-rules.ts";
+import { landingSessions } from "./drain-reading.ts";
 import {
   root,
   loops,

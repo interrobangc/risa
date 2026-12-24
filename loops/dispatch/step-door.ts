@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, openSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { createNotice, dismissAsk, markPushed } from "../attention/door.ts";
+import { createNotice, dismissAsk, markPushed, queuePush } from "../attention/door.ts";
 import {
   applyWatch,
   CAPTAIN_SESSION,
@@ -19,11 +19,12 @@ import {
   writeRecord,
 } from "../sessions/door.ts";
 import type { watchDecision } from "../sessions/door.ts";
+import { writeAccountState } from "../providers/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { updateRecord } from "../shared/update-record.ts";
-import { clearStalled } from "../usage/door.ts";
+import { clearStalled, markStalled } from "../usage/door.ts";
 import { HELPER_SESSION, HERE, launchBin, launchHelper } from "./base.ts";
-import { accountStateAt } from "./drain.ts";
+import { accountStateAt } from "./drain-reading.ts";
 import { noPushWhy, pushLineOf } from "./facts.ts";
 import { applyFinish } from "./finish-act.ts";
 import type { FinishDecision } from "./finish.ts";
@@ -32,6 +33,7 @@ import { updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 import type { Say, StepFacts } from "./step.ts";
 import { openHotfix, resultOf } from "./steps.ts";
+import { markSwapEnded } from "./swap-reopen.ts";
 import { mailboxTell, tellCoordinator, tellOnce } from "./tell.ts";
 import { wake } from "./wake.ts";
 
@@ -69,6 +71,8 @@ export interface StepDoor {
   settle(id: string, now: number): void;
   /** Starts the helper that pushes LINE to the user's phone. */
   push(line: string): Failed | null;
+  /** Leaves question ID to the push step, which tries each tick until it goes out. */
+  queuePush(id: string): void;
   /** Marks question ID pushed. */
   markPushed(id: string, now: number): void;
   /** Rotates TOPIC's orchestrator, its script waited for; not MIDWAVE: at its end, which closes an idle standing topic. */
@@ -85,6 +89,12 @@ export interface StepDoor {
   wake(worktree: string): Outcome;
   /** Drops SESSION's mark of a usage limit. */
   clearStalled(session: string): void;
+  /** Marks SESSION as ended at a usage limit or by an account swap, for the resume; throws when it can't. */
+  markStalled(session: string, mark: NonNullable<Parameters<typeof markStalled>[2]>): void;
+  /** Notes that an account swap ends SESSION, until it is live again. */
+  markSwapEnded(session: string, how: Parameters<typeof markSwapEnded>[2]): void;
+  /** Writes the account state FILE: the account new sessions open on. */
+  swapAccount(file: string, state: Parameters<typeof writeAccountState>[1]): void;
   /** Whether kept session KIND is live, read now. */
   isUp(kind: string): boolean;
   /** The account state's time, read now. */
@@ -99,6 +109,8 @@ export interface StepDoor {
   hotfix(h: Parameters<typeof openHotfix>[1], now: number, say: Say): boolean;
   /** Tells the coordinator's mailbox TEXT once per KEY. */
   tellOnce(key: string, text: string, now: number, say: Say): boolean;
+  /** Tells the coordinator's mailbox TEXT; throws when it can't. */
+  mail(text: string): void;
   /** Tells the coordinator's mailbox about a request it filed; returns whether it sent. */
   tell(request: Request, text: string, say: Say): boolean;
   /** Puts TEXT on the notice board; throws when it can't. */
@@ -163,8 +175,10 @@ function detach(
   }
 }
 
+type Asks = "ask" | "report" | "settle" | "push" | "queuePush" | "markPushed";
+
 /** The questions, the reports and the pushes. */
-function askDoor({ p, env }: DoorFacts): Pick<StepDoor, "ask" | "report" | "settle" | "push" | "markPushed"> {
+function askDoor({ p, env }: DoorFacts): Pick<StepDoor, Asks> {
   const askTool = (args: string[], pinned = false) => {
     const tool = pinned
       ? releaseAsk(launchBin({ main: p.main, env }))
@@ -191,6 +205,7 @@ function askDoor({ p, env }: DoorFacts): Pick<StepDoor, "ask" | "report" | "sett
       const r = launchHelper({ main: p.main, sessions: p.sessions, line, env, run });
       return r.ok ? null : failedOf(r);
     },
+    queuePush: (id) => void queuePush(p.asks, id),
     markPushed: (id, now) => void markPushed(p.asks, id, now),
   };
 }
@@ -234,7 +249,18 @@ function rotationDoor({
   };
 }
 
-type Sessions = "end" | "wake" | "clearStalled" | "isUp" | "accountAt" | "recordKept" | "openKept" | "finish";
+type Sessions =
+  | "end"
+  | "wake"
+  | "clearStalled"
+  | "markStalled"
+  | "markSwapEnded"
+  | "swapAccount"
+  | "isUp"
+  | "accountAt"
+  | "recordKept"
+  | "openKept"
+  | "finish";
 
 /** The sessions it opens, wakes and ends, and a landed topic's end. */
 function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
@@ -246,6 +272,9 @@ function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
       return { ok: r.ok, said: r.ok ? said : `failed (exit ${r.code ?? "timeout"}): ${said}` };
     },
     clearStalled: (session) => void clearStalled(p.usage, session),
+    markStalled: (session, mark) => void markStalled(p.usage, session, mark),
+    markSwapEnded: (session, how) => markSwapEnded(p, session, how),
+    swapAccount: (file, state) => writeAccountState(file, state),
     isUp(kind) {
       const record = readRecord(p.sessions, kind);
       return !!record && recordLive(record);
@@ -284,6 +313,7 @@ export function stepDoor(facts: DoorFacts): StepDoor {
     ...sessionDoor(facts),
     hotfix: (h, now, say) => openHotfix(p, h, { bin: launchBin({ main: p.main, env }), tell, out: say, now }),
     tellOnce: (key, text, now, say) => tellOnce(p, key, text, { tell, out: say, now }),
+    mail: (text) => tell(text),
     tell: (request, text, say) => tellCoordinator(p, request, text, { tell, out: say }),
     notice: (text, now) =>
       void createNotice(p.notices, { text, session: DISPATCH_SESSION, minutes: 360, now }),

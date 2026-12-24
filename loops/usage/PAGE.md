@@ -42,7 +42,7 @@ Each stays in `loops/cost/`, imports only the door, and waits:
 - `risa metrics`: `metrics.ts`, `cost-churn.ts` and `ceilings.ts`. Testing's door now parses the check log for them and gives a check's usual time (RISA-4929); a slice's and a landing's stay in `metrics.ts` with the run log.
 - `metrics.ts`'s run-log parsing and land denials: landing's round. `escapes.ts` comes with metrics.
 - `skeptic-rates.ts`: review's round.
-- The drain plan, lines and decision (`loops/dispatch/drain-core.ts`), the notice's tell (the watchdog), a slice rerun's weighted sum: dispatch's and sessions'; they take the door.
+- The drain plan, lines and decision (`loops/scheduling/drain-rules.ts`, `drain-facts.ts`), the notice's tell (the watchdog), a slice rerun's weighted sum: scheduling's, dispatch's and sessions'; they take the door.
 - The `session-claude` event, which the standing sweep reads: sessions' and landing's rounds.
 
 ## Imports

@@ -10,6 +10,8 @@ type Answers = {
   rotate?: string;
   push?: string;
   notice?: string;
+  /** What marking a session as stalled fails with. */
+  unmarked?: string;
   /** How a command it runs goes; unset: well. */
   outcome?: Outcome;
   finished?: ReturnType<StepDoor["finish"]>;
@@ -34,12 +36,19 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     report: (r) => (noted("report", r), answers.report ?? null),
     settle: (id) => noted("settle", id),
     push: (line) => (noted("push", line), answers.push === undefined ? null : failure(answers.push)),
+    queuePush: (id) => noted("queuePush", id),
     markPushed: (id) => noted("markPushed", id),
     rotate: (r) => (noted("rotate", r), answers.rotate ?? null),
     rotateIdle: (topic) => (noted("rotateIdle", topic), outcome),
     end: (s) => (noted("end", s), "sent"),
     wake: (worktree) => (noted("wake", worktree), outcome),
     clearStalled: (session) => noted("clearStalled", session),
+    markStalled(session, mark) {
+      noted("markStalled", session, mark);
+      if (answers.unmarked) throw new Error(answers.unmarked);
+    },
+    markSwapEnded: (session, how) => noted("markSwapEnded", session, how),
+    swapAccount: (file, state) => noted("swapAccount", file, state),
     isUp: (kind) => answers.up?.includes(kind) === true,
     accountAt: () => answers.accountAt ?? null,
     recordKept: (kind) => noted("recordKept", kind),
@@ -52,6 +61,7 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     tellOnce: (key, text) => (noted("tellOnce", key, text), true),
     rotateInto: (r) => (noted("rotateInto", r), answers.rotate ?? null),
     nudge: (r) => noted("nudge", r),
+    mail: (text) => noted("mail", text),
     tell: (request, text) => (noted("tell", request.id, text), true),
     notice(text) {
       noted("notice", text);

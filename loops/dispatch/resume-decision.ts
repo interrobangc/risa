@@ -25,7 +25,7 @@
 //     the branch and `land --resume <branch>`) and records it (`journalReported`: the journal's
 //     branch and start), so that journal is never reported again; a live journal only waits, and
 //     a new journal for the branch (another start) reports again.
-import { END_WAIT_MS, SWAP_ERROR, drainHolds } from "./drain-core.ts";
+import { END_WAIT_MS, SWAP_ERROR, drainHolds } from "../scheduling/door.ts";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
 import { stallHolds, usageWord } from "../usage/door.ts";
 import { timeOf } from "../shared/time-of.ts";

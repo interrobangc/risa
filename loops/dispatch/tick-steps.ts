@@ -26,9 +26,10 @@ import { nowOf, run, setOnRun } from "./run.ts";
 import { gather } from "./facts.ts";
 import { jobStep } from "./steps.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
-import { accountsNow, autoSwapOf, drainOf, drainStep, swapOf } from "./drain.ts";
+import { accountsNow, autoSwapOf, drainOf, swapOf } from "./drain-reading.ts";
 import { actsHere, nothingResumed, resumeActsStep, resumeStep } from "./step-resume.ts";
 import type { ResumeFacts, Resumed } from "./step-resume.ts";
+import { drainStep } from "./step-drain.ts";
 import { takeStep } from "./step.ts";
 import { inboxKey, recordWatchedInbox, watchLockOf, watchedInbox } from "../messaging/door.ts";
 import { watchHolder, watcherAction } from "./watcher.ts";
@@ -36,7 +37,7 @@ import { accountNameOf, laneAccountsTick, laneTick } from "./lanes.ts";
 import { loginsOf } from "./login-check.ts";
 import type { pathsOf } from "./state.ts";
 import type { FleetDigest, homeModule } from "./run.ts";
-import type { AccountsNow } from "./drain.ts";
+import type { AccountsNow } from "./drain-reading.ts";
 import type { Watcher } from "./watcher.ts";
 import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { Claims } from "../scheduling/door.ts";
@@ -276,7 +277,7 @@ export function queueStep(
 // ---- the steps a full tick and the outage tick share ----------------------------------
 
 /**
- * The usage limits: the drain decision (drain-core.ts; near a limit nothing new opens, past it
+ * The usage limits: the drain decision (scheduling's; near a limit nothing new opens, past it
  * nothing opens a claude), into G's `facts.drain`, and the account swap.
  */
 export function limitsOf(
@@ -322,7 +323,7 @@ export function limitsOf(
     const own = onOwnAccount(agentFor(countsAs(kind).machine, machine).cli);
     if (own) facts.ownKinds[kind] = own.id;
   }
-  // The account swap (drain-core.ts swapActions): a managed session still on the old account holds
+  // The account swap (scheduling's swapActions): a managed session still on the old account holds
   // the pick as draining (no start, plan or reopen; no allowance past it).
   let swap: ReturnType<typeof swapOf> = null;
   let swapError: string | null = null;
@@ -695,13 +696,9 @@ export function drainJobsStep(
   { drain, swap, swapError, auto, acct }: Omit<ReturnType<typeof limitsOf>, "limited">,
   { dryRun, env, out }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void },
 ) {
-  let watched = false;
-  try {
-    if (swapError) out(swapError);
-    watched = drainStep(p, g, drain, { dryRun, env, out, account: acct.account, swap, auto });
-  } catch (e) {
-    out(`usage: ${e instanceof Error ? e.message : String(e)}`);
-  }
+  if (swapError) out(swapError);
+  const { result, lines } = takeStep(drainStep, { p, g, env, mode: { dryRun } }, { drain, acct, auto, swap });
+  lines.forEach(out);
   try {
     if (jobsToTick(p, env))
       jobStep(p, {
@@ -712,7 +709,7 @@ export function drainJobsStep(
   } catch (e) {
     out(`jobs: ${e instanceof Error ? e.message : String(e)}`);
   }
-  return watched;
+  return result === true;
 }
 
 /**

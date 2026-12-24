@@ -133,7 +133,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
  * up where `standing` picks it; else the copy becomes the row, or none. A hub that can't serve or
  * can't be read changes nothing, and neither does a row written since it was read. The copy is written only where it is still what was read: a command
  * given meanwhile wins, and a pause it dropped while this sent it is taken off the hub again. A copy
- * whose lift was begun here (`pauseLifting`, drain.ts holdStep) is left to holdStep once the row is
+ * whose lift was begun here (`pauseLifting`, step-hold.ts) is left to holdStep once the row is
  * gone: it files the report; so is one whose lift began after this read the state (RISA-3532).
  * FOLLOWER: mark on the hub, once, that MACHINE's dispatcher reads it.
  */

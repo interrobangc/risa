@@ -1,18 +1,21 @@
 // Steps of the tick called alone, for the tests that hand one its paths and facts and read the lines it said:
 // each taken with takeStep as the tick takes it, its lines given to OUT.
-import type { Journal } from "../landing/door.ts";
+import type { Journal, Release } from "../landing/door.ts";
 import { deadLaneStep as deadLane } from "./dead-lane.ts";
 import type { Reason } from "./dispatch-pick.ts";
-import type { Drain } from "./drain-core.ts";
 import { finishStep as finish } from "./step-finish.ts";
+import { holdStep as hold } from "./step-hold.ts";
 import { resumeStep } from "./step-resume.ts";
 import type { Resumed } from "./step-resume.ts";
 import { takeStep } from "./step.ts";
+import type { Limits } from "./step-drain.ts";
 import type { Step, StepFacts } from "./step.ts";
+import type { HubOpts } from "./dispatch-pause.ts";
 import type { Tell } from "./tell.ts";
 import { tenderWaitStep as tenderWait } from "./tender-wait-step.ts";
 
 type Call = { dryRun: boolean; env?: NodeJS.ProcessEnv; out: (line: string) => void; tell?: Tell };
+type Drain = Limits["drain"];
 type Paths = StepFacts["p"];
 type Gathered = StepFacts["g"];
 
@@ -48,3 +51,17 @@ export const deadLaneStep = (p: Paths, reasons: Reason[], { now, ...how }: Call 
 
 export const tenderWaitStep = (p: Paths, { now, ...how }: Call & { now: number }) =>
   call(tenderWait, { p, g: at(now) }, {}, how) === true;
+
+export const holdStep = (
+  p: Paths,
+  g: Gathered,
+  {
+    env,
+    out,
+    list,
+    hub,
+  }: Omit<Call, "dryRun" | "env"> & { env: NodeJS.ProcessEnv; list: () => Release[]; hub?: HubOpts["hub"] },
+) =>
+  takeStep(hold, { p, g, env, mode: { dryRun: false, paused: true } }, { releases: list, hub }).lines.forEach(
+    out,
+  );

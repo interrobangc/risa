@@ -35,17 +35,8 @@
 import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
 import { WORK_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
+import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "../shared/dispatch-names.ts";
 
-/** The kinds kept alive; each one's session is named after it. */
-export const KEPT_KINDS = ["backlog", "inbox"];
-/** The tender (queue-tender): kept beside them unless RISA_TENDER is `off`. */
-export const TENDER_KIND = "tender";
-/** The kinds this environment keeps alive: KEPT_KINDS, plus the tender unless RISA_TENDER is `off`. */
-/**
- * The coordinator (agent-roles): kept beside them when a hub is configured (its notes are hub
- * rows only). Not in KEPT_KINDS, so the drain ends it at a usage limit like the tender.
- */
-export const COORDINATOR_KIND = "coordinator";
 /**
  * The kinds this environment keeps alive: KEPT_KINDS, plus the tender unless RISA_TENDER is `off`,
  * plus the coordinator when opts.hub (a hub URL is configured: live-backend.ts hubEnv).
@@ -88,7 +79,7 @@ export type KeepEntry = {
   openedAt?: number;
   asked?: { id: string };
   stopped?: boolean;
-  /** When the account swap ended it (drain-core.ts swapActions). */
+  /** When the account swap ended it (scheduling's swapActions). */
   swapped?: number;
 };
 export type KeepState = Record<string, KeepEntry>;

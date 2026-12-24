@@ -2,11 +2,9 @@
 // no slot, so the pick's action still happens. keep-alive.ts decides for each kept kind; a dead one is
 // opened, and one that keeps dying is asked about, through the step's door. The inbox session that can't
 // open, its folder not trusted yet, is reported once.
-import type { Drain } from "./drain-core.ts";
+import type { Drain } from "../scheduling/door.ts";
 import {
-  COORDINATOR_KIND,
   MAX_QUICK_DEATHS,
-  TENDER_KIND,
   hubConfigured,
   keepAliveDecision,
   keepOpenStale,
@@ -15,7 +13,7 @@ import {
 import type { KeepDecision, KeepOpenFacts } from "./keep-alive.ts";
 import { startHeld } from "./login-check.ts";
 import type { Logins } from "./login-check.ts";
-import { KEEP_SESSION } from "../shared/dispatch-names.ts";
+import { COORDINATOR_KIND, KEEP_SESSION, TENDER_KIND } from "../shared/dispatch-names.ts";
 import { readState } from "./state.ts";
 import { sayAsked, stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";

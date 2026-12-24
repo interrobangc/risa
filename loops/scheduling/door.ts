@@ -24,6 +24,16 @@ export type { Budgets } from "./budgets.ts";
 export { CLAIMS_FILE, ClaimsError, claimName, parseClaims, renderClaims, stale } from "./claim-rules.ts";
 export type { Claims } from "./claim-rules.ts";
 export type { Offer } from "./claim-steps.ts";
+export type { LimitAction, SwapState, SwapStep } from "./drain-rules.ts";
+export {
+  END_WAIT_MS,
+  LIMITED_ERROR,
+  SWAP_ERROR,
+  allowableTopic,
+  drainHolds,
+  probeAllowed,
+} from "./drain-state.ts";
+export type { Drain } from "./drain-state.ts";
 export type { DispatcherFacts } from "./offers.ts";
 export {
   URGENT_TOPIC,
@@ -112,3 +122,22 @@ export const sliceQueue = onCall(slotClaimsModule, "sliceQueue");
 
 const slotCommandModule = (): typeof import("./slice-budget.ts") => require("./slice-budget.ts");
 export const budgetCommand = onCall(slotCommandModule, "budgetCommand");
+
+const drainRulesModule = (): typeof import("./drain-rules.ts") => require("./drain-rules.ts");
+export const drainDecision = onCall(drainRulesModule, "drainDecision");
+export const landingUnder = onCall(drainRulesModule, "landingUnder");
+export const limitActions = onCall(drainRulesModule, "limitActions");
+export const sessionAccount = onCall(drainRulesModule, "sessionAccount");
+export const stalledSessions = onCall(drainRulesModule, "stalledSessions");
+export const swapActions = onCall(drainRulesModule, "swapActions");
+
+const drainFactsModule = (): typeof import("./drain-facts.ts") => require("./drain-facts.ts");
+export const drainCheck = onCall(drainFactsModule, "drainCheck");
+export const drainLineFor = onCall(drainFactsModule, "drainLineFor");
+export const drainSettings = onCall(drainFactsModule, "drainSettings");
+export const fallbackAccount = onCall(drainFactsModule, "fallbackAccount");
+export const planOf = onCall(drainFactsModule, "planOf");
+export const readAllowance = onCall(drainFactsModule, "readAllowance");
+export const readDrain = onCall(drainFactsModule, "readDrain");
+export const sessionDrains = onCall(drainFactsModule, "sessionDrains");
+export const swapGraceMs = onCall(drainFactsModule, "swapGraceMs");

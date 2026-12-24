@@ -9,7 +9,7 @@ import { sessionsDirFor } from "../sessions/door.ts";
 import type { SessionRecord } from "../sessions/door.ts";
 import { usageFolder } from "../usage/door.ts";
 import { staleLimitS, tickAgeS } from "./dispatch-tick.ts";
-import { readDrain } from "./drain-core.ts";
+import { readDrain } from "../scheduling/door.ts";
 import {
   readDispatchLock,
   readDownRecord,

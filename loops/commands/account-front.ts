@@ -35,12 +35,19 @@ import {
   writeAccountState,
 } from "../providers/door.ts";
 import type { Account, AccountState } from "../providers/door.ts";
-import { clearLaneAccounts, swapTarget, swapText } from "../scheduling/door.ts";
+import {
+  clearLaneAccounts,
+  drainSettings,
+  planOf,
+  swapGraceMs,
+  swapTarget,
+  swapText,
+} from "../scheduling/door.ts";
 import type { AccountReading } from "../scheduling/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 type Env = Record<string, string | undefined>;
-/** An account's plan (dispatch/drain-core.ts planOf). */
+/** An account's plan (scheduling's planOf). */
 type Plan = { key: string; label: string };
 
 /**
@@ -48,7 +55,7 @@ type Plan = { key: string; label: string };
  * account's drain line is the one the gates enforce (DRAINSETTINGS with ENV and its plan:
  * RISA_USAGE_DRAIN over the plan's, capped at the stop line), and `drainWhy` names it.
  * USAGE: an account's merged reading (usage's readUsage); PLANOF and DRAINSETTINGS:
- * dispatch/drain-core.ts's (the CLI loads them).
+ * scheduling's.
  */
 export function accountStatus({
   machine,
@@ -326,12 +333,10 @@ async function main(): Promise<void> {
     const why = swap.why ?? "by hand";
     const at = new Date(now).toISOString();
     writeAccountState(file, { account: r.account.name, from: current.name, at, why, auto: false });
-    const { swapGraceMs } = await import("../dispatch/drain-core.ts");
     process.stdout.write(swapText(current, r.account, why, { graceMin: swapGraceMs() / 60_000 }));
     await unpinLanes(r.account.name, at, machine);
     return;
   }
-  const { planOf, drainSettings } = await import("../dispatch/drain-core.ts");
   const s = accountStatus({
     machine,
     usage: (account) => readUsage(dir, { now, account }),
