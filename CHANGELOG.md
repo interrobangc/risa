@@ -4,6 +4,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **The pick moves into scheduling:** the pick is now scheduling's, cut by subject into a view and a function for each rule; the choice between picks is scheduling's too, and the pick asks `drainHolds` (RISA-5075, RISA-5118)
+- **Lanes, swap and pause move into scheduling:** the lanes' accounts, the swap's verdict and the pause are now scheduling's, and what acts on them is a step each (RISA-5075)
+- **Usage reading folders stated once:** the folders of a machine's readings are now said once, on usage's door, and two unused names leave scheduling's (RISA-5075)
+
 ## v0.46.4
 
 ## v0.46.3
