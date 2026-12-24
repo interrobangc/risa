@@ -20,9 +20,8 @@
 
 import { branchKinds } from "../config/config.ts";
 import { topicOfName } from "../roles/door.ts";
+import { URGENT_TOPIC } from "./caps.ts";
 
-/** The fixes topic that goes before all other work (scheduling/pick.ts rule 5). */
-export const URGENT_TOPIC = "fixes-urgent";
 /** The hotfix name a lone urgent item gets is this and its number (urgent-<n>). */
 export const URGENT_HOTFIX = "urgent-";
 

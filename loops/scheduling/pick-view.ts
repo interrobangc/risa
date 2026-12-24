@@ -7,12 +7,12 @@ import { WORK_VAR } from "../config/machine.ts";
 import { isLateCard } from "../planning/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { usageWord } from "../usage/door.ts";
-import { DEFAULT_CAPS } from "./caps.ts";
+import { DEFAULT_CAPS, URGENT_TOPIC } from "./caps.ts";
 import { drainHolds } from "./drain-state.ts";
 import { entryOf } from "./pick-facts.ts";
 import { openQuestions, worktreeOf } from "./pick-holds.ts";
 import { outsideWaits } from "./pick-standing.ts";
-import { URGENT_TOPIC, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
+import { loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
 import type { Ask } from "../attention/door.ts";
 import type { PickAsk, PickFacts, PickRow, PickSession } from "./pick-facts.ts";
 

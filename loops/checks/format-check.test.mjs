@@ -10,10 +10,12 @@ import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {
+  formatAll,
   formatTargets,
   MAX_WRITE_PASSES,
   prettierFormat,
   runFormat,
+  shardsOf,
   UNSTABLE_MESSAGE,
 } from "./format-check.ts";
 
@@ -171,6 +173,41 @@ describe("--fix", () => {
     expect(check(wt).status).toBe(0);
     // The check reads the names here: the fix isn't in the commit it judges.
     expect(readFileSync(join(state, "formatted"), "utf8").trim().split("\n")).toEqual(["notes.md"]);
+  });
+
+  // RISA-4807
+  it("finds a file gone bad since a cached pass, and keeps each file in one shard", () => {
+    const wt = worktree();
+    const notes = join(wt, "notes.md");
+    writeFileSync(notes, "# Notes\n");
+    for (let i = 0; i < 2; i++) expect(fix(wt, {}).status).toBe(0);
+    writeFileSync(notes, UNFORMATTED);
+    expect(check(wt).status).toBe(1);
+    expect(fix(wt, {}).stdout).toContain("notes.md");
+    expect(readFileSync(notes, "utf8")).toBe("# Plan\n\n- one\n- two\n");
+
+    const names = Array.from({ length: 40 }, (_, i) => `src/file-${i}.ts`);
+    const parts = shardsOf(names, 4);
+    expect(parts.flat().sort()).toEqual([...names].sort());
+    const fewer = shardsOf(names.slice(1), 4);
+    expect(fewer).toEqual(parts.map((part) => part.filter((f) => f !== names[0])));
+  });
+
+  it("fails when Prettier can't start, checking or fixing", async () => {
+    const wt = worktree();
+    const node = process.execPath;
+    const err = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    process.execPath = join(tmp, "no-node");
+    try {
+      vi.stubEnv("CI", "");
+      expect(await formatAll("--check", wt)).toBe(1);
+      expect(await formatAll("--fix", wt)).toBe(1);
+      expect(err.mock.calls.join("")).toContain("Prettier could not run");
+    } finally {
+      process.execPath = node;
+      err.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("fails on a file it can't parse, locally and in CI", () => {

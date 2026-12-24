@@ -5,9 +5,9 @@
 //   - findCard(port, topic, { id }): the topic's card, the newest by `askedAt` of the asks marked `card`
 //     on that topic, archived ones included; with ID, that ask (any question, archived or not). Null when
 //     there is none.
-//   - secondCard(port, topic, { rows, waitLine }): why no second card is filed for TOPIC, or null: the
+//   - secondCard(port, topic, { rows, waitLine, replaces }): why no second card is filed for TOPIC, or null: the
 //     topic's card still waiting or answered with a go refuses it, unless the row (ROWS, read only then)
-//     is flagged `replan`; no card yet or a non-go answer (a _Steer_'s redraft) allows it.
+//     is flagged `replan`, or REPLACES names the waiting one, which a redraft takes the place of; no card yet or a non-go answer (a _Steer_'s redraft) allows it.
 //   - isGo(ask): the user's go: a question answered, not defaulted nor settled by a triager, its answer
 //     not starting _Steer_, _Don't build it_ or _Stop here_. Whether words of the user's own are a go
 //     stays the planner's and its plan review's call. whyNoGo(ask): the same as words, null for a go.
@@ -103,13 +103,24 @@ export function findCard(port: AskPort, topic: string, { id }: { id?: string | n
 export function secondCard(
   port: AskPort,
   topic: string,
-  { rows, waitLine }: { rows: () => { topic: string; flags?: string[] }[]; waitLine: WaitLine },
+  {
+    rows,
+    waitLine,
+    replaces = null,
+  }: {
+    rows: () => { topic: string; flags?: string[] }[];
+    waitLine: WaitLine;
+    /** the waiting card a redraft takes the place of */
+    replaces?: string | null;
+  },
 ): string | null {
   const p = toolCmd.prd;
   const card = findCard(port, topic);
-  if (!card) return null;
+  if (replaces && (card?.id !== replaces || !port.awaiting(card)))
+    return `${replaces} isn't ${topic}'s waiting card, so nothing takes its place (${card ? `its newest is ${card.id}` : "it has none"}): look at it (\`${p} card ${topic}\`), then file without --replaces; nothing was filed`;
+  if (!card || replaces) return null;
   const why = port.awaiting(card)
-    ? `${topic}'s card ${card.id} is still waiting: wait on it (\`${waitLine(card)}\`); nothing was filed`
+    ? `${topic}'s card ${card.id} is still waiting: wait on it (\`${waitLine(card)}\`), or file a redraft in its place with --replaces ${card.id}; nothing was filed`
     : isGo(card)
       ? `${topic}'s card ${card.id} was answered '${oneLine(card.answer ?? "")}': plan to it (\`${p} card ${topic}\`); nothing was filed`
       : null;

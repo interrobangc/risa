@@ -1,5 +1,6 @@
 // What `risa check-and-land` (check-and-land.ts) does before its checks, in order: sync,
-// `hooks.landPrepare`, the migration clash, the project's static check and the PR. The first that
+// `hooks.landPrepare`, the doc budget (on the merge with the trunk, as `pr` and `land` read it, so that a doc
+// a few bytes over costs no static check: RISA-4740), the migration clash, the project's static check and the PR. The first that
 // fails ends the attempt.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -68,6 +69,16 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
               `what hooks.landPrepare changed couldn't be committed: the end of ${log}\n${tail(log)}`,
             );
         return null;
+      });
+    if (config.hooks?.docBudget)
+      await step("doc budget", () => {
+        const r = lib(
+          'branch=$1 main=$2; pr_seam "$1" && doc_budget_note "$1" --refuse --merge "$drift_ref"',
+          branch,
+          a.main,
+        );
+        if (r.status === 0) return null;
+        return failed(`a doc is over its budget: trim it and commit\n${(r.stdout + r.stderr).trim()}`);
       });
     await step("migrations", () => {
       const folder = config.paths?.migrations || DEFAULT_MIGRATIONS;

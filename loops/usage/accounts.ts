@@ -13,16 +13,28 @@
 import { join } from "node:path";
 import { isOwnAccount } from "../providers/door.ts";
 import { timeOf } from "../shared/time-of.ts";
-import { STALL_NO_RESET_MS, mergeReadings, readReadings, usageDirOf } from "./limits.ts";
+import { STALL_NO_RESET_MS, mergeReadings, readReadings, stallHolds, usageDirOf } from "./limits.ts";
 import type { Merged, Reading } from "./limits.ts";
 
-/** An account's merged reading; beside it, so never in a stored fact by accident, its two times. */
+/**
+ * What was last known of an account, however old, while it can still hold: use only grows until a window
+ * resets. What a session knew of it before moving to another account counts.
+ */
+export type LastUse = {
+  /** Its plan windows whose reset is still ahead. */
+  windows: { percent: number; resetsAt: number }[];
+  /** When a rate limit met by a session that has since left it ends (one with no reset: five hours on); null with none, or once a figure of the account has changed since. */
+  limitedUntil: number | null;
+};
+
+/** An account's merged reading; beside it, so never in a stored fact by accident, its two times and its last use. */
 export type AccountUsage = {
   usage: Merged;
   /** The newest time in its readings, a stale one's too; null with none. */
   readAt: number | null;
   /** When the last of its stalls that still hold ends (one with no reset: five hours on); null with none. */
   stalledUntil: number | null;
+  last: LastUse;
 };
 
 /** MAIN's readings folder. */
@@ -38,14 +50,14 @@ export const usageFolders = (own: string, repos: readonly { path: string }[] = [
 export const usageFolderFor = (main: string, env: NodeJS.ProcessEnv = process.env) =>
   usageDirOf(env) ?? usageFolder(main);
 
-const latest = (times: (number | null)[]) => {
-  const known = times.filter((t) => t !== null);
+const most = (values: (number | null)[]) => {
+  const known = values.filter((t) => t !== null);
   return known.length ? Math.max(...known) : null;
 };
 
 /** The newest time in READING: its own `at`, or any window's. */
 const newestOf = (reading: Reading | null) =>
-  latest([reading?.at, ...Object.values(reading?.windows ?? {}).map((w) => w?.at)].map((t) => timeOf(t)));
+  most([reading?.at, ...Object.values(reading?.windows ?? {}).map((w) => w?.at)].map((t) => timeOf(t)));
 
 /** ACCOUNT's reading from every session's READINGS. Pure. */
 export function accountReading(
@@ -55,12 +67,33 @@ export function accountReading(
 ): AccountUsage {
   const mine = readings.filter((r) => (r?.account ?? null) === account);
   const usage = mergeReadings(mine, { now, staleMs });
+  const left = readings
+    .flatMap((r) => (Array.isArray(r?.left) ? r.left : []))
+    .filter((l) => (l?.account ?? null) === account);
+  const all = [...mine, ...left];
+  const ever = mergeReadings(all, { now, staleMs: Infinity });
+  // A figure that changed after the limit came with an answered call: the account works again.
+  const changedAt =
+    most(all.flatMap((r) => Object.values(r?.windows ?? {}).map((w) => timeOf(w?.changedAt)))) ?? 0;
   return {
     usage,
-    readAt: latest(mine.map(newestOf)),
-    stalledUntil: latest(
+    readAt: most(mine.map(newestOf)),
+    stalledUntil: most(
       usage.stalled.map((s) => s.resetsAt ?? (s.at === null ? null : s.at + STALL_NO_RESET_MS)),
     ),
+    last: {
+      windows: [ever.fiveHour, ever.sevenDay].flatMap((w) =>
+        w && w.resetsAt !== null ? [{ percent: w.percent, resetsAt: w.resetsAt }] : [],
+      ),
+      limitedUntil: most(
+        left.flatMap(({ stalled: s }) => {
+          const at = timeOf(s?.at);
+          return stallHolds(s, now) && changedAt <= (at ?? Infinity)
+            ? [timeOf(s?.resetsAt) ?? (at === null ? null : at + STALL_NO_RESET_MS)]
+            : [];
+        }),
+      ),
+    },
   };
 }
 
@@ -78,8 +111,9 @@ export function readAccounts({
   staleMs: number;
   read?: (dir: string) => Reading[];
 }): Map<string | null, AccountUsage> {
-  const all = [...new Set(folders)]
-    .flatMap((dir) => (dir ? read(dir) : []))
-    .filter((r) => !isOwnAccount(r.account));
-  return new Map(accounts.map((key) => [key, accountReading(all, key, { now, staleMs })]));
+  // A program's own readings stay in: one may hold what its session knew of a Claude account it left.
+  const all = [...new Set(folders)].flatMap((dir) => (dir ? read(dir) : []));
+  return new Map(
+    accounts.map((key) => [key, accountReading(isOwnAccount(key) ? [] : all, key, { now, staleMs })]),
+  );
 }

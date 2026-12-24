@@ -94,7 +94,7 @@
 // the tick carries on.
 //
 // Every TIDY_EVERY_MS (one hour), on a tick that does nothing else (and isn't
-// paused), it runs `tidy --yes`. It needs no terminal: every session it opens is a
+// paused), it starts `tidy --yes` beside the ticks (step-tidy.ts). It needs no terminal: every session it opens is a
 // background one.
 //
 // Each tick first takes the drain decision (scheduling/drain-rules.ts) from the usage readings

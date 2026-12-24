@@ -327,12 +327,29 @@ describe("findings", () => {
   });
 
   it("takes the flags that change a model; design is retired (RISA-2677)", () => {
-    for (const f of ["design-fable", "plan-skeptic-fable", "code-skeptic-fable", "skeptic-fable"]) {
+    for (const f of [
+      "design-fable",
+      "plan-skeptic-fable",
+      "code-skeptic-fable",
+      "skeptic-fable",
+      "builder-fable",
+    ]) {
       const s = reg.setRow(FORM, row("a"), [`flags+=${f}`]);
       expect(s.flags).toEqual([f]);
       expect(problems([s])).toEqual([]);
     }
     expect(() => reg.setRow(FORM, row("a"), ["flags+=design"])).toThrow(/unknown flag design/);
+  });
+
+  it("builder-fable on a running topic's row changes its flags and nothing else (RISA-5141)", () => {
+    const running = row("a", { state: "running", flags: ["builder"] });
+    expect(reg.setRow(FORM, running, ["flags+=builder-fable"])).toEqual({
+      ...running,
+      flags: ["builder", "builder-fable"],
+    });
+    expect(
+      reg.setRow(FORM, { ...running, flags: ["builder", "builder-fable"] }, ["flags-=builder-fable"]),
+    ).toEqual(running);
   });
 
   it("accepts the replan flag: added and removed alone, round-tripped, and no finding", () => {
@@ -360,7 +377,7 @@ describe("findings", () => {
 
   it("finds an After topic with no row, and an unknown flag", () => {
     expect(problems([row("a", { after: ["ghost"], flags: ["paused"] })])).toEqual([
-      'a: has an unknown flag "paused" (flags: hold, done, standing, alone, plan-skeptic-fable, code-skeptic-fable, skeptic-fable, design-fable, replan, draft, lander, no-card-wait, builder, slices)',
+      'a: has an unknown flag "paused" (flags: hold, done, standing, alone, plan-skeptic-fable, code-skeptic-fable, skeptic-fable, design-fable, builder-fable, replan, draft, lander, no-card-wait, builder, slices)',
       'a: comes after "ghost", which has no row in the PRD table',
     ]);
   });

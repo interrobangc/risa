@@ -17,11 +17,13 @@
 //       --reworded <id>               the question corrected after that exit 3, with no second skeptic
 //       --skeptic <id>                a verdict already recorded: an `ask` on this question, or a
 //                                     land `no` or plan `send-back` (each used once)
-//   ask … --waits --card [--no-wait]  file a question as its topic's card (needs --topic; not with
+//   ask … --waits --card [--no-wait] [--replaces <id>]  file a question as its topic's card (needs --topic; not with
 //                                     --report, --decided or --defaults): the record gets `card: true`;
 //                                     --no-wait (a no-card-wait row) adds `unwaited: true`;
 //                                     refused while the topic's card waits or was answered
-//                                     with a go, unless its row is flagged `replan`
+//                                     with a go, unless its row is flagged `replan`;
+//                                     --replaces <id>: a redraft, filed in the place of the
+//                                     waiting card <id>, which is dismissed (RISA-5113)
 //   ask --decided --skeptic <id> --topic <t> --question <text> --option <a>… --chose <a|n>
 //                                     file what a skeptic decided: settled, never pushed, listed
 //                                     under "decided for you"
