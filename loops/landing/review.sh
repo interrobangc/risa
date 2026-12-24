@@ -2,7 +2,7 @@
 # Codex's review of a branch's open PR into dev: the verdict on its current
 # head (landing/codex-review.ts) and the open findings. A clean verdict carries over
 # a dev merge that leaves the PR's diff alone (the three rules there), and
-# commits after it that change only Markdown (lib.sh's docs_re, as land.sh),
+# commits after it that change only Markdown (landing-lib.sh's docs_re, as land.sh),
 # even while Codex reviews the new head, so a sync needs no new wait; --again
 # asks for a review of the head (--again --wait waits for that one), and --wait on a stale
 # verdict that doesn't carry asks once per head by itself (Codex reviews a PR's
@@ -57,6 +57,8 @@
 set -euo pipefail
 # shellcheck source=shared/lib.sh
 source "$(dirname "$0")/../shared/lib.sh"
+# shellcheck source=landing-lib.sh
+source "$(dirname "$0")/landing-lib.sh"
 # shellcheck source=codex-type.sh
 source "$(dirname "$0")/codex-type.sh"
 use_node || true
@@ -119,7 +121,7 @@ pr_head() {
     const pr = j?.data?.repository?.pullRequest ?? j?.repository?.pullRequest ?? j;
     process.stdout.write(String(pr?.headRefOid ?? ""))' <<< "$raw"
 }
-# A prd/ branch whose whole diff is Markdown (lib.sh, docs_only) needs no review:
+# A prd/ branch whose whole diff is Markdown (landing-lib.sh, docs_only) needs no review:
 # land lands it without a verdict, and pr asks none (RISA-4124). --json prints
 # state "not-needed". docs_only reads local refs, so only when the PR's head is
 # the local tip (another machine may have pushed code); never on --again, an

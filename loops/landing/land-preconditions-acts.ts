@@ -4,21 +4,20 @@
 //
 //   first       before the drift is judged
 //   last        after it
-//   fence       the landing check again, after a wait: only a land.sh of before tip-acts.ts asks (it goes with Part 10)
+//   path        a hotfix with no --pr and no --local: who chooses, by its session's record
 //   finish      the plan's finish, just before a plan's merge
 //
-//   node landing/land-preconditions-acts.ts first|last|fence|finish --out <file> --branch <b>
+//   node landing/land-preconditions-acts.ts first|last|path|finish --out <file> --branch <b>
 //       --main <checkout> --loops <its .loops> --trunk <t> --base <the trunk as the landing sees it>
 //       --worktree <the branch's> --skeptic-dir <d> [--force] [--by-user] [--skeptic <id>]…
 //       first: [--pr], a landing by PR; its go names the branch's `row`, `row_why` and `codex_off`
 //       last: [--tier <t>] [--why <reason>]
-//       fence: [--wait] [--skipped <the skip already said>]
 //
 // The config is the environment's. What pr.sh and ready.sh share with a landing (the tier's proposal, the
 // merge the doc budget measures, the trunk's brake) is still the shell's: a child that sources it runs it.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { loadConfig } from "../config/config.ts";
@@ -35,8 +34,10 @@ import {
   type Landing,
   finishAnswer,
   firstPreconditions,
+  hotfixPath,
   lastPreconditions,
 } from "./land-preconditions.ts";
+import { hotfixRecord } from "./land-target.ts";
 import { type PhaseResult, writePhase } from "./phase-result.ts";
 import { exitOf, gitIn, trimmed } from "./phase-run.ts";
 import { type Where, lib as shell, libQuiet as shellQuiet } from "./shell-lib.ts";
@@ -57,9 +58,7 @@ type Options = {
   skeptics: string[];
   tier: string;
   why: string;
-  wait: boolean;
   pr: boolean;
-  skipped: string;
 };
 
 const say = (line: string) => console.log(line);
@@ -70,6 +69,10 @@ const once = <T>(read: () => T) => {
 };
 
 export async function runPreconditions(stage: string, o: Options): Promise<PhaseResult> {
+  if (stage === "path") {
+    const session = basename(o.worktree);
+    return hotfixPath(session, hotfixRecord(session, o.main).by);
+  }
   const { config } = loadConfig();
   const { prd: risa, backlog } = config.tool;
   const prefixes = config.branches.prefixes;
@@ -107,8 +110,7 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
       ...(check ? ["--check"] : []),
     );
 
-  const fence = () => askFence({ ...o, prd: l.kind === "prd", say });
-  if (stage === "fence") return fence();
+  const fence = () => askFence({ ...o, prd: l.kind === "prd", wait: false, skipped: "", say });
   if (stage === "finish") {
     const done = finishPlan({ branch: true, check: false });
     if (done.code === 0 && done.out) say(done.out);
@@ -216,7 +218,7 @@ if (isMain(import.meta.url)) {
     options: {
       ...{ out: text, branch: text, main: text, loops: text, trunk: text, base: text, worktree: text },
       ...{ "skeptic-dir": text, tier: text, why: text },
-      ...{ skipped: text, force: flag, "by-user": flag, wait: flag, pr: flag },
+      ...{ force: flag, "by-user": flag, pr: flag },
       skeptic: { type: "string", multiple: true, default: [] },
     },
   });

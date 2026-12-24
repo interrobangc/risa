@@ -643,7 +643,7 @@ async function format(prettier: any, text: string, file: string) {
 const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
 
 /**
- * HEAD's merge with REF, built only to measure (lib.sh's budget_merge), when REF isn't in
+ * HEAD's merge with REF, built only to measure (landing-lib.sh's budget_merge), when REF isn't in
  * HEAD; null when it is, or the merge conflicts or can't be built (RISA-3212).
  */
 function budgetMerge(repo: string, ref: string) {

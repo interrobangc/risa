@@ -1,7 +1,7 @@
 // The program of the steps past a merge (land-after-acts.ts), from a journal in the bytes an earlier
 // release wrote: the ends a whole landing seldom reaches. loops/land-resume.test.mjs and
 // loops/land-to-test.test.mjs run it through land.sh.
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -162,6 +162,45 @@ describe("the steps past a merge, from a journal", () => {
     expect(r.stdout).toContain("the main checkout's install didn't run: the install failed (its log: ");
     expect(r.stdout).not.toContain("installed them");
     expect(readFileSync(join(repo, ".git", "risa-land-install.log"), "utf8")).toBe("out of date\n");
+  });
+
+  describe("the main checkout's install", () => {
+    const log = () => join(repo, ".git", "risa-land-install.log");
+    /** The steps run again with COMMAND as the install, CHANGED what the landing changed. */
+    const install = (command, changed = "pnpm-lock.yaml") => {
+      cutOff();
+      writeFileSync(journal(), readFileSync(journal(), "utf8").replace("web/b.ts", changed));
+      const own = JSON.parse(readFileSync(config, "utf8"));
+      own.commands.install = command;
+      writeFileSync(config, JSON.stringify(own));
+      const r = run();
+      expect(r.result, r.stderr).toContain("exit_code=0\n");
+      return r.stdout;
+    };
+
+    it("two failed ones leave one log in the git dir, the second's, and a passing one leaves none", () => {
+      for (const n of ["1", "2"])
+        expect(install(`{ echo run ${n}; exit 1; }`)).toContain(
+          `didn't run: the install failed (its log: ${log()})`,
+        );
+      expect(readdirSync(join(repo, ".git")).filter((f) => f.includes("install"))).toEqual([
+        "risa-land-install.log",
+      ]);
+      expect(readFileSync(log(), "utf8")).toBe("run 2\n");
+      expect(install("echo fine")).toContain(
+        "dependencies changed: installed them in the main checkout (echo fine)",
+      );
+      expect(existsSync(log())).toBe(false);
+    });
+
+    // RISA-1947: `true` exits 0 having installed nothing.
+    it("a no-op says nothing was installed, and no changed dependency says nothing", () => {
+      const said = install("true");
+      expect(said).toContain("didn't run: commands.install is `true`, which installs nothing");
+      expect(said).not.toContain("installed them");
+      expect(existsSync(log())).toBe(false);
+      expect(install("true", "src/app.js")).not.toContain("dependencies changed");
+    });
   });
 
   it("dev-sync brings a tree whose backlog this program can't load: the topic is still marked done", () => {

@@ -309,7 +309,14 @@ describe("the modules a module spawns by a literal path (RISA-1817)", () => {
     copyLoops(repo, { roots: ["loops/landing/dev-brought.ts"] });
     expect(listing(join(repo, "ci"))).toContain("tier-data.mjs");
     const run = (/** @type {string} */ at) =>
-      runGroup(process.execPath, [join(at, "loops/landing/dev-brought.ts")], { encoding: "utf8", cwd: at });
+      runGroup(
+        process.execPath,
+        ["--input-type=module", "-e", 'await import("./loops/landing/dev-brought.ts")'],
+        {
+          encoding: "utf8",
+          cwd: at,
+        },
+      );
     const copy = run(repo);
     const own = run(ROOT);
     expect(copy.status, copy.stderr).toBe(own.status);

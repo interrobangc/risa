@@ -1,5 +1,5 @@
-// lib.sh's functions, for a landing's phases: what pr.sh, ready.sh or sync share with a landing is still
-// the shell's, and a child that sources it runs it.
+// lib.sh's and landing-lib.sh's functions, for a landing's phases: what pr.sh, ready.sh or sync share
+// with a landing is still the shell's, and a child that sources them runs it.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
@@ -7,7 +7,7 @@ import { type LiveOptions, exitOf, runLive, trimmed } from "./phase-run.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
 const HEAD = `set -euo pipefail
-source "$1/shared/lib.sh"; source "$1/landing/unsynced.sh"
+source "$1/shared/lib.sh"; source "$1/landing/landing-lib.sh"; source "$1/landing/unsynced.sh"
 main=$2 loops=$3 branch=$4 drift_ref=$5; shift 5
 `;
 
@@ -19,7 +19,7 @@ const words = (w: Where, body: string, args: string[]) => [
   ...args,
 ];
 
-/** BODY in a shell with lib.sh and unsynced.sh, ARGS its arguments: its exit and its output. */
+/** BODY in a shell with lib.sh, landing-lib.sh and unsynced.sh, ARGS its arguments: its exit and its output. */
 export function lib(w: Where, body: string, ...args: string[]): { code: number; out: string } {
   const r = spawnSync("bash", words(w, body, args), {
     encoding: "utf8",

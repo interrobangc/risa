@@ -3,9 +3,11 @@
 //
 //   node landing/trunk-drift.ts docs-only <repo> <base> <tip> <docs files' regex>
 //       exit 0 when BASE...TIP changes something and all of it is docs, 1 when not, 2 when git can't
-//       say: lib.sh's docs_only, for pr.sh and review.sh
+//       say: landing-lib.sh's docs_only, for pr.sh and review.sh
+//   node landing/trunk-drift.ts drift <repo> <branch> <trunk> [<skipped file>…]
+//       a line per file of the drift, for pr.sh and ready.sh; exit 2 when git can't say
 //
-// lib.sh keeps trunk_drift, trunk_lists and trunk_list_taken in shell for sync, pr and ready.
+// sync (commands/arms-checkout.ts) loads it on its call.
 import { isMain } from "../shared/is-main.mjs";
 import { type GitIn, gitIn } from "./phase-run.ts";
 
@@ -42,22 +44,32 @@ export function listTaken(ask: GitIn, branch: string, list: string, trunk: strin
   return lines(ask("rev-list", `${base}..${trunk}`, "--", list) ?? "").some((sha) => blob(sha) === mine);
 }
 
+/** Each of CI's LISTS the trunk changed since BRANCH last merged it: whose side a merge would take, if any. */
+function listsMoved(ask: GitIn, branch: string, trunk: string, lists: string[]) {
+  const base = ask("merge-base", branch, trunk);
+  if (base === null) return [];
+  return lists.flatMap((list): { list: string; by: "trunk alone" | "taken" }[] => {
+    if (same(ask, base, trunk, "--", list)) return [];
+    if (same(ask, base, branch, "--", list)) return [{ list, by: "trunk alone" }];
+    if (!listTaken(ask, branch, list, trunk, base) || same(ask, branch, trunk, "--", list)) return [];
+    return [{ list, by: "taken" }];
+  });
+}
+
 /**
  * CI's LISTS the trunk changed again since BRANCH last merged it, where the branch holds an older copy
  * it took. They are no drift, but the landing's merge stops on them, so only a sync lands it
  * (RISA-1631). A list the trunk alone changed isn't named: the merge brings it in.
  */
-export function takenListsMoved(ask: GitIn, branch: string, trunk: string, lists: string[]): string[] {
-  const base = ask("merge-base", branch, trunk);
-  if (base === null) return [];
-  return lists.filter(
-    (list) =>
-      !same(ask, base, trunk, "--", list) &&
-      !same(ask, base, branch, "--", list) &&
-      listTaken(ask, branch, list, trunk, base) &&
-      !same(ask, branch, trunk, "--", list),
-  );
-}
+export const takenListsMoved = (ask: GitIn, branch: string, trunk: string, lists: string[]): string[] =>
+  listsMoved(ask, branch, trunk, lists).flatMap(({ list, by }) => (by === "taken" ? [list] : []));
+
+/**
+ * What a sync brings in of CI's LISTS: those, and the ones the trunk alone changed. A list both sides
+ * changed is shared, so a landing refuses it (dev-brought.ts) and sync merges.
+ */
+export const listsToSync = (ask: GitIn, branch: string, trunk: string, lists: string[]): string[] =>
+  listsMoved(ask, branch, trunk, lists).map(({ list }) => list);
 
 /** How many of the trunk's own commits in BASE..TRUNK changed something other than SKIPPED. */
 export const commitsBrought = (git: GitIn, base: string, trunk: string, skipped: string[]): number =>
@@ -67,16 +79,26 @@ export const commitsBrought = (git: GitIn, base: string, trunk: string, skipped:
     ),
   ).length;
 
-if (isMain(import.meta.url)) {
-  const [cmd, repo, base, tip, docs] = process.argv.slice(2);
-  if (cmd !== "docs-only" || !repo || !base || !tip || !docs) {
-    console.error("usage: trunk-drift.ts docs-only <repo> <base> <tip> <docs regex>");
-    process.exit(2);
+/** A command's answer, its exit: git has said why on stderr where it can't say. */
+function answer(argv: string[]): number {
+  const [cmd, repo, ...rest] = argv;
+  const [a, b, docs] = rest;
+  if (repo && a && b && cmd === "drift") {
+    for (const file of trunkDrift(gitIn(repo), a, b, rest.slice(2))) console.log(file);
+    return 0;
   }
+  if (repo && a && b && docs && cmd === "docs-only") return docsOnly(gitIn(repo), a, b, docs) ? 0 : 1;
+  console.error(
+    "usage: trunk-drift.ts docs-only <repo> <base> <tip> <docs regex> | drift <repo> <branch> <trunk> [<skipped file>…]",
+  );
+  return 2;
+}
+
+if (isMain(import.meta.url)) {
   try {
-    process.exit(docsOnly(gitIn(repo), base, tip, docs) ? 0 : 1);
+    process.exitCode = answer(process.argv.slice(2));
   } catch {
-    // fallback: git has said why on stderr; its callers read anything but 0 as "not docs only"
-    process.exit(2);
+    // fallback: git has said why on stderr; docs_only's callers read anything but 0 as "not docs only"
+    process.exitCode = 2;
   }
 }

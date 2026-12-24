@@ -10,6 +10,7 @@
 //       --trunk and --repo, a no-review go on an older tip that carries to SHA counts
 //       (landCarriedGo), its line naming the carry
 //   declines --dir D --topic T   one line per decline verdict since the last landing
+//   round --dir D --topic T --tip SHA --repo PATH   the round the tip's code review needs next
 //   landed --dir D --topic T     marks the landing, after the merge
 //   code --dir D --topic T --tip SHA --trunk REF --repo PATH [--docs RE]
 //       a topic wave's code review (codeGo): its go or override line (exit 0), or the
@@ -115,7 +116,7 @@ export function declinesSince(dir: string, topic: string): any[] {
   );
 }
 
-/** What counts as docs for a carried go: Markdown (lib.sh's docs_re). */
+/** What counts as docs for a carried go: Markdown (landing-lib.sh's docs_re). */
 export const MARKDOWN = "\\.md$";
 
 /** The CI durations table: a refresh of it alone carries a code go like docs (RISA-2392). */
@@ -137,7 +138,7 @@ function refreshedTimes(repo: string, trunk: string, from: string, to: string): 
 
 /**
  * Whether TRUNK...TIP changes something and only docs (a RegExp source) and the durations
- * table, so there is no code to review (RISA-4203): lib.sh's docs_only, the table let in.
+ * table, so there is no code to review (RISA-4203): landing-lib.sh's docs_only, the table let in.
  * --no-renames lists both sides, so a code file renamed to .md isn't docs.
  */
 function nothingToReview(repo: string, trunk: string, tip: string, docs: string): boolean {

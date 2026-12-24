@@ -291,7 +291,7 @@ describe("a child's whole stdout (RISA-2489)", () => {
     writeFileSync(join(bin, "bash"), `#!/bin/sh\nhead -c ${size} /dev/zero | tr '\\0' a\n`);
     chmodSync(join(bin, "bash"), 0o755);
     const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
-    const r = libChild("trunk_lists", [], bin, env, { read: true });
+    const r = libChild("trunk_unquarantined", [], bin, env, { read: true });
     expect(r.status).toBe(0);
     expect(r.out.length).toBe(size);
   });

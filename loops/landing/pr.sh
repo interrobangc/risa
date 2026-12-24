@@ -12,7 +12,7 @@
 #   1. pushes the main checkout's dev to origin/dev, fast-forward only, so the
 #      PR's base is the dev the branch last synced with; when origin/dev has
 #      commits dev lacks it runs dev-sync first, and stops if that stops
-#      (lib.sh, push_trunk);
+#      (landing-lib.sh, push_trunk);
 #   2. pushes the branch (never forced);
 #   3. opens the PR into dev, or updates the open one: the title is the landing
 #      subject (-m, else the one `land` would build); the body lists the
@@ -29,16 +29,16 @@
 # lines (the doc, its size, its budget) and refuses before any push or gh call,
 # as land would refuse it after its gate (RISA-2657); a hook that didn't run is a
 # warning. On a tip the trunk (drift_ref) has moved past it reads the branch's merge
-# with the trunk (lib.sh, budget_merge), as land does (RISA-2684). It prints the PR's URL.
+# with the trunk (landing-lib.sh, budget_merge), as land does (RISA-2684). It prints the PR's URL.
 # A new push needs a Codex review on every PR type `codexReview` leaves on (a topic's
 # wave, a fix topic's, a hotfix's: all by default; codex-type.sh, codex_asked): there
-# it first reads whether the PR's verdict carries to the head (lib.sh, pr_verdict):
+# it first reads whether the PR's verdict carries to the head (landing-lib.sh, pr_verdict):
 # one that does is named and nothing is asked (RISA-2252, RISA-2270); otherwise (a
 # new PR, a state gh can't read) it comments "@codex review" on the PR once, as
 # `review --again` does without waiting (a failed comment warns; the PR stays open),
 # says a push needs that review, and `review <topic> --wait` waits for the verdict.
 # A type turned off asks nothing: its code review gates it (`risa prompt skeptic
-# code`). Nor does a prd/ branch whose whole diff is Markdown (lib.sh, docs_only, as
+# code`). Nor does a prd/ branch whose whole diff is Markdown (landing-lib.sh, docs_only, as
 # land's verdict skip): it says so in one line (RISA-4124).
 #
 # Test seam: RISA_PR_THROWAWAY=1 (a branch with "throwaway" in its name
@@ -47,6 +47,8 @@
 set -euo pipefail
 # shellcheck source=shared/lib.sh
 source "$(dirname "$0")/../shared/lib.sh"
+# shellcheck source=landing-lib.sh
+source "$(dirname "$0")/landing-lib.sh"
 # shellcheck source=unsynced.sh
 source "$(dirname "$0")/unsynced.sh"
 # shellcheck source=codex-type.sh
@@ -84,7 +86,8 @@ if node --input-type=module -e 'const { queueLive } = await import(process.argv[
   "$(cd "$(dirname "$0")" && pwd)/land-line.ts" 2>/dev/null; then
   queue_live=1
 fi
-if [[ -n $(trunk_drift "$branch" "$drift_ref") ]] && ! unsynced_safe "$branch" "$drift_ref"; then
+drift=$(node "$loops_lib_dir/landing/trunk-drift.ts" drift "$main" "$branch" "$drift_ref" ${drift_skipped[@]+"${drift_skipped[@]}"}) || drift=""
+if [[ -n $drift ]] && ! unsynced_safe "$branch" "$drift_ref"; then
   [[ -n $queue_live ]] ||
     die "$drift_ref has moved since $branch last synced: run \`${prd_cmd} sync\` in $dir, then \`${prd_cmd} pr\` again: the CI gate tests the synced tip"
   echo "$drift_ref has moved since $branch last synced: the landing queue's head syncs it before its gate"
@@ -192,7 +195,7 @@ else
   url=$out
   echo "opened $url"
 fi
-# A prd/ branch whose whole diff is Markdown (lib.sh, docs_only, the test land's
+# A prd/ branch whose whole diff is Markdown (landing-lib.sh, docs_only, the test land's
 # verdict skip uses) asks none: land lands it without a verdict (RISA-4124).
 if [[ $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; then
   echo "no Codex review: the diff against $drift_ref is Markdown only, which land lands without a verdict"

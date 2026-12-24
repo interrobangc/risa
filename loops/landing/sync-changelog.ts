@@ -11,31 +11,28 @@
 //
 // A file on either side without a `## Unreleased` heading is left to git's merge.
 //
-// `node sync-changelog.ts resolves <repo> <trunk> <branch>` exits 0 when that rebuild
-// would settle a merge of TRUNK into BRANCH losslessly: the trunk changed the file, both
-// sides have `## Unreleased`, and the branch changed nothing outside it since the merge
-// base. land.sh's drift check then syncs (`sync --force`) over a CHANGELOG conflict
-// instead of refusing (RISA-1765).
+// `resolvesInMerge(repo, trunk, branch)`: whether that rebuild would settle a merge of
+// TRUNK into BRANCH losslessly: the trunk changed the file, both sides have
+// `## Unreleased`, and the branch changed nothing outside it since the merge base. A
+// landing (trial-merge.ts) then syncs over a CHANGELOG conflict instead of refusing (RISA-1765).
 //
 // `apply` settles loops/docs-budget.ts too (RISA-2250): two topics raising different
 // docs' budgets on adjacent lines of its BUDGETS conflict. When that file is
 // conflicted and its only conflict is inside BUDGETS, apply writes each doc's higher
 // budget from the two sides, every key from either side kept, and stages it; any other
-// conflict in it stays. `resolves <repo> <trunk> <branch> loops/docs-budget.ts` exits
-// 0 when that rebuild settles a merge of TRUNK into BRANCH.
+// conflict in it stays. `budgetsResolveInMerge`: whether that rebuild settles a merge.
 //
 // `apply` settles ci/test-times.json too (RISA-3708): two topics refreshing the
 // durations table conflict. When that file is conflicted, apply writes each file's
 // seconds from the branch where the branch changed them since the merge base, else the
 // trunk's (a key either side added kept, one a side dropped dropped), each ceiling the
-// lower of the two sides, and stages it. `resolves … ci/test-times.json` exits 0 when
-// both sides' tables parse.
+// lower of the two sides, and stages it. `timesResolveInMerge`: whether both
+// sides' tables parse.
 //
 // `apply` settles loops/checks/context-pairs.json too (RISA-4819, pairs-merge.ts): two topics
 // moving imports conflict there, or merge cleanly to one side's number where both moved a
 // pair. When both sides changed that file, apply writes each pair's number with both sides'
-// changes added up, and stages it. `resolves … loops/checks/context-pairs.json` exits 0 when
-// they add up.
+// changes added up, and stages it. `pairsResolveInMerge`: whether they add up.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -506,22 +503,9 @@ export function pairsResolveInMerge(repo: string, trunk: string, branch: string,
 }
 
 if (isMain(import.meta.url)) {
-  const [cmd, dir, trunk, branch, file] = process.argv.slice(2);
-  if (cmd === "resolves" && dir && trunk && branch) {
-    const ok =
-      file === BUDGETS_FILE
-        ? budgetsResolveInMerge(dir, trunk, branch)
-        : file === TIMES_FILE
-          ? timesResolveInMerge(dir, trunk, branch)
-          : file === PAIRS_FILE
-            ? pairsResolveInMerge(dir, trunk, branch)
-            : resolvesInMerge(dir, trunk, branch);
-    process.exit(ok ? 0 : 1);
-  }
+  const [cmd, dir] = process.argv.slice(2);
   if (cmd !== "apply" || !dir) {
-    console.error(
-      `usage: sync-changelog.ts apply <dir> | resolves <repo> <trunk> <branch> [CHANGELOG.md|${BUDGETS_FILE}|${TIMES_FILE}|${PAIRS_FILE}]`,
-    );
+    console.error("usage: sync-changelog.ts apply <dir>");
     process.exit(2);
   }
   if (applyInMerge(dir)) console.log("CHANGELOG.md: kept the branch's Unreleased lines under Unreleased");

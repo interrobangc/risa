@@ -467,7 +467,6 @@
     "loops/jobs/waits.test.mjs": 4.1,
     "loops/json-types-fleet.test.mjs": 0.8,
     "loops/land-causes.test.mjs": 0,
-    "loops/land-install-log.test.mjs": 1.1,
     "loops/land-queue-finish.test.mjs": 45.9,
     "loops/land-queue-hot.test.mjs": 71.8,
     "loops/land-queue-tooling.test.mjs": 62.9,

@@ -41,9 +41,9 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
     return failed(`exit ${code}: the end of ${log}\n${tail(log)}`);
   };
   const risa = (name: string, ...args: string[]) => command(name, a.risa, ["--no-pin", name, ...args]);
-  /** The bash library's SCRIPT with ARGS: its status and its stdout. */
+  /** landing-lib.sh's SCRIPT, lib.sh's with it, with ARGS: its status and its stdout. */
   const lib = (script: string, ...args: string[]) =>
-    spawnSync("bash", ["-c", `source "$0/shared/lib.sh" && ${script}`, LOOPS, ...args], {
+    spawnSync("bash", ["-c", `source "$0/landing/landing-lib.sh" && ${script}`, LOOPS, ...args], {
       cwd: a.dir,
       env: a.env,
       encoding: "utf8",

@@ -1,4 +1,4 @@
-// docs_only (lib.sh), CI's lists on dev, and land.sh's PR path, migration check, doc
+// docs_only (landing-lib.sh), CI's lists on dev, and land.sh's PR path, migration check, doc
 // budget and the processes a plan/ landing starts: a Markdown-only prd/ diff lands with
 // no Codex verdict, a code diff still needs one. The throwaway repo is
 // test-support/land-fixture.mjs's. The rest of land.sh's tests: land-effects (the notice, the
@@ -21,6 +21,8 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { useLandCases } from "../test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
+import { gitIn } from "./phase-run.ts";
+import { listsToSync } from "./trunk-drift.ts";
 
 // A case with two landings, or one whose merge is tried again, gets twice the default,
 // scaled for the load (land-code-gate.test.mjs's reasons: a landing is 3-5 s quiet and
@@ -50,13 +52,13 @@ const verdictRuns = ({ root }, says = "") => {
 };
 
 /**
- * BODY run in a shell that has lib.sh, async, so the cases beside it go on.
+ * BODY run in a shell that has landing-lib.sh, async, so the cases beside it go on.
  * @param {{ repo: string }} c @param {string} body
  * @returns {Promise<{ status: unknown, stdout: string }>}
  */
 const lib = (c, body) =>
   new Promise((resolve) => {
-    execFile("bash", ["-c", `source loops/shared/lib.sh && ${body}`], { cwd: c.repo }, (e, stdout) =>
+    execFile("bash", ["-c", `source loops/landing/landing-lib.sh && ${body}`], { cwd: c.repo }, (e, stdout) =>
       resolve({ status: e ? e.code : 0, stdout }),
     );
   });
@@ -107,28 +109,31 @@ describe.concurrent("CI's two lists on dev", () => {
   const { paths } = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
   const QUARANTINE = paths.quarantine;
   const LISTS = [QUARANTINE, paths.brakeList];
+  // As pr.sh and ready.sh ask the drift, and as sync asks the lists.
+  const DRIFT = 'node loops/landing/trunk-drift.ts drift . prd/throwaway-x dev "${drift_skipped[@]}"';
+  const listsToTake = (c) => listsToSync(gitIn(c.repo, "ignore"), "prd/throwaway-x", "dev", LISTS);
 
   it("a dev commit changing only one of them is not drift", async (context) => {
     const c = setup(context);
     c.branch({ "web/b.ts": "2" });
     for (const list of LISTS) {
       c.commit({ [list]: "a line\n" }, "chore(backlog): filed from CI");
-      c.expect((await lib(c, "trunk_drift prd/throwaway-x")).stdout, list).toBe("");
+      c.expect((await lib(c, DRIFT)).stdout, list).toBe("");
     }
     c.commit({ "web/a.ts": "changed" }, "real work");
-    c.expect((await lib(c, "trunk_drift prd/throwaway-x")).stdout.trim()).toBe("web/a.ts");
+    c.expect((await lib(c, DRIFT)).stdout.trim()).toBe("web/a.ts");
   });
 
-  it("names the lists dev changed and the branch didn't, for sync to take", async (context) => {
+  it("names the lists dev changed and the branch didn't, for sync to take", (context) => {
     const c = setup(context);
     c.branch({ "web/b.ts": "2" });
-    c.expect((await lib(c, "trunk_lists prd/throwaway-x")).stdout).toBe("");
+    c.expect(listsToTake(c)).toEqual([]);
     c.commit({ [QUARANTINE]: "a line\n", "web/a.ts": "changed" }, "dev work");
-    c.expect((await lib(c, "trunk_lists prd/throwaway-x")).stdout.trim()).toBe(QUARANTINE);
+    c.expect(listsToTake(c)).toEqual([QUARANTINE]);
     c.git("checkout", "-q", "prd/throwaway-x");
     c.commit({ [QUARANTINE]: "its own\n" }, "the branch's own list");
     c.git("checkout", "-q", "dev");
-    c.expect((await lib(c, "trunk_lists prd/throwaway-x")).stdout).toBe("");
+    c.expect(listsToTake(c)).toEqual([]);
   });
 });
 

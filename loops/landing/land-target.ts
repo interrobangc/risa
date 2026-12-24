@@ -33,14 +33,18 @@ export const landTarget = (given: string, config: Config): LandTarget =>
   };
 
 /**
- * What hotfix TOPIC's session record in MAIN says: its backlog `item` ("" with none) and whether
- * the user started it. With no record, or no starter in it, it is the user's, as land.sh reads it.
+ * What hotfix TOPIC's session record in MAIN says: its backlog `item` ("" with none), who
+ * started it (`by`, "" with none) and whether that is the user. With no record, or no starter in it, it is the user's.
  */
 export function hotfixRecord(
   topic: string,
   main: string,
   env: NodeJS.ProcessEnv = process.env,
-): { item: string; users: boolean } {
+): { item: string; by: string; users: boolean } {
   const record = readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), topic);
-  return { item: String(record?.item ?? ""), users: userFacing("hotfix", record?.by) };
+  return {
+    item: String(record?.item ?? ""),
+    by: String(record?.by ?? ""),
+    users: userFacing("hotfix", record?.by),
+  };
 }

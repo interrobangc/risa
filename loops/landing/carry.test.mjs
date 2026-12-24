@@ -545,7 +545,7 @@ describe("a clean verdict carried over dev merges", () => {
   });
 
   describe("over docs commits after the approval (--docs)", () => {
-    const docs = "\\.md$"; // lib.sh's docs_re
+    const docs = "\\.md$"; // landing-lib.sh's docs_re
     const checkDocs = (json) => carried(json, { repo, trunk: "dev", docs });
     const planCommit = () => {
       mkdirSync(join(repo, "plans"), { recursive: true });

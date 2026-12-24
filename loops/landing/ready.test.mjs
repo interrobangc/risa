@@ -221,7 +221,7 @@ esac
 
   // The Codex line on an open PR (#7): Codex finished clean on $PR_REVIEWED (its
   // summary comment) and the PR's head is $PR_HEAD. A docs-only commit after the
-  // approval keeps it clean (lib.sh's docs_re, as land.sh passes it); code doesn't.
+  // approval keeps it clean (landing-lib.sh's docs_re, as land.sh passes it); code doesn't.
   describe("ready.sh's Codex line", () => {
     const GH_PR = `#!/usr/bin/env bash
 case "$1 $2" in

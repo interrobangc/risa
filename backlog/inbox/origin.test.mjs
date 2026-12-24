@@ -46,12 +46,12 @@ const BASE_INBOX = [
 ].join("\n");
 
 /**
- * The scripts into DIR: what backlog.mjs imports, lib.sh (the pickup sources it) and the
+ * The scripts into DIR: what backlog.mjs imports, landing-lib.sh (the pickup sources it) and the
  * fixture project's config, not all of loops/ (RISA-3994).
  */
 const copyScripts = (dir) => {
   copyBacklog(dir);
-  copyLoops(dir, { roots: ENTRY_POINTS, extra: ["shared/lib.sh"] });
+  copyLoops(dir, { roots: ENTRY_POINTS, extra: ["landing/landing-lib.sh"] });
   cpSync(join(HERE, "../../loops/fixture-project"), join(dir, "loops/fixture-project"), { recursive: true });
 };
 
@@ -487,7 +487,7 @@ describe("the pickup and the listing", () => {
     gitIn(rel, "push", "-q", "-u", "origin", "dev");
     gitIn(rel, "reset", "-q", "--hard", "HEAD^");
     const relHead = gitIn(rel, "rev-parse", "dev");
-    rmSync(join(repo, "loops/shared/lib.sh")); // the project's own copy can't be the one that runs
+    rmSync(join(repo, "loops/landing/landing-lib.sh")); // the project's own copy can't be the one that runs
 
     remote((t) => ({ [INBOX]: t.replace("## Questions\n", "## Questions\n\n- Pushed from the phone\n") }));
     const script = join(rel, "loops/commands/backlog-front.ts");
@@ -556,10 +556,17 @@ describe("the pickup and the listing", () => {
     git("branch", "prd/x", "dev");
     expect(cli(["inbox", "add", "bug", "Drift", "check"]).status).toBe(0);
     expect(git("rev-parse", "dev")).not.toBe(git("rev-parse", "prd/x"));
-    const r = spawnSync("bash", ["-c", "source loops/shared/lib.sh && trunk_drift prd/x"], {
-      cwd: repo,
-      encoding: "utf8",
-    });
+    const r = spawnSync(
+      "bash",
+      [
+        "-c",
+        'source loops/landing/landing-lib.sh && node loops/landing/trunk-drift.ts drift . prd/x dev "${drift_skipped[@]}"',
+      ],
+      {
+        cwd: repo,
+        encoding: "utf8",
+      },
+    );
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout.trim()).toBe("");
   });

@@ -855,9 +855,9 @@ export function flatten(config: Config): [string, string][] {
 export const CI_LIST_KEYS = Object.freeze(["paths.brakeList", "paths.quarantine"]);
 
 /**
- * The config keys naming the files sync's drift test skips (lib.sh's trunk_drift): the
+ * The config keys naming the files sync's drift test skips (landing/trunk-drift.ts's trunkDrift): the
  * backlog's files, which backlog commits change on the trunk, and CI's lists. The one copy:
- * lib.sh reads it from `dump` (its `_driftSkipKeys` lines), and land's carry check
+ * landing-lib.sh reads it from `dump` (its `_driftSkipKeys` lines), and land's carry check
  * (landing's driftSkipped) treats a change to these alone as sync does: nothing to
  * review (RISA-3065).
  */
@@ -872,7 +872,7 @@ export const DRIFT_SKIP_KEYS = Object.freeze([
  * What `config.ts dump` prints, for lib.sh's config_load (rotate-facts.ts start gives it too).
  * _path: the config's own file, for lib.sh's stack_hook; _root: the repo root its paths start
  * from; _ciListKeys: CI_LIST_KEYS, for lib.sh's ci_lists (none a config key); _driftSkipKeys:
- * DRIFT_SKIP_KEYS, for lib.sh's trunk_drift.
+ * DRIFT_SKIP_KEYS, for landing-lib.sh's drift_skipped.
  */
 export const dumpText = (loaded: LoadedConfig): string =>
   [

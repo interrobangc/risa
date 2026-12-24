@@ -491,7 +491,6 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/landing/land-force.test.mjs",
     "loops/landing/land-gate-brake.test.mjs",
     "loops/landing/land-gate.test.mjs",
-    "loops/land-install-log.test.mjs",
     "loops/landing/land-migrations.test.mjs",
     "loops/land-queue-hot.test.mjs",
     "loops/landing/land-queue-land.test.mjs",
