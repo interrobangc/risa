@@ -7,7 +7,7 @@
 // backlog or inbox session has no hard limit: past soft it tells the user its size and asks
 // whether to hand off (no answer: keep going); past urgent, one talking with the user asks
 // with AskUserQuestion on every step until the user allows the reset (the hand-off), and one
-// not talking with the user hands off unasked at the next pause (RISA-1270). The tender
+// not talking with the user hands off unasked at the next pause (RISA-1270), unless only a wait is left (RISA-5137). The tender
 // (kind `tender`): past soft it hands off unasked once the items in hand are taken, past
 // hard at once, by `bye` (the dispatcher opens a fresh one); it has no urgent step.
 // The coordinator (kind `coordinator`, 60k/90k/110k) never rotates and writes no brief:
@@ -54,7 +54,7 @@ export function orchestratorSoftReminder(size: number, soft: number, hard: numbe
 }
 
 export function orchestratorUrgentReminder(size: number, urgent: number, hard: number) {
-  return `Context watch: this session is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)} (the hard limit is ${kilo(hard)}). Start no new slice: once the slices in flight are merged, commit _Status_ as the brief for the fresh session and run \`${toolCmd.prd} rotate\`, without asking. With none in flight, rotate now, before the wave's CI run if need be. Not \`--mid-wave\`: that stays for the user's word or past the hard limit.`;
+  return `Context watch: this session is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)} (the hard limit is ${kilo(hard)}). Start no new slice: once the slices in flight are merged, commit _Status_ as the brief for the fresh session and run \`${toolCmd.prd} rotate\`, without asking. With none in flight, rotate now, before the wave's CI run if need be; but with only a wait left (another topic's landing, an answer, mail), keep waiting and rotate when it brings work: a fresh session would pay its whole start just to go on waiting. Not \`--mid-wave\`: that stays for the user's word or past the hard limit.`;
 }
 
 export function orchestratorReminder(size: number, hard: number) {
@@ -83,7 +83,7 @@ function sessionHandOff(inbox: string) {
 /** What a backlog or inbox session does past urgent: ask on every step if talking with the user, else hand off unasked. */
 function urgentSteps(inbox: string) {
   const steps = sessionHandOff(inbox);
-  return `If you are talking with the user: from now on ask them with AskUserQuestion on every step, before you take it, whether to hand off now or keep going, until they allow the reset; on their word, hand off: ${steps}. If no one is talking with you: hand off without asking at the next pause, never in the middle of a question: ${steps}.`;
+  return `If you are talking with the user: from now on ask them with AskUserQuestion on every step, before you take it, whether to hand off now or keep going, until they allow the reset; on their word, hand off: ${steps}. If no one is talking with you: hand off without asking at the next pause, never in the middle of a question: ${steps}. But with only a wait left (no work in hand, just an answer or mail to come), keep waiting and hand off when it brings work: a fresh session would pay its whole start just to go on waiting.`;
 }
 
 /** A backlog or inbox session (`inbox`: its rotate command) past soft: tell the user and let them choose. */
