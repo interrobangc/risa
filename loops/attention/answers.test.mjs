@@ -188,7 +188,7 @@ describe("applying what waits (applyAnswers)", () => {
 
 // ---- two machines ------------------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url));
+const FLEET = fileURLToPath(new URL("../commands/fleet-front.ts", import.meta.url));
 const ASK = fileURLToPath(new URL("../commands/ask-front.ts", import.meta.url));
 const root = realpathSync(tempDir("answers-"));
 afterAll(() => removeTemp(root));

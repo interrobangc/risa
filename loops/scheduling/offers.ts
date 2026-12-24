@@ -4,7 +4,7 @@
 // needed start first; and whether this machine could run each one.
 //
 // fleetQueue (pure) builds it from the store's records: every fresh digest's offer (the
-// fleet view's freshness rule: a digest at most DIGEST_STALE_MS old, fleet.ts's stale
+// fleet view's freshness rule: a digest at most DIGEST_STALE_MS old, fleet-text.ts's stale
 // mark), less a topic with a running claim (any machine's); each entry
 //
 //   { project, topic, at, needs, share, running }
@@ -27,7 +27,7 @@
 // queueNow reads the store's last fetched copy (no network: digestsNow, ranksNow,
 // claimsNow, machinesNow). verdictsHere gathers this machine's side of each verdict (the
 // machine config, the homes file's last fetched copy, the load gate, the lanes, each
-// project's checkout here, its dispatcher by DISPATCHEROF) for `risa fleet queue` (fleet.ts), which formatQueue renders.
+// project's checkout here, its dispatcher by DISPATCHEROF) for `risa fleet queue` (fleet-verbs.ts), which formatQueue renders.
 //
 // awayFacts (pure) is the pick's facts on a machine away from the project's home, reduced
 // to the topics this machine holds a running claim for (`lanes`): their rows, their

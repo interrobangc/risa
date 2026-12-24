@@ -10,12 +10,12 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { digestOf, digestText } from "./fleet-digest.ts";
+import { digestOf, digestText } from "../fleet/fleet-digest.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 
 // ---- two machines ------------------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
+const FLEET = fileURLToPath(new URL("./fleet-front.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-records-"));
 afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

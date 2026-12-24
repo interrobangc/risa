@@ -12,6 +12,7 @@
     "messaging"
   ],
   "exports": [
+    "ANSWERS_SUFFIX",
     "ARCHIVE_DAYS",
     "AnswerError",
     "AskError",

@@ -1,4 +1,4 @@
-// risa fleet (fleet.ts, RISA-794): the view of every project's digest, run as its CLI
+// risa fleet (fleet-front.ts, RISA-794): the view of every project's digest, run as its CLI
 // against a temp bare repo standing in for the inbox store, holding two fictional
 // projects' digests written by the digest module's step. A temp machine config and temp
 // clone folders per machine; never ~/.risa. All projects, machines and items are fictional.
@@ -10,13 +10,14 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { STALE_MS, USAGE, formatFleet } from "./fleet.ts";
+import { USAGE } from "./fleet-front.ts";
+import { STALE_MS, formatFleet } from "./fleet-text.ts";
 import { MAX_ROW_LANES } from "../scheduling/caps.ts";
 import { RANKS_FILE } from "../../backlog/door.ts";
-import { digestOf, digestStep } from "./fleet-digest.ts";
+import { digestOf, digestStep } from "../fleet/fleet-digest.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 
-const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
+const FLEET = fileURLToPath(new URL("./fleet-front.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-"));
 afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

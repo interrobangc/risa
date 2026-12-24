@@ -41,7 +41,7 @@
 // every test reaching it only through other modules (reachTests, read from the tracked
 // modules' imports), less any test another file keeps within its bound; the check runs
 // every affected test but the ones named past the bound. The bound counts a file's whole
-// reach (RISA-3381): a 3-line change to loops/fleet/fleet.ts, 6 importing tests, ran 36
+// reach (RISA-3381): a 3-line change to loops/commands/fleet-front.ts, 6 importing tests, ran 36
 // reaching it through other modules (352 s). A file whose importers stay within the bound
 // keeps them all, then its own tests and the cheapest by ci/test-times.json of the tests
 // reaching it through others, up to the bound; the rest are named. --named binds each

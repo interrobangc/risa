@@ -1,5 +1,5 @@
 // What `risa fleet claims` lists and how each claim reads: the store's file, or on the hub its list, else the
-// dispatcher's cached one with its age. The command (fleet.ts) prints it and words the refusals.
+// dispatcher's cached one with its age. The command (fleet-verbs.ts) prints it and words the refusals.
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { span } from "../shared/span.ts";
