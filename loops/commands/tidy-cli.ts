@@ -75,18 +75,18 @@ import { landedTopics, landedWithCode } from "../landing/door.ts";
 import { type CwdsRead, cwdsOf, processTable, unreadName } from "../shared/processes.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import {
-  LOOSE_FILE_DAYS,
-  RELEASE_NAME,
-  SESSION_TMP_SECS,
-  TMP_FOLDER_ENTRIES,
-  TMP_WALK_ENTRIES,
+  type Finding,
+  type TidyBranch,
+  type TidyLoose,
+  type TidyRelease,
+  type TidyReleases,
   formatTidy,
   newestReleases,
   reportText,
   tidy,
-} from "./tidy.ts";
+  tidyLimits,
+} from "../build/door.ts";
 import type { SessionRecord } from "../sessions/door.ts";
-import type { Finding, TidyBranch, TidyLoose, TidyRelease, TidyReleases } from "./tidy.ts";
 import { factList, runHook } from "../config/hooks.ts";
 import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { gh as hostGh } from "../config/host.ts";
@@ -106,6 +106,8 @@ import { asksDirOf } from "../attention/door.ts";
 const { describeRun, isTopicRun, outstandingRuns } = await ciOutstanding();
 const { quarantineLines } = await ciQuarantine();
 
+const { LOOSE_FILE_DAYS, RELEASE_NAME, SESSION_TMP_SECS, TMP_FOLDER_ENTRIES, TMP_WALK_ENTRIES } =
+  tidyLimits();
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 const run = (cmd: string, args: string[], opts = {}) => {

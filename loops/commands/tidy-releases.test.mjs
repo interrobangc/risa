@@ -4,7 +4,7 @@
 import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { RELEASE_KEEP, tidy } from "./tidy.ts";
+import { RELEASE_KEEP, tidy } from "../build/tidy.ts";
 import { removeRelease } from "./tidy-cli.ts";
 import { processOf } from "../shared/processes.ts";
 import { jobLabel, plist } from "../fleet/autostart.ts";

@@ -108,6 +108,14 @@ export const DEAD_RECORD_SECS = 3600;
 export const RELEASE_KEEP = 8;
 /** The release folders' names: nothing Risa makes is named otherwise. */
 export const RELEASE_NAME = /^v\d+\.\d+\.\d+$/;
+/** What the collector reads by, for a caller past the door. */
+export const tidyLimits = () => ({
+  LOOSE_FILE_DAYS,
+  RELEASE_NAME,
+  SESSION_TMP_SECS,
+  TMP_FOLDER_ENTRIES,
+  TMP_WALK_ENTRIES,
+});
 /** Item statuses `backlog archive` moves out. */
 export const ARCHIVABLE = ["landed", "staging", "live", "dropped"];
 /** The long-lived branches tidy never lists: the trunk and the protected ones (dev, main, staging here). */

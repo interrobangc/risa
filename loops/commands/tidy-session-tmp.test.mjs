@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync }
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { act, collectSessionTmp, sessionNameHeld } from "./tidy-cli.ts";
-import { tidy } from "./tidy.ts";
+import { tidy } from "../build/tidy.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const HOUR = 3600_000;
