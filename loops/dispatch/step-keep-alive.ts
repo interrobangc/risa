@@ -1,0 +1,178 @@
+// The keep-alive as steps of the tick (RISA-5075), beside the pick: it takes
+// no slot, so the pick's action still happens. keep-alive.ts decides for each kept kind; a dead one is
+// opened, and one that keeps dying is asked about, through the step's door. The inbox session that can't
+// open, its folder not trusted yet, is reported once.
+import type { Drain } from "./drain-core.ts";
+import {
+  COORDINATOR_KIND,
+  MAX_QUICK_DEATHS,
+  TENDER_KIND,
+  hubConfigured,
+  keepAliveDecision,
+  keepOpenStale,
+  keptKinds,
+} from "./keep-alive.ts";
+import type { KeepDecision, KeepOpenFacts } from "./keep-alive.ts";
+import { startHeld } from "./login-check.ts";
+import type { Logins } from "./login-check.ts";
+import { KEEP_SESSION } from "../shared/dispatch-names.ts";
+import { readState } from "./state.ts";
+import { sayAsked, stepDoor } from "./step-door.ts";
+import type { StepDoor } from "./step-door.ts";
+import type { Say, Step, StepFacts } from "./step.ts";
+
+/** Whether the untrusted inbox (WHY, null: it opens) is to be reported, or its last report forgotten. Pure. */
+export const inboxReport = (why: string | null, reported: boolean): "report" | "forget" | "none" =>
+  why ? (reported ? "none" : "report") : reported ? "forget" : "none";
+
+/** Files the report of WHY through DOOR, or forgets the last one. Returns whether it filed one. */
+export function actOnInbox(why: string | null, reported: boolean, door: StepDoor, say: Say): boolean {
+  const what = inboxReport(why, reported);
+  if (what === "forget") door.update((s) => void delete s.inboxReported);
+  if (what !== "report") return false;
+  const text = `The inbox session can't open: ${why}. Until then the dispatcher doesn't keep it open.`;
+  const failed = door.report({ topic: "dispatch", text, session: KEEP_SESSION });
+  if (failed !== null) {
+    say(`keep-alive inbox: filing the report failed: ${failed}`);
+    return false;
+  }
+  door.update((s) => void (s.inboxReported = true));
+  say("keep-alive inbox: reported it can't open");
+  return true;
+}
+
+/**
+ * One report while the inbox session can't open (UNTRUSTED: sessions' line, naming the folder and the
+ * command); a tick with it trusted clears the record, so a later untrusted spell reports again.
+ */
+export const inboxReportStep: Step<{ untrusted: string | null }> = {
+  name: "keep-alive inbox",
+  runs: (mode) => !mode.hubDown,
+  step(facts, { untrusted }, say) {
+    const reported = readState(facts.p.state).inboxReported === true;
+    if (!facts.mode.dryRun) return actOnInbox(untrusted, reported, stepDoor(facts), say);
+    if (inboxReport(untrusted, reported) === "report") say("keep-alive inbox: would report it can't open");
+    return false;
+  },
+};
+
+/** INBOXHELD: why the inbox session can't open here. TICK: the account state as the tick read it. */
+type Earlier = {
+  drain: Drain;
+  logins: Logins | null | undefined;
+  inboxHeld: string | null;
+  tick: KeepOpenFacts;
+};
+/** What the keep-alive did: the kinds it opens this tick, for the session requests. */
+export type Kept = { acted: boolean; opening: string[] };
+
+/** Each kept kind that isn't opened here, by why: another machine's home, the inbox's own, a login. */
+function unreadyOf(kinds: string[], homeBlocked: string | null, { logins, inboxHeld }: Earlier) {
+  const unready: Record<string, string> = {};
+  // The inbox kind reads the inbox home alone, the backlog kind the project's (RISA-1079).
+  // The tender tends this project's lanes, so it waits with the backlog kind (queue-tender),
+  // and the coordinator reads this project's mailbox, so it waits too (agent-roles).
+  if (homeBlocked) unready.backlog = unready[TENDER_KIND] = unready[COORDINATOR_KIND] = homeBlocked;
+  if (inboxHeld) unready.inbox = inboxHeld;
+  for (const kind of kinds) {
+    const why = startHeld(logins, kind);
+    if (why) unready[kind] ??= why;
+  }
+  return unready;
+}
+
+/** What the decision is made from. */
+function readKept({ p, g, env, mode }: StepFacts, earlier: Earlier): Parameters<typeof keepAliveDecision>[0] {
+  const { drain } = earlier;
+  const kinds = keptKinds(env, { hub: hubConfigured(env) });
+  return {
+    kinds,
+    unready: unreadyOf(kinds, mode.homeBlocked, earlier),
+    sessions: g.facts.sessions,
+    keep: readState(p.state).keepAlive ?? {},
+    // Draining or limited holds it: a kept session is a reopen. A pause doesn't: it stops new
+    // topic work, not the standing sessions (RISA-2867).
+    held: drain.state === "normal" ? null : `usage is ${drain.state}: ${drain.why}`,
+    off: env.RISA_KEEP_SESSIONS === "off",
+    now: g.facts.now,
+    work: g.facts.work,
+  };
+}
+
+/** Says each of DECISIONS; on a real tick, not those that do nothing. */
+function sayKept(decisions: KeepDecision[], dryRun: boolean, say: Say) {
+  for (const { kind, action, why } of decisions) {
+    if (action === "none") {
+      if (dryRun) say(`keep-alive ${kind}: ${why}`);
+      continue;
+    }
+    const would = dryRun && action === "open" && (kind === TENDER_KIND || kind === COORDINATOR_KIND);
+    say(`keep-alive ${kind}: ${would ? "would open" : action} (${why})`);
+  }
+}
+
+type Facts = { now: number; tick: KeepOpenFacts };
+
+/** Opens D's session, unless it came up or the account moved since the facts were read. Whether it tried. */
+function openOne({ kind, deaths = 0 }: KeepDecision, { now, tick }: Facts, door: StepDoor, say: Say) {
+  // A session that came up since the facts were read keeps its record.
+  if (door.isUp(kind)) {
+    say(`  ${kind}: came up meanwhile, nothing opened`);
+    return false;
+  }
+  // An account swap since the facts were read: nothing opens on stale facts.
+  const stale = keepOpenStale(tick, { accountAt: door.accountAt() });
+  if (stale) {
+    say(`  ${kind}: nothing opened (${stale})`);
+    return false;
+  }
+  door.recordKept(kind);
+  door.update((s) => void (s.keepAlive = { ...s.keepAlive, [kind]: { deaths, openedAt: now } }));
+  const { ok, said } = door.openKept(kind);
+  // A launch that failed keeps the entry just written (RISA-4117): past the start grace the
+  // next decision counts it as a quick death, so MAX_QUICK_DEATHS of them file the ask.
+  const count = `quick death ${deaths + 1} of ${MAX_QUICK_DEATHS}, read after the start grace`;
+  say(`  ${kind}: ${ok ? said : `its launch failed (${said}), counted as a death (${count})`}`);
+  return true;
+}
+
+/** Files D's question, notes it and pushes it. It waits, like the reopen question: an open burns usage. */
+function askOne({ kind, deaths, text = "", options = [] }: KeepDecision, door: StepDoor, say: Say) {
+  const asked = door.ask({ topic: kind, text, session: KEEP_SESSION, options, pinned: true });
+  if ("failed" in asked) return say(`  filing the keep-alive ask failed: ${asked.said}`);
+  const { id } = asked;
+  door.update((s) => {
+    s.keepAlive = { ...s.keepAlive, [kind]: { ...s.keepAlive?.[kind], deaths, asked: { id } } };
+  });
+  say(`  filed ask ${id}`);
+  sayAsked(asked, door, say, (f) => f.said);
+}
+
+/** Applies DECISIONS in order through DOOR. Returns whether it opened or asked. */
+export function actOnKept(decisions: KeepDecision[], facts: Facts, door: StepDoor, say: Say): boolean {
+  let acted = false;
+  for (const d of decisions) {
+    if (d.reset) door.update((s) => void delete s.keepAlive?.[d.kind]);
+    if (d.action === "open") acted = openOne(d, facts, door, say) || acted;
+    if (d.action !== "ask") continue;
+    askOne(d, door, say);
+    acted = true;
+  }
+  return acted;
+}
+
+/** Paused or not, limited or not: its own decision holds what may not open. */
+export const keepAliveStep: Step<Earlier, Kept> = {
+  name: "keep-alive",
+  runs: (mode) => !mode.hubDown,
+  throws: true,
+  step(facts, earlier, say) {
+    const { dryRun } = facts.mode;
+    const decisions = keepAliveDecision(readKept(facts, earlier));
+    sayKept(decisions, dryRun, say);
+    const opening = decisions.filter((d) => d.action === "open").map((d) => d.kind);
+    if (dryRun) return { acted: false, opening };
+    const act = { now: facts.g.facts.now, tick: earlier.tick };
+    return { acted: actOnKept(decisions, act, stepDoor(facts), say), opening };
+  },
+};

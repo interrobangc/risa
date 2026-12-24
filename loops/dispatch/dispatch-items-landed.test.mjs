@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { withItemsLanded } from "../dispatch.mjs";
 import { pick } from "./dispatch-pick.ts";
-import { finishDecision } from "../landing/finish.ts";
+import { finishDecision } from "./finish.ts";
 import { inProgressOf, itemsLeft, workItemsLeft } from "../landing/landed-items.ts";
 
 const LANDED = { t: { sha: "aaa" } };

@@ -41,7 +41,7 @@ import {
 } from "./drain-core.ts";
 import { readState } from "./state.ts";
 import { resumeDecision } from "./resume-decision.ts";
-import { resumePrep } from "./resume.ts";
+import { resumePrep } from "./step-calls-fixture.ts";
 import { REOPEN_MS, markSwapEnded, swapDeps, swapReopenStep } from "./swap-reopen.ts";
 import { accountReading, markStalled, readReadings } from "../usage/door.ts";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";

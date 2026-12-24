@@ -7,7 +7,7 @@ import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { END_WAIT_MS, SWAP_ERROR } from "./drain-core.ts";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
-import { finishStep } from "./resume.ts";
+import { finishStep } from "./step-calls-fixture.ts";
 
 const MIN = 60_000;
 const NOW = Date.parse("2026-11-24T12:00:00Z");

@@ -64,7 +64,7 @@ echo "Reopened in the background."
 // prompt.sh: no prompt, so a recorded launch is one line.
 const PROMPT_SH = "#!/usr/bin/env bash\n";
 // session.sh: records its arguments. A background launch (--headless: a start, or a wake's
-// --headless --resume, resume.ts wake) starts unless STUB_SESSION_FAIL, failing as headless.ts
+// --headless --resume, wake.ts) starts unless STUB_SESSION_FAIL, failing as headless.ts
 // does; any other call fails at once, silent.
 const SESSION_SH = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/session.calls"

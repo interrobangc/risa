@@ -5,7 +5,7 @@ import { getAsk } from "../attention/door.ts";
 import { lastWatch, watchDirOf } from "../build/door.ts";
 import { branchKinds } from "../config/config.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
-import { standingIdleWhy } from "../landing/land-idle.ts";
+import { standingIdleWhy } from "./land-idle.ts";
 import { adapterFor } from "../providers/door.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/door.ts";
 import type { RotationGates } from "./dispatch-context.ts";

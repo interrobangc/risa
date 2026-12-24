@@ -1,29 +1,42 @@
-// The door a step acts through (RISA-5075): the asks, the rotations, the coordinator's mailbox, the session
-// requests and the dispatcher's own state. The real one is built here alone (stepDoor); a test hands a
-// step's act a fake.
+// The door a step acts through (RISA-5075): the asks, the rotations, the sessions it opens, wakes and ends,
+// the finish of a topic, the coordinator's mailbox, the session requests and the dispatcher's own state. The
+// real one is built here alone (stepDoor); a test hands a step's act a fake.
 import { spawn } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, openSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { createNotice, dismissAsk } from "../attention/door.ts";
+import { createNotice, dismissAsk, markPushed } from "../attention/door.ts";
 import {
   applyWatch,
   CAPTAIN_SESSION,
   contextDirOf,
   markRequest,
   nextCaptain,
+  readRecord,
+  recordLive,
+  releaseAsk,
   releaseScript,
   settleRequest,
+  writeRecord,
 } from "../sessions/door.ts";
 import type { watchDecision } from "../sessions/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { updateRecord } from "../shared/update-record.ts";
+import { clearStalled } from "../usage/door.ts";
 import { HELPER_SESSION, HERE, launchBin, launchHelper } from "./base.ts";
+import { accountStateAt } from "./drain.ts";
 import { noPushWhy, pushLineOf } from "./facts.ts";
-import { run } from "./run.ts";
+import { applyFinish } from "./finish-act.ts";
+import type { FinishDecision } from "./finish.ts";
+import { endSession, run } from "./run.ts";
 import { updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 import type { Say, StepFacts } from "./step.ts";
-import { mailboxTell, tellCoordinator } from "./tell.ts";
+import { openHotfix, resultOf } from "./steps.ts";
+import { mailboxTell, tellCoordinator, tellOnce } from "./tell.ts";
+import { wake } from "./wake.ts";
+
+/** What the door is built from. */
+export type DoorFacts = Pick<StepFacts, "p" | "g" | "env" | "tell">;
 
 /** What the start watch says of one request. */
 export type WatchDue = ReturnType<typeof watchDecision>[number];
@@ -32,27 +45,60 @@ type Request = WatchDue["request"];
 /** A question filed: its id, and the line to push, or why none is (`noPush`). */
 export type Asked = { id: string; push: string | null; noPush: string };
 
+/** A command that went wrong: its last line, its exit (null: past its limit), and the two in words. */
+export type Failed = { failed: string; exit: number | null; said: string };
+/** How a command went, in a line. */
+export type Outcome = { ok: boolean; said: string };
+
 /** Where one answers "why not", null is that it went well. */
 export interface StepDoor {
-  /** Files a question. RECOMMEND is taken on silence; without one it waits for its answer. */
+  /**
+   * Files a question. RECOMMEND is taken on silence; without one it waits for its answer. PINNED: filed by the
+   * release launches run on, not this one.
+   */
   ask(q: {
     topic: string;
     text: string;
     session: string;
     options: string[];
     recommend?: string;
-  }): Asked | { failed: string };
+    pinned?: boolean;
+  }): Asked | Failed;
   report(r: { topic: string; text: string; session: string }): string | null;
   /** Dismisses question ID. */
   settle(id: string, now: number): void;
   /** Starts the helper that pushes LINE to the user's phone. */
-  push(line: string): string | null;
+  push(line: string): Failed | null;
+  /** Marks question ID pushed. */
+  markPushed(id: string, now: number): void;
   /** Rotates TOPIC's orchestrator, its script waited for; not MIDWAVE: at its end, which closes an idle standing topic. */
   rotate(r: { topic: string; midWave: boolean; reason: string }): string | null;
+  /** Rotates TOPIC's idle orchestrator, its script's own close and guards deciding: its first line. */
+  rotateIdle(topic: string): Outcome;
   /** Starts SESSION's end and a fresh one after it, not waited for. BRIEF: whether it takes its brief; unset: it has none. */
   rotateInto(r: { session: string; pid: number; reason: string; brief?: boolean }): string | null;
   /** Leaves the nudge in the session's size record, for its hook, while it is still over LIMIT. */
   nudge(r: { session: string; pid: number; limit: number; now: number }): void;
+  /** Ends a session by SIGNAL, a headless one through its own stop; how, for the line. */
+  end(s: { name: string; pid: number; headless: boolean; signal: "SIGTERM" | "SIGKILL" }): string;
+  /** Wakes the session of WORKTREE after a usage limit, in the background. */
+  wake(worktree: string): Outcome;
+  /** Drops SESSION's mark of a usage limit. */
+  clearStalled(session: string): void;
+  /** Whether kept session KIND is live, read now. */
+  isUp(kind: string): boolean;
+  /** The account state's time, read now. */
+  accountAt(): ReturnType<typeof accountStateAt>;
+  /** Writes KIND's record for an opening: the dispatcher's, with nothing of an earlier run. */
+  recordKept(kind: string): void;
+  /** Opens kept session KIND in the background. */
+  openKept(kind: string): Outcome;
+  /** Ends a landed topic's sessions and removes its worktree, or files why not. */
+  finish(d: FinishDecision, name: string): ReturnType<typeof applyFinish>;
+  /** Opens a hotfix of the dispatcher's own; whether it opened. A failed one is told to the coordinator once. */
+  hotfix(h: Parameters<typeof openHotfix>[1], now: number, say: Say): boolean;
+  /** Tells the coordinator's mailbox TEXT once per KEY. */
+  tellOnce(key: string, text: string, now: number, say: Say): boolean;
   /** Tells the coordinator's mailbox about a request it filed; returns whether it sent. */
   tell(request: Request, text: string, say: Say): boolean;
   /** Puts TEXT on the notice board; throws when it can't. */
@@ -70,15 +116,22 @@ export const briefFileOf = (sessions: string, name: string) =>
   join(dirname(sessions), ".briefs", `${name}.md`);
 
 /** Pushes a question just filed, or says why nothing is pushed. */
-export function sayAsked(asked: Asked, door: Pick<StepDoor, "push">, say: Say) {
+export function sayAsked(
+  asked: Asked,
+  door: Pick<StepDoor, "push">,
+  say: Say,
+  words = (f: Failed) => f.failed,
+) {
   if (asked.push === null) return say(`  ${HELPER_SESSION}: ${asked.noPush}`);
   const failed = door.push(asked.push);
-  if (failed !== null) say(`  ${HELPER_SESSION} didn't start (ignored): ${failed}`);
+  if (failed !== null) say(`  ${HELPER_SESSION} didn't start (ignored): ${words(failed)}`);
 }
 
-type Ran = { ok: boolean; out: string; err: string };
+type Ran = { ok: boolean; code: number | null; out: string; err: string };
 const lastLine = (r: Ran) => (r.err || r.out).split("\n").pop() ?? "";
 const whyNot = (r: Ran) => (r.ok ? null : lastLine(r));
+const failedOf = (r: Ran): Failed => ({ failed: lastLine(r), exit: r.code, said: resultOf(r) });
+const outcomeOf = (r: Ran): Outcome => ({ ok: r.ok, said: resultOf(r) });
 
 /**
  * SCRIPT ARGS under bash, detached (offload-runner-0): its own process group, outliving the
@@ -111,53 +164,68 @@ function detach(
 }
 
 /** The questions, the reports and the pushes. */
-function askDoor({ p, env }: StepFacts): Pick<StepDoor, "ask" | "report" | "settle" | "push"> {
-  const askTool = (args: string[]) =>
-    run("node", [join(HERE, "commands", "ask-front.ts"), "ask", ...args], {
+function askDoor({ p, env }: DoorFacts): Pick<StepDoor, "ask" | "report" | "settle" | "push" | "markPushed"> {
+  const askTool = (args: string[], pinned = false) => {
+    const tool = pinned
+      ? releaseAsk(launchBin({ main: p.main, env }))
+      : join(HERE, "commands", "ask-front.ts");
+    return run("node", [tool, "ask", ...args], {
       cwd: p.main,
       env: { ...env, RISA_ASKS_DIR: p.asks },
     });
+  };
   return {
-    ask({ topic, text, session, options, recommend }) {
+    ask({ topic, text, session, options, recommend, pinned }) {
       const silence = recommend === undefined ? ["--waits"] : ["--recommend", recommend, "--defaults"];
       const given = options.flatMap((o) => ["--option", o]);
-      const r = askTool(["--topic", topic, "--question", text, "--session", session, ...given, ...silence]);
+      const words = ["--topic", topic, "--question", text, "--session", session, ...given, ...silence];
+      const r = askTool(words, pinned);
       const id = r.ok ? r.out.split("\n")[0].trim() : "";
-      if (!/^a\d+$/.test(id)) return { failed: lastLine(r) };
+      if (!/^a\d+$/.test(id)) return failedOf(r);
       return { id, push: pushLineOf(r.out), noPush: noPushWhy(r.out) };
     },
     report: ({ topic, text, session }) =>
       whyNot(askTool(["--topic", topic, "--report", text, "--session", session])),
     settle: (id, now) => void dismissAsk(p.asks, id, { now }),
-    push: (line) => whyNot(launchHelper({ main: p.main, sessions: p.sessions, line, env, run })),
+    push(line) {
+      const r = launchHelper({ main: p.main, sessions: p.sessions, line, env, run });
+      return r.ok ? null : failedOf(r);
+    },
+    markPushed: (id, now) => void markPushed(p.asks, id, now),
   };
 }
 
 /** The rotations, and the nudge before one. */
-function rotationDoor({ p, g, env }: StepFacts): Pick<StepDoor, "rotate" | "rotateInto" | "nudge"> {
+function rotationDoor({
+  p,
+  g,
+  env,
+}: DoorFacts): Pick<StepDoor, "rotate" | "rotateIdle" | "rotateInto" | "nudge"> {
   const script = (name: string) => releaseScript(launchBin({ main: p.main, env }), name);
   // A rotation may have ended the session, even one refused part way: later steps read ps again (RISA-3046).
-  const rotated = (r: Ran) => {
+  const rotated = <R extends Ran>(r: R) => {
     g.processes.stale();
-    return whyNot(r);
+    return r;
   };
   return {
     rotate({ topic, midWave, reason }) {
       const mid = midWave ? ["--mid-wave"] : [];
-      return rotated(run("bash", [script("rotate.sh"), topic, ...mid, "--reason", reason], { cwd: p.main }));
+      const words = [script("rotate.sh"), topic, ...mid, "--reason", reason];
+      return whyNot(rotated(run("bash", words, { cwd: p.main })));
+    },
+    rotateIdle(topic) {
+      const r = rotated(run("bash", [script("rotate.sh"), topic], { cwd: p.main, env }));
+      const first = (r.out || r.err).split("\n")[0]?.trim();
+      return { ok: r.ok, said: first || (r.ok ? "done" : `exit ${r.code ?? "timeout"}`) };
     },
     rotateInto({ session, pid, reason, brief }) {
       const file =
         brief === undefined ? [] : brief ? ["--brief", briefFileOf(p.sessions, session)] : ["--no-brief"];
       // The main backlog session comes back as a new captain: its Remote Control name.
       const captain = session === CAPTAIN_SESSION ? ["--captain", nextCaptain(p.sessions)] : [];
-      return rotated(
-        detach(script("rotate-into.sh"), [session, String(pid), "--reason", reason, ...file, ...captain], {
-          cwd: p.main,
-          env,
-          log: join(p.loops, ".rotate-into.log"),
-        }),
-      );
+      const words = [session, String(pid), "--reason", reason, ...file, ...captain];
+      const log = join(p.loops, ".rotate-into.log");
+      return whyNot(rotated(detach(script("rotate-into.sh"), words, { cwd: p.main, env, log })));
     },
     nudge: ({ session, pid, limit, now }) =>
       void updateRecord(join(contextDirOf(p.sessions), `${session}.json`), (r) =>
@@ -166,13 +234,57 @@ function rotationDoor({ p, g, env }: StepFacts): Pick<StepDoor, "rotate" | "rota
   };
 }
 
+type Sessions = "end" | "wake" | "clearStalled" | "isUp" | "accountAt" | "recordKept" | "openKept" | "finish";
+
+/** The sessions it opens, wakes and ends, and a landed topic's end. */
+function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
+  return {
+    end: (s) => endSession(p, env, s),
+    wake(worktree) {
+      const r = wake(p, worktree, env);
+      const said = lastLine(r) || "ok";
+      return { ok: r.ok, said: r.ok ? said : `failed (exit ${r.code ?? "timeout"}): ${said}` };
+    },
+    clearStalled: (session) => void clearStalled(p.usage, session),
+    isUp(kind) {
+      const record = readRecord(p.sessions, kind);
+      return !!record && recordLive(record);
+    },
+    accountAt: () => accountStateAt(env),
+    recordKept: (kind) =>
+      void writeRecord(p.sessions, kind, {
+        kind,
+        managed: true,
+        pid: undefined,
+        started: undefined,
+        ended: undefined,
+        exit: undefined,
+        rotating: undefined,
+      }),
+    openKept(kind) {
+      const script = releaseScript(launchBin({ main: p.main, env }), "open-session.sh");
+      return outcomeOf(run("bash", [script, kind], { cwd: p.main }));
+    },
+    finish(d, name) {
+      const did = applyFinish(d, { main: p.main, env: { ...env, RISA_ASKS_DIR: p.asks }, name });
+      // An act ends sessions and removes the worktree: later steps read ps again (RISA-3046).
+      if (d.kind === "act") g.processes.stale();
+      return did;
+    },
+  };
+}
+
 /** The door of the steps taken on FACTS. */
-export function stepDoor(facts: StepFacts): StepDoor {
+export function stepDoor(facts: DoorFacts): StepDoor {
   const { p, env } = facts;
+  const tell = facts.tell ?? mailboxTell(p, env);
   return {
     ...askDoor(facts),
     ...rotationDoor(facts),
-    tell: (request, text, say) => tellCoordinator(p, request, text, { tell: mailboxTell(p, env), out: say }),
+    ...sessionDoor(facts),
+    hotfix: (h, now, say) => openHotfix(p, h, { bin: launchBin({ main: p.main, env }), tell, out: say, now }),
+    tellOnce: (key, text, now, say) => tellOnce(p, key, text, { tell, out: say, now }),
+    tell: (request, text, say) => tellCoordinator(p, request, text, { tell, out: say }),
     notice: (text, now) =>
       void createNotice(p.notices, { text, session: DISPATCH_SESSION, minutes: 360, now }),
     applyWatch: (due, now) => applyWatch(p.requests, due, now),

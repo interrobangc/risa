@@ -21,7 +21,7 @@ import {
   writeRecord,
 } from "../sessions/door.ts";
 import { workSwitch } from "../config/machine.ts";
-import { idleOf } from "../landing/finish.ts";
+import { idleOf } from "./finish.ts";
 import {
   blockedOf,
   holdsCode,
@@ -90,7 +90,7 @@ export const staleProcesses = (processes: () => ProcessTable) =>
  * project's checkout (a reopen the record doesn't name, or one left running after its
  * worktree went): its cwd under the record's dir or MAIN (the main checkout, its `.loops/`
  * worktrees within), so another project's session of the same name is never ended
- * (RISA-1506). One running a call (landing/finish.ts idleOf) is `busy`: never ended mid-call, the
+ * (RISA-1506). One running a call (finish.ts idleOf) is `busy`: never ended mid-call, the
  * launch waits a tick. The scan's ends are signalled, so it never takes a background session's
  * claude (isOurs without `background`, RISA-4249), nor the program's own service
  * (isService, RISA-4491); a live record's own pid, such a
