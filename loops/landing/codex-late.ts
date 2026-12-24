@@ -2,7 +2,7 @@
 // raise one more small finding, on code unchanged since the first, and each costs a whole round. So from
 // a PR's third pass on, `risa check-and-land` files Codex's findings below P1 as backlog items, answers
 // and resolves their threads, and names them in its report; P0, P1 and a finding with no priority
-// still hold the landing. One that can't be filed or resolved holds as before.
+// still hold the landing. One that can't be filed or resolved, or that looks like an existing item, holds as before.
 import type { CheckAnswer, CheckFinding } from "./check-answer.ts";
 
 /** The pass of a PR from which a finding below P1 is filed, not fixed. */
@@ -10,8 +10,8 @@ export const LATE_PASS = 3;
 /** The priorities below P1. */
 const LOW = ["P2", "P3"];
 
-/** A command with ARGS: its exit code and what it printed. */
-export type RunCli = (args: string[]) => { status: number | null; stdout: string; stderr: string };
+/** A command with ARGS: its exit code and what it printed. Run in the attempt's groups, so its time limit ends it. */
+export type RunCli = (args: string[]) => Promise<{ status: number | null; stdout: string; stderr: string }>;
 
 export type LateFacts = {
   /** the branch landing, and what `risa review` calls it */
@@ -24,22 +24,28 @@ export type LateFacts = {
 
 const firstLine = (text: string): string => text.trim().split("\n")[0]?.trim() ?? "";
 
-/** FINDING's backlog item through F, or why it has none: the id `backlog add` printed, or the look-alike it named. */
-function itemOf(
+/**
+ * FINDING's backlog item through F, or why it has none. A look-alike (exit 3) is none: the match is by
+ * shared words, over landed items too, so it may be another fault, and the builder reads it.
+ */
+async function itemOf(
   f: CheckFinding,
   { branch, backlog }: LateFacts,
   pass: number,
-): { item: string } | { why: string } {
+): Promise<{ item: string } | { why: string }> {
   const words = f.what.replace(/^P\d\s+/, "");
   const note = `Codex's ${f.priority} finding at ${f.where} on pass ${pass} of ${branch}'s PR, filed there and not fixed (from a PR's third pass, findings below P1 are filed).`;
-  // A title opening with a dash would read as an option.
-  const r = backlog(["add", "bug", `${f.where}: ${words}`, "--note", note]);
+  const r = await backlog(["add", "bug", `${f.where}: ${words}`, "--note", note]);
   // `added <id>`, or `queued f<n>: …` while the hub is down.
   if (r.status === 0) return { item: firstLine(r.stdout).replace(/^added\s+/, "") || "a backlog item" };
-  // A look-alike: this finding filed on an earlier call whose thread stayed open, or the same fault known already.
   if (r.status === 3) {
-    const alike = r.stderr.split("\n").find((l) => /^\s+\S/.test(l));
-    if (alike) return { item: `${alike.trim()} (already filed)` };
+    const alike = r.stderr
+      .split("\n")
+      .filter((l) => /^\s+\S/.test(l))
+      .map((l) => l.trim());
+    return {
+      why: `it looks like ${alike.join("; ") || "an existing item"}: note that item if it is this finding, else file it with --anyway, then answer and resolve the thread`,
+    };
   }
   return { why: firstLine(r.stderr || r.stdout) || `exit ${r.status}` };
 }
@@ -48,7 +54,7 @@ function itemOf(
  * ANSWER, Codex's, with its late findings below P1 filed through F: each filed and resolved moves to
  * `others` with its item, and the answer passes once none is left. Any other answer is returned as is.
  */
-export function fileLate(answer: CheckAnswer, f: LateFacts): CheckAnswer {
+export async function fileLate(answer: CheckAnswer, f: LateFacts): Promise<CheckAnswer> {
   const pass = answer.codexPasses ?? 0;
   if (answer.result !== "failed" || pass < LATE_PASS) return answer;
   const holds: CheckFinding[] = [];
@@ -58,7 +64,7 @@ export function fileLate(answer: CheckAnswer, f: LateFacts): CheckAnswer {
       holds.push(finding);
       continue;
     }
-    const got = itemOf(finding, f, pass);
+    const got = await itemOf(finding, f, pass);
     if ("why" in got) {
       holds.push({
         ...finding,
@@ -67,7 +73,7 @@ export function fileLate(answer: CheckAnswer, f: LateFacts): CheckAnswer {
       continue;
     }
     const reply = `Filed as ${got.item}, not fixed in this PR: from a PR's third Codex pass on, findings below P1 go to the backlog.`;
-    const r = f.review([f.name, "--reply", finding.thread, reply, "--resolve", finding.thread]);
+    const r = await f.review([f.name, "--reply", finding.thread, reply, "--resolve", finding.thread]);
     if (r.status !== 0) {
       const why = firstLine(r.stderr || r.stdout) || `exit ${r.status}`;
       holds.push({
