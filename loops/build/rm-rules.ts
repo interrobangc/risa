@@ -114,3 +114,20 @@ export const planStatusAsked = (f: {
   planTopic: string;
   sliceMerged: boolean;
 }): boolean => f.planning && !f.gone && !!f.planTopic && !f.sliceMerged;
+
+/** What --replan won't go with, or "". */
+export function replanRefusal(f: {
+  replan: boolean;
+  name: string;
+  branch: string;
+  registry: boolean;
+  keep: boolean;
+  prefixes: Prefixes;
+}): Line {
+  if (!f.replan) return "";
+  if (!f.branch.startsWith(f.prefixes.prd))
+    return `rm --replan: ${f.name} is on ${f.branch || "no branch"}, not a ${f.prefixes.prd} branch`;
+  if (!f.registry) return "rm --replan: not with --no-registry (it reads the registry's done check)";
+  if (f.keep) return "rm --replan: not with --keep-branch (the merged branch goes)";
+  return "";
+}
