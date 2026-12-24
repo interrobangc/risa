@@ -1,5 +1,5 @@
 // brake-notice.mjs: part of `ci` (ci.mjs has the map). The notice that stops landings while
-// the trunk is broken: its text, how it is read back (landing/unsynced.sh does, by path), which
+// the trunk is broken: its text, how it is read back (landing/dev-brake.ts does), which
 // trunk verdict clears it, and the posting and sweeping of the live ones. It is landing's, and
 // leaves with the gates; blame knows nothing of it and tells its caller what it compared.
 import { backlogIds, branchKinds } from "../loops/config/config.ts";

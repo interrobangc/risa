@@ -160,7 +160,7 @@ describe("landing/land.sh on an unsynced tip", () => {
     expect(r.stdout).toContain("`dev` had 1 commit since");
   });
 
-  // RISA-3116: unsynced_commits and land_push_trunk skip what drift_skipped (config.ts's
+  // RISA-3116: commitsBrought (landing/trunk-drift.ts) and land_push_trunk skip what drift_skipped (config.ts's
   // DRIFT_SKIP_KEYS) names, not a list of their own: with drift_skipped set to a file no
   // other list names, both pass a commit to it over and still see one to another file.
   it("skips just drift_skipped's files in both drift callers", () => {
@@ -170,13 +170,14 @@ describe("landing/land.sh on an unsynced tip", () => {
     commit({ "web/dev.ts": "d" }, "drift");
     const tip = git("rev-parse", "dev");
     const script = [
-      "source loops/landing/unsynced.sh",
+      "source loops/shared/lib.sh",
       "drift_skipped=(only.txt)",
+      `brought() { node --input-type=module -e 'import { commitsBrought } from "./loops/landing/trunk-drift.ts"; import { gitIn } from "./loops/landing/phase-run.ts"; const [base, tip] = process.argv.slice(1); console.log(commitsBrought(gitIn("."), base, tip, ["only.txt"]))' "$1" "$2"; }`,
       // push_trunk stubbed: pick moves dev from $1 to $2, as a pickup would.
       'push_trunk() { git -C "$main" update-ref "refs/heads/$trunk" "$to"; }',
       'pick() { git -C "$main" update-ref "refs/heads/$trunk" "$1"; to=$2; (land_push_trunk) >/dev/null 2>&1; echo "push $?"; }',
-      `unsynced_commits ${base} ${skipped}`,
-      `unsynced_commits ${base} ${tip}`,
+      `brought ${base} ${skipped}`,
+      `brought ${base} ${tip}`,
       `pick ${base} ${skipped}`,
       `pick ${skipped} ${tip}`,
     ].join("\n");

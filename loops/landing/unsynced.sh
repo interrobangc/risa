@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Landing on an unsynced tip (land.sh): what dev brought, the temporary merge the
+# Landing on an unsynced tip (land.sh; the judge is landing/tip-judge.ts): the temporary merge the
 # typecheck runs on, and clearing a merge a kill left behind.
 #
 #   unsynced.sh typecheck DIR TIP DEV [lint]
@@ -7,16 +7,14 @@
 #       typecheck (and with `lint`, its lint: commands.lint), and put DIR back at
 #       TIP on every exit it can catch. Edits made in DIR while it runs are put
 #       back after, or saved as a patch in DIR's git dir and named on stderr
-#       (RISA-1513). land.sh runs it inside a check lease, with `lint` when
+#       (RISA-1513). A landing runs it inside a check lease, with `lint` when
 #       dev-brought's verdict asks for it.
 # Exits: 0 passed, 3 the merge conflicts, 4 the typecheck or lint failed (an unset
 # commands.lint fails it), 5 the worktree holds a check or browser lease, 6 the
 # worktree isn't clean at TIP.
 #
-# Source it for unsynced_verdict, unsynced_dev_brake, unsynced_commits and
-# unsynced_clear. The marker
-# (in the worktree's git dir, so it never shows as a change) is written before the
-# merge starts: `tip dev pid`, then the process's start time, so a reused pid
+# Source it for unsynced_safe and unsynced_clear. The marker (in the worktree's git
+# dir, so it never shows as a change) is written before the merge starts: `tip dev pid`, then the process's start time, so a reused pid
 # doesn't read as a live landing. `land`, `check` and `sync` call unsynced_clear.
 
 # shellcheck source=shared/lib.sh
@@ -50,208 +48,15 @@ unsynced_clear() {
   rm -f "$marker"
 }
 
-# unsynced_verdict DEV TIP → `go<TAB>dev sha<TAB>base<TAB>lint<TAB>markdown`, or
-# `no<TAB>reason`; the fourth field is `lint` when the verdict asks for the merge to
-# be linted, else empty, and the fifth `N first` when the merge takes N Markdown
-# files both sides changed (dev-brought's sharedMarkdown), else empty. Read fields
-# past the third with cut: `read` collapses an empty field between tabs. It goes ahead only on `answered && drift && !refusal`; empty or unreadable output from
-# landing/dev-brought.ts is a refusal. The tool's path is resolved because its main guard
-# compares it with import.meta.url, which has symlinks resolved.
-unsynced_verdict() {
-  local tool out
-  tool="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/dev-brought.ts"
-  out=$(node "$tool" --repo "$main" --dev "$1" --tip "$2" 2>/dev/null) || out=""
-  node -e '
-    let v = null;
-    try { v = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch {}
-    if (!v || !v.answered) console.log("no\t" + (v?.refusal ?? "git could not say what dev brought"));
-    else if (v.refusal) console.log("no\t" + v.refusal);
-    else if (!v.drift) console.log("no\tdev brought nothing to land over");
-    else {
-      const md = v.sharedMarkdown ?? [];
-      const mdField = md.length ? md.length + " " + md[0] : "";
-      console.log("go\t" + v.dev + "\t" + v.base + "\t" + (v.lint ? "lint" : "") + "\t" + mdField);
-    }
-  ' <<< "$out"
-}
-
 # unsynced_safe BRANCH DEV → true when dev's drift needs no merge: land could take
 # BRANCH unsynced (its files miss dev's and dev brought nothing risky). `sync`, `pr`
 # and `ready` share this, so a skipped sync never blocks the next step. A merge
 # that conflicts isn't safe though dev-brought's verdict goes (Markdown both sides
 # changed isn't shared): sync then merges and stops on it at once, and pr refuses,
-# not land (RISA-1620). merge_conflicts_outside judges that conflict, as land does.
+# not land (RISA-1620). The judge is a landing's own (landing/tip-acts.ts safe); a
+# start that fails is no.
 unsynced_safe() {
-  local go
-  [[ ${RISA_UNSYNCED:-} != off ]] || return 1
-  IFS=$'\t' read -r go _ <<< "$(unsynced_verdict "$2" "$1")"
-  [[ $go == go ]] || return 1
-  ! merge_conflicts_outside "$2" "$1"
-}
-
-# merge_conflicts_outside TRUNK BRANCH → true when merging TRUNK into BRANCH stops
-# on a conflict (git merge-tree: no worktree touched) outside the CI lists BRANCH
-# only took (trunk_list_taken): sync takes TRUNK's copy of those again (RISA-1448),
-# so they are none, though merge_taken names them (space-separated; else empty) for
-# a caller whose own merge would stop on them (land.sh syncs first). A merge-tree
-# that can't run says nothing (false): a later merge still judges it. unsynced_safe
-# and land.sh's merge_conflicts share it (RISA-1628). With a third argument
-# `changelog` (land.sh's), a CHANGELOG.md conflict that sync's rebuild settles
-# (landing/sync-changelog.ts resolves) is none too, and joins merge_taken: land syncs over
-# it rather than refusing (RISA-1765), and so is a loops/docs-budget.ts conflict only
-# inside BUDGETS, which sync keeps each doc's higher budget for (RISA-2250), and a
-# ci/test-times.json conflict, which sync merges row by row (RISA-3708), and a
-# loops/checks/context-pairs.json one, whose counts sync adds up (RISA-4819).
-merge_taken=""
-merge_conflicts_outside() {
-  local rc=0 out f l
-  merge_taken=""
-  out=$(git -C "$main" merge-tree --write-tree --no-messages --name-only "$1" "$2" 2>/dev/null) || rc=$?
-  ((rc == 1)) || return 1
-  while IFS= read -r f; do
-    if [[ ${3:-} == changelog && ($f == CHANGELOG.md || $f == loops/docs-budget.ts || $f == ci/test-times.json || $f == loops/checks/context-pairs.json) ]] &&
-      node "$(dirname "${BASH_SOURCE[0]}")/sync-changelog.ts" resolves "$main" "$1" "$2" "$f" 2>/dev/null; then
-      merge_taken+="${merge_taken:+ }$f"
-      continue
-    fi
-    for l in ${ci_lists[@]+"${ci_lists[@]}"}; do
-      if [[ $f == "$l" ]] && trunk_list_taken "$2" "$f" "$1"; then
-        merge_taken+="${merge_taken:+ }$f"
-        continue 2
-      fi
-    done
-    merge_taken=""
-    return 0
-  done < <(tail -n +2 <<< "$out" | grep . || true)
-  return 1
-}
-
-# unsynced_dev_brake SHA → sets dev_brake to why dev is known to be braked, or
-# empty, and dev_brake_unread to why its state couldn't all be read, or empty.
-# Known braked: the latest whole-tier verdict of SHA, or of origin/<trunk>'s tip
-# after a fetch (a brake on a newer origin the local dev hasn't pulled), is a
-# brake, or a dev-brake notice is live (a brake on an earlier commit stays in
-# force through it). Read only: `ci <sha>` requests no run. No verdict or an
-# unknown one is no known brake; an unreachable GitHub, a failed fetch or an
-# unreadable board is an unread state, which callers judge (a skeptic's --force
-# refuses on it; an unsynced landing warns and goes on). Paths are resolved
-# because ci.mjs's main guard compares its path with import.meta.url.
-# dev_brake_fixed is set when the brake is only live notices, each of whose item
-# has its commit on SHA (unsynced_brake_fixed): the fix landed and no run on the
-# trunk has cleared the notice yet, so a sync, which CI then tests, lands it
-# (RISA-2757). A CI verdict's brake never sets it.
-# With a second argument `notices`, it reads only the dev-brake notices: no fetch
-# and no GitHub call (land.sh's conflict refusal, which names a live brake first).
-dev_brake="" dev_brake_unread="" dev_brake_warned="" dev_brake_fixed=""
-unsynced_dev_brake() {
-  local sha=$1 here out rc=0 origin="" unread=() first
-  dev_brake="" dev_brake_unread="" dev_brake_fixed=""
-  here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
-  if [[ ${2:-} == notices ]]; then
-    :
-  elif git -C "$main" fetch --quiet origin "$trunk" 2>/dev/null; then
-    origin=$(git -C "$main" rev-parse --verify --quiet "refs/remotes/origin/$trunk") || origin=""
-  fi
-  [[ -n $origin || ${2:-} == notices ]] || unread+=("couldn't fetch origin/$trunk")
-  # SHA first: its brake reads as dev's, as before.
-  if [[ ${2:-} != notices ]] && unsynced_tip_brake "$sha"; then
-    dev_brake="CI reads a brake on $trunk's tip ${sha:0:8}"
-    return 0
-  fi
-  [[ ${2:-} == notices ]] || ((tip_brake_rc != 2)) || unread+=("GitHub couldn't be read for ${sha:0:8}'s verdict")
-  if [[ -n $origin && $origin != "$sha" ]]; then
-    if unsynced_tip_brake "$origin"; then
-      dev_brake="CI reads a brake on origin/$trunk's tip ${origin:0:8}, newer than the $trunk it measures against"
-      return 0
-    fi
-    ((tip_brake_rc != 2)) || unread+=("GitHub couldn't be read for origin/$trunk's tip ${origin:0:8}")
-  fi
-  out=$(node -e '
-    const [brake, notices, dir] = process.argv.slice(1);
-    Promise.all([import(brake), import(notices)])
-      .then(([{ noticeKey, parseBrakeNotice }, { listNotices }]) => {
-        for (const n of listNotices(dir)) {
-          const p = noticeKey(String(n.text)) && parseBrakeNotice(String(n.text));
-          if (p) console.log(p.id + "\t" + String(n.text).replace(/\s+/g, " "));
-        }
-      })
-      .catch(() => process.exit(3));
-  ' "$here/../../ci/brake-notice.mjs" "$here/../attention/door.ts" "${RISA_NOTICES_DIR:-$loops/.notices}" 2>/dev/null) || rc=$?
-  if ((rc != 0)); then
-    unread+=("couldn't read the dev-brake notices")
-  elif [[ -n $out ]]; then
-    first=$(head -1 <<< "$out")
-    dev_brake="a dev-brake notice is live: ${first#*$'\t'}"
-    ! unsynced_brake_fixed "$sha" "$(cut -f1 <<< "$out")" || dev_brake_fixed=1
-    return 0
-  fi
-  if ((${#unread[@]})); then
-    dev_brake_unread=$(printf '%s; ' "${unread[@]}")
-    dev_brake_unread=${dev_brake_unread%; }
-  fi
-  return 0
-}
-
-# unsynced_brake_fixed SHA IDS → true when every item in IDS (one a line) has its
-# commit (the backlog's `commit`) on SHA. A field naming several SHAs (space- or
-# comma-separated, set by hand for a fix in more than one commit) is on SHA when
-# any one of them is (RISA-2790). An unreadable backlog, an item with no commit or
-# none of its SHAs on SHA is false: the brake stands.
-unsynced_brake_fixed() {
-  local items id commit config one fixed shas
-  config="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/../config/config.ts"
-  items=$(cd "$main" && backlog_run list --all --json 2>/dev/null) || return 1
-  while IFS= read -r id; do
-    [[ -n $id ]] || continue
-    commit=$(cd "$main" && node -e '
-      const id = process.argv[1];
-      import(process.argv[2]).then(({ backlogIds }) => {
-        const rows = JSON.parse(require("fs").readFileSync(0, "utf8").trim().split("\n").at(-1));
-        const ids = backlogIds();
-        const hit = rows.find((r) => ids.normalize(String(r.id)) === id);
-        if (hit?.commit) console.log(hit.commit);
-      }).catch(() => process.exit(3));
-    ' "$id" "$config" <<< "$items" 2>/dev/null) || return 1
-    [[ -n $commit ]] || return 1
-    fixed=0
-    read -ra shas <<< "${commit//,/ }"
-    for one in "${shas[@]}"; do
-      git -C "$main" merge-base --is-ancestor "$one^{commit}" "$1^{commit}" 2>/dev/null && fixed=1 && break
-    done
-    ((fixed)) || return 1
-  done <<< "$2"
-  return 0
-}
-
-# unsynced_tip_brake SHA → true when SHA's latest whole-tier verdict is a brake.
-# Sets tip_brake_rc: 0 a brake, 1 none known (no verdict, or not a brake), 2
-# unreadable (GitHub couldn't be reached, or ci.mjs didn't run).
-tip_brake_rc=1
-unsynced_tip_brake() {
-  local here out rc=0
-  here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
-  out=$(cd "$main" && node "$here/../../ci/ci.mjs" "$1" 2>/dev/null) || rc=$?
-  if ((rc == 1)) && grep -q "^verdict: brake · [^ ]* · ${1:0:8} · " <<< "$out"; then
-    tip_brake_rc=0
-  elif ((rc > 6)) || { ((rc == 5)) && grep -q "^verdict: unknown (GitHub can't be reached)" <<< "$out"; }; then
-    tip_brake_rc=2
-  else
-    tip_brake_rc=1
-  fi
-  ((tip_brake_rc == 0))
-}
-
-# unsynced_commits BASE DEV → how many of dev's first-parent commits since BASE
-# changed something other than the files trunk_drift skips (drift_skipped).
-unsynced_commits() {
-  local c n=0
-  for c in $(git -C "$main" rev-list --first-parent "$1..$2"); do
-    if [[ -n $(git -C "$main" diff --name-only --no-renames "$c^1" "$c" |
-      not_files ${drift_skipped[@]+"${drift_skipped[@]}"}) ]]; then
-      n=$((n + 1))
-    fi
-  done
-  echo "$n"
+  node "$loops_lib_dir/landing/tip-acts.ts" safe --main "$main" --branch "$1" --base "$2" 2>/dev/null
 }
 
 unsynced_typecheck() {

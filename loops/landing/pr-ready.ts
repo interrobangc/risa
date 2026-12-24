@@ -2,6 +2,7 @@
 // head, Codex's verdict on it or what stands in for one, and the merge. The first refusal decides,
 // and what comes after it is never asked. Each fact is a function, read where it is first needed;
 // the program is pr-ready-acts.ts.
+import { isTopicWave } from "./code-gate.ts";
 import type { Cause, PhaseResult } from "./phase-result.ts";
 
 const short = (sha: string) => sha.slice(0, 7);
@@ -118,8 +119,7 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
       if (seen.head === tip || !pushed || --left === 0) return null;
     }
   };
-  // A topic wave: a prd/ branch whose row isn't standing (or is a builder's, RISA-4689), its diff not Markdown only.
-  const gated = () => p.prd && p.row !== "standing" && !f.docsOnly();
+  const gated = () => isTopicWave(p.prd, p.row, f.docsOnly);
 
   const first = read(p.synced, `gh couldn't read PR #${p.number}`);
   if (first) return first;

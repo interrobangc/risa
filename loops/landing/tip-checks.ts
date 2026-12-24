@@ -13,6 +13,8 @@
 //       the landing sees it> --main <checkout> --loops <its .loops> --worktree <the branch's> [--synced]
 //       (--synced: the landing has just answered the tooling gate's `sync`)
 //
+// tip-acts.ts asks both in its own process; the program is for a land.sh of before it (it goes with Part 10).
+//
 // A go names `checkline`, the landing report's line, when something was checked or read.
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
@@ -245,7 +247,7 @@ const readyAt = (o: Options) => () => {
   return existsSync(o.worktree) && git("rev-parse", "HEAD") === o.tip && git("status", "--porcelain") === "";
 };
 
-function runContext(o: Options): PhaseResult {
+export function contextChecks(o: Options): PhaseResult {
   const ask = gitIn(o.main, "ignore");
   const holds = (file: string) => ask("cat-file", "-e", `${o.tip}:${file}`) !== null;
   // A tip cut before mjs-to-ts holds the reader as .mjs.
@@ -296,7 +298,7 @@ async function runTests(o: Options, command: string) {
   return { code, tail, seconds: Math.floor((Date.now() - started) / 1000) };
 }
 
-async function runTooling(o: Options): Promise<PhaseResult> {
+export async function toolingChecks(o: Options): Promise<PhaseResult> {
   const project = loadConfig();
   const { config } = project;
   const git = gitIn(o.main);
@@ -362,5 +364,5 @@ if (isMain(import.meta.url)) {
   });
   const [gate] = positionals;
   if (gate !== "context" && gate !== "tooling") throw new Error(`tip-checks: no gate ${gate}`);
-  writePhase(v.out, await (gate === "context" ? runContext(v) : runTooling(v)));
+  writePhase(v.out, await (gate === "context" ? contextChecks(v) : toolingChecks(v)));
 }

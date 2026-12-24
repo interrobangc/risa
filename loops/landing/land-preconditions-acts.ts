@@ -4,15 +4,14 @@
 //
 //   first       before the drift is judged
 //   last        after it
-//   authorize   whose word --no-review stands on: only a land.sh of before pr-ready-acts.ts asks (it goes with Part 9)
-//   fence       the landing check again, after a wait (the gate's, or the hub's)
+//   fence       the landing check again, after a wait: only a land.sh of before tip-acts.ts asks (it goes with Part 10)
 //   finish      the plan's finish, just before a plan's merge
 //
-//   node landing/land-preconditions-acts.ts first|last|authorize|fence|finish --out <file> --branch <b>
+//   node landing/land-preconditions-acts.ts first|last|fence|finish --out <file> --branch <b>
 //       --main <checkout> --loops <its .loops> --trunk <t> --base <the trunk as the landing sees it>
 //       --worktree <the branch's> --skeptic-dir <d> [--force] [--by-user] [--skeptic <id>]…
+//       first: [--pr], a landing by PR; its go names the branch's `row`, `row_why` and `codex_off`
 //       last: [--tier <t>] [--why <reason>]
-//       authorize: --action no-review --tip <sha> [--because <why>]
 //       fence: [--wait] [--skipped <the skip already said>]
 //
 // The config is the environment's. What pr.sh and ready.sh share with a landing (the tier's proposal, the
@@ -23,24 +22,27 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { loadConfig } from "../config/config.ts";
+import { loadMachineConfig } from "../config/machine.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { run as crossGate } from "./cross-gate.ts";
-import { run as landFence } from "./land-fence.ts";
+import { codeRow } from "./code-row.ts";
+import { codexFor } from "./codex-types.ts";
+import { brakeFacts, devBrake, verdictSays } from "./dev-brake.ts";
+import { askFence, said } from "./fence-word.ts";
 import { main as journalCommand } from "./land-journal.ts";
 import {
   type Finish,
   type Landing,
-  fenceAnswer,
   finishAnswer,
   firstPreconditions,
   lastPreconditions,
 } from "./land-preconditions.ts";
 import { type PhaseResult, writePhase } from "./phase-result.ts";
 import { exitOf, gitIn, trimmed } from "./phase-run.ts";
+import { type Where, lib as shell, libQuiet as shellQuiet } from "./shell-lib.ts";
 import { wordFor } from "./skeptic-word.ts";
 
 const HERE = import.meta.dirname;
-const LOOPS = join(HERE, "..");
 
 type Options = {
   branch: string;
@@ -55,10 +57,8 @@ type Options = {
   skeptics: string[];
   tier: string;
   why: string;
-  action: string;
-  tip: string;
-  because: string;
   wait: boolean;
+  pr: boolean;
   skipped: string;
 };
 
@@ -88,23 +88,12 @@ export async function runPreconditions(stage: string, o: Options): Promise<Phase
   const git = gitIn(o.main);
   const ask = gitIn(o.main, "ignore");
 
-  /** BODY in a shell that has lib.sh and unsynced.sh, as land.sh's own: $main, $branch and $drift_ref set, WORDS its arguments. */
-  const lib = (body: string, ...words: string[]) => {
-    const script = `set -euo pipefail
-source "$1/shared/lib.sh"; source "$1/landing/unsynced.sh"
-main=$2 loops=$3 branch=$4 drift_ref=$5; shift 5
-${body}`;
-    const own = [LOOPS, o.main, o.loops, o.branch, o.base];
-    const r = spawnSync("bash", ["-c", script, "preconditions", ...own, ...words], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    return { code: exitOf(r), out: trimmed(r.stdout) };
-  };
+  const where: Where = { main: o.main, loops: o.loops, branch: o.branch, base: o.base };
+  const lib = (body: string, ...words: string[]) => shell(where, body, ...words);
 
-  const skepticWord = (action: "force" | "no-review", tip: string, because: string) =>
+  const skepticWord = (tip: string) =>
     wordFor(
-      { ...{ action, tip, because, risa, say }, byUser: o.byUser, skeptics: o.skeptics },
+      { ...{ action: "force", tip, because: "", risa, say }, byUser: o.byUser, skeptics: o.skeptics },
       { dir: o.skepticDir, topic, base: o.base, main: o.main },
     );
 
@@ -118,16 +107,7 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
       ...(check ? ["--check"] : []),
     );
 
-  const fence = () =>
-    fenceAnswer(
-      l.kind === "prd"
-        ? said(() =>
-            landFence(["check", "--branch", o.branch, "--main", o.main, ...(o.wait ? ["--wait"] : [])]),
-          )
-        : { code: 0, out: "" },
-      { force: o.force, byUser: o.byUser, skipped: o.skipped, say },
-    );
-  if (stage === "authorize") return skepticWord("no-review", o.tip, o.because);
+  const fence = () => askFence({ ...o, prd: l.kind === "prd", say });
   if (stage === "fence") return fence();
   if (stage === "finish") {
     const done = finishPlan({ branch: true, check: false });
@@ -165,7 +145,15 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
     return { hasBranch, gitDir, ref };
   });
   const hook = config.hooks?.docBudget;
-  return firstPreconditions(l, {
+  // What the branch's reviews hang on, read once a landing: its row, and whether its PR asks Codex.
+  const reviewers = () => {
+    const shown = () => shellQuiet(where, 'cd "$main" && backlog_run prd show "$1" --json', topic);
+    const { row, why } = l.kind === "prd" ? codeRow(topic, shown()) : { row: "" as const, why: "" };
+    const kind = l.kind === "prd" ? "prd" : "hotfix";
+    const asked = o.pr ? codexFor(kind, row, config, loadMachineConfig()) : null;
+    return { row, row_why: why, codex_off: asked && !asked.on ? asked.why : "" };
+  };
+  const answer = firstPreconditions(l, {
     journal() {
       let err = "";
       const code = journalCommand(["has", "--branch", o.branch, "--root", o.loops], {
@@ -202,33 +190,22 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
           },
         }
       : null,
-    authorize: () => skepticWord("force", git("rev-parse", o.branch) ?? "", ""),
+    authorize: () => skepticWord(git("rev-parse", o.branch) ?? ""),
     brake() {
       const trunkTip = git("rev-parse", o.base) ?? "";
-      const read = lib('unsynced_dev_brake "$1"; printf "%s\\n" "$dev_brake" "$dev_brake_unread"', trunkTip);
-      const [known = "", unread = ""] = read.out.split("\n");
-      if (known) return { known };
+      const read = devBrake(trunkTip, brakeFacts({ ...where, trunk: o.trunk }));
+      if (read.why) return { known: read.why };
       const tip = git("rev-parse", o.branch) ?? "";
       const ci = spawnSync("node", [join(HERE, "../../ci/ci.mjs"), tip], { cwd: o.main, encoding: "utf8" });
-      const at = tip.slice(0, 8);
-      if (ci.status === 1 && new RegExp(`^verdict: brake · [^ ]* · ${at} · `, "m").test(ci.stdout))
-        return { known: `CI reads a brake on ${o.branch}'s tip ${at}` };
-      if (read.code !== 0) return { unread: `reading it stopped (exit ${read.code})` };
-      return unread ? { unread } : null;
+      if (verdictSays(exitOf(ci), ci.stdout ?? "", tip) === "brake")
+        return { known: `CI reads a brake on ${o.branch}'s tip ${tip.slice(0, 8)}` };
+      return read.unread ? { unread: read.unread } : null;
     },
     say,
     warn,
   });
-}
-
-/** A gate's command in this process, its crash an exit past its refusal's. */
-function said(run: () => { code: number; out: string }): { code: number; out: string } {
-  try {
-    const { code, out } = run();
-    return { code, out: trimmed(out) };
-  } catch (e) {
-    return { code: 2, out: (e as Error).message };
-  }
+  if (answer.outcome !== "go" || answer.values?.ended || l.kind === "plan") return answer;
+  return { ...answer, values: { ...answer.values, ...reviewers() } };
 }
 
 if (isMain(import.meta.url)) {
@@ -238,8 +215,8 @@ if (isMain(import.meta.url)) {
     allowPositionals: true,
     options: {
       ...{ out: text, branch: text, main: text, loops: text, trunk: text, base: text, worktree: text },
-      ...{ "skeptic-dir": text, tier: text, why: text, action: text, tip: text, because: text },
-      ...{ skipped: text, force: flag, "by-user": flag, wait: flag },
+      ...{ "skeptic-dir": text, tier: text, why: text },
+      ...{ skipped: text, force: flag, "by-user": flag, wait: flag, pr: flag },
       skeptic: { type: "string", multiple: true, default: [] },
     },
   });
