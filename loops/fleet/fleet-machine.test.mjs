@@ -140,6 +140,24 @@ describe("machineRecordOf", () => {
     });
   });
 
+  it("publishes an idle account's last figure, and keeps an old record for its last figures alone", () => {
+    const { accounts } = machineRecordOf(
+      facts({ accounts: [{ name: "spare", usage: null, lastPercent: 80, lastResetsAt: NOW + 86_400_000 }] }),
+    );
+    const last = { lastPercent: 80, lastResetsAt: "2026-11-30T12:00:00.000Z" };
+    expect(accounts[0]).toMatchObject({ fiveHour: null, sevenDay: null, ...last });
+    const file = "mac-a.machine.json";
+    const store = { names: () => [file], read: (/** @type {string} */ f) => (f === file ? JSON.stringify(machineRecordOf(facts())) : null) }; // prettier-ignore
+    const at = (/** @type {number} */ hours, lastFigures = true) =>
+      machinesNow({ store, now: NOW + hours * 3_600_000, lastFigures })["mac-a"];
+    expect(at(2)?.accounts.slice(0, 2)).toMatchObject([
+      { name: "main", fiveHour: null, sevenDay: null, lastPercent: 40, stalled: false },
+      { name: "work", fiveHour: null, sevenDay: null, lastPercent: 100, stalled: true },
+    ]);
+    expect(at(2, false)).toBeUndefined();
+    expect(at(8 * 24)).toBeUndefined();
+  });
+
   it("an unread load and no lane cap read as null", () => {
     const r = machineRecordOf(
       facts({ load: { load: null, cores: 4, busy: false }, lanes: { cap: null, running: 0 } }),

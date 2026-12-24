@@ -246,7 +246,7 @@ another; `~/.risa/account.json` keeps which is current (missing: the first).
 usage, and the repos pinned to a folder. With no `accounts`, nothing changes.
 
 The optional `accountMode` is `"balanced"` (unset means this: orchestrators open on the
-account with the most headroom; an idle one counts at its last reading until that resets,
+account with the most headroom; an idle one counts at its last reading on any machine until that resets,
 then as unused) or `"machine-locked"`: every start opens on the current
 account, and `risa account use <name>` moves new starts there; live sessions stay.
 

@@ -99,7 +99,8 @@ function accountFactsOf(p: Paths, { fleet, env, now, acct }: Facts) {
   let fleetRecords = {};
   let budgets = null;
   const target = fleet ? fleet.targetOf(loadConfig({ env }).config, env) : null;
-  if (target && fleet?.machinesNow) fleetRecords = fleet.machinesNow({ store: target.store, now });
+  if (target && fleet?.machinesNow)
+    fleetRecords = fleet.machinesNow({ store: target.store, now, lastFigures: true });
   if (target && fleet?.budgetsNow) budgets = fleet.budgetsNow({ store: target.store, env });
   return {
     accounts,

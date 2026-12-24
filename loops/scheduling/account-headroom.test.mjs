@@ -193,7 +193,7 @@ describe("headroomAccount", () => {
     const stall = [{ session: "prd-x", at: NOW - 1000, error: "rate_limit", resetsAt: NOW + HOUR }];
     const facts = {
       accounts: ACCOUNTS,
-      fleet: { "mill-b": record("mill-b", 0, [{ name: "lantern" }]) },
+      fleet: { "mill-b": record("mill-b", 0, [{ name: "lantern", lastPercent: null }]) },
       now: NOW,
     };
     const stalled = { harbor: reading(50), lantern: reading(null, null, { stalled: stall }) };
@@ -202,6 +202,25 @@ describe("headroomAccount", () => {
     expect(headroomAccount({ ...facts, readings: idle, lastPercents: { lantern: 70 } })?.account.name).toBe(
       "harbor",
     );
+  });
+
+  it("counts an account idle here by what another machine says of it", () => {
+    const pick = (/** @type {Record<string, any>} */ entry) =>
+      headroomAccount({
+        accounts: ACCOUNTS,
+        readings: { harbor: reading(62), lantern: reading(null) },
+        lastPercents: { lantern: 59 },
+        fleet: { "mill-b": record("mill-b", 0, [{ name: "lantern", ...entry }]) },
+        now: NOW,
+      })?.account.name;
+    const ahead = new Date(NOW + HOUR).toISOString();
+    expect(pick({ sevenDay: 77, resetsAt: ahead })).toBe("harbor");
+    // Idle there too: its last figure counts until its reset.
+    expect(pick({ lastPercent: 77, lastResetsAt: ahead })).toBe("harbor");
+    expect(pick({ lastPercent: 77, lastResetsAt: new Date(NOW - 1).toISOString() })).toBe("lantern");
+    expect(pick({ lastPercent: null, lastResetsAt: null })).toBe("lantern");
+    // An older release's record doesn't say its last figure: the account is no first choice.
+    expect(pick({})).toBe("harbor");
   });
 
   it("breaks ties by the config's order", () => {
