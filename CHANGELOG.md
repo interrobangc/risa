@@ -4,6 +4,43 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.49.0
+
+### Changes a project may need to act on
+
+- **`rm` behavior and messages:** `rm` now asks build's rules and reads all of a side's slice folders before removing the first. A worktree it can't enter says `rm: <dir> can't be entered`, and folders it can't list or read end its checks with the reason. It ends with 1 if git won't delete a slice's branch, or if deciding the branch's fate fails after the worktree is gone. A project does nothing. (RISA-5140)
+- **Redrafted cards:** the new `--replaces` flag puts a redrafted card in the waiting one's place, and the replaced card is dismissed under its lock, never once answered. To replace a waiting card, pass `--replaces`. (RISA-5113)
+- **`wait any` and foreground jobs:** `wait any` no longer reports a job the session watched end in its foreground, including one that exits 75, and a running wait gets the job back if its watcher goes without recording the end. A project does nothing. (RISA-5185, RISA-5186, RISA-5195)
+- **Unreadable owner files and marks:** an unreadable owner file or mark is judged by its age, except that an owner file is treated as unknown where the kernel keeps process starts. `wait any` names once, with the cause, a job held back by a mark it can't stat. A project does nothing. (RISA-5217)
+- **Old drop notices:** an old message's drop notice no longer ends a wait by itself, including at the wait's first look. A project does nothing. (RISA-5136)
+- **Lock holders:** a lock is never taken while the process holding it runs, and a later process reusing its pid doesn't count as the holder. The give-up line names the holder's pid, and the store's final refusal says how long its tries took. A project does nothing. (RISA-5185, RISA-5195)
+- **Holders `ps` can't read:** such a holder is now checked by signal, and the waiter says why. A project does nothing. (RISA-5212)
+- **Checks stop on a new trunk conflict:** `check-and-land` watches the trunk while its checks run. A move that causes a conflict a sync doesn't settle ends the checks with exit 1, naming the commit, the files and the way on. The watch also says when a moved trunk still merges. A project does nothing. (RISA-5185, RISA-5186, RISA-5195)
+- **Changes made while landing:** `check-and-land` leaves out and names an uncommitted file change made while its checks ran, lands the checked commit, and refuses a moved branch tip. `landCheck` fails on a worktree changed before or by it, so keep the `landCheck` hook from changing the worktree. (RISA-5064)
+- **Late Codex findings:** from a PR's third Codex pass, `check-and-land` files findings below P1, resolves their threads and lands. P0, P1, unprioritized findings, apparent duplicates of existing items, and findings it can't file or resolve still hold. A project does nothing. (RISA-4980, RISA-5125)
+- **Late filing and the time limit:** late findings are filed only after every other check passes, and no filing command starts or keeps hanging past the time limit. Codex's answer and what it filed stand, and the report names earlier filings, limit-ended filings and findings the run log can't keep. Filed items say they were filed on the PR, not that it landed. A project does nothing. (RISA-5064, RISA-5125, RISA-5167, RISA-5169, RISA-5170)
+- **Codex errors:** Codex's error comment is recognized by its real wording, asked once more, and then ends the wait. A project does nothing. (RISA-5012)
+- **Conflict reports:** a conflict report names only the files that need resolving. A project does nothing. (RISA-5209)
+- **Plans and doc budget in `check-and-land`:** it saves a plan edited while its checks ran, and reads the doc budget before the static check. A project does nothing. (RISA-4740, RISA-4948)
+- **Suite timeouts:** a suite's `--timeout` no longer cuts a check below its own cap. A project does nothing. (RISA-4951)
+- **`anchors`:** it looks for all of a plan's words in one grep and says when that grep fails. A project does nothing. (RISA-4817)
+- **Dispatcher tidy:** tidy now runs beside the dispatcher's ticks, one at a time, and a tidy that can't start says why in its log. A project does nothing. (RISA-4746)
+
+### Other changes
+
+- **Lock and wait safety:** an unreadable `/proc` entry or a forward clock step no longer costs a live holder its lock. Writers are identified by process start and boot, foreground wait marks belong only to their writer, and a session's first heard file is written under its lock. (RISA-5210, RISA-5211, RISA-5212, RISA-5213, RISA-5214, RISA-5215)
+- **Idle accounts and rate limits:** starts can pick an idle account, and machines share each window's last figure. An account isn't counted as unused while unread with lanes on it, and a rate limit outlasts a swap's mark until the account answers again. (RISA-4771)
+- **Reopening dead sessions:** a dead session isn't reopened while other work fills the lane cap, counting lanes kept for returning sessions. A lander wave's closer keeps its lane. (RISA-5163)
+- **Cleaning up before handoff:** sessions are told to stop the simulators, servers and browsers they started before they hand off, rotate or end, and to name any left up with its stop command. (RISA-4792, RISA-5171, RISA-5172)
+- **Declared waits:** a topic's declared wait no longer counts as a stall after a notification, and builders and orchestrators declare waits they are told to keep. (RISA-5126)
+- **Large waiting sessions:** past the urgent size, a session with only a wait left keeps waiting and hands off when the wait brings work. (RISA-5137)
+- **Docs-only landings:** they no longer restart any service. (RISA-5117)
+- **Slot checks:** checkout paths containing pattern characters no longer read as having no slot leased. (RISA-5140)
+- **Format check:** it runs in shards with its own cache, and fails if Prettier can't start. (RISA-4807)
+- **Card dismissal:** retiring a card now uses attention's single dismissal write. (RISA-5160)
+- **Build internals:** the rules behind `rm`, tidy, recovery and `down` moved behind build's door and were split by subject. A failing `recover.sh` or `down.sh` rule now ends the script and is named. (RISA-5140)
+- **Lander and fleet internals:** the lander now decides on landing's values, and the fleet command, ledger and rank checks moved out of the fleet folder. (RISA-5105, RISA-5134, RISA-5139)
+
 ## v0.48.1
 
 ### Changes a project may need to act on
