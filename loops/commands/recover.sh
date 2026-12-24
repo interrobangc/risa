@@ -61,7 +61,7 @@
 #   recover.sh --dry-run --json   the same as JSON (for the recovery agent);
 #                                 a dry run never launches anything
 #
-# commands/inventory.ts decides the classes and actions; commands/inventory-facts.ts collects
+# build/inventory.ts decides the classes and actions; commands/inventory-facts.ts collects
 # the facts (read-only: git, the stack hooks' read-only forms, lsof, df). Every step is
 # skipped when it's already done, so a recover after a good one only prints (and opens
 # the recovery agent again). A recover by hand (not --unattended, not a dry run)

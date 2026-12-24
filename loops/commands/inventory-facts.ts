@@ -141,31 +141,34 @@ function worktreeFacts(
   { dockerUp, migrating }: { dockerUp: boolean; migrating: Map<string, string> },
 ): Facts["worktrees"] {
   const trunk = env.TRUNK || "dev";
-  const trees = dirs(loops).filter((name) => existsSync(join(loops, name, ".git")));
-  return trees.map((name) => {
+  return dirs(loops).flatMap((name) => {
     const dir = join(loops, name);
+    // Looked at just before its own reads: a worktree an rm removes during the pass is skipped, never a fact.
+    if (!existsSync(join(dir, ".git"))) return [];
     const branch = git(dir, ["branch", "--show-current"], env).out;
     const ready = readyFacts(dir, env);
     const stack = ready.stack;
     const port = ready.webPort;
     const up = stack && dockerUp ? ready.up : 0;
     const all = stack && dockerUp ? ready.all : 0;
-    return {
-      name,
-      branch,
-      parent: parentOf(branch, trunk),
-      merged: branchKinds().sliceOf(branch) !== null && sliceMerged(dir, parentOf(branch), env),
-      dirty: git(dir, ["status", "--porcelain"], env).out !== "",
-      stack,
-      containersUp: up,
-      containersAll: all,
-      // With no containers left the hook gives the env file's age; the inventory wants none then.
-      stoppedSecs: stack && dockerUp && up === 0 && all > 0 ? ready.stoppedSecs : null,
-      webPort: port,
-      serverRunning: port ? listening(port, env) : false,
-      ...(ready.failed ? { stackFailed: true } : {}),
-      ...(migrating.has(name) ? { migrating: migrating.get(name) } : {}),
-    };
+    return [
+      {
+        name,
+        branch,
+        parent: parentOf(branch, trunk),
+        merged: branchKinds().sliceOf(branch) !== null && sliceMerged(dir, parentOf(branch), env),
+        dirty: git(dir, ["status", "--porcelain"], env).out !== "",
+        stack,
+        containersUp: up,
+        containersAll: all,
+        // With no containers left the hook gives the env file's age; the inventory wants none then.
+        stoppedSecs: stack && dockerUp && up === 0 && all > 0 ? ready.stoppedSecs : null,
+        webPort: port,
+        serverRunning: port ? listening(port, env) : false,
+        ...(ready.failed ? { stackFailed: true } : {}),
+        ...(migrating.has(name) ? { migrating: migrating.get(name) } : {}),
+      },
+    ];
   });
 }
 
