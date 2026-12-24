@@ -48,7 +48,7 @@ import {
 import type { JobRecord, Jobs } from "../jobs/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { callerSession } from "./caller-session.ts";
-import { HEARD_MS, ONE_WAIT_CHILD, heardFile, readHeard, writeHeard, watched } from "./heard.ts";
+import { HEARD_MS, ONE_WAIT_CHILD, heardFile, readHeard, recordHeard, writeHeard, watched } from "./heard.ts";
 import { readRecord, sessionsDirOf } from "./record.ts";
 import { isSessionName } from "../shared/session-name.ts";
 
@@ -276,14 +276,15 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
     unheard: (id, end) => !(id in heard) && (!end || end >= Math.max(ms(since), Date.now() - HEARD_MS)),
     watched: (id) => watched(file, id),
   };
-  /** The job waits ended on an end the session's foreground wait tells, or has told: no result of this wait's. */
-  const aside = new Set<Child>();
+  /**
+   * Whether an ended job wait's end is the session's foreground wait's to tell, or told by it: no
+   * result of this wait's. Asked again each time: a watcher that went without recording it leaves
+   * the end to this wait.
+   */
   const setAside = (c: Child): boolean => {
-    if (aside.has(c)) return true;
     const [id] = c.thing.ids;
     if (c.thing.kind !== "job" || !id) return false;
-    if (watched(file, id) || id in (readHeard(file)?.heard ?? {})) aside.add(c);
-    return aside.has(c);
+    return watched(file, id) || id in (readHeard(file)?.heard ?? {});
   };
   const jobDir: Jobs = { env, cwd: process.cwd() };
   const owner = callerOwner(env, process.cwd());
@@ -417,12 +418,12 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
       `wait any: the wait on ${c.thing.title} failed (exit ${c.code ?? "by a signal"}): ${c.err.trim() || c.out.trim()}`,
     );
   if (results.length) {
-    const now = Date.now();
-    const at = new Date(now).toISOString();
-    // Read again: another wait of this session may have written since.
-    const latest = readHeard(file) ?? known;
-    const told = Object.fromEntries(results.flatMap((r) => r.heard.map((id) => [id, at])));
-    writeHeard(file, { since: latest.since, heard: { ...latest.heard, ...told } }, now);
+    // Added to the file as it is now: another wait of this session may have written since.
+    recordHeard(
+      file,
+      results.flatMap((r) => r.heard),
+      known.since,
+    );
     console.log(`Start the next wait: ${toolCmd.prd} wait any`);
   }
   if (failed.length) return 1;

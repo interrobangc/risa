@@ -384,11 +384,22 @@ describe("side by side", () => {
       commit(main, file, text);
       git(main, "push", "-q", "origin", "dev");
     };
-    answers("tests", { meets: "review start" });
-    lands("src/four.txt", "four\n");
-    let r = await land(["--stop-at-ready"], watched);
+    // The tests end only once the watch has judged the trunk another topic moved as the checks started.
+    answers("tests", { meets: "trunk judged" });
+    let moved = false;
+    const out = (l) => {
+      if (l.startsWith("check-and-land: the checks") && !moved) {
+        moved = true;
+        lands("src/four.txt", "four\n");
+      }
+      if (l.includes("still merges with it"))
+        writeFileSync(join(kase, "calls"), "trunk judged\n", { flag: "a" });
+    };
+    let r = await land([], { ...watched, out });
     expect(r.code, r.text).toBe(0);
+    expect(calls()).toContain("land");
 
+    writeFileSync(join(kase, "calls"), "");
     answers("tests", { hang: true });
     commit(wt, "src/five.txt", "five\n");
     lands("src/two.txt", "another two\n");

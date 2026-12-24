@@ -119,11 +119,14 @@ export function waitJob(
     err,
     timeout = Infinity,
     lostWords = () => null,
+    onTimeout = () => {},
   }: Place & {
     out: (s: string | Uint8Array) => void;
     err: (s: string) => void;
     timeout?: number;
     lostWords?: LostWords;
+    /** Told when TIMEOUT passed first: the exit is then the wait's own, not the job's (which may be 75 too). */
+    onTimeout?: () => void;
   },
 ): number {
   const dir = jobsDir(env, cwd);
@@ -163,6 +166,7 @@ export function waitJob(
         restarting = true;
         if (Date.now() >= deadline) {
           out(`job ${id} still running: risa job wait ${id} again\n`);
+          onTimeout();
           return TIMEOUT_EXIT;
         }
         sleep(Math.min(poll, Math.max(1, deadline - Date.now())));
@@ -185,6 +189,7 @@ export function waitJob(
     }
     if (Date.now() >= deadline) {
       out(`job ${id} still running: risa job wait ${id} again\n`);
+      onTimeout();
       return TIMEOUT_EXIT;
     }
     sleep(Math.min(poll, Math.max(1, deadline - Date.now())));

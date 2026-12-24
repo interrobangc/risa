@@ -46,10 +46,10 @@ export type Extras = {
   /** The command to run in place of the one typed (which is kept as `shown`), or null for that one. */
   wrap?: (cmd: string[]) => string[] | null;
   /**
-   * Told the job's id as `run` or `wait` starts to wait on it; what it returns is told that wait's
-   * exit code, or null when the wait threw.
+   * Told the job's id as `run` or `wait` starts to wait on it; what it returns is told whether that
+   * wait saw the job through: false when its own timeout passed first, or it threw.
    */
-  waiting?: (id: string) => (code: number | null) => void;
+  waiting?: (id: string) => (sawItThrough: boolean) => void;
 };
 
 /** The words of `start` and `run` before `--`, and the command after it; TIMEOUT (ms) is `run`'s alone. */
@@ -93,12 +93,21 @@ export function jobCommand(
   /** The wait on job ID, for up to TIMEOUT ms, the front told of its start and its end. */
   const waited = (id: string, timeout: number): number => {
     const ended = waiting?.(id);
-    let code: number | null = null;
+    let through = false;
     try {
-      code = waitJob(id, { ...place, out, err, timeout, lostWords });
+      let timedOut = false;
+      const code = waitJob(id, {
+        ...place,
+        out,
+        err,
+        timeout,
+        lostWords,
+        onTimeout: () => (timedOut = true),
+      });
+      through = !timedOut;
       return code;
     } finally {
-      ended?.(code);
+      ended?.(through);
     }
   };
   const [sub, ...args] = argv;

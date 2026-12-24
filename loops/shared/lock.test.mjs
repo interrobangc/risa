@@ -224,6 +224,15 @@ describe("withLock over a stale lock", () => {
     expect(existsSync(lock)).toBe(false);
   });
 
+  it("a holder ps can't read isn't known gone: its lock is kept", () => {
+    rmSync(lock, { recursive: true });
+    const probe = () => ({ state: "unknown", cause: "ps failed (EAGAIN)" });
+    withLock(lock, () => {
+      aged();
+      expect(() => withLock(lock, () => "taken", { waitMs: 400, probe })).toThrow(/is locked/);
+    });
+  });
+
   it("a holder file older than the process with its number names nobody: the pid was taken again", () => {
     const named = join(lock, `holder.${process.pid}`);
     writeFileSync(named, "");

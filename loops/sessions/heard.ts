@@ -5,11 +5,14 @@
 //
 // The heard file is `.loops/.waits/<session>.json`, { since, heard: { <id>: <when> } }. A job a
 // foreground wait watches has a mark beside it while that wait runs,
-// `.loops/.waits/<session>.watching/<job id>.<pid>`: one whose process is gone counts for nothing,
-// so a wait killed at its tool's time limit leaves the job to the one wait.
+// `.loops/.waits/<session>.watching/<job id>.<pid>`: one whose process is gone counts for nothing
+// and is removed when read, so a wait killed at its tool's time limit leaves the job to the one
+// wait. A record is added under the file's lock (`<file>.lock`), so two waits never lose each other's.
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gitCommonDir } from "../shared/checkout.ts";
+import { processLive } from "../shared/live.ts";
+import { withLock } from "../shared/lock.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { callerSession } from "./caller-session.ts";
 import { readRecord, sessionsDirOf } from "./record.ts";
@@ -18,8 +21,6 @@ import { readRecord, sessionsDirOf } from "./record.ts";
 export const HEARD_MS = 7 * 86_400_000;
 /** The env a one wait gives its own child waits: they are no foreground wait of the session's. */
 export const ONE_WAIT_CHILD = "RISA_ONE_WAIT_CHILD";
-/** `job wait`'s exit when its timeout passes first, the job running on (jobs' control.ts). */
-const WAIT_TIMED_OUT = 75;
 
 export type Heard = { since: string; heard: Record<string, string> };
 
@@ -51,43 +52,57 @@ export function writeHeard(file: string, { since, heard }: Heard, now: number): 
   renameSync(tmp, file);
 }
 
+/**
+ * Adds IDS, heard at NOW, to the heard file FILE, under its lock: a foreground wait and the one wait
+ * may each record at once, and neither's ids are lost. A new file starts at SINCE.
+ */
+export function recordHeard(file: string, ids: string[], since: string, now = Date.now()): void {
+  mkdirSync(dirname(file), { recursive: true });
+  withLock(`${file}.lock`, () => {
+    const known = readHeard(file) ?? { since, heard: {} };
+    const at = new Date(now).toISOString();
+    const told = Object.fromEntries(ids.map((id) => [id, at]));
+    writeHeard(file, { since: known.since, heard: { ...known.heard, ...told } }, now);
+  });
+}
+
 /** The folder of the marks of the foreground waits that go with the heard file FILE. */
 const watchingDir = (file: string): string => file.replace(/\.json$/, ".watching");
 
-const running = (pid: number): boolean => {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    // fallback: no such process, so nobody watches; one of another user's (EPERM) runs
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
-
-/** Whether a foreground wait that still runs watches job ID, by the marks beside the heard file FILE. */
+/**
+ * Whether a foreground wait that still runs watches job ID, by the marks beside the heard file FILE.
+ * A mark whose process is gone is removed as it is read.
+ */
 export function watched(file: string, id: string): boolean {
+  const dir = watchingDir(file);
   let names: string[];
   try {
-    names = readdirSync(watchingDir(file));
+    names = readdirSync(dir);
   } catch {
     // fallback: no folder, so no foreground wait has run
     return false;
   }
-  return names.some((n) => n.startsWith(`${id}.`) && running(Number(n.slice(id.length + 1))));
+  let live = false;
+  for (const name of names.filter((n) => n.startsWith(`${id}.`))) {
+    const pid = Number(name.slice(id.length + 1));
+    if (Number.isInteger(pid) && pid > 0 && processLive(pid)) live = true;
+    else rmSync(join(dir, name), { force: true });
+  }
+  return live;
 }
 
 /**
  * For a `risa job run` or `job wait` in the foreground of the caller's session: given the job's id as
- * the wait starts, it marks the job watched and returns what to call with the wait's exit code, which
- * records the job heard when it is over (OVER, of its id: the caller reads jobs; never on the wait's
- * own timeout) and takes the mark away. Null where the caller is no session, or a one wait's own child.
+ * the wait starts, it marks the job watched and returns what to call as the wait ends, with whether
+ * it saw the job through (not its own timeout): it then records the job heard when it is over (OVER,
+ * of its id: the caller reads jobs) and takes the mark away. Null where the caller is no session, or
+ * a one wait's own child.
  */
 export function foregroundWait(
   env: NodeJS.ProcessEnv,
   cwd: string,
   over: (id: string) => boolean,
-): ((id: string) => (code: number | null) => void) | null {
+): ((id: string) => (sawItThrough: boolean) => void) | null {
   if (env[ONE_WAIT_CHILD]) return null;
   const common = gitCommonDir(cwd);
   if (!common) return null;
@@ -99,17 +114,11 @@ export function foregroundWait(
     const mark = join(watchingDir(file), `${id}.${process.pid}`);
     mkdirSync(dirname(mark), { recursive: true });
     writeFileSync(mark, "");
-    return (code) => {
+    return (sawItThrough) => {
       try {
-        if (code !== null && code !== WAIT_TIMED_OUT && over(id)) {
-          const now = Date.now();
-          const at = new Date(now).toISOString();
-          const known = readHeard(file) ?? {
-            since: readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), session)?.started ?? at,
-            heard: {},
-          };
-          writeHeard(file, { since: known.since, heard: { ...known.heard, [id]: at } }, now);
-        }
+        if (!sawItThrough || !over(id)) return;
+        const started = readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), session)?.started;
+        recordHeard(file, [id], started ?? new Date().toISOString());
       } finally {
         rmSync(mark, { force: true });
       }

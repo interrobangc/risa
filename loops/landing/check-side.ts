@@ -206,15 +206,10 @@ export async function sideBySide(
   const began = Date.now();
   const limit = setTimeout(() => endAll(`no answer within ${a.waitMin} min`), a.waitMin * 60_000);
   let clash: Clash | null = null;
-  const watching: number[] = [];
-  const unwatch = watchTrunk(
-    a,
-    (pid) => watching.push(pid),
-    (found) => {
-      clash = found;
-      endAll(`ended: ${a.config.branches.trunk} moved into a conflict with the tip`);
-    },
-  );
+  const unwatch = watchTrunk(a, (found) => {
+    clash = found;
+    endAll(`ended: ${a.config.branches.trunk} moved into a conflict with the tip`);
+  });
   const two = [
     beside("code review", review),
     beside("GitHub tests", child("github-tests", f.ciFile, [a.branch])),
@@ -223,7 +218,7 @@ export async function sideBySide(
   const rest = Promise.all([...two, ...hook]);
   const checks = await Promise.all([...two, beside("Codex", codex, (answer) => late(answer, rest)), ...hook]);
   clearTimeout(limit);
-  unwatch();
+  const watching = unwatch();
   // What a filing ended at the limit left running is gone before the call goes on.
   await filingEnded;
   await groups.end(watching.filter(groupAlive));

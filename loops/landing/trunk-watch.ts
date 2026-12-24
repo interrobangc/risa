@@ -20,25 +20,33 @@ const POLL_MS = 60_000;
 /** The trunk's commit the tip no longer merges with, and the files the merge stops on. */
 export type Clash = { commit: string; files: string[] };
 
-/** A's worktree's `git ARGS` in one of the attempt's groups: its stdout, or null when it failed. */
-async function git(a: Attempt, args: string[], onStart: (pid: number) => void): Promise<string | null> {
+/**
+ * A's worktree's `git ARGS` in one of the attempt's groups, which is in LIVE while it runs: its
+ * stdout, or null when it failed.
+ */
+async function git(a: Attempt, args: string[], live: Set<number>): Promise<string | null> {
   const [out, log] = [a.file("trunk-watch.out"), a.file("trunk-watch.log")];
+  let own = 0;
+  const onStart = (pid: number) => void live.add((own = pid));
   const code = await a.groups.run("git", args, { cwd: a.dir, env: a.env, log, out, onStart });
+  // Its number is another group's to take from here on.
+  live.delete(own);
   return code === 0 ? readFileSync(out, "utf8") : null;
 }
 
 /**
  * One look: the clash of A's tip with the remote trunk as it is now, or null. JUDGED is the trunk's
- * commit the last look judged, which isn't judged again; NOTE keeps this look's.
+ * commit the last look judged, which isn't judged again; NOTE keeps this look's. A moved trunk the
+ * tip still merges with is said in a line. LIVE holds the groups of the commands running.
  */
 export async function trunkClash(
   a: Attempt,
   judged: string | null,
   note: (commit: string) => void,
-  onStart: (pid: number) => void,
+  live: Set<number>,
 ): Promise<Clash | null> {
   const ref = `refs/heads/${a.config.branches.trunk}`;
-  const heads = await git(a, ["ls-remote", "--quiet", "origin", ref], onStart);
+  const heads = await git(a, ["ls-remote", "--quiet", "origin", ref], live);
   const commit = /^[0-9a-f]{40,}/.exec(heads ?? "")?.[0];
   if (!commit || commit === judged) return null;
   const has = gitIn(a.dir, "ignore");
@@ -48,11 +56,16 @@ export async function trunkClash(
   }
   // No ref and no FETCH_HEAD written: only the objects come.
   const fetch = ["fetch", "--quiet", "--no-write-fetch-head", "--refmap=", "origin", ref];
-  if ((await git(a, fetch, onStart)) === null) return null;
+  if ((await git(a, fetch, live)) === null) return null;
   if (has("cat-file", "-e", `${commit}^{commit}`) === null) return null;
   note(commit);
   const lists = ciListPaths(a.config, () => {});
-  if (!trialMerge(a.dir, commit, a.tip, lists, { settles: true }).conflicts) return null;
+  if (!trialMerge(a.dir, commit, a.tip, lists, { settles: true }).conflicts) {
+    a.out(
+      `check-and-land: ${a.config.branches.trunk} moved to ${commit.slice(0, 9)} while the checks run, and ${a.tip.slice(0, 7)} still merges with it`,
+    );
+    return null;
+  }
   return { commit, files: conflictedFiles(a.dir, commit, a.tip) };
 }
 
@@ -66,21 +79,18 @@ export const clashNote = (a: Pick<Attempt, "config" | "tip">, { commit, files }:
 
 /**
  * Watches the trunk for attempt A until the returned function is called: FOUND hears of a clash,
- * once, and the watch ends with it. ONSTART gets each command's group.
+ * once, and the watch ends with it. Stopped, it gives the groups of its commands still running, to end.
  */
-export function watchTrunk(
-  a: Attempt,
-  onStart: (pid: number) => void,
-  found: (c: Clash) => void,
-): () => void {
+export function watchTrunk(a: Attempt, found: (c: Clash) => void): () => number[] {
   const every = Number(a.env.RISA_LAND_TRUNK_POLL_MS) || POLL_MS;
   let stopped = false;
   let judged: string | null = null;
+  const live = new Set<number>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const look = async (): Promise<void> => {
     let clash: Clash | null = null;
     try {
-      clash = await trunkClash(a, judged, (commit) => (judged = commit), onStart);
+      clash = await trunkClash(a, judged, (commit) => (judged = commit), live);
     } catch (e) {
       // fallback: a look that can't be made is no evidence, and the next one is made as ever
       a.out(`check-and-land: the trunk couldn't be looked at: ${e instanceof Error ? e.message : String(e)}`);
@@ -93,5 +103,6 @@ export function watchTrunk(
   return () => {
     stopped = true;
     clearTimeout(timer);
+    return [...live];
   };
 }

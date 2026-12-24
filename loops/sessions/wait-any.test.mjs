@@ -1,7 +1,7 @@
 // A session's one wait (wait-any.ts, RISA-4702), run as a session runs it, over its real child
 // waits, on a project of files: an asks folder, a jobs folder and the sessions' mailboxes. Each case
 // files, answers, sends or ends something and reads what the wait printed and how it exited.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -433,6 +433,14 @@ describe("a job waited on in the foreground", () => {
     expect(existsSync(join(main, ".loops/.waits/prd-demo.watching/demo-1"))).toBe(false);
   });
 
+  it("a job whose own exit is 75 is heard as any other: only the wait's own timeout isn't", async () => {
+    job("demo-1", { ...ended(), state: "failed", exit: 75 });
+    expect(foreground("demo-1").code).toBe(75);
+    const { code, out } = await wait("prd-demo", 2);
+    expect(code, out).toBe(75);
+    expect(out).not.toContain("demo-1");
+  });
+
   it("a foreground wait that timed out, the job running on, leaves its end to the one wait", async () => {
     const end = job("demo-1");
     expect(foreground("demo-1", ["--timeout", "0.5"]).code).toBe(75);
@@ -444,12 +452,18 @@ describe("a job waited on in the foreground", () => {
 
   it("a running wait doesn't end on a job a live foreground wait watches, and tells one whose watcher is gone", async () => {
     const end = job("demo-1");
-    const w = start("prd-demo", ["--timeout", String(scaledWait(4000) / 1000)]);
+    const w = start();
     await ready(w, 2);
-    mark("demo-1", liveProcess().pid);
+    const watcher = liveProcess();
+    mark("demo-1", watcher.pid);
     end();
-    expect(await w.exit, w.out).toBe(75);
-    expect(w.out).not.toContain("demo-1");
+    await new Promise((r) => setTimeout(r, scaledWait(2000)));
+    expect(w.out).toBe("");
+    // The watcher went without recording the end (killed at its tool's limit): the wait tells it.
+    watcher.stop();
+    expect(await w.exit, w.out).toBe(0);
+    expect(w.out).toMatch(/demo-1.*exit 4/);
+    expect(readdirSync(join(main, ".loops/.waits/prd-demo.watching"))).toEqual([]);
 
     job("demo-2", ended());
     mark("demo-2", liveProcess().pid);
