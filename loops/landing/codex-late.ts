@@ -31,7 +31,7 @@ function itemOf(
   pass: number,
 ): { item: string } | { why: string } {
   const words = f.what.replace(/^P\d\s+/, "");
-  const note = `Codex's ${f.priority} finding at ${f.where} on pass ${pass} of ${branch}'s PR, filed and not fixed when it landed (from a PR's third pass, findings below P1 are filed).`;
+  const note = `Codex's ${f.priority} finding at ${f.where} on pass ${pass} of ${branch}'s PR, filed there and not fixed (from a PR's third pass, findings below P1 are filed).`;
   // A title opening with a dash would read as an option.
   const r = backlog(["add", "bug", `${f.where}: ${words}`, "--note", note]);
   // `added <id>`, or `queued f<n>: …` while the hub is down.
