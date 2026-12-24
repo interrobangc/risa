@@ -50,12 +50,14 @@ function prState(number: string, main: string): NonNullable<Facts["pr"]> {
   return state === "open" || state === "merged" || state === "closed" ? state : "unknown";
 }
 
-/** What git and GitHub say of RECORD's landing, on PATH. */
-function factsOf(record: JournalRecord, path: string, o: Options): Facts {
+/** What git and GitHub say of RECORD's landing, on PATH; null when the checkout's git folder can't be read. */
+function factsOf(record: JournalRecord, path: string, o: Options): Facts | null {
+  const gitDir = gitIn(o.main)("rev-parse", "--absolute-git-dir");
+  if (!gitDir) return null;
   const ask = gitIn(o.main, "ignore");
   const tip = String(record.tip ?? "");
   const holds = (ref: string) => tip !== "" && ask("merge-base", "--is-ancestor", tip, ref) !== null;
-  const mergeHead = join(gitIn(o.main)("rev-parse", "--absolute-git-dir") ?? "", "MERGE_HEAD");
+  const mergeHead = join(gitDir, "MERGE_HEAD");
   const pid = String(record.pid ?? "");
   const facts: Facts = {
     mergeHead: existsSync(mergeHead) ? readFileSync(mergeHead, "utf8").split("\n")[0] || null : null,
@@ -70,10 +72,12 @@ function factsOf(record: JournalRecord, path: string, o: Options): Facts {
 }
 
 export function resume(o: Options): PhaseResult {
-  const { config } = loadConfig();
+  let prd: string;
   let journal: Journal;
   let record: JournalRecord | null;
   try {
+    const { config } = loadConfig();
+    prd = config.tool.prd;
     journal = journalOf({ config, env: process.env, root: o.loops });
     record = journal.get(o.branch);
   } catch (e) {
@@ -97,7 +101,14 @@ export function resume(o: Options): PhaseResult {
   say(
     `the landing of ${o.branch} was cut off at its ${step} step (the ${path || "unknown"} path, tip ${tip})`,
   );
-  const { action, why, from = "", abort } = decide(record, factsOf(record, path, o));
+  const facts = factsOf(record, path, o);
+  if (!facts) {
+    warn(
+      `ask: git can't read ${o.main}; nothing changed and the landing journal of ${o.branch} stays: ask the user`,
+    );
+    return ended(3, found);
+  }
+  const { action, why, from = "", abort } = decide(record, facts);
   say(`${action}: ${why}`);
   if (action === "finish")
     return { outcome: "go", values: { ...found, step, from, closing: String(record.closing ?? "") } };
@@ -112,7 +123,11 @@ export function resume(o: Options): PhaseResult {
     }
     say(`aborted the cut-off merge of ${tip} in ${o.main}`);
   }
-  if (record.toTestBody) rmSync(String(record.toTestBody), { force: true });
+  try {
+    if (record.toTestBody) rmSync(String(record.toTestBody), { force: true });
+  } catch (e) {
+    warn(`warning: the report's draft stays (ignored): ${e instanceof Error ? e.message : String(e)}`);
+  }
   try {
     journal.drop(o.branch);
   } catch (e) {
@@ -123,7 +138,7 @@ export function resume(o: Options): PhaseResult {
   say(
     action === "done"
       ? "nothing left to do: the journal is gone"
-      : `undone: nothing of ${o.branch} landed. Land it again with \`${config.tool.prd} land\`: every refusal and gate runs again.`,
+      : `undone: nothing of ${o.branch} landed. Land it again with \`${prd} land\`: every refusal and gate runs again.`,
   );
   return ended(0, found);
 }

@@ -180,13 +180,13 @@ describe("the steps past a merge, from a journal", () => {
 
     it("two failed ones leave one log in the git dir, the second's, and a passing one leaves none", () => {
       for (const n of ["1", "2"])
-        expect(install(`{ echo run ${n}; exit 1; }`)).toContain(
+        expect(install(`{ echo run ${n}; echo why ${n} >&2; exit 1; }`)).toContain(
           `didn't run: the install failed (its log: ${log()})`,
         );
       expect(readdirSync(join(repo, ".git")).filter((f) => f.includes("install"))).toEqual([
         "risa-land-install.log",
       ]);
-      expect(readFileSync(log(), "utf8")).toBe("run 2\n");
+      expect(readFileSync(log(), "utf8")).toBe("run 2\nwhy 2\n");
       expect(install("echo fine")).toContain(
         "dependencies changed: installed them in the main checkout (echo fine)",
       );
