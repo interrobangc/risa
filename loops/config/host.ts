@@ -119,9 +119,9 @@ export function ghRun(args: string[], opts: GhOptions = {}): { code: number; out
   return { code, out: (r.stdout ?? "").trim(), err: err.join("\n").trimEnd() };
 }
 
-/** One gh command bounded by TIMEOUT ms (two minutes): ok (exit 0) and its stdout, trimmed. */
-export function gh(args: string[], opts: GhOptions = {}): { ok: boolean; out: string } {
-  const { code, out } = ghRun(args, { timeout: 120_000, ...opts });
+/** One gh command bounded by TIMEOUT ms (two minutes, an undefined one too): ok (exit 0) and its stdout, trimmed. */
+export function gh(args: string[], opts: GhOptions = {}, run = ghRun): { ok: boolean; out: string } {
+  const { code, out } = run(args, { ...opts, timeout: opts.timeout ?? 120_000 });
   return { ok: code === 0, out };
 }
 

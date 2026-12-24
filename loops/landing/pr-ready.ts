@@ -85,12 +85,12 @@ export type PrFacts = {
   push(): boolean;
   /** review.sh waiting for Codex's review of the head, asked for again with AGAIN: its exit */
   review(again: boolean): number;
-  /** the branch's code review (code-gate.ts codeGate), Codex's own verdict on the tip beside it */
+  /** the branch's code review (code-gate.ts codeGate) on its tip as it is then (RISA-2247), Codex's own verdict beside it */
   codeGate(seen: Seen): PhaseResult;
-  /** the code review that stands in for Codex (code-gate.ts creditsGate) */
-  creditsGate(because: string): PhaseResult;
-  /** whose word --no-review stands on (land-authorize.ts) */
-  authorize(because: string): PhaseResult;
+  /** the code review of TIP that stands in for Codex (code-gate.ts creditsGate) */
+  creditsGate(because: string, tip: string): PhaseResult;
+  /** whose word --no-review stands on for TIP (land-authorize.ts) */
+  authorize(because: string, tip: string): PhaseResult;
 };
 
 /** The reads after a push, before GitHub's old head is taken at its word (RISA-1530, RISA-1612). */
@@ -217,7 +217,7 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
   else if (topicWave && codexOff)
     p.say(`codex: not asked (turned off by ${p.codexOff}; its code review gates it)`);
   else if (!clean && codexOff && !rowUnread) {
-    const stand = f.creditsGate(`Codex's review is turned off by ${p.codexOff}`);
+    const stand = f.creditsGate(`Codex's review is turned off by ${p.codexOff}`, tip);
     if (refused(stand)) return stand;
   } else if (topicWave && cannot(seen)) p.say(`${line}: landing on its code review alone`);
   else if (!clean && noCodex)
@@ -235,11 +235,12 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
     // stands in only while Codex is out of credits, so the refusal names Codex's state (RISA-2656).
     const word =
       state === "out-of-credits"
-        ? f.creditsGate("Codex is out of credits")
+        ? f.creditsGate("Codex is out of credits", tip)
         : p.before && p.byUser
           ? go({})
           : f.authorize(
               `Codex isn't out of credits on ${short(tip)} (${line}), so a code skeptic's go doesn't stand in`,
+              tip,
             );
     if (refused(word)) return word;
     p.say(`${line}: merging without a clean review (--no-review)`);

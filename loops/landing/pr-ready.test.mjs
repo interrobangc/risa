@@ -156,6 +156,18 @@ describe("prReady", () => {
       expect(ready(["findings"], no, { authorize: () => NO }).r).toEqual(NO);
     });
 
+    it("judges the word and the review in Codex's place on the tip it pins the merge to", () => {
+      const tips = [OLD, TIP];
+      const judged = [];
+      const on = (_because, tip) => (judged.push(tip), GO);
+      const facts = { tip: () => tips.shift(), creditsGate: on, authorize: on };
+      const no = { noReview: true };
+      expect(ready([["out-of-credits", OLD]], no, facts).r.values?.tip).toBe(OLD);
+      tips.unshift(OLD);
+      ready([["findings", OLD]], no, facts);
+      expect(judged).toEqual([OLD, OLD]);
+    });
+
     it("asks the word again after a sync, but the user's", () => {
       const again = { noReview: true, before: "findings", synced: true };
       expect(ready(["findings"], again).calls).toHaveLength(1);

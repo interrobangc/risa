@@ -281,6 +281,13 @@ describe("the CLIs", () => {
     expect(logged()).toBe("gh pr list\ngh api\n");
   });
 
+  it("bound gh at two minutes unless told otherwise, a caller's undefined limit too", () => {
+    const limits = [];
+    const run = (_args, { timeout }) => (limits.push(timeout), { code: 0, out: "", err: "" });
+    for (const opts of [undefined, { timeout: undefined }, { timeout: 5 }]) gh(["api"], opts, run);
+    expect(limits).toEqual([120_000, 120_000, 5]);
+  });
+
   it("run gh from the command line with this process's stdio and exit", () => {
     const r = cli(["gh", "pr", "view", "7"], {}, "in");
     expect([r.status, r.stdout]).toEqual([0, "in"]);

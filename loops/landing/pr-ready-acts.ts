@@ -30,6 +30,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { type Review, codeGate, creditsGate } from "./code-gate.ts";
 import { PR_QUERY } from "./codex-query.ts";
 import { sleepSync } from "./hub-retry.ts";
+import { hotfixOf } from "./land-target.ts";
 import { type PhaseResult, writePhase } from "./phase-result.ts";
 import { exitOf, gitIn, trimmed } from "./phase-run.ts";
 import { type Row, type Seen, mergePr, openPr, prReady } from "./pr-ready.ts";
@@ -86,8 +87,7 @@ function readings(o: Options, topic: string) {
     if (at === null) throw new Error(`git couldn't read ${o.branch}'s tip`);
     return at;
   };
-  const review = (command: "code" | "credits", own: string, noted: string): Review => {
-    const at = tip();
+  const review = (command: "code" | "credits", own: string, noted: string, at = tip()): Review => {
     const where = ["--dir", o.skepticDir, "--topic", own, "--tip", at];
     const words = [...where, "--trunk", o.base, "--repo", o.main, "--docs", o.docs];
     if (command === "credits") words.push(...o.skeptics.flatMap((id) => ["--id", id]));
@@ -107,8 +107,8 @@ function readings(o: Options, topic: string) {
       const unread = o.row === "unread" ? `the PRD row couldn't be read (${o.rowWhy})` : "";
       return codeGate({ ...asked, unread, codexClean: cleanOn === asked.tip });
     },
-    creditsGate(noted: string, because: string, own: string) {
-      const asked = review("credits", own, noted);
+    creditsGate(noted: string, because: string, own: string, at: string) {
+      const asked = review("credits", own, noted, at);
       return creditsGate({ ...asked, because, branch: o.branch, noReview: o.noReview });
     },
   };
@@ -118,7 +118,6 @@ function runReady(o: Options): PhaseResult {
   const { config } = loadConfig();
   const { prefixes } = config.branches;
   const topic = o.branch.slice(o.branch.indexOf("/") + 1);
-  const hotfix = o.branch.startsWith(prefixes.hotfix);
   const landing = { branch: o.branch, what: o.what, trunk: o.trunk, risa: config.tool.prd, say };
 
   // Origin's repository, asked once a landing (RISA-3652): a first failure is asked again, aloud.
@@ -202,19 +201,15 @@ function runReady(o: Options): PhaseResult {
       codeGate: (seen) =>
         noted(facts.codeGate(o.verdicts + verdicts, seen.state === "clean" ? seen.head : "")),
       // A hotfix's review is recorded under its worktree's name (RISA-2329).
-      creditsGate: (because) =>
+      creditsGate: (because, tip) =>
         noted(
-          facts.creditsGate(
-            o.verdicts + verdicts,
-            because,
-            hotfix ? `hotfix-${topic.replaceAll("/", "-")}` : topic,
-          ),
+          facts.creditsGate(o.verdicts + verdicts, because, hotfixOf(o.branch, config)?.topic ?? topic, tip),
         ),
-      authorize: (because) =>
+      authorize: (because, tip) =>
         noted(
           wordFor(
             {
-              ...{ action: "no-review", tip: facts.tip(), because, risa: config.tool.prd, say },
+              ...{ action: "no-review", tip, because, risa: config.tool.prd, say },
               ...{ byUser: o.byUser, skeptics: o.skeptics },
             },
             { dir: o.skepticDir, topic, base: o.base, main: o.main },
@@ -253,7 +248,7 @@ function runMerge(o: Options, words: string[]): PhaseResult {
   );
 }
 
-if (isMain(import.meta.url)) {
+function main() {
   const text = { type: "string", default: "" } as const;
   const flag = { type: "boolean", default: false } as const;
   const { values: v, positionals } = parseArgs({
@@ -272,14 +267,18 @@ if (isMain(import.meta.url)) {
     ...{ codexClean: v["codex-clean"], byUser: v["by-user"], noReview: v["no-review"], skeptics: v.skeptic },
   };
   const [stage = "", ...words] = positionals;
-  const run = () => {
+  const answer = () => {
     if (stage === "ready") return runReady(o);
     if (stage === "merge") return runMerge(o, words);
     if (stage !== "code") throw new Error(`no stage ${stage}`);
     return readings(o, o.branch.slice(o.branch.indexOf("/") + 1)).codeGate(o.verdicts, o.codexClean);
   };
+  writePhase(v.out, answer());
+}
+
+if (isMain(import.meta.url)) {
   try {
-    writePhase(v.out, run());
+    main();
   } catch (e) {
     // No answer, which run_phase reads as a refusal with no cause.
     console.error(`pr-ready: ${(e as Error).message}`);
