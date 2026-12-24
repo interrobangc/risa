@@ -1,6 +1,6 @@
 // rm-steps.ts: the steps commands/rm.sh takes once a worktree is removed, in one Node
 // (RISA-4430: each was its own Node start, about two seconds apiece on a loaded Mac). In
-// order, each as it ran on its own, none failing rm but the first:
+// order, each as it ran on its own, none failing rm but the first and the last:
 //
 // - --slot-loops LOOPS: the worktree's stack slot released (build's releaseSlot), which rm.sh asks
 //   only when some slot is leased. A release that fails ends here with 12, nothing else done.
@@ -16,8 +16,12 @@
 //   set to DIR (the last step). A dead one's end is
 //   recorded (RISA-3500), as `sessions.ts mark-dead` does; a live one exits 10, for rm to end
 //   through end-session.sh (RISA-2110).
+// - --fate 1 with rm-fate.ts' flags: what becomes of the branch (rm-fate.ts runFate), in this
+//   Node for a slice, which has nothing between its steps and that; not when its session is live
+//   (10: rm.sh ends it, then runs rm-fate.ts itself). A branch git won't delete ends with 11; a
+//   step before it that threw, with 13: the fate is still rm.sh's to ask.
 //
-// Each module is loaded only when its step runs. Exits 0, or 10 or 12 as above.
+// Each module is loaded only when its step runs. Exits 0, or 10 to 13 as above.
 //
 // CLI (commands/rm.sh's; never through bin/risa):
 //   node rm-steps.ts --main <main> --dir <worktree> --name <name> [step flags…]
@@ -61,7 +65,7 @@ async function sliceRecord(steps: Steps, env: NodeJS.ProcessEnv, err: (line: str
   return false;
 }
 
-/** Runs STEPS, printing through OUT and ERR: 10 when the slice's session is live, 12 as the header says, else 0. */
+/** Runs STEPS, printing through OUT and ERR: 10 when the slice's session is live, 11 and 12 as the header says, else 0. */
 export async function runSteps(
   steps: Steps,
   {
@@ -122,15 +126,27 @@ export async function runSteps(
     });
   }
   if (await sliceRecord(steps, env, err)) return 10;
-  return 0;
+  if (!steps.fate) return 0;
+  const { fateFailed, runFate } = await import("./rm-fate.ts");
+  try {
+    return runFate(steps) ? 11 : 0;
+  } catch (e) {
+    err(fateFailed(e));
+    return 11;
+  }
 }
 
 if (isMain(import.meta.url)) {
   let code = 0;
+  let fate = false;
   try {
-    code = await runSteps(parseSteps(process.argv.slice(2)));
+    const steps = parseSteps(process.argv.slice(2));
+    fate = !!steps.fate;
+    code = await runSteps(steps);
   } catch (e) {
     console.error(message(e));
+    // A step that threw never failed rm; the branch's fate, not reached, is then rm.sh's to ask (13).
+    if (fate) code = 13;
   }
   process.exit(code);
 }
