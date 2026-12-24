@@ -15,8 +15,8 @@ import {
   NEVER_DEFAULT,
   RELAY_LINE,
   TENDER_LINE,
+  changeAsk,
   createAsk,
-  dismissAsk,
   filedReach,
   hubOut,
   pushLine,
@@ -260,10 +260,13 @@ function retireCard(dir: string, id: string, record: { id: string; queued?: unkn
   const byHand = `dismiss it with ${toolCmd.prd} asks --done ${id}`;
   if (record.queued) return `${id} still waits, the hub out of reach: once it is back, ${byHand}`;
   try {
-    const old = askPort(dir).get(id);
-    if (old?.answeredAt)
+    // Read and dismissed under the ask's one lock: an answer given in between is never dismissed unread.
+    const { written, ask: old } = changeAsk(dir, id, (a) =>
+      a.answeredAt || a.doneAt ? null : { ...a, doneAt: new Date(nowOf() ?? Date.now()).toISOString() },
+    );
+    if (old.answeredAt)
       return `${id} was answered "${old.answer}" as this one was filed: read that answer first; ${record.id} waits beside it`;
-    dismissAsk(dir, id, { now: nowOf() });
+    if (!written) return `${id} was already dismissed: ${record.id} takes its place`;
     return `${id} is dismissed: ${record.id} takes its place`;
   } catch (e) {
     return `${id} couldn't be dismissed (${e instanceof Error ? e.message : String(e)}): ${byHand}`;
