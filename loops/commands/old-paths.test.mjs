@@ -1,7 +1,7 @@
 // The workshop's scripts as an older release starts them: a dispatcher, a rotation and a lander run them by
 // path from the project's pinned release, so each path and command line below is a contract. Each line is
 // written out as its starter builds it, never taken from it: a change to both would pass.
-import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { releaseCommand } from "../sessions/door.ts";
@@ -65,6 +65,54 @@ describe("the workshop's scripts, by an older release's command lines", () => {
     const forced = run("bash", [script("rm.sh"), "mill", "--no-registry", "--force"]);
     expect(forced.status, forced.said).toBe(0);
     expect(existsSync(tree("mill"))).toBe(false);
+  });
+
+  /** What an older release leaves beside a worktree, as literal files: its slot's lease and its session's record, long ended. @param {string} name @param {string} slot @param {string} record */
+  const leftBy = (name, slot, record) => {
+    for (const dir of [`.slots/${slot}`, ".sessions"]) mkdirSync(tree(dir), { recursive: true });
+    writeFileSync(tree(`.slots/${slot}/name`), `${name}\n`);
+    writeFileSync(tree(`.sessions/${record}.json`), `${JSON.stringify({ name: record, pid: 999999 })}\n`);
+  };
+
+  it("rm.sh <topic>-<n> (dispatch/finish-act.ts), on a slice's worktree, slot, branch and record laid down as an older release leaves them", () => {
+    git(repo, "branch", "prd/kit", "dev");
+    git(repo, "worktree", "add", "-q", "-b", "slice/kit/1", tree("kit-1"), "prd/kit");
+    leftBy("kit-1", "7", "slice-kit-1");
+    const r = run("bash", [script("rm.sh"), "kit-1"]);
+    expect(r.status, r.said).toBe(0);
+    expect(r.stdout).toContain("Removed kit-1 and its branch slice/kit/1 (merged into prd/kit)");
+    expect([tree("kit-1"), tree(".slots/7")].map((f) => existsSync(f))).toEqual([false, false]);
+    expect(git(repo, "branch", "--list", "slice/kit/1")).toBe("");
+    // A slice's record stays, its end written (RISA-3500).
+    expect(JSON.parse(readFileSync(tree(".sessions/slice-kit-1.json"), "utf8")).ended).toBeTruthy();
+  });
+
+  it("rm.sh <topic> and rm.sh <topic> --replan as a program from the main checkout (sessions/rotate.sh), which reads `Marked <topic> done`", () => {
+    const rows = ["fin", "pan"].map((t) => `| \`${t}\` | — | — | — | finished |`).join("\n");
+    const registry = `# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n${rows}\n\n## Items\n`;
+    const plan =
+      "# Plan\n\n## Status\n\n| Slice | Wave | State | Merge |\n| ----- | ---- | ----- | ----- |\n| 1 | 1 | **landed** in `dev` | abc |\n";
+    mkdirSync(join(repo, "plans"), { recursive: true });
+    for (const [f, text] of [["backlog.md", registry], ["fin-plan.md", plan], ["pan-plan.md", plan]]) writeFileSync(join(repo, "plans", f), text); // prettier-ignore
+    git(repo, "add", "plans");
+    git(repo, "commit", "-q", "-m", "chore: the registry");
+    for (const [topic, args] of /** @type {[string, string[]][]} */ ([
+      ["fin", []],
+      ["pan", ["--replan"]],
+    ])) {
+      git(repo, "worktree", "add", "-q", "-b", `prd/${topic}`, tree(topic), "dev");
+      leftBy(topic, topic === "fin" ? "8" : "9", `prd-${topic}`);
+      // As rotate.sh starts it: the file itself, never `bash <file>`.
+      const r = run(script("rm.sh"), [topic, ...args]);
+      expect(r.status, r.said).toBe(0);
+      expect(r.stdout).toMatch(new RegExp(`^Marked ${topic} done`, "m"));
+      expect([tree(topic), tree(`.sessions/prd-${topic}.json`)].map((f) => existsSync(f))).toEqual([
+        false,
+        false,
+      ]);
+      expect(git(repo, "branch", "--list", `prd/${topic}`)).toBe("");
+    }
+    expect([tree(".slots/8"), tree(".slots/9")].map((f) => existsSync(f))).toEqual([false, false]);
   });
 
   it("tidy-cli.ts --yes (dispatch/step-tidy.ts)", () => {
