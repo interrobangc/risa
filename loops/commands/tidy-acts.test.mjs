@@ -3,7 +3,9 @@
 import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { act } from "./tidy-acts.ts";
 
 const OLD = new Date(Date.now() - 30 * 86400_000);
@@ -83,5 +85,32 @@ describe("act", () => {
       "tidy: no way to remove constructor x",
       `removed slot ${slot}`,
     ]);
+  });
+
+  // Every kind, in a copy whose rm.sh and backlog tool only say what they were asked: the acts' order is the
+  // findings' own, a kind that acts once for all of its findings acting at its first, a session's folder last.
+  it("acts on each kind in the findings' order, a once-only kind at its first and a session's folder last", () => {
+    const repo = testTempDir("tidy-acts-order-");
+    copyLoops(repo, { roots: ["loops/commands/tidy-acts.ts"] });
+    const at = (/** @type {string} */ f) => join(repo, "loops/commands", f);
+    writeFileSync(at("rm.sh"), 'echo "acted worktree ${1%-*}"\n');
+    writeFileSync(at("backlog-front.ts"), 'console.log("acted rows", ...process.argv.slice(2));\n');
+    const kinds = ["session-tmp", "worktree", "record", "ended", "branch", "remote", "remote", "ci-ref", "quarantine", "quarantine", "slot", "lease", "test-db", "volume", "hang-log", "loose", "job", "archive", "registry-archive", "asks", "release"]; // prettier-ignore
+    writeFileSync(
+      at("every-act.ts"),
+      `import { act } from "./tidy-acts.ts";
+const of = (kind, i) => ({ kind, target: kind + "-" + i, why: "", ids: ["I-1"], paths: [], pid: 5, sha: "abc" });
+act(${JSON.stringify(kinds)}.map(of), process.cwd(), []);\n`,
+    );
+    const env = childEnv({ PATH: process.env.PATH, HOME: join(repo, "home"), RISA_MACHINE_CONFIG: "" });
+    // One stream, so what each act says keeps its place.
+    const r = runGroup("bash", ["-c", 'exec "$0" "$1" 2>&1', process.execPath, at("every-act.ts")], { cwd: repo, env, encoding: "utf8" }); // prettier-ignore
+    expect(r.status, r.stdout).toBe(0);
+    const ends = r.stdout.split("\n").filter((l) => /^(?:removed|marked ended|archived|kept|couldn't remove) /.test(l)); // prettier-ignore
+    const longest = [...new Set(kinds)].sort((x, y) => y.length - x.length);
+    const acted = ends.map((l) => longest.find((k) => l.includes(` ${k}`)) ?? l);
+    expect(acted).toEqual([...new Set(kinds.filter((k) => k !== "session-tmp")), "session-tmp"]);
+    expect(r.stdout).toContain("acted worktree worktree\n");
+    expect(r.stdout).toContain("acted rows archive I-1\n");
   });
 });
