@@ -217,10 +217,19 @@ describe("rule 2: dead sessions", () => {
     // Its own lane kept, under a higher cap.
     expect(go(facts(others, { prds: 4 }))).toMatchObject({ action: "reopen", topic: "a" });
     // A lane kept for a session that is coming back is taken: the lander's wave, a usage limit, a rotation.
-    for (const kept of [{ lander: "running" }, { resuming: true }, { stalled: true }, { rotating: true }]) {
+    for (const kept of [
+      { lander: "running" },
+      { lander: "open" },
+      { resuming: true },
+      { stalled: true },
+      { rotating: true },
+    ]) {
       const f = facts(["b", "c"]);
       f.sessions[3] = session("prd-d", { live: false, ...kept });
-      expect(whyOf(go(f), "a"), JSON.stringify(kept)).toContain("waits for a lane");
+      const p = go(f);
+      // d's closer may come back (`open`): a never does while d's lane is kept.
+      expect(p.topic === "a" ? p.action : "none", JSON.stringify(kept)).toBe("none");
+      expect(whyOf(p, "a"), JSON.stringify(kept)).toContain("waits for a lane");
     }
     // An urgent hotfix is a lane at work too.
     const hotfixed = facts(["b", "c"]);

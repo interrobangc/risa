@@ -6,7 +6,7 @@ import { ROTATING_GRACE_MS } from "../sessions/door.ts";
 import { MAX_REOPENS, REOPEN_OPTIONS, asTime, entryOf, planning } from "./pick-facts.ts";
 import { selfEndBlock } from "./pick-standing.ts";
 import { hotfixLanes } from "./urgent-hotfix.ts";
-import type { Pick, PickFacts } from "./pick-facts.ts";
+import type { Pick, PickFacts, PickSession } from "./pick-facts.ts";
 import type { PickView } from "./pick-view.ts";
 
 /**
@@ -38,19 +38,24 @@ export function reopenRule(facts: PickFacts, view: PickView) {
   const worktreeWhy = new Map<string, string>();
   // The topics whose orchestrator is gone with no reopen, resume, ask or lander to come (RISA-4392).
   const down = new Set<string>();
+  /** Whether S is being rotated: marked, within the grace (an unreadable time: yes). */
+  const beingRotated = (s: PickSession | undefined): boolean => {
+    const at = asTime(s?.rotatingAt);
+    return !!s?.rotating && (Number.isNaN(at) || now - at < ROTATING_GRACE_MS);
+  };
   // The lanes at work beside a dead session's own: each other running topic whose orchestrator isn't known
   // gone (a topic with no worktree here counts, as it does for a start), and each urgent hotfix. A dead
   // session's worktree is no lane at work, though a start still counts it; one whose lane is kept for it
-  // (its wave the lander's, stopped on a usage limit, being rotated) is.
+  // (its wave the lander's or its closer due, stopped on a usage limit, being rotated) is.
   const urgentHotfixes = hotfixLanes(facts).length;
   const gone = new Set(
     worktrees
       .filter((o) => o.kind === "prd")
       .filter((o) => {
         const os = sessions.get(o.session);
-        const rotatedAt = asTime(os?.rotatingAt);
-        const rotating = !!os?.rotating && (Number.isNaN(rotatedAt) || now - rotatedAt < ROTATING_GRACE_MS);
-        const kept = os?.lander === "running" || os?.resuming || os?.stalled || rotating;
+        // The closer of a done lander wave comes back whatever the cap.
+        const lander = os?.lander === "running" || os?.lander === "open";
+        const kept = lander || os?.resuming || os?.stalled || beingRotated(os);
         return !os?.live && !os?.unknown && !kept;
       })
       .map((o) => o.topic),
@@ -63,7 +68,6 @@ export function reopenRule(facts: PickFacts, view: PickView) {
     const row = byTopic.get(w.topic);
     // A plan worktree is a planner at work while its row is `to-write`, `replan` or `draft`.
     const finished = w.kind === "plan" ? row && !planning(row.state) : row?.state === "done";
-    const rotatedAt = asTime(s?.rotatingAt);
     let why: string;
     // A landed planner's worktree is tidy's; the topic speaks for itself.
     if (finished && w.kind === "plan") continue;
@@ -119,8 +123,7 @@ export function reopenRule(facts: PickFacts, view: PickView) {
     else if (s.resuming) why = `${what} stopped on a usage limit: the resume brings it back (not counted)`;
     else if (s.stalled)
       why = `${what} stopped on a usage limit: not reopened before its reset (the resume brings it back)`;
-    else if (s.rotating && (Number.isNaN(rotatedAt) || now - rotatedAt < ROTATING_GRACE_MS))
-      why = `${what} is being rotated`;
+    else if (beingRotated(s)) why = `${what} is being rotated`;
     else if (holds(w.topic, w.kind === "plan" ? "plan" : "prd", s))
       why = `${what} died; not reopened while ${whyOfHeld(w.kind === "plan" ? "plan" : "prd", s)}`;
     else if (w.kind === "prd" && idleStanding(row))
