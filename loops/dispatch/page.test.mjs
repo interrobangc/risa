@@ -104,7 +104,10 @@ describe("dispatch's page", () => {
   it("has a state and facts that reach no step", () => {
     for (const f of ["state.ts", "facts.ts"]) {
       const all = loadedModules(join(HERE, f), HERE);
-      expect(NEVER.slice(0, -1).filter((m) => all.has(m)), f).toEqual([]);
+      expect(
+        NEVER.slice(0, -1).filter((m) => all.has(m)),
+        f,
+      ).toEqual([]);
     }
   });
 

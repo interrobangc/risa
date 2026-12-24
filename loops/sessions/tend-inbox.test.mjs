@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { pathsOf } from "../dispatch/door.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { createMessage, markDone, sessionMailbox } from "../messaging/messages.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -193,6 +194,16 @@ describe("the tender's own box", () => {
     const again = done(id);
     expect(again.status, again.stderr).toBe(0);
     expect(done("m99").status).toBe(1);
+  });
+
+  it("a dispatcher's lock that can't be read is no dispatcher, and is not said", async () => {
+    const { asks, env } = checkout();
+    const p = tendPaths(asks, env);
+    mkdirSync(pathsOf(p.main).lock, { recursive: true }); // there, and no file to read
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => said.mockRestore());
+    await gather(p, env);
+    expect(said).not.toHaveBeenCalled();
   });
 
   it("a read failure is told once over the polls, and again only after a good read (RISA-4524)", async () => {
