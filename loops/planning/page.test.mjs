@@ -55,6 +55,7 @@ const PATHS_ELSEWHERE = {
   "backlog/topic-facts.ts": "backlog's, sealed: it lists the plan names on the trunk",
   "loops/check-hook.sh": "a shell hook on every edit; its own round",
   "loops/commands/new.sh": "a shell script; its own round",
+  "loops/commands/rm-fate.ts": "the words of rm's line for a dropped plan-only tail, kept as rm.sh said them",
   "loops/commands/rm.sh": "a shell script; its own round",
   "loops/landing/land.sh": "a shell script; landing's round",
   "loops/sessions/rotate.sh": "a shell script; its own round",
