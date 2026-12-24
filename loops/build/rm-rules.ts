@@ -18,3 +18,30 @@ export const repairRefusal = (name: string, gitLinkNow: boolean): Line =>
   gitLinkNow
     ? ""
     : `rm: ${name}'s worktree has lost its .git link and git couldn't repair it; nothing was removed`;
+
+/**
+ * A name with no worktree folder: null when the topic's branch stands in for it (the "gone" removal), else the
+ * refusal, and whether what a cut-off removal left (service copies, slot, dev server) is released before it.
+ */
+export function goneRefusal(f: {
+  name: string;
+  dir: string;
+  /** the topic's prd branch is there */
+  prdBranch: boolean;
+  replan: boolean;
+  registry: boolean;
+  prdCmd: string;
+}): { line: string; left: boolean } | null {
+  if (!f.prdBranch) return { line: `no worktree at ${f.dir}`, left: true };
+  if (f.replan)
+    return {
+      line: `rm --replan: ${f.name} has no worktree at ${f.dir} (run \`${f.prdCmd} start ${f.name}\` first)`,
+      left: false,
+    };
+  if (!f.registry)
+    return {
+      line: `rm: ${f.name} has no worktree at ${f.dir}, and with --no-registry there is nothing else to do`,
+      left: true,
+    };
+  return null;
+}
