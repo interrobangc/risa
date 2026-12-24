@@ -4,7 +4,8 @@
 import { existsSync, mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { act, collectSessionTmp, sessionNameHeld } from "./tidy-cli.ts";
+import { act } from "./tidy-acts.ts";
+import { collectSessionTmp, sessionNameHeld } from "./tidy-sources-work.ts";
 import { tidy } from "../build/tidy.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 

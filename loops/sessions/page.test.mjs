@@ -150,7 +150,7 @@ describe("sessions' page", () => {
     const code = (/** @type {string} */ f) => codeIn(readFileSync(join(ROOT, f), "utf8"));
     const names = /\bfunction (?:processCwds|waitsUnder|scanSessions|envOf)\b/;
     // tidy's processCwds parses an lsof already run, for a worktree's processes, no session's.
-    expect(outside.filter((f) => names.test(code(f)))).toEqual(["loops/commands/tidy-cli.ts"]);
+    expect(outside.filter((f) => names.test(code(f)))).toEqual(["loops/commands/tidy-sources-work.ts"]);
     for (const f of ["ask-facts", "message-facts", "pickup-facts", "workers"])
       expect(code(`loops/commands/${f}.ts`), f).not.toMatch(/\bprocessTable\b|\bpassProbe\b|\brecordLive\b/);
   });

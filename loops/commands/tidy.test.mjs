@@ -1,4 +1,4 @@
-// What tidy reads of git and does (./tidy-cli.ts), on throwaway repos: a dead record marked ended, branches
+// What tidy reads of git and does (./tidy-sources-work.ts, ./tidy-sources-rows.ts, ./tidy-acts.ts), on throwaway repos: a dead record marked ended, branches
 // collected and deleted, planning files found. What it decides is build's (../build/tidy.test.mjs).
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEAD_RECORD_SECS } from "../build/tidy-facts.ts";
 import { tidy } from "../build/tidy.ts";
-import { act, collectBranches, collectPlanningLeaks } from "./tidy-cli.ts";
+import { act } from "./tidy-acts.ts";
+import { collectPlanningLeaks } from "./tidy-sources-rows.ts";
+import { collectBranches } from "./tidy-sources-work.ts";
 import { branchKinds } from "../config/config.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 

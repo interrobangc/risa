@@ -165,10 +165,11 @@ describe("attention's page", () => {
     const imports = (/** @type {string} */ text) => /["'][^"']*\basks-import\.ts["']/.test(codeIn(text));
     expect(modules.filter((f) => f !== MOVE && imports(textOf(f)))).toEqual([]);
     expect(outside.filter((f) => imports(readFileSync(join(ROOT, f), "utf8"))).sort()).toEqual([
-      // `risa asks --move` runs it. All three go with it, once every project is on the hub.
+      // `risa asks --move` runs it. All go with it, once every project is on the hub.
       "loops/commands/asks-front.ts",
       // `risa tidy` deletes the files it sent.
-      "loops/commands/tidy-cli.ts",
+      "loops/commands/tidy-acts.ts",
+      "loops/commands/tidy-sources.ts",
       // The tick says a folder is still in files (moveNote); dispatch's round.
       "loops/dispatch/step-notice.ts",
     ]);
@@ -194,7 +195,8 @@ describe("attention's page", () => {
     expect([...new Set(named)].sort()).toEqual([
       "loops/commands/arms.ts: notice",
       "loops/commands/asks-front.ts: asks-import",
-      "loops/commands/tidy-cli.ts: asks-import",
+      "loops/commands/tidy-acts.ts: asks-import",
+      "loops/commands/tidy-sources.ts: asks-import",
       "loops/dispatch/step-notice.ts: asks-import",
       "loops/landing/land-after-acts.ts: notice",
       "loops/test-support/arms-logic-record.ts: notice-gate",
