@@ -288,4 +288,51 @@ describe("a slice's plan", () => {
       fromStore: false,
     });
   });
+
+  const section = (/** @type {string} */ text, n = "2", over = {}) =>
+    rules.sectionRefusal({
+      topic: "shelf",
+      n,
+      text,
+      ref: "prd/shelf:plans/shelf-plan.md",
+      fromStore: false,
+      branchExists: () => false,
+      ...over,
+    });
+
+  it("has a section for a new slice: a heading of two to four hashes, any case, zeros before the number", () => {
+    for (const text of [
+      "## Slice 2: Two",
+      "# Plan\n\n### slice 2\n",
+      "#### SLICE 02 - x",
+      "## Slice\t2",
+      "## Slice 2\r\n",
+      "x\n## Slice 002: y",
+    ])
+      expect(section(text)).toBe("");
+    expect(section("## Slice 7: x", "07")).toBe("");
+  });
+
+  it("refuses a new slice whose plan has none, telling a committed plan from a saved one", () => {
+    for (const text of [
+      "# Slice 2",
+      "##### Slice 2",
+      "## Slice 20",
+      "## Slice 2a",
+      "## Slices 2",
+      "##Slice 2",
+      "## Slice 2_x",
+      "text ## Slice 2",
+    ])
+      expect(section(text)).toBe(
+        'refused: slice shelf-2: no "Slice 2" section in the committed plan (prd/shelf:plans/shelf-plan.md); commit the plan first',
+      );
+    expect(section("# Plan", "2", { fromStore: true, ref: "inbox store: shelf-plan.md" })).toBe(
+      'refused: slice shelf-2: no "Slice 2" section in the saved plan (inbox store: shelf-plan.md); save the plan first (backlog plans save shelf)',
+    );
+  });
+
+  it("never refuses a branch that is there", () => {
+    expect(section("# Plan", "2", { branchExists: () => true })).toBe("");
+  });
 });

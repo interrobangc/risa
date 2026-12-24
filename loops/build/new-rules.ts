@@ -179,3 +179,30 @@ export function planSource(f: { planAt: string; planName: string; repoText: stri
   }
   return { ref: `${f.planAt}:${f.planName}`, text: f.repoText, fromStore: false };
 }
+
+/** N as the shell's arithmetic wrote it: its leading zeros gone. */
+const plain = (n: string) => n.replace(/^0+(?=[0-9])/, "");
+
+/**
+ * A new slice branch whose plan has no section for it, or "": cut without one, the branch has no Check field.
+ * A branch that is there is resumed, never refused.
+ * @param f.ref where the plan was read, as planSource names it
+ */
+export function sectionRefusal(f: {
+  topic: string;
+  n: string;
+  text: string;
+  ref: string;
+  fromStore: boolean;
+  branchExists: () => boolean;
+}): Line {
+  if (f.branchExists()) return "";
+  const heading = new RegExp(
+    `^#{2,4}[ \\t\\r\\f\\v]+slice[ \\t\\r\\f\\v]+0*${plain(f.n)}([^\\p{L}\\p{N}_]|$)`,
+    "imu",
+  );
+  if (heading.test(f.text)) return "";
+  return f.fromStore
+    ? `refused: slice ${f.topic}-${f.n}: no "Slice ${f.n}" section in the saved plan (${f.ref}); save the plan first (backlog plans save ${f.topic})`
+    : `refused: slice ${f.topic}-${f.n}: no "Slice ${f.n}" section in the committed plan (${f.ref}); commit the plan first`;
+}
