@@ -12,7 +12,10 @@
 //     `ps` does (RISA-5212). A waiter that gives up names the holder's pid, and why it couldn't
 //     be read. Where the kernel keeps a process's start that no clock step moves (Linux), the
 //     owner file holds its holder's, and the holder is the process that still has it, whatever
-//     the clocks say (RISA-5213);
+//     the clocks say (RISA-5213). A limit: a holder is read by its pid, which means that
+//     process only in its own pid namespace, so a lock folder is never shared between a
+//     container and its host (the other side's holder reads as gone, and its lock is taken
+//     after 30 s; RISA-5215);
 //   - the takeover is made under a guard (`<lock>.takeover`, also a directory):
 //     only the guard's holder re-checks the lock and replaces a still-stale one,
 //     so of two waiters on one stale lock exactly one takes it and the other

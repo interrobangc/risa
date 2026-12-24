@@ -22,7 +22,7 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { withLock } from "./lock.ts";
-import { startIn } from "./processes.ts";
+import { sameStart, startFrom, startIn } from "./processes.ts";
 
 const LOCK_MJS = new URL("./lock.ts", import.meta.url).href;
 let root, lock;
@@ -301,9 +301,102 @@ describe("withLock over a stale lock", () => {
       expect(startIn("77 (node) S 1 2")).toBe(undefined);
     });
 
+    it("holds the boot's id beside the ticks: a later boot's process with the pid and the tick is no holder (RISA-5214)", () => {
+      const stat = `77 (node) S ${"1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 4242 20 21"}`;
+      const proc = (/** @type {string} */ boot) => (/** @type {string} */ path) => {
+        if (path === "/proc/77/stat") return stat;
+        if (path === "/proc/sys/kernel/random/boot_id" && boot) return `${boot}\n`;
+        throw Object.assign(new Error("no such file"), { code: "ENOENT" });
+      };
+      expect(startFrom(77, proc("boot-a"))).toBe("4242 boot-a");
+      // No boot id to read: the ticks alone.
+      expect(startFrom(77, proc(""))).toBe("4242");
+
+      const named = join(lock, `holder.${process.pid}`);
+      const held = (/** @type {string} */ file, /** @type {string} */ has) => {
+        writeFileSync(named, file);
+        aged();
+        return waiting(has);
+      };
+      expect(held("4242 boot-a", "4242 boot-a")).toThrow(`held by pid ${process.pid}); try again`);
+      expect(held("4242 boot-a", "4242 boot-b")()).toBe("taken");
+      // A file of an older release holds ticks only, and a boot id may not be read: the ticks say.
+      mkdirSync(lock);
+      expect(held("4242", "4242 boot-b")).toThrow(`held by pid ${process.pid}); try again`);
+      expect(held("4242 boot-a", "4242")).toThrow(`held by pid ${process.pid}); try again`);
+      expect(sameStart("4242 boot-a", "4243 boot-a")).toBe(false);
+    });
+
+    it("a process whose /proc entry can't be read isn't gone: its lock is kept, and the waiter says why (RISA-5215)", () => {
+      /** A /proc where PID's entry fails with CODE, this process's own reading or not (no /proc here). */
+      const proc =
+        (/** @type {string} */ code, own = true) =>
+        (/** @type {string} */ path) => {
+          if (own && path === "/proc/self/stat") return "1 (node) S";
+          throw Object.assign(new Error(code), { code });
+        };
+      const there = () => false;
+      const none = () => true;
+      // Another user's under hidepid=1 (EACCES), or hidepid=2 (no entry, though signal 0 finds it).
+      expect(startFrom(77, proc("EACCES"), there)).toEqual({
+        unread: "/proc/77/stat can't be read (EACCES)",
+      });
+      expect(startFrom(77, proc("ENOENT"), there)).toEqual({
+        unread: "/proc/77/stat can't be read (ENOENT)",
+      });
+      expect(startFrom(77, proc("ENOENT"), none)).toBe(null);
+      // No /proc at all (macOS): no start is kept, and ages judge.
+      expect(startFrom(77, proc("ENOENT", false), there)).toBe(undefined);
+
+      stepped();
+      const start = () => startFrom(process.pid, proc("EACCES"));
+      expect(() => withLock(lock, () => "taken", { waitMs: 400, start })).toThrow(
+        `held by pid ${process.pid}, which couldn't be read: /proc/${process.pid}/stat can't be read (EACCES)); try again`,
+      );
+    });
+
     it("is judged by ages where no start can be read", () => {
       stepped();
       expect(waiting(undefined)()).toBe("taken");
+    });
+  });
+
+  // An owner file that can't be read (a folder stands in: root reads any file) is judged by its age (RISA-5217).
+  describe("an owner file that can't be read", () => {
+    const unreadable = () => {
+      const named = join(lock, `holder.${process.pid}`);
+      mkdirSync(named);
+      return named;
+    };
+    // No start kept, as on macOS: ages judge.
+    const reads = { waitMs: 400, start: () => undefined };
+
+    it("is its holder's while that process is as old as it: the waiter gives up", () => {
+      unreadable();
+      aged();
+      expect(() => withLock(lock, () => "taken", reads)).toThrow(`held by pid ${process.pid}); try again`);
+    });
+
+    it("where starts are kept it may hold one, and ages misjudge after a clock step: its holder is unknown, and kept", () => {
+      const named = unreadable();
+      const before = Date.now() / 1000 - process.uptime() - 3600;
+      utimesSync(named, before, before);
+      aged();
+      expect(() => withLock(lock, () => "taken", { waitMs: 400, start: () => "777" })).toThrow(
+        new RegExp(
+          `held by pid ${process.pid}, which couldn't be read: .*holder\\.${process.pid} can't be read \\(EISDIR\\)`,
+        ),
+      );
+      // No process with the pid is no holder, read or not.
+      expect(withLock(lock, () => "taken", { waitMs: 400, start: () => null })).toBe("taken");
+    });
+
+    it("names nobody once a later process has its pid: the old lock is taken", () => {
+      const named = unreadable();
+      const before = Date.now() / 1000 - process.uptime() - 3600;
+      utimesSync(named, before, before);
+      aged();
+      expect(withLock(lock, () => "taken", reads)).toBe("taken");
     });
   });
 
