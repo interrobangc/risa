@@ -57,7 +57,8 @@ export { startAccountOf } from "../scheduling/door.ts";
 export { BACKLOG_HUB_DOWN_LINE, HUB_DOWN_LINE, HUB_OLD_LINE, backlogOutageLine } from "./gather-tick.ts";
 export { moveNoticeStep } from "./step-notice.ts";
 export { tick } from "./tick.ts";
-export { parse, startLines } from "./main.ts";
+export { parse } from "./args.ts";
+export { startLines } from "./start-lines.ts";
 
 export type { DispatchState } from "./state.ts";
 export type { FleetDigest } from "./project-load.ts";
