@@ -7,10 +7,9 @@ import { testTempDir } from "../test-support/test-temp.mjs";
 import { pickupFacts } from "./pickup-facts.ts";
 import { standingGiven } from "./prompt-given.ts";
 
-const main = testTempDir("prompt-given-");
-const answers = () => [standingGiven.dispatcherPid(main), pickupFacts.dispatcherLive(main)];
-
 it("give a live dispatcher's pid, and none with no lock or a gone pid; another user's process counts for the pickup alone", () => {
+  const main = testTempDir("prompt-given-");
+  const answers = () => [standingGiven.dispatcherPid(main), pickupFacts.dispatcherLive(main)];
   expect(answers()).toEqual([null, false]);
   mkdirSync(join(main, ".loops"));
   const lock = (/** @type {number} */ pid) =>
