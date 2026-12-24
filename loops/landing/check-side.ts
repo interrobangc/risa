@@ -1,0 +1,141 @@
+// The checks `risa check-and-land` (check-and-land.ts) runs side by side on one tip: the code review,
+// the GitHub tests, Codex and `hooks.landCheck`. All end, or the time limit ends what is left.
+import { readFileSync } from "node:fs";
+import { codeNextRound } from "../review/door.ts";
+import { groupAlive, killGroupNow } from "../shared/run-group.ts";
+import { type CheckAnswer, type CheckFinding, notRun, passed, readAnswer } from "./check-answer.ts";
+import { type Attempt, lastWord, runHook, since } from "./check-groups.ts";
+import { codeGo } from "./land-skeptic.ts";
+import type { CheckRun } from "./landing-report.ts";
+
+/** The exit code for a check still out at the time limit. */
+export const TIMED_OUT = 75;
+
+/** A check that gave no answer in its time, and why. */
+type Out = { out: string };
+
+/** What `review --wait --json` said: its exit CODE, the verdict in JSON, its last words in LOG. Out when its wait ran out. */
+function codexAnswer(code: number, json: string, log: string): CheckAnswer | Out {
+  const said = lastWord(log);
+  if (code === TIMED_OUT) return { out: said || "its wait ran out" };
+  if (![0, 1, 4, 5].includes(code)) return notRun(`review ended with exit ${code}: ${said || "see its log"}`);
+  let verdict: any;
+  try {
+    verdict = JSON.parse(readFileSync(json, "utf8"));
+  } catch {
+    return notRun("its verdict can't be read: see its log");
+  }
+  const findings: CheckFinding[] = (verdict.findings ?? []).map((f: any) => ({
+    where: f.line ? `${f.path}:${f.line}` : String(f.path),
+    what: [f.priority, f.body].filter(Boolean).join(" "),
+    thread: f.threadId,
+  }));
+  if (code === 0) return passed(verdict.state === "not-needed" ? said || "none needed" : "clean");
+  if (code === 1) return { result: "failed", note: `${findings.length} finding(s)`, findings, others: [] };
+  return passed(`no review (${verdict.state}): the code review stands alone`, {
+    others: findings,
+    codexState: verdict.state,
+  });
+}
+
+/** What the checks of an attempt take beside it. */
+export type SideFacts = {
+  /** the two checks that are files of this release */
+  reviewFile: string;
+  ciFile: string;
+  /** where the skeptic's records are */
+  records: string;
+  /** the user's word passes a code review past round-3 blockers */
+  byUser: boolean;
+  /** the goals of TOPIC's card a code review of TIP answers */
+  goals(topic: string, tip: string): string[];
+};
+
+/** The checks of attempt A, and whether the code review passed on the user's word alone. */
+export async function sideBySide(
+  a: Attempt,
+  f: SideFacts,
+): Promise<{ checks: CheckRun[]; onTheirWord: boolean }> {
+  const { tip, groups, trunk, topic } = a;
+  /** One side-by-side check: started at once, its group ended when it answers or at the limit. */
+  const ends: (() => void)[] = [];
+  const pids: number[] = [];
+  const running = new Set<string>();
+  const beside = async (
+    check: string,
+    run: (onStart: (pid: number) => void) => Promise<CheckAnswer | Out>,
+  ): Promise<CheckRun> => {
+    const at = Date.now();
+    running.add(check);
+    let own: number | null = null;
+    const limit = new Promise<Out>((resolve) =>
+      ends.push(() => resolve({ out: `no answer within ${a.waitMin} min` })),
+    );
+    const onStart = (pid: number) => {
+      own = pid;
+      pids.push(pid);
+    };
+    const answer = await Promise.race([
+      run(onStart).catch((e: unknown) => notRun(e instanceof Error ? e.message : String(e))),
+      limit,
+    ]);
+    // What a check that ended left running (a killed reviewer's own commands) goes with it.
+    if (own !== null && !("out" in answer)) killGroupNow(own);
+    const ended: Omit<CheckRun, "check" | "start" | "seconds"> =
+      "out" in answer ? { result: "out", note: answer.out, findings: [], others: [] } : answer;
+    const run_ = a.record({ check, ...ended, ...since(at) });
+    running.delete(check);
+    const left = running.size ? `; still out: ${[...running].join(", ")}` : "";
+    a.out(`check-and-land: ${check}: ${run_.result} after ${Math.round(run_.seconds / 60)} min${left}`);
+    return run_;
+  };
+  const minutes = String(Math.ceil(a.waitMin));
+  /** A check that is a file of this release, answering in a file. */
+  const child = (name: string, script: string, args: string[]) => async (onStart: (pid: number) => void) => {
+    const answer = a.file(`${name}.json`);
+    const log = a.file(`${name}.log`);
+    const code = await groups.run(
+      process.execPath,
+      [script, ...args, "--tip", tip, "--main", a.main, "--answer", answer, "--minutes", minutes],
+      { cwd: a.dir, env: a.env, log, onStart },
+    );
+    return readAnswer(answer) ?? notRun(`it gave no answer (exit ${code}): ${lastWord(log) || log}`);
+  };
+
+  /** The code review passed on the user's word alone, which `land` is then told. */
+  let onTheirWord = false;
+  const review = async (onStart: (pid: number) => void): Promise<CheckAnswer> => {
+    const go = codeGo(f.records, topic, tip, trunk, a.dir);
+    const { round, goals } = go.record ?? {};
+    onTheirWord = !go.ok && f.byUser && codeNextRound(f.records, topic, tip, a.dir) === 4;
+    const answer = go.ok
+      ? passed(go.line, { ...(goals ? { goals } : {}), ...(round ? { round } : {}) })
+      : onTheirWord
+        ? passed("no review is left to run past round-3 blockers: on the user's word (--by-user)")
+        : await child("code-review", f.reviewFile, [topic, "--dir", a.logs])(onStart);
+    // A verdict with no goals answered (an override, an older record) names those it leaves open.
+    if (a.hotfix || answer.goals || answer.result === "not-run") return answer;
+    const open = f.goals(topic, tip).map((goal, i) => ({ n: i + 1, goal, state: "unanswered" as const }));
+    return { ...answer, goals: open };
+  };
+  const codex = async (onStart: (pid: number) => void) => {
+    const [json, log] = [a.file("codex.json"), a.file("codex.log")];
+    const args = ["--no-pin", "review", a.name, "--wait", minutes, "--json"];
+    const code = await groups.run(a.risa, args, { cwd: a.dir, env: a.env, log, out: json, onStart });
+    return codexAnswer(code, json, log);
+  };
+
+  a.out(`check-and-land: the checks, side by side on ${tip.slice(0, 7)}, for up to ${a.waitMin} min`);
+  const limit = setTimeout(() => ends.forEach((end) => end()), a.waitMin * 60_000);
+  const checks = await Promise.all([
+    beside("code review", review),
+    beside("GitHub tests", child("github-tests", f.ciFile, [a.branch])),
+    beside("Codex", codex),
+    ...(a.config.hooks?.landCheck
+      ? [beside("landCheck", async (onStart) => (await runHook(a, "landCheck", onStart)) ?? passed("exit 0"))]
+      : []),
+  ]);
+  clearTimeout(limit);
+  if (checks.some((c) => c.result === "out")) await groups.end(pids.filter(groupAlive));
+  return { checks, onTheirWord };
+}
