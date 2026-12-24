@@ -2,15 +2,16 @@
 // its watcher), the unsynced landing's (tip-gate.ts), then the landing check, the migrations and the
 // landing queue's go. One process for what one round of the landing's loop asks.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
-import { MAP_PATH } from "../config/config.ts";
+import { MAP_PATH, sharedNames } from "../config/config.ts";
 import { askFence, said } from "./fence-word.ts";
 import { DEFAULT_MIGRATIONS, checkBranch } from "./land-migrations.ts";
 import type { Cause, PhaseResult } from "./phase-result.ts";
-import { exitOf, runLive, startLive } from "./phase-run.ts";
+import { exitOf, gitIn, runLive, startLive } from "./phase-run.ts";
 import { lib, libQuiet } from "./shell-lib.ts";
 import { type Options, QUEUE, type Readings, say, warn } from "./tip-readings.ts";
 import { contextChecks, toolingChecks } from "./tip-checks.ts";
@@ -21,6 +22,8 @@ import { commitsBrought, docsOnly } from "./trunk-drift.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
 const CI = join(LOOPS, "../ci/ci.mjs");
+/** The longest a stopped landing waits for its typecheck's worktree to be put back; the next landing clears what is left. */
+const RESTORE_S = 60;
 
 const refuse = (cause: Cause, why: string): PhaseResult => ({ outcome: "refuse", cause, why, exit: 1 });
 const moved = (branch: string, when: string) =>
@@ -55,11 +58,12 @@ export async function runGate(
       const what = `unsynced typecheck${lint ? " and lint" : ""} of ${o.branch}`;
       const merge = [join(LOOPS, "landing/unsynced.sh"), "typecheck", o.worktree, sha(), at];
       // From the main checkout, so the worktree's own leases are told apart; ahead of a slice's checks.
-      return runLive(
+      return startLive(
         join(LOOPS, "lease.sh"),
         ["run", "check", "--label", what, "--", ...merge, ...(lint ? ["lint"] : [])],
         { cwd: o.main, env: { ...process.env, RISA_LEASE_PRIORITY: "1" } },
-      );
+        { stopped: restored },
+      ).done;
     },
     trunkAgain() {
       if (!o.base.startsWith("origin/")) return facts.trunkTip();
@@ -113,6 +117,16 @@ export async function runGate(
   if (go.outcome !== "go") return go;
   if (sha() !== passed) return moved(o.branch, "after its gate");
   return learned({ outcome: "go", values: { gated: passed } });
+
+  /**
+   * Once a typecheck was stopped, the worktree put back: lease.sh ends before the restore of
+   * unsynced.sh does, and run_phase kills what is left of a phase 5 seconds after it. The marker goes last.
+   */
+  async function restored() {
+    const dir = gitIn(o.worktree, "ignore")("rev-parse", "--absolute-git-dir");
+    const marker = dir && join(dir, sharedNames(read.config).unsyncedMerge);
+    for (let n = 0; marker && existsSync(marker) && n < RESTORE_S * 10; n++) await sleep(100);
+  }
 
   function landingCheck(): PhaseResult {
     const force = o.force && o["by-user"];

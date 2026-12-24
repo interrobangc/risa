@@ -122,7 +122,17 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
     c.atTip(expect);
   });
 
-  it("restores the worktree after Ctrl-C, which reaches every process, however slow git is", async (context) => {
+  // run_phase kills what a stopped phase left after 5 s, and tells it to stop twice.
+  it.for([
+    [
+      "TERM, to the script",
+      (/** @type {import("node:child_process").ChildProcess} */ child) => child.kill("SIGTERM"),
+    ],
+    [
+      "Ctrl-C, to every process",
+      (/** @type {{ pid?: number }} */ child) => process.kill(-Number(child.pid), "SIGINT"),
+    ],
+  ])("has the worktree back when it ends on %s, however slow git is", async ([, stop], context) => {
     const { expect } = context;
     const c = unsynced(context);
     c.started();
@@ -132,7 +142,7 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
     const real = runShort("which", ["git"], { encoding: "utf8" }).stdout.trim();
     writeFileSync(
       git,
-      `#!/usr/bin/env bash\n[[ "$*" != *"merge --abort" ]] || sleep 1.5\nexec ${real} "$@"\n`,
+      `#!/usr/bin/env bash\n[[ "$*" != *"merge --abort" ]] || sleep 20\nexec ${real} "$@"\n`,
     );
     chmodSync(git, 0o755);
     const child = spawnGroup("bash", [...LAND, "--no-review", "--by-user"], {
@@ -144,9 +154,9 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
     const gone = new Promise((done) => child.on("exit", done));
     await expect.poll(() => existsSync(hung), { timeout: scaledWait(30_000) }).toBe(true);
     const marker = markerOf(c);
-    process.kill(-child.pid, "SIGINT");
+    stop(child);
     await gone;
-    await expect.poll(() => existsSync(marker), { timeout: scaledWait(5_000) }).toBe(false);
+    expect(existsSync(marker)).toBe(false);
     c.atTip(expect);
   });
 
