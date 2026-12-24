@@ -252,6 +252,15 @@ describe("a check's run", SLOW, () => {
     expect(out).toMatch(/^■ spechang\.mjs: pass/m);
   });
 
+  it("never lets --timeout cut a check below the manifest's cap in a suite (RISA-4951)", async () => {
+    const { out } = await run(["--suite", "--no-retry", "--timeout", "1"], {
+      RISA_BROWSER_SUITE: "specpass",
+    });
+    expect(out).toContain("suite cap 0m30s");
+    expect(out).toMatch(/^■ specpass\.mjs: pass /m);
+    expect(out).not.toContain("(--timeout)");
+  });
+
   it("lets --timeout override the manifest's cap", async () => {
     const { out } = await run(["--no-retry", "--timeout", "1", "specbusy"]);
     expect(out).toMatch(/^TIMEOUT \(killed at its 1s --timeout\)$/m);
