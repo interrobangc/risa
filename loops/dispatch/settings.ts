@@ -93,7 +93,6 @@ export function setWaveGo(p: Paths, topic: string, { by, why }: { by: string; wh
         : `${topic}: one wave below the wave minimum (${waveMinOf(p.waveMin).min}) on ${goText(go)}`;
   }
   log([line], now);
-  log([line], now);
   console.log(`${line}.`);
 }
 
