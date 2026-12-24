@@ -4,6 +4,15 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Resume with an unreadable checkout or config:** a landing resume that can't read the checkout or the config now asks the user and keeps the journal. A project does nothing. (RISA-5042)
+
+### Other changes
+
+- **Landing code reorganized:** landing's shell functions moved from `lib.sh` to `landing-lib.sh`, a resume's readings and decision are now one program (`land-resume-acts.ts`), and a hotfix's "PR or local" is a stage of the preconditions; `main_install`, the lists' shell twins and the programs only an older `land.sh` started are gone. (RISA-5124, RISA-5042)
+- **check-and-land split into modules:** its groups, prepare steps and side-by-side checks are now modules of their own. (RISA-4733)
+
 ## v0.46.8
 
 ## v0.46.7
