@@ -221,7 +221,7 @@ export async function waitForMessages({
   const take = (): "taken" | "again" | null => {
     const ownDue = ownMail?.due() ?? null;
     if (own && ownMail && ownDue !== null) {
-      if (takeOwn(own, Date.now(), ownUnsure, isOldDrop)) return "taken";
+      if (takeOwn(own, Date.now(), ownUnsure)) return "taken";
       ownMail.dealt(ownDue);
       asked = true;
     }
@@ -321,18 +321,17 @@ export async function waitForMessages({
  * and done (another reader may have taken one: only those this call stamped are printed);
  * returns whether it printed any. UNSURE is stampToPrint's, kept by a wait between its tries: a
  * message in it is printed even when done by now, as another reader marks done what it
- * finds stamped, printed or not. Those WAITS says can wait are printed only beside another.
+ * finds stamped, printed or not. Old drops alone are left for the next mail (isOldDrop).
  */
 export function takeOwn(
   own: string,
   now: number = Date.now(),
   unsure: Map<string, any> = new Map(),
-  waits: (m: any) => boolean = () => false,
 ): boolean {
   const waiting = listMessages(own, { now, done: unsure.size > 0 }).filter(
     (m: any) => unsure.has(m.id) || !(m.deliveredAt || m.doneAt),
   );
-  if (waiting.every(waits)) return false;
+  if (waiting.every(isOldDrop)) return false;
   const stamped = stampToPrint(
     waiting,
     unsure,
