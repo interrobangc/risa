@@ -8,7 +8,7 @@ import { laneAccounts } from "../scheduling/door.ts";
 import type { Claims } from "../scheduling/door.ts";
 import { writeRecord } from "../sessions/door.ts";
 import type { AccountsNow } from "./drain-reading.ts";
-import type { FleetDigest } from "./run.ts";
+import type { FleetDigest } from "./project-load.ts";
 import type { Mode, Step, StepFacts } from "./step.ts";
 
 type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: Pick<Mode, "dryRun"> };

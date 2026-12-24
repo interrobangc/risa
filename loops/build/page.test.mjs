@@ -129,7 +129,7 @@ describe("build's page", () => {
   it("refuses an import of another area, and one past the door", () => {
     const inside = "loops/build/handoff.ts";
     for (const [to, context] of [
-      ["loops/dispatch/base.ts", "dispatch"],
+      ["loops/dispatch/state.ts", "dispatch"],
       ["loops/commands/workers.ts", "commands"],
       ["loops/cost/metrics.ts", "cost"],
       ["loops/landing/door.ts", "landing"],

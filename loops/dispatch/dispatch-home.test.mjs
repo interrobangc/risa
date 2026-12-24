@@ -88,7 +88,7 @@ describe("the home gate between ticks (RISA-1083)", () => {
 
   it("gives the tick every step of the fleet's and scheduling's, none left out unsaid (RISA-5063)", async () => {
     const loaded = async () =>
-      /** @type {Record<string, unknown> | null} */ ((await import("./run.ts")).fleetModule);
+      /** @type {Record<string, unknown> | null} */ ((await import("./project-load.ts")).fleetModule);
     writeConfig(false);
     await loadHome(env);
     expect(await loaded()).toBeNull();

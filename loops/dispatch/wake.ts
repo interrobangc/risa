@@ -1,6 +1,6 @@
 // The wake of a session a usage limit stopped (RISA-5075), one act of the step's door.
 import { join } from "node:path";
-import { launchBin } from "./base.ts";
+import { launchBin } from "./launch-bin.ts";
 import { run } from "./run.ts";
 import type { pathsOf } from "./state.ts";
 

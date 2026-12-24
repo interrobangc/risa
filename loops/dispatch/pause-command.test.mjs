@@ -15,7 +15,8 @@ import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { holdStep } from "./step-calls-fixture.ts";
 import { parse } from "./main.ts";
 import { pauseCommand, syncPause } from "./pause-here.ts";
-import { logEntry, pathsOf } from "./state.ts";
+import { logEntry } from "./log.ts";
+import { pathsOf } from "./state.ts";
 import { syncHubPause } from "./watchdog-notices.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 

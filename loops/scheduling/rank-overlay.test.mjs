@@ -515,9 +515,9 @@ describe("the tick's overlay", () => {
     const config = join(testTempDir("rank-overlay-"), "risa.json");
     const own = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
     writeFileSync(config, JSON.stringify({ ...own, inbox: { repo: "git@example.invalid:store.git" } }));
-    const { loadHome } = await import(scripts("dispatch/run.ts"));
+    const { loadHome } = await import(scripts("dispatch/project-load.ts"));
     await loadHome({ ...fixtureEnv, RISA_CONFIG: config });
-    const loaded = (await import(scripts("dispatch/run.ts"))).fleetModule;
+    const loaded = (await import(scripts("dispatch/project-load.ts"))).fleetModule;
     const { targetOf, charterOf, digestOf, digestStep } = fleetOf(holdRank);
     const { applyRanks: apply, ranksNow: read } = loaded;
     const fleet = { targetOf, charterOf, digestOf, digestStep, applyRanks: apply, ranksNow: read };

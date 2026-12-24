@@ -150,7 +150,7 @@ export async function syncHubPause(
     opts,
   });
   if (lines.includes(HUB_RESUMED)) {
-    const { logEntry } = await import("./state.ts");
+    const { logEntry } = await import("./log.ts");
     logEntry({ loops: p.loops, log: join(p.loops, ".dispatch.log") }, [HUB_RESUMED], nowOf(env));
   }
   return lines;

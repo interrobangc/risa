@@ -42,8 +42,7 @@
 // Each run names the other machines with a live record (fleet-machine.ts machinesNow):
 // their dispatchers must be stopped first. The hub is reached directly (connect, OPS): this
 // module is the command, not a caller.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { createRequire } from "node:module";
 import { REMOVE, StoreError } from "./private-store-read.ts";
 import {
   MACHINE_SUFFIX,
@@ -78,6 +77,8 @@ export const FIRST_RECORDS_RELEASE = "0.6.8";
 /** Whether RELEASE reads as a version. */
 const isVersion = (release: unknown) => /^v?\d+\.\d+\.\d+/.test(String(release));
 
+const require = createRequire(import.meta.url);
+
 /** Whether PID is a live process (EPERM: alive, someone else's). */
 const pidAlive = (pid: number) => {
   try {
@@ -95,18 +96,13 @@ export function dispatchersHere(
   mains: string[],
   { alive = pidAlive }: { alive?: (pid: number) => boolean } = {},
 ): string[] {
+  const { dispatcherHere, pathsOf }: typeof import("../dispatch/door.ts") = require("../dispatch/door.ts");
   return [...new Set(mains)].filter((main) => {
-    try {
-      const pid = Number(readFileSync(join(main, ".loops", ".dispatch.lock"), "utf8").trim());
-      return Number.isInteger(pid) && pid > 0 && alive(pid);
-    } catch (e) {
-      // fallback: no lock file, no dispatcher.
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
-      console.error(
-        `db-cutover: the dispatch lock in ${main} could not be read: ${e instanceof Error ? e.message : e}`,
-      );
-      return false;
-    }
+    const unread = (file: string, e: Error) => {
+      if (file === pathsOf(main).lock)
+        console.error(`db-cutover: the dispatch lock in ${main} could not be read: ${e.message}`);
+    };
+    return dispatcherHere(main, { alive, unread }).alive;
   });
 }
 

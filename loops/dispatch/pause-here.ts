@@ -3,7 +3,8 @@
 import { pauseCommand as command, syncPause as sync } from "../scheduling/door.ts";
 import type { PauseHere, PausedDispatcher } from "../scheduling/door.ts";
 import { HUB_RESUMED, lastResume } from "./resume-line.ts";
-import { lockHolder, logEntry, pathsOf, readState, setPauseHere } from "./state.ts";
+import { lockHolder, pathsOf, readState, setPauseHere } from "./state.ts";
+import { logEntry } from "./log.ts";
 
 /** The pause in the state file STATE. */
 const copyIn = (state: string): PauseHere => ({

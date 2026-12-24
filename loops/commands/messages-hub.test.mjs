@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { pickupFacts } from "./pickup-facts.ts";
 import { storeFor } from "../store/private-store-write.ts";
-import { undeliveredIds } from "../dispatch/state.ts";
+import { undeliveredIds } from "../dispatch/loop.ts";
 import {
   MessageError,
   NOTE_STALE_MS,

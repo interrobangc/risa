@@ -7,7 +7,7 @@ import { accountNameOf } from "../scheduling/door.ts";
 import { runningLanes } from "../sessions/door.ts";
 import { readAccounts, staleMsOf, usageFolders } from "../usage/door.ts";
 import { accountsNow } from "./drain-reading.ts";
-import type { FleetDigest } from "./run.ts";
+import type { FleetDigest } from "./project-load.ts";
 import { updateState } from "./state.ts";
 import type { Mode, Step, StepFacts } from "./step.ts";
 

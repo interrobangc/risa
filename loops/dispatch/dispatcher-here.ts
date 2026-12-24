@@ -27,7 +27,7 @@ type Given = {
   alive?: (pid: number) => boolean;
   now?: number;
   env?: NodeJS.ProcessEnv;
-  /** Told of a state or cap file that is there and can't be read; without it such a file reads as none. */
+  /** Told of a lock, state or cap file that is there and can't be read; without it such a file reads as none. */
   unread?: (file: string, e: Error) => void;
 };
 
@@ -45,7 +45,7 @@ export function dispatcherHere(
     // fallback: no state file yet: nothing said
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") unread?.(p.state, e as Error);
   }
-  const pid = lockPid(p.lock);
+  const pid = lockPid(p.lock, (e) => unread?.(p.lock, e));
   const live = pid !== null && alive(pid);
   const tickAge = tickAgeS(state, now);
   return {
@@ -64,12 +64,14 @@ export function dispatcherHere(
   };
 }
 
-/** The pid LOCK names, alive or not; null with no lock or no pid in it. */
-function lockPid(lock: string) {
+/** The pid LOCK names, alive or not; null with no lock, no pid in it, or one that can't be read, which UNREAD is told. */
+function lockPid(lock: string, unread: (e: Error) => void) {
   try {
     const n = Number(readFileSync(lock, "utf8").trim());
     return Number.isInteger(n) && n > 0 ? n : null;
-  } catch {
-    return null; // fallback: no lock, no dispatcher
+  } catch (e) {
+    // fallback: no lock, no dispatcher
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") unread(e as Error);
+    return null;
   }
 }

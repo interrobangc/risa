@@ -1,27 +1,9 @@
-// The dispatcher's runs (moved from loops/dispatch.mjs): the end hook, the home and
-// fleet loaders, the subprocess wrapper every command a tick runs goes through, the
-// backlog call, and ending a session.
-import { readFileSync, statSync } from "node:fs";
+// Running a command from a tick: each within a limit, the heartbeat told of it while it runs.
 import { basename, join } from "node:path";
-import { answersStep } from "../attention/door.ts";
 import { RUN_GROUP_GRACE_MS, boundedRun } from "../shared/bounded-run.ts";
-import { configPath, inboxStore, loadConfig } from "../config/config.ts";
-import { isHeadless } from "../sessions/door.ts";
-import { HERE } from "./base.ts";
-import { runLimit } from "./worktrees.ts";
-import type { pathsOf } from "./state.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
-
-/** The end hook a running dispatcher sets (RISA-1037): main's own rejection reaches it too. */
-let onEnd: ((why: string) => void) | null = null;
-
-/** Sets the end hook (main, once its stop mark is ready). */
-export const setOnEnd = (fn: ((why: string) => void) | null) => {
-  onEnd = fn;
-};
-
-/** The end hook main set, or null before it did. */
-export const endHook = () => onEnd;
+import { HERE } from "./code-stamp.ts";
+import { runLimit } from "./worktrees.ts";
 
 /** A command run() has in flight: its short name and the longest it may take (ms). */
 export type RunWatch = (busy: { what: string; limitMs: number } | null) => void;
@@ -38,156 +20,6 @@ export const setOnRun = (fn: RunWatch | null) => {
 const shortName = (cmd: string, args: string[]) =>
   /[\w-]+\.(?:sh|ts|mjs)\b/.exec(args.join(" "))?.[0] ?? basename(cmd);
 
-/** Fleet's door, when the project has `inbox` (main loads it); null: no homes. */
-export let homeModule: typeof import("../fleet/door.ts") | null = null;
-
-/** The digest, the machine record and what goes with them, loaded with the door; null: none. */
-export let fleetModule: FleetDigest | null = null;
-
-export type FleetDigest = Pick<
-  typeof import("../fleet/door.ts"),
-  "digestOf" | "digestStep" | "charterOf" | "targetOf"
-> & { answersStep: typeof answersStep } & Partial<
-    Pick<
-      typeof import("../scheduling/door.ts"),
-      | "applyRanks"
-      | "ranksNow"
-      | "applyClaims"
-      | "claimsNow"
-      | "claimIn"
-      | "renewIn"
-      | "landIn"
-      | "dropIn"
-      | "homeStep"
-      | "laneStep"
-      | "runningHere"
-      | "applyBudget"
-      | "budgetsNow"
-      | "awayFacts"
-      | "placeTick"
-      | "queueNow"
-      | "hereOf"
-    >
-  > &
-  Partial<
-    Pick<
-      typeof import("../fleet/door.ts"),
-      | "digestBuilds"
-      | "digestsNow"
-      | "machineStep"
-      | "machineRecordOf"
-      | "machinesNow"
-      | "readyAll"
-      | "readinessOf"
-    >
-  > &
-  Partial<Pick<typeof import("../store/live-backend.ts"), "liveBackend">>;
-
-/** The config file's stat when loadHome last read it ("" before any read, null: none there). */
-let homeSeen: string | null = "";
-
-/** The stamp loadHome last told a failed config load at (undefined: none told). */
-let homeFailTold: string | null | undefined;
-
-/** The config file's inode, size and mtime: what refreshHome compares (RISA-1083); null: no file. */
-export function configStamp(env = process.env) {
-  try {
-    const st = statSync(configPath(env));
-    return `${st.ino}:${st.size}:${st.mtimeMs}`;
-  } catch (e) {
-    // fallback: no config file there
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`run.ts: couldn't stat the config file: ${e instanceof Error ? e.message : String(e)}`);
-    return null;
-  }
-}
-
-/**
- * Loads fleet's door for a project whose config has `inbox`; else null, loading nothing new
- * and dropping a module an earlier read loaded. A config that doesn't load keeps what
- * was there (a write in progress is no move) and is read again next time.
- */
-export async function loadHome(env = process.env) {
-  const seen = configStamp(env);
-  let gated;
-  try {
-    gated = Boolean(inboxStore(loadConfig({ env }).config));
-  } catch (e) {
-    // fallback: keep the last gate; read again next tick, told once per stamp (RISA-3460)
-    if (homeFailTold !== seen)
-      console.error(
-        `run.ts: the config ${configPath(env)} didn't load: ${e instanceof Error ? e.message : String(e)}`,
-      );
-    homeFailTold = seen;
-    homeSeen = "";
-    return homeModule;
-  }
-  homeFailTold = undefined;
-  homeSeen = seen;
-  homeModule = gated ? await import("../fleet/door.ts") : null;
-  // A copy of loops/ without scheduling's door doesn't load: a step is never left out unsaid.
-  fleetModule = homeModule ? await loadFleet(homeModule) : null;
-  return homeModule;
-}
-
-/** DOOR's digest, machine record and readiness, with scheduling's steps and the backend switch. */
-async function loadFleet(door: typeof import("../fleet/door.ts")) {
-  const scheduling = await import("../scheduling/door.ts");
-  const live = await import("../store/live-backend.ts");
-  return {
-    digestOf: door.digestOf,
-    digestStep: door.digestStep,
-    charterOf: door.charterOf,
-    targetOf: door.targetOf,
-    digestBuilds: door.digestBuilds,
-    digestsNow: door.digestsNow,
-    answersStep,
-    applyRanks: scheduling.applyRanks,
-    ranksNow: scheduling.ranksNow,
-    applyBudget: scheduling.applyBudget,
-    budgetsNow: scheduling.budgetsNow,
-    machineStep: door.machineStep,
-    machineRecordOf: door.machineRecordOf,
-    machinesNow: door.machinesNow,
-    readyAll: door.readyAll,
-    readinessOf: door.readinessOf,
-    applyClaims: scheduling.applyClaims,
-    claimsNow: scheduling.claimsNow,
-    claimIn: scheduling.claimIn,
-    renewIn: scheduling.renewIn,
-    landIn: scheduling.landIn,
-    dropIn: scheduling.dropIn,
-    homeStep: scheduling.homeStep,
-    laneStep: scheduling.laneStep,
-    runningHere: scheduling.runningHere,
-    liveBackend: live.liveBackend,
-    awayFacts: scheduling.awayFacts,
-    placeTick: scheduling.placeTick,
-    queueNow: scheduling.queueNow,
-    hereOf: scheduling.hereOf,
-  };
-}
-
-/**
- * Between ticks (RISA-1083): the home module for the config as it is now. A config
- * file whose stat is unchanged since loadHome's read is not read again (one stat, no
- * fetch); a changed one is loaded again (LOAD: loadHome), so a project moved to an
- * inbox store (`backlog inbox to-repo`, then the pickup) is home-gated from the next
- * tick, and one whose `inbox` group went is no longer, with no restart.
- */
-export async function refreshHome(env = process.env, load = loadHome) {
-  if (homeSeen !== "" && configStamp(env) === homeSeen) return homeModule;
-  return load(env);
-}
-
-export const nowOf = (env = process.env) => {
-  if (env.RISA_CLOCK_FILE) {
-    const s = Number(readFileSync(env.RISA_CLOCK_FILE, "utf8").trim());
-    if (Number.isFinite(s)) return s * 1000;
-  }
-  return Date.now();
-};
-
 /** CMD ARGS within a limit (opts.timeout, else runLimit), as shared/bounded-run.ts runs it, onRun told of it. */
 export const run = (cmd: string, args: string[], opts: Record<string, any> = {}) => {
   const timeout = opts.timeout ?? runLimit();
@@ -199,37 +31,6 @@ export const run = (cmd: string, args: string[], opts: Record<string, any> = {})
   }
 };
 
+/** This release's own backlog command, run in MAIN. */
 export const backlog = (main: string, args: string[]) =>
   run("node", [...TS_HOOK_ARGS, join(HERE, "commands/backlog-front.ts"), ...args], { cwd: main });
-
-/** The names of G's headless records (session.sh --headless writes `headless`, RISA-438). */
-export const headlessNames = (g: { records: { name: string; record: Record<string, any> }[] }) =>
-  new Set(g.records.filter((r) => isHeadless(r.record)).map((r) => r.name));
-
-/**
- * Ends session NAME and says how, for the log line: a headless one (RISA-438) through
- * `headless.ts stop <name>` (its daemon's `claude stop <bgId>`; it writes `ended`), never
- * a signal to its pid; any other one's PID gets SIGNAL.
- */
-export function endSession(
-  p: ReturnType<typeof pathsOf>,
-  env: NodeJS.ProcessEnv,
-  s: { name: string; pid: number; headless: boolean; signal: "SIGTERM" | "SIGKILL" },
-) {
-  if (s.headless) {
-    const r = run("node", [join(HERE, "sessions", "headless.ts"), "stop", s.name], {
-      cwd: p.main,
-      env: { ...env, RISA_SESSIONS_DIR: p.sessions },
-    });
-    return r.ok
-      ? "headless stop"
-      : `headless stop failed (${(r.err || r.out).split("\n").pop() || `exit ${r.code ?? "timeout"}`})`;
-  }
-  const word = s.signal === "SIGTERM" ? "TERM" : "KILL";
-  try {
-    process.kill(s.pid, s.signal);
-    return word;
-  } catch (e) {
-    return `${word} failed (${(e as NodeJS.ErrnoException).code ?? e})`;
-  }
-}

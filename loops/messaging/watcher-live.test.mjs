@@ -14,7 +14,7 @@ import { watch } from "./watcher.ts";
 import { createMessage, sessionMailbox } from "./messages.ts";
 import { watchLockOf } from "./watch-lock.ts";
 import { WATCH_INBOX } from "./watch-record.ts";
-import { watcherStep } from "../dispatch/tick-steps.ts";
+import { watcherStep } from "../dispatch/step-calls-fixture.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";

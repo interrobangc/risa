@@ -11,7 +11,7 @@ import type { Drain } from "../scheduling/door.ts";
 import { DRAIN_SESSION } from "./step-end.ts";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
 import type { Claim, ResumeAct, ResumeDecision, ResumeJournal } from "./resume-decision.ts";
-import { headlessNames } from "./run.ts";
+import { headlessNames } from "./end-session.ts";
 import { alive, readState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
 import type { DoorFacts, StepDoor } from "./step-door.ts";

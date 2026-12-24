@@ -20,7 +20,7 @@
 // waiting (scheduling/wave-min.ts, RISA-1658) and no go (facts.waveGo; the program spends the go it rotates
 // on: handOverGo); or, fixes-urgent, one item waiting and no go: the next tick makes it a hotfix (RISA-1659).
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { branchKinds } from "../config/config.ts";
 import {
@@ -31,6 +31,7 @@ import {
   pick,
   spendGo,
   urgentWaiting,
+  waveFiles,
   worktreeKind,
 } from "../scheduling/door.ts";
 import type { Pick, PickFacts, PickRow, WaveGo } from "../scheduling/door.ts";
@@ -48,7 +49,7 @@ export function clearsHot(rows: { topic: string; flags: string[]; hot?: string[]
  * Why a standing topic's hand-over closes it rather than opening a fresh session, or null to rotate.
  * Call it only after a landing: no slice in flight, not mid-wave, nothing but docs past the
  * branch's last landing (rotate.sh checks those).
- * @param facts the dispatcher's (dispatch.mjs's gather)
+ * @param facts the dispatcher's (dispatch's gatherHere)
  * @param more `claimed`: the ids of its items in-progress under its prd/ branch;
  *   `paused`: the dispatcher's pause (its state's `paused`), when paused
  */
@@ -217,17 +218,12 @@ async function standingRun(
     const claimed = claimedItems(main, topic);
     if (claimed.length) return { code: 1 };
     // Loaded here: the dispatcher imports this module.
-    const { gather, pathsOf } = await import("../dispatch.mjs");
-    const p = pathsOf(main);
-    const { facts } = gather(p);
-    const { readState } = await import("../dispatch/state.ts");
-    const why = standingClose(facts, topic, { claimed, paused: readState(p.state).paused });
+    const { gatherHere, logHere, pathsOf } = await import("../dispatch/door.ts");
+    const { facts, paused } = gatherHere(main);
+    const why = standingClose(facts, topic, { claimed, paused });
     const spend = handOverGo(facts, topic, why);
-    if (spend && spendGo(p.waveGo, topic))
-      appendFileSync(
-        p.log,
-        `${new Date().toISOString().replace(/\.\d+Z$/, "Z")} ${topic}: ${spend.what} on ${goText(spend.go)}; the go is spent\n`,
-      );
+    if (spend && spendGo(waveFiles(pathsOf(main).loops).waveGo, topic))
+      logHere(main, `${topic}: ${spend.what} on ${goText(spend.go)}; the go is spent`);
     return why ? { code: 0, why } : { code: 1 };
   } catch (e) {
     return { code: 2, why: firstLine(e) };

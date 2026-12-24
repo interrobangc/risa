@@ -51,7 +51,8 @@ import { cwdOf, processOf, processTable } from "../shared/processes.ts";
 import { backlogIds, branchKinds, configPath, loadConfig, toolCmd } from "../config/config.ts";
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
-import { endSession, nowOf } from "./run.ts";
+import { endSession } from "./end-session.ts";
+import { nowOf } from "./cadence.ts";
 import { worktreesOf } from "./worktrees.ts";
 import type { Drain, PickSession, UrgentItem } from "../scheduling/door.ts";
 
