@@ -141,6 +141,15 @@ describe("the command line", () => {
     expect(all.grep("goneHelper")).toBe(false);
   });
 
+  it("answers the same for words it sought together first (RISA-4817)", () => {
+    const b = gitBase(repo, "dev");
+    b.seek?.(["here", "her", "goneHelper"]);
+    expect(["here", "her", "goneHelper"].map((word) => b.grep?.(word))).toEqual([true, false, false]);
+    const outside = gitBase(repo, "dev", { exclude: ["scripts"] });
+    outside.seek?.(["here"]);
+    expect(outside.grep?.("here")).toBe(false);
+  });
+
   it("skips a slice the base's history names merged for this topic", () => {
     writeFileSync(
       join(repo, "plans/t-plan.md"),
