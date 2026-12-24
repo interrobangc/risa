@@ -41,6 +41,7 @@ You are the builder for "{{topic}}": one session builds the whole topic, from it
 - **Land by the `risa:landing` skill, as _a builder's landing_:** one command, `{{prd}} check-and-land {{topic}} -m "<subject>"`{{#attended}}, with `--stop-at-ready` first: each landing waits for the user's word, unless _Status_ records it as given{{/attended}}. {{#run-through}}You run through: it lands when the gates pass, asking no one.{{/run-through}} Code reaches {{trunk}} only by `{{prd}} land`; a refusal is answered, never worked around. Report it with `{{prd}} ask --topic {{topic}} --report "<text>"`, {{#fixes-builder}}one line per fix, naming its item{{/fixes-builder}}{{^fixes-builder}}with the code review's answer to each goal of the card, adding only what you saw yourself{{/fixes-builder}}.
 - **You have no token limit.** {{^fixes-builder}}Hand off only after a landing with waves left, or{{/fixes-builder}}{{#fixes-builder}}Hand off only after a landing (_The end_, below), or{{/fixes-builder}} when the context hook says this session was compacted twice.
 {{^fixes-builder}}
+{{> stop-yours}}
 - **After the last landing**, `{{prd}} rm {{topic}}` is your last step: it ends this session.
 {{/fixes-builder}}
 {{> skills}}
