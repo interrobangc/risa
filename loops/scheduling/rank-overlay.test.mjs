@@ -1,6 +1,6 @@
 // The overlay (rank-overlay.ts, RISA-794) and the account budget (budgets.ts
 // applyBudget, RISA-1170): applyRanks and applyBudget as unit cases, each also run through
-// the real pick to show the start it changes (prior art: dispatch/dispatch-pick.test.mjs); ranksNow
+// the real pick to show the start it changes (prior art: pick.test.mjs); ranksNow
 // on a stand-in store; and the tick's call in this process with a stand-in home and fleet
 // module (as attention's answers.test.mjs runs the answers step). All projects, topics and machines
 // are fictional; nothing touches a real store or a real Claude.
