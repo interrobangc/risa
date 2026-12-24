@@ -5,6 +5,7 @@
 import {
   chmodSync,
   cpSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -25,6 +26,8 @@ const DIRS = ["loops", "backlog", "ci"];
 
 /** What a scratch repository offers a scenario: git in it, a file laid down under it, and its folders. */
 export type Scratch = {
+  /** the folder that holds all of it: leases/, jobs/, tmp/ and releases/ stand for the machine's */
+  root: string;
   main: string;
   loops: string;
   state: string;
@@ -110,6 +113,7 @@ function scratch(tree: string, scripts: string[], lay: (s: Scratch) => void) {
   git("add", ".");
   git("commit", "-q", "-m", "chore: init");
   lay({
+    root,
     main,
     loops,
     state,
@@ -137,7 +141,7 @@ function filesUnder(dir: string, at = ""): Record<string, string> {
   return out;
 }
 
-/** The two trees, the old one at TAG. */
+/** The two trees, the old one at TAG (or a commit, when no release has it yet). */
 export function sides(tag: string) {
   let trees: string[] = [];
   beforeAll(() => {
@@ -181,6 +185,7 @@ async function side(tree: string, lay: (s: Scratch) => void, runs: Run[], onFini
       .replaceAll(s.root, "<root>")
       .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, "<time>")
       .replace(/\b[0-9a-f]{40}\b/g, "<commit>")
+      .replace(/"ageSecs": \d+/g, '"ageSecs": <age>')
       .replaceAll(String(process.pid), "<pid>");
   const said = [];
   for (const { script, args = [], env = {}, cwd = "." } of runs) {
@@ -192,6 +197,9 @@ async function side(tree: string, lay: (s: Scratch) => void, runs: Run[], onFini
   const left = {
     loops: JSON.parse(alike(JSON.stringify(filesUnder(join(s.main, ".loops"))))),
     state: filesUnder(s.env.SAMPLE_STACK_STATE as string),
+    machine: ["leases", "jobs", "tmp"].flatMap((d) =>
+      existsSync(join(s.root, d)) ? Object.keys(filesUnder(join(s.root, d))).map((f) => `${d}/${f}`) : [],
+    ),
     refs: s.git("for-each-ref", "--format=%(refname)").split("\n"),
     worktrees: alike(s.git("worktree", "list", "--porcelain")),
   };

@@ -13,6 +13,7 @@ export { handoffMarker, recordName, recordOf, sliceWorktree } from "./slice-name
 export type { Facts, LockFacts } from "./inventory.ts";
 export type { SliceSources } from "./slice-prompt.ts";
 export type { StartGiven, StartOptions, StartOutcome } from "./slice-start.ts";
+export type { Finding, TidyBranch, TidyLoose, TidyRelease, TidyReleases } from "./tidy-facts.ts";
 export type { TopicSources } from "./topic-prompt.ts";
 export type { WatchSources } from "./watch-reading.ts";
 
@@ -47,6 +48,32 @@ export const formatInventory: typeof import("./inventory.ts").formatInventory = 
 /** The free disk under which it is low. */
 export const minFreeGb: typeof import("./inventory.ts").minFreeGb = (...args) =>
   inventories().minFreeGb(...args);
+
+const tidyFacts = (): typeof import("./tidy-facts.ts") => require("./tidy-facts.ts");
+const tidyText = (): typeof import("./tidy-text.ts") => require("./tidy-text.ts");
+
+/** What tidy's collector measures by: the ages a leftover goes at, the walk's bounds, a release's name. */
+export const tidyLimits: typeof import("./tidy-facts.ts").tidyLimits = () => tidyFacts().tidyLimits();
+
+/** What tidy may remove, asks about and keeps, from the facts (tidy.ts). */
+export const tidy: typeof import("./tidy.ts").tidy = (...args) =>
+  (require("./tidy.ts") as typeof import("./tidy.ts")).tidy(...args);
+
+/** What holds a merged slice's worktree, or nothing. */
+export const sliceHeld: typeof import("./tidy-work.ts").sliceHeld = (...args) =>
+  (require("./tidy-work.ts") as typeof import("./tidy-work.ts")).sliceHeld(...args);
+
+/** Tidy's lists as text. */
+export const formatTidy: typeof import("./tidy-text.ts").formatTidy = (...args) =>
+  tidyText().formatTidy(...args);
+
+/** What tidy asks about, as one report's text. */
+export const reportText: typeof import("./tidy-text.ts").reportText = (...args) =>
+  tidyText().reportText(...args);
+
+/** The releases always kept, of a list of names. */
+export const newestReleases: typeof import("./tidy-machine.ts").newestReleases = (...args) =>
+  (require("./tidy-machine.ts") as typeof import("./tidy-machine.ts")).newestReleases(...args);
 
 const recoverRules = (): typeof import("./recover-rules.ts") => require("./recover-rules.ts");
 

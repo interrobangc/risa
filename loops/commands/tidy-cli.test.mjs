@@ -18,9 +18,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { collectSessionTmp, collectTidyFacts, processCwds, removeLease, worktreeFacts } from "./tidy-cli.ts";
+import { removeLease } from "./tidy-acts.ts";
+import { collectTidyFacts } from "./tidy-sources.ts";
+import { collectSessionTmp, processCwds, worktreeFacts } from "./tidy-sources-work.ts";
 import { collectFacts } from "./inventory-facts.ts";
-import { tidy as sortFacts } from "./tidy.ts";
+import { tidy as sortFacts } from "../build/tidy.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { IDLE_LSOF } from "../test-support/idle-lsof.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
