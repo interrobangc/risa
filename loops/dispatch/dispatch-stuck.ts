@@ -251,6 +251,8 @@ type StallFacts = {
   slices?: any[];
   sliceActive?: boolean;
   sliceJob?: boolean;
+  /** a live declared wait of its topic (`job watch`): it waits by design, a notification no stall (RISA-5126) */
+  declaredWait?: boolean;
   live?: string[];
   background?: boolean;
   held?: boolean;
@@ -278,7 +280,8 @@ function reopenedStall(s: StuckSession, own: any, f: StallFacts): Stall | null {
 function notifiedStall(own: any, notified: number | null, waited: boolean, f: StallFacts): Stall | null {
   // No busy command or open question explains that (RISA-1033). An active slice agent does: a waiting
   // orchestrator's transcript ends on a notification, often its agent's (RISA-1478), and
-  // so does a slice's running job: its agent waits on it, its stop recorded (RISA-1496). WAITED: either.
+  // so does a slice's running job: its agent waits on it, its stop recorded (RISA-1496), and a wait it
+  // declared: it is blocked by design, the wait's own telling what wakes it (RISA-5126). WAITED: any.
   if (notified === null || waited || !own.stoppedAt || Object.keys(own.running ?? {}).length) return null;
   const turn = latest([own.lastStart, own.lastEnd, own.stoppedAt]);
   if (turn !== null && notified <= turn) return null;
@@ -332,7 +335,8 @@ export function stallOf(s: StuckSession, beats: any[], f: StallFacts): Stall | n
       const t = f.eff(latest([h.lastStart, h.lastEnd, h.stoppedAt]));
       return t !== null && f.now - t < f.limitMs;
     });
-  const notified = notifiedStall(own, ownT(s.notifiedAt ?? null), agentRecent || !!f.sliceJob, f);
+  const waited = agentRecent || !!f.sliceJob || !!f.declaredWait;
+  const notified = notifiedStall(own, ownT(s.notifiedAt ?? null), waited, f);
   if (notified) return notified;
   const calls = Object.values<any>(own.running ?? {}).filter(
     (c) => !["Agent", "Task"].includes(c?.tool) && !onlyWaits(c?.command),
@@ -436,6 +440,7 @@ function stallNow(
       busy: running.has(s.name),
       job: topicJob(s, jobs) !== null,
       sliceJob: !planner && sliceJob(topic, jobs) !== null,
+      declaredWait: !planner && jobs.some((j) => j.state === "running" && !!j.watch && j.topic === topic),
       openAsk: topicHeld(asks, topic, askId),
       watch: planner ? null : (watch[topic]?.state ?? null),
       marks: planner ? [] : (watch[topic]?.marks ?? []),
