@@ -15,8 +15,8 @@ import {
   NEVER_DEFAULT,
   RELAY_LINE,
   TENDER_LINE,
-  changeAsk,
   createAsk,
+  dismissUnanswered,
   filedReach,
   hubOut,
   pushLine,
@@ -256,14 +256,12 @@ export async function fileAsk(
 }
 
 /** Dismisses the card ID, which RECORD's takes the place of (RISA-5113), unless the user answered it meanwhile; what it did, in a line. */
-function retireCard(dir: string, id: string, record: { id: string; queued?: unknown }): string {
+export function retireCard(dir: string, id: string, record: { id: string; queued?: unknown }): string {
   const byHand = `dismiss it with ${toolCmd.prd} asks --done ${id}`;
   if (record.queued) return `${id} still waits, the hub out of reach: once it is back, ${byHand}`;
   try {
     // Read and dismissed under the ask's one lock: an answer given in between is never dismissed unread.
-    const { written, ask: old } = changeAsk(dir, id, (a) =>
-      a.answeredAt || a.doneAt ? null : { ...a, doneAt: new Date(nowOf() ?? Date.now()).toISOString() },
-    );
+    const { written, ask: old } = dismissUnanswered(dir, id, { now: nowOf() });
     if (old.answeredAt)
       return `${id} was answered "${old.answer}" as this one was filed: read that answer first; ${record.id} waits beside it`;
     if (!written) return `${id} was already dismissed: ${record.id} takes its place`;

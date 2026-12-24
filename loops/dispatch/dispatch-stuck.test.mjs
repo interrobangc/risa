@@ -219,6 +219,14 @@ describe("a running job of the topic (RISA-1469)", () => {
     const reopened = sess({ notifiedAt: null, reopenedAt: msAgo(12) });
     expect(asks({ sessions: [reopened], heartbeats: [], jobs: read([record()]) })).toHaveLength(1);
   });
+  it("raises no notified stall while a wait its topic declared runs, whoever declared it (RISA-5126)", () => {
+    const wait = (/** @type {object} */ extra = {}) =>
+      record({ owner: "main", id: "w-1", label: "", watch: { condition: "commit:oven" }, ...extra });
+    expect(asks({ jobs: read([wait({ data: { topic: "x" } })]) })).toEqual([]);
+    // Another topic's wait and one that ended speak for nothing.
+    expect(asks({ jobs: read([wait({ data: { topic: "y" } })]) })).toHaveLength(1);
+    expect(asks({ jobs: read([wait({ data: { topic: "x" }, state: "done", exit: 0 })]) })).toHaveLength(1);
+  });
 });
 
 describe("a slice at work while the orchestrator idles on watch --wait (RISA-1496)", () => {

@@ -58,6 +58,7 @@
     "decidedHow",
     "dismissAsk",
     "dismissAsks",
+    "dismissUnanswered",
     "doneTopicsOf",
     "drainQueue",
     "fallbackPushes",

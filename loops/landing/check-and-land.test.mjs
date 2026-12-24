@@ -265,6 +265,28 @@ describe("side by side", () => {
     expect((await land()).code).toBe(0);
   });
 
+  it("Codex's third pass on a PR: a finding below P1 is filed and its thread resolved, and it lands (RISA-5125)", async () => {
+    const found = (priority, passes) => {
+      const finding = { path: "src/two.txt", line: 1, priority, body: "an edge case", threadId: "T_9" };
+      const said = JSON.stringify({ state: "findings", findings: [finding], passes });
+      on("review", `[[ $* == *--reply* ]] && exit 0; echo '${said}'; exit 1`);
+    };
+    on("backlog", `[[ $2 != add ]] || echo "added RISA-77"`);
+    found("P2", 2);
+    expect((await land()).code).toBe(1);
+    found("P1", 3);
+    expect((await land()).code).toBe(1);
+    expect(calls()).not.toContain("land");
+    found("P2", 3);
+    const r = await land();
+    expect(r.code, r.text).toBe(0);
+    expect(r.text).toContain("filed as RISA-77, its thread resolved: P2 an edge case");
+    expect(r.text).toContain("For the landing report, Codex's findings below P1");
+    const said = readFileSync(join(kase, "calls"), "utf8");
+    expect(said).toContain("review t --reply T_9 Filed as RISA-77");
+    expect(said).toContain("--resolve T_9");
+  });
+
   it("Codex ending its own wait is still out, in its own words", async () => {
     on("review", `echo "Codex didn't take up the re-review" >&2; exit 75`);
     const r = await land();
@@ -283,16 +305,28 @@ describe("side by side", () => {
     expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
   });
 
-  it.each([
-    ["a file edited", () => write(wt, "src/two.txt", "edited\n")],
-    ["a branch moved", () => commit(wt, "src/three.txt", "three\n")],
-  ])("%s while the checks ran: nothing lands", async (_, change) => {
-    const out = (l) => {
-      if (l.startsWith("check-and-land: Codex")) change();
-    };
-    const r = await land([], { out });
+  /** Runs CHANGE as the checks start, on the first check's line. */
+  const during = (change) => (l) => {
+    if (l.startsWith("check-and-land: Codex")) change();
+  };
+
+  it("a branch moved while the checks ran: nothing lands", async () => {
+    const r = await land([], { out: during(() => commit(wt, "src/three.txt", "three\n")) });
     expect(r.code).toBe(1);
     expect(calls()).not.toContain("land");
+  });
+
+  it("a file edited while the checks ran is left out and named, and the checked commit lands (RISA-5064)", async () => {
+    on("land", `echo "checked $RISA_LAND_CHECKED" >> "$CASE/calls"`);
+    const checked = tip();
+    const lines = [];
+    const out = (l) => (lines.push(l), during(() => write(wt, "src/two.txt", "edited\n"))(l));
+    const code = await checkAndLand(["t", "-m", "feat(t): two"], { ...deps(), out });
+    expect(code, lines.join("\n")).toBe(0);
+    expect(lines.join("\n")).toMatch(/left out of this landing[^]*src\/two\.txt/);
+    expect(readFileSync(join(kase, "calls"), "utf8")).toContain(`checked ${checked}`);
+    expect(tip()).toBe(checked);
+    expect(readFileSync(join(wt, "src/two.txt"), "utf8")).toBe("edited\n");
   });
 });
 
@@ -408,6 +442,19 @@ n=$(git -C "$repo" show "$head:guide.md" | wc -c)
     expect(r.code).toBe(1);
     expect(r.text).toContain("the map is stale");
     expect(r.text).toContain("adds twice");
+  });
+
+  it("landCheck isn't run on a worktree changed since the tip was taken: nothing lands (RISA-5064)", async () => {
+    hooks({ landCheck: 'touch "$CASE/hook-ran"' });
+    const lines = [];
+    const out = (l) => {
+      lines.push(l);
+      if (l.startsWith("check-and-land: the checks")) write(wt, "src/two.txt", "edited\n");
+    };
+    expect(await checkAndLand(["t", "-m", "feat(t): two"], { ...deps(), out })).toBe(1);
+    expect(lines.join("\n")).toContain("changed before the hook ran");
+    expect(existsSync(join(kase, "hook-ran"))).toBe(false);
+    expect(calls()).not.toContain("land");
   });
 
   it("landCheck that edits the worktree: nothing lands", async () => {

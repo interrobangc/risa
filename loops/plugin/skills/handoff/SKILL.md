@@ -9,6 +9,8 @@ Commands are written `risa …`; where your prompt names the project's command o
 
 The next session has only what is written down: the commits, the plan's _Status_ and your hand-off. Your prompt says when to hand off (its context limits, its wave rule) and any words a tool reads for.
 
+**Stop what you started first.** Before any hand-off, rotation or bye, stop each program you started that outlives its command and that nothing still needs: a simulator or an emulator you booted (`xcrun simctl shutdown <device>`), a dev server, a browser. One you leave up on purpose goes in the hand-off with its stop command: the session that takes the hand-off owns it and may stop it. Leave alone what was running before you.
+
 ## A slice's hand-off
 
 Commit, and let its check pass first (`risa:check`, or `risa doc check`). Your final message is the hand-off: the first line your prompt gives, alone on its line, then:
@@ -51,7 +53,7 @@ Any other session that stops with work left hands off where all that matters is 
 - what is left, in order, and the next command;
 - each decision made without asking, and each question still open;
 - what surprised you, and what not to try again;
-- what is still running (jobs, CI runs, sessions you started).
+- what is still running (jobs, CI runs, sessions you started, a program you left up, with its stop command).
 
 ## This project's steps
 

@@ -84,6 +84,8 @@ export type Verdict = {
   summaryAt: string | null;
   number: number | null;
   url: string | null;
+  /** how many passes Codex has answered on the PR: its receipts, a clean pass's comment or a review with findings */
+  passes: number;
   outOfCreditsAt?: string;
   noEnvironmentAt?: string;
   unread?: string;
@@ -389,6 +391,7 @@ export function verdict(json: unknown): Verdict {
     summaryAt: summary?.updatedAt ?? null,
     number: pr.number ?? null,
     url: pr.url ?? null,
+    passes: receipts(pr).length,
   };
   const headReviewed = !isRunning && Boolean(reviewedSha) && reviewedSha === headSha;
   const limitAt = headReviewed ? null : outOfCreditsAt(pr);
