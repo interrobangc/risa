@@ -207,6 +207,12 @@ describe("build's page", () => {
     }
   });
 
+  it("leaves the slice queue's folder to scheduling: no module of the workshop, and no new.sh, spells it", () => {
+    const spelled = /\.slice-queue\b/;
+    expect(spelled.test("$loops/.slice-queue")).toBe(true);
+    expect([...WORKSHOP, "loops/commands/new.sh"].filter((f) => spelled.test(codeIn(read(f))))).toEqual([]);
+  });
+
   it("alone builds a slot's path and a down mark's, one module each, but the listed", () => {
     const building = (/** @type {string[]} */ some) => some.filter((f) => MARKS.test(codeIn(read(f)))).sort();
     expect(building(outside)).toEqual(Object.keys(MARKS_ELSEWHERE));

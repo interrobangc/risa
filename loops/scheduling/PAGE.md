@@ -39,7 +39,7 @@ The choice of an account, the caps, the claims' rules, the ledger, what a drain 
 
 ## Others must never
 
-- Read or write the claims, the budgets, the claims' cache, the wave minimum, a wave's go or a slice's slot by path, or build one of those paths. _Today, until the workshop's round: `loops/commands/new.sh` works out the slots' folder (`.slice-queue`) and names its `.claims` in an error line; ending either needs a changed flag or line._
+- Read or write the claims, the budgets, the claims' cache, the wave minimum, a wave's go or a slice's slot by path, or build one of those paths. _Today: `loops/commands/new.sh` names the claims' folder (`.claims`) in an error line, the queue's folder asked of `sliceQueue`; ending it needs a changed line._
 - Walk a list of claims or decide which is stale. _Today, and staying: `check` in `loops/landing/land-fence.ts`, a running topic's hot file; `busyTopics` and `busyBranches` in `loops/planning/plans-move.ts`, since planning would import scheduling, which imports planning._
 - Reach past the door. The seal's `entering` names who still does, by module, each with the part that ends it.
 
