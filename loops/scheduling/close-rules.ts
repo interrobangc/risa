@@ -8,11 +8,11 @@
 // or the other fixes topics hold the fixes share (rule 5: the lane cap - 1); or fewer than caps.fixesMin
 // waiting (wave-min.ts, RISA-1658) and no go (facts.waveGo; the program spends the go it rotates
 // on: handOverGo); or, fixes-urgent, one item waiting and no go: the next tick makes it a hotfix (RISA-1659).
-import { DEFAULT_CAPS, worktreeKind } from "./caps.ts";
+import { DEFAULT_CAPS, URGENT_TOPIC, worktreeKind } from "./caps.ts";
 import { pick } from "./pick.ts";
 import { SHARE_WHY } from "./pick-facts.ts";
 import type { Pick, PickFacts, PickRow } from "./pick-facts.ts";
-import { URGENT_TOPIC, urgentWaiting } from "./urgent-hotfix.ts";
+import { urgentWaiting } from "./urgent-hotfix.ts";
 import type { WaveGo } from "./wave-min.ts";
 
 /** Whether removing TOPIC's worktree clears its row's hot files: a standing topic that has some, by the registry's ROWS. */

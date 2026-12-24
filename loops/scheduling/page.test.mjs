@@ -92,9 +92,10 @@ describe("scheduling's page", () => {
       "loops/scheduling/drain-state.ts",
       "loops/scheduling/pause-words.ts",
       "loops/scheduling/pick-facts.ts",
-      "loops/scheduling/urgent-hotfix.ts",
       "loops/scheduling/wave-min.ts",
     ]);
+    // The urgent routing brings the roles, which nearly doubled the door's load (RISA-5101).
+    expect(atOnce.filter((f) => f.startsWith("loops/roles/"))).toEqual([]);
     expect(Array.from(loadedModules(DOOR, HERE))).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
   });
 
