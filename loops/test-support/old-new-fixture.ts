@@ -1,5 +1,5 @@
 // A script of the release before and this one's, each run in a scratch repository of its own
-// (rewrite-workshop-20): two live runs compared, never a stored text. `sides(tag)` unpacks both trees once a
+// (rewrite-workshop-20): two live runs compared, never a stored text. `sides(tag)` unpacks the old tree once a
 // file; a scenario lays the same files down in each and `both` gives what each run said and left. A test that
 // takes this is its PR's evidence, removed by the next part's PR.
 import {
@@ -12,33 +12,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterAll, beforeAll, expect } from "vitest";
+import { afterAll, beforeAll } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
 import { unpackRelease } from "./last-release.ts";
+import { copyBacklog } from "./test-backlog-files.mjs";
 import { childEnv } from "./test-env.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, runShort, spawnGroup, tempDir } from "./test-temp.mjs";
 
 const REPO = join(import.meta.dirname, "../..");
 const DIRS = ["loops", "backlog", "ci"];
-
-/** This checkout's code as it stands, tests left out, in a temp folder of its own. */
-function thisTree(): string {
-  const dir = tempDir("this-release-");
-  const listed = runShort(
-    "git",
-    ["-C", REPO, "ls-files", "-co", "--exclude-standard", ...DIRS, "package.json"],
-    {
-      encoding: "utf8",
-    },
-  );
-  expect(listed.status, String(listed.stderr)).toBe(0);
-  for (const f of String(listed.stdout).split("\n").filter(Boolean)) {
-    if (/\.test\.mjs$/.test(f)) continue;
-    mkdirSync(dirname(join(dir, f)), { recursive: true });
-    cpSync(join(REPO, f), join(dir, f), { force: true });
-  }
-  return dir;
-}
 
 /** What a scratch repository offers a scenario: git in it, a file laid down under it, and its folders. */
 export type Scratch = {
@@ -62,16 +45,19 @@ const FAKES: Record<string, string> = {
   claude: 'echo "no claude here" >&2; exit 1',
 };
 
-function scratch(tree: string, lay: (s: Scratch) => void) {
+function scratch(tree: string, scripts: string[], lay: (s: Scratch) => void) {
   const root = realpathSync(tempDir("old-new-"));
   const main = join(root, "repo");
   const [loops, state, bin] = [join(main, ".loops"), join(root, "state"), join(root, "bin")];
   for (const dir of [main, loops, state, bin, join(root, "home"), join(root, "nvm")]) mkdirSync(dir);
-  for (const dir of [...DIRS, "package.json"])
-    cpSync(join(tree, dir), join(main, dir), {
-      recursive: true,
-      filter: (f: string) => !f.endsWith(".test.mjs"),
-    });
+  // What SCRIPTS reach of the tree, by the fixtures' own walk (test-loops-files.mjs), never a list of this file's.
+  copyLoops(main, {
+    root: tree,
+    roots: scripts.filter((f) => !f.endsWith(".sh")).map((f) => `loops/${f}`),
+    extra: scripts.filter((f) => f.endsWith(".sh")),
+  });
+  copyBacklog(main, { root: tree });
+  cpSync(join(tree, "package.json"), join(main, "package.json"));
   for (const [name, body] of Object.entries(FAKES)) {
     writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${body}\n`);
     chmodSync(join(bin, name), 0o755);
@@ -155,9 +141,10 @@ function filesUnder(dir: string, at = ""): Record<string, string> {
 export function sides(tag: string) {
   let trees: string[] = [];
   beforeAll(() => {
-    trees = [unpackRelease(tag), thisTree()];
+    // This side is the checkout as it stands: nothing of it is copied but what a scenario's scripts reach.
+    trees = [unpackRelease(tag), REPO];
   });
-  afterAll(() => trees.forEach((dir) => removeTemp(dir)));
+  afterAll(() => trees[0] && removeTemp(trees[0]));
 
   /**
    * RUNS in turn in a scratch repository of each side that LAY laid out: what each said and its exit, then the
@@ -188,7 +175,7 @@ const ended = (
 
 /** One side of a scenario: RUNS in TREE's scratch repository. */
 async function side(tree: string, lay: (s: Scratch) => void, runs: Run[], onFinished: OnFinished) {
-  const s = scratch(tree, lay);
+  const s = scratch(tree, [...new Set(runs.map((r) => r.script))], lay);
   const alike = (text: string) =>
     text
       .replaceAll(s.root, "<root>")
