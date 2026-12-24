@@ -8,7 +8,7 @@ import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs
 import { promptRepo } from "./prompt-fixture.ts";
 import { promptSources } from "../commands/prompt-sources.ts";
 import { slicePrompt } from "./slice-prompt.ts";
-import { startLimits, waitForSlot } from "./slot-wait.ts";
+import { startLimits, startReading, waitForSlot } from "./slot-wait.ts";
 
 const PLAN =
   "# Plan: T\n\n## Slice 1: A\n\nStack: no · Reads: none · Tests: unit\n\n## Slice 2: B\n\nStack: no · Reads: none · Tests: unit · Model: tiny\n";
@@ -157,5 +157,26 @@ describe("a start's wait (waitAtStart), on a handed-in reader and clock", () => 
       max: 1800,
       every: 60,
     });
+  });
+
+  it("reads a reading's five words, the last taking the rest, and a short line as empty words", () => {
+    expect(startReading("full 3 3 /s/1 /l/1,/l/2")).toEqual({
+      state: "full",
+      count: "3",
+      budget: "3",
+      stale: "/s/1",
+      live: "/l/1,/l/2",
+      unread: "",
+    });
+    expect(startReading("free 0 3\nline two\nline three")).toEqual({
+      state: "free",
+      count: "0",
+      budget: "3",
+      stale: "",
+      live: "",
+      unread: "line two\nline three",
+    });
+    expect(startReading("  full 1 1 - a b  ")).toMatchObject({ live: "a b" });
+    expect(startReading("")).toMatchObject({ state: "", count: "" });
   });
 });

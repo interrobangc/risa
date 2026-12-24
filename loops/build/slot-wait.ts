@@ -82,3 +82,16 @@ export const startLimits = (env: Env): { max: number; every: number; poll: strin
   every: /^[1-9][0-9]*$/.test(env.RISA_SLICE_WAIT_EVERY ?? "") ? Number(env.RISA_SLICE_WAIT_EVERY) : 60,
   poll: env.RISA_LOAD_POLL || "15",
 });
+
+/**
+ * A reading of the slice budget: its first line's five words (the state, the live count, the budget, the stale
+ * slices and the live ones, each list by commas or "-"), and the lines after it, which name the slices whose
+ * merge git couldn't read. A word the line lacks is "".
+ */
+export function startReading(text: string) {
+  const at = text.indexOf("\n");
+  const first = (at < 0 ? text : text.slice(0, at)).trim();
+  const [, state = "", count = "", budget = "", stale = "", live = ""] =
+    /^(\S*)[ \t]*(\S*)[ \t]*(\S*)[ \t]*(\S*)[ \t]*(.*)$/.exec(first) ?? [];
+  return { state, count, budget, stale, live, unread: at < 0 ? "" : text.slice(at + 1) };
+}
