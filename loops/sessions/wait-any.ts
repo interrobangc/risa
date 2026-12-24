@@ -48,7 +48,7 @@ import {
 import type { JobRecord, Jobs } from "../jobs/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { callerSession } from "./caller-session.ts";
-import { HEARD_MS, ONE_WAIT_CHILD, heardFile, readHeard, recordHeard, writeHeard, watched } from "./heard.ts";
+import { HEARD_MS, ONE_WAIT_CHILD, heardFile, readHeard, recordHeard, startHeard, watched } from "./heard.ts";
 import { readRecord, sessionsDirOf } from "./record.ts";
 import { isSessionName } from "../shared/session-name.ts";
 
@@ -263,12 +263,9 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
   const record = readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), session);
   const file = heardFile(main, session);
   const started = Date.now();
-  let known = readHeard(file);
-  if (!known) {
-    known = { since: record?.started ?? new Date(started).toISOString(), heard: {} };
-    writeHeard(file, known, started);
-  }
-  const { since, heard } = known;
+  // A first file is made under its lock, and read after: a foreground wait's record made meanwhile is kept (RISA-5211).
+  const { since, heard } =
+    readHeard(file) ?? startHeard(file, record?.started ?? new Date(started).toISOString(), started);
   const scan: Scan = {
     session,
     asksDir,
@@ -422,7 +419,7 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
     recordHeard(
       file,
       results.flatMap((r) => r.heard),
-      known.since,
+      since,
     );
     console.log(`Start the next wait: ${toolCmd.prd} wait any`);
   }

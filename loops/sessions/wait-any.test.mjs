@@ -15,7 +15,7 @@ import { writeRecord } from "../test-support/job-record.ts";
 import { liveProcess } from "../test-support/mailbox-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { HEARD_MS } from "./heard.ts";
+import { HEARD_MS, heardFile, readHeard, recordHeard, startHeard } from "./heard.ts";
 
 vi.setConfig({ testTimeout: scaledWait(60_000) });
 
@@ -448,6 +448,24 @@ describe("a job waited on in the foreground", () => {
     const { code, out } = await wait();
     expect(code, out).toBe(0);
     expect(out).toMatch(/demo-1.*exit 4/);
+  });
+
+  it("a first heard file is made under the lock: what a foreground wait recorded meanwhile is kept (RISA-5211)", async () => {
+    const file = heardFile(main, "prd-demo");
+    const since = ago(DAY);
+    // The wait found no file; a foreground wait then recorded its job before the wait made one.
+    expect(readHeard(file)).toBe(null);
+    recordHeard(file, ["demo-1"], since);
+    const first = startHeard(file, ago(0));
+    expect(first.since).toBe(since);
+    expect(Object.keys(first.heard)).toEqual(["demo-1"]);
+    expect(readHeard(file)).toEqual(first);
+    expect(readdirSync(dirname(file))).toEqual(["prd-demo.json"]);
+    // And the wait itself, on that file, tells nothing of the job.
+    job("demo-1", ended());
+    const { code, out } = await wait("prd-demo", 2);
+    expect(code, out).toBe(75);
+    expect(out).not.toContain("demo-1");
   });
 
   it("a running wait doesn't end on a job a live foreground wait watches, and tells one whose watcher is gone", async () => {

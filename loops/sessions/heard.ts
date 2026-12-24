@@ -7,7 +7,8 @@
 // foreground wait watches has a mark beside it while that wait runs,
 // `.loops/.waits/<session>.watching/<job id>.<pid>`: one whose process is gone counts for nothing
 // and is removed when read, so a wait killed at its tool's time limit leaves the job to the one
-// wait. A record is added under the file's lock (`<file>.lock`), so two waits never lose each other's.
+// wait. The file is written under its lock only (`<file>.lock`), a session's first too, so two waits
+// never lose each other's.
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gitCommonDir } from "../shared/checkout.ts";
@@ -43,8 +44,8 @@ export function readHeard(file: string): Heard | null {
   return null;
 }
 
-/** Writes the heard file whole, those heard over HEARD_MS ago left out. */
-export function writeHeard(file: string, { since, heard }: Heard, now: number): void {
+/** Writes the heard file whole, those heard over HEARD_MS ago left out: under its lock only. */
+function writeHeard(file: string, { since, heard }: Heard, now: number): void {
   const kept = Object.fromEntries(Object.entries(heard).filter(([, at]) => now - ms(at) < HEARD_MS));
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
@@ -56,15 +57,24 @@ export function writeHeard(file: string, { since, heard }: Heard, now: number): 
  * Adds IDS, heard at NOW, to the heard file FILE, under its lock: a foreground wait and the one wait
  * may each record at once, and neither's ids are lost. A new file starts at SINCE.
  */
-export function recordHeard(file: string, ids: string[], since: string, now = Date.now()): void {
+export function recordHeard(file: string, ids: string[], since: string, now = Date.now()): Heard {
   mkdirSync(dirname(file), { recursive: true });
-  withLock(`${file}.lock`, () => {
+  return withLock(`${file}.lock`, () => {
     const known = readHeard(file) ?? { since, heard: {} };
     const at = new Date(now).toISOString();
     const told = Object.fromEntries(ids.map((id) => [id, at]));
-    writeHeard(file, { since: known.since, heard: { ...known.heard, ...told } }, now);
+    const all = { since: known.since, heard: { ...known.heard, ...told } };
+    writeHeard(file, all, now);
+    return all;
   });
 }
+
+/**
+ * A session's first heard file FILE, starting at SINCE, made under its lock as any record is
+ * (RISA-5211): what a foreground wait recorded since the caller found none is kept, and given.
+ */
+export const startHeard = (file: string, since: string, now = Date.now()): Heard =>
+  recordHeard(file, [], since, now);
 
 /** The folder of the marks of the foreground waits that go with the heard file FILE. */
 const watchingDir = (file: string): string => file.replace(/\.json$/, ".watching");
