@@ -67,6 +67,7 @@ export async function sideBySide(
   const pids: number[] = [];
   /** The late filing's commands, among PIDS. */
   const filing: number[] = [];
+  let filingEnded: Promise<unknown> | null = null;
   const running = new Set<string>();
   /** Whether the time limit has fired. */
   let over = false;
@@ -193,7 +194,7 @@ export async function sideBySide(
   const limit = setTimeout(() => {
     over = true;
     ends.forEach((end) => end());
-    void groups.end(filing.filter(groupAlive));
+    filingEnded = groups.end(filing.filter(groupAlive));
   }, a.waitMin * 60_000);
   const two = [
     beside("code review", review),
@@ -203,6 +204,8 @@ export async function sideBySide(
   const rest = Promise.all([...two, ...hook]);
   const checks = await Promise.all([...two, beside("Codex", codex, (answer) => late(answer, rest)), ...hook]);
   clearTimeout(limit);
+  // What a filing ended at the limit left running is gone before the call goes on.
+  await filingEnded;
   if (checks.some((c) => c.result === "out")) await groups.end(pids.filter(groupAlive));
   return { checks, onTheirWord };
 }

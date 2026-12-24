@@ -88,7 +88,12 @@ export async function fileLate(answer: CheckAnswer, f: LateFacts): Promise<Check
     }
     const got = await itemOf(finding, f, pass);
     if ("why" in got) {
-      unfiled(got.why);
+      // Ended by the limit, the add may still have written its item.
+      unfiled(
+        f.over?.()
+          ? `the time limit ended its filing (${got.why}): look for its item (${f.branch} in its note) before filing it again`
+          : got.why,
+      );
       continue;
     }
     if (f.over?.()) {

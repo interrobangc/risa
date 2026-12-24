@@ -132,6 +132,7 @@ describe("a PR's late Codex passes", () => {
     });
     expect(got.result).toBe("failed");
     expect(hung.calls.backlog).toHaveLength(1);
+    expect(got.findings[0].what).toContain("NOT FILED: the time limit ended its filing");
     expect(got.findings[1].what).toContain("NOT FILED: the time limit came first");
 
     // The limit fires as an add ends: the item is named, and no reply starts.
