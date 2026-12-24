@@ -210,3 +210,57 @@ export function sectionRefusal(f: {
 /** A start's probe that didn't end well, which refuses. */
 export const probeRefusal = (f: { topic: string; n: string; code: number }): Line =>
   `refused: slice ${f.topic}-${f.n}: couldn't read its start (commands/slice-probe-front.ts exited ${f.code})`;
+
+/** What the start's probe (commands/slice-probe-front.ts) answered, a word a line. */
+export type Probe = {
+  /** the usual model of a slice, "" when the probe named none */
+  usual: string;
+  /** the plan's fields for the slice, a line each */
+  fields: string[];
+  /** what is wrong with a field, a line each */
+  fieldErrors: string[];
+  /** the model of the slice's rerun, "" for none */
+  rerun: string;
+  /** why the rerun's model couldn't be read, "" when it could */
+  rerunFailed: string;
+  cli: string;
+  /** why the slice's CLI is unknown, "" when it is known */
+  cliFailed: string;
+  /** why a drain refuses the slice, "" when none does */
+  drain: string;
+  /** whether this machine starts slices headless */
+  headless: string;
+  /** what reading that warned, "" for nothing */
+  headlessWarn: string;
+};
+
+const past = (line: string, word: string) => line.slice(word.length);
+
+/** The probe's answer read, the last of a word winning and any other line passed over. */
+export function probeAnswer(out: string): Probe {
+  const p: Probe = {
+    usual: "",
+    fields: [],
+    fieldErrors: [],
+    rerun: "",
+    rerunFailed: "",
+    cli: "",
+    cliFailed: "",
+    drain: "",
+    headless: "no",
+    headlessWarn: "",
+  };
+  for (const line of out.split("\n")) {
+    if (line.startsWith("usual ")) p.usual = past(line, "usual ");
+    else if (line.startsWith("fields-error ")) p.fieldErrors.push(past(line, "fields-error "));
+    else if (line.startsWith("field ")) p.fields.push(past(line, "field "));
+    else if (line.startsWith("rerun-failed ")) p.rerunFailed = past(line, "rerun-failed ");
+    else if (line === "rerun" || line.startsWith("rerun ")) p.rerun = past(line, "rerun").replace(/^ /, "");
+    else if (line.startsWith("cli-failed ")) p.cliFailed = past(line, "cli-failed ");
+    else if (line.startsWith("cli ")) p.cli = past(line, "cli ");
+    else if (line.startsWith("drain ")) p.drain = past(line, "drain ");
+    else if (line.startsWith("enabled-warn ")) p.headlessWarn = past(line, "enabled-warn ");
+    else if (line.startsWith("enabled ")) p.headless = past(line, "enabled ");
+  }
+  return p;
+}

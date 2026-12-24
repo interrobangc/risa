@@ -343,4 +343,55 @@ describe("the start's probe", () => {
       "refused: slice shelf-2: couldn't read its start (commands/slice-probe-front.ts exited 2)",
     );
   });
+
+  it("answers nothing as a machine that starts no slice headless", () => {
+    expect(rules.probeAnswer("")).toEqual({
+      usual: "",
+      fields: [],
+      fieldErrors: [],
+      rerun: "",
+      rerunFailed: "",
+      cli: "",
+      cliFailed: "",
+      drain: "",
+      headless: "no",
+      headlessWarn: "",
+    });
+  });
+
+  it("reads each word of its answer, the last of one winning and other lines passed over", () => {
+    const out = [
+      "usual sonnet",
+      "field Stack: yes",
+      "field Model: opus",
+      "fields-error slice 2: Model: unknown model x",
+      "fields-error another",
+      "rerun opus",
+      "rerun-failed EACCES",
+      "cli claude",
+      "cli-failed machine.json: can't read",
+      "drain usage is at 96%",
+      "enabled yes",
+      "enabled-warn slice-session: warned",
+      "noise",
+      "usual haiku",
+    ].join("\n");
+    expect(rules.probeAnswer(out)).toEqual({
+      usual: "haiku",
+      fields: ["Stack: yes", "Model: opus"],
+      fieldErrors: ["slice 2: Model: unknown model x", "another"],
+      rerun: "opus",
+      rerunFailed: "EACCES",
+      cli: "claude",
+      cliFailed: "machine.json: can't read",
+      drain: "usage is at 96%",
+      headless: "yes",
+      headlessWarn: "slice-session: warned",
+    });
+  });
+
+  it("reads a bare rerun as no rerun model", () => {
+    expect(rules.probeAnswer("rerun opus\nrerun").rerun).toBe("");
+    expect(rules.probeAnswer("rerun  spaced").rerun).toBe(" spaced");
+  });
 });
