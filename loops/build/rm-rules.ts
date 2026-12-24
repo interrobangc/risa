@@ -167,3 +167,35 @@ export function liveSliceRefusal(f: {
   const live = f.siblings().find((s) => s.branch.startsWith(slices));
   return live ? `slice worktree ${live.name} still exists (remove it first, or pass --force)` : "";
 }
+
+/** Whether the shell that called rm stands in the worktree it would remove. */
+export const calledFromInside = (here: string, realDir: string): boolean =>
+  !!realDir && (here === realDir || here.startsWith(`${realDir}/`));
+
+/**
+ * Called from inside the worktree: its own orchestrator's or planner's session is ended by rm once it is done
+ * (its pid); any other caller is refused, with the line to run from the main checkout.
+ */
+export function insideAnswer(f: {
+  name: string;
+  main: string;
+  record: string;
+  /** the calling shell's live session record: its name and pid; null when it has none */
+  caller: { name: string; pid: string } | null;
+  /** whether a claude with no record is above the shell */
+  ancestor: () => boolean;
+  force: boolean;
+  keep: boolean;
+  registry: boolean;
+  prdCmd: string;
+}): { endSelf: string } | { refuse: string } {
+  const { record: own, caller, prdCmd } = f;
+  if (own && !own.startsWith("hotfix-") && caller?.name === own) return { endSelf: caller.pid };
+  let line = `cd ${f.main} && ${prdCmd} rm ${f.name}${f.force ? " --force" : ""}${f.keep ? " --keep-branch" : ""}`;
+  if (!f.registry) line += " --no-registry";
+  if (!caller && (own.startsWith("prd-") || own.startsWith("plan-")) && f.ancestor())
+    line += ` && ${prdCmd} end`;
+  return {
+    refuse: `rm: this shell is inside ${f.name}, which rm would delete under it; run instead: ${line}`,
+  };
+}
