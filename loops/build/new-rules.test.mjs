@@ -336,3 +336,11 @@ describe("a slice's plan", () => {
     expect(section("# Plan", "2", { branchExists: () => true })).toBe("");
   });
 });
+
+describe("the start's probe", () => {
+  it("refuses when it didn't end well, with how it ended", () => {
+    expect(rules.probeRefusal({ topic: "shelf", n: "2", code: 2 })).toBe(
+      "refused: slice shelf-2: couldn't read its start (commands/slice-probe-front.ts exited 2)",
+    );
+  });
+});

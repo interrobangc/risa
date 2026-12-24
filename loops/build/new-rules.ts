@@ -206,3 +206,7 @@ export function sectionRefusal(f: {
     ? `refused: slice ${f.topic}-${f.n}: no "Slice ${f.n}" section in the saved plan (${f.ref}); save the plan first (backlog plans save ${f.topic})`
     : `refused: slice ${f.topic}-${f.n}: no "Slice ${f.n}" section in the committed plan (${f.ref}); commit the plan first`;
 }
+
+/** A start's probe that didn't end well, which refuses. */
+export const probeRefusal = (f: { topic: string; n: string; code: number }): Line =>
+  `refused: slice ${f.topic}-${f.n}: couldn't read its start (commands/slice-probe-front.ts exited ${f.code})`;
