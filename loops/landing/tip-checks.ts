@@ -25,6 +25,7 @@ import { MAP_PATH, loadConfig, sharedNames } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { runLogIn } from "../shared/run-log-path.ts";
 import { type Cause, type PhaseResult, writePhase } from "./phase-result.ts";
+import { gitIn, trimmed } from "./phase-run.ts";
 import { appendEvent } from "./run-log.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
@@ -231,20 +232,8 @@ type Options = {
   synced: boolean;
 };
 
-const trimmed = (s: string | null) => (s ?? "").replace(/\n+$/, "");
 const say = (line: string) => console.log(line);
 const warn = (text: string) => void (text && console.error(text));
-/** Git in DIR: null where it failed, its own words on stderr; `ignore` is for a question whose no is an answer. */
-const gitIn =
-  (dir: string, stderr: "inherit" | "ignore" = "inherit") =>
-  (...args: string[]) => {
-    const r = spawnSync("git", ["-C", dir, ...args], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", stderr],
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    return r.status === 0 ? trimmed(r.stdout) : null;
-  };
 const node = (cwd: string, ...args: string[]): Ran => {
   const r = spawnSync("bash", ["-c", 'node "$@" 2>&1', "node", ...args], { cwd, encoding: "utf8" });
   return { ok: r.status === 0, out: trimmed(r.stdout) };
