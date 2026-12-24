@@ -40,6 +40,25 @@ export function parseSteps(args: string[]): Steps {
   return steps;
 }
 
+/** The slice's session record: whether it is live (rm.sh ends it); a dead one's end is recorded. */
+async function sliceRecord(steps: Steps, env: NodeJS.ProcessEnv, err: (line: string) => void) {
+  const record = steps["slice-record"];
+  if (!record || !steps.sessions) return false;
+  try {
+    // As `RISA_SESSIONS_DIR=<dir> sessions.ts live|mark-dead` read it: the last step, so no other sees it.
+    env.RISA_SESSIONS_DIR = steps.sessions;
+    const { liveState, readRecord, writeRecord } = await import("../sessions/door.ts");
+    const r = readRecord(steps.sessions, record);
+    const state = liveState(r).state;
+    if (state === "live") return true;
+    if (r && r.pid && !r.ended && state === "dead")
+      writeRecord(steps.sessions, record, { ended: new Date().toISOString() }, { ifPid: r.pid });
+  } catch {
+    err(`rm: couldn't record ${record}'s end`);
+  }
+  return false;
+}
+
 /** Runs STEPS, printing through OUT and ERR: 10 when the slice's session is live, else 0. */
 export async function runSteps(
   steps: Steps,
@@ -90,21 +109,7 @@ export async function runSteps(
       merged: steps.merged === "true",
     });
   }
-  const record = steps["slice-record"];
-  if (record && steps.sessions) {
-    try {
-      // As `RISA_SESSIONS_DIR=<dir> sessions.ts live|mark-dead` read it: the last step, so no other sees it.
-      env.RISA_SESSIONS_DIR = steps.sessions;
-      const { liveState, readRecord, writeRecord } = await import("../sessions/door.ts");
-      const r = readRecord(steps.sessions, record);
-      const state = liveState(r).state;
-      if (state === "live") return 10;
-      if (r && r.pid && !r.ended && state === "dead")
-        writeRecord(steps.sessions, record, { ended: new Date().toISOString() }, { ifPid: r.pid });
-    } catch {
-      err(`rm: couldn't record ${record}'s end`);
-    }
-  }
+  if (await sliceRecord(steps, env, err)) return 10;
   return 0;
 }
 
