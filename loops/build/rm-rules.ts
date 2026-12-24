@@ -390,3 +390,141 @@ export function rowLeftRefusal(f: {
     ? `${gone}, so ${f.endsRecord} isn't ended: ${how}, then \`${f.prdCmd} end\``
     : `${gone}: ${how}`;
 }
+
+/** What the first refusals read and do, each read when its rule gets to it and never before. */
+export type FirstFacts = {
+  name: string;
+  dir: string;
+  main: string;
+  trunk: string;
+  prefixes: Prefixes;
+  prdCmd: string;
+  backlogCmd: string;
+  force: boolean;
+  keep: boolean;
+  registry: boolean;
+  replan: boolean;
+  /** the plans live in a store (inbox.planning) */
+  planning: boolean;
+  /** RISA_RM_HUB, "" when unset */
+  hub: string;
+  /** the folder the calling shell stands in, "" when it has none */
+  here: string;
+  dirExists: boolean;
+  /** whether the folder has its .git link, now */
+  gitLink: () => boolean;
+  /** whether git lists the folder as a worktree */
+  listed: () => boolean;
+  /** git's repair of its worktrees */
+  repair: () => void;
+  /** the branch the worktree is on, "" detached */
+  branchHere: () => string;
+  /** whether the topic's prd branch is there */
+  prdBranch: () => boolean;
+  /** the worktree's changes, as `git status --porcelain` prints them */
+  changes: () => string;
+  /** whether RECORD is marked as being removed */
+  removing: (record: string) => boolean;
+  /** the files git lists as deleted, put back from the index */
+  restore: () => void;
+  say: (line: string) => void;
+  /** whether BRANCH is in PARENT */
+  merged: (branch: string, parent: string) => boolean;
+  /** `plans status` of TOPIC's pulled copy, "" when it gave none */
+  planStatus: (topic: string) => string;
+  /** the worktree's changes once more, "" when git gave none */
+  dirty: () => string;
+  siblings: () => { name: string; branch: string }[];
+  /** the worktree's real path */
+  realDir: () => string;
+  caller: () => { name: string; pid: string } | null;
+  ancestor: () => boolean;
+};
+
+/** What the script goes on with when nothing refused. */
+export type FirstFound = ReturnType<typeof namesOf> & {
+  gone: boolean;
+  branch: string;
+  sliceMerged: boolean;
+  planStatus: string;
+  /** the worktree's real path, "" with none */
+  realDir: string;
+  /** the pid of the caller's own session, which rm ends last; "" for none */
+  endSelf: string;
+  checks: ReturnType<typeof checksAsked>;
+};
+
+/** A refusal: its line, and whether what a cut-off removal left is released before it is said. */
+export type FirstRefusal = { refuse: string; left: boolean };
+
+const no = (refuse: string, left = false): FirstRefusal => ({ refuse, left });
+
+/** A branch's parent: a slice's is its topic's, any other's the trunk. */
+export const parentOf = (branch: string, prefixes: Prefixes, trunk: string): string => {
+  const rest = branch.startsWith(prefixes.slice) ? after(branch, prefixes.slice) : "";
+  return rest.includes("/") ? `${prefixes.prd}${rest.slice(0, rest.lastIndexOf("/"))}` : trunk;
+};
+
+/** Where the name's work is: its worktree's branch, or its topic's branch with the worktree gone. */
+function whereOf(f: FirstFacts): FirstRefusal | { gone: boolean; branch: string } {
+  if (f.dirExists) {
+    if (repairAsked({ gitLink: f.gitLink(), listed: f.listed })) {
+      f.repair();
+      const why = repairRefusal(f.name, f.gitLink());
+      if (why) return no(why);
+    }
+    return { gone: false, branch: f.branchHere() };
+  }
+  const refusal = goneRefusal({ ...f, prdBranch: f.prdBranch() });
+  return refusal ? no(refusal.line, refusal.left) : { gone: true, branch: `${f.prefixes.prd}${f.name}` };
+}
+
+/** The refusals that read the worktree and its plan, in order; "" for none. */
+function worktreeRefusal(
+  f: FirstFacts,
+  at: { gone: boolean; branch: string; planTopic: string; planStatus: string },
+): Line {
+  const { gone, branch } = at;
+  return (
+    replanRefusal({ ...f, branch }) ||
+    (dirtyAsked({ gone, force: f.force }) ? dirtyRefusal(f.dir, f.dirty()) : "") ||
+    unsavedPlanRefusal({ ...f, ...at }) ||
+    liveSliceRefusal({ ...f, branch })
+  );
+}
+
+/**
+ * Every refusal rm.sh held in shell, in its order, each read made when it is reached: where the work is (a lost
+ * .git link repaired), a removal cut off earlier (its files put back), --replan's combinations, uncommitted
+ * changes, an unsaved plan copy, live slice worktrees, and a caller standing inside the worktree. Then which
+ * checks follow.
+ */
+export function rmFirst(f: FirstFacts): FirstRefusal | FirstFound {
+  const where = whereOf(f);
+  if ("refuse" in where) return where;
+  const { gone, branch } = where;
+  const names = namesOf({ name: f.name, branch, gone, prefixes: f.prefixes });
+  if (cutOffAsked({ gone, force: f.force, record: names.record })) {
+    const files = cutOffFiles({ changes: f.changes(), removing: () => f.removing(names.record) });
+    if (files) {
+      f.restore();
+      f.say(cutOffLine(f.name, files));
+    }
+  }
+  const sliceMerged =
+    branch.startsWith(f.prefixes.slice) && f.merged(branch, parentOf(branch, f.prefixes, f.trunk));
+  const planStatus = planStatusAsked({ planning: f.planning, gone, planTopic: names.planTopic, sliceMerged })
+    ? f.planStatus(names.planTopic)
+    : "";
+  const refusal = worktreeRefusal(f, { gone, branch, planTopic: names.planTopic, planStatus });
+  if (refusal) return no(refusal);
+  const realDir = gone ? "" : f.realDir();
+  let endSelf = "";
+  if (calledFromInside(f.here, realDir)) {
+    const inside = insideAnswer({ ...f, record: names.record, caller: f.caller() });
+    if ("refuse" in inside) return no(inside.refuse);
+    endSelf = inside.endSelf;
+  }
+  const checks = checksAsked({ ...f, branch, gone, planStatus, costTopic: names.costTopic });
+  return { ...names, gone, branch, sliceMerged, planStatus, realDir, endSelf, checks };
+}

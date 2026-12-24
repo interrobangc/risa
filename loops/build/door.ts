@@ -12,6 +12,7 @@ export { readBranchMerged, sayUnread, sliceMerged, worktreeHeads } from "./slice
 export { handoffMarker, recordName, recordOf, sliceWorktree } from "./slice-name.ts";
 export type { Facts, LockFacts } from "./inventory.ts";
 export type { DoneSoFar, Tail } from "./rm-registry.ts";
+export type { FirstFacts, Prefixes } from "./rm-rules.ts";
 export type { SliceSources } from "./slice-prompt.ts";
 export type { StartGiven, StartOptions, StartOutcome } from "./slice-start.ts";
 export type { Finding, TidyBranch, TidyLoose, TidyRelease, TidyReleases } from "./tidy-facts.ts";
@@ -112,6 +113,9 @@ export const afterInfrastructure: typeof import("./recover-rules.ts").afterInfra
 /** What is said in place of an unattended recover's report, or "". */
 export const saysReport: typeof import("./recover-rules.ts").saysReport = (...args) =>
   recoverRules().saysReport(...args);
+
+/** What rm decides of a worktree before it removes anything and of its branch after (rm-rules.ts), loaded on the first call. */
+export const rmRules = (): typeof import("./rm-rules.ts") => require("./rm-rules.ts");
 
 /** What rm decides of a topic's row: done, parked, work left, --replan's tail (rm-registry.ts), loaded on the first call. */
 export const rmRegistry = (): typeof import("./rm-registry.ts") => require("./rm-registry.ts");
