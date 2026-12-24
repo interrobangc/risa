@@ -91,19 +91,19 @@ export const exceptionBrief = (name: string): string =>
 
 /**
  * What a refused landing does next: "again" (run once more, no model) or "wake".
- * TRIES counts this refusal's runs so far, this one included: refusals by cause for a cause
- * (exit 1), runs ended in 75 for exit 75.
+ * STATE is what landing's door said the landing came to (`busy`, `refused`). TRIES counts this
+ * refusal's runs so far, this one included: refusals by cause for a refusal, busy runs for busy.
  */
 export function landRefusal({
+  state,
   cause,
-  exit,
   tries,
 }: {
+  state: string;
   cause?: string | null;
-  exit: number;
   tries: number;
 }): "again" | "wake" {
-  if (exit === 75) return tries <= LAND_BUSY_RUNS ? "again" : "wake";
+  if (state === "busy") return tries <= LAND_BUSY_RUNS ? "again" : "wake";
   const again = EXCEPTIONS["land-refused"].again ?? [];
   return cause && again.includes(cause) && tries <= 1 ? "again" : "wake";
 }

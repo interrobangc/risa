@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { CONFIG_NAME, configProblems } from "../config/config.ts";
 import { HubDown } from "../store/hub-db.ts";
+import { landingOf, reviewOf } from "../landing/door.ts";
 import { EXCEPTIONS, STUCK_MS, WAKE_CAP, exceptionBrief, landRefusal } from "./lander-exceptions.ts";
 import { JOB_KINDS, applyResult, judgmentHits, newWave, nextSteps, writeStatusRows } from "./lander-plan.ts";
 import {
@@ -72,6 +73,15 @@ const kinds = (/** @type {any[]} */ steps) => steps.map((s) => s.kind);
 const apply = (/** @type {any} */ w, /** @type {any} */ step, result = {}, m = 10) =>
   applyResult(w, step, result, T0 + m * MIN);
 /** The one step NEXTSTEPS gives. */
+/** An ended job's fact: a landing's and a review's with what landing's door says the exit came to. */
+const ended = (/** @type {string} */ kind, /** @type {number} */ exit) => ({
+  state: "ended",
+  exit,
+  ...(kind === "land" ? { outcome: landingOf([], "prd/crust", null, exit) } : {}),
+  ...(kind === "codex"
+    ? { outcome: reviewOf([], { topic: "crust", pr: null, head: null, since: null, exit }) }
+    : {}),
+});
 const only = (/** @type {any} */ w, /** @type {any} */ f) => {
   const steps = nextSteps(w, f);
   expect(kinds(steps)).toHaveLength(1);
@@ -126,7 +136,7 @@ describe("nextSteps: a slice's path and the wave's", () => {
       expect(s.kind).toBe(kind);
       w = apply(w, s, { job: id });
       expect(nextSteps(w, f)).toEqual([]);
-      f = { ...f, jobs: { ...f.jobs, [id]: { state: "ended", exit } } };
+      f = { ...f, jobs: { ...f.jobs, [id]: ended(kind, exit) } };
       w = apply(w, only(w, f));
     };
     job("pr", "j-pr");
@@ -161,7 +171,7 @@ describe("each case of the exception list is raised", () => {
     for (const k of ["pr", "codex", "land"]) {
       const s = only(w, f);
       w = apply(w, s, { job: `j-${k}` });
-      f = { ...f, jobs: { ...f.jobs, [`j-${k}`]: { state: "ended", exit: k === kind ? exit : 0, cause } } };
+      f = { ...f, jobs: { ...f.jobs, [`j-${k}`]: { ...ended(k, k === kind ? exit : 0), cause } } };
       if (k === kind) return nextSteps(w, f);
       w = apply(w, only(w, f));
     }
@@ -210,7 +220,7 @@ describe("each case of the exception list is raised", () => {
     f = { ...f, jobs: { "j-pr": { state: "ended", exit: 0 } } };
     w = apply(w, only(w, f));
     w = apply(w, only(w, f), { job: "j-cx" });
-    f = { ...f, jobs: { ...f.jobs, "j-cx": { state: "ended", exit: 1, head: "c0dex01" } } };
+    f = { ...f, jobs: { ...f.jobs, "j-cx": { ...ended("codex", 1), head: "c0dex01" } } };
     const s = only(w, f);
     expect(s).toMatchObject({ kind: "raise", case: "review-finding", head: "c0dex01" });
     expect(apply(w, s).exceptions[0]).toMatchObject({ case: "review-finding", head: "c0dex01" });
@@ -234,7 +244,7 @@ describe("each case of the exception list is raised", () => {
       const s = only(w, f);
       expect(s.kind).toBe("codex");
       w = apply(w, s, { job: `j-cx${i}` });
-      f = { ...f, jobs: { ...f.jobs, [`j-cx${i}`]: { state: "ended", exit } } };
+      f = { ...f, jobs: { ...f.jobs, [`j-cx${i}`]: ended("codex", exit) } };
     }
     expect(raised(nextSteps(w, f))).toEqual(["unrecognised"]);
   });
@@ -263,12 +273,14 @@ describe("each case of the exception list is raised", () => {
 
 describe("landRefusal", () => {
   it("stale-head once is again, twice wake; exit 75 again three times, then wake; codex and skeptic wake", () => {
-    expect(landRefusal({ cause: "stale-head", exit: 1, tries: 1 })).toBe("again");
-    expect(landRefusal({ cause: "stale-head", exit: 1, tries: 2 })).toBe("wake");
-    for (const tries of [1, 2, 3]) expect(landRefusal({ cause: null, exit: 75, tries })).toBe("again");
-    expect(landRefusal({ cause: null, exit: 75, tries: 4 })).toBe("wake");
-    expect(landRefusal({ cause: "codex", exit: 1, tries: 1 })).toBe("wake");
-    expect(landRefusal({ cause: "skeptic", exit: 1, tries: 1 })).toBe("wake");
+    const state = (/** @type {number} */ exit) => landingOf([], "prd/crust", null, exit).state;
+    expect(landRefusal({ cause: "stale-head", state: state(1), tries: 1 })).toBe("again");
+    expect(landRefusal({ cause: "stale-head", state: state(1), tries: 2 })).toBe("wake");
+    for (const tries of [1, 2, 3])
+      expect(landRefusal({ cause: null, state: state(75), tries })).toBe("again");
+    expect(landRefusal({ cause: null, state: state(75), tries: 4 })).toBe("wake");
+    expect(landRefusal({ cause: "codex", state: state(1), tries: 1 })).toBe("wake");
+    expect(landRefusal({ cause: "skeptic", state: state(1), tries: 1 })).toBe("wake");
   });
 });
 
@@ -399,9 +411,9 @@ describe("a hand-back asked for", () => {
     expect(s).toMatchObject({ kind: "stop", ids: ["w1", "r1"] });
     w = apply(w, s);
     expect(nextSteps(w, f)).toEqual([]);
-    const refused = nextSteps(w, { ...f, jobs: { "j-land": { state: "ended", exit: 1, cause: "skeptic" } } });
+    const refused = nextSteps(w, { ...f, jobs: { "j-land": { ...ended("land", 1), cause: "skeptic" } } });
     expect(kinds(refused)).toEqual(["hand-back"]);
-    const landed = { ...f, jobs: { "j-land": { state: "ended", exit: 0 } } };
+    const landed = { ...f, jobs: { "j-land": ended("land", 0) } };
     const a = only(w, landed);
     expect(a).toMatchObject({ kind: "after-land", dropBack: true });
     w = apply(w, a, { job: "j-after" });

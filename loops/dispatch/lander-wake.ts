@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { accountEnv, currentAccountOf } from "../providers/door.ts";
+import { recordName } from "../build/door.ts";
 import { configPath, loadConfig } from "../config/config.ts";
 import { exceptionBrief } from "./lander-exceptions.ts";
 import { applyResult, closeEntry, writeStatusRows } from "./lander-plan.ts";
@@ -369,7 +370,7 @@ async function resolveCmd(args: string[], deps: any): Promise<number> {
       const briefs = join(deps.mainDir, ".loops", ".briefs");
       mkdirSync(briefs, { recursive: true });
       writeFileSync(
-        join(briefs, `slice-${topic}-${slice.n}.md`),
+        join(briefs, `${recordName(topic, slice.n)}.md`),
         `# Sent back by the ${topic} lander (${ex.id}, ${ex.case})\n\n${opts.reason}\n`,
       );
       const r = deps.run(["slice", topic, String(slice.n), "--restart"]);

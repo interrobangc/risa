@@ -10,8 +10,9 @@
 //
 // A step is `{ kind, slice?, key?, ... }`, kind one of KINDS. A job step (JOB_KINDS) is started
 // as a job: its handler reports `{ job: <id> }`, and the job's end comes back through the facts
-// (`facts.jobs[id]`: `{ state: "live" | "ended" | "lost", exit?, cause?, why? }`, an id not
-// there still running). A step with `record: true` is one the runner hands straight to
+// (`facts.jobs[id]`: `{ state: "live" | "ended" | "lost", exit?, outcome?, cause?, why? }`, an id
+// not there still running; an ended `land` or `codex` job carries `outcome`, what landing's door
+// says it came to, and the plan decides on its state, never on the exit). A step with `record: true` is one the runner hands straight to
 // `applyResult` with no handler run: a job's end (`ended`), a note, a hand-back asked for.
 // Two steps come from commands, never from `nextSteps`: `resolve` (`risa lander resolve`) and
 // `hand-back` with `ask` (`risa lander back`).
@@ -20,7 +21,7 @@
 //   now (ms, needed); row: the topic's row ({ lander }), null when it couldn't be read;
 //   judgment: paths.judgment prefixes; codexOut: the Codex mark is set (out of credits);
 //   markdownOnly: the wave's diff is Markdown only; mergeHalfDone: a merge stands half done in
-//   the topic's worktree; jobs: { [id]: { state, exit, cause, why } };
+//   the topic's worktree; jobs: { [id]: { state, exit, outcome, cause, why } };
 //   agents: { [id]: { state: "live" | "ended" } } (wakes, review agents; an id not there is live);
 //   topicHead: the topic branch's head and origin's, read while a retry's push check is due
 //     ({ local, origin, relation: "level" | "ahead" | "behind" | "diverged" | null, why });
@@ -162,12 +163,20 @@ function liveWakes(wave: Wave, facts: Facts) {
 }
 
 /** A job's standing; `rec` is set unless none started, the rest once ended. */
-type Stand = { status: string; rec?: any; exit?: number; cause?: any; why?: any; head?: any };
+type Stand = {
+  status: string;
+  rec?: any;
+  exit?: number;
+  outcome?: { state: string } | null;
+  cause?: any;
+  why?: any;
+  head?: any;
+};
 type Gate = { start?: true; steps?: Step[]; ended?: Stand };
 
 /**
- * Where the job for KEY stands: none started, live, ended (exit), lost, or ended in 75 (given
- * again, not lost).
+ * Where the job for KEY stands: none started, live, lost, or ended, with its exit and, for a
+ * landing or a review, what landing's door said it came to (`outcome`).
  */
 function jobStand(wave: Wave, facts: Facts, key: string): Stand {
   const rec = wave.jobs[key];
@@ -179,6 +188,7 @@ function jobStand(wave: Wave, facts: Facts, key: string): Stand {
     status: "ended",
     rec,
     exit: Number(f.exit),
+    outcome: f.outcome ?? null,
     cause: f.cause ?? null,
     why: f.why ?? null,
     head: f.head ?? rec.head ?? null,
@@ -187,8 +197,10 @@ function jobStand(wave: Wave, facts: Facts, key: string): Stand {
 
 /**
  * The generic part of a job step: null when there's none to read (start one), [] while it
- * runs, the step given again (lost once; exit 75 where 75 means "couldn't get the lock"), or
- * `unrecognised` (lost twice; a hand-back's: `force-back`). Else { ended } for the caller.
+ * runs, the step given again (lost once; exit 75 of the lander's own jobs, where it means
+ * "couldn't get the lock"), or `unrecognised` (lost twice; a hand-back's: `force-back`). Else
+ * { ended } for the caller. OWN75: a landing's or a review's job, whose end the caller reads
+ * from its outcome, never from the exit here.
  */
 function jobGate(wave: Wave, facts: Facts, key: string, step: Step, { own75 = false } = {}): Gate {
   const s = jobStand(wave, facts, key);
@@ -209,6 +221,16 @@ function jobGate(wave: Wave, facts: Facts, key: string, step: Step, { own75 = fa
   }
   if (s.exit === 75 && !own75) return { steps: [{ ...step, key, again: true }] };
   return { ended: s };
+}
+
+/**
+ * What an ended landing or review came to, as landing's door said it (the job fact's `outcome`).
+ * There is none to fall back on: the exit is never read for it, so a fact without one throws.
+ */
+function stateOf(ended: Stand, key: string): string {
+  if (!ended.outcome?.state)
+    throw new Error(`the ended ${key} job has no outcome: landing's door wasn't asked`);
+  return ended.outcome.state;
 }
 
 /** A raise step. */
@@ -450,9 +472,10 @@ function landingSteps(wave: Wave, facts: Facts) {
     if (g.steps) return g.steps;
     const ended = g.ended!;
     const exit = ended.exit;
-    if (exit === 0) return [{ ...step, key: "codex", record: true, ended: { exit } }];
+    const state = stateOf(ended, "codex");
+    if (state === "clean") return [{ ...step, key: "codex", record: true, ended: { exit } }];
     // The head Codex reviewed: a pass stands only on it (RISA-2234, dispatch/lander-wake.ts resolveCmd).
-    if (exit === 1)
+    if (state === "findings")
       return [
         raise(
           "review-finding",
@@ -461,8 +484,8 @@ function landingSteps(wave: Wave, facts: Facts) {
           { jobKey: "codex", head: ended.head ?? facts.topicHead?.origin ?? null },
         ),
       ];
-    if (exit === 4) return [{ ...step, key: "codex", record: true, ended: { exit } }];
-    if (exit === 2 || exit === 75)
+    if (state === "off") return [{ ...step, key: "codex", record: true, ended: { exit, off: true } }];
+    if (state === "waiting")
       return L.codexRuns < CODEX_WAITS
         ? [{ ...step, key: "codex", again: true }]
         : [
@@ -499,11 +522,13 @@ function landingSteps(wave: Wave, facts: Facts) {
     if (g.start) return [{ ...step, key: "land" }];
     if (g.steps) return g.steps;
     const { exit, cause, why } = g.ended!;
-    if (exit === 0) return [{ ...step, key: "land", record: true, ended: { exit } }];
-    const tries = exit === 75 ? L.busyRuns + 1 : L.refusals + 1;
+    const state = stateOf(g.ended!, "land");
+    if (state === "landed") return [{ ...step, key: "land", record: true, ended: { exit } }];
+    const busy = state === "busy";
+    const tries = busy ? L.busyRuns + 1 : L.refusals + 1;
     const refusal = { cause, exit, why };
-    return landRefusal({ cause, exit: exit!, tries }) === "again"
-      ? [{ ...step, key: "land", again: true, refusal }]
+    return landRefusal({ state, cause, tries }) === "again"
+      ? [{ ...step, key: "land", again: true, refusal, busy }]
       : [raise("land-refused", null, refusal, { jobKey: "land" })];
   }
   return afterLand(wave, facts);
@@ -588,7 +613,7 @@ function backSteps(wave: Wave, facts: Facts) {
     ? [{ kind: "stop", slice: null, ids: live.map((l) => l.id), what: live }]
     : [];
   const land = jobStand(wave, facts, "land");
-  if (wave.landing.landed || (land.status === "ended" && land.exit === 0)) {
+  if (wave.landing.landed || (land.status === "ended" && stateOf(land, "land") === "landed")) {
     // The work after the landing failed once already and a hand-back was asked again: code
     // can't finish it, so the wave goes back, not round again.
     if (wave.exceptions.some((e: any) => e.state === "open" && e.key === AFTER_LAND_BACK))
@@ -849,7 +874,7 @@ export function applyResult(wave: Wave, step: Step, result: any = {}, now: numbe
     case "codex":
       if (step.ended) {
         delete w.jobs.codex;
-        if (step.ended.exit === 4) {
+        if (step.ended.off) {
           w.landing.noReview = true;
           said = "out of credits: the diff review, then --no-review";
         } else {
@@ -877,7 +902,7 @@ export function applyResult(wave: Wave, step: Step, result: any = {}, now: numbe
         said = "landed";
       } else {
         if (step.refusal) {
-          if (step.refusal.exit === 75) w.landing.busyRuns += 1;
+          if (step.busy) w.landing.busyRuns += 1;
           else w.landing.refusals += 1;
           said = `refused (${step.refusal.cause ?? `exit ${step.refusal.exit}`}): again, job ${r.job}`;
         }

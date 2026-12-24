@@ -171,7 +171,7 @@ export const routes: Route[] = [
   ts("anchors", "planning", "loops/commands/arms.ts"),
   ts("orchestrator", "dispatch", "loops/commands/arms.ts"),
   node("dispatch", "dispatch", "loops/dispatch.mjs", { help: "self" }),
-  node("lander", "dispatch", "loops/dispatch/lander.ts"),
+  node("lander", "dispatch", "loops/commands/lander-front.ts"),
   script("recover", "commands", "loops/commands/recover.sh", { help: "self" }),
   script("down", "commands", "loops/commands/down.sh", { help: "self" }),
   node("autostart", "dispatch", "loops/dispatch/autostart.ts", { main: "after" }),

@@ -12,9 +12,9 @@
 // failure one line), and last `risa end prd-<topic>`.
 //
 // Effects come from DEPS (loops/dispatch/lander.ts defaultDeps): `run` (this release's prd.sh), `hub`,
-// `env`, `now`, `log`, `mainDir`, `project`, `machine`; tests may also pass `dispatcher()`
-// ({ running, why }), `sliceSession(topic, n)` ({ live, headless }) and `markSession(fields)`.
-import { readFileSync } from "node:fs";
+// `env`, `now`, `log`, `mainDir`, `project`, `machine`, and `dispatcher(deps)` ({ running, why }),
+// which the lander's front hands in (no default here); tests may also pass
+// `sliceSession(topic, n)` ({ live, headless }) and `markSession(fields)`.
 import {
   headlessHere,
   isHeadless,
@@ -34,13 +34,23 @@ import {
   writeMarker,
   writeWave,
 } from "./lander-store.ts";
-import { dispatcherRunning } from "./lander.ts";
 import { HUB_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
-import { runLogPath } from "../landing/door.ts";
-import { readHandoff } from "../build/door.ts";
+import { readRunLog, runLogPath } from "../landing/door.ts";
+import { readHandoff, recordName } from "../build/door.ts";
+import { nameOf } from "../roles/door.ts";
 
 export const steps = {};
 export const jobSteps = {};
+
+/**
+ * Whether a dispatcher runs here, { running, why }: handed in by the lander's front
+ * (loops/commands/lander-front.ts), never read here. None handed in throws.
+ */
+export function dispatcherOf(deps: any): { running: boolean; why: string } {
+  if (typeof deps.dispatcher !== "function")
+    throw new Error("the lander was handed no dispatcher fact (deps.dispatcher): its front hands it in");
+  return deps.dispatcher(deps);
+}
 
 const USAGE = "usage: risa lander start <topic> --wave <n> --slices <n[:id],…> [-m <subject>]";
 
@@ -146,7 +156,7 @@ function readRow(deps: any, topic: string) {
 /** Slice N's session: live and headless, from its record. */
 function sliceSession(deps: any, topic: string, n: number) {
   if (deps.sliceSession) return deps.sliceSession(topic, n);
-  const rec: any = readRecord(sessionsDir(deps), `slice-${topic}-${n}`);
+  const rec: any = readRecord(sessionsDir(deps), recordName(topic, n));
   if (!rec?.pid) return { live: false, headless: false };
   const now = deps.now();
   return { live: recordLive(rec, { now }), headless: isHeadless(rec) };
@@ -186,25 +196,8 @@ function hubFact(deps: any, topic: string) {
 }
 
 /** Whether the run log holds a `lander` event. */
-function landerLogged(deps: any) {
-  let text;
-  try {
-    text = readFileSync(runLogPath(deps.env, deps.mainDir), "utf8");
-  } catch (e) {
-    // fallback: no run log yet, no lander event
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      deps.log(`lander-start: the run log unreadable: ${(e as Error).message}`);
-    return false;
-  }
-  return text.split("\n").some((l: string) => {
-    try {
-      return JSON.parse(l)?.kind === "lander";
-    } catch {
-      // fallback: a torn line
-      return false;
-    }
-  });
-}
+const landerLogged = (deps: any) =>
+  readRunLog(runLogPath(deps.env, deps.mainDir)).some((e) => e?.kind === "lander");
 
 /** The items' titles by id (`risa backlog list --prd <topic> --json`); none when it fails. */
 function titles(deps: any, topic: string) {
@@ -231,7 +224,7 @@ async function start(argv: string[], deps: any) {
   }
   const { topic, wave: n } = a;
   const dir = sessionsDir(deps);
-  const name = `prd-${topic}`;
+  const name = nameOf("prd", topic);
   const here = deps.machine;
   const { hub, current } = hubFact(deps, topic);
   const problems = startProblems({
@@ -239,7 +232,7 @@ async function start(argv: string[], deps: any) {
     wave: n,
     row: readRow(deps, topic),
     session: readRecord(dir, name),
-    dispatcher: deps.dispatcher ? deps.dispatcher() : dispatcherRunning(deps.env, deps.now()),
+    dispatcher: dispatcherOf(deps),
     hub,
     machine: machineFact(deps),
     slices: a.slices.map((s) => {

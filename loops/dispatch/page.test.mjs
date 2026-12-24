@@ -153,6 +153,7 @@ describe("dispatch's page", () => {
     expect(others).toContain("loops/sessions/tend-facts.ts");
     expect(others.filter((f) => code(f).some((l) => spelled.test(l))).sort()).toEqual([
       "loops/commands/down.sh", // the stay-down mark, written with no program of this release
+      "loops/commands/lander-front.ts", // whether a dispatcher runs here, for the lander: the lock and the state beside the sessions folder
       "loops/commands/recover.sh", // the lock, the log, the stay-down mark and the intent
       "loops/commands/usage.ts", // a help text
       "loops/scheduling/offers.ts", // a refusal's words

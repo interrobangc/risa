@@ -1,4 +1,4 @@
-// The lander's runner (fix-lander slice 2): stepWave, doJob, tickAll and dispatcherRunning on a
+// The lander's runner (fix-lander slice 2): stepWave, doJob and tickAll on a
 // throwaway repo with a topic worktree and two slice branches, a hub (freshHub: the test Postgres), fake `risa`
 // commands and fake jobs. All fictional: a bakery project, topic `crust`.
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
@@ -8,16 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { applyResult, newWave, openMerge } from "./lander-plan.ts";
 import { askBack, readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";
-import {
-  HANDLERS,
-  FRONT,
-  defaultDeps,
-  dispatcherRunning,
-  doJob,
-  gatherFacts,
-  stepWave,
-  tickAll,
-} from "./lander.ts";
+import { HANDLERS, FRONT, defaultDeps, doJob, gatherFacts, stepWave, tickAll } from "./lander.ts";
 import { frontDoor } from "../shared/front-door.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -495,33 +486,6 @@ describe("job steps", () => {
     },
     scaledWait(60_000),
   );
-});
-
-describe("dispatcherRunning", () => {
-  it("is false with its why for no lock, a dead pid, stopped and stuck; true otherwise, paused too", () => {
-    const loopsDir = testTempDir("lander-dispatch-");
-    const now = Date.now();
-    // The lock as the dispatcher writes it: its bare pid (m1021: read as the tender's JSON, a
-    // live dispatcher's lock named a dead pid).
-    const lock = (/** @type {number} */ pid) => writeFileSync(join(loopsDir, ".dispatch.lock"), `${pid}\n`);
-    const state = (/** @type {any} */ s) =>
-      writeFileSync(join(loopsDir, ".dispatch.json"), JSON.stringify(s));
-    const at = () => dispatcherRunning({}, now, { loopsDir });
-    expect(at()).toMatchObject({ running: false, why: expect.stringMatching(/no lock/) });
-    const dead = runGroup("true", []).pid;
-    lock(/** @type {number} */ (dead));
-    expect(at()).toMatchObject({ running: false, why: expect.stringMatching(/dead pid/) });
-    lock(process.pid);
-    state({ lastTickAt: now, stopped: { pid: process.pid, why: "by hand" } });
-    expect(at()).toMatchObject({ running: false, why: expect.stringMatching(/stopped/) });
-    state({ lastTickAt: now, paused: { at: iso(now), why: "the user's break" } });
-    // A paused dispatcher still steps waves (RISA-2305).
-    expect(at()).toMatchObject({ running: true });
-    state({ lastTickAt: now - 3_600_000 });
-    expect(at()).toMatchObject({ running: false, why: expect.stringMatching(/not ticking/) });
-    state({ lastTickAt: now });
-    expect(at()).toMatchObject({ running: true });
-  });
 });
 
 describe("defaultDeps", () => {

@@ -33,7 +33,7 @@ The only thing other code may use; `seal.json` lists its names.
 **Others must never:**
 
 - Build the path of the run log, the journal or a ship record, or write an event themselves. `loops/shared/run-log-path.ts` says where the log is, for those that may not import landing. _Mistakes: eleven places did._
-- Decide "may this merge", or read a landing's outcome from an exit or a log line. _Mistake: the lander does._
+- Decide "may this merge", or read a landing's outcome from an exit or a log line.
 - Read `.codex-credits.json`: the door says whether Codex is out of credits (`codexOut`).
 - Reach past the door.
 

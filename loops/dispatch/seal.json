@@ -74,7 +74,6 @@
   "leaving": {
     "loops/attention/asks-import.ts": "off attention's door until every project is on the hub",
     "loops/checks/check-digest.ts": "the lander's topic",
-    "loops/commands/watch-sources.ts": "the lander's topic",
     "loops/landing/machine-move.ts": "the fleet's round: landing's door, or the fleet files' topic",
     "loops/store/hub-records.ts": "the proposal Part 6 starts with",
     "loops/store/private-store-read.ts": "the proposal Part 6 starts with",
@@ -82,6 +81,7 @@
   },
   "entering": {
     "loops/dispatch/lander-model.ts": "the lander's topic",
+    "loops/dispatch/lander.ts": "rewrite-lander-19, landing B: the lander's front in commands hands it its facts",
     "loops/dispatch/lander-store.ts": "the lander's topic",
     "loops/fleet/fleet-brief.ts": "the proposal Part 6 starts with",
     "loops/fleet/fleet.ts": "the proposal Part 6 starts with",

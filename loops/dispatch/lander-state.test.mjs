@@ -12,6 +12,7 @@ import * as wakeSeam from "./lander-wake.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { hubAt, memoryHub } from "./lander-hub-fixture.ts";
+import { dispatcher } from "../commands/lander-front.ts";
 
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ t) => new Date(t).toISOString();
@@ -248,6 +249,7 @@ function fixture(/** @type {{ machine?: string, dispatch?: any, lockPid?: number
     seams: [],
     judgment: [],
     watch: () => ({}),
+    dispatcher,
     session: () => ({ live: true, started: iso(T0) }),
     limitMark: () => false,
     asks: () => ({}),

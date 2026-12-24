@@ -13,6 +13,7 @@ import { applyResult, newWave } from "./lander-plan.ts";
 import { readBack, readWave, writeWave } from "./lander-store.ts";
 import { doJob, FRONT, gatherFacts, stepWave } from "./lander.ts";
 import * as wakeSeam from "./lander-wake.ts";
+import { facts as landFacts } from "./lander-land.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { GIT_ENV, git, gitOut, hubAt } from "./lander-hub-fixture.ts";
@@ -176,7 +177,7 @@ function fixture(o = {}) {
     },
     hub,
     // The landing seam is slice 6's: its job kinds stand in, so they start as jobs.
-    seams: [wakeSeam, { jobSteps: { pr: [], land: [], "after-land": [] } }],
+    seams: [wakeSeam, { jobSteps: { pr: [], land: [], "after-land": [] }, facts: landFacts }],
     judgment: [],
     watch: () => ({}),
     session: () => ({ live: true, started: iso(T0 - 3_600_000) }),
