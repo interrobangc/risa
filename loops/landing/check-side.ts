@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { codeNextRound } from "../review/door.ts";
 import { groupAlive, killGroupNow } from "../shared/run-group.ts";
-import { type CheckAnswer, type CheckFinding, notRun, passed, readAnswer } from "./check-answer.ts";
+import { type CheckAnswer, type CheckFinding, failed, notRun, passed, readAnswer } from "./check-answer.ts";
 import { type Attempt, lastWord, runHook, since } from "./check-groups.ts";
 import { fileLate } from "./codex-late.ts";
 import { codeGo } from "./land-skeptic.ts";
@@ -140,15 +140,26 @@ export async function sideBySide(
     });
   };
 
+  /** The project's hook. One that leaves the worktree changed checked something other than the tip. */
+  const landCheck = async (onStart: (pid: number) => void): Promise<CheckAnswer> => {
+    const before = a.git("status", "--porcelain");
+    const answer = await runHook(a, "landCheck", onStart);
+    if (answer) return answer;
+    const after = a.git("status", "--porcelain");
+    return after && after !== before
+      ? failed(
+          `hooks.landCheck left ${a.dir} changed: commit what it wrote, or have it write nothing\n${after}`,
+        )
+      : passed("exit 0");
+  };
+
   a.out(`check-and-land: the checks, side by side on ${tip.slice(0, 7)}, for up to ${a.waitMin} min`);
   const limit = setTimeout(() => ends.forEach((end) => end()), a.waitMin * 60_000);
   const checks = await Promise.all([
     beside("code review", review),
     beside("GitHub tests", child("github-tests", f.ciFile, [a.branch])),
     beside("Codex", codex),
-    ...(a.config.hooks?.landCheck
-      ? [beside("landCheck", async (onStart) => (await runHook(a, "landCheck", onStart)) ?? passed("exit 0"))]
-      : []),
+    ...(a.config.hooks?.landCheck ? [beside("landCheck", landCheck)] : []),
   ]);
   clearTimeout(limit);
   if (checks.some((c) => c.result === "out")) await groups.end(pids.filter(groupAlive));

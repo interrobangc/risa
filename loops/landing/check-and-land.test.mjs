@@ -305,16 +305,28 @@ describe("side by side", () => {
     expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
   });
 
-  it.each([
-    ["a file edited", () => write(wt, "src/two.txt", "edited\n")],
-    ["a branch moved", () => commit(wt, "src/three.txt", "three\n")],
-  ])("%s while the checks ran: nothing lands", async (_, change) => {
-    const out = (l) => {
-      if (l.startsWith("check-and-land: Codex")) change();
-    };
-    const r = await land([], { out });
+  /** Runs CHANGE as the checks start, on the first check's line. */
+  const during = (change) => (l) => {
+    if (l.startsWith("check-and-land: Codex")) change();
+  };
+
+  it("a branch moved while the checks ran: nothing lands", async () => {
+    const r = await land([], { out: during(() => commit(wt, "src/three.txt", "three\n")) });
     expect(r.code).toBe(1);
     expect(calls()).not.toContain("land");
+  });
+
+  it("a file edited while the checks ran is left out and named, and the checked commit lands (RISA-5064)", async () => {
+    on("land", `echo "checked $RISA_LAND_CHECKED" >> "$CASE/calls"`);
+    const checked = tip();
+    const lines = [];
+    const out = (l) => (lines.push(l), during(() => write(wt, "src/two.txt", "edited\n"))(l));
+    const code = await checkAndLand(["t", "-m", "feat(t): two"], { ...deps(), out });
+    expect(code, lines.join("\n")).toBe(0);
+    expect(lines.join("\n")).toMatch(/left out of this landing[^]*src\/two\.txt/);
+    expect(readFileSync(join(kase, "calls"), "utf8")).toContain(`checked ${checked}`);
+    expect(tip()).toBe(checked);
+    expect(readFileSync(join(wt, "src/two.txt"), "utf8")).toBe("edited\n");
   });
 });
 

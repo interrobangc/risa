@@ -44,6 +44,8 @@ import { type Where, lib as shell, libQuiet as shellQuiet } from "./shell-lib.ts
 import { wordFor } from "./skeptic-word.ts";
 
 const HERE = import.meta.dirname;
+/** Set by `check-and-land` for its `land`: the commit its checks passed, the worktree clean when they started. */
+export const CHECKED_ENV = "RISA_LAND_CHECKED";
 
 type Options = {
   branch: string;
@@ -123,6 +125,10 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
         dirty() {
           const changes = gitIn(o.worktree)("status", "--porcelain");
           return changes === null ? null : changes !== "";
+        },
+        atChecked() {
+          const checked = process.env[CHECKED_ENV];
+          return !!checked && gitIn(o.worktree)("rev-parse", "HEAD")?.trim() === checked;
         },
         crossGate: () => said(() => crossGate(["check", "--branch", o.branch, "--main", o.main])),
         fence,
