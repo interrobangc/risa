@@ -131,15 +131,21 @@ const sameAccount = (current: Reading | null | undefined, account: string | null
 
 /**
  * What the reading after CURRENT keeps of the accounts its session left, when it is written under
- * ACCOUNT: CURRENT's own `left`, and CURRENT itself when it was another account's; only windows whose
+ * ACCOUNT: CURRENT's own `left`, and CURRENT itself when it was another account's, or when LEAVING
+ * (a mark of the dispatcher's, a swap's, is about to replace its stall); only windows whose
  * reset is ahead at NOW and a rate-limit stall that holds. An entry stays when the session comes back
  * to its account, whose first input may have no window yet. Pure.
  */
-function leftAfter(current: Reading | null | undefined, account: string | null, now: number): Left[] {
+function leftAfter(
+  current: Reading | null | undefined,
+  account: string | null,
+  now: number,
+  leaving = false,
+): Left[] {
   if (!current || typeof current !== "object") return [];
   const known: Left[] = Array.isArray(current.left) ? current.left : [];
   const byAccount = new Map<string | null, Left>();
-  for (const l of sameAccount(current, account) ? known : [...known, current]) {
+  for (const l of sameAccount(current, account) && !leaving ? known : [...known, current]) {
     const key = l?.account ?? null;
     const before = byAccount.get(key);
     const windows = Object.fromEntries(
@@ -462,7 +468,7 @@ export function markStalled(
     const mine = sameAccount(current, account) ? current : null;
     const next = stalledReading(mine, { error, resetsAt: reset, session, pid, now });
     if (account) next.account = account;
-    const left = leftAfter(current, account, now);
+    const left = leftAfter(current, account, now, error !== "rate_limit");
     if (left.length) next.left = left;
     else delete next.left;
     return next;

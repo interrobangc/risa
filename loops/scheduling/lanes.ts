@@ -66,11 +66,13 @@ function accountFactsOf(p: Paths, { fleet, env, now, acct }: Facts) {
   const watch = !drainSettings(env).off;
   const readings: Record<string, any> = {};
   const lastPercents: Record<string, number | null | undefined> = {};
+  const leftLimited = new Set<string>();
   const drains: Record<string, number> = {};
   for (const a of accounts) {
     const key = accountKey(a.dir, env);
     readings[a.name] = byAccount.get(key)?.usage;
     lastPercents[a.name] = byAccount.get(key)?.lastPercent;
+    if (byAccount.get(key)?.leftLimited) leftLimited.add(a.name);
     if (watch) drains[a.name] = drainSettings(env, planOf(key, env)).drain;
   }
   const current = accounts.find((a) => accountKey(a.dir, env) === acct.account)?.name ?? accounts[0].name;
@@ -103,6 +105,7 @@ function accountFactsOf(p: Paths, { fleet, env, now, acct }: Facts) {
     accounts,
     readings,
     lastPercents,
+    leftLimited,
     drains,
     lanesByAccount,
     lanes,

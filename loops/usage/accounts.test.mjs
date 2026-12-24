@@ -125,13 +125,13 @@ describe("accountReading", () => {
         limits: { fiveHour: { percent, resetsAt: NOW + HOUR } },
       });
     const last = (/** @type {string} */ account) =>
-      readAccounts({ folders: [dir], accounts: [account], ...opts }).get(account)?.lastPercent;
+      readAccounts({ folders: [dir], accounts: [account], ...opts }).get(account);
     read("/acct/ember", 70, NOW - 5 * MIN);
     markStalled(dir, session, { account: "/acct/quiet", error: "swap", now: NOW - 4 * MIN });
-    expect(last("/acct/ember")).toBe(70);
+    expect(last("/acct/ember")).toMatchObject({ lastPercent: 70, leftLimited: false });
     markStalled(dir, session, { account: "/acct/ember", resetsAt: NOW + HOUR, now: NOW - 3 * MIN });
     read("codex:/acct/codex", 5, NOW - 2 * MIN);
-    expect(last("/acct/ember")).toBe(100);
+    expect(last("/acct/ember")).toMatchObject({ lastPercent: 70, leftLimited: true });
     expect(readReadings(dir)).toHaveLength(1);
   });
 

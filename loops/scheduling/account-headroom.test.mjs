@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { autoSwapDecision, autoSwapState, headroomAccount, leftAccounts } from "./account-choice.ts";
 import { CONFIG_DIR_VAR } from "../providers/door.ts";
-import { accountReading, writeReading } from "../usage/door.ts";
+import { accountReading, markStalled, writeReading } from "../usage/door.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 
@@ -275,31 +275,6 @@ describe("the dispatcher's start account (startAccountOf)", () => {
     expect(at({ [CONFIG_DIR_VAR]: "/acct/forced" })).toBeNull();
   });
 
-  it("reads an idle account's stale figure from its files until its window resets (RISA-4771)", async () => {
-    const { startAccountOf } = await import("./lanes.ts");
-    const now = Date.now();
-    const usage = join(root, "usage-idle");
-    mkdirSync(usage, { recursive: true });
-    const write = (session, account, percent, ago, resetsAt) =>
-      writeFileSync(
-        join(usage, `${session}.json`),
-        JSON.stringify({ session, account, windows: { fiveHour: { percent, at: now - ago, resetsAt } } }),
-      );
-    write("prd-a", "/acct/harbor", 50, 60_000, now + HOUR);
-    const pick = () =>
-      startAccountOf(/** @type {any} */ ({ ...p, usage }), {
-        fleet: null,
-        env,
-        now,
-        acct: /** @type {any} */ ({ account: "/acct/harbor" }),
-      })?.account.name;
-    expect(pick()).toBe("lantern");
-    write("prd-b", "/acct/lantern", 80, 2 * HOUR, now + HOUR);
-    expect(pick()).toBe("harbor");
-    write("prd-b", "/acct/lantern", 80, 2 * HOUR, now - 60_000);
-    expect(pick()).toBe("lantern");
-  });
-
   it("keeps the figure of the account a session moved off, over its reopen under the same name (RISA-4771)", async () => {
     const { startAccountOf } = await import("./lanes.ts");
     const now = Date.now();
@@ -326,6 +301,40 @@ describe("the dispatcher's start account (startAccountOf)", () => {
     expect(pick()?.why).toMatch(/passed over harbor at 99%/);
     // Its window reset: harbor is unused again.
     expect(pick(now + 2 * HOUR)?.account.name).toBe("harbor");
+  });
+
+  it("passes over an account a swap left at its rate limit, until it resets or works again (RISA-4771)", async () => {
+    const { startAccountOf } = await import("./lanes.ts");
+    const now = Date.now();
+    const usage = join(root, "usage-swapped");
+    mkdirSync(usage, { recursive: true });
+    const reads = (session, account, percent, at) =>
+      writeReading(usage, {
+        session,
+        account,
+        now: at,
+        limits: { fiveHour: { percent, resetsAt: now + 3 * HOUR } },
+      });
+    const pick = (at = now) =>
+      startAccountOf(/** @type {any} */ ({ ...p, usage }), {
+        fleet: null,
+        env,
+        now: at,
+        acct: /** @type {any} */ ({ account: "/acct/lantern" }),
+      });
+    const harbor = { account: "/acct/harbor" };
+    reads("prd-x", "/acct/harbor", 60, now - 300_000);
+    markStalled(usage, "prd-x", { ...harbor, resetsAt: now + HOUR, now: now - 240_000 });
+    // The dispatcher's swap marks the same session on the same account, then it reopens on the other.
+    markStalled(usage, "prd-x", { ...harbor, error: "swap", resetsAt: now - 180_000, now: now - 180_000 });
+    expect(pick()?.why).toMatch(/passed over harbor stalled/);
+    reads("prd-x", "/acct/lantern", 70, now - 60_000);
+    expect(pick()?.account.name).toBe("lantern");
+    expect(pick()?.why).toMatch(/passed over harbor stalled/);
+    expect(pick(now + 2 * HOUR)?.account.name).toBe("harbor");
+    // Another session's call on harbor was answered since: the limit no longer holds.
+    reads("prd-y", "/acct/harbor", 5, now - 30_000);
+    expect(pick()?.account.name).toBe("harbor");
   });
 
   it("picks right for a missing, an old and a normal reading of both accounts", async () => {

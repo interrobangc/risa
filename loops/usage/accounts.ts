@@ -23,8 +23,10 @@ export type AccountUsage = {
   readAt: number | null;
   /** When the last of its stalls that still hold ends (one with no reset: five hours on); null with none. */
   stalledUntil: number | null;
-  /** Its fullest plan window whose reset is still ahead, in percent, however old the reading: use only grows until a reset. What a session knew of it before moving to another account counts, 100 while a rate limit it met there holds. Null with none. */
+  /** Its fullest plan window whose reset is still ahead, in percent, however old the reading: use only grows until a reset. What a session knew of it before moving to another account counts. Null with none. */
   lastPercent: number | null;
+  /** Whether a rate limit met by a session that has since left it still holds: its reset is ahead, and no figure of the account has changed since. */
+  leftLimited: boolean;
 };
 
 /** MAIN's readings folder. */
@@ -60,16 +62,23 @@ export function accountReading(
   const left = readings
     .flatMap((r) => (Array.isArray(r?.left) ? r.left : []))
     .filter((l) => (l?.account ?? null) === account);
-  const ever = mergeReadings([...mine, ...left], { now, staleMs: Infinity });
+  const all = [...mine, ...left];
+  const ever = mergeReadings(all, { now, staleMs: Infinity });
+  // A figure that changed after the limit came with an answered call: the account works again.
+  const changedAt =
+    most(all.flatMap((r) => Object.values(r?.windows ?? {}).map((w) => timeOf(w?.changedAt)))) ?? 0;
   return {
     usage,
     readAt: most(mine.map(newestOf)),
     stalledUntil: most(
       usage.stalled.map((s) => s.resetsAt ?? (s.at === null ? null : s.at + STALL_NO_RESET_MS)),
     ),
-    lastPercent: left.some((l) => stallHolds(l?.stalled, now))
-      ? 100
-      : most([ever.fiveHour, ever.sevenDay].map((w) => (w && w.resetsAt !== null ? w.percent : null))),
+    lastPercent: most(
+      [ever.fiveHour, ever.sevenDay].map((w) => (w && w.resetsAt !== null ? w.percent : null)),
+    ),
+    leftLimited: left.some(
+      (l) => stallHolds(l?.stalled, now) && changedAt <= (timeOf(l?.stalled?.at) ?? Infinity),
+    ),
   };
 }
 

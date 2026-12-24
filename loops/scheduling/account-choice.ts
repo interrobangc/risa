@@ -227,6 +227,8 @@ type HeadroomFacts = {
   readings?: Readings;
   /** Each account's last figure, however old, while its window hasn't reset (usage's lastPercent), by name. */
   lastPercents?: Record<string, number | null | undefined>;
+  /** The accounts on which a session met a rate limit that still holds, before moving off (usage's leftLimited), by name. */
+  leftLimited?: ReadonlySet<string>;
   fleet?: Record<string, MachineRecord>;
   budgets?: Budgets | null;
   lanesByAccount?: Record<string, number>;
@@ -238,7 +240,7 @@ type HeadroomFacts = {
 
 /**
  * The account a new start opens on: the one with the most headroom. Pure. Among ACCOUNTS
- * (the machine config's, in its order), those logged out (LOGGEDOUT), stalled, at or over their drain line (DRAINS,
+ * (the machine config's, in its order), those logged out (LOGGEDOUT), stalled (one a session left at its limit too: LEFTLIMITED), at or over their drain line (DRAINS,
  * by name: the line in percent, or an AccountDrain's `line`), or with as many lanes
  * (LANESBYACCOUNT) as their fleet budget (BUDGETS, budgets.ts) allows are passed
  * over; of the rest, the lowest of each one's highest window percent (readingPercent),
@@ -252,6 +254,7 @@ export function headroomAccount({
   accounts,
   readings = {},
   lastPercents = {},
+  leftLimited,
   fleet = {},
   budgets = null,
   lanesByAccount = {},
@@ -270,7 +273,7 @@ export function headroomAccount({
     const budget = budgets?.budgets?.find((b) => b.account === a.name);
     const lanes = lanesByAccount[a.name] ?? 0;
     if (loggedOut?.has(a.name)) passed.push(`${a.name} logged out`);
-    else if (r.stalled) passed.push(`${a.name} stalled`);
+    else if (r.stalled || leftLimited?.has(a.name)) passed.push(`${a.name} stalled`);
     else if (line !== null && percent !== null && percent >= line)
       passed.push(`${a.name} at ${Math.round(percent)}%, at or over its drain line ${line}%`);
     else if (budget && lanes >= budget.lanes)
@@ -305,6 +308,7 @@ export function laneAccountStep({
   accounts,
   readings = {},
   lastPercents = {},
+  leftLimited,
   fleet = {},
   budgets = null,
   lanesByAccount,
@@ -335,6 +339,7 @@ export function laneAccountStep({
       accounts: accounts.filter((a) => a.name !== from.name && (onto === undefined || a.name === onto)),
       readings,
       lastPercents,
+      leftLimited,
       fleet,
       budgets,
       lanesByAccount: count,
