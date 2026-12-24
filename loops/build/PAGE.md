@@ -23,7 +23,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **The workshop's marks:** the down record (`readDownRecord`, `writeDownRecord`), the stay-down mark (`readStayDown`, `stayDownMark`, `writeStayDown`) and whether a recover runs (`readRecoverLock`, handed how a pid is judged alive). Dispatch passes the readings on.
 - **Prompts:** `topicPrompt` and `slicePrompt`, on what `loops/commands/prompt-sources.ts` hands them of landing and the dispatcher; `headlessPrompt`.
 
-The reading, the prompts, the start, the hand-off's writer, the stack, the slots, the marks and rm's and new's rules load on their first call, since the lander and the slot count load the door on every pass; all but the writer, the stack, the slots, the marks and rm's and new's rules answer with a promise.
+The reading, the prompts, the start, the hand-off and its writer, a slice's names, the stack, the slots, the marks and rm's and new's rules load on their first call, since the lander, the slot count and each front of the workshop load the door on every start; all but the hand-off, its writer, the names, the stack, the slots, the marks and rm's and new's rules answer with a promise.
 
 **Run by path,** the seal's `entries`: `redo-log.ts` (`new.sh` and review's front ask a slice's rerun model), `check-failures.ts` (a slice's check, before and after it), `step-up.ts` (`risa step-up`), `handoff-hook.ts` (a slice's Stop hook), and `loops/sessions/slice-context.ts` (a slice's context hook, at the path `RISA_CONTEXT_HOOK` names). **Build starts by path:** `loops/store/brief-home.ts`, `loops/prompt.sh`, `loops/commands/stack.sh`, `loops/commands/backlog-front.ts`, `loops/scheduling/slice-budget.ts`.
 

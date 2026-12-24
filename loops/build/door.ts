@@ -6,10 +6,8 @@
 // call: the watch's reading, the prompts (whose module ends the process on a broken config), a slice's
 // start, the stack's way down, the slots and the down marks.
 import { createRequire } from "node:module";
-export { handoffPath, handoffSlice, isFinal, readHandoff, sliceOfName } from "./handoff.ts";
 export { sliceMark } from "../shared/slice-subjects.ts";
 export { readBranchMerged, sayUnread, sliceMerged, worktreeHeads } from "./slice-merged.ts";
-export { handoffMarker, recordName, recordOf, sliceWorktree } from "./slice-name.ts";
 export type { Facts, LockFacts } from "./inventory.ts";
 export type { DoneSoFar, Tail } from "./rm-registry.ts";
 export type { FirstFacts, Prefixes } from "./rm-rules.ts";
@@ -23,6 +21,27 @@ export type { TopicSources } from "./topic-prompt.ts";
 export type { WatchSources } from "./watch-reading.ts";
 
 const require = createRequire(import.meta.url);
+
+// A slice's hand-off and its names (handoff.ts, slice-name.ts), loaded on the first call: both read roles' names,
+// which a front that asks the door for a rule alone never needs.
+const handoff = (): typeof import("./handoff.ts") => require("./handoff.ts");
+export const handoffPath: typeof import("./handoff.ts").handoffPath = (...args) =>
+  handoff().handoffPath(...args);
+export const handoffSlice: typeof import("./handoff.ts").handoffSlice = (...args) =>
+  handoff().handoffSlice(...args);
+export const isFinal: typeof import("./handoff.ts").isFinal = (...args) => handoff().isFinal(...args);
+export const readHandoff: typeof import("./handoff.ts").readHandoff = (...args) =>
+  handoff().readHandoff(...args);
+export const sliceOfName: typeof import("./handoff.ts").sliceOfName = (...args) =>
+  handoff().sliceOfName(...args);
+const sliceName = (): typeof import("./slice-name.ts") => require("./slice-name.ts");
+export const handoffMarker: typeof import("./slice-name.ts").handoffMarker = (...args) =>
+  sliceName().handoffMarker(...args);
+export const recordName: typeof import("./slice-name.ts").recordName = (...args) =>
+  sliceName().recordName(...args);
+export const recordOf: typeof import("./slice-name.ts").recordOf = (...args) => sliceName().recordOf(...args);
+export const sliceWorktree: typeof import("./slice-name.ts").sliceWorktree = (...args) =>
+  sliceName().sliceWorktree(...args);
 
 /** Take down a slice's stack at its hand-off (handoff-stack.ts), loaded on the first call. */
 export const stackDownAtHandoff: typeof import("./handoff-stack.ts").stackDownAtHandoff = (...args) =>
