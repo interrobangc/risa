@@ -323,3 +323,42 @@ export function sliceStack(f: { n: string; planned: string | null; stack: string
     stack: f.stack || (planned === "yes" ? "1" : "0"),
   };
 }
+
+/** A worktree's name, its branch, what it is cut from and whether it gets a stack ("1" or "0"). */
+export type Named = { name: string; branch: string; base: string; stack: string };
+
+/**
+ * What a kind's worktree is called and cut from, or why it is refused.
+ * @param f.n a slice's number
+ * @param f.base --base as given, "" for none
+ * @param f.stack "1", "0", or "" for the kind's own (a slice's is its plan's: sliceStack)
+ */
+export function kindNames(f: {
+  kind: string;
+  topic: string;
+  n: string;
+  base: string;
+  stack: string;
+  trunk: string;
+  prefixes: Prefixes;
+}): { refuse: string } | Named {
+  const { kind, topic, trunk, prefixes: p } = f;
+  const base = f.base || trunk;
+  if (kind === "prd") return { name: topic, branch: `${p.prd}${topic}`, base, stack: f.stack || "1" };
+  if (kind === "slice")
+    return {
+      name: `${topic}-${f.n}`,
+      branch: `${p.slice}${topic}/${f.n}`,
+      base: f.base || `${p.prd}${topic}`,
+      stack: f.stack || "0",
+    };
+  const stack = f.stack || "0";
+  if (kind === "plan") return { name: `plan-${topic}`, branch: `${p.plan}${topic}`, base, stack };
+  if (kind === "hotfix") return { name: `hotfix-${topic}`, branch: `${p.hotfix}${topic}`, base, stack };
+  // A prototype worked by hand in an outside tool: its branch prefix is fixed, not a config key.
+  if (kind === "review")
+    return stack !== "0"
+      ? { refuse: "refused: a review worktree is stackless: no --stack" }
+      : { name: `review-${topic}`, branch: `review/${topic}`, base, stack };
+  return { refuse: "kind must be prd, slice, plan, hotfix or review" };
+}
