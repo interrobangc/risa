@@ -34,6 +34,12 @@ Clean, it ends this session: say nothing after it. Otherwise ask the user about 
 - **A message of just 'bye':** run `{{prd}} bye`. Clean, it ends this session: say nothing after it. Otherwise file the open things it lists as one report and run it again.
 {{/fragment}}
 
+## What a session started
+
+{{fragment stop-yours}}
+- **Stop what you started before your last step** (`rm`, `rotate`, `bye`): a simulator or an emulator you booted, a dev server, a browser. One left up on purpose is named in your hand-off with its stop command, and the session that takes it owns it.
+{{/fragment}}
+
 ## The session's footing
 
 {{fragment in-context}}

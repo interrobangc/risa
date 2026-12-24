@@ -1,6 +1,13 @@
 // What the context watch tells a session of its size (context-reminder.ts): the step, whose words, the limit.
 import { describe, expect, it } from "vitest";
-import { hookDecision, inboxRotate, planCarryOnLine } from "./context-reminder.ts";
+import {
+  backlogUrgentReminder,
+  hookDecision,
+  inboxRotate,
+  orchestratorReminder,
+  orchestratorUrgentReminder,
+  planCarryOnLine,
+} from "./context-reminder.ts";
 import { handOffLine } from "./handoff-line.ts";
 import { limitsFor } from "./context-size.ts";
 import { toolCmd } from "../config/config.ts";
@@ -308,6 +315,14 @@ describe("hookDecision", () => {
         }
       });
     }
+
+    it("tells a session with only a wait left to keep waiting, past urgent and not past hard (RISA-5137)", () => {
+      const waits = /only a wait left.*keep waiting/;
+      expect(orchestratorUrgentReminder(180_000, 175_000, 225_000)).toMatch(waits);
+      expect(backlogUrgentReminder(165_000, 160_000)).toMatch(waits);
+      expect(backlogUrgentReminder(165_000, 160_000, inboxRotate("/m"))).toMatch(waits);
+      expect(orchestratorReminder(230_000, 225_000)).not.toMatch(waits);
+    });
 
     it("leaves an orchestrator's and a planner's hard reminders past hard", () => {
       const o = hookDecision(null, { ...facts, ...kinds.orchestrator, size: 230_000 });

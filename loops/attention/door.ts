@@ -57,6 +57,7 @@ export {
   createAsk,
   dismissAsk,
   dismissAsks,
+  dismissUnanswered,
   getAsk,
   settleAsk,
   settleDue,

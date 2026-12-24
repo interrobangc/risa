@@ -246,11 +246,22 @@ export function dismissAsk(dir: string, id: string, { now, lockWaitMs }: WriteOp
     id,
     (ask: Ask) => {
       if (ask.doneAt) throw new AskError(`${id} was already dismissed`);
-      return { ...ask, doneAt: nowIso(now) };
+      return dismissed(ask, now);
     },
     { lockWaitMs },
   );
 }
+
+/** ASK as dismissed at NOW: the one dismissal write. */
+const dismissed = (ask: Ask, now?: number): Ask => ({ ...ask, doneAt: nowIso(now) });
+
+/**
+ * Dismiss an ask unless it was answered or dismissed meanwhile, read and written under its one
+ * lock, so an answer given in between is never dismissed unread. Returns { written, ask }
+ * (changeAsk): the ask left alone tells which it was.
+ */
+export const dismissUnanswered = (dir: string, id: string, { now, lockWaitMs }: WriteOpts = {}) =>
+  changeAsk(dir, id, (a) => (a.answeredAt || a.doneAt ? null : dismissed(a, now)), lockWaitMs);
 
 /**
  * Dismiss each of IDS (dismissAsk, under its lock), one line each: `<id> dismissed`, or

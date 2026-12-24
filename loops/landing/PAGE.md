@@ -43,7 +43,7 @@ The only thing other code may use; `seal.json` lists its names.
 
 1. **The path.** A `prd/` branch lands through its PR (`--local` only as the fallback, on the user's word), a `plan/` branch by a local merge, a hotfix by either: the user chooses for one they started, its own session otherwise.
 2. **The start** (`land-start.ts`): the run log's line, the branch's retry signal, whether the queue is live.
-3. **Before any gate** (`land-preconditions.ts`): a landing cut off midway, unsaved plans, the plan's finish, the doc budget, whose word a `--force` stands on, then uncommitted work, the cross-repo gate, the landing check and the tier. A tier below the proposal needs `--why`; a project with no CI workflow has no tier to force.
+3. **Before any gate** (`land-preconditions.ts`): a landing cut off midway, unsaved plans, the plan's finish, the doc budget, whose word a `--force` stands on, then uncommitted work (but what changed since `check-and-land`'s checks started, at the commit they passed: left out, and said), the cross-repo gate, the landing check and the tier. A tier below the proposal needs `--why`; a project with no CI workflow has no tier to force.
 4. **The PR and the reviews** (`pr-ready.ts`, `code-gate.ts`): the PR is opened if none is, its head is the local tip, Codex's verdict and a topic's code review carry to it or refuse. The code review is read again after each sync and just before the merge.
 5. **The queue** (`land-queue-cli.ts`, `tip-queue.ts`), where the project's claims are on the hub: entered after the last refusal that tests nothing, held by a process that renews the entry. Only the head brings the trunk up, judges the drift, syncs and gates. A lost head goes back in, never hot; three losses refuse. `--hot` passes every entry but a head that has begun its merge. A merge that conflicts at the head keeps its place for an hour.
 6. **The drift** (`tip-judge.ts`, `dev-brought.ts`): a trunk that shares no file with the branch and brought nothing risky needs no sync: the merge is typechecked aside and the unsynced tip lands. Otherwise `tip-sync.ts` syncs, three times at most, and the synced tip goes through the gate.
@@ -83,7 +83,7 @@ Landing reports: their home in the private store, `landing-home.ts` (`backlog/PA
 
 Each stays where it is, takes only the door, and waits:
 
-- The reviewer: `codex-query.ts`, `codex-verdict.ts`, `codex-credits.ts`, `codex-types.ts` and `coderabbit-*.ts`: review's next topic.
+- The reviewer: `codex-query.ts`, `codex-verdict.ts`, `codex-credits.ts`, `codex-late.ts` (a late pass's findings below P1, filed), `codex-types.ts` and `coderabbit-*.ts`: review's next topic.
 - `release/ship.ts`, Risa's own ship hooks: the user's to place.
 - `install.ts`, `upgrade.ts`, `workspace.ts` and `machine-move.ts`: fleet's, at their paths.
 - Other areas' events in the run log.

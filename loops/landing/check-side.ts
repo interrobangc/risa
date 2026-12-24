@@ -3,8 +3,9 @@
 import { readFileSync } from "node:fs";
 import { codeNextRound } from "../review/door.ts";
 import { groupAlive, killGroupNow } from "../shared/run-group.ts";
-import { type CheckAnswer, type CheckFinding, notRun, passed, readAnswer } from "./check-answer.ts";
+import { type CheckAnswer, type CheckFinding, failed, notRun, passed, readAnswer } from "./check-answer.ts";
 import { type Attempt, lastWord, runHook, since } from "./check-groups.ts";
+import { fileLate } from "./codex-late.ts";
 import { codeGo } from "./land-skeptic.ts";
 import type { CheckRun } from "./landing-report.ts";
 
@@ -29,9 +30,13 @@ function codexAnswer(code: number, json: string, log: string): CheckAnswer | Out
     where: f.line ? `${f.path}:${f.line}` : String(f.path),
     what: [f.priority, f.body].filter(Boolean).join(" "),
     thread: f.threadId,
+    priority: f.priority ?? null,
   }));
   if (code === 0) return passed(verdict.state === "not-needed" ? said || "none needed" : "clean");
-  if (code === 1) return { result: "failed", note: `${findings.length} finding(s)`, findings, others: [] };
+  if (code === 1) {
+    const codexPasses = Number(verdict.passes) || 0;
+    return { result: "failed", note: `${findings.length} finding(s)`, findings, others: [], codexPasses };
+  }
   return passed(`no review (${verdict.state}): the code review stands alone`, {
     others: findings,
     codexState: verdict.state,
@@ -118,11 +123,46 @@ export async function sideBySide(
     const open = f.goals(topic, tip).map((goal, i) => ({ n: i + 1, goal, state: "unanswered" as const }));
     return { ...answer, goals: open };
   };
+  let lateCalls = 0;
   const codex = async (onStart: (pid: number) => void) => {
     const [json, log] = [a.file("codex.json"), a.file("codex.log")];
     const args = ["--no-pin", "review", a.name, "--wait", minutes, "--json"];
     const code = await groups.run(a.risa, args, { cwd: a.dir, env: a.env, log, out: json, onStart });
-    return codexAnswer(code, json, log);
+    const answer = codexAnswer(code, json, log);
+    if ("out" in answer) return answer;
+    // Its group among the attempt's (`pids`), so the time limit ends one that hangs; never the check's own
+    // (`onStart`), whose group is ended as it answers.
+    const cli = (command: string) => async (more: string[]) => {
+      const n = (lateCalls += 1);
+      const [out, err] = [a.file(`codex-late-${n}.out`), a.file(`codex-late-${n}.log`)];
+      const o = { cwd: a.dir, env: a.env, log: err, out, onStart: (pid: number) => void pids.push(pid) };
+      const status = await groups.run(a.risa, ["--no-pin", command, ...more], o);
+      return { status, stdout: readFileSync(out, "utf8"), stderr: readFileSync(err, "utf8") };
+    };
+    return fileLate(answer, {
+      branch: a.branch,
+      name: a.name,
+      backlog: cli("backlog"),
+      review: cli("review"),
+    });
+  };
+
+  /**
+   * The project's hook, which reads the worktree's files: one changed since the tip was taken, before the
+   * hook or by it, means it checked something other than the commit that would land.
+   */
+  const landCheck = async (onStart: (pid: number) => void): Promise<CheckAnswer> => {
+    const changed = (when: string) => {
+      const left = a.git("status", "--porcelain");
+      const why = `${a.dir} changed ${when}, so hooks.landCheck doesn't answer for ${tip.slice(0, 7)}: commit or discard it`;
+      return left ? failed(`${why}\n${left}`) : null;
+    };
+    return (
+      changed("before the hook ran") ??
+      (await runHook(a, "landCheck", onStart)) ??
+      changed("while the hook ran") ??
+      passed("exit 0")
+    );
   };
 
   a.out(`check-and-land: the checks, side by side on ${tip.slice(0, 7)}, for up to ${a.waitMin} min`);
@@ -131,9 +171,7 @@ export async function sideBySide(
     beside("code review", review),
     beside("GitHub tests", child("github-tests", f.ciFile, [a.branch])),
     beside("Codex", codex),
-    ...(a.config.hooks?.landCheck
-      ? [beside("landCheck", async (onStart) => (await runHook(a, "landCheck", onStart)) ?? passed("exit 0"))]
-      : []),
+    ...(a.config.hooks?.landCheck ? [beside("landCheck", landCheck)] : []),
   ]);
   clearTimeout(limit);
   if (checks.some((c) => c.result === "out")) await groups.end(pids.filter(groupAlive));
