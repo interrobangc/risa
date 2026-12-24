@@ -4,6 +4,19 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **`--fresh` in later landing stages:** `--fresh` is now refused past the first two stages, so a project passes `--fresh` only in those two (RISA-5042)
+- **Reviews that won't carry:** a review that won't carry now always says so; A project does nothing (RISA-5042)
+- **Failed drift readings:** a drift reading that fails now says why; A project does nothing (RISA-5042)
+
+### Other changes
+
+- **Stopped landings and restores:** a stopped landing now ends once its typecheck's worktree is put back, and a second signal no longer cuts a restore short (RISA-5042)
+- **Failed gate watch:** a gate whose watch fails is now stopped (RISA-5042)
+- **Notice board lookup:** the brake reads the notice board by attention's own folder name (RISA-5042)
+- **Landing stages in one program:** `land.sh`'s judge, sync, gate and queue are now stages of one program, `tip-acts.ts`, while `land.sh` keeps the loop between them and the state they hand on (RISA-5042)
+
 ## v0.46.5
 
 ### Other changes
