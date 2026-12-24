@@ -1,5 +1,5 @@
 // The start watch (request-decision.ts watchDecision, applyWatch), `session wait` on
-// its confirmation, and the dispatcher's step that runs it (dispatch/steps.ts
+// its confirmation, and the dispatcher's step that runs it (dispatch/step-watch.ts
 // watchStep), against temporary folders. All names are fictional.
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +10,8 @@ import { entries, outboxDir } from "../messaging/outbox.ts";
 import { START_CONFIRM_MS } from "./liveness.ts";
 import { applyWatch, settleRequest, watchDecision } from "./request-decision.ts";
 import { createRequest, readRequests, stampRequest } from "./request-store.ts";
-import { watchStep } from "../dispatch/steps.ts";
+import { takeStep } from "../dispatch/step.ts";
+import { watchStep } from "../dispatch/step-watch.ts";
 import { alive, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 
@@ -238,15 +239,11 @@ describe("the tick's watch step", () => {
     return r.id;
   };
   const step = (p, { now, records = [], retry = true, dryRun = false }) => {
-    const lines = [];
     const g = /** @type {any} */ ({ facts: { now }, records });
-    const acted = watchStep(/** @type {any} */ (p), g, {
-      dryRun,
-      env: process.env,
-      out: (l) => lines.push(l),
-      retry,
-    });
-    return { acted, lines };
+    const mode = { dryRun, paused: false, limited: !retry, homeBlocked: null, hubDown: false };
+    const facts = { p: /** @type {any} */ (p), g, env: process.env, every: 60, mode };
+    const { result, lines } = takeStep(watchStep, facts, {});
+    return { acted: result, lines };
   };
   const state = (p, id) => JSON.parse(readFileSync(join(p.requests, `${id}.json`), "utf8"));
   const notices = (p) => listNotices(p.notices, { now: Date.now() }).map((n) => n.text);
@@ -391,13 +388,11 @@ describe("the coordinator's mailbox (RISA-2230)", () => {
         .map((m) => m.text);
     return { p, env, box };
   };
-  const step = (p, env, { now, records = [] }) =>
-    watchStep(/** @type {any} */ (p), /** @type {any} */ ({ facts: { now }, records }), {
-      dryRun: false,
-      env,
-      out: () => {},
-      retry: true,
-    });
+  const step = (p, env, { now, records = [] }) => {
+    const g = /** @type {any} */ ({ facts: { now }, records });
+    const mode = { dryRun: false, paused: false, limited: false, homeBlocked: null, hubDown: false };
+    return takeStep(watchStep, { p: /** @type {any} */ (p), g, env, every: 60, mode }, {}).result;
+  };
 
   it("tells a failed request of the coordinator's once, with its why and the retry", () => {
     const { p, env, box } = project("failed");

@@ -7,7 +7,7 @@ import { toolCmd } from "../config/config.ts";
 import type { Reason } from "./dispatch-pick.ts";
 import { readState, updateState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
-import { tellOnce } from "./steps.ts";
+import { tellOnce } from "./tell.ts";
 
 /** How long a lane may be dead before the coordinator is told. */
 export const DEAD_LANE_MIN = 30;

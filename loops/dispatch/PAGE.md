@@ -45,6 +45,8 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 
 The tick is a list, not a function. Each step is a module of three things: what it reads from the facts; a decision that is a pure function of plain values (dispatch's own for its own matters: stuck, context, keep-alive, resume, the watchdog; another area's door for everything else); and an act that goes through a door and returns the lines it said. The tick names the steps in order with the condition each runs under (dry run, paused, limited, home elsewhere, the hub down), so the order is read and tested without running a step. No step reads another's variables: each gets the facts, and what earlier steps returned by name. A decision is tested with values and no folder, an act with a fake door. A new unattended behaviour is one step module and one line in the list.
 
+The shape is `step.ts`: a step has a name, the condition it runs under, and what it does with the facts and the earlier results; `takeStep` gives back its lines and its result, and a step that fails keeps the lines it had said. The act's door is `step-door.ts`, built there alone; `step-door-fixture.ts` is the fake. _So far: the context follow-up (`step-context.ts`), the stuck check (`step-stuck.ts`) and the start watch (`step-watch.ts`). The rest of `steps.ts`, `tick-steps.ts` and the tick itself are not in this shape yet._
+
 What is stored and what is printed for another program never changes with the code: the lock and the state are read by every release on the machine, the watchdog of one release stops and starts the dispatcher of another, and a dispatcher re-execs into a newer release mid-run (`last-release.test.mjs`).
 
 ## Not here yet

@@ -122,7 +122,9 @@ describe("a dispatch tick", () => {
 
     const { pathsOf } = await import(scripts("dispatch.mjs"));
     const { gather, tickProcesses } = await import(scripts("dispatch/facts.ts"));
-    const { processLines, stuckStep } = await import(scripts("dispatch/steps.ts"));
+    const { processLines } = await import(scripts("dispatch/steps.ts"));
+    const { takeStep } = await import(scripts("dispatch/step.ts"));
+    const { stuckStep } = await import(scripts("dispatch/step-stuck.ts"));
     // The table as ps would show it: prd-x's claude until its rotation ends it.
     let reads = 0;
     const ps = () => {
@@ -132,8 +134,8 @@ describe("a dispatch tick", () => {
     };
     const p = pathsOf(main, env);
     const g = { ...gather(p, env, { backlog: false }), processes: tickProcesses(ps) };
-    const out = [];
-    expect(stuckStep(p, g, { dryRun: false, env, out: (l) => out.push(l), every: 60 })).toBe(true);
+    const mode = { dryRun: false, paused: false, limited: false, homeBlocked: null, hubDown: false };
+    expect(takeStep(stuckStep, { p, g, env, every: 60, mode }, { gates: {} }).result).toBe(true);
     expect(calls("rotate")).toEqual(["x --mid-wave --reason stuck"]);
     // The keep-alive's read (RISA_PROCESS_FILE unset, as on a machine): the table without prd-x.
     expect(processLines({ ...env, RISA_PROCESS_FILE: "" }, g.processes)).toEqual([]);

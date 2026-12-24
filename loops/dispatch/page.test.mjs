@@ -22,7 +22,10 @@ const FOLDER = seal.door.replace(/door\.ts$/, "");
 const read = (/** @type {string} */ path) => readFileSync(join(ROOT, path), "utf8");
 
 /** What the door never loads, at once or on a call: the tick, its steps, the front, the hub's operations. */
-const NEVER = ["tick.ts", "steps.ts", "main.ts", "../store/hub-ops.ts"].map((f) => resolve(HERE, f));
+const STEPS = readdirSync(HERE).filter((f) => /^step(-.*)?\.ts$/.test(f));
+const NEVER = [...STEPS, "tick.ts", "steps.ts", "main.ts", "../store/hub-ops.ts"].map((f) =>
+  resolve(HERE, f),
+);
 
 /** The door's own light modules: what a taker of the door pays for it. One more is said with every taker's new load. */
 const LIGHT = [
@@ -75,9 +78,9 @@ describe("dispatch's page", () => {
     const atOnce = loadedModules(DOOR);
     const all = loadedModules(DOOR, HERE);
     for (const f of [
-      "dispatch-stuck.ts",
       "dispatcher-here.ts",
       "dispatcher-service.ts",
+      "live-work.ts",
       "marks.ts",
       "resume-line.ts",
       "tick-jobs.ts",
@@ -86,6 +89,7 @@ describe("dispatch's page", () => {
       expect(all.has(join(HERE, f)), f).toBe(true);
       expect(atOnce.has(join(HERE, f)), f).toBe(false);
     }
+    expect(STEPS).toContain("step-stuck.ts");
     expect(NEVER.filter((f) => all.has(f))).toEqual([]);
     // At once: its light modules and no other of dispatch's, and nothing of fleet's.
     const own = [...atOnce].filter((f) => f.startsWith(HERE) || f.endsWith("/dispatch-names.ts"));

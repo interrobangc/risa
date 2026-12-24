@@ -169,6 +169,7 @@
         "loops/dispatch/lander-hub-fixture.ts",
         "loops/dispatch/lander-land-fixture.ts",
         "loops/dispatch/lander-review-fixture.ts",
+        "loops/dispatch/step-door-fixture.ts",
         "loops/jobs/job-fixture.ts",
         "loops/test-support/git-init.mjs",
         "loops/test-support/hub-notice.ts",
