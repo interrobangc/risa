@@ -36,6 +36,7 @@ export {
 } from "./landed-items.ts";
 export { holdsCode, landedWithCode, planLeft, tailOf } from "./landed-slices.ts";
 export { forgetLocalBranches, landingsOf, lastLanding } from "./trunk-facts.ts";
+export { landingOf, landingOutcome, reviewOf, reviewOutcome, type Landing, type Review } from "./outcome.ts";
 
 const require = createRequire(import.meta.url);
 /** The function NAME of a module loaded by LOAD on the first call. */
