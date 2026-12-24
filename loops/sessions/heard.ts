@@ -5,16 +5,16 @@
 //
 // The heard file is `.loops/.waits/<session>.json`, { since, heard: { <id>: <when> } }. A job a
 // foreground wait watches has a mark beside it while that wait runs,
-// `.loops/.waits/<session>.watching/<job id>.<pid>`: one whose process is gone counts for nothing
-// and is removed when read, so a wait killed at its tool's time limit leaves the job to the one
-// wait. The file is written under its lock only (`<file>.lock`), a session's first too, so two waits
+// `.loops/.waits/<session>.watching/<job id>.<pid>`: one whose process is gone, or whose pid a
+// later process took (shared/writer.ts, RISA-5210), counts for nothing and is removed when read,
+// so a wait killed at its tool's time limit leaves the job to the one wait. The file is written under its lock only (`<file>.lock`), a session's first too, so two waits
 // never lose each other's.
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gitCommonDir } from "../shared/checkout.ts";
-import { processLive } from "../shared/live.ts";
 import { withLock } from "../shared/lock.ts";
 import { isSessionName } from "../shared/session-name.ts";
+import { writerOf } from "../shared/writer.ts";
 import { callerSession } from "./caller-session.ts";
 import { readRecord, sessionsDirOf } from "./record.ts";
 
@@ -81,7 +81,8 @@ const watchingDir = (file: string): string => file.replace(/\.json$/, ".watching
 
 /**
  * Whether a foreground wait that still runs watches job ID, by the marks beside the heard file FILE.
- * A mark whose process is gone is removed as it is read.
+ * A mark whose process is gone, or whose pid a process younger than the mark has, is removed as it
+ * is read.
  */
 export function watched(file: string, id: string): boolean {
   const dir = watchingDir(file);
@@ -94,8 +95,9 @@ export function watched(file: string, id: string): boolean {
   }
   let live = false;
   for (const name of names.filter((n) => n.startsWith(`${id}.`))) {
+    // Its writer's only: a later process with the pid is no watcher (RISA-5210). One ps can't read keeps it.
     const pid = Number(name.slice(id.length + 1));
-    if (Number.isInteger(pid) && pid > 0 && processLive(pid)) live = true;
+    if (writerOf(join(dir, name), pid, { clockAt: dir }).state !== "gone") live = true;
     else rmSync(join(dir, name), { force: true });
   }
   return live;

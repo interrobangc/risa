@@ -1,7 +1,15 @@
 // A session's one wait (wait-any.ts, RISA-4702), run as a session runs it, over its real child
 // waits, on a project of files: an asks folder, a jobs folder and the sessions' mailboxes. Each case
 // files, answers, sends or ends something and reads what the wait printed and how it exited.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -485,11 +493,19 @@ describe("a job waited on in the foreground", () => {
 
     job("demo-2", ended());
     mark("demo-2", liveProcess().pid);
+    // A mark an hour older than the process with its pid: a killed wait's, its number taken since (RISA-5210).
+    job("demo-4", ended());
+    const taker = liveProcess().pid;
+    mark("demo-4", taker);
+    const before = Date.now() / 1000 - 3600;
+    utimesSync(join(main, `.loops/.waits/prd-demo.watching/demo-4.${taker}`), before, before);
     job("demo-3", ended());
     mark("demo-3", 2 ** 22 + 1);
     const { code, out } = await wait();
     expect(code, out).toBe(0);
     expect(out).toContain("demo-3");
+    expect(out).toContain("demo-4");
     expect(out).not.toContain("demo-2");
+    expect(readdirSync(join(main, ".loops/.waits/prd-demo.watching"))).toHaveLength(1);
   });
 });
