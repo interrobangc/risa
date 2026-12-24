@@ -80,7 +80,19 @@ const MARKS_ELSEWHERE = {
 
 /** The workshop's modules: build's own, and the fronts its scripts call. Each part of rewrite-workshop-20 adds its. */
 const WORKSHOP = [
-  ...["down-marks", "inventory", "recover-rules", "slice-merged", "slots"].map((f) => `loops/build/${f}.ts`),
+  ...[
+    "down-marks",
+    "inventory",
+    "recover-rules",
+    "slice-merged",
+    "slots",
+    "tidy",
+    "tidy-facts",
+    "tidy-machine",
+    "tidy-rows",
+    "tidy-text",
+    "tidy-work",
+  ].map((f) => `loops/build/${f}.ts`),
   ...["inventory-facts", "recover-lib", "slot-front"].map((f) => `loops/commands/${f}.ts`),
 ];
 

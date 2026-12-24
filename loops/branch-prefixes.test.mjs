@@ -21,7 +21,7 @@ import { branchKind } from "./cost/metrics.ts";
 import { sessionOfBranch } from "./dispatch/resume-decision.ts";
 import { topicOfBranch } from "./landing/run-log.ts";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { protectedBranches } from "./build/tidy.ts";
+import { protectedBranches } from "./build/tidy-facts.ts";
 import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = import.meta.dirname;

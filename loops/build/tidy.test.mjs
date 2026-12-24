@@ -1,10 +1,12 @@
 // The cleanup sorter (tidy.ts): every safe, ask and never case, with a dirty,
 // live or young case beside each safe one. Pure: facts in, lists out.
 import { describe, expect, it } from "vitest";
-import { DEAD_RECORD_SECS, HANG_LOG_DAYS, TICKET_GRACE_SECS, formatTidy, reportText, tidy } from "./tidy.ts";
+import { DEAD_RECORD_SECS, HANG_LOG_DAYS, TICKET_GRACE_SECS } from "./tidy-facts.ts";
+import { formatTidy, reportText } from "./tidy-text.ts";
+import { tidy } from "./tidy.ts";
 
 const targets = (/** @type {{ target: string }[]} */ list) => list.map((f) => f.target);
-const one = (/** @type {import("./tidy.ts").TidyFacts} */ facts) => tidy(facts);
+const one = (/** @type {import("./tidy-facts.ts").TidyFacts} */ facts) => tidy(facts);
 
 describe("ci refs", () => {
   const ref = { ref: "ci/unit/x", sha: "a".repeat(40), ageSecs: 90_000, running: false };

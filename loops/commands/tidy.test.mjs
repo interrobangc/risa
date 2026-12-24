@@ -4,7 +4,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DEAD_RECORD_SECS, tidy } from "../build/tidy.ts";
+import { DEAD_RECORD_SECS } from "../build/tidy-facts.ts";
+import { tidy } from "../build/tidy.ts";
 import { act, collectBranches, collectPlanningLeaks } from "./tidy-cli.ts";
 import { branchKinds } from "../config/config.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
@@ -89,7 +90,7 @@ describe("branches", () => {
       // In main but not where the main checkout stands: -d refuses; kept and asked, no failure.
       git("branch", "slice/t/3", "main^2");
       git("checkout", "-q", "elsewhere");
-      /** @type {import("../build/tidy.ts").Finding[]} */ const ask = [];
+      /** @type {import("../build/tidy-facts.ts").Finding[]} */ const ask = [];
       expect(act([{ kind: "branch", target: "slice/t/3", why: "" }], repo, ask)).toBe(0);
       expect(has("slice/t/3")).toBe(true);
       expect(ask.map((f) => [f.kind, f.target])).toEqual([["branch", "slice/t/3"]]);
