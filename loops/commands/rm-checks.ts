@@ -26,12 +26,19 @@
 //   node rm-checks.ts --main <main> --dir <worktree> --name <name> --project <name> --branch <b>
 //     --trunk <trunk> --sessions <dir> [--topic <prd topic>] [--plan file|branch|home]
 //     [--cost 1] [--registry 1] [--gone 1] [--force 1] [--replan 1] [--own-session 1]
-import { readFileSync, writeSync } from "node:fs";
-import { join } from "node:path";
+//   node rm-checks.ts side-dirs <project> <home topic> <side topic> <side main>
+//     a cross-repo side's slice folders to remove, one name a line (build's sideDirs)
+import { spawnSync } from "node:child_process";
+import { readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { rmRules } from "../build/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { backlogConfig } from "./backlog-config.ts";
+import { captured, siblingsOf } from "./rm-first.ts";
 import { type Asked, Refused, git, merged, message, refuse } from "./rm-read.ts";
 import { registryStep } from "./rm-registry-step.ts";
+
+const HERE = import.meta.dirname;
 
 export type { Asked } from "./rm-read.ts";
 
@@ -135,6 +142,81 @@ async function costHub(project: string): Promise<"ok" | "none"> {
   }
 }
 
+/** `plans status` of TOPIC's pulled copy in DIR, as the backlog's own run gives it on the config chosen for it; "" when it gave none. */
+function planStatusOf(main: string, dir: string, configFault: unknown) {
+  return (topic: string): string => {
+    if (configFault) return "";
+    const r = spawnSync(
+      process.execPath,
+      [join(HERE, "backlog-front.ts"), "plans", "status", topic, "--dir", dir],
+      {
+        cwd: main,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    );
+    return captured(r.stdout ?? "");
+  };
+}
+
+/** Whether git's removal can write its admin folders: a probe file proves it, since a sandbox may deny a write that the mode allows (RISA-4378). */
+function adminWritable(a: Asked): void {
+  const { dir = "", name = "" } = a;
+  const rules = rmRules();
+  for (const folder of rules.adminFolders(git(dir, "rev-parse", "--absolute-git-dir") ?? "", dirname)) {
+    const probe = join(folder, `.risa-rm-probe-${process.pid}`);
+    try {
+      writeFileSync(probe, "");
+    } catch {
+      // fallback: no write there is the refusal itself
+      refuse(rules.cantWriteRefusal(name, folder));
+    }
+    rmSync(probe, { force: true });
+  }
+}
+
+/** The record's file as the mark asks of it: read, there but unreadable, or not there (as `sessions.ts get` ended 0, 3 or 1). */
+async function recordState(sessions: string, record: string): Promise<"read" | "unreadable" | "none"> {
+  const { readRecordStrict } = await import("../sessions/door.ts");
+  const there = () =>
+    statSync(join(sessions, `${record}.json`), { throwIfNoEntry: false }) ? "unreadable" : "none";
+  try {
+    return readRecordStrict(sessions, record) ? "read" : there();
+  } catch {
+    // fallback: a file that won't read or parse is there all the same; a name no record can have has none
+    return there();
+  }
+}
+
+/** The config the steps after the removal take, when the one set goes with the worktree; what looking for it said. */
+async function repointOf(env: NodeJS.ProcessEnv, main: string, realDir: string): Promise<string[]> {
+  const config = env.RISA_CONFIG ?? "";
+  let configFolder = "";
+  try {
+    configFolder = config ? realpathSync(dirname(config)) : "";
+  } catch {
+    // fallback: a folder that can't be entered is no worktree's
+  }
+  const { ConfigError, configIn } = await import("../config/config.ts");
+  let said = "";
+  const to = rmRules().configRepoint({
+    config,
+    configFolder,
+    realDir,
+    mainConfig: () => {
+      try {
+        return configIn(main);
+      } catch (e) {
+        if (!(e instanceof ConfigError)) throw e;
+        said = e.message;
+        return null;
+      }
+    },
+  });
+  if (!to) return [];
+  return "set" in to ? [`config=${to.set}`] : [...(said ? [`config_said=${said}`] : []), "config_unset=1"];
+}
+
 /** Every check ASKED names, in order; the facts' lines. Throws Refused. */
 export async function runChecks(a: Asked): Promise<string[]> {
   const { main = "", project = "", topic } = a;
@@ -165,10 +247,26 @@ export async function runChecks(a: Asked): Promise<string[]> {
   return facts;
 }
 
+/** A cross-repo side's slice folders to remove, one name a line (build's sideDirs), in the shell's order. */
+async function sideDirsOf([project = "", homeTopic = "", sideTopic = "", sideMain = ""]: string[]) {
+  const { sideNames } = await import("../landing/door.ts");
+  const { loadConfig } = await import("../config/config.ts");
+  const { configFor } = await import("../config/machine.ts");
+  // The side's config from its main checkout, as `cross.ts names --main` read it.
+  const config = loadConfig({ path: configFor({ top: sideMain, main: sideMain }) }).config;
+  const names = sideNames(project, homeTopic, config);
+  const folders = siblingsOf(join(sideMain, ".loops"), `${sideTopic}-`);
+  return rmRules().sideDirs({ sideTopic, folders, sliceBranch: (n) => names.slice(n) });
+}
+
 if (isMain(import.meta.url)) {
   try {
-    const facts = await runChecks(parseAsked(process.argv.slice(2)));
-    writeSync(3, facts.map((l) => `${l}\n`).join(""));
+    const [word, ...rest] = process.argv.slice(2);
+    if (word === "side-dirs") for (const d of await sideDirsOf(rest)) console.log(d);
+    else {
+      const facts = await runChecks(parseAsked(process.argv.slice(2)));
+      writeSync(3, facts.map((l) => `${l}\n`).join(""));
+    }
   } catch (e) {
     console.error(
       e instanceof Refused
