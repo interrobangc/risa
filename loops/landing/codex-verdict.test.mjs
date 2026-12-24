@@ -225,6 +225,18 @@ describe("codex-review verdict", () => {
     expect(verdict(pr).state).toBe("clean");
   });
 
+  it("says when Codex answered the ask with an error of its own, until it is asked again (RISA-5012)", () => {
+    const pr = fixture("stale");
+    const says = (/** @type {string} */ login, /** @type {string} */ body, /** @type {string} */ createdAt) =>
+      pr.comments.nodes.push({ author: { login }, body, createdAt, updatedAt: createdAt });
+    says("a-human", "@codex review", "2099-01-01T09:41:55Z");
+    expect(verdict(pr).erroredAt).toBeUndefined();
+    says("chatgpt-codex-connector", "Something went wrong. Try again later.", "2099-01-01T09:45:05Z");
+    expect(verdict(pr)).toMatchObject({ state: "stale", erroredAt: "2099-01-01T09:45:05Z" });
+    says("a-human", "@codex review", "2099-01-01T09:46:00Z");
+    expect(verdict(pr).erroredAt).toBeUndefined();
+  });
+
   // RISA-2279: Codex's "create an environment" comment starts no review; --wait polled it out.
   it("is no-environment when Codex's environment comment is its latest word, until it is back at work", () => {
     const pr = fixture("no-environment");

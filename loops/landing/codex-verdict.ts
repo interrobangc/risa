@@ -48,6 +48,7 @@ const RECEIPT = /<!--\s*codex-review-receipt:v1\s*-->/;
 const RECEIPT_COMMIT = /\*\*Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`/i;
 const OUT_OF_CREDITS = /reached your Codex usage limits/i;
 const NO_ENVIRONMENT = /create an environment for this repo/i;
+const WENT_WRONG = /^\W*something went wrong\b/i;
 
 /** Codex's code-review state line (`codex-review-state:v1`'s code_review). */
 type CodeReview = {
@@ -86,6 +87,8 @@ export type Verdict = {
   noEnvironmentAt?: string;
   unread?: string;
   askedAt?: string;
+  /** when Codex answered the last ask with an error of its own, its latest word: that ask gets no review */
+  erroredAt?: string;
   notCarried?: string;
   carriedFrom?: string;
   carriedOver?: string;
@@ -250,6 +253,15 @@ export function noEnvironmentAt(pr: PullRequest): string | null {
 }
 
 /**
+ * When Codex last said something went wrong on its side, if that is its latest word on the PR and nobody has
+ * asked it again since, else null: the review asked for isn't coming (RISA-5012).
+ */
+export function erroredAt(pr: PullRequest): string | null {
+  const at = latestCodexWord(pr, WENT_WRONG);
+  return at && !nodes(pr.comments).some((c) => isAsk(c) && String(c.createdAt ?? "") > at) ? at : null;
+}
+
+/**
  * When Codex's latest comment matching pattern was posted, if nothing of its
  * own came after it (another comment, a summary update that isn't "failed", a
  * review), else null. Its 👀 doesn't count (outOfCreditsAt says why).
@@ -274,6 +286,8 @@ function latestCodexWord(pr: PullRequest, pattern: RegExp): string | null {
 }
 
 const ASK = /^\s*@codex\s+review\b/i;
+/** Whether C asks Codex for a review: anyone's comment but its own. */
+const isAsk = (c: PrComment): boolean => !isCodex(c.author?.login) && ASK.test(c.body ?? "");
 
 /**
  * When the PR's latest `@codex review` (a comment of anyone's but Codex's own)
@@ -285,7 +299,7 @@ const ASK = /^\s*@codex\s+review\b/i;
  */
 export function unansweredAskAt(pr: PullRequest, summaryAt: string | null | undefined): string | null {
   const ask = nodes(pr.comments)
-    .filter((c) => !isCodex(c.author?.login) && ASK.test(c.body ?? ""))
+    .filter(isAsk)
     .map((c) => String(c.createdAt ?? ""))
     .toSorted()
     .at(-1);
@@ -382,10 +396,13 @@ export function verdict(json: unknown): Verdict {
   const noEnvAt = headReviewed ? null : noEnvironmentAt(pr);
   if (noEnvAt)
     return { state: "no-environment", findings: openFindings(pr), noEnvironmentAt: noEnvAt, ...base };
-  if (isRunning || !reviewedSha) return { state: "waiting", findings: [], ...base };
+  const failedAt = headReviewed ? null : erroredAt(pr);
+  const errored = failedAt ? { erroredAt: failedAt } : {};
+  if (isRunning || !reviewedSha) return { state: "waiting", findings: [], ...base, ...errored };
   const findings = openFindings(pr);
   const askedAt = unansweredAskAt(pr, base.summaryAt);
-  if (reviewedSha !== headSha) return { state: "stale", findings, ...base, ...(askedAt ? { askedAt } : {}) };
+  if (reviewedSha !== headSha)
+    return { state: "stale", findings, ...base, ...(askedAt ? { askedAt } : {}), ...errored };
   if (findings.length) return { state: "findings", findings, ...base };
   const unread = unreadPages(pr);
   if (unread) return { state: "too-long", findings, unread, ...base };
