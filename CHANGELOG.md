@@ -4,6 +4,24 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Plan location:** `land.sh` reads the plan at `paths.plans`; a project keeps its plan at the path set by that key (RISA-5042, RISA-5085, RISA-5086, RISA-5088, RISA-5089)
+- **`plan-finish.ts` is no longer a program:** a project that runs `plan-finish.ts` as a command stops doing so (RISA-5042, RISA-5085, RISA-5086, RISA-5088, RISA-5089)
+- **Doc budget hook reading private names:** a hook that reads a name `land.sh` keeps to itself has now failed, and the refusal says so; a project with such a hook changes it not to read that name (RISA-5042)
+- **Reports the store can't take:** they now go to the checkout's file. A project does nothing (RISA-5042, RISA-5085, RISA-5086, RISA-5088, RISA-5089)
+- **Quarantine reader warns only:** between a local merge and its push, it warns and no longer stops the landing. A project does nothing (RISA-5042, RISA-5085, RISA-5086, RISA-5088, RISA-5089)
+- **Unreadable check records:** a check record that can't be read is reported and treated as none, so the tests run. A project does nothing (RISA-5042)
+- **Failed git reads:** refusals and tip checks now name a failed git read as one and include git's own error. A project does nothing (RISA-5042)
+
+### Other changes
+
+- **Phases end what they run:** a TERM also ends the step a phase is waiting on, and a phase's values don't outlive it (RISA-5042, RISA-5085, RISA-5086, RISA-5088, RISA-5089)
+- **Phases with no answer:** a phase with no answer logs the step the journal names (RISA-5042, RISA-5085, RISA-5086, RISA-5088, RISA-5089)
+- **Uncountable commits:** commits that can't be counted are never treated as none, and a landing's shared names have one home (RISA-5042)
+- **Broken doc budget hooks:** the hook is evaluated as `run_hook` does, so a broken one exits as before (RISA-5042)
+- **Refusals and tip checks are phases:** `land.sh`'s refusals and its checks of the tip now run as phases, with no change to any refusal, exit or line from this refactor (RISA-5042)
+
 ## v0.46.0
 
 ### Changes a project may need to act on
