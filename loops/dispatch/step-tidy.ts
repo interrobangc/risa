@@ -3,7 +3,7 @@
 // listing a busy machine's leftovers takes longer than a tick's run may, so inside one it was killed each hour
 // before it removed anything. One runs at a time; the first quiet tick after its end says how it went.
 import { spawn } from "node:child_process";
-import { closeSync, openSync, readFileSync } from "node:fs";
+import { appendFileSync, closeSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { releaseCommand } from "../sessions/door.ts";
 import type { Pick as DispatchPick } from "../scheduling/door.ts";
@@ -51,8 +51,8 @@ function startTidy(tool: string, main: string, log: string): number | null {
       detached: true,
       stdio: ["ignore", fd, fd],
     });
-    // Said by the null pid: with no listener the event would end the dispatcher.
-    child.on("error", () => {});
+    // The null pid says it failed, the log why: with no listener the event would end the dispatcher.
+    child.on("error", (e: Error) => appendFileSync(log, `failed to start: ${e.message}\n`));
     child.unref();
     return child.pid ?? null;
   } finally {
