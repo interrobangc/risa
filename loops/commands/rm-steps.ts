@@ -138,11 +138,10 @@ export async function runSteps(
 
 if (isMain(import.meta.url)) {
   let code = 0;
-  let fate = false;
+  // Read before the flags are parsed: flags that won't parse leave the fate to rm.sh too.
+  const fate = process.argv.includes("--fate");
   try {
-    const steps = parseSteps(process.argv.slice(2));
-    fate = !!steps.fate;
-    code = await runSteps(steps);
+    code = await runSteps(parseSteps(process.argv.slice(2)));
   } catch (e) {
     console.error(message(e));
     // A step that threw never failed rm; the branch's fate, not reached, is then rm.sh's to ask (13).
