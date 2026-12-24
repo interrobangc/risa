@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.46.3
+
 ### Other changes
 
 - **Landing's pull request phase:** `land.sh`'s pull request, its code review and its merge are now a phase; `gh` keeps its two minutes for an undefined limit, and the word for a PR is judged on the tip its merge is pinned to (RISA-5042)
