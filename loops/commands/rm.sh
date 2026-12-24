@@ -379,7 +379,7 @@ if [[ -n $record ]]; then
   session_record drop "$record" || echo "rm: couldn't drop $record's session record; the removal goes on" >&2
 fi
 # A live slice session (rm-steps' 10, above) is ended; a failed end never fails rm. 11: the branch
-# git wouldn't delete, said by the steps, ends rm. 13: a step threw before the branch's fate, which
+# git wouldn't delete, said by the steps, ends rm. 20: a step threw before the branch's fate, which
 # is then asked below.
 case $steps_rc in
   0) ;;
@@ -392,7 +392,7 @@ case $steps_rc in
     fi
     ;;
   11) exit 1 ;;
-  13) fated="" ;;
+  20) fated="" ;;
   *)
     fated=""
     echo "rm: $name's steps after its removal stopped part way (commands/rm-steps.ts, exit $steps_rc)" >&2

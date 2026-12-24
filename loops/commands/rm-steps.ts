@@ -19,9 +19,9 @@
 // - --fate 1 with rm-fate.ts' flags: what becomes of the branch (rm-fate.ts runFate), in this
 //   Node for a slice, which has nothing between its steps and that; not when its session is live
 //   (10: rm.sh ends it, then runs rm-fate.ts itself). A branch git won't delete ends with 11; a
-//   step before it that threw, with 13: the fate is still rm.sh's to ask.
+//   step before it that threw, with 20: the fate is still rm.sh's to ask.
 //
-// Each module is loaded only when its step runs. Exits 0, or 10 to 13 as above.
+// Each module is loaded only when its step runs. Exits 0, or 10, 11, 12 or 20 as above.
 //
 // CLI (commands/rm.sh's; never through bin/risa):
 //   node rm-steps.ts --main <main> --dir <worktree> --name <name> [step flags…]
@@ -144,8 +144,8 @@ if (isMain(import.meta.url)) {
     code = await runSteps(parseSteps(process.argv.slice(2)));
   } catch (e) {
     console.error(message(e));
-    // A step that threw never failed rm; the branch's fate, not reached, is then rm.sh's to ask (13).
-    if (fate) code = 13;
+    // A step that threw never failed rm; the branch's fate, not reached, is then rm.sh's to ask (20: no exit of Node's own, as 13 is).
+    if (fate) code = 20;
   }
   process.exit(code);
 }
