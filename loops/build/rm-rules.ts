@@ -106,3 +106,11 @@ export function cutOffFiles(f: { changes: string; removing: () => boolean }): nu
 /** What is said when they are put back. */
 export const cutOffLine = (name: string, files: number): string =>
   `rm: an earlier removal of ${name} was cut off; finishing it (${files} file(s) it had deleted put back first)`;
+
+/** Whether the pulled plan copy's state is asked: a store's, of a worktree that is here and no merged slice's. */
+export const planStatusAsked = (f: {
+  planning: boolean;
+  gone: boolean;
+  planTopic: string;
+  sliceMerged: boolean;
+}): boolean => f.planning && !f.gone && !!f.planTopic && !f.sliceMerged;
