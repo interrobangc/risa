@@ -51,10 +51,10 @@
 // restart of it, starts fresh with the resume prompt, never the conversation the start ended.
 //
 // An orchestrator's model (orchestratorModelFor, dispatch/lander-model.ts, RISA-1884): opus for a record
-// with `landerBack` (a wave handed back); else, when the project's `lander.model` or the machine's
-// `sessions.landerModel` is set, its row's answer (read time-limited, as plannerModelFor reads a
-// planner's: a `lander` row takes the keys); else, or when the row can't be read, the recorded
-// model, else opus. With neither key set the row is never read.
+// with `landerBack` (a wave handed back); else its row's answer (read time-limited, as
+// plannerModelFor reads a planner's: a `lander` row takes the project's `lander.model` or the
+// machine's `sessions.landerModel`, a `builder-fable` row Fable, RISA-5141); else, or when the row
+// can't be read, the recorded model, else opus.
 //
 // session.sh is named by absolute path from the checkout running the opener, so
 // a worktree older than the wrapper (not yet synced with dev) still reopens.
@@ -115,7 +115,6 @@ import type { Machine } from "../config/machine.ts";
 import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.ts";
 import {
   DEFAULT_PERMISSION_MODE,
-  landerModelOf,
   loadMachineConfig,
   permissionModeOf,
   tenderToolsOf,
@@ -494,9 +493,9 @@ function configOrNull(main: string, env: NodeJS.ProcessEnv) {
 
 /**
  * The model TOPIC's orchestrator reopens on (dispatch/lander-model.ts, RISA-1884). The row is read
- * (ROW) only when the answer can depend on it: never for a record with `landerBack`, never
- * when neither `lander.model` nor the machine's `sessions.landerModel` is set. A read that
- * throws gives today's answer: the record's model, else opus.
+ * (ROW) only when the answer can depend on it: never for a record with `landerBack`. Its flags
+ * may name the model (RISA-5141), so no setting spares the read. A read that throws gives the
+ * answer of a row with no flags: the record's model, else opus.
  * config and machine default to the project's and the machine's.
  */
 export function orchestratorModelFor(
@@ -527,7 +526,6 @@ export function orchestratorModelFor(
       );
       mach = null;
     }
-  if (!cfg?.lander?.model && !landerModelOf(mach)) return orchestratorModel({ when: "reopen", record });
   let row = null;
   try {
     if (cfg) row = readRow(topic, main, { config: cfg, env });

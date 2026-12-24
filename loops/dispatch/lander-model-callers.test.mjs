@@ -12,6 +12,7 @@ import { chooseCommand, orchestratorModelFor } from "../sessions/open-choice.ts"
 
 const FLAGGED = { topic: "crust", flags: ["standing", "lander"] };
 const PLAIN = { topic: "crust", flags: ["standing"] };
+const FABLE_ROW = { topic: "crust", flags: ["builder", "builder-fable"] };
 
 describe("sessionLine's orchestrator model", () => {
   const s = /** @type {const} */ ({ kind: "prd", topic: "t", dir: "/l/t", wrapper: "/b/session.sh" });
@@ -43,6 +44,10 @@ describe("the dispatcher's start of an orchestrator", () => {
 
   it("a flagged topic's start line carries the machine's model", () => {
     expect(startLine(FLAGGED)).toContain("-- --model sonnet --remote-control prd-crust ");
+  });
+
+  it("a builder-fable topic's start line names Fable (RISA-5141)", () => {
+    expect(startLine(FABLE_ROW)).toContain("-- --model fable --remote-control prd-crust ");
   });
 
   it("an unflagged topic's is today's line, byte for byte", () => {
@@ -110,20 +115,40 @@ describe("the opener's orchestrator model", () => {
     );
   });
 
-  it("reads the row only when a key is set and the wave wasn't handed back; a failed read: today's", () => {
+  it("a builder-fable topic reopens on Fable with no key set, over its saved model (RISA-5141)", () => {
+    const opts = { config: project(undefined), machine: null };
+    for (const record of [{}, { model: "opus" }, { model: "fable" }, { managed: true, model: "sonnet" }])
+      expect(opener(record, { ...opts, row: reader(FABLE_ROW) })).toContain(
+        "--model fable --permission-mode",
+      );
+  });
+
+  it("a topic without builder-fable reopens as before: its saved model, Fable set by hand too, else opus", () => {
+    const opts = { config: project(undefined), machine: null };
+    for (const row of [PLAIN, { topic: "crust", flags: ["builder"] }, null])
+      for (const record of [{ model: "haiku" }, { model: "fable" }, {}, null])
+        expect(opener(record, { ...opts, row: reader(row) })).toBe(
+          chooseCommand({ ...base, record }).command,
+        );
+    expect(opener({ model: "fable" }, { ...opts, row: reader(PLAIN) })).toContain("--model fable ");
+    expect(opener({}, { ...opts, row: reader(PLAIN) })).toContain("--model opus ");
+  });
+
+  it("reads the row unless the wave was handed back; a failed read: today's", () => {
     const throwing = reader(FLAGGED, true);
     const today = chooseCommand({ ...base, record: { model: "haiku" } }).command;
-    expect(opener({ model: "haiku" }, { config: project(undefined), machine: null, row: throwing })).toBe(
-      today,
-    );
     expect(opener({ landerBack: 2 }, { config: project("sonnet"), machine: null, row: throwing })).toContain(
       "--model opus ",
     );
     expect(throwing.calls).toBe(0);
-    expect(opener({ model: "haiku" }, { config: project("sonnet"), machine: null, row: throwing })).toBe(
+    expect(opener({ model: "haiku" }, { config: project(undefined), machine: null, row: throwing })).toBe(
       today,
     );
     expect(throwing.calls).toBe(1);
+    expect(opener({ model: "haiku" }, { config: project("sonnet"), machine: null, row: throwing })).toBe(
+      today,
+    );
+    expect(throwing.calls).toBe(2);
     expect(opener({}, { config: project("sonnet"), machine: null, row: throwing })).toContain(
       "--model opus ",
     );

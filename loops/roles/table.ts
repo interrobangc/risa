@@ -89,6 +89,8 @@ const FABLE = "fable";
 const PLANNER_FLAGS = { "design-fable": FABLE };
 const PLAN_REVIEW_FLAGS = { "plan-skeptic-fable": FABLE, "skeptic-fable": FABLE, "design-fable": FABLE };
 const CODE_REVIEW_FLAGS = { "code-skeptic-fable": FABLE, "skeptic-fable": FABLE, "design-fable": FABLE };
+/** The flag that puts a topic's own session (its builder, `prd-<topic>`) on another model (RISA-5141). */
+const BUILDER_FLAGS = { "builder-fable": FABLE };
 
 /** A one-shot job: the machine's own model for the role, else the one asked for, else MODEL (RISA-2116). */
 const job = (model: string, flags?: ModelRule["flags"]): ModelRule => ({
@@ -154,10 +156,12 @@ const orchestrator = role("prd", {
   kind: "prd",
   names: { lead: "prd-", topic: true },
   as: { project: "orchestrator" },
+  // A lander row's setting first; then the row's model flag, which wins over the model it last ran
+  // on, so a flag set while it runs counts from its next start or hand-over.
   models: {
-    open: { usual: OPUS, from: ["flagged"], flag: "lander" },
-    reopen: { usual: OPUS, from: ["flagged", "recorded"], flag: "lander" },
-    otherwise: { usual: OPUS, from: ["recorded"] },
+    open: { usual: OPUS, from: ["flagged", "flags"], flag: "lander", flags: BUILDER_FLAGS },
+    reopen: { usual: OPUS, from: ["flagged", "flags", "recorded"], flag: "lander", flags: BUILDER_FLAGS },
+    otherwise: { usual: OPUS, from: ["flags", "recorded"], flags: BUILDER_FLAGS },
   },
   limits: { soft: 120 * K, urgent: 175 * K, hard: 225 * K },
   limitsSet: true,

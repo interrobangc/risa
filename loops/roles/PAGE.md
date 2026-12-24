@@ -47,7 +47,7 @@ Kept as they are, each answer in the table under the occasion that tells them ap
 - **A review's model:** Opus as an agent job; Sonnet for the lander's review.
 - **No role or recorded model:** an agent job gets Sonnet; a session opened again gets Opus.
 - **A task:** starts on Sonnet, reopens on Opus when its record names no model.
-- **A recorded model:** wins for an orchestrator, a backlog session and a hotfix opened again; a tender's, a coordinator's and an inbox's never count.
+- **A recorded model:** wins for an orchestrator, a backlog session and a hotfix opened again; a tender's, a coordinator's and an inbox's never count. An orchestrator's row flag `builder-fable` wins over its recorded one, opened again or rotated (RISA-5141).
 - **A planner's recorded model:** wins when it is rotated; opened again, its row's model wins.
 - **A backlog session with no recorded model:** Opus when opened again; the account's default when rotated. A recovery session's is the account's default too.
 - **A machine's `agents` entry for Claude:** its model counts for a one-shot job; a session opened, rotated or started by the dispatcher ignores it. A Codex entry's counts for both.
