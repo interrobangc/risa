@@ -2,7 +2,8 @@
 // slice watch read a live wait (commands/job-watch.ts) as a reason to wait, by its topic alone.
 // Fictional records built by the wait's own declaration; no runner, no real session.
 import { describe, expect, it } from "vitest";
-import { liveJobs, sliceJob, stallOf, topicJob } from "./dispatch-stuck.ts";
+import { stallOf } from "./dispatch-stuck.ts";
+import { liveJobs, sliceJob, topicJob } from "./live-work.ts";
 import { idNameOf, ownerOf } from "../shared/checkout.ts";
 import { waitRecord } from "../test-support/wait-record.ts";
 import { decide } from "../build/watch-decision.ts";

@@ -1,0 +1,147 @@
+// The start watch as a step of the tick (cut from steps.ts, RISA-5075): each opened session request is
+// confirmed, reopened (back to pending, for the request step) or failed (sessions' watchDecision), and the
+// coordinator hears of a failed one of its, and of a refused one whose session came up after all. It runs
+// through a usage limit and on another machine's home: its confirm and fail open nothing.
+import {
+  coordinatorText,
+  fromCoordinator,
+  readPending,
+  readRequests,
+  recordLive,
+  requestNotice,
+  watchDecision,
+} from "../sessions/door.ts";
+import { processOf } from "../shared/processes.ts";
+import type { StepDoor, WatchDue } from "./step-door.ts";
+import { stepDoor } from "./step-door.ts";
+import type { Mode, Say, Step, StepFacts } from "./step.ts";
+
+type Request = ReturnType<typeof readRequests>[number];
+type Watch = NonNullable<Parameters<typeof watchDecision>[0]>;
+
+export interface WatchFacts {
+  requests: Request[];
+  sessions: NonNullable<Watch["sessions"]>;
+  claims: NonNullable<Watch["claims"]>;
+  /** Whether a process can be read here: false when ps fails even on this one. */
+  inspected: boolean;
+  now: number;
+}
+
+const isWatched = (r: Request) => r.state === "opened" && !!r.openingAt && !r.confirmedAt;
+
+/** What the decision is made from; no claim and no process is read with no request to watch. */
+function readWatch({ p, g }: StepFacts): WatchFacts {
+  const requests = readRequests(p.requests);
+  const watched = requests.filter(isWatched);
+  const claims = watched.flatMap((r) => {
+    const c = readPending(p.sessions, r.session);
+    if (!c) return [];
+    // Sampled now, not at the tick's start: ps's elapsed time is counted from the clock read
+    // with it, and a tick's `now` minutes old makes a live wrapper read as another process.
+    const at = Date.now();
+    const live = recordLive({ pid: c.pid, started: c.started }, { now: at });
+    return [{ name: r.session, pid: c.pid, started: c.started, live }];
+  });
+  return {
+    requests,
+    sessions: g.records.map((r) => ({ name: r.name, record: r.record, live: r.live })),
+    claims,
+    inspected: !watched.length || processOf(process.pid) !== null,
+    now: g.facts.now,
+  };
+}
+
+const second = (at: string | undefined) => Math.floor(Date.parse(at ?? "") / 1000);
+
+/**
+ * What the step does. `up`: the coordinator's refused requests whose session came up after all (r14), its
+ * record live and started at or after the request's openingAt (the opener ran), not yet told. `due`: what
+ * the watch says of each opened one, its waits left out, a retry too unless RETRY. A process table that
+ * can't be read leaves every liveness unknown: only a confirm, which needs none, applies (RISA-2208). Pure.
+ */
+export function watchPlan(
+  { requests, sessions, claims, inspected, now }: WatchFacts,
+  { retry }: { retry: boolean },
+): { up: Request[]; due: WatchDue[] } {
+  const cameUp = (r: Request) =>
+    sessions.some((x) => x.name === r.session && x.live && second(x.record?.started) >= second(r.openingAt));
+  const decided = watchDecision({ requests: requests.filter(isWatched), sessions, claims, now });
+  return {
+    up: requests.filter(
+      (r) => r.state === "refused" && fromCoordinator(r) && r.openingAt && !r.liveToldAt && cameUp(r),
+    ),
+    due: decided.filter(
+      (d) => d.action !== "wait" && (retry || d.action !== "retry") && (inspected || d.action === "confirm"),
+    ),
+  };
+}
+
+/** Tells of a request that failed: the coordinator when it is its own, and a notice for its requester. */
+function sayFailed({ request, why }: WatchDue, now: number, door: StepDoor, say: Say) {
+  if (fromCoordinator(request)) door.tell(request, coordinatorText(request, { outcome: "failed", why }), say);
+  try {
+    door.notice(requestNotice(request, { opened: false, failed: true, why }), now);
+  } catch (e) {
+    // The requester reads it in `session requests`.
+    const noticeFailed = e instanceof Error ? e.message : String(e);
+    say(`  its notice failed: ${noticeFailed}`);
+    try {
+      door.settleRequest(request.id, { state: "failed", why, noticeFailed, now });
+    } catch (err) {
+      // fallback: the request is gone; only its note is lost
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT")
+        say(
+          `steps: settling request ${request.id} failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+    }
+  }
+}
+
+type Facts = Pick<WatchFacts, "inspected" | "now"> & Pick<Mode, "dryRun">;
+
+/** Applies the plan through DOOR, or says what it would on a dry run. Returns whether it wrote anything. */
+export function actOnWatch(
+  { up, due }: ReturnType<typeof watchPlan>,
+  { inspected, now, dryRun }: Facts,
+  door: StepDoor,
+  say: Say,
+): boolean {
+  for (const r of up) {
+    if (dryRun) {
+      say(`session watch ${r.id}: would tell the coordinator ${r.session} came up after all`);
+      continue;
+    }
+    say(`session watch ${r.id}: refused, but ${r.session} came up after all`);
+    // Stamped even when the send fails (tellFailed says so): told once.
+    door.markRequest(r.id, { liveToldAt: new Date(now).toISOString() });
+    door.tell(r, coordinatorText(r, { outcome: "up" }), say);
+  }
+  if (dryRun) {
+    for (const d of due)
+      say(`session watch ${d.request.id}: would ${d.action} ${d.request.session} (${d.why})`);
+    return false;
+  }
+  if (!inspected) say("session watch: the process table can't be read; only confirms apply");
+  const done = due.length ? door.applyWatch(due, now) : [];
+  for (const d of done) {
+    say(
+      `session watch ${d.request.id}: ${d.action === "retry" ? "reopens" : `${d.action}s`} ${d.request.session} (${d.why})`,
+    );
+    if (d.action === "fail") sayFailed(d, now, door, say);
+  }
+  return done.length > 0 || up.length > 0;
+}
+
+/** Returns whether it wrote anything. */
+export const watchStep: Step = {
+  name: "session watch",
+  runs: (mode) => !mode.hubDown,
+  step(facts, _earlier, say) {
+    const { limited, homeBlocked, paused, dryRun } = facts.mode;
+    const read = readWatch(facts);
+    // A due retry is a reopen: it waits behind a limit, a pause (RISA-2574) and another machine's home.
+    const plan = watchPlan(read, { retry: !limited && !homeBlocked && !paused });
+    return actOnWatch(plan, { ...read, dryRun }, stepDoor(facts), say);
+  },
+};

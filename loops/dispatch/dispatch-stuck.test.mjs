@@ -2,7 +2,8 @@
 // event is a delivered notification and that has taken no turn since. Fixture
 // transcripts and heartbeats only, in the OS temp dir: no real session.
 import { describe, expect, it } from "vitest";
-import { backgroundSessions, liveJobs, stuckDecision, stuckSettings, topicJob } from "./dispatch-stuck.ts";
+import { stuckDecision, stuckSettings } from "./dispatch-stuck.ts";
+import { backgroundSessions, liveJobs, topicJob } from "./live-work.ts";
 import { STUCK_SESSION } from "./names.ts";
 import { applyHeartbeat, heartbeatEvent } from "../sessions/heartbeat-event.ts";
 

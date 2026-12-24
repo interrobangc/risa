@@ -1,0 +1,108 @@
+// The start watch's plan and act (step-watch.ts) from values and a fake door. What the watch decides of one
+// request is sessions/session-watch.test.mjs's, and so is the step on real folders.
+import { describe, expect, it } from "vitest";
+import { fakeDoor } from "./step-door-fixture.ts";
+import { actOnWatch, watchPlan } from "./step-watch.ts";
+
+const NOW = Date.parse("2027-01-15T12:00:00Z");
+const at = (/** @type {number} */ minutesAgo) => new Date(NOW - minutesAgo * 60_000).toISOString();
+/** @returns {any} */
+const request = (id, session, extra = {}) => ({
+  id,
+  session,
+  name: session,
+  from: "backlog",
+  state: "opened",
+  openingAt: at(4),
+  ...extra,
+});
+/** @returns {any} */
+const live = (name, started) => ({ name, live: true, record: { started } });
+const facts = (more = {}) => ({ requests: [], sessions: [], claims: [], inspected: true, now: NOW, ...more });
+const ids = (/** @type {any[]} */ due) => due.map((d) => `${d.action} ${d.request.id}`);
+
+describe("the start watch's plan", () => {
+  const requests = [
+    request("r1", "backlog-ebb"),
+    request("r2", "backlog-flow"),
+    request("r3", "backlog-neap", { retried: 1 }),
+  ];
+  const sessions = [live("backlog-ebb", at(3))];
+
+  it("confirms, reopens and fails; without a retry the reopen waits", () => {
+    const f = facts({ requests, sessions });
+    expect(ids(watchPlan(f, { retry: true }).due)).toEqual(["confirm r1", "retry r2", "fail r3"]);
+    expect(ids(watchPlan(f, { retry: false }).due)).toEqual(["confirm r1", "fail r3"]);
+  });
+
+  it("only confirms when no process can be read", () => {
+    const f = facts({ requests, sessions, inspected: false });
+    expect(ids(watchPlan(f, { retry: true }).due)).toEqual(["confirm r1"]);
+  });
+
+  it("finds the coordinator's refused request whose session is live since the open, not yet told", () => {
+    const refused = { state: "refused", from: "coordinator" };
+    const { up, due } = watchPlan(
+      facts({
+        requests: [
+          request("r1", "backlog-ebb", refused),
+          request("r2", "backlog-flow", refused),
+          request("r3", "backlog-ebb", { ...refused, liveToldAt: at(1) }),
+          request("r4", "backlog-ebb", { ...refused, from: "backlog" }),
+        ],
+        sessions: [live("backlog-ebb", at(3)), live("backlog-flow", at(9))],
+      }),
+      { retry: true },
+    );
+    expect([up.map((r) => r.id), due]).toEqual([["r1"], []]);
+  });
+});
+
+describe("the start watch's act", () => {
+  const plan = {
+    up: [request("r1", "backlog-ebb", { from: "coordinator", state: "refused" })],
+    due: /** @type {any[]} */ ([
+      { action: "retry", request: request("r2", "backlog-flow"), why: "no session" },
+      { action: "fail", request: request("r3", "backlog-neap", { from: "coordinator" }), why: "twice" },
+      { action: "fail", request: request("r4", "backlog-tide"), why: "twice" },
+    ]),
+  };
+  const act = (/** @type {any} */ given, { dryRun = false, inspected = true, answers = {} } = {}) => {
+    const { door, calls } = fakeDoor(answers);
+    /** @type {string[]} */ const lines = [];
+    const acted = actOnWatch(given, { inspected, now: NOW, dryRun }, door, (l) => lines.push(l));
+    return { acted, lines, calls };
+  };
+
+  it("tells the coordinator of its own alone, and leaves a notice for each failure", () => {
+    const { acted, calls } = act(plan);
+    expect(acted).toBe(true);
+    expect(calls.map(([name, id]) => (name === "notice" ? name : `${name} ${id}`))).toEqual([
+      "markRequest r1",
+      "tell r1",
+      "applyWatch r2,r3,r4",
+      "tell r3",
+      "notice",
+      "notice",
+    ]);
+  });
+
+  it("notes a notice that failed on its request", () => {
+    const { calls } = act({ up: [], due: [plan.due[2]] }, { answers: { notice: "no board" } });
+    expect(calls.at(-1)).toEqual([
+      "settleRequest",
+      "r4",
+      { state: "failed", why: "twice", noticeFailed: "no board", now: NOW },
+    ]);
+  });
+
+  it("on a dry run says what it would do and touches nothing", () => {
+    const { acted, lines, calls } = act(plan, { dryRun: true });
+    expect([acted, lines.length, calls]).toEqual([false, 4, []]);
+  });
+
+  it("does nothing with nothing due, and says so when no process could be read", () => {
+    expect(act({ up: [], due: [] })).toEqual({ acted: false, lines: [], calls: [] });
+    expect(act({ up: [], due: [] }, { inspected: false }).lines).toHaveLength(1);
+  });
+});
