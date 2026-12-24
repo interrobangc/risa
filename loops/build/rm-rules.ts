@@ -153,3 +153,17 @@ export function unsavedPlanRefusal(f: {
     return `rm: ${f.name} has unsaved plan edits (${f.planStatus.slice(0, cut)}): ${f.planStatus.slice(cut + 1)}`;
   return `rm: ${f.name} has unsaved plan edits: ${f.backlogCmd} plans save ${f.planTopic} first`;
 }
+
+/** A topic's worktree whose slices still have theirs: the first, or "". */
+export function liveSliceRefusal(f: {
+  force: boolean;
+  branch: string;
+  prefixes: Prefixes;
+  /** every folder beside it and the branch it is on ("" for none), in the shell's order */
+  siblings: () => { name: string; branch: string }[];
+}): Line {
+  if (f.force || !f.branch.startsWith(f.prefixes.prd)) return "";
+  const slices = `${f.prefixes.slice}${after(f.branch, f.prefixes.prd)}/`;
+  const live = f.siblings().find((s) => s.branch.startsWith(slices));
+  return live ? `slice worktree ${live.name} still exists (remove it first, or pass --force)` : "";
+}
