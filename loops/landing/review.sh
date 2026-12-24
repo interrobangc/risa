@@ -37,7 +37,9 @@
 #                      --again (exit 75 if Codex never takes it up); one already asked
 #                      (pr's ask) is given that time first, with no second ask; out of
 #                      credits or no environment ends it at once (no review is
-#                      coming). Run it in the background.
+#                      coming). Codex answering with an error of its own ("Something
+#                      went wrong") is asked once more; a second one ends it, exit 75
+#                      (RISA-5012). Run it in the background.
 #
 # With --json, stdout carries only the verdict; progress lines go to stderr.
 # A topic means prd/<topic>; prd/, hotfix/ and other branches are taken as given.
@@ -149,20 +151,21 @@ if ((!again && ${#reply[@]} + ${#resolve[@]} == 0)) && ! codex_asked; then
 fi
 # read_fields → the verdict's ($v) fields this script reads, one node start for all
 # of them (a start per field made a run a dozen node starts, RISA-4498): state,
-# headSha, summaryAt, carriedFrom, url, askedAt and the findings' count (nfind).
+# headSha, summaryAt, carriedFrom, url, askedAt, erroredAt and the findings' count (nfind).
 read_fields() {
   local out
   out=$(node -e 'const v = JSON.parse(require("fs").readFileSync(0, "utf8"));
-    const f = ["state", "headSha", "summaryAt", "carriedFrom", "url", "askedAt"].map((k) => String(v[k] ?? "").replace(/\n/g, " "));
+    const f = ["state", "headSha", "summaryAt", "carriedFrom", "url", "askedAt", "erroredAt"].map((k) => String(v[k] ?? "").replace(/\n/g, " "));
     process.stdout.write([...f, String((v.findings ?? []).length)].join("\n") + "\n")' <<< "$v")
   { IFS= read -r state; IFS= read -r f_headSha; IFS= read -r f_summaryAt; IFS= read -r f_carriedFrom
-    IFS= read -r f_url; IFS= read -r f_askedAt; IFS= read -r nfind; } <<< "$out"
+    IFS= read -r f_url; IFS= read -r f_askedAt; IFS= read -r f_erroredAt; IFS= read -r nfind; } <<< "$out"
 }
 # field NAME → that field of the verdict read last (read_fields), or nothing.
 field() {
   case $1 in
     state) echo "$state" ;; headSha) echo "$f_headSha" ;; summaryAt) echo "$f_summaryAt" ;;
     carriedFrom) echo "$f_carriedFrom" ;; url) echo "$f_url" ;; askedAt) echo "$f_askedAt" ;;
+    erroredAt) echo "$f_erroredAt" ;;
   esac
 }
 
@@ -223,7 +226,7 @@ if [[ -n $wait ]]; then
   deadline=$(($(date +%s) + wait * 60))
   # The head asked about (--again's, the wait's own ask, or one already on the PR), and
   # whether that ask is another's, which Codex may have missed.
-  asked="" others=0
+  asked="" others=0 errors=0
   ((!again)) || asked=$(field headSha)
   while [[ $state == waiting || $state == stale ]]; do
     # Codex reviews a PR's first push by itself, but a later one only when
@@ -233,7 +236,16 @@ if [[ -n $wait ]]; then
     # A waiting one waits as it is. An ask Codex hasn't answered yet (pr's, seconds ago)
     # is this head's: a second starts a second review, and Codex can then leave its
     # summary at running for good (RISA-4718). Only if it isn't taken up does this ask.
-    if [[ $state == stale && $(field headSha) != "$asked" && -n $(field askedAt) ]]; then
+    if [[ -n $(field erroredAt) ]]; then
+      if ((errors)); then
+        echo "Codex answered the review of PR #$number with an error of its own twice (last $(field erroredAt)): no review of the head is coming" >&2
+        exit 75
+      fi
+      errors=1 before=$(field summaryAt) asked=$(field headSha) others=0
+      ask_again
+      taken=$(($(date +%s) + take_up))
+      say "Codex answered with an error of its own ($(field erroredAt)): asked it to review PR #$number once more"
+    elif [[ $state == stale && $(field headSha) != "$asked" && -n $(field askedAt) ]]; then
       before=$(field summaryAt) asked=$(field headSha) others=1
       taken=$(($(date +%s) + take_up))
       say "Codex was already asked to review PR #$number ($(field askedAt)): waiting for it to take that up"

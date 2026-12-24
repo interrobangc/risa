@@ -956,6 +956,22 @@ export const RISA_SENDER = "risa";
 const addressOf = (message: any): string =>
   `${message.to}${message.session ? ` --to ${message.session}` : ""}`;
 
+/** A drop notice's text up to the reason. */
+const DROPPED = /^Your message \S+ to .+?, sent (\S+), was dropped unread: /;
+/** A message this much older than the notice of its drop is one nobody waits on any more. */
+const OLD_DROP_MS = 12 * 3600_000;
+
+/**
+ * Whether M is the notice of a drop that can wait for the next look at the mailbox (RISA-5136): Risa's own,
+ * of a message sent OLD_DROP_MS or longer before, so most often to a session that has ended since. One dropped
+ * sooner (a refused signature) still says something the sender can act on.
+ */
+export function isOldDrop(m: any): boolean {
+  if (m?.from?.session !== RISA_SENDER) return false;
+  const sent = Date.parse(DROPPED.exec(String(m.text ?? ""))?.[1] ?? "");
+  return Date.parse(m.sentAt) - sent >= OLD_DROP_MS;
+}
+
 /**
  * The notice for MESSAGE dropped unread for REASON (US 6): a message from PROJECT on MACHINE,
  * `from.session` RISA_SENDER, to MESSAGE's sender (its `from` project, its session as the

@@ -59,6 +59,8 @@ export type DispatchState = PauseState & {
   codexFailed?: Record<string, string>;
   asked?: Record<string, { id: string; topic: string }>;
   lastTidy?: number;
+  /** the `tidy --yes` that runs, or whose result no tick has said yet (step-tidy.ts) */
+  tidy?: { pid: number; at: number };
   lastUnblock?: number;
   lastPickup?: number;
   moveNotice?: { kind: string; key: string; report?: { id: string; at: number; hub?: boolean } };

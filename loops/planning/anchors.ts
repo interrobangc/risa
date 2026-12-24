@@ -370,6 +370,8 @@ export type AnchorsBase = {
   read(path: string): string | null | undefined;
   ignored(path: string): boolean;
   grep?(word: string): boolean | undefined;
+  /** Told once of every word `grep` will be asked, to look for them together (RISA-4817). */
+  seek?(words: string[]): void;
 };
 /** A path or symbol the base lacks. */
 export type Miss = { slice: number; kind: "path" | "symbol"; path: string; symbol?: string };
@@ -464,6 +466,7 @@ export function checkAnchors({
     }
     return [...out].map((j) => sections[j]);
   };
+  base.seek?.(sections.flatMap((s) => (s.anchors?.loose ?? []).map(symbolWord)));
   // Pass two: each unmerged slice against those before it.
   sections.forEach((section, i) => {
     const { n, body, own, anchors } = section;
@@ -660,6 +663,30 @@ export function gitBase(repo: string, ref: string, { exclude = [] }: { exclude?:
         cache.set(p, r.status === 0 ? r.stdout : null);
       }
       return cache.get(p);
+    },
+    /**
+     * One `git grep` for all of WORDS, noting those it finds: a grep a word read the whole tree each time,
+     * minutes for one plan on a loaded machine. One it doesn't find is left to `grep`, which asks for it alone.
+     */
+    seek(words: string[]) {
+      const asked = [...new Set(words)].filter((word) => !found.has(word));
+      if (!asked.length) return;
+      const skip = exclude.map((d) => `:(exclude)${d.replace(/\/+$/, "")}/`);
+      const each = asked.flatMap((word) => ["-e", word]);
+      const r = spawnSync(
+        "git",
+        ["-C", repo, "grep", "-h", "-o", "-w", "-F", ...each, ref, "--", ".", ...skip],
+        {
+          encoding: "utf8",
+          maxBuffer: 1 << 28,
+        },
+      );
+      if (r.error || (r.status ?? 2) > 1)
+        console.error(
+          `anchors: the one grep for all words failed (${r.error?.message ?? (r.stderr.trim() || `exit ${r.status}`)}): asking for each alone`,
+        );
+      const seen = new Set((r.stdout ?? "").split("\n"));
+      for (const word of asked) if (seen.has(word)) found.set(word, true);
     },
     /** The word anywhere in the tree but `exclude`'s directories; a git failure counts as found. */
     grep(word: string) {

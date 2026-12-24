@@ -6,7 +6,7 @@
 // exits as it loads: a broken config is the fronts' to tell. Nor does one import the store's
 // hub-ops.ts, which imports this door for costOps.
 export { accountReading, readAccounts, usageFolder, usageFolderFor, usageFolders } from "./accounts.ts";
-export type { AccountUsage } from "./accounts.ts";
+export type { AccountUsage, LastUse } from "./accounts.ts";
 export {
   clearStalled,
   envAccount,

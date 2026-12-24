@@ -44,6 +44,7 @@ import {
   readdirSync,
   readlinkSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
 } from "node:fs";
@@ -1346,7 +1347,10 @@ export function act(
     if (r.err) console.error(r.err);
     return r.ok;
   };
-  for (const f of safe) {
+  // The sessions' temp folders last: reading and deleting a big one takes long, and all else was judged by the
+  // list just made (RISA-4746).
+  const isTmp = (f: Finding) => f.kind === "session-tmp";
+  for (const f of [...safe.filter((f) => !isTmp(f)), ...safe.filter(isTmp)]) {
     const label = `${f.kind} ${f.target}`;
     switch (f.kind) {
       case "worktree":
@@ -1495,7 +1499,11 @@ export function act(
           console.log(`kept ${label}: a session holds the name again`);
         else
           step(label, () => {
-            rmSync(f.path ?? "", { recursive: true, force: true });
+            if (!f.path) return false;
+            // Out of the way first: a session that takes the name meanwhile makes a folder this doesn't delete.
+            const aside = join(dirname(f.path), `.tidy-${process.pid}-${f.target}`);
+            renameSync(f.path, aside);
+            rmSync(aside, { recursive: true, force: true });
             return true;
           });
         break;
@@ -1632,10 +1640,13 @@ function main() {
       process.exit(1);
     }
   } else console.log("Nothing to ask about: no report filed.");
+  // The last line, by which the dispatcher says how its tidy went (dispatch/step-tidy.ts).
+  const { length } = lists.safe;
   if (failed) {
-    console.error(`tidy: ${failed} not removed`);
+    console.error(`tidy: ${failed} not removed, of ${length} safe`);
     process.exit(1);
   }
+  console.log(`tidy: went through ${length} safe`);
 }
 
 if (isMain(import.meta.url)) main();
