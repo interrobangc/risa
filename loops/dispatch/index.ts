@@ -55,15 +55,8 @@ export { LANDER_TIMEOUT_MS, landerStep, processLines } from "./steps.ts";
 export { accountsNow } from "./drain-reading.ts";
 export { DRAIN_SESSION } from "./step-end.ts";
 export { realWatcher, stopWatcher, watcherAction } from "./watcher.ts";
-export {
-  branchMerged,
-  laneAccountsTick,
-  laneTick,
-  placeStep,
-  publishedPlan,
-  startAccountOf,
-  unblockStep,
-} from "./lanes.ts";
+export { placeStep, publishedPlan } from "./place.ts";
+export { startAccountOf } from "../scheduling/door.ts";
 export {
   BACKLOG_HUB_DOWN_LINE,
   HUB_DOWN_LINE,

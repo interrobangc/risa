@@ -232,7 +232,7 @@ export function sessionAccount(readings: Readings, session: string, fallback: st
 }
 /**
  * The sessions whose stall mark still holds at NOW (its reset ahead): a dead one is never
- * reopened by the pick (dispatch-pick.ts `stalled`), only resumed after its reset
+ * reopened by the pick (scheduling/pick.ts `stalled`), only resumed after its reset
  * (resume-decision.ts), so a session ended on its own limited account isn't reopened at once. Pure.
  */
 export function stalledSessions(readings: Readings, now: number) {

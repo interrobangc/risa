@@ -5,7 +5,7 @@
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
-import { REOPEN_OPTIONS } from "./dispatch-pick.ts";
+import { REOPEN_OPTIONS } from "../scheduling/door.ts";
 import type { AgentCli } from "../config/machine.ts";
 import { HERE, codeHash } from "./code-stamp.ts";
 import { pinTarget } from "../fleet/door.ts";

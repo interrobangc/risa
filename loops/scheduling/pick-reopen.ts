@@ -1,0 +1,159 @@
+// The pick's rule 2 (pick.ts): the sessions in the worktrees, which comes back, and why each other one doesn't.
+// Pure.
+
+import { toolCmd } from "../config/config.ts";
+import { ROTATING_GRACE_MS } from "../sessions/door.ts";
+import { MAX_REOPENS, REOPEN_OPTIONS, asTime, entryOf, planning } from "./pick-facts.ts";
+import { selfEndBlock } from "./pick-standing.ts";
+import type { Pick, PickFacts } from "./pick-facts.ts";
+import type { PickView } from "./pick-view.ts";
+
+/**
+ * The reopen, or the ask for one more, that goes first (null: none); why each worktree's topic is passed over;
+ * and the topics that are down.
+ */
+export function reopenRule(facts: PickFacts, view: PickView) {
+  const {
+    caps,
+    now,
+    byTopic,
+    sessions,
+    reopensOf,
+    flags,
+    landedWhy,
+    whyOfHeld,
+    holds,
+    reopenAskOf,
+    worktrees,
+    running,
+    inFlight,
+    standing,
+    idleStanding,
+    cuttable,
+    short,
+  } = view;
+  let reopen: Pick | null = null;
+  // Why each worktree's topic is passed over.
+  const worktreeWhy = new Map<string, string>();
+  // The topics whose orchestrator is gone with no reopen, resume, ask or lander to come (RISA-4392).
+  const down = new Set<string>();
+  for (const w of worktrees) {
+    const s = sessions.get(w.session);
+    const what = w.kind === "plan" ? "its planner" : "its orchestrator";
+    const row = byTopic.get(w.topic);
+    // A plan worktree is a planner at work while its row is `to-write`, `replan` or `draft`.
+    const finished = w.kind === "plan" ? row && !planning(row.state) : row?.state === "done";
+    const rotatedAt = asTime(s?.rotatingAt);
+    let why: string;
+    // A landed planner's worktree is tidy's; the topic speaks for itself.
+    if (finished && w.kind === "plan") continue;
+    const landed = w.kind === "prd" ? landedWhy(w.topic) : null;
+    /** WHY, for an orchestrator that nothing here brings back: its topic is down once it is known gone. */
+    const staysDown = (text: string): string => {
+      if (w.kind === "prd" && !s?.live && !s?.unknown) down.add(w.topic);
+      return text;
+    };
+    if (finished) why = staysDown("done; its worktree is left over");
+    // The user's brake (or the answer "hold the topic"): a dead session stays down, the closer of a
+    // done lander wave included (RISA-2571).
+    else if (flags(row).includes("hold") && !s?.live) why = `on hold; ${what} isn't live (not reopened)`;
+    // Signed off on purpose with `risa bye` (session.sh clears the mark on each start): no death (RISA-2902).
+    else if (s?.bye && !s.live)
+      why = staysDown(
+        `${what} signed off (risa bye): not reopened (${toolCmd.prd} rm ${w.name} frees its lane)`,
+      );
+    // The lander's wave (fix-lander): its orchestrator was ended on purpose, and comes back once.
+    else if (w.kind === "prd" && s?.lander === "running" && !s.live)
+      why = `its wave is run by the lander (\`${toolCmd.prd} lander state ${w.topic}\`): not reopened`;
+    else if (w.kind === "prd" && s?.lander === "open" && !s.live) {
+      if (s.unknown) why = `${what}'s liveness unknown (ps failed): not reopened`;
+      else if (s.resuming) why = `${what} stopped on a usage limit: the resume brings it back (not counted)`;
+      else if (s.stalled)
+        why = `${what} stopped on a usage limit: not reopened before its reset (the resume brings it back)`;
+      else if (holds(w.topic, "prd", s))
+        why = `its wave is done; ${what} isn't reopened while ${whyOfHeld("prd", s)}`;
+      else {
+        why = `its wave is done: ${what} comes back to close it`;
+        reopen ??= {
+          action: "reopen",
+          topic: w.topic,
+          session: w.session,
+          worktree: w.name,
+          why: `${w.session}'s wave is done: the closer (not counted)`,
+          counted: false,
+          reasons: [],
+        };
+      }
+    } else if (landed && !s?.live)
+      why = staysDown(`${landed}: not reopened (${toolCmd.prd} rm ${w.name} marks it done)`);
+    // Closed on purpose (RISA-1571): rm marked the record before its teardown, so a session that
+    // ended before the worktree went (rm's own end of its caller, or rm stopped part way) is no death.
+    else if (s?.removing && !s.live)
+      why = staysDown(
+        `${what} ended through ${toolCmd.prd} rm, its worktree left: not reopened (${toolCmd.prd} rm ${w.name} finishes it)`,
+      );
+    else if (!s?.managed)
+      why = s?.live ? `running, opened by hand` : `opened by hand, ${what} isn't live (left alone)`;
+    else if (s.live) why = w.kind === "plan" ? "being planned" : "running";
+    else if (s.unknown) why = `${what}'s liveness unknown (ps failed): not reopened`;
+    else if (s.resuming) why = `${what} stopped on a usage limit: the resume brings it back (not counted)`;
+    else if (s.stalled)
+      why = `${what} stopped on a usage limit: not reopened before its reset (the resume brings it back)`;
+    else if (s.rotating && (Number.isNaN(rotatedAt) || now - rotatedAt < ROTATING_GRACE_MS))
+      why = `${what} is being rotated`;
+    else if (holds(w.topic, w.kind === "plan" ? "plan" : "prd", s))
+      why = `${what} died; not reopened while ${whyOfHeld(w.kind === "plan" ? "plan" : "prd", s)}`;
+    else if (w.kind === "prd" && idleStanding(row))
+      why = staysDown(
+        `${what} died with nothing waiting: not reopened (${toolCmd.prd} rm ${w.name} frees its lane)`,
+      );
+    else if (
+      w.kind === "prd" &&
+      s.selfEnded &&
+      row &&
+      standing(row) &&
+      !inFlight(w.topic) &&
+      !entryOf(facts.waveGo, w.topic) &&
+      selfEndBlock(row, facts.selfEnds?.[w.session], running, facts.waited)
+    )
+      why = staysDown(
+        `${what} ended itself with nothing sliceable: not reopened or counted until new work appears (${toolCmd.prd} rm ${w.name} frees its lane)`,
+      );
+    else if (w.kind === "prd" && s.selfEnded && row && standing(row) && !inFlight(w.topic) && short(row))
+      // A self-ended standing orchestrator's reopen is its topic's start (RISA-2759): under the wave
+      // minimum with no go it stays down, whatever came or went since its end.
+      why = staysDown(
+        `${what} ended itself; ${cuttable(row)} waiting, under the wave minimum of ${caps.fixesMin}: not reopened or counted until it is met (a go: ${toolCmd.prd} dispatch --wave-go ${w.topic}; ${toolCmd.prd} rm ${w.name} frees its lane)`,
+      );
+    else if (reopensOf(w) >= MAX_REOPENS) {
+      const open = reopenAskOf(w.topic);
+      if (open) why = `${what} died after ${MAX_REOPENS} reopens; waits on ask ${open.id}`;
+      else {
+        why = `${what} died after ${MAX_REOPENS} reopens`;
+        reopen ??= {
+          action: "ask",
+          topic: w.topic,
+          session: w.session,
+          worktree: w.name,
+          why: `${w.session} died again after ${MAX_REOPENS} reopens`,
+          text: `${w.session} (${w.name}) died again after ${MAX_REOPENS} reopens. Reopen it once more, or hold ${w.topic}?`,
+          options: REOPEN_OPTIONS,
+          reasons: [],
+        };
+      }
+    } else {
+      why = `${what} died`;
+      reopen ??= {
+        action: "reopen",
+        topic: w.topic,
+        session: w.session,
+        worktree: w.name,
+        why: `${w.session} died (reopen ${reopensOf(w) + 1} of ${MAX_REOPENS})`,
+        reasons: [],
+      };
+    }
+    worktreeWhy.set(w.topic, worktreeWhy.has(w.topic) ? `${worktreeWhy.get(w.topic)}; ${why}` : why);
+  }
+
+  return { reopen, worktreeWhy, down };
+}

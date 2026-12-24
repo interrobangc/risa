@@ -4,7 +4,7 @@
 // starts. finish.ts closes most of them within a few ticks; one that outlives DEAD_LANE_MIN is told
 // to the coordinator's mailbox once, and again only after its lane was freed or ran in between.
 import { toolCmd } from "../config/config.ts";
-import type { Reason } from "./dispatch-pick.ts";
+import type { Reason } from "../scheduling/door.ts";
 import { readState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";

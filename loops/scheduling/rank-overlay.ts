@@ -14,7 +14,7 @@
 // store's last fetched copy (ranksNow: no network); RISA_FLEET_RANKS=off turns it off.
 
 import { DEFAULT_CAPS, worktreeKind } from "./caps.ts";
-import type { PickFacts } from "../dispatch/dispatch-pick.ts";
+import type { PickFacts } from "./pick-facts.ts";
 import { RANKS_FILE, parseRanks } from "../../backlog/door.ts";
 import type { Rank, Ranks } from "../../backlog/door.ts";
 

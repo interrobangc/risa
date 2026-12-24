@@ -15,7 +15,7 @@ import {
 } from "../attention/door.ts";
 import { moveNote } from "../attention/asks-import.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
-import { formatPick } from "./dispatch-pick.ts";
+import { accountNameOf, formatPick } from "../scheduling/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { onHub as backlogOnHub } from "../../backlog/door.ts";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
@@ -33,14 +33,13 @@ import { drainStep } from "./step-drain.ts";
 import { takeStep } from "./step.ts";
 import { inboxKey, recordWatchedInbox, watchLockOf, watchedInbox } from "../messaging/door.ts";
 import { watchHolder, watcherAction } from "./watcher.ts";
-import { accountNameOf, laneAccountsTick, laneTick } from "./lanes.ts";
+import { laneAccountsStep, laneClaimsStep } from "./step-lanes.ts";
 import { loginsOf } from "./login-check.ts";
 import type { pathsOf } from "./state.ts";
 import type { FleetDigest, homeModule } from "./run.ts";
 import type { AccountsNow } from "./drain-reading.ts";
 import type { Watcher } from "./watcher.ts";
-import type { Pick as DispatchPick } from "./dispatch-pick.ts";
-import type { Claims } from "../scheduling/door.ts";
+import type { Claims, Pick as DispatchPick } from "../scheduling/door.ts";
 import type { check as outageCheck } from "../store/hub-outage.ts";
 import { countsAs } from "../roles/door.ts";
 import { adapters, onOwnAccount } from "../providers/door.ts";
@@ -614,13 +613,10 @@ export function resumeActStep(
  * Each failure is one line.
  */
 export function laneSteps(
-  p: ReturnType<typeof pathsOf>,
+  facts: Parameters<typeof laneAccountsStep.step>[0],
   opts: {
     fleet: FleetDigest | null;
-    env: NodeJS.ProcessEnv;
-    now: number;
     acct: AccountsNow;
-    dryRun: boolean;
     out: (l: string) => void;
     placing: boolean;
     claimsTarget: ReturnType<FleetDigest["targetOf"]>;
@@ -633,32 +629,13 @@ export function laneSteps(
     account: (topic: string) => string | null;
   },
 ) {
-  const { fleet, env, now, acct, dryRun, out, placing, claimsTarget, claimsRead } = opts;
-  try {
-    for (const l of laneAccountsTick(p, { fleet, env, now, acct, dryRun })) out(l);
-  } catch (e) {
-    out(`lane account: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  if (placing && claimsTarget && claimsRead)
-    try {
-      const said = laneTick(p, {
-        fleet,
-        target: claimsTarget,
-        claims: claimsRead,
-        machine: opts.homeMe,
-        home: opts.holds === true,
-        rows: opts.rows,
-        claimed: opts.claimed,
-        env,
-        now,
-        dryRun,
-        worktrees: opts.worktrees,
-        account: opts.account,
-      });
-      for (const l of said) out(l);
-    } catch (e) {
-      out(`fleet: the lane step: ${e instanceof Error ? e.message : String(e)}`);
-    }
+  const { fleet, acct, out, placing, claimsTarget, claimsRead } = opts;
+  takeStep(laneAccountsStep, facts, { fleet, acct }).lines.forEach(out);
+  if (!placing || !claimsTarget || !claimsRead) return;
+  const { rows, claimed, worktrees, account } = opts;
+  const here = { machine: opts.homeMe, home: opts.holds === true, rows, claimed, worktrees, account };
+  const claims = { fleet, target: claimsTarget, claims: claimsRead, ...here };
+  takeStep(laneClaimsStep, facts, claims).lines.forEach(out);
 }
 
 /**
@@ -797,12 +774,9 @@ export function outageTick(
   lines.push(...resumeLines, ...homeLines);
   // With no backlog read the rows are none: the resume and the lanes take their topics from
   // the worktrees and session records, and no claim is dropped as done.
-  laneSteps(p, {
+  laneSteps(resumeFacts, {
     fleet,
-    env,
-    now,
     acct: lim.acct,
-    dryRun,
     out,
     ...claims,
     homeMe,

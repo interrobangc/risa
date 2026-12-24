@@ -9,7 +9,8 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { relativeImports } from "../test-support/test-backlog-files.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
-import { MAX_REOPENS, ROTATING_GRACE_MS } from "./dispatch-pick.ts";
+import { MAX_REOPENS } from "../scheduling/pick-facts.ts";
+import { ROTATING_GRACE_MS } from "../sessions/door.ts";
 import {
   PICKUP_EVERY_S,
   TIDY_EVERY_MS,

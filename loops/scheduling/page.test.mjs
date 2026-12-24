@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { brokenSeals } from "../checks/context-report.ts";
 import { contextOf, loadMap } from "../context-map.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadedModules } from "../test-support/loaded-modules.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -89,6 +90,8 @@ describe("scheduling's page", () => {
       "loops/scheduling/claim-rules.ts",
       "loops/scheduling/door.ts",
       "loops/scheduling/drain-state.ts",
+      "loops/scheduling/pause-words.ts",
+      "loops/scheduling/pick-facts.ts",
       "loops/scheduling/urgent-hotfix.ts",
       "loops/scheduling/wave-min.ts",
     ]);
@@ -102,14 +105,12 @@ describe("scheduling's page", () => {
 
   it("reads the ranks and the budgets without the pick", () => {
     for (const own of ["budgets.ts", "rank-overlay.ts"])
-      expect(Array.from(loadedModules(join(HERE, own))), own).not.toContain(
-        resolve(HERE, "../dispatch/dispatch-pick.ts"),
-      );
+      expect(Array.from(loadedModules(join(HERE, own))), own).not.toContain(join(HERE, "pick.ts"));
   });
 
-  it("says what a drain is without any other module", () => {
-    const own = join(HERE, "drain-state.ts");
-    expect(Array.from(loadedModules(own))).toEqual([own]);
+  it("says what a drain is, a pause in words, and what a pick reads and answers, without any other module", () => {
+    for (const name of ["drain-state.ts", "pause-words.ts", "pick-facts.ts"])
+      expect(Array.from(loadedModules(join(HERE, name)))).toEqual([join(HERE, name)]);
   });
 
   it("counts a slice's slot by its own four files, no other of scheduling's", () => {
@@ -141,6 +142,25 @@ describe("scheduling's page", () => {
     expect(claims).toEqual({ v: 1, claims: [] });
     expect(door.applyClaims(facts, claims, { project: "shelf", machine: "harbor" }).facts).toBe(facts);
     expect(door.formatClaims(claims, { now: 0 })).toBe("no claims");
+    const picked = door.pick({ rows: [{ topic: "brackets", state: "hold" }] });
+    expect(door.formatPick(picked)).toEqual(["nothing: nothing to do", "  brackets: on hold"]);
+    expect(door.openQuestions([])).toEqual([]);
+    expect(door.accountNameOf(null, {})).toBe("default");
+    expect(door.holdLifts({ until: "RISA-9" }, [])).toBeNull();
+    const ended = { at: 0, pid: 7, from: null, to: "backup" };
+    const gone = { entry: ended, rec: null, slice: null, current: null, paused: false, done: () => null };
+    const normal = { state: /** @type {const} */ ("normal"), why: "" };
+    expect(door.swapVerdict({ ...gone, drain: normal }).type).toBe("drop");
+    const idle = { read: () => ({}), update: () => {}, resumedLine: "", log: () => {} };
+    const alone = { ...idle, holder: () => null, lastResume: () => null };
+    const said = door.pauseCommand({
+      resume: true,
+      main: "/none",
+      at: () => alone,
+      env: { RISA_CONFIG: FIXTURE_CONFIG },
+    });
+    expect(said).toMatchObject({ code: 0 });
+    expect(door.waitedItems([])).toEqual({});
     expect(door.releaseClaim("/none", "brackets", { env: {}, config: {} })).toEqual({ out: [], err: [] });
   });
 
@@ -152,9 +172,9 @@ describe("scheduling's page", () => {
   it("refuses an import of another area, and one past the door", () => {
     const inside = "loops/scheduling/account-choice.ts";
     for (const [to, context] of [
-      ["loops/dispatch/dispatch-pick.ts", "dispatch"],
+      ["loops/dispatch/land-idle.ts", "dispatch"],
       ["loops/commands/here.ts", "commands"],
-      ["loops/landing/door.ts", "landing"],
+      ["loops/landing/releases.ts", "landing"],
       ["loops/store/hub-ops.ts", "store"],
     ])
       expect(importing(inside, "scheduling", to, context), to).toHaveLength(1);

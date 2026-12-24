@@ -102,7 +102,7 @@ describe("usage's page", () => {
           !/\.test\.mjs$|fixture|^test-support\/|^sample-project\/|^usage\//.test(f),
       );
     const built = code.filter((f) => FOLDER.test(readFileSync(join(LOOPS, f), "utf8")));
-    expect(code).toContain("dispatch/lanes.ts");
+    expect(code).toContain("scheduling/lanes.ts");
     expect(built.sort()).toEqual(Object.keys(FOLDER_BY_HAND));
   });
 

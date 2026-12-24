@@ -2,7 +2,6 @@
 // each taken with takeStep as the tick takes it, its lines given to OUT.
 import type { Journal, Release } from "../landing/door.ts";
 import { deadLaneStep as deadLane } from "./dead-lane.ts";
-import type { Reason } from "./dispatch-pick.ts";
 import { finishStep as finish } from "./step-finish.ts";
 import { holdStep as hold } from "./step-hold.ts";
 import { resumeStep } from "./step-resume.ts";
@@ -10,12 +9,17 @@ import type { Resumed } from "./step-resume.ts";
 import { takeStep } from "./step.ts";
 import type { Limits } from "./step-drain.ts";
 import type { Step, StepFacts } from "./step.ts";
-import type { HubOpts } from "./dispatch-pause.ts";
+import { stepDoor } from "./step-door.ts";
+import { laneAccountsStep, laneClaimsStep } from "./step-lanes.ts";
+import { machineRecordStep } from "./step-machine.ts";
+import { settleSwapped } from "./step-reopen.ts";
+import type { SwapDeps } from "./swap-reopen.ts";
 import type { Tell } from "./tell.ts";
 import { tenderWaitStep as tenderWait } from "./tender-wait-step.ts";
 
 type Call = { dryRun: boolean; env?: NodeJS.ProcessEnv; out: (line: string) => void; tell?: Tell };
 type Drain = Limits["drain"];
+type Reason = Parameters<typeof deadLane.step>[1]["reasons"][number];
 type Paths = StepFacts["p"];
 type Gathered = StepFacts["g"];
 
@@ -60,8 +64,52 @@ export const holdStep = (
     out,
     list,
     hub,
-  }: Omit<Call, "dryRun" | "env"> & { env: NodeJS.ProcessEnv; list: () => Release[]; hub?: HubOpts["hub"] },
+  }: Omit<Call, "dryRun" | "env"> & {
+    env: NodeJS.ProcessEnv;
+    list: () => Release[];
+    hub?: Parameters<typeof hold.step>[1]["hub"];
+  },
 ) =>
   takeStep(hold, { p, g, env, mode: { dryRun: false, paused: true } }, { releases: list, hub }).lines.forEach(
     out,
   );
+
+type Taken<S> = S extends Step<infer Earlier, any, any> ? Earlier : never;
+type Now = { env: NodeJS.ProcessEnv; now: number; dryRun: boolean };
+/** STEP's lines, taken on P and G (its time NOW). */
+function linesOf<Earlier>(
+  step: Step<Earlier, void, any>,
+  { p, g }: { p: Paths; g?: Partial<Gathered> },
+  { env, now, dryRun, ...earlier }: Earlier & Now,
+) {
+  const facts = { p, g: { ...g, facts: { ...g?.facts, now } }, env, mode: { dryRun } };
+  return takeStep(step, facts, earlier as Earlier).lines;
+}
+
+export const machineTick = (p: Paths, g: Gathered, o: Taken<typeof machineRecordStep> & Now) =>
+  linesOf(machineRecordStep, { p, g }, o);
+
+export const laneAccountsTick = (p: Paths, o: Taken<typeof laneAccountsStep> & Now) =>
+  linesOf(laneAccountsStep, { p }, o);
+
+export const laneTick = (p: Paths, o: Taken<typeof laneClaimsStep> & Now) =>
+  linesOf(laneClaimsStep, { p }, o);
+
+type Swapped = Parameters<typeof settleSwapped>;
+/** The swap's reopen on FACTS, a slice reopened by DEPS. */
+export function swapReopenStep(
+  p: Paths,
+  {
+    now,
+    records,
+    rows,
+    paused,
+    ...earlier
+  }: Swapped[1] & Pick<Gathered["facts"], "now" | "rows" | "paused"> & Pick<Gathered, "records">,
+  { dryRun, env = process.env, out, tell, deps }: Call & { deps: SwapDeps },
+) {
+  const g = { facts: { now, rows, paused }, records } as Gathered;
+  const facts = { p, g, env, tell, mode: { dryRun } };
+  const slices = { claimSlice: deps.claim, restartSlice: deps.restart, sliceDone: deps.done };
+  return settleSwapped(facts, earlier, { ...stepDoor(facts), ...slices }, out);
+}

@@ -32,7 +32,7 @@ describe("loopsFiles", () => {
     expect(files).toEqual(
       expect.arrayContaining([
         "dispatch.mjs",
-        "dispatch/dispatch-pick.ts",
+        "scheduling/pick.ts",
         "commands/ask-front.ts",
         "commands/bye-front.ts",
         "sessions/bye.ts",

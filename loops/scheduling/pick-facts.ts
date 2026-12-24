@@ -1,0 +1,186 @@
+// What the pick (pick.ts) reads and answers (RISA-5075): its facts, its answer and its few numbers. Nothing
+// here loads a module: the door takes the constants at once.
+
+import type { DEFAULT_CAPS } from "./caps.ts";
+import type { UrgentItem } from "./urgent-hotfix.ts";
+import type { WaveGo } from "./wave-min.ts";
+
+/** A managed session that died is reopened this many times; the next death is an ask. */
+export const MAX_REOPENS = 2;
+
+/** A planner whose `--waits` question has been open this long holds no planner slot (rule 6, RISA-4634). */
+export const WAITING_PLANNER_MS = 15 * 60_000;
+
+/** The answers a reopen ask offers. */
+export const REOPEN_OPTIONS: string[] = ["reopen again", "hold the topic"];
+
+/** How many lanes the fixes topics together may hold (rule 5): the lane cap - 1, or 1 at a cap of 1. */
+export const fixesShare = (prds: number): number => (prds > 1 ? prds - 1 : 1);
+
+/** The start of the reason a fixes topic waits on the share (rule 5); commands/close-verdict.ts reads it. */
+export const SHARE_WHY = "fixes topics hold";
+
+/**
+ * A `backlog prd list --json` row: state worked out, waiting (triaged) items
+ * counted (and their ids, and those of type feature), open ones (triaged or in-progress; none given: waiting), and
+ * blocked ones (waiting on another item; in neither count); hotPaths: its hot list as paths, a
+ * context:<name> claim expanded (RISA-1908), which the overlap rule and the park read (none, from
+ * an older list: hot); redirect: the topic the project files this one's waiting items in
+ * (backlog.redirects, RISA-4233)
+ */
+export type PickRow = {
+  topic: string;
+  flags?: string[];
+  after?: string[];
+  hot?: string[];
+  hotPaths?: string[];
+  state: string;
+  waiting?: number;
+  waitingIds?: string[];
+  featureIds?: string[];
+  open?: number;
+  blocked?: number;
+  redirect?: string;
+  review?: { hash: string };
+};
+
+/**
+ * A worktree in .loops: only prd/<topic> and plan/<topic> branches count, and a
+ * detached plan-<topic> checkout (a store topic's planner; branch "")
+ */
+export type PickWorktree = { name: string; branch: string; detached?: boolean };
+
+/**
+ * A session record (prd-<topic>, plan-<topic>) with its liveness; rotatingAt
+ * is when it was marked rotating (ms or ISO; none counts as just now); removing: when
+ * `rm` began taking its worktree down (RISA-1571), so its end is no death;
+ * lander: the lander's mark (fix-lander): `running`, `open` or `opened`;
+ * selfEnded: it ended itself (end-session.sh) since its last start (RISA-3188): the mark's time;
+ * selfEndItems: its topic's waiting ids at that end, as the end recorded them (RISA-3324);
+ * bye: when it signed off with `risa bye` (its record's `bye`; session.sh clears it on each start), so its end is no death (RISA-2902);
+ * resuming: the resume after a limit has claimed it (dispatch/resume-decision.ts); stalled: its stall mark's
+ * reset is still ahead (scheduling's stalledSessions); unknown: ps failed, so `live` is no reading
+ */
+export type PickSession = {
+  name: string;
+  live: boolean;
+  managed?: boolean;
+  rotating?: boolean;
+  rotatingAt?: number | string | null;
+  resuming?: boolean;
+  stalled?: boolean;
+  unknown?: boolean;
+  removing?: string;
+  lander?: string;
+  selfEnded?: string | boolean;
+  selfEndItems?: string[];
+  bye?: number | string | null;
+  /** Why its reopen can't open on Claude, judged on its own account (null: it can); unset: its kind's loginHeld. */
+  loginHeld?: string | null;
+};
+
+export type PickAsk = {
+  id: string;
+  kind: string;
+  topic: string;
+  session?: string | null;
+  /** How blocking it is (asks.ts blocksOf): `now`, `soon` or `no`; none reads `now`. */
+  blocks?: string | null;
+  /** Whether it takes its recommended answer at its time (`--defaults`); false: it waits (`--waits`). */
+  defaults?: boolean;
+  askedAt?: string | null;
+  answeredAt?: string | null;
+  doneAt?: string | null;
+  defaulted?: boolean;
+  machine?: string | null;
+};
+
+/**
+ * reopens: each prd session's reopens; planRestarts: each topic's planner restarts (rules 2 and 6);
+ * codexFailed: each session whose start failed (Codex's or Claude's, RISA-4112), by its failure
+ *   line, counted in those two (RISA-4035);
+ * machine: this machine's name: only its asks are the dispatcher's own (asks.ts fromHere, RISA-1798);
+ * parked: the standing topics that closed with nothing runnable (standingMemory);
+ * selfEnds: each self-ended prd session's topic as it was at its end (selfEndMemory);
+ * waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.ts);
+ * urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.ts);
+ * unlanded: the fix topics one builder builds whose branch holds code not landed (RISA-4689);
+ * waited: item id → the live declared wait that names it (waitedItems, RISA-1972)
+ */
+export type PickFacts = {
+  rows: PickRow[];
+  worktrees?: PickWorktree[];
+  sessions?: PickSession[];
+  asks?: PickAsk[];
+  reopens?: Record<string, number>;
+  planRestarts?: Record<string, number>;
+  codexFailed?: Record<string, string>;
+  busy?: boolean;
+  paused?: boolean;
+  caps?: Partial<typeof DEFAULT_CAPS>;
+  now?: number;
+  machine?: string;
+  drain?: { state: "normal" | "draining" | "limited"; why: string; allow?: string | null };
+  /** The drain of each program with an account of its own, by its id, and the kinds (`prd`, `plan`) whose role runs on one: judged by it, not `drain`. */
+  ownDrains?: Record<
+    string,
+    { state: "normal" | "draining" | "limited"; why: string; allow?: string | null }
+  >;
+  ownKinds?: Record<string, string>;
+  /** Why a kind (`prd`, `plan`, `hotfix`) can't open on the machine's accounts: its account is logged out (login-check.ts). */
+  loginHeld?: Record<string, string>;
+  landed?: Record<string, { sha: string }>;
+  unlanded?: string[];
+  work?: { on: boolean; why: string };
+  parked?: Record<string, StandingRun>;
+  selfEnds?: Record<string, SelfEnd>;
+  waveGo?: Record<string, WaveGo>;
+  urgentItems?: UrgentItem[];
+  waited?: Record<string, string>;
+};
+
+/**
+ * A standing topic's start as the dispatcher remembers it: its waiting items' ids and the
+ * running topics that held hot files then; parked: it closed with those items untouched;
+ * coordinator: the start was the coordinator's order (its wave go, coordinatorOrdered)
+ */
+export type StandingRun = { items: string[]; by: string[]; parked?: boolean; coordinator?: boolean };
+
+/**
+ * A standing topic as its self-ended orchestrator left it (RISA-3188): the end's mark (at, its
+ * session's selfEnded), its waiting items' ids, the other running topics holding hot files, and
+ * its waiting items a declared wait named
+ */
+export type SelfEnd = { at?: string | boolean; items: string[]; by: string[]; waited: string[] };
+
+/** down: its worktree's orchestrator is gone and nothing brings it back by itself (RISA-4392, dead-lane.ts). */
+export type Reason = { topic?: string; why: string; down?: true };
+
+/**
+ * counted: false on the planned reopen of a lander topic's closer (rule 2): neither counted nor limited;
+ * hotfix: a lone urgent item's (item) hotfix, named name (urgent-hotfix.ts loneUrgent)
+ */
+export type Pick = {
+  action: "start" | "plan" | "hotfix" | "reopen" | "ask" | "resume" | "none";
+  topic?: string;
+  session?: string;
+  worktree?: string;
+  why?: string;
+  text?: string;
+  options?: string[];
+  item?: string;
+  name?: string;
+  counted?: false;
+  reasons: Reason[];
+};
+
+export const asTime = (t: number | string | null | undefined): number =>
+  typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) : NaN;
+
+/** MAP's own entry for KEY, a topic name: one named as an inherited property (`constructor`) has none (RISA-4538). */
+export const entryOf = <T>(map: Record<string, T> | undefined, key: string): T | undefined =>
+  map && Object.hasOwn(map, key) ? map[key] : undefined;
+
+/** Whether a row's state is a planner's at work: to-write, replan or draft. */
+export const planning = (state: string | undefined): boolean =>
+  state === "to-write" || state === "replan" || state === "draft";

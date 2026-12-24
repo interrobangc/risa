@@ -119,7 +119,7 @@ export async function tellUsageNotices(
 }
 
 /**
- * Bring MAIN's copy of its project's pause in line with the hub's (dispatch-pause.ts syncPause), no
+ * Bring MAIN's copy of its project's pause in line with the hub's (scheduling's syncPause), no
  * follower mark: the watchdog is no dispatcher. Nothing where the state names no follower on this
  * machine: a pinned release's dispatcher that never reads the hub's pause, whose resume lifts only
  * the copy, which this would bring back. OPTS inject the hub call. A resume found here goes to the dispatcher's log
@@ -129,13 +129,13 @@ export async function tellUsageNotices(
 export async function syncHubPause(
   main: string,
   env: NodeJS.ProcessEnv = process.env,
-  opts: import("./dispatch-pause.ts").HubOpts = {},
+  opts: import("../scheduling/door.ts").PauseHubOpts = {},
 ): Promise<string[]> {
   const { configPath, loadConfig, storeNameOf } = await import("../config/config.ts");
-  // A config that doesn't load is thrown here, for the caller's one line: dispatch-pause.ts reaches
+  // A config that doesn't load is thrown here, for the caller's one line: pause-here.ts reaches
   // config-or-exit.ts, which would end the watchdog as it loads.
   loadConfig();
-  const { syncPause } = await import("./dispatch-pause.ts");
+  const { syncPause } = await import("./pause-here.ts");
   const { thisMachine } = await import("../store/live-backend.ts");
   const p = pathsOf(main, env);
   const machine = thisMachine(env);

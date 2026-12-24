@@ -5,7 +5,8 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { SHARE_WHY, pick } from "../dispatch/dispatch-pick.ts";
+import { SHARE_WHY } from "./pick-facts.ts";
+import { pick } from "./pick.ts";
 import {
   calls,
   git,

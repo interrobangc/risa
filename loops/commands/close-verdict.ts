@@ -13,7 +13,7 @@
 //       3 not; any other code: the check failed
 //
 // standingClose (RISA-952: fixes-ui idled 4 h holding the one lane with only an item that waited on another
-// topic) is the dispatcher's own pick (dispatch/dispatch-pick.ts) on the facts as they'd be with the topic
+// topic) is the dispatcher's own pick (scheduling/pick.ts) on the facts as they'd be with the topic
 // closed: nothing waiting; or no start even with a lane free (an After not done, a hot file a running topic
 // shares, `hold`); or, with the real caps, fixes-urgent waits (a start, or a lone item's hotfix, RISA-1740)
 // or the other fixes topics hold the fixes share (rule 5: the lane cap - 1); or fewer than caps.fixesMin
@@ -23,17 +23,17 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { branchKinds } from "../config/config.ts";
-import { SHARE_WHY, pick } from "../dispatch/dispatch-pick.ts";
-import type { Pick, PickFacts, PickRow } from "../dispatch/dispatch-pick.ts";
 import {
   DEFAULT_CAPS,
+  SHARE_WHY,
   URGENT_TOPIC,
   goText,
+  pick,
   spendGo,
   urgentWaiting,
   worktreeKind,
 } from "../scheduling/door.ts";
-import type { WaveGo } from "../scheduling/door.ts";
+import type { Pick, PickFacts, PickRow, WaveGo } from "../scheduling/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { backlogOn } from "./backlog-child.ts";

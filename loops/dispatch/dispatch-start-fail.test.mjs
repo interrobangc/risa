@@ -115,7 +115,7 @@ describe("a start that meets a stray folder, or that the coordinator ordered and
   // RISA-4112: a Claude start that writes no record counts as a Codex one's does, so the row asks
   // at the limit instead of making and removing its worktree every tick.
   it("a Claude launch that keeps failing is retried MAX_REOPENS times, then waits on an ask", async () => {
-    const { MAX_REOPENS } = await import(scripts("dispatch/dispatch-pick.ts"));
+    const { MAX_REOPENS } = await import(scripts("scheduling/pick-facts.ts"));
     setRows([{ topic: "t", state: "planned" }]);
     for (let i = 1; i <= MAX_REOPENS; i++) {
       expect((await tickOnce(LAUNCH_FAILS)).action).toBe("start");
@@ -135,7 +135,7 @@ describe("a start that meets a stray folder, or that the coordinator ordered and
 
   // RISA-4460: a commands/new.sh that fails every tick counts as a failed launch does.
   it("a commands/new.sh that keeps failing is retried MAX_REOPENS times, then waits on an ask; a start resets it", async () => {
-    const { MAX_REOPENS } = await import(scripts("dispatch/dispatch-pick.ts"));
+    const { MAX_REOPENS } = await import(scripts("scheduling/pick-facts.ts"));
     setRows([{ topic: "t", state: "planned" }]);
     const dstate = () => JSON.parse(readFileSync(join(fixtureLoops, ".dispatch.json"), "utf8"));
     for (let i = 1; i <= MAX_REOPENS; i++) expect((await tickOnce(NEW_FAILS)).action).toBe("start");

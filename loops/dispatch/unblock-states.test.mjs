@@ -13,7 +13,7 @@ import { storeFor } from "../store/private-store-write.ts";
 import * as text from "../test-support/backlog-text.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { pick } from "./dispatch-pick.ts";
+import { pick } from "../scheduling/pick.ts";
 import { itemStates } from "./unblock-states.ts";
 
 /** A fixture digest for project RC: open rows LIST, COUNTS, highest id MAX. */

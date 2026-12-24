@@ -285,7 +285,7 @@ export function headroomAccount({
 }
 
 /** A lane's move: its session, the account it leaves and the one it takes, and when (ISO). */
-type LaneChange = { name: string; from: string; account: string; accountAt: string };
+export type LaneChange = { name: string; from: string; account: string; accountAt: string };
 
 /**
  * The lane's account (fleet-placement, RISA-1194): each live managed lane in LANES (its

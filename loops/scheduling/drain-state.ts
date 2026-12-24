@@ -7,6 +7,8 @@ export const END_WAIT_MS = 10_000;
 export const LIMITED_ERROR = "limited";
 /** The stall error an account swap's end writes (swapActions): resumed at once, on the new account. */
 export const SWAP_ERROR = "swap";
+/** How long after a swap ended a session it may stay down before that is logged and told. */
+export const SWAP_REOPEN_MS = 20 * 60_000;
 /** The topic name an allowance may hold (a registry topic: letters, digits, dashes). */
 const TOPIC_RE = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 

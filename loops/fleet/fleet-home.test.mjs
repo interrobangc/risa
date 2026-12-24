@@ -2,7 +2,7 @@
 // offer, RISA-1194) as unit cases: the claim and the store's edits are injected fakes, the
 // pick the real one. All projects, machines, accounts and topics are fictional.
 import { describe, expect, it } from "vitest";
-import { pick } from "../dispatch/dispatch-pick.ts";
+import { pick } from "../scheduling/pick.ts";
 import { RENEW_MS, applyClaims, homeStep, laneStep, needsOf } from "../scheduling/claim-steps.ts";
 import { claimTopic, land, parseClaims } from "../scheduling/claim-rules.ts";
 import { URGENT_MS, digestDue, digestHashes, digestOf } from "./fleet-digest.ts";

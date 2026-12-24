@@ -582,7 +582,7 @@ function headlessFacts(
 /**
  * The branch a worktree's session reads as: BRANCH (`git branch --show-current`), or for a
  * detached `.loops/plan-<topic>` checkout (a store topic's planner, no branch) plan/<topic>,
- * as dispatch/dispatch-pick.ts worktreeOf reads it. Anything else detached stays "" (no session).
+ * as scheduling/pick-holds.ts worktreeOf reads it. Anything else detached stays "" (no session).
  */
 export function sessionBranch(dir: string, branch: string) {
   if (branch) return branch;

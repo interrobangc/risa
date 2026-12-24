@@ -66,7 +66,7 @@ function endOne({ session, pid }: One, { what, markOf, headless, now, then = "" 
     door.update((s) => {
       s.keepAlive = { ...s.keepAlive, [session]: { ...s.keepAlive?.[session], swapped: now } };
     });
-  // Its reopening is logged once it is live, a slice's done there (swap-reopen.ts, RISA-4609).
+  // Its reopening is logged once it is live, a slice's done there (step-reopen.ts, RISA-4609).
   if (to) door.markSwapEnded(session, { at: now, pid, from: account, to });
   const sent = door.end({ name: session, pid, headless: headless.has(session), signal: "SIGTERM" });
   return `${what}: ended ${session} (pid ${pid}, ${sent}; ${marked})${then}`;

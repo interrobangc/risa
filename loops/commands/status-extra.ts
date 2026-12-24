@@ -92,7 +92,6 @@ import {
   lockHolder,
   mainCheckout,
   pathsOf,
-  pauseText,
   pidAlive,
   readState,
   serviceInstalled,
@@ -102,6 +101,7 @@ import {
   tickAgeS,
 } from "../dispatch/door.ts";
 import type { DispatchState } from "../dispatch/door.ts";
+import { pauseText } from "../scheduling/door.ts";
 import { branchKind, readData, usualTime } from "../cost/metrics.ts";
 import type { LiveState } from "../sessions/door.ts";
 import { LEASE_KINDS, ciClient, usualCheck } from "../testing/door.ts";

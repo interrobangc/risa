@@ -3,7 +3,7 @@
 // in-progress item is rm's close-out sweep's, not work left (RISA-1293).
 import { describe, expect, it } from "vitest";
 import { withItemsLanded } from "../dispatch.mjs";
-import { pick } from "./dispatch-pick.ts";
+import { pick } from "../scheduling/pick.ts";
 import { finishDecision } from "./finish.ts";
 import { inProgressOf, itemsLeft, workItemsLeft } from "../landing/landed-items.ts";
 

@@ -1,10 +1,10 @@
 // `risa dispatch --pause` and `--resume`, for this project or, with --project, any project whose
 // digest is on the hub (dispatch-pause-hub, PRD _The command_).
 //
-//   pauseCommand({ pause, until, resume, project, main, env, now, ...opts })   { code, lines }
+//   pauseCommand({ pause, until, resume, project, main, at, env, now, ...opts })   { code, lines }
 //
-// The hub's row is written first, then the copy in the target's checkout on this machine
-// (`paused` in its .loops/.dispatch.json, which every reader reads). With the hub down a pause is
+// The hub's row is written first, then the copy in the target's checkout on this machine (in its
+// dispatcher's state, which every reader reads and AT hands in). With the hub down a pause is
 // kept here only, unsent (beside the hub's own, as `pending`, when the copy came from the hub),
 // and a resume lifts only an unsent one: the hub's pause is never lifted unseen. The same holds for
 // a copy that came from the hub on a machine with no hub configured now. Code 1: nothing
@@ -14,19 +14,25 @@ import { CONFIG_NAME, backlogIds, configIn, loadConfig } from "../config/config.
 import { join } from "node:path";
 import { checkoutHere } from "../messaging/door.ts";
 import { COORDINATOR } from "../sessions/door.ts";
-import { lastResume } from "./resume-line.ts";
 import { listHubRecords } from "../store/hub-kinds.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { untilId } from "./dispatch-hold.ts";
-import { followers, liftPause, projectOf, setPause } from "./dispatch-pause.ts";
-import { BY_HAND, byWhom, pauseText } from "./state-words.ts";
-import type { HubOpts } from "./dispatch-pause.ts";
-import { firstLine, lockHolder, logEntry, pathsOf, readState, updateState } from "./state.ts";
-import type { DispatchState } from "./state.ts";
+import { firstLine } from "../shared/first-line.ts";
+import { followers, liftPause, pauseProject, setPause, untilId } from "./pause.ts";
+import type { HubOpts, PauseCopy, PauseHere } from "./pause.ts";
+import { BY_HAND, byWhom, pauseText } from "./pause-words.ts";
 
-type Copy = NonNullable<DispatchState["paused"]>;
 type Result = { code: number; lines: string[] };
+
+/** The dispatcher of one checkout, as the command needs it. */
+export type PausedDispatcher = PauseHere & {
+  /** The pid of the one that runs, or null. */
+  holder: () => number | null;
+  /** Adds an entry to its log. */
+  log: (lines: string[], now: number) => void;
+  /** When its log last says it resumed (ms), or null. */
+  lastResume: () => number | null;
+};
 
 /** The digests on the hub, by project. */
 const digestsOn = (opts: HubOpts): Map<string, any> =>
@@ -83,6 +89,7 @@ export function pauseCommand({
   resume = false,
   project = null,
   main,
+  at,
   env = process.env,
   now = Date.now(),
   ...opts
@@ -92,11 +99,13 @@ export function pauseCommand({
   resume?: boolean;
   project?: string | null;
   main: string;
+  /** The dispatcher of the checkout at MAIN. */
+  at: (main: string) => PausedDispatcher;
   env?: NodeJS.ProcessEnv;
   now?: number;
 } & Pick<HubOpts, "hub" | "log" | "dir">): Result {
   const refuse = (line: string): Result => ({ code: 1, lines: [line] });
-  const own = projectOf(env);
+  const own = pauseProject(env);
   const other = project !== null && project !== own;
   const target = other ? project : own;
   const hubbed = target !== null && (opts.hub !== undefined || hubConfigured(env));
@@ -119,13 +128,13 @@ export function pauseCommand({
       `${project} not ${verb}: no project of that name has a digest on the hub (known: ${[...digests.keys()].join(", ") || "none"})`,
     );
   const checkout = other ? checkoutHere(project, env) : main;
-  const p = checkout === null ? null : pathsOf(checkout, env);
+  const p = checkout === null ? null : at(checkout);
   const by = callerOf(env);
   const machine = thisMachine(env);
   const forWhom = other ? ` for ${project}` : "";
   const here = () => {
     if (!p) return " (it has no checkout on this machine)";
-    const holder = lockHolder(p.lock);
+    const holder = p.holder();
     return holder
       ? ` (pid ${holder} reads it on its next tick)`
       : ` (none is running${other ? " on this machine" : ""})`;
@@ -160,14 +169,14 @@ export function pauseCommand({
 
   if (resume) {
     const resumed = () => {
-      if (p) logEntry(p, hubbed ? ["resumed", byLine(by, machine)] : ["resumed"], now);
+      if (p) p.log(hubbed ? ["resumed", byLine(by, machine)] : ["resumed"], now);
       return `Dispatcher resumed${forWhom}${here()}.`;
     };
     // A copy that came from the hub, with no hub to lift it on (RISA-3519).
-    if (!hubbed && readState(p!.state).paused?.hub)
+    if (!hubbed && p!.read().paused?.hub)
       down = target === null ? "this project has no name" : "this machine has no hub configured";
     // The copy before the lift: one a sync sent up meanwhile (RISA-3528) differs from it after.
-    const pre = hubbed && p ? (readState(p.state).paused ?? null) : null;
+    const pre = hubbed && p ? (p.read().paused ?? null) : null;
     let liftedFirst = false;
     if (hubbed && down === null)
       try {
@@ -177,9 +186,9 @@ export function pauseCommand({
         down = firstLine(e);
       }
     if (down === null) {
-      let cleared = null as Copy | null;
+      let cleared = null as PauseCopy | null;
       if (p)
-        updateState(p.state, (s) => {
+        p.update((s) => {
           cleared = s.paused ?? null;
           s.paused = null;
         });
@@ -200,8 +209,8 @@ export function pauseCommand({
       return refuse(
         `${project} not resumed: the hub can't lift its pause (${down}), and it has no checkout on this machine`,
       );
-    let was = null as Copy | null;
-    updateState(p.state, (s) => {
+    let was = null as PauseCopy | null;
+    p.update((s) => {
       was = s.paused ?? null;
       if (!was?.hub) s.paused = null;
       else if (was.pending) {
@@ -221,7 +230,7 @@ export function pauseCommand({
     const lines = [];
     if (was.pending) {
       const dropped = `dropped the pause set here in the outage: ${was.pending.why}`;
-      logEntry(p, [dropped, `${byLine(by, machine)}; the hub's pause stands`], now);
+      p.log([dropped, `${byLine(by, machine)}; the hub's pause stands`], now);
       lines.push(`Dispatcher: ${dropped}.`);
     }
     lines.push(
@@ -231,7 +240,7 @@ export function pauseCommand({
   }
 
   if (by === COORDINATOR) {
-    const lacks = coordinatorPauseLacks(pause ?? "", p ? lastResume(p.log) : null);
+    const lacks = coordinatorPauseLacks(pause ?? "", p ? p.lastResume() : null);
     if (lacks)
       return refuse(
         `Dispatcher not paused${forWhom}: the coordinator's why ${lacks}. Its rule (loops/roles/words/coordinator.md): ${COORDINATOR_RULE}.`,
@@ -240,7 +249,7 @@ export function pauseCommand({
 
   /** With the hub down another project is paused only where its dispatcher runs: here. */
   const unreached = () =>
-    other && !(p && lockHolder(p.lock))
+    other && !(p && p.holder())
       ? refuse(
           `${project} not paused: the hub can't serve (${down}), and no dispatcher of ${project} runs on this machine`,
         )
@@ -265,15 +274,12 @@ export function pauseCommand({
   };
   const rest = `${item ? ` until ${item} ships` : ""}${pause ? `: ${pause}` : ""}`;
   const paused = (...more: string[]) => {
-    if (p) logEntry(p, [`paused${rest}`, ...more], now);
+    if (p) p.log([`paused${rest}`, ...more], now);
     return `Dispatcher paused${forWhom}${rest}${here()}.`;
   };
   if (!hubbed) {
     // Beside a copy that came from the hub: a resume here then drops only this one.
-    updateState(
-      p!.state,
-      (s) => void (s.paused = s.paused?.hub ? { ...s.paused, pending: { ...set, by } } : set),
-    );
+    p!.update((s) => void (s.paused = s.paused?.hub ? { ...s.paused, pending: { ...set, by } } : set));
     return { code: 0, lines: [paused()] };
   }
   if (down === null)
@@ -285,11 +291,11 @@ export function pauseCommand({
       if (no) return no;
     }
   if (down === null) {
-    if (p) updateState(p.state, (s) => void (s.paused = { ...set, by, machine, hub: true }));
+    if (p) p.update((s) => void (s.paused = { ...set, by, machine, hub: true }));
     return unfollowed([paused(byLine(by, machine))]);
   }
   let beside = false;
-  updateState(p!.state, (s) => {
+  p!.update((s) => {
     beside = Boolean(s.paused?.hub);
     s.paused = beside ? { ...s.paused!, pending: { ...set, by } } : { ...set, by, machine };
   });

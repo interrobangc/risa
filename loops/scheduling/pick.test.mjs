@@ -1,28 +1,21 @@
-// The dispatcher's pick (dispatch-pick.ts): one test per rule and per
+// The dispatcher's pick (scheduling/pick.ts): one test per rule and per
 // ordering, the fixes rule, no hold, and the reasons. Pure: facts in, one
 // action and its reasons out.
 import { describe, expect, it } from "vitest";
 import { stateOf } from "../test-support/backlog-text.ts";
+import { MAX_REOPENS, REOPEN_OPTIONS, fixesShare } from "./pick-facts.ts";
+import { hotCollision, hotKeepers, parkedRow, planRestartsKept, spentRow } from "./pick-holds.ts";
 import {
-  MAX_REOPENS,
-  REOPEN_OPTIONS,
-  ROTATING_GRACE_MS,
-  coordinatorTells,
-  fixesShare,
-  formatPick,
-  hotCollision,
-  hotKeepers,
   outsideWaits,
   parkedBlock,
-  parkedRow,
-  pick,
-  planRestartsKept,
   selfEndMemory,
-  spentRow,
   standingMemory,
   standingRun,
   waitedItems,
-} from "./dispatch-pick.ts";
+} from "./pick-standing.ts";
+import { coordinatorTells, formatPick } from "./pick-words.ts";
+import { pick } from "./pick.ts";
+import { ROTATING_GRACE_MS } from "../sessions/door.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { DEFAULT_CAPS, URGENT_TOPIC, worktreeKind } from "../scheduling/door.ts";
 import { NEVER_HOT } from "../config/config.ts";
@@ -51,7 +44,7 @@ const runningFacts = (topics) => ({
   sessions: topics.map((t) => session(`prd-${t}`)),
 });
 
-const go = (/** @type {import("./dispatch-pick.ts").PickFacts} */ facts) => pick({ now: NOW, ...facts });
+const go = (/** @type {import("./pick-facts.ts").PickFacts} */ facts) => pick({ now: NOW, ...facts });
 const whyOf = (p, topic) => p.reasons.find((r) => r.topic === topic)?.why;
 
 describe("worktreeKind and hotCollision", () => {

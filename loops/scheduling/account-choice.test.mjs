@@ -1,5 +1,5 @@
 // Which account a swap moves to and a slice opens on (account-choice.ts), over made-up accounts and
-// readings; a start's and a lane's are in account-headroom.test.mjs and loops/lane-account.test.mjs.
+// readings; a start's and a lane's are in account-headroom.test.mjs and loops/dispatch/step-lanes.test.mjs.
 import { describe, expect, it } from "vitest";
 import {
   SWAP_PERCENT,

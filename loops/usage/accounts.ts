@@ -2,6 +2,7 @@
 // for dispatch, fleet and the notice alike.
 //
 //   usageFolder(main)            a main checkout's readings: <main>/.loops/.usage
+//   usageFolders(own, repos)     every folder of this machine: this repo's OWN, then each configured repo's
 //   usageFolderFor(main, env)    the same, unless ENV names another (usageDirOf)
 //   accountReading(readings, account, { now, staleMs })
 //       ACCOUNT's own readings merged (limits.ts mergeReadings), a program's own account included; null
@@ -26,6 +27,12 @@ export type AccountUsage = {
 
 /** MAIN's readings folder. */
 export const usageFolder = (main: string) => join(main, ".loops", ".usage");
+
+/** The folders this machine's readings are in: this repo's OWN, then each configured repo's; REPOS none with no config. */
+export const usageFolders = (own: string, repos: readonly { path: string }[] = []) => [
+  own,
+  ...repos.map((r) => usageFolder(r.path)),
+];
 
 /** The readings folder ENV names, else MAIN's. */
 export const usageFolderFor = (main: string, env: NodeJS.ProcessEnv = process.env) =>

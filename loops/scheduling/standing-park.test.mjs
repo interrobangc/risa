@@ -2,7 +2,8 @@
 // (RISA-2630): its items wait on the user or a CI diagnostic no declared wait names. The
 // dispatcher's memory (standingRun, standingMemory) parks it until a new item or a wave go.
 import { describe, expect, it } from "vitest";
-import { goUnparks, outsideWaits, pick, standingMemory, standingRun, waitedItems } from "./dispatch-pick.ts";
+import { goUnparks, outsideWaits, standingMemory, standingRun, waitedItems } from "./pick-standing.ts";
+import { pick } from "./pick.ts";
 
 const NOW = Date.parse("2026-11-21T12:00:00Z");
 const row = (topic, state, extra = {}) => ({
