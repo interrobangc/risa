@@ -201,6 +201,29 @@ ${side}
     expect(git(repo, "branch", "--list", "slice/kit/2")).toBe("");
   });
 
+  it("a fate with no row left reads no tool name: a config that won't load fails nothing once the branch is gone", async () => {
+    const { runFate } = await import("./rm-fate.ts");
+    const { toolCmd } = await import("../config/config.ts");
+    const fails = () => {
+      throw new Error("no config");
+    };
+    const names = [vi.spyOn(toolCmd, "prd", "get"), vi.spyOn(toolCmd, "backlog", "get")];
+    for (const n of names) n.mockImplementation(fails);
+    const said = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      git(repo, "branch", "prd/quay", "dev");
+      expect(runFate({ main: repo, name: "quay", branch: "prd/quay", parent: "dev" })).toBe(0);
+      expect(said.mock.calls.join("")).toBe("Removed quay and its branch prd/quay (merged into dev)");
+      expect(git(repo, "branch", "--list", "prd/quay")).toBe("");
+      // A row left is where they are read, as the script's two lines read them.
+      expect(() => runFate({ main: repo, name: "quay", branch: "", parent: "dev", "row-left": "1" })).toThrow(
+        "no config",
+      );
+    } finally {
+      for (const n of [...names, said]) n.mockRestore();
+    }
+  });
+
   it.each([
     ["a topic's", "bay", "prd/bay", "dev", ["--no-registry"]],
     ["a slice's", "kit-3", "slice/kit/3", "prd/kit", []],

@@ -59,10 +59,13 @@ export function runFate(a: FateAsked): number {
   }
   console.log(fate.says);
   if (fate.act === "delete" && fate.origin) originOf(main, branch, parent);
+  // The tool's names are read only for a row left, as the script read them in its two lines: a config that
+  // won't load is then no failure of a fate already carried out.
+  if (!a["row-left"]) return 0;
   const left = rules.rowLeftRefusal({
     name,
     main,
-    rowLeft: !!a["row-left"],
+    rowLeft: true,
     markDone: a["mark-done"] ?? "",
     flags: a.flags ?? "",
     endsRecord: a["ends-record"] ?? "",
