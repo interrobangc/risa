@@ -115,7 +115,7 @@ describe("the steps past a merge, from a journal", () => {
     mkdirSync(join(folder(), "body.landed.md"));
     const r = run();
     expect(r.result, r.stderr).toContain("exit_code=0\n");
-    expect(r.stdout).toContain("couldn't write the landing report to the store: EISDIR");
+    expect(r.stdout).toContain("couldn't make the landing report's copy for the store: EISDIR");
     const file = join(repo, "to-test", `${stem}.md`);
     expect(r.stdout).toContain(`to-test file: ${file}`);
     expect(readFileSync(file, "utf8")).toContain(`as \`${git("rev-parse", "--short", "dev")}\``);

@@ -238,11 +238,13 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
       const from = `${body.replace(/\.md$/, "")}.landed.md`;
       // A copy that can't be made is a store that can't be written: the checkout's file has it then.
       let wrote: { status: number | null; stdout?: string; stderr?: string };
+      let failed = "couldn't write the landing report to the store";
       try {
         writeFileSync(from, text());
         wrote = store("write", "--name", f.toTestStem ?? "", "--from", from);
       } catch (e) {
         wrote = { status: 1, stderr: (e as Error).message };
+        failed = "couldn't make the landing report's copy for the store";
       }
       remove(from);
       if (wrote.status === 0) {
@@ -256,7 +258,7 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
         /^landings: /,
         "",
       );
-      say(`couldn't write the landing report to the store: ${why || "landings write failed"}`);
+      say(`${failed}: ${why || "landings write failed"}`);
       reportFile = freeFile(f.toTestStem ?? "");
       note("toTest", reportFile);
     }

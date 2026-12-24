@@ -115,6 +115,16 @@ export function runRecord(line: string, tree: string, command: string): "pass" |
   return m[2] === "pass" || m[2] === "capped" ? m[2] : null;
 }
 
+/** A record's first line; "" with no FILE, and with one that can't be read, which WARN names: the tests run then. */
+export function recordLine(file: string, warn: (text: string) => void): string {
+  try {
+    return existsSync(file) ? (readFileSync(file, "utf8").split("\n")[0] ?? "") : "";
+  } catch (e) {
+    warn(`the check record ${file} can't be read (${(e as Error).message}): the tests run`);
+    return "";
+  }
+}
+
 /** What the tooling gate reads and does, each where it is first needed. */
 export type ToolingFacts = {
   branch: string;
@@ -313,8 +323,7 @@ async function runTooling(o: Options): Promise<PhaseResult> {
   const names = sharedNames(config);
   const inGitDir = (name: string) => () => {
     const dir = gitIn(o.worktree)("rev-parse", "--absolute-git-dir");
-    const file = join(dir ?? "", name);
-    return dir && existsSync(file) ? (readFileSync(file, "utf8").split("\n")[0] ?? "") : "";
+    return dir ? recordLine(join(dir, name), warn) : "";
   };
   const commit = (ref: string) => ask("rev-parse", "-q", "--verify", `${ref}^{commit}`);
   const tree = () => git("rev-parse", `${o.tip}^{tree}`) ?? "";

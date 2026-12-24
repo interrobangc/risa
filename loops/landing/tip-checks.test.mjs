@@ -3,7 +3,8 @@
 // lease are land-queue-tooling.test.mjs's and land-tooling-record.test.mjs's.
 import { describe, expect, it, vi } from "vitest";
 
-import { checkRecord, contextGate, runRecord, toolingGate } from "./tip-checks.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
+import { checkRecord, contextGate, recordLine, runRecord, toolingGate } from "./tip-checks.ts";
 
 const TIP = "abcdef0123456789";
 const OK = { ok: true, out: "fine" };
@@ -68,6 +69,15 @@ describe("a check recorded for the tip", () => {
     ["none", "", {}, undefined],
   ])("%s", (_, line, over, says) => {
     expect(checkRecord(line, record(over))?.says).toBe(says);
+  });
+  it("a record that is there but can't be read is none, and said", () => {
+    const warn = vi.fn();
+    const folder = testTempDir("tip-record-");
+    expect(recordLine(folder, warn)).toBe("");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`${folder} can't be read`));
+    warn.mockClear();
+    expect(recordLine(`${folder}/none`, warn)).toBe("");
+    expect(warn).not.toHaveBeenCalled();
   });
   it("a tooling run counts on the same tree and command, passed", () => {
     expect(runRecord("t pass pnpm  test", "t", "pnpm  test")).toBe("pass");
