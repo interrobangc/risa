@@ -150,7 +150,7 @@
   },
   "leaving": {
     "loops/checks/format-check.ts": "Risa's own ship (release/ship.ts), the user's to place",
-    "loops/fleet/fleet-brief.ts": "Risa's own ship (release/ship.ts), the user's to place",
+    "loops/commands/fleet-writer.ts": "Risa's own ship (release/ship.ts), the user's to place",
     "loops/scheduling/door.ts": "Risa's own ship (release/ship.ts), the user's to place",
     "loops/store/db-cli.ts": "Risa's own ship (release/ship.ts), the user's to place"
   },

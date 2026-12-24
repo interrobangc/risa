@@ -1,5 +1,5 @@
 // The rank records (ranks.ts, RISA-794): the file's reading and writing, a set, a shift, a drop and what
-// is closed, with their refusals. `risa fleet rank` runs them on the store (loops/fleet/fleet-records.test.mjs).
+// is closed, with their refusals. `risa fleet rank` runs them on the store (loops/commands/fleet-records.test.mjs).
 // All projects, topics and machines are fictional.
 import { describe, expect, it } from "vitest";
 import { BacklogError } from "./items.ts";

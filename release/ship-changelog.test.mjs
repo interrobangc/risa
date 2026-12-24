@@ -1,5 +1,5 @@
 // The ship's changelog draft (RISA-1800): its pure parts (release/ship.ts draftPrompt,
-// placeDraft), the print run's model (loops/fleet/fleet-brief.ts writerLine), and ship and
+// placeDraft), the print run's model (loops/commands/fleet-writer.ts writerLine), and ship and
 // check drafting an empty ## Unreleased on a throwaway repo with a bare origin (as
 // release/ship.test.mjs builds one), CI faked green. Fictional commits and changelog
 // text; the draft is always injected: no Claude run.
@@ -9,12 +9,22 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { MODEL, writerLine } from "../loops/fleet/fleet-brief.ts";
+import { MODEL, writerLine } from "../loops/commands/fleet-writer.ts";
+import { loadedModules } from "../loops/test-support/loaded-modules.ts";
 import { testTempDir } from "../loops/test-support/test-temp.mjs";
 import { ACT_ON, OTHER, Refusal, changelogChecks, draftPrompt, placeDraft, ship } from "./ship.ts";
 
 const CHANGELOG =
   "# Changelog\n\nIntro line.\n\n## Unreleased\n\n## v0.3.0\n\n### Other changes\n\n- **Old:** kept (SAM-1).\n";
+
+describe("the changelog's writer", () => {
+  it("is loaded by a ship without the fleet brief", () => {
+    const at = (/** @type {string} */ f) => fileURLToPath(new URL(`../loops/commands/${f}`, import.meta.url));
+    const loaded = loadedModules(fileURLToPath(new URL("./ship.ts", import.meta.url)));
+    expect(loaded.has(at("fleet-writer.ts"))).toBe(true);
+    expect(loaded.has(at("fleet-brief.ts"))).toBe(false);
+  });
+});
 
 describe("draftPrompt", () => {
   it("names every commit's subject and body and asks for the act-on subsection first", () => {

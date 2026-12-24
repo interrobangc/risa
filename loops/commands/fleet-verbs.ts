@@ -1,0 +1,477 @@
+// The other verbs of `risa fleet`. `brief`: the fleet brief (fleet-brief.ts). `answer`: an answer to a
+// project's ask, through the store (attention's addAnswer). `machines`: each machine's record, and
+// `machines drop` (with `digest drop`) deletes one hub row by name, refusing a kind not on the hub, a hub
+// that can't serve, no such row and one written inside its stale limit. `claims`: the claims
+// (scheduling's), a stale one marked, and `claims drop` (one store write); once the claims live on the
+// hub (live-backend.ts), both go to the hub, the view falling back to the dispatcher's cached list (its
+// age said) when the hub can't serve. `queue`: the offered starts across projects in placement's order,
+// each with this machine's verdict (scheduling's), from the store's last fetched copy.
+//
+// Once the marker lists `digests` (fleet-state-2-2), the view, the brief and `answer` read the digests
+// from the hub (hub-records.ts listRecords), a status file left in the store ignored. Once it lists
+// `answers`, `answer` files one there (answers.add) after addAnswer's checks against the digest and the
+// hub's list; a hub that can't serve them is one line saying nothing was filed, exit 1, and a hub's
+// refusal (AnswerRefused) is the refusal.
+import { BacklogError } from "../../backlog/door.ts";
+import {
+  AnswerError,
+  KEEP_MS,
+  addAnswer,
+  answersFileFor,
+  onHubAnswers,
+  parseAnswers,
+  renderAnswers,
+  resolveReply,
+} from "../attention/door.ts";
+import type { Entry } from "../attention/door.ts";
+import { ConfigError, storeNameOf, toolCmd } from "../config/config.ts";
+import { machineName } from "../config/machine-name.ts";
+import { loadMachineConfig } from "../config/machine.ts";
+import { dispatcherHere } from "../dispatch/door.ts";
+import {
+  DigestError,
+  MACHINE_STALE_MS,
+  MACHINE_SUFFIX,
+  MachineRecordError,
+  machineFileFor,
+  parseDigest,
+  parseMachineRecord,
+  statusFileFor,
+} from "../fleet/door.ts";
+import {
+  ClaimsError,
+  RecordError,
+  cacheNote,
+  claimsListed,
+  dropIn,
+  formatClaims,
+  formatQueue,
+  queueNow,
+  verdictsHere,
+} from "../scheduling/door.ts";
+import { byHere } from "../sessions/door.ts";
+import { span } from "../shared/span.ts";
+import type { By } from "../shared/written-by.ts";
+import { HubDown, HubOld } from "../store/hub-db.ts";
+import { dropRecord, listRecords } from "../store/hub-records.ts";
+import { liveBackend } from "../store/live-backend.ts";
+import { storeFor } from "../store/private-store-write.ts";
+import { UsageError, options, recordsStore, viewOptions, viewStore } from "./fleet-args.ts";
+import type { Ctx, Env } from "./fleet-args.ts";
+import { writeBrief } from "./fleet-brief.ts";
+import { STALE_MS, ago, formatMachines } from "./fleet-text.ts";
+import type { MachineFile } from "./fleet-text.ts";
+import {
+  FleetError,
+  configAt,
+  fleetOf,
+  hubDigests,
+  hubLog,
+  hubWhy,
+  storeRepoFor,
+  unserved,
+} from "./fleet-view.ts";
+import { runClaude } from "./fleet-writer.ts";
+
+/**
+ * The brief: `[--force] [--no-fetch]`. Its text, led by one line; exit 1 when it couldn't
+ * be written (the stored text, if any, still printed under the line saying so).
+ */
+export function brief({ main, args, env }: Ctx) {
+  let force = false;
+  let fetch = true;
+  for (const a of args) {
+    if (a === "--force") force = true;
+    else if (a === "--no-fetch") fetch = false;
+    else throw new UsageError(`fleet brief: unexpected ${a}`);
+  }
+  const fleet = fleetOf({ main, env, fetch });
+  if (!fleet.store)
+    throw new FleetError(
+      `no inbox store: no repo in the machine config has an \`inbox\` group (\`${toolCmd.backlog} inbox to-repo <git url>\`)`,
+    );
+  const r = writeBrief({ fleet, main, env, force, run: (prompt) => runClaude(prompt, { env, main }) });
+  console.log(r.line);
+  if (r.text !== null) console.log(`\n${r.text.replace(/\n+$/, "")}`);
+  if (!r.ok) process.exitCode = 1;
+}
+
+/**
+ * The answer: `<project> <ask id> <option number or text…> | --done`. One store write
+ * whose edit runs addAnswer on the tip's copy, with the project's digest read first.
+ */
+export function answer({ main, args, env }: Ctx) {
+  const done = args.includes("--done");
+  const bad = args.find((a) => a.startsWith("--") && a !== "--done");
+  if (bad) throw new UsageError(`fleet answer: unknown option ${bad}`);
+  const [project, id, ...words] = args.filter((a) => a !== "--done");
+  if (!project || !id) throw new UsageError("fleet answer needs a project and an ask id");
+  if (done && words.length) throw new UsageError("fleet answer takes a reply or --done, not both");
+  if (!done && !words.length) throw new UsageError("fleet answer needs an option number or text, or --done");
+  let config: Record<string, any> | null = null;
+  try {
+    config = configAt(main, env);
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+  }
+  const repo = storeRepoFor(config, env);
+  if (!repo)
+    throw new FleetError(
+      `no inbox store: no repo in the machine config has an \`inbox\` group (\`${toolCmd.backlog} inbox to-repo <git url>\`)`,
+    );
+  const store = storeFor(repo, { env });
+  const statusFile = statusFileFor(project);
+  let digest: Record<string, any> | null = null;
+  // Fetched first, as the store read below does, so the marker is the tip's.
+  const text = store.read(statusFile);
+  const onHub = hubDigests(store, env);
+  if (onHub) {
+    const bad = onHub.problems.find((p) => p.startsWith(`${statusFile}:`));
+    if (bad) throw new FleetError(`not filed: ${project}'s digest can't be read: ${bad}`);
+    digest = onHub.digests[project] ?? null;
+  } else {
+    try {
+      digest = text === null ? null : parseDigest(text, statusFile);
+    } catch (e) {
+      if (!(e instanceof DigestError)) throw e;
+      throw new FleetError(`not filed: ${project}'s digest can't be read: ${e.message}`);
+    }
+  }
+  const by = byHere(env, config ? storeNameOf(config) : null);
+  const file = answersFileFor(project);
+  const kind = done ? "done" : ("answer" as "answer" | "done");
+  const reply = words.join(" ");
+  let n: number | null = null;
+  if (liveBackend(store, "answers") === "hub")
+    n = answerOnHub({ store, env, project, digest, id, kind, reply, by });
+  else
+    try {
+      store.write(
+        file,
+        (t) => {
+          const next = addAnswer(parseAnswers(t, file), digest, {
+            id,
+            kind,
+            reply,
+            by,
+            project,
+            now: Date.now(),
+          });
+          n = next.seq;
+          return renderAnswers(next);
+        },
+        `fleet: ${done ? "dismiss" : "answer"} ${project} ${id} from ${by.machine}`,
+        { log: () => {} },
+      );
+    } catch (e) {
+      if (e instanceof AnswerError) throw new FleetError(`not filed: ${e.message}`);
+      throw e;
+    }
+  const ask = digest?.asks?.find((a: any) => a.id === id);
+  const what = done ? "a dismiss" : `the answer "${resolveReply(ask?.options, reply.trim())}"`;
+  console.log(
+    `filed ${what} for ${project} ${id} (entry ${n}): its home dispatcher (${digest?.machine ?? "?"}) applies it within about a tick; ${toolCmd.prd} fleet ${project} shows it until then`,
+  );
+}
+
+/**
+ * An answer filed on the hub: addAnswer's checks against DIGEST and the hub's list of
+ * PROJECT's answers, then answers.add with the new entry. Returns its n. A refusal, the
+ * hub's too, is a FleetError "not filed: …"; a hub that can't serve, one saying it is down
+ * and nothing was filed.
+ */
+function answerOnHub({
+  env,
+  project,
+  digest,
+  id,
+  kind,
+  reply,
+  by,
+}: {
+  store: ReturnType<typeof storeFor>;
+  env: Env;
+  project: string;
+  digest: Record<string, any> | null;
+  id: string;
+  kind: "answer" | "done";
+  reply: string;
+  by: By;
+}) {
+  const opts = { env: env as NodeJS.ProcessEnv, log: hubLog };
+  try {
+    const listed = onHubAnswers("answers.list", { project }, opts)[project] ?? parseAnswers(null);
+    let next;
+    try {
+      next = addAnswer(listed, digest, { id, kind, reply, by, project, now: Date.now() });
+    } catch (e) {
+      if (e instanceof AnswerError) throw new FleetError(`not filed: ${e.message}`);
+      throw e;
+    }
+    const entry = next.answers.at(-1) as Entry;
+    return onHubAnswers("answers.add", { project, entry, keepMs: KEEP_MS }, opts).n;
+  } catch (e) {
+    if (unserved(e))
+      throw new FleetError(`the hub is down, and nothing was filed: answers are filed on it (${hubWhy(e)})`);
+    if ((e as any)?.name === "AnswerRefused") throw new FleetError(`not filed: ${(e as Error).message}`);
+    throw e;
+  }
+}
+
+/** The store reads the views make: the names and one file's text. */
+type ViewStore = {
+  names: (o?: { fetch?: boolean }) => string[];
+  read: (f: string, o?: { fetch?: boolean }) => string | null;
+};
+
+/**
+ * Every machine record, read or with its problem, by file name: before the cutover the
+ * store's files (FETCH: fetch first); with `machines` in the marker the hub's rows, each
+ * under the file name it would have. A hub that can't serve is a FleetError naming it.
+ * OPTS inject the hub call, its env and log (hub-records.ts).
+ */
+export function machineFiles(
+  store: ViewStore,
+  fetch: boolean,
+  opts: {
+    hub?: (op: string, args?: any) => any;
+    env?: NodeJS.ProcessEnv;
+    log?: (line: string) => void;
+    fresh?: number;
+  } = {},
+): MachineFile[] {
+  const names = store.names({ fetch });
+  let listed: ReturnType<typeof listRecords>;
+  try {
+    listed = listRecords({
+      store,
+      markerKind: "machines",
+      kind: "machine",
+      ...Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined)),
+    });
+  } catch (e) {
+    if (e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes((e as any)?.name))
+      throw new FleetError(
+        `the hub is down, and the machine records are read from it (${e instanceof Error ? e.message : e})`,
+      );
+    throw e;
+  }
+  const texts: { file: string; text: string | null }[] =
+    "rows" in listed
+      ? listed.rows.map((r) => ({ file: machineFileFor(r.key), text: JSON.stringify(r.record) }))
+      : names
+          .filter((n) => n.endsWith(MACHINE_SUFFIX))
+          .map((file) => ({ file, text: store.read(file, { fetch: false }) }));
+  const out: MachineFile[] = [];
+  for (const { file, text } of texts) {
+    if (text === null) continue;
+    try {
+      out.push({ file, record: parseMachineRecord(text, file), problem: null });
+    } catch (e) {
+      if (!(e instanceof MachineRecordError)) throw e;
+      out.push({ file, record: null, problem: e.message });
+    }
+  }
+  return out;
+}
+
+/**
+ * `machines drop <machine>` and `digest drop <project>`: one hub row of KIND deleted by
+ * NAME, after the refusals in order: MARKERKIND not on the hub (the record is a store
+ * file), the hub can't serve it, no such row, a row written inside STALE (a live writer's),
+ * and a row rewritten between that check and the delete (the delete takes the time checked).
+ * Each refusal is one FleetError line; the success line says what is left.
+ */
+function dropRow(
+  { main, args, env }: Ctx,
+  {
+    verb,
+    word,
+    markerKind,
+    kind,
+    stale,
+    noun,
+    what,
+  }: {
+    verb: string;
+    word: string;
+    markerKind: string;
+    kind: string;
+    stale: number;
+    noun: string;
+    what: (name: string) => string;
+  },
+) {
+  const { rest } = options(verb, args, {});
+  if (rest.length !== 1) throw new UsageError(`${verb} needs one <${word}>`);
+  const name = rest[0];
+  const again = `\`${toolCmd.prd} ${verb} ${name}\``;
+  const store = viewStore(main, env);
+  store.names({ fetch: true });
+  if (liveBackend(store, markerKind) !== "hub")
+    throw new FleetError(
+      `nothing dropped: ${markerKind} are not on the hub, so ${what(name)} is a store file, which this command doesn't delete`,
+    );
+  const opts = { store, markerKind, kind, env: env as NodeJS.ProcessEnv, log: hubLog };
+  const down = (e: unknown) =>
+    new FleetError(
+      `the hub can't serve the ${markerKind} (${hubWhy(e)}): nothing dropped; see \`${toolCmd.prd} db status\`, then run ${again} again`,
+    );
+  let row;
+  try {
+    const listed = listRecords({ ...opts, fresh: 0 });
+    row = "rows" in listed ? listed.rows.find((r) => r.key === name) : undefined;
+  } catch (e) {
+    if (unserved(e)) throw down(e);
+    throw e;
+  }
+  if (!row) throw new FleetError(`nothing dropped: the hub holds no ${noun} for ${name}`);
+  const age = ago(row.record?.at, Date.now());
+  if (age !== null && age <= stale)
+    throw new FleetError(
+      `nothing dropped: ${what(name)} was written ${span(Math.max(age, 0))} ago, inside its ${stale / 60_000}-minute stale limit, so something still writes it; stop that dispatcher, then run ${again} after ${stale / 60_000} minutes`,
+    );
+  let r;
+  try {
+    r = dropRecord({ ...opts, key: name, ...(age === null ? {} : { notAfter: row.record.at }) });
+  } catch (e) {
+    if (unserved(e)) throw down(e);
+    throw e;
+  }
+  if ("newer" in r)
+    throw new FleetError(
+      `nothing dropped: ${what(name)} was rewritten since; not dropped, so something still writes it; stop that dispatcher, then run ${again} after ${stale / 60_000} minutes`,
+    );
+  if (!("deleted" in r) || r.deleted === null)
+    throw new FleetError(`nothing dropped: the hub holds no ${noun} for ${name}`);
+  console.log(`dropped ${what(name)}; its claims and other rows are left (${toolCmd.prd} fleet claims)`);
+}
+
+/** `digest drop <project>`. */
+export function digest(ctx: Ctx) {
+  if (ctx.args[0] !== "drop") throw new UsageError("fleet digest takes only drop <project>");
+  dropRow(
+    { ...ctx, args: ctx.args.slice(1) },
+    {
+      verb: "fleet digest drop",
+      word: "project",
+      markerKind: "digests",
+      kind: "digest",
+      stale: STALE_MS,
+      noun: "digest",
+      what: (name) => `${name}'s digest`,
+    },
+  );
+}
+
+/** `machines [--json] [--no-fetch]` and `machines drop <machine>`. */
+export function machines({ main, args, env }: Ctx) {
+  if (args[0] === "drop")
+    return dropRow(
+      { main, args: args.slice(1), env },
+      {
+        verb: "fleet machines drop",
+        word: "machine",
+        markerKind: "machines",
+        kind: "machine",
+        stale: MACHINE_STALE_MS,
+        noun: "machine record",
+        what: (name) => `${name}'s machine record`,
+      },
+    );
+  const { json, fetch, rest } = viewOptions("fleet machines", args);
+  if (rest.length) throw new UsageError(`fleet machines: unexpected ${rest.join(" ")}`);
+  const files = machineFiles(viewStore(main, env), fetch, { env });
+  if (json)
+    console.log(
+      JSON.stringify(
+        files.flatMap((f) => (f.record ? [f.record] : [])),
+        null,
+        2,
+      ),
+    );
+  else console.log(formatMachines(files, { now: Date.now() }));
+}
+
+/**
+ * `claims [--json] [--no-fetch]` and `claims drop <project>/<topic>`, one store write (or
+ * one hub edit after the cutover).
+ */
+export function claims({ main, args, env }: Ctx) {
+  if (args[0] === "drop") {
+    const { rest } = options("fleet claims drop", args.slice(1), {});
+    const m = rest.length === 1 ? /^([^/\s]+)\/([^/\s]+)$/.exec(rest[0]) : null;
+    if (!m) throw new UsageError("fleet claims drop needs one <project>/<topic>");
+    const { store, by } = recordsStore(main, env);
+    store.names({ fetch: true });
+    let r;
+    try {
+      r = dropIn(store, { project: m[1], topic: m[2], by: by.machine ?? undefined }, { env, log: () => {} });
+    } catch (e) {
+      if (e instanceof ClaimsError) throw new FleetError(e.message);
+      throw e;
+    }
+    if (r.written === false)
+      throw new FleetError(
+        `the claims live on the hub and it can't serve them: nothing dropped; see \`${toolCmd.prd} db status\`, then run \`${toolCmd.prd} fleet claims drop ${rest[0]}\` again`,
+      );
+    if (!r.holder) throw new FleetError(`no claim on ${rest[0]}`);
+    console.log(`dropped the claim on ${rest[0]} (${r.holder.state} on ${r.holder.machine})`);
+    return;
+  }
+  const { json, fetch, rest } = viewOptions("fleet claims", args);
+  if (rest.length) throw new UsageError(`fleet claims: unexpected ${rest.join(" ")}`);
+  let listed;
+  try {
+    listed = claimsListed(viewStore(main, env), { fetch, env });
+  } catch (e) {
+    if (e instanceof ClaimsError) throw new FleetError(e.message);
+    throw e;
+  }
+  const now = Date.now();
+  const note = cacheNote(listed, { now });
+  if (json) {
+    if (note) console.error(note);
+    console.log(JSON.stringify(listed.claims.claims, null, 2));
+  } else
+    console.log(
+      note ? `${note}\n${formatClaims(listed.claims, { now })}` : formatClaims(listed.claims, { now }),
+    );
+}
+
+/**
+ * `queue [--json]`: the queue with this machine's verdict on each entry, from the store's
+ * last fetched copy.
+ */
+export function queue({ main, args, env }: Ctx) {
+  const { opts, rest } = options("fleet queue", args, { "--json": "flag" });
+  if (rest.length) throw new UsageError(`fleet queue: unexpected ${rest.join(" ")}`);
+  const store = viewStore(main, env);
+  const now = Date.now();
+  let got;
+  try {
+    got = queueNow({ store, env, now, log: hubLog });
+  } catch (e) {
+    if (e instanceof ClaimsError || e instanceof RecordError || e instanceof BacklogError)
+      throw new FleetError(e.message);
+    throw e;
+  }
+  const rows = verdictsHere(got.queue, {
+    store,
+    records: got.records,
+    machine: machineName(env),
+    config: loadMachineConfig({ env }),
+    env,
+    now,
+    dispatcherOf: dispatcherHere,
+  });
+  if (opts["--json"])
+    console.log(
+      JSON.stringify(
+        rows.map(({ entry, verdict }) => ({ ...entry, here: verdict })),
+        null,
+        2,
+      ),
+    );
+  else console.log(formatQueue(rows, { now }));
+}

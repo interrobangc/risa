@@ -1,8 +1,7 @@
 // Fleet against its page (PAGE.md, RISA-4930): the door exports what seal.json lists and no more, it
 // loads with require() whatever the project's config is and never reaches the hub's operations, its
 // seal lets in only the base and two doors, no module of fleet's names what fleet must never know,
-// and no other code builds the names of fleet's files. Fleet's modules are the context map's, since
-// the folder holds others that wait for their own round.
+// no other code builds the names of fleet's files, and the folder holds no other area's module.
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -178,8 +177,14 @@ describe("fleet's page", () => {
       return neverWords(textOf(f)).flatMap((w) => (gone.has(w) ? [] : [`${f}: ${w}`]));
     });
     expect(modules).toContain("loops/fleet/home.ts");
-    expect(modules).not.toContain("loops/fleet/fleet.ts");
+    expect(modules).not.toContain("loops/commands/fleet-front.ts");
     expect(found).toEqual([]);
+  });
+
+  it("has a folder with no other area's module", () => {
+    const here = code.filter((f) => f.startsWith("loops/fleet/"));
+    expect(here).toContain("loops/fleet/home.ts");
+    expect(here.filter((f) => !modules.includes(f))).toEqual([]);
   });
 
   it("has machine modules that name nothing of another area's, the seal's leaving modules included", () => {

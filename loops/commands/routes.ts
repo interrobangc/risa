@@ -223,7 +223,11 @@ export const routes: Route[] = [
     main: "after",
     gone: true,
   }),
-  node("fleet", "fleet", "loops/fleet/fleet.ts", { defaults: [skepticDir], main: "after", gone: true }),
+  node("fleet", "commands", "loops/commands/fleet-front.ts", {
+    defaults: [skepticDir],
+    main: "after",
+    gone: true,
+  }),
   node("db", "store", "loops/store/db-cli.ts", { main: "after" }),
   node("release", "landing", "loops/landing/release-cmd.ts"),
   node("pin", "fleet", "loops/fleet/pin-write.ts"),

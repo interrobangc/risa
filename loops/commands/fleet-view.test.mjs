@@ -14,7 +14,7 @@ import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { addAnswer, answersFileFor, parseAnswers, renderAnswers } from "../attention/door.ts";
 import { parseBudgets, renderBudgets, setBudget } from "../scheduling/budgets.ts";
 import { BUDGET_FILE } from "../scheduling/caps.ts";
-import { digestOf, digestStep, digestText, statusFileFor } from "./fleet-digest.ts";
+import { digestOf, digestStep, digestText, statusFileFor } from "../fleet/fleet-digest.ts";
 import { LEDGER_FILE, addPref, parseLedger, renderLedger } from "../scheduling/door.ts";
 import { fleetOf } from "./fleet-view.ts";
 

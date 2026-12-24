@@ -2,7 +2,7 @@
 // All projects, machines and words are fictional.
 import { describe, expect, it } from "vitest";
 import { MAX_ROW_LANES } from "./caps.ts";
-import { RANKS_FILE as BRIEF_RANKS_FILE, LEDGER_FILE as BRIEF_LEDGER_FILE } from "../fleet/fleet-brief.ts";
+import { RANKS_FILE as BRIEF_RANKS_FILE, LEDGER_FILE as BRIEF_LEDGER_FILE } from "../commands/fleet-brief.ts";
 import { digestOf } from "../fleet/fleet-digest.ts";
 import {
   FleetError,

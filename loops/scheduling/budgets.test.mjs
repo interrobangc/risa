@@ -177,7 +177,7 @@ describe("the budgets codec", () => {
 
 // ---- two machines, one account ------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url));
+const FLEET = fileURLToPath(new URL("../commands/fleet-front.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-budget-"));
 afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

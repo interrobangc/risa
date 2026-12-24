@@ -20,7 +20,8 @@ export const ALLOWED: Readonly<Record<string, string>> = Object.freeze({
   "backlog/ranks.ts": "who set a rank",
   "loops/scheduling/budgets.ts": "who set a budget",
   "loops/scheduling/ledger.ts": "who set a budget",
-  "loops/fleet/fleet.ts": "who set a budget",
+  "loops/commands/fleet-front.ts": "who set a budget",
+  "loops/commands/fleet-record-verbs.ts": "who set a budget",
 });
 
 /** A provider's own adapter names its models. */
