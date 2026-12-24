@@ -186,3 +186,15 @@ describe("the worktree's adding", () => {
     expect(did).toEqual(["behind", "say branch hotfix/leak exists: checking it out (base dev ignored)"]);
   });
 });
+
+describe("a row's flags", () => {
+  it("are its flags by commas, a dash for none", () => {
+    expect(rules.rowFlags('{"flags":["standing","builder"]}')).toBe("standing,builder");
+    expect(rules.rowFlags('{"flags":[]}')).toBe("-");
+  });
+
+  it("throw on what isn't a row", () => {
+    expect(() => rules.rowFlags("not json")).toThrow();
+    expect(() => rules.rowFlags("{}")).toThrow(/join/);
+  });
+});

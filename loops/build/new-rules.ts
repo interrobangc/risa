@@ -470,3 +470,6 @@ export function worktreeAdd(f: AddFacts): { refuse: string } | { add: string[] }
   if (!moved) f.say(resumeLine(f.branch, f.base));
   return { add: [f.dir, f.branch] };
 }
+
+/** A row's flags as `prd show --json` gives them: comma-separated, "-" for none. Throws on what isn't that. */
+export const rowFlags = (json: string): string => (JSON.parse(json).flags as string[]).join(",") || "-";
