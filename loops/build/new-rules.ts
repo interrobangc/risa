@@ -373,3 +373,9 @@ export const existsRefusal = (f: { dir: string; exists: boolean; redo: string })
 
 /** A base git doesn't know, or "". */
 export const baseRefusal = (base: string, there: boolean): Line => (there ? "" : `no branch ${base}`);
+
+/** Why the drain or an unknown CLI refuses a slice: its lines, none for no refusal. */
+export function drainRefusal(f: { topic: string; n: string; cliFailed: string; drain: string }): string[] {
+  if (f.cliFailed) return [f.cliFailed, `refused: slice ${f.topic}-${f.n}: its CLI is unknown`];
+  return f.drain ? [`refused: slice ${f.topic}-${f.n}: ${f.drain}`] : [];
+}

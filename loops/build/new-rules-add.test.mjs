@@ -58,4 +58,17 @@ describe("the last refusals", () => {
     expect(rules.baseRefusal("prd/shelf", false)).toBe("no branch prd/shelf");
     expect(rules.baseRefusal("prd/shelf", true)).toBe("");
   });
+
+  it("refuses a slice whose CLI is unknown, its reason first, before the drain is looked at", () => {
+    expect(
+      rules.drainRefusal({ topic: "shelf", n: "2", cliFailed: "machine.json: bad", drain: "draining" }),
+    ).toEqual(["machine.json: bad", "refused: slice shelf-2: its CLI is unknown"]);
+  });
+
+  it("refuses a slice the drain holds, and passes one it doesn't", () => {
+    expect(rules.drainRefusal({ topic: "shelf", n: "2", cliFailed: "", drain: "usage is at 96%" })).toEqual([
+      "refused: slice shelf-2: usage is at 96%",
+    ]);
+    expect(rules.drainRefusal({ topic: "shelf", n: "2", cliFailed: "", drain: "" })).toEqual([]);
+  });
 });
