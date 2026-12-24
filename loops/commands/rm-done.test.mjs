@@ -897,12 +897,14 @@ describe.concurrent("rm's Node starts and lsof scans", () => {
     return { ...b, rmCounted };
   };
 
-  it("rm of one slice worktree starts at most three Node children", async (context) => {
+  // Four since rewrite-workshop-20's part 4: every refusal is asked of rm-checks.ts, a slice's too, where the
+  // shell decided a slice's own; the other three are lib.sh's two reads and rm-steps.ts.
+  it("rm of one slice worktree starts at most four Node children", async (context) => {
     const { loops, rmCounted } = counted(context, [81]);
     const { r, node } = await rmCounted(["w-81"]);
     expect(r.status, r.stderr).toBe(0);
     expect(existsSync(join(loops, "w-81"))).toBe(false);
-    expect(node).toBeLessThanOrEqual(3);
+    expect(node).toBeLessThanOrEqual(4);
   });
 
   // RISA-4577: the registry step was a Node per question. Every Node process is logged from inside
