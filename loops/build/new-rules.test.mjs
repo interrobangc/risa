@@ -139,3 +139,39 @@ describe("a slice asked with --restart or --continue", () => {
     });
   });
 });
+
+describe("a topic flagged replan", () => {
+  it("is asked of the registry for a new slice whose rows were read, in that order", () => {
+    /** @type {string[]} */
+    const read = [];
+    const f = {
+      redo: "",
+      branchExists: () => (read.push("branch"), false),
+      rows: () => (read.push("rows"), true),
+    };
+    expect(rules.replanAsked(f)).toBe(true);
+    expect(read).toEqual(["branch", "rows"]);
+  });
+
+  it("is not asked for a rerun, a resumed branch or rows that couldn't be read", () => {
+    const never = () => {
+      throw new Error("read");
+    };
+    expect(rules.replanAsked({ redo: "code-blocker", branchExists: never, rows: never })).toBe(false);
+    expect(rules.replanAsked({ redo: "", branchExists: () => true, rows: never })).toBe(false);
+    expect(rules.replanAsked({ redo: "", branchExists: () => false, rows: () => false })).toBe(false);
+  });
+
+  it("refuses a flagged topic, passes one that isn't, and refuses when the check can't tell", () => {
+    expect(rules.replanRefusal({ topic: "shelf", code: 0, said: "" })).toBe(
+      "refused: shelf is flagged replan: land what is merged, then rotate (no new slice until it is replanned)",
+    );
+    expect(rules.replanRefusal({ topic: "shelf", code: 3, said: "anything" })).toBe("");
+    expect(rules.replanRefusal({ topic: "shelf", code: 1, said: "Error: no module\n    at x" })).toBe(
+      "refused: can't tell whether shelf is flagged replan (commands/close-verdict.ts replan-close exited 1): Error: no module",
+    );
+    expect(rules.replanRefusal({ topic: "shelf", code: 2, said: "" })).toBe(
+      "refused: can't tell whether shelf is flagged replan (commands/close-verdict.ts replan-close exited 2): ",
+    );
+  });
+});

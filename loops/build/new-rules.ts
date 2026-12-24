@@ -89,3 +89,23 @@ export function restartChoice(f: {
   if (f.restart) return { does: "restart" };
   return { does: !f.crossHome && f.enabled() ? "continue" : "go" };
 }
+
+/**
+ * Whether the registry is asked if the topic is flagged replan: for a new slice only (a rerun and a resumed
+ * branch never), and only when the rows were read.
+ * @param f.rows the start's read left the registry's rows
+ */
+export const replanAsked = (f: { redo: string; branchExists: () => boolean; rows: () => boolean }): boolean =>
+  !f.redo && !f.branchExists() && f.rows();
+
+/**
+ * Why a new slice of a topic flagged replan is refused, or "".
+ * @param f.code how the registry's check ended: 0 flagged, 3 not; any other can't tell, and refuses too
+ * @param f.said what it said, its first line named
+ */
+export function replanRefusal(f: { topic: string; code: number; said: string }): Line {
+  if (f.code === 0)
+    return `refused: ${f.topic} is flagged replan: land what is merged, then rotate (no new slice until it is replanned)`;
+  if (f.code === 3) return "";
+  return `refused: can't tell whether ${f.topic} is flagged replan (commands/close-verdict.ts replan-close exited ${f.code}): ${f.said.split("\n")[0] ?? ""}`;
+}
