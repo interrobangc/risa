@@ -75,6 +75,8 @@ describe("the workshop's scripts, by an older release's command lines", () => {
     const r = run("node", [join(import.meta.dirname, "tidy-cli.ts"), "--yes"]);
     expect(r.status, r.said).toBe(0);
     expect(existsSync(old)).toBe(false);
+    // The tick says how a tidy went by its last line (tidyResult).
+    expect(r.said.trim().split("\n").at(-1)).toMatch(/^tidy: went through \d+ safe$/);
   });
 });
 

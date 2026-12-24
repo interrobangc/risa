@@ -82,6 +82,203 @@ export function deleteBranch(main: string, name: string) {
   return exists() ? { result: "refused", err: (r.stderr ?? "").trim() } : { result: "gone", err: "" };
 }
 
+/** What an act is given: the main checkout, its label, how it says it went, and where a refused branch is asked about. */
+type Acting = {
+  main: string;
+  env: Record<string, string | undefined>;
+  ask: Finding[];
+  label: string;
+  /** Runs FN and says so: DONE, or a failure, which is counted. */
+  step: (label: string, fn: () => boolean, done?: string) => void;
+  /** Counts N failures already said. */
+  failed: (n: number) => void;
+  /** ARGS in the main checkout, their output this one's; whether they passed. */
+  sh: (args: string[]) => boolean;
+};
+
+const hook = (name: string, args: string[]) => {
+  const r = runHook(name, args);
+  if (r.out) console.log(r.out);
+  if (r.err) console.error(r.err);
+  return r.ok;
+};
+
+const removePath = (f: Finding, { label, step }: Acting) =>
+  step(label, () => {
+    rmSync(f.path ?? f.target, { recursive: true, force: true });
+    return true;
+  });
+
+/** One act does for every finding of these: the others are then already gone. */
+const ONCE = ["remote", "quarantine"];
+
+/** What each kind of finding goes by. */
+const ACTS: Record<string, (f: Finding, on: Acting) => void> = {
+  worktree(f, { label, step, sh }) {
+    step(label, () => sh(["bash", join(HERE, "rm.sh"), f.target]));
+  },
+  "test-db"(f, { label, step }) {
+    step(label, () => hook("testDb", ["drop-db", f.target]));
+  },
+  remote(_f, { main, step, sh }) {
+    step("stale remote-tracking refs (git fetch --prune)", () =>
+      sh(["git", "-C", main, "fetch", "--prune", "--quiet", "origin"]),
+    );
+  },
+  "ci-ref"(f, { main, label, step, sh }) {
+    // Only while it's still at the commit we saw: a newer request's push stays.
+    step(label, () =>
+      sh([
+        "git",
+        "-C",
+        main,
+        "push",
+        `--force-with-lease=refs/heads/${f.target}:${f.sha ?? ""}`,
+        "origin",
+        `:refs/heads/${f.target}`,
+      ]),
+    );
+  },
+  quarantine(_f, { main, step }) {
+    // One write removes every finished entry; the others are then already gone.
+    step(
+      "quarantine entries whose item is done",
+      () =>
+        spawnSync(process.execPath, [...TS_HOOK_ARGS, join(HERE, "backlog-front.ts"), "ci-file"], {
+          cwd: main,
+          input: '{"findings":[]}',
+          stdio: ["pipe", "ignore", "inherit"],
+        }).status === 0,
+    );
+  },
+  archive(f, { main, step }) {
+    // One backlog commit, and only the ids sorted as safe.
+    step(
+      f.target,
+      () =>
+        // No ids would mean "everything finished", which isn't what was sorted.
+        !!f.ids?.length &&
+        spawnSync(process.execPath, [...TS_HOOK_ARGS, join(HERE, "backlog-front.ts"), "archive", ...f.ids], {
+          cwd: main,
+          stdio: ["ignore", "inherit", "inherit"],
+        }).status === 0,
+      "archived",
+    );
+  },
+  "registry-archive"(f, { main, step }) {
+    // One backlog commit; prd archive itself keeps a row whose prd/ worktree is back.
+    step(
+      f.target,
+      () =>
+        spawnSync(process.execPath, [...TS_HOOK_ARGS, join(HERE, "backlog-front.ts"), "prd", "archive"], {
+          cwd: main,
+          stdio: ["ignore", "inherit", "inherit"],
+        }).status === 0,
+      "archived",
+    );
+  },
+  volume(f, { label, step }) {
+    step(label, () => hook("stackLeftovers", ["remove", "volume", f.target]));
+  },
+  lease(f, { label, step }) {
+    // Through queueing's dropStale, never from the snapshot: a lease retaken
+    // since it was read is live again and stays (B-442).
+    const r = removeLease(f.target);
+    if (r === "kept")
+      console.log(`kept ${label}: its holder is running again, or another taker is taking it over`);
+    else step(label, () => r === "removed");
+  },
+  job(f, { label, step }) {
+    // The log and result first: a failure leaves the record, its handle.
+    step(label, () => {
+      for (const p of f.paths ?? []) rmSync(p, { recursive: true, force: true });
+      return true;
+    });
+  },
+  asks(f, { label, failed }) {
+    // A running move or a hub that can't be read: the next run; neither fails.
+    let r: ReturnType<typeof clearSentAsks>;
+    try {
+      r = clearSentAsks(f.target);
+    } catch (e) {
+      console.error(String(e));
+      console.error(`couldn't remove ${label} (see above)`);
+      failed(1);
+      return;
+    }
+    if (r.moving) console.log(`${label}: a move is running: left for the next run`);
+    else if (r.hub) console.log(`${label}: the hub can't be read: left for the next run`);
+    else {
+      console.log(`removed ${label} (${r.deleted} sent ask file${r.deleted === 1 ? "" : "s"})`);
+      const before = new Set(f.kept ?? []);
+      for (const id of r.kept)
+        if (!before.has(id)) console.log(`kept ${join(f.target, `${id}.json`)}: the hub doesn't hold it`);
+    }
+  },
+  release(f, { label, step }) {
+    // Gone already, or by a racing removal (another project's tidy): done.
+    const r = removeRelease(f);
+    if (r === "gone") console.log(`removed ${label} (already gone)`);
+    else step(label, () => r === "removed");
+  },
+  branch(f, { main, label, ask }) {
+    const r = deleteBranch(main, f.target);
+    if (r.result === "removed") console.log(`removed ${label}`);
+    else if (r.result === "gone") console.log(`removed ${label} (already gone)`);
+    else {
+      console.log(`kept ${label}: git branch -d refused it, so it is asked about`);
+      ask.push({
+        kind: "branch",
+        target: f.target,
+        why: `no worktree, its tip is in the trunk, but git branch -d refused it${r.err ? ` (${r.err.split("\n")[0]})` : ""}`,
+      });
+    }
+  },
+  "session-tmp"(f, { main, env, label, step }) {
+    // Written to since it was read: a session took the name again; it stays.
+    if (
+      (newestMtime(f.path ?? "", { after: Date.now() - SESSION_TMP_SECS * 1000 }) ?? 0) >
+      Date.now() - SESSION_TMP_SECS * 1000
+    )
+      console.log(`kept ${label}: written to since it was read`);
+    // Asked again: a reopen's claim or record doesn't change the folder's mtime.
+    else if (sessionNameHeld(f.target, { main, env }) !== false)
+      console.log(`kept ${label}: a session holds the name again`);
+    else
+      step(label, () => {
+        if (!f.path) return false;
+        // Out of the way first: a session that takes the name meanwhile makes a folder this doesn't delete.
+        const aside = join(dirname(f.path), `.tidy-${process.pid}-${f.target}`);
+        renameSync(f.path, aside);
+        rmSync(aside, { recursive: true, force: true });
+        return true;
+      });
+  },
+  loose(f, { label, step }) {
+    // Written to since it was read: in use again, it stays; gone already is done.
+    const mtime = mtimeOf(f.path ?? f.target);
+    if (mtime === null) console.log(`removed ${label} (already gone)`);
+    else if (mtime > Date.now() - LOOSE_FILE_DAYS * 86400_000)
+      console.log(`kept ${label}: written to since it was read`);
+    else
+      step(label, () => {
+        rmSync(f.path ?? f.target, { force: true });
+        return true;
+      });
+  },
+  ended(f, { main, env, label, step }) {
+    markEnded(sessionsDirFor(main, env), f, label, step);
+  },
+  record(f, { main, env, label, step }) {
+    step(label, () => {
+      dropRecord(sessionsDirFor(main, env), f.target);
+      return true;
+    });
+  },
+  "hang-log": removePath,
+  slot: removePath,
+};
+
 /**
  * Removes the safe findings; returns how many failed. A branch `git branch -d`
  * refuses is kept and added to ASK, without failing.
@@ -92,225 +289,36 @@ export function act(
   ask: Finding[] = [],
   env: Record<string, string | undefined> = process.env,
 ) {
-  let failed = 0;
-  let pruned = false;
-  let unquarantined = false;
-  const step = (label: string, fn: () => boolean, done = "removed") => {
+  let count = 0;
+  const failed = (n: number) => void (count += n);
+  const step: Acting["step"] = (label, fn, done = "removed") => {
     let ok = false;
     try {
       ok = fn();
     } catch (e) {
       console.error(String(e));
     }
-    if (ok) console.log(`${done} ${label}`);
-    else {
-      console.error(`couldn't remove ${label} (see above)`);
-      failed++;
-    }
+    if (ok) return console.log(`${done} ${label}`);
+    console.error(`couldn't remove ${label} (see above)`);
+    failed(1);
   };
   const sh = (args: string[]) =>
     spawnSync(args[0], args.slice(1), { cwd: main, stdio: ["ignore", "inherit", "inherit"] }).status === 0;
-  const hook = (name: string, args: string[]) => {
-    const r = runHook(name, args);
-    if (r.out) console.log(r.out);
-    if (r.err) console.error(r.err);
-    return r.ok;
-  };
   // The sessions' temp folders last: reading and deleting a big one takes long, and all else was judged by the
   // list just made (RISA-4746).
   const isTmp = (f: Finding) => f.kind === "session-tmp";
+  const did = new Set<string>();
   for (const f of [...safe.filter((f) => !isTmp(f)), ...safe.filter(isTmp)]) {
     const label = `${f.kind} ${f.target}`;
-    switch (f.kind) {
-      case "worktree":
-        step(label, () => sh(["bash", join(HERE, "rm.sh"), f.target]));
-        break;
-      case "test-db":
-        step(label, () => hook("testDb", ["drop-db", f.target]));
-        break;
-      case "remote":
-        if (!pruned) {
-          pruned = true;
-          step("stale remote-tracking refs (git fetch --prune)", () =>
-            sh(["git", "-C", main, "fetch", "--prune", "--quiet", "origin"]),
-          );
-        }
-        break;
-      case "ci-ref":
-        // Only while it's still at the commit we saw: a newer request's push stays.
-        step(label, () =>
-          sh([
-            "git",
-            "-C",
-            main,
-            "push",
-            `--force-with-lease=refs/heads/${f.target}:${f.sha ?? ""}`,
-            "origin",
-            `:refs/heads/${f.target}`,
-          ]),
-        );
-        break;
-      case "quarantine":
-        // One write removes every finished entry; the others are then already gone.
-        if (!unquarantined) {
-          unquarantined = true;
-          step(
-            "quarantine entries whose item is done",
-            () =>
-              spawnSync(process.execPath, [...TS_HOOK_ARGS, join(HERE, "backlog-front.ts"), "ci-file"], {
-                cwd: main,
-                input: '{"findings":[]}',
-                stdio: ["pipe", "ignore", "inherit"],
-              }).status === 0,
-          );
-        }
-        break;
-      case "archive":
-        // One backlog commit, and only the ids sorted as safe.
-        step(
-          f.target,
-          () =>
-            // No ids would mean "everything finished", which isn't what was sorted.
-            !!f.ids?.length &&
-            spawnSync(
-              process.execPath,
-              [...TS_HOOK_ARGS, join(HERE, "backlog-front.ts"), "archive", ...f.ids],
-              {
-                cwd: main,
-                stdio: ["ignore", "inherit", "inherit"],
-              },
-            ).status === 0,
-          "archived",
-        );
-        break;
-      case "registry-archive":
-        // One backlog commit; prd archive itself keeps a row whose prd/ worktree is back.
-        step(
-          f.target,
-          () =>
-            spawnSync(process.execPath, [...TS_HOOK_ARGS, join(HERE, "backlog-front.ts"), "prd", "archive"], {
-              cwd: main,
-              stdio: ["ignore", "inherit", "inherit"],
-            }).status === 0,
-          "archived",
-        );
-        break;
-      case "volume":
-        step(label, () => hook("stackLeftovers", ["remove", "volume", f.target]));
-        break;
-      case "lease": {
-        // Through queueing's dropStale, never from the snapshot: a lease retaken
-        // since it was read is live again and stays (B-442).
-        const r = removeLease(f.target);
-        if (r === "kept")
-          console.log(`kept ${label}: its holder is running again, or another taker is taking it over`);
-        else step(label, () => r === "removed");
-        break;
-      }
-      case "job":
-        // The log and result first: a failure leaves the record, its handle.
-        step(label, () => {
-          for (const p of f.paths ?? []) rmSync(p, { recursive: true, force: true });
-          return true;
-        });
-        break;
-      case "asks": {
-        // A running move or a hub that can't be read: the next run; neither fails.
-        let r: ReturnType<typeof clearSentAsks>;
-        try {
-          r = clearSentAsks(f.target);
-        } catch (e) {
-          console.error(String(e));
-          console.error(`couldn't remove ${label} (see above)`);
-          failed++;
-          break;
-        }
-        if (r.moving) console.log(`${label}: a move is running: left for the next run`);
-        else if (r.hub) console.log(`${label}: the hub can't be read: left for the next run`);
-        else {
-          console.log(`removed ${label} (${r.deleted} sent ask file${r.deleted === 1 ? "" : "s"})`);
-          const before = new Set(f.kept ?? []);
-          for (const id of r.kept)
-            if (!before.has(id)) console.log(`kept ${join(f.target, `${id}.json`)}: the hub doesn't hold it`);
-        }
-        break;
-      }
-      case "release": {
-        // Gone already, or by a racing removal (another project's tidy): done.
-        const r = removeRelease(f);
-        if (r === "gone") console.log(`removed ${label} (already gone)`);
-        else step(label, () => r === "removed");
-        break;
-      }
-      case "branch": {
-        const r = deleteBranch(main, f.target);
-        if (r.result === "removed") console.log(`removed ${label}`);
-        else if (r.result === "gone") console.log(`removed ${label} (already gone)`);
-        else {
-          console.log(`kept ${label}: git branch -d refused it, so it is asked about`);
-          ask.push({
-            kind: "branch",
-            target: f.target,
-            why: `no worktree, its tip is in the trunk, but git branch -d refused it${r.err ? ` (${r.err.split("\n")[0]})` : ""}`,
-          });
-        }
-        break;
-      }
-      case "session-tmp":
-        // Written to since it was read: a session took the name again; it stays.
-        if (
-          (newestMtime(f.path ?? "", { after: Date.now() - SESSION_TMP_SECS * 1000 }) ?? 0) >
-          Date.now() - SESSION_TMP_SECS * 1000
-        )
-          console.log(`kept ${label}: written to since it was read`);
-        // Asked again: a reopen's claim or record doesn't change the folder's mtime.
-        else if (sessionNameHeld(f.target, { main, env }) !== false)
-          console.log(`kept ${label}: a session holds the name again`);
-        else
-          step(label, () => {
-            if (!f.path) return false;
-            // Out of the way first: a session that takes the name meanwhile makes a folder this doesn't delete.
-            const aside = join(dirname(f.path), `.tidy-${process.pid}-${f.target}`);
-            renameSync(f.path, aside);
-            rmSync(aside, { recursive: true, force: true });
-            return true;
-          });
-        break;
-      case "loose": {
-        // Written to since it was read: in use again, it stays; gone already is done.
-        const mtime = mtimeOf(f.path ?? f.target);
-        if (mtime === null) console.log(`removed ${label} (already gone)`);
-        else if (mtime > Date.now() - LOOSE_FILE_DAYS * 86400_000)
-          console.log(`kept ${label}: written to since it was read`);
-        else
-          step(label, () => {
-            rmSync(f.path ?? f.target, { force: true });
-            return true;
-          });
-        break;
-      }
-      case "ended":
-        markEnded(sessionsDirFor(main, env), f, label, step);
-        break;
-      case "record":
-        step(label, () => {
-          dropRecord(sessionsDirFor(main, env), f.target);
-          return true;
-        });
-        break;
-      case "hang-log":
-      case "slot":
-        step(label, () => {
-          rmSync(f.path ?? f.target, { recursive: true, force: true });
-          return true;
-        });
-        break;
-      default:
-        console.error(`tidy: no way to remove ${label}`);
-        failed++;
+    if (!Object.hasOwn(ACTS, f.kind)) {
+      console.error(`tidy: no way to remove ${label}`);
+      failed(1);
+    } else if (!ONCE.includes(f.kind) || !did.has(f.kind)) {
+      did.add(f.kind);
+      ACTS[f.kind](f, { main, env, ask, label, step, failed, sh });
     }
   }
-  return failed;
+  return count;
 }
 
 /**

@@ -1,28 +1,34 @@
 // Tidy's facts about the work: the worktrees and what runs in them, the branches, CI's refs, and the sessions'
 // temp folders.
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { oursIn } from "../providers/door.ts";
 import {
+  isHeadless,
+  liveState,
+  passProbe,
   readPending,
+  readRecords,
   readRecordStrict,
+  recordChangedAt,
   recordLive,
   sessionsDirFor,
   sessionsDirOf,
+  type SessionRecord,
 } from "../sessions/door.ts";
 import { ciOutstanding } from "../testing/door.ts";
 import { type collectFacts, parentOf } from "./inventory-facts.ts";
-import { gh as hostGh } from "../config/host.ts";
 import { type CwdsRead, unreadName } from "../shared/processes.ts";
 import { isSessionName } from "../shared/session-name.ts";
-import { type TidyBranch, tidyLimits } from "../build/door.ts";
-import type { SessionRecord } from "../sessions/door.ts";
+import { type TidyBranch, sliceHeld, tidyLimits } from "../build/door.ts";
 import { branchKinds } from "../config/config.ts";
+import { gh as hostGh } from "../config/host.ts";
 import { machineRepos } from "../fleet/door.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
-import { topicOfName } from "../roles/door.ts";
+import { kindOfName, topicOfName } from "../roles/door.ts";
 import { run, git, lines, messageOf, type Probe } from "./tidy-read.ts";
 
 const { describeRun, isTopicRun, outstandingRuns } = await ciOutstanding();
@@ -74,6 +80,39 @@ export const unknownProcesses = (r: {
         : `lsof failed, exit ${r.status}${`${r.stderr ?? ""}`.trim() ? `: ${`${r.stderr}`.trim().split("\n")[0]}` : ""}`
   })`;
 
+/** The state of TOPIC's plan copy in DIR (`plans status`'s first line), null when unread. */
+function planStatus(main: string, env: NodeJS.ProcessEnv, topic: string, dir: string) {
+  const backlog = join(HERE, "backlog-front.ts");
+  if (!existsSync(backlog)) return null;
+  const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, backlog, "plans", "status", topic, "--dir", dir], {
+    cwd: main,
+    env,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  const first = (r.stdout ?? "").split("\n")[0].trim();
+  // A new store topic with no files yet has nothing to lose: saved (RISA-3821).
+  if (r.status === 0 && first.startsWith("new store topic")) return "saved";
+  return (r.status === 0 && first === "saved") || (r.status === 1 && first.startsWith("unsaved:"))
+    ? first
+    : null;
+}
+
+/** Marks each merged slice of WORKTREES that must stay: until its wave lands and no run of its topic is out. */
+function holdMerged(
+  worktrees: { branch: string; merged: boolean; level: boolean }[],
+  outstanding: () => ReturnType<typeof outstandingRuns>,
+) {
+  const merged = worktrees.filter((w) => w.merged && branchKinds().sliceOf(w.branch));
+  const runs = merged.length ? outstanding() : [];
+  for (const w of merged) {
+    const topic = branchKinds().sliceOf(w.branch)?.topic ?? "";
+    const ours = runs && runs.filter((r) => isTopicRun(r.name, topic)).map(describeRun);
+    const held = sliceHeld({ runs: ours, landed: w.level });
+    if (held) Object.assign(w, { held });
+  }
+}
+
 /**
  * The worktrees' facts, the step of collectTidyFacts that reads lsof's result R
  * (spawnSync's): each worktree's branch state, what keeps it busy (a process
@@ -105,27 +144,6 @@ export function worktreeFacts({
 }) {
   const trunk = env.TRUNK || branchKinds().trunk;
   const loops = join(main, ".loops");
-  const backlog = join(HERE, "backlog-front.ts");
-  const planStatus = (topic: string, dir: string) => {
-    if (!existsSync(backlog)) return null;
-    const r = spawnSync(
-      process.execPath,
-      [...TS_HOOK_ARGS, backlog, "plans", "status", topic, "--dir", dir],
-      {
-        cwd: main,
-        env,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      },
-    );
-    const first = (r.stdout ?? "").split("\n")[0].trim();
-    // A new store topic with no files yet has nothing to lose: saved (RISA-3821).
-    if (r.status === 0 && first.startsWith("new store topic")) return "saved";
-    return (r.status === 0 && first === "saved") || (r.status === 1 && first.startsWith("unsaved:"))
-      ? first
-      : null;
-  };
-
   // Tips that landed: a merged (non-first) parent of a merge commit on the trunk.
   const landedTips = new Set(
     lines(git(main, ["log", "--merges", "--format=%P", "-n", "5000", trunk]).out).flatMap((l) =>
@@ -166,7 +184,7 @@ export function worktreeFacts({
     return {
       name: w.name,
       branch: w.branch,
-      ...(plan ? { detached: true, plans: planStatus(plan, dir) } : {}),
+      ...(plan ? { detached: true, plans: planStatus(main, env, plan, dir) } : {}),
       merged: !!w.merged,
       landed: !!t && landedTips.has(t),
       level: !!t && inTrunk(t),
@@ -176,22 +194,7 @@ export function worktreeFacts({
     };
   });
 
-  // A merged slice stays until its wave lands and no run of its topic is out.
-  const merged = worktrees.filter((w) => w.merged && branchKinds().sliceOf(w.branch));
-  const runs = merged.length ? outstanding() : [];
-  for (const w of merged) {
-    const topic = branchKinds().sliceOf(w.branch)?.topic ?? "";
-    const out = runs?.filter((r) => isTopicRun(r.name, topic)) ?? [];
-    const held =
-      runs === null
-        ? "GitHub can't be read, so its wave's run is unknown"
-        : out.length
-          ? `its topic's run has no verdict: ${out.map(describeRun).join(", ")}`
-          : w.level
-            ? undefined
-            : "its wave hasn't landed";
-    if (held) Object.assign(w, { held });
-  }
+  holdMerged(worktrees, outstanding);
   return { worktrees, cwds };
 }
 
@@ -452,4 +455,136 @@ export function sessionNameHeld(
   const where = sessionRecordDirs({ main, env });
   if ("skipped" in where) return null;
   return where.dirs.some((d) => nameHeldIn(d, name, now));
+}
+
+/** This checkout's session records, and PASS: every record the list reads, this checkout's and each machine repo's. */
+export function readSessions(main: string, env: NodeJS.ProcessEnv, now: number) {
+  const sessionsDir = sessionsDirFor(main, env);
+  const records = readRecords(sessionsDir);
+  // Every record the list reads, this checkout's and each machine repo's, read in one pass:
+  // one ps (passProbe) and one daemon read serve them all (RISA-4038).
+  const pass: Map<string, Map<string, SessionRecord>> = new Map([
+    [sessionsDir, new Map(records.map((r) => [r.name, r.record]))],
+  ]);
+  for (const r of machineRepos(env)) {
+    const d = sessionsDirOf(r);
+    if (!pass.has(d))
+      try {
+        pass.set(d, new Map(readRecords(d).map((x) => [x.name, x.record])));
+      } catch {
+        // fallback: an unreadable folder is releaseKeep's to name; its records are read alone
+      }
+  }
+  const probe = passProbe(
+    [...pass.values()].flatMap((m) => [...m.values()].map((record) => ({ record }))),
+    now,
+  );
+  return { sessionsDir, records, pass, probe };
+}
+
+/** When NAME's record in DIR was last written (ms), or null. */
+const changedAt = (dir: string, name: string) => {
+  try {
+    return recordChangedAt(dir, name);
+  } catch {
+    // fallback: the record went since its read
+    return null;
+  }
+};
+
+/** Each session record's facts, WORKTREES the worktrees' own. */
+export function sessionFacts(
+  { sessionsDir, records, probe }: ReturnType<typeof readSessions>,
+  worktrees: { name: string; branch: string; landed: boolean }[],
+  { loops, now }: { loops: string; now: number },
+) {
+  const byName = new Map(worktrees.map((w) => [w.name, w]));
+  return records.map(({ name, record }: ReturnType<typeof readRecords>[number]) => {
+    // An orchestrator's worktree is its topic's, a planner's and a hotfix's their session's name.
+    const kind = kindOfName(name);
+    const worktree =
+      kind === "prd" ? topicOfName(name, kind) : kind === "plan" || kind === "hotfix" ? name : null;
+    const w = worktree ? byName.get(worktree) : undefined;
+    const state = liveState(record, { now, probe }).state;
+    const mtime = changedAt(sessionsDir, name);
+    const startedMs = Date.parse(record.started ?? "");
+    const changed = Math.max(mtime ?? NaN, Number.isNaN(startedMs) ? -Infinity : startedMs);
+    return {
+      name,
+      // An unknown read is never taken for a dead session (recordLive).
+      live: state !== "dead",
+      state,
+      headless: isHeadless(record),
+      ended: !!record.ended,
+      ...(record.pid ? { pid: record.pid } : {}),
+      ageSecs: mtime === null ? null : Math.floor((now - changed) / 1000),
+      rotating: !!record.rotating,
+      worktree,
+      worktreeless: record.kind === "backlog" || record.kind === "recovery",
+      worktreeExists: worktree ? existsSync(join(loops, worktree)) : undefined,
+      ...(w ? { branch: w.branch, landed: w.landed } : {}),
+    };
+  });
+}
+
+/** The live claudes in each topic's prd/ and slice worktrees: FOLDERS, each one's working folder. */
+export function liveClaudes(
+  worktrees: { name: string; branch: string }[],
+  {
+    loops,
+    env,
+    procs,
+    folders,
+  }: {
+    loops: string;
+    env: NodeJS.ProcessEnv;
+    procs: Map<number, { ppid: number; args: string }>;
+    folders: Map<number, string | null>;
+  },
+) {
+  const kinds = branchKinds();
+  const claudes: { topic: string; pid: number; worktree: string }[] = [];
+  const reals: Map<string, string> = new Map();
+  const realOf = (p: string) => {
+    if (!reals.has(p))
+      try {
+        reals.set(p, realpathSync(p));
+      } catch {
+        // fallback: a folder gone since is known by its own path
+        reals.set(p, p);
+      }
+    return reals.get(p) as string;
+  };
+  const cwdFor = (pid: number) => {
+    const c = folders.get(pid);
+    return c ? realOf(c) : null;
+  };
+  const folderOf: CwdsRead = (pids) => new Map(pids.map((pid) => [pid, cwdFor(pid)]));
+  for (const w of worktrees) {
+    const topic = kinds.nameOf(w.branch, "prd") ?? kinds.sliceOf(w.branch)?.topic;
+    if (!topic) continue;
+    let dir = join(loops, w.name);
+    try {
+      dir = realpathSync(dir);
+    } catch {
+      // fallback: a worktree gone since the list has no claude in it
+      continue;
+    }
+    for (const pid of oursIn(dir, { table: procs, env, read: folderOf }).live)
+      claudes.push({ topic, pid, worktree: w.name });
+  }
+  return claudes;
+}
+
+/** Origin's refs: the tracking refs it no longer has, and CI's. */
+export function remoteRefs(main: string, now: number) {
+  const remotes = lines(git(main, ["remote"]).out);
+  const staleRemotes = remotes.includes("origin")
+    ? lines(git(main, ["remote", "prune", "--dry-run", "origin"]).out)
+        .map((l) => /\[would prune\]\s+(\S+)/.exec(l)?.[1])
+        .filter((r): r is string => !!r)
+    : [];
+
+  const ciRefs = remotes.includes("origin") ? collectCiRefs(main, now) : [];
+  return { staleRemotes, ciRefs };
 }

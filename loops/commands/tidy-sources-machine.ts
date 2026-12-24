@@ -2,6 +2,7 @@
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { readRecords, recordLive, sessionsDirFor, sessionsDirOf } from "../sessions/door.ts";
+import type { collectFacts } from "./inventory-facts.ts";
 import {
   type TidyLoose,
   type TidyRelease,
@@ -9,11 +10,12 @@ import {
   newestReleases,
   tidyLimits,
 } from "../build/door.ts";
+import { factList, runHook } from "../config/hooks.ts";
 import { configIn } from "../config/config.ts";
 import { binLink, jobLabel, jobToolOf, releasesDir, where } from "../fleet/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { pinIn } from "../config/project-pin.ts";
-import { git, lines, messageOf, lexists, mtimeOf, type Probe } from "./tidy-read.ts";
+import { git, lines, ageSecs, messageOf, lexists, mtimeOf, type Probe } from "./tidy-read.ts";
 
 const { RELEASE_NAME } = tidyLimits();
 
@@ -42,6 +44,131 @@ function releaseFolder(name: string, path: string, stays = false) {
   return { ...f, clean: true };
 }
 
+/** What a keep source is given: the reading's own facts, the release a path is in, and where a use is noted. */
+type Uses = {
+  main: string;
+  env: Record<string, string | undefined>;
+  now: number;
+  cwds: { pid: number; cwd: string }[] | null;
+  procs: Map<number, { ppid: number; args: string }> | null;
+  probe?: Probe;
+  /** the releases folder's paths: as named, and real */
+  prefixes: string[];
+  /** The release folder PATH is inside, by name, or null. */
+  inDir: (path: string) => string | null;
+  add: (name: string | null, why: string) => void;
+};
+
+/** The risa link: a dangling one still names where it points. */
+function linkUses({ env, inDir, add }: Uses): string | undefined {
+  const link = binLink(env as NodeJS.ProcessEnv);
+  if (link && lexists(link)) {
+    let to;
+    try {
+      to = realpathSync(link);
+    } catch {
+      // fallback: a dangling link is read for where it points, next
+      try {
+        to = resolve(dirname(link), readlinkSync(link));
+      } catch (e) {
+        return `the risa link ${link} can't be read (${messageOf(e)})`;
+      }
+    }
+    add(inDir(to), `the risa link ${link} runs it`);
+  }
+  return undefined;
+}
+
+/**
+ * The installed watchdog job: no host or no job file is no job. A config that doesn't load is neither:
+ * read as no job, the release it runs would go.
+ */
+function jobUses({ env, inDir, add }: Uses): string | undefined {
+  try {
+    jobLabel();
+  } catch (e) {
+    return `the watchdog job's name can't be read (${messageOf(e)})`;
+  }
+  const job = (() => {
+    try {
+      return where(env as NodeJS.ProcessEnv);
+    } catch {
+      // fallback: a host that runs no watchdog has no job
+      return null;
+    }
+  })();
+  if (job) {
+    let text = null;
+    try {
+      text = readFileSync(job.file, "utf8");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        return `the watchdog job ${job.file} can't be read (${messageOf(e)})`;
+    }
+    const tool = text ? jobToolOf(job.kind, text) : null;
+    if (tool) add(inDir(tool), `the watchdog job runs it`);
+  }
+  return undefined;
+}
+
+/**
+ * Every worktree's pin of each configured project (a lane branched before a bump
+ * keeps its older release); the releases' own worktrees skipped.
+ */
+function pinUses({ inDir, add }: Uses, repos: string[]): string | undefined {
+  for (const repo of repos) {
+    if (!existsSync(repo)) continue;
+    const listed = git(repo, ["worktree", "list", "--porcelain"]);
+    if (!listed.ok) return `${repo}'s worktrees can't be listed`;
+    for (const l of lines(listed.out)) {
+      if (!l.startsWith("worktree ")) continue;
+      const wt = l.slice("worktree ".length);
+      if (inDir(wt) || !existsSync(wt)) continue;
+      let pin;
+      try {
+        if (inDir(realpathSync(wt))) continue;
+        const file = configIn(wt);
+        pin = file ? pinIn(file) : null;
+      } catch (e) {
+        return `${wt}'s pin can't be read (${messageOf(e)})`;
+      }
+      if (pin) add(pin, `${wt} pins it`);
+    }
+  }
+  return undefined;
+}
+
+/** Each live session's release, from its record. */
+function sessionUses({ main, env, now, probe, add }: Uses, repos: string[]): string | undefined {
+  const recordDirs = new Set([sessionsDirFor(main, env), ...repos.map(sessionsDirOf)]);
+  for (const d of recordDirs) {
+    let records;
+    try {
+      records = readRecords(d);
+    } catch (e) {
+      return `the session records in ${d} can't be read (${messageOf(e)})`;
+    }
+    for (const { name, record } of records) {
+      if (!recordLive(record, { now, ...(probe ? { probe } : {}) })) continue;
+      if (!record.release) return `the live session ${name} records no release`;
+      add(String(record.release), `the live session ${name} started from it`);
+    }
+  }
+  return undefined;
+}
+
+/** The processes: each one's working folder, and the folders its command line names. */
+function processUses({ cwds, procs, prefixes, inDir, add }: Uses): string | undefined {
+  if (!cwds) return "the processes' working folders can't be read (lsof failed or left a claude out)";
+  for (const c of cwds) add(inDir(c.cwd), `pid ${c.pid} works in it`);
+  if (!procs) return "the process list can't be read (ps failed)";
+  const escaped = (d: string) => d.replace(/[.*+?^$|()[\]{}\\]/g, "\\$&");
+  const named = prefixes.map((d) => new RegExp(`${escaped(d)}/(v\\d+\\.\\d+\\.\\d+)(?=/|\\s|$)`, "g"));
+  for (const [pid, p] of procs)
+    for (const re of named) for (const m of p.args.matchAll(re)) add(m[1], `pid ${pid} runs it`);
+  return undefined;
+}
+
 /**
  * The keep set: the release folders (by name) something on the machine uses, each
  * with why; `unknown` when any reading failed, so none is removed. DIR: the releases
@@ -66,10 +193,6 @@ function releaseKeep({
   probe?: Probe;
 }): { keep: { name: string; why: string }[]; unknown?: string } {
   const keep: { name: string; why: string }[] = [];
-  const fail = (unknown: string) => ({ keep, unknown });
-  const add = (name: string | null, why: string) => {
-    if (name) keep.push({ name: `v${name.replace(/^v/, "")}`, why });
-  };
   let real = dir;
   try {
     real = realpathSync(dir);
@@ -77,7 +200,6 @@ function releaseKeep({
     // fallback: the folder was read just before; its own path still matches.
   }
   const prefixes = [...new Set([dir, real])];
-  /** The release folder PATH is inside, by name, or null. */
   const inDir = (path: string) => {
     for (const d of prefixes)
       if (path.startsWith(`${d}/`)) {
@@ -86,105 +208,23 @@ function releaseKeep({
       }
     return null;
   };
-
-  // The risa link: a dangling one still names where it points.
-  const link = binLink(env as NodeJS.ProcessEnv);
-  if (link && lexists(link)) {
-    let to;
+  const add = (name: string | null, why: string) => {
+    if (name) keep.push({ name: `v${name.replace(/^v/, "")}`, why });
+  };
+  const uses: Uses = { main, env, now, cwds, procs, probe, prefixes, inDir, add };
+  const withRepos = () => {
+    let machine;
     try {
-      to = realpathSync(link);
-    } catch {
-      // fallback: a dangling link is read for where it points, next
-      try {
-        to = resolve(dirname(link), readlinkSync(link));
-      } catch (e) {
-        return fail(`the risa link ${link} can't be read (${messageOf(e)})`);
-      }
-    }
-    add(inDir(to), `the risa link ${link} runs it`);
-  }
-
-  // The installed watchdog job: no host or no job file is no job. A config that doesn't load is neither:
-  // read as no job, the release it runs would go.
-  try {
-    jobLabel();
-  } catch (e) {
-    return fail(`the watchdog job's name can't be read (${messageOf(e)})`);
-  }
-  const job = (() => {
-    try {
-      return where(env as NodeJS.ProcessEnv);
-    } catch {
-      // fallback: a host that runs no watchdog has no job
-      return null;
-    }
-  })();
-  if (job) {
-    let text = null;
-    try {
-      text = readFileSync(job.file, "utf8");
+      machine = loadMachineConfig({ env });
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-        return fail(`the watchdog job ${job.file} can't be read (${messageOf(e)})`);
+      return `the machine config can't be read (${messageOf(e)})`;
     }
-    const tool = text ? jobToolOf(job.kind, text) : null;
-    if (tool) add(inDir(tool), `the watchdog job runs it`);
-  }
-
-  // Every worktree's pin of each configured project (a lane branched before a bump
-  // keeps its older release); the releases' own worktrees skipped.
-  let machine;
-  try {
-    machine = loadMachineConfig({ env });
-  } catch (e) {
-    return fail(`the machine config can't be read (${messageOf(e)})`);
-  }
-  const repos = [...new Set([main, ...(machine?.repos ?? []).map((r) => r.path)].filter(Boolean))];
-  for (const repo of repos) {
-    if (!existsSync(repo)) continue;
-    const listed = git(repo, ["worktree", "list", "--porcelain"]);
-    if (!listed.ok) return fail(`${repo}'s worktrees can't be listed`);
-    for (const l of lines(listed.out)) {
-      if (!l.startsWith("worktree ")) continue;
-      const wt = l.slice("worktree ".length);
-      if (inDir(wt) || !existsSync(wt)) continue;
-      let pin;
-      try {
-        if (inDir(realpathSync(wt))) continue;
-        const file = configIn(wt);
-        pin = file ? pinIn(file) : null;
-      } catch (e) {
-        return fail(`${wt}'s pin can't be read (${messageOf(e)})`);
-      }
-      if (pin) add(pin, `${wt} pins it`);
-    }
-  }
-
-  // Each live session's release, from its record.
-  const recordDirs = new Set([sessionsDirFor(main, env), ...repos.map(sessionsDirOf)]);
-  for (const d of recordDirs) {
-    let records;
-    try {
-      records = readRecords(d);
-    } catch (e) {
-      return fail(`the session records in ${d} can't be read (${messageOf(e)})`);
-    }
-    for (const { name, record } of records) {
-      if (!recordLive(record, { now, ...(probe ? { probe } : {}) })) continue;
-      if (!record.release) return fail(`the live session ${name} records no release`);
-      add(String(record.release), `the live session ${name} started from it`);
-    }
-  }
-
-  // The processes: each one's working folder, and the folders its command line names.
-  if (!cwds) return fail("the processes' working folders can't be read (lsof failed or left a claude out)");
-  for (const c of cwds) add(inDir(c.cwd), `pid ${c.pid} works in it`);
-  if (!procs) return fail("the process list can't be read (ps failed)");
-  const escaped = (d: string) => d.replace(/[.*+?^$|()[\]{}\\]/g, "\\$&");
-  const named = prefixes.map((d) => new RegExp(`${escaped(d)}/(v\\d+\\.\\d+\\.\\d+)(?=/|\\s|$)`, "g"));
-  for (const [pid, p] of procs)
-    for (const re of named) for (const m of p.args.matchAll(re)) add(m[1], `pid ${pid} runs it`);
-  return { keep };
+    const repos = [...new Set([main, ...(machine?.repos ?? []).map((r) => r.path)].filter(Boolean))];
+    return pinUses(uses, repos) ?? sessionUses(uses, repos);
+  };
+  // In this order: what is said is the first reading that failed.
+  const unknown = linkUses(uses) ?? jobUses(uses) ?? withRepos() ?? processUses(uses);
+  return unknown === undefined ? { keep } : { keep, unknown };
 }
 
 /**
@@ -225,7 +265,7 @@ export function collectReleases({
     }
   });
   if (!found.length) return { dir, folders: [], keep: [] };
-  // The keep set first: a folder that stays whatever its state isn't read (tidy.ts releaseFindings).
+  // The keep set first: a folder that stays whatever its state isn't read (build/tidy-machine.ts releases).
   const kept = releaseKeep({ main, env, now, dir, cwds, procs, probe });
   const newest = newestReleases(found);
   const inUse = new Set(kept.keep.map((k) => k.name));
@@ -288,4 +328,56 @@ export function collectLooseFiles(
       },
     ];
   });
+}
+
+/** The slot and lease tickets, each with its age. */
+export function ticketFacts(base: ReturnType<typeof collectFacts>, now: number) {
+  return (base.locks ?? [])
+    .filter((l) => ["slot", "lease"].includes(l.kind))
+    .map((l) => ({
+      kind: l.kind,
+      path: l.path,
+      alive: l.alive,
+      holder: l.holder,
+      pid: l.pid ?? null,
+      ageSecs: ageSecs(l.path, now),
+    }));
+}
+
+/**
+ * What the hooks say is left over: test databases no worktree owns (by name alone, B-440), and the stack's data
+ * no worktree's stack uses, or why that wasn't read.
+ */
+export function leftovers(
+  worktrees: { name: string; stack?: string | null }[],
+  base: ReturnType<typeof collectFacts>,
+  env: NodeJS.ProcessEnv,
+) {
+  const names = worktrees.map((w) => w.name);
+  const testDbOrphans = factList("orphan", runHook("testDb", ["orphans", ...names], { env }).out);
+  // Only when every stack is known: a failed stackReady could drop a stack in
+  // use from the projects, and a failed listing may be partial.
+  const projects = worktrees.flatMap((w) => (w.stack ? [w.stack] : []));
+  const unknownStacks = base.worktrees.filter((w) => w.stackFailed).map((w) => w.name);
+  const left = unknownStacks.length ? null : runHook("stackLeftovers", projects, { env });
+  const volumesSkipped = unknownStacks.length
+    ? `the stackReady hook failed for ${unknownStacks.join(", ")}, so which stacks are in use is unknown`
+    : left && !left.ok && left.status !== 127
+      ? `the stackLeftovers hook failed${left.err ? ` (${left.err.split("\n")[0]})` : ""}`
+      : undefined;
+  const volumes = (left?.ok ? factList("volume", left.out) : []).map((l) => {
+    const [name, , ...why] = l.split(" ");
+    return { name, why: why.join(" ") };
+  });
+  return { testDbOrphans, volumes, volumesSkipped };
+}
+
+/** The browser checks' hang logs, each with its age. */
+export function hangLogFacts(loops: string, now: number) {
+  const hangs = join(loops, ".browser-hangs");
+  return existsSync(hangs)
+    ? readdirSync(hangs)
+        .filter((f: string) => f.endsWith(".log"))
+        .map((f: string) => ({ path: join(hangs, f), ageSecs: ageSecs(join(hangs, f), now) ?? 0 }))
+    : [];
 }

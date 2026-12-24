@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { DEAD_RECORD_SECS, HANG_LOG_DAYS, TICKET_GRACE_SECS } from "./tidy-facts.ts";
 import { formatTidy, reportText } from "./tidy-text.ts";
+import { sliceHeld } from "./tidy-work.ts";
 import { tidy } from "./tidy.ts";
 
 const targets = (/** @type {{ target: string }[]} */ list) => list.map((f) => f.target);
@@ -548,5 +549,14 @@ describe("branches still carrying planning files (RISA-1236)", () => {
   it("nothing without inbox.planning, or with no leaking branch", () => {
     expect(one({ planningLeaks: leaks })).toEqual({ safe: [], ask: [], kept: [] });
     expect(one({ planning: true, planningLeaks: [] })).toEqual({ safe: [], ask: [], kept: [] });
+  });
+});
+
+describe("sliceHeld", () => {
+  it("holds a merged slice while a run is out, GitHub can't be read, or its wave hasn't landed", () => {
+    expect(sliceHeld({ runs: null, landed: true })).toContain("GitHub can't be read");
+    expect(sliceHeld({ runs: ["unit on prd/t"], landed: true })).toContain("no verdict: unit on prd/t");
+    expect(sliceHeld({ runs: [], landed: false })).toContain("hasn't landed");
+    expect(sliceHeld({ runs: [], landed: true })).toBeUndefined();
   });
 });

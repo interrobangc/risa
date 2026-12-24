@@ -191,14 +191,14 @@ export interface TidyFacts {
   planningLeaks?: { ref: string; remote: boolean; files: string[] }[];
   /** the asks folder's sent ask files (clearableAsks): ids that may go, ids written after their send, and the time since the move */
   sentAsks?: { dir: string; go: string[]; kept: string[]; age: string };
-  /** the sessions' temp folders unchanged past SESSION_TMP_SECS (tidy-cli.ts collectSessionTmp); skipped: why liveness wasn't read */
+  /** the sessions' temp folders unchanged past SESSION_TMP_SECS (commands/tidy-sources-work.ts collectSessionTmp); skipped: why liveness wasn't read */
   sessionTmp?: {
     root: string;
     /** shallow: past the walk's bounds, aged by its top level alone */
     dirs: { name: string; path: string; ageSecs: number; live?: boolean; shallow?: boolean }[];
     skipped?: string;
   };
-  /** the release folders and what uses them (tidy-cli.ts collectReleases) */
+  /** the release folders and what uses them (commands/tidy-sources-machine.ts collectReleases) */
   releases?: TidyReleases;
 }
 

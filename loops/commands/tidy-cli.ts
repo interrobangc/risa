@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// tidy [--yes] [--json]: collects the facts tidy.ts sorts, prints the
-// safe and ask lists, and with --yes removes the safe ones and files the ask
+// tidy [--yes] [--json]: collects the facts (tidy-sources.ts) build's tidy sorts, prints the
+// safe and ask lists, and with --yes removes the safe ones (tidy-acts.ts) and files the ask
 // list as one report in the asks queue.
 //
 //   --json   the lists as JSON ({ safe, ask, kept }); nothing changes

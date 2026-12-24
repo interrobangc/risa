@@ -1,14 +1,18 @@
 // Tidy's facts about what is written down: the quarantine, ended jobs, and branches carrying planning files.
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ciQuarantine } from "../testing/door.ts";
-import { loadConfig } from "../config/config.ts";
+import { landedTopics, landedWithCode } from "../landing/door.ts";
+import { branchKinds, loadConfig, planningStore } from "../config/config.ts";
 import { isFinished } from "../../backlog/door.ts";
 import { oldJobs } from "../jobs/door.ts";
 import { ageOf } from "../shared/age.ts";
 import { namedJobs } from "../dispatch/lander-store.ts";
+import { clearableAsks } from "../attention/asks-import.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { asksDirOf } from "../attention/door.ts";
 import { run, git, lines } from "./tidy-read.ts";
 
 const { quarantineLines } = await ciQuarantine();
@@ -145,4 +149,90 @@ function plansReader(main: string, refs: string[], plans: string) {
       );
     return files.get(tree) as string[];
   };
+}
+
+/** The registry's rows as `prd list --json` gives them. */
+type Row = { topic: string; flags: string[]; state: string; waiting: number; notes?: string };
+
+/** The backlog's items, archived ones among them, and the registry's rows; each null when unread. */
+export function backlogRows(main: string, env: NodeJS.ProcessEnv) {
+  const backlog = join(HERE, "backlog-front.ts");
+  const json = (args: string[]) => {
+    if (!existsSync(backlog)) return null;
+    const r = run(process.execPath, [...TS_HOOK_ARGS, backlog, ...args], { cwd: main, env });
+    try {
+      return r.ok ? JSON.parse(r.out) : null;
+    } catch {
+      // fallback: an unread backlog lists nothing to remove
+      return null;
+    }
+  };
+
+  const allItems = json(["list", "--all", "--json"]);
+  const registry: Row[] | null = json(["prd", "list", "--json"]);
+  return { allItems, registry };
+}
+
+/** The landed topics among all the registry or a prd/ worktree names, each with what is left of it. */
+export function landedLeft(
+  main: string,
+  env: NodeJS.ProcessEnv,
+  {
+    registry,
+    worktrees,
+    prdWorktrees,
+  }: {
+    registry: Row[] | null;
+    worktrees: { name: string; branch: string }[];
+    prdWorktrees: string[] | null;
+  },
+) {
+  const kinds = branchKinds();
+  const prdWorktree = (topic: string) =>
+    worktrees.find((w) => w.branch === kinds.branch("prd", topic))?.name ?? null;
+  const topics = [...new Set([...(registry ?? []).map((r) => r.topic), ...(prdWorktrees ?? [])])];
+  // The configured trunk, as dispatch/finish-facts.ts reads it.
+  const landTrunk = env.TRUNK || kinds.trunk;
+  const plain = landedTopics(main, topics, landTrunk, { rows: registry });
+  const code = landedWithCode(
+    main,
+    topics.filter((t) => !plain[t]),
+    landTrunk,
+  );
+  return topics
+    .filter((t) => plain[t] || code[t])
+    .map((topic) => {
+      const row = registry?.find((r) => r.topic === topic);
+      return {
+        topic,
+        code: !plain[topic],
+        standing: !!row?.flags.includes("standing"),
+        worktree: prdWorktree(topic),
+        rowDone: row ? row.flags.includes("done") : null,
+      };
+    });
+}
+
+/** A moved asks folder's sent files; an unreadable folder or mark gives none. */
+export function sentAskFiles(main: string, env: NodeJS.ProcessEnv, now: number) {
+  const asksDir = asksDirOf(main, env);
+  let sentAsks: { dir: string; go: string[]; kept: string[]; age: string } | undefined;
+  try {
+    const { at, go, kept } = clearableAsks(asksDir, { now });
+    if (at) sentAsks = { dir: asksDir, go, kept, age: ageOf(now - Date.parse(at)) };
+  } catch {
+    // fallback: an unreadable folder or mark gives no file to delete
+    sentAsks = undefined;
+  }
+  return sentAsks;
+}
+
+/** Whether planning files belong in the store, and then the branches still carrying them. */
+export function planningFacts(main: string, env: NodeJS.ProcessEnv) {
+  const { config } = loadConfig();
+  const planning = !!planningStore(config);
+  const planningLeaks = planning
+    ? collectPlanningLeaks(main, env.TRUNK || branchKinds().trunk, branchKinds().kept, config.paths.plans)
+    : [];
+  return { planning, planningLeaks };
 }

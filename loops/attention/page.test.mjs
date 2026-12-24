@@ -169,7 +169,7 @@ describe("attention's page", () => {
       "loops/commands/asks-front.ts",
       // `risa tidy` deletes the files it sent.
       "loops/commands/tidy-acts.ts",
-      "loops/commands/tidy-sources.ts",
+      "loops/commands/tidy-sources-rows.ts",
       // The tick says a folder is still in files (moveNote); dispatch's round.
       "loops/dispatch/step-notice.ts",
     ]);
@@ -196,7 +196,7 @@ describe("attention's page", () => {
       "loops/commands/arms.ts: notice",
       "loops/commands/asks-front.ts: asks-import",
       "loops/commands/tidy-acts.ts: asks-import",
-      "loops/commands/tidy-sources.ts: asks-import",
+      "loops/commands/tidy-sources-rows.ts: asks-import",
       "loops/dispatch/step-notice.ts: asks-import",
       "loops/landing/land-after-acts.ts: notice",
       "loops/test-support/arms-logic-record.ts: notice-gate",

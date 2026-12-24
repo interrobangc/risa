@@ -1,6 +1,6 @@
 // The cleanup sorter behind `tidy`: the one place that decides what a
 // leftover is and whether it may go without asking. Pure: a facts object in
-// (tidy-cli.ts collects one), three lists out.
+// (commands/tidy-sources.ts collects one), three lists out.
 //
 //   safe  removed by `tidy --yes`, each with how:
 //         - a slice worktree merged into its prd/ branch, clean, with nothing

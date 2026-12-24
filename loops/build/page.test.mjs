@@ -94,6 +94,8 @@ const WORKSHOP = [
     "tidy-work",
   ].map((f) => `loops/build/${f}.ts`),
   ...["inventory-facts", "recover-lib", "slot-front"].map((f) => `loops/commands/${f}.ts`),
+  ...["tidy-acts", "tidy-cli", "tidy-read", "tidy-sources"].map((f) => `loops/commands/${f}.ts`),
+  ...["machine", "rows", "work"].map((f) => `loops/commands/tidy-sources-${f}.ts`),
 ];
 
 /** The lines of each top-level function of TEXT, by name: from its first to the next statement at the margin. @param {string} text */

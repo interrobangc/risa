@@ -95,6 +95,16 @@ export function sessions(facts: TidyFacts): Lists {
   return lists;
 }
 
+/**
+ * What holds a merged slice's worktree, or nothing: RUNS, its topic's CI runs with no verdict as said (null when
+ * GitHub can't be read), and whether its wave LANDED.
+ */
+export function sliceHeld({ runs, landed }: { runs: string[] | null; landed: boolean }): string | undefined {
+  if (runs === null) return "GitHub can't be read, so its wave's run is unknown";
+  if (runs.length) return `its topic's run has no verdict: ${runs.join(", ")}`;
+  return landed ? undefined : "its wave hasn't landed";
+}
+
 /** Local branches with no worktree: only a slice's already in the trunk is safe. */
 export function branches(facts: TidyFacts): Lists {
   const lists = none();

@@ -59,6 +59,10 @@ export const tidyLimits: typeof import("./tidy-facts.ts").tidyLimits = () => tid
 export const tidy: typeof import("./tidy.ts").tidy = (...args) =>
   (require("./tidy.ts") as typeof import("./tidy.ts")).tidy(...args);
 
+/** What holds a merged slice's worktree, or nothing. */
+export const sliceHeld: typeof import("./tidy-work.ts").sliceHeld = (...args) =>
+  (require("./tidy-work.ts") as typeof import("./tidy-work.ts")).sliceHeld(...args);
+
 /** Tidy's lists as text. */
 export const formatTidy: typeof import("./tidy-text.ts").formatTidy = (...args) =>
   tidyText().formatTidy(...args);
