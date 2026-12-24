@@ -394,4 +394,14 @@ describe("the start's probe", () => {
     expect(rules.probeAnswer("rerun opus\nrerun").rerun).toBe("");
     expect(rules.probeAnswer("rerun  spaced").rerun).toBe(" spaced");
   });
+
+  it("reads the plan's Stack, Model and Repo, each null when the fields have no such line", () => {
+    expect(rules.planFields([])).toEqual({ stack: null, model: null, repo: null });
+    expect(rules.planFields(["Stack: yes", "Model: opus", "Repo: tribble", "Check: unit"])).toEqual({
+      stack: "yes",
+      model: "opus",
+      repo: "tribble",
+    });
+    expect(rules.planFields(["Model: "])).toEqual({ stack: null, model: "", repo: null });
+  });
 });

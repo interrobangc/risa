@@ -264,3 +264,18 @@ export function probeAnswer(out: string): Probe {
   }
   return p;
 }
+
+/** A slice's Stack, Model and Repo fields, each null when the plan's fields have no such line. */
+export function planFields(fields: string[]): {
+  stack: string | null;
+  model: string | null;
+  repo: string | null;
+} {
+  const found: ReturnType<typeof planFields> = { stack: null, model: null, repo: null };
+  for (const line of fields) {
+    if (line.startsWith("Stack: ")) found.stack = past(line, "Stack: ");
+    else if (line.startsWith("Model: ")) found.model = past(line, "Model: ");
+    else if (line.startsWith("Repo: ")) found.repo = past(line, "Repo: ");
+  }
+  return found;
+}
