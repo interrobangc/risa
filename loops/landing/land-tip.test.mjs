@@ -104,6 +104,28 @@ const leftClean = (cause) => {
   expect(lastEnd()).toMatchObject({ landed: false, cause });
 };
 
+/** The tip's CI run asked for and never ending, as a landing's env has it; `requested` says it was asked. */
+const gateOut = () => {
+  const at = (name) => join(root, name);
+  writeFileSync(at("pending"), "");
+  const verdict = { version: 1, commit: "", runId: "902", tier: "full", ranTier: "full", kind: "green" };
+  const none = { flaky: [], brake: { jobs: [], tests: [], files: [] } };
+  const failed = { tests: [], files: [], jobs: [], unnamedJobs: [] };
+  writeFileSync(
+    at("fixture.json"),
+    JSON.stringify({ byCommit: {}, requested: { ...verdict, ...none, failed } }),
+  );
+  return { RISA_CI_POLL: "1", GH_RUN_PENDING: at("pending"), GH_CANCEL_LOG: at("cancels") };
+};
+const requested = () => existsSync(join(root, "fixture.json.902"));
+/** This landing's gate processes that still run. */
+const gates = () => {
+  const running = runGroup("ps", ["-Ao", "command"], { encoding: "utf8" }).stdout;
+  return running
+    .split("\n")
+    .filter((line) => /ci\.mjs gate prd\/throwaway-x/.test(line) && line.includes(root));
+};
+
 /** A git that fails, leaving $BROKE, where the test in COND holds. */
 const gitThat = (cond) => {
   const real = runGroup("which", ["git"], { encoding: "utf8" }).stdout.trim();
@@ -135,40 +157,26 @@ describe("a stage that ends with no answer", () => {
   it("under the gate, stops the gate and cancels its run first", async (context) => {
     branch({ "web/b.ts": "2" });
     const at = (name) => join(root, name);
-    writeFileSync(at("pending"), "");
-    const verdict = { version: 1, commit: "", runId: "902", tier: "full", ranTier: "full", kind: "green" };
-    const none = { flaky: [], brake: { jobs: [], tests: [], files: [] } };
-    const failed = { tests: [], files: [], jobs: [], unnamedJobs: [] };
-    writeFileSync(
-      at("fixture.json"),
-      JSON.stringify({ byCommit: {}, requested: { ...verdict, ...none, failed } }),
-    );
+    const pending = gateOut();
     gitThat(`"$*" == *"diff --name-only prd/throwaway-x...dev" && -e "$BREAKS"`);
     const child = spawnGroup("bash", ARGS, {
       cwd: repo,
       stdio: "ignore",
       env: env({
-        ...{
-          RISA_LAND_WATCH: "1",
-          RISA_CI_POLL: "1",
-          GH_RUN_PENDING: at("pending"),
-          GH_CANCEL_LOG: at("cancels"),
-        },
+        ...pending,
+        RISA_LAND_WATCH: "1",
         ...{ BREAKS: at("breaks"), BROKE: at("broke") },
       }),
       onFinished: context.onTestFinished,
     });
     const gone = new Promise((done) => child.on("exit", done));
-    await expect.poll(() => existsSync(at("fixture.json.902")), { timeout: scaledWait(30_000) }).toBe(true);
+    await expect.poll(requested, { timeout: scaledWait(30_000) }).toBe(true);
     writeFileSync(at("breaks"), "");
     toDev({ "web/z.ts": "1" });
     expect(await gone).toBe(1);
     expect(existsSync(at("broke"))).toBe(true);
     expect(lines(at("cancels"))).toHaveLength(1);
-    const running = runGroup("ps", ["-Ao", "command"], { encoding: "utf8" }).stdout;
-    expect(running.split("\n").filter((line) => line.includes(root) && line.includes("ci.mjs gate"))).toEqual(
-      [],
-    );
+    expect(gates()).toEqual([]);
     leftClean("other");
   });
 });
@@ -187,7 +195,9 @@ describe("a registry row that can't be read", () => {
 });
 
 describe("a landing stopped by TERM", () => {
-  const stopped = async (context, extra, ready) => {
+  const toScript = (child) => child.kill("SIGTERM");
+  const toGroup = (child) => process.kill(-child.pid, "SIGTERM");
+  const stopped = async (context, extra, ready, stop = toScript) => {
     const child = spawnGroup("bash", ARGS, {
       cwd: repo,
       stdio: "ignore",
@@ -198,7 +208,7 @@ describe("a landing stopped by TERM", () => {
       child.on("exit", (code, signal) => done(signal === "SIGTERM" ? 143 : code)),
     );
     await expect.poll(ready, { timeout: scaledWait(30_000) }).toBe(true);
-    child.kill("SIGTERM");
+    stop(child);
     return gone;
   };
 
@@ -233,6 +243,21 @@ describe("a landing stopped by TERM", () => {
     );
     expect(code).toBe(143);
     expect(alive(Number(readFileSync(pid, "utf8")))).toBe(false);
+    leftClean(lastEnd().cause);
+  });
+
+  it.for([
+    ["the script alone", toScript],
+    ["its whole group", toGroup],
+  ])("under the gate, told to %s, ends the gate and leaves the queue", async ([, stop], context) => {
+    branch({ "web/b.ts": "2" });
+    const pending = gateOut();
+    let seen = 0;
+    const waits = () => requested() && (seen = gates().length) > 0;
+    const code = await stopped(context, { ...pending, RISA_LAND_WATCH: "1" }, waits, stop);
+    expect(code).toBe(143);
+    expect(seen).toBeGreaterThan(0);
+    expect(gates()).toEqual([]);
     leftClean(lastEnd().cause);
   });
 });

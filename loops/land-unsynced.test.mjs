@@ -160,9 +160,17 @@ describe("landing/land.sh on an unsynced tip", () => {
     expect(r.stdout).toContain("`dev` had 1 commit since");
   });
 
-  // RISA-3116: commitsBrought (landing/trunk-drift.ts) and land_push_trunk skip what drift_skipped (config.ts's
-  // DRIFT_SKIP_KEYS) names, not a list of their own: with drift_skipped set to a file no
-  // other list names, both pass a commit to it over and still see one to another file.
+  // RISA-3116: commitsBrought (landing/trunk-drift.ts) and land_push_trunk skip what the config's
+  // DRIFT_SKIP_KEYS name (driftSkipped; drift_skipped in lib.sh), not a list of their own: with that
+  // set to a file no other list names, both pass a commit to it over and still see one to another file.
+  const BROUGHT = `
+import { loadConfig } from "./loops/config/config.ts";
+import { driftSkipped } from "./loops/landing/ci-paths.ts";
+import { gitIn } from "./loops/landing/phase-run.ts";
+import { commitsBrought } from "./loops/landing/trunk-drift.ts";
+const { config } = loadConfig();
+const skipped = driftSkipped({ ...config, paths: { ...config.paths, inbox: "only.txt" } });
+console.log(commitsBrought(gitIn("."), process.argv[1], process.argv[2], skipped));`;
   it("skips just drift_skipped's files in both drift callers", () => {
     const base = git("rev-parse", "dev");
     commit({ "only.txt": "o" }, "skipped");
@@ -172,7 +180,7 @@ describe("landing/land.sh on an unsynced tip", () => {
     const script = [
       "source loops/shared/lib.sh",
       "drift_skipped=(only.txt)",
-      `brought() { node --input-type=module -e 'import { commitsBrought } from "./loops/landing/trunk-drift.ts"; import { gitIn } from "./loops/landing/phase-run.ts"; const [base, tip] = process.argv.slice(1); console.log(commitsBrought(gitIn("."), base, tip, ["only.txt"]))' "$1" "$2"; }`,
+      `brought() { node --input-type=module -e '${BROUGHT}' "$1" "$2"; }`,
       // push_trunk stubbed: pick moves dev from $1 to $2, as a pickup would.
       'push_trunk() { git -C "$main" update-ref "refs/heads/$trunk" "$to"; }',
       'pick() { git -C "$main" update-ref "refs/heads/$trunk" "$1"; to=$2; (land_push_trunk) >/dev/null 2>&1; echo "push $?"; }',

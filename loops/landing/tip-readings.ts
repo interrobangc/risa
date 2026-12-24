@@ -89,8 +89,9 @@ export function readings(o: Options, state: TipState) {
   const broughtBy = (dev: string): Brought => {
     try {
       return broughtSays(devBrought(o.main, dev, o.branch));
-    } catch {
-      // fallback: said as a trunk git couldn't compare
+    } catch (e) {
+      // fallback: said as a trunk git couldn't compare, so only a sync lands it
+      warn(`dev-brought: ${(e as Error).message}`);
       return broughtSays(null);
     }
   };

@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 import { noticeKey, parseBrakeNotice } from "../../ci/brake-notice.mjs";
-import { listNotices } from "../attention/door.ts";
+import { listNotices, noticesDirOf } from "../attention/door.ts";
 import { backlogIds } from "../config/config.ts";
 import { exitOf, gitIn } from "./phase-run.ts";
 import { type Where, lib } from "./shell-lib.ts";
@@ -95,7 +95,7 @@ export function brakeFacts(w: Where & { trunk: string }, env: NodeJS.ProcessEnv 
     },
     notices() {
       try {
-        return listNotices(env.RISA_NOTICES_DIR || join(w.loops, ".notices")).flatMap((n) => {
+        return listNotices(noticesDirOf(w.main, env)).flatMap((n) => {
           const text = String(n.text);
           const brake = noticeKey(text) && parseBrakeNotice(text);
           return brake ? [{ id: brake.id, text: text.replace(/\s+/g, " ") }] : [];
