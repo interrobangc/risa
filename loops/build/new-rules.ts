@@ -19,3 +19,19 @@ export const topicRefusal = (topic: string): Line =>
 /** --restart or --continue asked of another kind than a slice, or "". */
 export const sliceOnlyRefusal = (f: { kind: string; restart: boolean; continuing: boolean }): Line =>
   (f.restart || f.continuing) && f.kind !== "slice" ? "--restart and --continue are a slice's" : "";
+
+/**
+ * One PRD worktree more than the cap allows, or "". A worktree that is there already is no new one.
+ * @param f.count the PRD worktrees there are
+ * @param f.from what set the cap
+ */
+export const prdCapRefusal = (f: {
+  exists: boolean;
+  count: number;
+  max: number;
+  from: string;
+  prdCmd: string;
+}): Line =>
+  !f.exists && f.count >= f.max
+    ? `already ${f.count} PRD worktrees (cap ${f.max}; from ${f.from}: ${f.prdCmd} dispatch --cap <n> changes it)`
+    : "";

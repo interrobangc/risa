@@ -22,4 +22,22 @@ describe("a start's words", () => {
     expect(rules.sliceOnlyRefusal({ kind: "slice", restart: true, continuing: true })).toBe("");
     expect(rules.sliceOnlyRefusal({ kind: "plan", restart: false, continuing: false })).toBe("");
   });
+
+  it("refuses a PRD worktree at the cap, saying what set it, and never one that is there already", () => {
+    const at = { exists: false, count: 4, max: 4, from: "default", prdCmd: "risa" };
+    expect(rules.prdCapRefusal(at)).toBe(
+      "already 4 PRD worktrees (cap 4; from default: risa dispatch --cap <n> changes it)",
+    );
+    expect(rules.prdCapRefusal({ ...at, count: 5, from: "RISA_MAX_PRDS" })).toBe(
+      "already 5 PRD worktrees (cap 4; from RISA_MAX_PRDS: risa dispatch --cap <n> changes it)",
+    );
+    expect(rules.prdCapRefusal({ ...at, count: 3 })).toBe("");
+    expect(rules.prdCapRefusal({ ...at, exists: true })).toBe("");
+  });
+
+  it("reads a cap that is a word as none at all, as the shell's arithmetic did", () => {
+    expect(
+      rules.prdCapRefusal({ exists: false, count: 0, max: 0, from: "RISA_MAX_PRDS", prdCmd: "risa" }),
+    ).toBe("already 0 PRD worktrees (cap 0; from RISA_MAX_PRDS: risa dispatch --cap <n> changes it)");
+  });
 });
