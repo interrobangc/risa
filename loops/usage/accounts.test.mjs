@@ -105,6 +105,15 @@ describe("accountReading", () => {
     expect(r.readAt).toBe(NOW - HOUR);
   });
 
+  it("gives the fullest unreset window's last figure however old, and none once it has reset", () => {
+    const win = (/** @type {number} */ percent, /** @type {number | null} */ resetsAt) => ({ percent, at: iso(NOW - 3 * HOUR), resetsAt: resetsAt && iso(resetsAt) }); // prettier-ignore
+    const last = (/** @type {any} */ windows) =>
+      accountReading([{ session: "s1", windows }], null, opts).lastPercent;
+    expect(last({ fiveHour: win(90, NOW - HOUR), sevenDay: win(40, NOW + HOUR) })).toBe(40);
+    expect(last({ fiveHour: win(60, NOW + HOUR), sevenDay: win(40, NOW + HOUR) })).toBe(60);
+    expect(last({ fiveHour: win(90, NOW - HOUR), sevenDay: win(40, null) })).toBeNull();
+  });
+
   it("takes the newest window's time where it is later than the reading's own", () => {
     const old = reading("s1", 30);
     expect(accountReading([{ ...old, at: iso(NOW - HOUR) }], null, opts).readAt).toBe(NOW - MIN);

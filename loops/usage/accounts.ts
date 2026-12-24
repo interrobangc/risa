@@ -16,13 +16,15 @@ import { timeOf } from "../shared/time-of.ts";
 import { STALL_NO_RESET_MS, mergeReadings, readReadings, usageDirOf } from "./limits.ts";
 import type { Merged, Reading } from "./limits.ts";
 
-/** An account's merged reading; beside it, so never in a stored fact by accident, its two times. */
+/** An account's merged reading; beside it, so never in a stored fact by accident, its two times and its last figure. */
 export type AccountUsage = {
   usage: Merged;
   /** The newest time in its readings, a stale one's too; null with none. */
   readAt: number | null;
   /** When the last of its stalls that still hold ends (one with no reset: five hours on); null with none. */
   stalledUntil: number | null;
+  /** Its fullest plan window whose reset is still ahead, in percent, however old the reading: use only grows until a reset. Null with none. */
+  lastPercent: number | null;
 };
 
 /** MAIN's readings folder. */
@@ -38,14 +40,14 @@ export const usageFolders = (own: string, repos: readonly { path: string }[] = [
 export const usageFolderFor = (main: string, env: NodeJS.ProcessEnv = process.env) =>
   usageDirOf(env) ?? usageFolder(main);
 
-const latest = (times: (number | null)[]) => {
-  const known = times.filter((t) => t !== null);
+const most = (values: (number | null)[]) => {
+  const known = values.filter((t) => t !== null);
   return known.length ? Math.max(...known) : null;
 };
 
 /** The newest time in READING: its own `at`, or any window's. */
 const newestOf = (reading: Reading | null) =>
-  latest([reading?.at, ...Object.values(reading?.windows ?? {}).map((w) => w?.at)].map((t) => timeOf(t)));
+  most([reading?.at, ...Object.values(reading?.windows ?? {}).map((w) => w?.at)].map((t) => timeOf(t)));
 
 /** ACCOUNT's reading from every session's READINGS. Pure. */
 export function accountReading(
@@ -55,11 +57,15 @@ export function accountReading(
 ): AccountUsage {
   const mine = readings.filter((r) => (r?.account ?? null) === account);
   const usage = mergeReadings(mine, { now, staleMs });
+  const ever = mergeReadings(mine, { now, staleMs: Infinity });
   return {
     usage,
-    readAt: latest(mine.map(newestOf)),
-    stalledUntil: latest(
+    readAt: most(mine.map(newestOf)),
+    stalledUntil: most(
       usage.stalled.map((s) => s.resetsAt ?? (s.at === null ? null : s.at + STALL_NO_RESET_MS)),
+    ),
+    lastPercent: most(
+      [ever.fiveHour, ever.sevenDay].map((w) => (w && w.resetsAt !== null ? w.percent : null)),
     ),
   };
 }

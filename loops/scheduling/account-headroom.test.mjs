@@ -170,18 +170,42 @@ describe("headroomAccount", () => {
     expect(stalledThere?.account.name).toBe("lantern");
   });
 
-  it("sorts an account with no reading after every known one, and ties to the config's order", () => {
-    expect(
+  it("takes an account never read as unused, ahead of a busy one (RISA-4771)", () => {
+    const readings = { harbor: reading(28), lantern: reading(null) };
+    expect(headroomAccount({ accounts: ACCOUNTS, readings, now: NOW })?.account.name).toBe("lantern");
+  });
+
+  it("counts an idle account at its last figure, for the pick and the drain line", () => {
+    const pick = (/** @type {number} */ last) =>
       headroomAccount({
         accounts: ACCOUNTS,
-        readings: { harbor: reading(null), lantern: reading(90) },
+        readings: { harbor: reading(50), lantern: reading(null) },
+        lastPercents: { harbor: 50, lantern: last },
+        drains: { harbor: 95, lantern: 95 },
         now: NOW,
-      })?.account.name,
-    ).toBe("lantern");
-    expect(headroomAccount({ accounts: ACCOUNTS, readings: {}, now: NOW })).toMatchObject({
-      account: { name: "harbor" },
-      why: "the most headroom, no reading",
-    });
+      });
+    expect(pick(20)?.account.name).toBe("lantern");
+    expect(pick(70)?.account.name).toBe("harbor");
+    expect(pick(96)?.why).toMatch(/passed over lantern at 96%/);
+  });
+
+  it("keeps a local stall or last figure under another machine's newer record that knows nothing", () => {
+    const stall = [{ session: "prd-x", at: NOW - 1000, error: "rate_limit", resetsAt: NOW + HOUR }];
+    const facts = {
+      accounts: ACCOUNTS,
+      fleet: { "mill-b": record("mill-b", 0, [{ name: "lantern" }]) },
+      now: NOW,
+    };
+    const stalled = { harbor: reading(50), lantern: reading(null, null, { stalled: stall }) };
+    expect(headroomAccount({ ...facts, readings: stalled })?.account.name).toBe("harbor");
+    const idle = { harbor: reading(50), lantern: reading(null) };
+    expect(headroomAccount({ ...facts, readings: idle, lastPercents: { lantern: 70 } })?.account.name).toBe(
+      "harbor",
+    );
+  });
+
+  it("breaks ties by the config's order", () => {
+    expect(headroomAccount({ accounts: ACCOUNTS, readings: {}, now: NOW })?.account.name).toBe("harbor");
     expect(
       headroomAccount({
         accounts: ACCOUNTS,
@@ -249,6 +273,76 @@ describe("the dispatcher's start account (startAccountOf)", () => {
     expect(at()?.account.name).toBe("lantern");
     expect(at({ RISA_FLEET_PLACEMENT: "off" })).toBeNull();
     expect(at({ [CONFIG_DIR_VAR]: "/acct/forced" })).toBeNull();
+  });
+
+  it("reads an idle account's stale figure from its files until its window resets (RISA-4771)", async () => {
+    const { startAccountOf } = await import("./lanes.ts");
+    const now = Date.now();
+    const usage = join(root, "usage-idle");
+    mkdirSync(usage, { recursive: true });
+    const write = (session, account, percent, ago, resetsAt) =>
+      writeFileSync(
+        join(usage, `${session}.json`),
+        JSON.stringify({ session, account, windows: { fiveHour: { percent, at: now - ago, resetsAt } } }),
+      );
+    write("prd-a", "/acct/harbor", 50, 60_000, now + HOUR);
+    const pick = () =>
+      startAccountOf(/** @type {any} */ ({ ...p, usage }), {
+        fleet: null,
+        env,
+        now,
+        acct: /** @type {any} */ ({ account: "/acct/harbor" }),
+      })?.account.name;
+    expect(pick()).toBe("lantern");
+    write("prd-b", "/acct/lantern", 80, 2 * HOUR, now + HOUR);
+    expect(pick()).toBe("harbor");
+    write("prd-b", "/acct/lantern", 80, 2 * HOUR, now - 60_000);
+    expect(pick()).toBe("lantern");
+  });
+
+  it("picks right for a missing, an old and a normal reading of both accounts", async () => {
+    const { startAccountOf } = await import("./lanes.ts");
+    const now = Date.now();
+    /** Each kind of reading: its percent, its age and its reset; null: no file. @type {Record<string, [number, number, number] | null>} */
+    const kinds = {
+      missing: null,
+      old: [60, 2 * HOUR, now + HOUR],
+      reset: [60, 6 * HOUR, now - HOUR],
+      normal: [30, 60_000, now + HOUR],
+    };
+    // What each counts at: missing and reset 0, normal 30, old 60; a tie is the first account's.
+    const counts = { missing: 0, old: 60, reset: 0, normal: 30 };
+    for (const [h, harbor] of Object.entries(kinds))
+      for (const [l, lantern] of Object.entries(kinds)) {
+        const usage = join(root, `usage-${h}-${l}`);
+        mkdirSync(usage, { recursive: true });
+        for (const [name, r] of /** @type {const} */ ([
+          ["harbor", harbor],
+          ["lantern", lantern],
+        ]))
+          if (r)
+            writeFileSync(
+              join(usage, `prd-${name}.json`),
+              JSON.stringify({
+                session: `prd-${name}`,
+                account: `/acct/${name}`,
+                windows: { fiveHour: { percent: r[0], at: now - r[1], resetsAt: r[2] } },
+              }),
+            );
+        for (const current of ["harbor", "lantern"]) {
+          const got = startAccountOf(/** @type {any} */ ({ ...p, usage }), {
+            fleet: null,
+            env,
+            now,
+            acct: /** @type {any} */ ({ account: `/acct/${current}` }),
+          });
+          expect(got?.account.name, `harbor ${h}, lantern ${l}, on ${current}`).toBe(
+            counts[/** @type {keyof typeof counts} */ (l)] < counts[/** @type {keyof typeof counts} */ (h)]
+              ? "lantern"
+              : "harbor",
+          );
+        }
+      }
   });
 
   it("machine-locked opens on the default account whatever the headroom, and follows a switch", async () => {

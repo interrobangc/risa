@@ -11,7 +11,9 @@
 //
 // The account a start opens on (headroomAccount, pure; the dispatcher writes it to the session
 // record's `account`, and every launch of that session opens on it): the usable account with the
-// lowest reading, another machine's record counting when newer.
+// lowest reading, another machine's record counting when newer. Readings come only from sessions
+// open on an account, so an idle one's go stale: it counts at its last figure until that window
+// resets, then as unused (RISA-4771).
 // The lane's account (laneAccountStep, pure; the dispatcher writes `account` and `accountAt`
 // each tick): a lane whose record account is at the swap line or stalled moves to the
 // headroomAccount pick among the others, and the context hook tells it once to hand off.
@@ -181,7 +183,8 @@ export function usableTarget({
 /**
  * One account's reading for headroomAccount: the local merged reading (READING), or the
  * newest machine record's entry for NAME in FLEET when that record is newer than the local
- * reading (or the local one knows nothing) and its reset hasn't passed. `from`: the machine
+ * reading (or the local one knows nothing) and its reset hasn't passed; an entry with no
+ * percent and no stall says nothing, and is passed by. `from`: the machine
  * whose record gave it, null for the local reading. Pure.
  */
 function headroomReading(
@@ -196,6 +199,7 @@ function headroomReading(
     const entry = (r?.accounts ?? []).find((a) => a?.name === name);
     const at = msOf(r?.at);
     if (!entry || at === null) continue;
+    if (typeof entry.fiveHour !== "number" && typeof entry.sevenDay !== "number" && !entry.stalled) continue;
     const resets = msOf(entry.resetsAt);
     if (resets !== null && resets <= now) continue;
     if (localAt !== null && at <= localAt) continue;
@@ -221,6 +225,8 @@ function headroomReading(
 type HeadroomFacts = {
   accounts: Account[];
   readings?: Readings;
+  /** Each account's last figure, however old, while its window hasn't reset (usage's lastPercent), by name. */
+  lastPercents?: Record<string, number | null | undefined>;
   fleet?: Record<string, MachineRecord>;
   budgets?: Budgets | null;
   lanesByAccount?: Record<string, number>;
@@ -238,12 +244,14 @@ type HeadroomFacts = {
  * over; of the rest, the lowest of each one's highest window percent (readingPercent),
  * a reading in any machine's record (FLEET, machinesNow's, by account name) counting over
  * the local one (READINGS: each account's merged reading, by name) when newer. An account
- * with no reading sorts after every known one; a tie keeps the config's order. Null with
- * no accounts, or when every one is passed over.
+ * with no reading counts at its last figure (LASTPERCENTS), for the drain line too, else as
+ * unused (0), as swapTarget has it; a tie keeps the config's order. Null with no accounts, or
+ * when every one is passed over.
  */
 export function headroomAccount({
   accounts,
   readings = {},
+  lastPercents = {},
   fleet = {},
   budgets = null,
   lanesByAccount = {},
@@ -256,30 +264,24 @@ export function headroomAccount({
   const usable = [];
   for (const [i, a] of accounts.entries()) {
     const r = headroomReading(a.name, readings[a.name], fleet, now);
+    const percent = r.percent ?? lastPercents[a.name] ?? null;
     const d = drains[a.name];
     const line = typeof d === "number" ? d : typeof d?.line === "number" ? d.line : null;
     const budget = budgets?.budgets?.find((b) => b.account === a.name);
     const lanes = lanesByAccount[a.name] ?? 0;
     if (loggedOut?.has(a.name)) passed.push(`${a.name} logged out`);
     else if (r.stalled) passed.push(`${a.name} stalled`);
-    else if (line !== null && r.percent !== null && r.percent >= line)
-      passed.push(`${a.name} at ${Math.round(r.percent)}%, at or over its drain line ${line}%`);
+    else if (line !== null && percent !== null && percent >= line)
+      passed.push(`${a.name} at ${Math.round(percent)}%, at or over its drain line ${line}%`);
     else if (budget && lanes >= budget.lanes)
       passed.push(`${a.name} at its budget's ${budget.lanes} lane${budget.lanes === 1 ? "" : "s"}`);
-    else usable.push({ a, i, r });
+    else usable.push({ a, i, r, percent });
   }
   if (!usable.length) return null;
-  usable.sort(
-    (x, y) =>
-      (x.r.percent === null ? 1 : 0) - (y.r.percent === null ? 1 : 0) ||
-      (x.r.percent ?? 0) - (y.r.percent ?? 0) ||
-      x.i - y.i,
-  );
-  const { a, r } = usable[0];
-  const reading =
-    r.percent === null
-      ? "no reading"
-      : `${Math.round(r.percent)}% used${r.from ? ` (${r.from}'s record, newer)` : ""}`;
+  usable.sort((x, y) => (x.percent ?? 0) - (y.percent ?? 0) || x.i - y.i);
+  const { a, r, percent } = usable[0];
+  const source = r.percent === null ? " when last read" : r.from ? ` (${r.from}'s record, newer)` : "";
+  const reading = percent === null ? "no reading, taken as unused" : `${Math.round(percent)}% used${source}`;
   const head = usable.length > 1 ? `the most headroom, ${reading}` : `the one usable, ${reading}`;
   return { account: a, why: `${head}${passed.length ? `; passed over ${passed.join(", ")}` : ""}` };
 }
@@ -302,6 +304,7 @@ export function laneAccountStep({
   lanes,
   accounts,
   readings = {},
+  lastPercents = {},
   fleet = {},
   budgets = null,
   lanesByAccount,
@@ -331,6 +334,7 @@ export function laneAccountStep({
     const pick = headroomAccount({
       accounts: accounts.filter((a) => a.name !== from.name && (onto === undefined || a.name === onto)),
       readings,
+      lastPercents,
       fleet,
       budgets,
       lanesByAccount: count,
