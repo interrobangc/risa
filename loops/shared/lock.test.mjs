@@ -22,7 +22,7 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { withLock } from "./lock.ts";
-import { startIn } from "./processes.ts";
+import { sameStart, startFrom, startIn } from "./processes.ts";
 
 const LOCK_MJS = new URL("./lock.ts", import.meta.url).href;
 let root, lock;
@@ -299,6 +299,32 @@ describe("withLock over a stale lock", () => {
       expect(startIn(`77 (a) b (c)) S ${rest}`)).toBe("4242");
       expect(startIn(`77 (node) Z ${rest}`)).toBe(null);
       expect(startIn("77 (node) S 1 2")).toBe(undefined);
+    });
+
+    it("holds the boot's id beside the ticks: a later boot's process with the pid and the tick is no holder (RISA-5214)", () => {
+      const stat = `77 (node) S ${"1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 4242 20 21"}`;
+      const proc = (/** @type {string} */ boot) => (/** @type {string} */ path) => {
+        if (path === "/proc/77/stat") return stat;
+        if (path === "/proc/sys/kernel/random/boot_id" && boot) return `${boot}\n`;
+        throw Object.assign(new Error("no such file"), { code: "ENOENT" });
+      };
+      expect(startFrom(77, proc("boot-a"))).toBe("4242 boot-a");
+      // No boot id to read: the ticks alone.
+      expect(startFrom(77, proc(""))).toBe("4242");
+
+      const named = join(lock, `holder.${process.pid}`);
+      const held = (/** @type {string} */ file, /** @type {string} */ has) => {
+        writeFileSync(named, file);
+        aged();
+        return waiting(has);
+      };
+      expect(held("4242 boot-a", "4242 boot-a")).toThrow(`held by pid ${process.pid}); try again`);
+      expect(held("4242 boot-a", "4242 boot-b")()).toBe("taken");
+      // A file of an older release holds ticks only, and a boot id may not be read: the ticks say.
+      mkdirSync(lock);
+      expect(held("4242", "4242 boot-b")).toThrow(`held by pid ${process.pid}); try again`);
+      expect(held("4242 boot-a", "4242")).toThrow(`held by pid ${process.pid}); try again`);
+      expect(sameStart("4242 boot-a", "4243 boot-a")).toBe(false);
     });
 
     it("is judged by ages where no start can be read", () => {

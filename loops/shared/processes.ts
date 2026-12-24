@@ -297,6 +297,8 @@ export const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArray
 //     writer while the pid still has that start: no ages and no `ps`. Ages misjudge there once the
 //     clock is stepped forward, since `ps`'s elapsed time doesn't follow the wall clock (RISA-5213).
 //     A file with no start in it (macOS, where both ages move with one clock) is judged by ages.
+//     The boot's id goes beside the ticks: a later boot's process can have both the pid and the
+//     tick (RISA-5214).
 
 /** ps gives a process's age in whole seconds: one this much younger than its file is still its writer. */
 const START_SLACK_MS = 5_000;
@@ -308,10 +310,24 @@ export type Probe = (pid: number, now?: number) => ProcessState;
 export type WriterState = { state: "running" } | { state: "gone" } | { state: "unknown"; cause: string };
 
 /**
- * A process's start as the kernel keeps it, unmoved by a clock step: a string to compare, null when
- * there is no such process, undefined where none is kept or it can't be read.
+ * A process's start as the kernel keeps it, unmoved by a clock step: a string to compare (sameStart;
+ * its ticks, then the boot's id where that is read), null when there is no such process, undefined
+ * where none is kept or it can't be read.
  */
 export type Start = (pid: number) => string | null | undefined;
+
+/** A start a file holds: its ticks, and the boot's id after a space where the writer read one. */
+const START = /^\d+( \S+)?$/;
+
+/**
+ * Whether the start NAMED in a file is the start HAS: the same ticks, of the same boot (RISA-5214).
+ * Where either has no boot id (an older release's file, or one that couldn't be read), the ticks say.
+ */
+export function sameStart(named: string, has: string): boolean {
+  const [ticks, boot] = named.split(" ");
+  const [hasTicks, hasBoot] = has.split(" ");
+  return ticks === hasTicks && (!boot || !hasBoot || boot === hasBoot);
+}
 
 /**
  * The start in a /proc/<pid>/stat line STAT (field 22, in ticks since boot): null for a zombie, which
@@ -328,19 +344,40 @@ export function startIn(stat: string): string | null | undefined {
   return start && /^\d+$/.test(start) ? start : undefined;
 }
 
+/** Where Linux keeps the id of this boot. */
+const BOOT_ID = "/proc/sys/kernel/random/boot_id";
+
+/**
+ * PID's start from /proc (READ reads a file there; a test's stand-in): its ticks, with the boot's id
+ * where that is read (RISA-5214).
+ */
+export function startFrom(pid: number, read: (path: string) => string): string | null | undefined {
+  const ticks = startIn(read(`/proc/${pid}/stat`));
+  if (!ticks) return ticks;
+  let boot = "";
+  try {
+    boot = read(BOOT_ID).trim();
+  } catch {
+    // fallback: no boot id to read: the ticks alone, as before it was kept
+  }
+  return boot ? `${ticks} ${boot}` : ticks;
+}
+
 /** Linux's: /proc/<pid>/stat's start. Nowhere else is one kept. */
 export const kernelStart: Start = (pid) => {
-  const read = (who: number | "self"): string | null => {
-    try {
-      return readFileSync(`/proc/${who}/stat`, "utf8");
-    } catch {
-      // fallback: no such process, or no /proc here: the caller tells which
-      return null;
-    }
-  };
-  const stat = read(pid);
-  if (stat === null) return read("self") === null ? undefined : null;
-  return startIn(stat);
+  const read = (path: string): string => readFileSync(path, "utf8");
+  try {
+    return startFrom(pid, read);
+  } catch {
+    // fallback: no such process, or no /proc here: told apart below
+  }
+  try {
+    read("/proc/self/stat");
+  } catch {
+    // fallback: no /proc here
+    return undefined;
+  }
+  return null;
 };
 
 /** Writes FILE as this process's, with its start where the kernel keeps one (START; a test's stand-in). */
@@ -370,10 +407,10 @@ export function writerOf(file: string, pid: number, opts: WriterOpts = {}): Writ
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return { state: "gone" };
     return { state: "unknown", cause: `${file} can't be read (${(e as NodeJS.ErrnoException).code})` };
   }
-  if (/^\d+$/.test(named)) {
+  if (START.test(named)) {
     const has = start(pid);
     if (has === null) return { state: "gone" };
-    if (has !== undefined) return { state: has === named ? "running" : "gone" };
+    if (has !== undefined) return { state: sameStart(named, has) ? "running" : "gone" };
   }
   const now = Date.now();
   const read = probe(pid, now);
