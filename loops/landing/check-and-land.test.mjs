@@ -323,6 +323,28 @@ describe("the project's hooks", () => {
     expect(given).toEqual([tip(), tip()]);
   });
 
+  it("a doc over its budget once merged with the trunk, before the static check (RISA-4740)", async () => {
+    const hook = join(at, "budget.sh");
+    writeFileSync(
+      hook,
+      `#!/usr/bin/env bash
+while (($#)); do [[ $1 != --head ]] || head=$2; [[ $1 != --repo ]] || repo=$2; shift; done
+n=$(git -C "$repo" show "$head:guide.md" | wc -c)
+((n <= 12)) || { echo "guide.md: $((n)) B, over its 12 B"; exit 1; }
+`,
+    );
+    chmodSync(hook, 0o755);
+    hooks({ docBudget: `bash ${hook} "$@"` });
+    commit(main, "guide.md", "1\n\n\n\n\n2\n");
+    git(wt, "merge", "-q", "dev");
+    commit(wt, "guide.md", "1one\n\n\n\n\n2\n");
+    commit(main, "guide.md", "1\n\n\n\n\n2two\n");
+    const r = await land();
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("guide.md: 14 B, over its 12 B");
+    expect(calls()).not.toContain("lease");
+  });
+
   it("landPrepare changing nothing makes no commit", async () => {
     hooks({ landPrepare: "true" });
     const before = tip();
