@@ -7,7 +7,7 @@
 //     lock is its own, however old: a slow writer is never joined by a second (RISA-5185). The
 //     holder is that process only if it is at least as old as the owner file (each age on its
 //     own clock): a number taken by a later process, after a restart of the machine or not,
-//     names nobody (shared/writer.ts holds the rule). A process that is there and that `ps`
+//     names nobody (processes.ts holds the rule, writerOf). A process that is there and that `ps`
 //     can't read is not known gone, and keeps its lock; one signal 0 can't find is gone, whatever
 //     `ps` does (RISA-5212). A waiter that gives up names the holder's pid, and why it couldn't
 //     be read. Where the kernel keeps a process's start that no clock step moves (Linux), the
@@ -42,7 +42,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { type Probe, type Start, fsNow, nameWriter, writerOf } from "./writer.ts";
+import { type Probe, type Start, nameWriter, writerOf } from "./processes.ts";
 
 const STALE_MS = 30_000;
 const GUARD_STALE_MS = 10_000;
@@ -59,6 +59,22 @@ const lockedError = (Err: new (msg: string) => Error, lockDir: string, what: str
   const by = holder ? `, held by pid ${holder.pid}${unread}` : "";
   return new Err(`${what} is locked (${lockDir}${by}); try again`);
 };
+
+/**
+ * Now on the filesystem's clock: a probe's mtime, written beside `path`; the
+ * system clock when it can't be written (RISA-1210).
+ */
+export function fsNow(path: string): number {
+  const probe = `${path}.clock.${process.pid}`; // beside path, never in a guard
+  try {
+    writeFileSync(probe, "");
+    return statSync(probe).mtimeMs;
+  } catch {
+    return Date.now();
+  } finally {
+    rmSync(probe, { force: true });
+  }
+}
 
 /**
  * True when `path` exists and is older than `ms`, on the filesystem's own clock:
@@ -167,11 +183,7 @@ function liveHolder(lockDir: string, reads: Reads = {}): Holder | null {
   try {
     for (const name of readdirSync(lockDir).filter((n: string) => n.startsWith(HOLDER))) {
       const pid = Number(name.slice(HOLDER.length));
-      const writer = writerOf(`${lockDir}/${name}`, pid, {
-        probe: reads.probe,
-        start: reads.start,
-        clockAt: lockDir,
-      });
+      const writer = writerOf(`${lockDir}/${name}`, pid, { ...reads, fileNow: () => fsNow(lockDir) });
       if (writer.state === "running") return { pid };
       if (writer.state === "unknown") return { pid, unread: writer.cause };
     }

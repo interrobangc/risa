@@ -6,15 +6,15 @@
 // The heard file is `.loops/.waits/<session>.json`, { since, heard: { <id>: <when> } }. A job a
 // foreground wait watches has a mark beside it while that wait runs,
 // `.loops/.waits/<session>.watching/<job id>.<pid>`: one whose process is gone, or whose pid a
-// later process took (shared/writer.ts, RISA-5210), counts for nothing and is removed when read,
+// later process took (writerOf, RISA-5210), counts for nothing and is removed when read,
 // so a wait killed at its tool's time limit leaves the job to the one wait. The file is written under its lock only (`<file>.lock`), a session's first too, so two waits
 // never lose each other's.
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gitCommonDir } from "../shared/checkout.ts";
-import { withLock } from "../shared/lock.ts";
+import { fsNow, withLock } from "../shared/lock.ts";
+import { nameWriter, writerOf } from "../shared/processes.ts";
 import { isSessionName } from "../shared/session-name.ts";
-import { nameWriter, writerOf } from "../shared/writer.ts";
 import { callerSession } from "./caller-session.ts";
 import { readRecord, sessionsDirOf } from "./record.ts";
 
@@ -97,7 +97,7 @@ export function watched(file: string, id: string): boolean {
   for (const name of names.filter((n) => n.startsWith(`${id}.`))) {
     // Its writer's only: a later process with the pid is no watcher (RISA-5210). One ps can't read keeps it.
     const pid = Number(name.slice(id.length + 1));
-    if (writerOf(join(dir, name), pid, { clockAt: dir }).state !== "gone") live = true;
+    if (writerOf(join(dir, name), pid, { fileNow: () => fsNow(dir) }).state !== "gone") live = true;
     else rmSync(join(dir, name), { force: true });
   }
   return live;

@@ -22,7 +22,7 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { withLock } from "./lock.ts";
-import { startIn } from "./writer.ts";
+import { startIn } from "./processes.ts";
 
 const LOCK_MJS = new URL("./lock.ts", import.meta.url).href;
 let root, lock;
@@ -227,13 +227,21 @@ describe("withLock over a stale lock", () => {
 
   it("a holder ps can't read isn't known gone: its lock is kept, and the waiter says why (RISA-5212)", () => {
     rmSync(lock, { recursive: true });
-    const probe = () => ({ state: "unknown", cause: "ps failed (EAGAIN)" });
-    withLock(lock, () => {
-      aged();
-      expect(() => withLock(lock, () => "taken", { waitMs: 400, probe })).toThrow(
-        `held by pid ${process.pid}, which couldn't be read: ps failed (EAGAIN)); try again`,
-      );
-    });
+    // No start from the kernel, as on macOS: where it gives one, ps isn't asked at all.
+    const reads = {
+      probe: () => ({ state: "unknown", cause: "ps failed (EAGAIN)" }),
+      start: () => undefined,
+    };
+    withLock(
+      lock,
+      () => {
+        aged();
+        expect(() => withLock(lock, () => "taken", { waitMs: 400, ...reads })).toThrow(
+          `held by pid ${process.pid}, which couldn't be read: ps failed (EAGAIN)); try again`,
+        );
+      },
+      reads,
+    );
   });
 
   it("a holder ps can't read whose pid isn't there is gone: its old lock is taken (RISA-5212)", () => {

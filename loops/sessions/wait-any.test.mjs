@@ -7,7 +7,9 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
   utimesSync,
+  watch,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
@@ -23,7 +25,7 @@ import { writeRecord } from "../test-support/job-record.ts";
 import { liveProcess } from "../test-support/mailbox-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { HEARD_MS, heardFile, readHeard, recordHeard, startHeard } from "./heard.ts";
+import { HEARD_MS, heardFile, readHeard } from "./heard.ts";
 
 vi.setConfig({ testTimeout: scaledWait(60_000) });
 
@@ -461,19 +463,27 @@ describe("a job waited on in the foreground", () => {
   it("a first heard file is made under the lock: what a foreground wait recorded meanwhile is kept (RISA-5211)", async () => {
     const file = heardFile(main, "prd-demo");
     const since = ago(DAY);
-    // The wait found no file; a foreground wait then recorded its job before the wait made one.
-    expect(readHeard(file)).toBe(null);
-    recordHeard(file, ["demo-1"], since);
-    const first = startHeard(file, ago(0));
-    expect(first.since).toBe(since);
-    expect(Object.keys(first.heard)).toEqual(["demo-1"]);
-    expect(readHeard(file)).toEqual(first);
-    expect(readdirSync(dirname(file))).toEqual(["prd-demo.json"]);
-    // And the wait itself, on that file, tells nothing of the job.
     job("demo-1", ended());
-    const { code, out } = await wait("prd-demo", 2);
-    expect(code, out).toBe(75);
-    expect(out).not.toContain("demo-1");
+    // A foreground wait holds the file's lock as the session's first wait starts, and finds no file.
+    mkdirSync(`${file}.lock`, { recursive: true });
+    // The wait is at the lock once it has asked the lock's age: its clock probe, beside the lock.
+    let asked = false;
+    const watcher = watch(dirname(file), (_, name) => (asked ||= String(name).includes(".lock.clock.")));
+    try {
+      const w = start("prd-demo", ["--timeout", String(scaledWait(4000) / 1000)]);
+      await vi.waitFor(() => expect(asked, w.out).toBe(true), { timeout: scaledWait(15_000), interval: 20 });
+      // Held off, it has written no file of its own; the foreground wait records its job and lets go.
+      expect(existsSync(file)).toBe(false);
+      writeFileSync(file, JSON.stringify({ since, heard: { "demo-1": ago(0) } }));
+      rmSync(`${file}.lock`, { recursive: true });
+      expect(await w.exit, w.out).toBe(75);
+      expect(w.out).not.toContain("demo-1");
+    } finally {
+      watcher.close();
+    }
+    const kept = readHeard(file);
+    expect(kept?.since).toBe(since);
+    expect(Object.keys(kept?.heard ?? {})).toEqual(["demo-1"]);
   });
 
   it("a running wait doesn't end on a job a live foreground wait watches, and tells one whose watcher is gone", async () => {
