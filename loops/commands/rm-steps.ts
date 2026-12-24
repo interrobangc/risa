@@ -1,7 +1,9 @@
 // rm-steps.ts: the steps commands/rm.sh takes once a worktree is removed, in one Node
 // (RISA-4430: each was its own Node start, about two seconds apiece on a loaded Mac). In
-// order, each as it ran on its own, none failing rm:
+// order, each as it ran on its own, none failing rm but the first:
 //
+// - --slot-loops LOOPS: the worktree's stack slot released (build's releaseSlot), which rm.sh asks
+//   only when some slot is leased. A release that fails ends here with 12, nothing else done.
 // - --stop-for SESSION / --stop-from WORKTREE: its waits stopped (job-watch.ts
 //   stopWatches, from MAIN), a line each; one that fails prints
 //   `rm: couldn't stop <name>'s waits (<why>)` on stderr.
@@ -15,7 +17,7 @@
 //   recorded (RISA-3500), as `sessions.ts mark-dead` does; a live one exits 10, for rm to end
 //   through end-session.sh (RISA-2110).
 //
-// Each module is loaded only when its step runs. Exits 0, or 10 as above.
+// Each module is loaded only when its step runs. Exits 0, or 10 or 12 as above.
 //
 // CLI (commands/rm.sh's; never through bin/risa):
 //   node rm-steps.ts --main <main> --dir <worktree> --name <name> [step flags…]
@@ -59,7 +61,7 @@ async function sliceRecord(steps: Steps, env: NodeJS.ProcessEnv, err: (line: str
   return false;
 }
 
-/** Runs STEPS, printing through OUT and ERR: 10 when the slice's session is live, else 0. */
+/** Runs STEPS, printing through OUT and ERR: 10 when the slice's session is live, 12 as the header says, else 0. */
 export async function runSteps(
   steps: Steps,
   {
@@ -69,6 +71,16 @@ export async function runSteps(
   }: { env?: NodeJS.ProcessEnv; out?: (line: string) => void; err?: (line: string) => void } = {},
 ): Promise<number> {
   const { main, dir, name } = steps;
+  if (steps["slot-loops"]) {
+    try {
+      (await import("../build/door.ts")).releaseSlot(steps["slot-loops"], name);
+    } catch (e) {
+      err(message(e));
+      // The line the shell's release_slot ended rm with.
+      err(`slot-front.ts release ${name}: failed (exit 1)`);
+      return 12;
+    }
+  }
   const waits = steps["stop-for"]
     ? ["--stop-for", steps["stop-for"]]
     : steps["stop-from"]
