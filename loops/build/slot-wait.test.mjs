@@ -1,14 +1,14 @@
 // The slot a slice picked up again takes, or waits for (./slot-wait.ts, RISA-2912), on a budget of one.
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readClaims, slicePath } from "../scheduling/slice-claims.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { promptRepo } from "./prompt-fixture.ts";
 import { promptSources } from "../commands/prompt-sources.ts";
 import { slicePrompt } from "./slice-prompt.ts";
-import { waitForSlot } from "./slot-wait.ts";
+import { startLimits, waitForSlot } from "./slot-wait.ts";
 
 const PLAN =
   "# Plan: T\n\n## Slice 1: A\n\nStack: no · Reads: none · Tests: unit\n\n## Slice 2: B\n\nStack: no · Reads: none · Tests: unit · Model: tiny\n";
@@ -136,4 +136,26 @@ it("refuses, with no prompt, when the budget can't be read or its module is miss
   expect(run()).toMatch(/^PromptRefusal: slice T-1: .*couldn't read the slice budget.*exited 3/);
   rmSync(cli);
   expect(run()).toContain(`PromptRefusal: slice T-1: --continue can't take a slice slot: ${cli} is missing`);
+});
+
+describe("a start's wait (waitAtStart), on a handed-in reader and clock", () => {
+  it("takes its limits from the environment, each its default when it isn't a number", () => {
+    expect(startLimits({})).toEqual({ max: 1800, every: 60, poll: "15" });
+    expect(startLimits({ RISA_SLICE_WAIT: "90", RISA_SLICE_WAIT_EVERY: "7", RISA_LOAD_POLL: "0.5" })).toEqual(
+      {
+        max: 90,
+        every: 7,
+        poll: "0.5",
+      },
+    );
+    expect(startLimits({ RISA_SLICE_WAIT: "soon", RISA_SLICE_WAIT_EVERY: "0", RISA_LOAD_POLL: "" })).toEqual({
+      max: 1800,
+      every: 60,
+      poll: "15",
+    });
+    expect(startLimits({ RISA_SLICE_WAIT: "", RISA_SLICE_WAIT_EVERY: "1.5" })).toMatchObject({
+      max: 1800,
+      every: 60,
+    });
+  });
 });

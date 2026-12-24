@@ -5,6 +5,10 @@
 // (1800), asking each RISA_LOAD_POLL (15); past that the prompt follows anyway. A slot taken is handed
 // on, in the claim's own start, to hold until the agent is live (RISA-4573). RISA_SLICE_QUEUE is the
 // claims' folder, commands/new.sh's. A signal ends the wait at once: it claims nothing while it waits.
+//
+// The wait of a start (commands/new.sh, through commands/new-front.ts wait) is waitAtStart: the same budget
+// and limits, its own lines, a place in the queue of the machine's waiting starts, and a claim the start's
+// script keeps or gives back. The two look alike and say different things: neither is the other's.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -68,3 +72,13 @@ export async function waitForSlot({ slice, worktree, main, loops }: Waiting, env
     await sleep(poll);
   }
 }
+
+/**
+ * A start's limits: the longest wait and the seconds between two "still waiting" lines, each its default when
+ * the variable isn't a number, and the pause between two readings as given (15 when unset or empty).
+ */
+export const startLimits = (env: Env): { max: number; every: number; poll: string } => ({
+  max: /^[0-9]+$/.test(env.RISA_SLICE_WAIT ?? "") ? Number(env.RISA_SLICE_WAIT) : 1800,
+  every: /^[1-9][0-9]*$/.test(env.RISA_SLICE_WAIT_EVERY ?? "") ? Number(env.RISA_SLICE_WAIT_EVERY) : 60,
+  poll: env.RISA_LOAD_POLL || "15",
+});
