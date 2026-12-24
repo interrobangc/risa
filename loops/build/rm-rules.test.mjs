@@ -112,4 +112,13 @@ describe("before and after the removal", () => {
       "home-shelf-10",
     ]);
   });
+  it("lands a docs tail, drops an empty or plan-only one, and leaves the rest", () => {
+    expect(["empty", "plan", "docs", "code", ""].map(rules.tailAct)).toEqual([
+      "drop",
+      "drop",
+      "land",
+      "",
+      "",
+    ]);
+  });
 });

@@ -290,3 +290,7 @@ export const sideDirs = (f: {
       return /^[0-9]+$/.test(n) && branch === f.sliceBranch(n);
     })
     .map((s) => s.name);
+
+/** What a finished topic's tail past its last landing gets: dropped with the branch, landed, or nothing. */
+export const tailAct = (kind: string): "drop" | "land" | "" =>
+  kind === "empty" || kind === "plan" ? "drop" : kind === "docs" ? "land" : "";
