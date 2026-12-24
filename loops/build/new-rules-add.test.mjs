@@ -37,3 +37,13 @@ describe("what a kind's worktree is called and cut from", () => {
     expect(of("topic")).toEqual({ refuse: "kind must be prd, slice, plan, hotfix or review" });
   });
 });
+
+describe("the last refusals", () => {
+  it("says a stack asked of a repo with no stack hooks gets none", () => {
+    expect(rules.stacklessChoice({ stack: "1", hasStackUp: false, name: "shelf" })).toBe(
+      "no stack hooks in the config: shelf gets no stack",
+    );
+    expect(rules.stacklessChoice({ stack: "1", hasStackUp: true, name: "shelf" })).toBe("");
+    expect(rules.stacklessChoice({ stack: "0", hasStackUp: false, name: "shelf" })).toBe("");
+  });
+});

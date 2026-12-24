@@ -362,3 +362,7 @@ export function kindNames(f: {
       : { name: `review-${topic}`, branch: `review/${topic}`, base, stack };
   return { refuse: "kind must be prd, slice, plan, hotfix or review" };
 }
+
+/** What is said when a stack was asked of a repo with no stack hooks: it gets none. "" when nothing changes. */
+export const stacklessChoice = (f: { stack: string; hasStackUp: boolean; name: string }): Line =>
+  f.stack !== "0" && !f.hasStackUp ? `no stack hooks in the config: ${f.name} gets no stack` : "";
