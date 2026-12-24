@@ -38,7 +38,10 @@
 //      reopened on a held row and on an idle standing one too, managed or not, with `counted:
 //      false` (no reopen limit, no "died again" ask for that one reopen); a drain or a usage
 //      limit passes it over as any reopen. Marked `opened` (that reopen taken) it is an ordinary
-//      dead session.
+//      dead session. A dead prd session whose lane is gone is not reopened (RISA-5163): while
+//      the lanes at work without it (the other running topics whose session isn't known gone, and
+//      the urgent hotfixes) fill the lane cap, it waits for one, uncounted; the closer and the
+//      "died again" ask don't wait.
 //   3. Busy: no start and no plan (reopens still happen). Draining or limited
 //      (scheduling's, facts.drain): no start, plan, reopen or reopen ask, except that
 //      while draining the allowance's topic (facts.drain.allow: `dispatch --allow`)
@@ -66,7 +69,7 @@
 //      lets it start below the minimum. Two may run at once when rule 4 lets them (RISA-1032),
 //      but all fixes topics together hold at most fixesShare lanes: the lane cap - 1, or the one
 //      lane at a cap of 1, so a lane always stays for other work (the user, 2026-12-01). A start
-//      waits while they hold that many; nothing running ends (a reopen keeps its lane).
+//      waits while they hold that many; nothing running ends (a reopen keeps its lane, while it still has one: rule 2).
 //      URGENT_TOPIC (`fixes-urgent`, any work the user or the backlog session deems urgent) goes
 //      first: it starts before every other start and plan, needs no minimum, and the share never
 //      holds it (it counts in it, so the other fixes topics give way). With no lane free it waits
