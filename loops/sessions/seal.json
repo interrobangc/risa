@@ -85,6 +85,7 @@
     "endCommand",
     "factsPaths",
     "findLaunched",
+    "foregroundWait",
     "fromCoordinator",
     "fromOrchestrator",
     "gathering",

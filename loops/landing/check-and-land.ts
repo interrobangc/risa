@@ -14,7 +14,7 @@
 //   3. side by side on that tip (check-side.ts): the code review (commands/code-review-front.ts), the GitHub tests
 //      (ci-check.ts), Codex (`review --wait`; from a PR's third pass its findings below P1 are filed, not fixed, once the other checks have passed: codex-late.ts) and `hooks.landCheck`. All end, or the time limit (--wait, 45 minutes
 //      for them together, so that the whole call mostly ends within the hour its session's
-//      prompt cache lives, RISA-4720) ends what is left. As each ends, a line says which are still out;
+//      prompt cache lives, RISA-4720) ends what is left; so does the trunk moving into a conflict with the tip meanwhile (trunk-watch.ts, RISA-5195), reported as a failed check, exit 1. As each ends, a line says which are still out;
 //   4. one report of everything (landing-report.ts), the whole logs in a folder under $TMPDIR;
 //   5. all passed, and the branch still at the tip (a file changed since, uncommitted, is left out and named; RISA_LAND_CHECKED tells `land` the tip): `land`, which decides for
 //      itself, its refusals as ever, the plan saved first if it was edited since (RISA-4948). --stop-at-ready stops before it; the same call without it
@@ -46,7 +46,7 @@ import "../config/config-or-exit.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { type Attempt, Groups } from "./check-groups.ts";
 import { prepare } from "./check-prepare.ts";
-import { TIMED_OUT, sideBySide } from "./check-side.ts";
+import { TIMED_OUT, TRUNK_CHECK, sideBySide } from "./check-side.ts";
 import { lateLines, lateOf } from "./codex-late.ts";
 import { CHECKED_ENV } from "./land-preconditions.ts";
 import { type OpenFinding, fileFindings, openFindings } from "./file-findings.ts";
@@ -266,6 +266,8 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   }
   report(checks, toFile);
   writeFileSync(a.file("report.json"), `${JSON.stringify({ tip, attempt: n, checks, toFile }, null, 2)}\n`);
+  // The trunk moved into a conflict: the checks it ended are out, and waiting on them lands nothing.
+  if (checks.some((c) => c.check === TRUNK_CHECK)) return 1;
   if (checks.some((c) => c.result === "out")) return TIMED_OUT;
   if (checks.some((c) => c.result !== "passed")) return 1;
 

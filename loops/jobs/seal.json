@@ -13,6 +13,7 @@
     "followUpOver",
     "jobCommand",
     "jobFolder",
+    "jobOver",
     "jobState",
     "list",
     "liveWait",

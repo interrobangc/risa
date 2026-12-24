@@ -377,6 +377,40 @@ describe("side by side", () => {
     expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
   });
 
+  it("the trunk moving into a conflict ends the checks at once, naming the file; a move with none changes nothing (RISA-5195)", async () => {
+    const watched = { env: { ...env, RISA_LAND_TRUNK_POLL_MS: "300" } };
+    /** Another topic's landing: FILE changed on the trunk and pushed. */
+    const lands = (file, text) => {
+      commit(main, file, text);
+      git(main, "push", "-q", "origin", "dev");
+    };
+    // The tests end only once the watch has judged the trunk another topic moved as the checks started.
+    answers("tests", { meets: "trunk judged" });
+    let moved = false;
+    const out = (l) => {
+      if (l.startsWith("check-and-land: the checks") && !moved) {
+        moved = true;
+        lands("src/four.txt", "four\n");
+      }
+      if (l.includes("still merges with it"))
+        writeFileSync(join(kase, "calls"), "trunk judged\n", { flag: "a" });
+    };
+    let r = await land([], { ...watched, out });
+    expect(r.code, r.text).toBe(0);
+    expect(calls()).toContain("land");
+
+    writeFileSync(join(kase, "calls"), "");
+    answers("tests", { hang: true });
+    commit(wt, "src/five.txt", "five\n");
+    lands("src/two.txt", "another two\n");
+    r = await land([], watched);
+    expect(r.code, r.text).toBe(1);
+    expect(r.text).toMatch(/dev moved to [0-9a-f]{9} while the checks ran.*a conflict in src\/two\.txt/);
+    expect(r.text).toContain("risa sync --force");
+    expect(calls()).not.toContain("land");
+    expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
+  });
+
   /** Runs CHANGE as the checks start, on the first check's line. */
   const during = (change) => (l) => {
     if (l.startsWith("check-and-land: Codex")) change();

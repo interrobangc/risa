@@ -2,7 +2,13 @@
 // with withLock; a shell (lib.sh with_backlog_lock) makes a free one itself, and takes one that
 // stands with this file's command, `take <dir> [what]`, so there is one set of rules:
 //
-//   - a lock older than 30 s is from a crashed writer and is taken over;
+//   - a lock older than 30 s is from a crashed writer and is taken over; but one a module holds
+//     (withLock) names its holder in an owner file (holder.<pid>), and while that process runs the
+//     lock is its own, however old: a slow writer is never joined by a second (RISA-5185). The
+//     holder is that process only if it is at least as old as the owner file (each age on its
+//     own clock): a number taken by a later process, after a restart of the machine or not,
+//     names nobody. A process `ps` can't read is not known gone, and keeps its lock. A waiter
+//     that gives up names the holder's pid;
 //   - the takeover is made under a guard (`<lock>.takeover`, also a directory):
 //     only the guard's holder re-checks the lock and replaces a still-stale one,
 //     so of two waiters on one stale lock exactly one takes it and the other
@@ -32,6 +38,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { type ProcessState, processProbe } from "./processes.ts";
 
 const STALE_MS = 30_000;
 const GUARD_STALE_MS = 10_000;
@@ -42,8 +49,10 @@ const NOTICE_MS = 5_000;
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** The error a waiter throws when the lock stays held; the caller supplies its class. */
-const lockedError = (Err: new (msg: string) => Error, lockDir: string, what: string) =>
-  new Err(`${what} is locked (${lockDir}); try again`);
+const lockedError = (Err: new (msg: string) => Error, lockDir: string, what: string, probe?: Probe) => {
+  const pid = liveHolder(lockDir, probe);
+  return new Err(`${what} is locked (${lockDir}${pid === null ? "" : `, held by pid ${pid}`}); try again`);
+};
 
 /**
  * Now on the filesystem's clock: a probe's mtime, written beside `path`; the
@@ -149,6 +158,43 @@ function clearStaleGuard(guard: string, onGuardStale?: () => void): void {
   }
 }
 
+/** A lock's file naming the process that holds it. */
+const HOLDER = "holder.";
+
+/** ps gives a process's age in whole seconds: one this much younger than the owner file is still its writer. */
+const START_SLACK_MS = 5_000;
+
+/** How a holder's process is read: processProbe, or a test's stand-in. */
+type Probe = (pid: number) => ProcessState;
+
+/**
+ * The pid LOCKDIR names as its holder, when that process still runs; null for a lock naming none (a
+ * shell's), one whose holder is gone, and one whose number a later process has: the holder is at
+ * least as old as its file, the file's age on the filesystem's clock (RISA-1210) and the process's
+ * on the system's. A process PROBE can't read isn't known to be gone: it holds.
+ */
+function liveHolder(lockDir: string, probe: Probe = processProbe): number | null {
+  try {
+    for (const name of readdirSync(lockDir).filter((n: string) => n.startsWith(HOLDER))) {
+      const pid = Number(name.slice(HOLDER.length));
+      if (!Number.isInteger(pid) || pid <= 0) continue;
+      const now = Date.now();
+      const read = probe(pid);
+      if (read.state === "gone") continue;
+      if (read.state === "unknown") return pid;
+      const fileAge = fsNow(lockDir) - statSync(`${lockDir}/${name}`).mtimeMs;
+      if (fileAge <= now - read.proc.startedMs + START_SLACK_MS) return pid;
+    }
+  } catch {
+    // fallback: gone, released meanwhile: no holder
+  }
+  return null;
+}
+
+/** Whether LOCKDIR is a crashed writer's: older than STALE_MS, and no running holder named. */
+const stale = (lockDir: string, probe?: Probe): boolean =>
+  older(lockDir, STALE_MS) && liveHolder(lockDir, probe) === null;
+
 /** The class a timeout throws, and the seams a test lines waiters up with. */
 export interface LockOpts {
   Error?: new (msg: string) => Error;
@@ -161,6 +207,8 @@ export interface LockOpts {
   waitMs?: number;
   /** Called once, when the wait passes NOTICE_MS (or half of waitMs). */
   onWait?: () => void;
+  /** How a named holder's process is read (default processProbe; a test's stand-in). */
+  probe?: (pid: number) => ProcessState;
 }
 
 /** True when this caller now holds `lockDir`, taken over from a stale holder under the guard. */
@@ -174,7 +222,7 @@ function takeStale(lockDir: string, opts: LockOpts): boolean {
   let taken = false;
   try {
     // Re-checked under the guard: another waiter may have taken it fresh since.
-    if (older(lockDir, STALE_MS)) {
+    if (stale(lockDir, opts.probe)) {
       opts.onTaking?.();
       rmSync(lockDir, { recursive: true, force: true });
       try {
@@ -210,7 +258,7 @@ function takeLock(lockDir: string, opts: LockOpts = {}): void {
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     }
-    if (older(lockDir, STALE_MS)) {
+    if (stale(lockDir, opts.probe)) {
       opts.onStale?.();
       if (takeStale(lockDir, opts)) break;
     }
@@ -220,7 +268,7 @@ function takeLock(lockDir: string, opts: LockOpts = {}): void {
       told = true;
       opts.onWait?.();
     }
-    if (waited > waitMs) throw lockedError(opts.Error ?? Error, lockDir, opts.what ?? "it");
+    if (waited > waitMs) throw lockedError(opts.Error ?? Error, lockDir, opts.what ?? "it", opts.probe);
     sleep(150);
   }
 }
@@ -229,6 +277,11 @@ function takeLock(lockDir: string, opts: LockOpts = {}): void {
 export function withLock<T>(lockDir: string, fn: () => T, opts: LockOpts = {}): T {
   takeLock(lockDir, opts);
   try {
+    try {
+      writeFileSync(`${lockDir}/${HOLDER}${process.pid}`, "");
+    } catch {
+      // fallback: a lock that can't name its holder is held by the 30 s rule, as a shell's is
+    }
     return fn();
   } finally {
     rmSync(lockDir, { recursive: true, force: true });

@@ -11,6 +11,7 @@ export {
   STATES,
   comesBack,
   followUpOver,
+  jobOver,
   jobState,
   liveWait,
   tailLines,

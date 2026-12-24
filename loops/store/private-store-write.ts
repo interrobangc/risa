@@ -5,9 +5,10 @@
 // push waits a backoff (BACKOFF_MS doubling, plus up to as much again at random, capped at
 // BACKOFF_CAP_MS; RISA_INBOX_STORE_BACKOFF_MS sets the first wait, 0 none) and is fetched
 // and rebuilt on the new tip, TRIES times in all; then it fails, naming git's last push
-// error, and nothing was written. A write holds a lock folder in the clone (`write.lock`,
+// error and the seconds the tries took, and nothing was written. A write holds a lock folder in the clone (`write.lock`,
 // loops/shared/lock.ts's withLock) across its fetch, edit and push, so this machine's writers
-// queue instead of racing each other (RISA-1295); a wait on it past 5 s is logged, and at 20 s
+// queue instead of racing each other (RISA-1295), and it is this write's for as long as its
+// process runs, however slow its tries (RISA-5185); a wait on it past 5 s is logged, and at 20 s
 // it fails naming the lock (RISA-4556). A write that fails once its edit ran
 // saves the edited files under storeRoot's `unwritten/` and its error names that folder,
 // the store and the git step it stopped at, so a note is never lost (RISA-3110).
@@ -180,6 +181,7 @@ const writeLocked = (
   const backoff = env.RISA_INBOX_STORE_BACKOFF_MS && Number.isFinite(firstWait) ? firstWait : BACKOFF_MS;
   const tmpIndex = join(dir, `inbox-store-index-${process.pid}`);
   let pushError = "";
+  const began = Date.now();
   /** The last edit, for a failed write to save. */
   let pending: Edit | null = null;
   /** EDIT on BASE's files: what it changes, or null when nothing. */
@@ -279,7 +281,7 @@ const writeLocked = (
   }
   state.step = "push";
   throw failed(
-    `the inbox store (${repo}) refused ${TRIES} pushes (it kept moving, or the push fails): ${pushError || "no error from git"}`,
+    `the inbox store (${repo}) refused ${TRIES} pushes over ${Math.round((Date.now() - began) / 1000)} s (it kept moving, or the push fails): ${pushError || "no error from git"}`,
   );
 };
 

@@ -7,9 +7,10 @@
 //   - `messages --wait`; and, for the main backlog session, `asks --watch`.
 // It looks for new questions and jobs again every RISA_WAIT_ANY_POLL_MS (15000).
 //
-// What the session has heard is `.loops/.waits/<session>.json`, { since, heard: { <id>: <when> } }:
-// so what came while no wait ran is told by the next one, a successor of the name's too, and
-// nothing is told twice. `since` is when the first wait's session started: what ended before it,
+// What the session has heard is `.loops/.waits/<session>.json`, { since, heard: { <id>: <when> } }
+// (heard.ts): so what came while no wait ran is told by the next one, a successor of the name's too, and
+// nothing is told twice. A job the session watches end in its foreground (`job run`, `job wait`) is
+// that wait's to tell: no child waits on it meanwhile, and one that ends on it is set aside (RISA-5186). `since` is when the first wait's session started: what ended before it,
 // or over HEARD_MS ago, never counts as unheard.
 //
 // When a child ends with a result, those for things already over are let finish, the rest are
@@ -20,7 +21,6 @@
 // wait's shell is gone; 1 a child failed with no result, its output printed. A signal stops the
 // children, then exits with its usual code, nothing recorded.
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import "../config/config-or-exit.ts";
@@ -37,7 +37,7 @@ import { WAIT_ENDED_EXIT, orphanTest } from "../messaging/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { callerOwner, checkoutOf } from "../shared/checkout.ts";
 import {
-  followUpOver,
+  jobOver,
   jobState,
   readRecord as readJob,
   readRecords as readJobs,
@@ -48,12 +48,11 @@ import {
 import type { JobRecord, Jobs } from "../jobs/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { callerSession } from "./caller-session.ts";
+import { HEARD_MS, ONE_WAIT_CHILD, heardFile, readHeard, recordHeard, writeHeard, watched } from "./heard.ts";
 import { readRecord, sessionsDirOf } from "./record.ts";
 import { isSessionName } from "../shared/session-name.ts";
 
 const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
-/** What was heard is kept this long, and nothing older is told. */
-export const HEARD_MS = 7 * 86_400_000;
 /** The most children at once: the messages' and the relay's, then the things waited on, oldest first. */
 export const MAX_CHILDREN = 20;
 const TIMED_OUT = 75;
@@ -69,7 +68,6 @@ const SIGNALS = { SIGTERM: 143, SIGINT: 130, SIGHUP: 129 } as const;
 const TAIL_LINES = 40;
 
 type Env = NodeJS.ProcessEnv;
-type Heard = { since: string; heard: Record<string, string> };
 
 /** Something waited on: its child's command, and OVER, when it is known to have ended already. */
 type Thing = {
@@ -95,33 +93,16 @@ type Result = { title: string; text: string; heard: string[] };
 
 const ms = (iso: unknown): number => Date.parse(String(iso ?? "")) || 0;
 
-// ---- what was heard ----------------------------------------------------------------
-
-/** SESSION's heard file in MAIN, or null with none, or an unreadable one (said on stderr). */
-function readHeard(file: string): Heard | null {
-  try {
-    const got = JSON.parse(readFileSync(file, "utf8"));
-    if (ms(got?.since) && got.heard && typeof got.heard === "object") return got;
-    console.error(`wait any: ${file} isn't a heard file: starting a new one`);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`wait any: ${file} can't be read, starting a new one: ${(e as Error).message}`);
-  }
-  return null;
-}
-
-/** Writes the heard file whole, those heard over HEARD_MS ago left out. */
-function writeHeard(file: string, { since, heard }: Heard, now: number): void {
-  const kept = Object.fromEntries(Object.entries(heard).filter(([, at]) => now - ms(at) < HEARD_MS));
-  mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ since, heard: kept }, null, 2)}\n`);
-  renameSync(tmp, file);
-}
-
 // ---- what is waited on --------------------------------------------------------------
 
-type Scan = { session: string; asksDir: string; env: Env; unheard: (id: string, end: number) => boolean };
+type Scan = {
+  session: string;
+  asksDir: string;
+  env: Env;
+  unheard: (id: string, end: number) => boolean;
+  /** whether a foreground wait of the session's watches the job */
+  watched: (id: string) => boolean;
+};
 
 /** The questions of SESSION's to wait on; ALL reads the archive too. */
 async function questions({ session, asksDir, env, unheard }: Scan, all: boolean): Promise<Thing[]> {
@@ -146,13 +127,6 @@ async function questions({ session, asksDir, env, unheard }: Scan, all: boolean)
   return [...queued, ...filed];
 }
 
-/** Whether a job is over: ended, its follow-up with it, or lost for good. */
-const jobOver = (r: JobRecord): boolean => {
-  const state = jobState(r);
-  if (state === "lost") return !comesBack(r);
-  return !["waiting", "running"].includes(state) && followUpOver(r);
-};
-
 /**
  * The id under which a lost job the tick is to start again is told lost, once for each start:
  * never the job's own, under which its real end is still to tell. Null for any other; a
@@ -162,9 +136,10 @@ const lostId = (r: JobRecord): string | null =>
   !r.watch && comesBack(r) && jobState(r) === "lost" ? `${r.id} lost ${r.rearmedAt ?? r.started}` : null;
 
 /** The jobs of OWNER's started in CHECKOUT to wait on. */
-function jobs({ unheard }: Scan, from: Jobs, owner: string, checkout: string | null): Thing[] {
+function jobs({ unheard, watched }: Scan, from: Jobs, owner: string, checkout: string | null): Thing[] {
   return readJobs(from)
     .filter((r: JobRecord) => r.owner === owner && checkout !== null && r.checkout === checkout)
+    .filter((r: JobRecord) => !watched(r.id))
     .map((r: JobRecord) => ({ r, lost: lostId(r), over: jobOver(r) }))
     .filter(({ r, lost, over }: { r: JobRecord; lost: string | null; over: boolean }) =>
       // Told lost already, a later look finds it running again. One lost for good has no end
@@ -187,7 +162,7 @@ function jobs({ unheard }: Scan, from: Jobs, owner: string, checkout: string | n
 function start(thing: Thing, env: Env, ended: () => void): Child {
   // A job's log is read from its file at the end, not through this pipe.
   const proc = spawn(process.execPath, [join(LOOPS, thing.args[0] as string), ...thing.args.slice(1)], {
-    env,
+    env: { ...env, [ONE_WAIT_CHILD]: "1" },
     stdio: ["ignore", thing.kind === "job" ? "ignore" : "pipe", "pipe"],
   });
   const child: Child = { thing, proc, out: "", err: "", done: false, code: null };
@@ -286,7 +261,7 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
   }
   const asksDir = (env.RISA_ASKS_DIR = asksDirOf(main, env));
   const record = readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), session);
-  const file = join(main, ".loops", ".waits", `${session}.json`);
+  const file = heardFile(main, session);
   const started = Date.now();
   let known = readHeard(file);
   if (!known) {
@@ -299,6 +274,17 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
     asksDir,
     env,
     unheard: (id, end) => !(id in heard) && (!end || end >= Math.max(ms(since), Date.now() - HEARD_MS)),
+    watched: (id) => watched(file, id),
+  };
+  /**
+   * Whether an ended job wait's end is the session's foreground wait's to tell, or told by it: no
+   * result of this wait's. Asked again each time: a watcher that went without recording it leaves
+   * the end to this wait.
+   */
+  const setAside = (c: Child): boolean => {
+    const [id] = c.thing.ids;
+    if (c.thing.kind !== "job" || !id) return false;
+    return watched(file, id) || id in (readHeard(file)?.heard ?? {});
   };
   const jobDir: Jobs = { env, cwd: process.cwd() };
   const owner = callerOwner(env, process.cwd());
@@ -391,7 +377,7 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
       }
       await next(Math.min(looking ? Infinity : lookAt, deadline, Date.now() + poll) - Date.now());
       if (failed) throw (failed as { error: unknown }).error;
-      came = children.filter((c) => c.done);
+      came = children.filter((c) => c.done && !setAside(c));
     }
     // What was over before this wait saw it is told with the first: its child is on its way out.
     const until = Date.now() + SETTLE_MS;
@@ -407,7 +393,10 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
   clearInterval(look);
   await stop(children);
 
-  const results = children.map((c) => resultOf(c, asksDir, jobDir)).filter((r) => r !== null);
+  const results = children
+    .filter((c) => !setAside(c))
+    .map((c) => resultOf(c, asksDir, jobDir))
+    .filter((r) => r !== null);
   for (const r of results) console.log(`== ${r.title}\n${r.text}\n`);
   if (broke) throw broke;
   if (signal) return SIGNALS[signal];
@@ -429,12 +418,12 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
       `wait any: the wait on ${c.thing.title} failed (exit ${c.code ?? "by a signal"}): ${c.err.trim() || c.out.trim()}`,
     );
   if (results.length) {
-    const now = Date.now();
-    const at = new Date(now).toISOString();
-    // Read again: another wait of this session may have written since.
-    const latest = readHeard(file) ?? known;
-    const told = Object.fromEntries(results.flatMap((r) => r.heard.map((id) => [id, at])));
-    writeHeard(file, { since: latest.since, heard: { ...latest.heard, ...told } }, now);
+    // Added to the file as it is now: another wait of this session may have written since.
+    recordHeard(
+      file,
+      results.flatMap((r) => r.heard),
+      known.since,
+    );
     console.log(`Start the next wait: ${toolCmd.prd} wait any`);
   }
   if (failed.length) return 1;
