@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 export { handoffPath, handoffSlice, isFinal, readHandoff, sliceOfName } from "./handoff.ts";
 export { sliceMark } from "../shared/slice-subjects.ts";
 export { readBranchMerged, sayUnread, worktreeHeads } from "./slice-merged.ts";
-export { handoffMarker, recordName, recordOf } from "./slice-name.ts";
+export { handoffMarker, recordName, recordOf, sliceWorktree } from "./slice-name.ts";
 export type { SliceSources } from "./slice-prompt.ts";
 export type { StartGiven, StartOptions, StartOutcome } from "./slice-start.ts";
 export type { TopicSources } from "./topic-prompt.ts";

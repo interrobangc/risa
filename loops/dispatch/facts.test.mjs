@@ -50,7 +50,7 @@ beforeAll(() => {
   }
 });
 
-// A stand-in lander.ts: records its arguments.
+// A stand-in for the lander's front (what the tick starts): records its arguments.
 const LANDER_STUB = `import { appendFileSync } from "node:fs";
 appendFileSync(process.env.STUB_STATE + "/lander.calls", process.argv.slice(2).join(" ") + "\\n");
 `;
@@ -146,7 +146,7 @@ describe("a dispatch tick", () => {
   });
 
   it("spawns no lander child with no marker and no running mark; one with a marker or a mark", () => {
-    writeFileSync(scripts("dispatch/lander.ts"), LANDER_STUB);
+    writeFileSync(scripts("commands/lander-front.ts"), LANDER_STUB);
     ok();
     expect(calls("lander")).toEqual([]);
 
@@ -189,7 +189,7 @@ describe("the lander's work (landerWork, read by the lander tick and the dispatc
   });
 
   it("a records folder that can't be read is one line, and the lander child runs as before", async () => {
-    writeFileSync(scripts("dispatch/lander.ts"), LANDER_STUB);
+    writeFileSync(scripts("commands/lander-front.ts"), LANDER_STUB);
     const notDir = join(root, "sessions-file");
     writeFileSync(notDir, "not a folder");
     const { landerStep, pathsOf } = await import(scripts("dispatch.mjs"));

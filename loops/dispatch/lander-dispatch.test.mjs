@@ -66,7 +66,7 @@ beforeAll(async () => {
 }, scaledWait(120_000));
 afterAll(() => removeTemp(hubRoot));
 
-// A stand-in lander.ts: records its arguments, prints a line, exits STUB_LANDER_EXIT, sleeps
+// A stand-in for the lander's front (commands/lander-front.ts, what the tick starts): records its arguments, prints a line, exits STUB_LANDER_EXIT, sleeps
 // STUB_LANDER_SLEEP seconds first.
 const LANDER_STUB = `import { appendFileSync } from "node:fs";
 appendFileSync(process.env.STUB_STATE + "/lander.calls", process.argv.slice(2).join(" ") + "\\n");
@@ -81,11 +81,12 @@ setTimeout(() => {
 // The stand-in, and a marker so the dispatcher spawns it (no marker and no running mark: no child).
 const STUB_MARKER = () => join(loops, ".lander", "crust-stub.json");
 const useStub = () => {
-  writeFileSync(scripts("dispatch/lander.ts"), LANDER_STUB);
+  writeFileSync(scripts("commands/lander-front.ts"), LANDER_STUB);
   mkdirSync(dirname(STUB_MARKER()), { recursive: true });
   writeFileSync(STUB_MARKER(), JSON.stringify({ topic: "crust-stub", wave: 1, startedAt: iso(T0 * 1000) }));
 };
-const useReal = () => cpSync(join(HERE, "lander.ts"), scripts("dispatch/lander.ts"));
+const useReal = () =>
+  cpSync(join(HERE, "..", "commands", "lander-front.ts"), scripts("commands/lander-front.ts"));
 
 /** @type {NodeJS.ProcessEnv} */
 let saved;

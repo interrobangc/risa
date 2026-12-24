@@ -180,6 +180,7 @@ describe("Codex out of credits: the code go before the landing (RISA-2525)", () 
       unread.deps.topicDir = () => unread.topicDir;
       unread.deps.seams = [
         { ...reviewSeam, facts: (/** @type {any} */ w, /** @type {any} */ x) => reviewSeam.facts(w, x) },
+        unread.deps.seams[1],
       ];
       await stepWave("crust", unread.deps);
       expect(landJobs(unread)).toHaveLength(1);

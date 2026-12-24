@@ -101,7 +101,7 @@ export const jobsStep: Step<object, void> = {
 export const LANDER_TIMEOUT_MS = 90_000;
 
 /**
- * The lander tick (fix-lander, PRD _The switch_): `dispatch/lander.ts tick --drain <DRAIN>` (and
+ * The lander tick (fix-lander, PRD _The switch_): `commands/lander-front.ts tick --drain <DRAIN>` (and
  * --dry-run on a dry tick) of this release, in the main checkout, with its own limit
  * (TIMEOUT, LANDER_TIMEOUT_MS), each line it prints logged as `lander: <line>`; one that fails
  * or runs past its limit is one line, never the tick's failure. With no marker and no session
@@ -129,7 +129,7 @@ export function landerStep(
   }
   if (!due) return;
   const args = [
-    join(HERE, "dispatch", "lander.ts"),
+    join(HERE, "commands", "lander-front.ts"),
     "tick",
     "--drain",
     drain,

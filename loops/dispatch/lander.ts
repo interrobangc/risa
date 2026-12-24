@@ -8,12 +8,18 @@
 //   doJob(topic, kind, deps)       a job step's parts, each under the lock (a minute's wait)
 //   tickAll(deps)                  stepWave for each marker on the machine, and the session mark
 //                                  (PRD _The switch_); no marker and no mark: nothing at all
-//   dispatcherRunning(env, now)    { running, why }: a live, ticking dispatcher here (paused or not)
+//
+// Two facts only the commands can gather are handed in, by the lander's front
+// (loops/commands/lander-front.ts), and have no default here: `watch` (the watch's action per slice)
+// and `dispatcher` ({ running, why }: a live, ticking dispatcher here). `main` throws without them.
 //
 // The seams: loops/dispatch/lander-{state,wake,review,land,start}.ts each export `steps` (handlers run
 // in the tick, by step kind), `jobSteps` (kinds run as a job: a list of `{ name, run }` parts)
 // and `commands` (`node lander.ts <name> …`). A step with no handler is left as it is, with one
 // step line saying so (`unrecognised`).
+//
+// Started by its path this module starts the front by its path, with the same arguments: a
+// dispatcher's tick of an older checkout still does its step.
 //
 // Effects are injected (DEPS): `run(args, { cwd })` runs this release's own bin/risa (beside the folder
 // this module is in), never `risa` from the path; `job` starts, lists and stops jobs; `agent`
@@ -58,11 +64,9 @@ import {
   sideRuns,
   writeRecord,
 } from "../sessions/door.ts";
-import { lockHolder } from "./state.ts";
-import { stopText } from "./state-words.ts";
 import { gitCommonDir } from "../shared/checkout.ts";
-import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
-import { reading, readHandoff } from "../build/door.ts";
+import { readHandoff, recordName, sliceWorktree } from "../build/door.ts";
+import { nameOf, topicOfName } from "../roles/door.ts";
 import { readReadings, stallHolds, usageFolderFor } from "../usage/door.ts";
 import * as landSeam from "./lander-land.ts";
 import * as reviewSeam from "./lander-review.ts";
@@ -119,7 +123,15 @@ export type Deps = {
   dryRun?: boolean;
   judgment?: string[] | null;
   config?: Record<string, any>;
-  watch?: (topic: string) => Record<number, { action: string; since?: any }>;
+  /** The watch's action per slice number; handed in by the front (no default: gatherFacts throws with none). */
+  watch?: (
+    topic: string,
+    deps: Deps,
+  ) =>
+    | Record<number, { action: string; since?: any }>
+    | Promise<Record<number, { action: string; since?: any }>>;
+  /** Whether a dispatcher runs here; handed in by the front (no default: its readers throw with none). */
+  dispatcher?: (deps: Deps) => { running: boolean; why: string };
   session?: (topic: string, n: number) => any;
   limitMark?: (topic: string, n: number) => boolean;
   asks?: (wave: any) => Record<string, any>;
@@ -136,17 +148,6 @@ const alive = (pid: number) => {
     return true;
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
-
-const readJson = (file: string) => {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch (e) {
-    // fallback: no file reads as none
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`lander: ${file} unreadable: ${(e as Error).message}`);
-    return null;
   }
 };
 
@@ -237,7 +238,7 @@ export function defaultDeps(over: Partial<Deps> & { cwd?: string } = {}): Deps {
     log: (line: string) => void process.stdout.write(`${line}\n`),
     mainDir,
     topicDir: (topic: string) => join(mainDir, ".loops", topic),
-    sliceDir: (topic: string, n: number) => join(mainDir, ".loops", `${topic}-${n}`),
+    sliceDir: (topic: string, n: number) => sliceWorktree(mainDir, topic, n),
     run: (args: string[], { cwd: at = mainDir } = {}) =>
       spawnOut(
         spawnSync(RISA_BIN, args, {
@@ -323,27 +324,18 @@ function readRow(deps: Deps, topic: string) {
   }
 }
 
-/** The watch's action per slice number, from its reading (none: {}). */
+/** The watch's action per slice number, as the front's `watch` reads it (none: {}). None handed in throws. */
 async function watchOf(deps: Deps, topic: string) {
-  if (deps.watch) return deps.watch(topic);
-  try {
-    const { watchSources: sources } = await import("../commands/watch-sources.ts");
-    const r = await reading({ topic, env: deps.env, now: deps.now(), sources });
-    const by: Record<number, any> = {};
-    for (const w of r.workers ?? [])
-      if (w.action && w.action !== "none") by[Number(w.n)] = { action: w.action, since: w.since ?? null };
-    return by;
-  } catch (e) {
-    deps.log(`lander: ${topic}'s watch reading failed: ${(e as Error).message}`);
-    return {};
-  }
+  if (typeof deps.watch !== "function")
+    throw new Error("the lander was handed no watch (deps.watch): its front hands it in");
+  return deps.watch(topic, deps);
 }
 
 /** Slice N's session record, as nextSteps reads it, or null. */
 function sessionOf(deps: Deps, topic: string, n: number) {
   if (deps.session) return deps.session(topic, n);
   const dir = sessionsDirFor(deps.mainDir, deps.env);
-  const name = `slice-${topic}-${n}`;
+  const name = recordName(topic, n);
   const rec = readRecord(dir, name);
   if (!rec) return null;
   return {
@@ -382,7 +374,7 @@ function sideLiveOf(deps: Deps, id: string) {
 function limitOf(deps: Deps, topic: string, n: number) {
   if (deps.limitMark) return deps.limitMark(topic, n);
   const r = readReadings(usageFolderFor(deps.mainDir, deps.env)).find(
-    (x) => x.session === `slice-${topic}-${n}`,
+    (x) => x.session === recordName(topic, n),
   );
   return Boolean(r && stallHolds(r.stalled, deps.now()));
 }
@@ -798,7 +790,7 @@ function markOf(m: { topic: string; wave: number }, deps: Deps): boolean {
     () => {
       const wave = readWave(deps.project, m.topic, deps.hub);
       const dir = sessionsDirIn(deps);
-      const name = `prd-${m.topic}`;
+      const name = nameOf("prd", m.topic);
       const live = wave && wave.wave === m.wave;
       if (live && wave.state !== "landed" && wave.state !== "back") {
         if (!deps.dryRun && readRecord(dir, name)?.lander !== "running")
@@ -849,8 +841,8 @@ function lostMarks(deps: Deps) {
   const at = { env: deps.env, cwd: deps.mainDir, log: deps.log };
   for (const { name, record } of readRecords(dir)) {
     if (!runningMark(name, record)) continue;
-    const topic = name.slice(4);
-    if (readMarker(topic, at)) continue;
+    const topic = topicOfName(name, "prd");
+    if (!topic || readMarker(topic, at)) continue;
     try {
       withLock(
         topic,
@@ -904,45 +896,19 @@ function tickLine(topic: string, e: unknown) {
   return `lander ${topic}: ${e instanceof Error ? e.message : String(e)}`;
 }
 
-// ---- the dispatcher ------------------------------------------------------------------------
-
-/**
- * Whether a dispatcher runs on this machine: a live pid in .loops/.dispatch.lock, .dispatch.json
- * not stopped, its ticks not stuck. A paused one still steps waves (RISA-2305). The folder is
- * RISA_SESSIONS_DIR's parent, else the main checkout's .loops.
- */
-export function dispatcherRunning(
-  env: NodeJS.ProcessEnv = process.env,
-  now: number = Date.now(),
-  { loopsDir }: { loopsDir?: string } = {},
-): { running: boolean; why: string } {
-  const loops =
-    loopsDir ??
-    (env.RISA_SESSIONS_DIR ? dirname(env.RISA_SESSIONS_DIR) : join(mainOf(process.cwd()), ".loops"));
-  const lockFile = join(loops, ".dispatch.lock");
-  if (!existsSync(lockFile)) return { running: false, why: "no dispatcher is running here (no lock)" };
-  // The dispatcher writes its bare pid (dispatch/state.ts), not the tender's JSON (m1021).
-  const pid = lockHolder(lockFile);
-  if (!pid) return { running: false, why: "the dispatcher's lock names a dead pid" };
-  const holder = { pid };
-  const state = readJson(join(loops, ".dispatch.json")) ?? {};
-  if (state.stopped && (state.stopped.pid == null || state.stopped.pid === holder.pid))
-    return {
-      running: false,
-      why: `the dispatcher is stopped${state.stopped.why ? ` (${stopText(state.stopped)})` : ""}`,
-    };
-  if (isStuck(true, tickAgeS(state, now), staleLimitS(env)))
-    return { running: false, why: `the dispatcher (pid ${holder.pid}) is alive but not ticking` };
-  return { running: true, why: `the dispatcher runs (pid ${holder.pid})` };
-}
-
 // ---- the command ---------------------------------------------------------------------------
 
 const USAGE =
   "usage: lander.ts step <topic> | do <topic> <kind> | tick [--drain <state>] [--dry-run] | <seam command> …";
 
-/** The CLI: returns the exit. */
+/**
+ * The CLI: returns the exit. OVER must hand in `watch` and `dispatcher` (the front's two facts):
+ * without either it throws, before anything runs.
+ */
 export async function main(argv: string[], over: Partial<Deps> = {}) {
+  for (const fact of ["watch", "dispatcher"] as const)
+    if (typeof over[fact] !== "function")
+      throw new Error(`lander: main was handed no ${fact}: loops/commands/lander-front.ts hands it in`);
   const [cmd, ...rest] = argv;
   const deps = defaultDeps(over);
   try {
@@ -976,11 +942,10 @@ export async function main(argv: string[], over: Partial<Deps> = {}) {
 
 export { JOB_KINDS };
 
+// Started by its path (a dispatcher's tick of an older checkout): the front, by its path, with the same arguments.
 if (isMain(import.meta.url))
-  main(process.argv.slice(2)).then(
-    (code) => process.exit(code),
-    (e) => {
-      process.stderr.write(`lander: ${e instanceof Error ? e.message : e}\n`);
-      process.exit(1);
-    },
+  process.exit(
+    spawnSync(process.execPath, [join(HERE, "..", "commands", "lander-front.ts"), ...process.argv.slice(2)], {
+      stdio: "inherit",
+    }).status ?? 1,
   );

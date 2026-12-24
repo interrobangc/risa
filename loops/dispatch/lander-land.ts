@@ -2,15 +2,16 @@
 // verdict, the landing and the work after it. It decides nothing: loops/dispatch/lander-plan.ts chooses
 // each step and reads each job's end; these handlers start the jobs and do the parts.
 //
-//   steps.codex       a job of `risa review <topic> --wait` (its exit is the verdict)
-//   steps.land        a job of `risa land <topic> -m <subject>` (+ --no-review after Codex's exit 4)
+//   steps.codex       a job of `risa review <topic> --wait` (landing's door reads its verdict)
+//   steps.land        a job of `risa land <topic> -m <subject>` (+ --no-review with Codex off)
 //   jobSteps.pr       `risa pr <topic> -m <subject>`, one part
 //   jobSteps["after-land"]   the parts after a landing: report, worktrees, status, save (`risa
 //                            backlog plans save`, or a commit for a repo topic), event, measure
 //                            (loops/dispatch/lander-measure.ts, at the tenth lander event)
-//   facts             a refused landing's cause and why, from the run log's newest land-end
-//                     event of the branch; Codex's findings for an exit 1; while a retry's
-//                     push check is due, the topic branch's head against origin's (topicHead)
+//   facts             what an ended landing and an ended Codex review came to, as landing's
+//                     door says it (`outcome`: landed, busy, refused with its cause and why;
+//                     clean, findings, off, waiting, failed); while a retry's push check is due,
+//                     the topic branch's head against origin's (topicHead)
 //
 // Each after-land part is skipped by loops/dispatch/lander.ts doJob when its step line is there. The
 // report's part also writes a line before it files, so a rerun after a crash between the filing
@@ -25,7 +26,14 @@ import { branchKinds, configPath, loadConfig } from "../config/config.ts";
 import { LINES_KEPT, writeStatusRows } from "./lander-plan.ts";
 import { writeWave } from "./lander-store.ts";
 import { fileMeasure, measureDue } from "./lander-measure.ts";
-import { appendEvent, lastAttempt, lastLanding, readRunLog, runLogPath } from "../landing/door.ts";
+import {
+  appendEvent,
+  landingOutcome,
+  landedCommit,
+  readRunLog,
+  reviewOutcome,
+  runLogPath,
+} from "../landing/door.ts";
 import { frontDoor } from "../shared/front-door.ts";
 import "../config/config-or-exit.ts";
 import { planAnswer, planFile, writeWaveLine } from "../planning/door.ts";
@@ -51,35 +59,12 @@ const trunkOf = (deps: any) => deps.trunk ?? branchKinds(configOf(deps)).trunk;
 /** The topic's PRD branch, by the config's prefix. */
 const prdOf = (deps: any, topic: string) => branchKinds(configOf(deps)).branch("prd", topic);
 
-/** The run log's events, oldest first ([] with none). */
-function events(deps: any) {
-  let text;
-  try {
-    text = readFileSync(runLogPath(deps.env, deps.mainDir), "utf8");
-  } catch (e) {
-    // fallback: no run log yet, no events
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      deps.log(`lander-land: the run log unreadable: ${(e as Error).message}`);
-    return [];
-  }
-  const list: any[] = [];
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      list.push(JSON.parse(line));
-    } catch {
-      // fallback: a torn line
-    }
-  }
-  return list;
-}
-
 /** When the step line naming job ID was written (its start), or null. */
 const startOf = (wave: any, id: string) => wave.lines.find((l: any) => l.job === id)?.at ?? null;
 
 /**
- * The facts this seam adds: a landing job ended non-zero gets its `cause` and `why` from the
- * run log; a Codex job ended 1 gets its findings as `why`.
+ * The facts this seam adds: an ended landing job and an ended Codex job get their `outcome`
+ * from landing's door; a landing not landed keeps its `cause` and `why`, findings their `why`.
  */
 export function facts(wave: any, f: any, deps: any) {
   const head = wave.landing?.pushCheck && !wave.jobs?.pr ? { topicHead: topicHead(wave.topic, deps) } : {};
@@ -114,55 +99,66 @@ export function topicHead(
   return { local, origin, relation, why: null };
 }
 
-/**
- * An earlier codex event (newest first in MINE) on the wave's PR and the topic branch's current
- * head: landing/review.sh writes one `--once` per PR and head, so a second job on them writes none
- * (RISA-2264). A moved branch matches none, and its finding keeps no head.
- */
-function onHead(wave: any, f: any, deps: any, mine: any[]) {
-  const pr = /PR #(\d+)/.exec(prOf(wave) ?? "")?.[1] ?? null;
-  let head = f.topicHead?.local ?? null;
-  if (!head) {
-    const r = deps.git(
-      ["rev-parse", "--verify", "--quiet", `refs/heads/${prdOf(deps, wave.topic)}^{commit}`],
-      deps.topicDir(wave.topic),
-    );
-    head = r.status === 0 ? r.stdout.trim() : null;
-  }
-  if (!head) return undefined;
-  return mine.find((x) => x.head === head && (pr === null || String(x.pr) === pr));
+/** The topic branch's head: the push check's read when there is one, else git's; null when neither says. */
+function headOf(wave: any, f: any, deps: any) {
+  const head = f.topicHead?.local ?? null;
+  if (head) return head;
+  const r = deps.git(
+    ["rev-parse", "--verify", "--quiet", `refs/heads/${prdOf(deps, wave.topic)}^{commit}`],
+    deps.topicDir(wave.topic),
+  );
+  return r.status === 0 ? r.stdout.trim() : null;
 }
 
-/** The job facts: a refused landing's cause and why, Codex's findings. */
+/**
+ * The job facts: what an ended landing and an ended Codex review came to (`outcome`, landing's
+ * door), with a refused landing's cause and why and Codex's findings beside it, as the plan and
+ * the store read them.
+ */
 function jobFacts(wave: any, f: any, deps: any) {
   const land = wave.jobs?.land?.id;
   const codex = wave.jobs?.codex?.id;
-  const ended = (id: string | undefined, test: (exit: number) => boolean) =>
-    id && f.jobs?.[id]?.state === "ended" && test(Number(f.jobs[id].exit));
-  const wantLand = ended(land, (x) => x !== 0);
-  const wantCodex = ended(codex, (x) => x === 1);
+  const ended = (id: string | undefined) => id && f.jobs?.[id]?.state === "ended";
+  const wantLand = ended(land);
+  const wantCodex = ended(codex);
   if (!wantLand && !wantCodex) return {};
-  const list = events(deps);
+  const file = runLogPath(deps.env, deps.mainDir);
   const jobs = { ...f.jobs };
   if (wantLand && land) {
-    const e = lastAttempt(list, prdOf(deps, wave.topic), startOf(wave, land));
-    jobs[land] = {
-      ...jobs[land],
-      cause: e?.cause ?? null,
-      why: e?.why ?? (e ? null : `exit ${jobs[land].exit} with no land-end event in the run log`),
-    };
+    const o = landingOutcome({
+      file,
+      repo: deps.mainDir,
+      branch: prdOf(deps, wave.topic),
+      trunk: trunkOf(deps),
+      since: startOf(wave, land),
+      exit: Number(jobs[land].exit),
+    });
+    jobs[land] =
+      o.state === "landed"
+        ? { ...jobs[land], outcome: o }
+        : { ...jobs[land], outcome: o, cause: o.cause, why: o.why };
   }
   if (wantCodex && codex) {
     const since = startOf(wave, codex);
-    const mine = [...list].reverse().filter((x) => x?.kind === "codex" && x.topic === wave.topic);
-    const e =
-      mine.find((x) => !since || String(x.time) >= since) ??
-      (since ? onHead(wave, f, deps, mine) : undefined);
-    jobs[codex] = {
-      ...jobs[codex],
-      why: e ? `${e.findings ?? "?"} findings on ${e.head ?? "the head"} (PR ${e.pr ?? "?"})` : null,
-      head: e?.head ?? null,
-    };
+    const o = reviewOutcome({
+      file,
+      topic: wave.topic,
+      pr: /PR #(\d+)/.exec(prOf(wave) ?? "")?.[1] ?? null,
+      // The head is only read to match an earlier event: with no start, the newest event stands.
+      head: since ? headOf(wave, f, deps) : null,
+      since,
+      exit: Number(jobs[codex].exit),
+    });
+    const seen = o.findings !== null || o.head !== null || o.pr !== null;
+    jobs[codex] =
+      o.state === "findings"
+        ? {
+            ...jobs[codex],
+            outcome: o,
+            why: seen ? `${o.findings ?? "?"} findings on ${o.head ?? "the head"} (PR ${o.pr ?? "?"})` : null,
+            head: o.head,
+          }
+        : { ...jobs[codex], outcome: o };
   }
   return { jobs };
 }
@@ -201,15 +197,14 @@ function prOf(wave: any) {
   return null;
 }
 
-/** The wave's landing SHA on the trunk (its merge of the PRD branch), or null. */
+/**
+ * The wave's landing SHA on the trunk (its merge of the PRD branch), or null: landing's door's
+ * answer, the one the outcome's `sha` is. The work after a landing runs as a job of its own, once
+ * the land job's record has left the wave, so there is no job left to ask an outcome of.
+ */
 function landedSha(deps: any, topic: string) {
   if (deps.landedSha) return deps.landedSha(topic);
-  const trunk = trunkOf(deps);
-  for (const ref of [trunk, `origin/${trunk}`]) {
-    const l = lastLanding(deps.mainDir, prdOf(deps, topic), ref);
-    if (l?.sha) return l.sha;
-  }
-  return null;
+  return landedCommit(deps.mainDir, prdOf(deps, topic), trunkOf(deps));
 }
 
 /** The exceptions of the wave by case: { [case]: count }. */

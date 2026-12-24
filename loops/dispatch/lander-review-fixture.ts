@@ -3,6 +3,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { newWave } from "./lander-plan.ts";
+import { facts as landFacts } from "./lander-land.ts";
 import * as reviewSeam from "./lander-review.ts";
 import { commands } from "./lander-review.ts";
 import { readWave, writeWave } from "./lander-store.ts";
@@ -127,7 +128,7 @@ export function fixture(o: { codexOut?: boolean; machine?: string } = {}) {
       return `a${agents.length}`;
     },
     hub,
-    seams: [reviewSeam],
+    seams: [reviewSeam, { facts: landFacts }],
     judgment: [],
     watch: () => ({}),
     session: () => ({ live: true, started: iso(T0 - 3_600_000) }),
