@@ -978,6 +978,14 @@ Which PRDs exist.
     expect(fresh.status, fresh.out).toBe(0);
     expect(fresh.out).not.toContain("couldn't be read");
     expect(flagsOf("fixes-lamp")).toEqual(["standing", "builder"]);
+    expect(fresh.out).toContain("-- --model opus --remote-control prd-fixes-lamp ");
+  });
+
+  it("prints a builder-fable topic's opening line on Fable (RISA-5141)", () => {
+    setRows("add", "fixes-glow", "flags=standing,builder-fable");
+    const fresh = newSh(["--no-stack", "prd", "fixes-glow"]);
+    expect(fresh.status, fresh.out).toBe(0);
+    expect(fresh.out).toContain("-- --model fable --remote-control prd-fixes-glow ");
   });
 
   it("leaves a standing topic whose branch holds unlanded code (RISA-4691)", () => {

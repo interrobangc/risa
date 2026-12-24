@@ -851,6 +851,16 @@ describe.concurrent("sessions start through the wrapper", () => {
     );
   });
 
+  it("pnpm prd start prints a builder-fable topic's command on Fable (RISA-5141)", async (context) => {
+    const { main, run } = await setup(context);
+    writeFileSync(
+      join(main, "plans/backlog.md"),
+      "## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| `w` | builder, builder-fable | — | — | — |\n",
+    );
+    const r = await run("commands/cli.ts", ["start", "w"]);
+    expect(r.stdout).toContain("prd-w -- --model fable --remote-control prd-w ");
+  });
+
   it("pnpm prd plan without --open prints the wrapped command", async (context) => {
     const { loops, scripts, run } = await setup(context);
     const printed = await run("commands/cli.ts", ["plan", "v"]);

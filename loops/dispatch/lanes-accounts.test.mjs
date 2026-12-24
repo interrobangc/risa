@@ -111,7 +111,7 @@ describe("machineTick's accounts", () => {
     w.put(1, "s1", 33);
     w.put(1, "s2", 95, "codex:/acct/codex");
     expect(w.record()).toEqual([
-      { name: "default", usage: expect.objectContaining({ known: true, sessions: 1, fiveHour: expect.objectContaining({ percent: 33 }) }) }, // prettier-ignore
+      { name: "default", usage: expect.objectContaining({ known: true, sessions: 1, fiveHour: expect.objectContaining({ percent: 33 }) }), last: { windows: [expect.objectContaining({ percent: 33 })], limitedUntil: null } }, // prettier-ignore
     ]);
   });
 });

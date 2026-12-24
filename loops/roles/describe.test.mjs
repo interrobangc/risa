@@ -81,6 +81,50 @@ describe("a role's model", () => {
     ]);
   });
 
+  it("puts a builder-fable row's own session on Fable at every start, over its recorded model (RISA-5141)", () => {
+    const row = { flags: ["builder", "builder-fable"] };
+    const whens = /** @type {const} */ (["open", "reopen", "rotate"]);
+    expect(whens.map((when) => claude("prd", when, row))).toEqual(["fable", "fable", "fable"]);
+    expect(whens.map((when) => claude("prd", when, { ...row, recorded: ran("opus") }))).toEqual([
+      "fable",
+      "fable",
+      "fable",
+    ]);
+    // A lander row's setting stays first.
+    const lander = { flags: ["standing", "lander", "builder-fable"], configured: "haiku" };
+    expect(claude("prd", "open", lander)).toBe("haiku");
+    expect(claude("prd", "reopen", { ...lander, recorded: ran("sonnet") })).toBe("haiku");
+    expect(flagsChangeModel(["builder-fable"])).toBe(true);
+  });
+
+  it("leaves a row without builder-fable as it was, and a record switched to Fable by hand on Fable", () => {
+    const plain = { flags: ["builder"] };
+    const whens = /** @type {const} */ (["open", "reopen", "rotate"]);
+    expect(whens.map((when) => claude("prd", when, plain))).toEqual(["opus", "opus", "opus"]);
+    // A start reads no recorded model; a reopen and a rotation keep it.
+    expect(whens.map((when) => claude("prd", when, { ...plain, recorded: ran("sonnet") }))).toEqual([
+      "opus",
+      "sonnet",
+      "sonnet",
+    ]);
+    for (const flags of [["builder"], ["builder", "builder-fable"]])
+      for (const when of /** @type {const} */ (["reopen", "rotate"]))
+        expect(claude("prd", when, { flags, recorded: ran("fable") })).toBe("fable");
+  });
+
+  it("counts builder-fable for no session but the topic's own", () => {
+    const facts = { configured: "haiku", recorded: ran("sonnet") };
+    for (const role of ["coordinator", "backlog", "inbox", "tender", "plan", "slice", "hotfix", "task"])
+      for (const when of /** @type {const} */ (["open", "reopen", "rotate"]))
+        expect([role, when, claude(role, when, { ...facts, flags: ["builder-fable"] })]).toEqual([
+          role,
+          when,
+          claude(role, when, { ...facts, flags: [] }),
+        ]);
+    for (const role of ["skeptic", "review", "planner"])
+      expect(claude(role, "job", { flags: ["builder-fable"] })).toBe(claude(role, "job"));
+  });
+
   it("takes the setting: the inbox's, the tender's, and on a lander row the orchestrator's over the recorded one", () => {
     for (const role of ["inbox", "tender"])
       expect(claude(role, "reopen", { configured: "haiku" })).toBe("haiku");

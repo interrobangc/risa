@@ -135,7 +135,7 @@ const assignments = (vars: [string, string][]) => vars.map(([k, v]) => `${k}=${q
 export type IntoGiven = {
   /** Whether the plan of TOPIC, in its worktree under LOOPS, says run-through in its _Status_. */
   runsThrough: (loops: string, topic: string) => Promise<boolean>;
-  /** The flags of TOPIC's row in MAIN that choose its planner's model. */
+  /** The flags of TOPIC's row in MAIN, which choose its planner's model and its orchestrator's. */
   plannerFlags: (topic: string, main: string) => Promise<string[]>;
 };
 
@@ -187,7 +187,11 @@ export async function rotateInto(
   const auto = handsOff === "status" && topic ? await given.runsThrough(loops, topic) : false;
   out.push(["plan_auto", auto ? "1" : ""]);
   out.push(["brief_why", (brief && briefProblem(brief)) || ""]);
-  const flags = handsOff === "plan" ? () => given.plannerFlags(topic ?? "", main) : undefined;
+  // A planner's row counts only with no recorded model; an orchestrator's flag wins over one (RISA-5141).
+  const flags =
+    (handsOff === "plan" || handsOff === "status") && topic
+      ? { read: () => given.plannerFlags(topic, main), first: handsOff === "status" }
+      : undefined;
   const words = adapterFor(cli).startWords({ model: await modelText(record, kind, flags), remote: REMOTE });
   return {
     sessions: dir,
@@ -203,7 +207,7 @@ const programKept = (record: Record<string, unknown> | null, kind: string): stri
 async function modelText(
   record: Record<string, unknown> | null,
   kind: string,
-  plannerFlags: (() => Promise<string[]>) | undefined,
+  rowFlags: { read: () => Promise<string[]>; first: boolean } | undefined,
 ): Promise<string> {
   if (kind !== "prd" && kind !== "plan" && kind !== "backlog") return "";
   const recorded = fieldText(record, "model");
@@ -212,11 +216,11 @@ async function modelText(
   let flags: string[] = [];
   let machine;
   // Each loaded only where the answer turns on it: a rotation's start stays light.
-  if (plannerFlags && !recorded && !named)
+  if (rowFlags && !named && (rowFlags.first || !recorded))
     try {
-      flags = await plannerFlags();
+      flags = await rowFlags.read();
     } catch (e) {
-      console.error(`rotate: the planner's model didn't read: ${e instanceof Error ? e.message : String(e)}`);
+      console.error(`rotate: the row's flags didn't read: ${e instanceof Error ? e.message : String(e)}`);
     }
   if (named)
     try {

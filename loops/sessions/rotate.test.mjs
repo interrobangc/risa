@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { briefProblem, handoffOutcome } from "./rotate-facts.ts";
+import { briefProblem, handoffOutcome, rotateInto } from "./rotate-facts.ts";
 import { contextHold } from "./rotate.ts";
 import { doneFlags } from "../landing/door.ts";
 import { adapterFor, oursAbove } from "../providers/door.ts";
@@ -936,5 +936,53 @@ describe("a background session ends through its job, and a resumed retired one s
     expect(args.at(-1)).toBe(fileURLToPath(new URL("./open-session.sh", import.meta.url)));
     expect(args[1]).toMatch(/kill -0 "\$1"[\s\S]*exec bash "\$2" coordinator/);
     expect(o).toMatchObject({ cwd: tmp, detached: true });
+  });
+});
+
+describe("the model a rotation goes on with (rotateInto, RISA-5141)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  /** The start words of NAME's rotation, its record RECORD and its row's flags FLAGS; `reads`: how often the row was read. */
+  const rotated = async (
+    /** @type {string} */ name,
+    /** @type {Record<string, unknown>} */ rec,
+    /** @type {string[]} */ flags,
+  ) => {
+    const dir = testTempDir("rotate-model-");
+    vi.stubEnv("RISA_SESSIONS_DIR", dir);
+    writeFileSync(join(dir, `${name}.json`), JSON.stringify(rec));
+    let reads = 0;
+    const { text } = await rotateInto("/m", "/m/.loops", [name, "1"], {
+      runsThrough: async () => false,
+      plannerFlags: async () => {
+        reads++;
+        return flags;
+      },
+    });
+    return { words: /^start_words=\((.*)\)$/m.exec(text)?.[1] ?? "", reads };
+  };
+
+  it("a builder-fable topic's session goes on with Fable, whatever it ran on", async () => {
+    for (const model of ["opus", "fable", undefined])
+      expect((await rotated("prd-crust", { model }, ["builder", "builder-fable"])).words).toContain(
+        "'--model' 'fable'",
+      );
+  });
+
+  it("a topic without the flag goes on as before: its recorded model, Fable set by hand too, else opus", async () => {
+    expect((await rotated("prd-crust", { model: "sonnet" }, ["builder"])).words).toContain(
+      "'--model' 'sonnet'",
+    );
+    expect((await rotated("prd-crust", { model: "fable" }, [])).words).toContain("'--model' 'fable'");
+    expect((await rotated("prd-crust", {}, ["builder"])).words).toContain("'--model' 'opus'");
+  });
+
+  it("a planner's and a backlog session's are untouched by the flag, a planner's row unread once it has a model", async () => {
+    const plan = await rotated("plan-crust", { model: "sonnet" }, ["builder-fable"]);
+    expect(plan).toMatchObject({ reads: 0 });
+    expect(plan.words).toContain("'--model' 'sonnet'");
+    expect((await rotated("plan-crust", {}, ["builder-fable"])).words).toContain("'--model' 'opus'");
+    const backlog = await rotated("backlog", { kind: "backlog", model: "sonnet" }, ["builder-fable"]);
+    expect(backlog).toMatchObject({ reads: 0 });
+    expect(backlog.words).toContain("'--model' 'sonnet'");
   });
 });
