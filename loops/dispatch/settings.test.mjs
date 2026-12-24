@@ -1,10 +1,9 @@
 // The settings changed from any shell (settings.ts, RISA-5075): each change is stored where the tick reads it
 // and logged once.
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { setAllowance, setCap, setWaveGo, setWaveMin } from "./settings.ts";
 import { pathsOf } from "./state.ts";
 
@@ -17,7 +16,7 @@ const log = (/** @type {string[]} */ lines) => void logged.push(...lines);
 
 beforeEach(() => {
   main = testTempDir("dispatch-settings-");
-  execFileSync("git", ["init", "-q", main]);
+  runGroup("git", ["init", "-q", main]);
   p = pathsOf(main, { RISA_NOTICES_DIR: join(main, "notices") });
   logged = [];
   vi.spyOn(console, "log").mockImplementation(() => {});
