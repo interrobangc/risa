@@ -279,3 +279,25 @@ export function planFields(fields: string[]): {
   }
   return found;
 }
+
+/** Whether the plan's Repo names another project: the slice is then made there, a side. */
+export const sideAsked = (repo: string | null, project: string): boolean => !!repo && repo !== project;
+
+/** A side asked of a project that isn't Risa's own, or "". @param f.self the config's tool.self, "" when it has none */
+export const sideRefusal = (f: { topic: string; n: string; repo: string; self: string }): Line =>
+  f.self === "true"
+    ? ""
+    : `refused: slice ${f.topic}-${f.n}: Repo: ${f.repo} is another project; only Risa's own topics (tool.self) change a subproject: what this topic needs from Risa is a Risa backlog item first`;
+
+/**
+ * What the side's own start is handed of this one's words: its slot and stack choice, and a rerun's reason.
+ * @param f.stack --stack as "1", --no-stack as "0", "" for neither
+ */
+export function sideStart(f: { slot: string; stack: string; redo: string }): {
+  opts: string[];
+  redo: string[];
+} {
+  const opts = f.slot ? ["--slot", f.slot] : [];
+  if (f.stack) opts.push(f.stack === "0" ? "--no-stack" : "--stack");
+  return { opts, redo: f.redo ? ["--redo", f.redo] : [] };
+}

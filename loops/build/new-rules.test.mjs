@@ -405,3 +405,29 @@ describe("the start's probe", () => {
     expect(rules.planFields(["Model: "])).toEqual({ stack: null, model: "", repo: null });
   });
 });
+
+describe("a slice's side", () => {
+  it("is asked when the plan's Repo names another project", () => {
+    expect(rules.sideAsked("tribble", "risa")).toBe(true);
+    expect(rules.sideAsked("risa", "risa")).toBe(false);
+    expect(rules.sideAsked("", "risa")).toBe(false);
+    expect(rules.sideAsked(null, "risa")).toBe(false);
+  });
+
+  it("is refused to a project that isn't Risa's own", () => {
+    const line =
+      "refused: slice shelf-2: Repo: tribble is another project; only Risa's own topics (tool.self) change a subproject: what this topic needs from Risa is a Risa backlog item first";
+    for (const self of ["", "false", "yes"])
+      expect(rules.sideRefusal({ topic: "shelf", n: "2", repo: "tribble", self })).toBe(line);
+    expect(rules.sideRefusal({ topic: "shelf", n: "2", repo: "tribble", self: "true" })).toBe("");
+  });
+
+  it("is handed this start's slot, its stack choice and its rerun's reason", () => {
+    expect(rules.sideStart({ slot: "", stack: "", redo: "" })).toEqual({ opts: [], redo: [] });
+    expect(rules.sideStart({ slot: "7", stack: "1", redo: "code-blocker" })).toEqual({
+      opts: ["--slot", "7", "--stack"],
+      redo: ["--redo", "code-blocker"],
+    });
+    expect(rules.sideStart({ slot: "", stack: "0", redo: "" })).toEqual({ opts: ["--no-stack"], redo: [] });
+  });
+});
