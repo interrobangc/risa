@@ -11,6 +11,7 @@ export { sliceMark } from "../shared/slice-subjects.ts";
 export { readBranchMerged, sayUnread, worktreeHeads } from "./slice-merged.ts";
 export { handoffMarker, recordName, recordOf } from "./slice-name.ts";
 export type { SliceSources } from "./slice-prompt.ts";
+export type { StartGiven, StartOptions, StartOutcome } from "./slice-start.ts";
 export type { TopicSources } from "./topic-prompt.ts";
 export type { WatchSources } from "./watch-reading.ts";
 
@@ -27,6 +28,10 @@ export const watchDirOf: typeof import("./watch-state.ts").watchDirOf = (...args
 /** What the watch last said of a topic: its pending actions and the marks. */
 export const lastWatch: typeof import("./watch-state.ts").lastWatch = (...args) =>
   (require("./watch-state.ts") as typeof import("./watch-state.ts")).lastWatch(...args);
+
+/** Writes the hand-off of the subagent slice whose stop an event is (handoff-write.ts), for an orchestrator's context hook. */
+export const runSubagentHandoff: typeof import("./handoff-write.ts").runSubagentHandoff = (...args) =>
+  (require("./handoff-write.ts") as typeof import("./handoff-write.ts")).runSubagentHandoff(...args);
 
 // These load with import(), so each answers with a promise: what they reach awaits at its top, or ends
 // the process on a broken config, and require() refuses the first.
@@ -59,7 +64,30 @@ export const slicePrompt = async (...args: Parameters<typeof import("./slice-pro
 export const topicPrompt = async (...args: Parameters<typeof import("./topic-prompt.ts").topicPrompt>) =>
   (await import("./topic-prompt.ts")).topicPrompt(...args);
 
-/** A headless slice's first prompt, from its slice prompt and brief (sessions/slice-session.ts). */
-export const headlessPrompt = async (
-  ...args: Parameters<typeof import("../sessions/slice-session.ts").headlessPrompt>
-) => (await import("../sessions/slice-session.ts")).headlessPrompt(...args);
+/** A headless slice's first prompt, from its slice prompt and brief (slice-start.ts). */
+export const headlessPrompt = async (...args: Parameters<typeof import("./slice-start.ts").headlessPrompt>) =>
+  (await import("./slice-start.ts")).headlessPrompt(...args);
+
+/** A slice's own session started, or why it wasn't. */
+export const startSlice = async (...args: Parameters<typeof import("./slice-start.ts").startSlice>) =>
+  (await import("./slice-start.ts")).startSlice(...args);
+
+/** A slice's session stopped, then started again. */
+export const restartSlice = async (...args: Parameters<typeof import("./slice-start.ts").restartSlice>) =>
+  (await import("./slice-start.ts")).restartSlice(...args);
+
+/** The id of the session a slice runs in now, or "". */
+export const sliceHolder = async (topic: string, n: string) =>
+  (await import("./slice-start.ts")).sliceHolder(topic, n);
+
+/** Whether a slice's record is live and headless. */
+export const sliceLive = async (topic: string, n: string) =>
+  (await import("./slice-start.ts")).sliceLive(topic, n);
+
+/** A slice readied for its rerun (redo.ts). */
+export const redoSlice = async (...args: Parameters<typeof import("./redo.ts").redoSlice>) =>
+  (await import("./redo.ts")).redoSlice(...args);
+
+/** What a slice's start reads first, in tagged lines (start-probe.ts). */
+export const startProbe = async (...args: Parameters<typeof import("./start-probe.ts").startProbe>) =>
+  (await import("./start-probe.ts")).startProbe(...args);

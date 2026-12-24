@@ -161,7 +161,7 @@ describe("a merged slice's fix round (RISA-3537)", () => {
       RISA_WATCH_WAKE: "off",
     };
     const watch = (/** @type {string[]} */ ...args) =>
-      runGroup("node", [join(HERE, "watch.ts"), "T", ...args], { encoding: "utf8", env });
+      runGroup("node", [join(HERE, "watch-front.ts"), "T", ...args], { encoding: "utf8", env });
     const reading = (/** @type {string[]} */ ...args) => {
       const r = watch("--json", ...args);
       expect(r.status).toBe(0);
@@ -224,7 +224,10 @@ describe("a due rerun at --handoff (RISA-3285)", () => {
     mkdirSync(dirname(due), { recursive: true });
     writeFileSync(due, "2026-12-08T10:00:00Z\n2026-12-08T11:00:00Z\n");
     const said = () => {
-      const r = runGroup("node", [join(HERE, "watch.ts"), "T", "--handoff", "4"], { encoding: "utf8", env });
+      const r = runGroup("node", [join(HERE, "watch-front.ts"), "T", "--handoff", "4"], {
+        encoding: "utf8",
+        env,
+      });
       expect(r.status).toBe(0);
       return String(r.stdout);
     };

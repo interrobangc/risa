@@ -458,7 +458,7 @@ ${data(text)}`,
           expect(existsSync(join(loops, `lw-${n}`))).toBe(true);
           // Neither waits for a slot: every slice starts headless now, and here its launch fails
           // (the fixture's prompt.sh has no prompt; with one, the stub refuses it), which gives its claim back. The budget's hold on a headless
-          // start is slice-session.test.mjs's "a start held by a full slice budget".
+          // start is build/slice-start.test.mjs's "a start held by a full slice budget".
           expect(r.out).not.toMatch(/for a slot/);
         }
       } finally {
@@ -495,13 +495,13 @@ ${data(text)}`,
         n,
       ]);
       // The probes the start once ran each in its own node: now the one probe's start. Only
-      // new.sh's own (named from its folder, loops/commands/../): the headless start's prompt
+      // new.sh's own (named from its folder, loops/commands/): the headless start's prompt
       // (build/slice-prompt.ts), which every slice start now runs, reads its own.
       const reads = readFileSync(log, "utf8")
         .split("\n")
-        .filter((l) => l.includes("/loops/commands/../"))
+        .filter((l) => l.includes("/loops/commands/"))
         .filter((l) =>
-          /slice-fields\.ts|slice-redo\.ts|agent-cli\.ts|drain-core\.ts|slice-session\.ts enabled|slice-start-probe\.ts/.test(
+          /slice-fields\.ts|redo-log\.ts|agent-cli\.ts|drain-core\.ts|slice-front\.ts enabled|slice-probe-front\.ts/.test(
             l,
           ),
         );
@@ -535,10 +535,7 @@ ${data(text)}`,
 
     const watch = join(root, "watch-broken");
     mkdirSync(join(watch, "g/redo.jsonl"), { recursive: true });
-    refused(
-      { RISA_WATCH_DIR: watch },
-      "couldn't read slice g-1's rerun model (sessions/slice-redo.ts model)",
-    );
+    refused({ RISA_WATCH_DIR: watch }, "couldn't read slice g-1's rerun model (build/redo-log.ts model)");
 
     const usage = join(root, "usage-limited");
     mkdirSync(usage);

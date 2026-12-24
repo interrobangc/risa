@@ -7,7 +7,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { branchKinds } from "../config/config.ts";
 import { stepsUpTo } from "../roles/door.ts";
-import { mainCheckout, stepUpHandoff } from "./check-failures.ts";
+import { isMain } from "../shared/is-main.mjs";
+import { mainOf, stepUpHandoff } from "./check-failures.ts";
 import { redoBriefPath, redoModel } from "./redo-log.ts";
 import { modelOf } from "./slice-model.ts";
 
@@ -44,7 +45,7 @@ export function stepUp({
   const reason = why.trim();
   if (!reason) throw new StepUpRefusal('an empty reason: say why, as step-up "<why>"');
   const { topic, n } = slice;
-  const root = main ?? mainCheckout(worktree, env);
+  const root = main ?? mainOf(worktree, env);
   if (redoModel(root, topic, n, env))
     throw new StepUpRefusal(`slice ${n} of ${topic} has already rerun on opus: no second rerun`);
   const model = modelOf(root, worktree, topic, n);
@@ -54,4 +55,14 @@ export function stepUp({
   mkdirSync(dirname(brief), { recursive: true });
   writeFileSync(brief, `This slice stepped up from Sonnet: ${reason}\n`);
   return stepUpHandoff(n);
+}
+
+if (isMain(import.meta.url)) {
+  try {
+    const worktree = gitLine(process.cwd(), "rev-parse", "--show-toplevel");
+    console.log(stepUp({ worktree, why: process.argv.slice(2).join(" ") }));
+  } catch (e) {
+    console.error(`step-up: ${e instanceof Error ? e.message : String(e)}`);
+    process.exitCode = 1;
+  }
 }

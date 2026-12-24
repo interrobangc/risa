@@ -115,7 +115,7 @@
 # Then its signals (commands/check-signals.ts: a limit, a slow run, a flake) report
 # themselves (signal.ts), its own line found by its start and checkout even when
 # another check's line follows it; they never change the exit.
-# A failed `slice hand-off` check then runs sessions/slice-failures.ts after-check: at a
+# A failed `slice hand-off` check then runs build/check-failures.ts after-check: at a
 # Sonnet slice's second real failure its last line says to hand off with `rerun on opus`,
 # or, when a failure that only timed out passes alone, to hand off as usual (RISA-3217);
 # at the second it writes the slice's rerun-due file, which refuses a third check before
@@ -491,8 +491,8 @@ node "$here/commands/check-signals.ts" --log "$log" --start "$start" --checkout 
   > /dev/null || true
 # A failed hand-off check of a Sonnet slice: at its second real failure, the last line
 # tells the slice to hand off for its Opus rerun, or as usual when a failure only timed
-# out and passes alone, at most 8 minutes more (sessions/slice-failures.ts; RISA-2117, RISA-3217).
+# out and passes alone, at most 8 minutes more (build/check-failures.ts; RISA-2117, RISA-3217).
 if [[ $why == "slice hand-off" && -z $moved ]] && ((code != 0)); then
-  node "$here/sessions/slice-failures.ts" after-check "$top" --log "$log" || true
+  node "$here/build/check-failures.ts" after-check "$top" --log "$log" || true
 fi
 exit "$code"

@@ -376,7 +376,10 @@ describe("the command", () => {
     RISA_WATCH_WAKE: "off",
   });
   const watch = (...args) =>
-    spawnSync("node", [join(HERE, "sessions", "watch.ts"), "T", ...args], { encoding: "utf8", env: env() });
+    spawnSync("node", [join(HERE, "commands", "watch-front.ts"), "T", ...args], {
+      encoding: "utf8",
+      env: env(),
+    });
   const handoffFile = () => join(root, "main", ".loops", ".handoffs", "T", "2.json");
   const writeHandoff = (body) => {
     mkdirSync(dirname(handoffFile()), { recursive: true });

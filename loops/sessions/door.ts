@@ -6,7 +6,7 @@
 // pickup and the dispatcher load it, so what few callers need loads on a call: the requests, which
 // alone reach the hub, a session's end, a headless start, agent jobs, the prompts, the activity.
 // A module loaded on a call is a second copy under vitest, blind to one a test stubs. The hooks
-// load modules, never this door, but for a slice's (slice-context.ts and slice-handoff.ts, build's by the map).
+// load modules, never this door, but for a slice's (slice-context.ts and build's handoff-hook.ts).
 import { createRequire } from "node:module";
 export {
   defaultDir,
@@ -80,6 +80,7 @@ export type { Daemon, Post } from "./inbox-targets.ts";
 export type { ByeGiven } from "./bye.ts";
 export type { OpenFacts } from "./open-choice.ts";
 export type { IntoGiven } from "./rotate-facts.ts";
+export type { AccountBeside, HeadlessLaunch, HeadlessStart } from "./start-headless.ts";
 export type { LaunchFound } from "./launch-find.ts";
 export type { Env, Gathering } from "./prompt-facts.ts";
 export type { StandingGiven } from "./standing-prompt.ts";
@@ -104,6 +105,10 @@ export const endCommand = onCall(endModule, "endCommand");
 
 const headlessModule = (): typeof import("./headless.ts") => require("./headless.ts");
 export const restartLine = onCall(headlessModule, "restartLine");
+
+const startHeadlessModule = (): typeof import("./start-headless.ts") => require("./start-headless.ts");
+export const startHeadless = onCall(startHeadlessModule, "startHeadless");
+export const stopHeadless = onCall(startHeadlessModule, "stopHeadless");
 
 const inboxTargetsModule = (): typeof import("./inbox-targets.ts") => require("./inbox-targets.ts");
 export const inboxTargets = onCall(inboxTargetsModule, "inboxTargets");

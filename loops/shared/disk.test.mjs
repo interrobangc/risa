@@ -114,7 +114,7 @@ beforeAll(() => {
       "loops/planning/slice-fields.ts",
       "loops/config/config.ts",
       "loops/shared/is-main.mjs",
-      "loops/sessions/slice-redo.ts",
+      "loops/build/redo-log.ts",
     ],
     extra: [
       ...readdirSync(HERE).filter((f) => f.endsWith(".sh")),

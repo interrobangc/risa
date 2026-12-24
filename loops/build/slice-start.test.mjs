@@ -21,9 +21,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { claimSlot, readClaims, slicePath } from "../scheduling/slice-claims.ts";
-import { handoffPath } from "../build/handoff.ts";
-import { handoffMarker, recordName } from "../build/slice-name.ts";
-import { configDirFor, headlessPrompt } from "./slice-session.ts";
+import { handoffPath } from "./handoff.ts";
+import { handoffMarker, recordName } from "./slice-name.ts";
+import { headlessPrompt } from "./slice-start.ts";
+import { unpackRelease } from "../test-support/last-release.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -48,18 +49,9 @@ describe("the pure parts", () => {
     expect(plain).toContain("`Hand-off: slice 7`");
   });
 
-  it("recordName, handoffPath and configDirFor (the orchestrator record's folder, else CLAUDE_CONFIG_DIR)", () => {
+  it("recordName and handoffPath", () => {
     expect(recordName("t", 2)).toBe("slice-t-2");
     expect(handoffPath("/m", "t", 2)).toBe("/m/.loops/.handoffs/t/2.json");
-    const records = [
-      { name: "prd-u", record: { configDir: "/claude-u" } },
-      { name: "prd-t", record: { configDir: "/claude-t" } },
-    ];
-    expect(configDirFor(records, "t", { CLAUDE_CONFIG_DIR: "/mine" })).toBe("/claude-t");
-    expect(configDirFor(records, "v", { CLAUDE_CONFIG_DIR: "/mine" })).toBe("/mine");
-    expect(configDirFor([{ name: "prd-t", record: {} }], "t", {})).toBeUndefined();
-    // The default folder named outright still names it.
-    expect(configDirFor(records, "v", { HOME: "/h", CLAUDE_CONFIG_DIR: "/h/.claude" })).toBe("/h/.claude");
   });
 });
 
@@ -115,7 +107,7 @@ if (a[0] === "--bg") {
 
 // Each case runs one or two whole starts through commands/new.sh (3-5 s each on a quiet machine,
 // several times that under load), more than the default limit holds: a minute, scaled.
-describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_000) }, () => {
+describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_000) }, () => {
   /** @type {string} */ let root;
   /** @type {string} */ let main;
   /** @type {string} */ let loops;
@@ -137,7 +129,7 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
   const newSh = (/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ extra = {}) =>
     run("bash", [join(main, "loops/commands/new.sh"), ...args], extra);
   const launcher = (/** @type {string[]} */ args) =>
-    run("node", [join(main, "loops/sessions/slice-session.ts"), ...args]);
+    run("node", [join(main, "loops/commands/slice-front.ts"), ...args]);
   const calls = () =>
     existsSync(join(state, "calls"))
       ? readFileSync(join(state, "calls"), "utf8")
@@ -442,7 +434,7 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
   });
 
   // RISA-3527: a --continue start through commands/new.sh waited for its slot there, then again in
-  // the slice prompt, whose wait lines slice-session.ts swallowed.
+  // the slice prompt, whose wait lines slice-front.ts swallowed.
   describe("a --continue start's slot wait", () => {
     const full = (/** @type {string} */ queue) => ({
       RISA_LOAD_GATE: "",
@@ -472,7 +464,7 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
     it("run alone with no claim, the slice prompt still waits, and its wait line reaches stderr", () => {
       const r = runGroup(
         "node",
-        [join(main, "loops/sessions/slice-session.ts"), "start", "t", "4", "--continue"],
+        [join(main, "loops/commands/slice-front.ts"), "start", "t", "4", "--continue"],
         {
           cwd: main,
           env: { ...env, ...full(join(root, "queue-alone")), RISA_SLICE_WAIT: "1" },
@@ -501,7 +493,7 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
     );
     const fd = openSync(out, "w");
     try {
-      const r = runGroup("node", [join(main, "loops/sessions/slice-session.ts"), "start", "t", "2"], {
+      const r = runGroup("node", [join(main, "loops/commands/slice-front.ts"), "start", "t", "2"], {
         cwd: main,
         env,
         encoding: "utf8",
@@ -595,7 +587,7 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
       // A rerun with no worktree of the slice or the topic goes by the store's plan (RISA-4925).
       const redo = run(
         "node",
-        [join(main, "loops/sessions/slice-session.ts"), "redo", "s", "2", "check-failed-twice"],
+        [join(main, "loops/commands/slice-front.ts"), "redo", "s", "2", "check-failed-twice"],
         extra,
       );
       expect(redo.out).toContain("slice 2 of s reruns on opus (check-failed-twice)");
@@ -606,6 +598,35 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
     } finally {
       writeFileSync(cli, real);
       writeFileSync(briefHome, realBrief);
+    }
+  });
+
+  it("restarts and reruns a slice v0.43.1 started", () => {
+    const old = realpathSync(unpackRelease("v0.43.1"));
+    try {
+      run("node", [join(main, "loops/sessions/headless.ts"), "stop", "slice-t-2"], {
+        RISA_SESSIONS_DIR: join(loops, ".sessions"),
+      });
+      const theirs = run("node", [join(old, "loops/sessions/slice-session.ts"), "start", "t", "2"]);
+      expect(theirs.status, theirs.out).toBe(0);
+      const first = record("slice-t-2");
+      expect(first).toMatchObject({ release: "0.43.1", model: "sonnet" });
+      expect(launcher(["live", "t", "2"]).status).toBe(0);
+      expect(launcher(["holder", "t", "2"]).stdout.trim()).toBe(first.bgId);
+
+      const again = newSh(["slice", "t", "2", "--restart"]);
+      expect(again.status, again.out).toBe(0);
+      expect(calls().map((c) => c.args.slice(0, 2))).toContainEqual(["stop", first.bgId]);
+      const second = record("slice-t-2");
+      expect(second.bgId).not.toBe(first.bgId);
+      expect(second.release ?? "").not.toBe("0.43.1");
+
+      const rerun = newSh(["slice", "t", "2", "--redo", "check-failed-twice"]);
+      expect(rerun.status, rerun.out).toBe(0);
+      expect(rerun.out).toContain("slice 2 of t reruns on opus (check-failed-twice)");
+      expect(record("slice-t-2")).toMatchObject({ model: "opus", kind: "slice", topic: "t" });
+    } finally {
+      rmSync(old, { recursive: true, force: true });
     }
   });
 });

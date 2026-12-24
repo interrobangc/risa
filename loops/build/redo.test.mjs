@@ -1,4 +1,4 @@
-// The rerun log and brief (redo-log.ts, redo-brief.ts) and slice-session.ts redo in a throwaway repo: a plan with
+// The rerun log and brief (redo-log.ts, redo-brief.ts) and slice-front.ts redo in a throwaway repo: a plan with
 // Sonnet and Opus slices, slice worktrees cut from prd/t, and a stub claude standing in for
 // the headless session runner (it logs each call, so the stop shows).
 import {
@@ -35,7 +35,7 @@ import { projectFolder } from "../test-support/transcripts.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const LAUNCHER = new URL("../sessions/slice-session.ts", import.meta.url).pathname;
+const LAUNCHER = new URL("../commands/slice-front.ts", import.meta.url).pathname;
 const MODEL = new URL("./slice-model.ts", import.meta.url).pathname;
 
 const TIP = "a".repeat(40);
@@ -190,7 +190,7 @@ const STUB = `#!/usr/bin/env node
 require("fs").appendFileSync(process.env.STUB_CALLS, JSON.stringify(process.argv.slice(2)) + "\\n");
 `;
 
-describe("slice-session.ts redo", () => {
+describe("slice-front.ts redo", () => {
   /** @type {string} */ let main;
   /** @type {string} */ let prdDir;
   /** @type {string} */ let calls;
@@ -339,7 +339,7 @@ describe("slice-session.ts redo", () => {
   it("the slice prompt names a recorded code-blocker brief as its first read, and none without one", () => {
     // prompt.sh takes its repo from its own folder: the prompt's files go into this one.
     copyLoops(main, {
-      roots: ["loops/build/slice-brief.ts", "loops/landing/cross.ts", "loops/sessions/slice-redo.ts"],
+      roots: ["loops/build/slice-brief.ts", "loops/landing/cross.ts", "loops/build/redo-log.ts"],
       extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh"],
     });
     const machine = join(main, ".loops/machine.json");
@@ -411,7 +411,7 @@ describe("slice-session.ts redo", () => {
     expect(brief).toContain("five is wrong");
     // The launcher copied beside a stub prompt.sh and a stub session.sh that keeps its prompt.
     const kit = join(main, ".loops", "kit");
-    copyLoops(kit, { roots: ["loops/sessions/slice-session.ts"] });
+    copyLoops(kit, { roots: ["loops/commands/slice-front.ts"] });
     writeFileSync(join(kit, "loops/prompt.sh"), '#!/usr/bin/env bash\necho "PROMPT $*"\n');
     const got = join(main, ".loops", "started-prompt");
     writeFileSync(
@@ -422,7 +422,7 @@ describe("slice-session.ts redo", () => {
     writeFileSync(machine, JSON.stringify({ repos: [], flavor: "none" }));
     const s = runGroup(
       "node",
-      [join(kit, "loops/sessions/slice-session.ts"), "start", "t", "5", "--continue"],
+      [join(kit, "loops/commands/slice-front.ts"), "start", "t", "5", "--continue"],
       {
         cwd: main,
         env: { ...env, RISA_MACHINE_CONFIG: machine },
@@ -438,7 +438,7 @@ describe("slice-session.ts redo", () => {
 
   it("a side slice's prompt reads its rerun, attempt and brief from the side under the side's topic (RISA-3448)", async () => {
     copyLoops(main, {
-      roots: ["loops/build/slice-brief.ts", "loops/landing/cross.ts", "loops/sessions/slice-redo.ts"],
+      roots: ["loops/build/slice-brief.ts", "loops/landing/cross.ts", "loops/build/redo-log.ts"],
       extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh"],
     });
     const side = join(main, "..", "side");

@@ -109,7 +109,7 @@ it("every orchestrator marks an item done only at the last slice naming it", () 
 // session by itself, so no brief keeps a mail wait. Checked over every kind the renderer's CASES
 // render (RISA-2494), never a hand-kept list of them: a kind is the first section its render chose
 // (prompt.sh records it), so a kind CASES gains is checked too. A headless slice's brief is the
-// slice prompt as slice-session.ts wraps it, which adds its mail line.
+// slice prompt as slice-start.ts wraps it, which adds its mail line.
 describe("the briefs that reach another session", async () => {
   const rendered = renders.filter(({ text }) => /^===== .* \(exit 0\)\n/.test(text));
   const briefs = await Promise.all(

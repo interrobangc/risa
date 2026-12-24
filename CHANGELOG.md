@@ -4,6 +4,20 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.46.0
+
+### Changes a project may need to act on
+
+- **Dispatcher cap:** A project does nothing: the dispatcher here now reads its cap when asked, and reports one it can't read (RISA-5075).
+
+### Other changes
+
+- **Build warnings and watch:** a failed writer's warnings are now kept, and the watch asks sessions' facts for a session's pid and start (RISA-5043).
+- **Build internals behind its door:** a slice's start, rerun, fronts and hooks, and a subagent slice's hand-off writing, were restructured around build's door and modules (RISA-2863, RISA-5043, RISA-5076).
+- **Dispatch internals behind its door:** dispatch has its own page, door and seal, outside readers use the door, and the watchdog is split into rules, facts and acts (RISA-5075, RISA-5010).
+- **Tender and dispatcher reading:** the tender is now a plan, its facts and its command, and outside readers of a dispatcher's lock and state share one reader (RISA-5075, RISA-3973).
+- **Scheduling internals:** slice slot counting, the wave minimum, urgent routing and the slot files were reorganized within scheduling and behind its door (RISA-5063, RISA-4078).
+
 ## v0.45.3
 
 ### Changes a project may need to act on
