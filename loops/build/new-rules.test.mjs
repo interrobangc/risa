@@ -175,3 +175,81 @@ describe("a topic flagged replan", () => {
     );
   });
 });
+
+describe("a new slice's base behind the trunk", () => {
+  /** @param {Partial<import("./new-rules.ts").ForwardFacts>} over */
+  const facts = (over = {}) => {
+    /** @type {string[]} */
+    const read = [];
+    const late = (/** @type {string} */ name, /** @type {any} */ value) => () => (read.push(name), value);
+    /** @type {import("./new-rules.ts").ForwardFacts} */
+    const f = {
+      kind: "slice",
+      baseOpt: "",
+      base: "prd/shelf",
+      trunk: "dev",
+      prdCmd: "risa",
+      trunkThere: late("trunkThere", true),
+      behind: late("behind", 2),
+      ahead: late("ahead", 0),
+      baseWorktree: late("baseWorktree", ""),
+      moveRef: late("moveRef", true),
+      clean: late("clean", true),
+      mergeFf: late("mergeFf", true),
+      ...over,
+    };
+    return { f, read };
+  };
+  const SYNC =
+    ": a slice whose target is only on dev needs risa sync in the PRD worktree (or risa sync --force mid-wave) before a slice is cut; cutting this one from prd/shelf as it stands";
+
+  it("says nothing for another kind, a --base, no trunk, or a base that isn't behind", () => {
+    for (const over of [{ kind: "prd" }, { baseOpt: "dev" }]) {
+      const { f, read } = facts(over);
+      expect([rules.forwardBase(f), read]).toEqual(["", []]);
+    }
+    const none = facts({ trunkThere: () => false });
+    expect([rules.forwardBase(none.f), none.read]).toEqual(["", []]);
+    const level = facts({ behind: () => 0 });
+    expect([rules.forwardBase(level.f), level.read]).toEqual(["", ["trunkThere"]]);
+  });
+
+  it("moves the ref of a base with nothing of its own that no worktree has", () => {
+    const { f, read } = facts();
+    expect(rules.forwardBase(f)).toBe(
+      "prd/shelf was 2 commits behind dev with nothing of its own: fast-forwarded to dev",
+    );
+    expect(read).toEqual(["trunkThere", "behind", "ahead", "baseWorktree", "moveRef"]);
+  });
+
+  it("fast-forwards it in the clean worktree that has it, one commit said as one", () => {
+    const { f, read } = facts({ behind: () => 1, baseWorktree: () => "/r/.loops/shelf" });
+    expect(rules.forwardBase(f)).toBe(
+      "prd/shelf was 1 commit behind dev with nothing of its own: fast-forwarded to dev",
+    );
+    expect(read).toEqual(["trunkThere", "ahead", "clean", "mergeFf"]);
+  });
+
+  it("cuts from a base with commits of its own as it stands, saying how to sync", () => {
+    const { f, read } = facts({ ahead: () => 3 });
+    expect(rules.forwardBase(f)).toBe(`prd/shelf is 2 commits behind dev${SYNC}`);
+    expect(read).toEqual(["trunkThere", "behind"]);
+  });
+
+  it("says the same when its worktree is dirty, its merge fails or its ref won't move", () => {
+    const dirty = facts({
+      baseWorktree: () => "/w",
+      clean: () => false,
+      mergeFf: () => {
+        throw new Error("merged a dirty one");
+      },
+    });
+    expect(rules.forwardBase(dirty.f)).toBe(`prd/shelf is 2 commits behind dev${SYNC}`);
+    expect(rules.forwardBase(facts({ baseWorktree: () => "/w", mergeFf: () => false }).f)).toBe(
+      `prd/shelf is 2 commits behind dev${SYNC}`,
+    );
+    expect(rules.forwardBase(facts({ behind: () => 1, moveRef: () => false }).f)).toBe(
+      `prd/shelf is 1 commit behind dev${SYNC}`,
+    );
+  });
+});

@@ -109,3 +109,49 @@ export function replanRefusal(f: { topic: string; code: number; said: string }):
   if (f.code === 3) return "";
   return `refused: can't tell whether ${f.topic} is flagged replan (commands/close-verdict.ts replan-close exited ${f.code}): ${f.said.split("\n")[0] ?? ""}`;
 }
+
+/** What the forward of a slice's behind base reads and does, each when it is reached. */
+export type ForwardFacts = {
+  kind: string;
+  /** --base as given, "" for none */
+  baseOpt: string;
+  /** the topic's own branch, which a slice is cut from */
+  base: string;
+  trunk: string;
+  prdCmd: string;
+  /** whether the trunk names a commit */
+  trunkThere: () => boolean;
+  /** the trunk's commits the base lacks; 0 when git can't say */
+  behind: () => number;
+  /** the base's commits the trunk lacks; 1 when git can't say */
+  ahead: () => number;
+  /** the worktree that has the base checked out, "" for none */
+  baseWorktree: () => string;
+  /** the base's ref moved to the trunk; false when git wouldn't */
+  moveRef: () => boolean;
+  /** whether WORKTREE has no change to a tracked file (one git can't read counts as clean) */
+  clean: (worktree: string) => boolean;
+  /** the trunk merged fast-forward in WORKTREE; false when it didn't */
+  mergeFf: (worktree: string) => boolean;
+};
+
+/**
+ * A new slice's base behind the trunk: with nothing of its own it is fast-forwarded first (in the clean
+ * worktree that has it, else its ref moves), and either way one line says so, or "" when nothing is behind
+ * (or no trunk, another kind, a --base).
+ */
+export function forwardBase(f: ForwardFacts): Line {
+  if (f.kind !== "slice" || f.baseOpt || !f.trunkThere()) return "";
+  const behind = f.behind();
+  if (!(behind > 0)) return "";
+  let forwarded = false;
+  if (f.ahead() === 0) {
+    const worktree = f.baseWorktree();
+    if (!worktree) forwarded = f.moveRef();
+    else forwarded = f.clean(worktree) && f.mergeFf(worktree);
+  }
+  const commits = `${behind} commit${behind === 1 ? "" : "s"}`;
+  return forwarded
+    ? `${f.base} was ${commits} behind ${f.trunk} with nothing of its own: fast-forwarded to ${f.trunk}`
+    : `${f.base} is ${commits} behind ${f.trunk}: a slice whose target is only on ${f.trunk} needs ${f.prdCmd} sync in the PRD worktree (or ${f.prdCmd} sync --force mid-wave) before a slice is cut; cutting this one from ${f.base} as it stands`;
+}
