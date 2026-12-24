@@ -122,3 +122,43 @@ describe("before and after the removal", () => {
     ]);
   });
 });
+
+describe("the branch's fate", () => {
+  /** @param {Partial<import("./rm-rules.ts").FateFacts>} over */
+  const fate = (over = {}) =>
+    rules.branchFate({ name: "shelf", branch: "prd/shelf", parent: "dev", gone: false, detachedPlan: "", keep: false, rowLeft: false, parked: "", dropTail: "", tailN: "0", planName: "", merged: () => true, ...over }); // prettier-ignore
+  it("deletes a merged branch, origin's leftover too, and keeps an unmerged one", () => {
+    expect(fate()).toEqual({
+      act: "delete",
+      says: "Removed shelf and its branch prd/shelf (merged into dev)",
+      origin: true,
+    });
+    expect(fate({ merged: () => false })).toEqual({ act: "keep", says: "Removed shelf; kept prd/shelf: it isn't merged into dev yet" }); // prettier-ignore
+    expect(fate({ gone: true }).says).toBe("Removed shelf (its worktree was already gone) and its branch prd/shelf (merged into dev)"); // prettier-ignore
+  });
+  it("keeps it, in this order: a detached plan checkout, --keep-branch, a row left, a parked topic", () => {
+    const every = { detachedPlan: "shelf", keep: true, rowLeft: true, parked: "shelf", dropTail: "plan" };
+    expect(fate({ ...every, branch: "" }).says).toBe(
+      "Removed shelf (a detached plan checkout: no branch to delete)",
+    );
+    expect(fate({ ...every, detachedPlan: "" }).says).toBe("Removed shelf (branch prd/shelf kept)");
+    expect(fate({ branch: "" }).says).toBe("Removed shelf (branch ? kept)");
+    expect(fate({ ...every, detachedPlan: "", keep: false }).says).toBe(
+      "Removed shelf (branch prd/shelf kept: its row isn't marked done, and the branch's landing keeps the dispatcher from starting it again)",
+    );
+    expect(fate({ parked: "shelf", dropTail: "plan" }).says).toBe(
+      "Removed shelf (branch prd/shelf kept: it marks shelf landed, so the dispatcher never starts it again while its parked items wait)",
+    );
+    for (const kept of [fate(every), fate({ rowLeft: true }), fate({ parked: "shelf" })])
+      expect(kept.act).toBe("keep");
+  });
+  it("drops a tail of its own plan or of nothing with the branch, merged or not, and leaves origin", () => {
+    const unmerged = { merged: () => false, tailN: "2", planName: "plans/shelf-plan.md" };
+    expect(fate({ ...unmerged, dropTail: "plan" })).toEqual({
+      act: "delete",
+      says: "Removed shelf and its branch prd/shelf, dropping its 2 commit(s) past its last landing in dev (they change only plans/shelf-plan.md)",
+      origin: false,
+    });
+    expect(fate({ ...unmerged, dropTail: "empty" }).says).toContain("(they change nothing)");
+  });
+});

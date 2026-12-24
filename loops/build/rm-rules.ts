@@ -294,3 +294,55 @@ export const sideDirs = (f: {
 /** What a finished topic's tail past its last landing gets: dropped with the branch, landed, or nothing. */
 export const tailAct = (kind: string): "drop" | "land" | "" =>
   kind === "empty" || kind === "plan" ? "drop" : kind === "docs" ? "land" : "";
+
+/** What becomes of the branch once the worktree is gone, and the line said. */
+export type Fate = { act: "keep"; says: string } | { act: "delete"; says: string; origin: boolean };
+
+/** The facts of a branch's fate. */
+export type FateFacts = {
+  name: string;
+  branch: string;
+  parent: string;
+  gone: boolean;
+  detachedPlan: string;
+  keep: boolean;
+  /** the row rm couldn't mark done */
+  rowLeft: boolean;
+  /** the parked topic, or "" */
+  parked: string;
+  /** the tail's kind when it is dropped with the branch ("empty" or "plan"), else "" */
+  dropTail: string;
+  tailN: string;
+  /** the topic's plan, as the line of a dropped tail names it */
+  planName: string;
+  /** whether the branch is in its parent */
+  merged: () => boolean;
+};
+
+/** The keep and delete ladder, in rm.sh's order. */
+export function branchFate(f: FateFacts): Fate {
+  const { branch, parent } = f;
+  const what = f.gone ? `Removed ${f.name} (its worktree was already gone)` : `Removed ${f.name}`;
+  const keep = (says: string): Fate => ({ act: "keep", says });
+  if (f.detachedPlan) return keep(`${what} (a detached plan checkout: no branch to delete)`);
+  if (f.keep || !branch) return keep(`${what} (branch ${branch || "?"} kept)`);
+  if (f.rowLeft)
+    return keep(
+      `${what} (branch ${branch} kept: its row isn't marked done, and the branch's landing keeps the dispatcher from starting it again)`,
+    );
+  if (f.parked)
+    return keep(
+      `${what} (branch ${branch} kept: it marks ${f.parked} landed, so the dispatcher never starts it again while its parked items wait)`,
+    );
+  if (f.dropTail) {
+    const why = f.dropTail === "plan" ? `they change only ${f.planName}` : "they change nothing";
+    return {
+      act: "delete",
+      says: `${what} and its branch ${branch}, dropping its ${f.tailN} commit(s) past its last landing in ${parent} (${why})`,
+      origin: false,
+    };
+  }
+  if (f.merged())
+    return { act: "delete", says: `${what} and its branch ${branch} (merged into ${parent})`, origin: true };
+  return keep(`${what}; kept ${branch}: it isn't merged into ${parent} yet`);
+}
