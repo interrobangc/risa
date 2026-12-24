@@ -111,3 +111,80 @@ export function queuePlace(names: string[], mine: string, alive: (pid: string) =
   }
   return { place, gone };
 }
+
+/** What a start's wait reads and does. */
+export type StartWait = {
+  /** the slice's name in the lines: <topic>-<n> */
+  slice: string;
+  limits: ReturnType<typeof startLimits>;
+  /** one claim of a slot: the budget's reading, "unread - - - -" when it couldn't be had */
+  read: () => Promise<string>;
+  /** the clock, in whole seconds */
+  now: () => number;
+  /** the pause between two readings, as the limit gives it */
+  sleep: (secs: string) => Promise<void>;
+  say: (line: string) => void;
+  /** the start's progress line, which also keeps its claim fresh */
+  progress: (what: string) => void;
+  /** this start entered in the queue as waiting since T0; false when it can't be */
+  enter: (t0: number) => boolean;
+  /** its place in the queue (the files of waiters that are gone dropped), 0 when it isn't in it */
+  place: () => number;
+  leave: () => void;
+};
+
+/**
+ * A start's wait for a slice slot: it claims one at each reading and goes on at the first that isn't full,
+ * saying nothing when that is the first. While full it says so once, with the holders and its place in the
+ * queue, then again each `every` seconds, and gives up at `max`. Whether it said it waited, and how long.
+ */
+export async function waitAtStart(w: StartWait): Promise<{ said: boolean; waited: number }> {
+  const { slice, limits } = w;
+  const t0 = w.now();
+  let [said, last, unreadSaid, queued] = [false, 0, "", false];
+  const place = () => {
+    const n = queued ? w.place() : 0;
+    return n ? `, number ${n} in the queue` : "";
+  };
+  for (;;) {
+    const { state, count, budget, stale, live, unread } = startReading(await w.read());
+    if (unread && unread !== unreadSaid) w.say((unreadSaid = unread));
+    if (state !== "full") {
+      if (said)
+        w.say(
+          `A slice slot came free (${count} of ${budget}) after ${w.now() - t0}s: starting slice ${slice}.`,
+        );
+      break;
+    }
+    const waited = w.now() - t0;
+    const holders = live && live !== "-" ? `, held by ${live.replaceAll(",", ", ")}` : "";
+    const of = `${count} of ${budget} live`;
+    if (!said) {
+      queued = w.enter(t0);
+      w.say(
+        `The machine runs ${count} live slices${holders} (budget ${budget}; RISA_MAX_SLICES): waiting up to ${limits.max}s for a slot before slice ${slice} (RISA_SLICE_WAIT${place()})…`,
+      );
+      if (stale && stale !== "-")
+        w.say(
+          `Not counted, their session gone or their branch merged (stale; risa rm removes them): ${stale.replaceAll(",", ", ")}`,
+        );
+      w.progress(`waiting for a slice slot (${of})`);
+      [said, last] = [true, waited];
+    } else if (waited - last >= limits.every && waited < limits.max) {
+      w.say(
+        `Still waiting for a slice slot after ${waited}s (${of}${holders}${place()}) before slice ${slice}…`,
+      );
+      w.progress(`still waiting for a slice slot after ${waited}s (${of})`);
+      last = waited;
+    }
+    if (waited >= limits.max) {
+      w.say(
+        `Gave up waiting for a slice slot after ${waited}s (still ${count} of ${budget}): starting slice ${slice} anyway.`,
+      );
+      break;
+    }
+    await w.sleep(limits.poll);
+  }
+  if (queued) w.leave();
+  return { said, waited: w.now() - t0 };
+}
