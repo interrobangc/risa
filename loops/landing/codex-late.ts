@@ -1,4 +1,4 @@
-// A PR's late Codex passes (RISA-4980, RISA-5125, the user's a3695): each push brings a fresh pass that can
+// A PR's late Codex passes (RISA-4980, RISA-5125, a3695, a skeptic's choice the user may veto): each push brings a fresh pass that can
 // raise one more small finding, on code unchanged since the first, and each costs a whole round. So from
 // a PR's third pass on, `risa check-and-land` files Codex's findings below P1 as backlog items, answers
 // and resolves their threads, and names them in its report; P0, P1 and a finding with no priority
