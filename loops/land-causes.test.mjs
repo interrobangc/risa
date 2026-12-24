@@ -123,15 +123,6 @@ describe("landing/land.sh's refusal causes", () => {
   });
 
   it("fails on a copy with one cause removed, naming the line", () => {
-    const inline = landSh.replace(
-      `{ refuse_cause=gh; die "gh couldn't name origin's repository"; }`,
-      `die "gh couldn't name origin's repository"`,
-    );
-    expect(inline).not.toBe(landSh);
-    const lines = inline.split("\n");
-    const at = lines.findIndex((l) => l.includes(`die "gh couldn't name origin's repository"`));
-    expect(uncaused(inline)).toEqual([{ line: at + 1, text: lines[at].trim() }]);
-
     const block = landSh.replace(
       /refuse_cause=tip-moved\n(\s*die "\$branch's tip moved during the gate)/,
       "$1",

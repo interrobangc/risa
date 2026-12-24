@@ -34,6 +34,7 @@ import { type Item, itemsLeft } from "./landed-items.ts";
 import { doneFlags } from "./landed.ts";
 import { hookLines, nextSteps } from "./landing-hook.ts";
 import { type PhaseResult, writePhase } from "./phase-result.ts";
+import { trimmed } from "./phase-run.ts";
 import { type QuarantineLines, quarantineLines } from "./quarantine-drop.ts";
 import { queueLive } from "./land-line.ts";
 
@@ -57,7 +58,6 @@ type Options = {
   backlogConfig: string;
 };
 
-const trimmed = (s: string | null) => (s ?? "").replace(/\n+$/, "");
 const lastLine = (s: string) => s.split("\n").at(-1) ?? "";
 
 /** ACT, or what stopped it, said: the landing is in and goes on. Only the journal's failure ends it. */

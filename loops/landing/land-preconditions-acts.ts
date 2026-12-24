@@ -4,7 +4,7 @@
 //
 //   first       before the drift is judged
 //   last        after it
-//   authorize   whose word --no-review stands on, once Codex's state on the tip is known
+//   authorize   whose word --no-review stands on: only a land.sh of before pr-ready-acts.ts asks (it goes with Part 9)
 //   fence       the landing check again, after a wait (the gate's, or the hub's)
 //   finish      the plan's finish, just before a plan's merge
 //
@@ -19,14 +19,12 @@
 // merge the doc budget measures, the trunk's brake) is still the shell's: a child that sources it runs it.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { constants } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { run as crossGate } from "./cross-gate.ts";
-import { authorize } from "./land-authorize.ts";
 import { run as landFence } from "./land-fence.ts";
 import { main as journalCommand } from "./land-journal.ts";
 import {
@@ -38,6 +36,8 @@ import {
   lastPreconditions,
 } from "./land-preconditions.ts";
 import { type PhaseResult, writePhase } from "./phase-result.ts";
+import { exitOf, gitIn, trimmed } from "./phase-run.ts";
+import { wordFor } from "./skeptic-word.ts";
 
 const HERE = import.meta.dirname;
 const LOOPS = join(HERE, "..");
@@ -62,12 +62,8 @@ type Options = {
   skipped: string;
 };
 
-const trimmed = (s: string | null) => (s ?? "").replace(/\n+$/, "");
 const say = (line: string) => console.log(line);
 const warn = (line: string) => console.error(line);
-/** A child's exit as a shell reads it: 128 + n for a signal, which is no answer of the child's own. */
-const exitOf = (r: { status: number | null; signal: NodeJS.Signals | null }) =>
-  r.status ?? (r.signal ? 128 + constants.signals[r.signal] : 127);
 const once = <T>(read: () => T) => {
   let kept: { value: T } | null = null;
   return () => (kept ??= { value: read() }).value;
@@ -89,13 +85,8 @@ export async function runPreconditions(stage: string, o: Options): Promise<Phase
     hasWorktree: existsSync(o.worktree),
     ...{ force: o.force, byUser: o.byUser },
   };
-  // Null where git failed, its own words on stderr; `ask` is for a question whose no is an answer.
-  const gitAt = (dir: string, args: string[], stderr: "inherit" | "ignore" = "inherit") => {
-    const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", stderr] });
-    return r.status === 0 ? trimmed(r.stdout) : null;
-  };
-  const git = (...args: string[]) => gitAt(o.main, args);
-  const ask = (...args: string[]) => gitAt(o.main, args, "ignore");
+  const git = gitIn(o.main);
+  const ask = gitIn(o.main, "ignore");
 
   /** BODY in a shell that has lib.sh and unsynced.sh, as land.sh's own: $main, $branch and $drift_ref set, WORDS its arguments. */
   const lib = (body: string, ...words: string[]) => {
@@ -112,29 +103,10 @@ ${body}`;
   };
 
   const skepticWord = (action: "force" | "no-review", tip: string, because: string) =>
-    authorize({
-      ...{ action, tip, because, risa, say },
-      byUser: o.byUser,
-      skeptics: o.skeptics,
-      // land-skeptic.ts as a program: a crash in it is told from its no-go by its exit.
-      ask() {
-        const words = ["--dir", o.skepticDir, "--topic", topic, "--tip", tip, "--action", action];
-        // A no-review go carries over a sync (land-skeptic.ts landCarriedGo; RISA-2534).
-        if (action === "no-review") words.push("--trunk", o.base, "--repo", o.main);
-        const ids = o.skeptics.flatMap((id) => ["--id", id]);
-        const r = spawnSync("node", [join(HERE, "land-skeptic.ts"), "check", ...words, ...ids], {
-          encoding: "utf8",
-        });
-        const code = r.status ?? 2;
-        const err = r.stderr ?? "";
-        // Its warnings name the cause of a no-go; a crash's one line goes in the refusal.
-        if (code < 2) process.stderr.write(err);
-        const lines = err.split("\n");
-        const crash =
-          code < 2 ? "" : (lines.find((line: string) => line.includes("Error")) ?? lines[0] ?? "");
-        return { code, out: trimmed(r.stdout), crash };
-      },
-    });
+    wordFor(
+      { ...{ action, tip, because, risa, say }, byUser: o.byUser, skeptics: o.skeptics },
+      { dir: o.skepticDir, topic, base: o.base, main: o.main },
+    );
 
   const finishPlan = ({ branch, check }: { branch: boolean; check: boolean }): Finish =>
     lib(
@@ -167,7 +139,7 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
       { ...l, tier: o.tier, why: o.why },
       {
         dirty() {
-          const changes = gitAt(o.worktree, ["status", "--porcelain"]);
+          const changes = gitIn(o.worktree)("status", "--porcelain");
           return changes === null ? null : changes !== "";
         },
         crossGate: () => said(() => crossGate(["check", "--branch", o.branch, "--main", o.main])),
