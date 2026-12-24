@@ -5,6 +5,7 @@ import { toolCmd } from "../config/config.ts";
 import { ROTATING_GRACE_MS } from "../sessions/door.ts";
 import { MAX_REOPENS, REOPEN_OPTIONS, asTime, entryOf, planning } from "./pick-facts.ts";
 import { selfEndBlock } from "./pick-standing.ts";
+import { hotfixLanes } from "./urgent-hotfix.ts";
 import type { Pick, PickFacts } from "./pick-facts.ts";
 import type { PickView } from "./pick-view.ts";
 
@@ -37,6 +38,21 @@ export function reopenRule(facts: PickFacts, view: PickView) {
   const worktreeWhy = new Map<string, string>();
   // The topics whose orchestrator is gone with no reopen, resume, ask or lander to come (RISA-4392).
   const down = new Set<string>();
+  // The lanes at work beside a dead session's own: each other running topic whose orchestrator isn't known
+  // gone (a topic with no worktree here counts, as it does for a start), and each urgent hotfix. A dead
+  // session's worktree is no lane at work, though a start still counts it.
+  const urgentHotfixes = hotfixLanes(facts).length;
+  const gone = new Set(
+    worktrees
+      .filter((o) => o.kind === "prd")
+      .filter((o) => {
+        const os = sessions.get(o.session);
+        return !os?.live && !os?.unknown;
+      })
+      .map((o) => o.topic),
+  );
+  const atWorkBeside = (topic: string): number =>
+    [...running].filter((t) => t !== topic && !gone.has(t)).length + urgentHotfixes;
   for (const w of worktrees) {
     const s = sessions.get(w.session);
     const what = w.kind === "plan" ? "its planner" : "its orchestrator";
@@ -141,7 +157,11 @@ export function reopenRule(facts: PickFacts, view: PickView) {
           reasons: [],
         };
       }
-    } else {
+    } else if (w.kind === "prd" && atWorkBeside(w.topic) >= caps.prds)
+      // Its lane went to another while it was down (one opened by hand, or a lowered cap): back, it
+      // would run over the cap (RISA-5163). It comes back when a lane frees; nothing is counted.
+      why = `${what} died; waits for a lane (${atWorkBeside(w.topic)} of ${caps.prds} at work without it): reopened when one frees`;
+    else {
       why = `${what} died`;
       reopen ??= {
         action: "reopen",

@@ -192,6 +192,36 @@ describe("rule 2: dead sessions", () => {
     expect(whyOf(p, "b")).toBe("waits a tick: prd-a died (reopen 1 of 2)");
   });
 
+  // RISA-5163: at a cap of 3 with 4 at work (one opened by hand), a dead session was reopened: 5 of 3.
+  it("doesn't reopen a dead session while the lanes at work without it fill the cap; it comes back when one frees", () => {
+    const others = ["b", "c", "d"];
+    const facts = (live, caps = { prds: 3 }) => ({
+      rows: ["a", ...others].map((t) => row(t, "running")),
+      worktrees: ["a", ...others].map(prdWt),
+      sessions: [
+        session("prd-a", { live: false }),
+        ...others.map((t) => session(`prd-${t}`, { live: live.includes(t) })),
+      ],
+      reopens: { "prd-b": MAX_REOPENS, "prd-c": MAX_REOPENS, "prd-d": MAX_REOPENS },
+      asks: others.map((t, i) => question(`a${i}`, t, { session: DISPATCH_SESSION })),
+      caps,
+    });
+    const full = go(facts(others));
+    expect(full.action).toBe("none");
+    expect(whyOf(full, "a")).toBe(
+      "its orchestrator died; waits for a lane (3 of 3 at work without it): reopened when one frees",
+    );
+    expect(full.reasons.find((r) => r.topic === "a").down).toBeUndefined();
+    // One of the others gone too (dead, its own reopen waiting on an ask): a lane is free, and it comes back.
+    expect(go(facts(["b", "c"]))).toMatchObject({ action: "reopen", topic: "a" });
+    // Its own lane kept, under a higher cap.
+    expect(go(facts(others, { prds: 4 }))).toMatchObject({ action: "reopen", topic: "a" });
+    // An urgent hotfix is a lane at work too.
+    const hotfixed = facts(["b", "c"]);
+    hotfixed.worktrees.push({ name: "hotfix-urgent-7", branch: "hotfix/urgent-7" });
+    expect(go(hotfixed).action).toBe("none");
+  });
+
   it("leaves a session the resume claimed to it: never reopened, never counted, nothing asked", () => {
     const p = go({
       ...dead,
