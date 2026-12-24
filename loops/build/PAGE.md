@@ -10,11 +10,13 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 
 - **Hand-offs:** `readHandoff` (a slice's, its earlier ones in it) and `handoffPath`; `isFinal` and `handoffSlice` read a text; `sliceOfName` says which slice a session is.
 - **Names:** `recordName` (a slice's session, by topic and number), `recordOf` (the same, by its worktree's folder), `sliceWorktree` (its worktree, in a main checkout), `handoffMarker` (the line a final hand-off opens with), `sliceMark` (what its commit subjects end with; the grammar and its readings are `loops/shared/slice-subjects.ts`'s, which planning, review's front, landing and CI read too).
-- **Slice state:** `readBranchMerged` (whether its branch is in its topic's), `worktreeHeads` (every worktree's, from one git call), `sayUnread` (the merges git couldn't read, in words), `stackDownAtHandoff`.
+- **Slice state:** `readBranchMerged` (whether its branch is in its topic's), `sliceMerged` (the same as the inventory and tidy ask it, which differs: a merge that came in through another counts), `worktreeHeads` (every worktree's, from one git call), `sayUnread` (the merges git couldn't read, in words), `stackDownAtHandoff`.
 - **The watch:** `reading`, one pass over a topic's slices, and `nextReading`, the first with something to act on, both on what `loops/commands/watch-sources.ts` hands them; `formatReading`, one in words; `readHandoffOut` and `markSlice`, what an orchestrator then does; `lastWatch` and `watchDirOf`, a topic's pending actions and marks for one that acts on them.
 - **A slice's session:** `startSlice` and `restartSlice` (started, held by another session, or failed and why), handed how scheduling picks an account; `sliceHolder` and `sliceLive`, who runs it now; `redoSlice`, a rerun readied; `startProbe`, what a start reads first. `loops/commands/slice-front.ts` and `slice-probe-front.ts` run them.
 - **A subagent slice's hand-off:** `runSubagentHandoff`, written in an orchestrator's context hook at the subagent's stop.
 - **The workshop's slots:** `slotLeases` (every stack slot leased and the worktree it names), `slotNames`, `slotOf` (a worktree's), `leaseSlot`, `releaseSlot`. `loops/commands/slot-front.ts` runs them for the scripts.
+- **The inventory:** what each worktree is and what a recover does about it, in order (`inventory`, on the facts `loops/commands/inventory-facts.ts` hands it), as text (`formatInventory`), and the free disk under which it is low (`minFreeGb`).
+- **Down's and recover's rules:** what a down stops and records (`upNow`, `mergeRecord`), a wait until a time (`nextTime`, `waitUntil`), which stale lock stays (`mayClearLock`), a cut-off migrate's marker (`stackUpChoice`), what keeps the dispatcher shut (`holdsDispatcher`), what follows (`afterInfrastructure`) and which failure is reported (`saysReport`). `loops/commands/recover-lib.ts` asks them for the scripts.
 - **The workshop's marks:** the down record (`readDownRecord`, `writeDownRecord`), the stay-down mark (`readStayDown`, `stayDownMark`, `writeStayDown`) and whether a recover runs (`readRecoverLock`, handed how a pid is judged alive). Dispatch passes the readings on.
 - **Prompts:** `topicPrompt` and `slicePrompt`, on what `loops/commands/prompt-sources.ts` hands them of landing and the dispatcher; `headlessPrompt`.
 
@@ -55,7 +57,7 @@ What is stored never changes with the code: a slice started by an older release 
 
 Each stays where it is, takes the door, and waits:
 
-- The workshop's rules, still in its scripts and `loops/commands` (rewrite-workshop-20): inventory, recover and down (part 2); tidy (part 3); rm (part 4); new (part 5); stack, gc and reclaim (part 6).
+- The workshop's rules, still in its scripts and `loops/commands` (rewrite-workshop-20): tidy (part 3); rm (part 4); new (part 5); stack, gc and reclaim (part 6).
 - The status view (`loops/commands/ls.sh`, `status-extra.ts`, `status-holds.ts`, `workers.ts`): rewrite-workshop-20-later.
 - The lander (`loops/dispatch/lander*.ts`): after dispatch's page.
 - `idle-command.ts`'s list of other areas' wait commands.

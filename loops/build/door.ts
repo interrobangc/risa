@@ -8,8 +8,9 @@
 import { createRequire } from "node:module";
 export { handoffPath, handoffSlice, isFinal, readHandoff, sliceOfName } from "./handoff.ts";
 export { sliceMark } from "../shared/slice-subjects.ts";
-export { readBranchMerged, sayUnread, worktreeHeads } from "./slice-merged.ts";
+export { readBranchMerged, sayUnread, sliceMerged, worktreeHeads } from "./slice-merged.ts";
 export { handoffMarker, recordName, recordOf, sliceWorktree } from "./slice-name.ts";
+export type { Facts, LockFacts } from "./inventory.ts";
 export type { SliceSources } from "./slice-prompt.ts";
 export type { StartGiven, StartOptions, StartOutcome } from "./slice-start.ts";
 export type { TopicSources } from "./topic-prompt.ts";
@@ -32,6 +33,57 @@ export const lastWatch: typeof import("./watch-state.ts").lastWatch = (...args) 
 /** Writes the hand-off of the subagent slice whose stop an event is (handoff-write.ts), for an orchestrator's context hook. */
 export const runSubagentHandoff: typeof import("./handoff-write.ts").runSubagentHandoff = (...args) =>
   (require("./handoff-write.ts") as typeof import("./handoff-write.ts")).runSubagentHandoff(...args);
+
+const inventories = (): typeof import("./inventory.ts") => require("./inventory.ts");
+
+/** What each worktree is and what a recover does about it, from the facts (inventory.ts). */
+export const inventory: typeof import("./inventory.ts").inventory = (...args) =>
+  inventories().inventory(...args);
+
+/** An inventory as text. */
+export const formatInventory: typeof import("./inventory.ts").formatInventory = (...args) =>
+  inventories().formatInventory(...args);
+
+/** The free disk under which it is low. */
+export const minFreeGb: typeof import("./inventory.ts").minFreeGb = (...args) =>
+  inventories().minFreeGb(...args);
+
+const recoverRules = (): typeof import("./recover-rules.ts") => require("./recover-rules.ts");
+
+/** What a down stops now (recover-rules.ts). */
+export const upNow: typeof import("./recover-rules.ts").upNow = (...args) => recoverRules().upNow(...args);
+
+/** The down record, merged with one already there. */
+export const mergeRecord: typeof import("./recover-rules.ts").mergeRecord = (...args) =>
+  recoverRules().mergeRecord(...args);
+
+/** The epoch second of the next HH:MM. */
+export const nextTime: typeof import("./recover-rules.ts").nextTime = (...args) =>
+  recoverRules().nextTime(...args);
+
+/** The next sleep of a wait until a time. */
+export const waitUntil: typeof import("./recover-rules.ts").waitUntil = (...args) =>
+  recoverRules().waitUntil(...args);
+
+/** Why a stale lock stays, or "". */
+export const mayClearLock: typeof import("./recover-rules.ts").mayClearLock = (...args) =>
+  recoverRules().mayClearLock(...args);
+
+/** What becomes of a stack's migrate marker. */
+export const stackUpChoice: typeof import("./recover-rules.ts").stackUpChoice = (...args) =>
+  recoverRules().stackUpChoice(...args);
+
+/** Whether what failed keeps the dispatcher shut. */
+export const holdsDispatcher: typeof import("./recover-rules.ts").holdsDispatcher = (...args) =>
+  recoverRules().holdsDispatcher(...args);
+
+/** What follows once the machine is back. */
+export const afterInfrastructure: typeof import("./recover-rules.ts").afterInfrastructure = (...args) =>
+  recoverRules().afterInfrastructure(...args);
+
+/** What is said in place of an unattended recover's report, or "". */
+export const saysReport: typeof import("./recover-rules.ts").saysReport = (...args) =>
+  recoverRules().saysReport(...args);
 
 const slots = (): typeof import("./slots.ts") => require("./slots.ts");
 

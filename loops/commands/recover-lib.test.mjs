@@ -1,11 +1,21 @@
-// recover-lib.ts: the down record and the --at clock, as pure functions; and the
-// test Postgres step its record drives (commands/inventory.ts), with recover on the fixture.
-import { writeFileSync } from "node:fs";
+// ./recover-lib.ts and its rules: the down record and the --at clock, as pure functions; and the
+// test Postgres step its record drives (build/inventory.ts), with recover on the fixture.
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { inventory } from "./inventory.ts";
-import { calls, drop, loops, put, recover, useRecoverRepo } from "../test-support/recover-fixture.mjs";
-import { mergeRecord, nextTime, upNow } from "./recover-lib.ts";
+import { inventory } from "../build/inventory.ts";
+import {
+  calls,
+  DEAD_PID,
+  drop,
+  env,
+  loops,
+  put,
+  recover,
+  state,
+  useRecoverRepo,
+} from "../test-support/recover-fixture.mjs";
+import { mergeRecord, nextTime, upNow } from "../build/recover-rules.ts";
 
 describe("upNow", () => {
   it("lists stacks with a running container, servers that answer, the test Postgres and the dispatcher", () => {
@@ -106,5 +116,35 @@ describe("the test Postgres step (RISA-1353)", () => {
         drop("testdb-none");
       }
     });
+  });
+});
+
+// A rule's crash is no answer: read as one, a stale lock would go, a cut-off migrate's marker be dropped, or a
+// dispatcher reopen over a lock that never cleared.
+describe("a recover whose rule fails", () => {
+  useRecoverRepo();
+  it.each(["live", "clear", "marker", "holds", "after"])("ends there, naming it: %s", (word) => {
+    const bin = join(state, `no-${word}`);
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "node"),
+      `#!/usr/bin/env bash\n[[ "$*" != *"recover-lib.ts ${word}"* ]] || exit 1\nexec "${process.execPath}" "$@"\n`,
+    );
+    chmodSync(join(bin, "node"), 0o755);
+    const lock = join(loops, ".dispatch.lock");
+    const marker = join(loops, ".migrate/t-2");
+    writeFileSync(lock, DEAD_PID);
+    mkdirSync(join(loops, ".migrate"), { recursive: true });
+    writeFileSync(marker, "2026-12-24T08:00:00Z\n");
+    const r = recover(["--no-agent"], { PATH: `${bin}:${env.PATH}` });
+    expect(r.status, r.stdout).toBe(1);
+    expect(r.stderr).toContain(`recover-lib.ts ${word} failed`);
+    // The machine is back before `after` is asked: it only says which sessions follow.
+    if (word !== "after") expect(r.stdout).not.toContain("Recovered.");
+    expect(r.stdout).not.toContain("Sessions to carry on");
+    if (word === "live" || word === "clear") expect(existsSync(lock)).toBe(true);
+    if (word !== "holds" && word !== "after") expect(existsSync(marker)).toBe(true);
+    if (word !== "after") expect(calls()).not.toMatch(/^risa .*dispatch/m);
+    for (const f of [lock, marker, join(loops, ".dispatch-intent.json")]) rmSync(f, { force: true });
   });
 });

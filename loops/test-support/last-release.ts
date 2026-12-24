@@ -12,7 +12,7 @@ const REPO = join(import.meta.dirname, "../..");
 /** Unpack release TAG's code from this clone into a temp folder of its own, which it returns. */
 export function unpackRelease(tag: string): string {
   const dir = tempDir("last-release-");
-  const script = 'set -o pipefail; git -C "$1" archive "$2" loops backlog package.json | tar -x -C "$3"';
+  const script = 'set -o pipefail; git -C "$1" archive "$2" loops backlog ci package.json | tar -x -C "$3"';
   const r = runGroup("bash", ["-c", script, "unpack", REPO, tag, dir], { encoding: "utf8" });
   expect(r.status, `${tag} can't be unpacked (git fetch --tags): ${r.stderr}`).toBe(0);
   return dir;
