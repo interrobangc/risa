@@ -5,7 +5,7 @@
 //   - a headless slice is started again here (`risa slice <topic> <n> --restart`), one a tick, once
 //     its orchestrator is live on the new account (a restart opens the slice on its orchestrator's)
 //     and it has claimed a free slice slot (slice-budget.ts --claim), so never past the cap. The
-//     others' reopening stays the resume's (resume.ts) and the keep-alive's;
+//     others' reopening stays the resume's (step-resume.ts) and the keep-alive's;
 //   - a slice that is merged, or handed off with nothing under way, or whose worktree is gone, needs
 //     no reopening: logged once;
 //   - one still down REOPEN_MS after its end is logged once with the reason, a slice's orchestrator

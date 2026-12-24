@@ -27,7 +27,7 @@ import {
   planRestartsKept,
   standingRun,
 } from "./dispatch-pick.ts";
-import { DISPATCH_SESSION, KEEP_SESSION } from "../shared/dispatch-names.ts";
+import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { drainSettings, stalledSessions } from "./drain-core.ts";
 import { laneCapOf, loadMachineConfig } from "../config/machine.ts";
 import {
@@ -38,7 +38,6 @@ import {
   inboxUntrusted,
   isHeadless,
   readRecord,
-  recordLive,
   releaseAsk,
   releaseCommand,
   releaseScript,
@@ -50,19 +49,9 @@ import {
 import { belowWave } from "../commands/close-verdict.ts";
 import { cycleLandings, cycleTarget } from "../commands/cycle-facts.ts";
 import { deadLaneStep } from "./dead-lane.ts";
-import { adoptLaunched, removeStart, settleLeft } from "./launch-left.ts";
+import { adoptLaunched, removeStart, settleLeftStep } from "./launch-left.ts";
 import { URGENT_TOPIC, goText, loneUrgent, spendGo, writeGo } from "../scheduling/door.ts";
-import {
-  keepAliveDecision,
-  keepOpenStale,
-  TENDER_KIND,
-  COORDINATOR_KIND,
-  keptKinds,
-  hubConfigured,
-  workOffWhy,
-  MAX_QUICK_DEATHS,
-  START_GRACE_MS,
-} from "./keep-alive.ts";
+import { keptKinds, hubConfigured, workOffWhy, START_GRACE_MS } from "./keep-alive.ts";
 import { answerStep, listReleases, tagHere, tagStep } from "../landing/door.ts";
 import { signalReport } from "../commands/report-facts.ts";
 import { moveStep } from "../landing/machine-move.ts";
@@ -97,28 +86,23 @@ import {
   pushLineOf,
   withTickMemo,
 } from "./facts.ts";
-import {
-  inboxReportStep,
-  landerStep,
-  pushStep,
-  requestStep,
-  openHotfix,
-  resultOf,
-  settleKeepAnswers,
-} from "./steps.ts";
+import { landerStep, requestStep, openHotfix, resultOf, settleKeepAnswers } from "./steps.ts";
 import { takeStep } from "./step.ts";
 import type { Step } from "./step.ts";
 import { contextStep } from "./step-context.ts";
+import { finishStep } from "./step-finish.ts";
+import { inboxReportStep, keepAliveStep } from "./step-keep-alive.ts";
+import { landIdleStep } from "./step-land-idle.ts";
+import { hubPinMarks, pinStep } from "./step-pin.ts";
+import { helpersStep, pushStep } from "./step-push.ts";
 import { stuckStep } from "./step-stuck.ts";
 import { watchStep } from "./step-watch.ts";
 import { mailboxTell, tellOnce } from "./tell.ts";
 import type { Tell } from "./tell.ts";
 import { accountStateAt, holdStep } from "./drain.ts";
-import { LOGIN_SESSION, loggedInEnv, loginAsks, startHeld } from "./login-check.ts";
-import { removeEndedHelpers } from "./push-helpers.ts";
+import { LOGIN_SESSION, loginAsks, startHeld } from "./login-check.ts";
 import { swapReopenStep } from "./swap-reopen.ts";
 import { syncPause } from "./dispatch-pause.ts";
-import { finishStep, hubPinMarks, landIdleStep, pinStep } from "./resume.ts";
 import {
   accountNameOf,
   fleetStep,
@@ -297,7 +281,9 @@ function tickOnce(
       opts: hub ? { hub } : {},
     }).forEach(out);
   // Starts cut off at their time limit (RISA-4610), before the facts: one adopted reads as live.
-  const maybeLive = dryRun ? new Set<string>() : settleLeft(p, { env, out });
+  const left = takeStep(settleLeftStep, { p, env, mode: { dryRun } }, {});
+  left.lines.forEach(out);
+  const maybeLive = left.result ?? new Set<string>();
   let g: ReturnType<typeof gather>;
   try {
     // The digest's items come with the one backlog read when its step will build: due, and the
@@ -665,11 +651,11 @@ function tickOnce(
   // The resume after a limit: its claims before the pick, so the pick never counts them; after
   // the home step and the claims read, so away from the home it takes this machine's lanes only.
   // Its lines follow the pick's head.
+  const resumeFacts = { p, g, env, tell, mode: { dryRun } };
   const { resume, resumeLines } = resumeOf(
-    p,
-    g,
+    resumeFacts,
     { drain, swap, limited },
-    { dryRun, env, placing, away, claimsTarget, claimsRead, lanes },
+    { placing, away, claimsTarget, claimsRead, lanes },
   );
   // A dead session stalled on a limit still ahead (its own account's) waits for the resume;
   // with the usage watch off (RISA_USAGE_WATCH=off) none does: the pick reopens it.
@@ -684,7 +670,7 @@ function tickOnce(
   // The pick's own reasons, before the home gate rewrites them: the dead lanes' (dead-lane.ts).
   const pickReasons = choice.reasons;
   // A resume takes the tick's action: the pick's waits a tick.
-  const resumeOpen = resume?.decision.acts.find((a) => a.type === "open");
+  const resumeOpen = resume.decision.acts.find((a) => a.type === "open");
   if (resumeOpen?.type === "open")
     choice = {
       action: "resume",
@@ -971,7 +957,7 @@ function tickOnce(
   // The sessions an account swap ended: each logged once live again, a headless slice restarted (RISA-4609).
   try {
     const { rows, paused } = facts;
-    const waits = resume?.decision.waits;
+    const waits = resume.decision.waits;
     const f = { now, records, rows, paused, drain: facts.drain ?? drain, current: acct.account, waits };
     if (swapReopenStep(p, f, { dryRun, env, out, tell: tellTo() })) watched = true;
   } catch (e) {
@@ -983,98 +969,42 @@ function tickOnce(
   const gates: RotationGates = { project: homeBlocked, inbox: homeInbox };
   if (placing && away && claimsTarget && claimsRead) gates.lanes = lanes;
   const mode = { dryRun, paused: facts.paused, limited, homeBlocked, hubDown: false };
-  /** Takes STEP (step.ts), its lines said here; returns whether it acted. */
-  const take = <Earlier>(step: Step<Earlier>, earlier: Earlier) => {
-    const took = takeStep(step, { p, g, env, every, mode }, earlier);
+  /** Takes STEP (step.ts), its lines said here; returns its result, null when it didn't run or failed. */
+  const resultOfStep = <Earlier, Result>(step: Step<Earlier, Result>, earlier: Earlier) => {
+    const took = takeStep(step, { p, g, env, every, mode, tell }, earlier);
     took.lines.forEach(out);
-    return took.result === true;
+    return took.result;
   };
+  /** Takes STEP; returns whether it acted. */
+  const take = <Earlier>(step: Step<Earlier>, earlier: Earlier) => resultOfStep(step, earlier) === true;
   // The context follow-up, then the stuck check: apart from the pick, and never in the way of its action.
   if (take(contextStep, { gates })) watched = true;
   if (take(stuckStep, { gates })) watched = true;
 
-  // The push helpers of earlier ticks that have ended leave Claude Code's list (RISA-3266).
-  try {
-    if (!dryRun) removeEndedHelpers(p.sessions, out);
-  } catch (e) {
-    out(`push helper: ${e instanceof Error ? e.message : String(e)}`);
-  }
-
-  // A headless session's question, pushed for it (RISA-438). Not while limited: the helper is a claude.
-  try {
-    if (!limited && pushStep(p, g, { dryRun, env: loggedInEnv(env, logins), out })) watched = true;
-  } catch (e) {
-    out(`push: ${e instanceof Error ? e.message : String(e)}`);
-  }
+  // The push helpers of earlier ticks, then a headless session's question, pushed for it.
+  take(helpersStep, {});
+  if (take(pushStep, { logins })) watched = true;
 
   // The finish of a landed topic: after the pick, one topic a tick.
-  try {
-    if (finishStep(p, g, drain, { dryRun, env, out })) watched = true;
-  } catch (e) {
-    out(`finish: ${e instanceof Error ? e.message : String(e)}`);
-  }
-
+  if (take(finishStep, { drain })) watched = true;
   // The lanes left with no orchestrator and none coming, after the finish had its ticks (RISA-4392).
-  // Paused, the pick gives no reasons: the marks stay as they are.
-  try {
-    if (!facts.paused) deadLaneStep(p, pickReasons, { dryRun, tell: tellTo(), out, now });
-  } catch (e) {
-    out(`dead lane: ${e instanceof Error ? e.message : String(e)}`);
-  }
+  take(deadLaneStep, { reasons: pickReasons });
+  if (take(landIdleStep, { drain, gates })) watched = true;
 
-  // The land-idle backstop: an orchestrator idle after a landing with no rotation since.
-  try {
-    if (landIdleStep(p, g, drain, { dryRun, env, out, gates })) watched = true;
-  } catch (e) {
-    out(`land-idle: ${e instanceof Error ? e.message : String(e)}`);
+  // The keep-alive. The inbox session waits until its folder is trusted (Claude Code's own files, only read).
+  let untrusted: string | null = null;
+  if (env.RISA_KEEP_SESSIONS !== "off" && !homeInbox) {
+    untrusted = inboxUntrusted(inboxDirOf(records.find((r) => r.name === "inbox")?.record, env));
+    if (take(inboxReportStep, { untrusted })) watched = true;
   }
-
-  // The keep-alive, beside the pick: it takes no slot, so the pick's action still happens.
-  // The inbox session waits until its folder is trusted (Claude Code's own files, only read).
-  const unready: Record<string, string> = {};
-  // The inbox kind reads the inbox home alone, the backlog kind the project's (RISA-1079).
-  // The tender tends this project's lanes, so it waits with the backlog kind (queue-tender),
-  // and the coordinator reads this project's mailbox, so it waits too (agent-roles).
-  if (homeBlocked) unready.backlog = unready[TENDER_KIND] = unready[COORDINATOR_KIND] = homeBlocked;
-  if (homeInbox) unready.inbox = homeInbox;
-  if (env.RISA_KEEP_SESSIONS !== "off" && !unready.inbox) {
-    const why = inboxUntrusted(inboxDirOf(records.find((r) => r.name === "inbox")?.record, env));
-    if (why) unready.inbox = why;
-    try {
-      if (inboxReportStep(p, why, { dryRun, env, out })) watched = true;
-    } catch (e) {
-      out(`keep-alive inbox: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }
-  // The tender's own permission prompt or dialog: it can't raise its own (RISA-2530).
-  if (env.RISA_TENDER !== "off")
-    try {
-      if (tenderWaitStep(p, { dryRun, env, out, now })) watched = true;
-    } catch (e) {
-      out(`keep-alive tender: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  const kept = keptKinds(env, { hub: hubConfigured(env) });
-  for (const kind of kept) {
-    const why = startHeld(logins, kind);
-    if (why) unready[kind] ??= why;
-  }
-  const keepDecisions = keepAliveDecision({
-    kinds: kept,
-    unready,
-    sessions: facts.sessions,
-    keep: readState(p.state).keepAlive ?? {},
-    // Draining or limited holds it: a kept session is a reopen. A pause doesn't: it stops new
-    // topic work, not the standing sessions (RISA-2867).
-    held: drain.state === "normal" ? null : `usage is ${drain.state}: ${drain.why}`,
-    off: env.RISA_KEEP_SESSIONS === "off",
-    now,
-    work: facts.work,
+  if (take(tenderWaitStep, {})) watched = true;
+  const kept = resultOfStep(keepAliveStep, {
+    drain,
+    logins,
+    inboxHeld: homeInbox || untrusted,
+    tick: keepFacts,
   });
-  for (const d of keepDecisions)
-    if (dryRun || d.action !== "none")
-      out(
-        `keep-alive ${d.kind}: ${d.action === "none" ? d.why : `${dryRun && (d.kind === TENDER_KIND || d.kind === COORDINATOR_KIND) && d.action === "open" ? "would open" : d.action} (${d.why})`}`,
-      );
+  let keptActed = kept?.acted === true;
 
   // Session requests: after the keep-alive (a kept session it opens counts), before starts.
   const requested = (dry: boolean) => {
@@ -1088,8 +1018,7 @@ function tickOnce(
       return watched;
     }
     try {
-      const starting = keepDecisions.filter((d) => d.action === "open").map((d) => d.kind);
-      return requestStep(p, g, { dryRun: dry, env, out, starting }) || watched;
+      return requestStep(p, g, { dryRun: dry, env, out, starting: kept?.opening ?? [] }) || watched;
     } catch (e) {
       out(`session request: ${e instanceof Error ? e.message : String(e)}`);
       return watched;
@@ -1137,87 +1066,6 @@ function tickOnce(
     delete facts.codexFailed[session];
   };
 
-  let keptActed = false;
-  for (const d of keepDecisions) {
-    if (d.reset)
-      updateState(p.state, (s) => {
-        delete s.keepAlive?.[d.kind];
-      });
-    if (d.action === "open") {
-      // A session that came up since the facts were read keeps its record.
-      const current = readRecord(p.sessions, d.kind);
-      if (current && recordLive(current)) {
-        out(`  ${d.kind}: came up meanwhile, nothing opened`);
-        continue;
-      }
-      // An account swap since the facts were read: nothing opens on stale facts.
-      const stale = keepOpenStale(keepFacts, { accountAt: accountStateAt(env) });
-      if (stale) {
-        out(`  ${d.kind}: nothing opened (${stale})`);
-        continue;
-      }
-      keptActed = true;
-      writeRecord(p.sessions, d.kind, {
-        kind: d.kind,
-        managed: true,
-        pid: undefined,
-        started: undefined,
-        ended: undefined,
-        exit: undefined,
-        rotating: undefined,
-      });
-      updateState(p.state, (s) => {
-        s.keepAlive = {
-          ...s.keepAlive,
-          [d.kind]: { deaths: d.deaths ?? 0, openedAt: now },
-        };
-      });
-      const r = run("bash", [releaseScript(bin, "open-session.sh"), d.kind], { cwd: p.main });
-      // A launch that failed keeps the entry just written (RISA-4117): past the start grace the
-      // next decision counts it as a quick death, so MAX_QUICK_DEATHS of them file the ask.
-      out(
-        `  ${d.kind}: ${r.ok ? result(r) : neverOpened(r, `quick death ${(d.deaths ?? 0) + 1} of ${MAX_QUICK_DEATHS}, read after the start grace`)}`,
-      );
-    } else if (d.action === "ask") {
-      keptActed = true;
-      // It waits, like the reopen question: an open burns usage, so it never defaults.
-      const args = [
-        "ask",
-        "--topic",
-        d.kind,
-        "--question",
-        d.text ?? "",
-        "--session",
-        KEEP_SESSION,
-        "--waits",
-      ];
-      for (const o of d.options ?? []) args.push("--option", o);
-      const r = run("node", [releaseAsk(bin), ...args], {
-        cwd: p.main,
-        env: { ...env, RISA_ASKS_DIR: p.asks },
-      });
-      const id = r.ok ? r.out.split("\n")[0].trim() : "";
-      if (!/^a\d+$/.test(id)) {
-        out(`  filing the keep-alive ask failed: ${result(r)}`);
-        continue;
-      }
-      updateState(p.state, (s) => {
-        s.keepAlive = {
-          ...s.keepAlive,
-          [d.kind]: { ...s.keepAlive?.[d.kind], deaths: d.deaths, asked: { id } },
-        };
-      });
-      out(`  filed ask ${id}`);
-      const push = pushLineOf(r.out);
-      if (push === null) {
-        out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
-        continue;
-      }
-      const helper = launchHelper({ main: p.main, sessions: p.sessions, line: push, env, run });
-      if (!helper.ok) out(`  ${HELPER_SESSION} didn't start (ignored): ${result(helper)}`);
-    }
-  }
-
   // A managed tender or coordinator on an older release whose prompt changed is ended and
   // reopened on the release this project launches on (RISA-1559; release-cycle.ts).
   // Not while the work switch is off (facts.work), as the keep-alive opens nothing then.
@@ -1263,7 +1111,7 @@ function tickOnce(
   if (requested(false)) keptActed = true;
 
   // The resume's acts: ending a live stalled session, or this tick's one resume.
-  if (resumeActStep(p, g, resume, { homeBlocked, laneCare, choice, now, out, env })) keptActed = true;
+  if (resumeActStep(resumeFacts, resume, { homeBlocked, laneCare, choice, out })) keptActed = true;
 
   switch (choice.action) {
     case "start":
@@ -1476,7 +1324,7 @@ function tickOnce(
     }
     case "reopen": {
       const session = choice.session as string;
-      // Its failed start may have left it running (settleLeft said why): a second one never opens over it.
+      // Its failed start may have left it running (its settling said why): a second one never opens over it.
       if (maybeLive.has(session)) break;
       // A live claude the dead record no longer names is ended first (RISA-1249).
       if (!endSuperseded(p, env, session, out, g.processes)) break;
@@ -1566,8 +1414,8 @@ function tickOnce(
   // The pin bump (RISA-1608, RISA-3587), beside the pick and after it: its worktree's setup never
   // delays a start. Only where the home lets work start; a machine with no hub (none configured,
   // nothing injected) has no releases to read.
-  if (!homeBlocked && (releases !== listReleases || hubConfigured(env)))
-    if (pinStep(p, g, { env, out, list: releases, marks: pinMarks, tell: tellTo() })) keptActed = true;
+  if (releases !== listReleases || hubConfigured(env))
+    if (take(pinStep, { list: releases, marks: pinMarks })) keptActed = true;
   for (const l of lines) say(l);
   return {
     lines,

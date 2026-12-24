@@ -21,7 +21,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 
 The door is light: `risa status`, the tender and `risa recover` load it on every run. The dispatcher here, its last resume, the marks, the follow-ups and the supervision load on their first call; the rest is light and loads with it. It never reaches the tick, its steps or the front, on a call either.
 
-**Run by path** (the seal's `entries`), each with its flags, lines and exits. `loops/dispatch.mjs`, `autostart.ts` and `dispatcher-service.ts` never move: older releases import or look for them there. `loops/dispatch.mjs` goes on exporting `index.ts`'s names for those. The tender (`tend.ts`, its plan in `tend-plan.ts`, its facts in `tend-facts.ts`) and the coordinator's program (`coordinator.ts`) are dispatch's and stay in `loops/sessions/`: `loops/attention/asks-import.ts` of every older release knows a running tender by the path `sessions/tend.ts` alone.
+**Run by path** (the seal's `entries`), each with its flags, lines and exits. `loops/dispatch.mjs`, `autostart.ts` and `dispatcher-service.ts` never move: older releases import or look for them there. `loops/dispatch.mjs` goes on exporting `index.ts`'s names for those. The tender (`tend.ts`, its plan in `tend-plan.ts`, its facts in `tend-facts.ts`) and the coordinator's program (`coordinator.ts`) are dispatch's and stay in `loops/sessions/`: `loops/attention/asks-import.ts` of every older release knows a running tender by the path `sessions/tend.ts` alone. `risa finish` (`loops/landing/finish.ts`) stays at its path, a program over `finish-facts.ts`, `finish.ts` and `finish-act.ts`.
 
 **Shell that reads or writes a file here,** and stays: `dispatch_pid` in `loops/shared/lib.sh` (the lock), `loops/commands/recover.sh` (the lock, the log, the stay-down mark, the intent), `loops/commands/down.sh` (the stay-down mark).
 
@@ -30,13 +30,13 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 - Which topic goes next, how many lanes there are, which account or machine a lane gets, whether a start is held: scheduling answers. _Today: the pick, the lanes, the pause, the swap and the drain's decision are in this folder, and `tick.ts` decides between picks._
 - How a session is started, what its record or its command line holds: sessions' door starts, ends and reads one. _Today: five modules take `loops/commands/launch.ts`; `everyOf` reads `ps`._
 - How a slice is built, watched or merged, or what a lander keeps: build answers. _Today: `steps.ts`, `tick.ts` and `tick-jobs.ts` read the lander's store and model._
-- Whether a landing may merge, what a ship or a tag proposal holds: landing answers. _Today: `machine-move.ts`, `finish.ts` and `land-idle.ts` by path._
+- Whether a landing may merge, what a ship or a tag proposal holds: landing answers. _Today: `machine-move.ts` by path._
 - How an ask, a message, a job, a usage reading or a backlog row is stored: each area's door. _Today: `asks-import.ts` and six modules of `loops/commands/` by path._
 - How the hub stores a row: it is handed "the hub is down" as a value.
 
 ## Others must never
 
-- Read or write `.dispatch.json`, `.dispatch.lock`, `.dispatch.log`, `.watchdog.json`, `.stay-down.json`, `.dispatch-intent.json` or the incident file by path, or build those paths. _Mistakes: fourteen files did; `loops/landing/finish.ts` writes `finish.reported` into the state._
+- Read or write `.dispatch.json`, `.dispatch.lock`, `.dispatch.log`, `.watchdog.json`, `.stay-down.json`, `.dispatch-intent.json` or the incident file by path, or build those paths. _Mistake: fourteen files did._
 - Judge whether a dispatcher is alive from a pid or a `ps` line themselves.
 - Call a step of the tick, or import anything of this folder but the door. The seal's `entering` names who still does, by module, each with the part that ends it.
 - Add a branch to the tick for a new rule: a rule goes behind its area's door, and the tick asks.
@@ -45,7 +45,7 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 
 The tick is a list, not a function. Each step is a module of three things: what it reads from the facts; a decision that is a pure function of plain values (dispatch's own for its own matters: stuck, context, keep-alive, resume, the watchdog; another area's door for everything else); and an act that goes through a door and returns the lines it said. The tick names the steps in order with the condition each runs under (dry run, paused, limited, home elsewhere, the hub down), so the order is read and tested without running a step. No step reads another's variables: each gets the facts, and what earlier steps returned by name. A decision is tested with values and no folder, an act with a fake door. A new unattended behaviour is one step module and one line in the list.
 
-The shape is `step.ts`: a step has a name, the condition it runs under, and what it does with the facts and the earlier results; `takeStep` gives back its lines and its result, and a step that fails keeps the lines it had said. The act's door is `step-door.ts`, built there alone; `step-door-fixture.ts` is the fake. _So far: the context follow-up (`step-context.ts`), the stuck check (`step-stuck.ts`) and the start watch (`step-watch.ts`). The rest of `steps.ts`, `tick-steps.ts` and the tick itself are not in this shape yet._
+The shape is `step.ts`: a step has a name, the condition it runs under, and what it does with the facts and the earlier results; `takeStep` gives back its lines and its result, and a step that fails keeps the lines it had said. The act's door is `step-door.ts`, built there alone; `step-door-fixture.ts` is the fake. A step whose failure must end the tick says so (`throws`). _So far: the starts cut off part way (`launch-left.ts`), the resume (`step-resume.ts`), the context follow-up (`step-context.ts`), the stuck check (`step-stuck.ts`), the pushes (`step-push.ts`), the finish (`step-finish.ts`), the dead lanes (`dead-lane.ts`), the land-idle backstop (`step-land-idle.ts`), the keep-alive (`step-keep-alive.ts`, `tender-wait-step.ts`), the start watch (`step-watch.ts`) and the pin bump (`step-pin.ts`). The rest of `steps.ts`, `tick-steps.ts` and the tick itself are not in this shape yet._
 
 What is stored and what is printed for another program never changes with the code: the lock and the state are read by every release on the machine, the watchdog of one release stops and starts the dispatcher of another, and a dispatcher re-execs into a newer release mid-run (`last-release.test.mjs`).
 

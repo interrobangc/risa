@@ -1,14 +1,13 @@
-// Steps of the tick not yet in step.ts's shape: the push of a headless session's question, the
-// keep-alive's answers and the session requests, the untrusted inbox's report, and the job tick.
+// Steps of the tick not yet in step.ts's shape: the keep-alive's answers, the session requests, the job tick
+// and the lander's; and the opening of a hotfix of the dispatcher's own.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { getAsk, listAsks, toldAt, createNotice, markPushed, pushText, toPush } from "../attention/door.ts";
+import { createNotice, getAsk } from "../attention/door.ts";
 import {
   coordinatorText,
   DEFAULT_MAX_BACKLOG_SESSIONS,
   fromCoordinator,
   liveState,
-  machineFlavor,
   ownCall,
   readRecord,
   readRecords,
@@ -18,17 +17,16 @@ import {
   isRequestError,
   requestLine,
   requestNotice,
-  sessionLabel,
   settleRequest,
   stampRequest,
 } from "../sessions/door.ts";
-import { DISPATCH_SESSION, KEEP_SESSION } from "../shared/dispatch-names.ts";
+import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { tickWords } from "./tick-jobs.ts";
 import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction, workOffWhy } from "./keep-alive.ts";
 import { processTable } from "../shared/processes.ts";
 import { landerWork } from "./lander-store.ts";
 import { toolCmd } from "../config/config.ts";
-import { HELPER_SESSION, HERE, SETUP_TIMEOUT_MS, launchBin, launchHelper, sh } from "./base.ts";
+import { HERE, SETUP_TIMEOUT_MS, launchBin, sh } from "./base.ts";
 import { frontDoor } from "../commands/launch.ts";
 import { positive, readState, updateState } from "./state.ts";
 import { run } from "./run.ts";
@@ -38,46 +36,8 @@ import type { Tell } from "./tell.ts";
 import type { pathsOf } from "./state.ts";
 import type { ProcessTable, gather } from "./facts.ts";
 import type { LiveState } from "../sessions/door.ts";
-import { isLateCard } from "../planning/door.ts";
 
 type GatherRecord = ReturnType<typeof gather>["records"][number];
-
-/**
- * The push of a headless session's question (RISA-438): the oldest open ask with
- * `push: "dispatcher"` and no `pushedAt` (attention's toPush) goes through the helper with
- * the line `ask` would have printed (the session's label, topic and text), one a tick;
- * it is marked `pushedAt` once the helper started, and a helper that didn't start is
- * tried again next tick. The tick never runs it while limited (the helper is a claude).
- * Returns whether it started one.
- */
-export function pushStep(
-  p: ReturnType<typeof pathsOf>,
-  g: ReturnType<typeof gather>,
-  { dryRun, env, out }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void },
-) {
-  const [ask] = toPush(listAsks(p.asks, { owed: isLateCard }));
-  if (!ask) return false;
-  const record = g.records.find((r: GatherRecord) => r.name === ask.session)?.record;
-  const lab = record?.kind
-    ? sessionLabel({ name: ask.session, kind: record.kind, remote: record.remote ?? null }, machineFlavor())
-    : "";
-  // The default's time as markPushed below leaves it.
-  const line = pushText(toldAt(ask, g.facts.now), lab ? `${lab} · ` : "");
-  const who = ask.session ?? "a headless session";
-  if (dryRun) {
-    out(`push: would push ${ask.id} for ${who}: ${line}`);
-    return false;
-  }
-  const helper = launchHelper({ main: p.main, sessions: p.sessions, line, env, run });
-  if (!helper.ok) {
-    const why = (helper.err || helper.out).trim().split("\n").pop() || `exit ${helper.code ?? "timeout"}`;
-    out(`push: ${HELPER_SESSION} didn't start for ${ask.id} (tried again next tick): ${why}`);
-    return false;
-  }
-  markPushed(p.asks, ask.id, g.facts.now);
-  out(`push: pushed ${ask.id} (${ask.topic}) for ${who}`);
-  return true;
-}
 
 /**
  * Every process's command line from PROCESSES (the tick's table, facts.ts tickProcesses), or null
@@ -304,56 +264,6 @@ export function requestStep(
         );
     }
   }
-  return true;
-}
-
-// ---- the untrusted inbox ------------------------------------------------------------
-
-/**
- * One report while the inbox session can't open (WHY: inboxUntrusted's line, naming the
- * folder and the command), recorded as inboxReported; a tick with it trusted clears the
- * record, so a later untrusted spell reports again. Returns whether it filed one.
- */
-export function inboxReportStep(
-  p: ReturnType<typeof pathsOf>,
-  why: string | null,
-  { dryRun, env, out }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void },
-) {
-  const reported = readState(p.state).inboxReported === true;
-  if (!why) {
-    if (reported && !dryRun)
-      updateState(p.state, (s) => {
-        delete s.inboxReported;
-      });
-    return false;
-  }
-  if (reported) return false;
-  if (dryRun) {
-    out("keep-alive inbox: would report it can't open");
-    return false;
-  }
-  const r = run(
-    "node",
-    [
-      join(HERE, "commands", "ask-front.ts"),
-      "ask",
-      "--topic",
-      "dispatch",
-      "--report",
-      `The inbox session can't open: ${why}. Until then the dispatcher doesn't keep it open.`,
-      "--session",
-      KEEP_SESSION,
-    ],
-    { cwd: p.main, env: { ...env, RISA_ASKS_DIR: p.asks } },
-  );
-  if (!r.ok) {
-    out(`keep-alive inbox: filing the report failed: ${(r.err || r.out).split("\n").pop()}`);
-    return false;
-  }
-  updateState(p.state, (s) => {
-    s.inboxReported = true;
-  });
-  out("keep-alive inbox: reported it can't open");
   return true;
 }
 

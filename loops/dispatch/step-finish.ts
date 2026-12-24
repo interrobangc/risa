@@ -1,0 +1,141 @@
+// The finish of a landed topic as a step of the tick (RISA-5075): after the pick, one
+// topic a tick. It reads each landed topic's facts, finish.ts decides and picks one, and its sessions are
+// ended and its worktree removed, or why not is reported, through the step's door.
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { branchKinds } from "../config/config.ts";
+import { doneFlags, landedTopics, landedWithCode } from "../landing/door.ts";
+import { kindOfName } from "../roles/door.ts";
+import type { Drain } from "./drain-core.ts";
+import { gatherFinish } from "./finish-facts.ts";
+import { failedKey, finishDecision, finishPick } from "./finish.ts";
+import type { FinishDecision } from "./finish.ts";
+import { readState } from "./state.ts";
+import { stepDoor } from "./step-door.ts";
+import type { StepDoor } from "./step-door.ts";
+import type { Say, Step, StepFacts } from "./step.ts";
+
+type Row = { topic: string; flags: string[] };
+/** A landed topic: its branch's tip, its worktree's name and what is decided for it. */
+export type Candidate = {
+  topic: string;
+  tip?: string | null;
+  name: string;
+  decision: FinishDecision | null;
+};
+
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** The names the slots in LOOPS hold. */
+function slotNames(loops: string, say: Say) {
+  const names = new Set<string>();
+  const dir = join(loops, ".slots");
+  for (const n of existsSync(dir) ? readdirSync(dir) : [])
+    try {
+      names.add(readFileSync(join(dir, n, "name"), "utf8").trim());
+    } catch (e) {
+      // fallback: no name file, or a stray file among the slots: not a slot
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") say(`resume: slot ${n} couldn't be read: ${messageOf(e)}`);
+    }
+  return names;
+}
+
+/**
+ * The topics that may have something left: with a worktree (TREES), a slot or a row not done, never a standing
+ * one. Row order first, then the worktrees and slots no row names. Pure.
+ */
+export function leftTopics(rows: Row[], trees: Set<string>, slots: Set<string>): string[] {
+  const standing = new Set(rows.filter((r) => r.flags?.includes("standing")).map((r) => r.topic));
+  const open = (t: string) => "flags" in doneFlags(rows, t);
+  const named = [...slots].filter((n) => n && kindOfName(n) !== "plan" && !n.includes("/"));
+  return [...new Set([...rows.map((r) => r.topic), ...[...trees].sort(), ...named.sort()])].filter(
+    (t) => !standing.has(t) && (trees.has(t) || slots.has(t) || open(t)),
+  );
+}
+
+/** The landed topics with something left, each with its decision. */
+function readFinish({ p, g, env }: StepFacts, reported: string[], say: Say): Candidate[] {
+  const kinds = branchKinds();
+  const rows: Row[] = g.facts.rows;
+  const trees = new Set(
+    g.facts.worktrees.flatMap((w) => {
+      const t = kinds.nameOf(w.branch, "prd");
+      return t && !t.includes("/") ? [t] : [];
+    }),
+  );
+  const topics = leftTopics(rows, trees, slotNames(p.loops, say));
+  const trunk = env.TRUNK || kinds.trunk;
+  const plain = landedTopics(p.main, topics, trunk, { rows });
+  const rest = topics.filter((t) => !plain[t]);
+  const code = landedWithCode(p.main, rest, trunk);
+  const landed = topics.filter((t) => plain[t] || code[t]);
+  // Only gatherFinish reads the table, so ps runs only when a landed topic needs it (RISA-3677).
+  let table: ReturnType<typeof g.processes> | undefined;
+  if (landed.length)
+    try {
+      table = g.processes();
+    } catch (e) {
+      // gatherFinish reads it itself
+      say(`resume: the process list couldn't be read: ${messageOf(e)}`);
+    }
+  return landed.map((topic) => {
+    const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, table });
+    const name = facts.worktree?.name ?? topic;
+    return { topic, tip: facts.tip, name, decision: finishDecision(facts) };
+  });
+}
+
+/** Says what each of CANDIDATES waits on, and what the one PICKED would do. */
+function sayWould(candidates: Candidate[], picked: Candidate | null, say: Say) {
+  for (const x of candidates)
+    if (x.decision?.kind === "wait") say(`finish: ${x.topic} waits (${x.decision.why})`);
+  const d = picked?.decision;
+  if (d?.kind === "act")
+    say(`finish: would end ${d.end.length ? d.end.join(", ") : "no session"}, rm ${picked?.name} (${d.why})`);
+  else if (d?.kind === "report") say(`finish: would report ${d.topic}: ${d.why}`);
+}
+
+/**
+ * Finishes the one PICKED through DOOR, and brings the keys REPORTED up to date: a key whose topic is no
+ * longer among CANDIDATES is spent, the topic finished or moved on. Returns whether it acted.
+ */
+export function actOnFinish(
+  picked: Candidate | null,
+  { candidates, reported }: { candidates: Candidate[]; reported: string[] },
+  door: StepDoor,
+  say: Say,
+): boolean {
+  const live = new Set(candidates.map((c) => c.topic));
+  const kept = reported.filter((k) => live.has(k.split("\t")[0]));
+  const filed: string[] = [];
+  const d = picked?.decision;
+  if (picked && d) {
+    const did = door.finish(d, picked.name);
+    if (d.kind === "report" && did.filed) filed.push(d.key);
+    if (d.kind === "act" && !did.ok) filed.push(failedKey(d.topic, picked.tip));
+    const [first, ...rest] = (did.report ?? "").split("\n");
+    say(`finish: ${first}${did.filed ? "" : " (its report wasn't filed)"}`);
+    for (const l of rest) say(`  ${l}`);
+  }
+  if (filed.length || kept.length !== reported.length)
+    door.update((s) => {
+      s.finish = { ...s.finish, reported: [...new Set([...kept, ...filed])] };
+    });
+  return picked !== null;
+}
+
+/** Returns whether it acted. Not while paused or draining. */
+export const finishStep: Step<{ drain: Drain }> = {
+  name: "finish",
+  runs: (mode) => !mode.paused && !mode.hubDown,
+  step(facts, { drain }, say) {
+    if (drain.state !== "normal") return false;
+    const reported = readState(facts.p.state).finish?.reported ?? [];
+    const candidates = readFinish(facts, reported, say);
+    const picked = finishPick(candidates, { reported });
+    if (!facts.mode.dryRun) return actOnFinish(picked, { candidates, reported }, stepDoor(facts), say);
+    sayWould(candidates, picked, say);
+    return false;
+  },
+};

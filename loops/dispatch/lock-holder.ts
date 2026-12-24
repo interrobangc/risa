@@ -27,21 +27,29 @@ export function pathsOf(main: string, env = process.env) {
   };
 }
 
-/** The state file's object, typed by the caller (state.ts readState: DispatchState); {} when there is none. */
-export function readStateFile<T extends object>(file: string): T {
+const stateUnread = (file: string) => (e: Error) => console.error(`state: ${file} unreadable: ${e.message}`);
+
+/**
+ * The state file's object, typed by the caller (state.ts readState: DispatchState); {} when there is none.
+ * UNREAD is told of a file that is there and can't be read, which reads as {} too.
+ */
+export function readStateFile<T extends object>(file: string, unread = stateUnread(file)): T {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
   } catch (e) {
     // fallback: no state file yet (written by rename, so never half read)
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`state: ${file} unreadable: ${(e as Error).message}`);
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") unread(e as Error);
     return {} as T;
   }
 }
 
 /** Re-reads the state, applies FN, writes it atomically: a --pause written mid-tick survives. */
-export function updateStateFile<T extends object>(file: string, fn: (s: T) => void) {
-  const s = readStateFile<T>(file);
+export function updateStateFile<T extends object>(
+  file: string,
+  fn: (s: T) => void,
+  unread = stateUnread(file),
+) {
+  const s = readStateFile<T>(file, unread);
   fn(s);
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;

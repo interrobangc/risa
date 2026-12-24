@@ -1,7 +1,7 @@
 // The land-idle backstop (RISA-1040): an orchestrator that landed and then sat
 // idle without rotating holds its lane. The dispatcher reports it once, then
 // runs the rotate the session skipped. Pure decision, thin gather (the
-// dispatch/dispatch-stuck.ts and landing/finish.ts pattern); landIdleStep in dispatch.mjs acts.
+// dispatch-stuck.ts and finish.ts pattern); step-land-idle.ts acts.
 //
 //   - landIdleDecide(facts, state, now): per topic one action or none, and the
 //     next state. A topic is watched when its row is standing, or flagged
@@ -9,9 +9,9 @@
 //     record; its landing is its last `land-end` with `landed: true` for
 //     prd/<topic>, after the record's `started`; and no `rotate` event of the
 //     topic (by topic, or by the session's name) came after that landing. A
-//     refused or failed rotate (run-log.ts noRotation: its opener failed, or
+//     refused or failed rotate (landing's noRotation: its opener failed, or
 //     --self saw no start) isn't one: the lane is still held. Then, with no slice
-//     worktree of the topic, no open question for it (dispatch/dispatch-pick.ts
+//     worktree of the topic, no open question for it (dispatch-pick.ts
 //     openQuestions, the pick's questionOf), idle by finish.ts's idleOf (no
 //     call running in any heartbeat record, the last event at least the window
 //     old) and nothing runnable (a standing row: commands/close-verdict.ts standingClose's
@@ -23,7 +23,7 @@
 //       report-refused  once, when that rotate failed (the step writes the
 //                       failure's line into the entry)
 //       gated           in place of the rotate, while the project's home is
-//                       another machine's (facts.gates, dispatch/dispatch-context.ts
+//                       another machine's (facts.gates, dispatch-context.ts
 //                       rotationGate): no rotate here; the reason goes into the
 //                       entry, and the rotate comes once the home is back
 //     A standing (not replan) topic whose session has landed nothing since it
@@ -37,27 +37,23 @@
 //     refusedAt?, gated? }, keyed by the landing's (or the start's) time: a new
 //     landing or session starts a new entry; a later rotate, a session started
 //     after the landing, or the session's end drops it.
-//   - gatherLandIdle(opts): the facts, from the run log (metrics.ts parseRunLog;
+//   - gatherLandIdle(opts): the facts, from the run log (landing's readRunLog;
 //     $RISA_RUN_LOG, else the main checkout's .loops/.run-log.jsonl), the session
 //     records and their heartbeats, the rows, the worktrees and the asks the
 //     tick already has. The standing-close reason is read only for a topic past
 //     every other test (it asks the backlog for its claimed items).
 // Env: RISA_LAND_IDLE_MIN (10): the window.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { branchKinds } from "../config/config.ts";
-import { runLogIn } from "../shared/run-log-path.ts";
-import { rotationGate } from "../dispatch/dispatch-context.ts";
-import type { RotationGates } from "../dispatch/dispatch-context.ts";
-import { openQuestions } from "../dispatch/dispatch-pick.ts";
-import type { PickFacts } from "../dispatch/dispatch-pick.ts";
+import { rotationGate } from "./dispatch-context.ts";
+import type { RotationGates } from "./dispatch-context.ts";
+import { openQuestions } from "./dispatch-pick.ts";
+import type { PickFacts } from "./dispatch-pick.ts";
 import { idleOf } from "./finish.ts";
 import type { Heartbeat } from "./finish.ts";
 import { claimedItems, standingClose } from "../commands/close-verdict.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/door.ts";
-import { parseRunLog } from "../cost/metrics.ts";
 import type { SessionRecord } from "../sessions/door.ts";
-import { holdsCode, noRotation } from "./door.ts";
+import { holdsCode, noRotation, readRunLog, runLogPath } from "../landing/door.ts";
 
 /** The window: idle this many minutes after a landing, a nudge; twice it, the rotate. */
 export const LAND_IDLE_MIN = 10;
@@ -214,6 +210,12 @@ export function landIdleMin(env = process.env) {
   return env.RISA_LAND_IDLE_MIN && Number.isFinite(n) && n > 0 ? n : LAND_IDLE_MIN;
 }
 
+/** EVENTS oldest first, any with no kind or no time left out: two machines' lines can be out of order. */
+const inOrder = (events: Record<string, any>[]) =>
+  events
+    .filter((e) => typeof e?.kind === "string" && !Number.isNaN(ms(e.time)))
+    .sort((a, b) => ms(a.time) - ms(b.time));
+
 /** The facts landIdleDecide reads. Never throws on a missing run log or heartbeat folder. */
 export function gatherLandIdle(opts: {
   main: string;
@@ -234,13 +236,9 @@ export function gatherLandIdle(opts: {
   );
   const base = { paused: !!opts.paused, draining: !!opts.draining, idleMin: landIdleMin(env) };
   if (!rows.length) return { ...base, topics: [] };
-  let text = "";
-  try {
-    text = readFileSync(opts.runLog ?? runLogIn(env, join(main, ".loops")), "utf8");
-  } catch {
-    // fallback: no log yet
-  }
-  const { events } = parseRunLog(text) as { events: Record<string, any>[]; skipped: number };
+  // MAIN's own log, whatever sessions folder ENV names.
+  const log = opts.runLog ?? runLogPath({ RISA_RUN_LOG: env.RISA_RUN_LOG }, main);
+  const events = inOrder(readRunLog(log));
   const asks = openQuestions(pickFacts.asks ?? []);
   const heartbeatDir = heartbeatDirOf(sessionsDir);
   const claimed = opts.claimed ?? ((t: string) => claimedItems(main, t));

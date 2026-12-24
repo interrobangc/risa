@@ -264,10 +264,9 @@ export function facts(wave: any, facts: Record<string, any>, deps?: any) {
 }
 
 /**
- * The code skeptic's go for the topic branch's tip, as land.sh's credits_gate reads it
- * (land-skeptic.ts codeGo: the records in skeptic_dir, the trunk (DEPS.trunk, else the config's) as
- * origin's when there is one,
- * the main checkout): `{ ok, line, tip }`. Null when it can't be read: the land job then
+ * The code skeptic's go for the topic branch's tip, as landing's door answers it (codeGo), from the
+ * records in the main checkout's skeptic folder and the trunk (DEPS.trunk, else the config's), origin's when
+ * there is one: `{ ok, line, tip }`. Null when it can't be read: the land job then
  * starts, and land's own gate decides (RISA-2525).
  */
 export function codeGoFact(topic: string, deps: any): { ok: boolean; line: string; tip: string } | null {

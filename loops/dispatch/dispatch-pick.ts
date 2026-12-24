@@ -435,7 +435,7 @@ export function spentRow(row: PickRow, worktrees: PickWorktree[] = []): boolean 
 }
 
 /**
- * The asks that hold a topic (the pick's questionOf; landing/land-idle.ts's too): questions that
+ * The asks that hold a topic (the pick's questionOf; land-idle.ts's too): questions that
  * await an answer (a defaulted one has its answer), less one marked `blocks: no`, a card filed
  * unwaited (asks.ts holdsTopic) and the keep-alive's own. The dispatcher's own holds whatever its
  * mark: let through, the pick would file it again each tick.
@@ -684,7 +684,7 @@ export function coordinatorTells(
     if (kind === "park") return parks.some((t) => t.key === key);
     if (kind === "start") return !running.has(name) && coordinatorOrdered(facts, name);
     if (kind === "hotfix") return lone?.name === name;
-    // A pin bump's failed opening, a dead lane: kept here, dropped by their own steps (resume.ts, dead-lane.ts).
+    // A pin bump's failed opening, a dead lane: kept here, dropped by their own steps (step-pin.ts, dead-lane.ts).
     if (kind === "pin" || kind === "dead") return true;
     return false;
   };

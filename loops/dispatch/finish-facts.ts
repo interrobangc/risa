@@ -1,0 +1,232 @@
+// What finish.ts decides from, for one topic: git, the registry, the session records, the process table
+// (the providers' oursIn), the heartbeat folder and the landing journals.
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
+import {
+  type Journal,
+  JournalDown,
+  blockedOf,
+  forgetLocalBranches,
+  inProgressOf,
+  itemsLeft,
+  itemsOf,
+  journalOf,
+  landedTopics,
+  landedWithCode,
+  planLeft,
+  tailOf,
+  triagedOf,
+} from "../landing/door.ts";
+import { planFile, planText } from "../planning/door.ts";
+import { oursIn } from "../providers/door.ts";
+import { heartbeatDirOf, readHeartbeats, readRecords, recordLive, sessionsDirFor } from "../sessions/door.ts";
+import { type CwdsRead, processTable } from "../shared/processes.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { IDLE_MIN } from "./finish.ts";
+import type { FinishFacts } from "./finish.ts";
+
+const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** git ARGS in REPO, its trimmed output; null: no such ref, or it failed (said on stderr). */
+export const tryGit = (repo: string, args: string[]) => {
+  try {
+    return execFileSync("git", ["--no-optional-locks", "-C", repo, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: 64 * 1024 * 1024,
+    }).trim();
+  } catch (e) {
+    // git's exit 1 is "no such ref" (rev-parse --verify --quiet): a normal absence.
+    if ((e as { status?: number }).status !== 1)
+      console.error(`finish: git ${args[0]} failed: ${(e as Error).message}`);
+    return null;
+  }
+};
+
+const real = (p: string) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    // fallback: a path that doesn't resolve stands as written
+    return p;
+  }
+};
+
+/** `git worktree list --porcelain` as { path, branch } rows. */
+function worktreeList(main: string) {
+  const out: { path: string; branch: string }[] = [];
+  for (const block of (tryGit(main, ["worktree", "list", "--porcelain"]) ?? "").split("\n\n")) {
+    const path = /^worktree (.+)$/m.exec(block)?.[1];
+    const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? "";
+    if (path) out.push({ path, branch });
+  }
+  return out;
+}
+
+/** BRANCH's landing in JOURNAL as facts: the record's step, or on JournalDown the error (journal null). */
+export function journalFacts(
+  branch: string,
+  journal: () => Journal,
+): { journal: { branch: string; step?: string } | null; journalError?: string } {
+  try {
+    const record = journal()
+      .list()
+      .find((r) => r.branch === branch);
+    return { journal: record ? { branch, step: record.step } : null };
+  } catch (e) {
+    if (e instanceof JournalDown) return { journal: null, journalError: e.message };
+    throw e;
+  }
+}
+
+/** The facts finishDecision reads, for TOPIC in the main checkout MAIN. opts.items: a stand-in for itemsOf. */
+export function gatherFinish(
+  topic: string,
+  opts: {
+    main: string;
+    env?: NodeJS.ProcessEnv;
+    now?: number;
+    reported?: string[];
+    table?: Map<number, { ppid: number; args: string }>;
+    /** reads the claudes' folders; default shared/processes.ts cwdsOf */
+    cwds?: CwdsRead;
+    rows?: { topic: string; flags: string[] }[] | null;
+    items?: (topic: string) => { id: string; status: string }[] | null;
+    live?: Parameters<typeof recordLive>[1];
+    /** the landing journal; default the project's (journalOf) */
+    journal?: Journal;
+  },
+): FinishFacts {
+  const { main, env = process.env, now = Date.now(), reported = [] } = opts;
+  const kinds = branchKinds();
+  const trunk = env.TRUNK || kinds.trunk;
+  const loops = join(main, ".loops");
+  const branch = kinds.branch("prd", topic);
+  const tip = tryGit(main, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]) || null;
+  // The decision reads the branches as they are now, not as the tick's gather found them (RISA-4427).
+  forgetLocalBranches(main);
+
+  let reg: Partial<FinishFacts> = {};
+  let rows = opts.rows;
+  if (rows === undefined) {
+    const r = spawnSync(
+      process.execPath,
+      [...TS_HOOK_ARGS, join(HERE, "commands/backlog-front.ts"), "prd", "list", "--json"],
+      {
+        cwd: main,
+        env,
+        encoding: "utf8",
+      },
+    );
+    try {
+      rows = r.status === 0 ? JSON.parse(r.stdout) : null;
+    } catch (e) {
+      console.error(`finish: couldn't parse the PRD list: ${(e as Error).message}`);
+      rows = null;
+    }
+    if (!rows)
+      reg = { registryError: `${toolCmd.backlog} prd list failed: ${(r.stderr || r.stdout || "").trim()}` };
+  }
+  const row = rows?.find((r) => r.topic === topic) ?? null;
+
+  const standing = !!row?.flags?.includes("standing");
+  const readItems = opts.items ?? ((t: string) => itemsOf(main, t, env));
+  const plain =
+    !standing && tip ? landedTopics(main, [topic], trunk, { rows, items: readItems })[topic] : undefined;
+  const code = !standing && tip && !plain ? landedWithCode(main, [topic], trunk)[topic] : undefined;
+  const tail = tip && (plain || code) ? tailOf(main, branch, trunk, topic) : null;
+  // What's left of a landed topic's work (RISA-1248): its plan's slices and its items.
+  let work: Partial<FinishFacts> = {};
+  if (tip && (plain || code)) {
+    let plan = "";
+    let planPath: string | undefined;
+    try {
+      const { config } = loadConfig();
+      planPath = planFile(config, topic, "plan");
+      plan = planText(config, main, topic, "plan", { ref: branch }) ?? "";
+    } catch (e) {
+      console.error(`finish: couldn't read the plan of ${topic}: ${(e as Error).message}`);
+    }
+    const items = readItems(topic);
+    work = {
+      planPath,
+      slicesLeft: planLeft(main, branch, trunk, plan),
+      itemsLeft: items && itemsLeft(items),
+      itemsInProgress: inProgressOf(items ?? []),
+      itemsBlocked: blockedOf(items ?? []),
+      itemsTriaged: triagedOf(items ?? []),
+    };
+  }
+
+  const listed = worktreeList(main);
+  const own = listed.find((w) => w.branch === branch);
+  const dir = own ? real(own.path) : null;
+  const worktree =
+    own && dir ? { name: basename(own.path), dir, dirty: !!tryGit(dir, ["status", "--porcelain"]) } : null;
+  const sliceWorktrees = listed
+    .filter((w) => kinds.sliceOf(w.branch)?.topic === topic)
+    .map((w) => basename(w.path));
+
+  const slotName = worktree?.name ?? topic;
+  const slots = join(loops, ".slots");
+  let slot: string | null = null;
+  if (existsSync(slots))
+    for (const n of readdirSync(slots)) {
+      let holder = "";
+      try {
+        holder = readFileSync(join(slots, n, "name"), "utf8").trim();
+      } catch {
+        // fallback: not a slot
+      }
+      if (holder === slotName) slot = join(slots, n);
+    }
+
+  const sessionsDir = sessionsDirFor(main, env);
+  const records: { name: string; record: Record<string, any> }[] = readRecords(sessionsDir);
+  const recorded = records.filter(
+    ({ name, record }) =>
+      name === `prd-${topic}` || (!!dir && !!record?.dir && real(String(record.dir)) === dir),
+  );
+  const live = recorded.filter(({ record }) => recordLive(record as any, { ...opts.live, now }));
+  const heartbeatDir = heartbeatDirOf(sessionsDir);
+  const sessions = live.map(({ name, record }) => ({
+    name,
+    pid: Number(record?.pid),
+    heartbeats: readHeartbeats(heartbeatDir, (s: string, pid: number) => s === name && pid === record?.pid),
+  }));
+  const pids = new Set(sessions.map((s) => s.pid));
+  const scan = dir
+    ? oursIn(dir, { table: opts.table ?? processTable(), env, read: opts.cwds })
+    : { live: [], unread: [] };
+  const unrecorded = scan.live.filter((p) => !pids.has(p));
+  const unread = scan.unread.filter((p) => !pids.has(p));
+
+  const journal = journalFacts(branch, () => opts.journal ?? journalOf({ env, root: loops }));
+  const idleMin = Number(env.RISA_FINISH_IDLE_MIN);
+
+  return {
+    topic,
+    landed: !!(plain || code),
+    sha: (plain ?? code)?.sha ?? null,
+    tail: tail?.kind ?? null,
+    tailCommits: tail?.commits ?? 0,
+    branch,
+    tip,
+    worktree,
+    slot,
+    sliceWorktrees,
+    row,
+    ...reg,
+    ...work,
+    sessions,
+    unrecorded,
+    unread,
+    ...journal,
+    now,
+    idleMin: Number.isFinite(idleMin) && env.RISA_FINISH_IDLE_MIN ? idleMin : IDLE_MIN,
+    reported,
+  };
+}

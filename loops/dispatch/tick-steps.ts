@@ -22,12 +22,14 @@ import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HERE, HOME_SESSION, PICKUP_TIMEOUT_MS, pickupDue, pickupEvery } from "./base.ts";
 import { lockHolder, readState, updateState } from "./state.ts";
 import { pause } from "./lock.ts";
-import { headlessNames, nowOf, run, setOnRun } from "./run.ts";
+import { nowOf, run, setOnRun } from "./run.ts";
 import { gather } from "./facts.ts";
 import { jobStep } from "./steps.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
 import { accountsNow, autoSwapOf, drainOf, drainStep, swapOf } from "./drain.ts";
-import { resumeActs, resumePrep } from "./resume.ts";
+import { actsHere, nothingResumed, resumeActsStep, resumeStep } from "./step-resume.ts";
+import type { ResumeFacts, Resumed } from "./step-resume.ts";
+import { takeStep } from "./step.ts";
 import { inboxKey, recordWatchedInbox, watchLockOf, watchedInbox } from "../messaging/door.ts";
 import { watchHolder, watcherAction } from "./watcher.ts";
 import { accountNameOf, laneAccountsTick, laneTick } from "./lanes.ts";
@@ -557,46 +559,31 @@ export function claimsOf({
 }
 
 /**
- * The resume after a limit (resumePrep): its claims, its lines (RESUMELINES, the caller's to
- * print) and each session it takes marked `resuming` in G's facts. A failure: whatever was
- * claimed before stays the resume's.
+ * The resume after a limit (step-resume.ts): what it decided, its lines (RESUMELINES, the caller's to
+ * print), and each session it takes marked `resuming` in the facts. A failure: whatever was claimed
+ * before stays the resume's.
  */
 export function resumeOf(
-  p: ReturnType<typeof pathsOf>,
-  g: ReturnType<typeof gather>,
+  facts: ResumeFacts,
   { drain, swap, limited }: Pick<ReturnType<typeof limitsOf>, "drain" | "swap" | "limited">,
   {
-    dryRun,
-    env,
     placing,
     away,
     claimsTarget,
     claimsRead,
     lanes,
-  }: { dryRun: boolean; env: NodeJS.ProcessEnv } & Pick<
-    ReturnType<typeof claimsOf>,
-    "placing" | "claimsTarget" | "claimsRead" | "lanes"
-  > & { away: boolean },
+  }: Pick<ReturnType<typeof claimsOf>, "placing" | "claimsTarget" | "claimsRead" | "lanes"> & {
+    away: boolean;
+  },
 ) {
-  let resume: ReturnType<typeof resumePrep>;
-  const resumeLines: string[] = [];
-  const resumeOut = (l: string) => void resumeLines.push(l);
-  try {
+  const { p, g } = facts;
+  const { result, lines: resumeLines } = takeStep(resumeStep, facts, {
     // The swap's hold reaches the resume too: nothing reopens while old-account sessions hand off (RISA-1146).
-    resume = resumePrep(p, g, swap?.step.holding && !limited ? { ...drain, ...g.facts.drain } : drain, {
-      dryRun,
-      env,
-      out: resumeOut,
-      lanes: placing && away && claimsTarget && claimsRead ? lanes : undefined,
-    });
-  } catch (e) {
-    resumeOut(`resume: ${e instanceof Error ? e.message : String(e)}`);
-    resume = {
-      decision: { claim: [], clear: [], report: null, drop: [], acts: [], waits: [], reports: [] },
-      resuming: new Set(Object.keys(readState(p.state).resume?.claimed ?? {})),
-    };
-  }
-  for (const s of g.facts.sessions) if (resume?.resuming.has(s.name)) s.resuming = true;
+    drain: swap?.step.holding && !limited ? { ...drain, ...g.facts.drain } : drain,
+    lanes: placing && away && claimsTarget && claimsRead ? lanes : undefined,
+  });
+  const resume = result ?? nothingResumed(Object.keys(readState(p.state).resume?.claimed ?? {}));
+  for (const s of g.facts.sessions) if (resume.resuming.has(s.name)) s.resuming = true;
   return { resume, resumeLines };
 }
 
@@ -605,42 +592,19 @@ export function resumeOf(
  * machine's home: only a claimed lane's resume (laneCare), its open alone. Whether it acted.
  */
 export function resumeActStep(
-  p: ReturnType<typeof pathsOf>,
-  g: ReturnType<typeof gather>,
-  resume: ReturnType<typeof resumePrep> | undefined,
+  facts: ResumeFacts,
+  { decision }: Resumed,
   {
     homeBlocked,
     laneCare,
     choice,
-    now,
     out,
-    env,
-  }: {
-    homeBlocked: string | null;
-    laneCare: boolean;
-    choice: DispatchPick;
-    now: number;
-    out: (l: string) => void;
-    env: NodeJS.ProcessEnv;
-  },
+  }: { homeBlocked: string | null; laneCare: boolean; choice: DispatchPick; out: (l: string) => void },
 ) {
-  const resumeHere = !resume
-    ? null
-    : !homeBlocked
-      ? resume.decision
-      : laneCare && choice.action === "resume"
-        ? {
-            ...resume.decision,
-            acts: resume.decision.acts.filter((a) => a.type === "open" && a.session === choice.session),
-          }
-        : null;
-  if (!resumeHere?.acts.length) return false;
-  try {
-    return resumeActs(p, resumeHere, { now, out, env, headless: headlessNames(g) });
-  } catch (e) {
-    out(`resume: ${e instanceof Error ? e.message : String(e)}`);
-    return false;
-  }
+  const opens = laneCare && choice.action === "resume" ? (choice.session ?? null) : null;
+  const took = takeStep(resumeActsStep, facts, { acts: actsHere(decision.acts, homeBlocked, opens) });
+  took.lines.forEach(out);
+  return took.result === true;
 }
 
 /**
@@ -820,9 +784,10 @@ export function outageTick(
   const { homeLines, homeBlocked, holds, homeMe, away } = hs;
   watcherStep(p, { home, holds, homeRead: hs.homeRead, watcher, dryRun, env, homeLines });
   const claims = claimsOf({ fleet, home, holds, away, homeMe, env, homeLines });
-  const { resume, resumeLines } = resumeOf(p, g, lim, { dryRun, env, away, ...claims });
+  const resumeFacts = { p, g, env, mode: { dryRun } };
+  const { resume, resumeLines } = resumeOf(resumeFacts, lim, { away, ...claims });
   // The resume's open, the tick's one action; another machine's home passes only a claimed lane's.
-  const open = resume?.decision.acts.find((a) => a.type === "open");
+  const open = resume.decision.acts.find((a) => a.type === "open");
   const laneCare =
     open?.type === "open" &&
     Boolean(homeBlocked) &&
@@ -857,7 +822,7 @@ export function outageTick(
     for (const l of lines) say(l);
     return { lines, action: choice.action, acted: false, mail, laneCare: false };
   }
-  if (resumeActStep(p, g, resume, { homeBlocked, laneCare, choice, now, out, env })) acted = true;
+  if (resumeActStep(resumeFacts, resume, { homeBlocked, laneCare, choice, out })) acted = true;
   for (const l of lines) say(l);
   return { lines, action: choice.action, acted: choice.action !== "none" || acted, mail, laneCare };
 }

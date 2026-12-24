@@ -35,7 +35,7 @@ export function mailboxTell(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEn
  * failed, or the dispatcher's own hotfix that didn't open. The key goes in the dispatcher's
  * state (coordinatorTold) before the send, so a repeat tick sends none, a failed send included
  * (its line says so); dispatch-pick.ts coordinatorTells drops it once its cause passed (a
- * `pin:` key, resume.ts pinStep).
+ * `pin:` key, step-pin.ts).
  * Returns whether it sent.
  */
 export function tellOnce(

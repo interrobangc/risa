@@ -53,7 +53,7 @@ Every start of a command and every hub call loads the door, so what is heavy loa
 Each file stays where it is, off fleet's context on the map (`docs/context-map.json`), and waits:
 
 - `fleet.ts`, `fleet-brief.ts`, `fleet-view.ts` (the join of digests, answers, ranks, ledger and budgets), `fleet-records.ts`, `rank-checks.ts`: the round that builds dispatch.
-- The reboot timer (the watchdog's) and the pin step (`loops/dispatch/resume.ts`): dispatch's round.
+- The reboot timer (the watchdog's) and the pin step (`loops/dispatch/step-pin.ts`): dispatch's round.
 - `loops/store/db-cutover.ts`, `db-drill.ts` and `loops/commands/backlog-moves.ts` name claims and budgets files.
 - A split of `loops/config/machine.ts`: the base's.
 

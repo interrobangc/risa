@@ -4,7 +4,8 @@ import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { processCwds, worktreeFacts } from "../commands/tidy-cli.ts";
-import { finishDecision, gatherFinish } from "./finish.ts";
+import { finishDecision } from "./finish.ts";
+import { gatherFinish } from "./finish-facts.ts";
 import { gitInit } from "../test-support/git-init.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { cwdsOf } from "../shared/processes.ts";

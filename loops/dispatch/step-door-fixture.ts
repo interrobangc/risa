@@ -1,6 +1,6 @@
 // A fake of the door a step acts through (step-door.ts), for the tests of a step's act: it writes down each
 // call, keeps the dispatcher's state in memory, and answers what ANSWERS says.
-import type { StepDoor } from "./step-door.ts";
+import type { Outcome, StepDoor } from "./step-door.ts";
 import type { DispatchState } from "./state.ts";
 
 type Answers = {
@@ -10,12 +10,22 @@ type Answers = {
   rotate?: string;
   push?: string;
   notice?: string;
+  /** How a command it runs goes; unset: well. */
+  outcome?: Outcome;
+  finished?: ReturnType<StepDoor["finish"]>;
+  /** The kept kinds that are up already. */
+  up?: string[];
+  accountAt?: string;
+  /** Whether a hotfix doesn't open. */
+  noHotfix?: boolean;
 };
+const failure = (failed: string) => ({ failed, exit: 1, said: `failed (exit 1): ${failed}` });
 
 /** The fake, its CALLS in order (each the name, then what it was handed) and its STATE. */
 export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
   const calls: unknown[][] = [];
   const noted = (...call: unknown[]) => void calls.push(call);
+  const outcome = answers.outcome ?? { ok: true, said: "ok" };
   const door: StepDoor = {
     ask(q) {
       noted("ask", q);
@@ -23,8 +33,23 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     },
     report: (r) => (noted("report", r), answers.report ?? null),
     settle: (id) => noted("settle", id),
-    push: (line) => (noted("push", line), answers.push ?? null),
+    push: (line) => (noted("push", line), answers.push === undefined ? null : failure(answers.push)),
+    markPushed: (id) => noted("markPushed", id),
     rotate: (r) => (noted("rotate", r), answers.rotate ?? null),
+    rotateIdle: (topic) => (noted("rotateIdle", topic), outcome),
+    end: (s) => (noted("end", s), "sent"),
+    wake: (worktree) => (noted("wake", worktree), outcome),
+    clearStalled: (session) => noted("clearStalled", session),
+    isUp: (kind) => answers.up?.includes(kind) === true,
+    accountAt: () => answers.accountAt ?? null,
+    recordKept: (kind) => noted("recordKept", kind),
+    openKept: (kind) => (noted("openKept", kind), outcome),
+    finish: (d, name) => (
+      noted("finish", d.kind, name),
+      answers.finished ?? { ok: true, ended: [], filed: true, report: "done" }
+    ),
+    hotfix: (h) => (noted("hotfix", h.name, h.by), !answers.noHotfix),
+    tellOnce: (key, text) => (noted("tellOnce", key, text), true),
     rotateInto: (r) => (noted("rotateInto", r), answers.rotate ?? null),
     nudge: (r) => noted("nudge", r),
     tell: (request, text) => (noted("tell", request.id, text), true),

@@ -12,7 +12,7 @@ import { STUCK_SESSION } from "./names.ts";
 import { KEPT_KINDS, keepAliveDecision, keptKinds } from "./keep-alive.ts";
 import { KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { pathsOf, readState } from "./state.ts";
-import { tenderWaitStep } from "./tender-wait-step.ts";
+import { tenderWaitStep } from "./step-calls-fixture.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import {
   loops,
