@@ -32,3 +32,34 @@ describe("what a name and its branch make it", () => {
     expect(of("shelf", "prd/shelf", true)).toMatchObject({ record: "prd-shelf", costTopic: "" });
   });
 });
+
+describe("the checks that follow", () => {
+  const base = { branch: "prd/shelf", hub: "", registry: true, planning: false, gone: false, planStatus: "", costTopic: "shelf", prefixes }; // prettier-ignore
+  it("a side's rm (the home's hub answer handed in) checks no hub, and no plan without the registry", () => {
+    expect(rules.checksAsked({ ...base, hub: "ok", registry: false })).toEqual({ topic: "", planAt: "file", registry: false, cost: false, says: "" }); // prettier-ignore
+    expect(rules.checksAsked({ ...base, hub: "none", registry: false }).says).toBe(
+      "cost ledger: no hub configured, not recorded",
+    );
+    expect(rules.checksAsked({ ...base, hub: "ok" })).toMatchObject({
+      topic: "shelf",
+      registry: true,
+      cost: false,
+    });
+  });
+  it("--no-registry still reads the plan for its sides, and the cost hub", () => {
+    expect(rules.checksAsked({ ...base, registry: false })).toMatchObject({ topic: "shelf", registry: false, cost: true }); // prettier-ignore
+  });
+  it("reads the plan from the branch with the worktree gone, from its home with a store's plans", () => {
+    expect(rules.checksAsked({ ...base, gone: true, costTopic: "" })).toMatchObject({
+      planAt: "branch",
+      cost: false,
+    });
+    expect(rules.checksAsked({ ...base, gone: true, planning: true })).toMatchObject({ planAt: "home" });
+    expect(rules.checksAsked({ ...base, planning: true, planStatus: "in the repo" })).toMatchObject({
+      planAt: "file",
+    });
+  });
+  it("a plan/ worktree has a cost ledger and no registry step", () => {
+    expect(rules.checksAsked({ ...base, branch: "plan/shelf" })).toMatchObject({ topic: "", registry: false, cost: true }); // prettier-ignore
+  });
+});

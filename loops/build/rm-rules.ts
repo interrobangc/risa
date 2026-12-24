@@ -199,3 +199,41 @@ export function insideAnswer(f: {
     refuse: `rm: this shell is inside ${f.name}, which rm would delete under it; run instead: ${line}`,
   };
 }
+
+/** The checks rm-checks.ts runs after the refusals above, and what is said in place of one. */
+export function checksAsked(f: {
+  branch: string;
+  /** RISA_RM_HUB: what a home's rm found of the cost hub, for its side's; "" when not a side's */
+  hub: string;
+  registry: boolean;
+  planning: boolean;
+  gone: boolean;
+  planStatus: string;
+  costTopic: string;
+  prefixes: Prefixes;
+}): {
+  /** the prd topic whose plan is read (its sides, its registry step), or "" */
+  topic: string;
+  planAt: "file" | "home" | "branch";
+  registry: boolean;
+  cost: boolean;
+  says: string;
+} {
+  const asked = {
+    topic: "",
+    planAt: "file" as "file" | "home" | "branch",
+    registry: false,
+    cost: false,
+    says: "",
+  };
+  if (f.branch.startsWith(f.prefixes.prd) && (!f.hub || f.registry)) {
+    asked.topic = after(f.branch, f.prefixes.prd);
+    if (f.planning && (f.gone || f.planStatus === "saved")) asked.planAt = "home";
+    else if (f.gone) asked.planAt = "branch";
+    asked.registry = f.registry;
+  }
+  if (f.costTopic && f.hub) {
+    if (f.hub === "none") asked.says = "cost ledger: no hub configured, not recorded";
+  } else if (f.costTopic) asked.cost = true;
+  return asked;
+}
