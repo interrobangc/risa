@@ -1,7 +1,7 @@
 # shellcheck shell=bash
-# Whether a branch's PR asks for a Codex review (RISA-4567): sourced by pr.sh, review.sh and
-# land.sh after shared/lib.sh, so the ask, the wait and the landing's gate agree. The flags are
-# `codexReview` in the project's and the machine's config (landing/codex-types.ts).
+# Whether a branch's PR asks for a Codex review (RISA-4567): sourced by pr.sh and review.sh
+# after shared/lib.sh. The row and the flags are read as a landing reads them (landing/code-row.ts;
+# landing/codex-types.ts), so the ask, the wait and the landing's gate agree.
 # Callers set $branch and $topic; $codex_die names review.sh's own refusal (die by default).
 
 # code_row_read → code_row, once: standing (the registry row's flag), builder (that flag and
@@ -11,50 +11,29 @@
 code_row="" code_row_why=""
 code_row_read() {
   [[ -z $code_row ]] || return 0
-  local out errf err rc=0
+  local out errf read rc=0
   errf=$(mktemp "${TMPDIR:-/tmp}/risa-land-row.XXXXXX")
   out=$(cd "$main" && backlog_run prd show "$topic" --json 2> "$errf") || rc=$?
-  err=$(cat "$errf")
+  read=$(node "$loops_lib_dir/landing/code-row.ts" "$topic" "$rc" "$errf" <<< "$out") ||
+    read=$'unread\nlanding/code-row.ts failed'
   rm -f "$errf"
-  if ((rc)); then
-    if grep -qE " doesn't exist \(is .* checked out there\?\)$|has no \".+\" table$" <<< "$err" ||
-      grep -qF "no PRD row \"$topic\"" <<< "$err"; then
-      code_row=topic
-    else
-      code_row=unread code_row_why=$(head -1 <<< "${err:-exit $rc}")
-    fi
-    return 0
-  fi
-  rc=0
-  node -e 'let r; try { r = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch { process.exit(2); }
-    const has = (f) => Array.isArray(r?.flags) && r.flags.includes(f);
-    process.exit(!has("standing") ? 1 : has("builder") ? 3 : 0)' <<< "$out" || rc=$?
-  case $rc in
-    0) code_row=standing ;;
-    1) code_row=topic ;;
-    3) code_row=builder ;;
-    *) code_row=unread code_row_why="its JSON didn't parse" ;;
-  esac
+  code_row=${read%%$'\n'*} code_row_why=""
+  [[ $read != *$'\n'* ]] || code_row_why=${read#*$'\n'}
 }
-# codex_asked → succeeds when $branch's PR type asks Codex: a hotfix/ branch's `hotfix`, a
-# prd/ branch's `fixTopic` when its row is standing (a builder's too), else `topic`; sets codex_why to what
-# decided it. A row that can't be read asks when either of the two does; the row is read
-# only when they differ. The flags are read once; a config that doesn't load stops the script.
-codex_types="" codex_why=""
+# codex_asked → succeeds when $branch's PR type asks Codex (landing/codex-types.ts codexFor), and sets
+# codex_why to what decided it. The row is read only when the answer hangs on it. Asked once; a config
+# that doesn't load stops the script.
+codex_said="" codex_why=""
 codex_asked() {
-  local type=topic
-  [[ -n $codex_types ]] || codex_types=$(node "$loops_lib_dir/landing/codex-types.ts") ||
-    "${codex_die:-die}" "which PR types ask Codex couldn't be read (landing/codex-types.ts)"
-  if [[ $branch == "$hotfix_prefix"* ]]; then
-    type=hotfix
-  elif [[ $(codex_flag topic) != "$(codex_flag fixTopic)" ]]; then
-    code_row_read
-    case $code_row in
-      standing | builder) type=fixTopic ;;
-      unread) [[ $(codex_flag topic) == on ]] || type=fixTopic ;;
-    esac
+  local kind=prd
+  [[ $branch != "$hotfix_prefix"* ]] || kind=hotfix
+  if [[ -z $codex_said ]]; then
+    codex_said=$(node "$loops_lib_dir/landing/codex-types.ts" for "$kind" "$code_row") &&
+      if [[ $codex_said == row ]]; then
+        code_row_read
+        codex_said=$(node "$loops_lib_dir/landing/codex-types.ts" for "$kind" "$code_row")
+      fi || "${codex_die:-die}" "which PR types ask Codex couldn't be read (landing/codex-types.ts)"
   fi
-  codex_why=$(sed -n "s/^$type o[nf]* //p" <<< "$codex_types")
-  [[ $(codex_flag "$type") == on ]]
+  codex_why=${codex_said#* }
+  [[ $codex_said == on\ * ]]
 }
-codex_flag() { sed -n "s/^$1 \(o[nf]*\) .*/\1/p" <<< "$codex_types"; }
