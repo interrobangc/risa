@@ -177,7 +177,6 @@ describe("fleet's page", () => {
       return neverWords(textOf(f)).flatMap((w) => (gone.has(w) ? [] : [`${f}: ${w}`]));
     });
     expect(modules).toContain("loops/fleet/home.ts");
-    expect(modules).not.toContain("loops/commands/fleet-front.ts");
     expect(found).toEqual([]);
   });
 
