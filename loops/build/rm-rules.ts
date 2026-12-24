@@ -45,3 +45,44 @@ export function goneRefusal(f: {
     };
   return null;
 }
+
+const after = (text: string, prefix: string) => text.slice(prefix.length);
+
+/** What a worktree's name and branch make it: its session record, its plan's and its cost ledger's topic. */
+export function namesOf(f: { name: string; branch: string; gone: boolean; prefixes: Prefixes }): {
+  record: string;
+  /** a store topic's planner checkout, detached at the trunk: its topic, else "" */
+  detachedPlan: string;
+  planTopic: string;
+  costTopic: string;
+  /** the branch past the prd prefix; the branch itself when it has none */
+  homeTopic: string;
+} {
+  const { name, branch, gone } = f;
+  const { prd, slice, plan, hotfix } = f.prefixes;
+  const detachedPlan = !gone && !branch && name.startsWith("plan-") ? after(name, "plan-") : "";
+  let record = "";
+  if (branch.startsWith(prd)) record = `prd-${after(branch, prd)}`;
+  else if (branch.startsWith(plan)) record = `plan-${after(branch, plan)}`;
+  else if (branch.startsWith(hotfix)) record = `hotfix-${after(branch, hotfix)}`;
+  let planTopic = "";
+  let costTopic = "";
+  if (branch.startsWith(prd)) planTopic = costTopic = after(branch, prd);
+  else if (branch.startsWith(plan)) planTopic = costTopic = after(branch, plan);
+  else if (branch.startsWith(slice)) {
+    const rest = after(branch, slice);
+    planTopic = rest.includes("/") ? rest.slice(0, rest.lastIndexOf("/")) : rest;
+  }
+  if (detachedPlan) {
+    record = `plan-${detachedPlan}`;
+    planTopic = costTopic = detachedPlan;
+  }
+  if (gone) costTopic = "";
+  return {
+    record,
+    detachedPlan,
+    planTopic,
+    costTopic,
+    homeTopic: branch.startsWith(prd) ? after(branch, prd) : branch,
+  };
+}
