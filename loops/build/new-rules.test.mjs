@@ -46,4 +46,39 @@ describe("a start's words", () => {
     for (const n of ["one", "1a", "-1", "1.5", " 1"])
       expect(rules.sliceNumberRefusal(n)).toBe("slice number: digits");
   });
+
+  it("reads a slice's words after its number, on what came before the kind", () => {
+    const none = { restart: false, continuing: false };
+    expect(rules.sliceOptions([], none)).toEqual({ restart: false, continuing: false, redo: "" });
+    expect(rules.sliceOptions(["--restart"], none)).toEqual({ restart: true, continuing: false, redo: "" });
+    expect(rules.sliceOptions(["--continue"], { restart: true, continuing: false })).toEqual({
+      restart: true,
+      continuing: true,
+      redo: "",
+    });
+    expect(rules.sliceOptions(["--redo", "code-blocker"], none)).toEqual({
+      restart: false,
+      continuing: false,
+      redo: "code-blocker",
+    });
+    expect(rules.sliceOptions(["--redo", "stepped-up", "--redo", "code-blocker"], none)).toMatchObject({
+      redo: "code-blocker",
+    });
+  });
+
+  it("refuses a word a slice doesn't take, the first one", () => {
+    expect(rules.sliceOptions(["--force", "--nope"], { restart: false, continuing: false })).toEqual({
+      refuse: "slice takes --restart, --continue or --redo <why>, not --force",
+    });
+    expect(rules.sliceOptions(["--restart", "3"], { restart: false, continuing: false })).toEqual({
+      refuse: "slice takes --restart, --continue or --redo <why>, not 3",
+    });
+  });
+
+  it("leaves a --redo with no reason, or an empty one, to the shell's own words", () => {
+    const none = { restart: false, continuing: false };
+    expect(rules.sliceOptions(["--redo"], none)).toEqual({ missing: "redo" });
+    expect(rules.sliceOptions(["--redo", ""], none)).toEqual({ missing: "redo" });
+    expect(rules.sliceOptions(["--restart", "--redo"], none)).toEqual({ missing: "redo" });
+  });
 });

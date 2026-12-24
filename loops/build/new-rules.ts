@@ -38,3 +38,27 @@ export const prdCapRefusal = (f: {
 
 /** A slice's number that isn't digits, or "". */
 export const sliceNumberRefusal = (n: string): Line => (/^[0-9]+$/.test(n) ? "" : "slice number: digits");
+
+/** What a slice's words after its number ask. `missing`: --redo came with no reason, which the shell says in its own words. */
+export type SliceAsked =
+  { restart: boolean; continuing: boolean; redo: string } | { refuse: string } | { missing: "redo" };
+
+/**
+ * A slice's words after its number, on what the options before the kind set already.
+ * @param rest the words after the number
+ */
+export function sliceOptions(rest: string[], before: { restart: boolean; continuing: boolean }): SliceAsked {
+  let { restart, continuing } = before;
+  let redo = "";
+  for (let i = 0; i < rest.length; i++) {
+    const word = rest[i];
+    if (word === "--restart") restart = true;
+    else if (word === "--continue") continuing = true;
+    else if (word === "--redo") {
+      const why = rest[++i];
+      if (!why) return { missing: "redo" };
+      redo = why;
+    } else return { refuse: `slice takes --restart, --continue or --redo <why>, not ${word}` };
+  }
+  return { restart, continuing, redo };
+}
