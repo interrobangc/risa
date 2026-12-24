@@ -14,6 +14,7 @@ import {
 } from "../sessions/door.ts";
 import type { Daemon, Post } from "../sessions/door.ts";
 import { heldReports, reportMinOf } from "../attention/door.ts";
+import { processLive } from "../shared/live.ts";
 
 /**
  * The names of the sessions MAIN's records hold live on this machine (a record whose pid
@@ -63,18 +64,10 @@ export const sweep = ({
     held: (list) => heldHere(list, args.main, args.env, now),
   });
 
-/** The pickup's own check: a zombie and another user's process both count as running. */
-const alive = (pid: number): boolean => {
-  try {
-    return process.kill(pid, 0);
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
-
 export const pickupFacts: PickupFacts = {
   home: (store, project) => homeOf(store, project),
   liveSessions,
-  dispatcherLive: (main) => dispatcherHere(main, { alive }).alive,
+  // Its own check: a zombie and another user's process both count as running.
+  dispatcherLive: (main) => dispatcherHere(main, { alive: processLive }).alive,
   sweep,
 };
