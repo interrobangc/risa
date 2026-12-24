@@ -10,8 +10,10 @@ import {
   applyBudgetsInMerge,
   applyInMerge,
   applyTimesInMerge,
+  budgetsResolveInMerge,
   rebuildChangelog,
   resolvesInMerge,
+  timesResolveInMerge,
 } from "./sync-changelog.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -151,22 +153,6 @@ const git = (/** @type {string} */ dir, /** @type {string[]} */ ...args) =>
     },
   });
 
-/** `sync-changelog.ts resolves DIR main prd/x FILE`'s exit code. */
-function resolvesCli(/** @type {string} */ dir, /** @type {string} */ file) {
-  try {
-    execFileSync(
-      "node",
-      [join(import.meta.dirname, "sync-changelog.ts"), "resolves", dir, "main", "prd/x", file],
-      {
-        stdio: "ignore",
-      },
-    );
-    return 0;
-  } catch (e) {
-    return /** @type {{ status: number }} */ (e).status;
-  }
-}
-
 // Two topics raising different docs' budgets on adjacent lines of BUDGETS conflict at
 // sync; apply keeps each doc's higher budget (RISA-2250). The budgets are fictional.
 describe("applyBudgetsInMerge", () => {
@@ -201,14 +187,14 @@ describe("applyBudgetsInMerge", () => {
     expect(run(dir, "diff", "--name-only", "--diff-filter=U")).toContain(FILE);
     return dir;
   };
-  const resolves = (/** @type {string} */ dir) => resolvesCli(dir, FILE);
+  const resolves = (/** @type {string} */ dir) => budgetsResolveInMerge(dir, "main", "prd/x");
 
   it("keeps both raises on adjacent docs, staged, so the merge commits it", () => {
     const dir = merging(
       budgets({ ...BASE, "alpha.md": "2 * KB + 300" }),
       budgets({ ...BASE, "beta.md": "3400", "delta.md": "500" }),
     );
-    expect(resolves(dir)).toBe(0);
+    expect(resolves(dir)).toBe(true);
     expect(applyBudgetsInMerge(dir)).toBe(true);
     expect(run(dir, "diff", "--name-only", "--diff-filter=U")).toBe("");
     run(dir, "commit", "-q", "--no-edit");
@@ -236,7 +222,7 @@ describe("applyBudgetsInMerge", () => {
       budgets({ ...BASE, "alpha.md": "2 * KB + 300" }, "branch"),
       budgets({ ...BASE, "beta.md": "3400" }, "trunk"),
     );
-    expect(resolves(dir)).not.toBe(0);
+    expect(resolves(dir)).toBe(false);
     expect(applyBudgetsInMerge(dir)).toBe(false);
     expect(run(dir, "diff", "--name-only", "--diff-filter=U")).toContain(FILE);
     expect(readFileSync(join(dir, FILE), "utf8")).toContain("<<<<<<<");
@@ -278,7 +264,7 @@ describe("applyTimesInMerge", () => {
     expect(run(dir, "diff", "--name-only", "--diff-filter=U")).toContain(FILE);
     return dir;
   };
-  const resolves = (/** @type {string} */ dir) => resolvesCli(dir, FILE);
+  const resolves = (/** @type {string} */ dir) => timesResolveInMerge(dir, "main", "prd/x");
 
   it("keeps both sides' new rows, the branch's re-measured row and the lower ceilings, staged", () => {
     const dir = merging(
@@ -293,7 +279,7 @@ describe("applyTimesInMerge", () => {
         files: { "src/b.test.mjs": 4, "src/old.test.mjs": 6, "src/re.test.mjs": 8 },
       }),
     );
-    expect(resolves(dir)).toBe(0);
+    expect(resolves(dir)).toBe(true);
     expect(applyTimesInMerge(dir)).toBe(true);
     expect(run(dir, "diff", "--name-only", "--diff-filter=U")).toBe("");
     run(dir, "commit", "-q", "--no-edit");
@@ -309,7 +295,7 @@ describe("applyTimesInMerge", () => {
       `${table({ ...BASE, ceiling: 110 }).slice(0, -3)}\n`,
       table({ ...BASE, ceiling: 100, files: { ...BASE.files, "src/b.test.mjs": 4 } }),
     );
-    expect(resolves(dir)).toBe(1);
+    expect(resolves(dir)).toBe(false);
     expect(applyTimesInMerge(dir)).toBe(false);
     expect(run(dir, "diff", "--name-only", "--diff-filter=U")).toContain(FILE);
   });

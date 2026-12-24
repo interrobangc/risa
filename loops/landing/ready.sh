@@ -10,13 +10,15 @@
 # Codex's verdict on it (landing/codex-review.ts). READY_PR_BRANCH=<branch> looks for
 # the PR from that branch instead (a test hook: a throwaway PR's head).
 #
-# The project's docBudget hook runs as land runs it (lib.sh, doc_budget_note): a
+# The project's docBudget hook runs as land runs it (landing-lib.sh, doc_budget_note): a
 # breach is a warning under the heading, not a blocker (land refuses it).
 #
 # Exits 0 when the branch can land, 1 when something still blocks it.
 set -euo pipefail
 # shellcheck source=shared/lib.sh
 source "$(dirname "$0")/../shared/lib.sh"
+# shellcheck source=landing-lib.sh
+source "$(dirname "$0")/landing-lib.sh"
 # shellcheck source=unsynced.sh
 source "$(dirname "$0")/unsynced.sh"
 
@@ -46,7 +48,7 @@ branch=$prd_prefix$topic dir=$loops/$topic
 git -C "$main" rev-parse --verify --quiet "$branch" >/dev/null || die "no branch $branch"
 tip=$(git -C "$main" rev-parse --short "$branch")
 ahead=$(git -C "$main" rev-list --count "$trunk..$branch")
-drift=$(trunk_drift "$branch")
+drift=$(node "$loops_lib_dir/landing/trunk-drift.ts" drift "$main" "$branch" "$trunk" ${drift_skipped[@]+"${drift_skipped[@]}"})
 
 blockers=()
 ((ahead > 0)) || blockers+=("nothing to land: $branch has no commits that $trunk lacks")

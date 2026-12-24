@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { gitIn } from "./phase-run.ts";
 import { hookLines, nextSteps, tryLines } from "./landing-hook.ts";
 
 /** Where the body names the landed commit, until there is one. */
@@ -112,6 +113,14 @@ function itemsOf(text: string): Item[] | null {
   }
 }
 
+/** BRANCH's own commits since BASE, a line each and 30 at most, without its merges of TRUNK. */
+export function commitLines(main: string, base: string, branch: string, trunk: string): string {
+  const log = gitIn(main)("log", "--first-parent", "--format=- %s (`%h`)", `${base}..${branch}`) ?? "";
+  const merge = new RegExp(`\\): merge (origin/)?${RegExp.escape(trunk)}( |$)`);
+  const own = log.split("\n").filter((line) => !merge.test(line));
+  return own.slice(0, 30).join("\n");
+}
+
 /** Now as the report says it, in this machine's time. */
 function stamp(now = new Date()): string {
   const two = (n: number) => String(n).padStart(2, "0");
@@ -131,6 +140,8 @@ if (isMain(import.meta.url)) {
       subject: text,
       heading: text,
       url: text,
+      "commits-since": text,
+      // from a land.sh of before --commits-since: goes with its last landing
       commits: text,
       changed: text,
       "docs-and-tooling": text,
@@ -165,7 +176,7 @@ if (isMain(import.meta.url)) {
       at: stamp(),
       url: v.url,
       items: itemsOf(readFileSync(0, "utf8")),
-      commits: v.commits,
+      commits: v["commits-since"] ? commitLines(v.main, v["commits-since"], v.branch, v.trunk) : v.commits,
       changed,
       tries: tryLines(changed, v["docs-and-tooling"] !== "", v.main, names, () => hook(["try", v.main])),
       check: v.check,

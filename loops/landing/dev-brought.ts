@@ -1,7 +1,5 @@
 // What dev brought since a branch last synced, and whether it touches the branch.
 // `land` reads the verdict to decide whether a drifted branch may land unsynced.
-//   node landing/dev-brought.ts --repo DIR --dev REF --tip REF   → the verdict as JSON
-// It exits 0 with a verdict, refusals included, and 2 on a bad command line.
 // Anything git can't answer is a refusal (`answered: false`), never a pass. Diffs
 // use --no-renames, so a file dev renamed shows on dev's side under both paths.
 // Markdown both sides changed isn't shared, nor is the context map (check-plan's
@@ -10,7 +8,7 @@
 // report can say the merge took it (RISA-1482). A prompt's words are code here, shared
 // as its script is (package-diff.ts's isMarkdownDoc, RISA-3555). Nor is a CI list the branch only took from dev
 // (its copy is one dev had since the base, as a skip-merge sync's take leaves it,
-// lib.sh's trunk_list_taken): CI's lists are dev's to own (RISA-1448). A list the
+// trunk-drift.ts's listTaken): CI's lists are dev's to own (RISA-1448). A list the
 // branch edited itself still counts. What counts as risky is the check plan's
 // (../check-plan.ts: the project's rules). When every risky file's rule says
 // `"unsynced": "lint"` and no file is shared, there is no refusal and `lint` is true:
@@ -24,7 +22,6 @@ import { checkPlan, GUARD_TESTS, guardCrossings, isDocsFile } from "../check-pla
 import type { CheckPlan } from "../check-plan.ts";
 import { backlogFiles } from "../../backlog/door.ts";
 import { loadConfig } from "../config/config.ts";
-import { isMain } from "../shared/is-main.mjs";
 
 const andMore = (items: unknown[]) => (items.length > 1 ? ` and ${items.length - 1} more` : "");
 
@@ -162,15 +159,4 @@ export function devBrought(
   } catch {
     return { answered: false, refusal: `git couldn't compare ${tipRef} with ${devRef}` };
   }
-}
-
-if (isMain(import.meta.url)) {
-  const flag = (name: string) =>
-    process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined;
-  const [repo, dev, tip] = [flag("--repo"), flag("--dev"), flag("--tip")];
-  if (!repo || !dev || !tip) {
-    console.error("usage: dev-brought.ts --repo DIR --dev REF --tip REF");
-    process.exit(2);
-  }
-  console.log(JSON.stringify(devBrought(repo, dev, tip)));
 }

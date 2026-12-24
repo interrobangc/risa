@@ -1,7 +1,7 @@
 // What dev brought since the last sync (dev-brought.ts), over throwaway repositories,
-// with the sample project's check plan rules, its command line on the fixture project's
+// with the sample project's check plan rules
 // (a project's own risky kinds: scripts/project/check-plan-rules.test.mjs).
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   mkdirSync,
@@ -29,8 +29,6 @@ const plan = checkPlanFor({
   },
 });
 const devBrought = (repo, dev, tip) => brought(repo, dev, tip, { plan });
-
-const HERE = new URL(".", import.meta.url).pathname;
 
 let root;
 let repo;
@@ -387,27 +385,6 @@ describe("a risky rule that says unsynced: lint", () => {
       refusal: "dev brought a migration (db/migrations/0100_x.sql)",
       lint: false,
     });
-  });
-});
-
-describe("the command line", () => {
-  // On the fixture project's config and rules, never the checkout's.
-  const env = { ...process.env, RISA_CONFIG: join(HERE, "../fixture-project/risa.json") };
-  const cli = (...args) =>
-    spawnSync(process.execPath, [join(HERE, "dev-brought.ts"), ...args], { encoding: "utf8", env });
-
-  it("prints the verdict as JSON and exits 0, a refusal included", () => {
-    on("branch");
-    commit("shared.ts");
-    on("dev");
-    commit("shared.ts");
-    const r = cli("--repo", repo, "--dev", "dev", "--tip", "branch");
-    expect(r.status).toBe(0);
-    expect(JSON.parse(r.stdout)).toMatchObject({ answered: true, shared: ["shared.ts"] });
-  });
-
-  it("exits 2 on a missing argument", () => {
-    expect(cli("--repo", repo).status).toBe(2);
   });
 });
 

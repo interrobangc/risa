@@ -280,7 +280,7 @@ describe("prd ship --by", () => {
 });
 
 // RISA-2156: an agent-started hotfix with no item files an urgent one (prd.sh hotfix), its
-// landing commit cites it (lib.sh land_subject, from the hotfix's record), and the
+// landing commit cites it (landing-lib.sh land_subject, from the hotfix's record), and the
 // coordinator's ship for it passes; a user-started one files nothing. A throwaway repo with
 // the fixture backlog, commands/new.sh stubbed, and a stand-in claude for the background start.
 // Most of a case is node starts (RISA-4650): they share a compile cache, the backlog is read
@@ -303,7 +303,13 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
       env: { ...env, STUB_NO_SESSION: "1" },
     });
   const subject = (/** @type {string} */ branch) =>
-    bash("-c", 'source "$1/loops/shared/lib.sh" && land_subject "$2"', "_", main, branch).stdout.trim();
+    bash(
+      "-c",
+      'source "$1/loops/landing/landing-lib.sh" && land_subject "$2"',
+      "_",
+      main,
+      branch,
+    ).stdout.trim();
   const backlog = (/** @type {string[]} */ ...args) =>
     execFileSync("node", [join(main, "loops/commands/backlog-front.ts"), ...args], {
       cwd: main,

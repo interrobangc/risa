@@ -155,6 +155,21 @@ describe("landing's page", () => {
       expect(BUILT.test(line), line).toBe(false);
   });
 
+  it("has its own shell functions: the shared library defines none of them, and starts only the run log", () => {
+    const defined = (/** @type {string} */ path) =>
+      [...read(path).matchAll(/^([a-z_][a-z0-9_]*)\(\)/gm)].map((m) => m[1]);
+    const own = defined(`${FOLDER}landing-lib.sh`);
+    expect(own).toEqual(
+      expect.arrayContaining(["dev_sync", "land_push_trunk", "pr_verdict", "propose_tier"]),
+    );
+    // What landing's programs do now, and no shell function should again.
+    const gone = ["main_install", "tooling_record_file", "trunk_drift", "trunk_lists", "trunk_list_taken"];
+    const shared = defined("loops/shared/lib.sh");
+    expect(shared.filter((name) => own.includes(name) || gone.includes(name))).toEqual([]);
+    const started = codeIn(read("loops/shared/lib.sh")).match(/landing\/[\w.-]+/g);
+    expect([...new Set(started)]).toEqual(["landing/run-log.ts"]);
+  });
+
   it("alone builds a path of its records, but the listed", () => {
     expect(outsideWith(BUILT)).toEqual(Object.keys(BUILT_ELSEWHERE));
   });

@@ -56,7 +56,7 @@ const STATUS_KEEP_MS = 7 * 24 * 3600_000;
 /**
  * ssh's options for git when the operator set no GIT_SSH_COMMAND of their own: a dead
  * connection fails in about a minute and a missing agent at once, with ssh's reason (RISA-1681).
- * lib.sh's git_push_retry sets the same.
+ * landing-lib.sh's git_push_retry sets the same.
  */
 export const GIT_SSH_DEFAULT =
   "ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4";

@@ -1,0 +1,184 @@
+// What an attempt of `risa check-and-land` (check-and-land.ts) starts its commands with: the process
+// groups it has running, a command's log read back, and the attempt itself, as its prepare steps
+// (check-prepare.ts) and its side-by-side checks (check-side.ts) take it.
+import { spawn } from "node:child_process";
+import { closeSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { constants } from "node:os";
+import type { loadConfig } from "../config/config.ts";
+import { type HookResult, startHook } from "../config/hooks.ts";
+import { endGroups, signalGroup } from "../shared/run-group.ts";
+import { type CheckAnswer, failed } from "./check-answer.ts";
+import type { CheckRun } from "./landing-report.ts";
+
+type Env = NodeJS.ProcessEnv;
+
+/** The lines of a failed step's log its report shows. */
+const LOG_LINES = 30;
+
+/** One attempt: where it runs, what it lands, and how it notes a check. */
+export type Attempt = {
+  /** the worktree, and the main checkout */
+  dir: string;
+  main: string;
+  env: Env;
+  /** this release's own command */
+  risa: string;
+  config: ReturnType<typeof loadConfig>["config"];
+  branch: string;
+  topic: string;
+  /** what `risa pr`, `review` and `land` call the branch */
+  name: string;
+  hotfix: boolean;
+  /** the trunk's ref in the worktree */
+  trunk: string;
+  subject: string;
+  waitMin: number;
+  /** the attempt's number, and the commit it checks: the prepare steps move it */
+  n: number;
+  tip: string;
+  runLog: string;
+  groups: Groups;
+  out(line: string): void;
+  /** the folder of the attempt's logs, and the file NAME in it */
+  logs: string;
+  file(name: string): string;
+  /** git in the worktree, trimmed: it throws where git fails */
+  git(...args: string[]): string;
+  /** RUN in the run log and in the attempt's times */
+  record(run: CheckRun): CheckRun;
+};
+
+/** When a check that began at AT started, and the seconds since. */
+export const since = (at: number) => ({
+  start: new Date(at).toISOString(),
+  seconds: Math.round((Date.now() - at) / 1000),
+});
+
+/** The process groups the command has running. */
+export class Groups {
+  readonly #graceMs: number;
+  readonly #live = new Set<number>();
+  #land: number | null = null;
+  #stopped = false;
+
+  constructor(graceMs: number) {
+    this.#graceMs = graceMs;
+  }
+
+  /**
+   * CMD ARGS in a group of its own, its output in the file LOG (its stdout in OUT when given; no
+   * LOG: passed on). ONSTART gets its pid. Its exit code, 127 when it didn't start. Once an
+   * interrupt has come nothing starts, and nothing running answers.
+   */
+  run(
+    cmd: string,
+    args: string[],
+    o: {
+      cwd: string;
+      env: Env;
+      log?: string;
+      out?: string;
+      land?: boolean;
+      onStart?: (pid: number) => void;
+    },
+  ): Promise<number> {
+    return new Promise((resolve) => {
+      if (this.#stopped) return;
+      const log = o.log === undefined ? "inherit" : openSync(o.log, "a");
+      const out = o.out === undefined ? log : openSync(o.out, "w");
+      const child = spawn(cmd, args, {
+        cwd: o.cwd,
+        env: o.env,
+        detached: true,
+        stdio: ["ignore", out, log],
+      });
+      for (const fd of new Set([log, out])) if (typeof fd === "number") closeSync(fd);
+      const pid = child.pid;
+      if (pid) {
+        if (o.land) this.#land = pid;
+        else this.#live.add(pid);
+        o.onStart?.(pid);
+      }
+      const ended = (code: number) => {
+        if (pid && o.land) this.#land = null;
+        else if (pid) this.#live.delete(pid);
+        if (!this.#stopped || o.land) resolve(code);
+      };
+      child.on("error", () => ended(127));
+      child.on("exit", (code: number | null, signal: NodeJS.Signals | null) =>
+        ended(code ?? 128 + (signal ? constants.signals[signal] : 0)),
+      );
+    });
+  }
+
+  /** What START gives, the group it names through its callback ended with the others. */
+  follow<T>(start: (onStart: (pid: number) => void) => Promise<T>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      if (this.#stopped) return;
+      let own = 0;
+      const onStart = (pid: number) => {
+        own = pid;
+        this.#live.add(pid);
+      };
+      start(onStart).then((value) => {
+        this.#live.delete(own);
+        if (!this.#stopped) resolve(value);
+      }, reject);
+    });
+  }
+
+  /** Ends the groups PIDS, after the grace for good. */
+  end(pids: number[]): Promise<void> {
+    return endGroups(pids, this.#graceMs);
+  }
+
+  /** On SIGNAL: passed to a running `land`, which ends as it does; else every group ended, then EXIT. */
+  async interrupt(signal: NodeJS.Signals, exit: (code: number) => void): Promise<void> {
+    if (this.#land !== null) return signalGroup(this.#land, signal);
+    if (this.#stopped) return;
+    this.#stopped = true;
+    await this.end([...this.#live]);
+    exit(128 + constants.signals[signal]);
+  }
+}
+
+/** FILE's last LOG_LINES lines, "" when it isn't there. */
+export function tail(file: string): string {
+  try {
+    return readFileSync(file, "utf8").trimEnd().split("\n").slice(-LOG_LINES).join("\n");
+  } catch {
+    // fallback: a child that never started wrote no log
+    return "";
+  }
+}
+
+/** FILE's error line, else its last one: a crashed Node ends on its version. */
+export function lastWord(file: string): string {
+  const lines = tail(file).split("\n");
+  return lines.findLast((l) => /^\w*Error\b.*: /.test(l)) ?? lines.at(-1) ?? "";
+}
+
+/** The project's hook NAME on A's worktree: null when it passed, else its result, its words in the log. */
+export async function runHook(
+  a: Attempt,
+  name: string,
+  onStart?: (pid: number) => void,
+): Promise<CheckAnswer | null> {
+  const limitMs = a.waitMin * 60_000;
+  const args = [a.dir, a.config.branches.trunk];
+  const r: HookResult = await a.groups.follow((started) =>
+    startHook(name, args, {
+      env: a.env,
+      limitMs,
+      onStart: (pid) => {
+        started(pid);
+        onStart?.(pid);
+      },
+    }),
+  );
+  const log = a.file(`${name}.log`);
+  writeFileSync(log, `${[r.out, r.err].filter(Boolean).join("\n")}\n`);
+  if (r.ok) return null;
+  const why = r.timedOut ? `still running after ${a.waitMin} min, so it was ended` : `exit ${r.status}`;
+  return failed(`hooks.${name}: ${why}: the end of ${log}\n${tail(log)}`);
+}

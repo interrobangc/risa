@@ -221,7 +221,7 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
     PATH: `${join(root, "bin")}:${process.env.PATH}`,
     [NOTICES_DIR]: board(),
     INSTALL_LOG: installs(),
-    // A failed install keeps its log (lib.sh main_install): in the test's root, removed with it.
+    // A failed install keeps its log (land-after-acts.ts): in the test's root, removed with it.
     TMPDIR: root,
     ...extra,
   });
@@ -256,16 +256,7 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
     expect(installNotices()).toEqual([]);
   });
 
-  it("installs after a local landing that changes a package.json, and not for other files", () => {
-    // No landing for the other files: its install step alone, on a checkout that could install.
-    const other = runGroup(
-      "bash",
-      ["-c", 'source loops/shared/lib.sh && main_install "$@"', "_", git("rev-parse", "dev"), "lib/c.ts"],
-      { cwd: repo, encoding: "utf8", env: env() },
-    );
-    expect(other.status, other.stderr).toBe(0);
-    expect(other.stdout).toBe("");
-    expect(installed()).toBe("");
+  it("installs after a local landing that changes a package.json", () => {
     git("checkout", "-qb", "hotfix/throwaway-y");
     commit({ "lib/package.json": "{}\n" }, "a dependency");
     git("checkout", "-q", "dev");
@@ -294,32 +285,6 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
     expect(n).toMatchObject({ session: "prd-throwaway-x", topic: "throwaway-x" });
     expect(n.text).toContain("needs its install by hand: it has uncommitted changes");
     expect(readFileSync(join(repo, "lib/package.json"), "utf8")).toContain("editing");
-  });
-
-  it("a checkout off dev, or behind the landed tip, installs nothing and says why", () => {
-    const mainInstall = (sha) =>
-      runGroup(
-        "bash",
-        [
-          "-c",
-          'source loops/shared/lib.sh && main_install "$@" || echo "why=$install_why"',
-          "_",
-          sha,
-          "pnpm-lock.yaml",
-        ],
-        { cwd: repo, encoding: "utf8", env: env() },
-      );
-    branch({ "pnpm-lock.yaml": "lock\n" });
-    const behind = git("rev-parse", "--short=7", "prd/throwaway-x");
-    let r = mainInstall(git("rev-parse", "prd/throwaway-x"));
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain(`didn't run: it isn't at the landed tip ${behind}`);
-    expect(r.stdout).toContain(`why=it isn't at the landed tip ${behind}`);
-    git("checkout", "-q", "feature");
-    r = mainInstall(git("rev-parse", "dev"));
-    expect(r.stdout).toContain("didn't run: it isn't on dev");
-    expect(r.stdout).toContain("why=it isn't on dev");
-    expect(installed()).toBe("");
   });
 
   it("a failed install gets a notice, once, and the landing still stands", () => {

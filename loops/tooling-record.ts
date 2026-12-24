@@ -3,7 +3,7 @@
 // tests (commands.toolingTests, else its check, as landing/land.sh's tier-none tooling gate
 // picks it), bare or after the project's datastore start (`<commands.datastoreStart> &&`,
 // RISA-4624), writes, as it ends, one line to its worktree's git dir
-// (`<name>-tooling-run`, lib.sh's tooling_record_file): `<tree> <state> <command>`.
+// (`<name>-tooling-run`): `<tree> <state> <command>`.
 // The tree is the worktree's content when the run started, dirty and untracked files
 // included (a copy of the index with every change added, never just HEAD's), so a run on
 // an uncommitted tree that is then committed unchanged names the commit's tree. The

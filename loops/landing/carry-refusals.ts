@@ -10,7 +10,7 @@ import { type Verdict, openFindings, verdict } from "./codex-verdict.ts";
  * Why a clean verdict on reviewedSha does not carry to headSha over docs
  * commits, or null when it does: the head builds on the reviewed commit and
  * every file changed between them (both sides of a rename) matches docs, the
- * caller's file rule (a RegExp source; land.sh passes lib.sh's docs_re).
+ * caller's file rule (a RegExp source; land.sh passes landing-lib.sh's docs_re).
  */
 export function docsRefusal(repo: string, docs: string, reviewedSha: string, headSha: string): string | null {
   const git = (...args: string[]): string =>

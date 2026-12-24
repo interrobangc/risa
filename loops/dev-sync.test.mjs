@@ -38,7 +38,11 @@ const remote = (files, msg = "chore: remote") => {
 };
 const local = (files, msg = `chore(backlog): local${TRAILER}`) => commitIn(repo, files, msg);
 const run = (fn, env = process.env) =>
-  spawnSync("bash", ["-c", `source loops/shared/lib.sh && ${fn}`], { cwd: repo, encoding: "utf8", env });
+  spawnSync("bash", ["-c", `source loops/landing/landing-lib.sh && ${fn}`], {
+    cwd: repo,
+    encoding: "utf8",
+    env,
+  });
 const sync = () => run("dev_sync test");
 const read = (path = INBOX) => readFileSync(join(repo, path), "utf8");
 const committed = (path = INBOX) => git("show", `dev:${path}`);

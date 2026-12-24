@@ -161,7 +161,7 @@ describe("landing/land.sh on an unsynced tip", () => {
   });
 
   // RISA-3116: commitsBrought (landing/trunk-drift.ts) and land_push_trunk skip what the config's
-  // DRIFT_SKIP_KEYS name (driftSkipped; drift_skipped in lib.sh), not a list of their own: with that
+  // DRIFT_SKIP_KEYS name (driftSkipped; drift_skipped in landing-lib.sh), not a list of their own: with that
   // set to a file no other list names, both pass a commit to it over and still see one to another file.
   const BROUGHT = `
 import { loadConfig } from "./loops/config/config.ts";
@@ -178,7 +178,7 @@ console.log(commitsBrought(gitIn("."), process.argv[1], process.argv[2], skipped
     commit({ "web/dev.ts": "d" }, "drift");
     const tip = git("rev-parse", "dev");
     const script = [
-      "source loops/shared/lib.sh",
+      "source loops/landing/landing-lib.sh",
       "drift_skipped=(only.txt)",
       `brought() { node --input-type=module -e '${BROUGHT}' "$1" "$2"; }`,
       // push_trunk stubbed: pick moves dev from $1 to $2, as a pickup would.

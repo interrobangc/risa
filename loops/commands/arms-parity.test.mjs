@@ -1,5 +1,5 @@
 // The TypeScript copies of the bash library's rules (loops/arms.ts) held to the bash ones
-// (loops/shared/lib.sh, loops/backlog-config.sh) (ddd-command-router-1-3 slice 8, RISA-1985): other
+// (loops/shared/lib.sh, loops/landing/landing-lib.sh, loops/backlog-config.sh) (ddd-command-router-1-3 slice 8, RISA-1985): other
 // bash still calls the bash copies (land, the worktree scripts), so a fix to one side alone
 // would leave `risa tier` and land disagreeing with every other test green. For each case, in
 // a temp project holding a copy of loops/, `node loops/arms.ts parity <rule> …` must print,
@@ -85,7 +85,7 @@ function project(/** @type {(c: any) => void} */ config = () => {}) {
       "loops/config/config.ts",
       "loops/config/host.ts",
     ],
-    extra: ["shared/lib.sh", "backlog-config.sh"],
+    extra: ["landing/landing-lib.sh", "backlog-config.sh"],
   });
   writeFileSync(join(repo, "loops/check-plan.mjs"), CHECKER_STUB);
   mkdirSync(join(repo, "backlog"), { recursive: true });
@@ -136,12 +136,12 @@ function project(/** @type {(c: any) => void} */ config = () => {}) {
  * @property {(f: Project) => void} [setup] more set-up
  */
 
-/** The bash side of each rule: lib.sh sourced (as prd.sh sources it), then the function. */
+/** The bash side of each rule: lib.sh sourced (as prd.sh sources it), with landing-lib.sh for the tier, then the function. */
 const BASH = {
   "use-node": `before=$PATH; use_node || true
 if [[ $PATH == "$before" ]]; then echo 'path same'; else printf 'path first %s\\n' "\${PATH%":$before"}"; fi`,
   "work-switch": `use_node || true; work_switch "$1"; echo on`,
-  "propose-tier": `use_node || true; propose_tier "$1" "$2" "" "$3"`,
+  "propose-tier": `source "\${PARITY_LIB%/shared/*}/landing/landing-lib.sh"; use_node || true; propose_tier "$1" "$2" "" "$3"`,
   "stack-hook": `use_node || true; stack_hook "$@"`,
 };
 
@@ -352,7 +352,7 @@ describe("the TypeScript copies of the bash library's rules", () => {
       );
       const rule = '?.flags?.includes("standing") ? 0 : 1)';
       const { ts, sh } = await answers(c, (f) => {
-        const lib = join(f.repo, "loops/shared/lib.sh");
+        const lib = join(f.repo, "loops/landing/landing-lib.sh");
         const text = readFileSync(lib, "utf8");
         expect(text).toContain(rule);
         writeFileSync(lib, text.replace(rule, '?.flags?.includes("standing") ? 1 : 0)'));

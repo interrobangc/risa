@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // The checks of a branch's tip that no CI tier makes, as a phase of the landing (phase-result.ts):
 //
 //   context   the context map (docs/context-map.json) is docs to the tiers, the tooling tests and a
@@ -9,24 +8,18 @@
 //             lease (RISA-1585), unless a passing run of them is recorded for it. A tip that lacks the
 //             trunk answers `sync` first, so the tests run on the landing's merge (RISA-2813).
 //
-//   node landing/tip-checks.ts context|tooling --out <file> --branch <b> --tip <sha> --base <the trunk as
-//       the landing sees it> --main <checkout> --loops <its .loops> --worktree <the branch's> [--synced]
-//       (--synced: the landing has just answered the tooling gate's `sync`)
-//
-// tip-acts.ts asks both in its own process; the program is for a land.sh of before it (it goes with Part 10).
+// tip-acts.ts asks both in its own process.
 //
 // A go names `checkline`, the landing report's line, when something was checked or read.
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseArgs } from "node:util";
 
 import { checkPlanFor, isDocsFile } from "../check-plan.ts";
 import { MAP_PATH, loadConfig, sharedNames } from "../config/config.ts";
-import { isMain } from "../shared/is-main.mjs";
 import { runLogIn } from "../shared/run-log-path.ts";
-import { type Cause, type PhaseResult, writePhase } from "./phase-result.ts";
+import { type Cause, type PhaseResult } from "./phase-result.ts";
 import { gitIn, trimmed } from "./phase-run.ts";
 import { appendEvent } from "./run-log.ts";
 
@@ -351,18 +344,4 @@ export async function toolingChecks(o: Options): Promise<PhaseResult> {
     say,
     warn,
   });
-}
-
-if (isMain(import.meta.url)) {
-  const text = { type: "string", default: "" } as const;
-  const { values: v, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      ...{ out: text, branch: text, tip: text, base: text, main: text, loops: text, worktree: text },
-      synced: { type: "boolean", default: false },
-    },
-  });
-  const [gate] = positionals;
-  if (gate !== "context" && gate !== "tooling") throw new Error(`tip-checks: no gate ${gate}`);
-  writePhase(v.out, await (gate === "context" ? contextChecks(v) : toolingChecks(v)));
 }

@@ -2,17 +2,16 @@
 // the machine's, one flag per type, every type on by default. The project's flag wins over the
 // machine's, type by type, as `lander.model` wins over `sessions.landerModel`.
 //
-//   node codex-types.ts     one line per type: `<type> on|off <the key that decided it>`; exit 2,
-//                           one line on stderr, on a config that doesn't load
 //   node codex-types.ts for hotfix|prd [<row>]
 //                           one branch's PR: `on|off <the key>`, or `row` when the two types a prd/ branch
-//                           can be differ and its row (code-row.ts) isn't given
+//                           can be differ and its row (code-row.ts) isn't given; exit 2, one line on
+//                           stderr, on a config that doesn't load
 //
 // A landing's phases ask codexFor, and landing/codex-type.sh the program, for pr.sh and review.sh, so the
 // ask, the wait and the landing's gate never disagree.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { CODEX_REVIEW_TYPES, loadConfig, type CodexReviewType } from "../config/config.ts";
+import { loadConfig, type CodexReviewType } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import type { Row } from "./pr-ready.ts";
 
@@ -67,14 +66,9 @@ if (isMain()) {
     const { config } = loadConfig();
     const machine = loadMachineConfig();
     const [verb, kind, row = ""] = process.argv.slice(2);
-    if (verb === "for") {
-      const asked = codexFor(kind === "hotfix" ? "hotfix" : "prd", row as Row, config, machine);
-      console.log(asked ? `${asked.on ? "on" : "off"} ${asked.why}` : "row");
-    } else
-      for (const type of CODEX_REVIEW_TYPES) {
-        const { on, why } = codexAsked(type, config, machine);
-        console.log(`${type} ${on ? "on" : "off"} ${why}`);
-      }
+    if (verb !== "for") throw new Error("usage: codex-types.ts for hotfix|prd [<row>]");
+    const asked = codexFor(kind === "hotfix" ? "hotfix" : "prd", row as Row, config, machine);
+    console.log(asked ? `${asked.on ? "on" : "off"} ${asked.why}` : "row");
   } catch (e) {
     console.error(`codex-types: ${(e instanceof Error ? e.message : String(e)).replace(/\n/g, "; ")}`);
     process.exit(2);

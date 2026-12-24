@@ -402,10 +402,10 @@ describe("pr.sh", () => {
   });
 });
 
-// git_push_retry (lib.sh): with no GIT_SSH_COMMAND of the operator's, ssh gets timeouts
+// git_push_retry (landing-lib.sh): with no GIT_SSH_COMMAND of the operator's, ssh gets timeouts
 // and batch mode (RISA-1681); the operator's own wins. A stub git prints what it was given.
 describe("git_push_retry", () => {
-  const LIB = fileURLToPath(new URL("../shared/lib.sh", import.meta.url));
+  const LIB = fileURLToPath(new URL("./landing-lib.sh", import.meta.url));
   const sshFor = (/** @type {Record<string, string>} */ env) => {
     const bin = join(root, "stub-bin");
     mkdirSync(bin, { recursive: true });

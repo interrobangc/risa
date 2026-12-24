@@ -42,6 +42,17 @@ export function finishAnswer({ code, out }: Finish): PhaseResult {
   return code === CARD_EXIT ? refuse("card", why) : refuse("skeptic", why);
 }
 
+/** A hotfix's landing with neither --pr nor --local, BY whom its session record says it was started. */
+export function hotfixPath(session: string, by: string): PhaseResult {
+  const lands = "a hotfix lands through a PR or locally, and";
+  if (!by || by === "user")
+    return refuse("usage", `${lands} the user chooses: ask them "PR or local?", then pass --pr or --local`);
+  return refuse(
+    "usage",
+    `${lands} ${session}'s session chooses (started by ${by}, not the user): --local for a docs or tooling-only fix or a one-file fix with green CI, else --pr; ask the user nothing`,
+  );
+}
+
 export type FirstFacts = {
   /** the branch's journal: none, held by a landing cut off midway, or why it can't be read */
   journal(): "none" | "held" | { unread: string };

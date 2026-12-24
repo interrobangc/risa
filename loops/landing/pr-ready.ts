@@ -258,7 +258,7 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
 export type MergeFacts = {
   /** gh's merge: whether it went in, and what it said on stderr */
   merge(): { ok: boolean; err: string };
-  /** an error of GitHub's worth another try (lib.sh's gh_transient) */
+  /** an error of GitHub's worth another try (landing-lib.sh's gh_transient) */
   transient(err: string): boolean;
   /** GitHub says the PR is merged */
   merged(): boolean;
