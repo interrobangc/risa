@@ -16,7 +16,7 @@ const facts = (over = {}) => {
     name: "shelf",
     dir: "/r/.loops/shelf",
     main: "/r",
-    trunk: "dev",
+    parentOf: (branch) => (branch.startsWith("slice/shelf/") ? "prd/shelf" : "dev"),
     prefixes,
     prdCmd: "risa",
     backlogCmd: "risa backlog",

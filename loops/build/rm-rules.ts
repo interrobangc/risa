@@ -396,7 +396,8 @@ export type FirstFacts = {
   name: string;
   dir: string;
   main: string;
-  trunk: string;
+  /** BRANCH's parent, by the config's own rule: a slice's is its topic's branch, any other's the trunk */
+  parentOf: (branch: string) => string;
   prefixes: Prefixes;
   prdCmd: string;
   backlogCmd: string;
@@ -459,12 +460,6 @@ export type FirstRefusal = { refuse: string; left: boolean };
 
 const no = (refuse: string, left = false): FirstRefusal => ({ refuse, left });
 
-/** A branch's parent: a slice's is its topic's, any other's the trunk. */
-export const parentOf = (branch: string, prefixes: Prefixes, trunk: string): string => {
-  const rest = branch.startsWith(prefixes.slice) ? after(branch, prefixes.slice) : "";
-  return rest.includes("/") ? `${prefixes.prd}${rest.slice(0, rest.lastIndexOf("/"))}` : trunk;
-};
-
 /** Where the name's work is: its worktree's branch, or its topic's branch with the worktree gone. */
 function whereOf(f: FirstFacts): FirstRefusal | { gone: boolean; branch: string } {
   if (f.dirExists) {
@@ -511,8 +506,7 @@ export function rmFirst(f: FirstFacts): FirstRefusal | FirstFound {
       f.say(cutOffLine(f.name, files));
     }
   }
-  const sliceMerged =
-    branch.startsWith(f.prefixes.slice) && f.merged(branch, parentOf(branch, f.prefixes, f.trunk));
+  const sliceMerged = branch.startsWith(f.prefixes.slice) && f.merged(branch, f.parentOf(branch));
   const planStatus = planStatusAsked({ planning: f.planning, gone, planTopic: names.planTopic, sliceMerged })
     ? f.planStatus(names.planTopic)
     : "";

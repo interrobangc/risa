@@ -10,6 +10,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { FirstFacts, Prefixes } from "../build/door.ts";
 import { toolCmd } from "../config/config.ts";
+import { parentOf } from "./inventory-facts.ts";
 import { type Asked, Ended, git, merged } from "./rm-read.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
@@ -127,7 +128,8 @@ export function firstFacts({ asked: a, prefixes, env, here, planStatus }: FirstA
     name,
     dir,
     main,
-    trunk,
+    // The one rule of a branch's parent (the config's, as lib.sh's parent_of), on the trunk rm.sh runs with.
+    parentOf: (branch) => parentOf(branch, trunk),
     prefixes,
     prdCmd: toolCmd.prd,
     backlogCmd: toolCmd.backlog,
