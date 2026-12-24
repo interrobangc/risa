@@ -8,14 +8,16 @@ import { join } from "node:path";
 export type SlotLease = { slot: string; dir: string; name: string | null };
 
 const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code;
-const slotsDir = (loops: string) => join(loops, ".slots");
+
+/** The folder of a checkout's slots, for a rule here that is handed a path. */
+export const slotFolder = (loops: string) => join(loops, ".slots");
 
 /** Every slot folder under LOOPS, by name; a stray file is none. UNREAD is told of a `name` that is there and can't be read. */
 export function slotLeases(
   loops: string,
   unread: (slot: string, e: unknown) => void = () => {},
 ): SlotLease[] {
-  const root = slotsDir(loops);
+  const root = slotFolder(loops);
   let entries: { name: string; isDirectory(): boolean }[];
   try {
     entries = readdirSync(root, { withFileTypes: true });
@@ -47,7 +49,7 @@ export const slotOf = (loops: string, name: string): string | null =>
 
 /** Lease slot N for NAME; false when it is held. */
 export function leaseSlot(loops: string, n: string, name: string): boolean {
-  const root = slotsDir(loops);
+  const root = slotFolder(loops);
   mkdirSync(root, { recursive: true });
   try {
     mkdirSync(join(root, n));

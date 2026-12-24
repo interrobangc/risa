@@ -442,6 +442,45 @@ describe("order and disk", () => {
   });
 });
 
+// One subject's facts at a time, the rest at rest: each answers alone.
+describe("each subject alone", () => {
+  const REST = { worktrees: [], docker: { running: true }, testDb: { running: true } };
+  const shelf = wt("shelf", "prd/shelf", { stack: "s1", containersUp: 3, containersAll: 3, webPort: 6173 });
+  const up = { ...shelf, serverRunning: true };
+  const session = "open-session shelf";
+  it.each([
+    ["nothing", {}, []],
+    ["the engine", { docker: { running: false } }, ["docker start", "test-db up"]],
+    [
+      "a stale lock",
+      { locks: [{ kind: "slot", path: "/m/.loops/.slots/3", alive: false }] },
+      ["clear-lock /m/.loops/.slots/3"],
+    ],
+    ["the test database", { testDb: { running: false } }, ["test-db up"]],
+    ["a stack", { worktrees: [{ ...up, containersUp: 0 }] }, ["stack up shelf", session]],
+    ["a server", { worktrees: [shelf] }, ["serve shelf", session]],
+    ["the dispatcher", { dispatchIntent: {} }, ["dispatch"]],
+    ["a landing", { landings: [{ branch: "prd/shelf" }] }, ["resume-landing prd/shelf"]],
+    ["gc", { worktrees: [wt("shelf-1", "slice/shelf/1", { merged: true })] }, ["offer-gc shelf-1"]],
+    ["the down record", { downRecord: {}, downRecordPath: "/m/d" }, ["delete-down-record /m/d"]],
+  ])("%s", (_, facts, planned) => {
+    const inv = inventory(/** @type {any} */ ({ ...REST, ...facts }));
+    expect(lines(inv)).toEqual(planned);
+    expect(inv.warnings).toEqual([]);
+  });
+
+  it("warns, and plans nothing, for a server with no port and a recorded stack that has none now", () => {
+    const worktrees = [wt("shelf", "prd/shelf")];
+    const downRecord = { stacks: ["shelf"], servers: ["shelf"], testDb: true };
+    const inv = inventory(/** @type {any} */ ({ ...REST, worktrees, downRecord }));
+    expect(lines(inv)).toEqual([session, "delete-down-record"]);
+    expect(inv.warnings).toEqual([
+      "the down record lists stack shelf, which has no stack now: skipped",
+      "shelf has no dev server port: no server to start",
+    ]);
+  });
+});
+
 describe("formatInventory", () => {
   it("prints the table, the locks and the numbered actions", () => {
     const f = clone(COLD);

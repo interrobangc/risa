@@ -19,6 +19,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
   - The door's `pidAlive` is `lockHolder`'s check: a zombie is dead. The other check is on no door.
 - **Follow-ups:** the jobs a stuck check counts as live (`liveJobs`), the words of the job tick (`tickWords`), the states an unblock judges by (`waitStates`, handed the reader of the fleet's digests).
 - **A finish by hand:** `risa finish` on its arguments (`finishCommand`, handed what reports a signal).
+- **A test's guard:** why a test may not act on a live checkout (`liveMainRefusal`), which down and recover ask too.
 - **Supervision:** whether the dispatcher's service is installed (`serviceInstalled`).
 
 The door is light: `risa status`, the tender and `risa recover` load it on every run. The dispatcher here, the facts and the log, its last resume, the marks, the follow-ups, a finish and the supervision load on their first call; the rest is light and loads with it. It never reaches the tick, its steps or the front, on a call either.

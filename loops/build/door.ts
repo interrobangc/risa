@@ -48,6 +48,43 @@ export const formatInventory: typeof import("./inventory.ts").formatInventory = 
 export const minFreeGb: typeof import("./inventory.ts").minFreeGb = (...args) =>
   inventories().minFreeGb(...args);
 
+const recoverRules = (): typeof import("./recover-rules.ts") => require("./recover-rules.ts");
+
+/** What a down stops now (recover-rules.ts). */
+export const upNow: typeof import("./recover-rules.ts").upNow = (...args) => recoverRules().upNow(...args);
+
+/** The down record, merged with one already there. */
+export const mergeRecord: typeof import("./recover-rules.ts").mergeRecord = (...args) =>
+  recoverRules().mergeRecord(...args);
+
+/** The epoch second of the next HH:MM. */
+export const nextTime: typeof import("./recover-rules.ts").nextTime = (...args) =>
+  recoverRules().nextTime(...args);
+
+/** The next sleep of a wait until a time. */
+export const waitUntil: typeof import("./recover-rules.ts").waitUntil = (...args) =>
+  recoverRules().waitUntil(...args);
+
+/** Why a stale lock stays, or "". */
+export const mayClearLock: typeof import("./recover-rules.ts").mayClearLock = (...args) =>
+  recoverRules().mayClearLock(...args);
+
+/** What becomes of a stack's migrate marker. */
+export const stackUpChoice: typeof import("./recover-rules.ts").stackUpChoice = (...args) =>
+  recoverRules().stackUpChoice(...args);
+
+/** Whether what failed keeps the dispatcher shut. */
+export const holdsDispatcher: typeof import("./recover-rules.ts").holdsDispatcher = (...args) =>
+  recoverRules().holdsDispatcher(...args);
+
+/** What follows once the machine is back. */
+export const afterInfrastructure: typeof import("./recover-rules.ts").afterInfrastructure = (...args) =>
+  recoverRules().afterInfrastructure(...args);
+
+/** What is said in place of an unattended recover's report, or "". */
+export const saysReport: typeof import("./recover-rules.ts").saysReport = (...args) =>
+  recoverRules().saysReport(...args);
+
 const slots = (): typeof import("./slots.ts") => require("./slots.ts");
 
 /** Every stack slot leased in a checkout: its folder and the worktree it names (slots.ts). */

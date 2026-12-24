@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Helpers for down.sh and recover.sh that are worth testing on their own. Pure
-// functions, plus a small CLI the shell scripts call:
+// What down.sh and recover.sh ask of build's rules (build/recover-rules.ts), one word a question, and the few
+// files they write through its door:
 //
 //   node recover-lib.ts record <path> [--at ISO]   stdin: the inventory (JSON).
 //       Writes the down record to <path> (merged with one already there, so a
@@ -18,107 +18,116 @@
 //       Takes recover's single-instance lock for <pid> (the dispatcher's
 //       takeLock: atomic, a dead holder's taken over). Exit 0 when <pid> holds
 //       it; else prints the live holder's pid and exits 75.
+//
+// These answer in `key=value` lines, and always print one: no line is a failure, never a no.
+//
+//   live <what> <main>                      refused=<why this checkout isn't WHAT's to act on under a test>, or empty
+//   wait <until> <now> <step>               sleep=<seconds, 0 once it is time>
+//   clear <main> <path> <intent kept, 0|1>  stays=<why the stale lock at PATH stays>, or empty
+//   marker <exit> <marked, 0|1> <migrating> marker=keep|drop, once a stack's start ended with EXIT
+//   holds <failed>…                         holds=yes|no, whether what failed keeps the dispatcher shut
+//   after <agent, 0|1> <unattended, 0|1> <n> <worktree>… <failed>…
+//                                           next=<afterInfrastructure's>, and session=<name>\t<worktree> for each of the N
+//   report <mode> <why it stopped> <failed>…   instead=<what is said in place of the report>, or empty
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { writeDownRecord, writeStayDown } from "../build/door.ts";
+import { basename, join } from "node:path";
+import {
+  afterInfrastructure,
+  holdsDispatcher,
+  mayClearLock,
+  mergeRecord,
+  nextTime,
+  saysReport,
+  stackUpChoice,
+  upNow,
+  waitUntil,
+  writeDownRecord,
+  writeStayDown,
+} from "../build/door.ts";
+import { branchKinds, sharedNames } from "../config/config.ts";
+import { liveMainRefusal, pathsOf, takeLock } from "../dispatch/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { readMark } from "../shared/read-mark.ts";
 
-/**
- * What a `down` stops now: stacks with a running container, dev servers that
- * answer, the shared test Postgres, and the dispatcher.
- */
-export function upNow(inv: ReturnType<typeof import("../build/door.ts").inventory>) {
-  return {
-    stacks: inv.worktrees.filter((w) => w.stack && w.containersUp > 0).map((w) => w.name),
-    servers: inv.worktrees.filter((w) => w.webPort && w.serverRunning).map((w) => w.name),
-    testDb: !!inv.testDb?.running,
-    dispatcher: !!inv.dispatcher?.running,
-  };
+const inventoryIn = () => JSON.parse(readFileSync(0, "utf8"));
+
+/** A session's name by its worktree's branch: prd-<topic> or plan-<topic>, else the folder's own. */
+function openedAs(dir: string): string {
+  const git = spawnSync("git", ["-C", dir, "branch", "--show-current"], { encoding: "utf8" });
+  const branch = String(git.stdout ?? "").trim();
+  for (const kind of ["prd", "plan"] as const) {
+    const topic = branchKinds().nameOf(branch, kind);
+    if (topic) return `${kind}-${topic}`;
+  }
+  return basename(dir);
 }
 
-/**
- * The down record: what is up now, merged with a record already there (a
- * second `down`, or one cut off halfway, sees things already stopped).
- * @param at ISO time
- */
-export function mergeRecord(
-  now: { stacks: string[]; servers: string[]; testDb: boolean; dispatcher?: boolean },
-  previous: { stacks?: string[]; servers?: string[]; testDb?: boolean; dispatcher?: boolean } | null,
-  at: string,
-) {
-  const union = (a: string[], b: string[] | undefined) => [...new Set([...(b ?? []), ...a])];
-  return {
-    at,
-    stacks: union(now.stacks, previous?.stacks),
-    servers: union(now.servers, previous?.servers),
-    testDb: now.testDb || previous?.testDb === true,
-    dispatcher: now.dispatcher === true || previous?.dispatcher === true,
-  };
+function record([path, ...rest]: string[]) {
+  const inv = inventoryIn();
+  if (!path) throw new Error("record: give the record's path");
+  const i = rest.indexOf("--at");
+  const at = i >= 0 ? rest[i + 1] : new Date().toISOString();
+  const now = upNow(inv);
+  writeDownRecord(path, mergeRecord(now, readMark(path), at));
+  for (const n of now.servers) console.log(`server\t${n}`);
+  for (const n of now.stacks) console.log(`stack\t${n}`);
+  if (now.testDb) console.log("test-db\t");
+  if (now.dispatcher) console.log(`dispatcher\t${inv.dispatcher.pid ?? ""}`);
 }
 
-/**
- * The epoch second of the next HH:MM local time after `nowSecs`.
- */
-export function nextTime(hhmm: string, nowSecs: number) {
-  const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(hhmm);
-  if (!m) throw new Error(`not a time: ${hhmm} (HH:MM, 24-hour)`);
-  const now = new Date(nowSecs * 1000);
-  const t = new Date(now);
-  t.setHours(Number(m[1]), Number(m[2]), 0, 0);
-  if (t.getTime() <= now.getTime()) t.setDate(t.getDate() + 1);
-  return Math.round(t.getTime() / 1000);
+function lock([path, pid]: string[]) {
+  if (!path || !(Number(pid) > 0)) throw new Error("lock: give the lock's path and the holder's pid");
+  const r = takeLock(path, { pid: Number(pid) });
+  if (r.ok) return;
+  console.log(r.pid ?? 0);
+  process.exit(75);
 }
 
-const readJson = (p: string) => {
-  try {
-    const v = JSON.parse(readFileSync(p, "utf8"));
-    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
-  } catch {
-    return null;
-  }
-};
+function clear([main, path, kept]: string[]) {
+  const [loops, dispatchLock] = [join(main, ".loops"), pathsOf(main).lock];
+  const { backlogLock } = sharedNames();
+  const stays = mayClearLock({ path, loops, dispatchLock, backlogLock, intentKept: kept === "1" });
+  console.log(`stays=${stays}`);
+}
 
-async function main() {
-  const [cmd, ...args] = process.argv.slice(2);
-  if (cmd === "until") {
-    console.log(nextTime(args[0] ?? "", Number(args[1])));
-    return;
-  }
-  if (cmd === "lock") {
-    const [path, pid] = args;
-    if (!path || !(Number(pid) > 0)) throw new Error("lock: give the lock's path and the holder's pid");
-    const { takeLock } = await import("../dispatch/door.ts");
-    const r = takeLock(path, { pid: Number(pid) });
-    if (!r.ok) {
-      console.log(r.pid ?? 0);
-      process.exit(75);
-    }
-    return;
-  }
-  if (cmd === "stay") {
-    const [path, why] = args;
+function after([agent, unattended, n, ...rest]: string[]) {
+  const worktrees = rest.slice(0, Number(n));
+  const next = afterInfrastructure({
+    sessions: worktrees.length,
+    failed: rest.slice(Number(n)),
+    agent: agent === "1",
+    unattended: unattended === "1",
+  });
+  console.log(`next=${next}`);
+  for (const dir of worktrees) console.log(`session=${openedAs(dir)}\t${dir}`);
+}
+
+const WORDS: Record<string, (args: string[]) => void> = {
+  record,
+  lock,
+  clear,
+  after,
+  actions() {
+    for (const a of inventoryIn().actions) console.log(`${a.step}\t${a.target ?? ""}`);
+  },
+  stay([path, why]) {
     if (!path || !why) throw new Error("stay: give the mark's path and why");
     writeStayDown(path, why);
-    return;
-  }
-  const inv = JSON.parse(readFileSync(0, "utf8"));
-  if (cmd === "actions") {
-    for (const a of inv.actions) console.log(`${a.step}\t${a.target ?? ""}`);
-  } else if (cmd === "record") {
-    const path = args[0];
-    if (!path) throw new Error("record: give the record's path");
-    const i = args.indexOf("--at");
-    const at = i >= 0 ? args[i + 1] : new Date().toISOString();
-    const now = upNow(inv);
-    const record = mergeRecord(now, readJson(path), at);
-    writeDownRecord(path, record);
-    for (const n of now.servers) console.log(`server\t${n}`);
-    for (const n of now.stacks) console.log(`stack\t${n}`);
-    if (now.testDb) console.log("test-db\t");
-    if (now.dispatcher) console.log(`dispatcher\t${inv.dispatcher.pid ?? ""}`);
-  } else {
-    console.error(`recover-lib: unknown command ${cmd} (record, stay, actions, until, lock)`);
-    process.exit(2);
-  }
+  },
+  until: ([time, now]) => console.log(nextTime(time ?? "", Number(now))),
+  live: ([what, main]) => console.log(`refused=${liveMainRefusal(what, main) ?? ""}`),
+  wait: ([until, now, step]) => console.log(`sleep=${waitUntil(Number(until), Number(now), Number(step))}`),
+  marker: ([exit, marked, migrating = ""]) =>
+    console.log(`marker=${stackUpChoice({ up: exit === "0", marked: marked === "1", migrating })}`),
+  holds: (failed) => console.log(`holds=${holdsDispatcher(failed) ? "yes" : "no"}`),
+  report: ([mode, reason, ...failed]) => console.log(`instead=${saysReport({ mode, reason, failed })}`),
+};
+
+function main([word = "", ...args]: string[]) {
+  if (Object.hasOwn(WORDS, word)) return WORDS[word](args);
+  console.error(`recover-lib: unknown command ${word} (${Object.keys(WORDS).join(", ")})`);
+  process.exit(2);
 }
 
-if (isMain(import.meta.url)) await main();
+if (isMain(import.meta.url)) main(process.argv.slice(2));

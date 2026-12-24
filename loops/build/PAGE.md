@@ -16,6 +16,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **A subagent slice's hand-off:** `runSubagentHandoff`, written in an orchestrator's context hook at the subagent's stop.
 - **The workshop's slots:** `slotLeases` (every stack slot leased and the worktree it names), `slotNames`, `slotOf` (a worktree's), `leaseSlot`, `releaseSlot`. `loops/commands/slot-front.ts` runs them for the scripts.
 - **The inventory:** what each worktree is and what a recover does about it, in order (`inventory`, on the facts `loops/commands/inventory-facts.ts` hands it), as text (`formatInventory`), and the free disk under which it is low (`minFreeGb`).
+- **Down's and recover's rules:** what a down stops and records (`upNow`, `mergeRecord`), a wait until a time (`nextTime`, `waitUntil`), which stale lock stays (`mayClearLock`), a cut-off migrate's marker (`stackUpChoice`), what keeps the dispatcher shut (`holdsDispatcher`), what follows (`afterInfrastructure`) and which failure is reported (`saysReport`). `loops/commands/recover-lib.ts` asks them for the scripts.
 - **The workshop's marks:** the down record (`readDownRecord`, `writeDownRecord`), the stay-down mark (`readStayDown`, `stayDownMark`, `writeStayDown`) and whether a recover runs (`readRecoverLock`, handed how a pid is judged alive). Dispatch passes the readings on.
 - **Prompts:** `topicPrompt` and `slicePrompt`, on what `loops/commands/prompt-sources.ts` hands them of landing and the dispatcher; `headlessPrompt`.
 
@@ -56,7 +57,7 @@ What is stored never changes with the code: a slice started by an older release 
 
 Each stays where it is, takes the door, and waits:
 
-- The workshop's rules, still in its scripts and `loops/commands` (rewrite-workshop-20): inventory, recover and down (part 2); tidy (part 3); rm (part 4); new (part 5); stack, gc and reclaim (part 6).
+- The workshop's rules, still in its scripts and `loops/commands` (rewrite-workshop-20): tidy (part 3); rm (part 4); new (part 5); stack, gc and reclaim (part 6).
 - The status view (`loops/commands/ls.sh`, `status-extra.ts`, `status-holds.ts`, `workers.ts`): rewrite-workshop-20-later.
 - The lander (`loops/dispatch/lander*.ts`): after dispatch's page.
 - `idle-command.ts`'s list of other areas' wait commands.
