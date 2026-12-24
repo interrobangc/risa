@@ -12,7 +12,7 @@
 //      is committed), the migration clash, the project's static check (the store's plan copies
 //      formatted first; skipped when this tip already passed it: a `land-static` event), `pr` (the push, and Codex's ask; skipped when the open PR already holds the tip);
 //   3. side by side on that tip (check-side.ts): the code review (commands/code-review-front.ts), the GitHub tests
-//      (ci-check.ts), Codex (`review --wait`) and `hooks.landCheck`. All end, or the time limit (--wait, 45 minutes
+//      (ci-check.ts), Codex (`review --wait`; from a PR's third pass its findings below P1 are filed, not fixed: codex-late.ts) and `hooks.landCheck`. All end, or the time limit (--wait, 45 minutes
 //      for them together, so that the whole call mostly ends within the hour its session's
 //      prompt cache lives, RISA-4720) ends what is left. As each ends, a line says which are still out;
 //   4. one report of everything (landing-report.ts), the whole logs in a folder under $TMPDIR;
@@ -47,6 +47,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { type Attempt, Groups } from "./check-groups.ts";
 import { prepare } from "./check-prepare.ts";
 import { TIMED_OUT, sideBySide } from "./check-side.ts";
+import { lateLines } from "./codex-late.ts";
 import { type OpenFinding, fileFindings, openFindings } from "./file-findings.ts";
 import { journalOf } from "./journal-store.ts";
 import { hotfixRecord, landTarget } from "./land-target.ts";
@@ -305,9 +306,12 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   const earlier = landings();
   const code = await groups.run(d.risa, land, { cwd: d.dir, env: d.env, land: true });
   d.out(
-    [...goalLines(checks), "For the landing report, the times of each attempt:", ...timesLines(times)].join(
-      "\n",
-    ),
+    [
+      ...goalLines(checks),
+      ...lateLines(checks),
+      "For the landing report, the times of each attempt:",
+      ...timesLines(times),
+    ].join("\n"),
   );
   if (code !== 0) d.out(`risa land ended with exit ${code}: its words are above`);
   // `land` can merge and still end non-zero (a flake it couldn't file): its run log's end says which.

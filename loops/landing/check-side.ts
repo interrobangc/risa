@@ -1,10 +1,12 @@
 // The checks `risa check-and-land` (check-and-land.ts) runs side by side on one tip: the code review,
 // the GitHub tests, Codex and `hooks.landCheck`. All end, or the time limit ends what is left.
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { codeNextRound } from "../review/door.ts";
 import { groupAlive, killGroupNow } from "../shared/run-group.ts";
 import { type CheckAnswer, type CheckFinding, notRun, passed, readAnswer } from "./check-answer.ts";
 import { type Attempt, lastWord, runHook, since } from "./check-groups.ts";
+import { fileLate } from "./codex-late.ts";
 import { codeGo } from "./land-skeptic.ts";
 import type { CheckRun } from "./landing-report.ts";
 
@@ -29,9 +31,13 @@ function codexAnswer(code: number, json: string, log: string): CheckAnswer | Out
     where: f.line ? `${f.path}:${f.line}` : String(f.path),
     what: [f.priority, f.body].filter(Boolean).join(" "),
     thread: f.threadId,
+    priority: f.priority ?? null,
   }));
   if (code === 0) return passed(verdict.state === "not-needed" ? said || "none needed" : "clean");
-  if (code === 1) return { result: "failed", note: `${findings.length} finding(s)`, findings, others: [] };
+  if (code === 1) {
+    const codexPasses = Number(verdict.passes) || 0;
+    return { result: "failed", note: `${findings.length} finding(s)`, findings, others: [], codexPasses };
+  }
   return passed(`no review (${verdict.state}): the code review stands alone`, {
     others: findings,
     codexState: verdict.state,
@@ -122,7 +128,16 @@ export async function sideBySide(
     const [json, log] = [a.file("codex.json"), a.file("codex.log")];
     const args = ["--no-pin", "review", a.name, "--wait", minutes, "--json"];
     const code = await groups.run(a.risa, args, { cwd: a.dir, env: a.env, log, out: json, onStart });
-    return codexAnswer(code, json, log);
+    const answer = codexAnswer(code, json, log);
+    if ("out" in answer) return answer;
+    const cli = (command: string) => (more: string[]) =>
+      spawnSync(a.risa, ["--no-pin", command, ...more], { cwd: a.dir, env: a.env, encoding: "utf8" });
+    return fileLate(answer, {
+      branch: a.branch,
+      name: a.name,
+      backlog: cli("backlog"),
+      review: cli("review"),
+    });
   };
 
   a.out(`check-and-land: the checks, side by side on ${tip.slice(0, 7)}, for up to ${a.waitMin} min`);

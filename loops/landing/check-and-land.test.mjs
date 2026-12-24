@@ -265,6 +265,28 @@ describe("side by side", () => {
     expect((await land()).code).toBe(0);
   });
 
+  it("Codex's third pass on a PR: a finding below P1 is filed and its thread resolved, and it lands (RISA-5125)", async () => {
+    const found = (priority, passes) => {
+      const finding = { path: "src/two.txt", line: 1, priority, body: "an edge case", threadId: "T_9" };
+      const said = JSON.stringify({ state: "findings", findings: [finding], passes });
+      on("review", `[[ $* == *--reply* ]] && exit 0; echo '${said}'; exit 1`);
+    };
+    on("backlog", `[[ $2 != add ]] || echo "added RISA-77"`);
+    found("P2", 2);
+    expect((await land()).code).toBe(1);
+    found("P1", 3);
+    expect((await land()).code).toBe(1);
+    expect(calls()).not.toContain("land");
+    found("P2", 3);
+    const r = await land();
+    expect(r.code, r.text).toBe(0);
+    expect(r.text).toContain("filed as RISA-77, its thread resolved: P2 an edge case");
+    expect(r.text).toContain("For the landing report, Codex's findings below P1");
+    const said = readFileSync(join(kase, "calls"), "utf8");
+    expect(said).toContain("review t --reply T_9 Filed as RISA-77");
+    expect(said).toContain("--resolve T_9");
+  });
+
   it("Codex ending its own wait is still out, in its own words", async () => {
     on("review", `echo "Codex didn't take up the re-review" >&2; exit 75`);
     const r = await land();

@@ -83,7 +83,7 @@ Landing reports: their home in the private store, `landing-home.ts` (`backlog/PA
 
 Each stays where it is, takes only the door, and waits:
 
-- The reviewer: `codex-query.ts`, `codex-verdict.ts`, `codex-credits.ts`, `codex-types.ts` and `coderabbit-*.ts`: review's next topic.
+- The reviewer: `codex-query.ts`, `codex-verdict.ts`, `codex-credits.ts`, `codex-late.ts` (a late pass's findings below P1, filed), `codex-types.ts` and `coderabbit-*.ts`: review's next topic.
 - `release/ship.ts`, Risa's own ship hooks: the user's to place.
 - `install.ts`, `upgrade.ts`, `workspace.ts` and `machine-move.ts`: fleet's, at their paths.
 - Other areas' events in the run log.
