@@ -444,6 +444,19 @@ n=$(git -C "$repo" show "$head:guide.md" | wc -c)
     expect(r.text).toContain("adds twice");
   });
 
+  it("landCheck isn't run on a worktree changed since the tip was taken: nothing lands (RISA-5064)", async () => {
+    hooks({ landCheck: 'touch "$CASE/hook-ran"' });
+    const lines = [];
+    const out = (l) => {
+      lines.push(l);
+      if (l.startsWith("check-and-land: the checks")) write(wt, "src/two.txt", "edited\n");
+    };
+    expect(await checkAndLand(["t", "-m", "feat(t): two"], { ...deps(), out })).toBe(1);
+    expect(lines.join("\n")).toContain("changed before the hook ran");
+    expect(existsSync(join(kase, "hook-ran"))).toBe(false);
+    expect(calls()).not.toContain("land");
+  });
+
   it("landCheck that edits the worktree: nothing lands", async () => {
     hooks({ landCheck: 'echo edited > "$1/src/two.txt"' });
     expect((await land()).code).toBe(1);

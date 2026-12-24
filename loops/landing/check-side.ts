@@ -130,11 +130,12 @@ export async function sideBySide(
     const code = await groups.run(a.risa, args, { cwd: a.dir, env: a.env, log, out: json, onStart });
     const answer = codexAnswer(code, json, log);
     if ("out" in answer) return answer;
-    // In the attempt's groups, like every check: the time limit ends one that hangs.
+    // Its group among the attempt's (`pids`), so the time limit ends one that hangs; never the check's own
+    // (`onStart`), whose group is ended as it answers.
     const cli = (command: string) => async (more: string[]) => {
       const n = (lateCalls += 1);
       const [out, err] = [a.file(`codex-late-${n}.out`), a.file(`codex-late-${n}.log`)];
-      const o = { cwd: a.dir, env: a.env, log: err, out };
+      const o = { cwd: a.dir, env: a.env, log: err, out, onStart: (pid: number) => void pids.push(pid) };
       const status = await groups.run(a.risa, ["--no-pin", command, ...more], o);
       return { status, stdout: readFileSync(out, "utf8"), stderr: readFileSync(err, "utf8") };
     };
