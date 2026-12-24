@@ -74,7 +74,7 @@ echo "started $1 headless"
 `;
 const TIDY = `import { appendFileSync } from "node:fs";
 appendFileSync(process.env.STUB_STATE + "/tidy.calls", process.argv.slice(2).join(" ") + "\\n");
-console.log("removed 0 safe ones");
+console.log("tidy: removed 0 safe ones");
 `;
 // The backlog: prd list --json prints the rows file; prd set writes flags into it; list
 // --json prints the items file STUB_ITEMS names (none: no items); unblock records its

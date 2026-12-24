@@ -87,7 +87,8 @@
 # order. --changed runs what the files need, lean or not. Three limits end a
 # check, each as TIMEOUT (so the one retry applies):
 #   - silence: no output line for RISA_BROWSER_SILENCE seconds (default 90);
-#   - its cap: --timeout S, else the manifest's cap, else 600 s;
+#   - its cap: --timeout S, else the manifest's cap, else 600 s; with --suite or
+#     --changed, --timeout S never goes below the manifest's cap for a check;
 #   - the suite cap (--suite and --changed): RISA_BROWSER_SUITE_CAP seconds,
 #     default the sum of the selected checks' caps. Past it the running check is
 #     killed, nothing is retried, and the rest are listed as NOT-RUN.
@@ -189,6 +190,16 @@ manifest=$top/$manifest_rel
 # The checks this tree has, from the browser hook: "<check><TAB><file>" a line.
 config_get hooks.browser >/dev/null || die "the config names no browser runner (hooks.browser)"
 checks_list=$(cd "$top" && run_hook browser list) || die "the browser hook's list failed (hooks.browser)"
+
+# cap_for CHECK → the seconds this run gives it: --timeout, else its cap. With --suite or
+# --changed, which run many checks, --timeout never cuts one below the manifest's own cap for it
+# (RISA-4951): one number for all killed a check known to need longer, and its retry too.
+cap_for() {
+  local own
+  [[ -n $timeout ]] || { cap_of "$1"; return; }
+  own=$(manifest_get "$1" 2)
+  if [[ $mode != one && $own =~ ^[0-9]+$ ]] && ((own > timeout)); then echo "$own"; else echo "$timeout"; fi
+}
 
 # manifest_get CHECK COLUMN → a manifest field (2 cap, 3 never-exits, 4 e2e),
 # or nothing when the check isn't listed.
@@ -424,8 +435,8 @@ run_once() {
   local name=$1 base t why start load0 marker finished silent shown_file hang="" tally tee_pid left i shown killed
   shift
   base=$(shown "$name")
-  t=${timeout:-$(cap_of "$name")} why=cap
-  [[ -n $timeout ]] && why=--timeout
+  t=$(cap_for "$name") why=cap
+  [[ -z $timeout || $t != "$timeout" ]] || why=--timeout
   if [[ -n ${deadline:-} ]]; then
     left=$((deadline - $(date +%s)))
     ((left < 1)) && left=1
@@ -729,7 +740,7 @@ acquire "$mode"
 rows=() failed=0 notrun=0 i=0 suite_start=$(date +%s)
 if [[ -z $suite_cap ]]; then
   suite_cap=0
-  for c in "${suite[@]}"; do suite_cap=$((suite_cap + $(cap_of "$c"))); done
+  for c in "${suite[@]}"; do suite_cap=$((suite_cap + $(cap_for "$c"))); done
 fi
 deadline=$((suite_start + suite_cap))
 echo "Running ${#suite[@]} checks (suite cap $(fmt_secs "$suite_cap")): ${suite[*]}"

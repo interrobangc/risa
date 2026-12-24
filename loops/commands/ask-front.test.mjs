@@ -336,6 +336,16 @@ describe("ask --card", () => {
     expect(stored("a3")).toMatchObject({ card: true, unwaited: true });
   });
 
+  it("files a redraft in the place of the waiting card it names, which is dismissed (RISA-5113)", () => {
+    expect(card("--waits", "--card").status).toBe(0);
+    const r = card("--waits", "--card", "--replaces", "a1");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("a1 is dismissed: a2 takes its place");
+    expect(awaitsAnswer(stored("a1"))).toBe(false);
+    expect(stored("a2")).toMatchObject({ card: true });
+    expect(card("--waits", "--replaces", "a2").stderr).toContain("--replaces goes with --card");
+  });
+
   it("refuses --no-wait alone and each flag a card can't take, filing nothing", async () => {
     const asCard = (...flags) => ["ask", "--topic", "t", "--question", "The card: build it?", ...flags];
     const refused = await atOnce(

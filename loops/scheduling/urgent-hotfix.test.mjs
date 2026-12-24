@@ -20,7 +20,8 @@ import {
   setRows,
   useDispatchRepo,
 } from "../dispatch/dispatch-fixture.mjs";
-import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
+import { URGENT_TOPIC } from "./caps.ts";
+import { hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
 
 useDispatchRepo();
 

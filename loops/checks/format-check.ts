@@ -31,10 +31,16 @@
 // aren't in it. The tooling lint (tooling-lint.ts) takes the same mode on its changed files
 // through `formatStep` (RISA-4666).
 //
+// `--fix` and `--check` over git's list run as up to SHARDS Prettiers side by side, and on a developer's
+// machine each keeps Prettier's own cache in the checkout's git folder (RISA-4807): one Prettier over every
+// file took minutes on a loaded machine for a change to a few. The cache goes by each file's content, the
+// options and Prettier's version. CI uses none.
+//
 //   node loops/checks/format-check.ts --check|--write|--fix [<file>...]
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 
@@ -55,6 +61,73 @@ export function formatTargets(dir: string): string[] | null {
   }
   // A tracked file deleted in the worktree is still listed: Prettier can't read it.
   return [...new Set(out.split("\0").filter(Boolean))].filter((f) => existsSync(join(dir, f)));
+}
+
+/** The most Prettiers side by side over git's list: a quarter of the cores, so other work keeps its share. */
+const SHARDS = Math.min(4, Math.max(1, Math.ceil(availableParallelism() / 4)));
+
+/** TARGETS parted into N lists by path alone, so a file's shard, and with it its cache, stays the same. */
+export function shardsOf(targets: string[], n: number = SHARDS): string[][] {
+  const parts: string[][] = Array.from({ length: n }, () => []);
+  for (const t of targets) {
+    let hash = 0;
+    for (const c of t) hash = (hash * 31 + (c.codePointAt(0) ?? 0)) >>> 0;
+    parts[hash % n]!.push(t);
+  }
+  return parts;
+}
+
+/** The folder in DIR's git folder that holds its shards' caches; null outside a checkout. */
+function cacheFolder(dir: string): string | null {
+  const r = spawnSync("git", ["-C", dir, "rev-parse", "--absolute-git-dir"], { encoding: "utf8" });
+  return r.status === 0 ? join(r.stdout.trim(), "risa-format-cache") : null;
+}
+
+/** What Prettier made of some files: its exit code, and what it said on stdout and stderr. */
+type Ran = { status: number; out: string; err: string };
+
+/** Prettier with FLAGS over DIR's TARGETS, in shards side by side, each with its cache in CACHE when given. */
+async function sharded(flags: string[], targets: string[], dir: string, cache: string | null): Promise<Ran> {
+  const one = (files: string[], shard: number): Promise<Ran> =>
+    new Promise((resolve) => {
+      const kept = cache
+        ? ["--cache", "--cache-strategy", "content", "--cache-location", join(cache, `${SHARDS}-${shard}`)]
+        : [];
+      const args = [ownPrettier(), ...flags, ...kept, "--ignore-unknown", ...files];
+      const child = spawn(process.execPath, args, { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+      const ran: Ran = { status: 1, out: "", err: "" };
+      child.stdout.setEncoding("utf8").on("data", (d: string) => (ran.out += d));
+      child.stderr.setEncoding("utf8").on("data", (d: string) => (ran.err += d));
+      child.on("error", (e: Error) => (ran.err += `format: Prettier could not run: ${e.message}\n`));
+      child.on("close", (code: number | null) =>
+        // A spawn that failed closes with a negative code: a failure too, never the lowest status.
+        resolve({ ...ran, status: code !== null && code >= 0 ? code : 1 }),
+      );
+    });
+  const parts = shardsOf(targets);
+  const all = await Promise.all(parts.map((files, i) => (files.length ? one(files, i) : null)));
+  const ran = all.filter((x) => x !== null);
+  return {
+    status: Math.max(0, ...ran.map((x) => x.status)),
+    out: ran.map((x) => x.out).join(""),
+    err: ran.map((x) => x.err).join(""),
+  };
+}
+
+/** `--check` or, on a developer's machine, `--fix` over all git lists in DIR, in shards; its exit code. */
+export async function formatAll(mode: "--check" | "--fix", dir: string = process.cwd()): Promise<number> {
+  const targets = formatTargets(dir);
+  if (!targets) return mode === "--check" ? runFormat("--check", dir) : formatStep(dir);
+  const cache = process.env.CI ? null : cacheFolder(dir);
+  if (mode === "--check" || process.env.CI) {
+    const { status, err } = await sharded(["--check", "--log-level=warn"], targets, dir, cache);
+    process.stderr.write(err);
+    if (!status) console.log("format: every file is formatted");
+    return status;
+  }
+  const { status, out, err } = await sharded(["--write", "--list-different"], targets, dir, cache);
+  process.stderr.write(err);
+  return settleFixed(dir, status, out, process.env.RISA_CHECK_STATE, ownPrettier());
 }
 
 /** Write passes `--write` makes before it calls the format unstable (RISA-1355). */
@@ -138,8 +211,18 @@ export function fixFormat(
     { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 * 1024 * 1024 },
   );
   if (res.error) console.error(`format: Prettier could not run: ${res.error.message}`);
-  const status = res.status ?? 1;
-  const fixed: string[] = (res.stdout ?? "").split("\n").filter(Boolean);
+  return settleFixed(dir, res.status ?? 1, res.stdout ?? "", state, prettier);
+}
+
+/** Names the files a fixing pass listed in OUT, its exit STATUS, and settles them; the step's exit code. */
+function settleFixed(
+  dir: string,
+  status: number,
+  out: string,
+  state: string | undefined,
+  prettier: string,
+): number {
+  const fixed: string[] = out.split("\n").filter(Boolean);
   if (!fixed.length) return status;
   const said = `format: fixed ${fixed.length} file(s), which need a commit:\n${fixed.map((f) => `  ${f}`).join("\n")}`;
   console.log(said);
@@ -178,6 +261,7 @@ if (isMain(import.meta.url)) {
     console.error("usage: node loops/checks/format-check.ts --check|--write|--fix [<file>...]");
     process.exit(2);
   }
+  if (asked !== "--write" && !files.length) process.exit(await formatAll(asked));
   if (asked === "--fix") process.exit(formatStep(process.cwd(), files));
   process.exit(runFormat(asked, process.cwd(), prettierFormat, files));
 }

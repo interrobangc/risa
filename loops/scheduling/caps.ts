@@ -5,6 +5,8 @@
 // A machine's own cap (`lanes` in its config, at most 12) is another number, in loops/config/machine.ts.
 import { branchKinds } from "../config/config.ts";
 
+/** The fixes topic that goes before all other work (pick.ts rule 5). */
+export const URGENT_TOPIC = "fixes-urgent";
 /** The budgets file's store name (budgets.ts). */
 export const BUDGET_FILE = "fleet-budget.json";
 /** A digest older than this is stale: left out of the offers, marked in the fleet view. */

@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 
 /** How often an idle tick runs `tidy --yes`. */
 export const TIDY_EVERY_MS = 3600_000;
+/** A tidy started longer ago than this is taken for ended, whatever process has its pid now. */
+export const TIDY_LIMIT_MS = 6 * TIDY_EVERY_MS;
 /** How often the pickup (`dev-sync`) runs by default, in seconds (RISA_PICKUP_EVERY). */
 export const PICKUP_EVERY_S = 300;
 /** The longest a pickup may take before the tick gives up on it (a hung fetch). */
