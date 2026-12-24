@@ -160,6 +160,7 @@ if (isMain(import.meta.url)) {
       process.exit(!l.onlySynced && broughtBy(o.base).goes && !conflictsWith(o.base) ? 0 : 1);
     }
     if (o.fresh === Boolean(o.state)) throw new Error("a stage goes on from --state, or starts --fresh");
+    if (o.fresh && stage !== "enter" && stage !== "join") throw new Error(`${stage} never starts --fresh`);
     const state = o.fresh ? structuredClone(FRESH) : stateOf(o.state);
     const r = await answer(stage, o, state);
     writePhase(

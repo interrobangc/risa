@@ -104,24 +104,71 @@ const leftClean = (cause) => {
   expect(lastEnd()).toMatchObject({ landed: false, cause });
 };
 
-describe("a stage that ends with no answer", () => {
-  it("after the queue's go for the merge, merges nothing and leaves the queue", () => {
-    branch(TOOL);
-    const real = runGroup("which", ["git"], { encoding: "utf8" }).stdout.trim();
-    // Every read of the tip fails once the entry holds the queue's go.
-    const stub = `#!/usr/bin/env bash
-if [[ "$*" == *"rev-parse prd/throwaway-x" ]] && grep -q '"mergingAt": *"' "$RISA_LAND_QUEUE_FILE" 2>/dev/null; then
+/** A git that fails, leaving $BROKE, where the test in COND holds. */
+const gitThat = (cond) => {
+  const real = runGroup("which", ["git"], { encoding: "utf8" }).stdout.trim();
+  const stub = `#!/usr/bin/env bash
+if [[ ${cond} ]]; then
   touch "$BROKE"
   exit 128
 fi
 exec ${real} "$@"
 `;
-    writeFileSync(join(root, "bin", "git"), stub);
-    chmodSync(join(root, "bin", "git"), 0o755);
+  writeFileSync(join(root, "bin", "git"), stub);
+  chmodSync(join(root, "bin", "git"), 0o755);
+};
+
+describe("a stage that ends with no answer", () => {
+  it("after the queue's go for the merge, merges nothing and leaves the queue", () => {
+    branch(TOOL);
+    // Every read of the tip fails once the entry holds the queue's go.
+    gitThat(
+      `"$*" == *"rev-parse prd/throwaway-x" ]] && grep -q '"mergingAt": *"' "$RISA_LAND_QUEUE_FILE" 2>/dev/null && [[ -n "$BROKE"`,
+    );
     const r = land({ BROKE: join(root, "broke") });
     expect(r.status, r.stdout + r.stderr).toBe(1);
     expect(existsSync(join(root, "broke"))).toBe(true);
     expect(r.stderr).toContain("tip-acts.ts ended (exit 1) with no answer land can read");
+    leftClean("other");
+  });
+
+  it("under the gate, stops the gate and cancels its run first", async (context) => {
+    branch({ "web/b.ts": "2" });
+    const at = (name) => join(root, name);
+    writeFileSync(at("pending"), "");
+    const verdict = { version: 1, commit: "", runId: "902", tier: "full", ranTier: "full", kind: "green" };
+    const none = { flaky: [], brake: { jobs: [], tests: [], files: [] } };
+    const failed = { tests: [], files: [], jobs: [], unnamedJobs: [] };
+    writeFileSync(
+      at("fixture.json"),
+      JSON.stringify({ byCommit: {}, requested: { ...verdict, ...none, failed } }),
+    );
+    gitThat(`"$*" == *"diff --name-only prd/throwaway-x...dev" && -e "$BREAKS"`);
+    const child = spawnGroup("bash", ARGS, {
+      cwd: repo,
+      stdio: "ignore",
+      env: env({
+        ...{
+          RISA_LAND_WATCH: "1",
+          RISA_CI_POLL: "1",
+          GH_RUN_PENDING: at("pending"),
+          GH_CANCEL_LOG: at("cancels"),
+        },
+        ...{ BREAKS: at("breaks"), BROKE: at("broke") },
+      }),
+      onFinished: context.onTestFinished,
+    });
+    const gone = new Promise((done) => child.on("exit", done));
+    await expect.poll(() => existsSync(at("fixture.json.902")), { timeout: scaledWait(30_000) }).toBe(true);
+    writeFileSync(at("breaks"), "");
+    toDev({ "web/z.ts": "1" });
+    expect(await gone).toBe(1);
+    expect(existsSync(at("broke"))).toBe(true);
+    expect(lines(at("cancels"))).toHaveLength(1);
+    const running = runGroup("ps", ["-Ao", "command"], { encoding: "utf8" }).stdout;
+    expect(running.split("\n").filter((line) => line.includes(root) && line.includes("ci.mjs gate"))).toEqual(
+      [],
+    );
     leftClean("other");
   });
 });

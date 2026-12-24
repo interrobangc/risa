@@ -188,24 +188,33 @@ export async function runGate(
     const out = join(dir, "out");
     const words = ["gate", o.branch, "--tier", o.tier, "--base", base, "--out", out];
     const gate = startLive("node", [CI, ...words, ...(o.fixes ? ["--fixes", o.fixes] : [])], { cwd: o.main });
+    const stopGate = async () => {
+      gate.stop();
+      await gate.done;
+    };
+    const cancelRun = async () => {
+      if ((await runLive("node", [CI, "cancel", at], { cwd: o.main })) !== 0)
+        warn(`warning: couldn't cancel every run of ${at.slice(0, 7)}`);
+    };
+    let running = true;
     try {
       const stop = await watch(gate.done, base);
       if (stop) {
-        gate.stop();
-        await gate.done;
+        await stopGate();
         say(
           stop.lost
             ? `${stop.lost}: stopping its run`
             : `${o.base} moved under the gate (${stop.reason}): stopping its run`,
         );
-        if ((await runLive("node", [CI, "cancel", at], { cwd: o.main })) !== 0)
-          warn(`warning: couldn't cancel every run of ${at.slice(0, 7)}`);
+        await cancelRun();
+        running = false;
         if (stop.lost) return lost(stop.lost);
         if (stop.conflicts)
           return driftRefusal(l, facts, `the merge with ${o.base} conflicts`, { kept: facts.keepPlace() });
         return { outcome: "sync", reason: stop.reason };
       }
       const code = await gate.done;
+      running = false;
       const g = gateRead(code, readText(out));
       Object.assign(values, { gate_run: g.run, gate_flakes: g.flakes });
       const says = gateSays(l, g, {
@@ -219,6 +228,14 @@ export async function runGate(
       Object.assign(values, says.values);
       say(`check: ${values.checkline}`);
       return null;
+    } catch (e) {
+      // The look at the trunk failed: no run is left behind the stage's end.
+      if (running) {
+        warn(`the look at ${o.base} under the gate failed: stopping its run`);
+        await stopGate();
+        await cancelRun();
+      }
+      throw e;
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -243,8 +260,9 @@ export async function runGate(
       const gone = place();
       if (gone) return { lost: gone, reason: "", conflicts: false };
       if (o.base.startsWith("origin/") && libQuiet(where, "fetch_trunk").code !== 0) continue;
-      const now = facts.trunkTip();
-      if (now === seen) continue;
+      // A trunk that can't be read is no news; the judge after the gate reads it again.
+      const now = git("rev-parse", o.base);
+      if (now === null || now === seen) continue;
       seen = now;
       const news = movedUnderGate(l, facts);
       if (news) return { lost: "", ...news };

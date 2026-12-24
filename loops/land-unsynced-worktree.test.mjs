@@ -1,12 +1,12 @@
 // landing/land.sh on an unsynced tip, the worktree's state: restored after a refusal or an
 // interrupt, a merge a killed landing left, a lease, dirty or missing (test-support/land-unsynced-fixture.mjs).
 // The cases run concurrently, each on its own copy of the prepared repo (RISA-3881).
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
 
 import { loadConfig, sharedNames } from "./config/config.ts";
-import { spawnGroup } from "./test-support/test-temp.mjs";
+import { runShort, spawnGroup } from "./test-support/test-temp.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { OWN, useUnsyncedCases } from "./test-support/land-unsynced-fixture.mjs";
 
@@ -117,6 +117,34 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
     const marker = markerOf(c);
     expect(existsSync(marker)).toBe(true);
     child.kill("SIGTERM");
+    await gone;
+    await expect.poll(() => existsSync(marker), { timeout: scaledWait(5_000) }).toBe(false);
+    c.atTip(expect);
+  });
+
+  it("restores the worktree after Ctrl-C, which reaches every process, however slow git is", async (context) => {
+    const { expect } = context;
+    const c = unsynced(context);
+    c.started();
+    c.toDev({ "web/dev.ts": "d" });
+    const hung = join(c.root, "hung");
+    const git = join(c.root, "bin", "git");
+    const real = runShort("which", ["git"], { encoding: "utf8" }).stdout.trim();
+    writeFileSync(
+      git,
+      `#!/usr/bin/env bash\n[[ "$*" != *"merge --abort" ]] || sleep 1.5\nexec ${real} "$@"\n`,
+    );
+    chmodSync(git, 0o755);
+    const child = spawnGroup("bash", [...LAND, "--no-review", "--by-user"], {
+      cwd: c.repo,
+      stdio: "ignore",
+      env: c.env({ PNPM_HANG: hung }),
+      onFinished: context.onTestFinished,
+    });
+    const gone = new Promise((done) => child.on("exit", done));
+    await expect.poll(() => existsSync(hung), { timeout: scaledWait(30_000) }).toBe(true);
+    const marker = markerOf(c);
+    process.kill(-child.pid, "SIGINT");
     await gone;
     await expect.poll(() => existsSync(marker), { timeout: scaledWait(5_000) }).toBe(false);
     c.atTip(expect);

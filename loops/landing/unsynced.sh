@@ -78,7 +78,10 @@ unsynced_typecheck() {
 
   restore() {
     local edits="" saved files reset=""
-    trap - EXIT TERM INT
+    trap - EXIT
+    # Once it puts the worktree back, a second signal (Ctrl-C reaches every process, and a stopped
+    # phase is told twice) never cuts it short.
+    trap '' TERM INT
     [[ -z $child ]] || lease_kill_tree "$child"
     # Clean at TIP before the merge, so what differs from the merged tree now was
     # written during the run: the steps' output is ignored, so it's someone's edit

@@ -187,6 +187,7 @@ export function readings(o: Options, state: TipState) {
       if (made.status !== 0 || !trial) return "";
       const { code, out } = reviewOf(trial, ref);
       if (code !== 1) return "";
+      if (!out) return "no code review it can name covers it";
       return out.replaceAll(trial, "<the synced tip>").replaceAll(trial.slice(0, 7), "the synced tip");
     },
     async sync() {
