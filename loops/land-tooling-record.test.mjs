@@ -153,7 +153,7 @@ function tooling(context) {
       writeFileSync(log, "");
       return r;
     },
-    /** The worktree's tooling-run record file (lib.sh's tooling_record_file). */
+    /** The worktree's tooling-run record file. */
     runFile: () =>
       join(
         inWt("rev-parse", "--absolute-git-dir"),

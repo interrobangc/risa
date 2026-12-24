@@ -4,7 +4,7 @@
 #   pr.sh <topic|prd/<topic>|hotfix/<name>> [-m "<subject>"]
 #
 # For prd/ and hotfix/ branches; plan/ branches land locally and are refused.
-# It refuses a branch that isn't synced with dev (trunk_drift, as land does;
+# It refuses a branch that isn't synced with dev (trunk-drift.ts, as land does;
 # backlog-only commits on dev don't count, nor drift that needs no merge:
 # unsynced_safe), except where the landing queue is live (landing/land-line.ts
 # queueLive, read as land does): there it prints one line that the queue's head
