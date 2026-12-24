@@ -5,15 +5,101 @@
 // carries out.
 import {
   type Named,
+  type Prefixes,
   baseRefusal,
   detachAsked,
   detachedWithout,
   drainRefusal,
   existsRefusal,
+  kindNames,
+  prdCapRefusal,
+  redoRefusal,
+  restartChoice,
+  sliceNumberRefusal,
+  sliceOnlyRefusal,
+  sliceOptions,
   stacklessChoice,
+  topicRefusal,
 } from "./new-rules.ts";
 
+/** What the first refusals read, each when it is reached. */
+export type FirstFacts = {
+  kind: string;
+  topic: string;
+  /** the words after the topic */
+  rest: string[];
+  /** --restart and --continue given before the kind */
+  restart: boolean;
+  continuing: boolean;
+  /** --base as given, "" for none */
+  base: string;
+  /** --stack as "1", --no-stack as "0", "" for neither */
+  stack: string;
+  trunk: string;
+  prefixes: Prefixes;
+  prdCmd: string;
+  /** the checkout's .loops */
+  loops: string;
+  /** RISA_CROSS_HOME, "" when unset or empty */
+  crossHome: string;
+  /** whether a folder is at PATH */
+  exists: (path: string) => boolean;
+  /** the PRD worktrees there are, the cap and what set it */
+  prds: () => { count: number; max: number; from: string };
+  /** whether this machine starts slices headless */
+  enabled: () => boolean;
+} & LastFacts;
+
+/** A slice's own words, once read. */
+export type SliceWords = { n: string; restart: boolean; continuing: boolean; redo: string };
+
+/** What the script goes on with: a refusal's lines; words the shell says itself; a slice's next step; or the worktree to make. */
+export type FirstFound =
+  | { refuse: string[] }
+  | { missing: "n" | "redo" }
+  | ({ does: "restart" | "continue" | "slice" } & SliceWords)
+  | ({ does: "make" } & Made);
+
 const no = (...refuse: string[]) => ({ refuse });
+
+/** A slice's first refusals, and what it does about a worktree that is there. */
+function sliceFirst(f: FirstFacts): FirstFound {
+  const [n, ...rest] = f.rest;
+  if (!n) return { missing: "n" };
+  const digits = sliceNumberRefusal(n);
+  if (digits) return no(digits);
+  const words = sliceOptions(rest, f);
+  if ("refuse" in words) return no(words.refuse);
+  if ("missing" in words) return words;
+  const redo = redoRefusal(words);
+  if (redo) return no(redo);
+  const dir = `${f.loops}/${f.topic}-${n}`;
+  const choice = restartChoice({ ...f, ...words, dir, exists: f.exists(dir) });
+  if ("refuse" in choice) return no(choice.refuse);
+  return { does: choice.does === "go" ? "slice" : choice.does, n, ...words };
+}
+
+/**
+ * Every refusal new.sh held before a kind's own work, in its order: the topic's name, --restart and --continue
+ * on another kind, then the kind's (the PRD cap; a slice's number and words, and its restart), and for all but
+ * a slice the last ones (newLast). A slice goes on in newSlice, once its start's read is made.
+ */
+export function newFirst(f: FirstFacts): FirstFound {
+  const refusal = topicRefusal(f.topic) || sliceOnlyRefusal(f);
+  if (refusal) return no(refusal);
+  if (f.kind === "slice") return sliceFirst(f);
+  const named = kindNames({ ...f, n: "" });
+  if ("refuse" in named) return no(named.refuse);
+  if (f.kind === "prd") {
+    const cap = prdCapRefusal({
+      ...f.prds(),
+      exists: f.exists(`${f.loops}/${named.name}`),
+      prdCmd: f.prdCmd,
+    });
+    if (cap) return no(cap);
+  }
+  return newLast(f, named, { n: "", redo: "", cliFailed: "", drain: "" });
+}
 
 /** What the last refusals read, each when it is reached. */
 export type LastFacts = {
