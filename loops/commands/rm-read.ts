@@ -1,4 +1,5 @@
-// What rm's fronts share (rm-checks.ts, rm-registry-step.ts): the flags as given, a refusal, and git's answers.
+// What rm's fronts share (rm-checks.ts, rm-first.ts, rm-registry-step.ts, rm-fate.ts): the flags as given, a
+// refusal, an ending that is git's own, and git's answers.
 import { execFileSync } from "node:child_process";
 
 /** The flags as given: each `--key value`. */
@@ -9,6 +10,15 @@ export class Refused extends Error {}
 export const refuse = (line: string): never => {
   throw new Refused(line);
 };
+
+/** A read whose failure ended rm.sh under `set -e`: said already (git's own words), it ends the front with STATUS. */
+export class Ended extends Error {
+  status: number;
+  constructor(status: number) {
+    super(`ended with ${status}`);
+    this.status = status;
+  }
+}
 
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
