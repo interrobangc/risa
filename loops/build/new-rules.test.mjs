@@ -253,3 +253,10 @@ describe("a new slice's base behind the trunk", () => {
     );
   });
 });
+
+describe("a slice's plan", () => {
+  it("refuses a --plan-file that can't be read", () => {
+    expect(rules.planFileRefusal("/tmp/p.md", false)).toBe("--plan-file /tmp/p.md: no such file");
+    expect(rules.planFileRefusal("/tmp/p.md", true)).toBe("");
+  });
+});

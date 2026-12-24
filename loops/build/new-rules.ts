@@ -155,3 +155,7 @@ export function forwardBase(f: ForwardFacts): Line {
     ? `${f.base} was ${commits} behind ${f.trunk} with nothing of its own: fast-forwarded to ${f.trunk}`
     : `${f.base} is ${commits} behind ${f.trunk}: a slice whose target is only on ${f.trunk} needs ${f.prdCmd} sync in the PRD worktree (or ${f.prdCmd} sync --force mid-wave) before a slice is cut; cutting this one from ${f.base} as it stands`;
 }
+
+/** A --plan-file that can't be read, or "". */
+export const planFileRefusal = (planFile: string, readable: boolean): Line =>
+  readable ? "" : `--plan-file ${planFile}: no such file`;
