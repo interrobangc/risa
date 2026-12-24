@@ -31,7 +31,7 @@ import { machineOf } from "./facts.ts";
 import { openHotfix } from "./steps.ts";
 import { DRAIN_SESSION } from "./drain.ts";
 import type { pathsOf } from "./state.ts";
-import type { Tell } from "./steps.ts";
+import type { Tell } from "./tell.ts";
 import type { gather } from "./facts.ts";
 import type { Drain } from "./drain-core.ts";
 import type { RotationGates } from "./dispatch-context.ts";

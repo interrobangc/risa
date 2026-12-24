@@ -98,20 +98,21 @@ import {
   withTickMemo,
 } from "./facts.ts";
 import {
-  contextStep,
   inboxReportStep,
   landerStep,
   pushStep,
-  mailboxTell,
   requestStep,
-  watchStep,
   openHotfix,
   resultOf,
   settleKeepAnswers,
-  stuckStep,
-  tellOnce,
 } from "./steps.ts";
-import type { Tell } from "./steps.ts";
+import { takeStep } from "./step.ts";
+import type { Step } from "./step.ts";
+import { contextStep } from "./step-context.ts";
+import { stuckStep } from "./step-stuck.ts";
+import { watchStep } from "./step-watch.ts";
+import { mailboxTell, tellOnce } from "./tell.ts";
+import type { Tell } from "./tell.ts";
 import { accountStateAt, holdStep } from "./drain.ts";
 import { LOGIN_SESSION, loggedInEnv, loginAsks, startHeld } from "./login-check.ts";
 import { removeEndedHelpers } from "./push-helpers.ts";
@@ -981,20 +982,16 @@ function tickOnce(
   // Away from the home, placement on: this machine's claimed lanes here are rotated as at home.
   const gates: RotationGates = { project: homeBlocked, inbox: homeInbox };
   if (placing && away && claimsTarget && claimsRead) gates.lanes = lanes;
-  // The context follow-up: apart from the pick, and never in the way of its action.
-  // Not while limited: a rotation or its question's helper opens a claude.
-  try {
-    if (!limited && contextStep(p, g, { dryRun, env, out, gates })) watched = true;
-  } catch (e) {
-    out(`context: ${e instanceof Error ? e.message : String(e)}`);
-  }
-
-  // The stuck orchestrator: apart from the pick, like the context follow-up.
-  try {
-    if (!limited && stuckStep(p, g, { dryRun, env, out, every, gates })) watched = true;
-  } catch (e) {
-    out(`stuck: ${e instanceof Error ? e.message : String(e)}`);
-  }
+  const mode = { dryRun, paused: facts.paused, limited, homeBlocked, hubDown: false };
+  /** Takes STEP (step.ts), its lines said here; returns whether it acted. */
+  const take = <Earlier>(step: Step<Earlier>, earlier: Earlier) => {
+    const took = takeStep(step, { p, g, env, every, mode }, earlier);
+    took.lines.forEach(out);
+    return took.result === true;
+  };
+  // The context follow-up, then the stuck check: apart from the pick, and never in the way of its action.
+  if (take(contextStep, { gates })) watched = true;
+  if (take(stuckStep, { gates })) watched = true;
 
   // The push helpers of earlier ticks that have ended leave Claude Code's list (RISA-3266).
   try {
@@ -1081,15 +1078,8 @@ function tickOnce(
 
   // Session requests: after the keep-alive (a kept session it opens counts), before starts.
   const requested = (dry: boolean) => {
-    // The start watch first: its confirm and fail run through a usage limit and another
-    // machine's home; only its retry (a reopen) waits behind them.
-    let watched = false;
-    try {
-      // Paused: no retry either (a reopen opens a session, RISA-2574).
-      watched = watchStep(p, g, { dryRun: dry, env, out, retry: !limited && !homeBlocked && !facts.paused });
-    } catch (e) {
-      out(`session watch: ${e instanceof Error ? e.message : String(e)}`);
-    }
+    // The start watch first: its confirm and fail run through a usage limit and another machine's home.
+    const watched = take(watchStep, {});
     // Limited: a request waits until the reset (opening it would spend extra usage).
     if (limited) return watched;
     // Another machine's home: a requested session (backlog-kind, the only kind) waits with the rest.

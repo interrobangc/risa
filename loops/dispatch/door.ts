@@ -52,8 +52,8 @@ export const readIntent = onCall(marks, "readIntent");
 export const readRecoverLock = onCall(marks, "readRecoverLock");
 export const stayDownMark = onCall(marks, "stayDownMark");
 
-const stuck = (): typeof import("./dispatch-stuck.ts") => require("./dispatch-stuck.ts");
-export const liveJobs = onCall(stuck, "liveJobs");
+const work = (): typeof import("./live-work.ts") => require("./live-work.ts");
+export const liveJobs = onCall(work, "liveJobs");
 
 const jobs = (): typeof import("./tick-jobs.ts") => require("./tick-jobs.ts");
 export const tickWords = onCall(jobs, "tickWords");

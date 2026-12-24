@@ -4,14 +4,12 @@ import { describe, expect, it } from "vitest";
 import {
   STUCK_OPTIONS,
   STUCK_PLAN_OPTIONS,
-  busyUnder,
-  liveBackground,
-  onlyWaits,
   stuckAnswer,
   stuckClock,
   stuckDecision,
   stuckSettings,
 } from "./dispatch-stuck.ts";
+import { busyUnder, liveBackground, onlyWaits } from "./live-work.ts";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./names.ts";
 
 describe("the stuck decision", () => {
