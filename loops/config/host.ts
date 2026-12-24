@@ -104,22 +104,25 @@ export const runBounded = (cmd: string, args: string[], seconds: number): Promis
 /** GitHub's CLI, as a PATH lookup sees it. */
 export const GH = "gh";
 
+type GhOptions = { cwd?: string; input?: string; timeout?: number };
+
 /**
- * One gh command, its stdin INPUT (else none), bounded by TIMEOUT ms: ok (exit
- * 0) and its stdout, trimmed.
+ * One gh command, its stdin INPUT (else none), with no time limit unless given TIMEOUT ms: its exit,
+ * its stdout trimmed, and what it said on stderr, gh's noise dropped.
  */
-export function gh(
-  args: string[],
-  { cwd, input, timeout = 120_000 }: { cwd?: string; input?: string; timeout?: number } = {},
-): { ok: boolean; out: string } {
-  const r = spawnSync(GH, args, {
-    encoding: "utf8",
-    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-    input,
-    timeout,
-    cwd,
-  });
-  return { ok: r.status === 0, out: (r.stdout ?? "").trim() };
+export function ghRun(args: string[], opts: GhOptions = {}): { code: number; out: string; err: string } {
+  const stdio = [opts.input === undefined ? "ignore" : "pipe", "pipe", "pipe"];
+  const r = spawnSync(GH, args, { encoding: "utf8", stdio, maxBuffer: 64 * 1024 * 1024, ...opts });
+  const said = (r.stderr ?? "") + (r.error ? `host: ${GH}: ${r.error.message}` : "");
+  const err = said.split("\n").filter((line: string) => !ghNoiseLine(line));
+  const code = r.error ? 127 : exitOf(r.status, r.signal);
+  return { code, out: (r.stdout ?? "").trim(), err: err.join("\n").trimEnd() };
+}
+
+/** One gh command bounded by TIMEOUT ms (two minutes, an undefined one too): ok (exit 0) and its stdout, trimmed. */
+export function gh(args: string[], opts: GhOptions = {}, run = ghRun): { ok: boolean; out: string } {
+  const { code, out } = run(args, { ...opts, timeout: opts.timeout ?? 120_000 });
+  return { ok: code === 0, out };
 }
 
 // ---- Node ------------------------------------------------------------------------

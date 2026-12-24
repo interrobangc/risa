@@ -820,6 +820,7 @@ export const SCRIPT_PARTS: [script: string, parts: string[]][] = [
   [
     "loops/landing/land.sh",
     [
+      "code-gate",
       "land-after",
       "land-after-acts",
       "land-authorize",
@@ -828,7 +829,11 @@ export const SCRIPT_PARTS: [script: string, parts: string[]][] = [
       "land-report",
       "landing-hook",
       "phase-result",
+      "phase-run",
+      "pr-ready",
+      "pr-ready-acts",
       "quarantine-drop",
+      "skeptic-word",
       "tip-checks",
     ].map((name) => `loops/landing/${name}.ts`),
   ],

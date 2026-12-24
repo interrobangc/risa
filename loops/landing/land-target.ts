@@ -16,7 +16,7 @@ export type LandTarget = {
   hotfix: boolean;
 };
 
-/** The hotfix BRANCH is, or null for any other branch. Its topic is land.sh's `code_topic`. */
+/** The hotfix BRANCH is, or null for any other branch. Its topic is the one its code review is recorded under. */
 export function hotfixOf(branch: string | null | undefined, config: Config): LandTarget | null {
   const name = branchKinds(config).nameOf(branch, "hotfix");
   if (!branch || !name) return null;

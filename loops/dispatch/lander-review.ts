@@ -264,7 +264,7 @@ export function facts(wave: any, facts: Record<string, any>, deps?: any) {
 }
 
 /**
- * The code skeptic's go for the topic branch's tip, as land.sh's credits_gate reads it
+ * The code skeptic's go for the topic branch's tip, as the landing's creditsGate reads it
  * (land-skeptic.ts codeGo: the records in skeptic_dir, the trunk (DEPS.trunk, else the config's) as
  * origin's when there is one,
  * the main checkout): `{ ok, line, tip }`. Null when it can't be read: the land job then

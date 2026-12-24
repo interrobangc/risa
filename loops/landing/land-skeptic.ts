@@ -301,7 +301,7 @@ export function codeGo(
 }
 
 /**
- * `--no-review` with Codex out of credits (land.sh credits_gate, RISA-2329, RISA-2656): the
+ * `--no-review` with Codex out of credits (code-gate.ts creditsGate, RISA-2329, RISA-2656): the
  * code skeptic's review of TIP stands in for Codex. The code ids given (`--skeptic`) decide
  * when there are any: one whose go or override is for TIP, or the record codeGo carries to
  * TIP, passes, unless a newer code record codeGo finds for TIP found blockers (named); a
