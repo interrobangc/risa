@@ -113,7 +113,7 @@ describe("fleet's page", () => {
       "loops/config/config-or-exit.ts",
       "loops/dispatch.mjs",
       "loops/scheduling/budgets.ts",
-      "loops/fleet/fleet-records.ts",
+      "loops/scheduling/ledger.ts",
     ])
       expect(all).not.toContain(never);
   });

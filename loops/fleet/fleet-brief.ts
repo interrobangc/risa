@@ -32,7 +32,7 @@ import { REMOVE } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { span } from "../shared/span.ts";
 import { toolCmd } from "../config/config.ts";
-import { drainDecision, drainSettings, planOf, probeAllowed } from "../scheduling/door.ts";
+import { LEDGER_FILE, drainDecision, drainSettings, planOf, probeAllowed } from "../scheduling/door.ts";
 import { describe } from "../roles/door.ts";
 import { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, projectRoles } from "../sessions/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
@@ -49,8 +49,7 @@ import { envAccount, readUsage, staleMsOf, usageFolderFor } from "../usage/door.
 /** The old stored brief's file: now only deleted from the store, once, on a hub write. */
 export const BRIEF_FILE = "fleet-brief.json";
 /** The records the brief weighs (their files arrive with the ranks and the ledger). */
-export { RANKS_FILE };
-export const LEDGER_FILE = "fleet-ledger.json";
+export { LEDGER_FILE, RANKS_FILE };
 export const BRIEF_V = 1;
 const GETS = describe("fleet-brief", { when: "job" });
 /** The writer's model (a print run's default). */

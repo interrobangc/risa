@@ -19,7 +19,7 @@ export const ALLOWED: Readonly<Record<string, string>> = Object.freeze({
   "loops/review/spending.ts": "who decided",
   "backlog/ranks.ts": "who set a rank",
   "loops/scheduling/budgets.ts": "who set a budget",
-  "loops/fleet/fleet-records.ts": "who set a budget",
+  "loops/scheduling/ledger.ts": "who set a budget",
   "loops/fleet/fleet.ts": "who set a budget",
 });
 

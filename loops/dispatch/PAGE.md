@@ -63,7 +63,7 @@ What is stored and what is printed for another program never changes with the co
 ## Not here yet
 
 - The lander (`lander*.ts`), one topic's wave: build's second topic, its merge verdict asked of landing's door and its review of review's. Only its import lines change here.
-- `loops/fleet/fleet.ts`, `fleet-brief.ts`, `fleet-view.ts`, `fleet-records.ts` and `rank-checks.ts`: a proposal of their own, once scheduling's topic has ended.
+- `loops/fleet/fleet.ts`, `fleet-brief.ts` and `fleet-view.ts`: a proposal of their own, once scheduling's topic has ended.
 - The dispatcher's fields in a session's record (`lander`, `landerBack`, `account`, `accountAt`): existing data, the user's to change.
 
 ## Imports
