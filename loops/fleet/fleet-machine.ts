@@ -7,12 +7,14 @@
 // machineRecordOf (pure) builds it from the facts the tick gathered:
 //
 //   { v: 1, machine, at, load: { five, cores, busy }, lanes: { cap, running },
-//     accounts: [{ name, fiveHour, sevenDay, resetsAt, stalled }], tags,
+//     accounts: [{ name, fiveHour, sevenDay, resetsAt, stalled, last }], tags,
 //     projects: [{ project, ready, why }] }
 //
 // `lanes.cap` is machine.json's `lanes` (null: no machine-wide cap); `running`, the lanes
 // running now, counted by the caller. Each account's numbers are its merged usage reading (usage's
-// accountReading); `stalled`, whether a stall holds. `projects`, ready.ts readyAll's
+// accountReading); `stalled`, whether a stall holds; `last` ({ windows: [{ percent, resetsAt }],
+// limitedUntil }), what was last known of it, however old, while it can still hold (left out by a release
+// before RISA-4771, which then says nothing of an idle account). `projects`, ready.ts readyAll's
 // readings from the last fetched copy.
 //
 // machineStep writes it when one is due (machineDue, pure, the digest's rules without the
@@ -23,7 +25,8 @@
 //
 // machinesNow reads every machine's record from the store's last fetched copy; one whose
 // `at` is over 60 minutes old (its machine is off or cut off) is left out, as is one that
-// doesn't parse.
+// doesn't parse. With LASTFIGURES an older one, up to a week (the longest window), is kept for its
+// accounts' last figures and unreset stalls alone: an account's use doesn't fall while a machine is off.
 //
 // On the hub (fleet-state-2-2: `machines` in the store's marker, live-backend.ts), the
 // step writes the record as the `records` row of kind `machine` keyed by the machine
@@ -44,6 +47,8 @@ export const CHANGED_MS = 5 * 60_000;
 export const HEARTBEAT_MS = 30 * 60_000;
 /** A record older than this is left out by machinesNow. */
 export const STALE_MS = 60 * 60_000;
+/** The longest usage window: past it no figure of a record can still hold. */
+const WEEK_MS = 7 * 24 * 60 * 60_000;
 
 /** A machine record file's suffix: `<machine>.machine.json`. */
 export const MACHINE_SUFFIX = ".machine.json";
@@ -78,6 +83,7 @@ export type MachineRecord = {
     sevenDay: number | null;
     resetsAt: string | null;
     stalled: boolean;
+    last?: { windows: { percent: number; resetsAt: string | null }[]; limitedUntil: string | null };
   }[];
   tags: string[];
   projects: { project: string; ready: boolean; why: string[] }[];
@@ -101,7 +107,11 @@ export function machineRecordOf({
   now: number;
   load: { load: number | null; cores: number; busy: boolean };
   lanes: { cap: number | null; running: number };
-  accounts: { name: string; usage: Record<string, any> | null }[];
+  accounts: {
+    name: string;
+    usage: Record<string, any> | null;
+    last?: { windows: { percent: number; resetsAt: number }[]; limitedUntil: number | null };
+  }[];
   tags: string[];
   projects: { project: string; ready: boolean; why: string[] }[];
 }): MachineRecord {
@@ -115,12 +125,18 @@ export function machineRecordOf({
       busy: Boolean(load.busy),
     },
     lanes: { cap: lanes.cap ?? null, running: lanes.running },
-    accounts: accounts.map(({ name, usage }) => ({
+    accounts: accounts.map(({ name, usage, last }) => ({
       name,
       fiveHour: usage?.known ? (usage.fiveHour?.percent ?? null) : null,
       sevenDay: usage?.known ? (usage.sevenDay?.percent ?? null) : null,
       resetsAt: usage?.known || usage?.stalled?.length ? iso(usage.resetsAt) : null,
       stalled: Boolean(usage?.stalled?.length),
+      ...(last && {
+        last: {
+          windows: last.windows.map((w) => ({ percent: w.percent, resetsAt: iso(w.resetsAt) })),
+          limitedUntil: iso(last.limitedUntil),
+        },
+      }),
     })),
     tags: [...tags],
     projects: projects.map((p) => ({ project: p.project, ready: p.ready, why: [...p.why] })),
@@ -252,6 +268,23 @@ export function machineStep({
 const hubOpts = (o: Record<string, any>) =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
+/** R, an old record, with its accounts' figures as their last ones, and only the stalls with a reset. Pure. */
+function lastFiguresOf(r: MachineRecord): MachineRecord {
+  const accounts = (r.accounts ?? []).map((a) => {
+    const figures = [a.fiveHour, a.sevenDay].filter((p) => typeof p === "number");
+    return {
+      ...a,
+      ...(!a.last && figures.length
+        ? { last: { windows: [{ percent: Math.max(...figures), resetsAt: a.resetsAt }], limitedUntil: null } }
+        : {}),
+      fiveHour: null,
+      sevenDay: null,
+      stalled: a.stalled && a.resetsAt !== null,
+    };
+  });
+  return { ...r, accounts };
+}
+
 /**
  * Every machine's record, by machine: the hub's rows when the marker lists `machines`
  * (a hub that can't serve throws HubDown), else the store's last fetched copy's files. One
@@ -260,6 +293,7 @@ const hubOpts = (o: Record<string, any>) =>
 export function machinesNow({
   store,
   now,
+  lastFigures = false,
   hub,
   env,
   log,
@@ -269,6 +303,7 @@ export function machinesNow({
     read: (file: string, o?: { fetch?: boolean }) => string | null;
   };
   now: number;
+  lastFigures?: boolean;
   hub?: (op: string, args?: any) => any;
   env?: NodeJS.ProcessEnv;
   log?: (line: string) => void;
@@ -297,8 +332,8 @@ export function machinesNow({
       continue;
     }
     const at = Date.parse(r.at ?? "");
-    if (!Number.isFinite(at) || now - at > STALE_MS) continue;
-    out[r.machine || file.slice(0, -SUFFIX.length)] = r;
+    if (!Number.isFinite(at) || now - at > (lastFigures ? WEEK_MS : STALE_MS)) continue;
+    out[r.machine || file.slice(0, -SUFFIX.length)] = now - at > STALE_MS ? lastFiguresOf(r) : r;
   }
   return out;
 }

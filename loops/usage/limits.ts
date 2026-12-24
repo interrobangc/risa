@@ -21,7 +21,9 @@
 //   A Codex run's reading (writeReading: its companion's, from what its driver tells)
 //   has the same shape under the account `codex:<Codex home>` (its `account.key`).
 //   Each account's usage is its own: a reading counts only for its account's merge, and a
-//   reading under another account than the last one's starts afresh (no window or stall kept).
+//   reading under another account than the last one's starts afresh (no window or stall kept
+//   as its own); what the session knew of the account it left stays beside it until it resets:
+//     left?: [{ account? , windows, stalled? }], one per account (RISA-4771)
 //
 // The merge (`mergeReadings`, pure): a window read more than RISA_USAGE_STALE_MIN (15)
 // ago, or past its reset, doesn't count; with none left the usage is unknown. Of the rest,
@@ -74,7 +76,11 @@ export type Reading = {
   windows?: Partial<Record<WindowName, StoredWindow>>;
   stalled?: Stall;
   account?: string;
+  left?: Left[];
 };
+
+/** What a session last knew of an account it left: the windows not yet reset, and a rate-limit stall that holds. */
+export type Left = Pick<Reading, "account" | "windows" | "stalled">;
 
 /** A merged window, its times in ms. */
 export type Window = {
@@ -124,6 +130,38 @@ const sameAccount = (current: Reading | null | undefined, account: string | null
   (current?.account ?? null) === (account ?? null);
 
 /**
+ * What the reading after CURRENT keeps of the accounts its session left, when it is written under
+ * ACCOUNT: CURRENT's own `left`, and CURRENT itself when it was another account's, or when LEAVING
+ * (a mark of the dispatcher's, a swap's, is about to replace its stall); only windows whose
+ * reset is ahead at NOW and a rate-limit stall that holds. An entry stays when the session comes back
+ * to its account, whose first input may have no window yet. Pure.
+ */
+function leftAfter(
+  current: Reading | null | undefined,
+  account: string | null,
+  now: number,
+  leaving = false,
+): Left[] {
+  if (!current || typeof current !== "object") return [];
+  const known: Left[] = Array.isArray(current.left) ? current.left : [];
+  const byAccount = new Map<string | null, Left>();
+  for (const l of sameAccount(current, account) && !leaving ? known : [...known, current]) {
+    const key = l?.account ?? null;
+    const before = byAccount.get(key);
+    const windows = Object.fromEntries(
+      Object.entries({ ...before?.windows, ...l?.windows }).filter(
+        ([, w]) => (timeOf(w?.resetsAt) ?? 0) > now,
+      ),
+    );
+    const stalled = [l?.stalled, before?.stalled].find(
+      (s) => s?.error === "rate_limit" && stallHolds(s, now),
+    );
+    byAccount.set(key, { ...(key ? { account: key } : {}), windows, ...(stalled ? { stalled } : {}) });
+  }
+  return [...byAccount.values()].filter((l) => l.stalled || Object.keys(l.windows ?? {}).length);
+}
+
+/**
  * Whether input window W restates stored window WAS: the same percent and the same reset
  * (within SAME_RESET_MS, a reading's rounding). Pure.
  */
@@ -141,7 +179,7 @@ function sameFigure(was: StoredWindow | undefined, w: InputWindow) {
  * line restates its cached figure with a fresh `at`, and nothing else in the input tells
  * a restated figure from a fresh one, so `at` alone can't say which is current);
  * a stall kept only while the pid is the same; ACCOUNT (envAccount's) kept when set. A
- * current reading under another account keeps nothing: its windows were that account's. Pure.
+ * current reading under another account keeps only its `left` (leftAfter): its windows were that account's. Pure.
  * CURRENT: the session's last reading, or null.
  */
 export function nextReading(
@@ -154,6 +192,7 @@ export function nextReading(
     account = null,
   }: { session: string; pid: number | null; now: number; account?: string | null },
 ) {
+  const left = leftAfter(current, account, now);
   if (!sameAccount(current, account)) current = null;
   const windows: NonNullable<Reading["windows"]> = {
     ...(current?.windows && typeof current.windows === "object" ? current.windows : {}),
@@ -167,6 +206,7 @@ export function nextReading(
   }
   const next: Reading = { session, pid, at: iso(now), windows };
   if (account) next.account = account;
+  if (left.length) next.left = left;
   if (current?.stalled && (current.stalled.pid ?? null) === pid) next.stalled = current.stalled;
   return next;
 }
@@ -397,7 +437,7 @@ export function writeReading(
 /**
  * Mark SESSION stalled (the dispatcher's stop, or a StopFailure). RESETS_AT null takes the
  * last reading's, of ACCOUNT's readings. A current reading under another account than
- * ACCOUNT is dropped, not kept beside the stall. Throws on a bad name or an unwritable folder.
+ * ACCOUNT is kept only as one it left (leftAfter). Throws on a bad name or an unwritable folder.
  * OPTS' account: the session's (null: the default).
  */
 export function markStalled(
@@ -428,6 +468,9 @@ export function markStalled(
     const mine = sameAccount(current, account) ? current : null;
     const next = stalledReading(mine, { error, resetsAt: reset, session, pid, now });
     if (account) next.account = account;
+    const left = leftAfter(current, account, now, error !== "rate_limit");
+    if (left.length) next.left = left;
+    else delete next.left;
     return next;
   });
 }

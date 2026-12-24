@@ -133,7 +133,7 @@ describe("laneAccountStep", () => {
     };
     const r = step({
       lanes: [{ name: "prd-dawn", account: "harbor" }],
-      readings: { harbor: reading(50), lantern: reading(10) },
+      readings: { harbor: reading(50), lantern: reading(10), quarry: reading(20) },
       fleet,
     });
     expect(r.changes.map((c) => c.account)).toEqual(["lantern"]);
