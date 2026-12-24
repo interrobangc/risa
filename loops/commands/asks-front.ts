@@ -30,11 +30,12 @@ import {
   relayPlan,
   shorten,
   tidyAsks,
+  tidyFacts,
   watchAsks,
 } from "../attention/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { isLateCard } from "../planning/door.ts";
-import { coordinatorLiveIn, factsPaths } from "../sessions/door.ts";
+import { coordinatorLiveIn, factsPaths, fromOrchestrator } from "../sessions/door.ts";
 import { age } from "../shared/age.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { daysOf, dirOf, fail, nowOf, parse } from "./ask-args.ts";
@@ -44,7 +45,6 @@ import {
   goBetweenAttending,
   minutesOf,
   relayFacts,
-  tidyFacts,
   whoIsLiveIn,
   windowsOf,
 } from "./ask-facts.ts";
@@ -136,6 +136,7 @@ export async function asks(argv: string[]) {
       owed: isLateCard,
       now: nowOf(),
       ...(await tidyFacts(factsPaths(dir).main)),
+      fromOrchestrator,
       reportDays: daysOf("RISA_ASK_REPORT_DAYS", REPORT_DAYS),
       archiveDays: daysOf("RISA_ASK_ARCHIVE_DAYS", ARCHIVE_DAYS),
       relayMin: windowsOf().relayMin,
@@ -197,6 +198,7 @@ async function review(dir: string, id: string | undefined) {
     now,
     days: daysOf("RISA_ASK_REPORT_DAYS", REPORT_DAYS),
     ...(await tidyFacts(factsPaths(dir).main)),
+    fromOrchestrator,
   };
   if (id != null) {
     const a = getAsk(dir, id);

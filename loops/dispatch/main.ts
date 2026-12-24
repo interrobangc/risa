@@ -302,7 +302,6 @@ import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { send } from "../commands/message-send.ts";
 import { toolCmd } from "../config/config.ts";
 import { MACHINE_DIR } from "../config/machine.ts";
 import { handOver } from "../sessions/door.ts";
@@ -321,6 +320,7 @@ import { restartLoose, restartThroughService } from "./restart.ts";
 import { runDispatcher } from "./run-loop.ts";
 import { setAllowance, setCap, setWaveGo, setWaveMin } from "./settings.ts";
 import type { Log } from "./settings.ts";
+import type { Handed } from "./handed.ts";
 import { lockHolder, pathsOf, stopHolder } from "./state.ts";
 import { tick } from "./tick.ts";
 
@@ -407,7 +407,7 @@ async function stop(p: Paths) {
 }
 
 /** A backlog session's restart is the live coordinator's: asked for, and nothing stopped (RISA-4701). Its exit, or null: not handed over. */
-const restartHandedOver = (p: Paths, o: Asked) =>
+const restartHandedOver = (p: Paths, o: Asked, { send }: Handed) =>
   handOver({
     main: p.main,
     env: process.env,
@@ -418,7 +418,7 @@ const restartHandedOver = (p: Paths, o: Asked) =>
     send,
   });
 
-async function main() {
+async function main(handed: Handed) {
   const o = asked(process.argv.slice(2));
   if (o.help) return printHelp();
   const project = projectMain();
@@ -439,9 +439,9 @@ async function main() {
   }
   if (o.stop) return stop(p);
   if (o.restart) {
-    const handed = restartHandedOver(p, o);
-    if (handed !== null) {
-      process.exitCode = handed;
+    const exit = restartHandedOver(p, o, handed);
+    if (exit !== null) {
+      process.exitCode = exit;
       return;
     }
   }
@@ -450,14 +450,14 @@ async function main() {
   if ((o.restart || plainStart) && serviceInstalled()) return restartThroughService(p, o, log);
   if (o.restart) return restartLoose(p, o, log);
   await loadHome();
-  if (!o.dryRun) return runDispatcher(p, o, log);
-  const t = tick(p, { dryRun: true, ...(o.json ? { say: () => {} } : {}) });
+  if (!o.dryRun) return runDispatcher(p, o, log, handed);
+  const t = tick(p, { dryRun: true, handed, ...(o.json ? { say: () => {} } : {}) });
   if (o.json) console.log(JSON.stringify(t.summary ?? null));
 }
 
-/** What the door runs as a command: the main function, its error ending the run through the end hook. */
-export function runMain() {
-  main().catch((e) => {
+/** What the door runs as a command: the main function, given HANDED, its error ending the run through the end hook. */
+export function runMain(handed: Handed) {
+  main(handed).catch((e) => {
     console.error(`${toolCmd.prd}: ${e instanceof Error ? e.message : String(e)}`);
     endHook()?.(`error: ${firstLine(e)}`);
     process.exit(1);

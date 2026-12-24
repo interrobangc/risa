@@ -3,7 +3,7 @@
 // built here alone; a test hands the act a fake.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { topicFolder } from "../commands/topic-folder.ts";
+import { topicFolder } from "../shared/topic-folder.ts";
 import { loadConfig } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { countsAs, describe } from "../roles/door.ts";
@@ -36,7 +36,7 @@ type Row = PickFacts["rows"][number];
 export type Launched = Outcome & { why: string; cli: ReturnType<typeof agentFor>["cli"] };
 
 export interface StartDoor extends StepDoor {
-  /** What is at the start's folder (commands/topic-folder.ts). */
+  /** What is at the start's folder (shared/topic-folder.ts). */
   folder(job: Job): ReturnType<typeof topicFolder>;
   /** Whether a refusal over the folder DIR was logged already. */
   refusedBefore(dir: string): boolean;

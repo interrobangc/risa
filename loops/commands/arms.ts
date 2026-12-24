@@ -39,7 +39,7 @@ import { docBudgetArgs } from "../config/hooks.ts";
 import { onPath } from "../config/host.ts";
 import { describe } from "../roles/door.ts";
 import { SKEPTIC_DIR_VAR, skepticDir } from "../review/skeptic-dir.ts";
-import { topicFolder } from "./topic-folder.ts";
+import { topicFolder } from "../shared/topic-folder.ts";
 import { commandUsage, namesOf } from "./usage.ts";
 import { MachineConfigError, loadMachineConfig, workOffLine, workSwitch } from "../config/machine.ts";
 import {
@@ -185,10 +185,10 @@ const wait: Command = (_word, args, h, start) => {
   return startScript(start, "lease.sh", ["wait", kind, ...rest], env);
 };
 
-/** queue: dispatch/queue.ts, under the work switch. */
+/** queue: commands/queue-front.ts, under the work switch. */
 const queue: Command = (_word, args, h, start) => {
   const env = handedOn(h);
-  return workOff("queue", h, env) ?? startNode(start, "dispatch/queue.ts", args, env);
+  return workOff("queue", h, env) ?? startNode(start, "commands/queue-front.ts", args, env);
 };
 
 /** slice: commands/new.sh's slice, under the work switch. */

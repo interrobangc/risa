@@ -2,6 +2,7 @@
 // background one under it, a running job of its topic or of one of its slices. Pure, given what was read.
 import { toldOf } from "../messaging/door.ts";
 import { runsPrdCommand } from "./dispatch-context.ts";
+import type { CommandOf } from "./dispatch-context.ts";
 import { jobState, liveWait as live } from "../jobs/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
 import { topicOfName } from "../roles/door.ts";
@@ -13,13 +14,17 @@ const WAIT =
 export const onlyWaits = (command: string | null | undefined) => WAIT.test(command ?? "");
 
 /** Whether a process command line is a tool or backlog command that isn't only a wait. */
-export const busyCommand = (args: string) => runsPrdCommand(args) && !onlyWaits(args);
+export const busyCommand = (args: string, commandLineArgs: CommandOf) =>
+  runsPrdCommand(args, commandLineArgs) && !onlyWaits(args);
 
 /**
  * Whether a process under PID (never PID itself) is busy (busyCommand).
  */
-export const busyUnder = (pid: number, table: Map<number, { ppid: number; args: string }>) =>
-  under(pid, table).some((p) => busyCommand(table.get(p)?.args ?? ""));
+export const busyUnder = (
+  pid: number,
+  table: Map<number, { ppid: number; args: string }>,
+  commandLineArgs: CommandOf,
+) => under(pid, table).some((p) => busyCommand(table.get(p)?.args ?? "", commandLineArgs));
 
 /** The processes under PID (never PID itself). */
 function under(pid: number, table: Map<number, { ppid: number; args: string }>) {

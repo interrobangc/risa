@@ -12,7 +12,9 @@ import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import type { Mode, Say, Step, StepFacts } from "./step.ts";
 
-type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: Pick<Mode, "dryRun" | "paused" | "hubDown"> };
+type Facts = Pick<StepFacts, "p" | "g" | "env" | "handed"> & {
+  mode: Pick<Mode, "dryRun" | "paused" | "hubDown">;
+};
 /** RELEASES: how the hub's are listed. HUB: the hub call a test hands in. */
 type Earlier = {
   releases: (opts: { env: NodeJS.ProcessEnv }) => Release[];

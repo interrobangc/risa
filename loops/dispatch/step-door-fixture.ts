@@ -24,6 +24,10 @@ type Answers = {
   sliceDone?: string;
   /** The session records as they are now. */
   records?: Record<string, ReturnType<StepDoor["recordOf"]>>;
+  /** Why a requested session doesn't open. */
+  unopened?: string;
+  /** What a session's record reads now; unset: live. */
+  state?: ReturnType<StepDoor["sessionState"]>;
   /** Whether a hotfix doesn't open. */
   noHotfix?: boolean;
   /** Whether the session a launch supersedes is mid-call. */
@@ -91,6 +95,9 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
       due
     ),
     markRequest: (id, fields) => noted("markRequest", id, fields),
+    stampRequest: (id) => noted("stampRequest", id),
+    openRequest: (r) => (noted("openRequest", r.session), answers.unopened ?? null),
+    sessionState: (session) => (noted("sessionState", session), answers.state ?? "live"),
     settleRequest: (id, fields) => noted("settleRequest", id, fields),
     update: (change) => change(state),
   };

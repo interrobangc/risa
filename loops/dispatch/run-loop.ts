@@ -9,6 +9,7 @@ import { toolCmd } from "../config/config.ts";
 import type { Asked } from "./args.ts";
 import { nowOf } from "./cadence.ts";
 import { HERE, followsLink, linkedRoot, staleness } from "./code-stamp.ts";
+import type { Handed } from "./handed.ts";
 import { clearKeepStops } from "./keep-alive.ts";
 import { CODE_AT_START, OWN_ROOT } from "./launch-bin.ts";
 import { releaseLock, takeLock } from "./lock.ts";
@@ -164,7 +165,11 @@ function endUnlessHeld(p: Paths, markEnd: MarkEnd, log: Log) {
 }
 
 /** Ticks until told to stop, or once; how the loop ended, and the code it compared last. */
-async function ticks(p: Paths, o: Run, follows: boolean, markEnd: MarkEnd, log: Log) {
+async function ticks(
+  p: Paths,
+  o: Run,
+  { follows, markEnd, log, handed }: { follows: boolean; markEnd: MarkEnd; log: Log; handed: Handed },
+) {
   let last = "";
   let check: Staleness | null = null;
   // The undelivered message ids the last tick saw: one it didn't wakes the sleep, so a message is seen at once.
@@ -186,6 +191,7 @@ async function ticks(p: Paths, o: Run, follows: boolean, markEnd: MarkEnd, log: 
       const t = tick(p, {
         say: (l) => quiet.push(l),
         every: o.every,
+        handed,
         home,
         watcher: o.once ? null : realWatcher,
       });
@@ -232,7 +238,7 @@ function reexec(
 }
 
 /** Runs the dispatcher of P's project as O asks, until it ends. */
-export async function runDispatcher(p: Paths, o: Run, log: Log) {
+export async function runDispatcher(p: Paths, o: Run, log: Log, handed: Handed) {
   const before = readState(p.state);
   holdLock(p, o, before, log);
   const marker = endMarker(p, log);
@@ -243,7 +249,7 @@ export async function runDispatcher(p: Paths, o: Run, log: Log) {
   // Whether it follows the `risa` link (a release install) or its own checkout.
   const follows = !o.once && followsLink(OWN_ROOT, linkedRoot());
   if (!o.once) recordStart(p, o, { reexeced: o.reexec, restarted }, follows, log);
-  const { end, check } = await ticks(p, o, follows, marker.markEnd, log);
+  const { end, check } = await ticks(p, o, { follows, markEnd: marker.markEnd, log, handed });
   if (end.stale) reexec(p, { from: end.from, to: end.to, script: check?.script }, marker.markEnd, log);
   releaseLock(p.lock);
 }

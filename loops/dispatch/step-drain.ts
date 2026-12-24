@@ -32,7 +32,7 @@ import { actOnEnds, reportDrain, sayEnds } from "./step-end.ts";
 import type { EndMark, Ending } from "./step-end.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 
-type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: { dryRun: boolean } };
+type Facts = Pick<StepFacts, "p" | "g" | "env" | "handed"> & { mode: { dryRun: boolean } };
 /** The limits as the tick read them, before the pick. */
 export type Limits = {
   drain: Drain;

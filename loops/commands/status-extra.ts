@@ -54,7 +54,7 @@
 //                              RISA_CHECK_LOG) are beside the sessions folder; the worktrees
 //                              ls.sh has read are in RISA_STATUS_WORKTREES (workers.ts readProgress)
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, openSync, readSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { existsSync, readSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
@@ -76,6 +76,7 @@ import {
 } from "../sessions/door.ts";
 import { linkPart, otherRelease, otherReleaseLine } from "../fleet/door.ts";
 import {
+  lastLineHere,
   codeHash,
   codeTarget,
   isStuck,
@@ -142,30 +143,6 @@ export function sessionPass(sessionsDir: string, now = Date.now()): SessionPass 
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** How much of the dispatcher's log's end is read for its last entry. */
-const LOG_TAIL_BYTES = 64 * 1024;
-
-/** The first line of the log's last entry (entries start unindented; their reasons are indented). */
-export function lastEntry(file: string) {
-  let text: string;
-  try {
-    const size = statSync(file).size;
-    const n = Math.min(size, LOG_TAIL_BYTES);
-    const buf = Buffer.alloc(n);
-    const fd = openSync(file, "r");
-    try {
-      readSync(fd, buf, 0, n, size - n);
-    } finally {
-      closeSync(fd);
-    }
-    text = buf.toString("utf8");
-  } catch {
-    return null;
-  }
-  const heads = text.split("\n").filter((l) => l && !/^\s/.test(l));
-  return heads.length ? heads[heads.length - 1] : null;
-}
-
 /** The tool folder status runs from: a dispatcher's own when its record predates `root`. */
 const STATUS_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -252,7 +229,7 @@ export function dispatcherPart(
       : marked
         ? `stopped (${stopText(marked)}${markAge}${paused ? `; and ${why}` : ""}): ${start()}`
         : `stopped${paused ? ` (and ${why})` : ""}: ${start()}`;
-  const last = lastEntry(files.log);
+  const last = lastLineHere(files.log);
   const tick = ticked
     ? `last tick ${span(now - tickAt)} ago (${new Date(tickAt).toISOString().replace(/\.\d+Z$/, "Z")})${pid && isStuck(true, tickAgeS(st, now), staleLimitS()) ? " · stuck: alive but not ticking (RISA_DISPATCH_STALE)" : ""}${pid && typeof st.busy?.at === "number" ? ` · waiting on ${st.busy.what} for ${span(now - st.busy.at)}` : ""}`
     : "";

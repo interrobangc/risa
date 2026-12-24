@@ -261,7 +261,7 @@ describe("the digest's running release", () => {
 describe("the in-process readers on an unreadable backlog", () => {
   it("the asks' tidy names no done or settled topic, and the done topics count none from the archive", async () => {
     home.down = true;
-    const { tidyFacts } = await import("../commands/ask-facts.ts");
+    const { tidyFacts } = await import("../attention/tidy-facts.ts");
     const { loadConfig } = await import("../config/config.ts");
     const facts = await tidyFacts(main, { config: loadConfig().config });
     expect([...facts.doneTopics]).toEqual([]);

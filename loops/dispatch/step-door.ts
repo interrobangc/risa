@@ -4,24 +4,37 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, openSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { createNotice, dismissAsk, markPushed, queuePush } from "../attention/door.ts";
+import {
+  asksProjectOf,
+  createAsk,
+  createNotice,
+  dismissAsk,
+  getAsk,
+  markPushed,
+  queuePush,
+} from "../attention/door.ts";
 import {
   applyWatch,
   CAPTAIN_SESSION,
   contextDirOf,
+  liveState,
   markRequest,
   nextCaptain,
   readRecord,
   recordLive,
   releaseAsk,
   releaseScript,
+  requestLine,
   settleRequest,
+  stampRequest,
   writeRecord,
 } from "../sessions/door.ts";
-import type { watchDecision } from "../sessions/door.ts";
+import type { LiveState, watchDecision } from "../sessions/door.ts";
 import { writeAccountState } from "../providers/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
+import { sh } from "../shared/shell-word.ts";
 import { updateRecord } from "../shared/update-record.ts";
+import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { clearStalled, markStalled } from "../usage/door.ts";
 import { HELPER_SESSION } from "./names.ts";
 import { HERE } from "./code-stamp.ts";
@@ -36,15 +49,15 @@ import { openHotfix } from "./open-hotfix.ts";
 import { resultOf, run } from "./run.ts";
 import { updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
+import type { HubCall } from "./step-early.ts";
 import type { Say, StepFacts } from "./step.ts";
-
 import { markSwapEnded, swapDeps } from "./swap-reopen.ts";
 import type { SwapDeps } from "./swap-reopen.ts";
 import { mailboxTell, tellCoordinator, tellOnce } from "./tell.ts";
 import { wake } from "./wake.ts";
 
 /** What the door is built from. */
-export type DoorFacts = Pick<StepFacts, "p" | "g" | "env" | "tell">;
+export type DoorFacts = Pick<StepFacts, "p" | "g" | "env" | "handed" | "tell">;
 
 /** What the start watch says of one request. */
 export type WatchDue = ReturnType<typeof watchDecision>[number];
@@ -140,6 +153,12 @@ export interface StepDoor {
   /** Writes the watch's decisions; returns those written. */
   applyWatch(due: WatchDue[], now: number): WatchDue[];
   markRequest(id: string, fields: Parameters<typeof markRequest>[2]): void;
+  /** Marks request ID as being opened now; throws a request's error when it was cancelled meanwhile. */
+  stampRequest(id: string, now: number): void;
+  /** Opens the session request R asks for: null when it is up, else why not. */
+  openRequest(r: Parameters<typeof requestLine>[0]["request"]): string | null;
+  /** Whether SESSION is live, dead or unknown, by its record read now. */
+  sessionState(session: string): LiveState["state"];
   settleRequest(id: string, fields: Parameters<typeof settleRequest>[2]): void;
   /** Changes the dispatcher's state in one write. */
   update(change: (state: DispatchState) => void): void;
@@ -343,23 +362,105 @@ function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
   };
 }
 
+/** The opener's last words. */
+const wordsLeft = (t: string) =>
+  t
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .pop();
+
+/** The session requests, and the session one asks for. */
+function requestDoor({
+  p,
+  env,
+}: DoorFacts): Pick<
+  StepDoor,
+  "applyWatch" | "markRequest" | "stampRequest" | "openRequest" | "sessionState" | "settleRequest"
+> {
+  return {
+    applyWatch: (due, now) => applyWatch(p.requests, due, now),
+    markRequest: (id, fields) => void markRequest(p.requests, id, fields),
+    stampRequest: (id, now) => void stampRequest(p.requests, id, now),
+    openRequest(request) {
+      const wrapper = releaseScript(launchBin({ main: p.main, env }), "session.sh");
+      // The line is the session's background launch (session.sh --headless): it exits once the
+      // session is listed, and its refusal (no start) refuses the request.
+      const r = run("bash", ["-c", requestLine({ request, main: p.main, wrapper, sh })], {
+        cwd: p.main,
+        env,
+      });
+      // The opener's last line says why: it dies on stderr.
+      return r.ok ? null : (wordsLeft(r.err) ?? wordsLeft(r.out) ?? "the opener failed with no reason");
+    },
+    sessionState: (session) => liveState(readRecord(p.sessions, session)).state,
+    settleRequest: (id, fields) => void settleRequest(p.requests, id, fields),
+  };
+}
+
+type Filed = { id: string; at: number; hub?: boolean };
+/** Where the move's report goes: this checkout's asks, or the hub's while they are still in files. */
+export interface ReportDoor extends Pick<StepDoor, "update"> {
+  /** Whether report FILED is done or gone; throws when it can't be read. */
+  isDone(filed: Filed): boolean;
+  /** Files TEXT as a report of the dispatcher's. */
+  file(text: string, now: number): Filed;
+  /** The same on the hub, under this machine's name; null, filing none: the project's asks have no home there yet. */
+  fileOnHub(text: string, now: number): Filed | null;
+}
+
+/** The door of the move's notice (step-notice.ts). HUB: a test's, else the store's own. */
+export function reportDoor(p: DoorFacts["p"], env: NodeJS.ProcessEnv, hub: HubCall | null): ReportDoor {
+  const call = () => hub ?? defaultHub(env);
+  const report = { kind: "report", topic: "dispatch", session: DISPATCH_SESSION };
+  return {
+    update: (change) => void updateState(p.state, change),
+    isDone(filed) {
+      const a = filed.hub
+        ? call()("asks.get", { project: asksProjectOf(p.asks, env), id: filed.id })
+        : getAsk(p.asks, filed.id);
+      const ask = filed.hub ? a?.ask : a;
+      return !a || Boolean(a.archived) || Boolean(ask?.doneAt);
+    },
+    file: (text, now) => ({ id: createAsk(p.asks, { ...report, text, now }).id, at: now }),
+    fileOnHub(text, now) {
+      const project = asksProjectOf(p.asks, env);
+      const hubCall = call();
+      if (!hubCall("asks.state", { project })?.home) return null;
+      const ask = {
+        ...report,
+        text,
+        options: [],
+        recommended: null,
+        defaults: false,
+        defaultAt: null,
+        askedAt: new Date(now).toISOString(),
+        answer: null,
+        answeredAt: null,
+        defaulted: false,
+        doneAt: null,
+      };
+      const { id } = hubCall("asks.create", { project, machine: thisMachine(env), ask });
+      return { id, at: now, hub: true };
+    },
+  };
+}
+
 /** The door of the steps taken on FACTS. */
 export function stepDoor(facts: DoorFacts): StepDoor {
   const { p, env } = facts;
-  const tell = facts.tell ?? mailboxTell(p, env);
+  const tell = facts.tell ?? mailboxTell(p, env, facts.handed.send);
   return {
     ...askDoor(facts),
     ...rotationDoor(facts),
     ...sessionDoor(facts),
+    ...requestDoor(facts),
     hotfix: (h, now, say) => openHotfix(p, h, { bin: launchBin({ main: p.main, env }), tell, out: say, now }),
     tellOnce: (key, text, now, say) => tellOnce(p, key, text, { tell, out: say, now }),
     mail: (text, to) => tell(text, to),
     tell: (request, text, say) => tellCoordinator(p, request, text, { tell, out: say }),
     notice: (text, now) =>
       void createNotice(p.notices, { text, session: DISPATCH_SESSION, minutes: 360, now }),
-    applyWatch: (due, now) => applyWatch(p.requests, due, now),
-    markRequest: (id, fields) => void markRequest(p.requests, id, fields),
-    settleRequest: (id, fields) => void settleRequest(p.requests, id, fields),
     update: (change) => void updateState(p.state, change),
   };
 }

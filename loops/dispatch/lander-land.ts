@@ -26,7 +26,7 @@ import { LINES_KEPT, writeStatusRows } from "./lander-plan.ts";
 import { writeWave } from "./lander-store.ts";
 import { fileMeasure, measureDue } from "./lander-measure.ts";
 import { appendEvent, lastAttempt, lastLanding, readRunLog, runLogPath } from "../landing/door.ts";
-import { frontDoor } from "../commands/launch.ts";
+import { frontDoor } from "../shared/front-door.ts";
 import "../config/config-or-exit.ts";
 import { planAnswer, planFile, writeWaveLine } from "../planning/door.ts";
 

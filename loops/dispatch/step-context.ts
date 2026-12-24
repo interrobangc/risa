@@ -18,7 +18,7 @@ type ContextFacts = Parameters<typeof contextDecision>[0] & { entries: Record<st
 const hardLimit = (env: NodeJS.ProcessEnv) => limitsFor("prd", { env }).hard ?? 225_000;
 
 /** What the decision is made from. */
-function readContext({ p, g, env }: StepFacts, gates: RotationGates, say: Say): ContextFacts {
+function readContext({ p, g, env, handed }: StepFacts, gates: RotationGates, say: Say): ContextFacts {
   const dir = contextDirOf(p.sessions);
   const limit = hardLimit(env);
   const entries = readState(p.state).context ?? {};
@@ -45,7 +45,8 @@ function readContext({ p, g, env }: StepFacts, gates: RotationGates, say: Say): 
       // held below
       say(`steps: the process list couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
     }
-    for (const s of live) if (!table || commandUnder(s.pid, table)) running.add(s.name);
+    for (const s of live)
+      if (!table || commandUnder(s.pid, table, handed.commandLineArgs)) running.add(s.name);
   }
   // A backlog session's brief, when it could be used: a bad one is no brief, never a failed rotation.
   const briefs: Record<string, number> = {};

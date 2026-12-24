@@ -373,7 +373,7 @@
     "loops/dispatch/machine-sweep.test.mjs": 0.1,
     "loops/dispatch/page.test.mjs": 0.4,
     "loops/dispatch/pause-command.test.mjs": 1.9,
-    "loops/dispatch/queue.test.mjs": 4.2,
+    "loops/commands/queue-front.test.mjs": 4.2,
     "loops/dispatch/record-live-callers.test.mjs": 0.3,
     "loops/dispatch/resume-decision.test.mjs": 0.5,
     "loops/dispatch/resume-journal.test.mjs": 0,

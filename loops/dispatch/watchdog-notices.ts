@@ -24,8 +24,8 @@ export async function retireReports(
   env: NodeJS.ProcessEnv = process.env,
   { config, now }: { config?: any; now?: number } = {},
 ) {
-  const { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks } = await import("../attention/door.ts");
-  const { tidyFacts } = await import("../commands/ask-facts.ts");
+  const { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks, tidyFacts } = await import("../attention/door.ts");
+  const { fromOrchestrator } = await import("../sessions/door.ts");
   const { isLateCard } = await import("../planning/door.ts");
   const { configPath, loadConfig } = await import("../config/config.ts");
   const facts = await tidyFacts(main, {
@@ -35,6 +35,7 @@ export async function retireReports(
     owed: isLateCard,
     now: now ?? nowOf(env),
     ...facts,
+    fromOrchestrator,
     reportDays: daysKnob(env.RISA_ASK_REPORT_DAYS, REPORT_DAYS),
     archiveDays: daysKnob(env.RISA_ASK_ARCHIVE_DAYS, ARCHIVE_DAYS),
   });

@@ -3,7 +3,6 @@
 import { realpathSync } from "node:fs";
 import { hostname } from "node:os";
 import { doneTopicsOf, listAsks, TENDER_LINE } from "../attention/door.ts";
-import { sendNotices } from "../commands/backlog-notices.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { jobState, readRecords as readJobRecords, liveWait } from "../jobs/door.ts";
 import {
@@ -52,6 +51,7 @@ import { backlogIds, branchKinds, configPath, loadConfig, toolCmd } from "../con
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { endSession } from "./end-session.ts";
+import type { Handed } from "./handed.ts";
 import { nowOf } from "./cadence.ts";
 import { worktreesOf } from "./worktrees.ts";
 import type { Drain, PickSession, UrgentItem } from "../scheduling/door.ts";
@@ -327,6 +327,8 @@ export function urgentItemsOf(
 /** The tick's backlog read; CLOSED, the ids of the items left out, only in a read that was the digest's too. */
 export type BacklogRead = { rows: any[]; items?: TickItem[]; blocked?: number; closed?: string[] };
 
+type BacklogHow = Pick<Handed, "sendNotices"> & { digest?: boolean; fetch?: boolean };
+
 /**
  * The one backlog read, in this process with no node child (RISA-4473, backlog/tick-read.ts): the
  * items with the rows, not a list and a show each (RISA-3725); DIGEST, the fleet digest's items
@@ -334,9 +336,12 @@ export type BacklogRead = { rows: any[]; items?: TickItem[]; blocked?: number; c
  * store's backlog (a plain list reads the last fetched copy, RISA-1250). The hub down, too old or
  * not configured throws HubDown carrying the backlog command's line, any other failure an error
  * naming the command; a timed-out git call too, never read as an empty registry, which could
- * start or close work.
+ * start or close work. SENDNOTICES sends what the backlog has to tell.
  */
-export function readBacklogOf(main: string, { digest = false, fetch = false } = {}): BacklogRead {
+export function readBacklogOf(
+  main: string,
+  { digest = false, fetch = false, sendNotices }: BacklogHow,
+): BacklogRead {
   try {
     // MAIN's own config, not that of the folder the tick started in (RISA-4578).
     const config = loadConfig({ path: configPath(process.env, main) });
@@ -364,16 +369,21 @@ export function readBacklogOf(main: string, { digest = false, fetch = false } = 
  */
 export function gather(
   p: ReturnType<typeof pathsOf>,
-  env = process.env,
+  env: NodeJS.ProcessEnv,
   {
     asks = true,
     backlog: readBacklog = true,
-    digest = (_state: DispatchState, _now: number) => false as boolean,
-  } = {},
+    digest = () => false,
+    sendNotices,
+  }: Pick<Handed, "sendNotices"> & {
+    asks?: boolean;
+    backlog?: boolean;
+    digest?: (state: DispatchState, now: number) => boolean;
+  },
 ) {
   // The rows, the open items and the blocked count, from the one read; unread: no rows, undefined.
   const read: BacklogRead = readBacklog
-    ? readBacklogOf(p.main, { fetch: true, digest: digest(readState(p.state), nowOf(env)) })
+    ? readBacklogOf(p.main, { fetch: true, digest: digest(readState(p.state), nowOf(env)), sendNotices })
     : { rows: [] };
   const { rows, items, blocked } = read;
   // readRecords drops the unreadable (null) ones.

@@ -161,3 +161,6 @@ export const askOrMessage = onCall(states, "askOrMessage");
 export const askState = onCall(states, "askState");
 export const messageState = onCall(states, "messageState");
 export const messagesById = onCall(states, "messagesById");
+
+const retired = (): typeof import("./tidy-facts.ts") => require("./tidy-facts.ts");
+export const tidyFacts = onCall(retired, "tidyFacts");

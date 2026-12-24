@@ -1,5 +1,6 @@
 // The dispatcher, sessions and asks parts of `pnpm prd status` (status-extra.ts),
 // from temporary folders: no real claude, tab, dispatcher or .loops.
+import { lastLineHere as lastEntry } from "../dispatch/door.ts";
 import {
   chmodSync,
   closeSync,
@@ -43,7 +44,6 @@ import {
   dispatcherPart,
   gatherWorkers,
   HUB_PARTS,
-  lastEntry,
   liveSessions,
   PART_BOUND_S,
   PARTS,

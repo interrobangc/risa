@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { cycleLandings } from "../commands/cycle-facts.ts";
+import { cycleLandings } from "../dispatch/cycle-facts.ts";
 import { cycleSessions } from "./release-cycle.ts";
 import { writeRecord } from "./record.ts";
 import { journalOf, landingDirOf } from "../landing/journal-store.ts";

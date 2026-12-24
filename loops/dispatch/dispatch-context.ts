@@ -32,7 +32,7 @@
 // question's matching (session "dispatch") never sees them.
 import { awaitsAnswer } from "../attention/door.ts";
 import { kilo } from "../sessions/door.ts";
-import { commandLineArgs } from "../commands/route.ts";
+import type { Handed } from "./handed.ts";
 
 /** The `session` of the context questions: not DISPATCH_SESSION, so a reopen never reads one. */
 export const CONTEXT_SESSION = "dispatch-context";
@@ -117,16 +117,22 @@ const isWait = (rest: string) =>
 /**
  * Whether a command line runs a `risa`, `prd` or `backlog` command that a rotation must not
  * cut: a shell line naming one, or a process of the front door or a route's file
- * (commandLineArgs). A wait on a question, a message or a watch never counts.
+ * (COMMANDLINEARGS). A wait on a question, a message or a watch never counts.
  */
-export function runsPrdCommand(args: string) {
+export function runsPrdCommand(args: string, commandLineArgs: CommandOf) {
   if ([...(args ?? "").matchAll(PRD_COMMAND)].some((m) => !isWait(m[1]))) return true;
   const command = commandLineArgs(args ?? "");
   return command !== null && !isWait(command);
 }
 
+export type CommandOf = Handed["commandLineArgs"];
+
 /** Whether a process under PID (never PID itself: its arguments hold the prompt) runs one. */
-export function commandUnder(pid: number, table: Map<number, { ppid: number; args: string }>) {
+export function commandUnder(
+  pid: number,
+  table: Map<number, { ppid: number; args: string }>,
+  commandLineArgs: CommandOf,
+) {
   const children: Map<number, number[]> = new Map();
   for (const [p, row] of table) children.set(row.ppid, [...(children.get(row.ppid) ?? []), p]);
   const seen = new Set([pid]);
@@ -135,7 +141,7 @@ export function commandUnder(pid: number, table: Map<number, { ppid: number; arg
     const p = todo.pop() as number;
     if (seen.has(p)) continue;
     seen.add(p);
-    if (runsPrdCommand(table.get(p)?.args ?? "")) return true;
+    if (runsPrdCommand(table.get(p)?.args ?? "", commandLineArgs)) return true;
     todo.push(...(children.get(p) ?? []));
   }
   return false;

@@ -3,6 +3,7 @@
 // reads another's variables: it gets the facts, and what earlier steps returned by name (tick-list.ts).
 import type { gather } from "./facts.ts";
 import { hubOut } from "./loop.ts";
+import type { Handed } from "./handed.ts";
 import type { pathsOf } from "./state.ts";
 import type { Tell } from "./tell.ts";
 
@@ -25,6 +26,8 @@ export interface StepFacts {
   env: NodeJS.ProcessEnv;
   every: number;
   mode: Mode;
+  /** What the dispatcher's program hands it. */
+  handed: Handed;
   /** How the coordinator is told; unset: a message to its mailbox. */
   tell?: Tell | null;
 }

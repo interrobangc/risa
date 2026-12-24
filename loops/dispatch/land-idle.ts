@@ -14,7 +14,7 @@
 //     worktree of the topic, no open question for it (scheduling/pick-holds.ts
 //     openQuestions, the pick's questionOf), idle by finish.ts's idleOf (no
 //     call running in any heartbeat record, the last event at least the window
-//     old) and nothing runnable (a standing row: commands/close-verdict.ts standingClose's
+//     old) and nothing runnable (a standing row: scheduling/close-rules.ts standingClose's
 //     reason; a `replan` row needs none):
 //       nudge           once per landing: one report
 //       rotate          once, after the nudge, idle for twice the window:
@@ -46,11 +46,10 @@
 import { branchKinds } from "../config/config.ts";
 import { rotationGate } from "./dispatch-context.ts";
 import type { RotationGates } from "./dispatch-context.ts";
-import { openQuestions } from "../scheduling/door.ts";
+import { claimedItems, openQuestions, standingClose } from "../scheduling/door.ts";
 import type { PickFacts } from "../scheduling/door.ts";
 import { idleOf } from "./finish.ts";
 import type { Heartbeat } from "./finish.ts";
-import { claimedItems, standingClose } from "../commands/close-verdict.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/door.ts";
 import type { SessionRecord } from "../sessions/door.ts";
 import { holdsCode, noRotation, readRunLog, runLogPath } from "../landing/door.ts";

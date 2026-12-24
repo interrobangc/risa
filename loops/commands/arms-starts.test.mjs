@@ -29,7 +29,7 @@ const NODE_STUBS = [
   "loops/commands/skeptic-front.ts",
   "loops/sessions/wait-any.ts",
   "loops/commands/watch-front.ts",
-  "loops/dispatch/queue.ts",
+  "loops/commands/queue-front.ts",
   "loops/planning/status-trim.ts",
 ];
 const SCRIPT_STUBS = ["loops/lease.sh", "loops/commands/new.sh"];
@@ -383,7 +383,7 @@ const PROGRAM = {
   anchors: "planning/anchors.ts",
   metrics: "cost/metrics.ts",
   wait: "lease.sh",
-  queue: "dispatch/queue.ts",
+  queue: "commands/queue-front.ts",
   slice: "commands/new.sh",
 };
 /** The topic a place's worktree names, and the session it is part of (a slice's: its topic's). */

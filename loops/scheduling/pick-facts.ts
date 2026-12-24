@@ -17,7 +17,7 @@ export const REOPEN_OPTIONS: string[] = ["reopen again", "hold the topic"];
 /** How many lanes the fixes topics together may hold (rule 5): the lane cap - 1, or 1 at a cap of 1. */
 export const fixesShare = (prds: number): number => (prds > 1 ? prds - 1 : 1);
 
-/** The start of the reason a fixes topic waits on the share (rule 5); commands/close-verdict.ts reads it. */
+/** The start of the reason a fixes topic waits on the share (rule 5); close-rules.ts reads it. */
 export const SHARE_WHY = "fixes topics hold";
 
 /**

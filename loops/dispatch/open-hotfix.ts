@@ -1,6 +1,6 @@
 // The opening of a hotfix of the dispatcher's own (cut from steps.ts, RISA-5075), told to the coordinator when it fails.
 import { dirname } from "node:path";
-import { frontDoor } from "../commands/launch.ts";
+import { frontDoor } from "../shared/front-door.ts";
 import { toolCmd } from "../config/config.ts";
 import { ownCall } from "../sessions/door.ts";
 import { SETUP_TIMEOUT_MS } from "./cadence.ts";

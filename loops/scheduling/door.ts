@@ -168,6 +168,16 @@ export const swapGraceMs = onCall(drainFactsModule, "swapGraceMs");
 const pickModule = (): typeof import("./pick.ts") => require("./pick.ts");
 export const pick = onCall(pickModule, "pick");
 
+const closeRulesModule = (): typeof import("./close-rules.ts") => require("./close-rules.ts");
+export const belowWave = onCall(closeRulesModule, "belowWave");
+export const clearsHot = onCall(closeRulesModule, "clearsHot");
+export const handOverGo = onCall(closeRulesModule, "handOverGo");
+export const replanClose = onCall(closeRulesModule, "replanClose");
+export const standingClose = onCall(closeRulesModule, "standingClose");
+
+const closeFactsModule = (): typeof import("./close-facts.ts") => require("./close-facts.ts");
+export const claimedItems = onCall(closeFactsModule, "claimedItems");
+
 const pickHoldsModule = (): typeof import("./pick-holds.ts") => require("./pick-holds.ts");
 export const openQuestions = onCall(pickHoldsModule, "openQuestions");
 export const planRestartsKept = onCall(pickHoldsModule, "planRestartsKept");

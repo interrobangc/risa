@@ -1,7 +1,6 @@
 // The project's home as a step of the tick (RISA-5075; a project with `inbox` only), and what is done at it before
 // the pick: this machine's move to the newest release, the tag proposal, and the answers given on other machines.
 import { listAsks } from "../attention/door.ts";
-import { signalReport } from "../commands/report-facts.ts";
 import { loadConfig } from "../config/config.ts";
 import { answerStep, tagHere, tagStep } from "../landing/door.ts";
 import type { Release } from "../landing/door.ts";
@@ -91,8 +90,8 @@ export const machineMoveStep: Step<{ list: Releases }, void> = {
   name: "move",
   runs: ({ dryRun, hubDown }) => !dryRun && !hubDown,
   fails: "throws",
-  step: ({ p, g, env }, { list }, say) =>
-    void moveStep(p, { env, out: say, list, now: g.facts.now, signal: signalReport }),
+  step: ({ p, g, env, handed }, { list }, say) =>
+    void moveStep(p, { env, out: say, list, now: g.facts.now, signal: handed.signalReport }),
 };
 
 /**
@@ -107,9 +106,9 @@ export const tagProposalStep: Step<object, void> = {
     const { p, g, env } = facts;
     if (workOffWhy(g.facts.work) || !tagHere(env)) return;
     const { update } = stepDoor(facts);
-    const handed = { env, out: say, asker: DISPATCH_SESSION, update };
-    answerStep(p, g, { ...handed, startGraceMs: START_GRACE_MS, signal: signalReport });
-    tagStep(p, { ...g, state: readState(p.state) }, handed);
+    const given = { env, out: say, asker: DISPATCH_SESSION, update };
+    answerStep(p, g, { ...given, startGraceMs: START_GRACE_MS, signal: facts.handed.signalReport });
+    tagStep(p, { ...g, state: readState(p.state) }, given);
   },
 };
 

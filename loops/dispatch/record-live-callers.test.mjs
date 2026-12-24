@@ -6,7 +6,7 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { gather } from "./facts.ts";
+import { gather } from "../test-support/dispatch-calls.ts";
 import { pathsOf } from "./state.ts";
 import { heartbeatDirOf } from "../sessions/heartbeat.ts";
 import { processOf } from "../shared/processes.ts";

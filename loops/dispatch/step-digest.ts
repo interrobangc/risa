@@ -13,7 +13,7 @@ import type { FleetDigest } from "./project-load.ts";
 import { updateState } from "./state.ts";
 import type { Mode, Step, StepFacts } from "./step.ts";
 
-type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: Pick<Mode, "dryRun" | "hubDown"> };
+type Facts = Pick<StepFacts, "p" | "g" | "env" | "handed"> & { mode: Pick<Mode, "dryRun" | "hubDown"> };
 /**
  * CHOICE: the tick's pick. ACCOUNT: the current one's key. TOOLROOT: the dispatcher's own folder, whose release
  * is the digest's `running`. CAPS: the caps the pick used (a project rank's lanes and the account budget lower
@@ -55,13 +55,13 @@ const idPrefixOf = (config: Record<string, any>) => {
 };
 
 /** The digest as it is now: the account, the release, the usage reading, the open items and the charter. */
-function digestNow({ p, g, env }: Facts, earlier: Earlier, project: string) {
+function digestNow({ p, g, env, handed }: Facts, earlier: Earlier, project: string) {
   const { fleet, machine, choice, account, offer, toolRoot, caps } = earlier;
   const now = g.facts.now;
   const config = loadConfig({ env }).config;
   // The gather's one backlog read has the digest's items when it knew the step would build
   // (RISA-3734); read here only when it didn't (the home just taken by this machine).
-  const read = g.closed ? g : readBacklogOf(p.main, { digest: true });
+  const read = g.closed ? g : readBacklogOf(p.main, { digest: true, sendNotices: handed.sendNotices });
   const items = read.items ?? [];
   return fleet.digestOf({
     project,

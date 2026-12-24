@@ -35,7 +35,7 @@ import {
 } from "./dispatch-fixture.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
-import { requestStep } from "./step-requests.ts";
+import { requestStep } from "../test-support/dispatch-calls.ts";
 import { pathsOf } from "./state.ts";
 
 useDispatchRepo();

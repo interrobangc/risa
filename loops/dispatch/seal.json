@@ -1,13 +1,10 @@
 {
   "door": "loops/dispatch/door.ts",
   "entries": [
-    "loops/dispatch.mjs",
     "loops/dispatch/autostart.ts",
     "loops/dispatch/lander.ts",
-    "loops/dispatch/queue.ts",
     "loops/dispatch/start-digest.ts",
     "loops/dispatch/watchdog.ts",
-    "loops/landing/finish.ts",
     "loops/sessions/coordinator.ts",
     "loops/sessions/tend.ts"
   ],
@@ -43,8 +40,10 @@
     "codeHash",
     "codeTarget",
     "dispatcherHere",
+    "finishCommand",
     "gatherHere",
     "isStuck",
+    "lastLineHere",
     "lastResumeHere",
     "linkedRoot",
     "liveJobs",
@@ -75,15 +74,6 @@
   "leaving": {
     "loops/attention/asks-import.ts": "off attention's door until every project is on the hub",
     "loops/checks/check-digest.ts": "the lander's topic",
-    "loops/commands/ask-facts.ts": "Part 9",
-    "loops/commands/backlog-notices.ts": "Part 9",
-    "loops/commands/close-verdict.ts": "Part 9",
-    "loops/commands/cycle-facts.ts": "Part 9",
-    "loops/commands/launch.ts": "Part 9, the lander's with its topic",
-    "loops/commands/message-send.ts": "Part 9",
-    "loops/commands/report-facts.ts": "Part 9",
-    "loops/commands/route.ts": "Part 9",
-    "loops/commands/topic-folder.ts": "Part 9",
     "loops/commands/watch-sources.ts": "the lander's topic",
     "loops/landing/machine-move.ts": "the fleet's round: landing's door, or the fleet files' topic",
     "loops/store/hub-records.ts": "the proposal Part 6 starts with",
@@ -95,6 +85,9 @@
     "loops/dispatch/lander-store.ts": "the lander's topic",
     "loops/fleet/fleet-brief.ts": "the proposal Part 6 starts with",
     "loops/fleet/fleet-records.ts": "the proposal Part 6 starts with",
-    "loops/fleet/fleet.ts": "the proposal Part 6 starts with"
+    "loops/fleet/fleet.ts": "the proposal Part 6 starts with",
+    "loops/dispatch/index.ts": "for good: older releases start the dispatcher at loops/dispatch.mjs, which hands it the commands' facts",
+    "loops/dispatch/main.ts": "for good: the same front's command line",
+    "loops/fleet/fleet-view.ts": "the fleet files' topic: backlog unblock hands its reader in"
   }
 }

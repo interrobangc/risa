@@ -132,6 +132,7 @@
     "standingReportIn",
     "statusText",
     "tidyAsks",
+    "tidyFacts",
     "toPush",
     "toldAt",
     "undoneMinOf",

@@ -3,15 +3,19 @@
 import { markRequest } from "../sessions/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { configIn, loadConfig, storeNameOf } from "../config/config.ts";
-import { send } from "../commands/message-send.ts";
+import type { Handed } from "./handed.ts";
 import { readState, updateState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
 
-/** Sends TEXT to this project's own mailbox (commands/message-send.ts), the one the coordinator reads, or to its session TO. */
+/** Sends TEXT to this project's own mailbox, the one the coordinator reads, or to its session TO. */
 export type Tell = (text: string, to?: string) => void;
 
-/** The default Tell: commands/message-send.ts's send to the own project, from the dispatcher, under P.main's config. */
-export function mailboxTell(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEnv): Tell {
+/** The default Tell: a SEND to the own project, from the dispatcher, under P.main's config. */
+export function mailboxTell(
+  p: ReturnType<typeof pathsOf>,
+  env: NodeJS.ProcessEnv,
+  send: Handed["send"],
+): Tell {
   return (text, to) => {
     const file = env.RISA_CONFIG || configIn(p.main);
     if (!file) throw new Error(`no project config in ${p.main}`);

@@ -1,5 +1,6 @@
 // Steps of the tick called alone, for the tests that hand one its paths and facts and read the lines it said:
 // each taken with takeStep as the tick takes it, its lines given to OUT.
+import { HANDED } from "../test-support/dispatch-calls.ts";
 import type { Journal, Release } from "../landing/door.ts";
 import { deadLaneStep as deadLane } from "./dead-lane.ts";
 import { finishStep as finish } from "./step-finish.ts";
@@ -33,7 +34,7 @@ function call<Earlier, Result>(
 ) {
   const paused = g.facts.paused === true;
   const mode = { dryRun, paused, limited: false, homeBlocked: null, hubDown: false };
-  const { lines, result } = takeStep(step, { p, g, env, every: 60, mode, tell }, earlier);
+  const { lines, result } = takeStep(step, { p, g, env, every: 60, mode, handed: HANDED, tell }, earlier);
   lines.forEach(out);
   return result;
 }
@@ -90,7 +91,7 @@ export const holdStep = (
 ) =>
   takeStep(
     hold,
-    { p, g, env, mode: { dryRun: false, paused: true, hubDown: false } },
+    { p, g, env, handed: HANDED, mode: { dryRun: false, paused: true, hubDown: false } },
     { releases: list, hub },
   ).lines.forEach(out);
 
@@ -102,7 +103,13 @@ function linesOf<Earlier>(
   { p, g }: { p: Paths; g?: Partial<Gathered> },
   { env, now, dryRun, ...earlier }: Earlier & Now,
 ) {
-  const facts = { p, g: { ...g, facts: { ...g?.facts, now } }, env, mode: { dryRun, hubDown: false } };
+  const facts = {
+    p,
+    g: { ...g, facts: { ...g?.facts, now } },
+    env,
+    handed: HANDED,
+    mode: { dryRun, hubDown: false },
+  };
   return takeStep(step, facts, earlier as Earlier).lines;
 }
 
@@ -129,7 +136,7 @@ export function swapReopenStep(
   { dryRun, env = process.env, out, tell, deps }: Call & { deps: SwapDeps },
 ) {
   const g = { facts: { now, rows, paused }, records } as Gathered;
-  const facts = { p, g, env, tell, mode: { dryRun, hubDown: false } };
+  const facts = { p, g, env, handed: HANDED, tell, mode: { dryRun, hubDown: false } };
   const slices = { claimSlice: deps.claim, restartSlice: deps.restart, sliceDone: deps.done };
   return settleSwapped(facts, earlier, { ...stepDoor(facts), ...slices }, out);
 }

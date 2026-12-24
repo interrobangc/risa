@@ -7,6 +7,7 @@ import { check as outageCheck } from "../store/hub-outage.ts";
 import { withTickMemo } from "./facts.ts";
 import { backlogOnHubOf, gatherTick, outageBeat } from "./gather-tick.ts";
 import type { TickFacts } from "./gather-tick.ts";
+import type { Handed } from "./handed.ts";
 import { OWN_ROOT } from "./launch-bin.ts";
 import { hubOut, undeliveredIds } from "./loop.ts";
 import { fleetModule, homeModule } from "./project-load.ts";
@@ -37,7 +38,7 @@ export const tick = (...args: Parameters<typeof tickOnce>) =>
     try {
       return tickOnce(...args);
     } catch (e) {
-      const [p, { dryRun = false, env = process.env } = {}] = args;
+      const [p, { dryRun = false, env = process.env }] = args;
       if (!dryRun && hubOut(e)) outageBeat(p, env);
       throw e;
     } finally {
@@ -55,7 +56,7 @@ type Ticked = {
   summary?: Results["summary"];
 };
 type Keep = (name: keyof Results, result: unknown) => void;
-type On = Pick<StepFacts, "p" | "env" | "every" | "tell"> & { dryRun: boolean };
+type On = Pick<StepFacts, "p" | "env" | "every" | "handed" | "tell"> & { dryRun: boolean };
 
 /** Takes the list on the facts READ, each step's mode as the steps before it left it. */
 function onFacts(
@@ -75,22 +76,40 @@ function onFacts(
 function tickOnce(
   p: Paths,
   {
+    handed,
     dryRun = false,
     env = process.env,
-    say = (l: string) => console.log(l),
+    say = (l) => console.log(l),
     every = 60,
     home = homeModule,
     fleet = fleetModule,
-    watcher = null as Watcher | null,
-    releases = listReleases as (opts: { env: NodeJS.ProcessEnv }) => Release[],
+    watcher = null,
+    releases = listReleases,
     pinMarks = hubPinMarks,
-    hub = null as HubCall | null,
-    outage = outageCheck as typeof outageCheck | null,
+    hub = null,
+    outage = outageCheck,
     backlogHub = backlogOnHubOf,
     toolRoot = OWN_ROOT,
-    // The coordinator's mailbox (RISA-2257): commands/message-send.ts's send to this project's own unless given.
-    tell = null as Tell | null,
-  } = {},
+    // The coordinator's mailbox (RISA-2257): a send to this project's own unless given.
+    tell = null,
+  }: {
+    /** What the program that started it hands it. */
+    handed: Handed;
+    dryRun?: boolean;
+    env?: NodeJS.ProcessEnv;
+    say?: Say;
+    every?: number;
+    home?: typeof homeModule;
+    fleet?: typeof fleetModule;
+    watcher?: Watcher | null;
+    releases?: (opts: { env: NodeJS.ProcessEnv }) => Release[];
+    pinMarks?: typeof hubPinMarks;
+    hub?: HubCall | null;
+    outage?: typeof outageCheck | null;
+    backlogHub?: typeof backlogOnHubOf;
+    toolRoot?: string;
+    tell?: Tell | null;
+  },
 ): Ticked {
   const lines: string[] = [];
   const out = (l: string) => void lines.push(l);
@@ -112,9 +131,9 @@ function tickOnce(
   // home held here at the last tick (RISA-3734). A guess this tick proves wrong costs one read.
   const digest = (state: DispatchState, at: number) =>
     Boolean(fleet && home && state.homeHeld !== false && fleet.digestBuilds?.(state.fleet, at));
-  const read = gatherTick(p, { dryRun, env, digest, backlogHub }, out);
+  const read = gatherTick(p, { dryRun, env, digest, backlogHub, sendNotices: handed.sendNotices }, out);
   if (read === null) return ended();
-  const did = onFacts({ p, env, every, tell, dryRun }, read, { given, results, keep, say: out });
+  const did = onFacts({ p, env, every, handed, tell, dryRun }, read, { given, results, keep, say: out });
   if (did.ended) return ended();
 
   lines.forEach((l) => say(l));
