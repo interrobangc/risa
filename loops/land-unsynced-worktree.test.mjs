@@ -1,12 +1,12 @@
 // landing/land.sh on an unsynced tip, the worktree's state: restored after a refusal or an
 // interrupt, a merge a killed landing left, a lease, dirty or missing (test-support/land-unsynced-fixture.mjs).
 // The cases run concurrently, each on its own copy of the prepared repo (RISA-3881).
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
 
 import { loadConfig, sharedNames } from "./config/config.ts";
-import { spawnGroup } from "./test-support/test-temp.mjs";
+import { runShort, spawnGroup } from "./test-support/test-temp.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { OWN, useUnsyncedCases } from "./test-support/land-unsynced-fixture.mjs";
 
@@ -119,6 +119,44 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
     child.kill("SIGTERM");
     await gone;
     await expect.poll(() => existsSync(marker), { timeout: scaledWait(5_000) }).toBe(false);
+    c.atTip(expect);
+  });
+
+  // run_phase kills what a stopped phase left after 5 s, and tells it to stop twice.
+  it.for([
+    [
+      "TERM, to the script",
+      (/** @type {import("node:child_process").ChildProcess} */ child) => child.kill("SIGTERM"),
+    ],
+    [
+      "Ctrl-C, to every process",
+      (/** @type {{ pid?: number }} */ child) => process.kill(-Number(child.pid), "SIGINT"),
+    ],
+  ])("has the worktree back when it ends on %s, however slow git is", async ([, stop], context) => {
+    const { expect } = context;
+    const c = unsynced(context);
+    c.started();
+    c.toDev({ "web/dev.ts": "d" });
+    const hung = join(c.root, "hung");
+    const git = join(c.root, "bin", "git");
+    const real = runShort("which", ["git"], { encoding: "utf8" }).stdout.trim();
+    writeFileSync(
+      git,
+      `#!/usr/bin/env bash\n[[ "$*" != *"merge --abort" ]] || sleep 20\nexec ${real} "$@"\n`,
+    );
+    chmodSync(git, 0o755);
+    const child = spawnGroup("bash", [...LAND, "--no-review", "--by-user"], {
+      cwd: c.repo,
+      stdio: "ignore",
+      env: c.env({ PNPM_HANG: hung }),
+      onFinished: context.onTestFinished,
+    });
+    const gone = new Promise((done) => child.on("exit", done));
+    await expect.poll(() => existsSync(hung), { timeout: scaledWait(30_000) }).toBe(true);
+    const marker = markerOf(c);
+    stop(child);
+    await gone;
+    expect(existsSync(marker)).toBe(false);
     c.atTip(expect);
   });
 

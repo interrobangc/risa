@@ -124,12 +124,12 @@ describe("landing/land.sh's refusal causes", () => {
 
   it("fails on a copy with one cause removed, naming the line", () => {
     const block = landSh.replace(
-      /refuse_cause=tip-moved\n(\s*die "\$branch's tip moved during the gate)/,
+      /refuse_cause=tip-moved\n(\s*die "\$branch's tip moved after the skeptic's check)/,
       "$1",
     );
     expect(block).not.toBe(landSh);
     expect(uncaused(block).map((f) => f.text)).toEqual([
-      `die "$branch's tip moved during the gate: nothing landed"`,
+      `die "$branch's tip moved after the skeptic's check: nothing landed"`,
     ]);
   });
 

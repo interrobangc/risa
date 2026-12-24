@@ -1320,12 +1320,8 @@ docs_re='\.md$'
 # docs_only BASE TIP → succeeds when BASE...TIP changes something and every
 # file it changes is docs (docs_re). An empty diff is not docs only.
 # --no-renames lists both sides of a rename, so a code file renamed to .md
-# isn't docs only.
-docs_only() {
-  local files
-  files=$(git -C "$main" diff --name-only --no-renames "$1...$2") || return 1
-  [[ -n $files ]] && ! grep -qvE "$docs_re" <<< "$files"
-}
+# isn't docs only. The rule is landing/trunk-drift.ts's; anything but 0 is no.
+docs_only() { node "$loops_lib_dir/landing/trunk-drift.ts" docs-only "$main" "$1" "$2" "$docs_re"; }
 
 # deps_re → the files whose change needs the main checkout's install.
 deps_re='(^|/)package\.json$|^pnpm-lock\.yaml$'

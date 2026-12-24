@@ -4,7 +4,8 @@
 //
 //   ready   the open PR (opened when there is none), its head, Codex's verdict and the code review,
 //           on the branch's local tip; again after each sync by land, with --before
-//   code    the code review alone: a local landing's, and the last look before any merge
+//   code    the code review alone, where the branch is a topic wave: a local landing's, and the last look
+//           before any merge
 //   merge   gh's merge, its words after `--`, tried again on a transient error
 //
 //   node landing/pr-ready-acts.ts ready|code|merge --out <file> --branch <b> --main <checkout> [--by-user]
@@ -27,7 +28,7 @@ import { parseArgs } from "node:util";
 import { loadConfig } from "../config/config.ts";
 import { ghRun } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { type Review, codeGate, creditsGate } from "./code-gate.ts";
+import { type Review, codeGate, creditsGate, isTopicWave } from "./code-gate.ts";
 import { PR_QUERY } from "./codex-query.ts";
 import { sleepSync } from "./hub-retry.ts";
 import { hotfixOf } from "./land-target.ts";
@@ -35,6 +36,7 @@ import { type PhaseResult, writePhase } from "./phase-result.ts";
 import { exitOf, gitIn, trimmed } from "./phase-run.ts";
 import { type Row, type Seen, mergePr, openPr, prReady } from "./pr-ready.ts";
 import { askReview, wordFor } from "./skeptic-word.ts";
+import { docsOnly } from "./trunk-drift.ts";
 
 const HERE = import.meta.dirname;
 
@@ -96,12 +98,7 @@ function readings(o: Options, topic: string) {
   return {
     git,
     tip,
-    /** lib.sh's docs_only: something changed, and only docs; both sides of a rename are listed */
-    docsOnly() {
-      const files = git("diff", "--name-only", "--no-renames", `${o.base}...${o.branch}`);
-      const docs = new RegExp(o.docs);
-      return Boolean(files) && files!.split("\n").every((file) => docs.test(file));
-    },
+    docsOnly: () => docsOnly(git, o.base, o.branch, o.docs),
     codeGate(noted: string, cleanOn: string) {
       const asked = review("code", topic, noted);
       const unread = o.row === "unread" ? `the PRD row couldn't be read (${o.rowWhy})` : "";
@@ -271,7 +268,11 @@ function main() {
     if (stage === "ready") return runReady(o);
     if (stage === "merge") return runMerge(o, words);
     if (stage !== "code") throw new Error(`no stage ${stage}`);
-    return readings(o, o.branch.slice(o.branch.indexOf("/") + 1)).codeGate(o.verdicts, o.codexClean);
+    const facts = readings(o, o.branch.slice(o.branch.indexOf("/") + 1));
+    const prd = o.branch.startsWith(loadConfig().config.branches.prefixes.prd);
+    return isTopicWave(prd, o.row, facts.docsOnly)
+      ? facts.codeGate(o.verdicts, o.codexClean)
+      : ({ outcome: "go", values: { verdicts: "" } } as const);
   };
   writePhase(v.out, answer());
 }
