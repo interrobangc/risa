@@ -29,14 +29,19 @@ export {
   END_WAIT_MS,
   LIMITED_ERROR,
   SWAP_ERROR,
+  SWAP_REOPEN_MS,
   allowableTopic,
   drainHolds,
   probeAllowed,
 } from "./drain-state.ts";
 export type { Drain } from "./drain-state.ts";
 export type { DispatcherFacts } from "./offers.ts";
+export type { HubOpts as PauseHubOpts, PauseHere, PauseState } from "./pause.ts";
+export type { PausedDispatcher } from "./pause-command.ts";
+export { pauseText } from "./pause-words.ts";
 export { MAX_REOPENS, REOPEN_OPTIONS, SHARE_WHY } from "./pick-facts.ts";
 export type { Pick, PickFacts, PickRow, PickSession, Reason, SelfEnd, StandingRun } from "./pick-facts.ts";
+export type { SwapEnded, SwapVerdict } from "./swap-rules.ts";
 export {
   URGENT_TOPIC,
   claimedBy,
@@ -67,6 +72,24 @@ const onCall = <M, K extends keyof M>(load: () => M, name: K): M[K] =>
 
 const laneAccountsModule = (): typeof import("./lane-accounts.ts") => require("./lane-accounts.ts");
 export const clearLaneAccounts = onCall(laneAccountsModule, "clearLaneAccounts");
+
+const lanesModule = (): typeof import("./lanes.ts") => require("./lanes.ts");
+export const accountNameOf = onCall(lanesModule, "accountNameOf");
+export const laneAccounts = onCall(lanesModule, "laneAccounts");
+export const startAccountOf = onCall(lanesModule, "startAccountOf");
+
+const swapRulesModule = (): typeof import("./swap-rules.ts") => require("./swap-rules.ts");
+export const swapVerdict = onCall(swapRulesModule, "swapVerdict");
+
+const pauseModule = (): typeof import("./pause.ts") => require("./pause.ts");
+export const holdLifts = onCall(pauseModule, "holdLifts");
+export const liftPause = onCall(pauseModule, "liftPause");
+export const pauseProject = onCall(pauseModule, "pauseProject");
+export const syncPause = onCall(pauseModule, "syncPause");
+export const untilId = onCall(pauseModule, "untilId");
+
+const pauseCommandModule = (): typeof import("./pause-command.ts") => require("./pause-command.ts");
+export const pauseCommand = onCall(pauseCommandModule, "pauseCommand");
 
 const rankOverlayModule = (): typeof import("./rank-overlay.ts") => require("./rank-overlay.ts");
 export const applyRanks = onCall(rankOverlayModule, "applyRanks");

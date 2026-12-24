@@ -1,5 +1,5 @@
 // The re-claim (fleet-state-2-3, slice 2): runningHere and laneStep's claimed-again lines as
-// unit cases, and dispatch.mjs laneTick on a temp checkout with an injected fleet (the claim
+// unit cases, and the tick's laneClaimsStep on a temp checkout with an injected fleet (the claim
 // writes spies, the store a stub whose marker lists `claims` or not). No hub, no git, no
 // child process. All projects, machines, accounts and topics are fictional.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { laneStep, runningHere } from "./claim-steps.ts";
 import { parseClaims } from "./claim-rules.ts";
-import { laneTick, pathsOf } from "../dispatch.mjs";
+import { pathsOf } from "../dispatch.mjs";
+import { laneTick } from "../dispatch/step-calls-fixture.ts";
 import { liveBackend, markerText, MARKER_FILE } from "../store/live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";

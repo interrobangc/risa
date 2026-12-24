@@ -1,14 +1,14 @@
 // The dispatcher pause that lifts when an item ships (chore-automation slice 4): the pure
 // holdLifts and untilId, the --until argument, and a tick in this process over
 // dispatch-fixture.mjs's repo with an injected release listing. And the sync of the machine's copy
-// with the hub's pause (dispatch-pause.ts syncPause) over a temp state file and an in-memory hub
+// with the hub's pause (syncPause) over a temp state file and an in-memory hub
 // call, then through the tick. Projects, items and releases are fictional.
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { backlogIds } from "../config/config.ts";
-import { holdLifts, untilId } from "./dispatch-hold.ts";
+import { holdLifts, untilId } from "../scheduling/pause.ts";
 import { parse } from "../dispatch.mjs";
 import { HUB_RESUMED, lastResume } from "./resume-line.ts";
 import { HubDown } from "../store/hub-db.ts";
@@ -24,7 +24,7 @@ import {
   setRows,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
-import { syncPause } from "./dispatch-pause.ts";
+import { syncPause } from "./pause-here.ts";
 import { logEntry } from "./state.ts";
 
 const IDS = backlogIds({ backlog: { idPrefix: "RISA", formerIdPrefix: "B" } });
@@ -472,7 +472,7 @@ describe("the tick lifts the pause when its item ships", () => {
     "picks nothing while the hub holds a pause, and picks again once it is gone",
     async () => {
       const hub = memoryHub();
-      const { projectOf } = await import("./dispatch-pause.ts");
+      const { pauseProject: projectOf } = await import("../scheduling/pause.ts");
       setRows([{ topic: "a", state: "planned" }]);
       hub.rows.set(projectOf(process.env) ?? "", { at: PAUSED.at, why: "freeze", machine: "pantry" });
       expect((await tickWith(() => [], hub.call)).action).toBe("none");
@@ -502,7 +502,7 @@ describe("the tick lifts the pause when its item ships", () => {
     "files the one report on the next tick when the lift's answer was lost",
     async () => {
       const hub = memoryHub();
-      const { projectOf } = await import("./dispatch-pause.ts");
+      const { pauseProject: projectOf } = await import("../scheduling/pause.ts");
       hub.rows.set(projectOf(process.env) ?? "", PAUSED);
       hub.after = (op) => {
         if (op === "records.delete") throw new HubDown("timed out");

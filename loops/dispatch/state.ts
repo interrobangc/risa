@@ -16,10 +16,11 @@ import { hubOut } from "./tick-steps.ts";
 import type { Claim } from "./resume-decision.ts";
 import type { LandIdleState } from "./land-idle.ts";
 import { landingDirOf } from "../landing/door.ts";
-import type { SwapEnded } from "./swap-reopen.ts";
+import { firstLine } from "../shared/first-line.ts";
 import { waveFiles } from "../scheduling/door.ts";
-import type { Offer, SelfEnd, StandingRun } from "../scheduling/door.ts";
+import type { Offer, PauseState, SelfEnd, StandingRun, SwapEnded } from "../scheduling/door.ts";
 
+export { firstLine } from "../shared/first-line.ts";
 export { MAX_CAP, alive, lockHolder, stopHolder, storedCap } from "./lock-holder.ts";
 
 /**
@@ -167,20 +168,8 @@ export function prdCapOf(file: string, env = process.env) {
   return fromEnv ? { cap: fromEnv, from: "RISA_MAX_PRDS" } : { cap: 4, from: "default" };
 }
 
-export type DispatchState = {
-  paused?: {
-    at: string;
-    why: string;
-    until?: string;
-    by?: string;
-    machine?: string;
-    hub?: boolean;
-    pending?: { at: string; why: string; until?: string; by?: string };
-  } | null;
-  /** The `at` of the hub pause whose lift here has begun (step-hold.ts): its report is still due. */
-  pauseLifting?: string;
-  /** The machine whose follower mark is on the hub (dispatch-pause.ts syncPause). */
-  pauseFollower?: string;
+/** The pause's part of it (`paused`, `pauseLifting`, `pauseFollower`) is scheduling's to word. */
+export type DispatchState = PauseState & {
   lastTickAt?: number;
   /** The command a tick waits on, from its start to its end (tick.ts beatRuns): when it began and its limit (epoch ms). */
   busy?: { what: string; at: number; until: number };
@@ -207,7 +196,7 @@ export type DispatchState = {
   keepAlive?: KeepState;
   drain?: { state?: string; unknownReported?: boolean; reported?: string[]; allow?: string | null };
   swap?: { at?: string | number | null; reported?: string[] };
-  // Each session an account swap ended and nothing has reopened yet (RISA-4609, swap-reopen.ts).
+  // Each session an account swap ended and nothing has reopened yet (RISA-4609, step-reopen.ts).
   swapEnded?: Record<string, SwapEnded>;
   inboxReported?: boolean;
   // The live tender's waitingAt last reported (tender-wait-step.ts, RISA-2530).
@@ -247,6 +236,9 @@ export const readState = (file: string): DispatchState => readStateFile<Dispatch
 export const updateState = (file: string, fn: (s: DispatchState) => void) =>
   updateStateFile<DispatchState>(file, fn);
 
+/** Writes the pause's part of the state, and no other. */
+export const setPauseHere = (file: string, fn: (s: PauseState) => void) => updateState(file, fn);
+
 /** NOW as the log's and the state's time: ISO to the second. */
 export const stamp = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
 
@@ -272,10 +264,6 @@ export function everyOf(pid: number, state: DispatchState) {
   const m = /(?:^|\s)--every\s+([0-9.]+)(?:\s|$)/.exec(r.stdout ?? "");
   return m && Number(m[1]) > 0 ? Number(m[1]) : null;
 }
-
-/** An error's first line, for a log line or a stop mark: "Error: boom". */
-export const firstLine = (e: unknown) =>
-  (e instanceof Error ? `${e.name}: ${e.message}` : String(e)).split("\n")[0];
 
 /** Removes the lock when this process holds it. */
 export const releaseLock = (lock: string) => {

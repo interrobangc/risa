@@ -33,7 +33,8 @@ import { updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 import type { Say, StepFacts } from "./step.ts";
 import { openHotfix, resultOf } from "./steps.ts";
-import { markSwapEnded } from "./swap-reopen.ts";
+import { markSwapEnded, swapDeps } from "./swap-reopen.ts";
+import type { SwapDeps } from "./swap-reopen.ts";
 import { mailboxTell, tellCoordinator, tellOnce } from "./tell.ts";
 import { wake } from "./wake.ts";
 
@@ -93,6 +94,14 @@ export interface StepDoor {
   markStalled(session: string, mark: NonNullable<Parameters<typeof markStalled>[2]>): void;
   /** Notes that an account swap ends SESSION, until it is live again. */
   markSwapEnded(session: string, how: Parameters<typeof markSwapEnded>[2]): void;
+  /** Claims a slice slot for the worktree: null when it has one, else why not. */
+  claimSlice: SwapDeps["claim"];
+  /** Restarts a slice a swap ended: null when it started, else how it failed. */
+  restartSlice: SwapDeps["restart"];
+  /** Why a slice a swap ended needs no reopening, or null, read now. */
+  sliceDone: SwapDeps["done"];
+  /** SESSION's record, read now. */
+  recordOf(session: string): ReturnType<typeof readRecord>;
   /** Writes the account state FILE: the account new sessions open on. */
   swapAccount(file: string, state: Parameters<typeof writeAccountState>[1]): void;
   /** Whether kept session KIND is live, read now. */
@@ -109,8 +118,8 @@ export interface StepDoor {
   hotfix(h: Parameters<typeof openHotfix>[1], now: number, say: Say): boolean;
   /** Tells the coordinator's mailbox TEXT once per KEY. */
   tellOnce(key: string, text: string, now: number, say: Say): boolean;
-  /** Tells the coordinator's mailbox TEXT; throws when it can't. */
-  mail(text: string): void;
+  /** Tells the coordinator's mailbox TEXT, or that of session TO; throws when it can't. */
+  mail(text: string, to?: string): void;
   /** Tells the coordinator's mailbox about a request it filed; returns whether it sent. */
   tell(request: Request, text: string, say: Say): boolean;
   /** Puts TEXT on the notice board; throws when it can't. */
@@ -255,6 +264,10 @@ type Sessions =
   | "clearStalled"
   | "markStalled"
   | "markSwapEnded"
+  | "claimSlice"
+  | "restartSlice"
+  | "sliceDone"
+  | "recordOf"
   | "swapAccount"
   | "isUp"
   | "accountAt"
@@ -274,6 +287,10 @@ function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
     clearStalled: (session) => void clearStalled(p.usage, session),
     markStalled: (session, mark) => void markStalled(p.usage, session, mark),
     markSwapEnded: (session, how) => markSwapEnded(p, session, how),
+    claimSlice: (worktree) => swapDeps(p, env).claim(worktree),
+    restartSlice: (topic, n, worktree) => swapDeps(p, env).restart(topic, n, worktree),
+    sliceDone: (topic, n, entry) => swapDeps(p, env).done(topic, n, entry),
+    recordOf: (session) => readRecord(p.sessions, session),
     swapAccount: (file, state) => writeAccountState(file, state),
     isUp(kind) {
       const record = readRecord(p.sessions, kind);
@@ -313,7 +330,7 @@ export function stepDoor(facts: DoorFacts): StepDoor {
     ...sessionDoor(facts),
     hotfix: (h, now, say) => openHotfix(p, h, { bin: launchBin({ main: p.main, env }), tell, out: say, now }),
     tellOnce: (key, text, now, say) => tellOnce(p, key, text, { tell, out: say, now }),
-    mail: (text) => tell(text),
+    mail: (text, to) => tell(text, to),
     tell: (request, text, say) => tellCoordinator(p, request, text, { tell, out: say }),
     notice: (text, now) =>
       void createNotice(p.notices, { text, session: DISPATCH_SESSION, minutes: 360, now }),

@@ -18,6 +18,12 @@ type Answers = {
   /** The kept kinds that are up already. */
   up?: string[];
   accountAt?: string;
+  /** Why no slice slot is free, a restart fails, or a slice needs none. */
+  noSlot?: string;
+  restart?: string;
+  sliceDone?: string;
+  /** The session records as they are now. */
+  records?: Record<string, ReturnType<StepDoor["recordOf"]>>;
   /** Whether a hotfix doesn't open. */
   noHotfix?: boolean;
 };
@@ -48,6 +54,10 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
       if (answers.unmarked) throw new Error(answers.unmarked);
     },
     markSwapEnded: (session, how) => noted("markSwapEnded", session, how),
+    claimSlice: (worktree) => (noted("claimSlice", worktree), answers.noSlot ?? null),
+    restartSlice: (topic, n) => (noted("restartSlice", topic, n), answers.restart ?? null),
+    sliceDone: () => answers.sliceDone ?? null,
+    recordOf: (session) => answers.records?.[session] ?? null,
     swapAccount: (file, state) => noted("swapAccount", file, state),
     isUp: (kind) => answers.up?.includes(kind) === true,
     accountAt: () => answers.accountAt ?? null,
@@ -61,7 +71,7 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     tellOnce: (key, text) => (noted("tellOnce", key, text), true),
     rotateInto: (r) => (noted("rotateInto", r), answers.rotate ?? null),
     nudge: (r) => noted("nudge", r),
-    mail: (text) => noted("mail", text),
+    mail: (text, to) => noted("mail", text, ...(to ? [to] : [])),
     tell: (request, text) => (noted("tell", request.id, text), true),
     notice(text) {
       noted("notice", text);

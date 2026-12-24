@@ -5,8 +5,9 @@ import { describe, expect, it } from "vitest";
 import { besideRelease } from "../test-support/last-release.ts";
 
 const OLD = "v0.45.0";
-/** Ended with the offers behind scheduling's door (RISA-5063): no release took it from there. */
-const ENDED = ["optionalImport"];
+/** Ended, no release having taken one from there: with the offers behind scheduling's door (RISA-5063), then
+ * the lanes' and the unblock pass, steps now (RISA-5075). */
+const ENDED = ["branchMerged", "laneAccountsTick", "laneTick", "optionalImport", "unblockStep"];
 
 /** Its argv: the release's loops/sessions folder, a folder of files both write in, then what the test hands on. */
 const HEAD = `

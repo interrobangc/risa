@@ -42,6 +42,7 @@ import { adoptLaunched, removeStart, settleLeftStep } from "./launch-left.ts";
 import {
   MAX_REOPENS,
   URGENT_TOPIC,
+  accountNameOf,
   coordinatorOrdered,
   coordinatorTells,
   drainSettings,
@@ -55,6 +56,7 @@ import {
   spendGo,
   stalledSessions,
   standingRun,
+  startAccountOf,
   writeGo,
 } from "../scheduling/door.ts";
 import { keptKinds, hubConfigured, workOffWhy, START_GRACE_MS } from "./keep-alive.ts";
@@ -67,7 +69,7 @@ import { orchestratorModel } from "./lander-model.ts";
 import "../config/config-or-exit.ts";
 import { heldText } from "../../backlog/door.ts";
 import { readReadings } from "../usage/door.ts";
-import { inboxStore, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
+import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { tenderWaitStep } from "./tender-wait-step.ts";
 import {
@@ -108,17 +110,12 @@ import { watchStep } from "./step-watch.ts";
 import { mailboxTell, tellOnce } from "./tell.ts";
 import type { Tell } from "./tell.ts";
 import { accountStateAt } from "./drain-reading.ts";
-import { swapReopenStep } from "./swap-reopen.ts";
-import { syncPause } from "./dispatch-pause.ts";
-import {
-  accountNameOf,
-  fleetStep,
-  machineTick,
-  placeStep,
-  publishedPlan,
-  startAccountOf,
-  unblockStep,
-} from "./lanes.ts";
+import { reopenStep } from "./step-reopen.ts";
+import { syncPause } from "./pause-here.ts";
+import { digestStep } from "./step-digest.ts";
+import { machineRecordStep } from "./step-machine.ts";
+import { unblockStep } from "./step-unblock.ts";
+import { placeStep, publishedPlan } from "./place.ts";
 import {
   beatRuns,
   HUB_DOWN_LINE,
@@ -162,7 +159,7 @@ function configOrNull(env: NodeJS.ProcessEnv) {
 }
 
 /** The project's name on the hub, or null: none, or its config doesn't load (its pause stays as it is). */
-function pauseProject(env: NodeJS.ProcessEnv) {
+function pauseProjectOrNull(env: NodeJS.ProcessEnv) {
   const config = configOrNull(env);
   return config ? (storeNameOf(config) ?? null) : null;
 }
@@ -251,11 +248,11 @@ function tickOnce(
   // The asks queue (RISA-1826): a marked checkout's queued asks filed before the gather, so
   // this tick's pick sees them. A down hub is no line; the gather below says it.
   if (asksOnHub(p.asks)) queueStep(p, { dryRun, env, hub, out });
-  // The hub's pause, before the facts are read, the outage tick's too (dispatch-pause.ts).
+  // The hub's pause, before the facts are read, the outage tick's too (scheduling's syncPause).
   if (!dryRun)
     syncPause({
       state: p.state,
-      project: pauseProject(env),
+      project: pauseProjectOrNull(env),
       machine: thisMachine(env),
       env,
       opts: hub ? { hub } : {},
@@ -792,52 +789,22 @@ function tickOnce(
   lines.push(...head, ...resumeLines, ...homeLines);
 
   // The digest (fleet-digest.ts): after the pick, only while this machine holds the home.
-  if (fleet && home && holds === true)
-    try {
-      lines.push(
-        ...fleetStep(p, g, {
-          fleet,
-          env,
-          now,
-          dryRun,
-          machine: homeMe,
-          choice,
-          account: acct.account,
-          offer: started?.offer ?? null,
-          toolRoot,
-          caps: pickFacts.caps,
-        }),
-      );
-    } catch (e) {
-      out(`fleet: ${e instanceof Error ? e.message : String(e)}`);
-    }
+  const written = { p, g, env, mode: { dryRun } };
+  if (fleet && home && holds === true) {
+    const offer = started?.offer ?? null;
+    const built = { fleet, machine: homeMe, choice, account: acct.account, offer, toolRoot };
+    takeStep(digestStep, written, { ...built, caps: pickFacts.caps }).lines.forEach(out);
+  }
   // The machine record (fleet-machine.ts): the inbox keeper's dispatcher only, home held or not.
   if (fleet?.machineStep && home && keepsInbox)
-    try {
-      lines.push(...machineTick(p, g, { fleet, env, now, dryRun, machine: homeMe }));
-    } catch (e) {
-      out(`fleet: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  // The unblock pass (RISA-1268): only where the digest is written, the home held here, or
-  // anywhere for a project with no inbox, so one machine a project flips and tells. With the
-  // backlog read finding no blocked item it has nothing to flip: no child (RISA-3725).
-  try {
-    if (
-      g.blocked !== 0 &&
-      ((home && holds === true) || (holds === null && !inboxStore(loadConfig({ env }).config)))
-    )
-      lines.push(...unblockStep(p, g, { dryRun, env, now }));
-  } catch (e) {
-    out(`unblock: failed: ${e instanceof Error ? e.message : String(e)}`);
-  }
+    takeStep(machineRecordStep, written, { fleet, machine: homeMe }).lines.forEach(out);
+  // The unblock pass (RISA-1268).
+  takeStep(unblockStep, written, { home: Boolean(home), holds }).lines.forEach(out);
 
   // The lanes' accounts and claims (laneSteps), home or not.
-  laneSteps(p, {
+  laneSteps(written, {
     fleet,
-    env,
-    now,
     acct,
-    dryRun,
     out,
     placing,
     claimsTarget,
@@ -860,14 +827,10 @@ function tickOnce(
   landerStep(p, drain.state, { dryRun, env, out });
 
   // The sessions an account swap ended: each logged once live again, a headless slice restarted (RISA-4609).
-  try {
-    const { rows, paused } = facts;
-    const waits = resume.decision.waits;
-    const f = { now, records, rows, paused, drain: facts.drain ?? drain, current: acct.account, waits };
-    if (swapReopenStep(p, f, { dryRun, env, out, tell: tellTo() })) watched = true;
-  } catch (e) {
-    out(`account swap: ${e instanceof Error ? e.message : String(e)}`);
-  }
+  const swapped = { drain: facts.drain ?? drain, current: acct.account, waits: resume.decision.waits };
+  const reopened = takeStep(reopenStep, { ...written, tell }, swapped);
+  reopened.lines.forEach(out);
+  if (reopened.result === true) watched = true;
 
   // The home's gates hold the automatic rotations too: no fresh session on a machine that lost it (RISA-1084).
   // Away from the home, placement on: this machine's claimed lanes here are rotated as at home.

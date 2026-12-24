@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { pathsOf } from "./lock-holder.ts";
 
 /**
- * The dispatcher's log line for a pause the hub no longer holds (dispatch/dispatch-pause.ts writes
+ * The dispatcher's log line for a pause the hub no longer holds (scheduling's syncPause says
  * it).
  */
 export const HUB_RESUMED = "resumed (the hub's pause is lifted)";

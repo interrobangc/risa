@@ -2,7 +2,7 @@
 // machine lists, and a program's own when a role runs on it, is logged in (its program's own
 // status, kept a few minutes), and
 //   - loginsOf's facts pass a logged-out account over: a start or plan opens on another
-//     (lanes.ts startAccountOf), and the lanes on it, dead or live, move (laneAccountsTick),
+//     (scheduling's startAccountOf), and the lanes on it, dead or live, move (step-lanes.ts),
 //     so a reopen or rotation leaves it. With no other account startHeld holds the kinds whose
 //     role opens on it (the pick's loginHeld, the keep-alive's unready); a logged-out program
 //     with an account of its own holds its kinds as a drain does;

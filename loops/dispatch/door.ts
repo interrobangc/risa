@@ -17,7 +17,7 @@ export { DISPATCH_SESSION, STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./names.ts"
 export { codeHash, codeTarget, linkedRoot, mainCheckout, staleCode } from "./code-stamp.ts";
 export { lockHolder, pathsOf } from "./lock-holder.ts";
 export { takeLock } from "./lock.ts";
-export { pauseText, stopText } from "./state-words.ts";
+export { stopText } from "./state-words.ts";
 export {
   STALE_S,
   isStuck,

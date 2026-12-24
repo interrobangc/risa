@@ -1,5 +1,7 @@
-// The project's dispatch pause on the hub (dispatch-pause-hub, PRD _The pause module_). The only
-// reader and writer of the hub's `dispatch-pause` records.
+// The project's dispatch pause (dispatch-pause-hub, PRD _The pause module_; moved from dispatch, RISA-5075):
+// its row on the hub, a machine's copy of it, and when it lifts by itself. The only reader and writer of the
+// hub's `dispatch-pause` records. The copy is in the dispatcher's state, which this never reads or writes:
+// its caller hands in the read and the write (`PauseHere`).
 //
 //   readPause(project)                     the row keyed `project`, or null; a malformed row throws
 //   setPause(project, pause, { ifAt })     puts the row, its time `pause.at`; given IFAT only over the
@@ -8,19 +10,21 @@
 //   markFollower(project, machine, at)     the mark `<project>/<machine>`: a dispatcher reads the pause
 //   followers(project)                     the machines with a mark
 //   standing(row, unsent)                  which pause stands (pure)
-//   projectOf(env)                         the project's name on the hub, its digest's
-//   syncPause({ state, project, machine }) brings a machine's copy (`paused` in its .dispatch.json)
-//                                          in line with the hub's row; the lines to log
+//   pauseProject(env)                      the project's name on the hub, its digest's
+//   syncPause({ here, project, machine })  brings a machine's copy in line with the hub's row; the
+//                                          lines to log
+//   holdLifts(paused, releases)            the release that lifts a pause until an item ships (pure)
+//   untilId(arg, ids)                      ARG as an item id, or null (pure)
 //
 // The hub calls are store/hub-kinds.ts's: a down hub throws HubDown, with no fallback. OPTS inject
 // the hub call, the logger, the cache folder, the clock and the env.
-import { loadConfig, storeNameOf } from "../config/config.ts";
+import { backlogIds, loadConfig, storeNameOf } from "../config/config.ts";
+import { releaseCarrying } from "../landing/door.ts";
+import type { Release } from "../landing/door.ts";
+import { firstLine } from "../shared/first-line.ts";
 import { deleteHubRecord, listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
-import { HUB_RESUMED } from "./resume-line.ts";
-import { BY_HAND, pauseText } from "./state-words.ts";
-import { firstLine, readState, updateState } from "./state.ts";
-import type { DispatchState } from "./state.ts";
+import { BY_HAND, pauseText } from "./pause-words.ts";
 
 export const KIND = "dispatch-pause";
 
@@ -35,8 +39,37 @@ export type PauseRow = {
   machine?: string;
 };
 
+/** A machine's copy of the pause: `hub`, one that came from the hub's row; `pending`, one set here beside it. */
+export type PauseCopy = {
+  at: string;
+  why: string;
+  until?: string;
+  by?: string;
+  machine?: string;
+  hub?: boolean;
+  pending?: { at: string; why: string; until?: string; by?: string };
+};
+
+/** What the dispatcher's state holds of the pause. */
+export type PauseState = {
+  paused?: PauseCopy | null;
+  /** The `at` of the hub pause whose lift here has begun (the tick's hold step): its report is still due. */
+  pauseLifting?: string;
+  /** The machine whose follower mark is on the hub (syncPause). */
+  pauseFollower?: string;
+};
+
+/** The dispatcher's copy, handed in by whoever may touch its state. */
+export type PauseHere = {
+  read: () => PauseState;
+  /** Applies FN to the state as it is now, and writes it. */
+  update: (fn: (s: PauseState) => void) => void;
+  /** The log line of a pause the hub no longer holds, which the coordinator's program looks for. */
+  resumedLine: string;
+};
+
 /** This project's name on the hub (its digest's), or null when its config has none. */
-export const projectOf = (env: NodeJS.ProcessEnv = process.env): string | null =>
+export const pauseProject = (env: NodeJS.ProcessEnv = process.env): string | null =>
   storeNameOf(loadConfig({ env }).config) ?? null;
 
 /** The row keyed exactly PROJECT, or null. A row that isn't an object with a string `at` throws. */
@@ -108,12 +141,36 @@ export function standing<R extends { until?: string }, U extends { until?: strin
   return row.until && !unsent.until ? unsent : row;
 }
 
+// ---- when it lifts by itself ---------------------------------------------------------
+
+/**
+ * The release that lifts PAUSED (`risa dispatch --pause --until RISA-n`, chore-automation, RISA-1501): the
+ * lowest-versioned one that carries its item; null: no pause, no `until`, or none carries it yet.
+ */
+export function holdLifts(
+  paused: { until?: string | null } | null | undefined,
+  releases: Release[],
+): Release | null {
+  if (!paused?.until) return null;
+  return releaseCarrying(paused.until, releases);
+}
+
+/**
+ * ARG as a backlog item id, normalized (`b-772` → `RISA-772` where B is the former prefix),
+ * or null when it isn't an id's shape (a bare number is refused).
+ */
+export function untilId(
+  arg: string | null | undefined,
+  ids: ReturnType<typeof backlogIds> = backlogIds(),
+): string | null {
+  if (!arg || !ids.is(arg)) return null;
+  return ids.normalize(arg);
+}
+
 // ---- the sync step -------------------------------------------------------------------
 
-type Copy = NonNullable<DispatchState["paused"]>;
-
 /** ROW as a machine's copy of it. A field that isn't text is left out: no `until`, no end. */
-function copyOf(row: PauseRow): Copy {
+function copyOf(row: PauseRow): PauseCopy {
   const text = (v: unknown) => typeof v === "string" && v !== "";
   return {
     at: row.at,
@@ -128,24 +185,24 @@ function copyOf(row: PauseRow): Copy {
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
- * Bring the machine's copy (`paused` in the file STATE) in line with PROJECT's row on the hub, and
+ * Bring the machine's copy (HERE's) in line with PROJECT's row on the hub, and
  * return the lines to log. An unsent pause (a copy without `hub`, or the `pending` beside one) goes
  * up where `standing` picks it; else the copy becomes the row, or none. A hub that can't serve or
  * can't be read changes nothing, and neither does a row written since it was read. The copy is written only where it is still what was read: a command
  * given meanwhile wins, and a pause it dropped while this sent it is taken off the hub again. A copy
- * whose lift was begun here (`pauseLifting`, step-hold.ts) is left to holdStep once the row is
+ * whose lift was begun here (`pauseLifting`) is left to the hold step once the row is
  * gone: it files the report; so is one whose lift began after this read the state (RISA-3532).
  * FOLLOWER: mark on the hub, once, that MACHINE's dispatcher reads it.
  */
 export function syncPause({
-  state,
+  here,
   project,
   machine,
   env = process.env,
   follower = true,
   opts = {},
 }: {
-  state: string;
+  here: PauseHere;
   project: string | null;
   machine: string;
   env?: NodeJS.ProcessEnv;
@@ -154,7 +211,7 @@ export function syncPause({
 }): string[] {
   if (project === null || (opts.hub === undefined && !hubConfigured(env))) return [];
   const hubOpts: HubOpts = { ...opts, env };
-  const before = readState(state);
+  const before = here.read();
   const copy = before.paused ?? null;
   const lines: string[] = [];
 
@@ -187,11 +244,11 @@ export function syncPause({
   }
 
   if (sent || !same(copy, next)) {
-    const found: { paused: Copy | null; lifting: boolean } = { paused: null, lifting: false };
-    updateState(state, (s) => {
+    const found: { paused: PauseCopy | null; lifting: boolean } = { paused: null, lifting: false };
+    here.update((s) => {
       found.paused = s.paused ?? null;
       if (!same(found.paused, copy)) return;
-      // holdStep began this copy's lift after the read: the row went by its hand, the rest is its.
+      // The hold step began this copy's lift after the read: the row went by its hand, the rest is its.
       if (!row && !sent && copy?.hub && s.pauseLifting === copy.at) return void (found.lifting = true);
       s.paused = next;
       if (s.pauseLifting !== next?.at) delete s.pauseLifting;
@@ -199,13 +256,13 @@ export function syncPause({
     if (!same(found.paused, copy)) return sent ? [...lines, ...unsend(found.paused)] : lines;
     if (sent) lines.push(`pause: sent to the hub: ${sent.why || BY_HAND} (set here ${sent.at})`);
     if (!copy && next) lines.push(pauseText(next));
-    if (copy && !next && !found.lifting) lines.push(HUB_RESUMED);
+    if (copy && !next && !found.lifting) lines.push(here.resumedLine);
   }
 
   if (follower && before.pauseFollower !== machine)
     try {
       markFollower(project, machine, new Date(opts.now ?? Date.now()).toISOString(), hubOpts);
-      updateState(state, (s) => void (s.pauseFollower = machine));
+      here.update((s) => void (s.pauseFollower = machine));
     } catch (e) {
       lines.push(
         `pause: couldn't mark on the hub that this machine follows it (${firstLine(e)}); tried again next tick`,
@@ -214,7 +271,7 @@ export function syncPause({
   return lines;
 
   /** SENT went up while a command changed the copy to NOW: put the hub right where that dropped it. */
-  function unsend(now: Copy | null): string[] {
+  function unsend(now: PauseCopy | null): string[] {
     // It is the copy by now (the watchdog's run), or a newer unsent pause is: the next run decides.
     if (now && (!now.hub || now.pending || now.at === sent!.at)) return [];
     // Only ever the row sent: never over, or off, a row another machine wrote since, older or newer.
@@ -236,7 +293,7 @@ export function syncPause({
 }
 
 /** A copy as the hub's row. */
-function pauseOf({ hub: _hub, pending: _pending, ...pause }: Copy): PauseRow {
+function pauseOf({ hub: _hub, pending: _pending, ...pause }: PauseCopy): PauseRow {
   return pause;
 }
 

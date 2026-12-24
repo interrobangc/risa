@@ -1,6 +1,6 @@
 // The lane's account (fleet-placement, RISA-1194): a lane whose record account runs dry moves
 // to the best other (account-choice.ts laneAccountStep), the dispatcher writes the move to its record
-// (dispatch.mjs laneAccountsTick), and the context hook tells it once per move to hand off
+// (step-lanes.ts laneAccountsStep), and the context hook tells it once per move to hand off
 // (context.ts swapNotice). Every machine config, state file, session record and account here
 // is a temp, fictional one.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -222,7 +222,7 @@ describe("swapNotice with a record's account", () => {
   });
 });
 
-describe("the dispatcher's lane step (dispatch.mjs laneAccountsTick)", () => {
+describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
   let root, env, p;
   beforeAll(() => {
     root = tempDir("lane-account-tick-");
@@ -267,7 +267,7 @@ describe("the dispatcher's lane step (dispatch.mjs laneAccountsTick)", () => {
     JSON.parse(readFileSync(join(p.sessions, `${name}.json`), "utf8"));
 
   it("writes each move to the lane's record, and nothing with the switch off or on a dry run", async () => {
-    const { laneAccountsTick } = await import("./dispatch.mjs");
+    const { laneAccountsTick } = await import("./dispatch/step-calls-fixture.ts");
     const acct = /** @type {any} */ ({ account: "/acct/harbor" });
     const at = (extra = {}, dryRun = false) =>
       laneAccountsTick(/** @type {any} */ (p), {
@@ -332,7 +332,7 @@ describe("the lane step under accountMode (laneAccountsTick)", () => {
         RISA_MACHINE_CONFIG: machine,
         RISA_ACCOUNT_STATE: join(root, "account.json"),
       });
-      const { laneAccountsTick } = await import("./dispatch.mjs");
+      const { laneAccountsTick } = await import("./dispatch/step-calls-fixture.ts");
       laneAccountsTick(/** @type {any} */ ({ usage, sessions }), {
         fleet: null,
         env,

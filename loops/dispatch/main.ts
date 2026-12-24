@@ -11,10 +11,10 @@
 //   dispatch --pause --until <id> [<why>]   the same, lifted by the first tick that finds ID in a
 //                                           shipped release (the hub's `releases` records): it
 //                                           logs `pause lifted: <id> is in v<x>` and files a
-//                                           report; a down hub keeps the pause (dispatch/dispatch-hold.ts)
+//                                           report; a down hub keeps the pause (scheduling/pause.ts)
 //   dispatch --resume              undo --pause
 //                                           (--pause and --resume take --project <name>: another
-//                                           project, by its digest on the hub; pause-command.ts)
+//                                           project, by its digest on the hub; scheduling/pause-command.ts)
 //   dispatch --stop                end the running dispatcher (TERM; waits
 //                                           RISA_DISPATCH_STOP_SECS, 10, for it to go)
 //   dispatch --restart [--every <s>] stop it as --stop does, then start one through the tool's
@@ -323,12 +323,12 @@ import {
   readAllowance,
   spendGo,
   storeWaveMin,
+  untilId,
   waveMinOf,
   writeGo,
 } from "../scheduling/door.ts";
 import { clearKeepStops } from "./keep-alive.ts";
-import { untilId } from "./dispatch-hold.ts";
-import { pauseCommand } from "./pause-command.ts";
+import { pauseCommand } from "./pause-here.ts";
 import { createNotice } from "../attention/door.ts";
 import { pinWarningAt, risaBin } from "../fleet/door.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
