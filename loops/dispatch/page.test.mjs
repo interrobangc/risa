@@ -80,7 +80,9 @@ describe("dispatch's page", () => {
     for (const f of [
       "dispatcher-here.ts",
       "dispatcher-service.ts",
+      "gather-here.ts",
       "live-work.ts",
+      "log.ts",
       "marks.ts",
       "resume-line.ts",
       "tick-jobs.ts",
@@ -95,8 +97,15 @@ describe("dispatch's page", () => {
     const own = [...atOnce].filter((f) => f.startsWith(HERE) || f.endsWith("/dispatch-names.ts"));
     expect(own.sort()).toEqual([...LIGHT].sort());
     expect([...atOnce].filter((f) => f.includes("/loops/fleet/"))).toEqual([]);
-    // What the dispatcher started with is read as base.ts loads: never by a reader of the door.
-    expect(atOnce.has(join(HERE, "base.ts"))).toBe(false);
+    // What the dispatcher started with is read as launch-bin.ts loads: never by a reader of the door.
+    expect(atOnce.has(join(HERE, "launch-bin.ts"))).toBe(false);
+  });
+
+  it("has a state and facts that reach no step", () => {
+    for (const f of ["state.ts", "facts.ts"]) {
+      const all = loadedModules(join(HERE, f), HERE);
+      expect(NEVER.slice(0, -1).filter((m) => all.has(m)), f).toEqual([]);
+    }
   });
 
   it("lists every program here", () => {
@@ -119,6 +128,31 @@ describe("dispatch's page", () => {
     const programs = sessions.filter((f) => /^(tend(-.*)?|coordinator)\.ts$/.test(f));
     expect(programs).toContain("tend-facts.ts");
     expect(programs.filter((f) => read(`loops/sessions/${f}`).includes(".dispatch."))).toEqual([]);
+  });
+
+  it("is alone in spelling its files' names, but for the shell, a help text and a refusal's words", () => {
+    const spelled = /\.dispatch\.(lock|json|log)|\.dispatch-intent|\.watchdog\.json|\.stay-down\.json/;
+    const code = (/** @type {string} */ f) =>
+      read(f)
+        .split("\n")
+        .filter((l) => !/^\s*(\/\/|\/?\*|#)/.test(l));
+    const files = ["loops", "backlog", "ci", "bin", "release"].flatMap((folder) =>
+      readdirSync(join(ROOT, folder), { recursive: true, encoding: "utf8" }).map((f) => `${folder}/${f}`),
+    );
+    const others = files.filter(
+      (f) =>
+        /(\.(ts|mjs|sh)|^bin\/\w+)$/.test(f) &&
+        !/\.test\.mjs$|fixture|node_modules|^loops\/test-support\//.test(f) &&
+        !f.startsWith(FOLDER),
+    );
+    expect(others).toContain("loops/sessions/tend-facts.ts");
+    expect(others.filter((f) => code(f).some((l) => spelled.test(l))).sort()).toEqual([
+      "loops/commands/down.sh", // the stay-down mark, written with no program of this release
+      "loops/commands/recover.sh", // the lock, the log, the stay-down mark and the intent
+      "loops/commands/usage.ts", // a help text
+      "loops/scheduling/offers.ts", // a refusal's words
+      "loops/shared/lib.sh", // the lock, for the shell commands
+    ]);
   });
 
   it("refuses an import past another area's door, and one past this", () => {

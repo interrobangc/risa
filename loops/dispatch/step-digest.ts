@@ -9,7 +9,7 @@ import { accountNameOf } from "../scheduling/door.ts";
 import type { Offer, Pick as DispatchPick } from "../scheduling/door.ts";
 import { readUsage } from "../usage/door.ts";
 import { readBacklogOf } from "./facts.ts";
-import type { FleetDigest } from "./run.ts";
+import type { FleetDigest } from "./project-load.ts";
 import { updateState } from "./state.ts";
 import type { Mode, Step, StepFacts } from "./step.ts";
 

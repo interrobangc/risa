@@ -12,7 +12,7 @@ import {
 } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
 import { loadConfig, storeNameOf } from "../config/config.ts";
-import { STUCK_SESSION, dispatcherHere, staleLimitS } from "../dispatch/door.ts";
+import { STUCK_SESSION, dispatcherHere, pathsOf, staleLimitS } from "../dispatch/door.ts";
 import { listMessagesHere, mayHold, ownMailbox } from "../messaging/door.ts";
 import { isLateCard } from "../planning/door.ts";
 import { thisMachine } from "../store/live-backend.ts";
@@ -76,7 +76,9 @@ export const tenderBox = mailTeller(undefined, { box: "the tender's own box", le
  */
 export async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetch = false } = {}) {
   const now = Date.now();
-  const here = dispatcherHere(p.main, { now, env, unread });
+  // A lock that can't be read is no dispatcher, and is not said.
+  const { lock } = pathsOf(p.main, env);
+  const here = dispatcherHere(p.main, { now, env, unread: (f, e) => f !== lock && unread(f, e) });
   let sessions: { name: string; kind?: string; live: boolean }[] = [];
   let liveRecords: LiveRecord[] = [];
   let tenderStarted: string | null = null;

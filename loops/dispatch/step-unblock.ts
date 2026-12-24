@@ -4,7 +4,8 @@
 import { join } from "node:path";
 import { inboxStore, loadConfig } from "../config/config.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
-import { HERE, unblockDue } from "./base.ts";
+import { HERE } from "./code-stamp.ts";
+import { unblockDue } from "./cadence.ts";
 import { run } from "./run.ts";
 import { updateState } from "./state.ts";
 import type { Mode, Step, StepFacts } from "./step.ts";

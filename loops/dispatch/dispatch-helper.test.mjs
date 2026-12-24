@@ -1,4 +1,4 @@
-// The dispatcher's background launches (offload-runner-0): base.ts's launchHelper starts the push
+// The dispatcher's background launches (offload-runner-0): session-line.ts's launchHelper starts the push
 // helper as a Claude Code background session of its own kind, and wake.ts's wake brings a
 // stopped headless session back after a usage limit with `--bg --resume`, neither through
 // open-session.sh. Against the shared stub claude (bg-claude-stub.ts) and a stub prompt.sh; the
@@ -26,7 +26,7 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
-import { HELPER_SESSION } from "./base.ts";
+import { HELPER_SESSION } from "./names.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -92,7 +92,7 @@ beforeAll(async () => {
   mkdirSync(join(tool, "loops"));
   copyLoops(tool, {
     roots: [
-      "loops/dispatch/base.ts",
+      "loops/dispatch/session-line.ts",
       "loops/dispatch/wake.ts",
       "loops/dispatch/run.ts",
       "loops/dispatch/state.ts",
@@ -137,7 +137,7 @@ beforeAll(async () => {
   };
   for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "RISA_SESSIONS_DIR", "CLAUDE_CONFIG_DIR"])
     delete env[k];
-  base = await import(join(tool, "loops/dispatch/base.ts"));
+  base = await import(join(tool, "loops/dispatch/session-line.ts"));
   helpers = await import(join(tool, "loops/dispatch/push-helpers.ts"));
   resume = await import(join(tool, "loops/dispatch/wake.ts"));
   runMod = await import(join(tool, "loops/dispatch/run.ts"));

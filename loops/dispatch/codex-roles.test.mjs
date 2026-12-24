@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { sessionLine } from "./base.ts";
+import { sessionLine } from "./session-line.ts";
 import { machineProblems } from "../config/machine.ts";
 import { countsAs } from "../roles/door.ts";
 import { agentFor, headlessHere } from "../sessions/agent-cli.ts";

@@ -1,8 +1,8 @@
 // The facts a message pickup and the watcher need that aren't messaging's (PickupFacts): the project's
 // home, the sessions live here, whether the dispatcher runs, and how a session is told of its mail.
-import { join } from "node:path";
+import { readDispatchLock } from "../dispatch/door.ts";
 import { homeOf } from "../fleet/door.ts";
-import { liveHolder, sweepInboxes } from "../messaging/door.ts";
+import { sweepInboxes } from "../messaging/door.ts";
 import type { PickupFacts } from "../messaging/door.ts";
 import {
   coordinatorLiveIn,
@@ -66,6 +66,6 @@ export const sweep = ({
 export const pickupFacts: PickupFacts = {
   home: (store, project) => homeOf(store, project),
   liveSessions,
-  dispatcherLive: (main) => liveHolder(join(main, ".loops", ".dispatch.lock")) !== null,
+  dispatcherLive: (main) => readDispatchLock(main).lock === "live",
   sweep,
 };

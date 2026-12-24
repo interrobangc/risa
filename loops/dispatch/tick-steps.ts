@@ -18,11 +18,13 @@ import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { accountNameOf, formatPick } from "../scheduling/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { onHub as backlogOnHub } from "../../backlog/door.ts";
-import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
-import { HERE, HOME_SESSION, PICKUP_TIMEOUT_MS, pickupDue, pickupEvery } from "./base.ts";
-import { lockHolder, readState, updateState } from "./state.ts";
-import { pause } from "./lock.ts";
-import { nowOf, run, setOnRun } from "./run.ts";
+import { loadConfig, toolCmd } from "../config/config.ts";
+import { HERE } from "./code-stamp.ts";
+import { HOME_SESSION } from "./names.ts";
+import { PICKUP_TIMEOUT_MS, pickupDue, pickupEvery } from "./cadence.ts";
+import { readState, updateState } from "./state.ts";
+import { nowOf } from "./cadence.ts";
+import { run, setOnRun } from "./run.ts";
 import { gather } from "./facts.ts";
 import { jobStep } from "./steps.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
@@ -31,12 +33,12 @@ import { actsHere, nothingResumed, resumeActsStep, resumeStep } from "./step-res
 import type { ResumeFacts, Resumed } from "./step-resume.ts";
 import { drainStep } from "./step-drain.ts";
 import { takeStep } from "./step.ts";
-import { inboxKey, recordWatchedInbox, watchLockOf, watchedInbox } from "../messaging/door.ts";
-import { watchHolder, watcherAction } from "./watcher.ts";
+import { hubOut } from "./loop.ts";
+import { watcherStep } from "./watcher.ts";
 import { laneAccountsStep, laneClaimsStep } from "./step-lanes.ts";
 import { loginsOf } from "./login-check.ts";
 import type { pathsOf } from "./state.ts";
-import type { FleetDigest, homeModule } from "./run.ts";
+import type { FleetDigest, homeModule } from "./project-load.ts";
 import type { AccountsNow } from "./drain-reading.ts";
 import type { Watcher } from "./watcher.ts";
 import type { Claims, Pick as DispatchPick } from "../scheduling/door.ts";
@@ -45,12 +47,6 @@ import { countsAs } from "../roles/door.ts";
 import { adapters, onOwnAccount } from "../providers/door.ts";
 
 // ---- the move's notices and a down hub (fleet-state-3) ----------------------------
-
-/** Whether E is the hub down or too old (hub-db.ts HubDown, HubOld; by name across the bridge). */
-export const hubOut = (e: unknown) => {
-  const name = (e as any)?.name;
-  return name === "HubDown" || name === "HubOld";
-};
 
 /** What a marked checkout's tick says, once per outage, when its hub is down (the outage tick). */
 export const HUB_DOWN_LINE =
@@ -419,104 +415,6 @@ export function homeStepOf(
 }
 
 /**
- * The message watcher (messaging's), after the home step and paused or not: a
- * message is not work. Only the long-running loop passes a real one; a dry run prints.
- * Home mode where this machine holds the home, away mode where the home is elsewhere or
- * unknown. A live one is stopped only for RISA_MESSAGES_WATCH=off: one whose project has no
- * inbox any more (no home step), or whose home couldn't be read, is left running (it stays up
- * while any session is live, offload-last-hop-4); one whose inbox store or mode changed since its
- * start (its record beside the lock) is restarted. Its lines go to HOMELINES.
- */
-export function watcherStep(
-  p: ReturnType<typeof pathsOf>,
-  {
-    home,
-    holds,
-    homeRead,
-    watcher,
-    dryRun,
-    env,
-    homeLines,
-  }: {
-    home: typeof homeModule;
-    holds: boolean | null;
-    homeRead: boolean;
-    watcher: Watcher | null;
-    dryRun: boolean;
-    env: NodeJS.ProcessEnv;
-    homeLines: string[];
-  },
-) {
-  const lockFile = watchLockOf(p.main);
-  const holder = watchHolder(p);
-  const live = holder?.watcher ? holder.pid : null;
-  if (!((home && holds !== null) || (holds === null && live && (watcher || dryRun)))) return;
-  /** The inbox store as the config is now (inboxKey); undefined: the config didn't load. */
-  let inbox: ReturnType<typeof inboxKey> | undefined;
-  const awayMode = holds === false;
-  if (holds !== null)
-    try {
-      inbox = inboxKey(inboxStore(loadConfig({ env }).config), awayMode);
-    } catch (e) {
-      homeLines.push(`tick-steps: the config failed to load: ${e instanceof Error ? e.message : String(e)}`);
-      inbox = undefined;
-    }
-  const off = env.RISA_MESSAGES_WATCH === "off";
-  const on = holds !== null && !off && (holds === true || homeRead);
-  const was = live !== null ? watchedInbox(p) : null;
-  const changed = live !== null && inbox !== undefined && inbox !== was;
-  const a = watcherAction({ holds: on, alive: live !== null, changed, off });
-  const why = "RISA_MESSAGES_WATCH is off";
-  /** Why a restart: the mode moved, or the store. */
-  const moved =
-    was !== null && inbox != null && inboxKey(JSON.parse(was), false) === inboxKey(JSON.parse(inbox), false)
-      ? `it moves to ${awayMode ? "away" : "home"} mode`
-      : "its inbox store changed";
-  const mode = awayMode ? " in away mode" : "";
-  /** Starts one and records its inbox store and mode; its pid. */
-  const start = () => {
-    const pid = watcher?.spawn(p.main, env, { away: awayMode });
-    recordWatchedInbox(p, inbox ?? null);
-    return pid;
-  };
-  /** Waits a little for the lock to be freed; whether it was. */
-  const freed = () => {
-    for (const until = Date.now() + 2000; lockHolder(lockFile) && Date.now() < until;) pause(50);
-    return !lockHolder(lockFile);
-  };
-  try {
-    if (a !== "none" && dryRun)
-      homeLines.push(
-        `messages: would ${a} the watcher${a === "stop" ? "" : mode}${live ? ` (pid ${live})` : ""}`,
-      );
-    else if (a === "start" && watcher && holder && !freed())
-      homeLines.push(
-        `messages: no watcher started: pid ${holder.pid} holds its lock and isn't one (a reader's pickup pass, or a mailbox move); the next tick starts one`,
-      );
-    else if (a === "start" && watcher) {
-      const pid = start();
-      homeLines.push(`messages: started the watcher${mode}${pid ? ` (pid ${pid})` : ""}`);
-    } else if (a === "stop" && watcher && live) {
-      watcher.kill(live);
-      recordWatchedInbox(p, null);
-      homeLines.push(`messages: stopped the watcher (pid ${live}): ${why}`);
-    } else if (a === "restart" && watcher && live) {
-      watcher.kill(live);
-      recordWatchedInbox(p, null);
-      // The new one takes the lock only once the old one's exit frees it: wait a little.
-      if (!freed())
-        homeLines.push(`messages: stopped the watcher (pid ${live}): ${moved}; the next tick starts one`);
-      else {
-        const pid = start();
-        homeLines.push(`messages: restarted the watcher${mode} (pid ${live} -> ${pid ?? "?"}): ${moved}`);
-      }
-    }
-  } catch (e) {
-    homeLines.push(`messages: couldn't ${a} the watcher (${e instanceof Error ? e.message : String(e)})`);
-  }
-}
-
-/**
  * The claims read (scheduling's, RISA-1194): the store's last fetched copy, read wherever
  * the project has a store (the lane step's too); and away from the home, placement on, the
  * topics this machine holds a running claim for here (`lanes`).
@@ -756,7 +654,8 @@ export function outageTick(
   const lim = limitsOf(p, g, env, out);
   const hs = homeStepOf(p, g, { home, now, dryRun, env });
   const { homeLines, homeBlocked, holds, homeMe, away } = hs;
-  watcherStep(p, { home, holds, homeRead: hs.homeRead, watcher, dryRun, env, homeLines });
+  const watching = { home: Boolean(home), holds, homeRead: hs.homeRead, watcher };
+  homeLines.push(...takeStep(watcherStep, { p, env, mode: { dryRun } }, watching).lines);
   const claims = claimsOf({ fleet, home, holds, away, homeMe, env, homeLines });
   const resumeFacts = { p, g, env, mode: { dryRun } };
   const { resume, resumeLines } = resumeOf(resumeFacts, lim, { away, ...claims });

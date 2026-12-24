@@ -25,7 +25,7 @@ import {
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
 import { syncPause } from "./pause-here.ts";
-import { logEntry } from "./state.ts";
+import { logEntry } from "./log.ts";
 
 const IDS = backlogIds({ backlog: { idPrefix: "RISA", formerIdPrefix: "B" } });
 

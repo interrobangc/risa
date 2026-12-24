@@ -1,26 +1,23 @@
 // The dispatcher's entry module: by name, exactly the names loops/dispatch.mjs (the door)
 // exports, from the file of the folder each lives in, and the types its importers name.
 // The other files' exports are for their neighbours only.
+export { HELPER_SESSION, HOLD_SESSION, HOME_SESSION } from "./names.ts";
 export {
-  HELPER_SESSION,
-  HOLD_SESSION,
-  HOME_SESSION,
   PICKUP_EVERY_S,
   PICKUP_TIMEOUT_MS,
   REOPEN_RESET_MS,
   SETUP_TIMEOUT_MS,
   TIDY_EVERY_MS,
   UNBLOCK_EVERY_MS,
-  answerAction,
-  helperPrompt,
-  launchBin,
   pickupDue,
   pickupEvery,
-  sessionLine,
-  sh,
   tidyDue,
   unblockDue,
-} from "./base.ts";
+} from "./cadence.ts";
+export { answerAction } from "./reopen-answer.ts";
+export { helperPrompt, sessionLine } from "./session-line.ts";
+export { launchBin } from "./launch-bin.ts";
+export { sh } from "../shared/shell-word.ts";
 export { RUN_TIMEOUT_MS } from "./worktrees.ts";
 export {
   codeHash,
@@ -34,21 +31,20 @@ export {
 export {
   MAX_CAP,
   everyOf,
-  firstLine,
   lockHolder,
-  newMail,
   pathsOf,
   prdCapOf,
   readState,
-  runLoop,
   storedCap,
-  undeliveredIds,
   updateState,
 } from "./state.ts";
+export { firstLine } from "../shared/first-line.ts";
+export { newMail, runLoop, undeliveredIds } from "./loop.ts";
 export { stopText } from "./state-words.ts";
 export { TAKEOVER_STALE_MS, takeLock } from "./lock.ts";
 export { RUN_OUTPUT_CAP } from "../shared/bounded-run.ts";
-export { configStamp, loadHome, refreshHome, run } from "./run.ts";
+export { configStamp, loadHome, refreshHome } from "./project-load.ts";
+export { run } from "./run.ts";
 export { doneTopicsFor, gather, noRowLines, supersededOf, urgentItemsOf, withItemsLanded } from "./facts.ts";
 export { parseWorktrees, worktreesOf } from "./worktrees.ts";
 export { LANDER_TIMEOUT_MS, landerStep, processLines } from "./steps.ts";
@@ -68,7 +64,7 @@ export { tick } from "./tick.ts";
 export { parse, startLines } from "./main.ts";
 
 export type { DispatchState } from "./state.ts";
-export type { FleetDigest } from "./run.ts";
+export type { FleetDigest } from "./project-load.ts";
 export type { AccountsNow } from "./drain-reading.ts";
 export type { PinMarks } from "./step-pin.ts";
 export type { Watcher } from "./watcher.ts";

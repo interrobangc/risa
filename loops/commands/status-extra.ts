@@ -58,7 +58,6 @@ import {
   closeSync,
   existsSync,
   openSync,
-  readFileSync,
   readSync,
   statSync,
   writeFileSync,
@@ -89,6 +88,7 @@ import {
   codeTarget,
   isStuck,
   linkedRoot,
+  dispatcherHere,
   lockHolder,
   mainCheckout,
   pathsOf,
@@ -207,20 +207,6 @@ export function codePart(
 }
 
 /**
- * The pid a lock file names, alive or not: null with no lock or no pid in it. The
- * dispatcher removes its lock on a clean stop (SIGTERM, SIGINT, exit), so a lock
- * naming a gone pid is one that died (RISA-1030).
- */
-export function lockPid(lock: string) {
-  try {
-    const pid = Number(readFileSync(lock, "utf8").trim());
-    return Number.isInteger(pid) && pid > 0 ? pid : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
  * The dispatcher's part: its state from its lock (a live pid: running; a gone
  * one: dead, no clean stop; none: stopped) and its stop mark (a gone pid with its
  * mark, or none with any: stopped, why and how long ago; RISA-1037), its
@@ -235,7 +221,8 @@ export function dispatcherPart(
     holder = lockHolder,
     target = targetOf,
     current = codeHash,
-    raw = lockPid,
+    // One naming a gone pid died: a clean stop removes the lock (RISA-1030).
+    raw = (lock) => dispatcherHere(dirname(dirname(lock)), { alive: () => false }).pid,
     alive = pidAlive,
   }: {
     now?: number;

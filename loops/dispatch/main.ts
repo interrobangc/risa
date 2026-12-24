@@ -333,28 +333,29 @@ import { createNotice } from "../attention/door.ts";
 import { pinWarningAt, risaBin } from "../fleet/door.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
 import type { backlogIds } from "../config/config.ts";
-import { CODE_AT_START, HERE, OWN_ROOT, liveMainRefusal, sh } from "./base.ts";
+import { CODE_AT_START, OWN_ROOT } from "./launch-bin.ts";
+import { HERE } from "./code-stamp.ts";
+import { liveMainRefusal } from "./live-main.ts";
+import { sh } from "../shared/shell-word.ts";
 import { followsLink, linkedRoot, mainCheckout, staleness } from "./code-stamp.ts";
 import {
   MAX_CAP,
   everyOf,
-  firstLine,
-  hubOutage,
   lockHolder,
-  logEntry,
-  newMail,
   pathsOf,
   prdCapOf,
   readState,
-  releaseLock,
-  runLoop,
-  stamp,
   stopHolder,
-  undeliveredIds,
   updateState,
 } from "./state.ts";
+import { firstLine } from "../shared/first-line.ts";
+import { hubOutage, newMail, runLoop, undeliveredIds } from "./loop.ts";
+import { logEntry, stamp } from "./log.ts";
+import { releaseLock } from "./lock.ts";
 import { takeLock } from "./lock.ts";
-import { endHook, loadHome, nowOf, refreshHome, setOnEnd } from "./run.ts";
+import { endHook, setOnEnd } from "./loop.ts";
+import { loadHome, refreshHome } from "./project-load.ts";
+import { nowOf } from "./cadence.ts";
 import { worktreesOf } from "./worktrees.ts";
 import { realWatcher, stopWatcher } from "./watcher.ts";
 import { tick } from "./tick.ts";
