@@ -224,13 +224,22 @@ describe("withLock over a stale lock", () => {
     expect(existsSync(lock)).toBe(false);
   });
 
-  it("a holder ps can't read isn't known gone: its lock is kept", () => {
+  it("a holder ps can't read isn't known gone: its lock is kept, and the waiter says why (RISA-5212)", () => {
     rmSync(lock, { recursive: true });
     const probe = () => ({ state: "unknown", cause: "ps failed (EAGAIN)" });
     withLock(lock, () => {
       aged();
-      expect(() => withLock(lock, () => "taken", { waitMs: 400, probe })).toThrow(/is locked/);
+      expect(() => withLock(lock, () => "taken", { waitMs: 400, probe })).toThrow(
+        `held by pid ${process.pid}, which couldn't be read: ps failed (EAGAIN)); try again`,
+      );
     });
+  });
+
+  it("a holder ps can't read whose pid isn't there is gone: its old lock is taken (RISA-5212)", () => {
+    writeFileSync(join(lock, `holder.${2 ** 22 + 1}`), "");
+    aged();
+    const probe = () => ({ state: "unknown", cause: "ps failed (ENOENT)" });
+    expect(withLock(lock, () => "taken", { waitMs: 400, probe })).toBe("taken");
   });
 
   it("a holder file older than the process with its number names nobody: the pid was taken again", () => {

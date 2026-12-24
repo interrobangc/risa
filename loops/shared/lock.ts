@@ -7,8 +7,10 @@
 //     lock is its own, however old: a slow writer is never joined by a second (RISA-5185). The
 //     holder is that process only if it is at least as old as the owner file (each age on its
 //     own clock): a number taken by a later process, after a restart of the machine or not,
-//     names nobody. A process `ps` can't read is not known gone, and keeps its lock. A waiter
-//     that gives up names the holder's pid;
+//     names nobody (shared/writer.ts holds the rule). A process that is there and that `ps`
+//     can't read is not known gone, and keeps its lock; one signal 0 can't find is gone, whatever
+//     `ps` does (RISA-5212). A waiter that gives up names the holder's pid, and why it couldn't
+//     be read;
 //   - the takeover is made under a guard (`<lock>.takeover`, also a directory):
 //     only the guard's holder re-checks the lock and replaces a still-stale one,
 //     so of two waiters on one stale lock exactly one takes it and the other
@@ -38,7 +40,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { type ProcessState, processProbe } from "./processes.ts";
+import { type Probe, fsNow, writerOf } from "./writer.ts";
 
 const STALE_MS = 30_000;
 const GUARD_STALE_MS = 10_000;
@@ -50,25 +52,11 @@ const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(
 
 /** The error a waiter throws when the lock stays held; the caller supplies its class. */
 const lockedError = (Err: new (msg: string) => Error, lockDir: string, what: string, probe?: Probe) => {
-  const pid = liveHolder(lockDir, probe);
-  return new Err(`${what} is locked (${lockDir}${pid === null ? "" : `, held by pid ${pid}`}); try again`);
+  const holder = liveHolder(lockDir, probe);
+  const unread = holder?.unread ? `, which couldn't be read: ${holder.unread}` : "";
+  const by = holder ? `, held by pid ${holder.pid}${unread}` : "";
+  return new Err(`${what} is locked (${lockDir}${by}); try again`);
 };
-
-/**
- * Now on the filesystem's clock: a probe's mtime, written beside `path`; the
- * system clock when it can't be written (RISA-1210).
- */
-function fsNow(path: string): number {
-  const probe = `${path}.clock.${process.pid}`; // beside path, never in a guard
-  try {
-    writeFileSync(probe, "");
-    return statSync(probe).mtimeMs;
-  } catch {
-    return Date.now();
-  } finally {
-    rmSync(probe, { force: true });
-  }
-}
 
 /**
  * True when `path` exists and is older than `ms`, on the filesystem's own clock:
@@ -161,29 +149,22 @@ function clearStaleGuard(guard: string, onGuardStale?: () => void): void {
 /** A lock's file naming the process that holds it. */
 const HOLDER = "holder.";
 
-/** ps gives a process's age in whole seconds: one this much younger than the owner file is still its writer. */
-const START_SLACK_MS = 5_000;
-
-/** How a holder's process is read: processProbe, or a test's stand-in. */
-type Probe = (pid: number) => ProcessState;
+/** A lock's running holder: its pid, and why `ps` couldn't read it when it couldn't. */
+type Holder = { pid: number; unread?: string };
 
 /**
- * The pid LOCKDIR names as its holder, when that process still runs; null for a lock naming none (a
- * shell's), one whose holder is gone, and one whose number a later process has: the holder is at
- * least as old as its file, the file's age on the filesystem's clock (RISA-1210) and the process's
- * on the system's. A process PROBE can't read isn't known to be gone: it holds.
+ * The process LOCKDIR names as its holder, when it still runs; null for a lock naming none (a
+ * shell's), one whose holder is gone, and one whose number a later process has (writerOf: the holder
+ * is at least as old as its file). A process that is there and that PROBE can't read isn't known to
+ * be gone: it holds, and the cause is given (RISA-5212).
  */
-function liveHolder(lockDir: string, probe: Probe = processProbe): number | null {
+function liveHolder(lockDir: string, probe?: Probe): Holder | null {
   try {
     for (const name of readdirSync(lockDir).filter((n: string) => n.startsWith(HOLDER))) {
       const pid = Number(name.slice(HOLDER.length));
-      if (!Number.isInteger(pid) || pid <= 0) continue;
-      const now = Date.now();
-      const read = probe(pid);
-      if (read.state === "gone") continue;
-      if (read.state === "unknown") return pid;
-      const fileAge = fsNow(lockDir) - statSync(`${lockDir}/${name}`).mtimeMs;
-      if (fileAge <= now - read.proc.startedMs + START_SLACK_MS) return pid;
+      const writer = writerOf(`${lockDir}/${name}`, pid, { probe, clockAt: lockDir });
+      if (writer.state === "running") return { pid };
+      if (writer.state === "unknown") return { pid, unread: writer.cause };
     }
   } catch {
     // fallback: gone, released meanwhile: no holder
@@ -208,7 +189,7 @@ export interface LockOpts {
   /** Called once, when the wait passes NOTICE_MS (or half of waitMs). */
   onWait?: () => void;
   /** How a named holder's process is read (default processProbe; a test's stand-in). */
-  probe?: (pid: number) => ProcessState;
+  probe?: Probe;
 }
 
 /** True when this caller now holds `lockDir`, taken over from a stale holder under the guard. */
