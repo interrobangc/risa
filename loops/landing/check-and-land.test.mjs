@@ -2,7 +2,7 @@
 // with stand-ins for what it starts: `risa` (each subcommand logged, then the case's script of that
 // name), the code review and the GitHub tests (a script answering what the case says) and gh.
 // The real `risa land` is in planning/builder-topic-run.test.mjs.
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { recordVerdict } from "../review/door.ts";
@@ -343,6 +343,24 @@ n=$(git -C "$repo" show "$head:guide.md" | wc -c)
     expect(r.code).toBe(1);
     expect(r.text).toContain("guide.md: 14 B, over its 12 B");
     expect(calls()).not.toContain("lease");
+  });
+
+  it("the plan edited while the checks ran is saved, then it lands; one that can't be saved is named (RISA-4948)", async () => {
+    on("review", `touch "$CASE/edited"; ${CLEAN}`);
+    on(
+      "backlog",
+      'if [[ $3 == status ]]; then [[ ! -e $CASE/edited ]]; else [[ ! -e $CASE/stuck ]] && rm "$CASE/edited"; fi',
+    );
+    writeFileSync(join(kase, "stuck"), "");
+    const kept = await land();
+    expect(kept.code).toBe(1);
+    expect(kept.text).toContain("couldn't be saved");
+    expect(calls()).not.toContain("land");
+    for (const file of ["stuck", "edited"]) rmSync(join(kase, file));
+    const r = await land();
+    expect(r.code, r.text).toBe(0);
+    expect(r.text).toContain("saved t's plan");
+    expect(calls().at(-1)).toBe("land");
   });
 
   it("landPrepare changing nothing makes no commit", async () => {
