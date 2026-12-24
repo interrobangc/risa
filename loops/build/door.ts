@@ -8,7 +8,7 @@
 import { createRequire } from "node:module";
 export { handoffPath, handoffSlice, isFinal, readHandoff, sliceOfName } from "./handoff.ts";
 export { sliceMark } from "../shared/slice-subjects.ts";
-export { readBranchMerged, sayUnread, worktreeHeads } from "./slice-merged.ts";
+export { readBranchMerged, sayUnread, sliceMerged, worktreeHeads } from "./slice-merged.ts";
 export { handoffMarker, recordName, recordOf } from "./slice-name.ts";
 export type { Facts, LockFacts } from "./inventory.ts";
 export type { SliceSources } from "./slice-prompt.ts";
