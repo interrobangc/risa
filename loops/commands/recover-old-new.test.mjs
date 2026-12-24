@@ -1,4 +1,4 @@
-// recover and down beside the release before's, each on a scratch repository of its own
+// ./recover.sh and ./down.sh beside the release before's, each on a scratch repository of its own
 // (../test-support/old-new-fixture.ts). This part's evidence: the next part's PR removes it.
 import { join } from "node:path";
 import { mkdirSync, writeFileSync } from "node:fs";
