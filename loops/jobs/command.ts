@@ -45,6 +45,11 @@ export type Extras = {
   lostWords?: LostWords;
   /** The command to run in place of the one typed (which is kept as `shown`), or null for that one. */
   wrap?: (cmd: string[]) => string[] | null;
+  /**
+   * Told the job's id as `run` or `wait` starts to wait on it; what it returns is told that wait's
+   * exit code, or null when the wait threw.
+   */
+  waiting?: (id: string) => (code: number | null) => void;
 };
 
 /** The words of `start` and `run` before `--`, and the command after it; TIMEOUT (ms) is `run`'s alone. */
@@ -80,11 +85,22 @@ export function jobCommand(
   argv: string[],
   env: Record<string, string | undefined> = process.env,
   cwd: string = process.cwd(),
-  { usage = `usage: risa job ${JOB_USAGE}`, lostWords, wrap = () => null }: Extras = {},
+  { usage = `usage: risa job ${JOB_USAGE}`, lostWords, wrap = () => null, waiting }: Extras = {},
 ): number {
   const out = (s: string | Uint8Array) => void process.stdout.write(s);
   const err = (s: string) => console.error(s);
   const place = { env, cwd };
+  /** The wait on job ID, for up to TIMEOUT ms, the front told of its start and its end. */
+  const waited = (id: string, timeout: number): number => {
+    const ended = waiting?.(id);
+    let code: number | null = null;
+    try {
+      code = waitJob(id, { ...place, out, err, timeout, lostWords });
+      return code;
+    } finally {
+      ended?.(code);
+    }
+  };
   const [sub, ...args] = argv;
   switch (sub) {
     case "start":
@@ -101,7 +117,7 @@ export function jobCommand(
       out(run ? `job ${id}\n` : `${id}\n`);
       if (attached) err(attachedLine(id));
       else if (run) err(`job ${id}`);
-      return run ? waitJob(id, { ...place, out, err, timeout, lostWords }) : 0;
+      return run ? waited(id, timeout) : 0;
     }
     case "wait": {
       const [id, option, value, ...more] = args;
@@ -109,7 +125,7 @@ export function jobCommand(
       const timed = option === "--timeout" && value !== undefined;
       if (option !== undefined && (!timed || more.length))
         throw new JobRefusal(`unknown option ${timed ? more[0] : option}; ${usage}`);
-      return waitJob(id, { ...place, out, err, timeout: timed ? Number(value) * 1000 : Infinity, lostWords });
+      return waited(id, timed ? Number(value) * 1000 : Infinity);
     }
     case "list":
       list(args, env, cwd, out);

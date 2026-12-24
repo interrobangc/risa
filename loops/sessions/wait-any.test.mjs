@@ -15,13 +15,14 @@ import { writeRecord } from "../test-support/job-record.ts";
 import { liveProcess } from "../test-support/mailbox-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { HEARD_MS } from "./wait-any.ts";
+import { HEARD_MS } from "./heard.ts";
 
 vi.setConfig({ testTimeout: scaledWait(60_000) });
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "wait-any.ts");
 const ASK = join(HERE, "../commands/ask-front.ts");
+const JOB = join(HERE, "../commands/job-front.ts");
 const DAY = 86_400_000;
 const ago = (/** @type {number} */ ms) => new Date(Date.now() - ms).toISOString();
 
@@ -404,5 +405,59 @@ describe("how it ends", () => {
     );
     expect((await wait()).code).toBe(3);
     expect((await wait("")).code).toBe(1);
+  });
+});
+
+// A job the session watched end in its foreground (`job run`, `job wait`) isn't told again (RISA-5186).
+describe("a job waited on in the foreground", () => {
+  /** `risa job wait ID` in the session's foreground: its exit and what it printed. */
+  const foreground = (/** @type {string} */ id, /** @type {string[]} */ more = []) => {
+    const r = runGroup(process.execPath, [JOB, "wait", id, ...more], { cwd: main, env, encoding: "utf8" });
+    return { code: r.status, out: `${r.stdout}${r.stderr}` };
+  };
+  /** A foreground wait's mark on job ID, of the process PID. */
+  const mark = (/** @type {string} */ id, /** @type {number} */ pid) => {
+    const dir = join(main, ".loops/.waits/prd-demo.watching");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${id}.${pid}`), "");
+  };
+
+  it("its end, printed there, is heard: the next wait tells nothing", async () => {
+    job("demo-1", ended());
+    const seen = foreground("demo-1");
+    expect(seen.code, seen.out).toBe(0);
+    expect(seen.out).toContain("the last line");
+    const { code, out } = await wait("prd-demo", 2);
+    expect(code, out).toBe(75);
+    expect(out).not.toContain("demo-1");
+    expect(existsSync(join(main, ".loops/.waits/prd-demo.watching/demo-1"))).toBe(false);
+  });
+
+  it("a foreground wait that timed out, the job running on, leaves its end to the one wait", async () => {
+    const end = job("demo-1");
+    expect(foreground("demo-1", ["--timeout", "0.5"]).code).toBe(75);
+    end();
+    const { code, out } = await wait();
+    expect(code, out).toBe(0);
+    expect(out).toMatch(/demo-1.*exit 4/);
+  });
+
+  it("a running wait doesn't end on a job a live foreground wait watches, and tells one whose watcher is gone", async () => {
+    const end = job("demo-1");
+    const w = start("prd-demo", ["--timeout", String(scaledWait(4000) / 1000)]);
+    await ready(w, 2);
+    mark("demo-1", liveProcess().pid);
+    end();
+    expect(await w.exit, w.out).toBe(75);
+    expect(w.out).not.toContain("demo-1");
+
+    job("demo-2", ended());
+    mark("demo-2", liveProcess().pid);
+    job("demo-3", ended());
+    mark("demo-3", 2 ** 22 + 1);
+    const { code, out } = await wait();
+    expect(code, out).toBe(0);
+    expect(out).toContain("demo-3");
+    expect(out).not.toContain("demo-2");
   });
 });
