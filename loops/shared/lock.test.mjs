@@ -327,6 +327,34 @@ describe("withLock over a stale lock", () => {
       expect(sameStart("4242 boot-a", "4243 boot-a")).toBe(false);
     });
 
+    it("a process whose /proc entry can't be read isn't gone: its lock is kept, and the waiter says why (RISA-5215)", () => {
+      /** A /proc where PID's entry fails with CODE, this process's own reading or not (no /proc here). */
+      const proc =
+        (/** @type {string} */ code, own = true) =>
+        (/** @type {string} */ path) => {
+          if (own && path === "/proc/self/stat") return "1 (node) S";
+          throw Object.assign(new Error(code), { code });
+        };
+      const there = () => false;
+      const none = () => true;
+      // Another user's under hidepid=1 (EACCES), or hidepid=2 (no entry, though signal 0 finds it).
+      expect(startFrom(77, proc("EACCES"), there)).toEqual({
+        unread: "/proc/77/stat can't be read (EACCES)",
+      });
+      expect(startFrom(77, proc("ENOENT"), there)).toEqual({
+        unread: "/proc/77/stat can't be read (ENOENT)",
+      });
+      expect(startFrom(77, proc("ENOENT"), none)).toBe(null);
+      // No /proc at all (macOS): no start is kept, and ages judge.
+      expect(startFrom(77, proc("ENOENT", false), there)).toBe(undefined);
+
+      stepped();
+      const start = () => startFrom(process.pid, proc("EACCES"));
+      expect(() => withLock(lock, () => "taken", { waitMs: 400, start })).toThrow(
+        `held by pid ${process.pid}, which couldn't be read: /proc/${process.pid}/stat can't be read (EACCES)); try again`,
+      );
+    });
+
     it("is judged by ages where no start can be read", () => {
       stepped();
       expect(waiting(undefined)()).toBe("taken");

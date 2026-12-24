@@ -298,7 +298,10 @@ export const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArray
 //     clock is stepped forward, since `ps`'s elapsed time doesn't follow the wall clock (RISA-5213).
 //     A file with no start in it (macOS, where both ages move with one clock) is judged by ages.
 //     The boot's id goes beside the ticks: a later boot's process can have both the pid and the
-//     tick (RISA-5214).
+//     tick (RISA-5214). A process that is there and whose /proc entry can't be read (another
+//     user's under hidepid) is `unknown` as one `ps` can't read is, never gone (RISA-5215);
+//   - a pid means its process only in the writer's pid namespace: a file read from another (a
+//     folder a container shares with its host) names nobody there, or somebody else. Not guarded.
 
 /** ps gives a process's age in whole seconds: one this much younger than its file is still its writer. */
 const START_SLACK_MS = 5_000;
@@ -312,9 +315,10 @@ export type WriterState = { state: "running" } | { state: "gone" } | { state: "u
 /**
  * A process's start as the kernel keeps it, unmoved by a clock step: a string to compare (sameStart;
  * its ticks, then the boot's id where that is read), null when there is no such process, undefined
- * where none is kept or it can't be read.
+ * where none is kept, and `unread` with the cause for a process that is there and whose start, kept,
+ * can't be read.
  */
-export type Start = (pid: number) => string | null | undefined;
+export type Start = (pid: number) => string | null | undefined | { unread: string };
 
 /** A start a file holds: its ticks, and the boot's id after a space where the writer read one. */
 const START = /^\d+( \S+)?$/;
@@ -349,10 +353,31 @@ const BOOT_ID = "/proc/sys/kernel/random/boot_id";
 
 /**
  * PID's start from /proc (READ reads a file there; a test's stand-in): its ticks, with the boot's id
- * where that is read (RISA-5214).
+ * where that is read (RISA-5214). Null only for no process: none by signal 0 either (GONE), or a
+ * zombie. A process that is there and whose entry can't be read (EACCES), or isn't shown (another
+ * user's under hidepid), is `unread`, never gone: `ps` reads /proc too, so ages would call it gone
+ * (RISA-5215). Undefined where there is no /proc at all.
  */
-export function startFrom(pid: number, read: (path: string) => string): string | null | undefined {
-  const ticks = startIn(read(`/proc/${pid}/stat`));
+export function startFrom(
+  pid: number,
+  read: (path: string) => string,
+  gone: (pid: number) => boolean = isGone,
+): ReturnType<Start> {
+  let stat: string;
+  try {
+    stat = read(`/proc/${pid}/stat`);
+  } catch (e) {
+    // fallback: no process, no /proc here, or an entry this user can't read: told apart here
+    if (gone(pid)) return null;
+    try {
+      read("/proc/self/stat");
+    } catch {
+      // fallback: no /proc here: no start is kept
+      return undefined;
+    }
+    return { unread: `/proc/${pid}/stat can't be read (${(e as NodeJS.ErrnoException).code})` };
+  }
+  const ticks = startIn(stat);
   if (!ticks) return ticks;
   let boot = "";
   try {
@@ -364,25 +389,12 @@ export function startFrom(pid: number, read: (path: string) => string): string |
 }
 
 /** Linux's: /proc/<pid>/stat's start. Nowhere else is one kept. */
-export const kernelStart: Start = (pid) => {
-  const read = (path: string): string => readFileSync(path, "utf8");
-  try {
-    return startFrom(pid, read);
-  } catch {
-    // fallback: no such process, or no /proc here: told apart below
-  }
-  try {
-    read("/proc/self/stat");
-  } catch {
-    // fallback: no /proc here
-    return undefined;
-  }
-  return null;
-};
+export const kernelStart: Start = (pid) => startFrom(pid, (path) => readFileSync(path, "utf8"));
 
 /** Writes FILE as this process's, with its start where the kernel keeps one (START; a test's stand-in). */
 export function nameWriter(file: string, start: Start = kernelStart): void {
-  writeFileSync(file, start(process.pid) ?? "");
+  const own = start(process.pid);
+  writeFileSync(file, typeof own === "string" ? own : "");
 }
 
 /**
@@ -410,6 +422,7 @@ export function writerOf(file: string, pid: number, opts: WriterOpts = {}): Writ
   if (START.test(named)) {
     const has = start(pid);
     if (has === null) return { state: "gone" };
+    if (typeof has === "object") return { state: "unknown", cause: has.unread };
     if (has !== undefined) return { state: sameStart(named, has) ? "running" : "gone" };
   }
   const now = Date.now();
