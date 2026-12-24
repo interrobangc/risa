@@ -3,6 +3,7 @@
 // a PR's third pass on, `risa check-and-land` files Codex's findings below P1 as backlog items, answers
 // and resolves their threads, and names them in its report; P0, P1 and a finding with no priority
 // still hold the landing. One that can't be filed or resolved, or that looks like an existing item, holds as before.
+// Nothing is filed while another check of the call hasn't passed (RISA-5167): the PR may not land as it is.
 import type { CheckAnswer, CheckFinding } from "./check-answer.ts";
 
 /** The pass of a PR from which a finding below P1 is filed, not fixed. */
@@ -20,7 +21,17 @@ export type LateFacts = {
   /** `risa backlog …` and `risa review …` */
   backlog: RunCli;
   review: RunCli;
+  /** why nothing is filed on this call (another check didn't pass); null or absent: file */
+  notNow?: string | null;
+  /** whether the call's time limit has fired: no command starts after it */
+  over?: () => boolean;
 };
+
+/** Whether ANSWER, Codex's, holds a late finding below P1: one fileLate would file. */
+export const hasLate = (answer: CheckAnswer): boolean =>
+  answer.result === "failed" &&
+  (answer.codexPasses ?? 0) >= LATE_PASS &&
+  answer.findings.some((f) => f.thread && LOW.includes(f.priority ?? ""));
 
 const firstLine = (text: string): string => text.trim().split("\n")[0]?.trim() ?? "";
 
@@ -64,11 +75,26 @@ export async function fileLate(answer: CheckAnswer, f: LateFacts): Promise<Check
       holds.push(finding);
       continue;
     }
+    const unfiled = (why: string) =>
+      holds.push({ ...finding, what: `${finding.what} (below P1 on pass ${pass}, but NOT FILED: ${why})` });
+    if (f.notNow) {
+      unfiled(`${f.notNow}; the call on which every other check passes files it`);
+      continue;
+    }
+    // A command started after the limit is one nothing ends (RISA-5170).
+    if (f.over?.()) {
+      unfiled("the time limit came first");
+      continue;
+    }
     const got = await itemOf(finding, f, pass);
     if ("why" in got) {
+      unfiled(got.why);
+      continue;
+    }
+    if (f.over?.()) {
       holds.push({
         ...finding,
-        what: `${finding.what} (below P1 on pass ${pass}, but NOT FILED: ${got.why})`,
+        what: `${finding.what} (filed as ${got.item}, but its thread isn't resolved: the time limit came first)`,
       });
       continue;
     }
@@ -97,14 +123,27 @@ export async function fileLate(answer: CheckAnswer, f: LateFacts): Promise<Check
   return { ...answer, result: "passed", note: said, findings: [], others };
 }
 
-/** What a landing report names of CHECKS: the findings fileLate filed, a line each; none without one. */
-export function lateLines(checks: Pick<CheckAnswer, "others">[]): string[] {
-  const filed = checks.flatMap((c) => c.others.filter((f) => f.item));
+/** A finding fileLate filed: what the run log keeps of it (a `land-late` event). */
+export type LateFiled = { item: string; where: string; what: string };
+
+/** The findings fileLate filed among CHECKS. */
+export const lateOf = (checks: Pick<CheckAnswer, "others">[]): LateFiled[] =>
+  checks.flatMap((c) =>
+    c.others.flatMap((f) =>
+      f.item
+        ? [{ item: f.item, where: f.where, what: f.what.replace(/^filed as .*?, its thread resolved: /, "") }]
+        : [],
+    ),
+  );
+
+/**
+ * What a landing report names of FILED, the findings fileLate filed on the branch's calls since its last
+ * landing (an earlier call's too, whose threads are resolved by now, RISA-5169): a line each; none without one.
+ */
+export function lateLines(filed: LateFiled[]): string[] {
   if (!filed.length) return [];
   return [
     "For the landing report, Codex's findings below P1, filed and not fixed (a PR's third pass or later):",
-    ...filed.map(
-      (f) => `  - ${f.item}: ${f.where}: ${f.what.replace(/^filed as .*?, its thread resolved: /, "")}`,
-    ),
+    ...filed.map((f) => `  - ${f.item}: ${f.where}: ${f.what}`),
   ];
 }

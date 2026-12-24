@@ -5,7 +5,7 @@ import { codeNextRound } from "../review/door.ts";
 import { groupAlive, killGroupNow } from "../shared/run-group.ts";
 import { type CheckAnswer, type CheckFinding, failed, notRun, passed, readAnswer } from "./check-answer.ts";
 import { type Attempt, lastWord, runHook, since } from "./check-groups.ts";
-import { fileLate } from "./codex-late.ts";
+import { fileLate, hasLate } from "./codex-late.ts";
 import { codeGo } from "./land-skeptic.ts";
 import type { CheckRun } from "./landing-report.ts";
 
@@ -66,9 +66,13 @@ export async function sideBySide(
   const ends: (() => void)[] = [];
   const pids: number[] = [];
   const running = new Set<string>();
+  /** Whether the time limit has fired. */
+  let over = false;
   const beside = async (
     check: string,
     run: (onStart: (pid: number) => void) => Promise<CheckAnswer | Out>,
+    /** what its answer becomes once the other checks have ended: no part of its own time */
+    after?: (answer: CheckAnswer) => Promise<CheckAnswer>,
   ): Promise<CheckRun> => {
     const at = Date.now();
     running.add(check);
@@ -80,15 +84,24 @@ export async function sideBySide(
       own = pid;
       pids.push(pid);
     };
-    const answer = await Promise.race([
-      run(onStart).catch((e: unknown) => notRun(e instanceof Error ? e.message : String(e))),
-      limit,
-    ]);
+    const unrun = (e: unknown) => notRun(e instanceof Error ? e.message : String(e));
+    let answer = await Promise.race([run(onStart).catch(unrun), limit]);
+    const took = since(at);
     // What a check that ended left running (a killed reviewer's own commands) goes with it.
     if (own !== null && !("out" in answer)) killGroupNow(own);
+    if (after && !("out" in answer)) {
+      const first = answer;
+      const late = await Promise.race([after(first).catch(unrun), limit]);
+      answer =
+        "out" in late
+          ? {
+              out: `it answered (${first.note}); the time limit came before its findings below P1 were filed`,
+            }
+          : late;
+    }
     const ended: Omit<CheckRun, "check" | "start" | "seconds"> =
       "out" in answer ? { result: "out", note: answer.out, findings: [], others: [] } : answer;
-    const run_ = a.record({ check, ...ended, ...since(at) });
+    const run_ = a.record({ check, ...ended, ...took });
     running.delete(check);
     const left = running.size ? `; still out: ${[...running].join(", ")}` : "";
     a.out(`check-and-land: ${check}: ${run_.result} after ${Math.round(run_.seconds / 60)} min${left}`);
@@ -128,8 +141,15 @@ export async function sideBySide(
     const [json, log] = [a.file("codex.json"), a.file("codex.log")];
     const args = ["--no-pin", "review", a.name, "--wait", minutes, "--json"];
     const code = await groups.run(a.risa, args, { cwd: a.dir, env: a.env, log, out: json, onStart });
-    const answer = codexAnswer(code, json, log);
-    if ("out" in answer) return answer;
+    return codexAnswer(code, json, log);
+  };
+  /**
+   * Codex's ANSWER with its late findings below P1 filed, once every other check, REST, has passed: a
+   * finding filed and its thread resolved on a PR that then doesn't land as it is helps no one (RISA-5167).
+   */
+  const late = async (answer: CheckAnswer, rest: Promise<CheckRun[]>): Promise<CheckAnswer> => {
+    if (!hasLate(answer)) return answer;
+    const not = (await rest).filter((c) => c.result !== "passed").map((c) => c.check);
     // Its group among the attempt's (`pids`), so the time limit ends one that hangs; never the check's own
     // (`onStart`), whose group is ended as it answers.
     const cli = (command: string) => async (more: string[]) => {
@@ -144,6 +164,8 @@ export async function sideBySide(
       name: a.name,
       backlog: cli("backlog"),
       review: cli("review"),
+      notNow: not.length ? `${not.join(", ")} didn't pass` : null,
+      over: () => over,
     });
   };
 
@@ -166,13 +188,17 @@ export async function sideBySide(
   };
 
   a.out(`check-and-land: the checks, side by side on ${tip.slice(0, 7)}, for up to ${a.waitMin} min`);
-  const limit = setTimeout(() => ends.forEach((end) => end()), a.waitMin * 60_000);
-  const checks = await Promise.all([
+  const limit = setTimeout(() => {
+    over = true;
+    ends.forEach((end) => end());
+  }, a.waitMin * 60_000);
+  const two = [
     beside("code review", review),
     beside("GitHub tests", child("github-tests", f.ciFile, [a.branch])),
-    beside("Codex", codex),
-    ...(a.config.hooks?.landCheck ? [beside("landCheck", landCheck)] : []),
-  ]);
+  ];
+  const hook = a.config.hooks?.landCheck ? [beside("landCheck", landCheck)] : [];
+  const rest = Promise.all([...two, ...hook]);
+  const checks = await Promise.all([...two, beside("Codex", codex, (answer) => late(answer, rest)), ...hook]);
   clearTimeout(limit);
   if (checks.some((c) => c.result === "out")) await groups.end(pids.filter(groupAlive));
   return { checks, onTheirWord };

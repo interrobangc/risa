@@ -2,7 +2,7 @@
 // resolved and no longer holds; P0, P1, one with no priority, and one that can't be filed or resolved do.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { LATE_PASS, fileLate, lateLines } from "./codex-late.ts";
+import { LATE_PASS, fileLate, hasLate, lateLines, lateOf } from "./codex-late.ts";
 import { verdict } from "./codex-verdict.ts";
 
 const finding = (priority, n) => ({
@@ -62,7 +62,7 @@ describe("a PR's late Codex passes", () => {
     const [name, reply, thread, text, resolve, resolved] = f.calls.review[0];
     expect([name, reply, thread, resolve, resolved]).toEqual(["doses", "--reply", "T_1", "--resolve", "T_1"]);
     expect(text).toContain("RISA-901");
-    const lines = lateLines([got]);
+    const lines = lateLines(lateOf([got]));
     expect(lines).toHaveLength(3);
     expect(lines[1]).toContain("RISA-901: src/dose.ts:1: P2 finding 1");
   });
@@ -76,7 +76,7 @@ describe("a PR's late Codex passes", () => {
     expect(got.others.map((x) => x.thread)).toEqual(["T_2"]);
     expect(f.calls.review).toHaveLength(1);
     const none = await fileLate(failed([finding("P1", 1)], 5), f);
-    expect([none.result, lateLines([none])]).toEqual(["failed", []]);
+    expect([none.result, lateLines(lateOf([none]))]).toEqual(["failed", []]);
   });
 
   it("holds on a finding it can't file or resolve, and on one that only looks like an existing item", async () => {
@@ -102,5 +102,50 @@ describe("a PR's late Codex passes", () => {
     expect(held.result).toBe("failed");
     expect(held.findings[0].what).toContain("NOT FILED: it looks like RISA-640");
     expect(alike.calls.review).toEqual([]);
+  });
+
+  it("files nothing while another check of the call hasn't passed, and says which (RISA-5167)", async () => {
+    const f = { ...facts(), notNow: "GitHub tests didn't pass" };
+    const answer = failed([finding("P2", 1), finding("P1", 2)], LATE_PASS);
+    expect(hasLate(answer)).toBe(true);
+    expect(hasLate(failed([finding("P1", 2)], LATE_PASS))).toBe(false);
+    expect(hasLate(failed([finding("P2", 1)], LATE_PASS - 1))).toBe(false);
+    const got = await fileLate(answer, f);
+    expect(got.result).toBe("failed");
+    expect(got.findings.map((x) => x.thread)).toEqual(["T_1", "T_2"]);
+    expect(got.findings[0].what).toContain("NOT FILED: GitHub tests didn't pass");
+    expect(f.calls).toEqual({ backlog: [], review: [] });
+  });
+
+  it("starts no command once the time limit has fired (RISA-5170)", async () => {
+    // The limit ends the first finding's hung add: the second's never starts.
+    let over = false;
+    const hung = facts({
+      backlog: () => {
+        over = true;
+        return { status: null, stderr: "" };
+      },
+    });
+    const got = await fileLate(failed([finding("P2", 1), finding("P3", 2)], 3), {
+      ...hung,
+      over: () => over,
+    });
+    expect(got.result).toBe("failed");
+    expect(hung.calls.backlog).toHaveLength(1);
+    expect(got.findings[1].what).toContain("NOT FILED: the time limit came first");
+
+    // The limit fires as an add ends: the item is named, and no reply starts.
+    let late = false;
+    const added = facts({
+      backlog: () => {
+        late = true;
+        return { stdout: "added RISA-901\n" };
+      },
+    });
+    const open = await fileLate(failed([finding("P2", 1)], 3), { ...added, over: () => late });
+    expect(open.findings[0].what).toContain(
+      "filed as RISA-901, but its thread isn't resolved: the time limit",
+    );
+    expect(added.calls.review).toEqual([]);
   });
 });
