@@ -196,7 +196,7 @@ describe("headroomAccount", () => {
   });
 });
 
-describe("the dispatcher's start account (dispatch.mjs startAccountOf)", () => {
+describe("the dispatcher's start account (startAccountOf)", () => {
   let root, env, p;
   beforeAll(() => {
     root = tempDir("headroom-start-");
@@ -237,7 +237,7 @@ describe("the dispatcher's start account (dispatch.mjs startAccountOf)", () => {
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   it("picks by the local readings, and nothing with the switch off or the folder forced", async () => {
-    const { startAccountOf } = await import("../dispatch.mjs");
+    const { startAccountOf } = await import("./lanes.ts");
     const acct = /** @type {any} */ ({ account: "/acct/harbor" });
     const at = (extra = {}) =>
       startAccountOf(/** @type {any} */ (p), {
@@ -252,7 +252,7 @@ describe("the dispatcher's start account (dispatch.mjs startAccountOf)", () => {
   });
 
   it("machine-locked opens on the default account whatever the headroom, and follows a switch", async () => {
-    const { startAccountOf } = await import("../dispatch.mjs");
+    const { startAccountOf } = await import("./lanes.ts");
     const at = (mode, account) => {
       const machine = join(root, `machine-${mode}.json`);
       writeFileSync(

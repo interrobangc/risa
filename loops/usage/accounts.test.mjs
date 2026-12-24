@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { accountReading, readAccounts, usageFolder, usageFolderFor } from "./accounts.ts";
+import { accountReading, readAccounts, usageFolder, usageFolderFor, usageFolders } from "./accounts.ts";
 import { mergeReadings } from "./limits.ts";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
@@ -135,6 +135,15 @@ describe("accountReading", () => {
 });
 
 describe("the readings folder", () => {
+  it("is this repo's own first, then each configured repo's", () => {
+    expect(usageFolders("/u", [{ path: "/a" }, { path: "/b" }])).toEqual([
+      "/u",
+      "/a/.loops/.usage",
+      "/b/.loops/.usage",
+    ]);
+    expect(usageFolders("/u")).toEqual(["/u"]);
+  });
+
   it("is the main checkout's, unless the env names one or the sessions folder it is beside", () => {
     expect(usageFolder("/repo")).toBe("/repo/.loops/.usage");
     expect(usageFolderFor("/repo", {})).toBe("/repo/.loops/.usage");

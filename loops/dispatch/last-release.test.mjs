@@ -5,8 +5,14 @@ import { describe, expect, it } from "vitest";
 import { besideRelease } from "../test-support/last-release.ts";
 
 const OLD = "v0.45.0";
-/** Ended with the offers behind scheduling's door (RISA-5063): no release took it from there. */
-const ENDED = ["optionalImport"];
+/** Ended: no release's code took one from there. */
+const ENDED = [
+  "branchMerged", // its one caller's own now (step-lanes.ts)
+  "laneAccountsTick", // a step, called another way (step-lanes.ts laneAccountsStep)
+  "laneTick", // the same (laneClaimsStep)
+  "optionalImport", // went with the offers behind scheduling's door (RISA-5063)
+  "unblockStep", // a step, called another way (step-unblock.ts)
+];
 
 /** Its argv: the release's loops/sessions folder, a folder of files both write in, then what the test hands on. */
 const HEAD = `
@@ -129,6 +135,49 @@ const DRAIN_READ = `
   const p = pathsOf(base, process.env), { drain, swap } = readState(p.state);
   return { allow: readAllowance(p.allow), drain, swap };
 `;
+/** The pause's functions on a made-up hub kept in a file, so that two releases meet on its rows. */
+const PAUSE_HEAD = `
+  const rows = join(base, "hub.json"), state = mark(".dispatch.json");
+  const hub = (op, a) => {
+    const all = fs.existsSync(rows) ? JSON.parse(fs.readFileSync(rows, "utf8")) : {}, id = a.kind + " " + a.key;
+    const keep = () => fs.writeFileSync(rows, JSON.stringify(all));
+    if (op === "records.list")
+      return Object.keys(all).filter((k) => k.startsWith(a.kind + " ")).map((k) => ({ key: k.slice(a.kind.length + 1), record: all[k].record }));
+    if (op === "records.put") { all[id] = { record: a.record, at: a.at }; keep(); return { written: true }; }
+    const was = all[id]; delete all[id]; keep();
+    return { deleted: was ? was.at : null };
+  };
+  process.env.RISA_CONFIG = join(code, "..", "fixture-project", "risa.json");
+  process.env.RISA_MACHINE_NAME = "galley";
+  const env = process.env, now = AT * 1000;
+  const { pauseCommand } = await first("dispatch/pause-here.ts", "dispatch/pause-command.ts");
+  const { syncPause } = await first("dispatch/pause-here.ts", "dispatch/dispatch-pause.ts");
+  const command = (o) => pauseCommand({ main: base, env, now, hub, ...o });
+  const sync = () => syncPause({ state, project: "fixture", machine: "galley", env, follower: true, opts: { hub, now } });
+  const left = () => [state, rows].map((f) => fs.readFileSync(f, "utf8"));
+`;
+/** A pause by hand, kept in the state and sent to the hub by the next tick; the bytes of both. */
+const PAUSE = `
+  fresh();
+  ${PAUSE_HEAD}
+  fs.writeFileSync(state, rest[0]);
+  const said = command({ pause: "the oven is out" });
+  return { said, lines: sync(), left: left() };
+`;
+/** What a dispatcher with no pause of its own takes from the hub's rows as they are, which stay so. */
+const PAUSE_READ = `
+  ${PAUSE_HEAD}
+  const kept = left();
+  fs.writeFileSync(state, "{}");
+  const lines = sync(), { paused } = JSON.parse(fs.readFileSync(state, "utf8"));
+  [state, rows].forEach((f, i) => fs.writeFileSync(f, kept[i]));
+  return { lines, paused };
+`;
+const RESUME = `
+  ${PAUSE_HEAD}
+  const said = command({ resume: true });
+  return { said, lines: sync(), left: left() };
+`;
 
 describe(`beside ${OLD}`, () => {
   const { both, run } = besideRelease(OLD, HEAD);
@@ -199,6 +248,25 @@ describe(`beside ${OLD}`, () => {
         drain: { state: "draining", unknownReported: false, reported: [], allow: "bread" },
         swap: { at: "2026-01-01T09:00:00.000Z", reported: ["inbox"] },
       });
+    }
+    expect(left[1]).toEqual(left[0]);
+  });
+
+  it("pauses the same in the state and on the hub, takes the other's pause, and lifts it", () => {
+    const state = { lastTickAt: 1767261600000, landIdle: {} };
+    const left = [];
+    for (const writer of /** @type {const} */ ([0, 1])) {
+      const set = run(writer, PAUSE, JSON.stringify(state));
+      expect(JSON.parse(set.left[1])).toMatchObject({
+        "dispatch-pause fixture": { record: { project: "fixture", why: "the oven is out" } },
+      });
+      const [before, now] = both(PAUSE_READ);
+      expect(now).toEqual(before);
+      expect(now.paused).toMatchObject({ why: "the oven is out", hub: true });
+      const lifted = run(writer === 0 ? 1 : 0, RESUME);
+      expect(JSON.parse(lifted.left[0])).toMatchObject({ ...state, paused: null });
+      expect(JSON.parse(lifted.left[1])).not.toHaveProperty(["dispatch-pause fixture"]);
+      left.push([set, lifted]);
     }
     expect(left[1]).toEqual(left[0]);
   });

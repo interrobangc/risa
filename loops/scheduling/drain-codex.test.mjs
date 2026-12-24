@@ -101,7 +101,7 @@ describe("the merges across Claude accounts", () => {
   it("the fleet digest's usage and the usage notice ignore a codex: reading", () => {
     at("prd-claude", null, 30);
     at("slice-c-1", CODEX, 97);
-    // The digest's usage: the dispatcher's Claude account's merge (lanes.ts digestStep).
+    // The digest's usage: the dispatcher's Claude account's merge (step-digest.ts).
     const usage = readUsage(dir, { now: NOW, env: {}, account: null });
     expect(usage.fiveHour?.percent).toBe(30);
     const rows = accountReadings(readReadings(dir), { now: NOW, staleMs: STALE });

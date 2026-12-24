@@ -1,4 +1,4 @@
-// The accounts lanes.ts reads for a start (startAccountOf) and for the machine step's record
+// The accounts read for a start (scheduling's startAccountOf) and for the machine step's record
 // (machineTick): each listed account's merged reading over this repo's folder and every configured
 // one's, or with none listed the current account's. The fleet's step is a stand-in that builds the record and keeps it. Fictional accounts,
 // repos and sessions.
@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { machineTick, startAccountOf } from "./lanes.ts";
+import { startAccountOf } from "../scheduling/door.ts";
+import { machineTick } from "./step-calls-fixture.ts";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();

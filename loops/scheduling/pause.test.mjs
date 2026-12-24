@@ -1,25 +1,18 @@
-// The dispatch pause on the hub (loops/dispatch/dispatch-pause.ts) on one fresh hub for the file,
+// The dispatch pause on the hub (pause.ts) on one fresh hub for the file,
 // reached through hubCall's child; and the pure `standing` and `pauseText`.
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { writeFileSync } from "node:fs";
-import { HUB_RESUMED } from "./resume-line.ts";
+import { HUB_RESUMED } from "../dispatch/resume-line.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
-import {
-  followers,
-  liftPause,
-  markFollower,
-  readPause,
-  setPause,
-  standing,
-  syncPause,
-} from "./dispatch-pause.ts";
-import { pauseText } from "./state-words.ts";
-import { readState, updateState } from "./state.ts";
+import { followers, liftPause, markFollower, readPause, setPause, standing } from "./pause.ts";
+import { syncPause } from "../dispatch/pause-here.ts";
+import { pauseText } from "./pause-words.ts";
+import { readState, updateState } from "../dispatch/state.ts";
 
 const T0 = "2026-12-01T09:00:00.000Z";
 const T1 = "2026-12-01T09:05:00.000Z";

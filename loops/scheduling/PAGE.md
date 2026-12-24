@@ -8,9 +8,10 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 
 `door.ts` is the only module another area imports; `seal.json` lists what it exports, and `pnpm contexts` and `page.test.mjs` hold it to that.
 
-- **Accounts:** which account a slice (`sliceAccount`), a start (`headroomAccount`), a lane (`laneAccountStep`) or a swap by hand (`swapTarget`, `swapText`) takes; the automatic swap's line, target, decision and state (`swapPercent`, `usableTarget`, `autoSwapDecision`, `autoSwapState`); the lanes a swap unpins (`clearLaneAccounts`).
+- **Accounts:** which account a slice (`sliceAccount`) or a swap by hand (`swapTarget`, `swapText`) takes, and, from this machine's own facts, a start (`startAccountOf`) and its live lanes (`laneAccounts`, the changes for the caller to write); an account's name (`accountNameOf`); the automatic swap's line, target, decision and state (`swapPercent`, `usableTarget`, `autoSwapDecision`, `autoSwapState`); the lanes a swap unpins (`clearLaneAccounts`); what to do about a session a swap ended (`swapVerdict`, said to be overdue after `SWAP_REOPEN_MS`).
 - **The drain:** how close an account is to its usage limits, and what that means. The state (`drainDecision` from a merged reading, `readDrain` from the readings' folder, `sessionDrains` for each session on its own account) at the lines of the machine config and the environment (`drainSettings`, `drainLineFor`, an account's plan by `planOf`); what it lets through (`drainHolds`, `probeAllowed`, `drainCheck` for a new slice), the one topic allowed past it (`allowableTopic`, `readAllowance`); what becomes of each live session at a limit (`limitActions`) and after a swap (`swapActions`, its grace `swapGraceMs`), never one that runs a landing (`landingUnder`); whose limit counts (`sessionAccount`, `fallbackAccount`) and which stalls still hold (`stalledSessions`); the marks an ended session carries (`LIMITED_ERROR`, `SWAP_ERROR`, killed after `END_WAIT_MS`). The type `Drain` is this state; `AccountDrain` is one account's reading and line, as the automatic swap weighs it. Dispatch ends and marks the sessions.
 - **The pick:** what the dispatcher does next and why each other topic waits (`pick`), and the choice between that, a due resume and a claimed lane's (`nextPick`), as lines (`formatPick`); its numbers and words (`MAX_REOPENS`, `REOPEN_OPTIONS`, `SHARE_WHY`); the questions that hold a topic (`openQuestions`); a planner's restarts that still count (`planRestartsKept`). The standing topics' memory, which the dispatcher keeps: a start's (`standingRun`, `standingMemory`), a self-ended orchestrator's (`selfEndMemory`), the items a declared wait names (`waitedItems`), whether a go is what starts one (`goUnparks`) and whose order it is (`coordinatorOrdered`), and what the coordinator is told of a parked one (`coordinatorTells`).
+- **The pause:** whether the dispatcher picks anything. The command (`pauseCommand`), a machine's copy brought in line with the hub's row (`syncPause`), a lift on the hub (`liftPause`), a pause until an item ships (`untilId` reads the item, `holdLifts` says which release lifts it), the project's name there (`pauseProject`), a pause in words (`pauseText`). The copy is in the dispatcher's state: `syncPause` and `pauseCommand` are handed its read and write.
 - **Ranks:** a project's ranks applied to the facts of the pick (`applyRanks`), and the ranks now (`ranksNow`).
 - **Claims:** which machine runs each topic. The value and its rules (`CLAIMS_FILE`, `parseClaims`, `renderClaims`, `ClaimsError`, `claimName`, `stale`); the claims now, and one store write or hub edit each to claim, renew, land or drop one (`claimsNow`, `claimIn`, `renewIn`, `landIn`, `dropIn`); what the tick does with them (`applyClaims`, `homeStep`, `laneStep`, `runningHere`); a parked topic's claim let go at its removal (`releaseClaim`); the list a command prints (`claimsListed`, `formatClaims`, `cacheNote`).
 - **Budgets and caps:** how many lanes an account may run across its projects. The record (`BUDGET_FILE`, `parseBudgets`), one store write each to set or drop one (`setBudgetIn`, `dropBudgetIn`), a budget on the facts of the pick and the budgets now (`applyBudget`, `budgetsNow`), what a command says of one (`accountsOf`, `sharesOf`, `budgetHead`, `sharesText`, `modelBudgets`); the most lanes a rank or a budget may give (`MAX_ROW_LANES`), what the pick takes when none is named (`DEFAULT_CAPS`), and which topic a branch is a lane of (`worktreeKind`).
@@ -19,7 +20,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **The wave minimum:** how many items a fixes topic waits for before it starts, and a go for one wave below it. The minimum, what set it and its bound (`waveMinOf`, `storeWaveMin`, `MAX_WAVE_MIN`); a go given, read, spent and said, and who may give one (`writeGo`, `readGoes`, `spendGo`, `goText`, `GO_BY`); where both are kept (`waveFiles`), which the dispatcher's own paths take.
 - **Urgent routing:** the topic that goes first (`URGENT_TOPIC`), its items waiting and those a hotfix left (`urgentWaiting`, `strandedClaims`, `claimedBy`), the one that starts as a hotfix (`loneUrgent`), and the lanes such hotfixes hold (`hotfixLanes`).
 
-The choice of an account, the caps, the claims' rules, what a drain is, the pick's few numbers, the wave minimum and the urgent routing load with the door; the rest loads on its first call.
+The choice of an account, the caps, the claims' rules, what a drain is, the pause's words, the pick's few numbers, the wave minimum and the urgent routing load with the door; the rest loads on its first call.
 
 **Taken past the door, and staying:** `claim-rules.ts` by the hub's child (`loops/store/hub-ops.ts`), which loads on every hub call. It imports nothing.
 
@@ -50,12 +51,11 @@ What is stored never changes with the code: claims and budgets are read by every
 
 Each stays where it is and waits:
 
-- Lane placement (`lanes.ts`), the swap's reopen (`swap-reopen.ts`), and the pause: dispatch's round.
 - `queue.ts`, `dead-lane.ts` and `loops/fleet/ready.ts`: whose they are is dispatch's page to say.
 
 ## Imports
 
-The base (config, shared), the doors of attention, backlog, build, fleet, jobs (a type), messaging, planning, providers, queueing, roles, sessions and usage, and `loops/store/live-backend.ts` for the claims' reading. What the seal's `leaving` names goes with its part or with dispatch's round.
+The base (config, shared), the doors of attention, backlog, build, fleet, jobs (a type), landing (which release carries an item), messaging, planning, providers, queueing, roles, sessions and usage, and of the store `live-backend.ts` for the claims' reading, `hub-kinds.ts` and `hub-outage.ts` for the pause's row. What the seal's `leaving` names goes with its part or with dispatch's round.
 
 ## The claims
 
@@ -68,6 +68,14 @@ The base (config, shared), the doors of attention, backlog, build, fleet, jobs (
 ## The pick
 
 `pick.ts` says what the dispatcher does next, and why each other topic waits; its rules are listed at its head. `pick-view.ts` works out what the rules read, once; `pick-reopen.ts` (rule 2), `pick-start.ts` (4 and 5) and `pick-plan.ts` (6) are the rules; `next-pick.ts` chooses between picks. `pick-facts.ts` is what the pick reads and answers, with no imports; `pick-holds.ts` what holds a topic back; `pick-standing.ts` the standing topics' memory, which the dispatcher keeps; `pick-words.ts` its lines and its tells to the coordinator. Moved from dispatch (RISA-5075): no line of the deciding changed.
+
+## The pause
+
+`pause.ts` is the hub's row, a machine's copy and when a pause lifts; `pause-command.ts` is `risa dispatch --pause` and `--resume`; `pause-words.ts` its words, with no imports. The dispatcher's state, lock and log are handed in as one value (`PauseHere`, `PausedDispatcher`), built in dispatch's `pause-here.ts` alone. Moved from dispatch (RISA-5075): no line of the deciding changed, and the row and the copy keep every byte.
+
+## The lanes
+
+`lanes.ts` gathers what the choice of an account reads on this machine, and asks `account-choice.ts`; `swap-rules.ts` judges a session a swap ended. Neither writes: the dispatcher's steps write the records and the marks.
 
 ## The slice slots
 

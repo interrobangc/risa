@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { readDrain } from "../scheduling/drain-facts.ts";
-import { followers, projectOf, readPause, setPause } from "./dispatch-pause.ts";
+import { followers, pauseProject as projectOf, readPause, setPause } from "../scheduling/pause.ts";
 import { DEAD_PID, MIN, NOW, iso } from "./watchdog-fixture.ts";
 import { lastResume } from "./resume-line.ts";
 import { hubCall } from "../store/hub.ts";

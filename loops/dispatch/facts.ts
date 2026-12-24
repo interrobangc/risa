@@ -546,7 +546,7 @@ export function selfEndItemsOf(record: { selfEndItems?: unknown }): { selfEndIte
 }
 
 /**
- * The items the live declared waits in MAIN's jobs name (RISA-1972, scheduling/pick.ts
+ * The items the live declared waits in MAIN's jobs name (RISA-1972, scheduling/pick-standing.ts
  * waitedItems): a standing topic whose waiting items are all among them doesn't start.
  * Ids keyed as the backlog names them (a former B-772 as RISA-772). Unreadable jobs: none.
  */

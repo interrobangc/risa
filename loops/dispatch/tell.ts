@@ -34,7 +34,7 @@ export function mailboxTell(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEn
  * Tells the coordinator's mailbox TEXT once per KEY (RISA-2257): a start it ordered that parked or
  * failed, or the dispatcher's own hotfix that didn't open. The key goes in the dispatcher's
  * state (coordinatorTold) before the send, so a repeat tick sends none, a failed send included
- * (its line says so); scheduling/pick.ts coordinatorTells drops it once its cause passed (a
+ * (its line says so); scheduling/pick-words.ts coordinatorTells drops it once its cause passed (a
  * `pin:` key, step-pin.ts).
  * Returns whether it sent.
  */

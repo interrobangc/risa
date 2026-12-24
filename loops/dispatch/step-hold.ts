@@ -1,12 +1,12 @@
 // The pause until an item ships, as a step of the tick (RISA-5075), before the pick: the hub's releases read
-// once, and one that carries the item lifts the pause, says so and files a report. dispatch-hold.ts decides.
+// once, and one that carries the item lifts the pause, says so and files a report. Scheduling decides
+// (holdLifts).
 import type { Release } from "../landing/door.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { HOLD_SESSION } from "./base.ts";
-import { holdLifts } from "./dispatch-hold.ts";
-import { liftPause, projectOf } from "./dispatch-pause.ts";
-import type { HubOpts } from "./dispatch-pause.ts";
+import { holdLifts, liftPause, pauseProject } from "../scheduling/door.ts";
+import type { PauseHubOpts } from "../scheduling/door.ts";
 import type { DispatchState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
@@ -14,7 +14,10 @@ import type { Say, Step, StepFacts } from "./step.ts";
 
 type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: { dryRun: boolean; paused: boolean } };
 /** RELEASES: how the hub's are listed. HUB: the hub call a test hands in. */
-type Earlier = { releases: (opts: { env: NodeJS.ProcessEnv }) => Release[]; hub?: HubOpts["hub"] | null };
+type Earlier = {
+  releases: (opts: { env: NodeJS.ProcessEnv }) => Release[];
+  hub?: PauseHubOpts["hub"] | null;
+};
 type Paused = { at: string; why: string; until: string; hub?: boolean };
 /** How the lift went. UNANSWERED: this machine's own got no answer, and the row is gone now. */
 type Lifted = { how: ReturnType<typeof liftPause>; unanswered: boolean };
@@ -44,7 +47,7 @@ function liftOnHub(
   say: Say,
 ): Lifted | null {
   try {
-    const project = projectOf(env);
+    const project = pauseProject(env);
     if (!project || !(hub || hubConfigured(env))) {
       const why = project ? "this machine has no hub configured" : "this project has no name";
       say(`pause kept: it is the hub's, and ${why} to lift it`);

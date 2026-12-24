@@ -33,7 +33,7 @@ import {
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
-import { accountNameOf } from "./lanes.ts";
+import { accountNameOf } from "../scheduling/door.ts";
 
 useDispatchRepo();
 

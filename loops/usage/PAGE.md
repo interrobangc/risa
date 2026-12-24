@@ -6,7 +6,7 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 **Its door** (the only thing other code may use):
 
-- **Readings:** write one for a session (the status line's words), read a folder's, the folder of a main checkout, each account's merged reading given the folders and the accounts' keys, how stale one may be, the word and the status line for a reading. A stall: marked, cleared, and whether it still holds.
+- **Readings:** write one for a session (the status line's words), read a folder's, the folder of a main checkout, every folder of this machine (`usageFolders`), each account's merged reading given the folders and the accounts' keys, how stale one may be, the word and the status line for a reading. A stall: marked, cleared, and whether it still holds.
 - **The limit notice:** what to tell when an account nears a limit and under which key, given the filer and the hub's put.
 - **Prices:** a model's token prices, a row's weighted tokens, and the model ids with no price.
 - **Collect:** a topic's token rows from what providers reads, given by the caller whether a name is a topic and the role a first prompt opens with.
