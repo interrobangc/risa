@@ -74,9 +74,6 @@
       "name": "dispatch",
       "purpose": "The dispatcher and what runs unattended: its pick, keep-alive, the acts of a drain, holds, stuck follow-ups, and the watchdog.",
       "modules": [
-        "loops/fleet/fleet-brief.ts",
-        "loops/fleet/fleet-view.ts",
-        "loops/fleet/fleet.ts",
         "loops/sessions/coordinator.ts",
         "loops/sessions/tend-backoff.ts",
         "loops/sessions/tend-facts.ts",

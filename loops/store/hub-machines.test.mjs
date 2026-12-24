@@ -1,5 +1,5 @@
 // Machine records on the hub (fleet-state-2-2 slice 3): fleet-machine.ts machineStep and
-// machinesNow, and fleet.ts machineFiles and `risa fleet machines`, against a temp bare
+// machinesNow, and fleet-verbs.ts machineFiles and `risa fleet machines`, against a temp bare
 // repo standing in for the inbox store and a hub (freshHub: a test Postgres database, else a
 // `pglite:` folder) reached through hubCall's child. HOME, RISA_HUB_URL and RISA_MACHINE_CONFIG are the test's own; the machines
 // (galley, pantry) and the project (bakery) are fictional.
@@ -17,7 +17,7 @@ import {
   machineStep,
   machinesNow,
 } from "../fleet/fleet-machine.ts";
-import { machineFiles } from "../fleet/fleet.ts";
+import { machineFiles } from "../commands/fleet-verbs.ts";
 import { HubDown, connect } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
 import { MARKER_FILE, markerText } from "./live-backend.ts";
@@ -27,7 +27,7 @@ import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs"
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 
-const FLEET = fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url));
+const FLEET = fileURLToPath(new URL("../commands/fleet-front.ts", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const IDENTITY = {

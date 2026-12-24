@@ -99,7 +99,7 @@ describe("claimsListed", () => {
 
 // ---- the CLI, against a hub that doesn't answer ----------------------------------
 
-const FLEET = fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url));
+const FLEET = fileURLToPath(new URL("../commands/fleet-front.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-claims-live-"));
 afterAll(() => removeTemp(root));
 const IDENTITY = {

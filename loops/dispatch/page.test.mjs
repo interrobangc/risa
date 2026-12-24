@@ -161,6 +161,15 @@ describe("dispatch's page", () => {
     ]);
   });
 
+  it("lets no module of the fleet command in or out past a door, nor the store take one", () => {
+    const listed = [...Object.keys(seal.leaving), ...Object.keys(seal.entering)];
+    expect(listed.length).toBeGreaterThan(0);
+    expect(listed.filter((f) => /\/fleet[\w-]*\.ts$/.test(f))).toEqual([]);
+    const { allowed } = JSON.parse(readFileSync(join(ROOT, "loops/checks/context-pairs.json"), "utf8"));
+    expect(allowed).toHaveProperty(["store -> attention"]);
+    expect(allowed).not.toHaveProperty(["store -> commands"]);
+  });
+
   it("refuses an import past another area's door, and one past this", () => {
     const own = `${FOLDER}keep-alive.ts`;
     for (const [to, context] of [

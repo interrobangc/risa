@@ -1,20 +1,22 @@
 // The fleet view's join (fleetOf): every project's digest and answers, the ranks, the ledger and the
-// budgets, read from the inbox store or the hub. Stays with the view (`risa fleet`), off fleet's
-// context on the map, until dispatch is built (fleet's PAGE.md, _Not here yet_). A module of its own,
-// so backlog unblock reads the fleet without loading fleet.ts, whose brief reaches a .ts module a
-// project's node_modules copy can't load (RISA-3573). fleet.ts re-exports it, and documents it.
+// budgets, read from the inbox store or the hub. It gathers the
+// store (this checkout's `inbox` repo, else findStoreRepo, as the message command's gather finds it),
+// every status file read through parseDigest, a line per file that doesn't read, and the machine
+// config's repos with no inbox store. A module of its own, so backlog unblock reads the fleet without
+// loading the command, whose brief reaches a .ts module a project's node_modules copy can't load
+// (RISA-3573).
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
-import { AnswerError, onHubAnswers, parseAnswers } from "../attention/door.ts";
+import { ANSWERS_SUFFIX, AnswerError, onHubAnswers, parseAnswers } from "../attention/door.ts";
 import type { Answers } from "../attention/door.ts";
 import { BUDGET_FILE, LEDGER_FILE, RecordError, parseBudgets, parseLedger } from "../scheduling/door.ts";
 import type { Budgets, Ledger } from "../scheduling/door.ts";
-import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./door.ts";
-import type { Digest } from "./door.ts";
+import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "../fleet/door.ts";
+import type { Digest } from "../fleet/door.ts";
 import type { Ranks } from "../../backlog/door.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { listRecords } from "../store/hub-records.ts";
@@ -30,8 +32,6 @@ const recordFiles = (ranks: string) => [ranks, LEDGER_FILE, BUDGET_FILE];
 const require = createRequire(import.meta.url);
 /** The backlog's door, loaded on a call: a prompt or a hook asks for peers where no backlog/ is beside loops/. */
 const backlogDoor = (): typeof import("../../backlog/door.ts") => require("../../backlog/door.ts");
-/** An answers file's suffix: `<project>.answers.json` (attention's). */
-export const ANSWERS_SUFFIX = ".answers.json";
 
 /** The checkout's config, in either form; with neither, the tool's own (RISA_CONFIG). */
 export const configAt = (main: string, env: Env) => {

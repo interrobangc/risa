@@ -13,7 +13,7 @@ import { storeFor } from "../store/private-store-write.ts";
 import { createAsk, getAsk, listAsks } from "./door.ts";
 import { KEEP_MS, answersFileFor, answersStep, parseAnswers } from "./answers.ts";
 import { digestOf, digestText, statusFileFor } from "../fleet/fleet-digest.ts";
-import { fleetOf } from "../fleet/fleet.ts";
+import { fleetOf } from "../commands/fleet-view.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { HUB_STATE, MARKER_FILE, markerText } from "../store/live-backend.ts";
@@ -23,7 +23,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
 
-const FLEET = fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url));
+const FLEET = fileURLToPath(new URL("../commands/fleet-front.ts", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const NOW = Date.parse("2026-12-01T09:00:00.000Z");

@@ -1,4 +1,4 @@
-// The backlog prompt's fleet block (fleet.ts prompt-lines, RISA-794): two throwaway
+// The backlog prompt's fleet block (./fleet-prompt-lines.ts, RISA-794): two throwaway
 // repos of fictional projects (bakery and orchard) on one temp machine config and a temp
 // bare repo standing in for the inbox store, holding both digests, a ledger and ranks
 // for bakery. Each renders `prompt.sh backlog` from the store's last fetched copy; with
@@ -9,7 +9,7 @@ import { readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { digestOf, digestText } from "./fleet-digest.ts";
+import { digestOf, digestText } from "../fleet/fleet-digest.ts";
 import { LEDGER_FILE, addPref, parseLedger, renderLedger } from "../scheduling/door.ts";
 import { RANKS_FILE, parseRanks, renderRanks, setRank } from "../../backlog/door.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
@@ -142,7 +142,7 @@ const render = (/** @type {string} */ main, /** @type {Record<string, string>} *
 };
 /** MAIN's render with the block's command stubbed to print nothing. */
 const stubbed = (/** @type {string} */ main, /** @type {Record<string, string>} */ extra = {}) => {
-  const file = join(main, "loops/fleet/fleet.ts");
+  const file = join(main, "loops/commands/fleet-front.ts");
   const real = readFileSync(file, "utf8");
   writeFileSync(file, "");
   try {
