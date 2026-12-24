@@ -159,3 +159,23 @@ export function forwardBase(f: ForwardFacts): Line {
 /** A --plan-file that can't be read, or "". */
 export const planFileRefusal = (planFile: string, readable: boolean): Line =>
   readable ? "" : `--plan-file ${planFile}: no such file`;
+
+/**
+ * Where a slice's plan is read from, and its text: the committed plan at the slice's base, or the store's
+ * copy when the start's read brought one that differs (a store topic's; it then wins and names the store).
+ * @param f.planAt the branch the committed plan is read at
+ * @param f.planName the plan's file in a checkout, as planning names it
+ * @param f.repoText the committed plan, "" when git has none
+ * @param f.storeText the store's copy, "" when the read brought none
+ */
+export function planSource(f: { planAt: string; planName: string; repoText: string; storeText: string }): {
+  ref: string;
+  text: string;
+  fromStore: boolean;
+} {
+  if (f.storeText && f.storeText !== f.repoText) {
+    const file = f.planName.slice(f.planName.lastIndexOf("/") + 1);
+    return { ref: `inbox store: ${file}`, text: f.storeText, fromStore: true };
+  }
+  return { ref: `${f.planAt}:${f.planName}`, text: f.repoText, fromStore: false };
+}

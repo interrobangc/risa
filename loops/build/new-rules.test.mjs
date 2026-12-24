@@ -259,4 +259,33 @@ describe("a slice's plan", () => {
     expect(rules.planFileRefusal("/tmp/p.md", false)).toBe("--plan-file /tmp/p.md: no such file");
     expect(rules.planFileRefusal("/tmp/p.md", true)).toBe("");
   });
+
+  it("is the committed one at the slice's base, named by its ref", () => {
+    const at = { planAt: "prd/shelf", planName: "plans/shelf-plan.md" };
+    expect(rules.planSource({ ...at, repoText: "# Plan", storeText: "" })).toEqual({
+      ref: "prd/shelf:plans/shelf-plan.md",
+      text: "# Plan",
+      fromStore: false,
+    });
+    expect(rules.planSource({ ...at, repoText: "", storeText: "" })).toEqual({
+      ref: "prd/shelf:plans/shelf-plan.md",
+      text: "",
+      fromStore: false,
+    });
+  });
+
+  it("is the store's copy when the read brought one that differs, and names the store", () => {
+    const at = { planAt: "prd/shelf", planName: "plans/shelf-plan.md" };
+    expect(rules.planSource({ ...at, repoText: "", storeText: "# Store" })).toEqual({
+      ref: "inbox store: shelf-plan.md",
+      text: "# Store",
+      fromStore: true,
+    });
+    expect(rules.planSource({ ...at, repoText: "# Old", storeText: "# Store" }).fromStore).toBe(true);
+    expect(rules.planSource({ ...at, repoText: "# Same", storeText: "# Same" })).toEqual({
+      ref: "prd/shelf:plans/shelf-plan.md",
+      text: "# Same",
+      fromStore: false,
+    });
+  });
 });
