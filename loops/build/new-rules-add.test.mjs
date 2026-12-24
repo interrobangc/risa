@@ -72,3 +72,23 @@ describe("the last refusals", () => {
     expect(rules.drainRefusal({ topic: "shelf", n: "2", cliFailed: "", drain: "" })).toEqual([]);
   });
 });
+
+describe("a planner's detached checkout", () => {
+  it("is asked for a plan worktree with a store's plans and no plan/ branch to resume", () => {
+    const never = () => {
+      throw new Error("read");
+    };
+    expect(rules.detachAsked({ kind: "plan", planning: true, branchExists: () => false })).toBe(true);
+    expect(rules.detachAsked({ kind: "plan", planning: true, branchExists: () => true })).toBe(false);
+    expect(rules.detachAsked({ kind: "plan", planning: false, branchExists: never })).toBe(false);
+    expect(rules.detachAsked({ kind: "prd", planning: true, branchExists: never })).toBe(false);
+  });
+
+  it("is made for a topic the repo holds no plan or PRD of, and else asked of the plans' home", () => {
+    expect(rules.detachedWithout(false)).toBe("yes");
+    expect(rules.detachedWithout(true)).toBe("ask");
+    expect(rules.homeDetaches("store")).toBe(true);
+    expect(rules.homeDetaches("repo")).toBe(false);
+    expect(rules.homeDetaches("")).toBe(false);
+  });
+});

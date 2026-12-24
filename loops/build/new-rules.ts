@@ -379,3 +379,20 @@ export function drainRefusal(f: { topic: string; n: string; cliFailed: string; d
   if (f.cliFailed) return [f.cliFailed, `refused: slice ${f.topic}-${f.n}: its CLI is unknown`];
   return f.drain ? [`refused: slice ${f.topic}-${f.n}: ${f.drain}`] : [];
 }
+
+/**
+ * Whether a planner's worktree is asked to be a checkout detached at its base: a store's plans (inbox.planning)
+ * and no plan/ branch to resume.
+ */
+export const detachAsked = (f: { kind: string; planning: boolean; branchExists: () => boolean }): boolean =>
+  f.kind === "plan" && f.planning && !f.branchExists();
+
+/**
+ * Whether it is: "yes" for a topic neither origin's trunk nor the base holds a PRD or plan of; else "ask",
+ * the plans' home deciding (homeDetaches).
+ * @param inRepo origin's trunk or the base holds the topic's plan or PRD
+ */
+export const detachedWithout = (inRepo: boolean): "yes" | "ask" => (inRepo ? "ask" : "yes");
+
+/** Whether a topic the repo holds is detached all the same: its plans' home is the store. @param home "" when it can't be read */
+export const homeDetaches = (home: string): boolean => home === "store";
