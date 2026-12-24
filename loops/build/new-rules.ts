@@ -301,3 +301,9 @@ export function sideStart(f: { slot: string; stack: string; redo: string }): {
   if (f.stack) opts.push(f.stack === "0" ? "--no-stack" : "--stack");
   return { opts, redo: f.redo ? ["--redo", f.redo] : [] };
 }
+
+/** Why a slice whose rerun model couldn't be read stops, or "". */
+export const rerunRefusal = (f: { topic: string; n: string; rerunFailed: string }): Line =>
+  f.rerunFailed
+    ? `couldn't read slice ${f.topic}-${f.n}'s rerun model (build/redo-log.ts model): ${f.rerunFailed}`
+    : "";

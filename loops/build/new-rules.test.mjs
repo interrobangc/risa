@@ -431,3 +431,12 @@ describe("a slice's side", () => {
     expect(rules.sideStart({ slot: "", stack: "0", redo: "" })).toEqual({ opts: ["--no-stack"], redo: [] });
   });
 });
+
+describe("a slice's model and stack", () => {
+  it("stops on a rerun model that couldn't be read", () => {
+    expect(rules.rerunRefusal({ topic: "shelf", n: "2", rerunFailed: "EACCES: redo.json" })).toBe(
+      "couldn't read slice shelf-2's rerun model (build/redo-log.ts model): EACCES: redo.json",
+    );
+    expect(rules.rerunRefusal({ topic: "shelf", n: "2", rerunFailed: "" })).toBe("");
+  });
+});
