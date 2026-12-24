@@ -24,7 +24,7 @@
 // bytes, is the other (renumbered.ts, RISA-4659): the migration's files leave 2 and 3, and the
 // line names both numbers; a code file of the PR that names the old number still refuses.
 // Incoming code in another file that changes what the PR's code means is left
-// to the check gate. With --docs=<regex> (land.sh passes lib.sh's docs_re:
+// to the check gate. With --docs=<regex> (land.sh passes landing-lib.sh's docs_re:
 // Markdown), it also carries when the head builds on the reviewed commit and
 // every file changed since matches it: a Status commit after the approval
 // (docsRefusal). With --docs, a commit changing only ci/test-times.json (a
@@ -215,7 +215,7 @@ function gitError(err: unknown): string {
  * CONTEXT_PAIRS, a file of the PR's, carried on counts alone; map is whether a
  * commit since (a merge's own side or the branch's) changed CONTEXT_MAP. A commit's
  * list counts as taken when its copy is one the trunk had since the commit's
- * merge base with it (lib.sh's trunk_list_taken); a list the branch edited itself
+ * merge base with it (trunk-drift.ts's listTaken); a list the branch edited itself
  * is code. context is whether rule 2 held only on the zero-context diff: a clean
  * sync merge shifted the hunks' context lines, the branch's +/- lines the reviewed ones.
  * Rule 2 leaves out a file the trunk took in exactly its reviewed content (the trunk

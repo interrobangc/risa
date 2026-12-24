@@ -106,9 +106,8 @@ describe("landing/land.sh's refusal causes", () => {
   it("every cause set is in the vocabulary, and none is other", () => {
     const set = [...causesSet(landSh), ...phaseCauses];
     expect(set.length).toBeGreaterThan(20);
-    // As the phases move out of land.sh each cause is still named by one or the other; usage
-    // is of the vocabulary alone.
-    expect(CAUSES.filter((c) => !set.includes(c))).toEqual(["usage"]);
+    // As the phases move out of land.sh each cause is still named by one or the other.
+    expect(CAUSES.filter((c) => !set.includes(c))).toEqual([]);
     expect(set.filter((c) => !CAUSES.includes(c))).toEqual([]);
     expect(set).not.toContain("other");
   });

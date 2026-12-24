@@ -232,7 +232,7 @@ function runMerge(o: Options, words: string[]): PhaseResult {
       transient: (err) =>
         spawnSync(
           "bash",
-          ["-c", 'source "$1/shared/lib.sh" && gh_transient "$2"', "merge", join(HERE, ".."), err],
+          ["-c", 'source "$1/landing/landing-lib.sh" && gh_transient "$2"', "merge", join(HERE, ".."), err],
           { stdio: ["ignore", "ignore", "inherit"] },
         ).status === 0,
       merged: () =>

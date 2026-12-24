@@ -225,7 +225,8 @@ describe("the lookup", () => {
       const r = runGroup(
         process.execPath,
         [
-          join(ROOT, "loops/landing/land-start.ts"),
+          join(ROOT, "loops/commands/land-start-front.ts"),
+          "start",
           "--main",
           main,
           "--branch",

@@ -74,7 +74,7 @@ export function ciListPaths(
 
 /**
  * The files sync's drift test skips (CONFIG's DRIFT_SKIP_KEYS, the loaded config by
- * default: the backlog's files and CI's lists), the same keys lib.sh's trunk_drift reads.
+ * default: the backlog's files and CI's lists), the same keys landing-lib.sh's drift_skipped reads.
  * None when no config loads, saying so on stderr: no file is skipped then.
  */
 export function driftSkipped(

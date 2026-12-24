@@ -104,10 +104,10 @@ async function judge(
   return blamedAnswer({ verdict, kind, split, why, code, clean: code === EXIT.green }, messageLine);
 }
 
-/** Whether the project has no CI workflow: land's own test (shared/lib.sh no_ci_workflow). */
+/** Whether the project has no CI workflow: land's own test (landing-lib.sh no_ci_workflow). */
 function noCiWorkflow(main: string, branch: string): boolean {
   const { trunk } = loadConfig().config.branches;
-  const script = 'source "$1/shared/lib.sh" && no_ci_workflow "$2" "$3" "$4"';
+  const script = 'source "$1/landing/landing-lib.sh" && no_ci_workflow "$2" "$3" "$4"';
   return (
     spawnSync("bash", ["-c", script, "ci-check", LOOPS, main, trunk, branch], { stdio: "ignore" }).status ===
     0

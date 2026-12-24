@@ -232,7 +232,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     });
 
     // RISA-1631: dev's only change since the branch last merged it is the list the
-    // branch took. trunk_drift leaves CI lists out, so land saw no drift and the
+    // branch took. trunk-drift.ts leaves CI lists out, so land saw no drift and the
     // landing's own merge stopped on the list; it syncs first now.
     it("a trunk whose only change is a CI list the branch took syncs before the merge", async ({
       expect,

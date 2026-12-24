@@ -29,8 +29,8 @@ it("a hotfix is the user's unless its record names another starter", () => {
     if (record) writeFileSync(join(sessions, "hotfix-lamp.json"), JSON.stringify(record));
     return hotfixRecord("hotfix-lamp", main, {});
   };
-  expect(of(null)).toEqual({ item: "", users: true });
-  expect(of({ by: "user", item: "B-7" })).toEqual({ item: "B-7", users: true });
+  expect(of(null)).toEqual({ item: "", by: "", users: true });
+  expect(of({ by: "user", item: "B-7" })).toEqual({ item: "B-7", by: "user", users: true });
   expect(of({ item: "B-7" }).users).toBe(true);
   expect(of({ by: "agent" }).users).toBe(false);
 });

@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // Retried landings and repeated rescues report themselves (self-healing): two signals
 // (signal.ts) read from the run log.
 //
@@ -21,12 +20,9 @@
 //
 // Both always exit 0, as a signal never fails its caller. The run log is RISA_RUN_LOG,
 // else the one in --loops <folder>, else the main checkout's.
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { checkoutRoot } from "../config/config.ts";
-import { isMain } from "../shared/is-main.mjs";
 import { runLogIn } from "../shared/run-log-path.ts";
-import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { mainOf } from "../config/machine.ts";
 import { readRunLog, appendEvent } from "./run-log.ts";
 import { rescueDue } from "../attention/door.ts";
@@ -153,14 +149,3 @@ export function signalRetries(
     return null;
   }
 }
-
-/** The front that hands these their report, started as this file's program was: the way in of a land.sh already running. */
-export function startFront(args: string[]): void {
-  const front = join(import.meta.dirname, "../commands/land-start-front.ts");
-  const ran = spawnSync(process.execPath, [...TS_HOOK_ARGS, front, ...args], { stdio: "inherit" });
-  if (ran.status === null)
-    console.error(`land-start: ${front} didn't finish: ${ran.error?.message ?? `ended by ${ran.signal}`}`);
-  process.exitCode = ran.status ?? 2;
-}
-
-if (isMain(import.meta.url)) startFront(process.argv.slice(2));

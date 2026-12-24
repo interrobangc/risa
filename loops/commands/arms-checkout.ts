@@ -4,8 +4,9 @@
 // function (serve_stack, dev_sync) in a fresh bash, since landing, the browser checks and
 // recovery call the same functions and their locks (the backlog lock, the typegen lock) stay one
 // copy; check's and sync's own steps are TypeScript, and the library's helpers they share with
-// landing (unsynced_clear, checked_file, check_base, slice_own_changes; trunk_lists,
-// trunk_unquarantined, trunk_drift, trunk_list_taken, unsynced_safe, relink_types) run as children.
+// landing (unsynced_clear, checked_file, check_base, slice_own_changes; trunk_unquarantined,
+// unsynced_safe, relink_types) run as children. What the trunk changed is landing/trunk-drift.ts's,
+// loaded on sync's call: every command loads this file.
 //
 // loops/commands/arms-checkout.test.mjs, loops/commands/arms-check.test.mjs and loops/commands/arms-sync.test.mjs hold what
 // each starts and does (the hooks and helpers run, the record and served files written, where the
@@ -21,12 +22,13 @@ import {
   rmdirSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { constants } from "node:os";
 import { basename, join } from "node:path";
 import type { Command, Start } from "./commands.ts";
 import { LOOPS_DIR, hereName } from "./here.ts";
 import type { Env, Here } from "./here.ts";
-import { CI_LIST_KEYS, getValue } from "../config/config.ts";
+import { CI_LIST_KEYS, DRIFT_SKIP_KEYS, getValue } from "../config/config.ts";
 import { onPath } from "../config/host.ts";
 import { configText, folder, handedOn, isFile, put, refuse, startNode, useNode } from "./arms-base.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
@@ -34,19 +36,24 @@ import { DEFAULT_MIGRATIONS, isMigration } from "../landing/land-migrations.ts";
 import { GitFailed, staleImports } from "./sync-renamed.ts";
 import { PLAN_KINDS, planFile } from "../planning/door.ts";
 
+const require = createRequire(import.meta.url);
+const trunkDriftModule = (): typeof import("../landing/trunk-drift.ts") =>
+  require("../landing/trunk-drift.ts");
+
 /**
- * The library runner's options: whether the function sits in landing/unsynced.sh too, and whether the
+ * The library runner's options: the file of landing/ the function sits in (else lib.sh), and whether the
  * arm read its answer (`x=$(fn …)`, or `fn … || die`), where bash runs the function with errexit
  * off: a failing command inside it doesn't end it (slice_own_changes's grep finding nothing).
  */
+type LandingFile = "landing-lib" | "unsynced";
 interface Lib {
-  unsynced?: boolean;
+  from?: LandingFile;
   read?: boolean;
 }
 
 /**
  * A fresh bash's arguments running the bash library's function FN with ARGS, as prd.sh ran
- * its arms: under the strict options, lib.sh (and landing/unsynced.sh when asked) sourced from this
+ * its arms: under the strict options, lib.sh (and LIB.from of landing/) sourced from this
  * release's loops/ folder, the Node on PATH as its setup set it, then the function. The
  * environment handed on already has that Node first and wrote its line: `use_node`'s own
  * line would be a second, so its stderr goes.
@@ -54,7 +61,7 @@ interface Lib {
 function libArgv(fn: string, args: string[], lib: Lib = {}): string[] {
   const q = (path: string): string => `'${path.replaceAll("'", `'\\''`)}'`;
   const sources = [`source ${q(`${LOOPS_DIR}/shared/lib.sh`)}`];
-  if (lib.unsynced) sources.push(`source ${q(`${LOOPS_DIR}/landing/unsynced.sh`)}`);
+  if (lib.from) sources.push(`source ${q(`${LOOPS_DIR}/landing/${lib.from}.sh`)}`);
   const call = lib.read ? `${fn} "$@" || exit $?` : `${fn} "$@"`;
   const script = ["set -euo pipefail", ...sources, "use_node 2> /dev/null || true", call].join("\n");
   return ["bash", "-c", script, `${LOOPS_DIR}/prd.sh`, ...args];
@@ -112,7 +119,7 @@ const serve: Command = (_word, args, h, start) => startLib(start, "serve_stack",
 const devSync: Command = (_word, args, h, start) => {
   const env = handedOn(h);
   if (args.length > 1) return refuse("dev-sync: at most one branch name");
-  return startLib(start, "dev_sync", [args[0] ?? ""], env);
+  return startLib(start, "dev_sync", [args[0] ?? ""], env, { from: "landing-lib" });
 };
 
 /** check --times [--since D]: the start of the times module on the check log, from any checkout. */
@@ -295,7 +302,10 @@ function buildersSuite(dir: string, h: Here, env: Env): boolean {
   const asked = run("node", [join(LOOPS_DIR, "planning", "builder-topic.ts"), topic, h.main], h.dir, env);
   if (asked.out !== "true") return false;
   const trunk = env.TRUNK || configText(h, "branches.trunk");
-  return libChild("no_ci_workflow", [h.main, trunk, branch], h.dir, env, { read: true }).status !== 0;
+  return (
+    libChild("no_ci_workflow", [h.main, trunk, branch], h.dir, env, { from: "landing-lib", read: true })
+      .status !== 0
+  );
 }
 
 /**
@@ -335,7 +345,7 @@ const check: Command = (_word, args, h, start) => {
     return refuse(
       `check: a builder's full suite runs on GitHub, at the landing (${configText(h, "tool.prd")} check-and-land). Here, run your part's own test files. Only on the user's word: check --by-user "<their words>"`,
     );
-  const clear = libChild("unsynced_clear", [dir], h.dir, env, { unsynced: true }, { stdout: "inherit" });
+  const clear = libChild("unsynced_clear", [dir], h.dir, env, { from: "unsynced" }, { stdout: "inherit" });
   if (clear.status !== 0) return clear.status;
   const git = (gitArgs: string[], io: Io = {}) => run("git", ["-C", dir, ...gitArgs], h.dir, env, io);
   if (git(["status", "--porcelain"]).out !== "")
@@ -550,14 +560,14 @@ function syncIn(args: string[], h: Here, env: Env): number {
   };
   const node = (file: string, nodeArgs: string[], io: Io = shown) =>
     run("node", [...TS_HOOK_ARGS, file, ...nodeArgs], h.dir, env, io);
-  const lib = (fn: string, libArgs: string[], unsynced = false, io: Io = {}) =>
-    libChild(fn, libArgs, h.dir, env, { unsynced, read: true }, io);
+  const lib = (from: LandingFile, fn: string, libArgs: string[], io: Io = {}) =>
+    libChild(fn, libArgs, h.dir, env, { from, read: true }, io);
   const branch = read(git(["branch", "--show-current"]));
   const prefix = (kind: string) => String(getValue(h.config, `branches.prefixes.${kind}`).value ?? "");
   const [prd, plan, hotfix] = [prefix("prd"), prefix("plan"), prefix("hotfix")];
   if (![prd, plan, hotfix].some((p) => branch.startsWith(p)))
     return refuse(`${branch} isn't a ${prd}, ${plan} or ${hotfix} branch`);
-  must(libChild("unsynced_clear", [dir], h.dir, env, { unsynced: true }, shown).status);
+  must(libChild("unsynced_clear", [dir], h.dir, env, { from: "unsynced" }, shown).status);
   const before = read(git(["rev-parse", "HEAD"]));
   let force = false;
   if (args[0] === "--force") force = true;
@@ -567,12 +577,19 @@ function syncIn(args: string[], h: Here, env: Env): number {
   const trunk = env.TRUNK || configText(h, "branches.trunk");
   const stored = git(["rev-parse", "--path-format=absolute", "--git-path", `risa-plans/${topic}.base`]);
   if (isFile(stored.out)) node(PLAN_SYNC, ["retry", topic, dir]);
-  const lists = read(lib("trunk_lists", [branch]));
-  const unquarantined = read(lib("trunk_unquarantined", [branch]));
-  const ciLists = CI_LIST_KEYS.flatMap((key) => {
-    const v = getValue(h.config, key).value;
-    return v === undefined ? [] : [Array.isArray(v) ? v.join("\n") : String(v)];
-  });
+  const unquarantined = read(lib("landing-lib", "trunk_unquarantined", [branch]));
+  const files = (keys: readonly string[]) =>
+    keys.flatMap((key) => {
+      const v = getValue(h.config, key).value;
+      return v === undefined ? [] : [Array.isArray(v) ? v.join("\n") : String(v)];
+    });
+  const ciLists = files(CI_LIST_KEYS);
+  const inMain = (...gitArgs: string[]): string | null => {
+    const r = run("git", ["-C", h.main, ...gitArgs], h.dir, env);
+    return r.status === 0 ? r.out : null;
+  };
+  const { listTaken, listsToSync, trunkDrift } = trunkDriftModule();
+  const lists = listsToSync(inMain, branch, trunk, ciLists).join("\n");
   const say = (text: string) => put(1, `${text}\n`);
   const planSync = (verb: string) => must(node(PLAN_SYNC, [verb, topic, dir]).status);
 
@@ -588,8 +605,9 @@ function syncIn(args: string[], h: Here, env: Env): number {
       must(git(["rm", "-q", "--cached", "--ignore-unmatch", "--", ...words(moved)], shown).status);
       planSync("restore");
     }
+    const base = inMain("merge-base", branch, trunk);
     for (const f of ciLists)
-      if (lib("trunk_list_taken", [branch, f], false, shown).status === 0)
+      if (base !== null && listTaken(inMain, branch, f, trunk, base))
         must(git(["checkout", trunk, "--", f], shown).status);
     if (isFile(join(dir, "CHANGELOG.md")))
       must(node(join(LOOPS_DIR, "landing/sync-changelog.ts"), ["apply", dir]).status);
@@ -608,14 +626,20 @@ function syncIn(args: string[], h: Here, env: Env): number {
     return read(node(PLAN_SYNC, ["aside", topic, dir, trunk], {}));
   };
 
-  const relink = (): number => libChild("relink_types", [dir, before], h.dir, env, {}, shown).status;
-  const drift = lib("trunk_drift", [branch]).out;
+  const relink = (): number =>
+    libChild("relink_types", [dir, before], h.dir, env, { from: "landing-lib" }, shown).status;
+  // A read git refuses has its words on stderr and counts as no drift.
+  const drift = trunkDrift((...a) => inMain(...a) ?? "", branch, trunk, files(DRIFT_SKIP_KEYS)).join("\n");
   if (!drift && !lists) {
     say(`${branch} is up to date with ${trunk} (only backlog commits are newer, if any)`);
   } else if (!drift) {
     merge(`chore(${topic}): merge ${trunk} into ${branch} (CI lists)`);
     say(`Merged ${trunk}'s CI lists into ${branch} (nothing else but backlog commits). No recheck needed`);
-  } else if (!force && !unquarantined && lib("unsynced_safe", [branch, trunk], true, shown).status === 0) {
+  } else if (
+    !force &&
+    !unquarantined &&
+    lib("unsynced", "unsynced_safe", [branch, trunk], shown).status === 0
+  ) {
     // A branch whose own commits have all landed is fast-forwarded level (RISA-1592).
     if (git(["merge-base", "--is-ancestor", branch, trunk]).status === 0) {
       const moved = aside();

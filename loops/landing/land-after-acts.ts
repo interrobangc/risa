@@ -459,7 +459,7 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
           "-c",
           'set -euo pipefail; source "$1"; dev_sync "$2"',
           "dev-sync",
-          join(LOOPS, "shared/lib.sh"),
+          join(LOOPS, "landing/landing-lib.sh"),
           o.branch,
         ],
         {

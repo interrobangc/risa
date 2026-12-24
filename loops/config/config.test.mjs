@@ -864,7 +864,7 @@ describe("config get", () => {
   it("dumps its file, then every set value as key=value, a list one item a line", () => {
     const [path, root, ...rest] = cli(["dump"]).stdout.trimEnd().split("\n");
     // First the config's own file (_path, for lib.sh's stack_hook), its repo root and
-    // CI's list keys (lib.sh's ci_lists) and the drift test's skipped keys (trunk_drift),
+    // CI's list keys (lib.sh's ci_lists) and the drift test's skipped keys (landing-lib.sh's drift_skipped),
     // then the values.
     expect(path).toMatch(/^_path=\/.+\.json$/);
     expect(root).toBe(`_root=${dirname(FILE)}`);
@@ -924,6 +924,7 @@ describe("config get", () => {
         'echo "$project_name"',
         "parent_of part/x/3",
         "parent_of topic/x",
+        `source "${join(HERE, "landing/landing-lib.sh")}"`,
         "pr_branch x",
         "land_dir draft/y",
         'echo "${backlog_files[*]}|${ci_lists[*]}"',
@@ -1099,7 +1100,7 @@ describe("commands through the config", () => {
     writeFileSync(hooked, JSON.stringify(changed((c) => (c.hooks = { landing: "printf '%s|'" }))));
     const none = join(tmp, "no-landing.json");
     writeFileSync(none, JSON.stringify(changed((c) => (c.hooks = {}))));
-    const script = 'landing_hook try "/m"; echo "rc=$?"';
+    const script = 'source loops/landing/landing-lib.sh; landing_hook try "/m"; echo "rc=$?"';
     expect(bash(script, { RISA_CONFIG: hooked }).stdout).toBe("try|/m|rc=0\n");
     const r = bash(script, { RISA_CONFIG: none });
     expect(r.stdout).toBe("rc=0\n");

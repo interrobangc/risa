@@ -542,7 +542,7 @@ export function checkPlanFor(
      * What kind of risky file a dev sync brought, or null (landing/dev-brought.ts): what
      * only the whole suite vouches for, and what reaches code without an import.
      * Markdown never is, so a note can't match the seeds' pattern; CI's two lists
-     * aren't drift at all (lib.sh, trunk_drift).
+     * aren't drift at all (landing/trunk-drift.ts).
      */
     riskyKind(file: string): string | null {
       return riskyRule(file)?.kind ?? null;
@@ -833,6 +833,7 @@ export const SCRIPT_PARTS: [script: string, parts: string[]][] = [
       "land-preconditions-acts",
       "land-migrations",
       "land-report",
+      "land-resume-acts",
       "landing-hook",
       "phase-result",
       "phase-run",
@@ -851,7 +852,9 @@ export const SCRIPT_PARTS: [script: string, parts: string[]][] = [
       "tip-sync",
       "trial-merge",
       "trunk-drift",
-    ].map((name) => `loops/landing/${name}.ts`),
+    ]
+      .map((name) => `loops/landing/${name}.ts`)
+      .concat("loops/landing/landing-lib.sh"),
   ],
 ];
 

@@ -66,7 +66,7 @@ export { runLogPath } from "../shared/run-log-path.ts";
 
 /** A rotate event's outcomes; the ones that leave the session as it was are not a rotation (RISA-1168). */
 export const rotateOutcomes = ["opened", "failed", "closed", "replan", "refused"];
-export const noRotation = new Set(["failed", "refused"]);
+export const noRotation: ReadonlySet<string> = new Set(["failed", "refused"]);
 
 /** The topic of a branch: slice/<t>/<n>, prd/<t>, plan/<t> and hotfix/<t> give <t>; others none. */
 export function topicOfBranch(branch: string | undefined): string | null {

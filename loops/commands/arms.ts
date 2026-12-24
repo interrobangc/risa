@@ -388,7 +388,7 @@ function rowStanding(rows: string, topic: string): boolean {
 }
 
 /**
- * The plan checker's arguments for BASE...TIP, as `propose_tier` (lib.sh) builds them: the
+ * The plan checker's arguments for BASE...TIP, as `propose_tier` (landing-lib.sh) builds them: the
  * branch (else TIP when it names one) for the wave cap, `--standing` when it has the topic
  * prefix and the backlog's row list fails or flags its row standing.
  */

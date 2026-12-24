@@ -1,15 +1,11 @@
-// The migration clash check (landing/land-migrations.ts): the pure verdict, and its command
-// form on temp repos.
+// The migration clash check (landing/land-migrations.ts): the pure verdict, and a
+// branch of a temp repo.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { migrationClash } from "./land-migrations.ts";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-const CLI = join(HERE, "land-migrations.ts");
+import { DEFAULT_MIGRATIONS, checkBranch, migrationClash } from "./land-migrations.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 describe("migrationClash", () => {
   const trunk = ["001-a.sql", "002-b.sql", "003-c.sql"];
@@ -50,7 +46,7 @@ describe("migrationClash", () => {
   });
 });
 
-describe("land-migrations command", () => {
+describe("a branch's migrations", () => {
   const git = (repo, ...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
   const put = (repo, path, text = "-- x\n") => {
     mkdirSync(dirname(join(repo, path)), { recursive: true });
@@ -76,8 +72,10 @@ describe("land-migrations command", () => {
     git(dir, "commit", "-qm", "topic");
     return dir;
   }
-  const run = (dir, ...extra) =>
-    runGroup(process.execPath, [CLI, dir, "main", "topic", ...extra], { encoding: "utf8", cwd: dir });
+  const run = (dir, folder = DEFAULT_MIGRATIONS) => {
+    const { code, lines } = checkBranch({ repo: dir, base: "main", branch: "topic", dir: folder });
+    return { status: code, stdout: lines.join("\n") };
+  };
 
   it("refuses a branch adding a taken number and names the next free one", () => {
     const dir = repo(["db/migrations/001-a.sql", "db/migrations/002-b.sql"], ["db/migrations/002-mine.sql"]);
@@ -106,25 +104,14 @@ describe("land-migrations command", () => {
     expect(run(dir).status).toBe(0);
   });
 
-  it("checks the folder the repo's risa.json names", () => {
-    const config = JSON.parse(readFileSync(join(HERE, "..", "fixture-project", "risa.json"), "utf8"));
-    config.paths.migrations = "packages/data/migrations";
+  it("checks the folder it is given, and no other", () => {
     const dir = repo(
-      ["packages/data/migrations/0000_a.sql", "db/migrations/001-a.sql"],
-      ["packages/data/migrations/0000_mine.sql", "db/migrations/002-b.sql"],
-      { "risa.json": JSON.stringify(config) },
+      ["sql/01-a.sql", "db/migrations/001-a.sql"],
+      ["sql/01-b.sql", "db/migrations/001-b.sql"],
     );
-    const r = run(dir);
-    expect(r.status).toBe(1);
-    expect(r.stdout).toContain("packages/data/migrations/0000_mine.sql");
-    expect(r.stdout).toContain("next free number: 0001");
-    expect(r.stdout).not.toContain("db/migrations");
-  });
-
-  it("checks a folder given on the command line", () => {
-    const dir = repo(["sql/01-a.sql"], ["sql/01-b.sql"]);
     const r = run(dir, "sql");
     expect(r.status).toBe(1);
     expect(r.stdout).toContain("next free number: 02");
+    expect(r.stdout).not.toContain("db/migrations");
   });
 });

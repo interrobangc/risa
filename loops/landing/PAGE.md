@@ -26,7 +26,7 @@ The only thing other code may use; `seal.json` lists its names.
 - How a test runs or how a review is done: testing and review supply evidence and verdicts. _Today: `codex-query.ts` and `codex-verdict.ts` ask Codex's state and read it._
 - How turns are ordered: queueing knows. How a wait is kept alive: it hands jobs a check command.
 - The dispatcher's state, lock, pick or constants.
-- How a session is found, ended or recorded. _Today: `land.sh` asks a session's record who opened a hotfix._
+- How a session is found, ended or recorded.
 - How the backlog, a plan or a verdict is stored.
 - A provider's model or flags, or how a report is filed.
 
@@ -37,11 +37,29 @@ The only thing other code may use; `seal.json` lists its names.
 - Read `.codex-credits.json`: the door says whether Codex is out of credits (`codexOut`).
 - Reach past the door.
 
+## A landing, start to end
+
+`land.sh` parses the command, runs the phases in this order and exits as _Formats that must not change_ says. Each program's header has its part's detail.
+
+1. **The path.** A `prd/` branch lands through its PR (`--local` only as the fallback, on the user's word), a `plan/` branch by a local merge, a hotfix by either: the user chooses for one they started, its own session otherwise.
+2. **The start** (`land-start.ts`): the run log's line, the branch's retry signal, whether the queue is live.
+3. **Before any gate** (`land-preconditions.ts`): a landing cut off midway, unsaved plans, the plan's finish, the doc budget, whose word a `--force` stands on, then uncommitted work, the cross-repo gate, the landing check and the tier. A tier below the proposal needs `--why`; a project with no CI workflow has no tier to force.
+4. **The PR and the reviews** (`pr-ready.ts`, `code-gate.ts`): the PR is opened if none is, its head is the local tip, Codex's verdict and a topic's code review carry to it or refuse. The code review is read again after each sync and just before the merge.
+5. **The queue** (`land-queue-cli.ts`, `tip-queue.ts`), where the project's claims are on the hub: entered after the last refusal that tests nothing, held by a process that renews the entry. Only the head brings the trunk up, judges the drift, syncs and gates. A lost head goes back in, never hot; three losses refuse. `--hot` passes every entry but a head that has begun its merge. A merge that conflicts at the head keeps its place for an hour.
+6. **The drift** (`tip-judge.ts`, `dev-brought.ts`): a trunk that shares no file with the branch and brought nothing risky needs no sync: the merge is typechecked aside and the unsynced tip lands. Otherwise `tip-sync.ts` syncs, three times at most, and the synced tip goes through the gate.
+7. **The gate** (`tip-gate.ts`, `tip-checks.ts`): CI's verdict for the tier, the trunk watched meanwhile. A flake outside the branch's files lands and is filed; one in them gets one rerun; a failure lands only where it is all the trunk's; a known brake only with `--fixes`.
+8. **The merge.** The journal's first record is written before the first step that changes anything, the report's body before that. On the PR path the trunk is pushed, then GitHub merges, pinned to the tip, tried again on a transient error and never merged twice. A local landing merges, then pushes fast-forward: refused twice, the merge stays local and the coordinator is told. The quarantine's lines for the items it closes leave with it, before it leaves the queue.
+9. **After the merge** (`land-after.ts`): the skeptic's mark, the report, the notice, dev-sync, flakes, splits, the topic's done mark, the install, the services. None of them undoes a landing.
+
+- **A hub that stops answering** before the gate is green ends the landing with 75; after it, it is waited for, and the go and the tip are asked again. `--force --by-user` lands without the queue and says so.
+- **`--force`** skips the check and nothing else; it and `--no-review` each need a land skeptic's go for that tip, or the user's word.
+- **A landing cut off midway** leaves its journal, and `land` refuses the branch until `--resume` (`land-resume-acts.ts`, deciding by `decide` in `land-journal.ts`): it finishes the steps left, undoes an unmerged one, or asks. It never reruns a merge and aborts only the merge of the recorded tip. It makes no queue call but for a quarantine commit still owed.
+
 ## How to abstract here
 
 Landing knows targets, gates and what happened, never how evidence is made or who is waiting. A gate takes evidence and answers go or a cause; a new requirement is a gate in the list, never a branch in the script. The decision is a pure function, tested on values; the program beside it gathers and prints, and a costly fact is a function, asked where the decision needs it (`ci-answer.ts` by `ci-check.ts`, `cross-gate.ts` on `cross-facts.ts`, `fenceRefusal`, `migrationClash`, `dropLanded`, `codeDecision`, `creditsDecision`).
 
-A phase of a landing is such a decision and one program, which `land.sh` starts by `run_phase` (`run-phase.sh`): it writes go, sync or a refusal with its cause to a file (`phase-result.ts`), and no file is a refusal. The steps past the merge are one: `land-after.ts` has their order, `land-after-acts.ts` what they do. The refusals before and after the gates are another (`land-preconditions.ts`, `land-preconditions-acts.ts`, with `land-authorize.ts` for who allows a `--force` or a `--no-review`), and so are the checks of the tip on this machine (`tip-checks.ts`), the pull request with its code review and its merge (`pr-ready.ts`, `code-gate.ts`, `pr-ready-acts.ts`), and the tip's way to the merge: `tip-acts.ts`, whose stages judge it against the trunk (`tip-judge.ts`, on `trunk-drift.ts`, `trial-merge.ts` and `dev-brake.ts`), sync it (`tip-sync.ts`), gate it (`tip-gate.ts`) and take its turn in the queue (`tip-queue.ts`). `land.sh` runs the loop between those stages and hands each the last one's `tip_state`, which it never reads. They run git, a child they wait on, `lib.sh` and the skeptic's records by `phase-run.ts`, `shell-lib.ts` and `skeptic-word.ts`. A new phase's modules join `SCRIPT_PARTS` in `loops/check-plan.ts`, or a slice's check misses the suites that start only `land.sh`.
+A phase of a landing is such a decision and one program, which `land.sh` starts by `run_phase` (`run-phase.sh`): it writes go, sync or a refusal with its cause to a file (`phase-result.ts`), and no file is a refusal. The steps past the merge are one: `land-after.ts` has their order, `land-after-acts.ts` what they do. The refusals before and after the gates are another (`land-preconditions.ts`, `land-preconditions-acts.ts`, with `land-authorize.ts` for who allows a `--force` or a `--no-review`), and so are the checks of the tip on this machine (`tip-checks.ts`), the pull request with its code review and its merge (`pr-ready.ts`, `code-gate.ts`, `pr-ready-acts.ts`), a resume (`land-resume-acts.ts`), and the tip's way to the merge: `tip-acts.ts`, whose stages judge it against the trunk (`tip-judge.ts`, on `trunk-drift.ts`, `trial-merge.ts` and `dev-brake.ts`), sync it (`tip-sync.ts`), gate it (`tip-gate.ts`) and take its turn in the queue (`tip-queue.ts`). `land.sh` runs the loop between those stages and hands each the last one's `tip_state`, which it never reads. What `land.sh`, `pr.sh`, `ready.sh`, `review.sh` and sync still share in shell is `landing-lib.sh`, on `loops/shared/lib.sh`, which holds nothing of landing's but the call that writes the run log. The phases run git, a child they wait on, that library and the skeptic's records by `phase-run.ts`, `shell-lib.ts` and `skeptic-word.ts`. A new phase's modules join `SCRIPT_PARTS` in `loops/check-plan.ts`, or a slice's check misses the suites that start only `land.sh`.
 
 What happened is asked of the record through the door, never read from a file, an exit or a line.
 
