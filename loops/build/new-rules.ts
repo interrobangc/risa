@@ -1,0 +1,17 @@
+// What `new` decides of a worktree before it makes one, on facts handed in: each refusal in the order
+// loops/commands/new.sh has always checked them, what each kind is named and based on, a slice's restart, its
+// plan and its side, a behind base's forward, and how the worktree is added. A fact handed as a function is
+// read only when the rule gets to it, as the script read it; loops/commands/new-first.ts gathers them and
+// carries out. The wait for a slice slot is slot-wait.ts' waitAtStart.
+
+/** The configured branch prefixes, each with its slash. */
+export type Prefixes = { prd: string; slice: string; plan: string; hotfix: string };
+
+/** A refusal's line, or "" for none. */
+type Line = string;
+
+/** A topic's (or a hotfix's) name that isn't one, or "". */
+export const topicRefusal = (topic: string): Line =>
+  /^[a-z0-9][a-z0-9-]*$/.test(topic)
+    ? ""
+    : `refused: topic "${topic}": lowercase letters, digits and dashes, starting with a letter or digit`;
