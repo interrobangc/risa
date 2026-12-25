@@ -60,9 +60,9 @@ else
   choice=$(node "$bin/commands/open-front.ts" --main "$name" "$main") || exit 1
 fi
 # One node start for all fields, NUL-ended (a command may hold newlines): an absent one is "".
-for field in session mode command; do
+for field in session mode live command; do
   IFS= read -r -d '' "$field"
-done < <(node -e 'const c = JSON.parse(process.argv[1]); for (const k of process.argv.slice(2)) process.stdout.write(`${c[k] ?? ""}\0`)' "$choice" session mode command)
+done < <(node -e 'const c = JSON.parse(process.argv[1]); for (const k of process.argv.slice(2)) process.stdout.write(`${c[k] ?? ""}\0`)' "$choice" session mode live command)
 
 if [[ $mode == attach ]]; then
   echo "$session is live as a background session, reachable from Remote Control; nothing opened. Attach here:"
@@ -73,9 +73,16 @@ fi
 # A dead planner's detached checkout is as old as its first start: with nothing of its own (clean, no
 # commit the trunk lacks) it moves to the trunk first, so the plan is written against today's code and
 # its pin runs the commands the prompt names (RISA-4752).
-if [[ -d $dir && $session == plan-* ]] && ! git -C "$dir" symbolic-ref -q HEAD > /dev/null &&
-  at=$(git -C "$dir" rev-parse -q --verify HEAD) && to=$(git -C "$main" rev-parse -q --verify "$trunk^{commit}") &&
-  [[ $at != "$to" ]]; then
+# The trunk is origin's as last fetched when that is ahead of the local one. A live one (a Codex driver
+# takes the prompt as input) is at work there: its checkout is never moved.
+if [[ -d $dir && $session == plan-* && -z $live ]] && ! git -C "$dir" symbolic-ref -q HEAD > /dev/null &&
+  at=$(git -C "$dir" rev-parse -q --verify HEAD) && to=$(git -C "$main" rev-parse -q --verify "$trunk^{commit}"); then
+  ! origin=$(git -C "$main" rev-parse -q --verify "origin/$trunk^{commit}") ||
+    ! git -C "$main" merge-base --is-ancestor "$to" "$origin" || to=$origin
+else
+  at="" to=""
+fi
+if [[ $at != "$to" ]] && ! git -C "$dir" merge-base --is-ancestor "$to" "$at"; then
   if [[ -z $(git -C "$dir" status --porcelain 2>&1) ]] && git -C "$dir" merge-base --is-ancestor "$at" "$to"; then
     if moved=$(git -C "$dir" switch -q --detach "$to" 2>&1); then
       echo "$session's checkout moved from ${at:0:9} to $trunk (${to:0:9})."

@@ -836,6 +836,18 @@ exec '${process.execPath}' "$@"
     expect(existsSync(join(state, "launched"))).toBe(false);
   });
 
+  it("a live planner that takes the prompt as input keeps its checkout where it works (RISA-4752)", () => {
+    const dir = join(loops, "plan-w");
+    const old = git(main, "rev-list", "--max-parents=0", "dev");
+    git(dir, "switch", "-q", "--detach", old);
+    git(main, "commit", "-q", "--allow-empty", "-m", "feat: a landing meanwhile");
+    const planner = { session: "plan-w", mode: "resume", headless: true, command: "true" };
+    ok(["plan-w"], shimmed({ ...planner, live: true }));
+    expect(git(dir, "rev-parse", "HEAD")).toBe(old);
+    ok(["plan-w"], shimmed(planner));
+    expect(git(dir, "rev-parse", "HEAD")).toBe(git(main, "rev-parse", "dev"));
+  });
+
   it("starts node once to read it", () => {
     ok(["auto"], shimmed(choice));
     expect(calls().match(/^node -e$/gm)).toHaveLength(1);
