@@ -37,9 +37,13 @@ export function cardSection(
   return `${HEADING}\n\n${state}\n\n${quote}\n`;
 }
 
-/** A field's label and its colon. */
-const NEXT =
-  /^\s*(?:[-*]\s+)?(?:\*\*|_)?(Won['’]t do|Risky part|Problem|How we['’]ll know|Smallest thing|Parts added|Later, if you want it)[^:(]{0,40}(?:\([^)]*\)[\s*_]*)?:/i;
+const FIELDS =
+  "(?:Won['’]t do|Risky part|Problem|How we['’]ll know|Smallest thing|Parts added|Later, if you want it|Who can use it)";
+/** A field's label and its colon, or, in bold, its full stop ("**Risky part.** The lamp", RISA-5179). */
+const NEXT = new RegExp(
+  `^\\s*(?:[-*]\\s+)?(?:(?:\\*\\*|_)?${FIELDS}[^:(]{0,40}(?:\\([^)]*\\)[\\s*_]*)?:|\\*\\*${FIELDS}[^:.*]{0,40}\\.\\*\\*)`,
+  "i",
+);
 
 /** Whether LINE opens a card's field, so ends the one before it. */
 export const opensField = (line: string): boolean => NEXT.test(line);
