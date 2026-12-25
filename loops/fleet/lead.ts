@@ -120,6 +120,17 @@ function leaseInUse(store: Store): boolean {
   }
 }
 
+/** Why STORE's marker can't be read here, and what mends it; null: it reads. Asks no hub. */
+export function markerUnread(store: Store): { unknown: string; mend: string } | null {
+  try {
+    leaseInUse(store);
+    return null;
+  } catch (e) {
+    if (!(e instanceof MarkerUnread)) throw e;
+    return { unknown: e.message, mend: e.mend };
+  }
+}
+
 /** A hub call through viaHub: its result, or the reason it has none. */
 function call(op: string, args: unknown, { hub, env = process.env, log, dir, now }: HubOpts) {
   const run = hub ?? defaultHub(env as NodeJS.ProcessEnv);

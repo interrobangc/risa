@@ -11,6 +11,8 @@ import type { LeadAnswer } from "../fleet/door.ts";
 import { answerStep, tagHere, tagStep } from "../landing/door.ts";
 import { isLateCard } from "../planning/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
+import { downSince } from "../store/hub-outage.ts";
+import { nowOf } from "./cadence.ts";
 import { machineOf } from "./facts.ts";
 import { START_GRACE_MS, workOffWhy } from "./keep-alive.ts";
 import { cannotOpen, machineWithRoom, offering } from "./lead-offer.ts";
@@ -20,7 +22,7 @@ import { readState } from "./state.ts";
 import type { HubCall } from "./step-early.ts";
 import { reportDoor, stepDoor } from "./step-door.ts";
 import { tellLead } from "./step-notice.ts";
-import type { Step } from "./step.ts";
+import type { Say, Step, StepFacts } from "./step.ts";
 
 /** What the lead step read, for the steps after it. */
 export type LeadNow = {
@@ -89,6 +91,35 @@ function roomElsewhere(
       `lead: the machines' records couldn't be read (${e instanceof Error ? e.message : String(e)}): ${at.machine} keeps ${at.project}'s lead`,
     );
     return null;
+  }
+}
+
+/**
+ * The lead's notice on a tick that ends before the lead step, its facts unread: a store whose clone is broken can
+ * be why (the backlog's switch is in it), and is then told as on any other tick (RISA-5512). A hub that is out has its own.
+ */
+export function tellUnreadStore(
+  p: StepFacts["p"],
+  { env, home, hub }: { env: NodeJS.ProcessEnv; home: typeof homeModule; hub: HubCall | null },
+  say: Say,
+): void {
+  const now = nowOf(env);
+  if (!home || downSince({ env, now }) !== null) return;
+  try {
+    const target = home.targetOf(loadConfig({ env }).config, env);
+    if (!target) return;
+    const at = { now, machine: machineOf(env), project: target.project };
+    tellLead(
+      home.markerUnread(target.store),
+      at,
+      reportDoor(p, env, hub),
+      readState(p.state).leadNotice,
+      say,
+    );
+  } catch (e) {
+    say(
+      `lead: whether the store's marker can be read couldn't be told (${e instanceof Error ? e.message : e})`,
+    );
   }
 }
 

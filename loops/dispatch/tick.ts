@@ -15,6 +15,7 @@ import { fleetModule, homeModule } from "./project-load.ts";
 import { setOnRun } from "./run.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import type { HubCall } from "./step-early.ts";
+import { tellUnreadStore } from "./step-lead.ts";
 import { takeList } from "./step-list.ts";
 import { hubPinMarks } from "./step-pin.ts";
 import type { EarlyFacts, Say, StepFacts } from "./step.ts";
@@ -136,7 +137,10 @@ function tickOnce(
   const digest = (state: DispatchState, at: number) =>
     Boolean(fleet && home && state.lead?.holds !== false && fleet.digestBuilds?.(state.fleet, at));
   const read = gatherTick(p, { dryRun, env, digest, backlogHub, sendNotices: handed.sendNotices }, out);
-  if (read === null) return ended();
+  if (read === null) {
+    if (!dryRun) tellUnreadStore(p, { env, home, hub }, out);
+    return ended();
+  }
   const did = onFacts({ p, env, every, handed, tell, dryRun }, read, { given, results, keep, say: out });
   if (did.ended) return ended();
 

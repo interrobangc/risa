@@ -197,6 +197,27 @@ describe("a moved project's outage tick", () => {
   });
 });
 
+describe("a failed gather with the store's clone broken (RISA-5512)", () => {
+  const failing = { STUB_BACKLOG_EXIT: "1", STUB_BACKLOG_ERR: "backlog: couldn't make the store's clone" };
+  const unread = { unknown: "the clone has no HEAD", mend: "remove its folder" };
+  /** One tick whose facts can't be read, the marker's trouble UNREAD (null: it reads). */
+  const failed = (/** @type {typeof unread | null} */ why, opts = {}) =>
+    tick({ backlogHub: () => false, home: { ...homeHere, markerUnread: () => why }, ...opts }, failing);
+
+  it("starts the lead's notice, reports once it has lasted, and ends it when the marker reads", async () => {
+    await failed(unread, { dryRun: true });
+    expect(existsSync(stateFile()) ? dstate().leadNotice : undefined).toBeUndefined();
+    await failed(unread);
+    expect(dstate().leadNotice).toMatchObject({ told: false });
+    const since = dstate().leadNotice.since - 11 * 60_000;
+    writeFileSync(stateFile(), JSON.stringify({ ...dstate(), leadNotice: { since, told: false } }));
+    expect((await failed(unread)).lines.join("\n")).toContain("lead: reported");
+    expect(dstate().leadNotice.told).toBe(true);
+    await failed(null);
+    expect(dstate().leadNotice).toBeUndefined();
+  });
+});
+
 // The watchdog stopped a dispatcher that ticked all through an outage: its failed ticks wrote no
 // heartbeat, so it read as stuck (RISA-4565, RISA-4341).
 describe("a failed gather's heartbeat", () => {

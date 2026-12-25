@@ -249,6 +249,8 @@ export interface Clone {
   fetch: (opts?: { sleep?: (ms: number) => void; quiet?: boolean; withinMs?: number }) => boolean;
   /** Whether a fetch ever reached the remote, one with no branch yet too. */
   fetched: () => boolean;
+  /** Drops the mark of a store found empty: a write is about to give it its branch. */
+  forgetEmpty: () => void;
   /** The last fetched tip, null for none; one git can't read is null too, or thrown with STRICT. */
   tip: (strict?: boolean) => string | null;
   /** The file at a commit, null for none; one git can't read is null too, or thrown with STRICT. */
@@ -344,15 +346,20 @@ export function cloneOf(
     }
   };
   const emptyMark = join(dir, EMPTY_MARK);
-  /** A fetch that reached the remote: whether it was EMPTY (no branch yet) is kept, for `fetched`. */
-  const reached = (empty: boolean): true => {
+  const forgetEmpty = () => rmSync(emptyMark, { force: true });
+  /**
+   * A fetch that reached the remote: whether it was EMPTY (no branch yet) is kept, for `fetched`. A clone that
+   * can't take that is one the fetch failed in, its reason in the state.
+   */
+  const reached = (empty: boolean): boolean => {
     try {
       if (empty) writeFileSync(emptyMark, "");
-      else rmSync(emptyMark, { force: true });
-    } catch {
-      // fallback: with no mark an empty store is fetched again at the next ask, as one never fetched
+      else forgetEmpty();
+      return true;
+    } catch (e) {
+      state.fetchError = `the clone at ${dir} can't be written: ${errorText(e)}`;
+      return false;
     }
-    return true;
   };
   /**
    * Fetches the branch; false when the remote can't be reached. A remote that answers
@@ -524,7 +531,23 @@ export function cloneOf(
     }
     return texts;
   };
-  return { repo, dir, env, cached, state, run, runRaw, tryRun, ensure, fetch, fetched, tip, show, showMany };
+  return {
+    repo,
+    dir,
+    env,
+    cached,
+    state,
+    run,
+    runRaw,
+    tryRun,
+    ensure,
+    fetch,
+    fetched,
+    forgetEmpty,
+    tip,
+    show,
+    showMany,
+  };
 }
 
 /** A read's options: FETCH first (else the last fetched copy, no network); STRICT: a failed fetch with no copy, and a clone git can't read, throw; FETCHMS bounds the whole fetch. */

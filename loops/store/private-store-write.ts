@@ -176,7 +176,7 @@ const writeLocked = (
   message: string | (() => string),
   { log = (line) => console.error(line), sleep = sleepSync, random = Math.random, input }: WriteOpts = {},
 ): string | null => {
-  const { repo, dir, env, cached, state, run, tryRun, fetch, tip, showMany } = clone;
+  const { repo, dir, env, cached, state, run, tryRun, fetch, forgetEmpty, tip, showMany } = clone;
   const firstWait = Number(env.RISA_INBOX_STORE_BACKOFF_MS);
   const backoff = env.RISA_INBOX_STORE_BACKOFF_MS && Number.isFinite(firstWait) ? firstWait : BACKOFF_MS;
   const tmpIndex = join(dir, `inbox-store-index-${process.pid}`);
@@ -242,6 +242,7 @@ const writeLocked = (
       try {
         const extraEnv = { GIT_INDEX_FILE: tmpIndex };
         rmSync(tmpIndex, { force: true });
+        if (!base) forgetEmpty();
         if (base) run(["read-tree", base], { extraEnv });
         for (const file of changed) {
           if (next[file] === REMOVE) {
