@@ -14,6 +14,7 @@ import { basename, dirname } from "node:path";
 import {
   FILE_EXT,
   NO_CHECK,
+  buildText,
   isFieldsLine,
   mergedSlices,
   opusReason,
@@ -47,10 +48,6 @@ export type RunningRead = { ok: true; running: RunningTopic[] } | { ok: false; e
 /** Build files past this many warn. */
 export const BUILD_FILES = 4;
 
-/** A slice's Build (or What to build) paragraph, up to the next bold label (`**Acceptance criteria:**`) or heading. */
-const buildParagraph = (body: string) =>
-  /^\*\*(?:What to )?build\b[^\n]*(?:\n(?!\*\*[^*\n]+:\*\*|#)[^\n]*)*/im.exec(body)?.[0] ?? "";
-
 /** The distinct backticked files a text names. */
 const filesIn = (text: string) => [
   ...new Set([...text.matchAll(/`([^`\s]+)`/g)].map((f) => f[1]).filter((f) => FILE_EXT.test(f))),
@@ -58,7 +55,7 @@ const filesIn = (text: string) => [
 
 /** The distinct backticked files a slice's Build paragraph names. */
 export function buildFiles(body: string) {
-  return filesIn(buildParagraph(body));
+  return filesIn(buildText(body));
 }
 
 /** A clause telling the slice to keep away from what it names. */
@@ -92,7 +89,7 @@ function clauses(sentence: string) {
  * clause's end) don't count; the rest of that sentence still does (RISA-1136).
  */
 export function workFiles(body: string) {
-  const sentences = buildParagraph(body).split(/(?<=[.!?])\s+/);
+  const sentences = buildText(body).split(/(?<=[.!?])\s+/);
   return filesIn(
     sentences
       .flatMap(clauses)
@@ -203,7 +200,7 @@ function keptOut(sentence: string) {
  * clause with a new-file word ("new", "adds", "creates"); without it, any name.
  */
 export function changedFiles(body: string, { tracked }: { tracked?: Set<string> } = {}) {
-  const sentences = dropCitations(buildParagraph(body)).split(/(?<=[.!?])\s+|\n+/);
+  const sentences = dropCitations(buildText(body)).split(/(?<=[.!?])\s+|\n+/);
   const out = new Set(sentences.flatMap(keptOut));
   const kept = sentences
     .flatMap((t) => dropRelatives(t).split(/;\s*/))
@@ -427,6 +424,11 @@ export function planBudget(
     const creates =
       tracked && !f.repo ? [...new Set([...files.filter((x) => !tracked.has(x)), ...f.checkNew])] : [];
     slices.push({ n, blockedBy: f.blockedBy, given: f.given, check: f.check, creates });
+    if (!buildText(body))
+      warnings.push({
+        slice: n,
+        text: "no **Build:** paragraph, so its files can't be counted or checked against hot files",
+      });
     if (files.length > BUILD_FILES)
       warnings.push({
         slice: n,

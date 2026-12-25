@@ -88,6 +88,14 @@ describe("planBudget", () => {
     expect(wavesFrom).toContain("Blocked by");
   });
 
+  it("counts a plain Build: paragraph's files, and flags a slice with none (RISA-4278)", () => {
+    const plain = over.replace(/\*\*(Build[^*]*)\*\*/, "$1").replace(/\*\*(Acceptance[^*]*)\*\*/, "$1");
+    expect(plain).not.toBe(over);
+    expect(planBudget(budgetPlan(plain)).warnings).toEqual(planBudget(budgetPlan(over)).warnings);
+    const none = budgetPlan(over.replace(/\*\*Build[^*]*\*\*/, "It changes"));
+    expect(planBudget(none).warnings).toEqual([{ slice: 1, text: expect.stringContaining("no **Build:**") }]);
+  });
+
   it("gives a plan within budget no warning", () => {
     const ok = budgetPlan(
       [1, 2].map((n) => slice(n, ` · Blocked by: none · Check: web/${n}.test.js`)).join("\n"),
