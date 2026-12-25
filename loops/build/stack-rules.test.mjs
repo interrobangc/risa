@@ -51,3 +51,15 @@ describe("the worktree a stack word means", () => {
     expect(rules.stackName({ ...at, cmd: "reset", here: "shelf" })).toMatchObject({ name: "shelf" });
   });
 });
+
+describe("stack up and down", () => {
+  it("starts a stack that is there again, with no new lease", () => {
+    expect(rules.upChoice({ name: "shelf", proj: "sample-loop3" })).toEqual({
+      said: "shelf already has a stack (sample-loop3); starting it",
+      lease: false,
+    });
+    expect(rules.upChoice({ name: "shelf", proj: "" })).toEqual({ said: "", lease: true });
+  });
+
+  const down = { name: "shelf", hook: true, ifUp: false, leased: unread, proj: unread };
+});

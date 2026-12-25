@@ -32,3 +32,9 @@ export function stackName(f: {
   const dir = `${f.loops}/${name}`;
   return f.isDir(dir) ? { name, dir } : { refuse: `no worktree at ${dir}` };
 }
+
+/** `stack up` on what the status hook says of the worktree: a stack that is there is started again, else a slot is leased. */
+export const upChoice = (f: { name: string; proj: string }): { said: Line; lease: boolean } =>
+  f.proj
+    ? { said: `${f.name} already has a stack (${f.proj}); starting it`, lease: false }
+    : { said: "", lease: true };
