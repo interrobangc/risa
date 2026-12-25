@@ -28,7 +28,7 @@ describe("risa job", () => {
     await until(() => err.includes("\n") || r.exitCode !== null);
     letGo();
     expect(await code).toBe(4);
-    expect(err).toBe(`job ${first} (already running: attached)\n`);
+    expect(err).toBe(`job ${first} (already running: attached)\njob ${first}: failed, exit 4\n`);
     // The twin's id first on stdout, before its log (RISA-1629).
     expect(out).toBe(`job ${first}\nhi\n`);
     expect(readRecords(dir).map((j) => j.id)).toEqual([first]);
