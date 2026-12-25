@@ -19,9 +19,9 @@
 //                sessions/activity.ts's rule: working or waiting on the user is `busy`,
 //                idle `idle`, since when that began; no heartbeat or no record:
 //                `unknown`, since null
-//       dir      the record's dir, else the process's working folder (cwd)
+//       dir      the record's dir, else the process's working folder (cwds, one read for all)
 //     repos: project name to main checkout (an object or a Map); the readers
-//     (table, env, cwd, proc, records, heartbeats) and the clock default to the real ones.
+//     (table, env, cwds, proc, records, heartbeats) and the clock default to the real ones.
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -33,7 +33,8 @@ import type { SessionRecord } from "./record.ts";
 import { envOf } from "./session-processes.ts";
 import { accountsOf } from "../config/machine.ts";
 import type { Machine, MachineAccount } from "../config/machine.ts";
-import { cwdOf, processOf, processTable } from "../shared/processes.ts";
+import { cwdsOf, processOf, processTable } from "../shared/processes.ts";
+import type { CwdsRead } from "../shared/processes.ts";
 import { topPids } from "../providers/door.ts";
 
 export type ScannedSession = {
@@ -80,7 +81,7 @@ export function scanSessions({
   repos,
   table = processTable(),
   env = envOf,
-  cwd = cwdOf,
+  cwds = cwdsOf,
   records = readRecords,
   heartbeats = readHeartbeats,
   proc = processOf,
@@ -92,9 +93,9 @@ export function scanSessions({
   repos: Record<string, string> | Map<string, string>;
   table?: Map<number, { ppid: number; args: string }>;
   env?: (pid: number) => Record<string, string | undefined>;
-  cwd?: (pid: number) => string | null;
+  cwds?: CwdsRead;
   records?: (dir: string) => { name: string; record: SessionRecord }[];
-  heartbeats?: (dir: string, live: (session: string, pid: number) => boolean) => any[];
+  heartbeats?: typeof readHeartbeats;
   proc?: (pid: number, now: number) => { startedMs: number } | null;
   now?: number;
   home?: string;
@@ -125,17 +126,24 @@ export function scanSessions({
     }
     return moved.get(r);
   };
-  return pids.map((pid) => {
+  const matched = pids.map((pid) => {
     const p = proc(pid, now);
     const started = (r: { record: SessionRecord }) => Date.parse(r.record.started ?? "") || 0;
     const latest = (rs: typeof all) => rs.sort((a, b) => started(b) - started(a))[0] ?? null;
     const match =
       latest(all.filter((r) => Number(r.record?.pid) === pid && isLive(r.record, p, now))) ??
       latest(all.filter((r) => Number(r.record?.pid) !== pid && movedPid(r) === pid));
+    return { pid, p, match };
+  });
+  const homeless = matched.filter(({ match }) => !match?.record.dir).map(({ pid }) => pid);
+  const folders = homeless.length ? cwds(homeless) : new Map<number, string | null>();
+  return matched.map(({ pid, p, match }) => {
     const beat = match
       ? (heartbeats(
           heartbeatDirOf(match.sessions),
           (s, hpid) => s === match.name && Number(hpid) === pid,
+          // Its folder alone: the ended sessions' thousands were read once per live one (RISA-5297).
+          { sessions: (s) => s === match.name },
         ).find((h) => !h.agent) ?? null)
       : null;
     const act = beat ? activityOf(beat, { now }) : null;
@@ -148,7 +156,7 @@ export function scanSessions({
       name: match?.name ?? null,
       kind: match?.record.kind ?? null,
       topic: match?.record.topic ?? null,
-      dir: match?.record.dir ?? cwd(pid) ?? null,
+      dir: match?.record.dir ?? folders.get(pid) ?? null,
       state,
       since: state === "unknown" ? null : (act?.since ?? null),
       risa: !!match,
