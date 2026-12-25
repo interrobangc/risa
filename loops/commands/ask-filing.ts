@@ -10,6 +10,7 @@ import {
   useRecord,
 } from "../review/door.ts";
 import {
+  COORDINATOR_LINE,
   DEFAULT_WAIT_MIN,
   DISPATCHER_SESSIONS,
   NEVER_DEFAULT,
@@ -25,13 +26,22 @@ import {
   standingReportIn,
   validateAsk,
 } from "../attention/door.ts";
+import type { Ask } from "../attention/door.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { notify, runBounded } from "../config/host.ts";
 import { fixRules, secondCard } from "../planning/door.ts";
 import { callerSession, factsPaths, waitCommand, whoIsLive } from "../sessions/door.ts";
+import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import type { Options } from "./ask-args.ts";
-import { askerHeadless, goBetweenAttending, holdersBeside, minutesOf, pushLabel } from "./ask-facts.ts";
+import {
+  askerHeadless,
+  goBetweenAttending,
+  holdersBeside,
+  minutesOf,
+  pushLabel,
+  windowsOf,
+} from "./ask-facts.ts";
 import { askPort, askWaitCommand, prdRows } from "./card-facts.ts";
 import { itemsNamed } from "./item-texts.ts";
 import { reviewerLaunch } from "./reviewer-launch.ts";
@@ -200,16 +210,17 @@ export async function fileAsk(
       return;
     }
   }
-  // Only the go-between's and the tender's records decide the push: a pass over every record
-  // asked the daemon of each dead headless one (2-6 minutes under load, RISA-3422). Both are read
-  // once, when either is asked for.
+  // Only the go-between's, the tender's and the coordinator's records decide the push: a pass over every
+  // record asked the daemon of each dead headless one (2-6 minutes under load, RISA-3422). They are read
+  // once, when any is asked for.
   let holders: ReturnType<typeof holdersBeside> | undefined;
   const beside = () => (holders ??= holdersBeside(dir));
   const reach = filedReach(
-    { open: kind === "question" && !opts.decided, session },
+    { open: kind === "question" && !opts.decided, session, topic: input.topic },
     {
       headless: () => askerHeadless(dir, session),
-      tender: () => whoIsLive(beside().seats.filter((s) => s.name === "tender")).tender,
+      coordinator: () => whoIsLive(beside().seats).coordinator,
+      tender: () => whoIsLive(beside().seats).tender,
       attending: () => goBetweenAttending(dir, beside()),
     },
   );
@@ -247,12 +258,36 @@ export async function fileAsk(
   if (kind === "question") {
     if (record.push === "dispatcher")
       console.log("Headless session: the dispatcher pushes this question; nothing to send.");
+    else if (record.for === "coordinator") console.log(COORDINATOR_LINE);
     else if (record.for === "tender") console.log(TENDER_LINE);
     else if (record.push === "go-between") console.log(RELAY_LINE);
     else console.log(pushLine(record, pushLabel(session)));
     console.log(`Then wait in the background: ${waitCommand(`ask --wait ${record.id}`)}`);
   } else console.log("Filed. No PushNotification for a report: only questions are pushed.");
+  // The coordinator's is its message, never a notification on the user's screen.
+  if (record.for === "coordinator") return tellFiled(dir, record);
   await tell(record);
+}
+
+/**
+ * Puts RECORD, filed for the coordinator, in its mailbox. A failed send is a warning: the question is filed,
+ * and reaches the user as its window ends.
+ */
+async function tellFiled(dir: string, record: Ask) {
+  // Loaded here alone: no other filing sends a message.
+  const { mailCoordinator } = await import("./coordinator-mail.ts");
+  try {
+    await mailCoordinator(factsPaths(dir).main, record, {
+      session: DISPATCH_SESSION,
+      opening: "The dispatcher: yours to settle,",
+      windows: windowsOf(),
+      now: nowOf(),
+    });
+  } catch (e) {
+    console.error(
+      `warning: ${record.id}'s message to the coordinator failed: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
 }
 
 /** Dismisses the card ID, which RECORD's takes the place of (RISA-5113), unless the user answered it meanwhile; what it did, in a line. */

@@ -111,6 +111,18 @@ function machineCores(): number | null {
   return keptCores.cores;
 }
 
+/** The seconds a hub connect waits unstretched: store/hub-db.ts CONNECT_SECONDS (a test holds them equal). */
+export const CONNECT_BASE = 5;
+
+/**
+ * The seconds a test's hub connect waits (RISA_HUB_CONNECT_SECS, store/hub-db.ts), stretched as
+ * the test limits are (RISA-4997): a loaded worker's connect to the test Postgres passed the
+ * fixed 5 s while a bare connect took 0.2 s, under test limits already five times their base.
+ */
+export function connectSecs({ load = null, speed = null, cores = null }: Facts = {}): number {
+  return Math.ceil(CONNECT_BASE * testScale(load, speed, cores));
+}
+
 export function testLimits({ load = null, speed = null, cores = null }: Facts = {}): Limits & {
   scale: number;
 } {
@@ -151,6 +163,16 @@ export function followLoad(start: Limits | undefined, set: (limits: Limits) => v
   const { speed = testSpeed(), cores = testCores() } = facts ?? {};
   (globalThis as Record<symbol, unknown>)[FILE_FACTS] = { speed, cores };
   set(fileLimits(start, { ...facts, speed, cores }));
+}
+
+/**
+ * A test file's setup step: ENV's RISA_HUB_CONNECT_SECS is connectSecs at the load, speed and
+ * cores as the file starts (read now unless given), for the file's own connects and every
+ * command it starts with its environment.
+ */
+export function stretchConnect(env: NodeJS.ProcessEnv, facts: Facts = {}): void {
+  const { load = testLoad(env), speed = testSpeed(env), cores = testCores(env) } = facts;
+  env.RISA_HUB_CONNECT_SECS = String(connectSecs({ load, speed, cores }));
 }
 
 /** Where followLoad leaves the speed and cores it read: the runner has its own copy of this module. */

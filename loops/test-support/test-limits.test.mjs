@@ -8,6 +8,8 @@ import { DEFAULTS, loadScale } from "../check-budget.ts";
 import {
   BASE,
   checkSlots,
+  CONNECT_BASE,
+  connectSecs,
   fileLimits,
   FOLLOWS,
   followLoad,
@@ -17,12 +19,14 @@ import {
   SPEED_KEPT_MS,
   START_LIMITS,
   STEEP,
+  stretchConnect,
   testLimits,
   testLoad,
   testCores,
   testScale,
   testWorkers,
 } from "./test-limits.mjs";
+import { CONNECT_SECONDS, connectSeconds } from "../store/hub-db.ts";
 import { runGroup, tempDir } from "./test-temp.mjs";
 
 // The machine's own CPU speed and cores never reach these cases: each sets its own.
@@ -297,6 +301,33 @@ describe("scaledWait", () => {
 });
 
 // RISA-3885: a Mac held to 70% of its speed took 120-296 s over cases of 10-50 s, at loads of 6-19.
+describe("a hub connect's wait under load (RISA-4997)", () => {
+  it("is the hub's own at a low or unread load", () => {
+    expect(CONNECT_BASE).toBe(CONNECT_SECONDS);
+    for (const load of [null, 0, 4, 15]) expect(connectSecs({ load })).toBe(CONNECT_SECONDS);
+  });
+
+  it("rises with the load by the limits' scale, up to its cap", () => {
+    expect(connectSecs({ load: 30 })).toBe(CONNECT_SECONDS * DOUBLED);
+    expect(connectSecs({ load: 58 })).toBe(CONNECT_SECONDS * STEEP.max);
+    expect(connectSecs({ load: 4, speed: 50 })).toBe(CONNECT_SECONDS * DOUBLED);
+  });
+
+  it("is set in the environment a connect and a started command read", () => {
+    /** @type {NodeJS.ProcessEnv} */
+    const env = { RISA_TEST_LOAD: "30" };
+    stretchConnect(env, { speed: null, cores: null });
+    expect(connectSeconds(env)).toBe(CONNECT_SECONDS * DOUBLED);
+    stretchConnect(env, { load: 3, speed: null, cores: null });
+    expect(connectSeconds(env)).toBe(CONNECT_SECONDS);
+  });
+
+  it("reaches this file's own environment through the setup step", () => {
+    expect(connectSeconds(process.env)).toBeGreaterThanOrEqual(CONNECT_SECONDS);
+    expect(process.env.RISA_HUB_CONNECT_SECS).toBe(String(connectSeconds(process.env)));
+  });
+});
+
 describe("a throttled CPU", () => {
   const platform = process.platform;
   const SLOW = 1 + STEEP.slope * (100 / 70 - 1);

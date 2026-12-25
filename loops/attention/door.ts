@@ -89,7 +89,7 @@ export {
   markRelayed,
   queuePush,
 } from "./reach-marks.ts";
-export { RELAY_LINE, TENDER_LINE, formatRelay, pushLine, pushText } from "./reach-text.ts";
+export { COORDINATOR_LINE, RELAY_LINE, TENDER_LINE, formatRelay, pushLine, pushText } from "./reach-text.ts";
 export { asksOps } from "./hub-asks.ts";
 export { doneTopicsOf, movedPastWhy, tidyAsks } from "./tidy.ts";
 export { answersOps } from "./hub-answers.ts";
