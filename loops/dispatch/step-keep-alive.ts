@@ -11,7 +11,9 @@ import {
   keptKinds,
 } from "./keep-alive.ts";
 import type { KeepDecision, KeepOpenFacts } from "./keep-alive.ts";
-import { inboxDirOf, inboxUntrusted } from "../sessions/door.ts";
+import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
+import { Refusal } from "../providers/door.ts";
+import { inboxDirOf, inboxUntrusted, programFor } from "../sessions/door.ts";
 import { startHeld } from "./login-check.ts";
 import type { Logins } from "./login-check.ts";
 import { COORDINATOR_KIND, KEEP_SESSION, TENDER_KIND } from "../shared/dispatch-names.ts";
@@ -40,14 +42,28 @@ export function actOnInbox(why: string | null, reported: boolean, door: StepDoor
   return true;
 }
 
-/** Why the inbox session isn't opened yet: its folder isn't trusted (Claude Code's own files, only read). */
+/** The program `risa inbox` opens on by the machine's setting, at every start; undefined, SAID, when that can't be told. */
+export function inboxProgram(env: NodeJS.ProcessEnv, say: Say): string | undefined {
+  try {
+    const machine = loadMachineConfig({ env });
+    return programFor({ role: null, asked: machine?.sessions?.inboxModel, machine }).cli;
+  } catch (e) {
+    if (!(e instanceof Refusal || e instanceof MachineConfigError)) throw e;
+    say(`keep-alive inbox: its program can't be told, the default one's trust is read: ${e.message}`);
+    return undefined;
+  }
+}
+
+/** Why the inbox session isn't opened yet: its folder isn't trusted (the program's own files, only read). */
 export type InboxTrust = { untrusted: string | null };
 export const inboxTrustStep: Step<object, InboxTrust> = {
   name: "keep-alive inbox",
   runs: (mode) => !mode.hubDown,
   fails: "throws",
-  step: ({ g, env }) => ({
-    untrusted: inboxUntrusted(inboxDirOf(g.records.find((r) => r.name === "inbox")?.record, env)),
+  step: ({ g, env }, _earlier, say) => ({
+    untrusted: inboxUntrusted(inboxDirOf(g.records.find((r) => r.name === "inbox")?.record, env), {
+      cli: inboxProgram(env, say),
+    }),
   }),
 };
 

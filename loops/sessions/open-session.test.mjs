@@ -367,6 +367,8 @@ describe("backlog, recovery and hotfix sessions", () => {
     expect(inboxUntrusted(dir, opts)).toBeNull();
     writeFileSync(config, "not json");
     expect(inboxUntrusted(dir, opts)).toMatch(/isn't trusted yet/);
+    // A program that asks nothing before it starts in a folder (RISA-5427).
+    expect(inboxUntrusted(dir, { projects, cli: "codex" })).toBeNull();
     mkdirSync(join(projects, projectFolder(dir)), { recursive: true });
     writeFileSync(join(projects, projectFolder(dir), "s.jsonl"), "{}\n");
     expect(inboxUntrusted(dir, opts)).toBeNull();
