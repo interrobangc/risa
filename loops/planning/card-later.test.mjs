@@ -364,6 +364,17 @@ describe("fileLater", () => {
     expect(file({ "RISA-40": item("lamps-later", from("lamp-rules")) }).failed).toHaveLength(1);
   });
 
+  it("files nothing for a part whose look-alike can't be read, saying so (RISA-3348)", () => {
+    const later = { row: "lamp-rules-3", parts: [{ text: "a lamp timer", ids: [] }] };
+    const rows = [{ topic: "lamp-rules-3", flags: ["hold"] }];
+    const f = fake(ITEMS(), { alike: ["RISA-29"] });
+    const run = (args) =>
+      args[0] === "show" ? { status: 1, stdout: "", stderr: "the hub is down" } : f.run(args);
+    const r = fileLater({ topic: "lamp-rules-2", askId: "a16", later, rows, run });
+    expect(r.failed).toEqual([expect.stringMatching(/couldn't read RISA-29.*the hub is down/)]);
+    expect(f.calls.filter((c) => c.includes("--anyway"))).toEqual([]);
+  });
+
   it("moves an item named by the project's own prefix, or with a comment after it (RISA-3596)", () => {
     const text =
       "Later, if you want it (pond-2, held for your pick): (POND-93); reeds (POND-7; cut last year)";

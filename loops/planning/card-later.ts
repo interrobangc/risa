@@ -190,10 +190,11 @@ export function fileLater({
   }
   const marker = `A later part of ${topic}'s card`;
   const note = ["--note", `${marker} ${askId}`];
-  /** Whether item ID was filed as a later part of this topic's card, wherever it was moved since (RISA-3348). */
+  /** Whether item ID was filed as a later part of this topic's card, wherever it was moved since (RISA-3348). Throws when it can't be read: added anyway, it could be there twice. */
   const filedBefore = (id: string) => {
     const s = run(["show", id]);
-    return s.status === 0 && s.stdout.includes(marker);
+    if (s.status !== 0) throw new Error(`couldn't read ${id}, which looks like it: ${err(s)}`);
+    return s.stdout.includes(marker);
   };
   const flag = (a: string[], f: string) => (a.includes(f) ? a[a.indexOf(f) + 1] : null);
   const addQueued = (text: string) =>
@@ -242,7 +243,13 @@ export function fileLater({
     const alike = r.status === 3 ? lookAlikes(`${r.stderr}\n${r.stdout}`, idPattern) : [];
     // Filed by hand (retitled) or by an earlier run: the row holds it (RISA-2619), or the topic it was
     // moved to, the carded one too (RISA-3348).
-    const found = alike.filter((a) => a.id && (a.topic === row || filedBefore(a.id)));
+    let found: typeof alike;
+    try {
+      found = alike.filter((a) => a.id && (a.topic === row || filedBefore(a.id)));
+    } catch (e) {
+      failed.push(`"${part.text}": not filed (${e instanceof Error ? e.message : e})`);
+      continue;
+    }
     const others = alike.filter((a) => !found.includes(a) && a.topic !== topic);
     if (found.length && !others.length) {
       const where = found.map((a) => `${a.id}${a.topic === row ? "" : ` in ${a.topic}`}`).join(", ");
