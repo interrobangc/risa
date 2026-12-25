@@ -35,7 +35,7 @@ export function scriptStarts(text: string, variable: string): string[] {
 const BUILT_PATH = /\b(?:join|resolve|new\s+URL)\(/g;
 
 /** The end of the call whose arguments start at FROM in CODE (past its closing parenthesis), a string's
- * own parentheses skipped; -1 when it never closes. */
+ * or a comment's own marks skipped; -1 when it never closes. */
 function callEnd(code: string, from: number): number {
   let depth = 1;
   let quote = "";
@@ -44,6 +44,11 @@ function callEnd(code: string, from: number): number {
     if (quote) {
       if (c === "\\") i++;
       else if (c === quote) quote = "";
+    } else if (c === "/" && (code[i + 1] === "/" || code[i + 1] === "*")) {
+      const close = code[i + 1] === "/" ? "\n" : "*/";
+      const end = code.indexOf(close, i + 2);
+      if (end < 0) return -1;
+      i = end + close.length - 1;
     } else if (c === '"' || c === "'" || c === "`") quote = c;
     else if (c === "(") depth++;
     else if (c === ")" && --depth === 0) return i + 1;

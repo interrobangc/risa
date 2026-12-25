@@ -268,6 +268,8 @@ describe("nodeModulesTs", () => {
       "loops/x.ts": TS,
     };
     expect(nodeModulesTs(repo(files), RUN).map((f) => f.path)).toEqual(["./loops/a.mjs"]);
+    const noted = 'const C = join(HERE, // it doesn\'t (matter\n "child.mjs");';
+    expect(nodeModulesTs(repo({ ...files, "loops/a.mjs": noted }), RUN)).toHaveLength(1);
   });
 
   it("follows a new URL() start", () => {
