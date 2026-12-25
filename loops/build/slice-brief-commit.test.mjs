@@ -41,6 +41,12 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
     // No story, or one whose only item is another topic's: the choice by title, as before.
     for (const line of ["**User story:** 2.", "**User story:** 9.", "Text."])
       expect(end(line)).toMatch(/^, ending `\(slice 2, RISA-285\)`: the plan names no id/);
+    // A topic with no item takes none from a story; one whose items can't be read takes the story's.
+    const planText = "# P\n\n## Slice 2: B\n\n**User story:** 3.\n";
+    const of = (/** @type {any} */ read) =>
+      briefAndTail({ planText, prdText, n: 2, topic: "P" }, read, own).commitTail;
+    expect(of({ json: "[]" })).toMatch(/ask your orchestrator/);
+    expect(of({ failed: "the hub is down" })).toBe(", ending `(slice 2, RISA-337)`");
   });
 
   const ids = backlogIds({ backlog: { idPrefix: "RISA" } });

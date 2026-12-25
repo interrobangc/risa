@@ -88,14 +88,17 @@ export function briefAndTail(
     failed ||= `the list ${cause}`;
   });
   const section = sliceSection(planText, n)?.text ?? "";
+  // A story may cite another topic's item: only this one's are taken, where its items could be read.
+  const all = topicAll(json);
+  const stories = storyItems(section, prdText, ids).filter((id) => failed || all.includes(id));
   const mine = commitItems(
     planText,
     n,
     ids,
     open.map((t) => t.id),
     notedItems(json, n),
-    topicAll(json),
-    storyItems(section, prdText, ids),
+    all,
+    stories,
   );
   return {
     brief: sliceBrief({ planText, prdText, n, topic, config, ids }),

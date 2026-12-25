@@ -300,9 +300,7 @@ export function commitItems(
   const fromTable = statusTableItems(planText, n, ids);
   if (fromTable.length) return fromTable;
   if (noted.length) return [...noted];
-  // A story may cite another topic's item: only this one's are taken, where they were read.
-  const own = all.length ? stories.filter((id) => all.includes(id)) : stories;
-  if (own.length) return own;
+  if (stories.length) return [...stories];
   if (topic.length === 1) return [...topic];
   return !topic.length && all.length === 1 ? [...all] : [];
 }
