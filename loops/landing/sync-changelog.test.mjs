@@ -54,6 +54,25 @@ describe("rebuildChangelog", () => {
     expect(out).toContain(`${ACT}\n\n- Main's next line (T-6).\n- **The branch's line** (T-4).\n\n${OTHER}`);
   });
 
+  it("keeps the branch's line in a released section, and says one that conflicts with main's (RISA-5457)", () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const late = (/** @type {string} */ line) => `${V1.trimEnd()}\n${line}\n`;
+      const branch = BRANCH.replace(V1, late("- A late line (T-9)."));
+      const out = rebuildChangelog({ branch, trunk: MAIN, base: BASE }) ?? "";
+      expect(out.slice(out.indexOf(V1.trimEnd()))).toContain("- A late line (T-9).");
+      expect(out.replace("- A late line (T-9).\n", "")).toBe(EXPECTED);
+      expect(said).not.toHaveBeenCalled();
+      const trunk = MAIN.replace(V1, late("- Main's late line (T-8)."));
+      const kept = rebuildChangelog({ branch, trunk, base: BASE }) ?? "";
+      expect(kept).toContain("- Main's late line (T-8).");
+      expect(kept).not.toContain("(T-9)");
+      expect(said.mock.calls.join("\n")).toContain("- A late line (T-9).");
+    } finally {
+      said.mockRestore();
+    }
+  });
+
   it("leaves a file without an Unreleased heading to git", () => {
     expect(rebuildChangelog({ branch: "# Changelog\n", trunk: MAIN })).toBeNull();
   });

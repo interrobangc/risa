@@ -4,7 +4,9 @@
 // the trunk changed CHANGELOG.md since the merge base, prd.sh's sync_merge runs
 // `node sync-changelog.ts apply <dir>` mid-merge, which writes and stages:
 //
-// - the trunk's text before `## Unreleased`, and its released sections, byte for byte;
+// - the trunk's text before `## Unreleased`, and its released sections, with what the branch changed in a
+//   released one since the merge base (RISA-5457); where the trunk changed the same lines, the trunk's
+//   stand and the lines the branch loses are said;
 // - `## Unreleased`: the trunk's Unreleased, then the branch's own Unreleased lines
 //   (those not in the merge base's file) that the trunk has nowhere, each under its
 //   `###` subsection (one the trunk's Unreleased lacks comes after its last).
@@ -86,8 +88,25 @@ const lineSet = (text: string) =>
   );
 
 /**
- * The CHANGELOG a sync's merge should leave: TRUNK's released sections and the text
- * before Unreleased as they are, Unreleased as TRUNK's plus BRANCH's own lines
+ * The released sections a sync's merge should leave: TRUNK's, with what BRANCH changed in them since BASE (none:
+ * no merge base to tell its changes by). Where both changed the same lines TRUNK's stand, and the lines
+ * BRANCH loses are said.
+ */
+function releasedOf(branch: string, base: string | undefined, trunk: string): string {
+  if (!base || branch === base) return trunk;
+  const merged = mergeText(branch, base, trunk);
+  if (merged !== null) return merged;
+  const kept = new Set([...lineSet(base), ...lineSet(trunk)]);
+  const lost = [...lineSet(branch)].filter((l) => !kept.has(l));
+  console.error(
+    `sync-changelog: the branch's change to a released section conflicts with the trunk's, whose text stands${lost.length ? `; add again what still holds:\n${lost.join("\n")}` : ""}`,
+  );
+  return trunk;
+}
+
+/**
+ * The CHANGELOG a sync's merge should leave: the text before Unreleased as TRUNK has it, TRUNK's
+ * released sections with BRANCH's own changes there (releasedOf), Unreleased as TRUNK's plus BRANCH's own lines
  * (not in BASE, the merge base's file) that TRUNK lacks. Null when either side has no
  * `## Unreleased` heading.
  */
@@ -120,8 +139,9 @@ export function rebuildChangelog({
     if (lines.length) parts.push(lines.join("\n"));
   }
   const unreleased = [UNRELEASED, ...parts].join("\n\n");
-  if (!t.rest) return `${t.head}${unreleased}\n`;
-  return `${t.head}${unreleased}\n\n${t.rest}`;
+  const rest = releasedOf(b.rest, splitChangelog(base)?.rest, t.rest);
+  if (!rest) return `${t.head}${unreleased}\n`;
+  return `${t.head}${unreleased}\n\n${rest}`;
 }
 
 /** Git's copy of FILE at REV in DIR, or "" when it has none. */
