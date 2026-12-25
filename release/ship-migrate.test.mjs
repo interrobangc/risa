@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { HubDown, LOWEST_SCHEMA, MIGRATE_SECONDS, migrationFiles } from "../loops/store/hub-db.ts";
-import { maskUrl } from "../loops/store/db-cli.ts";
+import { contractRefusal, maskUrl } from "../loops/store/db-cli.ts";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
 import { Refusal, installFloor, migrateHub, migrateMs, readHubSchema } from "./ship.ts";
@@ -172,7 +172,7 @@ describe("the ship's migrate step", () => {
   });
 
   it("passes when migrate exits 1 with the schema at the floor, printing its output", async () => {
-    const out = "db migrate: refused 004-drop-claims and every later file: its contract needs 0.9.0";
+    const out = contractRefusal("004-drop-claims", "0.9.0", ["0.8.0"]);
     const { run, calls } = fakeRun(1, "applied 003-messages", out);
     const { lines, error } = await step({
       hub: "pglite:/tmp/galley-hub",
@@ -195,8 +195,33 @@ describe("the ship's migrate step", () => {
       const { lines, error } = await step({ hub: "pglite:/tmp/galley-hub", run, readSchema, lowest: 3 });
       expect(error).toBeInstanceOf(Refusal);
       expect(error?.message).toContain("a later migration may be unapplied");
-      expect(lines[0]).toMatch(/min at most/);
+      expect(lines[0]).toMatch(/^migrate: \d+ pending; .* min at most/);
     }
+  });
+
+  it("says a later migration may be unapplied below the floor and with the hub gone too (RISA-5410)", async () => {
+    const run = () => ({ status: null, signal: "SIGTERM", error: new Error("spawnSync risa ETIMEDOUT") });
+    const gone = async () => {
+      throw new HubDown("no answer");
+    };
+    for (const readSchema of [async () => 2, gone]) {
+      const { error } = await step({ hub: "pglite:/tmp/galley-hub", run, readSchema, lowest: 3 });
+      expect(error).toBeInstanceOf(Refusal);
+      expect(error?.message).toContain("a later migration may be unapplied");
+    }
+  });
+
+  it("names no count of pending migrations when the schema couldn't be read first (RISA-5410)", async () => {
+    let reads = 0;
+    const readSchema = async () => {
+      if (!reads++) throw new HubDown("no answer");
+      return TOP;
+    };
+    const { run } = fakeRun(0);
+    const { lines, error } = await step({ hub: "pglite:/tmp/galley-hub", run, readSchema, lowest: 3 });
+    expect(error).toBeNull();
+    expect(lines.join("\n")).toMatch(/min at most/);
+    expect(lines.join("\n")).not.toContain("pending");
   });
 
   it("refuses when migrate exits 1 with the schema below the floor", async () => {
@@ -208,7 +233,9 @@ describe("the ship's migrate step", () => {
       lowest: 3,
     });
     expect(error).toBeInstanceOf(Refusal);
-    expect(error?.message).toMatch(/schema 2, below the 3 v9\.9\.9 needs \(risa db migrate: exit 1\)/);
+    expect(error?.message).toMatch(
+      /schema 2, below the 3 v9\.9\.9 needs, and v9\.9\.9's risa db migrate failed \(exit 1\)/,
+    );
     expect(lines).toContain("migrate: db migrate: migration 003-messages.sql failed: boom");
   });
 });
