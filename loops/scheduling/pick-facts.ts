@@ -105,9 +105,7 @@ export type PickAsk = {
  * waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.ts);
  * urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.ts);
  * unlanded: the fix topics one builder builds whose branch holds code not landed (RISA-4689);
- * waited: item id → the live declared wait that names it (waitedItems, RISA-1972);
- * sessionWaits: topic → the live declared wait that tells its orchestrator (sessionWaits, RISA-5242):
- *   a topic with no worktree (parked, rotate.sh --park) isn't started while one runs
+ * waited: item id → the live declared wait that names it (waitedItems, RISA-1972)
  */
 export type PickFacts = {
   rows: PickRow[];
@@ -139,7 +137,6 @@ export type PickFacts = {
   waveGo?: Record<string, WaveGo>;
   urgentItems?: UrgentItem[];
   waited?: Record<string, string>;
-  sessionWaits?: Record<string, string>;
 };
 
 /**

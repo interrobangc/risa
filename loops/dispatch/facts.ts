@@ -32,7 +32,6 @@ import {
   claimedBy,
   readGoes,
   selfEndMemory,
-  sessionWaits,
   standingMemory,
   waitedItems,
   waveMinOf,
@@ -468,7 +467,7 @@ export function gather(
       now: nowOf(env),
       // The work switch (machine.ts): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
-      ...waitsOf(p.main, env),
+      waited: waitedOf(p.main, env),
       // The drain in force (limitsOf fills it each tick, the swap's hold included): none read yet.
       drain: undefined as (Pick<Drain, "state" | "why"> & { allow: string | null }) | undefined,
       // The drain of each program with an account of its own (limitsOf), by its id, and the one of those
@@ -485,13 +484,11 @@ export function gather(
 }
 
 /**
- * What the live declared waits in MAIN's jobs hold: `waited`, the items they name (RISA-1972,
- * scheduling/pick-standing.ts waitedItems): a standing topic whose waiting items are all among
- * them doesn't start. Ids keyed as the backlog names them (a former B-772 as RISA-772). And
- * `sessionWaits`, the topics whose orchestrator one tells (RISA-5242): a parked topic isn't
- * started while its wait runs. Unreadable jobs: none of either.
+ * The items the live declared waits in MAIN's jobs name (RISA-1972, scheduling/pick-standing.ts
+ * waitedItems): a standing topic whose waiting items are all among them doesn't start.
+ * Ids keyed as the backlog names them (a former B-772 as RISA-772). Unreadable jobs: none.
  */
-function waitsOf(main: string, env: NodeJS.ProcessEnv) {
+function waitedOf(main: string, env: NodeJS.ProcessEnv) {
   try {
     const waits = readJobRecords({ env, main }).filter((r) => liveWait(r, jobState(r)));
     let normalize: ((id: string) => string) | undefined;
@@ -501,10 +498,10 @@ function waitsOf(main: string, env: NodeJS.ProcessEnv) {
       console.error(`warning: facts: loading the config failed: ${(e as Error).message}`);
       normalize = undefined;
     }
-    return { waited: waitedItems(waits, normalize), sessionWaits: sessionWaits(waits) };
+    return waitedItems(waits, normalize);
   } catch {
     // fallback: no waits read; the job tick reports a broken jobs folder
-    return { waited: {}, sessionWaits: {} };
+    return {};
   }
 }
 

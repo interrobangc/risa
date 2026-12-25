@@ -30,10 +30,6 @@ A standing fix topic whose row has the flag `builder` (its fresh run sets it) is
 - **The code review** judges each part against its item's whole backlog text, so every `## Part` heading names its item, and the item says what the fix must do.
 - **The end** is always the same: the parts marked `landed`, `{{prd}} status-trim <topic>` (it moves them to the history and gives the table its slice header back), the plan saved, then a plain `{{prd}} rotate <topic>`. That closes the topic, its row still standing, or opens a fresh builder when enough fixes wait.
 
-## An idle lane
-
-The dispatcher frees a lane that sits idle. Idle 15 minutes with nothing you wait on: one message to carry on. Idle 15 minutes on a question that holds the topic, or an hour whatever you wait on: you are told, then the topic is parked (`risa rotate <topic> --park`), its branch pushed and kept, and it starts again in a fresh session when the wait ends. Uncommitted or untracked files stop the parking.
-
 ## Recovery
 
 A builder that dies is reopened with its resume steps on the same worktree and branch. What it carries on from is the commits and _Status_, so neither may be far behind the work.

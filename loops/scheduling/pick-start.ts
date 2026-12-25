@@ -113,9 +113,6 @@ export function startRule(facts: PickFacts, view: PickView) {
   const firstBlock = (r: PickRow): string | null => {
     const q = questionOf(r.topic);
     if (q) return `has an open question (${q.id})`;
-    // Parked on a declared wait (RISA-5242): it comes back when the wait ends.
-    const parkedOn = entryOf(facts.sessionWaits, r.topic);
-    if (parkedOn) return `is parked on its ${parkedOn}`;
     const late = lateOf(r.topic);
     if (late)
       return `its card ${late.id} was answered late: "${(late as Ask).answer}" (\`${toolCmd.backlog} prd set ${r.topic} flags+=replan\` for a new card, or \`${toolCmd.prd} asks --done ${late.id}\` on the user's word that the plan stands)`;

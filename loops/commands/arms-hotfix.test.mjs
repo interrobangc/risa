@@ -521,10 +521,7 @@ function check(/** @type {HotfixCase} */ c, /** @type {Seen} */ seen) {
   ).toEqual(w.made ? [[["hotfix", "x"], w.at ?? "repo"]] : []);
   expect(
     ran("loops/commands/backlog-front.ts")
-      // Its reads aside: the item, the list, and the registry a follow-up's model is read from.
-      .filter(
-        (s) => !["show", "list"].includes(s.args[0] ?? "") && s.args.slice(0, 2).join(" ") !== "prd list",
-      )
+      .filter((s) => !["show", "list"].includes(s.args[0] ?? ""))
       .map((s) => [s.args, rel(s.pwd)]),
     `${at}the backlog written`,
   ).toEqual((w.backlog ?? []).map((a) => [a, "repo"]));
