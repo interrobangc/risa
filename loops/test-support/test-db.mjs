@@ -110,11 +110,12 @@ export function findPgBin(binDir, env) {
 
 /**
  * A client on URL with the `postgres` package (a dev dependency): query(text, params)
- * gives the rows; end() closes it.
+ * gives the rows; end() closes it. A connect waits SECS seconds.
  * @param {string} url
+ * @param {number} [secs]
  * @returns {Promise<Client>}
  */
-export async function pgClient(url) {
+export async function pgClient(url, secs = 3) {
   /** @type {any} */
   let postgres;
   try {
@@ -122,7 +123,7 @@ export async function pgClient(url) {
   } catch {
     throw new Error("the postgres package isn't installed here (pnpm install)");
   }
-  const sql = postgres(url, { max: 1, connect_timeout: 3, onnotice: () => {}, idle_timeout: 0 });
+  const sql = postgres(url, { max: 1, connect_timeout: secs, onnotice: () => {}, idle_timeout: 0 });
   return {
     query: (text, params = []) => sql.unsafe(text, params),
     end: () => sql.end({ timeout: 1 }),

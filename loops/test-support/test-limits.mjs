@@ -58,6 +58,7 @@ import { testCores, testLoad, testScale, testSpeed } from "./test-load.ts";
 export {
   BASE,
   CONNECT_BASE,
+  caseConnect,
   connectSecs,
   fileLimits,
   FOLLOWS,

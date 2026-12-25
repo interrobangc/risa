@@ -7,18 +7,24 @@
 // It imports only vitest and the leaf test-load.ts, so a file's vi.mock still reaches every
 // loops/ module (RISA-4294).
 import { type RunnerTestCase, TestRunner } from "vitest";
-import { caseLimit, fileFacts, FOLLOWS, held, loadFrom } from "./test-load.ts";
+import { caseConnect, caseLimit, fileFacts, FOLLOWS, held, loadFrom } from "./test-load.ts";
 
 export default class LoadRunner extends TestRunner {
   /** The file's own default limit, and the facts read once for all its cases. */
   #file = { limit: 0, env: {} as NodeJS.ProcessEnv, facts: {} as ReturnType<typeof fileFacts> };
   #follows = new WeakSet<RunnerTestCase>();
+  /** The hub connect waits the setup step and this runner set: another value is the file's own. */
+  #waits = new Set<string | undefined>();
 
   /** The setup steps have run when the test file itself is imported: its default limit is theirs. */
   override importFile(filepath: string, source: "collect" | "setup"): unknown {
     const limit = this.config.testTimeout;
+    if (source === "collect") {
+      this.#file = { limit: 0, env: loadFrom(process.env), facts: fileFacts() };
+      this.#waits = new Set([process.env.RISA_HUB_CONNECT_SECS]);
+    }
     if (source === "collect" && limit > 0 && limit < FOLLOWS) {
-      this.#file = { limit, env: loadFrom(process.env), facts: fileFacts() };
+      this.#file.limit = limit;
       this.config.testTimeout = FOLLOWS;
     }
     return super.importFile(filepath, source);
@@ -30,7 +36,17 @@ export default class LoadRunner extends TestRunner {
     return caseLimit(limit, env, facts);
   }
 
+  /** The hub connect's wait raised to the load now (RISA-5250), unless the file or the case set its own. */
+  #raiseConnect(): void {
+    const set = process.env.RISA_HUB_CONNECT_SECS;
+    if (set === undefined || !this.#waits.has(set)) return;
+    const now = String(caseConnect(Number(set), this.#file.env, this.#file.facts));
+    this.#waits.add(now);
+    process.env.RISA_HUB_CONNECT_SECS = now;
+  }
+
   async runTask(test: RunnerTestCase): Promise<void> {
+    this.#raiseConnect();
     const run = TestRunner.getTestFn(test);
     if (!run) throw new Error(`no test function for "${test.name}"`);
     if (test.timeout === FOLLOWS) this.#follows.add(test);

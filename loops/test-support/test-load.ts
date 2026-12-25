@@ -175,6 +175,14 @@ export function stretchConnect(env: NodeJS.ProcessEnv, facts: Facts = {}): void 
   env.RISA_HUB_CONNECT_SECS = String(connectSecs({ load, speed, cores }));
 }
 
+/**
+ * The connect wait of a case starting now (RISA-5250), as caseLimit: SECS, the wait set so far, raised to
+ * connectSecs at the load read now (from ENV, loadFrom's), never lowered.
+ */
+export function caseConnect(secs: number, env: NodeJS.ProcessEnv, facts: Omit<Facts, "load">): number {
+  return Math.max(secs, connectSecs({ ...facts, load: testLoad(env) }));
+}
+
 /** Where followLoad leaves the speed and cores it read: the runner has its own copy of this module. */
 const FILE_FACTS = Symbol.for("risa.testFileFacts");
 
