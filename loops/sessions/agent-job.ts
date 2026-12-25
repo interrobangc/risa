@@ -56,7 +56,7 @@ import { processLive } from "../shared/live.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { unknownOption } from "../shared/unknown-option.ts";
 import { adapterFor } from "../providers/door.ts";
-import { agentFor } from "./agent-cli.ts";
+import { programFor } from "./program-choice.ts";
 import { agentPrompt } from "./agent-job-prompt.ts";
 import {
   AGENT,
@@ -150,7 +150,7 @@ export function sessionStart({
   };
   if (machineConfig !== undefined) vars.RISA_MACHINE_CONFIG = machineConfig;
   const start = [join(loops, "sessions", "session.sh"), session, "--kind", "side"];
-  const agent = role ? agentFor(role, machine) : null;
+  const agent = role ? programFor({ role, machine }) : null;
   if (agent && !adapterFor(agent.cli).can.attach)
     return {
       args: [
@@ -283,7 +283,7 @@ export function startAgent(args: string[], env: Env, cwd: string): string {
   }
   // Sandboxed, a planner can't write a worktree's own files under the main checkout's
   // `.git`, so it could neither commit nor land its plan (RISA-3754).
-  if (role === "planner" && adapterFor(agentFor(role, machine).cli).can.sandbox) {
+  if (role === "planner" && adapterFor(programFor({ role, machine }).cli).can.sandbox) {
     const main = mainCheckout(cwd);
     if (main && checkoutOf(cwd) !== realpathSync(main))
       throw new JobRefusal(

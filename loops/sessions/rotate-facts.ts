@@ -224,9 +224,9 @@ async function modelText(
     }
   if (named)
     try {
-      const { agentFor } = await import("./agent-cli.ts");
+      const { programFor } = await import("./program-choice.ts");
       const { loadMachineConfig } = await import("../config/machine.ts");
-      machine = agentFor(countsAs(kind).machine, loadMachineConfig());
+      machine = programFor({ role: countsAs(kind).machine, machine: loadMachineConfig() });
     } catch (e) {
       console.error(
         `rotate: the ${provider} model didn't read: ${e instanceof Error ? e.message : String(e)}`,

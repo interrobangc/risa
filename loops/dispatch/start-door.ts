@@ -10,7 +10,7 @@ import { countsAs, describe } from "../roles/door.ts";
 import { orchestratorModel } from "../build/door.ts";
 import { spendGo, writeGo } from "../scheduling/door.ts";
 import type { PickFacts } from "../scheduling/door.ts";
-import { agentFor, releaseCommand, releaseScript } from "../sessions/door.ts";
+import { programFor, releaseCommand, releaseScript } from "../sessions/door.ts";
 import type { LaunchFound, SessionRecord } from "../sessions/door.ts";
 import { SETUP_TIMEOUT_MS } from "./cadence.ts";
 import { launchBin } from "./launch-bin.ts";
@@ -33,7 +33,7 @@ export type Go = NonNullable<PickFacts["waveGo"]>[string];
 type Row = PickFacts["rows"][number];
 
 /** How a launch went: SAID its outcome, WHY it failed, CLI the program it ran on. */
-export type Launched = Outcome & { why: string; cli: ReturnType<typeof agentFor>["cli"] };
+export type Launched = Outcome & { why: string; cli: string };
 
 export interface StartDoor extends StepDoor {
   /** What is at the start's folder (shared/topic-folder.ts). */
@@ -134,7 +134,7 @@ export function startDoor(facts: DoorFacts, placed: PlacedClaim | null): StartDo
     launch({ kind, topic, dir }, row, record) {
       const model = modelOf(kind, row, record, env);
       // The role's CLI and model (the agent adapter); every kind launches in the background.
-      const agent = agentFor(countsAs(kind).machine, machineOrNull(env));
+      const agent = programFor({ role: countsAs(kind).machine, machine: machineOrNull(env) });
       const wrapper = releaseScript(bin, "session.sh");
       const line = sessionLine({ kind, topic, dir, wrapper, model, agent, headless: true });
       const r = run("bash", ["-c", line], { cwd: p.main });

@@ -12,7 +12,8 @@ import { adapterFor, launchChoice, startEnv } from "../providers/door.ts";
 import type { Launch, LaunchWords } from "../providers/door.ts";
 import { countsAs, describe, roleOfSession } from "../roles/door.ts";
 import type { RoleFacts } from "../roles/door.ts";
-import { CONTEXT_LINK, LONG_RUN_TURN_LINE, agentFor, homeFolders } from "./agent-cli.ts";
+import { CONTEXT_LINK, LONG_RUN_TURN_LINE, homeFolders } from "./agent-cli.ts";
+import { programFor } from "./program-choice.ts";
 import { CONTEXT_SETTINGS, INBOX_MARK, RECORDER, takesPosts } from "./posts.ts";
 import { recordedAccount } from "./record.ts";
 
@@ -168,7 +169,7 @@ export function launchOf(ask: LaunchAsk): Launch {
     files: join(sessions, ".headless"),
     prompt: words.prompt,
     model: words.model,
-    effort: agentFor(countsAs(kind).machine, loadMachineConfig({ env: ask.env })).effort,
+    effort: programFor({ role: countsAs(kind).machine, machine: loadMachineConfig({ env: ask.env }) }).effort,
     permissionMode: words.permissionMode,
     tools: { allowed: errand ? undefined : (tools?.allowed ?? []), only: words.only },
     agents: words.agents ?? (errand ? undefined : skepticAgents()),

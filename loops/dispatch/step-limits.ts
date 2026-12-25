@@ -11,7 +11,7 @@ import {
   stalledSessions,
   startAccountOf,
 } from "../scheduling/door.ts";
-import { agentFor } from "../sessions/door.ts";
+import { programFor } from "../sessions/door.ts";
 import { readReadings } from "../usage/door.ts";
 import { accountStateAt, accountsNow, autoSwapOf, drainOf, swapOf } from "./drain-reading.ts";
 import type { AccountsNow } from "./drain-reading.ts";
@@ -43,7 +43,7 @@ function readOwnDrains(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, acct: Acco
     say(`drain: loading the machine config failed: ${wordsOf(e)}`);
   }
   for (const kind of ["prd", "plan"]) {
-    const own = onOwnAccount(agentFor(countsAs(kind).machine, machine).cli);
+    const own = onOwnAccount(programFor({ role: countsAs(kind).machine, machine }).cli);
     if (own) facts.ownKinds[kind] = own.id;
   }
 }

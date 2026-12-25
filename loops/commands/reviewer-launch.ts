@@ -3,7 +3,7 @@
 import { MachineConfigError, loadMachineConfig, permissionModeOf } from "../config/machine.ts";
 import { type ReviewerLaunch, SkepticError } from "../review/door.ts";
 import { withoutSession } from "../providers/door.ts";
-import { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, agentFor } from "../sessions/door.ts";
+import { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, programFor } from "../sessions/door.ts";
 
 /** What makes a hook or a `risa` command act as the session, or the job, it runs in. */
 const PARENT_SESSION = [
@@ -33,7 +33,7 @@ export function reviewerLaunch(): ReviewerLaunch {
   const env: NodeJS.ProcessEnv = { ...withoutSession(process.env), RISA_NO_SESSION: "1" };
   for (const name of PARENT_SESSION) delete env[name];
   return {
-    ...agentFor("skeptic", machine),
+    ...programFor({ role: "skeptic", machine }),
     permissionMode: permissionModeOf(machine),
     hook: DEFAULT_HOOK,
     hookLink: CONTEXT_LINK,

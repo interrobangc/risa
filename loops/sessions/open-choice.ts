@@ -104,7 +104,8 @@ import { fileURLToPath } from "node:url";
 import { scriptLoops } from "./release-script.ts";
 import { isHeadless, readRecord } from "./record.ts";
 import { accountChoice, accountEnv, accountsProgram, adapterFor, programOf } from "../providers/door.ts";
-import { AGENT_CLI_VAR, agentFor } from "./agent-cli.ts";
+import { AGENT_CLI_VAR } from "./agent-cli.ts";
+import { programFor } from "./program-choice.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
 import { inboxDirOf } from "./inbox-place.ts";
@@ -614,7 +615,7 @@ const programModelOf = (
 ) =>
   describe(kind, {
     when: "reopen",
-    machine: agentFor(countsAs(kind).machine, machine),
+    machine: programFor({ role: countsAs(kind).machine, machine }),
     recorded: { provider, model: recorded },
   }).model[provider];
 

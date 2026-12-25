@@ -20,7 +20,7 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { adapterFor } from "../providers/door.ts";
 import { nameOf } from "../roles/door.ts";
-import { agentFor, readRecord, rotatingNow, startHeadless, startHolder } from "../sessions/door.ts";
+import { programFor, readRecord, rotatingNow, startHeadless, startHolder } from "../sessions/door.ts";
 import type { AccountBeside } from "../sessions/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { handoffPath } from "./handoff.ts";
@@ -59,10 +59,10 @@ class Held extends Error {}
 /** The CLI and model the machine config's `agents.slice` names; Claude with none, or a config that doesn't load. */
 function sliceAgent() {
   try {
-    return agentFor("slice", loadMachineConfig());
+    return programFor({ role: "slice", machine: loadMachineConfig() });
   } catch {
     // fallback: a machine config that doesn't load names no agent: the slice runs on Claude
-    return agentFor("slice", null);
+    return programFor({ role: "slice", machine: null });
   }
 }
 

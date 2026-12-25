@@ -65,12 +65,15 @@
 // as `--tools` (open-choice.ts's chooseMainCommand); tenderToolsOf reads it, null (off, every
 // tool) without it. No other session reads it. Set any of these keys only once every
 // project on the machine pins a release that reads it, as an older one refuses the unknown key.
-// `agents` (optional, top level): `{ "<role>": { "cli": "<program>", "model": "<name>", "effort": "<effort>" } }`,
-// the CLI and model a role (loops/roles/names.json `agents`: the one-shots skeptic, review, planner, the slice builder, and the
+// `agents` (optional, top level): `{ "<role>": { "model": "<name>", "cli": "<program>", "effort": "<effort>" } }`,
+// the model and CLI a role (loops/roles/names.json `agents`: the one-shots skeptic, review, planner, the slice builder, and the
 // orchestrator and topic planner sessions, which then run headless) runs on: a program is one of
-// loops/providers/adapters/ (names.ts programIds). An entry for any but the default one needs a model, and may
-// name its reasoning effort (EFFORTS; medium without it; RISA-4428). sessions/agent-cli.ts's agentFor reads it;
-// a role it doesn't name runs on the default one. The same caveat as hub's.
+// loops/providers/adapters/ (names.ts programIds). `cli` is optional: the program is the one that runs the
+// model, and a `cli` beside it is checked against it (`loops/machine.mjs check`); an entry needs one of the
+// two, one naming any but the default program by `cli` needs a model, and it may name its reasoning effort
+// (EFFORTS; medium without it; RISA-4428), but not beside the default program's `cli`.
+// sessions/program-choice.ts's programFor reads it; a role it doesn't name runs where its model does. The
+// same caveat as hub's, and an entry with no `cli` is refused by a release older than the one that made it optional.
 // `codexReview` (optional, top level; RISA-4567): `{ "topic": false, "fixTopic": true, "hotfix": true }`,
 // which PR types ask for a Codex review, each on when left out; a project's own `codexReview`
 // wins, type by type (landing/codex-types.ts). The same caveat as hub's.
@@ -315,8 +318,7 @@ export type Effort = (typeof EFFORTS)[number];
 
 /** The problems with the `agents` value, one line per field. */
 function agentsProblems(v: unknown): string[] {
-  if (!isObject(v))
-    return ['agents: must be an object ({ "<role>": { "cli": "codex", "model": "<model>" } })'];
+  if (!isObject(v)) return ['agents: must be an object ({ "<role>": { "model": "<model>" } })'];
   const problems: string[] = [];
   const programs = programIds();
   for (const [role, a] of Object.entries(v)) {
@@ -331,8 +333,10 @@ function agentsProblems(v: unknown): string[] {
     }
     for (const k of Object.keys(a))
       if (k !== "cli" && k !== "model" && k !== "effort") problems.push(`${at}.${k}: unknown key`);
+    const named = "cli" in a;
     const known = (programs as readonly unknown[]).includes(a.cli);
-    if (!known) problems.push(`${at}.cli: must be one of ${programs.join(", ")}`);
+    if (named && !known) problems.push(`${at}.cli: must be one of ${programs.join(", ")}`);
+    if (!named && !("model" in a)) problems.push(`${at}: needs a model (or a cli)`);
     if ("model" in a && !(typeof a.model === "string" && MODEL_NAME.test(a.model)))
       problems.push(`${at}.model: must be a model name (letters, digits, . _ : -)`);
     else if (known && a.cli !== DEFAULT_PROGRAM && !("model" in a))
@@ -552,7 +556,7 @@ export type Machine = {
   accountMode?: MachineMode;
   install?: string[];
   sessions?: { permissionMode?: string; inboxModel?: string; landerModel?: string; tenderTools?: string };
-  agents?: Partial<Record<string, { cli: AgentCli; model?: string; effort?: Effort }>>;
+  agents?: Partial<Record<string, { cli?: AgentCli; model?: string; effort?: Effort }>>;
   codexReview?: Partial<Record<CodexReviewType, boolean>>;
   builder?: { default?: boolean };
   /** The settings areas declare (settings.ts), by area; setting.ts reads one. */

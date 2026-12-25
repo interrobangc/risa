@@ -16,7 +16,7 @@
 import { MachineConfigError, loadMachineConfig, type Machine } from "../config/machine.ts";
 import { formatFields, sliceFields } from "../planning/door.ts";
 import { describe } from "../roles/door.ts";
-import { agentFor, headlessHere } from "../sessions/door.ts";
+import { programFor, headlessHere } from "../sessions/door.ts";
 import { redoModel } from "./redo-log.ts";
 
 const oneLine = (s: string) => s.replace(/\s*\n\s*/g, "; ").trim();
@@ -59,7 +59,7 @@ export function startProbe({
     else machineErr = `machine config: ${e.problems.join("; ")}`;
   }
   if (machineErr === null) {
-    const cli = agentFor("slice", machine).cli;
+    const cli = programFor({ role: "slice", machine }).cli;
     out.push(`cli ${cli}`);
     const held = drain(topic, cli);
     if (held !== null) out.push(`drain ${oneLine(held)}`);
