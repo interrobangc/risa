@@ -11,6 +11,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   statSync,
@@ -422,6 +423,21 @@ describe("session.sh's temp folder (RISA-2522)", () => {
     expect(cacheFrom(undefined)).toBe(own);
     const chosen = join(root, "chosen", "node-compile-cache");
     expect(cacheFrom(chosen)).toBe(chosen);
+  });
+
+  it("starts its own compile cache afresh once it holds too many files, and keeps a smaller one (RISA-5234)", async () => {
+    const tmpRoot = join(root, "tmp-root-full");
+    const dir = join(tmpRoot, "inbox");
+    const cache = join(dir, "node-compile-cache/v24");
+    mkdirSync(cache, { recursive: true });
+    for (const n of [1, 2, 3]) writeFileSync(join(cache, `entry-${n}`), "x");
+    const start = (/** @type {string} */ max) =>
+      expect(session(project, { RISA_TMP_ROOT: tmpRoot, RISA_COMPILE_CACHE_MAX: max }).status).toBe(0);
+    start("3");
+    expect(existsSync(join(cache, "entry-1"))).toBe(true);
+    start("2");
+    expect(existsSync(join(cache, "entry-1"))).toBe(false);
+    await vi.waitFor(() => expect(readdirSync(dir).filter((f) => f.includes(".old-"))).toEqual([]), 10_000);
   });
 
   it("one it can't make leaves the inherited TMPDIR and says so", () => {

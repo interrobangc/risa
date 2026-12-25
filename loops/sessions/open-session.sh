@@ -23,6 +23,8 @@
 # worktree's session is never started twice, so a resume and a fresh start never run
 # two orchestrators on one worktree (RISA-2022).
 #
+# A dead planner's detached checkout with nothing of its own is moved to the trunk first (RISA-4752).
+#
 # A live background session is not started again: it prints its attach line (headless.ts
 # attach-line) and that it is live and reachable from Remote Control, opening nothing.
 # A dead one comes back in the calling shell, resuming its conversation or, rotating or
@@ -44,7 +46,7 @@ name="" carry=()
 while (($#)); do
   case $1 in
     --carry-on) carry=(--carry-on) ;;
-    -h | --help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "open: unknown option $1 (--carry-on)" ;;
     *) [[ -z $name ]] || die "open: one worktree at a time"; name=$1 ;;
   esac
@@ -58,14 +60,38 @@ else
   choice=$(node "$bin/commands/open-front.ts" --main "$name" "$main") || exit 1
 fi
 # One node start for all fields, NUL-ended (a command may hold newlines): an absent one is "".
-for field in session mode command; do
+for field in session mode live command; do
   IFS= read -r -d '' "$field"
-done < <(node -e 'const c = JSON.parse(process.argv[1]); for (const k of process.argv.slice(2)) process.stdout.write(`${c[k] ?? ""}\0`)' "$choice" session mode command)
+done < <(node -e 'const c = JSON.parse(process.argv[1]); for (const k of process.argv.slice(2)) process.stdout.write(`${c[k] ?? ""}\0`)' "$choice" session mode live command)
 
 if [[ $mode == attach ]]; then
   echo "$session is live as a background session, reachable from Remote Control; nothing opened. Attach here:"
   echo "  $command"
   exit 0
+fi
+
+# A dead planner's detached checkout is as old as its first start: with nothing of its own (clean, no
+# commit the trunk lacks) it moves to the trunk first, so the plan is written against today's code and
+# its pin runs the commands the prompt names (RISA-4752).
+# The trunk is origin's as last fetched when that is ahead of the local one. A live one (a Codex driver
+# takes the prompt as input) is at work there: its checkout is never moved.
+if [[ -d $dir && $session == plan-* && -z $live ]] && ! git -C "$dir" symbolic-ref -q HEAD > /dev/null &&
+  at=$(git -C "$dir" rev-parse -q --verify HEAD) && to=$(git -C "$main" rev-parse -q --verify "$trunk^{commit}"); then
+  ! origin=$(git -C "$main" rev-parse -q --verify "origin/$trunk^{commit}") ||
+    ! git -C "$main" merge-base --is-ancestor "$to" "$origin" || to=$origin
+else
+  at="" to=""
+fi
+if [[ $at != "$to" ]] && ! git -C "$dir" merge-base --is-ancestor "$to" "$at"; then
+  if [[ -z $(git -C "$dir" status --porcelain 2>&1) ]] && git -C "$dir" merge-base --is-ancestor "$at" "$to"; then
+    if moved=$(git -C "$dir" switch -q --detach "$to" 2>&1); then
+      echo "$session's checkout moved from ${at:0:9} to $trunk (${to:0:9})."
+    else
+      echo "open: $session's checkout stays at ${at:0:9}, behind $trunk: $moved"
+    fi
+  else
+    echo "open: $session's checkout stays at ${at:0:9}, not $trunk's ${to:0:9}: it holds work of its own"
+  fi
 fi
 
 rc=0

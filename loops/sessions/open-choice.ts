@@ -303,6 +303,8 @@ export function chooseCommand({
         managed,
         mode: "resume" as const,
         headless: true as const,
+        // Its driver takes the prompt as input: the session is at work in its checkout.
+        ...(headless?.live ? { live: true as const } : {}),
         command: `cd ${sh(dir)} && ${sh(wrapper)} ${session} --headless${cli} --resume${flags} -- ${carryOn && kind !== "hotfix" ? sh(carryOnPrompt(kind, topic)) : `"$(${asked})"`}`,
       };
     if (headless?.live)

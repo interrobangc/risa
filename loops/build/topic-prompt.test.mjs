@@ -2,7 +2,7 @@
 // given, from the topic's row, its plan files, where those are kept and this machine's lander, by the
 // sections each turns on and the values it carries, never its words (RISA-2879). What each fact turns
 // on: ../roles/prompt.test.mjs.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CITATION, NOT_HANDBOOK, sectionHeadings } from "../checks/docs-headings.ts";
@@ -10,6 +10,7 @@ import { promptSources } from "../commands/prompt-sources.ts";
 import { loadConfig, planningStore } from "../config/config.ts";
 import { landerDir, writeMarker } from "./lander-store.ts";
 import { pullPlan as pull, writePlans } from "../planning/door.ts";
+import { planPath } from "../planning/plan-home.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { promptRepo } from "./prompt-fixture.ts";
@@ -254,14 +255,30 @@ describe("a topic whose plan is kept in the store", () => {
     expect(said).toContainEqual(expect.stringContaining("backlog plans pull afar"));
   });
 
-  it("never says a builder has no card while the store can't be read (RISA-4700)", async () => {
+  it("never says a builder has no card when its PRD can't be read, its row and plan whole (RISA-5421)", async () => {
+    const own = { ...store.on, RISA_INBOX_STORE: join(repo.root, "clones-torn") };
+    const env = { ...repo.env, ...own };
+    const { config } = loadConfig({ path: own.RISA_CONFIG, env });
+    const home = /** @type {NonNullable<ReturnType<typeof planningStore>>} */ (planningStore(config));
+    // The clone is made by a read of the rows alone; then the PRD's text is lost from it.
+    expect(storeFor(home.repo, { env }).read(home.backlog)).toContain("afar");
+    const clone = join(own.RISA_INBOX_STORE, readdirSync(own.RISA_INBOX_STORE)[0]);
+    const at = `refs/remotes/origin/main:${planPath(config, "afar", "prd")}`;
+    const id = runGroup("git", ["-C", clone, "rev-parse", at], { encoding: "utf8" }).stdout.trim();
+    rmSync(join(clone, "objects", id.slice(0, 2), id.slice(2)));
+    const { sections } = await session("afar", own);
+    expect(sections).toContain("bad-card");
+    expect(sections).not.toContain("no-card");
+    expect(said).toContainEqual(expect.stringContaining("PRD can't be read from the store"));
+  });
+
+  it("never says a topic has no PRD while the store can't be read (RISA-4700)", async () => {
     const gone = repo.configured("planning-unread", (c) => {
       c.inbox = { ...c.inbox, repo: join(repo.root, "nowhere.git"), planning: true };
     });
     const { config } = loadConfig({ path: gone.RISA_CONFIG, env: { ...repo.env, ...store.on, ...gone } });
     expect(planningStore(config)).not.toBeNull();
-    const { sections, text } = await session("afar", { ...store.on, ...gone });
-    expect(sections).not.toContain("no-card");
+    const { text } = await session("afar", { ...store.on, ...gone });
     expect(text).not.toContain("there's no plans/afar-prd.md");
     expect(said).toContainEqual(expect.stringContaining("where afar's plan is kept can't be read"));
   });

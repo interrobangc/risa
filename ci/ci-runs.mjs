@@ -157,7 +157,8 @@ export const deleteRef = (/** @type {Io} */ io, /** @type {string} */ ref, /** @
 /**
  * `ci cancel <sha>`: cancel the commit's live runs on `ci/` refs and delete those refs, so a
  * landing that synced past the commit stops paying for its run. Exit 0 when nothing is left
- * running, 5 when GitHub can't be read or a run won't cancel.
+ * running, 5 when GitHub can't be read or a run won't cancel. A `ci/` ref at the commit with no run
+ * goes too.
  * @param {{ sha: string }} request
  * @param {Io} io
  */
@@ -172,6 +173,17 @@ export function cancelRuns({ sha }, io) {
     else failed++;
     if (!deleteRef(io, run.headBranch, sha))
       io.log(`could not delete ${run.headBranch}; ${toolCmd.prd} tidy lists it`);
+  }
+  // A request no run ever started for holds its topic's rotation until its ref goes (RISA-3172).
+  const listed = io.git(["ls-remote", "origin", "refs/heads/ci/*"]);
+  if (!listed.ok) return unknown(io, "GitHub can't be reached");
+  const ran = new Set(runs.map((r) => r.headBranch));
+  for (const line of listed.out.split("\n").filter(Boolean)) {
+    const [at, full = ""] = line.split(/\s+/);
+    const ref = full.replace(/^refs\/heads\//, "");
+    if (at !== sha || !ref.startsWith("ci/") || ran.has(ref)) continue;
+    if (deleteRef(io, ref, sha)) io.log(`dropped ${ref}: no run had started for it`);
+    else io.log(`could not delete ${ref}; ${toolCmd.prd} tidy lists it`);
   }
   return failed ? unknown(io, `${failed} run(s) of ${sha.slice(0, 8)} wouldn't cancel`) : EXIT.green;
 }

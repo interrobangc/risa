@@ -16,13 +16,13 @@
 //
 // Conditions: `time:<when>` (HH:MM, an ISO time or +<n>m, fixed to an ISO time when declared),
 // `cmd -- <command>`, run in the declaring worktree (RISA-2418), `commit:<text>` and
-// `review:<topic>` (landing/wait-check.ts), and `ci:<sha>` (ci/wait-check.ts). Roles:
-// messaging's.
+// `review:<topic>` (landing/wait-check.ts), `ci:<sha>` (ci/wait-check.ts) and `job:<id>`, another
+// job's end, follow-up included (./job-over.ts, RISA-4333). Roles: messaging's.
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { JobRefusal, jobState, liveWait, readRecords, startWait, stopJob } from "../jobs/door.ts";
+import { JobRefusal, jobState, liveWait, readRecord, readRecords, startWait, stopJob } from "../jobs/door.ts";
 import type { JobRecord, NewWait } from "../jobs/door.ts";
 import { TOPIC_NAME, sessionOf, told, toldOf } from "../messaging/door.ts";
 import type { Told } from "../messaging/door.ts";
@@ -45,6 +45,7 @@ const FORMS = {
   commit: "commit:<text>",
   ci: "ci:<sha>",
   review: "review:<topic>",
+  job: "job:<id>",
   time: "time:<when>",
   cmd: "cmd -- <command>",
 };
@@ -92,6 +93,10 @@ export function parseCondition(
     if (!TOPIC_NAME.test(value)) throw new JobRefusal(`--for ${t}: give review:<topic>`);
     return { kind, value, cmd: [], text: `review:${value}` };
   }
+  if (kind === "job") {
+    if (!/^[\w.-]+$/.test(value)) throw new JobRefusal(`--for ${t}: give job:<id>, a job's id`);
+    return { kind, value, cmd: [], text: `job:${value}` };
+  }
   const at = parseAt(value, now);
   if (!at) throw new JobRefusal(`--for ${t}: give time:HH:MM, time:<ISO time> or time:+<n>m`);
   return { kind, value: at, cmd: [], text: `time:${at}` };
@@ -105,6 +110,7 @@ function checkOf(
   if (kind === "time") return { at: value };
   if (kind === "cmd") return { cmd, cwd: checkout };
   if (kind === "ci") return { cmd: [...module("ci/wait-check.ts"), value] };
+  if (kind === "job") return { cmd: [...module("loops/commands/job-over.ts"), value] };
   const landing = [...module("loops/landing/wait-check.ts"), kind, value];
   if (kind === "commit") return { cmd: [...landing, ...(head ? [head] : [])] };
   return { cmd: (folder) => [...landing, join(folder, "review.json")] };
@@ -221,6 +227,10 @@ export function jobWatch(args: string[], env: Env, cwd: string, out: (s: string)
     return 0;
   }
   const wait = declare(args, { checkout: checkoutOf(cwd), branch: branchOf(cwd), head: headCommit(cwd) });
+  // A mistyped id would read as a job long gone, so over.
+  const job = /^job:(.+)$/.exec(wait.condition)?.[1];
+  if (job && !readRecord({ env, cwd }, job))
+    throw new JobRefusal(`--for job:${job}: no such job (\`risa job list --all\`)`);
   const twin = readRecords({ env, cwd }).find((r: JobRecord) => sameWatch(r, jobState(r), wait));
   if (twin) console.error(`job ${twin.id} (already running: attached)`);
   const id = twin?.id ?? startWait(wait, { env, cwd });

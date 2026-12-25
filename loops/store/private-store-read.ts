@@ -133,8 +133,8 @@ export const sleepSync = (ms: number): void => {
 const TIPS = new Map<string, { stamp: string; tip: string | null }>();
 const BLOBS = new Map<string, string | null>();
 const BLOB_CAP = 256;
-/** The commits whose tree git could read, by clone: a STRICT read's proof that a missing path is missing. */
-const TREES = new Set<string>();
+/** The paths a commit's own trees don't name, by clone and commit: a STRICT read's proof that one is missing. */
+const ABSENT = new Set<string>();
 export const refStamp = (dir: string): string | null => {
   if (existsSync(join(dir, "reftable"))) return null;
   return [join(dir, TRACKING), join(dir, "packed-refs")]
@@ -416,22 +416,32 @@ export function cloneOf(
     if (BLOBS.size >= BLOB_CAP) BLOBS.clear();
     BLOBS.set(key, text);
   };
-  /** No file at REV, said of STRICT only once REV's tree is there: git calls a path of a lost commit missing too. */
-  const absent = (rev: string, strict: boolean): null => {
-    const key = `${dir}\0${rev}`;
-    if (!strict || TREES.has(key)) return null;
+  /**
+   * None of FILES at REV, said of STRICT only once REV's own trees name no such file: git calls a file whose
+   * commit, folder or text is lost missing too (RISA-5409).
+   */
+  const absent = (rev: string, files: string[], strict: boolean): null => {
+    const keyOf = (file: string) => `${dir}\0${rev}\0${file}`;
+    const todo = strict ? files.filter((f) => !ABSENT.has(keyOf(f))) : [];
+    if (!todo.length) return null;
+    let listed: string;
     try {
-      run(["cat-file", "-e", `${rev}^{tree}`]);
+      listed = run(["ls-tree", "--full-tree", rev, "--", ...todo]);
     } catch (e) {
       throw unreadable(e);
     }
-    if (cached) TREES.add(key);
+    const lost = /^\d+ blob \S+\t(.*)$/m.exec(listed)?.[1];
+    if (lost) throw unreadable(new Error(`the text of ${lost} is lost at ${rev}`));
+    if (cached) {
+      if (ABSENT.size >= BLOB_CAP) ABSENT.clear();
+      for (const f of todo) ABSENT.add(keyOf(f));
+    }
     return null;
   };
   const show = (rev: string | null, file: string, strict = false): string | null => {
     if (!rev) return null;
     const key = blobKey(rev, file);
-    if (key && BLOBS.has(key)) return BLOBS.get(key) ?? absent(rev, strict);
+    if (key && BLOBS.has(key)) return BLOBS.get(key) ?? absent(rev, [file], strict);
     try {
       const text = run(["show", `${rev}:${file}`]);
       keepBlob(key, text);
@@ -439,7 +449,7 @@ export function cloneOf(
     } catch (e) {
       if (noSuchPath(e)) {
         keepBlob(key, null);
-        return absent(rev, strict);
+        return absent(rev, [file], strict);
       }
       if (strict) throw unreadable(e);
       return null;
@@ -451,7 +461,12 @@ export function cloneOf(
    */
   const showMany = (rev: string | null, files: string[], strict = false): Record<string, string | null> => {
     const texts = batchOf(rev, files);
-    if (rev && files.some((f) => texts[f] === null)) absent(rev, strict);
+    if (rev)
+      absent(
+        rev,
+        files.filter((f) => texts[f] === null),
+        strict,
+      );
     return texts;
   };
   const batchOf = (rev: string | null, files: string[]): Record<string, string | null> => {

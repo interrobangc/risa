@@ -146,12 +146,16 @@ export function goneCwd(pwd: string, env: Env): { dir: string; mark: string | un
   return { dir: at || "/", mark: pwd };
 }
 
-/** Whether LOOPS (a `loops/` folder) is an installed copy: under node_modules, or a release. */
+/**
+ * Whether LOOPS (a `loops/` folder) is an installed copy: under node_modules, or a release (a folder in
+ * HOME's .risa/releases, or in any: a test's own HOME isn't the one that holds it, RISA-5408).
+ */
 export function installed(loops: string, env: Env): boolean {
   if (`/${loops}/`.includes("/node_modules/")) return true;
-  const releases = realOr(`${env.HOME ?? ""}/.risa/releases`);
   const tool = realOr(join(loops, ".."));
-  return releases !== null && tool !== null && dirname(tool) === releases;
+  if (tool === null) return false;
+  if (dirname(tool).endsWith("/.risa/releases")) return true;
+  return dirname(tool) === realOr(`${env.HOME ?? ""}/.risa/releases`);
 }
 
 /**

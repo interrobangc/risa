@@ -285,6 +285,7 @@ const i = (await import("./i.mjs")).i;`),
     expect(Object.keys(await door.ciOutstanding()).sort()).toEqual([
       "describeRun",
       "isTopicRun",
+      "noWorkflow",
       "outstandingRuns",
     ]);
     expect(Object.keys(await door.ciFiling()).sort()).toEqual([

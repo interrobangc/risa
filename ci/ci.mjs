@@ -35,7 +35,8 @@
 //       none, and decides (gate.mjs). Exit 0 lands; else the verdict kind's code. --out writes
 //       key=value lines for landing/land.sh; --peek reads only: no run, no blame, no filing.
 //   ci cancel <sha>
-//       cancels the commit's live runs on ci/ refs and deletes those refs (land's
+//       cancels the commit's live runs on ci/ refs and deletes those refs, and any ci/ ref
+//       at the commit no run has started for (land's
 //       watcher, when the trunk moves under a landing's run): exit 0, or 5.
 //   ci status <branch>…
 //       each branch's latest whole-tier verdict, cached, for the status command.
@@ -94,6 +95,7 @@ import { forcedFlakeCommit, narrowedCommit } from "./ci-commits.mjs";
 import { fileFlakes, fileSecondZone, fileTrunkFailures, fileZoneVerdict } from "./ci-file.mjs";
 import { gate } from "./ci-gate.mjs";
 import { EXIT, WORKFLOW_NAME, exitFor, realIo } from "./ci-io.mjs";
+import { noWorkflow } from "./outstanding.mjs";
 import {
   cancelRuns,
   deleteRef,
@@ -177,6 +179,10 @@ export async function main(/** @type {string[]} */ argv, io = ciIo()) {
     if (argv[0] === "run") {
       const { tier, ref, waitMin, files, forceFlake } = parseRunArgs(argv.slice(1));
       const { branch, sha } = resolve(io, ref);
+      if (noWorkflow(io, sha))
+        throw new Error(
+          `${sha.slice(0, 8)} holds no workflow in .github/workflows/, so no run would ever start: nothing was asked`,
+        );
       // The trunk: land's budget base, and a requested run on it (whole or narrowed) clears the brake notices its verdict cleared.
       const trunk = trunkBranch();
       if (overBudget(io, sha, trunk)) return EXIT.usage;
