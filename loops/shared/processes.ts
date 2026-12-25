@@ -393,9 +393,9 @@ export function startFrom(
 /** Linux's: /proc/<pid>/stat's start. Nowhere else is one kept. */
 export const kernelStart: Start = (pid) => startFrom(pid, (path) => readFileSync(path, "utf8"));
 
-/** Writes FILE as this process's, with its start where the kernel keeps one (START; a test's stand-in). */
-export function nameWriter(file: string, start: Start = kernelStart): void {
-  const own = start(process.pid);
+/** Writes FILE as the process PID's, this one's by default, with its start where the kernel keeps one (START; a test's stand-in). */
+export function nameWriter(file: string, start: Start = kernelStart, pid: number = process.pid): void {
+  const own = start(pid);
   writeFileSync(file, typeof own === "string" ? own : "");
 }
 

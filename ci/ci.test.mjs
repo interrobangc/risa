@@ -22,7 +22,7 @@ import {
   verdictLines,
 } from "./ci.mjs";
 import { brakeNotice, sweepFixedNotices } from "./brake-notice.mjs";
-import { resolve } from "./ci-args.mjs";
+import { parseReadArgs, resolve } from "./ci-args.mjs";
 import { GIT_SSH_DEFAULT, gitEnv } from "./ci-io.mjs";
 import { trunkBranch } from "./ci-blame.mjs";
 import { commitRuns, findTipVerdict, findTrunkVerdict, findVerdict, isVerdict } from "./ci-runs.mjs";
@@ -313,6 +313,7 @@ describe("ci run", () => {
     expect(parseRunArgs(["unit"])).toEqual({
       tier: "unit",
       ref: null,
+      sha: null,
       waitMin: null,
       files: [],
       forceFlake: null,
@@ -320,12 +321,14 @@ describe("ci run", () => {
     expect(parseRunArgs(["full", "--ref", "prd/t", "--wait"])).toEqual({
       tier: "full",
       ref: "prd/t",
+      sha: null,
       waitMin: 30,
       files: [],
       forceFlake: null,
     });
     expect(parseRunArgs(["unit", "--wait", "5"]).waitMin).toBe(5);
     expect(() => parseRunArgs(["nope"])).toThrow(/needs a tier/);
+    expect(() => parseRunArgs(["unit", "--sha", "abc"])).toThrow(/whole commit/);
     expect(() => parseRunArgs(["unit", "--bad"])).toThrow(/unknown argument/);
   });
 
@@ -1361,6 +1364,26 @@ describe("ci gate and ci file", () => {
     expect(await main(gateArgs, w.io)).toBe(EXIT.green);
     expect(w.pushes()[0]).toContain(`${SHA}:refs/heads/${REF}`);
     expect(w.lines.join("\n")).toContain("requesting one");
+  });
+
+  it("ci gate and ci run take a landing's commit by --sha under the branch's name, the branch here past it (RISA-4996)", async () => {
+    /** @param {string[]} args */ const asked = async (...args) => {
+      const w = branchWorld({ verdict: ranUnit });
+      const git = w.io.git;
+      w.io.git = (/** @type {string[]} */ a) => {
+        if (a[0] === "rev-parse" && a.at(-1)?.startsWith("slice/t/2"))
+          return { ok: true, out: "c".repeat(40) };
+        if (a[0] === "cat-file") return { ok: true, out: "" };
+        return git(a);
+      };
+      await main(args, w.io);
+      return w.pushes()[0];
+    };
+    expect(await asked(...gateArgs, "--sha", SHA)).toContain(`${SHA}:refs/heads/${REF}`);
+    expect(parseReadArgs("file", ["slice/t/2", "--sha", SHA])).toMatchObject({ ref: "slice/t/2", sha: SHA });
+    expect(await asked("run", "unit", "--ref", "slice/t/2", "--sha", SHA)).toContain(
+      `${SHA}:refs/heads/${REF}`,
+    );
   });
 
   it("ci gate waits for a run of the tip going on another tier's ref, and starts one only when it leaves no verdict (RISA-4697)", async () => {

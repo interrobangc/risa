@@ -5,6 +5,7 @@
 // others require modules that import it. It never imports a module with one: job.ts, service-cli.ts
 // and service-landed.ts, which run as processes.
 export {
+  JOB_BEGUN,
   JobRefusal,
   JobUsageError,
   LIVE_STATES,

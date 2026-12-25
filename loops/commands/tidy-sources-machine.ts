@@ -16,6 +16,7 @@ import { autostartHost, serviceHost } from "../config/host.ts";
 import { binLink, execWord, releasesDir, unitText, xml } from "../fleet/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { pinIn } from "../config/project-pin.ts";
+import { isTree } from "../landing/door.ts";
 import { git, lines, ageSecs, messageOf, lexists, mtimeOf, type Probe } from "./tidy-read.ts";
 
 const { RELEASE_NAME } = tidyLimits();
@@ -377,9 +378,14 @@ export function ticketFacts(base: ReturnType<typeof collectFacts>, now: number) 
 export function leftovers(
   worktrees: { name: string; stack?: string | null }[],
   base: ReturnType<typeof collectFacts>,
+  loops: string,
   env: NodeJS.ProcessEnv,
 ) {
-  const names = worktrees.map((w) => w.name);
+  // A landing's own worktree is no topic's, but a check may have a database there now.
+  const names = [
+    ...worktrees.map((w) => w.name),
+    ...(existsSync(loops) ? readdirSync(loops).filter(isTree) : []),
+  ];
   const testDbOrphans = factList("orphan", runHook("testDb", ["orphans", ...names], { env }).out);
   // Only when every stack is known: a failed stackReady could drop a stack in
   // use from the projects, and a failed listing may be partial.

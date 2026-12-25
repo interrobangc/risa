@@ -120,8 +120,16 @@ topic=${branch#*/}
 # --by-user alone passes a topic wave's code review (code_gate).
 [[ -z $byuser || -n $force$noreview$hot || $branch == "$prd_prefix"* ]] ||
   die "--skeptic and --by-user go with --force or --no-review, and --by-user with --hot too"
-dir=$(land_dir "$branch")
-name=$(basename "$dir")
+# home: the branch's worktree, by whose name the records know it. dir and ref: where the landing works and what
+# it reads, pushes and merges, a landing's own of check-and-land's or the same two.
+home=$(land_dir "$branch")
+name=$(basename "$home")
+ref=$(landing_ref "$branch") || exit 1
+dir=$home
+landing_tree=""
+[[ $ref == "$branch" ]] || dir=$RISA_LANDING_TREE landing_tree=$RISA_LANDING_TREE
+# No further: a phase is told, and the project's own commands (its tests, its hooks) never see it.
+export -n RISA_LANDING_TREE
 case $branch in
   "$prd_prefix"*)
     if [[ $path == local ]]; then echo "landing $branch locally (--local): the fallback, on the user's word only"
@@ -130,7 +138,7 @@ case $branch in
   "$plan_prefix"*) [[ $path != pr ]] || die "a $plan_prefix branch lands locally: drop --pr"; path=local ;;
   "$hotfix_prefix"*)
     if [[ -z $path && -z $resume ]]; then
-      run_phase "$land_here/land-preconditions-acts.ts" path --main "$main" --worktree "$dir"
+      run_phase "$land_here/land-preconditions-acts.ts" path --main "$main" --worktree "$home"
       phase_refused
     fi
     ;;
@@ -269,8 +277,8 @@ precondition() {
   for id in $skeptics; do ids+=(--skeptic "$id"); done
   phase_ended="" phase_plan_idle="" phase_verdicts="" phase_skeptic_tip="" phase_tier="" phase_tier_why="" phase_tierline=""
   phase_checkline="" phase_cross_skipped="" phase_fence_skipped=""
-  run_phase "$land_here/land-preconditions-acts.ts" "$1" --branch "$branch" --main "$main" --loops "$loops" \
-    --trunk "$trunk" --base "$drift_ref" --worktree "$dir" --skeptic-dir "$skeptic_dir" ${force:+--force} \
+  run_phase "$land_here/land-preconditions-acts.ts" "$1" --branch "$branch" --ref "$ref" --main "$main" --loops "$loops" \
+    --trunk "$trunk" --base "$drift_ref" --worktree "$dir" --home "$home" --skeptic-dir "$skeptic_dir" ${force:+--force} \
     ${byuser:+--by-user} ${ids[@]+"${ids[@]}"} "${@:2}"
   phase_refused
 }
@@ -278,8 +286,8 @@ precondition() {
 # sync, gate, commit, turn, pickup). What the stages leave for each other is one value, tip_state, which
 # only an answer that names it replaces: the bounds on syncs and lost places are counted in it.
 tip_phase() {
-  run_phase "$land_here/tip-acts.ts" "$1" "--state=$tip_state" --branch "$branch" --what "$what" --path "$path" \
-    --main "$main" --loops "$loops" --worktree "$dir" --trunk "$trunk" --base "$drift_ref" "--docs=$docs_re" \
+  run_phase "$land_here/tip-acts.ts" "$1" "--state=$tip_state" --branch "$branch" --ref "$ref" --what "$what" --path "$path" \
+    --main "$main" --loops "$loops" --worktree "$dir" --home "$home" --trunk "$trunk" --base "$drift_ref" "--docs=$docs_re" \
     --skeptic-dir "$skeptic_dir" "--row=$code_row" "--fixes=$fixes" "--tier=$tier" ${force:+--force} ${byuser:+--by-user} \
     ${queue_live:+--queue} "--queue-id=$queue_id" --keep-file "$queue_keep_file" "${@:2}"
   tip_state=${phase_tip_state:-$tip_state}
@@ -434,8 +442,8 @@ if [[ -z $resume ]]; then
   [[ -n $msg ]] || msg=$(land_subject "$branch")
   # Decided before the merge, while the diff against dev still exists.
   want_to_test=""
-  if [[ $branch != "$plan_prefix"* ]] && ! docs_only "$drift_ref" "$branch"; then want_to_test=1; fi
-  changed=$(git -C "$main" diff --name-only "$drift_ref...$branch")
+  if [[ $branch != "$plan_prefix"* ]] && ! docs_only "$drift_ref" "$ref"; then want_to_test=1; fi
+  changed=$(git -C "$main" diff --name-only "$drift_ref...$ref")
   # The gate reads these files again only when the trunk or the tip moved since `enter` read both
   # (changed_refs, RISA-3465).
 fi
@@ -458,10 +466,10 @@ render_to_test() {
   done
   # The topic's plain title: its PRD's (or plan's) first heading, on the branch (a
   # store topic's: the store's).
-  title=$(plan_text prd "$branch" || plan_text plan "$branch" || true)
+  title=$(plan_text prd "$ref" || plan_text plan "$ref" || true)
   [[ -n $changed ]] && ! grep -qEv "$exempt_re" <<< "$changed" || docs_only_diff=""
   backlog_run list --all --prd "$topic" --json 2>/dev/null |
-    node "$land_here/land-report.ts" --out "$journal_body" "--topic=$topic" "--branch=$branch" "--trunk=$trunk" \
+    node "$land_here/land-report.ts" --out "$journal_body" "--topic=$topic" "--branch=$branch" "--ref=$ref" "--trunk=$trunk" \
       "--path=$path" "--worktree=$name" "--main=$main" "--subject=$msg" --heading="$(head -1 <<< "$title")" "--url=${1:-}" \
       --commits-since "$drift_ref" "--changed=$changed" "--docs-and-tooling=$docs_only_diff" "--check=$checkline" "--tier=$tierline" \
       "--force=$force" "--no-review=$noreview" "--verdicts=$verdict_lines" "${notes[@]}" ||
@@ -478,7 +486,7 @@ free_to_test_file() {
 skeptic_report() {
   local declines
   code_gate
-  [[ -z $skeptic_tip || $(git -C "$main" rev-parse "$branch") == "$skeptic_tip" ]] || {
+  [[ -z $skeptic_tip || $(git -C "$main" rev-parse "$ref") == "$skeptic_tip" ]] || {
     refuse_cause=tip-moved
     die "$branch's tip moved after the skeptic's check: nothing landed"
   }
@@ -492,7 +500,7 @@ skeptic_report() {
 # pr_phase STAGE [ARG…] → that stage of the PR's checks, the code review or the merge
 # (landing/pr-ready-acts.ts: ready, code, merge); a refusal ends the landing.
 pr_phase() {
-  run_phase "$land_here/pr-ready-acts.ts" "$1" --branch "$branch" --main "$main" ${byuser:+--by-user} "${@:2}"
+  run_phase "$land_here/pr-ready-acts.ts" "$1" --branch "$branch" --ref "$ref" "--tree=$landing_tree" --main "$main" ${byuser:+--by-user} "${@:2}"
   phase_refused
 }
 # code_gate → a topic wave lands only on its code review for the tip (landing/code-gate.ts, which says
@@ -564,7 +572,7 @@ quarantine_resume() {
 journal_start() {
   render_to_test "${url:-}"
   closing=$(closing_items)
-  journal_step "$1" "branch=$branch" "path=$path" "tip=${start_tip:-$(git -C "$main" rev-parse "$branch")}" "msg=$msg" \
+  journal_step "$1" "branch=$branch" "path=$path" "tip=${start_tip:-$(git -C "$main" rev-parse "$ref")}" "msg=$msg" \
     "topic=$topic" "number=${number:-}" "url=${url:-}" "wantToTest=$want_to_test" "toTest=$to_test_file" "toTestStem=$to_test_stem" \
     "toTestBody=$journal_body" "changed=$changed" "gateFlakes=$gate_flakes" "gateBase=$gate_base" \
     "gateRun=$gate_run" "pid=$$" "closing=$closing" "${@:2}"
@@ -642,11 +650,11 @@ if [[ $path == local ]]; then
   skeptic_report
   [[ $branch != "$plan_prefix"* || -n ${plan_idle:-} ]] || precondition finish
   # The trunk's commit before the merge and the tip the journal records, in one read.
-  { read -r trunk_before; read -r start_tip; } < <(git -C "$main" rev-parse HEAD "$branch" 2>/dev/null) || true
+  { read -r trunk_before; read -r start_tip; } < <(git -C "$main" rev-parse HEAD "$ref" 2>/dev/null) || true
   [[ -n $trunk_before ]] || trunk_before=$(git -C "$main" rev-parse HEAD)
   journal_start merge
   hub_held
-  git -C "$main" merge --no-ff -m "$msg" ${unsynced_line:+-m "$unsynced_line"} "$branch" || {
+  git -C "$main" merge --no-ff -m "$msg" ${unsynced_line:+-m "$unsynced_line"} "$ref" || {
     refuse_cause=resume
     die "the merge of $branch stopped: \`${prd_cmd} land --resume $branch\` undoes it"
   }

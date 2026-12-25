@@ -3,11 +3,14 @@
 // isn't origin's. Plain pushes only (landing's pushBranch): a branch origin has moved past is never forced.
 // That refusal is reported once and the branch left alone until its local tip moves; the mark is `pushNotice`
 // in the state. A push that fails any other way (origin out of reach) is one line, tried again next tick.
+// A branch with a landing's own beside it (`landing/<branch>`) is the landing's to push: the pull request is the
+// commit it was started on, not what the builder commits meanwhile. It goes as the landing ends, or, once the branch
+// holds what one added, at the next sync or landing (one that was killed left it).
 // No slice merge or builder commit has a function to hook a push on (they are raw git in the role docs),
 // which is why this is a step. step-push.ts is the phone push's, not this.
 import { spawnSync } from "node:child_process";
 import { branchKinds, loadConfig } from "../config/config.ts";
-import { pushBranch, type Pushed } from "../landing/door.ts";
+import { landingRef, pushBranch, type Pushed } from "../landing/door.ts";
 import { readState, type DispatchState } from "./state.ts";
 import type { Say, Step } from "./step.ts";
 import { reportDoor, type ReportDoor } from "./step-door.ts";
@@ -43,14 +46,16 @@ export function branchRefs(main: string): Refs | null {
 
 /**
  * The branches to push: each `prd/<topic>` branch a worktree here is on (WORKTREES' branches), and each local
- * `slice/<topic>/…` branch of those topics, whose local tip isn't origin's. Pure.
+ * `slice/<topic>/…` branch of those topics, whose local tip isn't origin's, but one a landing has. Pure.
  */
 export function unpushed(worktreeBranches: string[], refs: Refs, { prd, slice }: Prefixes): string[] {
   const topics = worktreeBranches.filter((b) => b.startsWith(prd)).map((b) => b.slice(prd.length));
   const mine = [...refs.local.keys()].filter(
     (b) => topics.some((t) => b === `${prd}${t}`) || topics.some((t) => b.startsWith(`${slice}${t}/`)),
   );
-  return mine.filter((b) => refs.origin.get(b) !== refs.local.get(b)).sort();
+  return mine
+    .filter((b) => refs.origin.get(b) !== refs.local.get(b) && !refs.local.has(landingRef(b)))
+    .sort();
 }
 
 /**
@@ -67,14 +72,14 @@ export function pushBranches(
     refs,
     prev,
     now,
-    push = pushBranch,
+    push = (m, b, tip) => pushBranch(m, b, { tip }),
   }: {
     main: string;
     machine: string;
     refs: Refs;
     prev: Notices;
     now: number;
-    push?: (main: string, branch: string) => Pushed;
+    push?: (main: string, branch: string, tip: string) => Pushed;
   },
   door: Pick<ReportDoor, "file" | "update">,
   say: Say,
@@ -88,7 +93,8 @@ export function pushBranches(
       next[branch] = note;
       continue;
     }
-    const r = push(main, branch);
+    // The commit read, never one made since: a landing may have started from it.
+    const r = push(main, branch, tip);
     if (!("why" in r)) {
       pushed.push(branch);
       say(`pushed ${branch} to origin`);
@@ -146,7 +152,7 @@ export const branchPushStep: Step<{ hub: HubCall | null }, string[]> = {
         refs,
         prev,
         now: g.facts.now,
-        push: (m, b) => pushBranch(m, b, { env }),
+        push: (m, b, tip) => pushBranch(m, b, { env, tip }),
       },
       reportDoor(p, env, hub),
       say,

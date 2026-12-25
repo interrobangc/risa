@@ -65,6 +65,31 @@ function scene({ origin = true } = {}) {
 }
 
 describe("the branch push", () => {
+  it("leaves a branch to its landing, whatever is committed meanwhile, until the landing's own branch is gone (RISA-4996)", () => {
+    const s = scene();
+    commit(s.tree, "loaf.txt");
+    expect(s.step()).toEqual(["prd/rye"]);
+    const landed = s.tipAt(s.main, "prd/rye");
+    git(s.main, "branch", "landing/prd/rye", landed);
+    commit(s.tree, "later.txt");
+    expect(s.step()).toEqual([]);
+    expect(s.tipAt(s.bare, "prd/rye")).toBe(landed);
+    git(s.main, "branch", "-D", "landing/prd/rye");
+    expect(s.step()).toEqual(["prd/rye"]);
+    expect([s.tipAt(s.bare, "prd/rye"), s.filed]).toEqual([s.tipAt(s.main, "prd/rye"), []]);
+  });
+
+  it("pushes the commit it read, not one made since (RISA-4996)", () => {
+    const s = scene();
+    commit(s.tree, "loaf.txt");
+    const [read, refs] = [s.tipAt(s.main, "prd/rye"), branchRefs(s.main)];
+    commit(s.tree, "later.txt");
+    const at = { main: s.main, machine: "galley", refs: /** @type {any} */ (refs), prev: {}, now: NOW };
+    const door = { update: () => {}, file: () => ({ id: "a1", at: NOW }) };
+    pushBranches(["prd/rye"], at, /** @type {any} */ (door), () => {});
+    expect(s.tipAt(s.bare, "prd/rye")).toBe(read);
+  });
+
   it("leaves origin's prd/ and slice/ branches at the local tips, and pushes nothing a second time", () => {
     const s = scene();
     commit(s.tree, "loaf.txt");

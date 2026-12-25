@@ -68,7 +68,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     const r = await g.land(g.on(g.verdict("flake", { flaky })), [], { CI_FILE_FAIL: "1" });
     expect(r.status).toBe(5);
     expect(g.merged()).toBe(true);
-    expect(r.stderr).toContain("pnpm prd ci file prd/throwaway-x --base");
+    expect(r.stderr).toMatch(/pnpm prd ci file prd\/throwaway-x --sha \w+ --base \w+ --run 11/);
   });
 
   it("a local landing pushes the trunk and files its flakes with a push", async ({
@@ -92,7 +92,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     chmodSync(hook, 0o755);
     const r = await g.land(g.on(g.verdict("flake", { flaky })), ["--local"], { CI_FILE_FAIL: "1" });
     expect(r.status, out(r)).toBe(5);
-    expect(r.stderr).toMatch(/pnpm prd ci file prd\/throwaway-x --base \w+ --run 11 --no-push/);
+    expect(r.stderr).toMatch(/pnpm prd ci file prd\/throwaway-x --sha \w+ --base \w+ --run 11 --no-push/);
   });
 
   it("a quarantine push refused after the merge finishes the landing, prints the retry and exits 5", async ({
@@ -106,7 +106,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     expect(g.filed()).toEqual([expect.objectContaining({ merged: true, push: true })]);
     expect(r.stdout).toContain("through PR #7");
     expect(out(r)).toContain("wasn't pushed");
-    expect(r.stderr).toMatch(/Retry: pnpm prd ci file prd\/throwaway-x --base \w+ --run 11$/m);
+    expect(r.stderr).toMatch(/Retry: pnpm prd ci file prd\/throwaway-x --sha \w+ --base \w+ --run 11$/m);
   });
 
   it("a dev-sync failure's message carries the flake filing's retry", async ({ expect, onTestFinished }) => {
@@ -116,7 +116,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     expect(r.stderr).toContain("dev-sync stopped");
     expect(r.stderr).toContain("pnpm prd land --resume prd/throwaway-x");
     expect(r.stderr).toMatch(
-      /then files the flakes: `pnpm prd ci file prd\/throwaway-x --base \w+ --run 11`/,
+      /then files the flakes: `pnpm prd ci file prd\/throwaway-x --sha \w+ --base \w+ --run 11`/,
     );
     expect(g.filed()).toEqual([]);
   });

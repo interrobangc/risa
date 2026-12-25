@@ -10,6 +10,12 @@ const ID = new RegExp(`^${IDS.lookupPattern}$`);
 
 /** @typedef {import("./ci-io.mjs").Io} Io */
 
+/** A --sha's value: a commit, whole. */
+function shaArg(/** @type {string | undefined} */ sha) {
+  if (!sha || !/^[0-9a-f]{40,64}$/.test(sha)) throw new Error("--sha needs a whole commit id");
+  return sha;
+}
+
 /**
  * The `run` command's arguments.
  * @param {string[]} args
@@ -19,12 +25,15 @@ export function parseRunArgs(args) {
   if (!tier || !ciTiers().isTier(tier)) throw new Error(`ci run needs a tier: ${ciTiers().TIERS.join(", ")}`);
   /** @type {string | null} */ let ref = null;
   /** @type {number | null} */ let waitMin = null;
+  /** @type {string | null} */ let sha = null;
   /** @type {string[]} */ const files = [];
   /** @type {string | null} */ let forceFlake = null;
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === "--ref") {
       ref = rest[++i] ?? null;
       if (!ref || ref.startsWith("-")) throw new Error("--ref needs a branch");
+    } else if (rest[i] === "--sha") {
+      sha = shaArg(rest[++i]);
     } else if (rest[i] === "--wait") {
       waitMin = DEFAULT_WAIT_MIN;
       if (/^\d+$/.test(rest[i + 1] ?? "")) waitMin = Number(rest[++i]);
@@ -40,7 +49,7 @@ export function parseRunArgs(args) {
   }
   if (forceFlake && tier !== "candidate") throw new Error("--force-flake needs the candidate tier");
   if (forceFlake && files.length) throw new Error("--force-flake can't be narrowed with --files");
-  return { tier, ref, waitMin, files, forceFlake };
+  return { tier, ref, sha, waitMin, files, forceFlake };
 }
 
 /** The arguments of `blame` and `file`. */
@@ -48,12 +57,14 @@ export function parseReadArgs(/** @type {string} */ command, /** @type {string[]
   /** @type {string | null} */ let ref = null;
   /** @type {string | null} */ let base = null;
   /** @type {string | null} */ let runId = null;
+  /** @type {string | null} */ let sha = null;
   let json = false;
   let noPush = false;
   for (let i = 0; i < args.length; i++) {
     const a = /** @type {string} */ (args[i]);
     if (a === "--json" && command === "blame") json = true;
     else if (a === "--no-push" && command === "file") noPush = true;
+    else if (a === "--sha" && command === "file") sha = shaArg(args[++i]);
     else if (a === "--run" && command === "file") {
       runId = args[++i] ?? null;
       if (!runId || !/^\d+(,\d+)*$/.test(runId)) throw new Error("--run needs a run id (or ids: 1,2)");
@@ -63,7 +74,7 @@ export function parseReadArgs(/** @type {string} */ command, /** @type {string[]
     } else if (!a.startsWith("-") && !ref) ref = a;
     else throw new Error(`ci ${command}: unknown argument ${a}`);
   }
-  return { ref, json, base, runId, noPush };
+  return { ref, sha, json, base, runId, noPush };
 }
 
 export function parseGateArgs(/** @type {string[]} */ args) {
@@ -72,12 +83,14 @@ export function parseGateArgs(/** @type {string[]} */ args) {
   let base = "";
   /** @type {string[]} */ let fixes = [];
   /** @type {string | null} */ let out = null;
+  /** @type {string | null} */ let sha = null;
   let peek = false;
   for (let i = 0; i < args.length; i++) {
     const a = /** @type {string} */ (args[i]);
     if (a === "--tier") tier = args[++i] ?? "";
     else if (a === "--base") base = args[++i] ?? "";
     else if (a === "--out") out = args[++i] ?? null;
+    else if (a === "--sha") sha = shaArg(args[++i]);
     else if (a === "--peek") peek = true;
     else if (a === "--fixes") fixes = (args[++i] ?? "").split(",").filter(Boolean);
     else if (!a.startsWith("-") && !ref) ref = a;
@@ -86,13 +99,18 @@ export function parseGateArgs(/** @type {string[]} */ args) {
   if (!ciTiers().isTier(tier)) throw new Error(`ci gate: --tier needs one of ${ciTiers().TIERS.join(", ")}`);
   if (!base || base.startsWith("-")) throw new Error("ci gate: --base needs a commit");
   if (fixes.some((f) => !ID.test(f))) throw new Error(`ci gate: --fixes takes ${IDS.prefix}n,${IDS.prefix}m`);
-  return { ref, tier, base, fixes: fixes.map(IDS.normalize), out, peek };
+  return { ref, sha, tier, base, fixes: fixes.map(IDS.normalize), out, peek };
 }
 
-/** The branch name and commit a request means: a branch only origin has (a candidate's rc/) is fetched and read there (RISA-4238). */
-export function resolve(/** @type {Io} */ io, /** @type {string | null} */ ref) {
+/** The branch name and commit a request means, COMMIT when it names one (a landing's, which the branch here may be past): a branch only origin has (a candidate's rc/) is fetched and read there (RISA-4238). */
+export function resolve(
+  /** @type {Io} */ io,
+  /** @type {string | null} */ ref,
+  /** @type {string | null} */ commit = null,
+) {
   const branch = ref ?? io.git(["branch", "--show-current"]).out;
   if (!branch) throw new Error("not on a branch: name one with --ref");
+  if (commit) return { branch, sha: commit };
   let sha = io.git(["rev-parse", "--verify", "--quiet", `${branch}^{commit}`]);
   if (!sha.ok || !sha.out) {
     const there = `refs/remotes/origin/${branch}`;

@@ -238,6 +238,31 @@ export function checksAsked(f: {
   return asked;
 }
 
+/** What a landing of the branch still has that a removal would break or strand, or "". */
+export function landingRefusal(f: {
+  name: string;
+  dir: string;
+  branch: string;
+  parent: string;
+  gone: boolean;
+  /** the pid of the landing that runs from this worktree, null for none */
+  live: number | null;
+  force: boolean;
+  keep: boolean;
+  /** the landing's branch when it holds commits neither the branch nor its parent has, else "" */
+  ahead: () => string;
+  prdCmd: string;
+}): Line {
+  if (f.live)
+    return `rm: a landing of ${f.branch || f.name} runs (pid ${f.live}); nothing was removed: wait for it to end`;
+  // Kept either way with these, as the topic's own unmerged branch is.
+  if (f.force || f.keep) return "";
+  const ref = f.ahead();
+  if (!ref) return "";
+  const first = f.gone ? "" : `run \`${f.prdCmd} sync\` in ${f.dir} to bring them in, or `;
+  return `rm: ${ref} holds commits of a landing that neither ${f.branch} nor ${f.parent} has; nothing was removed: ${first}pass --force (${ref} is then kept)`;
+}
+
 /** The folders git's removal writes, which rm proves it can write first: none for what is no linked worktree. @param admin the worktree's absolute git dir, "" when git gave none */
 export const adminFolders = (admin: string, parent: (path: string) => string): string[] =>
   admin.includes("/worktrees/") ? [admin, parent(admin)] : [];

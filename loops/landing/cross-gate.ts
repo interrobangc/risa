@@ -186,19 +186,26 @@ export function sideDecision(
 export function sideGate({
   sideMain,
   branch,
+  ref = branch,
   releasesDir,
   sideConfig,
   env = process.env,
 }: {
   sideMain: string;
   branch: string;
+  /** what git reads of it: a landing's own branch, else the name */
+  ref?: string;
   releasesDir?: string;
   sideConfig?: Record<string, any>;
   env?: Record<string, string | undefined>;
 }): string | null {
   const marker = markerFor(sideMain, branch, sideConfig ?? configAt(sideMain, env));
   if (!marker) return null;
-  return sideDecision(branch, marker, homeFacts(marker, { sideMain, branch, releases: releasesDir, env }));
+  return sideDecision(
+    branch,
+    marker,
+    homeFacts(marker, { sideMain, branch: ref, releases: releasesDir, env }),
+  );
 }
 
 /** The main checkout of the checkout CWD is in. */
@@ -217,7 +224,10 @@ export function run(
   for (let i = 0; i < rest.length; i++)
     if (rest[i].startsWith("--")) opts[rest[i].slice(2)] = rest[++i] ?? "";
   if (verb !== "check" || !opts.branch)
-    return { out: "usage: landing/cross-gate.ts check --branch <b> [--main <main checkout>]\n", code: 2 };
+    return {
+      out: "usage: landing/cross-gate.ts check --branch <b> [--ref <what git reads of it>] [--main <main checkout>]\n",
+      code: 2,
+    };
   let config;
   try {
     config = loadConfig({ env }).config;
@@ -227,15 +237,16 @@ export function run(
   }
   const main = opts.main || mainOf(cwd);
   const kinds = branchKinds(config);
+  const ref = opts.ref || opts.branch;
   let line = null;
   let notes: string[] = [];
   const topic = kinds.nameOf(opts.branch, "prd");
   if (config.tool?.self === true && topic) {
     // The branch's plan, or the store's copy for a store topic (the plan's home).
-    const planText = planOf(config, main, topic, "plan", { ref: opts.branch, env }) ?? "";
+    const planText = planOf(config, main, topic, "plan", { ref, env }) ?? "";
     ({ refusal: line, notes } = homeGate({ homeMain: main, topic, planText, homeConfig: config, env }));
   }
-  line ??= sideGate({ sideMain: main, branch: opts.branch, sideConfig: config, env });
+  line ??= sideGate({ sideMain: main, branch: opts.branch, ref, sideConfig: config, env });
   return line ? { out: `${line}\n`, code: 1 } : { out: notes.map((n) => `${n}\n`).join(""), code: 0 };
 }
 

@@ -152,11 +152,14 @@ export function installTool(dir: string) {
   stub("loops/commands/ls.sh", LS_STUB);
   stub("loops/check-plan.mjs", PLAN_STUB);
   stub("loops/commands/backlog-front.ts", ROWS_STUB);
-  // The notice board runs in the front door: silenced, and no part of a block.
-  stub(
-    "loops/attention/notice-gate.ts",
-    'export const gateText = () => "";\nexport const statusText = gateText;\n',
-  );
+  silenceNotices(dir);
+}
+
+/** The notice board of the tool in DIR, which its front door runs: silenced, and no part of a block. */
+export function silenceNotices(dir: string) {
+  const file = join(dir, "loops/attention/notice-gate.ts");
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, 'export const gateText = () => "";\nexport const statusText = gateText;\n');
 }
 
 /**

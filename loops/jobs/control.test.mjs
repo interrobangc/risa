@@ -1,11 +1,11 @@
 // Starting and stopping a job from this process: a command made from the job's id, and
 // the caller's clean-up of a job whose runner can't.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dir, env, live, until, useJobs } from "./job-fixture.ts";
 import { startJob, stopJob } from "./control.ts";
-import { readRecord, runnerAlive } from "./record.ts";
+import { JOB_BEGUN, JobRefusal, readRecord, runnerAlive } from "./record.ts";
 
 useJobs();
 
@@ -68,5 +68,71 @@ describe("a caller's clean-up (onLost)", () => {
     await until(() => !runnerAlive(record));
     expect(stop(id)).toMatch(/clean-up didn't finish \(exit 3\)/);
     expect(cleaned()).toBe(`${id} ${id}\n`.repeat(2));
+  });
+});
+
+describe("a command that says itself when it has begun (begins)", () => {
+  /** @param {string} line @param {object} [more] */
+  const begins = (line, more = {}) =>
+    startJob({ cmd: ["bash", "-c", line], begins: true, ...more }, { env, cwd: dir });
+  const SAYS = `touch "$${JOB_BEGUN}"`;
+
+  it("is started once it has said so, not before, and a twin of it as well", () => {
+    const line = `sleep 0.5; touch "${join(dir, "did")}"; ${SAYS}; sleep 60`;
+    let told = 0;
+    const { id } = begins(line, { onBegin: () => told++ });
+    expect([existsSync(join(dir, "did")), told]).toEqual([true, 1]);
+    expect(begins(line)).toEqual({ id, attached: true });
+  });
+
+  it("that fails first is a start refused, with its last words; one that ends well isn't", () => {
+    expect(() => begins("echo 'commit your work first'; exit 1")).toThrow(JobRefusal);
+    expect(() => begins("echo 'commit your work first'; exit 1")).toThrow("commit your work first");
+    expect(() => begins("kill -9 $$")).toThrow("failed before it began");
+    expect(readRecord(dir, begins("true").id).state).toBe("done");
+  });
+
+  it("whose runner is killed first is a start refused, the command ended with it", () => {
+    // The command kills the runner, its parent's parent, as a crash would.
+    const line = `echo $$ > "${join(dir, "pid")}"; kill -9 $(ps -o ppid= -p $PPID); sleep 60`;
+    expect(() => begins(line)).toThrow("lost before it began");
+    expect(live(Number(readFileSync(join(dir, "pid"), "utf8")))).toBe(false);
+  });
+
+  it("whose twin was started with no word of its beginning is attached at once", () => {
+    const cmd = ["sleep", "60"];
+    const { id } = startJob({ cmd }, { env, cwd: dir });
+    expect(startJob({ cmd, begins: true }, { env, cwd: dir })).toEqual({ id, attached: true });
+  });
+
+  it("has its folder before its record, by which a twin knows to wait", () => {
+    let id = "";
+    const cmd = (/** @type {string} */ i) => {
+      writeFileSync(join(dir, `${(id = i)}.d`), "in the folder's place");
+      return ["true"];
+    };
+    expect(() => startJob({ cmd, begins: true }, { env, cwd: dir })).toThrow("EEXIST");
+    expect(readRecord(dir, id)).toBeNull();
+  });
+
+  it("that never says so is stopped at the limit, and a twin's start refused with it left running", () => {
+    const own = { ...env, RISA_JOB_BEGIN_LIMIT: "0.5" };
+    const cmd = ["bash", "-c", `echo $$ > "${join(dir, "pid")}"; sleep 60`];
+    expect(() => startJob({ cmd, begins: true }, { env: own, cwd: dir })).toThrow("so stopped");
+    expect(live(Number(readFileSync(join(dir, "pid"), "utf8")))).toBe(false);
+    const { id, late } = startJob({ cmd, begins: true, within: 300 }, { env, cwd: dir });
+    expect(late).toBe(true);
+    expect(() => startJob({ cmd, begins: true }, { env: own, cwd: dir })).toThrow("not begun after 0.5 s");
+    expect(readRecord(dir, id).state).toBe("running");
+  });
+
+  it("is never one the tick starts again", () => {
+    expect(() => begins("true", { rearm: true })).toThrow("--rearm");
+  });
+
+  it("set for a later time is started at once", () => {
+    const at = new Date(Date.now() + 3_600_000).toISOString();
+    const { id } = begins("exit 1", { at });
+    expect(readRecord(dir, id).state).toBe("waiting");
   });
 });

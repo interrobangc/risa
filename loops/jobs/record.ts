@@ -371,6 +371,9 @@ export const logPath = (dir: string, id: string) => join(dir, `${id}.log`);
 export const exitPath = (dir: string, id: string) => join(dir, `${id}.exit`);
 /** The folder of job ID its caller may keep files in: jobs never reads it, and prunes it with the job. */
 export const jobFolder = (dir: string, id: string) => join(dir, `${id}.d`);
+/** Names, in the environment of a command started with `begins`, the file it writes once it has begun. */
+export const JOB_BEGUN = "RISA_JOB_BEGUN";
+export const begunPath = (dir: string, id: string) => join(jobFolder(dir, id), "begun");
 
 /**
  * A record as read back: its own fields, and `commandExit`, the exit its command wrote when its

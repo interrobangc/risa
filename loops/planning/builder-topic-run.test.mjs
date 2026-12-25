@@ -155,14 +155,15 @@ const landEnv = (/** @type {string} */ branch, /** @type {string} */ tip) => {
   };
 };
 
-/** TOPIC landed with every part done: its row is done, and its close takes the worktree and the branch. */
-const expectClosed = (/** @type {string} */ topic, /** @type {string} */ said) => {
+/** TOPIC landed with every part done: its row is done, and its close takes the worktree, and the branch where none of it is UNLANDED. */
+const expectClosed = (/** @type {string} */ topic, /** @type {string} */ said, unlanded = false) => {
   const row = JSON.parse(backlog("prd", "list", "--json")).find((r) => r.topic === topic);
   expect(row.flags, said).toContain("done");
   const closed = run("commands/rm.sh", [topic]);
   expect(closed.status, closed.stdout + closed.stderr).toBe(0);
   expect(existsSync(join(loops, topic))).toBe(false);
-  expect(git(main, "branch", "--list", `prd/${topic}`), closed.stdout + closed.stderr).toBe("");
+  const left = git(main, "branch", "--list", `prd/${topic}`);
+  expect(left, closed.stdout + closed.stderr).toBe(unlanded ? `prd/${topic}` : "");
 };
 
 it("is built by one session on the builder's prompt, reopened after it dies, landed only on a code review's go, then closed", async () => {
@@ -230,7 +231,7 @@ it("is built by one session on the builder's prompt, reopened after it dies, lan
   expectClosed(TOPIC, landed.stdout + landed.stderr);
 });
 
-it("lands through one check-and-land, its review, CI and Codex read for real, then closes", () => {
+it("lands through one check-and-land, a commit made meanwhile left on the branch, its review, CI and Codex read for real, then closes", () => {
   // New work is cut from origin's trunk (fleet-reconciler): the case above landed in the local trunk only, where a
   // real landing leaves both level, so origin is brought level first.
   git(main, "push", "-q", "origin", "dev");
@@ -244,7 +245,9 @@ it("lands through one check-and-land, its review, CI and Codex read for real, th
   );
   const branch = `prd/${CALL_TOPIC}`;
   const reviewer = join(root, "bin/reviewer");
-  writeFileSync(reviewer, "#!/bin/sh\nprintf 'go\\nholds up\\n'\n");
+  // The builder commits once more while its landing is being reviewed.
+  const meanwhile = `[ -e ${root}/went-on ] || { touch ${root}/went-on; git -C ${wt} commit -q --allow-empty -m "went on"; }`;
+  writeFileSync(reviewer, `#!/bin/sh\n${meanwhile} >&2\nprintf 'go\\nholds up\\n'\n`);
   chmodSync(reviewer, 0o755);
   // The reviewer stands in for the default program, which this machine's entry names for the review.
   const machine = join(root, "machine-reviewer.json");
@@ -260,6 +263,11 @@ it("lands through one check-and-land, its review, CI and Codex read for real, th
   const said = r.stdout + r.stderr;
   expect(r.status, said).toBe(0);
   expect(readFileSync(at.GH_MERGE_LOG, "utf8").trim()).toBe("merged");
+  expect(git(wt, "log", "-1", "--format=%s")).toBe("went on");
+  const onTrunk = git(main, "log", "--format=%s", "dev").split("\n");
+  expect(onTrunk).toContain(`feat(${CALL_TOPIC}): a shade`);
+  expect(onTrunk).not.toContain("went on");
+  expect(existsSync(join(loops, `.land-${CALL_TOPIC}`))).toBe(false);
   const events = readFileSync(at.RISA_RUN_LOG, "utf8")
     .trim()
     .split("\n")
@@ -268,5 +276,5 @@ it("lands through one check-and-land, its review, CI and Codex read for real, th
   expect(Object.fromEntries(checks)).toEqual({
     ...{ "code review": "passed", "GitHub tests": "passed", Codex: "passed" },
   });
-  expectClosed(CALL_TOPIC, said);
+  expectClosed(CALL_TOPIC, said, true);
 });

@@ -14,16 +14,16 @@ export type Pushed =
 const REJECTED = /\[rejected\]|non-fast-forward|fetch first|stale info/;
 
 /**
- * Push MAIN's local BRANCH to origin's branch of the same name, never forced, with no prompt. A push
+ * Push MAIN's local BRANCH, or its commit TIP, to origin's branch of the same name, never forced, with no prompt. A push
  * that changes nothing is `pushed` too. Never throws.
  */
 export function pushBranch(
   main: string,
   branch: string,
-  { env = process.env }: { env?: NodeJS.ProcessEnv } = {},
+  { env = process.env, tip }: { env?: NodeJS.ProcessEnv; tip?: string } = {},
 ): Pushed {
   const ref = `refs/heads/${branch}`;
-  const r = spawnSync("git", ["-C", main, "push", "--quiet", "origin", `${ref}:${ref}`], {
+  const r = spawnSync("git", ["-C", main, "push", "--quiet", "origin", `${tip || ref}:${ref}`], {
     env: { ...env, GIT_TERMINAL_PROMPT: "0" },
     encoding: "utf8",
     stdio: ["ignore", "ignore", "pipe"],

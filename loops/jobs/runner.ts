@@ -73,6 +73,9 @@ const numberOr = (v: string | undefined, fallback: () => number) => {
 export const killGrace = (env: Env, cwd: string) =>
   numberOr(env.RISA_JOB_KILL_GRACE, () => settingOf("jobs.killGraceSeconds", env, cwd)) * 1000;
 
+/** How long (ms) a start waits for a command that says itself when it has begun. */
+export const beginLimit = (env: Env) => numberOr(env.RISA_JOB_BEGIN_LIMIT, () => 300) * 1000;
+
 /** How often (ms) a wait looks at its job, and a waiting runner at its record. */
 export const pollMs = (env: Env) => numberOr(env.RISA_JOB_POLL_MS, () => 1000);
 

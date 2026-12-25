@@ -9,6 +9,9 @@
 import type { Cause, PhaseResult, Values } from "./phase-result.ts";
 import { CARD_EXIT, IDLE_LINE } from "./plan-finish.ts";
 
+/** Whether `plans status`' words STATUS are of a pulled plan with edits not saved. */
+export const isUnsaved = (status: string): boolean => status.startsWith("unsaved:");
+
 const refuse = (cause: Cause, why: string): PhaseResult => ({ outcome: "refuse", cause, why, exit: 1 });
 const go = (values: Values = {}): PhaseResult => ({ outcome: "go", values });
 /** A landing with nothing left to do: land.sh exits 0. */
@@ -26,6 +29,10 @@ export type Landing = {
   /** the branch's worktree, and whether it is there */
   worktree: string;
   hasWorktree: boolean;
+  /** what git reads of the branch: a landing's own branch (landing-tree.ts); default the branch */
+  ref?: string;
+  /** the builder's worktree, where that one is a landing's own: it holds the pulled plan */
+  home?: string;
   force: boolean;
   byUser: boolean;
   /** what the project calls the tool's own command, and the backlog's */
@@ -104,13 +111,14 @@ export function firstPreconditions(l: Landing, f: FirstFacts): PhaseResult {
 
   const plan = l.kind === "plan";
   const saved = () => (l.hasWorktree ? f.planSaved() : "");
-  // Unsaved edits refuse, so the topic is never judged done on a store plan that is behind.
+  // Unsaved edits refuse, so the topic is never judged done on a store plan that is behind. A landing with a
+  // worktree of its own began with the plan saved and stops at no edit since: its last step judges none done
+  // beside one (land-after-acts.ts topicDone).
   const unsaved = (status: string) =>
     refuse(
       "precondition",
-      `${l.topic}'s pulled plan in ${l.worktree} has unsaved edits (${status.replace(/^unsaved: ?/, "")}): run \`${l.backlog} plans save ${l.topic}\` in ${l.worktree} first, then land`,
+      `${l.topic}'s pulled plan in ${l.home ?? l.worktree} has unsaved edits (${status.replace(/^unsaved: ?/, "")}): run \`${l.backlog} plans save ${l.topic}\` in ${l.home ?? l.worktree} first, then land`,
     );
-  const isUnsaved = (status: string) => status.startsWith("unsaved:");
   const finish = (how: { branch: boolean; check: boolean }) => {
     const done = f.finishPlan(how);
     if (done.code === 0 && done.out && !how.check) f.say(done.out);
@@ -133,7 +141,7 @@ export function firstPreconditions(l: Landing, f: FirstFacts): PhaseResult {
   if (f.midMerge()) return refuse("precondition", "the main checkout is in the middle of a merge");
   if (f.storePlans && l.kind !== "hotfix") {
     const status = saved();
-    if (isUnsaved(status)) return unsaved(status);
+    if (isUnsaved(status) && (l.home ?? l.worktree) === l.worktree) return unsaved(status);
     if (status === "saved" && plan && f.commits() === 0) {
       const done = finish({ branch: true, check: false });
       if (refused(done)) return done;
@@ -165,7 +173,7 @@ export function firstPreconditions(l: Landing, f: FirstFacts): PhaseResult {
  */
 function budgetRefusal(l: Landing, b: NonNullable<FirstFacts["budget"]>): PhaseResult | null {
   const merge = b.synced() ? "" : b.merge();
-  const code = merge ? b.run(l.base, merge) : b.run(l.trunk, l.branch);
+  const code = merge ? b.run(l.base, merge) : b.run(l.trunk, l.ref ?? l.branch);
   if (code === 0) return null;
   if (code === 1 && merge)
     return refuse(
@@ -203,8 +211,6 @@ export type Said = { code: number; out: string };
 export type LastFacts = {
   /** whether the worktree has uncommitted changes; null when git can't say */
   dirty(): boolean | null;
-  /** the worktree is at the commit `check-and-land` says its checks passed: changes since are left out (RISA-5064) */
-  atChecked?(): boolean;
   crossGate(): Said;
   fence(): PhaseResult;
   /** no CI workflow on the trunk or the tip: no tier to pass (RISA-3192) */
@@ -213,9 +219,6 @@ export type LastFacts = {
   propose(): { tier: string; why: string; status: string } | null;
   say(line: string): void;
 };
-
-/** Set by `check-and-land` for its `land`: the commit its checks passed, the worktree clean when they started. */
-export const CHECKED_ENV = "RISA_LAND_CHECKED";
 
 /**
  * The refusals after the drift is judged. A go names what the landing goes on with: `tier`,
@@ -229,9 +232,7 @@ export function lastPreconditions(l: Landing & { tier: string; why: string }, f:
       "precondition",
       `whether ${l.worktree} has uncommitted changes couldn't be read (git's error is above): nothing landed`,
     );
-  // What changed while check-and-land's checks ran is no part of the commit they passed, which lands.
-  if (dirty && !f.atChecked?.()) return refuse("precondition", `uncommitted changes in ${l.worktree}`);
-  if (dirty) f.say(`uncommitted changes in ${l.worktree} are left out: the checked commit lands`);
+  if (dirty) return refuse("precondition", `uncommitted changes in ${l.worktree}`);
   const values: Values = {};
   // The cross-repo gate: --force keeps it, --force --by-user skips it.
   const cross = f.crossGate();

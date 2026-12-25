@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { collectFacts } from "../commands/inventory-facts.ts";
 import { JournalDown } from "../landing/journal-store.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { actionLine, classify, formatInventory, inventory, STEPS } from "./inventory.ts";
 
 const wt = (name, branch, extra = {}) => ({
@@ -359,6 +359,20 @@ describe("cut-off landings through the store", () => {
     expect(f.landings).toEqual([]);
     expect(formatInventory(inventory({ ...COLD, ...f, worktrees: [] }))).toContain("the hub is down");
   });
+});
+
+it("a landing's own worktree is not among the worktrees", () => {
+  const main = testTempDir("inv-tree-");
+  const git = (/** @type {string[]} */ ...a) => {
+    const r = runGroup("git", ["-C", main, ...a], { encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+  };
+  git("init", "-q", "-b", "dev");
+  git("commit", "-q", "--allow-empty", "-m", "init");
+  git("worktree", "add", "-q", "-b", "prd/t", join(main, ".loops/t"));
+  git("worktree", "add", "-q", "-b", "landing/prd/t", join(main, ".loops/.land-t"));
+  const f = collectFacts({ main, env: { ...process.env, TRUNK: "dev" }, journal: { list: () => [] } });
+  expect(f.worktrees.map((w) => w.name)).toEqual(["t"]);
 });
 
 describe("the migrate marker", () => {

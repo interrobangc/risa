@@ -316,6 +316,13 @@ describe("the side gate", () => {
 
     mkdirSync(join(root, "releases", "v0.2.0"), { recursive: true });
     expect(gate(env)).toEqual({ out: "", code: 0 });
+
+    // In a landing's own worktree the pin read is the landing's, whatever the builder bumps meanwhile.
+    git("branch", "landing/prd/throwaway-x", "prd/throwaway-x");
+    pin("0.3.0");
+    expect(gate(env).code).toBe(1);
+    const own = ["check", "--branch", "prd/throwaway-x", "--ref", "landing/prd/throwaway-x", "--main", repo];
+    expect(gateRun(own, { env: { ...process.env, ...env }, cwd: repo })).toEqual({ out: "", code: 0 });
   });
 });
 

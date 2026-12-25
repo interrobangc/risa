@@ -28,7 +28,12 @@ export const warn = (text: string) => console.error(text);
 export type Options = {
   state: string;
   fresh: boolean;
+  /** the branch's name: what the queue, the journal, the records and GitHub know it by */
   branch: string;
+  /** what git reads of it, pushes and merges: a landing's own branch (landing-tree.ts), else the name */
+  ref: string;
+  /** the builder's worktree, whose git folder holds the check records; `worktree` may be the landing's */
+  home: string;
   what: string;
   path: string;
   main: string;
@@ -75,7 +80,7 @@ export function readings(o: Options, state: TipState) {
   const l: Tip = {
     ...{ branch: o.branch, what: o.what, topic: o.branch.slice(o.branch.indexOf("/") + 1), kind },
     ...{ path: o.path === "pr" ? "pr" : "local", trunk: o.trunk, base: o.base, main: o.main },
-    ...{ worktree: o.worktree, risa: config.tool.prd, row: o.row as Row, force: o.force },
+    ...{ worktree: o.worktree, home: o.home, risa: config.tool.prd, row: o.row as Row, force: o.force },
     ...{ byUser: o["by-user"], fixes: o.fixes, onlySynced: process.env.RISA_UNSYNCED === "off" },
   };
   const git = gitIn(o.main);
@@ -83,12 +88,12 @@ export function readings(o: Options, state: TipState) {
   const where: Where = { main: o.main, loops: o.loops, branch: o.branch, base: o.base };
   const lists = ciListPaths(config);
   const skipped = driftSkipped(config);
-  const tip = () => must(git, "rev-parse", o.branch);
+  const tip = () => must(git, "rev-parse", o.ref);
   const inWorktree = gitIn(o.worktree);
   const brakes = brakeFacts({ ...where, trunk: o.trunk });
   const broughtBy = (dev: string): Brought => {
     try {
-      return broughtSays(devBrought(o.main, dev, o.branch));
+      return broughtSays(devBrought(o.main, dev, o.ref));
     } catch (e) {
       // fallback: said as a trunk git couldn't compare, so only a sync lands it
       warn(`dev-brought: ${(e as Error).message}`);
@@ -118,10 +123,10 @@ export function readings(o: Options, state: TipState) {
   const facts: EntryFacts & SyncFacts = {
     state,
     hasWorktree: () => existsSync(o.worktree),
-    docsOnly: () => docsOnly(git, o.base, o.branch, o.docs),
+    docsOnly: () => docsOnly(git, o.base, o.ref, o.docs),
     tail() {
       try {
-        return tailOf(o.main, o.branch, o.trunk, l.topic).kind;
+        return tailOf(o.main, o.ref, o.trunk, l.topic).kind;
       } catch {
         // fallback: the refusal then names the command that puts the worktree back
         return "";
@@ -136,12 +141,12 @@ export function readings(o: Options, state: TipState) {
       });
       return r.status === 0 ? trimmed(r.stdout) : "";
     },
-    refs: () => (ask("rev-parse", o.base, o.branch) ?? "").split("\n").join(" "),
+    refs: () => (ask("rev-parse", o.base, o.ref) ?? "").split("\n").join(" "),
     trunkTip: () => must(git, "rev-parse", o.base),
-    drifted: () => trunkDrift(git, o.branch, o.base, skipped).length > 0,
-    listsMoved: () => takenListsMoved(ask, o.branch, o.base, lists),
+    drifted: () => trunkDrift(git, o.ref, o.base, skipped).length > 0,
+    listsMoved: () => takenListsMoved(ask, o.ref, o.base, lists),
     brought: () => broughtBy(o.base),
-    merge: () => trialMerge(o.main, o.base, o.branch, lists, { settles: true }),
+    merge: () => trialMerge(o.main, o.base, o.ref, lists, { settles: true }),
     brake: (sha, only): Brake => devBrake(sha, brakes, only),
     atTip: () => inWorktree("rev-parse", "HEAD") === tip(),
     isClean: () => inWorktree("status", "--porcelain") === "",
@@ -154,10 +159,10 @@ export function readings(o: Options, state: TipState) {
         ask("rev-parse", "--verify", "--quiet", `refs/remotes/${origin}`) !== null
       )
         refs.push(origin);
-      return refs.filter((ref) => ask("merge-base", "--is-ancestor", ref, o.branch) === null);
+      return refs.filter((ref) => ask("merge-base", "--is-ancestor", ref, o.ref) === null);
     },
-    mergeOf: (ref) => trialMerge(o.main, ref, o.branch, lists, { settles: true }),
-    conflicted: (ref) => conflictedFiles(o.main, ref, o.branch, lists, { settles: true }),
+    mergeOf: (ref) => trialMerge(o.main, ref, o.ref, lists, { settles: true }),
+    conflicted: (ref) => conflictedFiles(o.main, ref, o.ref, lists, { settles: true }),
     round() {
       const words = ["--dir", o["skeptic-dir"], "--topic", l.topic, "--tip", tip(), "--repo", o.main];
       const r = spawnSync("node", [SKEPTIC, "round", ...words], {
@@ -170,7 +175,7 @@ export function readings(o: Options, state: TipState) {
     carries(ref) {
       const at = tip();
       if (reviewOf(at, o.base).code !== 0) return "";
-      const tree = ask("merge-tree", "--write-tree", "--no-messages", o.branch, ref)?.split("\n")[0];
+      const tree = ask("merge-tree", "--write-tree", "--no-messages", o.ref, ref)?.split("\n")[0];
       if (!tree) return "";
       const by = { NAME: "risa", EMAIL: "risa@localhost" };
       const env = Object.fromEntries(
@@ -197,22 +202,20 @@ export function readings(o: Options, state: TipState) {
       const { code, out } = await runHeard(risa, ["--no-pin", "sync", "--force"], { cwd: o.worktree });
       return { ok: code === 0, said: out };
     },
-    clash: () => syncClash(ask, o.worktree, `${o.branch}..${o.base}`, prefixes.hotfix),
-    tip: () => must(git, "rev-parse", "--short", o.branch),
+    clash: () => syncClash(ask, o.worktree, `${o.ref}..${o.base}`, prefixes.hotfix),
+    tip: () => must(git, "rev-parse", "--short", o.ref),
     push() {
       // lib.sh's: a dropped connection is tried again, a rejection stops at once (RISA-3822).
-      const ref = `refs/heads/${o.branch}`;
       const push =
         'git_push_retry -C "$main" push --quiet origin "$1" && exit 0; printf "%s" "$push_err"; exit 1';
-      const r = lib(where, push, `${ref}:${ref}`);
+      const r = lib(where, push, `refs/heads/${o.ref}:refs/heads/${o.branch}`);
       return r.code === 0 ? "" : r.out || `exit ${r.code}`;
     },
     say,
     warn,
   };
   /** A conflict no list the branch only took explains; what a sync would settle is one here. */
-  const conflictsWith = (dev: string) =>
-    trialMerge(o.main, dev, o.branch, lists, { settles: false }).conflicts;
+  const conflictsWith = (dev: string) => trialMerge(o.main, dev, o.ref, lists, { settles: false }).conflicts;
   return { l, facts, git, where, config, broughtBy, conflictsWith, skipped, sha: tip };
 }
 export type Readings = ReturnType<typeof readings>;

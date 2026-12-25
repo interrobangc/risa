@@ -10,11 +10,16 @@
 //   node rm-fate.ts --main <main> --name <name> --branch <b> --parent <its parent> [--gone 1]
 //     [--detached-plan <topic>] [--keep 1] [--row-left 1] [--parked <topic>] [--drop-tail empty|plan]
 //     [--tail-n <commits>] [--mark-done <topic>] [--flags <its flags>] [--ends-record <record>]
+//     [--hold <pid> --dir <worktree>]   the landings' tree rm held until now, let go
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { rmRules } from "../build/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { git, merged, message } from "./rm-read.ts";
+
+const require = createRequire(import.meta.url);
+const landing = (): typeof import("../landing/door.ts") => require("../landing/door.ts");
 
 /** The flags as given: each `--key value`. */
 export type FateAsked = Record<string, string | undefined>;
@@ -65,6 +70,13 @@ export function runFate(a: FateAsked): number {
       ? (git(main, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`) ?? "")
       : "";
   if (fate.act === "delete") {
+    // First, while the branch still says what it holds: what only a landing's branch has is never dropped.
+    const { dropLandingRef, landingRef } = landing();
+    const { kept, why } = dropLandingRef(main, branch, parent);
+    if (kept)
+      console.log(
+        why || `Kept ${landingRef(branch)}: commits of a landing that neither ${branch} nor ${parent} holds`,
+      );
     const gone = spawnSync("git", ["-C", main, "branch", "-D", branch], {
       stdio: ["ignore", "ignore", "inherit"],
     });
@@ -108,7 +120,13 @@ export function parseFate(args: string[]): FateAsked {
 
 if (isMain(import.meta.url)) {
   try {
-    process.exitCode = runFate(parseFate(process.argv.slice(2)));
+    const asked = parseFate(process.argv.slice(2));
+    try {
+      process.exitCode = runFate(asked);
+    } finally {
+      const { main = "", dir = "", hold } = asked;
+      if (hold) landing().releaseTree(main, dir, Number(hold));
+    }
   } catch (e) {
     console.error(fateFailed(e));
     process.exitCode = 1;
