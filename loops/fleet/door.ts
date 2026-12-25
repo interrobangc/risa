@@ -43,6 +43,7 @@ export {
 export type { Digest, DigestState } from "./fleet-digest.ts";
 export { TTL_SEC, factOps } from "./state-facts.ts";
 export type { Peer } from "./peers.ts";
+export type { Fit } from "./ready.ts";
 export type { Scanners } from "./tender-facts.ts";
 export { INTERVAL_SECS, PROCESS_TYPE, execWord, risaBin, unitText, unitWord, xml } from "./unit-words.ts";
 export type { Kind } from "./autostart.ts";
@@ -68,6 +69,7 @@ export const repoPeers = onCall(peers, "repoPeers");
 
 const ready = (): typeof import("./ready.ts") => require("./ready.ts");
 export const readinessOf = onCall(ready, "readinessOf");
+export const checkoutFit = onCall(ready, "checkoutFit");
 export const readyAll = onCall(ready, "readyAll");
 export const readyCli = onCall(ready, "readyCli");
 

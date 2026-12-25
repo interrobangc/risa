@@ -468,7 +468,8 @@ export function worktreeAdd(f: AddFacts): { refuse: string } | { add: string[] }
   if (f.detached) return { add: ["--detach", f.dir, f.base] };
   if (!f.branchExists()) {
     if (f.kind === "slice" && f.planFile) f.forward();
-    return { add: ["-b", f.branch, f.dir, f.base] };
+    // Never tracking its base: a branch cut from origin's trunk is no branch of the trunk's.
+    return { add: ["--no-track", "-b", f.branch, f.dir, f.base] };
   }
   let moved = false;
   if (f.kind === "hotfix") {

@@ -96,9 +96,40 @@ export const prefixesOf = (a: Asked): Prefixes => {
 /** A count git gave, as the shell's arithmetic read it. */
 const count = (text: string) => Number(text);
 
+/**
+ * The base a new prd/, plan/ or hotfix worktree is cut from (fleet-reconciler): origin's trunk, fetched now,
+ * when the repository has an `origin`, so work never starts from a stale local trunk; with none, the local
+ * trunk. A fetch that fails is thrown as its one line: nothing is cut from a trunk that may be behind.
+ */
+export function originBase(a: Asked): string {
+  const { main = "", trunk = "" } = a;
+  if (!git(main, ["remote", "get-url", "origin"], "ignore").ok) return trunk;
+  const r = spawnSync("git", ["-C", main, "fetch", "--quiet", "origin", trunk], {
+    encoding: "utf8",
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  if (r.status !== 0) {
+    const said =
+      captured(r.stderr ?? "")
+        .split("\n")
+        .pop() || `exit ${codeOf(r)}`;
+    throw new Error(
+      `origin's ${trunk} couldn't be fetched (${said}): nothing is cut from a ${trunk} that may be behind`,
+    );
+  }
+  return `origin/${trunk}`;
+}
+
+/** The trunk a behind base is forwarded to: origin's as last fetched, where there is one, else the local one. */
+const trunkRefOf = (main: string, trunk: string) =>
+  git(main, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${trunk}^{commit}`], "ignore").ok
+    ? `origin/${trunk}`
+    : trunk;
+
 /** What a behind base's forward reads and does. */
 export function forwardFacts(a: Asked): ForwardFacts {
-  const { main = "", trunk = "", topic = "" } = a;
+  const { main = "", topic = "" } = a;
+  const trunk = trunkRefOf(main, a.trunk ?? "");
   const base = `${prefixesOf(a).prd}${topic}`;
   return {
     kind: a.kind ?? "",

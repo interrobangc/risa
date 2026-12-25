@@ -15,10 +15,9 @@ export type NextHow = {
 
 /**
  * What the tick does next. pickReasons: the pick's own reasons, before a resume or the work switch rewrites
- * them; laneCare: with work off, it is the resume of a lane this machine claims, which the switch doesn't hold;
- * behindLoad: the pick the load gate alone holds, else null. behindLock: why no account here can run it, when
- * the fleet is locked to an account this machine doesn't list (the drain's `unlisted`, RISA-2660): behindLoad
- * is then the start the pick would make but for that, and only a start; else null.
+ * them; laneCare: with work off, it is the resume of a lane this machine claims, which the switch doesn't hold.
+ * A start the load gate or a fleet lock on an unlisted account holds is simply not chosen here: another machine
+ * with work on picks it for itself.
  */
 export function nextPick(facts: PickFacts, { resume, lanes, workOff }: NextHow) {
   let choice: Pick = pick(facts);
@@ -52,12 +51,5 @@ export function nextPick(facts: PickFacts, { resume, lanes, workOff }: NextHow) 
       ],
     };
 
-  const unlisted = facts.drain?.unlisted ?? null;
-  const held = (facts.busy || unlisted !== null) && !workOff && choice.action === "none";
-  const open =
-    unlisted !== null && facts.drain ? { drain: { ...facts.drain, state: "normal" as const } } : {};
-  const behind = held ? pick({ ...facts, busy: false, ...open }) : null;
-  if (unlisted === null) return { choice, pickReasons, laneCare, behindLoad: behind, behindLock: null };
-  const behindLoad = behind?.action === "start" ? behind : null;
-  return { choice, pickReasons, laneCare, behindLoad, behindLock: behindLoad ? unlisted : null };
+  return { choice, pickReasons, laneCare };
 }

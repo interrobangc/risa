@@ -1013,3 +1013,77 @@ Which PRDs exist.
     expect(flagsOf("fixes-m")).toEqual(["standing"]);
   });
 });
+
+describe("commands/new.sh cuts new work from origin's trunk (fleet-reconciler)", () => {
+  let root, main, loops, env, origin;
+  const newSh = (...args) => runNewSh(main, env, args);
+  /** Another clone pushes one commit to origin's trunk; its sha. */
+  const originMoves = (name) => {
+    const other = join(root, `other-${name}`);
+    runGroup("git", ["clone", "-q", origin, other]);
+    git(other, "config", "core.hooksPath", "/dev/null");
+    git(
+      other,
+      "-c",
+      "user.name=T",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      name,
+    );
+    git(other, "push", "-q", "origin", "dev");
+    return git(other, "rev-parse", "HEAD");
+  };
+
+  beforeAll(() => {
+    root = realpathSync(tempDir("new-origin-"));
+    main = join(root, "repo");
+    loops = join(main, ".loops");
+    origin = join(root, "origin.git");
+    env = newShEnv(root, { TRUNK: "dev" });
+    env.RISA_CONFIG = makeRepo(main, { tool: true });
+    runGroup("git", ["init", "-q", "--bare", "-b", "dev", origin]);
+    git(main, "remote", "add", "origin", origin);
+    git(main, "push", "-q", "origin", "dev");
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("starts a prd worktree, a plan worktree and a hotfix at origin's commit, one past the local trunk", () => {
+    const tip = originMoves("ahead");
+    const local = git(main, "rev-parse", "dev");
+    expect(local).not.toBe(tip);
+    for (const [kind, topic, dir] of [
+      ["prd", "kiln", "kiln"],
+      ["plan", "glaze", "plan-glaze"],
+      ["hotfix", "crack", "hotfix-crack"],
+    ]) {
+      const r = newSh("--no-stack", kind, topic);
+      expect(r.status, r.out).toBe(0);
+      expect(git(join(loops, dir), "rev-parse", "HEAD")).toBe(tip);
+      // Its own branch, not one that follows origin's trunk.
+      const on = git(join(loops, dir), "branch", "--show-current");
+      if (on) expect(git(main, "for-each-ref", "--format=%(upstream)", `refs/heads/${on}`)).toBe("");
+    }
+    expect(git(main, "rev-parse", "dev")).toBe(local);
+  });
+
+  it("refuses in one line when origin can't be fetched, making nothing", () => {
+    git(main, "remote", "set-url", "origin", join(root, "gone.git"));
+    const r = newSh("--no-stack", "prd", "ash");
+    git(main, "remote", "set-url", "origin", origin);
+    expect(r.status, r.out).not.toBe(0);
+    expect(r.out).toMatch(/origin's dev couldn't be fetched/);
+    expect(existsSync(join(loops, "ash"))).toBe(false);
+    expect(git(main, "branch", "--list", "prd/ash")).toBe("");
+  });
+
+  it("cuts from the local trunk where the repository has no origin", () => {
+    git(main, "remote", "remove", "origin");
+    const r = newSh("--no-stack", "prd", "slip");
+    expect(r.status, r.out).toBe(0);
+    expect(git(join(loops, "slip"), "rev-parse", "HEAD")).toBe(git(main, "rev-parse", "dev"));
+  });
+});

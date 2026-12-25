@@ -1,15 +1,20 @@
 // Claim, then start, as a step of the tick (fleet-reconciler, RISA-1333), on every machine with work on: the
 // pick's start or plan is asked of this machine (scheduling's mayStartHere), claimed on the project's store, and
 // started only on a claim this machine holds. The claim is the only lock between machines. Scheduling decides.
-import { loadConfig } from "../config/config.ts";
+import { branchKinds, loadConfig } from "../config/config.ts";
 import { laneCapOf, loadMachineConfig, tagsOf } from "../config/machine.ts";
+import { checkoutFit } from "../fleet/door.ts";
 import { publishedPlan as publishedText } from "../planning/door.ts";
 import { claimStep, mayStartHere, needsOf } from "../scheduling/door.ts";
 import type { Claims, Pick as DispatchPick } from "../scheduling/door.ts";
 import { runningLanes } from "../sessions/door.ts";
 import type { FleetDigest } from "./project-load.ts";
+import { readState } from "./state.ts";
 import type { Target } from "./step-claims.ts";
+import { reportDoor } from "./step-door.ts";
+import type { HubCall } from "./step-early.ts";
 import type { StartAccount } from "./step-limits.ts";
+import { tellCheckout } from "./step-notice.ts";
 import type { Next } from "./step-pick.ts";
 import type { Step } from "./step.ts";
 
@@ -23,6 +28,8 @@ type Where = {
   account: StartAccount["nameOf"];
   /** Whether a topic's start has an account with room here (step-limits.ts). */
   room: StartAccount["room"];
+  /** A test's hub call, for the checkout's report; null: the store's own. */
+  hub?: HubCall | null;
 };
 
 /** What the claim made of the pick: whether its start or plan goes ahead here, and the choice now. */
@@ -110,7 +117,10 @@ function otherWith(
 }
 
 /**
- * Claim, then start (scheduling's claimStep): the pick's start or plan claims its topic first; a claim another
+ * Claim, then start (scheduling's claimStep). Before any claim the checkout is asked (fleet's checkoutFit): its
+ * trunk fetched and fast-forwarded to origin's, and a checkout that can't be takes no new work, said in a line
+ * and reported once (step-notice.ts tellCheckout); its lanes are tended as before. Then the pick's start or plan
+ * claims its topic first; a claim another
  * machine holds, a store that gives no answer, or a start that doesn't fit this machine (the lane cap, a tag
  * another working machine has, no account with room) starts nothing here. A claim just written is checked
  * against its account's budget across the fleet once more (RISA-1782, overFleetBudget): over it, or unchecked,
@@ -120,13 +130,27 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
   name: "fleet",
   runs: ({ workOff, hubDown }) => !workOff && !hubDown,
   fails: "throws",
-  step(facts, { fleet, target, machine, account, room, next }, say) {
+  step(facts, { fleet, target, machine, account, room, next, hub = null }, say) {
     const { p, g, env, mode } = facts;
     const { now } = g.facts;
     const { dryRun } = mode;
     const { choice } = next;
     const candidate = candidateOf(next);
     if (!candidate?.topic) return { start: false, choice };
+    // A dry run fetches and forwards nothing: it reads the claim as it would be made.
+    if (!dryRun) {
+      const fit = checkoutFit(p.main, branchKinds(loadConfig({ env }).config).trunk);
+      const why = fit.fit ? null : fit.why;
+      const door = reportDoor(p, env, hub);
+      tellCheckout(why, { now, machine, main: p.main }, door, readState(p.state).checkoutNotice, say);
+      if (why !== null) {
+        say(`checkout: ${why}: no new work here`);
+        return {
+          start: false,
+          choice: notStarted(choice, candidate.topic, `checkout: ${why}: no new work here`),
+        };
+      }
+    }
     const project = target?.project ?? "";
     let started: ReturnType<typeof claimStep>;
     let written: Claims["claims"][number] | null = null;

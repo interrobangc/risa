@@ -64,6 +64,8 @@ export type DispatchState = PauseState & {
   tidy?: { pid: number; at: number };
   lastUnblock?: number;
   lastPickup?: number;
+  /** Since when this checkout takes no new work (fleet's checkoutFit), and whether that was reported (step-notice.ts). */
+  checkoutNotice?: { since: number; told: boolean };
   moveNotice?: { kind: string; key: string; report?: { id: string; at: number; hub?: boolean } };
   context?: Record<string, ContextEntry>;
   stuck?: {

@@ -7,13 +7,14 @@ import { HubDown } from "../store/hub-db.ts";
 import { takeList } from "./step-list.ts";
 import { EARLY, LIST, TIDY_WAITS, choiceOf } from "./tick-list.ts";
 
-const MODE = { dryRun: false, paused: false, limited: false, homeBlocked: null, hubDown: false };
+const MODE = { dryRun: false, paused: false, limited: false, notLead: null, workOff: null, hubDown: false };
 /** One change each to a real tick with nothing in its way. */
 const MODES = {
   dry: { dryRun: true },
   paused: { paused: true },
   limited: { limited: true },
-  away: { homeBlocked: "Galileo has it" },
+  "not lead": { notLead: "Galileo leads it" },
+  "work off": { workOff: "the work switch is off" },
   "hub down": { hubDown: true },
 };
 
@@ -38,15 +39,22 @@ const NOT_DRY = [
  * readings, or decide from what was read. Anything else starts, plans, asks or writes to the store.
  */
 const HUB_DOWN = [
-  ...["memory", "limits", "home", "watcher", "claims", "resume", "resuming", "pick", "pick words"],
+  ...["memory", "limits", "lead", "watcher", "claims", "resume", "resuming", "pick", "pick words"],
   ...["lane accounts", "lane claims", "pickup", "drain", "jobs", "resume acts"],
 ];
 /** Not while paused: each would start something, or end what a paused dispatcher leaves as it is. */
-const NOT_PAUSED = ["placing", "finish", "dead lanes", "land-idle", "lane-idle", "release cycle", "tidy"];
+const NOT_PAUSED = ["finish", "dead lanes", "land-idle", "lane-idle", "release cycle", "tidy"];
 /** Not at the usage limit: each would have a session take a turn, or open one. */
 const NOT_LIMITED = ["context", "stuck", "push", "session requests", "lane-idle"];
-/** Not away from the project's home: the home does it, once. */
-const HOME_ONLY = ["tag proposal", "home start", "release cycle", "pin bump"];
+/** Not on a machine that isn't the project's lead: the lead does it, once. */
+const LEAD_ONLY = ["tag proposal", "other machines' answers", "release cycle", "pin bump"];
+/** Not with this machine's work switch off: it would claim a topic to start it. */
+const NOT_WORK_OFF = ["claim start"];
+/** On every machine, whoever leads: the picking, the claims and this machine's own lanes and sessions. */
+const EVERY_MACHINE = [
+  ...["ranks", "claims", "claimed", "pick", "claim start", "resume", "resume acts", "start", "reopen"],
+  ...["lane claims", "lane accounts", "watcher", "session watch", "context", "stuck", "machine move"],
+];
 
 /** What must come before what, and why. @type {[string, string, string][]} */
 const ORDER = [
@@ -54,7 +62,10 @@ const ORDER = [
   ["answers", "pick", "an answered question holds its topic no more"],
   ["claims", "pick", "a topic another machine runs is never picked here"],
   ["limits", "start account", "the account is chosen by the readings"],
-  ["home", "machine move", "a moved home is seen before its machine is"],
+  ["lead", "claims", "the claims are read for the machine the lead step named"],
+  ["claimed", "pick", "another machine's claim is applied before the pick, on every machine"],
+  ["pick", "claim start", "the claim is made for the pick's topic, before its start"],
+  ["claim start", "start", "nothing starts that its claim refused"],
   ["resuming", "pick", "a session about to resume is no death to the pick"],
   ...["start", "hotfix", "reopen", "ask", "resume acts"].map(
     (act) => /** @type {[string, string, string]} */ (["pick", act, "the choice comes before its act"]),
@@ -102,7 +113,11 @@ describe("the tick's list", () => {
     expect(sorted(stoppedBy(MODES.dry))).toEqual(sorted(NOT_DRY));
     expect(sorted(stoppedBy(MODES.paused))).toEqual(sorted(NOT_PAUSED));
     expect(sorted(stoppedBy(MODES.limited))).toEqual(sorted(NOT_LIMITED));
-    expect(sorted(stoppedBy(MODES.away))).toEqual(sorted(HOME_ONLY));
+    expect(sorted(stoppedBy(MODES["not lead"]))).toEqual(sorted(LEAD_ONLY));
+    expect(sorted(stoppedBy(MODES["work off"]))).toEqual(sorted(NOT_WORK_OFF));
+    // Another machine's lead stops nothing a machine does for its own lanes.
+    for (const name of EVERY_MACHINE)
+      expect(lineOf(name)?.step.runs({ ...MODE, ...MODES["not lead"] }), name).toBe(true);
     const on = LIST.filter(({ step }) => step.runs(MODE) && step.runs({ ...MODE, hubDown: true }));
     expect(sorted(on.map((l) => l.name))).toEqual(sorted(HUB_DOWN));
     // The three a plain tick has no use for: the words of a dry run, and the lift of a pause.
@@ -156,36 +171,30 @@ describe("the tick's list", () => {
     expect(values.join(" ").match(/\w+Step\b|takeStep/g)).toBeNull();
   });
 
-  it("leaves out what the project's home elsewhere, or no claim read, has nothing for", () => {
-    const parts = ["homeStep", "claimIn", "answersStep", "applyRanks", "ranksNow"];
+  it("hands the lead's steps nothing on a machine that isn't the lead, and every machine its claims and its pick", () => {
+    const parts = ["claimIn", "answersStep", "applyRanks", "ranksNow"];
     const given = { home: {}, fleet: Object.fromEntries(parts.map((p) => [p, () => {}])) };
-    const here = { home: { holds: true, homeMe: "Ada" }, limits: { acct: { account: "a" } }, claims };
-    const gone = { ...here, home: { holds: false, homeMe: "Ada" } };
-    for (const name of ["other machines' answers", "ranks", "claimed", "digest", "home start"]) {
-      const results = { ...next({ action: "none" }), opens: {} };
-      expect(takes(name, { ...here, ...results }, { given }), name).not.toBeNull();
-      expect(takes(name, { ...gone, ...results }, { given }), name).toBeNull();
+    const leads = { lead: { holds: true, me: "Ada" }, limits: { acct: { account: "a" } }, claims };
+    const follows = { ...leads, lead: { holds: false, me: "Ada" } };
+    // No lease in use (a project whose claims aren't on the hub): all of it runs here, as on one machine.
+    const alone = { ...leads, lead: { holds: null, me: "Ada" } };
+    const results = { ...next({ action: "none" }), opens: {} };
+    for (const name of ["other machines' answers", "digest"]) {
+      expect(takes(name, { ...leads, ...results }, { given }), name).not.toBeNull();
+      expect(takes(name, { ...alone, ...results }, { given }), name).not.toBeNull();
+      expect(takes(name, { ...follows, ...results }, { given }), name).toBeNull();
     }
+    for (const name of ["ranks", "claimed", "claim start", "lane claims"])
+      for (const at of [leads, follows, alone])
+        expect(takes(name, { ...at, ...results }, { given }), name).not.toBeNull();
     // A fleet without the part has nothing to take it with.
-    for (const name of ["other machines' answers", "ranks", "home start"])
-      expect(
-        takes(name, { ...here, ...next({ action: "none" }) }, { given: { home: {}, fleet: {} } }),
-        name,
-      ).toBeNull();
-    const unread = { ...here, claims: { ...claims, claimsRead: null } };
-    expect(takes("lane claims", { ...unread, ...next({ action: "none" }) }, { given })).toBeNull();
-  });
-
-  it("places a start only away from the home, with nothing draining and no claimed lane cared for", () => {
-    const parts = ["placeTick", "queueNow", "hereOf", "claimIn", "dropIn", "readinessOf"];
-    const given = { fleet: Object.fromEntries(parts.map((p) => [p, () => {}])) };
-    const results = { home: { away: true, homeMe: "Ada" }, claims, opens: {}, ...next({ action: "none" }) };
-    expect(takes("placing", results, { given })).toMatchObject({ machine: "Ada" });
-    expect(takes("placing", { ...results, home: { away: false } }, { given })).toBeNull();
-    expect(takes("placing", { ...results, ...next({ action: "none" }, true) }, { given })).toBeNull();
-    const draining = { given, facts: { drain: { state: "draining" } } };
-    expect(takes("placing", results, draining)).toBeNull();
-    expect(takes("placing", results, { given, facts: { loginHeld: { prd: "logged out" } } })).toBeNull();
+    for (const name of ["other machines' answers", "ranks"])
+      expect(takes(name, { ...leads, ...results }, { given: { home: {}, fleet: {} } }), name).toBeNull();
+    const unread = { ...leads, claims: { ...claims, claimsRead: null } };
+    expect(takes("lane claims", { ...unread, ...results }, { given })).toBeNull();
+    // The landed claims go on the lead alone; the unblock is the lead's, or anyone's with no lease in use.
+    expect(takes("lane claims", { ...follows, ...results }, { given })).toMatchObject({ lead: false });
+    expect(takes("unblock", follows, { given })).toMatchObject({ holds: false });
   });
 
   it("takes one act for the choice, the last one made of it", () => {
@@ -203,10 +212,11 @@ describe("the tick's list", () => {
       [],
       [],
     ]);
-    const placed = { topic: "b", choice: { action: "start", topic: "b", reasons: [] } };
-    expect(choiceOf({ results: /** @type {any} */ ({ ...next({ action: "none" }), placed }) }).topic).toBe(
-      "b",
-    );
+    // A start its claim refused is no start: the choice is what the claim step left.
+    const started = { start: false, choice: { action: "none", why: "claimed elsewhere", reasons: [] } };
+    const refused = /** @type {any} */ ({ ...next({ action: "start", topic: "b" }), started });
+    expect(choiceOf({ results: refused }).action).toBe("none");
+    expect(takes("start", { ...refused, limits: { acct: {} }, claims, opens: {} })).toBeNull();
   });
 
   it("holds the tidy behind an opened session, and the pin behind the tidy and a machine with no releases", () => {
@@ -281,15 +291,15 @@ describe("taking a list", () => {
     });
   });
 
-  it("keeps the words held back for the pick's: the resume's, then the home's", () => {
+  it("keeps the words held back for the pick's: the resume's, then the lead's", () => {
     const { lines } = take([
-      { name: "home", held: "home" },
+      { name: "lead", held: "lead" },
       { name: "early" },
       { name: "resume", held: "resume" },
       { name: "pick", opens: true },
       after,
     ]);
-    expect(lines).toEqual(["early", "pick", "resume", "home", "after"]);
+    expect(lines).toEqual(["early", "pick", "resume", "lead", "after"]);
   });
 
   it("takes no step whose condition says no, or that has nothing to take, asking the first before the second", () => {

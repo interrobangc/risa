@@ -12,6 +12,8 @@ import type { HubCall } from "./step-early.ts";
 import type { Say, Step } from "./step.ts";
 
 const DAY_MS = 86_400_000;
+/** A checkout that takes no new work is reported once it has been so this long. */
+export const UNFIT_TELL_MS = 10 * 60_000;
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type Entry = NonNullable<DispatchState["moveNotice"]>;
 
@@ -125,3 +127,37 @@ export const noticeStep: Step<{ notLead: boolean; hub: HubCall | null }, void> =
   step: ({ p, g, env, mode }, { notLead, hub }, say) =>
     moveNoticeStep(p, { dryRun: mode.dryRun, env, now: g.facts.now, away: notLead, hub, out: say }),
 };
+
+/**
+ * The checkout gate's notice (fleet-reconciler): WHY this checkout takes no new work (fleet's checkoutFit), or
+ * null: it is fit. A refusal that has lasted UNFIT_TELL_MS files one report naming the machine, the project's
+ * checkout and the reason; none again while it lasts. A fit checkout clears it, so a later refusal is told
+ * anew. The mark is `checkoutNotice` in the state. Returns whether it filed.
+ */
+export function tellCheckout(
+  why: string | null,
+  { now, machine, main }: { now: number; machine: string; main: string },
+  door: Pick<ReportDoor, "file" | "update">,
+  prev: DispatchState["checkoutNotice"] | null | undefined,
+  say: Say,
+): boolean {
+  if (why === null) {
+    if (prev) door.update((s) => void delete s.checkoutNotice);
+    return false;
+  }
+  if (!prev) {
+    door.update((s) => void (s.checkoutNotice = { since: now, told: false }));
+    return false;
+  }
+  if (prev.told || now - prev.since < UNFIT_TELL_MS) return false;
+  const text = `The checkout ${main} on ${machine} takes no new work: ${why}. Nothing is repaired for you: bring it back to a clean trunk level with origin's, and its dispatcher starts topics again. The other machines carry on.`;
+  try {
+    door.file(text, now);
+  } catch (e) {
+    say(`checkout: couldn't file the report (${wordsOf(e)}); the next tick tries again`);
+    return false;
+  }
+  door.update((s) => void (s.checkoutNotice = { since: prev.since, told: true }));
+  say("checkout: reported that this checkout takes no new work");
+  return true;
+}

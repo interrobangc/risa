@@ -43,6 +43,7 @@
     "autostartScript",
     "binLink",
     "charterOf",
+    "checkoutFit",
     "digestBuilds",
     "digestOf",
     "digestStep",

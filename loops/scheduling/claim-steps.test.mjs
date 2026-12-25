@@ -4,7 +4,7 @@
 // projects, machines and topics are fictional.
 import { describe, expect, it } from "vitest";
 import { claimTopic, land, parseClaims } from "./claim-rules.ts";
-import { RENEW_MS, applyClaims, homeStep, laneStep } from "./claim-steps.ts";
+import { RENEW_MS, applyClaims, claimStep, laneStep } from "./claim-steps.ts";
 
 const AT = "2026-11-29T12:00:00.000Z";
 const none = parseClaims(null);
@@ -67,61 +67,80 @@ describe("applyClaims", () => {
   });
 });
 
-describe("homeStep with the account's verdict (RISA-1782)", () => {
-  const T = Date.parse(AT);
-  /** The home's step on a free machine, its plan on origin's trunk; the topics claimed. */
-  const step = (/** @type {Partial<Parameters<typeof homeStep>[0]>} */ over = {}) => {
+describe("claimStep: claim, then start", () => {
+  /** The step for a start that fits; the topics claimed. */
+  const step = (/** @type {Partial<Parameters<typeof claimStep>[0]>} */ over = {}) => {
     /** @type {string[]} */
     const claimed = [];
-    const r = homeStep({
+    const r = claimStep({
       project: "bakery",
-      machine: "mac-home",
+      machine: "galley",
       choice: { action: "start", topic: "oven-timer" },
-      offered: null,
-      gate: { busy: false },
-      laneRoom: { cap: null, running: 0 },
-      published: () => "# Plan",
+      may: () => ({ ok: true }),
       claim: (topic) => {
         claimed.push(topic);
-        return claimTopic(none, { project: "bakery", topic, machine: "mac-home", at: AT });
+        return claimTopic(none, { project: "bakery", topic, machine: "galley", at: AT });
       },
-      now: T,
       ...over,
     });
     return { ...r, claimed };
   };
-  const full = { ok: false, why: "work at its budget's 3 lanes" };
+  const held = claimTopic(none, { project: "bakery", topic: "oven-timer", machine: "pantry", at: AT });
 
-  it("with no account that has room it writes no claim and offers the topic", () => {
-    const r = step({ account: full });
-    expect(r.claimed).toEqual([]);
-    expect(r.start).toBe(false);
-    expect(r.offer).toEqual({ topic: "oven-timer", at: AT, needs: [] });
-    expect(r.why).toContain("work at its budget's 3 lanes");
-    // Its plan not on origin's trunk: held here, offered to nobody.
-    const held = step({ account: full, published: () => null });
-    expect(held).toMatchObject({ start: false, offer: null, claimed: [] });
-  });
-
-  it("a claim its account's budget refused in the write starts nothing and offers the topic", () => {
-    const claim = () => ({ holder: null, over: "work" });
-    const r = step({ account: { ok: true, why: null }, claim });
-    expect(r).toMatchObject({ start: false, offer: { topic: "oven-timer", at: AT, needs: [] } });
-    expect(r.why).toContain("work is at its budget across the fleet");
-    expect(step({ claim, published: () => null })).toMatchObject({ start: false, offer: null });
-  });
-
-  it("with an account, or with none judged, it claims as before", () => {
-    for (const account of [{ ok: true, why: null }, null, undefined]) {
-      const r = step({ account });
+  it("claims a start and a plan before either goes ahead", () => {
+    for (const action of ["start", "plan"]) {
+      const r = step({ choice: { action, topic: "oven-timer" } });
       expect(r.claimed).toEqual(["oven-timer"]);
-      expect(r).toMatchObject({ start: true, offer: null });
+      expect(r.start).toBe(true);
     }
   });
 
-  it("a lone urgent item's hotfix is never held by it", () => {
-    const r = step({ choice: { action: "hotfix", topic: "fixes-urgent" }, account: full });
-    expect(r).toMatchObject({ start: true, offer: null });
+  it("starts nothing on another machine's running claim, naming its holder", () => {
+    const r = step({ claim: () => held });
+    expect(r.start).toBe(false);
+    expect(r.why).toContain("pantry");
+  });
+
+  it("starts nothing and writes no claim when the start doesn't fit this machine", () => {
+    const r = step({ may: () => ({ ok: false, why: "the machine's lane cap is full (2 of 2)" }) });
+    expect(r).toMatchObject({ start: false, claimed: [], why: "the machine's lane cap is full (2 of 2)" });
+  });
+
+  it("starts nothing when the store gives no answer: the claim is the only lock", () => {
+    const r = step({
+      claim: () => {
+        throw new Error("the hub can't serve the claims");
+      },
+    });
+    expect(r.start).toBe(false);
+    expect(r.why).toContain("the hub can't serve the claims");
+    // A write that came back with no holder (the hub's quiet period) is no claim either.
+    expect(step({ claim: () => ({ holder: null }) }).start).toBe(false);
+  });
+
+  it("starts nothing on a claim its account's budget refused in the write (RISA-1782)", () => {
+    const r = step({ claim: () => ({ holder: null, over: "work" }) });
+    expect(r.start).toBe(false);
+    expect(r.why).toContain("work is at its budget across the fleet");
+  });
+
+  it("lets a lone hotfix that fits start, writing no claim, and holds one that doesn't", () => {
+    const hotfix = { action: "hotfix", topic: "fixes-urgent" };
+    expect(step({ choice: hotfix })).toMatchObject({ start: true, claimed: [] });
+    const full = step({ choice: hotfix, may: () => ({ ok: false, why: "the machine is busy" }) });
+    expect(full).toMatchObject({ start: false, claimed: [] });
+  });
+
+  it("lets a start go ahead unclaimed where no claim is read: placement off, or no store", () => {
+    expect(step({ claim: null })).toMatchObject({ start: true, claimed: [] });
+  });
+
+  it("is no start for any other choice", () => {
+    expect(step({ choice: { action: "reopen", topic: "oven-timer" } })).toMatchObject({
+      start: false,
+      why: null,
+    });
+    expect(step({ choice: null })).toMatchObject({ start: false, claimed: [] });
   });
 });
 

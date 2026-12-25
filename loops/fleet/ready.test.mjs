@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { readinessOf, readyAll, readyCli } from "./ready.ts";
+import { checkoutFit, readinessOf, readyAll, readyCli } from "./ready.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 describe("ready.ts, a project's readiness here", () => {
@@ -182,5 +182,78 @@ describe("ready.ts, a project's readiness here", () => {
     const unknown = fleet(["ready", "nowhere"]);
     expect(unknown.status).toBe(2);
     expect(unknown.stderr).toBe(`ready: no project nowhere in ${env.RISA_MACHINE_CONFIG}\n`);
+  });
+  describe("checkoutFit, the gate before a claim", () => {
+    /** Another clone pushes N commits to origin's trunk. */
+    const originMoves = (n = 1) => {
+      const other = join(t, "other");
+      execFileSync("git", ["clone", "-q", join(t, "origin.git"), other], { env });
+      run(other, ["config", "core.hooksPath", "/dev/null"]);
+      for (let i = 0; i < n; i++) {
+        writeFileSync(join(other, `there-${i}.txt`), String(i));
+        run(other, ["add", "-A"]);
+        run(other, ["commit", "-qm", `there ${i}`]);
+      }
+      run(other, ["push", "-q", "origin", "dev"]);
+      return run(other, ["rev-parse", "HEAD"]);
+    };
+    /** The checkout's refs and its tracked and untracked state, to compare before and after. */
+    const state = () => [
+      run(main, ["for-each-ref"]),
+      run(main, ["status", "--porcelain"]),
+      run(main, ["symbolic-ref", "HEAD"]),
+    ];
+    /** Not fit, for a reason holding WORD, and nothing in the checkout changed but what a fetch brings. */
+    const refused = (/** @type {RegExp} */ word) => {
+      const before = state();
+      const r = checkoutFit(main, "dev");
+      expect(r).toMatchObject({ fit: false });
+      expect(/** @type {{ why: string }} */ (r).why).toMatch(word);
+      const after = state();
+      expect(run(main, ["rev-parse", "refs/heads/dev"])).toBe(run(main, ["rev-parse", "HEAD"]));
+      expect([after[1], after[2]]).toEqual([before[1], before[2]]);
+      expect(after[0].split("\n").filter((l) => !l.includes("refs/remotes/"))).toEqual(
+        before[0].split("\n").filter((l) => !l.includes("refs/remotes/")),
+      );
+    };
+
+    it("is fit when equal to origin's, and fast-forwards a checkout that is behind", () => {
+      expect(checkoutFit(main, "dev")).toEqual({ fit: true, forwarded: false });
+      const tip = originMoves(2);
+      expect(checkoutFit(main, "dev")).toEqual({ fit: true, forwarded: true });
+      expect(run(main, ["rev-parse", "HEAD"])).toBe(tip);
+    });
+
+    it("refuses a checkout ahead of origin, and one that diverged, repairing neither", () => {
+      commitHere("here.txt", "1");
+      refused(/ahead/);
+      originMoves();
+      refused(/diverged/);
+    });
+
+    it("refuses tracked dirt, and lets an untracked file be", () => {
+      save("stray.txt", "untracked");
+      expect(checkoutFit(main, "dev").fit).toBe(true);
+      save("risa.json", config({ name: "harbour" }));
+      refused(/uncommitted/);
+    });
+
+    it("refuses a checkout on another branch, and one in the middle of a merge", () => {
+      run(main, ["checkout", "-q", "-b", "side"]);
+      refused(/isn't on dev/);
+      commitHere("a.txt", "side");
+      run(main, ["checkout", "-q", "dev"]);
+      commitHere("a.txt", "trunk");
+      spawnSync("git", ["-C", main, "merge", "side"], { env, stdio: "ignore" });
+      refused(/merge/);
+    });
+
+    it("refuses when origin can't be reached, and is fit as it stands with no origin at all", () => {
+      run(main, ["remote", "set-url", "origin", join(t, "gone.git")]);
+      refused(/couldn't be fetched/);
+      run(main, ["remote", "remove", "origin"]);
+      commitHere("local.txt", "1");
+      expect(checkoutFit(main, "dev")).toEqual({ fit: true, forwarded: false });
+    });
   });
 });

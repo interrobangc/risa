@@ -277,7 +277,7 @@ const PICK: Line<Taken, Results>[] = [
       const { fleet } = t.given;
       const target = need(t, "claims").claimsTarget;
       const here = { machine: need(t, "lead").me, account: accountFor(t), room: roomFor(t) };
-      return { fleet, target, next: need(t, "next"), ...here };
+      return { fleet, target, next: need(t, "next"), hub: t.given.hub, ...here };
     },
     as: "started",
     held: "lead",
