@@ -12,7 +12,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **Alive:** whether a session runs, and under which process now; which processes are ours, and which of ours another runs under; whose conversation a process holds, and an environment free of the session it was started from; the background job a shell runs in, and its stop; the finding of a launch whose caller died.
 - **A one-off run.**
 - **What a program wrote** (`adapter.wrote`): a session's turns and last lines, its size, its usage, its login signs, whether it ends on a notification, a subagent's run and the commands refused in it; where its logs are; and how its files follow a moved checkout. The caller names the session or the folder; the adapter knows the file. **A hook's input** has one shape for every program.
-- **Accounts:** the current one and its state file; the folder a session gets, from the repo's pin, the account its record names (the caller hands it in) and the current one, and the environment it starts under; an account's links and set-up; a login the API refused. Each program answers for its own (`adapter.account`): whether one is logged in, the line that logs it in, why a start on it is refused, its plan, and the key that tells its account from any other's.
+- **Accounts:** the current one and its state file; the folder a session gets, from the repo's pin, the account its record names (the caller hands it in) and the current one, and the environment it starts under; an account's links and set-up; a login the API refused; the fleet's account mode, one row on the hub (`fleetModeNow`, `fleetLock`, `readFleetMode`, `setFleetMode`). A fleet lock changes the order: the override variable, the account the record names, then the locked account, and neither the repo's pin nor the current account is reached. What starts a session asks `launchChoice` (and `startEnv`, which does), which refuses on a machine that doesn't list the locked account (`lockRefusal`); what only reads the choice asks `accountChoice`, which never refuses, and a hook passes `lock: false` so it makes no hub call. Whether a choice follows the current account is `followsCurrent`: one made by a pin, a record or the lock doesn't. Each program answers for its own (`adapter.account`): whether one is logged in, the line that logs it in, why a start on it is refused, its plan, and the key that tells its account from any other's.
 - **Claude's memory of a project:** made one with its store's copy, what that would do, retired, turned back, and the line that says what is left to move.
 - **The command,** the same answers for shell callers, and whether the default program answers.
 
@@ -23,7 +23,7 @@ It never exports a test for one program's name. `risa account` stays a word: a f
 Each rule prevents a mistake already made once.
 
 - What a role is or gets: launch takes the model, tools, drops and agent definitions as lists from the caller (who asked agent roles). _Mistake: the launch arguments choose by kind inside `session.sh`; settings per kind built twice (`host.ts`, `headless.ts`)._
-- Mailboxes, topics, the tender, the hub: an adapter that must take mail into a turn or tell someone at a turn's end runs commands the caller hands in. _Mistake: the Codex driver claims, delivers and releases mail itself and wakes the tender._
+- Mailboxes, topics, the tender, the hub (but the one row that is the fleet's account mode, `fleet-mode.ts`): an adapter that must take mail into a turn or tell someone at a turn's end runs commands the caller hands in. _Mistake: the Codex driver claims, delivers and releases mail itself and wakes the tender._
 - Where readings are kept: an adapter returns usage and size readings; the caller stores them. _Mistake: the driver writes usage's and context's files._
 - Lanes, budgets and which account a lane gets: scheduling's placement. Providers knows what an account is, its links, login and env only. _Mistake: a record's account outranked a swap (RISA-1508)._
 - The environment its starter happens to carry. _Mistake: an inherited `CLAUDE_CONFIG_DIR` opened sessions on the wrong account (RISA-4379)._
@@ -76,6 +76,7 @@ A session outlives a release: the next one still finds, stops and resumes it, on
 - `codex/`: the Codex adapter's driver, a process a session. `driver.ts` runs the thread; `app-server.ts` and `rpc.ts` talk to the CLI, `control.ts` answers its socket, `companion.ts` runs the companion, `wake.ts` times an idle thread, `turns.ts` keeps its turns and draft, `files.ts` names its files, `hooks.ts` writes its hooks, `home.ts` and `login.ts` know its home and login, `words.ts` reads and makes the words a session is opened with, `log.ts` reads the CLI's log and limits, `wrote.ts` answers what is asked of them.
 - `claude/`: Claude Code's own. `home.ts` knows its folder, state file, environment and trusted folders, `login.ts` its login, `words.ts` reads and makes the words a session is opened with, `version.ts` says whether it is new enough, `settings.ts` makes the settings a session is launched with, `links.ts` what a backup account shares with the main one. `logs.ts` finds its logs, `turns.ts`, `usage.ts` and `agent-run.ts` read one, `move.ts` renames what names a moved checkout, `wrote.ts` answers with them.
 - `accounts.ts`: the current account and its state file, the folder a session gets, the environment it starts under.
+- `fleet-mode.ts`: the fleet's account mode, the only reader and writer of the hub's `account-mode` rows; what a mode means for a start is scheduling's.
 - `login.ts`: what is asked of a program's accounts, and how long an answer is kept; `login-refusals.ts` keeps the logins the API refused.
 - `transcripts.ts`: what is asked of what a program wrote; `log-lines.ts` reads a log as it grows, for each of them; `hook-input.ts` reads a hook's input.
 - `memory-copy.ts`, `memory-retire.ts`, `memory-retired.ts`: Claude's memory in the store, its retirement, and whether it is retired.
@@ -85,7 +86,7 @@ A session outlives a release: the next one still finds, stops and resumes it, on
 
 ## Imports
 
-Providers imports only the base: the config context, the shared helpers and, for the memory, access to the private store. Other code imports only its door.
+Providers imports only the base: the config context, the shared helpers and, for the memory, access to the private store; and, for the fleet's account mode, the store's `hub-kinds.ts` and `hub-outage.ts`, loaded on a call. Other code imports only its door.
 
 ## What keeps this page true
 

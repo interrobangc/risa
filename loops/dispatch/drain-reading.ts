@@ -1,6 +1,7 @@
 // What the drain and the swap are judged from (RISA-5075): the account the dispatcher judges by, the automatic
 // swap's facts, the readings, and which live sessions run a landing. The rules are scheduling's; the acts are
 // step-drain.ts's.
+import { loadConfig } from "../config/config.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import type { MachineAccount } from "../config/machine.ts";
 import { type Journal, JournalDown, journalOf, landingPids } from "../landing/door.ts";
@@ -10,12 +11,15 @@ import {
   accountKey,
   accountStatePath,
   currentAccount,
+  fleetLock,
+  followsCurrent,
   onOwnAccount,
   readAccountState,
 } from "../providers/door.ts";
 import { countsAs, kindOfName } from "../roles/door.ts";
 import {
   autoSwapDecision,
+  swapDue,
   drainDecision,
   drainSettings,
   fallbackAccount,
@@ -28,9 +32,11 @@ import {
   usableTarget,
 } from "../scheduling/door.ts";
 import type { AccountDrain, SwapState } from "../scheduling/door.ts";
-import { envAccount, readReadings, readUsage, staleMsOf } from "../usage/door.ts";
+import { envAccount, readAccounts, readReadings, readUsage, staleMsOf, usageFolders } from "../usage/door.ts";
+import type { LastUse } from "../usage/door.ts";
 import type { gather } from "./facts.ts";
 import type { Logins } from "./login-check.ts";
+import type { FleetDigest } from "./project-load.ts";
 import { readState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
 
@@ -50,15 +56,30 @@ export type AccountsNow = {
   } | null;
   /** The logins read this tick (login-check.ts loginsOf); none: unread. */
   logins?: Logins | null;
+  /** The account the fleet is locked to (RISA-2660), and whether this machine lists it; none: no lock, or unread. */
+  lock?: { name: string; listed: boolean } | null;
 };
+
+/** The fleet's lock, read through providers; one that can't be read or fails is none here (a start says why). */
+function lockNow(env: NodeJS.ProcessEnv): string | null {
+  try {
+    const name = fleetLock(env);
+    return name === "unread" ? null : name;
+  } catch (e) {
+    console.error(`drain: ${(e as Error).message}`);
+    return null;
+  }
+}
 
 /**
  * The account the dispatcher's drain judges by: with the machine config's `accounts`, the
  * current one (currentAccountOf, through accountKey), the one new
  * sessions open on; else its own environment's (envAccount). And the swap the state file
- * names, if any.
+ * names, if any. Under a fleet lock (LOCK: its account's name, null for none; unset: read now) on an
+ * account this machine lists, that account stands in for the current one, so the drain, the budget and the
+ * claim judge it, and no swap, automatic or in progress, is weighed.
  */
-export function accountsNow(env: NodeJS.ProcessEnv): AccountsNow {
+export function accountsNow(env: NodeJS.ProcessEnv, lock?: string | null): AccountsNow {
   // RISA_CLAUDE_CONFIG_DIR: the folder every claude opens on (accountChoice), so
   // the drain judges it, and no automatic swap moves anything (RISA-1148).
   const forced = env[CONFIG_DIR_VAR] ? accountKey(env[CONFIG_DIR_VAR], env) : undefined;
@@ -71,7 +92,30 @@ export function accountsNow(env: NodeJS.ProcessEnv): AccountsNow {
     return own;
   }
   const accounts = accountsOf(machine);
+  const locked = forced === undefined ? (lock === undefined ? lockNow(env) : lock) : null;
+  const to = locked ? accounts.find((a) => a.name === locked) : null;
+  if (locked && !to) {
+    const here = accounts.length ? accountsNowUnlocked(env, accounts, forced, own) : own;
+    return { ...here, lock: { name: locked, listed: false } };
+  }
+  if (to)
+    return {
+      account: accountKey(to.dir, env),
+      swap: null,
+      auto: null,
+      lock: { name: to.name, listed: true },
+    };
   if (!accounts.length) return own;
+  return accountsNowUnlocked(env, accounts, forced, own);
+}
+
+/** accountsNow with no fleet lock on a listed account. */
+function accountsNowUnlocked(
+  env: NodeJS.ProcessEnv,
+  accounts: MachineAccount[],
+  forced: string | null | undefined,
+  own: AccountsNow,
+): AccountsNow {
   const file = accountStatePath(env);
   const state = readAccountState(file);
   const current = currentAccount(accounts, state) as MachineAccount;
@@ -109,22 +153,39 @@ export function autoSwapOf(
   g: ReturnType<typeof gather>,
   env: NodeJS.ProcessEnv,
   acct: AccountsNow,
+  fleet: FleetDigest | null = null,
 ) {
   const a = acct.auto;
   if (!a || !p.usage || drainSettings(env).off) return null;
   const now = g.facts.now;
   const drains: Record<string, AccountDrain> = {};
-  for (const x of a.accounts) {
-    const key = accountKey(x.dir, env);
+  // Each account's last figure over every configured repo's folder, as a start's pick reads it (RISA-5155).
+  const keys = a.accounts.map((x) => accountKey(x.dir, env));
+  const folders = usageFolders(p.usage, loadMachineConfig({ env })?.repos);
+  const read = readAccounts({ folders, accounts: keys, now, staleMs: staleMsOf(env) });
+  const lasts: Record<string, LastUse | undefined> = {};
+  for (const [i, x] of a.accounts.entries()) {
+    const key = keys[i];
     drains[x.name] = {
       usage: readUsage(p.usage, { now, env, account: key }),
       line: drainSettings(env, planOf(key, env)).drain,
     };
+    lasts[x.name] = read.get(key)?.last;
   }
   const loggedOut = acct.logins?.loggedOut;
-  const facts = { accounts: a.accounts, current: a.current, drains, state: a.state, now, loggedOut };
-  const target = usableTarget(facts);
-  const decision = autoSwapDecision({ ...facts, swapLine: swapPercent(env) });
+  const local = { accounts: a.accounts, current: a.current, drains, state: a.state, now, loggedOut, lasts };
+  const swapLine = swapPercent(env);
+  let target = usableTarget(local);
+  let decision = autoSwapDecision({ ...local, swapLine });
+  // Due a swap: the other machines' records are read first, so the target is one none of them last read near
+  // its limit either, and one a newer reading of theirs clears though this machine's last figure is old.
+  // Read on such a tick alone: a hub call.
+  const records = swapDue({ ...local, swapLine }) ? machineRecords(fleet, env, now) : null;
+  if (records) {
+    const all = { ...local, fleet: records };
+    target = usableTarget(all);
+    decision = autoSwapDecision({ ...all, swapLine });
+  }
   const backup: Set<string | null> = new Set();
   if (target) backup.add(acct.account);
   const from = acct.swap?.from ? a.accounts.find((x) => x.name === acct.swap?.from) : null;
@@ -146,7 +207,7 @@ export function autoSwapOf(
           account: own ? r.record.account : undefined,
           env,
         });
-        follows = !choice || choice.from.startsWith("the current account");
+        follows = !choice || followsCurrent(choice);
       } catch (e) {
         // the current account's, as swapOf takes it
         console.error(`drain: reading ${r.name}'s account choice failed: ${(e as Error).message}`);
@@ -156,6 +217,18 @@ export function autoSwapOf(
     if (byRole.get(key)) moving.add(r.name);
   }
   return { decision, target, backup, moving, auto: a };
+}
+
+/** The other machines' records with their last figures (fleet's machinesNow); null: no store, or unread (said). */
+function machineRecords(fleet: FleetDigest | null, env: NodeJS.ProcessEnv, now: number) {
+  if (!fleet?.machinesNow) return null;
+  try {
+    const target = fleet.targetOf(loadConfig({ env }).config, env);
+    return target ? fleet.machinesNow({ store: target.store, now, lastFigures: true, env }) : null;
+  } catch (e) {
+    console.error(`account swap: the machine records couldn't be read: ${(e as Error).message}`);
+    return null;
+  }
 }
 
 /**

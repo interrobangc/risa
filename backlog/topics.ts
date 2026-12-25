@@ -419,8 +419,6 @@ export function setRow(form: Form, row: Row, pairs: string[], opts: { today?: st
   return r;
 }
 
-/** Whether TOPIC is a fix topic, by its name. */
-export const isFixTopic = (topic: string): boolean => topic.startsWith("fixes-");
 /** The fix topics every project may have (`risa prompt backlog --guide`): each stands. A numbered one is planned. */
 const STANDING_FIXES = /^fixes-(?:bug|perf|ui|tooling|nit)$/;
 

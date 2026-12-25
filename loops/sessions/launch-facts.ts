@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { skepticAgents } from "../review/skeptic-agents.ts";
 import { loadConfig } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
-import { accountChoice, adapterFor, startEnv } from "../providers/door.ts";
+import { adapterFor, launchChoice, startEnv } from "../providers/door.ts";
 import type { Launch, LaunchWords } from "../providers/door.ts";
 import { countsAs, describe, roleOfSession } from "../roles/door.ts";
 import type { RoleFacts } from "../roles/door.ts";
@@ -73,9 +73,12 @@ export function contextLink(here: string, path: string | undefined): string {
   return "";
 }
 
-/** The account's folder a session of KIND in MAIN's repo runs on, NAME's record's own account first; null: nothing names one. */
+/**
+ * The account's folder a session of KIND in MAIN's repo runs on, NAME's record's own account first; null: nothing
+ * names one. Throws under a fleet lock on an account this machine doesn't list (providers' launchChoice).
+ */
 export const accountOf = (kind: string, main: string | null, name: string | null, env: Env) =>
-  accountChoice({
+  launchChoice({
     main: main || env.RISA_MAIN || null,
     pin: countsAs(kind).login,
     account: recordedAccount(main || env.RISA_MAIN, name, env),

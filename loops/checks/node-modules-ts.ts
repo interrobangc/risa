@@ -32,7 +32,29 @@ export function scriptStarts(text: string, variable: string): string[] {
   return [...new Set([...text.matchAll(re)].map((m) => `./${posix.normalize(`loops/${m[1]}`)}`))].sort();
 }
 
-const BUILT_PATH = /\b(?:join|resolve|new\s+URL)\(([^()]*)\)/g;
+const BUILT_PATH = /\b(?:join|resolve|new\s+URL)\(/g;
+
+/** The end of the call whose arguments start at FROM in CODE (past its closing parenthesis), a string's
+ * or a comment's own marks skipped; -1 when it never closes. */
+function callEnd(code: string, from: number): number {
+  let depth = 1;
+  let quote = "";
+  for (let i = from; i < code.length; i++) {
+    const c = code[i]!;
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = "";
+    } else if (c === "/" && (code[i + 1] === "/" || code[i + 1] === "*")) {
+      const close = code[i + 1] === "/" ? "\n" : "*/";
+      const end = code.indexOf(close, i + 2);
+      if (end < 0) return -1;
+      i = end + close.length - 1;
+    } else if (c === '"' || c === "'" || c === "`") quote = c;
+    else if (c === "(") depth++;
+    else if (c === ")" && --depth === 0) return i + 1;
+  }
+  return -1;
+}
 const HOOK = /TS_HOOK|ts-hook\.mjs/;
 
 /** CODE's statement (the text between `;`s) around [AT, END). */
@@ -114,17 +136,21 @@ function unhookedImports(file: string, repo: string): string[] {
 
 /**
  * The modules FILE (absolute) starts by a path it builds (RISA-2654): a `join(`, `resolve(` or
- * `new URL(` call whose last string literal is a .mjs or .ts file, its literals joined from
- * FILE's folder; absolute paths, sorted, each once, only files in REPO. None for a start after
+ * `new URL(` call, other calls among its arguments or not (RISA-3810), whose last string literal is a
+ * .mjs or .ts file, its literals joined from FILE's folder; absolute paths, sorted, each once, only files in REPO. None for a start after
  * the ts-hook preload (hookedStart): Node strips its types.
  */
 export function spawnedModules(file: string, repo: string): string[] {
   const code = codeOf(file);
   const found = new Set<string>();
   for (const m of code.matchAll(BUILT_PATH)) {
-    const parts = [...m[1]!.matchAll(/(["'])([^"'\n]*)\1/g)].map((p) => p[2]!);
+    const end = callEnd(code, m.index + m[0].length);
+    if (end < 0) continue;
+    const parts = [...code.slice(m.index + m[0].length, end - 1).matchAll(/(["'])([^"'\n]*)\1/g)].map(
+      (p) => p[2]!,
+    );
     if (!/\.(?:mjs|ts)$/.test(parts.at(-1) ?? "")) continue;
-    if (hookedStart(code, m.index, m.index + m[0].length)) continue;
+    if (hookedStart(code, m.index, end)) continue;
     const path = join(dirname(file), ...parts);
     if (path.startsWith(join(repo, "/")) && existsSync(path) && statSync(path).isFile()) found.add(path);
   }

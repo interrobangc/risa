@@ -1,5 +1,6 @@
 // One tick of the dispatcher (PAGE.md; moved from loops/dispatch.mjs): the steps before the facts, the facts
 // (gather-tick.ts), then the steps on them, in tick-list.ts's order; and what it hands back to the loop.
+import { keepFleetMode } from "../providers/door.ts";
 import "../config/config-or-exit.ts";
 import { listReleases } from "../landing/door.ts";
 import type { Release } from "../landing/door.ts";
@@ -125,6 +126,8 @@ function tickOnce(
   const results: Partial<Results> = {};
   const keep: Keep = (name, result) => void Object.assign(results, { [name]: result });
 
+  // A dry run reads no hub: it goes by no fleet account mode, as it goes by no pause of the hub's.
+  if (dryRun) keepFleetMode(env, null);
   const early: EarlyFacts = { p, env, mode: { dryRun } };
   if (takeList(EARLY, { facts: () => early, taken: () => ({ given }), keep, say: out }).ended) return ended();
   // The digest's items come with the one backlog read when its step will build: due, and the

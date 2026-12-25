@@ -91,7 +91,7 @@ export type Taken = {
 const SHORT_PAUSE_MS = 50;
 /** How long a take tries for the load runs' mutex, or another group's, before it goes on without. */
 const MUTEX_WAIT_MS = 5_000;
-/** A wait is estimated again this long past its estimate, at most. */
+/** A wait is estimated again this long past its estimate, or sooner (reestimateSecs), at most. */
 const GRACE_SECS = 60;
 
 /** The epoch time in nanoseconds, to the microsecond: a queue key, as text (past what a number holds). */
@@ -499,7 +499,9 @@ export async function takeLease(
       say(waitLine(open, free));
       tellBehind("first", machine, open);
       announced = true;
-      if (estimated !== null) estimateAt = (estimated + Math.min(GRACE_SECS, reestimateSecs(env))) * 1000;
+      // Said again before a long or unknown estimate ends, so a waiter sees the queue move (RISA-4039).
+      const every = reestimateSecs(env);
+      estimateAt = Math.min((estimated ?? every) + Math.min(GRACE_SECS, every), every) * 1000;
     }
     if (open.over)
       once("over", `Load runs hold all the shared ${kind} leases they may (${slots.shared - 1} of ${slots.shared}; the rest stays for checks); this load run waits on for one of them to end, and checks go ahead of it meanwhile.`); // prettier-ignore

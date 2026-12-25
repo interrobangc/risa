@@ -6,6 +6,7 @@ import {
   autoSwapDecision,
   autoSwapState,
   sliceAccount,
+  swapDue,
   swapPercent,
   swapTarget,
   usableTarget,
@@ -120,6 +121,69 @@ describe("the automatic swap", () => {
     expect(autoSwapDecision(onWork(past))).toMatchObject({ swap: ACCOUNTS[0] });
     // A swap by hand holds nothing back.
     expect(autoSwapDecision(onWork({ ...left, auto: false }))).toMatchObject({ swap: ACCOUNTS[0] });
+  });
+
+  it("never moves to a backup last read near its limit, until that window resets (RISA-5155)", () => {
+    const lastAt = (/** @type {number} */ percent, resetsAt = NOW + HOUR) => ({
+      windows: [{ percent, resetsAt }],
+      limitedUntil: null,
+    });
+    // Work has no fresh reading: it counts at its last figure, as a start's pick has it.
+    const f = facts(five(99), null);
+    expect(autoSwapDecision({ ...f, lasts: { work: lastAt(99) } })).toBeNull();
+    expect(usableTarget({ ...f, lasts: { work: lastAt(99) } })).toBeNull();
+    expect(autoSwapDecision({ ...f, lasts: { work: lastAt(99, NOW - 1) } })).toMatchObject({
+      swap: ACCOUNTS[1],
+    });
+    expect(usableTarget({ ...f, lasts: { work: lastAt(60) } })).toEqual(ACCOUNTS[1]);
+    // A fresh reading under the line stands over an older last figure.
+    expect(usableTarget({ ...facts(five(99), five(40)), lasts: { work: lastAt(99) } })).toEqual(ACCOUNTS[1]);
+    // Another machine's record of its last figure counts the same.
+    const recordOf = (/** @type {number} */ resetsAt) => ({
+      "mill-b": /** @type {any} */ ({
+        v: 1,
+        machine: "mill-b",
+        at: new Date(NOW).toISOString(),
+        accounts: [
+          {
+            name: "work",
+            fiveHour: null,
+            sevenDay: null,
+            resetsAt: null,
+            stalled: false,
+            last: {
+              windows: [{ percent: 99, resetsAt: new Date(resetsAt).toISOString() }],
+              limitedUntil: null,
+            },
+          },
+        ],
+      }),
+    });
+    expect(autoSwapDecision({ ...f, fleet: recordOf(NOW + HOUR) })).toBeNull();
+    expect(autoSwapDecision({ ...f, fleet: recordOf(NOW - 1) })).toMatchObject({ swap: ACCOUNTS[1] });
+  });
+
+  it("says a swap is due whether or not a target is usable here, so the fleet's records are read first", () => {
+    const lasts = { work: { windows: [{ percent: 99, resetsAt: NOW + HOUR }], limitedUntil: null } };
+    const stuck = { ...facts(five(99), null), lasts };
+    // No target by this machine's last figure: no decision, yet due.
+    expect(autoSwapDecision(stuck)).toBeNull();
+    expect(swapDue(stuck)).toMatchObject({ over: [{ label: "5h" }], stalls: [] });
+    // Under the line, past its reset, or with one account: not due.
+    expect(swapDue(facts(five(50), null))).toBeNull();
+    expect(swapDue(facts(five(99, NOW - 1), null))).toBeNull();
+    expect(swapDue({ ...stuck, accounts: [ACCOUNTS[0]] })).toBeNull();
+  });
+
+  it("a swap by hand with no name weighs an unread account at its last figure (RISA-5155)", () => {
+    const three = [...ACCOUNTS, { name: "spare", dir: "/acct/spare" }];
+    const readings = { spare: five(50) };
+    const lasts = { work: { windows: [{ percent: 80, resetsAt: NOW + HOUR }], limitedUntil: null } };
+    expect(swapTarget(three, three[0], readings, { now: NOW })).toEqual({ account: three[1] });
+    expect(swapTarget(three, three[0], readings, { now: NOW, lasts })).toEqual({ account: three[2] });
+    // Its window reset: unused again.
+    const reset = { work: { windows: [{ percent: 80, resetsAt: NOW - 1 }], limitedUntil: null } };
+    expect(swapTarget(three, three[0], readings, { now: NOW, lasts: reset })).toEqual({ account: three[1] });
   });
 
   it("never moves to a backup with a rate-limit stall holding, whatever its percent (RISA-1153)", () => {

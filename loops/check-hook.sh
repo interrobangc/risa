@@ -583,9 +583,13 @@ fixes_id() {
   fi
   grep -qiE "(^|[^[:alnum:]-])($pat)([^[:alnum:]]|\$)" <<< "$2"
 }
+# moved_only FILE: whether the slice only moved the test FILE here (RISA-3206): renamed since BASE, its
+# text the same and its relative paths reaching the same files. A failed read is no: the test runs.
+moved_only() { node "$here/checks/moved-only.ts" "$top" "$base" "$1"; }
 # hold_quarantined FILE…: of the quarantined tests among FILE… (the files the unit
 # step runs), those the slice fixes run (RISA-1409, RISA-3054, RISA-1856): its Build
-# names the entry's id, or its changes against BASE change the test file. It exports
+# names the entry's id, or its changes against BASE change the test file, more than a move
+# (moved_only). It exports
 # RISA_QUARANTINE_RUN, those files, which the projects' quarantine setups
 # (loops/test-support/test-quarantine.mjs here) honour by skipping none of their
 # tests, and says which stay skipped. A failed read of the Build or the changes
@@ -610,7 +614,8 @@ hold_quarantined() {
   fi
   while IFS=$'\t' read -r f _ id; do
     [[ -n $f && " ${held[*]} " != *" $f "* ]] || continue
-    if [[ -n $q_failed ]] || grep -qxF -- "$f" <<< "$q_changed" || fixes_id "$id" "$q_build"; then held+=("$f"); fi
+    if [[ -n $q_failed ]] || fixes_id "$id" "$q_build" ||
+      { grep -qxF -- "$f" <<< "$q_changed" && ! moved_only "$f"; }; then held+=("$f"); fi
   done <<< "$q_entries"
   while IFS=$'\t' read -r f _ id; do
     [[ -z $f || " ${held[*]} " == *" $f "* ]] || kept+=("$f ($id)")

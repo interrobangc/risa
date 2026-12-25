@@ -2,7 +2,7 @@
 // of its own, so a ship loads no brief.
 //
 // runClaude: one print run of the Claude CLI (claudeBin, so RISA_CLAUDE_BIN), on
-// the account a new backlog session here would open on (accountChoice), with
+// the account a new backlog session here would open on (launchChoice), with
 // the prompt on stdin and a 5-minute timeout. Its flags, as the installed CLI's --help
 // names them: `-p` (--print: print the reply and exit), `--model sonnet` (its `model`
 // option, sonnet by default), `--tools ""` (no
@@ -12,7 +12,7 @@
 // project's CLAUDE.md is read.
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { accountChoice, accountEnv, accountsProgram } from "../providers/door.ts";
+import { accountEnv, accountsProgram, launchChoice } from "../providers/door.ts";
 import { describe } from "../roles/door.ts";
 import { drainDecision, drainSettings, planOf } from "../scheduling/door.ts";
 import { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, projectRoles } from "../sessions/door.ts";
@@ -49,7 +49,7 @@ export const RUN_TIMEOUT_MS = 5 * 60_000;
 
 /** The env a claude started for a new backlog session in MAIN gets. */
 const writerEnv = (main: string, env: Record<string, string | undefined>) =>
-  accountEnv(env, accountChoice({ main, pin: GETS.as.login, env })?.dir);
+  accountEnv(env, launchChoice({ main, pin: GETS.as.login, env })?.dir);
 
 /** The drain state of the account a new backlog session in MAIN opens on, as the tick reads it. */
 export function writerDrain(main: string, env: Record<string, string | undefined>, now: number) {

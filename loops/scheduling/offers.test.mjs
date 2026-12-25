@@ -216,6 +216,21 @@ describe("runnableHere", () => {
     ]);
     for (const [change, reason] of cases) expect(why(change)).toEqual({ ok: false, why: reason });
   });
+
+  it("needs an account with room here when one is judged, after the lane cap (RISA-1782)", () => {
+    const full = { ok: false, why: "work at its budget's 3 lanes" };
+    expect(runnableHere(entry, { ...ready, account: full })).toEqual({
+      ok: false,
+      why: "no account signed in here has room: work at its budget's 3 lanes",
+    });
+    // The lane cap's refusal comes first.
+    expect(runnableHere(entry, { ...ready, account: full, laneRoom: { cap: 2, running: 2 } }).why).toBe(
+      "the machine's lane cap is full (2 of 2)",
+    );
+    // With room, or with none judged, as before.
+    for (const account of [{ ok: true, why: null }, null, undefined])
+      expect(runnableHere(entry, { ...ready, account })).toEqual({ ok: true, why: null });
+  });
 });
 
 describe("firstRunnable", () => {
@@ -292,6 +307,25 @@ describe("hereOf", () => {
     expect(at("orchard")).toEqual({ ok: true, why: null });
     expect(at("cellar")).toEqual({ ok: false, why: "no checkout of it here" });
     expect(asked).toEqual([main]);
+  });
+
+  it("hands on the caller's account verdict for each entry, and none when it has none", () => {
+    const base = {
+      store: { names: () => [], read: () => null },
+      records: {},
+      machine: "mac-a",
+      config: /** @type {any} */ ({ repos: [] }),
+      env: { HOME: root },
+      now: T,
+      gate: null,
+      dispatcherOf: () => ({ pid: null, alive: false, paused: false, drain: null }),
+    };
+    const asked = /** @type {string[]} */ ([]);
+    const full = { ok: false, why: "none has room" };
+    const here = hereOf({ ...base, account: (topic) => (asked.push(topic), full) });
+    expect(here(entry).account).toEqual(full);
+    expect(asked).toEqual(["oven-timer"]);
+    expect("account" in hereOf(base)(entry)).toBe(false);
   });
 });
 

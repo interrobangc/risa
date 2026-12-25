@@ -7,20 +7,26 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { startAccountOf } from "../scheduling/door.ts";
+import { processOf } from "../shared/processes.ts";
+import { laneAccounts, startAccountOf } from "../scheduling/door.ts";
+import { accountsNow } from "./drain-reading.ts";
 import { machineTick } from "./step-calls-fixture.ts";
+import { startAccountStep } from "./step-limits.ts";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
 
 /** A machine of two repos and ACCOUNTS; its record's accounts from readings PUT in either repo. */
-function world(/** @type {{ name: string, dir: string }[]} */ accounts) {
+function world(
+  /** @type {{ name: string, dir: string }[]} */ accounts,
+  /** @type {Record<string, unknown>} */ config = {},
+) {
   const root = testTempDir("lanes-accounts-");
   const repos = ["harbor", "lantern"].map((r) => join(root, r));
   const folder = (/** @type {string} */ repo) => join(repo, ".loops", ".usage");
   for (const r of repos) mkdirSync(folder(r), { recursive: true });
   const machine = join(root, "machine.json");
-  writeFileSync(machine, JSON.stringify({ repos: repos.map((path) => ({ path })), ...(accounts.length ? { accounts } : {}) })); // prettier-ignore
+  writeFileSync(machine, JSON.stringify({ repos: repos.map((path) => ({ path })), ...(accounts.length ? { accounts } : {}), ...config })); // prettier-ignore
   const env = {
     HOME: root,
     RISA_CONFIG: FIXTURE_CONFIG,
@@ -48,9 +54,28 @@ function world(/** @type {{ name: string, dir: string }[]} */ accounts) {
     sessions: join(repos[0], ".loops", ".sessions"),
     state: join(root, "state.json"),
   });
-  /** The account a start opens on, with none logged in or out. */
-  const start = () =>
-    startAccountOf(p, { fleet: null, env, now: NOW, acct: /** @type {any} */ ({ account: null }) });
+  mkdirSync(p.sessions, { recursive: true });
+  /** The account a start opens on, with none logged in or out; MORE: the mode, the fleet's facts, the logins. */
+  const start = (/** @type {Record<string, unknown>} */ more = {}) =>
+    startAccountOf(p, { fleet: null, env, now: NOW, acct: /** @type {any} */ ({ account: null }), ...more });
+  /** The moves of this repo's lanes. */
+  const moves = (/** @type {Record<string, unknown>} */ more = {}) =>
+    laneAccounts(p, { fleet: null, env, now: NOW, acct: /** @type {any} */ ({ account: null }), ...more });
+  const started = new Date(/** @type {any} */ (processOf(process.pid, NOW)).startedMs).toISOString();
+  /** A live lane TOPIC on ACCOUNT, started AGO ms back. */
+  const lane = (/** @type {string} */ topic, /** @type {string} */ account, ago = 60_000) =>
+    writeFileSync(
+      join(p.sessions, `prd-${topic}.json`),
+      JSON.stringify({
+        pid: process.pid,
+        started,
+        kind: "prd",
+        managed: true,
+        topic,
+        account,
+        accountAt: iso(NOW - ago),
+      }),
+    );
   const record = () => {
     /** @type {any} */
     let built;
@@ -67,8 +92,24 @@ function world(/** @type {{ name: string, dir: string }[]} */ accounts) {
     machineTick(p, g, { fleet, env, now: NOW, dryRun: true, machine: "mac-a" });
     return built.accounts;
   };
-  return { put, record, start };
+  return { put, record, start, moves, lane, env, p };
 }
+
+/** The other machines' facts as the dispatcher hands them in: BUDGETS by account, CLAIMS as the store lists them. */
+const fleetOf = (
+  /** @type {Record<string, number>} */ budgets = {},
+  /** @type {Record<string, unknown>[]} */ claims = [],
+) =>
+  /** @type {any} */ ({
+    targetOf: () => ({ store: {}, project: "fixture" }),
+    budgetsNow: () => ({ budgets: Object.entries(budgets).map(([account, lanes]) => ({ account, lanes })) }),
+    claimsNow: () => ({ claims }),
+  });
+const TWO = [
+  { name: "personal", dir: "/acct/personal" },
+  { name: "work", dir: "/acct/work" },
+];
+const nameOf = (/** @type {any} */ pick) => pick?.account?.name ?? null;
 
 describe("the account a start opens on", () => {
   it("weighs each account over both repos' folders, a program's own readings no account's", () => {
@@ -111,7 +152,158 @@ describe("machineTick's accounts", () => {
     w.put(1, "s1", 33);
     w.put(1, "s2", 95, "codex:/acct/codex");
     expect(w.record()).toEqual([
-      { name: "default", usage: expect.objectContaining({ known: true, sessions: 1, fiveHour: expect.objectContaining({ percent: 33 }) }), last: { windows: [expect.objectContaining({ percent: 33 })], limitedUntil: null } }, // prettier-ignore
+      { name: "default", usage: expect.objectContaining({ known: true, sessions: 1, fiveHour: expect.objectContaining({ percent: 33 }) }), last: { windows: [expect.objectContaining({ percent: 33 })], limitedUntil: null, limitedAt: null, changedAt: null } }, // prettier-ignore
     ]);
+  });
+});
+
+describe("a start's account by the mode in force (RISA-2660)", () => {
+  it("round robin alternates over three starts in a row", () => {
+    const w = world(TWO);
+    const mode = { fleetMode: /** @type {any} */ ({ mode: "round-robin" }) };
+    // Work has far more headroom: the turn doesn't weigh it.
+    w.put(0, "s1", 60, "/acct/personal");
+    expect(nameOf(w.start(mode))).toBe("personal");
+    w.lane("first", "personal", 3 * 60_000);
+    expect(nameOf(w.start(mode))).toBe("work");
+    w.lane("second", "work", 2 * 60_000);
+    // One lane each: the account started on longest ago.
+    expect(nameOf(w.start(mode))).toBe("personal");
+    // A machine's own setting does the same with no fleet mode at all.
+    const own = world(TWO, { accountMode: "round-robin" });
+    own.lane("first", "personal");
+    expect(nameOf(own.start())).toBe("work");
+  });
+
+  it("fleet-locked answers the named account while it is usable, and none once it isn't", () => {
+    const locked = { fleetMode: /** @type {any} */ ({ mode: "fleet-locked", account: "personal" }) };
+    const w = world(TWO, { accountMode: "balanced" });
+    w.put(0, "s1", 60, "/acct/personal");
+    w.put(0, "s2", 5, "/acct/work");
+    // Work has the headroom, and the machine's own setting says balanced: the fleet's lock wins.
+    expect(nameOf(w.start(locked))).toBe("personal");
+    const out = {
+      account: null,
+      logins: { loggedOut: new Set(["personal"]), of: () => ({ follows: true }) },
+    };
+    expect(w.start({ ...locked, acct: out })).toMatchObject({ none: expect.stringContaining("logged out") });
+    w.lane("first", "personal");
+    expect(w.start({ ...locked, fleet: fleetOf({ personal: 1 }) })).toMatchObject({
+      none: expect.stringContaining("budget"),
+    });
+    expect(nameOf(w.start({ ...locked, fleet: fleetOf({ personal: 2 }) }))).toBe("personal");
+    w.put(0, "s1", 99.5, "/acct/personal");
+    expect(w.start(locked)).toMatchObject({ none: expect.stringContaining("drain line") });
+    // An account this machine doesn't list: nothing starts here, on a machine with no accounts either.
+    const pantry = { fleetMode: /** @type {any} */ ({ mode: "fleet-locked", account: "pantry" }) };
+    expect(w.start(pantry)).toMatchObject({ none: expect.stringContaining("pantry") });
+    expect(world([]).start(pantry)).toMatchObject({ none: expect.stringContaining("pantry") });
+    expect(world([]).start()).toBeNull();
+  });
+
+  it("machine-locked at its budget is held, never opened on the other account", () => {
+    const w = world(TWO, { accountMode: "machine-locked" });
+    expect(nameOf(w.start())).toBe("personal");
+    w.lane("first", "personal");
+    expect(w.start({ fleet: fleetOf({ personal: 1 }) })).toMatchObject({
+      none: expect.stringContaining("budget"),
+    });
+  });
+
+  it("a budget counts the other machines' running claims with this machine's lanes (RISA-1782)", () => {
+    const w = world(TWO);
+    // Work has the headroom, and two lanes here.
+    w.put(0, "s1", 60, "/acct/personal");
+    w.put(0, "s2", 5, "/acct/work");
+    w.lane("first", "work");
+    w.lane("second", "work");
+    const theirs = {
+      project: "cellar",
+      topic: "wine-rack",
+      machine: "mac-b",
+      account: "work",
+      at: iso(NOW - 3_600_000),
+      renewedAt: iso(NOW - 3_000_000),
+      state: "running",
+    };
+    const ours = { ...theirs, project: "fixture", topic: "first", machine: "mac-a" };
+    const start = (/** @type {Record<string, unknown>[]} */ claims) =>
+      w.start({ machine: "mac-a", fleet: fleetOf({ work: 3 }, claims) });
+    // Two of three: room. This machine's own claims aren't counted twice.
+    expect(nameOf(start([ours]))).toBe("work");
+    // A third lane on another machine, its claim stale: work is passed over.
+    expect(nameOf(start([ours, theirs]))).toBe("personal");
+    // Landed, or on no account: it takes no place.
+    expect(nameOf(start([ours, { ...theirs, state: "landed" }]))).toBe("work");
+    expect(nameOf(start([ours, { ...theirs, account: null }]))).toBe("work");
+  });
+
+  it("with the fleet's mode unread nothing starts and no lane moves", () => {
+    const w = world(TWO);
+    expect(w.start({ fleetMode: "unread" })).toMatchObject({ none: expect.stringContaining("hub") });
+    w.put(0, "prd-first", 99.5, "/acct/personal");
+    w.lane("first", "personal");
+    expect(w.moves().changes.map((c) => [c.name, c.account])).toEqual([["prd-first", "work"]]);
+    const held = w.moves({ fleetMode: "unread" });
+    expect(held.changes).toEqual([]);
+    expect(held.lines).toHaveLength(1);
+  });
+
+  it("under a fleet lock a lane moves only onto the named account, and one on a usable account stays", () => {
+    const w = world([...TWO, { name: "spare", dir: "/acct/spare" }]);
+    const locked = { fleetMode: /** @type {any} */ ({ mode: "fleet-locked", account: "personal" }) };
+    w.put(0, "prd-first", 99.5, "/acct/work");
+    w.put(0, "s2", 40, "/acct/personal");
+    w.lane("first", "work");
+    w.lane("second", "spare");
+    w.put(0, "prd-second", 5, "/acct/spare");
+    // Spare has the most headroom: balanced would take it.
+    expect(w.moves().changes.map((c) => [c.name, c.account])).toEqual([["prd-first", "spare"]]);
+    expect(w.moves(locked).changes.map((c) => [c.name, c.account])).toEqual([["prd-first", "personal"]]);
+    // The move says the lock made it (the context hook's word over a repo's pin); another mode's doesn't.
+    expect(w.moves(locked).changes[0]).toMatchObject({ accountLock: true });
+    expect(w.moves().changes[0]).not.toHaveProperty("accountLock");
+    // The locked account itself unusable: the lane stays where it is.
+    w.put(0, "s2", 99.5, "/acct/personal");
+    expect(w.moves(locked).changes).toEqual([]);
+  });
+});
+
+describe("the tick's start account (startAccountStep)", () => {
+  it("holds a start with no usable account, but never an orchestrator on a program's own account", () => {
+    const w = world(TWO);
+    const out = { account: null, logins: { loggedOut: new Set(["personal", "work"]), of: () => ({ follows: true }) } }; // prettier-ignore
+    const account = (/** @type {Record<string, string>} */ ownKinds) =>
+      startAccountStep.step(
+        /** @type {any} */ ({ p: w.p, env: w.env, g: { facts: { now: NOW, ownKinds } } }),
+        /** @type {any} */ ({ fleet: null, acct: out }),
+        () => {},
+      );
+    const held = account({});
+    expect(held.room("first")).toMatchObject({ ok: false });
+    expect(held.of("first")).toMatchObject({ none: expect.stringContaining("logged out") });
+    // Its orchestrator runs on another program, with an account of its own: these accounts don't hold it.
+    const own = account({ prd: "codex" });
+    expect([own.room("first"), own.of("first")]).toEqual([{ ok: true, why: null }, null]);
+  });
+});
+
+describe("the dispatcher's account under a fleet lock (accountsNow)", () => {
+  it("is the locked account's, with no automatic swap; with no lock, the current one's as before", () => {
+    const w = world(TWO);
+    const env = { ...w.env, RISA_ACCOUNT_STATE: join(w.env.HOME, "account.json") };
+    writeFileSync(env.RISA_ACCOUNT_STATE, JSON.stringify({ account: "work" }));
+    expect(accountsNow(env, null)).toMatchObject({
+      account: "/acct/work",
+      auto: { current: { name: "work" } },
+    });
+    const locked = accountsNow(env, "personal");
+    expect(locked).toMatchObject({ account: "/acct/personal", auto: null, swap: null });
+    expect(locked.lock).toEqual({ name: "personal", listed: true });
+    // One this machine doesn't list: its own account still, and the lock said.
+    expect(accountsNow(env, "pantry")).toMatchObject({
+      account: "/acct/work",
+      lock: { name: "pantry", listed: false },
+    });
   });
 });

@@ -12,6 +12,7 @@ import {
   accountsOf,
   dropBudget,
   modelBudgets,
+  overBudget,
   parseBudgets,
   renderBudgets,
   setBudget,
@@ -254,6 +255,64 @@ const ok = (/** @type {(a: string[]) => any} */ m, /** @type {string[]} */ args)
   expect(r.status).toBe(0);
   return /** @type {string} */ (r.stdout);
 };
+
+describe("overBudget: a claim just written against its account's budget across the fleet (RISA-1782)", () => {
+  const claim = (
+    /** @type {string} */ project,
+    /** @type {string} */ topic,
+    /** @type {any} */ more = {},
+  ) => ({
+    project,
+    topic,
+    machine: "mac-a",
+    account: "work",
+    at: AT,
+    renewedAt: AT,
+    state: "running",
+    ...more,
+  });
+  const budgets = /** @type {any} */ ({ v: 1, seq: 1, budgets: [{ id: "b1", account: "work", lanes: 3 }] });
+  const held = [
+    claim("bakery", "bread-log", { at: "2026-11-29T10:00:00.000Z" }),
+    claim("cellar", "wine-rack", { at: "2026-11-29T11:00:00.000Z", machine: "mac-b" }),
+  ];
+  const claims = (/** @type {any[]} */ more) => /** @type {any} */ ({ v: 1, claims: [...held, ...more] });
+
+  it("of two claims written at once over one place left, the later by name is over and the earlier is not", () => {
+    const a = claim("bakery", "oven-timer");
+    const b = claim("orchard", "apple-press", { machine: "mac-b" });
+    const both = claims([b, a]);
+    expect(overBudget(both, a, budgets)).toBe(false);
+    expect(overBudget(both, b, budgets)).toBe(true);
+    // By time first: an earlier claim of a later name keeps its place.
+    const early = { ...b, at: "2026-11-29T11:59:59.000Z" };
+    expect(overBudget(claims([a, early]), early, budgets)).toBe(false);
+    expect(overBudget(claims([a, early]), a, budgets)).toBe(true);
+    // Same project, by topic.
+    const c = claim("bakery", "pie-rack");
+    expect(overBudget(claims([c, a]), c, budgets)).toBe(true);
+  });
+
+  it("is never over within the budget, on an account with no budget, or with no account", () => {
+    const a = claim("bakery", "oven-timer");
+    expect(overBudget(claims([a]), a, budgets)).toBe(false);
+    const other = claim("bakery", "oven-timer", { account: "personal" });
+    const many = claims([
+      other,
+      ...["a", "b", "c", "d"].map((t) => claim("orchard", t, { account: "personal" })),
+    ]);
+    expect(overBudget(many, other, budgets)).toBe(false);
+    expect(overBudget(many, { ...other, account: null }, budgets)).toBe(false);
+    expect(overBudget(many, other, null)).toBe(false);
+  });
+
+  it("counts running claims only: a landed one and another account's take no place", () => {
+    const a = claim("orchard", "apple-press");
+    const landed = claim("bakery", "oven-timer", { state: "landed" });
+    const elsewhere = claim("bakery", "pie-rack", { account: "personal" });
+    expect(overBudget(claims([landed, elsewhere, a]), a, budgets)).toBe(false);
+  });
+});
 
 describe("risa fleet budget through the store, from mac-a and mac-b", () => {
   it("lists none, then sets from one machine and lists from the other with shares and running", () => {

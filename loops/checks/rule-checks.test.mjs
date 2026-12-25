@@ -260,6 +260,18 @@ describe("nodeModulesTs", () => {
     expect(direct[0].why).toContain(join("loops", "child.ts"));
   });
 
+  it("follows a join() start with other calls among its arguments (RISA-3810)", () => {
+    const files = {
+      ...LINT,
+      "loops/a.mjs": 'const C = join(dirname(fileURLToPath(import.meta.url)), "child.mjs");',
+      "loops/child.mjs": 'import "./x.ts";',
+      "loops/x.ts": TS,
+    };
+    expect(nodeModulesTs(repo(files), RUN).map((f) => f.path)).toEqual(["./loops/a.mjs"]);
+    const noted = 'const C = join(HERE, // it doesn\'t (matter\n "child.mjs");';
+    expect(nodeModulesTs(repo({ ...files, "loops/a.mjs": noted }), RUN)).toHaveLength(1);
+  });
+
   it("follows a new URL() start", () => {
     const files = {
       ...LINT,

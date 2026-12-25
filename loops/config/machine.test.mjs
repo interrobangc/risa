@@ -234,17 +234,23 @@ describe("builder.default (RISA-4691)", () => {
 });
 
 describe("accountMode", () => {
-  it("both values are fine; another is a problem naming the key", () => {
-    expect(machineProblems({ repos: [], accountMode: "machine-locked" })).toEqual([]);
-    expect(machineProblems({ repos: [], accountMode: "balanced" })).toEqual([]);
+  it("a machine's three values are fine; another is a problem naming the key", () => {
+    for (const accountMode of ["machine-locked", "balanced", "round-robin"])
+      expect(machineProblems({ repos: [], accountMode })).toEqual([]);
     expect(machineProblems({ repos: [], accountMode: "locked" })).toEqual([
-      "accountMode: must be one of balanced, machine-locked",
+      "accountMode: must be one of balanced, round-robin, machine-locked",
     ]);
   });
-  it("accountModeOf is balanced when unset or with no config", () => {
-    expect(accountModeOf(null)).toBe("balanced");
-    expect(accountModeOf({ repos: [], path: "x" })).toBe("balanced");
+  it("fleet-locked is refused, naming the command that sets it for the fleet (RISA-2660)", () => {
+    const problems = machineProblems({ repos: [], accountMode: "fleet-locked" });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("risa fleet account-mode");
+  });
+  it("accountModeOf is the machine's own setting, null when unset or with no config", () => {
+    expect(accountModeOf(null)).toBeNull();
+    expect(accountModeOf({ repos: [], path: "x" })).toBeNull();
     expect(accountModeOf({ repos: [], path: "x", accountMode: "machine-locked" })).toBe("machine-locked");
+    expect(accountModeOf({ repos: [], path: "x", accountMode: "round-robin" })).toBe("round-robin");
   });
 });
 

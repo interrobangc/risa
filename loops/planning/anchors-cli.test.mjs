@@ -199,6 +199,29 @@ describe("the command line", () => {
     );
   });
 
+  it("takes a bare name the code quotes as a run-time file, and one only a test or prose names as a miss (RISA-4270)", () => {
+    const own = testTempDir("anchors-quoted-");
+    const g = (/** @type {string[]} */ ...a) => gitIn(own, ...a);
+    g("init", "-q", "-b", "main");
+    mkdirSync(join(own, "scripts"));
+    writeFileSync(join(own, "scripts/a.ts"), 'export const FILE = "brief.json"; // not gone.json\n');
+    writeFileSync(join(own, "scripts/a.test.ts"), 'const f = "tested.json";\n');
+    g("add", ".");
+    g("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base");
+    mkdirSync(join(own, "plans"));
+    writeFileSync(
+      join(own, "plans/t-plan.md"),
+      `# Plan\n\n## Wave 1\n\n${withCheck("Read `brief.json`, `gone.json` and `tested.json`.")}`,
+    );
+    const out = String(
+      runGroup("node", [CLI, "t", "--repo", own, "--base", "main"], { encoding: "utf8" }).stdout,
+    );
+    const line = (/** @type {string} */ name) => out.split("\n").find((l) => l.includes(name));
+    expect(line("brief.json")).toContain("not checked");
+    expect(line("gone.json")).toContain("not on main");
+    expect(line("tested.json")).toContain("not on main");
+  });
+
   it("refuses a missing plan or ref with exit 2", () => {
     expect(runGroup("node", [CLI, "nope", "--repo", repo]).status).toBe(2);
     writeFileSync(join(repo, "plans/t-plan.md"), plan("x"));

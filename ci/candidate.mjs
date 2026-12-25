@@ -23,7 +23,7 @@ export const STAGING = "refs/remotes/origin/staging";
 const DEFAULT_WAIT_MIN = 30;
 /** How far back the first-parent walk looks for the dev commit under a candidate's fixes. */
 const BASE_WALK = 100;
-const FIX_SUBJECT = /^fix(\([^)]+\))?!?: /;
+const FIX_SUBJECT = /^(?:fix|test)(\([^)]+\))?!?: /;
 
 export class Refusal extends Error {}
 export const refuse = (/** @type {string} */ why) => {
@@ -245,7 +245,8 @@ async function fix(
   const sha = resolveCommit(io, commit);
   if (!isAncestor(io, sha, DEV)) refuse(`${short(sha)} is not in dev: land the fix there first`);
   const subject = io.git(["log", "-1", "--format=%s", sha]).out;
-  if (!FIX_SUBJECT.test(subject)) refuse(`only fix commits reach a candidate: ${short(sha)} is "${subject}"`);
+  if (!FIX_SUBJECT.test(subject))
+    refuse(`only fix and test commits reach a candidate: ${short(sha)} is "${subject}"`);
   const parents = io.git(["rev-list", "--parents", "-n", "1", sha]).out.split(" ").length - 1;
   if (parents > 2) refuse(`${short(sha)} has ${parents} parents`);
 

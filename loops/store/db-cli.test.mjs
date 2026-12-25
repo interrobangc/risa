@@ -8,7 +8,14 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { PGLITE_MISSING, dbMain, maskUrl, pinsOf, storePins } from "./db-cli.ts";
 import { isHubHost } from "./db-dump.ts";
 import { URL_FILE } from "./db-setup.ts";
-import { HubDown, LOWEST_SCHEMA, migrationFiles } from "./hub-db.ts";
+import {
+  HubDown,
+  LOWEST_SCHEMA,
+  MIGRATE_SECONDS,
+  migrateEnv,
+  migrationFiles,
+  querySeconds,
+} from "./hub-db.ts";
 import { hubUrlOf, loadMachineConfig, machineProblems } from "../config/machine.ts";
 import { hermeticEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -149,7 +156,16 @@ describe("risa db migrate --db <url> (RISA-1912)", () => {
     const r = await run(["migrate", "--db", "pglite:/nowhere"], () => {
       throw new HubDown("the @electric-sql/pglite package isn't installed: run risa install 0.0.0");
     });
-    expect(r).toEqual({ code: 1, errs: [PGLITE_MISSING], seen: [{ staged: false }] });
+    expect(r).toEqual({ code: 1, errs: [PGLITE_MISSING], seen: [{ staged: false, env: expect.anything() }] });
+  });
+
+  it("gives a migration longer than a query, unless the environment sets the deadline (RISA-4408)", async () => {
+    const r = await run(["migrate", "--db", DEAD], () => {
+      throw new HubDown("down");
+    });
+    const { env } = /** @type {any} */ (r.seen[0]);
+    expect(querySeconds(env)).toBe(MIGRATE_SECONDS);
+    expect(querySeconds(migrateEnv({ RISA_HUB_QUERY_SECS: "7" }))).toBe(7);
   });
 
   it("a postgres: URL that doesn't answer prints as the plain command does, its password masked", async () => {

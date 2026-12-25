@@ -72,11 +72,15 @@ const matches = (/** @type {string} */ job, /** @type {string} */ name) =>
 
 const failed = (/** @type {{ conclusion?: string | null }} */ j) => j.conclusion === "failure";
 
-/** The setup step a failed GitHub job died in (its first failed step), or null. */
-function setupStepOf(/** @type {GhJob} */ gh) {
+/** The setup step (ISSETUP) a GitHub job died in: its first step that DIED (failed), or null. */
+function setupStepOf(
+  /** @type {GhJob} */ gh,
+  /** @type {(s: GhStep) => boolean} */ died = failed,
+  /** @type {(name: string) => boolean} */ isSetup = isSetupStep,
+) {
   const steps = [...(gh.steps ?? [])].sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
-  const step = steps.find(failed)?.name;
-  return step && isSetupStep(step) ? step : null;
+  const step = steps.find(died)?.name;
+  return step && isSetup(step) ? step : null;
 }
 
 /** A run's jobs (`gh run view <run> --json jobs`); [] when they can't be read. @returns {GhJob[]} */
@@ -116,6 +120,43 @@ export function readInfra(io, v, runId) {
     failed: { ...v.failed, jobs: [], unnamedJobs: [] },
     infra: { ...v.infra, jobs: down.map((j) => `${j.name ?? "a job"} (in ${setupStepOf(j)})`) },
   };
+}
+
+/** A project's own setup action (`Run ./.github/actions/setup`): a hang there is no test's. Its failure
+ * may be the branch's doing, so only a job cut at its limit reads it as setup. */
+const LOCAL_SETUP = /^Run \.\/(?:[\w.-]+\/)*[\w-]*setup[\w-]*$/i;
+
+const TIME_LIMIT = /exceeded the maximum execution time/i;
+
+/** Whether GitHub says it cut this job at its time limit, not a person or a newer run. */
+function hitTimeLimit(/** @type {Io} */ io, /** @type {GhJob} */ gh) {
+  if (gh.databaseId === undefined) return false;
+  const said = io.gh(["api", `repos/{owner}/{repo}/check-runs/${gh.databaseId}/annotations`]);
+  return said.ok && TIME_LIMIT.test(said.out);
+}
+
+/**
+ * A cancelled run's jobs that hung in a setup step up to their time limit (RISA-4589), each as
+ * `<job> (in <step>)`: that run is infra. Null when any job that didn't pass was cut or failed anywhere
+ * else, when none hit its limit (a person's cancel, a newer run's), or when GitHub can't say.
+ * @param {Io} io
+ * @param {number | string} runId
+ * @returns {string[] | null}
+ */
+export function hungInSetup(io, runId) {
+  const down = jobsOfRun(io, runId).filter((j) => !PASSED.includes(j.conclusion ?? ""));
+  const at = down.map((j) =>
+    failed(j)
+      ? setupStepOf(j)
+      : setupStepOf(
+          j,
+          (s) => failed(s) || s.conclusion === "cancelled",
+          (name) => isSetupStep(name) || LOCAL_SETUP.test(name),
+        ),
+  );
+  if (!down.length || at.some((step) => step === null)) return null;
+  if (!down.some((j) => j.conclusion === "cancelled" && hitTimeLimit(io, j))) return null;
+  return down.map((j, i) => `${j.name ?? "a job"} (in ${at[i]})`);
 }
 
 /**

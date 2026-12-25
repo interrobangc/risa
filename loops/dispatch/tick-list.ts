@@ -134,6 +134,8 @@ function claimsHere(t: Taken) {
 /** The account TOPIC's start opens on by name; with no start to come, the current one's. */
 const accountFor = (t: Taken) =>
   t.results.opens?.nameOf ?? (() => accountNameOf(need(t, "limits").acct.account, t.env));
+/** Whether TOPIC's start has an account with room here; with no start to come, it has. */
+const roomFor = (t: Taken) => t.results.opens?.room ?? (() => ({ ok: true, why: null }));
 /** The keep-alive is on, and the inbox's home here. */
 const keepsInbox = (t: Taken) => t.env.RISA_KEEP_SESSIONS !== "off" && !need(t, "home").homeInbox;
 
@@ -165,7 +167,7 @@ const BEFORE: Line<Taken, Results>[] = [
   { name: "counts", step: countsStep, takes: nothing },
   { name: "keep-alive answers", step: keptAnswersStep, takes: nothing },
   { name: "tidy clock", step: tidyClockStep, takes: nothing },
-  { name: "limits", step: limitsStep, takes: nothing, as: "limits" },
+  { name: "limits", step: limitsStep, takes: ({ given: { fleet } }) => ({ fleet }), as: "limits" },
   {
     name: "start account",
     step: startAccountStep,
@@ -272,7 +274,8 @@ const PICK: Line<Taken, Results>[] = [
       const target = need(t, "claims").claimsTarget;
       if (!fleet?.homeStep || !fleet.claimIn || !target) return null;
       const machine = need(t, "home").homeMe;
-      return { fleet, target, machine, next: need(t, "next"), account: accountFor(t) };
+      const account = accountFor(t);
+      return { fleet, target, machine, next: need(t, "next"), account, room: roomFor(t) };
     },
     as: "started",
     held: "home",
@@ -284,7 +287,8 @@ const PICK: Line<Taken, Results>[] = [
       const fleet = placingFleet(t);
       const target = claimsHere(t)?.target;
       if (!fleet || !target) return null;
-      return { fleet, target, machine: need(t, "home").homeMe, choice: choiceOf(t), account: accountFor(t) };
+      const here = { machine: need(t, "home").homeMe, account: accountFor(t), room: roomFor(t) };
+      return { fleet, target, choice: choiceOf(t), ...here };
     },
     as: "placed",
     held: "home",

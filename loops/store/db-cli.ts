@@ -66,6 +66,7 @@ import {
   HubOld,
   LOWEST_SCHEMA,
   connect,
+  migrateEnv,
   migrate,
   migrationFiles,
   redact,
@@ -434,7 +435,10 @@ export async function dbMain(
   try {
     // --db: staged false, so a refused password never tries this machine's staged hub URL
     // (its machine credentials, unpinned) nor promotes one.
-    db = given === undefined ? await open(hub.url) : await open(hub.url, { staged: false });
+    db = await open(hub.url, {
+      ...(given === undefined ? {} : { staged: false }),
+      ...(verb === "migrate" ? { env: migrateEnv(env) } : {}),
+    });
   } catch (e) {
     if (!(e instanceof HubDown)) throw e;
     if (given !== undefined && hub.url.startsWith("pglite:") && e.message.includes("@electric-sql/pglite")) {

@@ -8,10 +8,14 @@ import { join } from "node:path";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { digestOf, digestText } from "../fleet/fleet-digest.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { readFleetMode } from "../providers/fleet-mode.ts";
+import { hubCall } from "../store/hub.ts";
+import { freshHub } from "../test-support/test-hub.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
 // ---- two machines ------------------------------------------------------------
 
@@ -46,7 +50,11 @@ publish("bakery", ["bakery-1", "bakery-2"]);
 publish("orchard", ["orchard-1"]);
 
 /** A fictional machine NAME with a checkout of PROJECT in the fleet; its CLI. */
-const machine = (/** @type {string} */ name, /** @type {string} */ project) => {
+const machine = (
+  /** @type {string} */ name,
+  /** @type {string} */ project,
+  /** @type {{ config?: Record<string, unknown>, env?: Record<string, string> }} */ extra = {},
+) => {
   const dir = join(root, name, project);
   mkdirSync(dir, { recursive: true });
   writeFileSync(
@@ -54,7 +62,7 @@ const machine = (/** @type {string} */ name, /** @type {string} */ project) => {
     JSON.stringify({ ...sample, name: project, inbox: { repo: remote } }),
   );
   const config = join(root, name, "machine.json");
-  writeFileSync(config, JSON.stringify({ repos: [{ path: dir }] }));
+  writeFileSync(config, JSON.stringify({ repos: [{ path: dir }], ...extra.config }));
   const env = toolChildEnv({
     RISA_CONFIG: SAMPLE_CONFIG,
     PATH: process.env.PATH ?? "",
@@ -69,6 +77,7 @@ const machine = (/** @type {string} */ name, /** @type {string} */ project) => {
     RISA_MACHINE_NAME: name,
     RISA_INBOX_STORE: join(root, name, "clones"),
     RISA_SESSION: "backlog",
+    ...extra.env,
   });
   return (/** @type {string[]} */ args) =>
     spawnSync("node", [FLEET, "--main", dir, ...args], { encoding: "utf8", env });
@@ -272,5 +281,95 @@ describe("the records through the store, from mac-a and mac-b", () => {
     const next = `p${JSON.parse(before.prefs).length + 1}`;
     expect(ok(macA, ["prefer", "Bread first."])).toBe(`recorded ${next} (all): "Bread first."\n`);
     expect(ok(macA, ["prefer", "drop", next])).toBe(`dropped ${next}: "Bread first."\n`);
+  });
+});
+
+describe("fleet account-mode: the fleet's account mode, on the hub (RISA-2660)", () => {
+  /** @type {(a: string[]) => any} */
+  let macC;
+  /** @type {(a: string[]) => any} */
+  let macD;
+  /** @type {any} */
+  let hub;
+  let dropHub = async () => {};
+  beforeAll(async () => {
+    const { url, drop } = await freshHub(join(root, "mode-hub"));
+    dropHub = drop;
+    const accounts = [
+      { name: "personal", dir: join(root, "mac-c", "claude-personal") },
+      { name: "work", dir: join(root, "mac-c", "claude-work") },
+    ];
+    macC = machine("mac-c", "bakery", { config: { accounts }, env: { RISA_HUB_URL: url } });
+    macD = machine("mac-d", "orchard", {
+      config: { accountMode: "round-robin" },
+      env: { RISA_HUB_URL: url },
+    });
+    const env = { ...process.env, RISA_HUB_URL: url };
+    hub = {
+      hub: (/** @type {string} */ op, /** @type {any} */ a) => hubCall(op, a, { env }),
+      log: () => {},
+      dir: join(root, "mode-cache"),
+    };
+  }, scaledWait(BASE.hookTimeout));
+  afterAll(() => dropHub());
+
+  it("with none set, each machine is on its own setting or the default", () => {
+    expect(JSON.parse(ok(macC, ["account-mode", "--json"]))).toEqual({
+      fleet: null,
+      here: { mode: "balanced", account: null, from: "default", unread: false },
+    });
+    expect(JSON.parse(ok(macD, ["account-mode", "--json"])).here).toMatchObject({
+      mode: "round-robin",
+      from: "machine",
+    });
+  });
+
+  it("a set writes the row with its why and who, and a machine's own setting still wins", () => {
+    ok(macC, ["account-mode", "round-robin", "--why", "even them out"]);
+    expect(readFleetMode(hub)).toMatchObject({
+      mode: "round-robin",
+      why: "even them out",
+      by: { machine: "mac-c", project: "bakery" },
+    });
+    ok(macC, ["account-mode", "balanced", "--why", "back to normal"]);
+    expect(JSON.parse(ok(macC, ["account-mode", "--json"])).here).toMatchObject({
+      mode: "balanced",
+      from: "fleet",
+    });
+    expect(JSON.parse(ok(macD, ["account-mode", "--json"])).here).toMatchObject({
+      mode: "round-robin",
+      from: "machine",
+    });
+  });
+
+  it("a fleet lock names a listed account, and wins over a machine's own setting", () => {
+    ok(macC, ["account-mode", "fleet-locked", "personal", "--why", "drain it before its reset"]);
+    const row = readFleetMode(hub);
+    expect(row).toMatchObject({ mode: "fleet-locked", account: "personal" });
+    expect(JSON.parse(ok(macD, ["account-mode", "--json"])).here).toEqual({
+      mode: "fleet-locked",
+      account: "personal",
+      from: "fleet",
+      unread: false,
+    });
+    // Refused: no account, one no machine lists, an account on another mode, no why. Nothing is written.
+    for (const args of [
+      ["account-mode", "fleet-locked", "--why", "x"],
+      ["account-mode", "fleet-locked", "pantry", "--why", "x"],
+      ["account-mode", "balanced", "work", "--why", "x"],
+      ["account-mode", "balanced"],
+      ["account-mode", "sideways", "--why", "x"],
+    ]) {
+      const r = macC(args);
+      expect(r.status, args.join(" ")).not.toBe(0);
+    }
+    expect(readFleetMode(hub)).toEqual(row);
+  });
+
+  it("is refused with no hub configured: the row has no other home", () => {
+    const r = macA(["account-mode", "round-robin", "--why", "x"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("hub");
+    expect(JSON.parse(ok(macA, ["account-mode", "--json"]))).toMatchObject({ fleet: null });
   });
 });

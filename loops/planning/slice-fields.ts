@@ -38,7 +38,7 @@
 // `:231`), which go stale on hot files: `lineAnchors` finds them, and
 // `anchors` (anchors.ts) warns on each.
 import { readFileSync } from "node:fs";
-import { headingsOf } from "../shared/headings.ts";
+import { fenceReader, headingsOf } from "../shared/headings.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { wholeMarks } from "../shared/slice-subjects.ts";
 
@@ -368,14 +368,17 @@ const AFTER_BUILD = /^(?:\*\*[^*]+:\*\*|acceptance(?: criteria)?:|#)/i;
 
 /**
  * The Build (or What to build) paragraph of a slice's BODY, its label bold or plain (RISA-4278): to the
- * next bold label, `Acceptance criteria:` or heading. Empty when it has none.
+ * next bold label, `Acceptance criteria:` or heading. Empty when it has none. A fenced line ends nothing
+ * (RISA-5348).
  */
 export function buildText(body: string): string {
   const lines = body.split("\n");
   const start = lines.findIndex((l) => BUILD.test(l));
   if (start < 0) return "";
+  const inFence = fenceReader();
+  const fenced = lines.map((l) => inFence(l));
   let end = start + 1;
-  while (end < lines.length && !AFTER_BUILD.test(lines[end]!)) end++;
+  while (end < lines.length && (fenced[end] || !AFTER_BUILD.test(lines[end]!))) end++;
   return lines.slice(start, end).join("\n").trim();
 }
 

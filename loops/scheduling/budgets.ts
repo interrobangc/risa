@@ -21,6 +21,7 @@
 import type { Ranks } from "../../backlog/door.ts";
 import type { By } from "../shared/written-by.ts";
 import type { PickFacts } from "./pick-facts.ts";
+import type { Claim, Claims } from "./claim-rules.ts";
 import { BUDGET_FILE, DEFAULT_CAPS, MAX_ROW_LANES } from "./caps.ts";
 import { downTopics, runningTopics } from "./pick-holds.ts";
 import { FleetError, RECORDS_V, SOURCES } from "./ledger.ts";
@@ -292,6 +293,31 @@ export function applyBudget<F extends PickFacts>(
     `${name} caps ${project} at ${lanesText(cap)}${floor}: ${account} reserves ${reserved} of ${budget.lanes} elsewhere`,
   );
   return { facts: { ...facts, caps: { ...DEFAULT_CAPS, ...facts.caps, prds: cap } }, notes };
+}
+
+/**
+ * Whether OURS, a claim just written, is one too many for its account's budget (RISA-1782): the account has
+ * a budget, the running claims on it across every machine number more than its lanes, and OURS is among
+ * the newest beyond it (by `at`, then project and topic). Two machines that claim at once both read the
+ * same order, so only the later one drops its claim. An account with no budget never is. Pure.
+ */
+export function overBudget(
+  claims: Claims | null | undefined,
+  ours: Pick<Claim, "project" | "topic" | "account">,
+  budgets: Budgets | null | undefined,
+): boolean {
+  const budget = ours.account ? budgets?.budgets.find((b) => b.account === ours.account) : null;
+  if (!budget) return false;
+  const on = (claims?.claims ?? [])
+    .filter((c) => c.state === "running" && c.account === ours.account)
+    .sort(
+      (a, b) =>
+        String(a.at).localeCompare(String(b.at)) ||
+        a.project.localeCompare(b.project) ||
+        a.topic.localeCompare(b.topic),
+    );
+  const i = on.findIndex((c) => c.project === ours.project && c.topic === ours.topic);
+  return i >= budget.lanes;
 }
 
 /**

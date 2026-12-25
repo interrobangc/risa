@@ -1,4 +1,4 @@
-// Whether a changed package.json changed only its `scripts` field (B-572). Such
+// Whether a changed package.json changed only its `scripts` or its `description` (B-572, RISA-3974). Such
 // a change asks for neither a CI tier (check-plan.mjs) nor the browser lean set
 // (check-areas.mjs). Anything this can't prove is scripts-only still forces them.
 // A Risa pin bump is tooling too (RISA-1914): a package.json whose only other change
@@ -35,13 +35,14 @@ const RISA = "risa";
 const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
 
 /**
- * The manifest without `scripts`, as text, or null when it isn't a JSON object.
+ * The manifest without `scripts` and `description`, which no build or test reads, as text, or null when it isn't a JSON object.
  * @param risaVersion blank the `risa` dependency's version too
  */
 function withoutScripts(text: unknown, risaVersion = false) {
   const parsed = objectOf(text);
   if (parsed === null) return null;
   delete parsed.scripts;
+  delete parsed.description;
   if (risaVersion)
     for (const field of DEPENDENCY_FIELDS) {
       const deps = parsed[field] as Record<string, unknown> | undefined;
@@ -52,7 +53,7 @@ function withoutScripts(text: unknown, risaVersion = false) {
 }
 
 /**
- * Whether two versions of a package.json differ in `scripts` alone. Pure.
+ * Whether two versions of a package.json differ in `scripts` and `description` alone. Pure.
  * @param base the text at the base (null: added)
  * @param head the text at the head (null: deleted)
  * @returns false for an added, deleted or unparseable file
