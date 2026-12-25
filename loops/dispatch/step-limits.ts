@@ -15,7 +15,6 @@ import {
 import { countsAs } from "../roles/door.ts";
 import {
   accountNameOf,
-  drainHolds,
   drainSettings,
   ownProgram,
   readAllowance,
@@ -23,7 +22,7 @@ import {
   startAccountOf,
 } from "../scheduling/door.ts";
 import { programFor } from "../sessions/door.ts";
-import { readReadings, usageWord } from "../usage/door.ts";
+import { readReadings } from "../usage/door.ts";
 import { accountStateAt, accountsNow, autoSwapOf, drainOf, swapOf } from "./drain-reading.ts";
 import type { AccountsNow } from "./drain-reading.ts";
 import { loginsOf } from "./login-check.ts";
@@ -241,11 +240,6 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
         return openedOf(on)?.account.name ?? accountNameOf(acct.account, env);
       },
       room(topic) {
-        // An offer placed here was judged by no pick of this machine's: its own program's hold counts (RISA-5425).
-        const own = ownProgram(g.facts, "prd", topic);
-        const drain = own ? g.facts.ownDrains?.[own] : undefined;
-        if (own && drain && drainHolds(drain, topic))
-          return { ok: false, why: `${usageWord(own)} is ${drain.state}: ${drain.why}` };
         const on = of(topic);
         return on && "none" in on ? { ok: false, why: on.none } : { ok: true, why: null };
       },

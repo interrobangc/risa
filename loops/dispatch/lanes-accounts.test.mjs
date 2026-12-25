@@ -414,9 +414,9 @@ describe("the tick's start account (startAccountStep)", () => {
   it("holds a start with no usable account, but never an orchestrator on a program's own account", () => {
     const w = world(TWO);
     const out = { account: null, logins: { loggedOut: new Set(["personal", "work"]), of: () => ({ follows: true }) } }; // prettier-ignore
-    const account = (/** @type {Record<string, string>} */ ownKinds, ownDrains = {}) =>
+    const account = (/** @type {Record<string, string>} */ ownKinds) =>
       startAccountStep.step(
-        /** @type {any} */ ({ p: w.p, env: w.env, g: { facts: { now: NOW, ownKinds, ownDrains } } }),
+        /** @type {any} */ ({ p: w.p, env: w.env, g: { facts: { now: NOW, ownKinds } } }),
         /** @type {any} */ ({ fleet: null, acct: out }),
         () => {},
       );
@@ -426,12 +426,6 @@ describe("the tick's start account (startAccountStep)", () => {
     // Its orchestrator runs on another program, with an account of its own: these accounts don't hold it.
     const own = account({ prd: "codex" });
     expect([own.room("first"), own.of("first")]).toEqual([{ ok: true, why: null }, null]);
-    // That program's own limit does, an offer placed here included (RISA-5425).
-    const spent = { codex: { state: "limited", why: "weekly 97%", allow: null } };
-    expect(account({ prd: "codex" }, spent).room("first")).toMatchObject({
-      ok: false,
-      why: expect.stringContaining("Codex usage is limited"),
-    });
   });
 
   /** The step's answers in W, both accounts' use PUT before; FACTS and MORE over its own. */
