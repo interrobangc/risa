@@ -21,6 +21,7 @@ import {
   filedItem,
   isDir,
   lastMatch,
+  followModel,
   readItem,
   release,
   stillQueued,
@@ -80,7 +81,8 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   const name = args[0] ?? "";
   // `${1:?…}`: bash's own line, naming the script and the line it sat on.
   if (name === "") die(`${join(LOOPS_DIR, "prd.sh")}: line 62: 1: usage: ${usage}`);
-  const { open, model, ...given } = hotfixOptions(name, args.slice(1));
+  const { open, modelGiven, ...given } = hotfixOptions(name, args.slice(1));
+  let { model } = given;
   let { by, item, fix } = given;
   const session = `hotfix-${name}`;
   const dir = `${h.loops}/${session}`;
@@ -120,11 +122,13 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     const line = [
       ...[configText(h, "tool.prd"), "hotfix", name, "--open", "--by coordinator"],
       ...(known ? [`--item ${shellWord(known)}`] : []),
-      `--model ${shellWord(model)}`,
+      // One not named is left out: the open reads its item's topic for it (followModel).
+      ...(modelGiven ? [`--model ${shellWord(model)}`] : []),
       // In plain quotes, for the coordinator to read: shellWord escapes every space.
       ...(fix ? [`'${fix.replaceAll("'", `'\\''`)}'`] : []),
     ].join(" ");
-    const text = `Open a hotfix, ${name}${known ? `, for ${known}` : ""}, on ${model}, unless one is open on the same fault. Run: ${line}`;
+    const on = modelGiven || !known ? `on ${model}` : `on its topic's builder model, else ${model}`;
+    const text = `Open a hotfix, ${name}${known ? `, for ${known}` : ""}, ${on}, unless one is open on the same fault. Run: ${line}`;
     const handed = sessions.handOver({
       main: h.main,
       env: { ...env, RISA_SESSIONS_DIR: sessionsDir },
@@ -171,6 +175,8 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   if (item || restored) {
     const read = readItem(item || restored, name, h, env, res, backlog);
     ({ itemId, claimed } = read);
+    // A small follow-up runs on its topic's builder model, never a fixed one (RISA-5242).
+    if (!modelGiven) model = followModel(read.prd, backlog) || model;
     item ||= restored;
     if (restored) {
       if (fix !== "" && !fix.startsWith(`${itemId}: `)) fix = `${itemId}: ${fix}`;
