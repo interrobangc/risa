@@ -10,7 +10,7 @@ import { usageWord } from "../usage/door.ts";
 import { DEFAULT_CAPS, URGENT_TOPIC } from "./caps.ts";
 import { drainHolds } from "./drain-state.ts";
 import { entryOf } from "./pick-facts.ts";
-import { openQuestions, worktreeOf } from "./pick-holds.ts";
+import { downTopics, openQuestions, worktreeOf } from "./pick-holds.ts";
 import { outsideWaits } from "./pick-standing.ts";
 import { loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
 import type { Ask } from "../attention/door.ts";
@@ -103,6 +103,9 @@ export function pickView(facts: PickFacts) {
     ...prdWorktrees.map((w) => w.topic),
     ...rows.filter((r) => r.state === "running").map((r) => r.topic),
   ]);
+  // The running topics that hold a lane: one whose session was ended idle holds none (RISA-5240).
+  const idleDown = downTopics(facts);
+  const lanes = new Set([...running].filter((t) => !idleDown.has(t)));
   const runningRows = [...running].map((t) => byTopic.get(t) ?? { topic: t, state: "running" });
 
   /** Whether TOPIC has work in flight that its items don't show: a slice worktree, or a builder's unlanded code. */
@@ -158,6 +161,7 @@ export function pickView(facts: PickFacts) {
     worktrees,
     planWorktrees,
     running,
+    lanes,
     runningRows,
     inFlight,
     standing,

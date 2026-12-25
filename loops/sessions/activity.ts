@@ -59,6 +59,9 @@ const entries = (map: unknown): any[] =>
     .filter((e) => e && typeof e === "object")
     .sort((a, b) => String(a.at).localeCompare(String(b.at)));
 
+/** A kept command on one line. */
+const oneLine = (command: string) => command.replace(/\s+/g, " ");
+
 /**
  * One heartbeat record's activity. Pure.
  * @param record the session's own heartbeat record, or null
@@ -87,9 +90,9 @@ export function activityOf(
   const commands = running
     .filter((c) => c.tool === "Bash" && typeof c.command === "string")
     .sort((a, b) => String(a.at).localeCompare(String(b.at)))
-    .map((c) => ({ text: c.command, startedAt: c.at, background: false }));
+    .map((c) => ({ text: oneLine(c.command), startedAt: c.at, background: false }));
   for (const c of entries(record.background).filter((c) => typeof c.command === "string"))
-    commands.push({ text: c.command, startedAt: c.at, background: true });
+    commands.push({ text: oneLine(c.command), startedAt: c.at, background: true });
   const subagents = entries(record.subagents).map((s) => ({
     label: s.label ?? null,
     type: s.type ?? null,

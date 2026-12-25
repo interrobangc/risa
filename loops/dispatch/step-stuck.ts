@@ -72,9 +72,9 @@ function watchesOf(watched: StuckSession[], { p, g, env }: StepFacts) {
 }
 
 /** The work under WATCHED: a busy command, a background one, and the jobs. What can't be read is said. */
-function workOf(
-  watched: StuckSession[],
-  { sessions, heartbeats }: { sessions: StuckSession[]; heartbeats: any[] },
+export function workOf(
+  watched: Pick<StuckSession, "name" | "pid" | "topic">[],
+  { sessions, heartbeats }: { sessions: Pick<StuckSession, "name" | "pid" | "live">[]; heartbeats: any[] },
   { p, g, env, handed }: StepFacts,
   say: Say,
 ) {
@@ -82,6 +82,8 @@ function workOf(
     running: new Set<string>(),
     background: new Set<string>(),
     jobs: [] as ReturnType<typeof liveJobs>,
+    /** whether the jobs could be read */
+    read: true,
   };
   // The process table only when a session is watched; unreadable holds every one (busy,
   // and a background command running).
@@ -101,11 +103,11 @@ function workOf(
   // The jobs (jobs/door.ts), each one's state read: a running one of a watched session's topic
   // counts as running (RISA-1469); one whose runner is gone reads lost. Unreadable: none.
   try {
-    return { running, background, jobs: liveJobs(readJobRecords({ env, main: p.main })) };
+    return { running, background, jobs: liveJobs(readJobRecords({ env, main: p.main })), read: true };
   } catch (e) {
     // a missing jobs folder reads empty without throwing
     say(`steps: reading the jobs failed: ${messageOf(e)}`);
-    return { ...none, running, background };
+    return { ...none, running, background, read: false };
   }
 }
 

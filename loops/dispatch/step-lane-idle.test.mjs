@@ -1,0 +1,177 @@
+// The idle lane's act (step-lane-idle.ts) on a fake door: no folder, no process. Its decision is
+// lane-idle.test.mjs's.
+import { describe, expect, it } from "vitest";
+import { LANE_IDLE_SESSION } from "./lane-idle.ts";
+import { fakeDoor } from "./step-door-fixture.ts";
+import { actOnLaneIdle, keepMarks, laneIdleStep, lookAgain } from "./step-lane-idle.ts";
+
+const on = { topic: "x", session: "prd-x", minutes: 17, why: "it waits on a9" };
+const ENTRY = { pid: 7, toldAt: 5, why: on.why };
+
+/** @param {any} action @param {{ prev?: any, next?: any, answers?: Parameters<typeof fakeDoor>[0], look?: any }} [more] */
+const act = (action, { prev = {}, next = { x: { ...ENTRY } }, answers = {}, look = null } = {}) => {
+  const fake = fakeDoor(answers, { laneIdle: prev });
+  /** @type {string[]} */ const lines = [];
+  const facts = { prev, next: structuredClone(next), now: 900, itemsOf: () => ["B-1"], look: () => look };
+  const acted = actOnLaneIdle([{ ...on, ...action }], facts, fake.door, (l) => lines.push(l));
+  return { acted, lines, calls: fake.calls, state: /** @type {any} */ (fake.state).laneIdle };
+};
+
+describe("the idle lane's act", () => {
+  it("messages the session before its end and for a nudge, and files no question or report", () => {
+    const told = act({ type: "tell", back: "once a9 is answered" });
+    expect(told.calls).toEqual([["mail", expect.stringContaining("once a9 is answered"), "prd-x"]]);
+    expect(told.calls[0][1]).toContain("17 min");
+    // A session that signs off is never brought back: it is told not to.
+    expect(told.calls[0][1]).toMatch(/without `\S+(?: \S+)? bye`/);
+    expect(told.state).toEqual({ x: ENTRY });
+    const nudged = act(
+      { type: "nudge", why: "nothing it waits on" },
+      { next: { x: { pid: 7, nudgedAt: 5 } } },
+    );
+    expect(nudged.calls.map(([name, , to]) => [name, to])).toEqual([["mail", "prd-x"]]);
+  });
+
+  const records = { "prd-x": /** @type {any} */ ({ pid: 7, kind: "prd" }) };
+  const end = { type: "end", since: 77, question: "a9", waits: ["w1"] };
+  const mark = { at: new Date(900).toISOString(), items: ["B-1"], question: "a9", waits: ["w1"] };
+
+  it("marks the record, then ends the session, reports it and drops the entry; nothing else is touched", () => {
+    const ended = act(end, { answers: { records } });
+    expect(ended.calls).toEqual([
+      ["writeRecord", "prd-x", { idleEnd: mark }],
+      ["end", { name: "prd-x", pid: 7, headless: false, signal: "SIGTERM" }],
+      ["report", { topic: "x", text: expect.any(String), session: LANE_IDLE_SESSION }],
+    ]);
+    expect(/** @type {any} */ (ended.calls[2][1]).text).toContain(
+      "once a9 is answered, or its wait w1 ends, or it gets work",
+    );
+    expect(ended.state).toEqual({});
+  });
+
+  it("takes the mark off again when the end fails, and notes why", () => {
+    const failed = act(end, { answers: { records, ended: "headless stop failed (exit 1)" } });
+    expect(failed.calls.map(([name]) => name)).toEqual(["writeRecord", "end", "writeRecord"]);
+    expect(failed.calls[2]).toEqual(["writeRecord", "prd-x", { idleEnd: undefined }]);
+    expect(failed.state.x.failed).toBe("headless stop failed (exit 1)");
+  });
+
+  it("ends nothing when the last look finds work, a plan not saved, or another session under the name", () => {
+    const works = act(end, { answers: { records }, prev: { x: ENTRY }, look: { works: "at work again" } });
+    expect([works.calls, works.state]).toEqual([[], { x: ENTRY }]);
+    const unsaved = act(end, { answers: { records }, look: { unsaved: "unsaved: plan" } });
+    expect([unsaved.calls, unsaved.state.x.failed]).toEqual([[], expect.stringContaining("unsaved: plan")]);
+    const other = { "prd-x": /** @type {any} */ ({ pid: 8, kind: "prd" }) };
+    expect(act(end, { answers: { records: other } }).calls).toEqual([]);
+  });
+
+  it("reports a failed end and tells the session; a report not filed is tried again", () => {
+    const next = { x: { ...ENTRY, failed: "TERM failed (EPERM)", refusedAt: 9 } };
+    const said = act({ type: "refused", line: "TERM failed (EPERM)" }, { next });
+    expect(said.calls.map(([name]) => name)).toEqual(["report", "mail"]);
+    expect(said.calls[0][1]).toMatchObject({ text: expect.stringContaining("TERM failed (EPERM)") });
+    expect(said.state).toEqual(next);
+    const unfiled = act({ type: "refused", line: "x" }, { next, answers: { report: "the hub is down" } });
+    expect(unfiled.calls.map(([name]) => name)).toEqual(["report"]);
+    expect(unfiled.state.x).not.toHaveProperty("refusedAt");
+  });
+
+  it("writes nothing when the entries didn't change, and says it didn't act with no action", () => {
+    const fake = fakeDoor({}, { laneIdle: { x: ENTRY } });
+    const same = {
+      prev: { x: ENTRY },
+      next: { x: { ...ENTRY } },
+      now: 900,
+      itemsOf: () => [],
+      look: () => null,
+    };
+    expect(actOnLaneIdle([], same, fake.door, () => {})).toBe(false);
+    expect(fake.state.laneIdle).toEqual({ x: ENTRY });
+  });
+});
+
+describe("the step", () => {
+  it("does nothing while the work switch is off: a topic ended then couldn't come back", () => {
+    const run = (/** @type {boolean} */ on) => {
+      const facts = {
+        env: {},
+        mode: {},
+        g: { facts: { work: { on, why: "" } } },
+        get p() {
+          throw new Error("the lanes are read");
+        },
+      };
+      const handed = { drain: { state: "normal", why: "" }, gates: {} };
+      return laneIdleStep.step(/** @type {any} */ (facts), /** @type {any} */ (handed), () => {});
+    };
+    expect(run(false)).toBe(false);
+    expect(() => run(true)).toThrow("the lanes are read");
+  });
+});
+
+describe("the last look", () => {
+  const at = 1_000_000;
+  /** @param {object} lane @param {() => string | null} [plan] @param {() => string[]} [words] */
+  const look = (lane, plan = () => null, words = () => []) => {
+    const facts = /** @type {any} */ ({ g: { processes: { stale: () => {} }, facts: { now: at } } });
+    const lanes = () => [/** @type {any} */ ({ topic: "x", busy: null, idleMs: 400, ...lane })];
+    return lookAgain({ topic: "x", since: at - 400 }, facts, () => {}, { lanes, plan, words });
+  };
+
+  it("passes a session with no event since the decision, nothing running and its plan saved", () => {
+    expect(look({})).toBeNull();
+  });
+
+  it("stops at a later event, a call, work under it, unsaved edits, and a plan status it can't read", () => {
+    expect(look({ idleMs: 399 })).toEqual({ works: "at work again" });
+    expect(look({ idleMs: null })).toEqual({ works: "a turn or a call under way" });
+    expect(look({ busy: "a job of its topic" })).toEqual({ works: "a job of its topic" });
+    expect(look({}, () => "unsaved: plan")).toEqual({ unsaved: "unsaved: plan" });
+    const unread = look({}, () => {
+      throw new Error("the store is out");
+    });
+    expect(unread).toEqual({ works: expect.stringContaining("the store is out") });
+  });
+
+  it("stops at a message it hasn't had its turn on, and at a mailbox it can't read", () => {
+    expect(look({}, undefined, () => ["m4"])).toEqual({ works: "it was sent m4" });
+    const unread = look({}, undefined, () => {
+      throw new Error("the hub is out");
+    });
+    expect(unread).toEqual({ works: expect.stringContaining("the hub is out") });
+  });
+});
+
+describe("the marks kept", () => {
+  const now = Date.parse("2027-01-15T03:00:00Z");
+  const idleEnd = (/** @type {number} */ min, more = {}) => ({
+    at: new Date(now - min * 60_000).toISOString(),
+    items: [],
+    ...more,
+  });
+  /** @param {object} g */
+  const keep = (g) => {
+    const fake = fakeDoor();
+    keepMarks(/** @type {any} */ ({ g }), fake.door, () => {});
+    return fake.calls;
+  };
+
+  it("takes one off a session still live past the grace, and leaves one just written", () => {
+    const records = (/** @type {number} */ min) => [
+      { name: "prd-x", live: true, record: { idleEnd: idleEnd(min) } },
+    ];
+    expect(keep({ facts: { now }, records: records(6) })).toEqual([
+      ["writeRecord", "prd-x", { idleEnd: undefined }],
+    ]);
+    expect(keep({ facts: { now }, records: records(4) })).toEqual([]);
+  });
+
+  it("tells once of a wait past its hold that a topic down waits on, never of one still inside it", () => {
+    const sessions = [{ name: "prd-x", live: false, idleEnd: idleEnd(99, { waits: ["w1"] }) }];
+    const wait = { id: "w1", topic: "x", line: "its wait w1" };
+    expect(keep({ records: [], facts: { now, sessions, laneWaits: [{ ...wait, over: true }] } })).toEqual([
+      ["tellOnce", "idle-wait:w1", expect.stringContaining("stays down")],
+    ]);
+    expect(keep({ records: [], facts: { now, sessions, laneWaits: [wait] } })).toEqual([]);
+  });
+});

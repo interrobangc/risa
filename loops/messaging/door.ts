@@ -65,6 +65,7 @@ type WaitTell = typeof import("./wait-tell.ts");
 type Sweep = typeof import("./inbox-sweep.ts");
 type Wait = typeof import("./wait.ts");
 type Watcher = typeof import("./watcher.ts");
+type TopicMail = typeof import("./topic-mail.ts");
 /** A checkout's mailboxes moved to the hub, and what that did, as lines and an exit code. */
 export const moveMail: Move["moveMail"] = async (...a) => (await import("./mailbox-move.ts")).moveMail(...a);
 export const moveLines: Move["moveLines"] = (...a) => (require("./mailbox-move.ts") as Move).moveLines(...a);
@@ -87,5 +88,8 @@ export const sweepInboxes: Sweep["sweepInboxes"] = async (...a) =>
 export const waitForMessages: Wait["waitForMessages"] = async (...a) =>
   (await import("./wait.ts")).waitForMessages(...a);
 export const takeOwn: Wait["takeOwn"] = (...a) => (require("./wait.ts") as Wait).takeOwn(...a);
+/** The undone messages a session or the user sent a session since a time; a program's notice is none. */
+export const wordsSince: TopicMail["wordsSince"] = (...a) =>
+  (require("./topic-mail.ts") as TopicMail).wordsSince(...a);
 /** The pickup's loop, until it is stopped. */
 export const watch: Watcher["watch"] = async (...a) => (await import("./watcher.ts")).watch(...a);

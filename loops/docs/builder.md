@@ -30,6 +30,10 @@ A standing fix topic whose row has the flag `builder` (its fresh run sets it) is
 - **The code review** judges each part against its item's whole backlog text, so every `## Part` heading names its item, and the item says what the fix must do.
 - **The end** is always the same: the parts marked `landed`, `{{prd}} status-trim <topic>` (it moves them to the history and gives the table its slice header back), the plan saved, then a plain `{{prd}} rotate <topic>`. That closes the topic, its row still standing, or opens a fresh builder when enough fixes wait.
 
+## An idle lane
+
+The dispatcher frees a lane that sits idle. Idle 15 minutes with nothing you wait on: one message to carry on. Still idle 15 minutes later, idle 15 minutes on a question that holds the topic, or idle an hour whatever you wait on: you are told, and 5 idle minutes later the session is ended. A declared wait holds off all but the hour, for its first 24 hours. Nothing is removed: the worktree, the branch and uncommitted work stay as they are, and the lane is free. A fresh session goes on in the same worktree once the question is answered, the wait ends, a session or the user sends the topic a message, or it gets work it didn't have. Told, don't sign off with `risa bye`: a session that does isn't brought back. Work under way, a helper agent, a turn that failed or a plan with unsaved edits, stops the end.
+
 ## Recovery
 
 A builder that dies is reopened with its resume steps on the same worktree and branch. What it carries on from is the commits and _Status_, so neither may be far behind the work.

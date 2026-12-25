@@ -164,6 +164,7 @@ async function planner(
     storeTopic: storeTopic(g, checkoutHere(main), topic),
     auto: args.includes("--auto"),
     builder,
+    fixes: isFixTopic(topic),
     items,
     reviewModel: reviewModel("skeptic", flags),
     checkPlan: await planChecker(),

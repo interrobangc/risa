@@ -169,6 +169,7 @@ export function digestOf({
   offer,
   prefix = null,
   all = null,
+  down = [],
 }: {
   project: string;
   machine: string;
@@ -183,6 +184,8 @@ export function digestOf({
   charter?: string | null;
   offer?: { topic: string; at: string; needs?: string[] } | null;
   prefix?: string | null;
+  /** the topics whose session was ended idle: running rows that hold no lane */
+  down?: string[];
   all?: Record<string, any>[] | null;
 }): Digest {
   const rows = (facts.rows ?? [])
@@ -237,7 +240,11 @@ export function digestOf({
         }
       : null,
     lanes: {
-      running: (facts.rows ?? []).filter((r: any) => r.state === "running").map((r: any) => r.topic),
+      // A topic whose session was ended idle holds no lane (RISA-5240).
+      running: (facts.rows ?? [])
+        .filter((r: any) => r.state === "running")
+        .map((r: any) => r.topic)
+        .filter((t: string) => !down.includes(t)),
       cap: prds,
     },
     next: choice ? { action: choice.action, topic: choice.topic ?? null, why } : null,

@@ -30,12 +30,13 @@ const live = new Set();
 const facts = { nameOf, backlogLive: (/** @type {string} */ main) => live.has(main) };
 
 describe("sessionOf", () => {
-  it("maps the three roles and refuses a fourth", () => {
+  it("maps each role and refuses any other", () => {
+    expect(sessionOf("coordinator", nameOf)).toBe("coordinator");
     expect(sessionOf("backlog", nameOf)).toBe("backlog");
     expect(sessionOf("orchestrator:sample", nameOf)).toBe("prd-sample");
     expect(sessionOf("planner:sample", nameOf)).toBe("plan-sample");
     expect(() => sessionOf("slice:sample", nameOf)).toThrow(
-      /backlog, orchestrator:<topic> or planner:<topic>/,
+      /backlog, coordinator, orchestrator:<topic> or planner:<topic>/,
     );
   });
 });
@@ -78,6 +79,12 @@ describe("tell", () => {
     tell("w1", opts(dir));
     expect(texts(mailboxDir(main))).toEqual(["wait w1 (time) ended: ok. go on"]);
     expect(listMessages(process.env.RISA_MESSAGES_DIR ?? "")).toEqual([]);
+  });
+
+  it("tells the coordinator in the project's mailbox, the one it reads (RISA-4622)", () => {
+    const { main, dir } = setup(["--for", "time:+5m", "--tell", "coordinator", "--note", "ship"]);
+    expect(tell("w1", opts(dir))?.to).toBe("coordinator");
+    expect(texts(mailboxDir(main))).toEqual(["wait w1 (time) ended: ok. ship"]);
   });
 
   it("writes the failed message with its exit code; a stopped or stop-asked one tells nothing", () => {

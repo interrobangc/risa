@@ -14,6 +14,7 @@ import { basename, dirname } from "node:path";
 import {
   FILE_EXT,
   NO_CHECK,
+  buildText,
   isFieldsLine,
   mergedSlices,
   opusReason,
@@ -47,10 +48,6 @@ export type RunningRead = { ok: true; running: RunningTopic[] } | { ok: false; e
 /** Build files past this many warn. */
 export const BUILD_FILES = 4;
 
-/** A slice's Build (or What to build) paragraph, up to the next bold label (`**Acceptance criteria:**`) or heading. */
-const buildParagraph = (body: string) =>
-  /^\*\*(?:What to )?build\b[^\n]*(?:\n(?!\*\*[^*\n]+:\*\*|#)[^\n]*)*/im.exec(body)?.[0] ?? "";
-
 /** The distinct backticked files a text names. */
 const filesIn = (text: string) => [
   ...new Set([...text.matchAll(/`([^`\s]+)`/g)].map((f) => f[1]).filter((f) => FILE_EXT.test(f))),
@@ -58,7 +55,7 @@ const filesIn = (text: string) => [
 
 /** The distinct backticked files a slice's Build paragraph names. */
 export function buildFiles(body: string) {
-  return filesIn(buildParagraph(body));
+  return filesIn(buildText(body));
 }
 
 /** A clause telling the slice to keep away from what it names. */
@@ -92,7 +89,7 @@ function clauses(sentence: string) {
  * clause's end) don't count; the rest of that sentence still does (RISA-1136).
  */
 export function workFiles(body: string) {
-  const sentences = buildParagraph(body).split(/(?<=[.!?])\s+/);
+  const sentences = buildText(body).split(/(?<=[.!?])\s+/);
   return filesIn(
     sentences
       .flatMap(clauses)
@@ -203,7 +200,7 @@ function keptOut(sentence: string) {
  * clause with a new-file word ("new", "adds", "creates"); without it, any name.
  */
 export function changedFiles(body: string, { tracked }: { tracked?: Set<string> } = {}) {
-  const sentences = dropCitations(buildParagraph(body)).split(/(?<=[.!?])\s+|\n+/);
+  const sentences = dropCitations(buildText(body)).split(/(?<=[.!?])\s+|\n+/);
   const out = new Set(sentences.flatMap(keptOut));
   const kept = sentences
     .flatMap((t) => dropRelatives(t).split(/;\s*/))
@@ -274,7 +271,7 @@ function openSlices(planText: string, merged: Set<number>) {
 
 /**
  * The rules beside the budget a draft plan is checked by before its review: an
- * open slice with no `Blocked by` field, and one whose Build names a file under a
+ * open slice with no `Blocked by` field or no Build paragraph (RISA-4278), and one whose Build names a file under a
  * running topic's hot files as work (workFiles: not in a sentence keeping out of it) (`running`: the caller's, without the plan's own topic and one its row is After, which is done
  * before the plan starts; the line names that After fix, RISA-1376, but for a `standing`
  * topic, which never closes, the wave rule instead, RISA-1737). Each open slice
@@ -299,6 +296,11 @@ export function planRules(
     const f: SliceFields = sliceFields(planText, n);
     if (kind === "slice" && !f.given.includes("blocked by"))
       out.push({ slice: n, text: "no Blocked by field (`Blocked by: none` when it waits for nothing)" });
+    if (kind === "slice" && !buildText(body))
+      out.push({
+        slice: n,
+        text: "no **Build:** paragraph, so its files can't be counted or checked against hot files",
+      });
     const mark = kind === "slice" && opusMark(f);
     if (mark) out.push({ slice: n, text: mark });
     const update = vitestUpdateMark(body);

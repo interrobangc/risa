@@ -4,6 +4,7 @@
 import { awaitsAnswer, holdsTopic } from "../attention/door.ts";
 import { NEVER_HOT, liveHot } from "../config/config.ts";
 import { topicOfName } from "../roles/door.ts";
+import { downIdle } from "../sessions/door.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { worktreeKind } from "./caps.ts";
 import { planning } from "./pick-facts.ts";
@@ -119,6 +120,20 @@ export function runningTopics(facts: PickFacts): Set<string> {
     }),
     ...(facts.rows ?? []).filter((r) => r.state === "running").map((r) => r.topic),
   ]);
+}
+
+/**
+ * The topics of a prd/ worktree in FACTS whose session was ended idle (RISA-5240): down, holding no lane. Their
+ * hot files stay theirs: the worktree still has the edits.
+ */
+export function downTopics(facts: Pick<PickFacts, "worktrees" | "sessions">): Set<string> {
+  const down = new Set((facts.sessions ?? []).filter(downIdle).map((s) => s.name));
+  return new Set(
+    (facts.worktrees ?? []).flatMap((w) => {
+      const k = worktreeKind(w.branch);
+      return k?.kind === "prd" && down.has(`prd-${k.topic}`) ? [k.topic] : [];
+    }),
+  );
 }
 
 /**

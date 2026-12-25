@@ -49,7 +49,7 @@ const FORMS = {
   cmd: "cmd -- <command>",
 };
 const USAGE =
-  'usage: risa job watch --for <condition> --tell backlog|orchestrator:<topic>|planner:<topic> [--label L] [--note "<text>"] [--blocked "<step>" --meanwhile "<work>"] [-- <command…>]';
+  'usage: risa job watch --for <condition> --tell backlog|coordinator|orchestrator:<topic>|planner:<topic> [--label L] [--note "<text>"] [--blocked "<step>" --meanwhile "<work>"] [-- <command…>]';
 /** What a wait for an orchestrator that lacks the two names is told (RISA-5126). */
 export const BARE =
   'this wait names no blocked step and no other work, so it quiets no stuck alarm: a wait by order adds --blocked "<the step that waits>" --meanwhile "<the other work under way>"';

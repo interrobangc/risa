@@ -170,6 +170,16 @@ describe("with a coordinator live", () => {
     expect(item()).toBe(before);
   });
 
+  it("a rerun of a follow-up hands over the topic its record follows, and no model (RISA-5242)", () => {
+    record("backlog", "backlog");
+    record("hotfix-x", "hotfix", { topic: "x", follows: "garden" });
+    const r = hotfix(["--open", "Keep the last row"], as("backlog"));
+    expect(r.status, r.out).toBe(0);
+    const [m] = sent();
+    expect(m.text).toContain("--follows garden");
+    expect(m.text).not.toContain("--model");
+  });
+
   it("a backlog session's dispatch --restart is one message to it, the running one left alone", () => {
     record("backlog", "backlog");
     const pid = holder();
