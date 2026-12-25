@@ -1,6 +1,7 @@
 // The skeptics' briefs: each part's words in words.md, filled in here
 // with what code works out (the rules, the evidence, the card, the slices). Apart from the
 // records (records.ts). What it is told is gathered by its callers (commands/review-facts.ts).
+import { isFixTopic } from "../shared/fix-topic.ts";
 import { liveHot, toolCmd } from "../config/config.ts";
 import { sectionOf } from "../shared/headings.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
@@ -290,8 +291,7 @@ const codeSliceRules = (
 /** The fix topics' rules, under the config's plans folder. */
 const FIXES_RULES = "plans/fixes-rules.md";
 
-/** A fix topic: `fixes-*` (`plans/fixes-rules.md`). */
-export const isFixTopic = (topic: string | null | undefined) => /^fixes-[\w.-]+$/.test(topic ?? "");
+export { isFixTopic };
 
 /** The topic an ask's evidence names on a `Topic: <t>` line, else null. */
 export const evidenceTopic = (evidence: string) => /^\W*topic\W*:\W*([\w.-]+)/im.exec(evidence)?.[1] ?? null;
