@@ -614,7 +614,8 @@ drop_full_cache() {
   local cache=$1/node-compile-cache max=${RISA_COMPILE_CACHE_MAX:-20000} held old
   if [[ -d $cache ]]; then
     held=$({ find "$cache" -type f 2> /dev/null || true; } | head -n "$((max + 1))" | wc -l) || held=0
-    ((held <= max)) || mv "$cache" "$cache.old-$$" 2> /dev/null || true
+    ((held <= max)) || mv "$cache" "$cache.old-$$" ||
+      echo "session.sh: couldn't move the full compile cache $cache aside: it goes on growing" >&2
   fi
   # One a deletion cut short left is taken up again.
   for old in "$cache".old-*; do
