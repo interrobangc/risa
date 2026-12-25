@@ -2,7 +2,6 @@
 // sent messages with their state, and the whole thread a message is in.
 import { dirname, resolve } from "node:path";
 import { toolCmd } from "../config/config.ts";
-import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { defaultHub, defaultLog, hereHub, unserved, viaHub } from "../store/live-backend.ts";
 import { NOT_SESSIONS } from "./address.ts";
@@ -81,8 +80,8 @@ export async function findForReply(
   return found[0];
 }
 
-/** The senders that read no mail: programs, whose notices a reply would only wait on until it is dropped (RISA-3484). */
-const NO_READER = new Set([DISPATCH_SESSION, "ship"]);
+/** The senders that read no mail: programs, whose notices a reply would only wait on until it is dropped (RISA-3484). Its test holds it to dispatch's own name: importing that here would load another module in the hub's child. */
+const NO_READER = new Set(["dispatch", "ship"]);
 
 /** The folders `--reply --box` names: the project mailbox, or the session's own folder. */
 const BOXES = ["project", "own"];

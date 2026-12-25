@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HubDown } from "../store/hub-db.ts";
 import { MessageError, RISA_SENDER, createMessage, listMessages, sessionMailbox } from "./messages.ts";
+import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { messageId, reply, sentList, threadLines, unpickedNote } from "./reply.ts";
 import { ROUTES, factsOf, sender } from "./send-fixture.ts";
 
@@ -56,7 +57,7 @@ describe("a reply", () => {
     expect(c.sent().map((m) => m.session ?? null)).toEqual([null, null, null]);
   });
 
-  it.each(["dispatch", "ship"])(
+  it.each([DISPATCH_SESSION, "ship"])(
     "to a notice of %s, which reads no mail, is refused, nothing sent (RISA-3484)",
     async (session) => {
       const c = caller();
