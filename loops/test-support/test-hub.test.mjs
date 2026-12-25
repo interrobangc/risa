@@ -3,7 +3,7 @@
 // rows and is its own copy.
 import { join } from "node:path";
 import { afterAll, expect, it } from "vitest";
-import { connect, HubDown } from "../store/hub-db.ts";
+import { connect, HubDown, migrationFiles } from "../store/hub-db.ts";
 import { freshHub } from "./test-hub.ts";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
@@ -67,6 +67,32 @@ it("a set-up the server doesn't answer is tried again, three times in all; a ref
   expect(lines).toHaveLength(4);
   await expect(hubAfter("ECONNREFUSED")).rejects.toThrow("bakery");
   expect(lines).toHaveLength(4);
+});
+
+it("a migration the server doesn't answer part-way is tried again; one that fails for another reason isn't (RISA-5417)", async () => {
+  /** @type {string[]} */
+  const lines = [];
+  /** A hub whose second migration fails with FAILURE the first time it is applied. */
+  const hubFailing = (/** @type {string} */ name, /** @type {Error} */ failure) => {
+    let txs = 0;
+    return freshHub(join(root, name), undefined, {
+      log: (line) => lines.push(line),
+      // No cached dump: a PGlite folder loaded from one has no migration left to apply.
+      open: async (url) => {
+        const db = await connect(url);
+        return { ...db, tx: (fn) => (++txs === 2 ? Promise.reject(failure) : db.tx(fn)) };
+      },
+    });
+  };
+  const hub = await hubFailing("part-way", late("QUERY_TIMEOUT"));
+  drops.push(hub.drop);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toContain("migration 002");
+  const applied = await on(hub.url, "select n from schema_migrations order by n");
+  expect(applied.map((/** @type {any} */ r) => Number(r.n))).toEqual(migrationFiles().map((f) => f.n));
+  await expect(hubFailing("refused", late("ECONNREFUSED"))).rejects.toThrow("migration 002");
+  await expect(hubFailing("broken", new Error("syntax error"))).rejects.toThrow("migration 002");
+  expect(lines).toHaveLength(1);
 });
 
 it.skipIf(!process.env.RISA_TEST_PG_URL)(
