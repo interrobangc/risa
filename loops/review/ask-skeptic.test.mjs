@@ -180,19 +180,33 @@ describe("ask --evidence", () => {
     // The notes' folder is a file here, so none can be written.
     const notes = join(dirname(env.RISA_ACCOUNT_STATE), "program-outages");
     writeFileSync(notes, "");
-    for (const _ of [1, 2]) {
-      expect(withEvidence("ask\nIt costs money.\n", undefined, out).status).toBe(0);
+    // One report, whatever session runs it and whatever reset time Codex's line names.
+    const says = [
+      "Error: Not logged in. Run `codex login`.",
+      "Error: You've hit your usage limit. Try at 9:40.",
+    ];
+    for (const [i, FAKE_CODEX_SAYS] of says.entries()) {
+      const run = { ...out, FAKE_CODEX_SAYS, RISA_SESSION_NAME: `prd-crust-${i}` };
+      expect(withEvidence("ask\nIt costs money.\n", undefined, run).status).toBe(0);
       expect(reports()).toBe(1);
     }
     rmSync(notes);
     noteOutage({ ...env }, "codex", "Codex is logged out", Date.now());
-    const [note] = readdirSync(notes);
+    const note = join(notes, readdirSync(notes)[0]);
     const old = new Date(Date.now() - 600_000);
-    utimesSync(join(notes, note), old, old);
+    utimesSync(note, old, old);
     for (const _ of [1, 2]) {
       expect(withEvidence("ask\nIt costs money.\n", undefined, out).status).toBe(0);
       expect(reports()).toBe(2);
     }
+    // Told, but that was never marked: the run that takes the note over finds the report and marks it.
+    const { told, ...untold } = JSON.parse(readFileSync(note, "utf8"));
+    expect(told).toBe(true);
+    writeFileSync(note, JSON.stringify(untold));
+    utimesSync(note, old, old);
+    expect(withEvidence("ask\nIt costs money.\n", undefined, out).status).toBe(0);
+    expect(reports()).toBe(2);
+    expect(JSON.parse(readFileSync(note, "utf8")).told).toBe(true);
   });
 
   it("files it as decided on decide, with the option offered whatever its case", () => {

@@ -11,27 +11,45 @@ import { readRecordFile, updateRecord } from "../shared/update-record.ts";
 /** How long a teller has before its note counts as told by nobody. */
 const TELLING_MS = 2 * 60_000;
 
+type Note = { since: string; why: string; told?: boolean };
+
 const fileOf = (env: NodeJS.ProcessEnv, program: string): string | null => {
   const beside = accountStatePath(env);
   const key = adapterFor(program).account.key(env) ?? program;
   return beside && join(dirname(beside), "program-outages", `${encodeURIComponent(key)}.json`);
 };
 
-/** Notes that PROGRAM is out, for WHY. Whether that is news: false while an earlier note stands. */
-export function noteOutage(env: NodeJS.ProcessEnv, program: string, why: string, now = Date.now()): boolean {
+/**
+ * Notes that PROGRAM is out, for WHY. Since when it is, for the one caller that must tell of it; null while an
+ * earlier note stands: told, or its teller still at it.
+ */
+export function noteOutage(
+  env: NodeJS.ProcessEnv,
+  program: string,
+  why: string,
+  now = Date.now(),
+): string | null {
+  const since = new Date(now).toISOString();
   const file = fileOf(env, program);
-  if (!file) return true;
+  if (!file) return since;
   mkdirSync(dirname(file), { recursive: true });
   try {
     // Exclusive: of two runs that find it at once, one tells.
-    writeFileSync(file, `${JSON.stringify({ since: new Date(now).toISOString(), why })}\n`, { flag: "wx" });
-    return true;
+    writeFileSync(file, `${JSON.stringify({ since, why })}\n`, { flag: "wx" });
+    return since;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-    if (readRecordFile(file)?.told || now - statSync(file).mtimeMs < TELLING_MS) return false;
-    // Taken over: its time is now, so a run beside this one leaves it alone.
-    updateRecord(file, (was) => ({ ...was, why }));
-    return true;
+    const stale = (note: Note | null) =>
+      !note?.told && now - (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) >= TELLING_MS;
+    if (!stale(readRecordFile(file))) return null;
+    // Taken over: its time is now, so a run beside this one leaves it alone. Asked again under the lock: of
+    // two that both found it stale, one tells.
+    let mine = false;
+    const note: Note = updateRecord(file, (was: Note | null) => {
+      mine = stale(was);
+      return mine ? { ...was, since: was?.since ?? since, why } : was;
+    });
+    return mine ? note.since : null;
   }
 }
 
