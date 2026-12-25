@@ -66,6 +66,23 @@ describe("declare", () => {
     });
   });
 
+  it("keeps a wait by order's two names, and refuses one without the other (RISA-5239)", () => {
+    const names = ["--blocked", "the landing", "--meanwhile", "oven's wave 2"];
+    const args = (/** @type {string[]} */ extra) => [...CMD.slice(0, 6), ...extra, ...CMD.slice(6)];
+    expect(declare(args(names), { now: NOW }).data.named).toEqual({
+      blocked: "the landing",
+      meanwhile: "oven's wave 2",
+    });
+    expect(declare(CMD, { now: NOW }).data.named).toBeUndefined();
+    expect(() => declare(args(names.slice(0, 2)), { now: NOW })).toThrow(
+      /--blocked and --meanwhile together/,
+    );
+    expect(() => declare(args(names.slice(2)), { now: NOW })).toThrow(/--blocked and --meanwhile together/);
+    // A bare twin isn't the named wait: attaching to it would leave the alarm on.
+    const bare = waitRecord(CMD, { main: MAIN, now: NOW });
+    expect(sameWatch(bare, "running", declare(args(names), { now: NOW }))).toBe(false);
+  });
+
   it("sets a topic for orchestrator:<topic> and a slice declarer only", () => {
     const topic = (/** @type {string} */ tell, branch = "prd/sample") =>
       declare(["--for", "time:+5m", "--tell", tell], { branch, now: NOW }).data.topic;

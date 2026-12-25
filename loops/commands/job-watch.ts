@@ -2,9 +2,13 @@
 // jobs keeps the wait (jobs/waits.ts) and knows only its check; here a condition's words become that
 // check, and telling the role (./wait-tell.ts) its follow-up.
 //
-//   --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>]
-//       a live twin (same condition, role, note and worktree) starts nothing. Prints the id, then the
-//       line naming the wait to run in the background
+//   --for <condition> --tell <role> [--label L] [--note "<text>"]
+//   [--blocked "<step>" --meanwhile "<work>"] [-- <command…>]
+//       a live twin (same condition, role, note, names and worktree) starts nothing. Prints the id, then
+//       the line naming the wait to run in the background. The two names, given together, say the wait
+//       is by order: the step that waits and the other work under way. Only such a wait quiets the
+//       dispatcher's stuck alarm and holds a dead session's reopen (RISA-5239); a bare one for an
+//       orchestrator is told so
 //   --stop-for <session>     stops each live wait that tells SESSION (`prd-<topic>`,
 //                            `plan-<topic>`, `backlog`); prints a line per wait
 //   --stop-from <worktree>   stops each live wait declared in WORKTREE (its record's `checkout`,
@@ -45,7 +49,10 @@ const FORMS = {
   cmd: "cmd -- <command>",
 };
 const USAGE =
-  'usage: risa job watch --for <condition> --tell backlog|orchestrator:<topic>|planner:<topic> [--label L] [--note "<text>"] [-- <command…>]';
+  'usage: risa job watch --for <condition> --tell backlog|orchestrator:<topic>|planner:<topic> [--label L] [--note "<text>"] [--blocked "<step>" --meanwhile "<work>"] [-- <command…>]';
+/** What a wait for an orchestrator that lacks the two names is told (RISA-5126). */
+export const BARE =
+  'this wait names no blocked step and no other work, so it quiets no stuck alarm: a wait by order adds --blocked "<the step that waits>" --meanwhile "<the other work under way>"';
 
 /** A command's words as one readable line (a word with a space or quote JSON-quoted). */
 const shownCmd = (words: string[]) =>
@@ -106,8 +113,8 @@ function checkOf(
 /** A string quoted for bash. */
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** A wait's caller's data: the telling's facts, and the topic it is for. */
-type Data = { watch: Told; topic?: string };
+/** A wait's caller's data: the telling's facts, the topic it is for, and a wait by order's two names. */
+type Data = { watch: Told; topic?: string; named?: { blocked: string; meanwhile: string } };
 
 /**
  * The words of `risa job watch` read into the wait to start, declared in CHECKOUT (its top) on BRANCH at
@@ -127,7 +134,7 @@ export function declare(
   let i = 0;
   for (; i < args.length && args[i] !== "--"; i++) {
     const name = args[i].replace(/^--/, "");
-    if (!["for", "tell", "label", "note"].includes(name) || !args[i].startsWith("--"))
+    if (!["for", "tell", "label", "note", "blocked", "meanwhile"].includes(name) || !args[i].startsWith("--"))
       throw new JobRefusal(`unknown option ${args[i]}; ${USAGE}`);
     if (i + 1 >= args.length) throw new JobRefusal(`${args[i]} needs a value; ${USAGE}`);
     opts[name] = args[++i];
@@ -136,6 +143,9 @@ export function declare(
   const condition = parseCondition(opts.for, args.slice(i + 1), now);
   const role = opts.tell.trim();
   sessionOf(role, nameOf);
+  const [blocked, meanwhile] = [opts.blocked?.trim() ?? "", opts.meanwhile?.trim() ?? ""];
+  if (!blocked !== !meanwhile)
+    throw new JobRefusal(`a wait by order names both: give --blocked and --meanwhile together; ${USAGE}`);
   const topic = /^orchestrator:(.+)$/.exec(role)?.[1] ?? /^slice\/(.+)\/\d+$/.exec(branch ?? "")?.[1];
   return {
     check: checkOf(condition, { checkout, head }),
@@ -152,11 +162,12 @@ export function declare(
         tellKey: randomBytes(8).toString("hex"),
       },
       ...(topic ? { topic } : {}),
+      ...(blocked ? { named: { blocked, meanwhile } } : {}),
     },
   };
 }
 
-/** Whether RECORD, reading STATE, is a live wait for the same condition, role and note, declared in the same checkout. */
+/** Whether RECORD, reading STATE, is a live wait for the same condition, role, note and names, declared in the same checkout. */
 export function sameWatch(record: JobRecord, state: string, { condition, data }: ReturnType<typeof declare>) {
   const [ours, theirs] = [data.watch, toldOf(record)];
   return (
@@ -164,6 +175,7 @@ export function sameWatch(record: JobRecord, state: string, { condition, data }:
     record.watch?.condition === condition &&
     theirs.tell === ours.tell &&
     theirs.note === ours.note &&
+    JSON.stringify(record.data?.named ?? null) === JSON.stringify(data.named ?? null) &&
     theirs.checkout === ours.checkout
   );
 }
@@ -212,6 +224,7 @@ export function jobWatch(args: string[], env: Env, cwd: string, out: (s: string)
   const twin = readRecords({ env, cwd }).find((r: JobRecord) => sameWatch(r, jobState(r), wait));
   if (twin) console.error(`job ${twin.id} (already running: attached)`);
   const id = twin?.id ?? startWait(wait, { env, cwd });
+  if (wait.data.watch.tell?.startsWith("orchestrator:") && !wait.data.named) console.error(BARE);
   out(`${id}\nrun \`risa ${keepsOneWait(env, cwd) ? "wait any" : `job wait ${id}`}\` in the background\n`);
   return 0;
 }
