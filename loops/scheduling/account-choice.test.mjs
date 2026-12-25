@@ -6,6 +6,7 @@ import {
   autoSwapDecision,
   autoSwapState,
   sliceAccount,
+  swapDue,
   swapPercent,
   swapTarget,
   usableTarget,
@@ -160,6 +161,18 @@ describe("the automatic swap", () => {
     });
     expect(autoSwapDecision({ ...f, fleet: recordOf(NOW + HOUR) })).toBeNull();
     expect(autoSwapDecision({ ...f, fleet: recordOf(NOW - 1) })).toMatchObject({ swap: ACCOUNTS[1] });
+  });
+
+  it("says a swap is due whether or not a target is usable here, so the fleet's records are read first", () => {
+    const lasts = { work: { windows: [{ percent: 99, resetsAt: NOW + HOUR }], limitedUntil: null } };
+    const stuck = { ...facts(five(99), null), lasts };
+    // No target by this machine's last figure: no decision, yet due.
+    expect(autoSwapDecision(stuck)).toBeNull();
+    expect(swapDue(stuck)).toMatchObject({ over: [{ label: "5h" }], stalls: [] });
+    // Under the line, past its reset, or with one account: not due.
+    expect(swapDue(facts(five(50), null))).toBeNull();
+    expect(swapDue(facts(five(99, NOW - 1), null))).toBeNull();
+    expect(swapDue({ ...stuck, accounts: [ACCOUNTS[0]] })).toBeNull();
   });
 
   it("a swap by hand with no name weighs an unread account at its last figure (RISA-5155)", () => {

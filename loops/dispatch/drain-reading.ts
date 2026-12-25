@@ -19,6 +19,7 @@ import {
 import { countsAs, kindOfName } from "../roles/door.ts";
 import {
   autoSwapDecision,
+  swapDue,
   drainDecision,
   drainSettings,
   fallbackAccount,
@@ -176,9 +177,10 @@ export function autoSwapOf(
   const swapLine = swapPercent(env);
   let target = usableTarget(local);
   let decision = autoSwapDecision({ ...local, swapLine });
-  // About to swap: the other machines' records are read first, so the target is one none of them last read
-  // near its limit either. Read on such a tick alone: a hub call.
-  const records = decision ? machineRecords(fleet, env, now) : null;
+  // Due a swap: the other machines' records are read first, so the target is one none of them last read near
+  // its limit either, and one a newer reading of theirs clears though this machine's last figure is old.
+  // Read on such a tick alone: a hub call.
+  const records = swapDue({ ...local, swapLine }) ? machineRecords(fleet, env, now) : null;
   if (records) {
     const all = { ...local, fleet: records };
     target = usableTarget(all);

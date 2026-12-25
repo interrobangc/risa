@@ -474,6 +474,37 @@ type SwapDecision = {
 };
 
 /**
+ * Whether the current account is due a swap, a target aside: its windows at or over SWAPLINE (not yet reset)
+ * and its rate-limit stalls with a reset ahead; null with neither, or with no other account. Pure.
+ */
+export function swapDue({
+  accounts,
+  current,
+  drains,
+  now,
+  swapLine,
+}: Pick<SwapFacts, "accounts" | "current" | "drains" | "now"> & { swapLine: number }) {
+  if (!current || accounts.length < 2) return null;
+  const usage = drains[current.name]?.usage;
+  const windows = [
+    { label: "5h", w: usage?.fiveHour },
+    { label: "7d", w: usage?.sevenDay },
+  ];
+  const over = windows.flatMap(({ label, w }) =>
+    w != null &&
+    typeof w.percent === "number" &&
+    w.percent >= swapLine &&
+    !(w.resetsAt != null && w.resetsAt <= now)
+      ? [{ label, w }]
+      : [],
+  );
+  const stalls = (Array.isArray(usage?.stalled) ? usage.stalled : []).flatMap((s) =>
+    s.error !== SWAP_ERROR && s.resetsAt !== null && s.resetsAt > now ? [s.resetsAt] : [],
+  );
+  return over.length || stalls.length ? { over, stalls } : null;
+}
+
+/**
  * The automatic swap. Pure. The current account's reading (DRAINS' entry for it: its own
  * account's, never the dispatcher's environment's) at or over SWAPLINE on its 5-hour or weekly
  * window (not yet reset), or a rate-limit stall on it (never a swap's own) whose reset is ahead,
@@ -492,24 +523,9 @@ export function autoSwapDecision({
   lasts,
   fleet,
 }: SwapFacts & { swapLine: number }): SwapDecision | null {
-  if (!current || accounts.length < 2) return null;
-  const usage = drains[current.name]?.usage;
-  const windows = [
-    { label: "5h", w: usage?.fiveHour },
-    { label: "7d", w: usage?.sevenDay },
-  ];
-  const over = windows.flatMap(({ label, w }) =>
-    w != null &&
-    typeof w.percent === "number" &&
-    w.percent >= swapLine &&
-    !(w.resetsAt != null && w.resetsAt <= now)
-      ? [{ label, w }]
-      : [],
-  );
-  const stalls = (Array.isArray(usage?.stalled) ? usage.stalled : []).flatMap((s) =>
-    s.error !== SWAP_ERROR && s.resetsAt !== null && s.resetsAt > now ? [s.resetsAt] : [],
-  );
-  if (!over.length && !stalls.length) return null;
+  const due = swapDue({ accounts, current, drains, now, swapLine });
+  if (!current || !due) return null;
+  const { over, stalls } = due;
   const target = usableTarget({ accounts, current, drains, state, now, loggedOut, lasts, fleet });
   if (!target) return null;
   const resets = [...over.map((o) => o.w.resetsAt).filter((t) => typeof t === "number"), ...stalls];

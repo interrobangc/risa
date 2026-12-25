@@ -150,6 +150,7 @@
     "storeWaveMin",
     "strandedClaims",
     "swapActions",
+    "swapDue",
     "swapGraceMs",
     "swapPercent",
     "swapTarget",

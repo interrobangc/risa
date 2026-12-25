@@ -9,6 +9,7 @@
 import { createRequire } from "node:module";
 export {
   autoSwapDecision,
+  swapDue,
   autoSwapState,
   sliceAccount,
   swapPercent,
