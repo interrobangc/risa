@@ -285,6 +285,27 @@ follow_renames() {
     echo "$f"
   done
 }
+# refresh_plan: when the Check field names a file that is nowhere (absent from the checkout, not renamed, not
+# deleted by the slice), the slice's plan copy may be older than the store's, which its orchestrator amended
+# (RISA-4465): pull it once and read the field again. A pull that fails, or refuses over unsaved edits, says so.
+refresh_plan() {
+  local f entries gone old=$check_field out topic absent=0
+  [[ $check_field_rc == 0 && -n $check_field ]] || return 0
+  IFS=', ' read -r -a entries <<< "$check_field"
+  names_files "${entries[@]}" || return 0
+  gone=$(own_diff) || gone=""
+  while IFS= read -r f; do
+    [[ -z $f || -e $top/$f ]] || grep -qxF -- "$f" <<< "$gone" || absent=1
+  done < <(follow_renames "${entries[@]}" 2> /dev/null)
+  ((absent)) || return 0
+  topic=$(git branch --show-current) && topic=${topic#"$slice_prefix"} && topic=${topic%/*}
+  if ! out=$(backlog_run plans pull "$topic" --dir "$top" 2>&1); then
+    echo "The slice's Check field names a file that isn't there, and $topic's plan couldn't be pulled again: ${out##*$'\n'}" >&2
+    return 0
+  fi
+  read_slice_field
+  [[ $check_field == "$old" ]] || echo "$topic's plan was amended since this copy: its Check field is now $check_field (RISA-4465)." >&2
+}
 # own_diff: the slice's own changes against BASE, one per line, deleted files too.
 own_diff() { own_changes "$top" "$base" 2> /dev/null; }
 # md_only: whether this is a slice check (one whose Check field names files) whose own changes against BASE (lib.sh's
@@ -398,7 +419,7 @@ if ((!plan_steps && !plan_files && !plan_budget)) && plans=$(config_get paths.pl
 fi
 # After the format, which may rewrite the plan, and before the field's first reader;
 # --budget reads none.
-((plan_budget)) || read_slice_field
+((plan_budget)) || { read_slice_field; refresh_plan; }
 if ((plan_steps)); then
   if docs_alone; then steps=static tooling=0
   elif slice_check > /dev/null 2>&1 || affected_check; then steps=static,unit
