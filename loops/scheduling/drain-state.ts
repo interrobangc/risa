@@ -59,8 +59,9 @@ export const ownProgram = (
 ): string | null => {
   if (kind === "hotfix") return null;
   if (s?.own !== undefined) return s.own;
-  const set = kind === "prd" && topic ? facts.ownTopics?.[topic] : undefined;
-  return set !== undefined ? set : (facts.ownKinds?.[kind] ?? null);
+  const topics = facts.ownTopics ?? {};
+  if (kind === "prd" && topic && Object.hasOwn(topics, topic)) return topics[topic] ?? null;
+  return facts.ownKinds?.[kind] ?? null;
 };
 
 /** Whether anything may run a claude to probe the limit (`claude -p`): never while limited. Pure. */

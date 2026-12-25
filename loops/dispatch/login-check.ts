@@ -69,10 +69,20 @@ export function forgetLogins() {
   caches.clear();
 }
 
-/** The logins this machine's sessions of MAIN's project may open on, read now; null when the check is off. RUNS: a program's status call, by its id (tests). */
+/** The logins this machine's sessions of MAIN's project may open on, read now; null when the check is off. USED: the programs a start runs on that no `agents` entry names by its `cli` (RISA-5425). RUNS: a program's status call, by its id (tests). */
 export function loginsOf(
   main: string,
-  { env, now, runs = {} }: { env: NodeJS.ProcessEnv; now: number; runs?: Record<string, LoginRun> },
+  {
+    env,
+    now,
+    runs = {},
+    used = [],
+  }: {
+    env: NodeJS.ProcessEnv;
+    now: number;
+    runs?: Record<string, LoginRun>;
+    used?: (string | null)[];
+  },
 ): Logins | null {
   if (loginCheckOff(env)) return null;
   const machine = loadMachineConfig({ env });
@@ -96,7 +106,7 @@ export function loginsOf(
       : { name: a.name, dir, loggedIn, at, line, ...(expiresAt === undefined ? {} : { expiresAt }) };
   });
   const loggedOut = new Set(all.filter((l) => l.loggedIn === false).map((l) => l.name));
-  const inUse = Object.values(machine?.agents ?? {}).map((a) => a?.cli);
+  const inUse = [...used, ...Object.values(machine?.agents ?? {}).map((a) => a?.cli)];
   for (const { id: own, label, account: its } of adapters().filter((a) => !a.can.accounts)) {
     if (!inUse.includes(own)) continue;
     const { loggedIn, at } = its.login(null, { run: runs[own], cache: cacheOf(own), now, env });

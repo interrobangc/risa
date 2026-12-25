@@ -38,6 +38,14 @@ describe("the pick's drain hold by CLI", () => {
     const codex = { ownDrains: { codex: normal }, ownTopics: { t: "codex" } };
     const login = { prd: "logged out" };
     expect(startOf({ drain: limited, loginHeld: login, ownKinds: {}, ...codex }).action).toBe("start");
+    // Whatever its name: `constructor` is every object's.
+    const odd = {
+      rows: [{ ...planned, topic: "constructor" }],
+      loginHeld: login,
+      ownKinds: {},
+      ownTopics: {},
+    };
+    expect(startOf({ drain: normal, ...odd }).why).toContain("logged out");
     const back = { ownDrains: { codex: normal }, ownKinds: { prd: "codex" }, ownTopics: { t: null } };
     expect(startOf({ drain: limited, ...back }).why).toContain("usage is limited");
     const dead = (/** @type {string | null} */ own) =>
