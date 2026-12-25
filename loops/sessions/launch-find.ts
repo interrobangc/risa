@@ -31,7 +31,9 @@ export const STARTED = {
  */
 export function findLaunched(sessions: string, name: string, dir: string, since?: number): LaunchFound {
   try {
-    const taken = () => new Set(readRecords(sessions).map((r) => String(r.record.sessionId ?? "")));
+    // NAME's own record may be this launch's, written just before it was cut off.
+    const others = () => readRecords(sessions).filter((r) => r.name !== name);
+    const taken = () => new Set(others().map((r) => String(r.record.sessionId ?? "")));
     const found = findLaunch({
       name,
       cwd: existsSync(dir) ? realpathSync(dir) : dir,

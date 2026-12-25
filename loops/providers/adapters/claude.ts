@@ -339,6 +339,8 @@ function rowState(record: RunnerRecord, since?: number, pass?: number): RunnerSt
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+type LiveLaunch = Extract<LaunchFound, { state: "live" }>;
+
 /** Whether ROW's session began since the launch did and has no record yet. */
 const begunBy = (row: AgentRow, { since, taken }: NonNullable<LeftLaunch["among"]>) =>
   (row.startedAt ?? 0) >= since && !taken.has(row.sessionId ?? "");
@@ -358,6 +360,7 @@ function find({ name, cwd, files, homes, table, among }: LeftLaunch): LaunchFoun
       ? { state: "unknown", cause: `the folder of claude pid ${unread.join(", ")} couldn't be read` }
       : { state: "none" };
   const failed: string[] = [];
+  const found: LiveLaunch[] = [];
   for (const home of homes) {
     let rows: AgentRow[];
     try {
@@ -371,26 +374,30 @@ function find({ name, cwd, files, homes, table, among }: LeftLaunch): LaunchFoun
     const its = rows.filter(
       (r) => r.kind === "background" && live.includes(r.pid as number) && (!among || begunBy(r, among)),
     );
-    // Two begun at once in a shared folder: which is the launch's can't be told.
-    if (among && its.length > 1)
-      return { state: "unknown", cause: `${its.length} new claude sessions work in ${cwd}` };
-    const row = its[0];
-    const proc = row && processOf(row.pid as number);
-    if (!row || !proc) continue;
-    const settings = existsSync(settingsFile)
-      ? (JSON.parse(readFileSync(settingsFile, "utf8")) as { env?: Record<string, string> })
-      : null;
-    return {
-      state: "live",
-      pid: row.pid as number,
-      fields: {
-        ...recordFields(row, proc.startedMs, home),
-        launchId: settings?.env?.RISA_SESSION_ID,
-        settingsFile,
-        cli: undefined,
-      },
-    };
+    for (const row of its) {
+      const proc = processOf(row.pid as number);
+      if (!proc) continue;
+      const settings = existsSync(settingsFile)
+        ? (JSON.parse(readFileSync(settingsFile, "utf8")) as { env?: Record<string, string> })
+        : null;
+      const it: LiveLaunch = {
+        state: "live",
+        pid: row.pid as number,
+        fields: {
+          ...recordFields(row, proc.startedMs, home),
+          launchId: settings?.env?.RISA_SESSION_ID,
+          settingsFile,
+          cli: undefined,
+        },
+      };
+      if (!among) return it;
+      if (!found.some((f) => f.pid === it.pid)) found.push(it);
+    }
   }
+  // Two begun at once in a shared folder, on whichever accounts: which is the launch's can't be told.
+  if (found.length > 1)
+    return { state: "unknown", cause: `${found.length} new claude sessions work in ${cwd}` };
+  if (found[0]) return found[0];
   const why = failed.length ? ` (${failed.join("; ")})` : "";
   // The folder's other sessions are no sign of this launch; an account that couldn't be read may hold it.
   if (among)
