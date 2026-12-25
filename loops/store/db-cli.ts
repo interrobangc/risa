@@ -214,6 +214,12 @@ async function appliedOf(db: Awaited<ReturnType<typeof connect>>): Promise<Set<n
 }
 
 /** The line while the reader's role is missing or can't use its schema. */
+const HELD_BACK = " and every later file: its contract needs ";
+/** `db migrate`'s line for a contract step it holds back: every file before FILE is applied. */
+export const contractRefusal = (file: string, contract: unknown, below: readonly unknown[]): string =>
+  `db migrate: refused ${file}${HELD_BACK}${contract}, and projects pin ${below.join(", ")}`;
+/** Whether a failed `db migrate`'s stderr says it held back a contract step (the ship reads it, RISA-5410). */
+export const contractHeld = (stderr: string): boolean => stderr.includes(HELD_BACK);
 export const READER_MISSING = "reader: missing (run risa db reader on the hub's machine)";
 
 /**
@@ -476,9 +482,7 @@ export async function dbMain(
     for (const m of got.applied) out(`${dryRun ? "would apply" : "applied"} ${fileOf(m)}`);
     if (got.refused) {
       const r = got.refused;
-      err(
-        `db migrate: refused ${fileOf(r)} and every later file: its contract needs ${r.contract}, and projects pin ${r.below.join(", ")}`,
-      );
+      err(contractRefusal(fileOf(r), r.contract, r.below));
       return 1;
     }
     if (!got.applied.length) out(`nothing pending: schema ${await schemaOf(db)}`);

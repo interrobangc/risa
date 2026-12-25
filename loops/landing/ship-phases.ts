@@ -125,7 +125,8 @@ export async function recordPhase(
 }
 
 /**
- * Runs one phase's hook and prints it; its result. The lock in DIR names the hook
+ * Runs one phase's hook, its stdout printed as it comes (a long step's notice is no use after it,
+ * RISA-5410); its result. The lock in DIR names the hook
  * while it runs. LINE: the ship's entry in the landing line, when it holds one.
  */
 export async function runPhase(
@@ -141,6 +142,7 @@ export async function runPhase(
     say(`${phase.name}: skipped`);
     return { name: phase.name, ok: true, skipped: true, at: nowIso(), facts: [], tail: [] };
   }
+  let last = "\n";
   const r = await startHook(phase.hook, [version], {
     env: {
       ...process.env,
@@ -149,9 +151,13 @@ export async function runPhase(
       ...(line ? { RISA_SHIP_LINE_ID: String(line) } : {}),
     },
     onStart: (pid) => setLockHook(dir, pid),
+    onOut: (text) => {
+      process.stdout.write(text);
+      last = text.at(-1) ?? last;
+    },
   });
   setLockHook(dir, 0);
-  if (r.out) say(r.out);
+  if (last !== "\n") say("");
   if (r.err) warn(r.err);
   const all = [r.out, r.err].filter(Boolean).join("\n");
   return {

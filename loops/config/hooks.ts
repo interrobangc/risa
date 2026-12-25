@@ -96,7 +96,7 @@ export function runHook(
  * runHook as a promise, for a caller that must know the hook's pid while it runs
  * (ship.ts's lock). The hook's shell reads one line from stdin before the command
  * runs; ONSTART gets the pid, then the line is sent. With LIMITMS the hook has a process group
- * of its own, ended whole at the limit.
+ * of its own, ended whole at the limit. ONOUT gets its stdout as it comes.
  */
 export function startHook(
   name: string,
@@ -104,8 +104,14 @@ export function startHook(
   {
     env = process.env,
     onStart = () => {},
+    onOut = () => {},
     limitMs,
-  }: { env?: Env; onStart?: (pid: number) => void; limitMs?: number } = {},
+  }: {
+    env?: Env;
+    onStart?: (pid: number) => void;
+    onOut?: (text: string) => void;
+    limitMs?: number;
+  } = {},
 ): Promise<HookResult> {
   const hook = hookCommand(name, env);
   if (!hook) return Promise.resolve(noHook(name));
@@ -129,7 +135,11 @@ export function startHook(
     const timer = limitMs === undefined ? undefined : setTimeout(() => void atLimit(), limitMs);
     let out = "";
     let err = "";
-    child.stdout.on("data", (d: unknown) => (out += d));
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (d: string) => {
+      out += d;
+      onOut(d);
+    });
     child.stderr.on("data", (d: unknown) => (err += d));
     child.stdin.on("error", () => {});
     child.on("error", (e: Error) => resolve({ status: 127, ok: false, out: "", err: e.message }));

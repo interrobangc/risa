@@ -17,11 +17,12 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config/config.ts";
 import { groupAlive } from "../shared/run-group.ts";
 import { nextPhases, PHASES, takeLock } from "./ship-record.ts";
+import { runPhase } from "./ship-phases.ts";
 import { reportText } from "./ship-report.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -282,6 +283,35 @@ describe("prd ship", () => {
     expect(filed[0].text).toContain("- ship: ok: fact_ship=1.2.3");
     expect(record("1.2.3").doneAt).toBeTruthy();
     expect(existsSync(join(ships, ".lock"))).toBe(false);
+  });
+
+  it("prints a hook's line while the hook still runs, once (RISA-5410)", async () => {
+    const go = join(ships, "go");
+    const script = join(ships, "slow.sh");
+    // It ends well only when its first line was printed, which writes GO.
+    writeFileSync(
+      script,
+      `echo "fact=waiting"; for _ in {1..200}; do [[ -e "${go}" ]] && { printf over; exit 0; }; sleep 0.05; done; exit 1\n`,
+    );
+    const config = { hooks: { shipSmoke: `bash ${script}` } };
+    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    writeFileSync(join(repo, "risa.json"), JSON.stringify({ ...raw, ...config }));
+    vi.stubEnv("RISA_CONFIG", join(repo, "risa.json"));
+    let printed = "";
+    const spy = vi.spyOn(process.stdout, "write").mockImplementation((text) => {
+      printed += text;
+      if (printed.includes("fact=waiting")) writeFileSync(go, "");
+      return true;
+    });
+    try {
+      const r = await runPhase({ name: "smoke", hook: "shipSmoke" }, "1.2.3", config, ships);
+      expect(r).toMatchObject({ ok: true, facts: ["fact=waiting"] });
+    } finally {
+      spy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+    expect(printed.split("fact=waiting")).toHaveLength(2);
+    expect(printed.endsWith("over\n")).toBe(true);
   });
 
   it("ends its output and its report with a hook's step= line (RISA-1316)", () => {
