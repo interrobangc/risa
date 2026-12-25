@@ -55,6 +55,16 @@ describe("heartbeatEvent and applyHeartbeat", () => {
     expect(heartbeatEvent(null, LOOPS)).toBeNull();
   });
 
+  it("keeps a wait's command whole, any other's start (RISA-5333)", () => {
+    const recorded = (command) => heartbeatEvent(bash("PreToolUse", "t1", command), LOOPS)?.command;
+    const text = "which one; ".repeat(40);
+    const ask = `risa ask x --wait <<EOF\n${text}\nEOF`;
+    expect(recorded(ask)).toBe(ask.replace(" \n", "\n"));
+    const last = `risa ask x --question "${text}" --wait`;
+    expect(recorded(last)).toBe(last);
+    expect(recorded(`risa ask x --question "${text}"`)).toHaveLength(200);
+  });
+
   it("a start is a running call until its end; a stop clears what's left", () => {
     const at = (min) => ({ session: "prd-topic", pid: PID, now: NOW + min * 60_000 });
     const agent = { agent_id: "ab12", agent_type: "general-purpose" };

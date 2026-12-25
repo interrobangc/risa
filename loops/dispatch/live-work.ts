@@ -22,27 +22,71 @@ const TRIVIAL =
 const heredoc = (quoted: boolean) =>
   new RegExp(`<<-?[ ]*${quoted ? `(['"])` : "()"}(\\w+)\\1([^\\n]*)\\n(?:[^\\n]*\\n)*?\\s*\\2(?=\\n|$)`, "g");
 
-/** COMMAND without the trivial commands chained after its wait; one with a command substitution there stays whole. */
-function withoutTrivial(command: string): string {
-  const at = command.search(WAIT_CALL);
-  if (at < 0) return command;
-  // A redirect's quoted file is no end of the command.
-  let tail = command
-    .slice(at)
+/** What runs a command as the shell expands a text: `$(…)` or backquotes; and the ones over at once. */
+const SUBSTITUTES = /\$\(|`/;
+const AT_ONCE = /\$\(\s*(?:<|(?:cat|date|mktemp)\b)[^;&|()`\n]*\)/g;
+
+/** Whether the shell runs a command that can take its time as it expands TEXT; an escaped one is only text. */
+const expands = (text: string) => SUBSTITUTES.test(text.replace(/\\[\s\S]/g, "").replace(AT_ONCE, ""));
+
+/** A shell text's next piece: a quoted word, an escaped character, a comment (its one group) or any other character. */
+const PIECE = /'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|(?<![^\s;&|()])(#[^\n]*)|[\s\S]/g;
+
+/**
+ * COMMAND without its heredocs' text and its comments, whatever quotes are in them (RISA-5334). A `#` inside a
+ * quoted word is none, so a comment in a `bash -c '…'` stays. A heredoc whose text runs a command counts as one
+ * chained there.
+ */
+const withoutText = (command: string): string =>
+  command
     .replace(heredoc(true), "$3")
-    .replace(/([<>]\s*)(?:"[^"]*"|'[^']*')/g, "$1file");
-  if (/\$\(|`/.test(tail)) return command.slice(0, at) + tail;
-  // A comment with a quote in it stays: the quote may close one that began before the wait.
-  tail = tail.replace(heredoc(false), "$3").replace(/\n\s*#[^\n'"]*(?=\n|$)/g, "");
+    .replace(heredoc(false), (all, _quote, _mark, rest) => (expands(all) ? `${rest}; $(:)` : rest))
+    .replace(PIECE, (piece, comment) => (comment === undefined ? piece : ""))
+    .trimEnd();
+
+/** TEXT with each quoted word and escaped character as a plain word, or as `$(:)` when expanding it runs a command. */
+const plainWords = (text: string): string =>
+  text
+    .replace(PIECE, (piece) =>
+      piece.length === 1 ? piece : piece.startsWith('"') && expands(piece) ? "$(:)" : "word",
+    )
+    .replace(AT_ONCE, "word");
+
+/** TAIL, a wait's call and what follows it, without the trivial commands chained after it. */
+function withoutTrivial(tail: string): string {
   while (TRIVIAL.test(tail)) tail = tail.replace(TRIVIAL, "$1");
-  return command.slice(0, at) + tail;
+  return tail;
+}
+
+/**
+ * COMMAND from its wait's call on, without what says nothing (its text, trivial commands), or "" with no wait. A
+ * wait the shell runs itself is read with its quoted words plain, so nothing in a question ends it and nothing
+ * after one hides (RISA-5333); one that expands a command first is no wait. A wait inside a quoted script
+ * (`bash -c '…'`) is read as it stands, to the script's end.
+ */
+function waitOf(command: string): string {
+  const text = withoutText(command);
+  const plain = plainWords(text);
+  const own = plain.search(WAIT_CALL);
+  if (own >= 0) {
+    const tail = plain.slice(own);
+    return SUBSTITUTES.test(tail) ? "" : withoutTrivial(tail);
+  }
+  const at = text.search(WAIT_CALL);
+  if (at < 0) return "";
+  // A redirect's quoted file is no end of the command.
+  const tail = text.slice(at).replace(/([<>]\s*)(?:"[^"]*"|'[^']*')/g, "$1file");
+  if (SUBSTITUTES.test(tail)) return tail;
+  // A comment with a quote in it stays: the quote may be the script's end.
+  return withoutTrivial(tail.replace(/\n\s*#[^\n'"]*(?=\n|$)/g, ""));
 }
 
 /**
  * Whether a command only waits (`watch … --wait`, `ask … --wait`, `messages … --wait`, `wait any`), with nothing
  * chained after the wait but what only prints or sets the exit code.
  */
-export const onlyWaits = (command: string | null | undefined) => WAIT.test(withoutTrivial(command ?? ""));
+export const onlyWaits = (command: string | null | undefined) =>
+  WAIT.test(waitOf((command ?? "").replace(/\\\n/g, " ")));
 
 /**
  * Whether the last turn of the session whose own heartbeat OWN is began and never ended cleanly. Claude Code fires
@@ -54,9 +98,31 @@ export const turnOpen = (own: any) =>
   !Object.keys(own.running ?? {}).length &&
   (!own.stoppedAt || Date.parse(own.busyAt ?? "") > Date.parse(own.stoppedAt));
 
+/** The word Claude Code's shell evals, the session's command quoted, with what its wrapper chains after it. */
+const EVALED =
+  /&&\s*eval ((?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|[^\s'"\\;&|<>])+)\s*(?:<\s*\/dev\/null\s*)?&&\s*pwd\b/;
+
+/**
+ * The command a process's ARGS run, as the session wrote it: macOS's ps prints a line's end as `\012` (RISA-5333), and
+ * Claude Code's shell evals it as one quoted word. Any other process's args keep their quotes.
+ */
+function commandOf(args: string): string {
+  const lines = args.replace(/\\012/g, "\n");
+  const word = EVALED.exec(lines)?.[1];
+  if (!word) return lines;
+  return word.replace(/'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|\\([\s\S])/g, (_all, single, double, escaped) =>
+    single !== undefined ? single : double !== undefined ? double.replace(/\\(["\\$`])/g, "$1") : escaped,
+  );
+}
+
+/** A wait as the front door's own process runs it: no shell, so a `;` in its question is only text. */
+const OWN_WAIT = /^(?:(?:watch|ask|messages)\b.*\s--wait\b|wait\s+any\b)/;
+
 /** Whether a process command line is a tool or backlog command that isn't only a wait. */
 export const busyCommand = (args: string, commandLineArgs: CommandOf) =>
-  runsPrdCommand(args, commandLineArgs) && !onlyWaits(args);
+  runsPrdCommand(args, commandLineArgs) &&
+  !OWN_WAIT.test(commandLineArgs(args) ?? "") &&
+  !onlyWaits(commandOf(args));
 
 /**
  * Whether a process under PID (never PID itself) is busy (busyCommand).
