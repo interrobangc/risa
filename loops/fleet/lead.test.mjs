@@ -2,8 +2,9 @@
 // homes file kept in step for older releases (mirrorHomes). The store is a map of file texts; the
 // machines (galley, pantry) and the projects (bakery, cellar) are fictional.
 import { describe, expect, it } from "vitest";
-import { leadTick, mirrorHomes } from "./lead.ts";
-import { REMOVE } from "../store/private-store-read.ts";
+import { whereOf } from "../commands/pickup-facts.ts";
+import { leadTick, leadsNow, mirrorHomes, take } from "./lead.ts";
+import { REMOVE, StoreError } from "../store/private-store-read.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -12,7 +13,7 @@ const HOMES = "homes.json";
 /** A store over FILES (name to text), written through writeFiles as the inbox store's is. */
 function storeOf(/** @type {Record<string, string>} */ files) {
   return {
-    files,
+    texts: files,
     read: (/** @type {string} */ file) => files[file] ?? null,
     writeFiles(
       /** @type {string[]} */ names,
@@ -61,6 +62,31 @@ describe("leadTick with no lease to ask for", () => {
   });
 });
 
+describe("a marker that can't be read (RISA-5486)", () => {
+  const asked = () => expect.fail("the hub was asked");
+  const unread = () => {
+    throw new StoreError("couldn't read the store's clone");
+  };
+  const stores = {
+    "text that doesn't parse": storeOf({ [MARKER_FILE]: "{ v: 1, <<<<<<<" }),
+    "a clone git can't read": { ...storeOf({}), read: unread },
+    // No copy here yet, and the first fetch fails.
+    "a store never fetched": {
+      ...storeOf({}),
+      files: () => [],
+      read: (/** @type {string} */ _file, /** @type {any} */ { fetch }) => (fetch ? unread() : null),
+    },
+  };
+
+  it.each(Object.entries(stores))("is an unknown lead, never 'no lease in use': %s", (_what, store) => {
+    expect(tick(store, asked)).toHaveProperty("unknown");
+    const o = /** @type {any} */ ({ store, hub: asked, log: () => {}, fetch: true });
+    expect(() => leadsNow(o)).toThrow(StoreError);
+    expect(() => take("bakery", { machine: "galley", ...o })).toThrow(StoreError);
+    expect(() => whereOf(/** @type {any} */ (store), "bakery", {}, asked)).toThrow(/read/);
+  });
+});
+
 describe("the homes file kept in step for older releases", () => {
   const homes = (/** @type {Record<string, string>} */ by) =>
     JSON.stringify(Object.fromEntries(Object.entries(by).map(([n, machine]) => [n, { machine }])));
@@ -69,7 +95,7 @@ describe("the homes file kept in step for older releases", () => {
   it("writes the taker under its name while another name in the file has no lease", () => {
     const store = storeOf({ [HOMES]: homes({ bakery: "pantry", cellar: "pantry" }) });
     expect(mirrorHomes(store, { ...took, leased: ["bakery"] })).toBe("written");
-    const after = JSON.parse(store.files[HOMES]);
+    const after = JSON.parse(store.texts[HOMES]);
     expect(after.bakery.machine).toBe("galley");
     expect(after.cellar.machine).toBe("pantry");
   });
@@ -77,13 +103,13 @@ describe("the homes file kept in step for older releases", () => {
   it("removes the file once every name in it has a lease", () => {
     const store = storeOf({ [HOMES]: homes({ bakery: "pantry", cellar: "pantry" }) });
     expect(mirrorHomes(store, { ...took, leased: ["bakery", "cellar", "inbox"] })).toBe("removed");
-    expect(HOMES in store.files).toBe(false);
+    expect(HOMES in store.texts).toBe(false);
   });
 
   it("writes no file where there is none", () => {
     const store = storeOf({});
     expect(mirrorHomes(store, { ...took, leased: ["bakery"] })).toBeNull();
-    expect(store.files).toEqual({});
+    expect(store.texts).toEqual({});
   });
 
   it("leaves a file that isn't an object of names as it is, and says so", () => {
@@ -92,7 +118,7 @@ describe("the homes file kept in step for older releases", () => {
       /** @type {string[]} */
       const said = [];
       expect(mirrorHomes(store, { ...took, leased: ["bakery"] }, { log: (l) => said.push(l) })).toBeNull();
-      expect(store.files[HOMES]).toBe(text);
+      expect(store.texts[HOMES]).toBe(text);
       expect(said).toHaveLength(1);
       expect(said[0]).toContain(HOMES);
     }
@@ -106,6 +132,6 @@ describe("the homes file kept in step for older releases", () => {
         ? { ready: true, lead, changed: true, lapsed: false }
         : { ready: true, leads: [{ ...lead, lapsed: false }] };
     expect(tick(store, hub)).toMatchObject({ holds: true, took: true });
-    expect(JSON.parse(store.files[HOMES]).bakery.machine).toBe("galley");
+    expect(JSON.parse(store.texts[HOMES]).bakery.machine).toBe("galley");
   });
 });
