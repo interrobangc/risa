@@ -400,3 +400,90 @@ describe("what gc does with a worktree", () => {
     ]);
   });
 });
+
+describe("what reclaim frees of a worktree", () => {
+  const w = {
+    name: "t-3",
+    dir: "/r/.loops/t-3",
+    branch: "slice/t/3",
+    parent: "prd/t",
+    merged: false,
+    dirty: false,
+    held: unread,
+    serving: () => false,
+    checkBuild: ".output",
+    isDir: () => false,
+    tracked: unread,
+    vites: () => [],
+  };
+
+  const there =
+    (/** @type {string[]} */ ...paths) =>
+    (/** @type {string} */ p) =>
+      paths.includes(p);
+
+  it("frees a merged, clean slice whole, reading nothing of its caches", () => {
+    const merged = { ...w, merged: true, held: () => "", serving: unread, vites: unread };
+    expect(rules.reclaimClass(merged, "risa")).toEqual({
+      free: [{ kind: "worktree", target: "t-3", why: "slice/t/3 is merged into prd/t" }],
+      kept: [],
+    });
+  });
+
+  it("keeps a merged slice with uncommitted changes, never asking what holds it, and frees its caches", () => {
+    const dirty = { ...w, merged: true, dirty: true, vites: () => ["/r/.loops/t-3/node_modules/.vite"] };
+    expect(rules.reclaimClass(dirty, "risa")).toEqual({
+      free: [{ kind: "vite", target: "/r/.loops/t-3/node_modules/.vite", why: "t-3's Vite cache" }],
+      kept: ["t-3: merged, but has uncommitted changes (commit or discard them, then risa reclaim)"],
+    });
+  });
+
+  it("keeps a merged slice its wave still needs", () => {
+    const held = { ...w, merged: true, held: () => "its wave hasn't landed" };
+    expect(rules.reclaimClass(held, "risa")).toEqual({
+      free: [],
+      kept: ["t-3: merged, but its wave hasn't landed"],
+    });
+  });
+
+  it("frees a check build git tracks nothing of, and every Vite cache", () => {
+    const caches = {
+      ...w,
+      isDir: there("/r/.loops/t-3/.output"),
+      tracked: () => false,
+      vites: () => ["/r/.loops/t-3/node_modules/.vite", "/r/.loops/t-3/packages/web/node_modules/.vite"],
+    };
+    expect(rules.reclaimClass(caches, "risa").free).toEqual([
+      { kind: "build", target: "/r/.loops/t-3/.output", why: "t-3's check build" },
+      { kind: "vite", target: "/r/.loops/t-3/node_modules/.vite", why: "t-3's Vite cache" },
+      { kind: "vite", target: "/r/.loops/t-3/packages/web/node_modules/.vite", why: "t-3's Vite cache" },
+    ]);
+  });
+
+  it("leaves a check build git tracks, one that isn't there and one the config doesn't name", () => {
+    const built = { ...w, isDir: there("/r/.loops/t-3/.output") };
+    expect(rules.reclaimClass({ ...built, tracked: () => true }, "risa").free).toEqual([]);
+    expect(rules.reclaimClass({ ...w, tracked: unread }, "risa").free).toEqual([]);
+    expect(rules.reclaimClass({ ...built, checkBuild: "", tracked: unread }, "risa").free).toEqual([]);
+  });
+
+  // Held, today's answer kept (RISA-4064): whatever listens on the worktree's port counts as its server, a
+  // stale one from another worktree too.
+  it("keeps the caches of a worktree whose server runs, said once and only when it has one", () => {
+    const line = "t-3: its server is running, so its caches stay (risa serve t-3 --stop)";
+    const serving = { ...w, serving: () => true, tracked: unread, vites: unread };
+    expect(rules.reclaimClass({ ...serving, isDir: there("/r/.loops/t-3/.output") }, "risa")).toEqual({
+      free: [],
+      kept: [line],
+    });
+    const both = there("/r/.loops/t-3/.output", "/r/.loops/t-3/node_modules/.vite");
+    expect(rules.reclaimClass({ ...serving, isDir: both }, "risa").kept).toEqual([line]);
+    expect(
+      rules.reclaimClass(
+        { ...serving, checkBuild: "", isDir: there("/r/.loops/t-3/node_modules/.vite") },
+        "risa",
+      ).kept,
+    ).toEqual([line]);
+    expect(rules.reclaimClass(serving, "risa")).toEqual({ free: [], kept: [] });
+  });
+});

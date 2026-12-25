@@ -260,3 +260,64 @@ export function gcCandidate(
       }
     : { does: "none", line: "" };
 }
+
+/** One thing reclaim can free: a merged worktree, a check build or a Vite cache; `target` a name or a path. */
+export type Freed = { kind: "worktree" | "build" | "vite" | "volume" | "image"; target: string; why: string };
+
+/** A worktree as reclaim reads it. */
+export type ReclaimWorktree = {
+  name: string;
+  dir: string;
+  branch: string;
+  parent: string;
+  merged: boolean;
+  /** uncommitted changes in it */
+  dirty: boolean;
+  /** gcHeld's line, read for a merged, clean one only */
+  held: () => Line;
+  /** whether its dev server listens, read for one that stays */
+  serving: () => boolean;
+  /** the config's check build folder, "" for none */
+  checkBuild: string;
+  /** whether a folder is there */
+  isDir: (path: string) => boolean;
+  /** whether git tracks anything under the check build */
+  tracked: () => boolean;
+  /** its Vite caches there are, its own and its workspace packages' */
+  vites: () => string[];
+};
+
+/**
+ * What of one worktree reclaim frees, and what it keeps and says why: a merged slice goes whole unless it is
+ * dirty or its wave still needs it; one that stays gives up its check build (when git tracks none of it) and
+ * its Vite caches, unless its server runs.
+ */
+export function reclaimClass(w: ReclaimWorktree, prdCmd: string): { free: Freed[]; kept: Line[] } {
+  const kept: Line[] = [];
+  if (w.merged) {
+    if (w.dirty)
+      kept.push(
+        `${w.name}: merged, but has uncommitted changes (commit or discard them, then ${prdCmd} reclaim)`,
+      );
+    else {
+      const held = w.held();
+      if (!held)
+        return {
+          free: [{ kind: "worktree", target: w.name, why: `${w.branch} is merged into ${w.parent}` }],
+          kept,
+        };
+      kept.push(`${w.name}: merged, but ${held}`);
+    }
+  }
+  const build = w.checkBuild ? `${w.dir}/${w.checkBuild}` : "";
+  if (w.serving()) {
+    if ((build && w.isDir(build)) || w.isDir(`${w.dir}/node_modules/.vite`))
+      kept.push(`${w.name}: its server is running, so its caches stay (${prdCmd} serve ${w.name} --stop)`);
+    return { free: [], kept };
+  }
+  const free: Freed[] = [];
+  if (build && w.isDir(build) && !w.tracked())
+    free.push({ kind: "build", target: build, why: `${w.name}'s check build` });
+  for (const path of w.vites()) free.push({ kind: "vite", target: path, why: `${w.name}'s Vite cache` });
+  return { free, kept };
+}
