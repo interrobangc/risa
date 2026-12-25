@@ -2,8 +2,8 @@
 // (RISA-4430: each was its own Node start, about two seconds apiece on a loaded Mac). In
 // order, each as it ran on its own, none failing rm but the first and the last:
 //
-// - --slot-loops LOOPS: the worktree's stack slot released (build's releaseSlot), which rm.sh asks
-//   only when some slot is leased. A release that fails ends here with 12, nothing else done.
+// - --slot-loops LOOPS: the worktree's stack slot released (build's releaseSlot), nothing where none is
+//   leased. A release that fails ends here with 12, nothing else done.
 // - --stop-for SESSION / --stop-from WORKTREE: its waits stopped (job-watch.ts
 //   stopWatches, from MAIN), a line each; one that fails prints
 //   `rm: couldn't stop <name>'s waits (<why>)` on stderr.
