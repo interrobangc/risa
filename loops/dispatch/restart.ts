@@ -25,7 +25,10 @@ const RESTART_STOP_SECS = 180;
 async function stopForRestart(p: ReturnType<typeof pathsOf>) {
   const was = lockHolder(p.lock);
   const slow = setTimeout(
-    () => console.error(`${toolCmd.prd}: the dispatcher (pid ${was}) is mid-tick; waiting for it to stop`),
+    () =>
+      console.error(
+        `${toolCmd.prd}: the dispatcher (pid ${was}) is mid-tick; waiting up to ${RESTART_STOP_SECS} s for it to stop`,
+      ),
     10_000,
   );
   const stopped = !was || (await stopHolder(p, was, "--restart", RESTART_STOP_SECS));

@@ -570,6 +570,8 @@ describe("a test file only moved (checks/moved-only.ts)", () => {
       "vi.mock(PATH)",
       "await import(PATH)",
       "require(PATH)",
+      "require.resolve(PATH)",
+      "import.meta.resolve(PATH)",
       "import PATH",
       "vi.importActual<typeof X>(PATH)",
     ]) {

@@ -269,7 +269,14 @@ describe("a start's account by the mode in force (RISA-2660)", () => {
     // The lock lifted: the lanes it marked are named, to drop the mark; not while it holds, or can't be read (RISA-5376).
     const marked = join(w.p.sessions, "prd-first.json");
     writeFileSync(marked, JSON.stringify({ ...JSON.parse(readFileSync(marked, "utf8")), accountLock: true }));
-    expect(w.moves().unlocked).toEqual(["prd-first"]);
+    // A planner's and a dead lane's too.
+    const ended = { ...JSON.parse(readFileSync(marked, "utf8")), pid: 1, started: iso(0), ended: iso(NOW) };
+    for (const kind of ["plan", "prd"])
+      writeFileSync(
+        join(w.p.sessions, `${kind}-past.json`),
+        JSON.stringify({ ...ended, kind, topic: "past" }),
+      );
+    expect(w.moves().unlocked.sort()).toEqual(["plan-past", "prd-first", "prd-past"]);
     expect(w.moves(locked).unlocked).toEqual([]);
     expect(w.moves({ fleetMode: "unread" }).unlocked).toEqual([]);
     // The locked account itself unusable: the lane stays where it is.
@@ -324,10 +331,11 @@ describe("the usage limits (limitsOf)", () => {
     w.put(0, "s1", 99.5, "/acct/personal");
     w.put(0, "s2", 99.5, "/acct/work");
     let down = true;
+    let calls = 0;
     const fleet = {
       targetOf: () => ({ store: {} }),
       machinesNow: () => {
-        if (down) throw new Error("the hub is down");
+        if (down) throw new Error(`the hub is down (call ${++calls})`);
         return {};
       },
     };

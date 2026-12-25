@@ -12,7 +12,7 @@ import { isMain } from "../shared/is-main.mjs";
  * string stays text: one read from the working folder reaches the same file after a move (RISA-5368).
  */
 const RELATIVE =
-  /(\b(?:from|import)\s*\(?\s*|\brequire\(\s*|\bvi\.\w+(?:<[^\n]*?>)?\(\s*)(["'`])(\.{1,2}(?:\/[^"'`\n]*)?)\2/g;
+  /(\b(?:from|import)\s*\(?\s*|\brequire(?:\.resolve)?\(\s*|\bimport\.meta\.resolve\(\s*|\bvi\.\w+(?:<[^\n]*?>)?\(\s*)(["'`])(\.{1,2}(?:\/[^"'`\n]*)?)\2/g;
 /** The same in a `new URL(…, import.meta.url)`. */
 const RELATIVE_URL = /(\bnew URL\(\s*)(["'`])(\.{1,2}(?:\/[^"'`\n]*)?)\2(?=\s*,\s*import\.meta\.url)/g;
 /** The file's own place read some other way: what it reaches from there can't be told from its text. */
