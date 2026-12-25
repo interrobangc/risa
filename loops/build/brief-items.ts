@@ -1,6 +1,7 @@
 // The backlog ids a slice's commits end with: the plan's _Status_ "Commit ids per slice", else its
 // heading, its first Item line ("Item: RISA-12."), its Build label or User stories line, else its _Status_
-// table row's Item, else the topic's open items whose notes name the slice, else its one open item, else,
+// table row's Item, else the topic's open items whose notes name the slice, else those the PRD gives the user
+// stories it names (brief-citations.ts), else its one open item, else,
 // with none open, its one item not dropped (a finished one); never an id its text merely mentions
 // (RISA-2002, RISA-2394, RISA-2644, RISA-3256, RISA-2090, RISA-3397, RISA-3447).
 import { backlogIds } from "../config/config.ts";
@@ -273,13 +274,15 @@ export function statusItems(planText: string, n: number | string, ids?: Ids) {
  * The ids slice n's commits end with, from the first place naming one: the plan's
  * _Status_ list of commit ids per slice, the section's heading, first Item line,
  * Build label or User stories line, the _Status_ table's Item column; else the
- * topic's open items whose notes name the slice, else its open item when it has
+ * topic's open items whose notes name the slice, else those the PRD gives the user
+ * stories it names (RISA-5204), else its open item when it has
  * exactly one, else, with none open, its one item not dropped (RISA-2002, RISA-2394,
  * RISA-2644, RISA-2090, RISA-3256, RISA-3397, RISA-3447). Several open items, none
  * naming the slice: commitTail lists them.
  * @param topic the topic's open items (topicItems)
  * @param noted those whose notes name slice n (notedItems)
  * @param all the topic's items but dropped ones, finished included (topicAll)
+ * @param stories those the PRD gives the slice's user stories (storyItems)
  */
 export function commitItems(
   planText: string,
@@ -288,6 +291,7 @@ export function commitItems(
   topic: string[] = [],
   noted: string[] = [],
   all: string[] = [],
+  stories: string[] = [],
 ) {
   const fromStatus = statusItems(planText, n, ids);
   if (fromStatus.length) return fromStatus;
@@ -296,6 +300,9 @@ export function commitItems(
   const fromTable = statusTableItems(planText, n, ids);
   if (fromTable.length) return fromTable;
   if (noted.length) return [...noted];
+  // A story may cite another topic's item: only this one's are taken, where they were read.
+  const own = all.length ? stories.filter((id) => all.includes(id)) : stories;
+  if (own.length) return own;
   if (topic.length === 1) return [...topic];
   return !topic.length && all.length === 1 ? [...all] : [];
 }

@@ -19,7 +19,7 @@
 //
 // How its commit subjects end goes with it (brief-items.ts, commit-tail.ts).
 import { planFile } from "../planning/door.ts";
-import { citations, citedParts } from "./brief-citations.ts";
+import { citations, citedParts, storyItems } from "./brief-citations.ts";
 import { commitItems, notedItems, topicAll, topicRows } from "./brief-items.ts";
 import type { Ids } from "./brief-items.ts";
 import { commitTail } from "./commit-tail.ts";
@@ -87,6 +87,7 @@ export function briefAndTail(
     warn(`no backlog items for the commit tail: ${cause}`);
     failed ||= `the list ${cause}`;
   });
+  const section = sliceSection(planText, n)?.text ?? "";
   const mine = commitItems(
     planText,
     n,
@@ -94,9 +95,10 @@ export function briefAndTail(
     open.map((t) => t.id),
     notedItems(json, n),
     topicAll(json),
+    storyItems(section, prdText, ids),
   );
   return {
     brief: sliceBrief({ planText, prdText, n, topic, config, ids }),
-    commitTail: commitTail(n, mine, open, failed, sliceSection(planText, n)?.text ?? ""),
+    commitTail: commitTail(n, mine, open, failed, section),
   };
 }

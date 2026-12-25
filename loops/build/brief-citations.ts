@@ -6,6 +6,44 @@ import { cardAt } from "../planning/door.ts";
 import type { Ids } from "./brief-items.ts";
 import { block, headings, norm, sectionEnd, squeezeTables } from "./plan-sections.ts";
 
+/** The user-story numbers TEXT lists: "1", "2 to 4", "1, 3 and 5". */
+function storyNumbers(text: string): number[] {
+  const parts = text.trim().split(/\s*(,|and|to|–|-)\s*/);
+  const stories: number[] = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const a = Number(parts[i]);
+    const sep = parts[i - 1];
+    if (sep && sep !== "," && sep !== "and")
+      for (let k = Number(parts[i - 2]) + 1; k <= a; k++) stories.push(k);
+    else stories.push(a);
+  }
+  return stories;
+}
+
+/** A section's User stories line that gives numbers alone: "**User story:** 3.", "User stories: US 1, 2 to 4". */
+const STORIES_LINE =
+  /^\s*(?:[-*]\s+)?(?:\*\*)?user stor(?:y|ies)\s*(?:\*\*)?\s*:?\s*(?:\*\*)?\s*(?:US\s+)?(\d+(?:\s*(?:,|and|to|–|-)\s*\d+)*)\s*\.?\s*$/im;
+
+/**
+ * The backlog ids the PRD gives the user stories a slice's section names on its User stories line: each story's
+ * closing parenthetical ("3. As a builder, … (TRIBBLE-337)"), each id once, in the stories' order (RISA-5204).
+ */
+export function storyItems(sectionText: string, prdText: string, ids: Ids): string[] {
+  const line = STORIES_LINE.exec(sectionText);
+  if (!line || !prdText) return [];
+  const lines = prdText.split(/\r?\n/);
+  const hs = headings(lines);
+  const us = hs.find((o) => o.level === 2 && norm(o.text) === "user stories");
+  if (!us) return [];
+  const rows = lines.slice(us.at + 1, sectionEnd(lines, hs, us));
+  const id = new RegExp(`\\b${ids.lookupPattern ?? ids.pattern}\\b`, "g");
+  const found = storyNumbers(line[1]!).flatMap((n) => {
+    const row = rows.find((l) => new RegExp(`^${n}\\.\\s`).test(l));
+    return /\(([^()]*)\)\s*\.?\s*$/.exec(row ?? "")?.[1]?.match(id) ?? [];
+  });
+  return [...new Set(found.map((i) => (ids.normalize ? ids.normalize(i) : i)))];
+}
+
 type Part = { at: number; range?: number[]; label: string; text: string };
 
 /**
@@ -17,16 +55,8 @@ export function citations(sectionText: string, ids: Ids = backlogIds()) {
   const names = new Set<string>();
   for (const m of sectionText.matchAll(/(?<![\w`*])_([^_\n]+?)_(?![\w])/g)) names.add(norm(m[1]));
   const stories = new Set<number>();
-  for (const m of sectionText.matchAll(/\bUS\s+(\d+(?:\s*(?:,|and|to|–|-)\s*\d+)*)/g)) {
-    const parts = m[1].split(/\s*(,|and|to|–|-)\s*/);
-    for (let i = 0; i < parts.length; i += 2) {
-      const a = Number(parts[i]);
-      const sep = parts[i - 1];
-      if (sep && sep !== "," && sep !== "and") {
-        for (let k = Number(parts[i - 2]) + 1; k <= a; k++) stories.add(k);
-      } else stories.add(a);
-    }
-  }
+  for (const m of sectionText.matchAll(/\bUS\s+(\d+(?:\s*(?:,|and|to|–|-)\s*\d+)*)/g))
+    for (const n of storyNumbers(m[1]!)) stories.add(n);
   const found = sectionText.match(new RegExp(`\\b${ids.lookupPattern ?? ids.pattern}\\b`, "g")) ?? [];
   const items = new Set(found.map((id) => (ids.normalize ? ids.normalize(id) : id)));
   return { names, stories: [...stories].sort((a, b) => a - b), items };
