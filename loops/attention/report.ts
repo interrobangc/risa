@@ -48,6 +48,7 @@ import { configFor, loadMachineConfig, mainOf } from "../config/machine.ts";
 import { MessageError } from "../messaging/door.ts";
 import { ReportError } from "./report-error.ts";
 import { releaseOf } from "../shared/this-release.ts";
+import { isReleaseVersion } from "../shared/versions.ts";
 import { StoreError } from "../store/private-store-read.ts";
 
 /** The report kinds; the first is the default. */
@@ -178,15 +179,19 @@ export const FILE_USAGE = `usage: ${toolCmd.prd} report file <message id> | "<wh
 /** Both commands' usage. */
 export const reportUsage = (): string => `${USAGE}\n${FILE_USAGE}`;
 
-/** A release's version in prose (isReleaseVersion's shape), less the sentence's own full stop, which no git tag ends with. */
-const VERSION = String.raw`(\d+\.\d+\.\d+(?:[-+][\w.-]*[\w-])?)`;
+/** The release versions in TEXT that follow PREFIX, each word read whole but for a sentence's full stop. */
+const versionsAfter = (prefix: string, text: string): string[] =>
+  [...text.matchAll(new RegExp(String.raw`\b${prefix}(\d[\w.+-]*)`, "g"))]
+    .map((m) => (m[1] ?? "").replace(/\.+$/, ""))
+    .filter(isReleaseVersion);
+
+/** The release EVIDENCE says Risa ran as, `Risa <version>`, or null. */
+const risaIn = (evidence: string): string | null => versionsAfter("Risa v?", evidence)[0] ?? null;
 
 /** The release EVIDENCE names as its reporter's: `Risa <version>`, else the only `v<version>` in it, or null. */
 export function versionIn(evidence: string): string | null {
-  const named = new RegExp(String.raw`\bRisa v?${VERSION}`).exec(evidence)?.[1];
-  if (named) return named;
-  const all = new Set([...evidence.matchAll(new RegExp(String.raw`\bv${VERSION}`, "g"))].map((m) => m[1]));
-  return all.size === 1 ? ([...all][0] ?? null) : null;
+  const all = new Set(versionsAfter("v", evidence));
+  return risaIn(evidence) ?? (all.size === 1 ? ([...all][0] ?? null) : null);
 }
 
 /** The fields of a report's text as reportMessage writes it, or null when it isn't one. */
@@ -327,10 +332,9 @@ export function runReport(
     return [
       `already reported ${age(dup.time, now)} ago (to ${dup.target}, by ${dup.session}): nothing sent; it holds 24 hours`,
     ];
-  // Risa's backlog tells by it whether a fix had reached the reporter (report-file.ts; RISA-5462); a release the
-  // reporter names itself stands.
-  const toRisa = target.risa || config.tool?.self === true;
-  const running = own && toRisa && !versionIn(args.evidence ?? "") ? releaseOf() : null;
+  // `--risa` says the fault is in the Risa that runs here: its backlog tells by the release whether a fix had
+  // reached it (report-file.ts; RISA-5462).
+  const running = own && args.risa && !risaIn(args.evidence ?? "") ? releaseOf() : null;
   const evidence = [args.evidence, running && `Risa ${running}`].filter(Boolean).join("; ");
   const text = reportMessage({ ...args, evidence, session, project: storeNameOf(config) });
   const out: string[] = [];
