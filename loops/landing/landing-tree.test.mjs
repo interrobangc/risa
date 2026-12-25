@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { Groups } from "./check-groups.ts";
-import { TreeRefused, dropLeftover, landingLive, openTree, treeOf } from "./landing-tree.ts";
+import { TreeRefused, dropHeldRef, dropLeftover, landingLive, openTree, treeOf } from "./landing-tree.ts";
 
 const BRANCH = "prd/t";
 const REF = "refs/heads/landing/prd/t";
@@ -85,6 +86,15 @@ const testDb = (/** @type {string} */ text) => {
   hooks({ testDb: `bash ${file}` });
 };
 
+/** Waits until WHAT holds; past the limit it fails. */
+const until = async (/** @type {() => boolean} */ what) => {
+  const end = Date.now() + scaledWait(20_000);
+  while (!what()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+};
+
 /** A process of its own that opens the tree, starts `sleep` in it as a check or a `land`, and is then killed: the sleep's pid. */
 async function killed(/** @type {boolean} */ land) {
   const driver = join(at, "driver.mjs");
@@ -105,7 +115,7 @@ void groups.run("sleep", ["600"], { cwd: tree.dir, env: process.env, land, onSta
   const args = [driver, JSON.stringify(o), land ? "land" : "check", pidFile];
   const child = spawnGroup(process.execPath, args, { env, stdio: "inherit" });
   const ended = new Promise((resolve) => child.on("exit", resolve));
-  while (!existsSync(pidFile) || !readFileSync(pidFile, "utf8")) await new Promise((r) => setTimeout(r, 20));
+  await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8") !== "");
   child.kill("SIGKILL");
   await ended;
   return Number(readFileSync(pidFile, "utf8"));
@@ -162,7 +172,7 @@ describe("opening", () => {
   it("with the owner killed: what it left goes with the home too, its check ended first", async () => {
     const pid = await killed(false);
     expect([alive(pid), existsSync(tree())]).toEqual([true, true]);
-    await dropLeftover(main, home, { env, say: (l) => void said.push(l) });
+    await dropLeftover({ main, home, branch: BRANCH }, { env, say: (l) => void said.push(l) });
     expect([alive(pid), existsSync(tree()), readdirSync(marks())]).toEqual([false, false, []]);
   });
 
@@ -171,7 +181,7 @@ describe("opening", () => {
     expect(await refusal()).toContain(`pid ${kid}`);
     expect([alive(kid), existsSync(tree()), landingLive(main, home)?.land]).toEqual([true, true, true]);
     process.kill(kid);
-    while (alive(kid)) await new Promise((r) => setTimeout(r, 20));
+    await until(() => !alive(kid));
     await (await open()).close();
   });
 
@@ -195,6 +205,29 @@ describe("opening", () => {
     commit(home, "two.txt", "ours\n");
     expect(await refusal()).toContain(`risa sync\` in ${home}`);
     expect([branchAt(), existsSync(tree()), landingLive(main, home)]).toEqual([theirs, false, null]);
+  });
+
+  it("a failed install's own children are ended before the tree goes", async () => {
+    const kid = join(at, "kid");
+    const install = `sleep 600 & echo $! > ${kid}; exit 3`;
+    await refusal({ config: { ...config, commands: { ...config.commands, install } } });
+    expect(alive(Number(readFileSync(kid, "utf8")))).toBe(false);
+    expect(existsSync(tree())).toBe(false);
+  });
+
+  it("a check whose starter is killed before it is marked never runs", async () => {
+    const [driver, ran] = [join(at, "early.mjs"), join(at, "ran")];
+    writeFileSync(
+      driver,
+      `import { Groups } from ${JSON.stringify(join(import.meta.dirname, "check-groups.ts"))};
+const groups = new Groups(500);
+groups.watch({ started: () => process.kill(process.pid, "SIGKILL"), ended() {}, stopped: async () => {} });
+await groups.run("touch", [${JSON.stringify(ran)}], { cwd: ${JSON.stringify(at)}, env: process.env });
+`,
+    );
+    const r = runGroup(process.execPath, [driver], { env, encoding: "utf8" });
+    expect(r.signal).toBe("SIGKILL");
+    expect(existsSync(ran)).toBe(false);
   });
 
   it("a failed install refuses with its last lines, and leaves no tree", async () => {
@@ -240,7 +273,7 @@ describe("handing back", () => {
     await notMoved(async () => {
       const args = ["run", "check", "--", "bash", "-c", `touch ${held}; sleep 600`];
       child = spawnGroup(lease, args, { cwd: home, env: env_, stdio: "ignore" });
-      while (!existsSync(held)) await new Promise((r) => setTimeout(r, 20));
+      await until(() => existsSync(held));
     });
     child.kill("SIGTERM");
   });
@@ -257,11 +290,43 @@ describe("the databases a landing check made", () => {
     expect(dropped()).toEqual(["drop .land-t", "drop .land-t"]);
   });
 
+  it("whose command isn't there is a drop that failed, never no hook", async () => {
+    hooks({ testDb: "no-such-command-here" });
+    await (await open()).close();
+    expect(said.join("\n")).toContain("exit 127");
+    expect(existsSync(tree())).toBe(false);
+  });
+
   it("that can't be dropped are said, and the tree still goes", async () => {
     testDb("echo 'no server' >&2; exit 1\n");
     const t = await open();
     await t.close();
     expect(said.join("\n")).toContain("no server");
     expect(existsSync(t.dir)).toBe(false);
+  });
+});
+
+describe("the landing's branch, once the landing is over", () => {
+  it("stays while the builder's lacks its commits, though the trunk holds them, and goes with the next landing", async () => {
+    const t = await open();
+    const made = commit(t.dir, "made.txt", "made\n");
+    commit(home, "later.txt", "later\n");
+    git(main, "merge", "-q", "--no-ff", "-m", "a landing", made);
+    await t.close();
+    expect(branchAt()).toBe(made);
+    await (await open()).close();
+    expect(run(home, "merge-base", "--is-ancestor", made, "HEAD").status).toBe(0);
+    expect(branchAt()).toBe("");
+  });
+
+  it("isn't dropped by a sync, nor its worktree by a removal, beside a landing that took them meanwhile", async () => {
+    const t = await open();
+    dropHeldRef({ main, home, branch: BRANCH });
+    expect(branchAt()).toBe(head());
+    await expect(dropLeftover({ main, home, branch: BRANCH }, { env, say: () => {} })).rejects.toThrow(
+      TreeRefused,
+    );
+    expect([existsSync(t.dir), landingLive(main, home)?.pid]).toEqual([true, process.pid]);
+    await t.close();
   });
 });

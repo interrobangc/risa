@@ -9,6 +9,7 @@ import { type Attempt, lastWord, runHook, since } from "./check-groups.ts";
 import { fileLate, hasLate } from "./codex-late.ts";
 import { codeGo } from "./land-skeptic.ts";
 import type { CheckRun } from "./landing-report.ts";
+import { readCopy } from "./landing-tree.ts";
 import { type Clash, clashNote, watchTrunk } from "./trunk-watch.ts";
 
 /** The check a trunk moved into a conflict is reported as. */
@@ -121,6 +122,9 @@ export async function sideBySide(
     return readAnswer(answer) ?? notRun(`it gave no answer (exit ${code}): ${lastWord(log) || log}`);
   };
 
+  /** The files a reviewer opens are the commit's own: a copy of it where `hooks.landCheck` may write to the worktree. */
+  const reads = () => (a.config.hooks?.landCheck ? ["--read", readCopy(a.main, a.home, tip)] : []);
+
   /** The code review passed on the user's word alone, which `land` is then told. */
   let onTheirWord = false;
   const review = async (onStart: (pid: number) => void): Promise<CheckAnswer> => {
@@ -131,7 +135,7 @@ export async function sideBySide(
       ? passed(go.line, { ...(goals ? { goals } : {}), ...(round ? { round } : {}) })
       : onTheirWord
         ? passed("no review is left to run past round-3 blockers: on the user's word (--by-user)")
-        : await child("code-review", f.reviewFile, [topic, "--dir", a.logs])(onStart);
+        : await child("code-review", f.reviewFile, [topic, "--dir", a.logs, ...reads()])(onStart);
     // A verdict with no goals answered (an override, an older record) names those it leaves open.
     if (a.hotfix || answer.goals || answer.result === "not-run") return answer;
     const open = f.goals(topic, tip).map((goal, i) => ({ n: i + 1, goal, state: "unanswered" as const }));

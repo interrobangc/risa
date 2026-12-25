@@ -91,6 +91,7 @@ export async function runPreconditions(stage: string, o: Options): Promise<Phase
         : "plan",
     worktree: o.worktree,
     home: o.home,
+    ref: o.ref,
     hasWorktree: existsSync(o.worktree),
     ...{ force: o.force, byUser: o.byUser },
   };
@@ -130,7 +131,8 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
           const changes = gitIn(o.worktree)("status", "--porcelain");
           return changes === null ? null : changes !== "";
         },
-        crossGate: () => said(() => crossGate(["check", "--branch", o.branch, "--main", o.main])),
+        crossGate: () =>
+          said(() => crossGate(["check", "--branch", o.branch, "--ref", o.ref, "--main", o.main])),
         fence,
         noWorkflow: () => lib('no_ci_workflow "$main" "$drift_ref" "$1"', o.ref).code === 0,
         propose() {

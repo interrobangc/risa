@@ -171,10 +171,12 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
 
   if (d.dir !== join(d.main, ".loops", topic) || git("branch", "--show-current") !== branch)
     throw new Refused(`run check-and-land ${name} in its own worktree, ${join(d.main, ".loops", topic)}`);
+  // Read first: what the builder commits or edits from here on is no part of this landing.
+  const at = git("rev-parse", "HEAD");
+  const uncommitted = git("status", "--porcelain");
   if (!hotfix && !d.isBuilder(topic))
     throw new Refused(`${topic} isn't a builder's topic: land it by the landing skill's steps`);
-  if (git("status", "--porcelain"))
-    throw new Refused(`commit your work first: ${d.dir} has uncommitted changes`);
+  if (uncommitted) throw new Refused(`commit your work first: ${d.dir} has uncommitted changes`);
   const backlog = (args: string[]) =>
     spawnSync(d.risa, ["--no-pin", "backlog", ...args], { cwd: d.dir, env: d.env, encoding: "utf8" });
   const planStatus = () => backlog(["plans", "status", topic]);
@@ -216,7 +218,7 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   };
   const named = o.fixed.filter((id) => !fixed.includes(id));
   if (named.length) {
-    const ids = openAt(git("rev-parse", "HEAD")).map((f) => f.id);
+    const ids = openAt(at).map((f) => f.id);
     const unknown = named.filter((id) => !ids.includes(id));
     if (unknown.length)
       throw new Refused(
@@ -234,7 +236,6 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   // would take the author for the default program's.
   const session = callerSession(d.main, d.env, d.dir);
   const env = session ? { ...d.env, RISA_SESSION_NAME: session } : d.env;
-  const at = git("rev-parse", "HEAD");
   let tree: Tree;
   try {
     d.out(`check-and-land: a worktree of its own for ${branch} at ${at.slice(0, 7)}: go on working in yours`);
@@ -256,6 +257,8 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     const { dir } = tree;
     const inTree = (...args: string[]) => gitIn(dir, args);
     const treeEnv = envIn(env, dir);
+    // The commit's own config, as every command started there reads it.
+    const { config } = loadConfig({ path: configPath(treeEnv, dir) });
     const times: CheckTime[] = [...before.times];
     const a: Attempt = {
       dir,

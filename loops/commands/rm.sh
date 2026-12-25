@@ -311,7 +311,7 @@ if [[ -z $gone ]] && has_hook testDb; then
 fi
 # The worktree a killed landing left (landing/landing-tree.ts), its databases with it, before the worktree it is named for.
 if [[ -n $landing_tree ]]; then
-  (cd "$main" && node "$loops_lib_dir/commands/rm-checks.ts" landing-tree "$main" "$dir") ||
+  (cd "$main" && node "$loops_lib_dir/commands/rm-checks.ts" landing-tree "$main" "$dir" "$branch") ||
     die "rm: $name stays, with the worktree a landing of it left"
 fi
 # A config read from inside this worktree (its own, either form, found or pinned)

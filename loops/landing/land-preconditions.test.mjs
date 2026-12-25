@@ -135,6 +135,12 @@ describe("before the drift is judged", () => {
     expect(f.finishPlan).not.toHaveBeenCalled();
   });
 
+  it("a synced tip's budget is read on what git reads of the branch, a landing's own", () => {
+    const run = vi.fn(() => 0);
+    first({ ref: "landing/prd/x" }, { budget: { synced: () => true, merge: () => "", run } });
+    expect(run.mock.calls).toEqual([["main", "landing/prd/x"]]);
+  });
+
   it("an unsynced tip's budget is read on its merge with the trunk, the tip where none can be built", () => {
     const run = vi.fn(() => 0);
     first({ base: "origin/main" }, { budget: { synced: () => false, merge: () => "abc", run } });

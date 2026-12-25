@@ -41,7 +41,7 @@
 //     [--force 1] [--keep 1] [--registry 1] [--replan 1] [--planning 1]
 //   node rm-checks.ts side-dirs <project> <home topic> <side topic> <side main>
 //     a cross-repo side's slice folders to remove, one name a line (build's sideDirs)
-//   node rm-checks.ts landing-tree <main> <worktree>
+//   node rm-checks.ts landing-tree <main> <worktree> <branch>
 //     the worktree a killed landing left, removed (landing's dropLeftover)
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
@@ -231,17 +231,11 @@ async function repointOf(env: NodeJS.ProcessEnv, main: string, realDir: string):
 /** What a landing of BRANCH left or still runs from DIR: refused, or its fact line. */
 async function landingOfBranch(a: Asked, branch: string, gone: boolean): Promise<string[]> {
   const { main = "", dir = "", name = "", trunk = "" } = a;
-  const { landingLive, landingRef, treeOf } = await import("../landing/door.ts");
-  const ref = landingRef(branch);
-  const held = (into: string) => merged(main, `refs/heads/${ref}`, into);
+  const { landingAhead, landingLive, treeOf } = await import("../landing/door.ts");
   const line = rmRules().landingRefusal({
     ...{ name, dir, branch, parent: trunk, gone, force: !!a.force, keep: !!a.keep, prdCmd: toolCmd.prd },
     live: landingLive(main, dir)?.pid ?? null,
-    ahead: () => {
-      if (!branch || git(main, "rev-parse", "--verify", "--quiet", `refs/heads/${ref}`) === null) return "";
-      const by = [`refs/heads/${branch}`, `refs/heads/${trunk}`, `refs/remotes/origin/${trunk}`];
-      return by.some(held) ? "" : ref;
-    },
+    ahead: () => (branch ? landingAhead(main, branch, trunk) : ""),
   });
   if (line) refuse(line);
   return existsSync(treeOf(main, dir)) ? ["landing_tree=1"] : [];
@@ -345,9 +339,12 @@ if (isMain(import.meta.url)) {
   try {
     if (word === "side-dirs") for (const d of await sideDirsOf(rest)) console.log(d);
     else if (word === "landing-tree") {
-      const [main = "", dir = ""] = rest;
+      const [main = "", home = "", branch = ""] = rest;
       const { dropLeftover } = await import("../landing/door.ts");
-      await dropLeftover(main, dir, { env: process.env, say: (line) => console.error(`rm: ${line}`) });
+      await dropLeftover(
+        { main, home, branch },
+        { env: process.env, say: (line) => console.error(`rm: ${line}`) },
+      );
     } else
       writeSync(3, (await runChecks(parseAsked([word ?? "", ...rest]), here)).map((l) => `${l}\n`).join(""));
   } catch (e) {

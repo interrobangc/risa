@@ -72,7 +72,7 @@ describe("the steps past a merge, from a journal", () => {
     commit({ "ci/ci.mjs": "process.exit(1);\n" }, "a filing that fails");
     const r = run();
     expect(r.result, r.stderr).toContain("exit_code=5\n");
-    const retry = `ci file prd/throwaway-x --base ${tip} --run 77`;
+    const retry = `ci file prd/throwaway-x --sha ${tip} --base ${tip} --run 77`;
     expect(r.stderr).toContain(retry);
     const last = readFileSync(report(), "utf8").split("## After landing\n\n")[1];
     expect(last).toBe(`- then: rm it\n- The flakes weren't all filed. Retry: \`${prd()} ${retry}\`\n`);

@@ -59,9 +59,10 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
     if (!dirty()) return "";
     const [diff, log] = [a.file(`${name}.diff`), a.file(`${name}-diff.log`)];
     const o = { cwd: a.dir, env: a.env, log };
-    await groups.run("git", ["add", "-A"], o);
-    const code = await groups.run("git", ["diff", "--cached", "--binary", "HEAD"], { ...o, out: diff });
-    return code === 0 ? `\nwhat it changed is in ${diff}` : `\nwhat it changed couldn't be kept: see ${log}`;
+    const kept =
+      (await groups.run("git", ["add", "-A"], o)) === 0 &&
+      (await groups.run("git", ["diff", "--cached", "--binary", "HEAD"], { ...o, out: diff })) === 0;
+    return kept ? `\nwhat it changed is in ${diff}` : `\nwhat it changed couldn't be kept: see ${log}`;
   };
   const leaving = async (name: string, answer: CheckAnswer): Promise<CheckAnswer> => ({
     ...answer,

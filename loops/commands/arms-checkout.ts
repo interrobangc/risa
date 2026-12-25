@@ -564,7 +564,7 @@ function syncIn(args: string[], h: Here, env: Env): number {
   const lib = (from: LandingFile, fn: string, libArgs: string[], io: Io = {}) =>
     libChild(fn, libArgs, h.dir, env, { from, read: true }, io);
   // In a landing's own worktree the branch checked out is `landing/<branch>`: `ref`, what git is given.
-  const { dropLandingRef, landingLive, landingOfRef, landingRef } = landingDoor();
+  const { LANDED_TRAILER, dropHeldRef, landingLive, landingOfRef, landingRef } = landingDoor();
   const ref = read(git(["branch", "--show-current"]));
   const landing = landingOfRef(ref) !== null;
   const branch = landingOfRef(ref) ?? ref;
@@ -608,7 +608,9 @@ function syncIn(args: string[], h: Here, env: Env): number {
     if (inMain("merge-base", "--is-ancestor", at, ref) === null) {
       const message = `chore(${topic}): merge what a landing of ${branch} added`;
       const level = inMain("merge-base", "--is-ancestor", ref, at) !== null;
-      const how = level ? ["--ff-only"] : ["--no-ff", "--no-commit", "-m", message];
+      const how = level
+        ? ["--ff-only"]
+        : ["--no-ff", "--no-commit", "-m", message, "-m", `${LANDED_TRAILER}: ${branch}`];
       const out = merged(["-C", dir, "merge", ...how, at], h.dir, env);
       const begun = git(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).status === 0;
       if (!begun && inMain("merge-base", "--is-ancestor", at, ref) === null) {
@@ -626,7 +628,7 @@ function syncIn(args: string[], h: Here, env: Env): number {
       }
       say(`Merged what a landing of ${branch} added (${from})`);
     }
-    dropLandingRef(h.main, branch, trunk);
+    dropHeldRef({ main: h.main, home: dir, branch });
   }
   const { listTaken, listsToSync, trunkDrift } = trunkDriftModule();
   if (!landing) landed();

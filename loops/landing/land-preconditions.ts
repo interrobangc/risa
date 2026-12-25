@@ -26,6 +26,8 @@ export type Landing = {
   /** the branch's worktree, and whether it is there */
   worktree: string;
   hasWorktree: boolean;
+  /** what git reads of the branch: a landing's own branch (landing-tree.ts); default the branch */
+  ref?: string;
   /** the builder's worktree, where that one is a landing's own: it holds the pulled plan */
   home?: string;
   force: boolean;
@@ -167,7 +169,7 @@ export function firstPreconditions(l: Landing, f: FirstFacts): PhaseResult {
  */
 function budgetRefusal(l: Landing, b: NonNullable<FirstFacts["budget"]>): PhaseResult | null {
   const merge = b.synced() ? "" : b.merge();
-  const code = merge ? b.run(l.base, merge) : b.run(l.trunk, l.branch);
+  const code = merge ? b.run(l.base, merge) : b.run(l.trunk, l.ref ?? l.branch);
   if (code === 0) return null;
   if (code === 1 && merge)
     return refuse(

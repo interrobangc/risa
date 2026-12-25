@@ -18,6 +18,7 @@
 //     and finish), never kept past it.
 import { execFileSync } from "node:child_process";
 import { gitMissingPath } from "../shared/is-main.mjs";
+import { LANDED_TRAILER, landingRef } from "./landing-ref.ts";
 import { tickForget, tickRead } from "../shared/tick-memo.ts";
 
 const git = (repo: string, args: string[]): string =>
@@ -96,11 +97,30 @@ export function trunkFactsAt(repo: string, trunk: string, heads: Map<string, str
   return tickRead(`trunk-facts\0${repo}\0${sha}`, () => trunkFacts(repo, sha));
 }
 
-/** The branch's own first-parent line: its commits, not the trunk's. */
-export const ownLine = (repo: string, branch: string, t: TrunkFacts): Set<string> =>
-  new Set(
-    lines(tryGit(repo, ["rev-list", "--first-parent", branch, "--"])).filter((c) => !t.firstParent.has(c)),
-  );
+/**
+ * The branch's own first-parent line: its commits, not the trunk's; and the line of each landing that
+ * worked beside it (landing-tree.ts), whose tip the trunk merged: the landing's branch while the builder's
+ * lacks it, then the second parent of the merge that brought it in (LANDED_TRAILER).
+ */
+export function ownLine(repo: string, branch: string, t: TrunkFacts): Set<string> {
+  const own = new Set<string>();
+  const beside = localBranches(repo).get(landingRef(branch));
+  const starts = [branch, ...(beside ? [beside] : [])];
+  for (let i = 0; i < starts.length; i++) {
+    const start = starts[i] as string;
+    const line = lines(tryGit(repo, ["rev-list", "--first-parent", start, "--"]));
+    const fork = line.find((c) => t.firstParent.has(c) || own.has(c));
+    const fresh = fork ? line.slice(0, line.indexOf(fork)) : line;
+    if (!fresh.length) continue;
+    for (const c of fresh) own.add(c);
+    const merges = ["log", "--first-parent", "--merges", "--format=%P", `--grep=^${LANDED_TRAILER}: `];
+    for (const parents of lines(tryGit(repo, [...merges, start, ...(fork ? [`^${fork}`] : []), "--"]))) {
+      const landed = parents.split(" ")[1];
+      if (landed) starts.push(landed);
+    }
+  }
+  return own;
+}
 
 /** The landing merge, and the branch's tip it brought, or null. */
 export function landingIn(repo: string, branch: string, t: TrunkFacts): { sha: string; tip: string } | null {

@@ -6,6 +6,7 @@ import { copyFileSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileS
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { landingsOf } from "../landing/door.ts";
 import { nameWriter } from "../shared/processes.ts";
 import { installTool } from "../test-support/sync-tool.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -122,4 +123,18 @@ it("while the landing runs its branch is left alone", () => {
   expect(r, r.said).toMatchObject({ code: 0 });
   expect(r.said).toContain(String(process.pid));
   expect([at(`refs/heads/${BRANCH}`), at(`refs/heads/${LANDING}`)]).toEqual([before, made]);
+});
+
+it("what a landing added comes in after it landed too, and the landing is the branch's before and after", () => {
+  const made = landingAdds("web/made.ts", "// made\n");
+  git(main, "worktree", "remove", "--force", tree);
+  const own = commit(home, "web/later.ts", "// later\n");
+  git(main, "merge", "-q", "--no-ff", "-m", "feat(t): landed", made);
+  const merge = git(main, "rev-parse", "HEAD");
+  const landed = () => landingsOf(main, BRANCH, TRUNK);
+  expect(landed()).toEqual([{ sha: merge, tip: made }]);
+  const r = sync(home);
+  expect(r, r.said).toMatchObject({ code: 0 });
+  expect([holds(BRANCH, made), holds(BRANCH, own), at(`refs/heads/${LANDING}`)]).toEqual([true, true, ""]);
+  expect(landed()).toEqual([{ sha: merge, tip: made }]);
 });

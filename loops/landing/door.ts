@@ -35,7 +35,7 @@ export {
   type RegistryRow,
 } from "./landed-items.ts";
 export { holdsCode, landedWithCode, planLeft, tailOf } from "./landed-slices.ts";
-export { isTree, landingOfRef, landingRef } from "./landing-ref.ts";
+export { LANDED_TRAILER, isTree, landingOfRef, landingRef } from "./landing-ref.ts";
 export { forgetLocalBranches, landingsOf, lastLanding } from "./trunk-facts.ts";
 export {
   landedCommit,
@@ -103,7 +103,9 @@ const tidy = (): typeof import("./tidy-facts.ts") => require("./tidy-facts.ts");
 export const tidyFacts = onCall(tidy, "tidyFacts");
 
 const tree = (): typeof import("./landing-tree.ts") => require("./landing-tree.ts");
+export const dropHeldRef = onCall(tree, "dropHeldRef");
 export const dropLandingRef = onCall(tree, "dropLandingRef");
 export const dropLeftover = onCall(tree, "dropLeftover");
+export const landingAhead = onCall(tree, "landingAhead");
 export const landingLive = onCall(tree, "landingLive");
 export const treeOf = onCall(tree, "treeOf");

@@ -6,6 +6,9 @@ export const LANDING_TREE = "RISA_LANDING_TREE";
 const PREFIX = "landing/";
 const FOLDER = ".land-";
 
+/** On a merge of what a landing added into its branch: the branch. Its second parent is that branch's own line (trunk-facts.ts). */
+export const LANDED_TRAILER = "Risa-Landing";
+
 /** The folder, in `.loops/`, of the worktree of a landing started in the builder's folder NAME. */
 export const treeName = (name: string): string => `${FOLDER}${name}`;
 /** Whether the folder NAME in `.loops/` is a landing's worktree, never a topic's. */

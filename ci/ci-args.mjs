@@ -57,12 +57,14 @@ export function parseReadArgs(/** @type {string} */ command, /** @type {string[]
   /** @type {string | null} */ let ref = null;
   /** @type {string | null} */ let base = null;
   /** @type {string | null} */ let runId = null;
+  /** @type {string | null} */ let sha = null;
   let json = false;
   let noPush = false;
   for (let i = 0; i < args.length; i++) {
     const a = /** @type {string} */ (args[i]);
     if (a === "--json" && command === "blame") json = true;
     else if (a === "--no-push" && command === "file") noPush = true;
+    else if (a === "--sha" && command === "file") sha = shaArg(args[++i]);
     else if (a === "--run" && command === "file") {
       runId = args[++i] ?? null;
       if (!runId || !/^\d+(,\d+)*$/.test(runId)) throw new Error("--run needs a run id (or ids: 1,2)");
@@ -72,7 +74,7 @@ export function parseReadArgs(/** @type {string} */ command, /** @type {string[]
     } else if (!a.startsWith("-") && !ref) ref = a;
     else throw new Error(`ci ${command}: unknown argument ${a}`);
   }
-  return { ref, json, base, runId, noPush };
+  return { ref, sha, json, base, runId, noPush };
 }
 
 export function parseGateArgs(/** @type {string[]} */ args) {

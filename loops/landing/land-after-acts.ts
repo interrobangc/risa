@@ -281,10 +281,10 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
     } else if (reportFile) attempt(() => writeFileSync(reportFile, `${text}\n`, { flag: "a" }));
   };
 
-  const flakeWords = [
-    ...["file", o.branch, "--base", f.gateBase ?? "", "--run", f.gateRun ?? ""],
-    ...(local && o.localOnly ? ["--no-push"] : []),
-  ];
+  // By the commit that landed: the branch here may be past it.
+  const landedAt = f.tip ? ["--sha", f.tip] : [];
+  const gate = ["--base", f.gateBase ?? "", "--run", f.gateRun ?? ""];
+  const flakeWords = ["file", o.branch, ...landedAt, ...gate, ...(local && o.localOnly ? ["--no-push"] : [])];
   const flakeRetry = () => (landed.flakes ? `${prd} ci ${flakeWords.join(" ")}` : "");
 
   const splits = () => {

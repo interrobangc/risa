@@ -19,13 +19,13 @@ import { mkdirSync, existsSync, readdirSync, rmSync, writeFileSync } from "node:
 import { spawnSync } from "node:child_process";
 import { basename, join } from "node:path";
 import type { loadConfig } from "../config/config.ts";
-import { runHook } from "../config/hooks.ts";
+import { hasHook, runHook } from "../config/hooks.ts";
 import { fsNow, withLock } from "../shared/lock.ts";
 import { nameWriter, processProbe, writerOf } from "../shared/processes.ts";
 import { endGroups, groupAlive } from "../shared/run-group.ts";
 import type { Groups } from "./check-groups.ts";
 import { gitIn } from "./phase-run.ts";
-import { landingRef, treeName } from "./landing-ref.ts";
+import { LANDED_TRAILER, landingRef, treeName } from "./landing-ref.ts";
 import { lib } from "./shell-lib.ts";
 
 type Env = NodeJS.ProcessEnv;
@@ -36,6 +36,9 @@ const GRACE_MS = 5000;
 
 /** The landing's worktree for the builder's worktree HOME. */
 export const treeOf = (main: string, home: string): string => join(main, ".loops", treeName(basename(home)));
+
+/** The copy of the commit a code review reads while `hooks.landCheck` runs in the tree, which it may write to. */
+const copyOf = (main: string, home: string): string => `${treeOf(main, home)}~review`;
 
 /** A tree that can't be had: nothing was landed, and why. */
 export class TreeRefused extends Error {}
@@ -133,29 +136,43 @@ type Say = { env: Env; say: (line: string) => void };
 export function removeTree(main: string, home: string, { env, say }: Say): void {
   const tree = treeOf(main, home);
   const git = gitIn(main, "ignore");
-  if (existsSync(tree)) {
+  if (existsSync(tree) && hasHook("testDb", env)) {
     const dropped = runHook("testDb", ["drop", basename(tree)], { env });
-    // 127: the project has no such hook.
-    if (!dropped.ok && dropped.status !== 127)
+    if (!dropped.ok)
       say(
         `couldn't drop the test databases of ${tree} (exit ${dropped.status}): ${dropped.err || dropped.out}`,
       );
-    if (git("worktree", "remove", "--force", "--force", tree) === null)
-      rmSync(tree, { recursive: true, force: true, maxRetries: 5 });
   }
-  git("worktree", "prune");
+  for (const dir of [copyOf(main, home), tree])
+    if (existsSync(dir) && git("worktree", "remove", "--force", "--force", dir) === null)
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  if (git("worktree", "prune") === null)
+    say(`git couldn't prune its list of worktrees in ${main}: it may still list ${tree}`);
+}
+
+/** A copy of the commit AT for a reader alone, no packages in it: its folder. It goes with HOME's tree. */
+export function readCopy(main: string, home: string, at: string): string {
+  const dir = copyOf(main, home);
+  if (gitIn(main)("worktree", "add", "--quiet", "--detach", dir, at) === null)
+    throw new Error(`the code review's copy of ${at.slice(0, 7)} couldn't be made in ${dir}`);
+  return dir;
 }
 
 /**
  * What a killed landing of HOME left, gone for good as HOME goes: its checks still running ended, then the
- * tree and the marks. The caller has asked landingLive. Throws TreeRefused, the tree left, where a check's
- * state can't be read.
+ * tree and the marks. It holds the tree meanwhile, as a landing does. Throws TreeRefused, the tree left,
+ * beside a landing that runs, or where a check's state can't be read.
  */
-export async function dropLeftover(main: string, home: string, o: Say): Promise<void> {
-  await endChecks(main, home);
-  removeTree(main, home, o);
-  for (const m of marksOf(main, basename(home))) rmSync(m.file, { force: true });
-  letGo(main, home);
+export async function dropLeftover(at: Home, o: Say): Promise<void> {
+  const { main, home } = at;
+  take(at);
+  try {
+    await endChecks(main, home);
+    removeTree(main, home, o);
+    letGo(main, home);
+  } finally {
+    rmSync(join(marksDir(main), `${basename(home)}.${process.pid}`), { force: true });
+  }
 }
 
 const commitOf = (main: string, ref: string) =>
@@ -163,17 +180,46 @@ const commitOf = (main: string, ref: string) =>
 const holds = (main: string, ref: string, commit: string) =>
   gitIn(main, "ignore")("merge-base", "--is-ancestor", commit, ref) !== null;
 
-/**
- * BRANCH's landing branch gone once BRANCH or the TRUNK holds its commits; true while it is kept: they
- * may be on the pull request, and a push is never forced.
- */
-export function dropLandingRef(main: string, branch: string, trunk: string): boolean {
+/** The commit of BRANCH's landing branch where none of REFS holds it; "" where one does, or it isn't there. */
+function unheld(main: string, branch: string, refs: string[]): string {
+  const at = commitOf(main, `refs/heads/${landingRef(branch)}`);
+  return at && !refs.some((r) => holds(main, r, at)) ? at : "";
+}
+/** Where BRANCH's work may be once BRANCH goes. */
+const homes = (branch: string, trunk: string) => [
+  `refs/heads/${branch}`,
+  `refs/heads/${trunk}`,
+  `refs/remotes/origin/${trunk}`,
+];
+/** BRANCH's landing branch deleted at the commit it was read at, but where none of REFS holds that; true while it is kept. */
+function dropWhere(main: string, branch: string, refs: string[]): boolean {
+  if (unheld(main, branch, refs)) return true;
   const ref = `refs/heads/${landingRef(branch)}`;
   const at = commitOf(main, ref);
-  if (!at) return false;
-  const held = [`refs/heads/${branch}`, `refs/heads/${trunk}`, `refs/remotes/origin/${trunk}`];
-  if (!held.some((r) => holds(main, r, at))) return true;
-  return gitIn(main)("update-ref", "-d", ref, at) === null;
+  return !!at && gitIn(main)("update-ref", "-d", ref, at) === null;
+}
+
+/** BRANCH's landing branch where it holds commits that neither BRANCH nor the TRUNK has, else "". */
+export const landingAhead = (main: string, branch: string, trunk: string): string =>
+  unheld(main, branch, homes(branch, trunk)) && landingRef(branch);
+
+/** As BRANCH goes: its landing branch gone with it, true where it is kept instead (landingAhead). */
+export const dropLandingRef = (main: string, branch: string, trunk: string): boolean =>
+  dropWhere(main, branch, homes(branch, trunk));
+
+/**
+ * While BRANCH stays: its landing branch gone once BRANCH itself holds its commits. The trunk's holding
+ * them isn't enough: a sync skips a trunk that brings nothing risky, and BRANCH would never get them.
+ */
+const dropOwn = (main: string, branch: string): boolean => dropWhere(main, branch, [`refs/heads/${branch}`]);
+
+/** dropOwn for a sync in HOME, but beside a landing that took the tree meanwhile: the branch is then that one's. */
+export function dropHeldRef({ main, home, branch }: Home): void {
+  const dir = marksDir(main);
+  mkdirSync(dir, { recursive: true });
+  withLock(join(dir, `${basename(home)}~lock`), () => {
+    if (!landingLive(main, home)) dropOwn(main, branch);
+  });
 }
 
 /** What a landing opens its tree with. */
@@ -235,11 +281,12 @@ export async function openTree(o: Opening): Promise<Tree> {
     const added = git(main, "worktree", "add", "--quiet", "--detach", dir, at);
     if (!added.ok) throw new TreeRefused(`the landing's worktree ${dir} couldn't be made: ${added.said}`);
     const kept = commitOf(main, `refs/heads/${landingRef(branch)}`);
-    if (kept && !holds(main, at, kept) && !holds(main, `refs/heads/${o.config.branches.trunk}`, kept)) {
+    if (kept && !holds(main, at, kept)) {
       const topic = branch.slice(branch.indexOf("/") + 1);
       const subject = `chore(${topic}): merge what an earlier landing added`;
+      const words = ["-m", subject, "-m", `${LANDED_TRAILER}: ${branch}`];
       // --no-verify: a project's hook may need the packages, which come next; every check reads the result.
-      const merged = git(dir, "merge", "--quiet", "--no-ff", "--no-verify", "-m", subject, kept);
+      const merged = git(dir, "merge", "--quiet", "--no-ff", "--no-verify", ...words, kept);
       if (!merged.ok)
         throw new TreeRefused(
           `an earlier landing of ${branch} left commits on ${landingRef(branch)} that don't merge with it: run \`risa sync\` in ${home}, resolve the conflict, commit, then run the same command again\n${merged.said}`,
@@ -255,10 +302,16 @@ export async function openTree(o: Opening): Promise<Tree> {
       );
     return { dir, close };
   } catch (e) {
-    removeTree(main, home, o);
-    dropLandingRef(main, branch, o.config.branches.trunk);
-    letGo(main, home);
     groups.watch(null);
+    try {
+      // An install that failed may have left children of its own writing there.
+      await endChecks(main, home);
+      removeTree(main, home, o);
+      dropOwn(main, branch);
+      letGo(main, home);
+    } finally {
+      rmSync(join(marks, `${basename(home)}.${process.pid}`), { force: true });
+    }
     throw e;
   }
 }
@@ -304,7 +357,7 @@ async function closeTree(o: Opening): Promise<void> {
     const line = handBack(o);
     if (line) say(line);
     removeTree(main, home, o);
-    dropLandingRef(main, branch, o.config.branches.trunk);
+    dropOwn(main, branch);
     letGo(main, home);
   } catch (e) {
     rmSync(join(marksDir(main), `${basename(home)}.${process.pid}`), { force: true });

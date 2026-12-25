@@ -80,6 +80,7 @@
   ],
   "exports": [
     "JournalDown",
+    "LANDED_TRAILER",
     "answerStep",
     "appendEvent",
     "blockedOf",
@@ -88,6 +89,7 @@
     "codeGo",
     "codexOut",
     "doneFlags",
+    "dropHeldRef",
     "dropLandingRef",
     "dropLeftover",
     "finishPlan",
@@ -107,6 +109,7 @@
     "landedCommit",
     "landedTopics",
     "landedWithCode",
+    "landingAhead",
     "landingDirOf",
     "landingLive",
     "landingOf",

@@ -28,7 +28,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { endGroups } from "../shared/run-group.ts";
-import { loadConfig } from "./config.ts";
+import { configPath, loadConfig } from "./config.ts";
 
 type Env = Record<string, string | undefined>;
 /** What a hook's run gives: its exit, and its trimmed stdout and stderr. */
@@ -54,9 +54,12 @@ function projectTop(root: string): string {
   return main || root;
 }
 
-/** Hook NAME's command and the folder it runs in, or null when the config sets none. */
-function hookCommand(name: string, env: Env): { cmd: string; cwd: string } | null {
-  const { config, root } = loadConfig({ env });
+/** Whether the config sets the hook NAME: a hook that is set and exits 127 has failed. */
+export const hasHook = (name: string, env: Env = process.env): boolean => hookCommand(name, env) !== null;
+
+/** Hook NAME's command and the folder it runs in, or null when the config sets none; a found config is the checkout's FROM is in. */
+function hookCommand(name: string, env: Env, from?: string): { cmd: string; cwd: string } | null {
+  const { config, root } = loadConfig(from === undefined ? { env } : { path: configPath(env, from) });
   const cmd = config.hooks?.[name];
   return typeof cmd === "string" && cmd ? { cmd, cwd: projectTop(root) } : null;
 }
@@ -106,14 +109,17 @@ export function startHook(
     onStart = () => {},
     onOut = () => {},
     limitMs,
+    from,
   }: {
     env?: Env;
+    /** the checkout whose config says the hook; default the one this process runs in */
+    from?: string;
     onStart?: (pid: number) => void;
     onOut?: (text: string) => void;
     limitMs?: number;
   } = {},
 ): Promise<HookResult> {
-  const hook = hookCommand(name, env);
+  const hook = hookCommand(name, env, from);
   if (!hook) return Promise.resolve(noHook(name));
   const script = `IFS= read -r _ || exit 125; exec 0</dev/null; ${hook.cmd} "$@"`;
   const child = spawn("bash", ["-c", script, name, ...args], {

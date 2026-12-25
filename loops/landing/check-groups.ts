@@ -105,20 +105,30 @@ export class Groups {
       if (this.#stopped) return;
       const log = o.log === undefined ? "inherit" : openSync(o.log, "a");
       const out = o.out === undefined ? log : openSync(o.out, "w");
-      const child = spawn(cmd, args, {
+      // Held until it is known to what watches: were this process killed before that, the child would read
+      // no line and end unrun, never go on where the next landing can't see it.
+      const held = 'IFS= read -r _ || exit 125; exec 0</dev/null; exec "$@"';
+      const child = spawn("bash", ["-c", held, cmd, cmd, ...args], {
         cwd: o.cwd,
         env: o.env,
         detached: true,
-        stdio: ["ignore", out, log],
+        stdio: ["pipe", out, log],
       });
       for (const fd of new Set([log, out])) if (typeof fd === "number") closeSync(fd);
       const pid = child.pid;
       if (pid) {
         if (o.land) this.#land = pid;
         else this.#live.add(pid);
-        this.#watcher?.started(pid, o.land === true);
-        o.onStart?.(pid);
+        try {
+          this.#watcher?.started(pid, o.land === true);
+          o.onStart?.(pid);
+        } catch (e) {
+          child.stdin?.destroy();
+          throw e;
+        }
       }
+      child.stdin?.on("error", () => {}); // it ended before its line came: its exit says so
+      child.stdin?.end("\n");
       const ended = (code: number) => {
         if (pid && o.land) this.#land = null;
         else if (pid) this.#live.delete(pid);
@@ -194,6 +204,7 @@ export async function runHook(
     startHook(name, args, {
       env: a.env,
       limitMs,
+      from: a.dir,
       onStart: (pid) => {
         started(pid);
         onStart?.(pid);

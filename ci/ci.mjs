@@ -24,7 +24,7 @@
 //       failures: exit 0 all dev's, 2 some the branch's, 5 unknown. A flake verdict's
 //       flaky tests (passed on rerun) are the branch's when it changed their file,
 //       with the slices that did, else dev's; nothing runs or is filed: same exits.
-//   ci file [<branch>] [--base <sha>] [--run <id>[,<id>]] [--no-push]
+//   ci file [<branch>] [--sha <commit>] [--base <sha>] [--run <id>[,<id>]] [--no-push]
 //       files the verdict's flakes (--run: those runs'); a file the branch touched
 //       (against --base, else origin/dev) is the branch's and writes nothing: exit 0,
 //       2 some the branch's, 5 unknown. --no-push leaves a quarantine commit on local dev.
@@ -228,8 +228,8 @@ export async function main(/** @type {string[]} */ argv, io = ciIo()) {
       return fileSecondZone({ sha: resolve(io, ref).sha, runId }, io);
     }
     if (argv[0] === "blame" || argv[0] === "file") {
-      const { ref, json, base, runId, noPush } = parseReadArgs(argv[0], argv.slice(1));
-      const { branch, sha } = resolve(io, ref);
+      const { ref, sha: asked, json, base, runId, noPush } = parseReadArgs(argv[0], argv.slice(1));
+      const { branch, sha } = resolve(io, ref, asked);
       return argv[0] === "blame"
         ? await blame({ branch, sha, json, file: fileTrunkFailures, onCompared: tellBrakes }, io)
         : fileFlakes({ branch, sha, base, runId, noPush }, io);
@@ -244,7 +244,7 @@ export async function main(/** @type {string[]} */ argv, io = ciIo()) {
     }
     if (argv.length > 1 || argv[0]?.startsWith("-"))
       throw new Error(
-        `usage: ${toolCmd.prd} ci [<branch>] | ci run <tier> [--ref <branch>] [--sha <commit>] [--files <file>…] [--force-flake <check>] [--wait [min]] | ci blame [<branch>] [--json] | ci file [<branch>] [--base <sha>] [--run <id>[,<id>]] [--no-push] | ci gate <branch> [--sha <commit>] --tier <t> --base <sha> [--fixes B-n,…] [--out <file>] [--peek] | ci cancel <sha> | ci status <branch>… | ci candidate cut [<commit>] [--wait [min]] | ci candidate fix <commit> [--wait [min]] | ci candidate status | ci promote [--accept-time --by-user "…"] | ci release [--wait <min>] [--rerun] | ci override <commit> --reason "…" | ci release-test <commit> | ci zone-file [<branch>] [--run <id>]`,
+        `usage: ${toolCmd.prd} ci [<branch>] | ci run <tier> [--ref <branch>] [--sha <commit>] [--files <file>…] [--force-flake <check>] [--wait [min]] | ci blame [<branch>] [--json] | ci file [<branch>] [--sha <commit>] [--base <sha>] [--run <id>[,<id>]] [--no-push] | ci gate <branch> [--sha <commit>] --tier <t> --base <sha> [--fixes B-n,…] [--out <file>] [--peek] | ci cancel <sha> | ci status <branch>… | ci candidate cut [<commit>] [--wait [min]] | ci candidate fix <commit> [--wait [min]] | ci candidate status | ci promote [--accept-time --by-user "…"] | ci release [--wait <min>] [--rerun] | ci override <commit> --reason "…" | ci release-test <commit> | ci zone-file [<branch>] [--run <id>]`,
       );
     return latestVerdict({ sha: resolve(io, argv[0] ?? null).sha }, io);
   } catch (e) {

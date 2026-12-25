@@ -22,7 +22,7 @@ import {
   verdictLines,
 } from "./ci.mjs";
 import { brakeNotice, sweepFixedNotices } from "./brake-notice.mjs";
-import { resolve } from "./ci-args.mjs";
+import { parseReadArgs, resolve } from "./ci-args.mjs";
 import { GIT_SSH_DEFAULT, gitEnv } from "./ci-io.mjs";
 import { trunkBranch } from "./ci-blame.mjs";
 import { commitRuns, findTipVerdict, findTrunkVerdict, findVerdict, isVerdict } from "./ci-runs.mjs";
@@ -1380,6 +1380,7 @@ describe("ci gate and ci file", () => {
       return w.pushes()[0];
     };
     expect(await asked(...gateArgs, "--sha", SHA)).toContain(`${SHA}:refs/heads/${REF}`);
+    expect(parseReadArgs("file", ["slice/t/2", "--sha", SHA])).toMatchObject({ ref: "slice/t/2", sha: SHA });
     expect(await asked("run", "unit", "--ref", "slice/t/2", "--sha", SHA)).toContain(
       `${SHA}:refs/heads/${REF}`,
     );

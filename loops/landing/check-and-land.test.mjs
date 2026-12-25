@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, wr
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { recordVerdict } from "../review/door.ts";
-import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { FIXTURE_CONFIG, sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, copyFixture, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { callerSession } from "../sessions/door.ts";
@@ -28,6 +28,16 @@ const GH = `#!/usr/bin/env bash
 case "$1 $2" in
   "repo view") echo o/r ;;
   "pr list") [[ ! -e $CASE/pr-open ]] || echo 7 ;;
+esac
+`;
+// What the real pr.sh asks of GitHub, with no PR open.
+const PR_GH = `#!/usr/bin/env bash
+case "$1 $2" in
+  "repo view") echo o/r ;;
+  "pr create") touch "$CASE/pr-open"; echo https://example.test/pr/7 ;;
+  "pr list") [[ ! -e $CASE/pr-open ]] || echo 7 ;;
+  "pr view") echo https://example.test/pr/7 ;;
+  "run list") echo "[]" ;;
 esac
 `;
 // A check that is a file: logged as its own name, then the case's answer, after its wait.
@@ -459,6 +469,50 @@ describe("side by side", () => {
   });
 });
 
+describe("the commit it was started on", () => {
+  it("is the builder's as the call began: a commit and an edit made during its first questions are left out", async () => {
+    on("land", `git rev-parse HEAD > "$CASE/landed"`);
+    const started = tip();
+    let own = "";
+    const asks = () => {
+      own ||= commit(wt, "src/three.txt", "three\n");
+      write(wt, "src/two.txt", "edited\n");
+      return true;
+    };
+    const r = await land([], { isBuilder: asks });
+    expect(r.code, r.text).toBe(0);
+    expect(readFileSync(join(kase, "landed"), "utf8").trim()).toBe(started);
+    expect(tip()).toBe(own);
+  });
+
+  it("is what the real pr.sh pushes, the sync's merge and landPrepare's commit in it, and no commit made meanwhile", async () => {
+    env.RISA_CONFIG = sampleFoldersConfig(join(at, "config"));
+    const raw = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8"));
+    raw.hooks = { landPrepare: `bash -c 'echo made > "$1/made.txt"' prepare` };
+    writeFileSync(env.RISA_CONFIG, JSON.stringify(raw));
+    // The real script finds its repo by the machine's list: unlisted, it is the one this file is in.
+    env.RISA_MACHINE_CONFIG = join(at, "machine.json");
+    writeFileSync(env.RISA_MACHINE_CONFIG, JSON.stringify({ repos: [{ path: main }] }));
+    commit(main, "plans/backlog-archive.md", "# Backlog archive\n\n## Items\n");
+    commit(main, "plans/backlog.md", "# Backlog\n\n## PRDs\n\n## Items\n");
+    const trunk = commit(main, "src/four.txt", "four\n");
+    let own = "";
+    on("sync", "git merge -q --no-edit dev");
+    on("pr", `shift; exec bash ${join(import.meta.dirname, "pr.sh")} "$@"`);
+    write(at, "bin/gh", PR_GH);
+    const out = (l) => l === "check-and-land: pr" && (own = commit(wt, "src/three.txt", "three\n"));
+    const lines = [];
+    const r = await land(["--stop-at-ready"], { out: (l) => void (lines.push(l), out(l)) });
+    expect(r.code, lines.join("\n")).toBe(0);
+    const pushed = git(main, "ls-remote", "origin", "refs/heads/prd/t").split("\t")[0];
+    const has = (sha) =>
+      runGroup("git", ["-C", main, "merge-base", "--is-ancestor", sha, pushed]).status === 0;
+    expect([has(trunk), has(own)]).toEqual([true, false]);
+    expect(git(main, "show", `${pushed}:made.txt`)).toBe("made");
+    expect(git(main, "ls-remote", "origin", "refs/heads/landing/*")).toBe("");
+  });
+});
+
 describe("the project's hooks", () => {
   /** The fixture's config with HOOKS, each a script of this text, given the worktree and the trunk. */
   const hooks = (scripts) => {
@@ -591,6 +645,25 @@ n=$(git -C "$repo" show "$head:guide.md" | wc -c)
     const r = await land();
     expect(r.code, r.text).toBe(0);
     expect(readFileSync(join(kase, "landed"), "utf8")).toBe("two\n");
+  });
+
+  it("a code review beside landCheck opens the commit's own files, whatever the hook writes", async () => {
+    hooks({ landCheck: 'echo edited > "$1/src/two.txt"; touch "$CASE/wrote"' });
+    const reviewFile = join(at, "reads.mjs");
+    writeFileSync(
+      reviewFile,
+      `import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const arg = (n) => process.argv[process.argv.indexOf(n) + 1];
+while (!existsSync(join(process.env.CASE, "wrote"))) await new Promise((r) => setTimeout(r, 20));
+const note = readFileSync(join(arg("--read"), "src/two.txt"), "utf8").trim();
+writeFileSync(arg("--answer"), JSON.stringify({ result: "passed", note: "read " + note, findings: [], others: [] }));
+`,
+    );
+    const r = await land([], { reviewFile });
+    expect(r.code, r.text).toBe(0);
+    expect(r.text).toContain("read two");
+    expect(readdirSync(join(main, ".loops")).filter((f) => f.startsWith(".land-"))).toEqual([]);
   });
 
   it("a doc over its budget in a commit made meanwhile refuses nothing; one in the landing's own does", async () => {
@@ -772,16 +845,27 @@ describe("handing back", () => {
 it("a code review started in the landing's worktree is told the session of the builder's, known by its folder alone", async () => {
   const sessions = join(at, "sessions");
   const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
-  const record = { dir: wt, pid: process.pid, started, kind: "prd", program: "codex" };
+  const record = { dir: wt, pid: process.pid, started, kind: "prd", cli: "codex" };
   write(sessions, "prd-t.json", JSON.stringify(record));
   const own = { ...env, RISA_SESSIONS_DIR: sessions };
+  const launch = JSON.stringify(join(import.meta.dirname, "../commands/reviewer-launch.ts"));
+  // The reviewer's own choice: whose work it checks, asked where the review runs.
+  const reviewFile = join(at, "author.mjs");
+  writeFileSync(
+    reviewFile,
+    `import { writeFileSync } from "node:fs";
+import { authorsOf } from ${launch};
+const note = "by " + authorsOf({ kind: "code", topic: "t" }, process.env).join();
+writeFileSync(process.argv[process.argv.indexOf("--answer") + 1],
+  JSON.stringify({ result: "passed", note, findings: [], others: [] }));
+`,
+  );
   for (const name of ["RISA_SESSION", "RISA_SESSION_NAME", "RISA_SESSION_PID", "RISA_NO_SESSION"])
     delete own[name];
-  on("sync", 'echo "$RISA_SESSION_NAME" > "$CASE/session"');
   expect(callerSession(main, own, wt)).toBe("prd-t");
-  const r = await land(["--stop-at-ready"], { env: own });
+  const r = await land(["--stop-at-ready"], { env: own, reviewFile });
   expect(r.code, r.text).toBe(0);
-  expect(readFileSync(join(kase, "session"), "utf8").trim()).toBe("prd-t");
+  expect(r.text).toContain("by codex");
 });
 
 describe("the static check", () => {
@@ -841,6 +925,23 @@ describe("a hotfix", () => {
     expect(landed()).toContain("--pr");
     expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("review start");
     expect(calls()).not.toContain("pr");
+  });
+
+  it("its code review, in the landing's worktree, knows it for a hotfix", async () => {
+    const facts = JSON.stringify(join(import.meta.dirname, "../commands/review-facts.ts"));
+    const config = JSON.stringify(join(import.meta.dirname, "../config/config.ts"));
+    const reviewFile = join(at, "knows.mjs");
+    writeFileSync(
+      reviewFile,
+      `import { writeFileSync } from "node:fs";
+import { isHotfix } from ${facts};
+import { loadConfig } from ${config};
+const note = "a hotfix: " + isHotfix(process.argv[2], loadConfig().config);
+writeFileSync(process.argv[process.argv.indexOf("--answer") + 1],
+  JSON.stringify({ result: "passed", note, findings: [], others: [] }));
+`,
+    );
+    expect((await fix(["--stop-at-ready"], { reviewFile })).text).toContain("a hotfix: true");
   });
 
   it("blockers of its code review stop it, though Codex is clean", async () => {
@@ -943,19 +1044,34 @@ describe("the small findings", () => {
   });
 });
 
-it("an interrupt ends the children it started, then exits", async () => {
-  answers("tests", { hang: true });
+/** The command as a process of its own in the builder's worktree, with ENV. */
+function started(env_ = env) {
   const driver = join(at, "driver.mjs");
   writeFileSync(
     driver,
     `import { runAsProcess } from ${JSON.stringify(join(import.meta.dirname, "check-and-land.ts"))};
 const d = JSON.parse(process.argv[2]);
-await runAsProcess(["t", "-m", "feat: t"], { ...d, isBuilder: () => true, usersHotfix: () => false, goals: () => [], cutOff: () => false, out: () => {} });\n`,
+await runAsProcess(["t", "-m", "feat: t"], { ...d, env: process.env, isBuilder: () => true, usersHotfix: () => false, goals: () => [], rowOpen: () => true, cutOff: () => false, out: (l) => console.log(l) });\n`,
   );
-  const child = spawnGroup(process.execPath, [driver, JSON.stringify(deps())], { env, stdio: "ignore" });
+  const o = { cwd: wt, env: env_, stdio: ["ignore", "pipe", "inherit"] };
+  const child = spawnGroup(process.execPath, [driver, JSON.stringify(deps())], o);
+  let said = "";
+  child.stdout.on("data", (d) => (said += d));
   const ended = new Promise((resolve) => child.on("exit", resolve));
+  return { child, ended, said: () => said };
+}
+const comes = async (file) => {
   const until = Date.now() + scaledWait(30_000);
-  while (!existsSync(join(kase, "kid")) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+  while (!existsSync(join(kase, file))) {
+    if (Date.now() > until) throw new Error(`no ${file}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+};
+
+it("an interrupt ends the children it started, then exits", async () => {
+  answers("tests", { hang: true });
+  const { child, ended } = started();
+  await comes("kid");
   const kid = Number(readFileSync(join(kase, "kid"), "utf8"));
   expect(alive(kid)).toBe(true);
   child.kill("SIGTERM");
@@ -963,4 +1079,35 @@ await runAsProcess(["t", "-m", "feat: t"], { ...d, isBuilder: () => true, usersH
   expect(alive(kid)).toBe(false);
   expect(calls()).not.toContain("land");
   gone();
+});
+
+it("killed outright, it leaves its worktree and its checks; the next call ends and clears them, and lands", async () => {
+  answers("tests", { hang: true });
+  const { child, ended } = started();
+  await comes("kid");
+  const kid = Number(readFileSync(join(kase, "kid"), "utf8"));
+  child.kill("SIGKILL");
+  await ended;
+  expect([alive(kid), existsSync(tree())]).toEqual([true, true]);
+  answers("tests", {});
+  const r = await land();
+  expect(r.code, r.text).toBe(0);
+  expect(alive(kid)).toBe(false);
+  expect(calls()).toContain("land");
+  gone();
+});
+
+it("a found config is the commit's: an edit of the builder's to its hooks meanwhile changes nothing", async () => {
+  const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  const config = (landCheck) => JSON.stringify({ ...raw, hooks: { landCheck } });
+  commit(wt, "risa.json", config(`touch ${join(kase, "checked")}`));
+  // Asked by the sync, before the hook starts.
+  const edited = join(at, "edited.json");
+  writeFileSync(edited, config("exit 1"));
+  on("sync", `cp ${edited} ${join(wt, "risa.json")}`);
+  const found = join(wt, "risa.json");
+  const { ended, said } = started({ ...env, RISA_CONFIG: found, RISA_CONFIG_FOUND: found });
+  expect(await ended, said()).toBe(0);
+  expect(existsSync(join(kase, "checked"))).toBe(true);
+  expect(calls()).toContain("land");
 });

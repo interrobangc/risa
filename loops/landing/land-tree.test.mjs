@@ -175,7 +175,7 @@ describe.concurrent("land in a landing's own worktree", LANDING, () => {
     const before = c.git("rev-parse", "dev");
     const r = await c.land("--local", "--by-user");
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain(REF);
+    expect(r.stderr).toContain("isn't the worktree of a landing of prd/throwaway-x");
     expect(c.git("rev-parse", "dev")).toBe(before);
   });
 });
