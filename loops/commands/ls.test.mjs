@@ -221,7 +221,7 @@ describe("prd status: a topic down idle (RISA-5240)", () => {
     record({});
     expect(status(main).stdout).toContain("PRD worktrees: 1 of 4");
     record({ idleEnd: { at: "2027-01-15T03:00:00Z", items: [], question: "a9" } });
-    const short = spawnSync("bash", [join(main, "loops", "commands", "ls.sh"), "--short"], {
+    const short = runGroup("bash", [join(main, "loops", "commands", "ls.sh"), "--short"], {
       cwd: main,
       encoding: "utf8",
       env,
