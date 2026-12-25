@@ -1,6 +1,14 @@
 // The session record on disk (record.ts, RISA-5020): older releases, running sessions and risa-console
 // read it, so its fields and its form stay as they are, the dispatcher's own fields among them.
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -14,6 +22,7 @@ import {
   recordChangedAt,
   writeRecord,
 } from "./door.ts";
+import { readUnended } from "./record.ts";
 
 /** Every field of SessionRecord, and the dispatcher's own, as a release writes them. */
 const FIELDS = {
@@ -160,5 +169,46 @@ describe("reads and writes", () => {
     expect(writeRecord(temp, probe, { pid: 1 })).toEqual({ pid: 1 });
     expect(liveDirRefusal("/nowhere/repo/.loops/.sessions", { VITEST: "true" }, tmp)).toMatch(/refusing/);
     expect(liveDirRefusal("/nowhere/repo/records", { VITEST: "true" }, tmp)).toBeNull();
+  });
+});
+
+describe("the un-ended records (RISA-5323)", () => {
+  const ENDED = "2026-12-23T12:00:00Z";
+  const names = (/** @type {string} */ dir) => readUnended(dir).map((r) => r.name);
+
+  it("are every record but the ended, each time, as sessions end, come back, start and go", () => {
+    const dir = testTempDir("unended-");
+    expect(readUnended(join(dir, "none"))).toEqual([]);
+    for (const n of ["prd-oven-2", "prd-oven", "plan-jam"]) writeRecord(dir, n, { pid: 1 });
+    writeRecord(dir, "prd-old", { pid: 2, ended: ENDED });
+    const open = () => readRecords(dir).filter((r) => !r.record.ended);
+    for (let i = 0; i < 2; i++) expect(readUnended(dir)).toEqual(open());
+    writeRecord(dir, "prd-oven", { ended: ENDED });
+    expect(names(dir)).toEqual(["plan-jam", "prd-oven-2"]);
+    writeRecord(dir, "prd-old", { ended: undefined });
+    dropRecord(dir, "plan-jam");
+    writeRecord(dir, "plan-new", { pid: 3 });
+    expect(names(dir)).toEqual(["plan-new", "prd-old", "prd-oven-2"]);
+    expect(readUnended(dir)).toEqual(open());
+  });
+
+  it("don't open an ended one's file again while it is unchanged, and read it all where the index is broken", () => {
+    const dir = testTempDir("unended-");
+    const file = join(dir, "prd-old.json");
+    // The same file, length and times: only a read of it could tell.
+    const put = (/** @type {object} */ record) => {
+      writeFileSync(file, JSON.stringify(record));
+      utimesSync(file, 1_700_000_000, 1_700_000_000);
+    };
+    put({ pid: 2, ended: ENDED });
+    expect(names(dir)).toEqual([]);
+    put({ pid: 2, start: ENDED });
+    expect(names(dir)).toEqual([]);
+    const index = readdirSync(dir).filter((f) => f !== "prd-old.json");
+    // No record's file name: every release's readRecords takes a .json for a session's.
+    expect(index.filter((f) => f.endsWith(".json"))).toEqual([]);
+    expect(index).toHaveLength(1);
+    writeFileSync(join(dir, String(index[0])), "{");
+    expect(names(dir)).toEqual(["prd-old"]);
   });
 });

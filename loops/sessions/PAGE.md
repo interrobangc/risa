@@ -95,7 +95,7 @@ The base (config, shared, and of the store the modules the seal names), and the 
 
 Older releases, running sessions and risa-console read these.
 
-- **The record:** `.loops/.sessions/<name>.json` and every field, `<name>.pending`, `.rotate.log`, `.hand-off.log`.
+- **The record:** `.loops/.sessions/<name>.json` and every field, `<name>.pending`, `.rotate.log`, `.hand-off.log`. Any other file there never ends in `.json`: each release reads those as records. `.ended-index`, the ended ones a listing needn't open again (`readUnended`), is a cache, free to go.
 - **The heartbeat:** `.loops/.heartbeat/<name>/{session,<agent>}.json`. **Sizes:** `.context/`.
 - **A request:** `.requests/<id>.json`, its lock and brief; `.briefs/<name>.md`.
 - **An agent job's:** `result.json`, `last.md`, `pids.json`.

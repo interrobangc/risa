@@ -1,5 +1,7 @@
 // `risa asks` (ask-front.ts, whose head says what each option does): the list, the review, the relay, the
 // tidy, the watch, the hand-overs and the move to the hub. Who relays, pushes or holds an ask is attention's.
+import { createRequire } from "node:module";
+import type { Ask } from "../attention/door.ts";
 import type { MoveResult } from "../attention/asks-import.ts";
 import {
   ARCHIVE_DAYS,
@@ -31,12 +33,12 @@ import {
   watchAsks,
 } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
-import { isLateCard } from "../planning/door.ts";
 import { coordinatorLiveIn, factsPaths, fromOrchestrator } from "../sessions/door.ts";
 import { age } from "../shared/age.ts";
 import { daysOf, dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import {
   askerLabel,
+  askersBeside,
   gatherFacts,
   goBetweenAttending,
   minutesOf,
@@ -45,6 +47,13 @@ import {
   windowsOf,
 } from "./ask-facts.ts";
 import { onHeldHub } from "./held-hub.ts";
+
+const require = createRequire(import.meta.url);
+/** Planning's isLateCard, its door loaded only for a list that holds an answered card (RISA-5323). */
+const isLateCard = (a: Ask): boolean =>
+  a.card === true &&
+  !!a.answeredAt &&
+  (require("../planning/door.ts") as typeof import("../planning/door.ts")).isLateCard(a);
 
 /** What the tidy retires a report on. Landing loads here, on a tidy or a review: a list or a watch needs none of it. */
 const retiredBy = async (dir: string) => (await import("../landing/door.ts")).tidyFacts(factsPaths(dir).main);
@@ -172,7 +181,11 @@ export async function asks(argv: string[]) {
   // The asks and the topics on one connection: a Node a call was half the listing (RISA-5323).
   const { open, now, ranked } = await onHeldHub(async (hub) => {
     const open = listAsks(dir, { owed: isLateCard }, { hub });
-    return { open, now: nowOf(), ranked: rankAsks(open, await gatherFacts(dir, undefined, { hub })) };
+    return {
+      open,
+      now: nowOf(),
+      ranked: rankAsks(open, await gatherFacts(dir, askersBeside(dir, open), { hub })),
+    };
   });
   // --json keeps the store's order (oldest first), each ask carrying its urgency and reasons.
   if (opts.json) {
@@ -215,7 +228,7 @@ async function review(dir: string, id: string | undefined) {
   }
   const open = listAsks(dir, { owed: isLateCard });
   const kept = open.filter((a) => !movedPastWhy(a, all, past));
-  const ranked = rankAsks(kept, await gatherFacts(dir));
+  const ranked = rankAsks(kept, await gatherFacts(dir, askersBeside(dir, kept)));
   recordShown(
     dir,
     ranked.map((a) => a.id),

@@ -353,6 +353,11 @@ export interface Adapter {
   remove(record: RunnerRecord): Stopped;
   /** Whether the program runs the record's session now, and under which process. */
   state(record: RunnerRecord, opts?: StateOpts): RunnerState;
+  /**
+   * For a caller about to ask `state` of many records: what those answers read, read for all their accounts
+   * side by side and kept as a read of `state`'s own is. A read that fails keeps nothing: `state` reads it then.
+   */
+  readAhead?(records: RunnerRecord[]): Promise<void>;
   /** Whether a process's command line (ps's) is the program's. */
   ours(args: string, ask?: ProcessAsk): boolean;
   /** The conversation a process of the program's runs, by its command line, else by the ENV its shells have; null: neither says. */

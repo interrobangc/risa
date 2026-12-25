@@ -196,6 +196,22 @@ describe("the Claude adapter", () => {
     expect(reads.map((c) => c.configDir).sort()).toEqual([a, b].sort());
   });
 
+  it("reads each account's rows ahead once for the whole pass, and leaves a read that fails to the asking", async () => {
+    const [a, b, broken] = [configDir(), configDir(), configDir()];
+    const { bgId, sessionId } = claude.launch(launchSpec(a));
+    const of = (/** @type {string} */ dir) => ({ bgId, sessionId, configDir: dir });
+    const reads = () => calls().filter((c) => c.args[0] === "agents").length;
+    const [pass, before] = [Date.now(), reads()];
+    await claude.readAhead?.([of(a), of(b), of(a), { configDir: configDir() }]);
+    expect(reads()).toBe(before + 2);
+    expect(claude.state(of(a), { pass })).toMatchObject({ state: "live", pid: sleeperPid });
+    expect(claude.state(of(b), { pass })).toEqual({ state: "gone" });
+    expect(reads()).toBe(before + 2);
+    vi.stubEnv("STUB_AGENTS", "fail");
+    await claude.readAhead?.([of(broken)]);
+    expect(claude.state(of(broken), { pass })).toMatchObject({ state: "unknown" });
+  });
+
   it("gives the attach line under the record's config folder", () => {
     const dir = configDir();
     expect(claude.attachLine({ bgId: "d4c3b2a1", configDir: dir })).toBe(

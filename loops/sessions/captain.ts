@@ -37,8 +37,8 @@ import type { Persona } from "../roles/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import type { SessionRecord } from "./record.ts";
-import { defaultDir, readRecord, readRecords, writeRecord } from "./record.ts";
-import { passProbe, recordLive } from "./liveness.ts";
+import { defaultDir, readRecord, readUnended, writeRecord } from "./record.ts";
+import { passProbe, readAhead, recordLive } from "./liveness.ts";
 
 /** The pool before the flavor packs, in no order that matters. */
 export const CAPTAINS = Object.freeze([
@@ -111,6 +111,8 @@ type Self = { dir: string; name: string };
 
 /** The names worn on the machine, read once for a listing's many labels (RISA-5323). */
 export type Worn = {
+  /** The records they are judged from. */
+  records: readonly { record: SessionRecord }[];
   /** The names held by all but SELF. */
   but: (self: Self | null) => string[];
   /** SELF, when live, wears PERSONA from now on. */
@@ -140,7 +142,7 @@ export function wornNow({
     (machine?.repos ?? []).map((repo: { path: string }) => real(join(repo.path, ".loops", ".sessions"))),
   );
   const rows = [...dirs].flatMap((dir) =>
-    (own && dir === ownDir ? own.records : readRecords(dir))
+    (own && dir === ownDir ? own.records : readUnended(dir))
       .filter(({ record }) => record?.pid && !record.ended)
       .map(({ name, record }) => ({ dir, name, record })),
   );
@@ -159,6 +161,7 @@ export function wornNow({
     return (w: Self) => w.dir === dir && w.name === self?.name;
   };
   return {
+    records: rows,
     but: (self) => {
       const mine = is(self);
       return [...new Set(worn().flatMap((w) => (w.persona && !mine(w) ? [w.persona] : [])))];
@@ -167,6 +170,25 @@ export function wornNow({
       for (const w of worn().filter(is(self))) w.persona = persona;
     },
   };
+}
+
+/** What a listing of a folder's sessions reads first: its un-ended records, and the names worn unless none are asked for. */
+export type Listing = { records: { name: string; record: SessionRecord }[]; worn?: Worn };
+
+/** SESSIONS' listing. Read before any is judged live: all then share one read of the sessions' service (RISA-5323). */
+export function listingOf(sessions: string, flavor: string): Listing {
+  const records = readUnended(sessions);
+  return {
+    records,
+    worn: flavor === "none" ? undefined : wornNow({ flavor, own: { dir: sessions, records } }),
+  };
+}
+
+/** listingOf, with what the judging asks of the services read already (readAhead). */
+export async function listingAhead(sessions: string, flavor: string = machineFlavor()): Promise<Listing> {
+  const listing = listingOf(sessions, flavor);
+  await readAhead([...listing.records, ...(listing.worn?.records ?? [])]);
+  return listing;
 }
 
 /** The names worn on the machine now (wornNow, by its FACTS), but SELF's. */

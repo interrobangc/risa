@@ -8,9 +8,10 @@
 //
 // RISA_CLAUDE_BIN (claudeBin) is the claude it runs; RISA_HEADLESS_WAIT the seconds a
 // launch waits for its session (default 30).
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { promisify } from "node:util";
 import { shWord } from "../../config/host.ts";
 import {
   processOf,
@@ -223,13 +224,16 @@ function agents(env: NodeJS.ProcessEnv): AgentRow[] {
   }
 }
 
+/** How long one `agents --json` may take. */
+const AGENTS_MS = 15_000;
+
 /** `agents --json`'s rows under ENV; throws when the call fails or its output doesn't parse. */
 function agentsStrict(env: NodeJS.ProcessEnv): unknown {
   const r = spawnSync(claudeBin(env), ["agents", "--json"], {
     env,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
-    timeout: 15_000,
+    timeout: AGENTS_MS,
   });
   if (r.error) throw r.error;
   if (r.status !== 0)
@@ -282,6 +286,21 @@ function agentsCached(env: NodeJS.ProcessEnv, since?: number, pass?: number): un
   }
   if (hit.error) throw hit.error;
   return hit.rows;
+}
+
+/** A read of ENV's config folder kept for agentsCached, made while others run. */
+async function agentsAhead(env: NodeJS.ProcessEnv): Promise<void> {
+  const at = Date.now();
+  try {
+    const { stdout } = await promisify(execFile)(claudeBin(env), ["agents", "--json"], {
+      env,
+      encoding: "utf8",
+      timeout: AGENTS_MS,
+    });
+    rowsRead.set(env.CLAUDE_CONFIG_DIR ?? "", { at, rows: runningRows(JSON.parse(stdout)) });
+  } catch {
+    // fallback: nothing kept, so the first record asked about reads it again and says why it fails
+  }
 }
 
 /** Polls `agents --json` every second for the row, up to RISA_HEADLESS_WAIT seconds. */
@@ -538,6 +557,11 @@ export const adapter: Adapter = {
       if (!again) return { state: "gone" };
       row = read(record, { since: row.state === "live" ? start : Math.min(start, pass ?? start) });
     }
+  },
+  async readAhead(records) {
+    const envs = records.filter((r) => r.bgId).map((r) => envFor(r.configDir));
+    const folders = new Map(envs.map((env) => [env.CLAUDE_CONFIG_DIR ?? "", env]));
+    await Promise.all([...folders.values()].map(agentsAhead));
   },
   /**
    * One that runs the claude command, or, with BACKGROUND, Claude Code's versioned binary

@@ -149,6 +149,75 @@ export function readRecords(dir: string, names?: string[]): { name: string; reco
   return found;
 }
 
+/**
+ * The records of a folder last read as ended, each with its file's stamp then. A cache: losing it costs one full read.
+ * Never a `.json` name: readRecords, an older release's too, takes each of those for a session's and throws on this one.
+ */
+const ENDED_INDEX = ".ended-index";
+
+/** What changes with every write of a record (writeRecord renames a new file in). */
+const stampOf = (f: string): string => {
+  const { ino, mtimeMs, size } = statSync(f);
+  return `${ino}:${mtimeMs}:${size}`;
+};
+
+function readEndedIndex(dir: string): Record<string, string> {
+  try {
+    const kept = JSON.parse(readFileSync(join(dir, ENDED_INDEX), "utf8"));
+    return kept && typeof kept === "object" ? kept : {};
+  } catch {
+    return {}; // fallback: no index yet, or one cut short: every record is read
+  }
+}
+
+/**
+ * readRecords less the ended ones, whose files aren't opened again until they change: a folder keeps every
+ * record it ever had, and a listing of who runs spent most of its time on them (RISA-5323). Each file is
+ * stamped before it is read, so one written meanwhile is read again next time.
+ */
+export function readUnended(dir: string): { name: string; record: SessionRecord }[] {
+  if (!existsSync(dir)) return [];
+  const before = readEndedIndex(dir);
+  const ended: Record<string, string> = {};
+  let news = false;
+  const open: string[] = [];
+  const stamps = new Map<string, string>();
+  for (const f of readdirSync(dir)) {
+    if (!f.endsWith(".json")) continue;
+    const name = f.slice(0, -5);
+    let stamp: string;
+    try {
+      stamp = stampOf(join(dir, f));
+    } catch {
+      continue; // fallback: the record went since the folder was listed
+    }
+    if (before[name] === stamp) ended[name] = stamp;
+    else {
+      open.push(name);
+      stamps.set(name, stamp);
+    }
+  }
+  const found = readRecords(dir, open).filter(({ name, record }) => {
+    if (!record.ended) return true;
+    ended[name] = stamps.get(name) as string;
+    news = true;
+    return false;
+  });
+  if (news && !liveDirRefusal(dir)) keepEndedIndex(dir, ended);
+  return found;
+}
+
+function keepEndedIndex(dir: string, ended: Record<string, string>): void {
+  const f = join(dir, ENDED_INDEX);
+  const tmp = `${f}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, JSON.stringify(ended));
+    renameSync(tmp, f);
+  } catch (e) {
+    console.error(`sessions: the index of ended records wasn't kept: ${(e as Error).message}`);
+  }
+}
+
 /** The fields a set's key=value words give (pid, exit: numbers; auto, managed, builder, plain, rotating: booleans; key=: removed). */
 export function parseFields(words: string[]): Record<string, unknown> {
   const fields: Record<string, unknown> = {};

@@ -35,6 +35,7 @@ import {
   sizeNote,
   sizeRecord,
 } from "./context-size.ts";
+import { listingAhead } from "./captain.ts";
 import { sessionPidFor } from "./heartbeat.ts";
 import { say } from "./hook-say.ts";
 import { defaultDir, readRecord } from "./record.ts";
@@ -117,11 +118,11 @@ export const hookTurn = (raw: string, env: NodeJS.ProcessEnv = process.env, now 
 /** The hook: its output for this input (the JSON for claude, or ""). Throws on anything unreadable. */
 export const runHook = (raw: string, env = process.env, now = Date.now()) => hookTurn(raw, env, now).output;
 
-function cli(args: string[]) {
+async function cli(args: string[]) {
   const sessions = defaultDir();
   const dir = contextDirOf(sessions);
   if (args[0] === "--all") {
-    const rows = liveSizes(sessions);
+    const rows = liveSizes(sessions, { listing: await listingAhead(sessions) });
     if (args.includes("--json")) console.log(JSON.stringify(rows));
     else for (const r of rows) console.log(`${r.name}  ${r.note}`);
     return 0;
@@ -194,10 +195,11 @@ if (isMain(import.meta.url)) {
     }
     process.exit(0);
   }
-  try {
-    process.exit(cli(args));
-  } catch (e) {
-    console.error(`context: ${e instanceof Error ? e.message : String(e)}`);
-    process.exit(1);
-  }
+  cli(args).then(
+    (code) => process.exit(code),
+    (e) => {
+      console.error(`context: ${e instanceof Error ? e.message : String(e)}`);
+      process.exit(1);
+    },
+  );
 }

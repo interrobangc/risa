@@ -114,7 +114,6 @@ import { mailOps, turnsOps } from "../messaging/door.ts";
 import { JOURNAL_OPS } from "../landing/hub-journal.ts";
 import { LINE_RULES, NOTE_MAX, noteText } from "../landing/land-note.ts";
 import { lineOps } from "../queueing/door.ts";
-import { costOps } from "../usage/door.ts";
 import { factOps } from "../fleet/door.ts";
 
 // pg_advisory_xact_lock's first key for claims.edit; the second is the project's hash.
@@ -615,6 +614,13 @@ async function storeMoved(db: Db, a: any) {
   return null;
 }
 
+// Usage's door is a seventh of what this module loads, and most calls ask nothing of the ledger (RISA-5323).
+type CostOps = typeof import("../usage/door.ts").costOps;
+const costOp =
+  <K extends keyof CostOps>(op: K) =>
+  async (db: Db, args?: any) =>
+    (await import("../usage/door.ts")).costOps[op](db, args);
+
 /** The operations, by name: async (db, args) → a JSON value. */
 export const OPS = {
   "claims.list": list,
@@ -651,7 +657,10 @@ export const OPS = {
   "backlog.write": backlogWrite,
   "backlog.import": backlogImport,
   "backlog.confirm": backlogConfirm,
-  ...costOps,
+  "cost.put": costOp("cost.put"),
+  "cost.rows": costOp("cost.rows"),
+  "cost.topics": costOp("cost.topics"),
+  "cost.projects": costOp("cost.projects"),
 };
 
 /** An error as the child prints it. */

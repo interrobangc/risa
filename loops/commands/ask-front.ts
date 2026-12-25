@@ -178,22 +178,20 @@
 // holding epoch seconds that `ask` files at, `answer` and `asks --done` stamp, and `asks`
 // lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
 // the real clock.
-import { SkepticError } from "../review/door.ts";
 import { AskError, answerAsk, hubOut, queueEntries, waitAsk } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { kindOfName } from "../roles/door.ts";
 import { COORDINATOR } from "../sessions/door.ts";
 import { dirOf, fail, nowOf } from "./ask-args.ts";
 import { askerHeadless, pushLabel, whoIsLiveIn, windowsOf } from "./ask-facts.ts";
-import { fileAsk } from "./ask-filing.ts";
 import { asks } from "./asks-front.ts";
-import { askWaitCommand } from "./card-facts.ts";
 
 /** `ask --wait`: attention/listen.ts waitAsk with this command's own helpers. */
 async function wait(dir: string, id: string, timeout: string | undefined) {
   // Handled, a signal waits for the event loop, so it never falls between the mark that this
   // wait pushes the question and the push line it prints (the one wait stops it so, RISA-4702).
   process.once("SIGTERM", () => process.stdout.write("", () => process.exit(143)));
+  const { askWaitCommand } = await import("./card-facts.ts");
   process.exitCode = await waitAsk(dir, id, {
     timeout,
     fail,
@@ -228,14 +226,26 @@ function answer(argv: string[]) {
   console.log(`${a.id} ${settled ? "settled" : "answered"}: ${a.answer}`);
 }
 
+/** `ask`: filing loads the review's, landing's and planning's rules, which a list or an answer never asks (RISA-5323). */
+async function ask(argv: string[]) {
+  const { SkepticError } = await import("../review/door.ts");
+  const { fileAsk } = await import("./ask-filing.ts");
+  try {
+    await fileAsk(argv, wait);
+  } catch (e) {
+    if (e instanceof SkepticError) fail(e.message);
+    throw e;
+  }
+}
+
 const [cmd, ...argv] = process.argv.slice(2);
 try {
-  if (cmd === "ask") await fileAsk(argv, wait);
+  if (cmd === "ask") await ask(argv);
   else if (cmd === "asks") await asks(argv);
   else if (cmd === "answer") answer(argv);
   else fail(`ask.mjs: unknown command ${cmd ?? ""} (ask, asks, answer)`);
 } catch (e) {
-  if (e instanceof AskError || e instanceof SkepticError) fail(e.message);
+  if (e instanceof AskError) fail(e.message);
   // A hub out of reach or too old ends in one line, not a trace (`asks` adds the asks queued here).
   if (hubOut(e)) fail(`${(e as Error).message}${cmd === "asks" ? queuedHere() : ""}`);
   throw e;
