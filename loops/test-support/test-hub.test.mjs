@@ -69,30 +69,54 @@ it("a set-up the server doesn't answer is tried again, three times in all; a ref
   expect(lines).toHaveLength(4);
 });
 
-it("a migration the server doesn't answer part-way is tried again; one that fails for another reason isn't (RISA-5417)", async () => {
-  /** @type {string[]} */
-  const lines = [];
-  /** A hub whose second migration fails with FAILURE the first time it is applied. */
-  const hubFailing = (/** @type {string} */ name, /** @type {Error} */ failure) => {
+it("a migration the server doesn't answer part-way is tried again; one that fails for another reason isn't, and its database is dropped (RISA-5417)", async () => {
+  /** A hub on a server in memory (no real one: under load each database costs seconds) whose second migration fails with FAILURE once. */
+  const hubFailing = async (/** @type {Error} */ failure) => {
+    const seen = {
+      /** @type {string[]} */ lines: [],
+      /** @type {number[]} */ applied: [],
+      /** @type {string[]} */ databases: [],
+    };
     let txs = 0;
-    return freshHub(join(root, name), undefined, {
-      log: (line) => lines.push(line),
-      // No cached dump: a PGlite folder loaded from one has no migration left to apply.
-      open: async (url) => {
-        const db = await connect(url);
-        return { ...db, tx: (fn) => (++txs === 2 ? Promise.reject(failure) : db.tx(fn)) };
+    const query = async (/** @type {string} */ sql, /** @type {any[]} */ params = []) => {
+      const [, act, name] = sql.match(/^(create|drop) database (?:if exists )?(\w+)/) ?? [];
+      if (act === "create") seen.databases.push(name);
+      if (act === "drop") seen.databases = seen.databases.filter((d) => d !== name);
+      if (sql.startsWith("insert into schema_migrations")) seen.applied.push(params[0]);
+      if (sql.includes("to_regclass")) return [{ t: seen.applied.length > 0 }];
+      if (sql.includes("max(n)")) return [{ n: Math.max(0, ...seen.applied) }];
+      return sql === "select n from schema_migrations" ? seen.applied.map((n) => ({ n })) : [];
+    };
+    const db = {
+      query,
+      exec: async () => {},
+      tx: async (/** @type {(t: any) => Promise<any>} */ fn) => {
+        if (++txs === 2) throw failure;
+        return fn({ query, exec: async () => {} });
       },
+      end: async () => {},
+    };
+    const made = freshHub(join(root, "unused"), "postgres://bakery/fleet", {
+      log: (line) => seen.lines.push(line),
+      open: async () => /** @type {any} */ (db),
     });
+    const error = await made.then(
+      () => "",
+      (e) => String(e.message),
+    );
+    return { ...seen, error };
   };
-  const hub = await hubFailing("part-way", late("QUERY_TIMEOUT"));
-  drops.push(hub.drop);
-  expect(lines).toHaveLength(1);
-  expect(lines[0]).toContain("migration 002");
-  const applied = await on(hub.url, "select n from schema_migrations order by n");
-  expect(applied.map((/** @type {any} */ r) => Number(r.n))).toEqual(migrationFiles().map((f) => f.n));
-  await expect(hubFailing("refused", late("ECONNREFUSED"))).rejects.toThrow("migration 002");
-  await expect(hubFailing("broken", new Error("syntax error"))).rejects.toThrow("migration 002");
-  expect(lines).toHaveLength(1);
+  const slow = await hubFailing(late("QUERY_TIMEOUT"));
+  expect(slow.error).toBe("");
+  expect(slow.lines).toHaveLength(1);
+  expect(slow.lines[0]).toContain("migration 002");
+  expect(slow.applied).toEqual(migrationFiles().map((f) => f.n));
+  expect(slow.databases).toHaveLength(1);
+  for (const failure of [late("ECONNREFUSED"), new Error("syntax error")]) {
+    const failed = await hubFailing(failure);
+    expect(failed.error).toContain("migration 002");
+    expect(failed).toMatchObject({ lines: [], applied: [1], databases: [] });
+  }
 });
 
 it.skipIf(!process.env.RISA_TEST_PG_URL)(

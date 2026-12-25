@@ -100,7 +100,13 @@ export async function freshHub(
       } finally {
         await db.end();
       }
-    }, log);
+    }, log).catch(async (e) => {
+      // The caller gets no `drop`, so the database made for it goes here; the migration's error is the one thrown.
+      await drop().catch((late) =>
+        log(`${new URL(url).pathname.slice(1)} is left for risa tidy: ${(late as Error).message}`),
+      );
+      throw e;
+    });
   }
   return { url, drop };
 }
