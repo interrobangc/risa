@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.52.1
+
 ### Changes a project may need to act on
 
 - **Release named in attention reports:** a report names its own reporter's release, a release the reporter names stands, the version (build tags included) is read whole, and a failed look is said; a report from a release that lacks the fix notes the finished item, tagged or not. Pass `--risa` to add the running release (RISA-5462)
