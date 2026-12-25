@@ -412,7 +412,7 @@ describe("pickup on the hub, two machines of one project", () => {
     onTestFinished(() => void vi.useRealTimers());
     const slept = async (/** @type {string} */ op, /** @type {any} */ args) => {
       const r = await hub(op, args);
-      if (op === "messages.claim") vi.setSystemTime(Date.now() + CLAIM_MS);
+      if (op === "messages.claim") vi.setSystemTime(Date.now() + 10 * 60_000);
       return r;
     };
     vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
@@ -421,6 +421,25 @@ describe("pickup on the hub, two machines of one project", () => {
     vi.useRealTimers();
     await p.run(hub);
     expect(boxOf(p, "coordinator")).toEqual([a.id]);
+  });
+
+  it("copies no more of a batch once it slept between two copies (RISA-5448)", async () => {
+    const p = project("mac-a");
+    p.live("coordinator");
+    const [a, b] = [rowFor("coordinator"), rowFor("coordinator")];
+    await sync([a, b]);
+    onTestFinished(() => void vi.useRealTimers());
+    vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+    // The line that says the first is filed: the machine sleeps an hour on it.
+    const out = (/** @type {string} */ line) => {
+      if (line.startsWith(`pickup: ${a.id}`)) vi.setSystemTime(Date.now() + CLAIM_MS);
+    };
+    const { main, env, stateDir } = p;
+    await pickup({ main, project: PROJECT, out, env, hub, stateDir, liveSessions });
+    expect([boxOf(p, "coordinator"), await untaken()]).toEqual([[a.id], [b.id]]);
+    vi.useRealTimers();
+    await p.run(hub);
+    expect(boxOf(p, "coordinator")).toEqual([a.id, b.id]);
   });
 
   it("copies nothing when the claim can't be made, and as before on a hub with no claims yet", async () => {

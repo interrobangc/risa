@@ -221,6 +221,7 @@ function sortEntries(
     main,
     env,
     steps,
+    claimedAt,
     moved,
     dryRun,
     out,
@@ -229,6 +230,7 @@ function sortEntries(
     main: string;
     env: Env;
     steps: Steps;
+    claimedAt: number;
     moved: boolean;
     dryRun: boolean;
     out: Out;
@@ -253,6 +255,11 @@ function sortEntries(
     }
     if (dryRun) {
       out(`pickup: would deliver ${m.id} from ${who}`);
+      return;
+    }
+    // Asked before each copy, not once: the machine may sleep between two of them.
+    if (isClaimed(m) && Date.now() - claimedAt >= CLAIM_USE_MS) {
+      out(`pickup: ${m.id} from ${who} waits for the next pickup: its claim is too old to copy on`);
       return;
     }
     let record;
@@ -703,8 +710,9 @@ function pickRows({
       // The backlog's rows too: they are taken where a backlog session is live.
       const live = good.some((m) => m?.session) ? liveSessions(main, at) : new Set<string>();
       const decided = entryStep(good, { live, now: at, where, machine });
+      const claimedAt = Date.now();
       return after(claimStanding(good, decided, { machine, via, out, dryRun }), (steps) =>
-        steps ? fileRows({ records, good, refused, verified, steps }) : { ...NONE, hubDown: true },
+        steps ? fileRows({ records, good, refused, verified, steps, claimedAt }) : { ...NONE, hubDown: true },
       );
     });
   });
@@ -715,17 +723,21 @@ function pickRows({
     refused,
     verified,
     steps,
+    claimedAt,
   }: {
     records: any[];
     good: any[];
     refused: { id: string; reason: string }[];
     verified: Map<string, boolean>;
     steps: Steps;
+    /** When the claims STEPS rests on were asked for. */
+    claimedAt: number;
   }): PickupResult | Promise<PickupResult> {
     const s = sortEntries(good, {
       main,
       env,
       steps,
+      claimedAt,
       moved: !!moved,
       dryRun,
       out,
@@ -813,26 +825,28 @@ function pickRows({
   }
 }
 
-/** A claim older than this when its answer is read is not copied on: well under how long the hub holds one (CLAIM_MS). */
-const SLOW_CLAIM_MS = 10 * 60_000;
+/** Whether M is a row a machine claims before it copies it: a standing session's, but one kept for its own machine. */
+const isClaimed = (m: any): boolean => m.keep !== true && STANDING.has(m.session ?? "");
+
+/**
+ * A claim asked for this long ago is copied on no more: well under how long the hub holds one (CLAIM_MS), so a
+ * machine that slept since never copies a row another has taken over. Its next pickup claims again.
+ */
+const CLAIM_USE_MS = 10 * 60_000;
 
 /**
  * STEPS, the decisions for ROWS, with each standing session's row to copy claimed for MACHINE first
  * (messages.claim), and left where another machine has it. Null: the hub can't serve, so nothing is copied.
- * A claim answered later than SLOW_CLAIM_MS after it was asked (the machine slept) may have been taken over since:
- * nothing is copied on it, and the next pickup claims again. A hub with no claims yet (an older schema) leaves the steps as they were, said. A dry run claims nothing.
+ * A hub with no claims yet (an older schema) leaves the steps as they were, said. A dry run claims nothing.
  */
 function claimStanding(
   rows: any[],
   steps: Steps,
   { machine, via, out, dryRun }: { machine: string; via: Via; out: Out; dryRun: boolean },
 ): Steps | null | Promise<Steps | null> {
-  const standing = rows.map(
-    (m, i) => steps[i] === "copy" && m.keep !== true && STANDING.has(m.session ?? ""),
-  );
+  const standing = rows.map((m, i) => steps[i] === "copy" && isClaimed(m));
   const ids = rows.filter((_, i) => standing[i]).map((m) => m.id);
   if (dryRun || !ids.length) return steps;
-  const asked = Date.now();
   return after(via("messages.claim", { ids, machine }), (c: any) => {
     if (c.down) return null;
     if (c.result.ready !== true) {
@@ -841,16 +855,10 @@ function claimStanding(
       );
       return steps;
     }
-    // The copies follow in this same turn, so the claim is fresh for them or not used.
-    const slept = Date.now() - asked > SLOW_CLAIM_MS;
-    if (slept)
-      out(
-        `pickup: ${ids.length} standing sessions' rows wait for the next pickup: their claim took too long`,
-      );
-    const mine = new Set<string>(slept ? [] : c.result.claimed);
+    const mine = new Set<string>(c.result.claimed);
     return steps.map((step, i) => {
       if (!standing[i] || mine.has(rows[i].id)) return step;
-      if (!slept) out(`pickup: ${rows[i].id} for ${rows[i].session} is left: another machine has taken it`);
+      out(`pickup: ${rows[i].id} for ${rows[i].session} is left: another machine has taken it`);
       return "leave" as const;
     });
   });
