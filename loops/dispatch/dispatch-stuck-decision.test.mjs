@@ -180,6 +180,58 @@ describe("the stuck decision", () => {
     expect(front("slice x 3")).toBe(true);
   });
 
+  it("reads a wait whatever its question nests: a heredoc, a sum, a quoted path, a quoted script", () => {
+    const waits = [
+      // RISA-5359: the question a file's text, its wait on the same line or the next.
+      "risa ask x --question \"$(cat <<'EOF'\nWhich one; or it's both?\nEOF\n)\" --wait",
+      "risa ask x --question \"$(cat <<'EOF'\nWhich one?\nEOF\n)\"\nrisa ask --wait a7",
+      // RISA-5360: arithmetic runs nothing.
+      "risa wait any --timeout $((60*60))",
+      'risa wait any --timeout "$(( (n + 5) * 60 ))"',
+      "risa wait any --timeout $((600 / 60))",
+      'risa wait any --timeout "$(( MS / 1000 ))"',
+      "risa wait any --timeout $(( $(cat f) / 2 ))",
+      "risa wait any --timeout $((n & 3 || (a && b)))",
+      "risa wait any --timeout $((\n60*60\n))",
+      // RISA-5361: a quoted path inside the quoted word.
+      'risa ask --wait "$(cat "$T/id")"',
+      'risa ask --wait $(cat "$T/my id")',
+      // RISA-5362: the script's own quotes.
+      `bash -c 'risa ask x --question "a; b" --wait'`,
+      `bash -c "risa ask x --question \\"a; b\\" --wait"`,
+      `bash -c 'risa ask x --question '\\''a; b'\\'' --wait; echo $?' < /dev/null`,
+      `bash -c 'risa ask --wait "$(cat "$T/id")"'`,
+      "{ bash -c 'risa wait any'; }",
+      "{ risa wait any; echo $?; } 2>&1",
+    ];
+    for (const w of waits) {
+      expect(onlyWaits(w), w).toBe(true);
+      for (const then of ["; pnpm test", "\npnpm test", ' "$(pnpm test)"'])
+        expect(onlyWaits(w + then), w + then).toBe(false);
+    }
+    // An empty comment is one too.
+    expect(onlyWaits("risa wait any\n#\n# waiting")).toBe(true);
+    for (const work of [
+      'risa ask x --question "$(cat <<EOF\n$(pnpm test)\nEOF\n)" --wait',
+      'risa ask x --question "$(cat f\npnpm test)" --wait',
+      "risa wait any --timeout $(($(pnpm test) * 60))",
+      "risa wait any --timeout $((pnpm test); (pnpm check))",
+      "risa wait any --timeout $((pnpm test) && (pnpm check))",
+      "{ risa wait any; pnpm test; }",
+      "{ risa wait any; } & pnpm test",
+      // The outer shell runs it, whatever quotes the script has round it.
+      `bash -c "risa ask x --question '$(pnpm test; cat f)' --wait"`,
+      // A `)` in a comment closes nothing.
+      'risa ask --wait "$(cat "f" # )\npnpm test\n)"',
+      'risa ask --wait "$(cat "$(pnpm test)")"',
+      `bash -c 'risa ask x --question "a; b" --wait; pnpm test'`,
+      `bash -c 'risa ask x --question "$(pnpm test)" --wait'`,
+      // Unreadable is work, and never a throw in the dispatcher's tick.
+      `risa ask x --question ${'"$('.repeat(3000)} --wait`,
+    ])
+      expect(onlyWaits(work), work).toBe(false);
+  });
+
   it("asks about one whose slice agent is hung: an old unfinished call is no recent heartbeat", () => {
     const hung = agent({
       lastStart: ago(90),
