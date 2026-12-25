@@ -240,16 +240,17 @@ export function fileLater({
     const add = ["add", "feature", part.text, "--prd", row, "--status", "triaged", ...note];
     let r = run(add);
     const alike = r.status === 3 ? lookAlikes(`${r.stderr}\n${r.stdout}`, idPattern) : [];
-    // Filed by hand (retitled) or by an earlier run: the row holds it (RISA-2619), or the topic it was moved to.
-    const others = alike.filter((a) => a.topic !== topic);
-    const found = others.filter((a) => a.id && (a.topic === row || filedBefore(a.id)));
-    if (others.length && found.length === others.length) {
+    // Filed by hand (retitled) or by an earlier run: the row holds it (RISA-2619), or the topic it was
+    // moved to, the carded one too (RISA-3348).
+    const found = alike.filter((a) => a.id && (a.topic === row || filedBefore(a.id)));
+    const others = alike.filter((a) => !found.includes(a) && a.topic !== topic);
+    if (found.length && !others.length) {
       const where = found.map((a) => `${a.id}${a.topic === row ? "" : ` in ${a.topic}`}`).join(", ");
       lines.push(`"${part.text}" already filed for ${row}: ${where} (a look-alike)`);
       continue;
     }
     // An item of the topic being carded is no look-alike for its own later part (RISA-3154).
-    if (alike.length && !others.length) r = run([...add, "--anyway"]);
+    if (alike.length && !found.length && !others.length) r = run([...add, "--anyway"]);
     const f = r.status === 0 ? queuedAs(r) : null;
     const id = new RegExp(`\\b${idPattern}\\b`).exec(r.stdout)?.[0];
     if (f) lines.push(`"${part.text}" queued (${f}) for ${row}: filed when the backlog files its queue`);

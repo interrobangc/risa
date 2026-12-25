@@ -353,6 +353,7 @@ describe("fileLater", () => {
     };
     for (const items of [
       { "RISA-40": item("lamps-later", from("lamp-rules-2")) },
+      { "RISA-40": item("lamp-rules-2", from("lamp-rules-2")) },
       { "RISA-40": item("lamp-rules-2"), "RISA-41": item("lamp-rules-3") },
     ]) {
       const r = file(items);
