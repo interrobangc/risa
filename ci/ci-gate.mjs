@@ -1,6 +1,6 @@
 // ci-gate.mjs: part of `ci` (ci.mjs has the map). `ci gate`, the landing
 // gate: the verdict that still vouches for the tip, a run requested when there is
-// none (an infra verdict found there gets one rerun first), blame when it's needed,
+// none and none is going (an infra verdict found there gets one rerun first), blame when it's needed,
 // then the decision (the pure rules are gate.mjs).
 // The trunk is the config's branches.trunk, read once per command.
 import { toolCmd } from "../loops/config/config.ts";
@@ -15,6 +15,7 @@ import {
   findLandedVerdict,
   findTrunkVerdict,
   findVerdict,
+  joinRun,
   requestRun,
   rerunInfra,
   unknown,
@@ -179,6 +180,11 @@ export async function gate(
     if (code === null) io.log("infra: the rerun could not be started");
   }
   if (!verdict) {
+    if (code === null) {
+      code = await joinRun({ tier: need, branch, sha, waitMin, onVerdict }, io);
+      // One that left no verdict this tier takes (cancelled, or it reached less) stands for nothing.
+      if (code !== EXIT.timeout && !(verdict && verdictMeets(verdict, need))) verdict = code = null;
+    }
     if (code === null) {
       io.log(`no ${need} verdict for ${sha.slice(0, 8)}: requesting one`);
       code = await requestRun({ tier: need, branch, sha, waitMin, onVerdict }, io);
