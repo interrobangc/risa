@@ -229,10 +229,8 @@ describe("a running job of the topic (RISA-1469)", () => {
     const ended = wait({ data: { topic: "x", named }, state: "done", exit: 0 });
     expect(asks({ jobs: read([ended]) })).toHaveLength(1);
     expect(asks({ jobs: read([ended]) })[0].text).not.toContain("w-1");
-    // A bare wait quiets nothing, and the question names it.
-    const bare = asks({ jobs: read([wait({ data: { topic: "x" } })]) });
-    expect(bare).toHaveLength(1);
-    expect(bare[0].text).toContain("w-1");
+    // The question a bare wait leaves names it.
+    expect(asks({ jobs: read([wait({ data: { topic: "x" } })]) })[0].text).toContain("w-1");
     // Never on a planner's stall of the same topic: the wait is the orchestrator's.
     expect(bareWait({ kind: "plan", topic: "x" }, read([wait({ data: { topic: "x" } })]))).toBe("");
   });

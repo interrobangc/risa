@@ -34,7 +34,8 @@
 // `--fix` and `--check` over git's list run as up to SHARDS Prettiers side by side, and on a developer's
 // machine each keeps Prettier's own cache in the checkout's git folder (RISA-4807): one Prettier over every
 // file took minutes on a loaded machine for a change to a few. The cache goes by each file's content, the
-// options and Prettier's version. CI uses none.
+// options and Prettier's version. CI uses none. `--write` over git's list runs the same way (RISA-5282), its
+// passes then on the files the first one changed.
 //
 //   node loops/checks/format-check.ts --check|--write|--fix [<file>...]
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -114,12 +115,15 @@ async function sharded(flags: string[], targets: string[], dir: string, cache: s
   };
 }
 
-/** `--check` or, on a developer's machine, `--fix` over all git lists in DIR, in shards; its exit code. */
-export async function formatAll(mode: "--check" | "--fix", dir: string = process.cwd()): Promise<number> {
+/** `--check`, `--write` or, on a developer's machine, `--fix` over all git lists in DIR, in shards; its exit code. */
+export async function formatAll(
+  mode: "--check" | "--write" | "--fix",
+  dir: string = process.cwd(),
+): Promise<number> {
   const targets = formatTargets(dir);
-  if (!targets) return mode === "--check" ? runFormat("--check", dir) : formatStep(dir);
+  if (!targets) return mode === "--fix" ? formatStep(dir) : runFormat(mode, dir);
   const cache = process.env.CI ? null : cacheFolder(dir);
-  if (mode === "--check" || process.env.CI) {
+  if (mode === "--check" || (mode === "--fix" && process.env.CI)) {
     const { status, err } = await sharded(["--check", "--log-level=warn"], targets, dir, cache);
     process.stderr.write(err);
     if (!status) console.log("format: every file is formatted");
@@ -127,7 +131,8 @@ export async function formatAll(mode: "--check" | "--fix", dir: string = process
   }
   const { status, out, err } = await sharded(["--write", "--list-different"], targets, dir, cache);
   process.stderr.write(err);
-  return settleFixed(dir, status, out, process.env.RISA_CHECK_STATE, ownPrettier());
+  const state = mode === "--fix" ? process.env.RISA_CHECK_STATE : undefined;
+  return settleFixed(dir, status, out, state, ownPrettier());
 }
 
 /** Write passes `--write` makes before it calls the format unstable (RISA-1355). */
@@ -261,7 +266,7 @@ if (isMain(import.meta.url)) {
     console.error("usage: node loops/checks/format-check.ts --check|--write|--fix [<file>...]");
     process.exit(2);
   }
-  if (asked !== "--write" && !files.length) process.exit(await formatAll(asked));
+  if (!files.length) process.exit(await formatAll(asked));
   if (asked === "--fix") process.exit(formatStep(process.cwd(), files));
   process.exit(runFormat(asked, process.cwd(), prettierFormat, files));
 }

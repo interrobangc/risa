@@ -31,7 +31,7 @@ import { loadConfig } from "../config/config.ts";
 import { adapterFor, can, unknownProgram } from "../providers/door.ts";
 import { describe, isRole } from "../roles/door.ts";
 import { readRecordFile } from "../shared/update-record.ts";
-import { machineFlavor } from "./captain.ts";
+import { machineFlavor, wornNow } from "./captain.ts";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
 import { passProbe, recordLive } from "./liveness.ts";
 import { readRecords } from "./record.ts";
@@ -208,6 +208,8 @@ export function liveSizes(
 ) {
   const dir = contextDirOf(sessions);
   const records: { name: string; record: SessionRecord }[] = pass?.records ?? readRecords(sessions);
+  // Read before any is judged live: both then share one read of the sessions' service (RISA-5323).
+  const worn = flavor === "none" ? undefined : wornNow({ flavor, own: { dir: sessions, records } });
   const probe = pass ? undefined : passProbe(records, now);
   const live = records.filter(({ record }) =>
     pass ? pass.stateOf(record).state !== "dead" : recordLive(record, { now, probe }),
@@ -239,7 +241,8 @@ export function liveSizes(
       readAt: size?.readAt ?? null,
       keep,
       note: sizeNote(size, { limit, hard, now }),
-      label: sessionLabel({ name, kind: record.kind ?? "", remote: record.remote ?? null }, flavor) || null,
+      label:
+        sessionLabel({ name, kind: record.kind ?? "", remote: record.remote ?? null }, flavor, worn) || null,
       userAt,
     };
   });

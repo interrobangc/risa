@@ -44,6 +44,7 @@ import {
   whoIsLiveIn,
   windowsOf,
 } from "./ask-facts.ts";
+import { onHeldHub } from "./held-hub.ts";
 
 /** What the tidy retires a report on. Landing loads here, on a tidy or a review: a list or a watch needs none of it. */
 const retiredBy = async (dir: string) => (await import("../landing/door.ts")).tidyFacts(factsPaths(dir).main);
@@ -164,13 +165,15 @@ export async function asks(argv: string[]) {
     );
     return;
   }
-  const open = listAsks(dir, { owed: isLateCard });
-  const now = nowOf();
   if (opts.short) {
-    console.log(formatAsksShort(open, now));
+    console.log(formatAsksShort(listAsks(dir, { owed: isLateCard }), nowOf()));
     return;
   }
-  const ranked = rankAsks(open, await gatherFacts(dir));
+  // The asks and the topics on one connection: a Node a call was half the listing (RISA-5323).
+  const { open, now, ranked } = await onHeldHub(async (hub) => {
+    const open = listAsks(dir, { owed: isLateCard }, { hub });
+    return { open, now: nowOf(), ranked: rankAsks(open, await gatherFacts(dir, undefined, { hub })) };
+  });
   // --json keeps the store's order (oldest first), each ask carrying its urgency and reasons.
   if (opts.json) {
     const of = new Map(ranked.map((a) => [a.id, a]));

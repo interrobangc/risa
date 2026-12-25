@@ -8,6 +8,7 @@ import { loadConfig } from "../loops/config/config.ts";
 import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
 import { connect } from "../loops/store/hub-db.ts";
 import { OPS } from "../loops/store/hub-ops.ts";
+import { hubCall } from "../loops/store/hub.ts";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
 import { put, queueDir } from "./storage/queue.ts";
@@ -172,7 +173,16 @@ describe("readBacklog", () => {
     }
     const there = { ...env, RISA_HUB_URL: url };
     expect(seen(readBacklog(config, main, { archived: true, env: there }))).toEqual(WHOLE);
-    expect(openTopics(config, main, { env: there })).toEqual(OPEN);
+    /** @type {any[]} */
+    const reads = [];
+    const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
+      const r = hubCall(op, args, { env: /** @type {any} */ (there) });
+      reads.push([op, r.items.length, r.topics.length]);
+      return r;
+    };
+    // The topics come without the items, in one read (RISA-5323).
+    expect(openTopics(config, main, { env: there, hub })).toEqual(OPEN);
+    expect(reads).toEqual([["backlog.read", 0, 4]]);
     expect(onHub(config, { fetch: false, env: there })).toBe(true);
   });
 

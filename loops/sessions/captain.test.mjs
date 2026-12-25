@@ -11,6 +11,7 @@ import {
   lastCaptain,
   machineHeld,
   machinePersona,
+  wornNow,
   nextCaptain,
   pickCaptain,
   wornBy,
@@ -201,6 +202,22 @@ describe("names held on the machine (RISA-1063)", () => {
     expect(machineHeld({ machine: null })).toEqual([]);
     expect(wornBy("backlog-triage", { kind: "backlog", remote: "Ross" })).toBeNull();
     expect(wornBy("prd-t", { kind: "prd", persona: "Shaw" })).toBe("Shaw");
+  });
+
+  it("a listing's one read gives each session what a read of its own would, a stepped name held at once (RISA-5323)", () => {
+    const [mine, theirs] = [sessionsOf(repoA), sessionsOf(repoB)];
+    const name = "prd-lantern-quay";
+    writeRecord(mine, name, { kind: "prd", ...live });
+    writeRecord(theirs, name, { kind: "prd", ...live });
+    const worn = wornNow({ machine, flavor: "starfleet" });
+    const hashed = personaFor("prd", name)?.name;
+    expect(worn.but({ dir: mine, name })).toContain(hashed);
+    const p = machinePersona("prd", name, "starfleet", { sessions: mine, worn });
+    expect(p?.name).not.toBe(hashed);
+    expect(worn.but({ dir: theirs, name })).toContain(p?.name);
+    expect(worn.but({ dir: theirs, name })).not.toContain(hashed);
+    // The cases share the folders: theirs holds no name after this one.
+    for (const dir of [mine, theirs]) writeRecord(dir, name, { ended: "2026-11-01T00:00:00Z" });
   });
 
   it("the admiral draw never returns one another project's live backlog session holds", () => {

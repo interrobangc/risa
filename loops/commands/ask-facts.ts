@@ -30,14 +30,16 @@ export const sessionsBeside = (dir: string, names?: string[]): SessionFacts =>
  * session) and the main checkout's registry rows.
  * Each is optional: a missing folder, backlog file or ps gives none. The registry module
  * loads lazily, so filing an ask needs no backlog/ beside loops/ (a fixture copying loops/ only).
+ * HUB: the hub call for the rows, one of its own by default.
  */
 export async function gatherFacts(
   dir: string,
   facts: SessionFacts = sessionsBeside(dir),
+  { hub }: { hub?: (op: string, args?: any) => any } = {},
 ): Promise<Omit<AskFacts, "sessions"> & { sessions: Seat[] }> {
   let rows: { topic: string; after?: string[] }[] = [];
   try {
-    rows = await openRows(factsPaths(dir).main);
+    rows = await openRows(factsPaths(dir).main, { hub });
   } catch {
     // fallback: no backlog file there (or no backlog/ beside loops/): no rows
   }
@@ -49,9 +51,12 @@ export async function gatherFacts(
  * (backlog's openTopics: one read, on the hub one call, RISA-2985); none for a missing backlog.
  * Backlog loads lazily (see gatherFacts). MAIN is the project's main checkout.
  */
-export async function openRows(main: string): Promise<{ topic: string; after?: string[] }[]> {
+export async function openRows(
+  main: string,
+  { hub }: { hub?: (op: string, args?: any) => any } = {},
+): Promise<{ topic: string; after?: string[] }[]> {
   const { openTopics } = await import("../../backlog/door.ts");
-  return openTopics(loadConfig().config, main);
+  return openTopics(loadConfig().config, main, { hub });
 }
 
 /** A minutes setting of the environment (fractions allowed), else FALLBACK. */

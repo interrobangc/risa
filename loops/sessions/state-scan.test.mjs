@@ -4,6 +4,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readHeartbeats } from "./heartbeat.ts";
 import { scanSessions } from "./state-scan.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -64,7 +65,7 @@ function scan(/** @type {ReturnType<typeof world>} */ w, /** @type {Record<strin
     repos: w.repos,
     table: table(),
     env: () => ({}),
-    cwd: (pid) => `/work/${pid}`,
+    cwds: (pids) => new Map(pids.map((pid) => [pid, `/work/${pid}`])),
     proc: procs(),
     now: NOW,
     home: w.home,
@@ -113,6 +114,42 @@ describe("scanSessions", () => {
     const w = world();
     const [a] = scan(w, { env: () => ({ CLAUDE_CONFIG_DIR: join(w.home, "elsewhere", "..", ".claude") }) });
     expect(a.account).toBe("main");
+  });
+
+  it("reads the folders its records don't name in one read, and starts none for no pid (RISA-5297)", () => {
+    const w = world();
+    /** @type {number[][]} */
+    const reads = [];
+    const cwds = (/** @type {number[]} */ pids) => {
+      reads.push(pids);
+      return new Map(pids.map((pid) => [pid, `/work/${pid}`]));
+    };
+    expect(scan(w, { cwds }).map((f) => f.dir)).toEqual([`/work/${A}`, `/work/${B}`]);
+    for (const pid of [A, B])
+      record(w.repos.beta, `beta-${pid}`, { pid, kind: "prd", started: at(30), dir: "/work/beta" });
+    expect(scan(w, { cwds }).map((f) => f.dir)).toEqual(["/work/beta", "/work/beta"]);
+    expect(reads).toEqual([[A, B]]);
+  });
+
+  it("opens the matched session's heartbeat folder alone (RISA-5297)", () => {
+    const w = world();
+    record(w.repos.beta, "beta-orch", { pid: A, kind: "prd", started: at(30) });
+    for (const name of ["beta-orch", "beta-ended", "beta-older"])
+      heartbeat(w.repos.beta, name, { pid: A, busyAt: at(5), stoppedAt: null });
+    /** @type {string[]} */
+    const opened = [];
+    const heartbeats = /** @type {typeof readHeartbeats} */ (
+      (dir, live, opts) =>
+        readHeartbeats(dir, live, {
+          sessions: (name) => {
+            const asked = opts?.sessions?.(name) ?? true;
+            if (asked) opened.push(name);
+            return asked;
+          },
+        })
+    );
+    expect(scan(w, { heartbeats })[0].state).toBe("busy");
+    expect(opened).toEqual(["beta-orch"]);
   });
 
   it("carries a live record's project, name, kind and topic, busy with a tool running", () => {

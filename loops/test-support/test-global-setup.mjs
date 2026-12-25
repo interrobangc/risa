@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gitFloorLine } from "../config/machine.ts";
-import { localTestPgUrl } from "./test-db.mjs";
+import { localTestPgUrl, pgClient } from "./test-db.mjs";
 import { scaledWait } from "./test-limits.mjs";
 import { dropCallerRepoVars, dropRealClis } from "./test-env.mjs";
 
@@ -64,9 +64,11 @@ export default async function setup() {
   // A worker's wait on another's build of a dump, scaled for the load at the run's start (RISA-4424).
   process.env.RISA_PGLITE_CACHE_WAIT_MS = String(scaledWait(120_000));
   // The real-Postgres tests' server: this worktree's database on Risa's test Postgres
-  // (test-db.mjs) when it runs and RISA_TEST_PG_URL is unset; the workers inherit it.
+  // (test-db.mjs) when it runs and RISA_TEST_PG_URL is unset; the workers inherit it. The connect's
+  // wait is scaled for the load (RISA-5250): past it the real-Postgres tests would skip unsaid.
   const url = await localTestPgUrl({
     root: fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, ""),
+    client: (at) => pgClient(at, Math.ceil(scaledWait(3_000) / 1000)),
   });
   if (url) process.env.RISA_TEST_PG_URL = url;
   return () => {

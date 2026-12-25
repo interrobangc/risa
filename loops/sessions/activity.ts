@@ -34,7 +34,7 @@ import { contextDirOf, recordLimits, sizeNote, sizeRecord } from "./context-size
 import { jobState, readRecords as readJobs } from "../jobs/door.ts";
 import type { Jobs } from "../jobs/door.ts";
 import { mainCheckout } from "../shared/checkout.ts";
-import { machineFlavor } from "./captain.ts";
+import { CAPTAIN_SESSION, machineFlavor, wornNow } from "./captain.ts";
 import { sessionLabel } from "./session-names.ts";
 import { defaultDir, readRecords } from "./record.ts";
 import { recordLive } from "./liveness.ts";
@@ -173,7 +173,14 @@ export function activityRows(
     jobAlive?: (job: any) => boolean;
   } = {},
 ) {
-  const live = readRecords(sessions).filter(
+  const records = readRecords(sessions);
+  // Read before any is judged live: both then share one read of the sessions' service (RISA-5323). The
+  // main backlog's own name needs no other's.
+  const worn =
+    flavor === "none" || session === CAPTAIN_SESSION
+      ? undefined
+      : wornNow({ flavor, own: { dir: sessions, records } });
+  const live = records.filter(
     ({ name, record }: { name: string; record: any }) =>
       (session === null || name === session) &&
       recordLive(record, {
@@ -191,7 +198,9 @@ export function activityRows(
     live.map(({ name, record }: { name: string; record: any }) => [name, Number(record.pid)]),
   );
   const beats = new Map<string, any>();
-  for (const r of readHeartbeats(heartbeatDir, (s, pid) => pids.get(s) === Number(pid)))
+  for (const r of readHeartbeats(heartbeatDir, (s, pid) => pids.get(s) === Number(pid), {
+    sessions: (s) => pids.has(s),
+  }))
     if (!r.agent) beats.set(r.session, r);
   const jobs: any[] = [];
   if (from)
@@ -211,6 +220,7 @@ export function activityRows(
         sessionLabel(
           { name, kind: record.kind ?? "", remote: record.remote ?? null, by: record.by ?? null },
           flavor,
+          worn,
         ) || null,
       state,
       since,
