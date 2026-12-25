@@ -66,8 +66,6 @@ export const TRACKING = `refs/remotes/${REMOTE}/${BRANCH}`;
 const GIT_TIMEOUT_MS = 120_000;
 /** A local git command in the clone may take this long: none needs more than a moment. */
 export const LOCAL_TIMEOUT_MS = 30_000;
-/** The file in a clone that says its last fetch found a store with no branch yet (an empty one): fetched, all the same. */
-const EMPTY_MARK = "risa-empty";
 /** The git commands that reach the remote. */
 const NETWORK = new Set(["fetch", "push", "ls-remote"]);
 /** A failed write's edited files are saved under this folder in the clones' folder (storeRoot) (RISA-3110). */
@@ -247,10 +245,6 @@ export interface Clone {
   tryRun: (args: string[], opts?: RunOpts) => string | null;
   ensure: () => void;
   fetch: (opts?: { sleep?: (ms: number) => void; quiet?: boolean; withinMs?: number }) => boolean;
-  /** Whether a fetch ever reached the remote, one with no branch yet too. */
-  fetched: () => boolean;
-  /** Drops the mark of a store found empty: a write is about to give it its branch. */
-  forgetEmpty: () => void;
   /** The last fetched tip, null for none; one git can't read is null too, or thrown with STRICT. */
   tip: (strict?: boolean) => string | null;
   /** The file at a commit, null for none; one git can't read is null too, or thrown with STRICT. */
@@ -345,22 +339,6 @@ export function cloneOf(
         );
     }
   };
-  const emptyMark = join(dir, EMPTY_MARK);
-  const forgetEmpty = () => rmSync(emptyMark, { force: true });
-  /**
-   * A fetch that reached the remote: whether it was EMPTY (no branch yet) is kept, for `fetched`. A clone that
-   * can't take that is one the fetch failed in, its reason in the state.
-   */
-  const reached = (empty: boolean): boolean => {
-    try {
-      if (empty) writeFileSync(emptyMark, "");
-      else forgetEmpty();
-      return true;
-    } catch (e) {
-      state.fetchError = `the clone at ${dir} can't be written: ${errorText(e)}`;
-      return false;
-    }
-  };
   /**
    * Fetches the branch; false when the remote can't be reached. A remote that answers
    * with no branch (empty) is reachable, and clears the tracking ref: its old tip is gone.
@@ -382,7 +360,7 @@ export function cloneOf(
     for (let tries = 1; tries <= FETCH_TRIES; tries++) {
       try {
         run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`], { quiet, ...bound() });
-        return reached(false);
+        return true;
       } catch (e) {
         state.fetchError = gitError(e);
         if (!refLockLost(e) || tries === FETCH_TRIES || Date.now() >= end) break;
@@ -396,7 +374,7 @@ export function cloneOf(
       try {
         run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`], { quiet, ...bound() });
         state.fetchError = "";
-        return reached(false);
+        return true;
       } catch (e) {
         state.fetchError = gitError(e);
         return false;
@@ -404,9 +382,8 @@ export function cloneOf(
     }
     if (heads !== "") return false;
     tryRun(["update-ref", "-d", TRACKING]);
-    return reached(true);
+    return true;
   };
-  const fetched = () => tip() !== null || existsSync(emptyMark);
   const cached = exec === execFileSync;
   /** What a STRICT read says of a clone git can't read (RISA-4669): never "no such file". */
   const unreadable = (e: unknown) =>
@@ -531,23 +508,7 @@ export function cloneOf(
     }
     return texts;
   };
-  return {
-    repo,
-    dir,
-    env,
-    cached,
-    state,
-    run,
-    runRaw,
-    tryRun,
-    ensure,
-    fetch,
-    fetched,
-    forgetEmpty,
-    tip,
-    show,
-    showMany,
-  };
+  return { repo, dir, env, cached, state, run, runRaw, tryRun, ensure, fetch, tip, show, showMany };
 }
 
 /** A read's options: FETCH first (else the last fetched copy, no network); STRICT: a failed fetch with no copy, and a clone git can't read, throw; FETCHMS bounds the whole fetch. */
@@ -559,7 +520,7 @@ export interface ReadOpts {
 
 /** The store's reads, on CLONE. */
 export function readsOf(clone: Clone) {
-  const { repo, dir, state, tryRun, ensure, fetch, fetched, tip, show, showMany } = clone;
+  const { repo, dir, state, tryRun, ensure, fetch, tip, show, showMany } = clone;
   /**
    * The inbox files at AT (a tip, or null for none): each `.md` but the readme, sorted, in
    * one ls-tree (`files` and `view` list by it).
@@ -684,11 +645,6 @@ export function readsOf(clone: Clone) {
       const names = at ? tryRun(["ls-tree", "--name-only", at]) : null;
       return (names ? names.split("\n") : []).filter(Boolean).sort();
     },
-    /**
-     * Whether this machine ever fetched the store: true for an empty one too, false with no clone or one whose
-     * fetches all failed, so there is no copy to read. No network.
-     */
-    fetched: (): boolean => existsSync(join(dir, "HEAD")) && fetched(),
     /**
      * The remote branch's head as the remote has it now (`git ls-remote`: no fetch, no
      * objects), making the clone when there is none: its sha, "" for a remote with no

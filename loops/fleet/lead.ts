@@ -45,8 +45,8 @@ const HOMES_FILE = "homes.json";
 type Env = Record<string, string | undefined>;
 type Store = {
   read: (file: string, opts?: ReadOpts) => string | null;
-  /** Whether the store was ever fetched here, an empty one too; false: there is no copy to read. */
-  fetched?: () => boolean;
+  /** Every file name in the store's copy; none: a copy never fetched here, or an empty store. */
+  names?: (opts?: { fetch?: boolean }) => string[];
   writeFiles: ReturnType<typeof storeFor>["writeFiles"];
 };
 type Hub = (op: string, args?: any) => any;
@@ -98,7 +98,7 @@ function leaseInUse(store: Store): boolean {
   if (typeof store?.read !== "function") return false;
   // Whether there is a copy is asked before the marker is read: one another process fetches in between is
   // then read by the fetching read, never missed.
-  const copied = store.fetched?.() !== false;
+  const copied = store.names?.({ fetch: false }).length !== 0;
   const text =
     orMend(
       () => store.read(MARKER_FILE, { fetch: false, strict: true }),

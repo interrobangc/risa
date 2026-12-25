@@ -2,7 +2,7 @@
 // Codex session's sandbox may read the store but not write it, and a read still lists. The
 // fixture's temp bare repo and clone folders (private-store-fixture.mjs), never ~/.risa.
 // Tests ./private-store-read.ts
-import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { storeFor } from "./private-store-write.ts";
@@ -52,40 +52,6 @@ describe("a read from a clone it can't write", () => {
     } finally {
       chmodDirs(clones, 0o755);
     }
-  });
-});
-
-describe("a store fetched here (RISA-5512)", () => {
-  it("is one with no branch yet too, once a fetch reached it, and never one whose fetch failed", () => {
-    const s = store("new");
-    expect(s.fetched()).toBe(false);
-    renameSync(remote, `${remote}.away`);
-    s.read(FILE);
-    expect(s.fetched()).toBe(false);
-    renameSync(`${remote}.away`, remote);
-    s.read(FILE);
-    expect(s.fetched()).toBe(true);
-    // Its first file, then the store's branch gone from the clone: not the empty store it was.
-    store("other").writeFiles([FILE], () => ({ [FILE]: add("one")(null) }), "seed", fast);
-    s.read(FILE);
-    rmSync(join(s.dir, "refs", "remotes", "origin", "main"));
-    expect(s.fetched()).toBe(false);
-  });
-
-  it("is no empty one any more once this machine wrote its first file", () => {
-    const s = store("writer");
-    s.writeFiles([FILE], () => ({ [FILE]: add("one")(null) }), "seed", fast);
-    expect(s.fetched()).toBe(true);
-    rmSync(join(s.dir, "refs", "remotes", "origin", "main"));
-    expect(s.fetched()).toBe(false);
-  });
-
-  it("says why when an empty one can't be marked: a strict read fails with it", () => {
-    const s = store("full");
-    s.read(FILE);
-    rmSync(join(s.dir, "risa-empty"));
-    mkdirSync(join(s.dir, "risa-empty"));
-    expect(() => s.read(FILE, { strict: true })).toThrow(/can't be written.*EISDIR/);
   });
 });
 

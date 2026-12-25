@@ -76,7 +76,7 @@ describe("a marker that can't be read (RISA-5486)", () => {
     // No copy here yet, and the first fetch fails.
     "a store never fetched": {
       ...storeOf({}),
-      fetched: () => false,
+      names: () => [],
       read: (/** @type {string} */ _file, /** @type {any} */ { fetch }) => (fetch ? unread() : null),
     },
   };
@@ -84,17 +84,17 @@ describe("a marker that can't be read (RISA-5486)", () => {
   it("fetches no store that has a copy here, one with no inbox file and no marker too", () => {
     const read = (/** @type {string} */ _file, /** @type {any} */ { fetch }) =>
       fetch ? expect.fail("the store was fetched") : null;
-    expect(tick({ ...storeOf({}), fetched: () => true, read }, asked)).toBeNull();
+    expect(tick({ ...storeOf({}), names: () => ["fleet-ranks.json"], read }, asked)).toBeNull();
   });
 
   it("is the marker another process fetched meanwhile, not the miss before it", () => {
     let copied = false;
     const store = {
       ...storeOf({}),
-      fetched: () => {
+      names: () => {
         const had = copied;
         copied = true;
-        return had;
+        return had ? ["bakery.md"] : [];
       },
       read: (/** @type {string} */ _file, /** @type {any} */ { fetch }) => {
         // This read misses; the other process's fetch lands right after it.
