@@ -113,9 +113,9 @@ function itemsOf(text: string): Item[] | null {
   }
 }
 
-/** BRANCH's own commits since BASE, a line each and 30 at most, without its merges of TRUNK. */
-export function commitLines(main: string, base: string, branch: string, trunk: string): string {
-  const log = gitIn(main)("log", "--first-parent", "--format=- %s (`%h`)", `${base}..${branch}`) ?? "";
+/** REF's own commits since BASE, a line each and 30 at most, without its merges of TRUNK. */
+export function commitLines(main: string, base: string, ref: string, trunk: string): string {
+  const log = gitIn(main)("log", "--first-parent", "--format=- %s (`%h`)", `${base}..${ref}`) ?? "";
   const merge = new RegExp(`\\): merge (origin/)?${RegExp.escape(trunk)}( |$)`);
   const own = log.split("\n").filter((line) => !merge.test(line));
   return own.slice(0, 30).join("\n");
@@ -135,6 +135,8 @@ if (isMain(import.meta.url)) {
       out: text,
       topic: text,
       branch: text,
+      // what git reads of the branch: a landing's own (landing-tree.ts), else the name
+      ref: text,
       trunk: text,
       path: text,
       subject: text,
@@ -176,7 +178,9 @@ if (isMain(import.meta.url)) {
       at: stamp(),
       url: v.url,
       items: itemsOf(readFileSync(0, "utf8")),
-      commits: v["commits-since"] ? commitLines(v.main, v["commits-since"], v.branch, v.trunk) : v.commits,
+      commits: v["commits-since"]
+        ? commitLines(v.main, v["commits-since"], v.ref || v.branch, v.trunk)
+        : v.commits,
       changed,
       tries: tryLines(changed, v["docs-and-tooling"] !== "", v.main, names, () => hook(["try", v.main])),
       check: v.check,

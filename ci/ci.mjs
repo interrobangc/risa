@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ci: ask GitHub for a CI run of a branch, and read its verdict.
 //
-//   ci run <tier> [--ref <branch>] [--files <file>[,<file>]…] [--wait [min]]
+//   ci run <tier> [--ref <branch>] [--sha <commit>] [--files <file>[,<file>]…] [--wait [min]]
 //       pushes the commit to ci/<tier>/<branch>, the only thing that starts the
 //       workflow. First it runs the project's doc budget on the commit (the config's
 //       docBudget hook, as land does): a doc the commit grows past its budget refuses
@@ -28,7 +28,7 @@
 //       files the verdict's flakes (--run: those runs'); a file the branch touched
 //       (against --base, else origin/dev) is the branch's and writes nothing: exit 0,
 //       2 some the branch's, 5 unknown. --no-push leaves a quarantine commit on local dev.
-//   ci gate <branch> --tier <t> --base <sha> [--fixes B-n,…] [--out <file>] [--peek]
+//   ci gate <branch> [--sha <commit>] --tier <t> --base <sha> [--fixes B-n,…] [--out <file>] [--peek]
 //       the landing gate: finds a whole-tier verdict for <t> or higher on the tip (or
 //       behind only docs and tooling commits; behind a dev sync, a recheck at the tier
 //       dev brought, carrying the pre-sync verdict), requests the run when there is
@@ -177,8 +177,8 @@ export const ciIo = () => ({ ...realIo(ciPorts()), ...backlogCalls() });
 export async function main(/** @type {string[]} */ argv, io = ciIo()) {
   try {
     if (argv[0] === "run") {
-      const { tier, ref, waitMin, files, forceFlake } = parseRunArgs(argv.slice(1));
-      const { branch, sha } = resolve(io, ref);
+      const { tier, ref, waitMin, files, forceFlake, ...asked } = parseRunArgs(argv.slice(1));
+      const { branch, sha } = resolve(io, ref, asked.sha);
       if (noWorkflow(io, sha))
         throw new Error(
           `${sha.slice(0, 8)} holds no workflow in .github/workflows/, so no run would ever start: nothing was asked`,
@@ -239,12 +239,12 @@ export async function main(/** @type {string[]} */ argv, io = ciIo()) {
       return cancelRuns({ sha: resolve(io, argv[1]).sha }, io);
     }
     if (argv[0] === "gate") {
-      const { ref, ...request } = parseGateArgs(argv.slice(1));
-      return await gate({ ...resolve(io, ref), ...request }, io);
+      const { ref, sha, ...request } = parseGateArgs(argv.slice(1));
+      return await gate({ ...resolve(io, ref, sha), ...request }, io);
     }
     if (argv.length > 1 || argv[0]?.startsWith("-"))
       throw new Error(
-        `usage: ${toolCmd.prd} ci [<branch>] | ci run <tier> [--ref <branch>] [--files <file>…] [--force-flake <check>] [--wait [min]] | ci blame [<branch>] [--json] | ci file [<branch>] [--base <sha>] [--run <id>[,<id>]] [--no-push] | ci gate <branch> --tier <t> --base <sha> [--fixes B-n,…] [--out <file>] [--peek] | ci cancel <sha> | ci status <branch>… | ci candidate cut [<commit>] [--wait [min]] | ci candidate fix <commit> [--wait [min]] | ci candidate status | ci promote [--accept-time --by-user "…"] | ci release [--wait <min>] [--rerun] | ci override <commit> --reason "…" | ci release-test <commit> | ci zone-file [<branch>] [--run <id>]`,
+        `usage: ${toolCmd.prd} ci [<branch>] | ci run <tier> [--ref <branch>] [--sha <commit>] [--files <file>…] [--force-flake <check>] [--wait [min]] | ci blame [<branch>] [--json] | ci file [<branch>] [--base <sha>] [--run <id>[,<id>]] [--no-push] | ci gate <branch> [--sha <commit>] --tier <t> --base <sha> [--fixes B-n,…] [--out <file>] [--peek] | ci cancel <sha> | ci status <branch>… | ci candidate cut [<commit>] [--wait [min]] | ci candidate fix <commit> [--wait [min]] | ci candidate status | ci promote [--accept-time --by-user "…"] | ci release [--wait <min>] [--rerun] | ci override <commit> --reason "…" | ci release-test <commit> | ci zone-file [<branch>] [--run <id>]`,
       );
     return latestVerdict({ sha: resolve(io, argv[0] ?? null).sha }, io);
   } catch (e) {

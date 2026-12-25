@@ -94,6 +94,9 @@ done
 [[ -n $what ]] || what=$(topic_of "$(here_name)")
 [[ -n $what ]] || fail "which branch? (${prd_cmd} review <topic|branch>)"
 branch=$(pr_branch "$what")
+# ref: what git reads of it (landing-lib.sh).
+ref=$(landing_ref "$branch") || fail "no landing's worktree at $RISA_LANDING_TREE"
+export -n RISA_LANDING_TREE
 
 # The repo's name once, in this shell: gh_repo's cache set in a $(…) is lost, a host start per read.
 _gh_repo=$(gh_repo) || fail "gh couldn't read the repo's name (gh auth status?)"
@@ -128,8 +131,8 @@ pr_head() {
 # state "not-needed". docs_only reads local refs, so only when the PR's head is
 # the local tip (another machine may have pushed code); never on --again, an
 # explicit ask for a review.
-if ((!again)) && [[ $branch == "$prd_prefix"* ]] && docs_only "$trunk" "$branch" &&
-  [[ $(pr_head) == "$(git -C "$main" rev-parse "$branch")" ]]; then
+if ((!again)) && [[ $branch == "$prd_prefix"* ]] && docs_only "$trunk" "$ref" &&
+  [[ $(pr_head) == "$(git -C "$main" rev-parse "$ref")" ]]; then
   say "PR #$number needs no Codex review: $branch's diff against $trunk is Markdown only, which land lands without a verdict"
   ((!json)) || printf '{"state":"not-needed","number":%s}\n' "$number"
   exit 0

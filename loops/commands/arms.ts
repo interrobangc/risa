@@ -27,6 +27,7 @@ import {
   rmdirSync,
   unlinkSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { isatty } from "node:tty";
 import { join, resolve } from "node:path";
@@ -57,6 +58,10 @@ import {
   startScript,
 } from "./arms-base.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+
+const require = createRequire(import.meta.url);
+// On a call: every command loads this file.
+const landingDoor = (): typeof import("../landing/door.ts") => require("../landing/door.ts");
 
 /** The topic argument: the first one unless empty or a flag, else the worktree's; null when neither. */
 function topicArg(args: string[], h: Here): { topic: string; rest: string[] } | null {
@@ -432,7 +437,9 @@ const tier: Command = (_word, args, h, _start) => {
   }
   const tip = child("git", ["rev-parse", "HEAD"], h.dir, env);
   if (tip.status !== 0) return refuse("not in a git worktree");
-  const branch = child("git", ["branch", "--show-current"], h.dir, env).out;
+  const ref = child("git", ["branch", "--show-current"], h.dir, env).out;
+  // A landing's own branch is proposed for as the one it lands: its row, its wave cap.
+  const branch = landingDoor().landingOfRef(ref) ?? ref;
   const proposed = nodeChild("check-plan.mjs", proposeArgs(h, env, base, tip.out, branch), h.dir, env);
   if (proposed.status !== 0) return refuse(`can't propose a tier for ${base}...HEAD`);
   // `read -r` per line: leading and trailing blanks go.

@@ -21,7 +21,7 @@ export function installTool(/** @type {string} */ dir) {
       "loops/config/config.ts",
       "loops/config/host.ts",
       "loops/landing/dev-brought.ts",
-      "loops/landing/landing-tree.ts",
+      "loops/landing/door.ts",
       "loops/landing/sync-changelog.ts",
       "loops/config/types-link.ts",
     ],

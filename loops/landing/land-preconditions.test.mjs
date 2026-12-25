@@ -176,13 +176,6 @@ describe("after the drift is judged", () => {
   it.each([
     ["uncommitted work", {}, { dirty: () => true }, "precondition", "uncommitted changes in /w/x"],
     [
-      "uncommitted work off the checked commit",
-      {},
-      { dirty: () => true, atChecked: () => false },
-      "precondition",
-      "uncommitted changes in /w/x",
-    ],
-    [
       "a worktree git cannot read",
       {},
       { dirty: () => null },
@@ -215,12 +208,6 @@ describe("after the drift is judged", () => {
     ],
   ])("refuses %s", (_, l, over, cause, why) => {
     expect(last(l, over)).toMatchObject({ outcome: "refuse", cause, why: expect.stringContaining(why) });
-  });
-
-  it("goes on past uncommitted work at the commit check-and-land's checks passed, saying it is left out (RISA-5064)", () => {
-    const f = facts({ dirty: () => true, atChecked: () => true });
-    expect(lastPreconditions({ ...landing(), tier: "", why: "" }, f).outcome).toBe("go");
-    expect(f.say).toHaveBeenCalledWith(expect.stringContaining("uncommitted changes in /w/x are left out"));
   });
 
   it("hands on the tier: the diff's, or the one declared with its reason", () => {

@@ -2,13 +2,14 @@
 // with stand-ins for what it starts: `risa` (each subcommand logged, then the case's script of that
 // name), the code review and the GitHub tests (a script answering what the case says) and gh.
 // The real `risa land` is in planning/builder-topic-run.test.mjs.
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { recordVerdict } from "../review/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, copyFixture, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { callerSession } from "../sessions/door.ts";
 import { checkAndLand, goalsIn } from "./check-and-land.ts";
 
 const CLEAN = `echo '{"state":"clean","findings":[]}'`;
@@ -19,7 +20,7 @@ const RISA = `#!/usr/bin/env bash
 echo "$*" >> "$CASE/calls"
 if [[ -e $CASE/$1.sh ]]; then source "$CASE/$1.sh"; exit $?; fi
 case $1 in
-  pr) git push -q origin HEAD && touch "$CASE/pr-open" ;;
+  pr) git push -q origin "HEAD:refs/heads/$(git branch --show-current | sed "s,^landing/,,")" && touch "$CASE/pr-open" ;;
   review) ${CLEAN} ;;
 esac
 `;
@@ -84,6 +85,8 @@ beforeAll(() => {
   for (const [file, text] of Object.entries({
     risa: RISA,
     gh: GH,
+    // The project's install in the landing's worktree.
+    pnpm: `#!/bin/sh\necho "$PWD $*" >> "$CASE/installs"\n`,
     "review.mjs": CHECK,
     "tests.mjs": CHECK,
   })) {
@@ -107,11 +110,23 @@ beforeEach(() => {
     ...process.env,
     ...{ PATH: `${join(at, "bin")}:${process.env.PATH}`, CASE: kase, TRUNK: "dev" },
     ...{ RISA_CONFIG: FIXTURE_CONFIG, RISA_MACHINE_CONFIG: "", RISA_HUB_URL: "" },
-    ...{ RISA_SKEPTIC_DIR: join(at, "skeptic"), RISA_RUN_LOG: join(at, "run-log.jsonl"), RISA_MAIN: main },
+    ...{
+      RISA_LEASE_ROOT: join(at, "leases"),
+      RISA_SKEPTIC_DIR: join(at, "skeptic"),
+      RISA_RUN_LOG: join(at, "run-log.jsonl"),
+      RISA_MAIN: main,
+    },
   };
 });
 
 const tip = () => git(wt, "rev-parse", "HEAD");
+const tree = () => join(main, ".loops/.land-t");
+/** Nothing of the landing's own worktree is left: no folder, no branch, no mark. */
+const gone = () => {
+  expect(existsSync(tree())).toBe(false);
+  expect(git(main, "for-each-ref", "refs/heads/landing")).toBe("");
+  expect(readdirSync(join(main, ".loops/.landing-trees"))).toEqual([]);
+};
 /** The case's script for `risa <command>`, or its answer for a check. */
 const on = (command, script) => writeFileSync(join(kase, `${command}.sh`), script);
 const answers = (check, answer) => writeFileSync(join(kase, `${check}.json`), JSON.stringify(answer));
@@ -416,23 +431,31 @@ describe("side by side", () => {
     if (l.startsWith("check-and-land: Codex")) change();
   };
 
-  it("a branch moved while the checks ran: nothing lands", async () => {
-    const r = await land([], { out: during(() => commit(wt, "src/three.txt", "three\n")) });
-    expect(r.code).toBe(1);
-    expect(calls()).not.toContain("land");
+  it("a commit and an edit made while the checks run: the commit it started on lands, and both stay (RISA-4996)", async () => {
+    on("land", `git rev-parse HEAD > "$CASE/landed"; echo "$RISA_LANDING_TREE" >> "$CASE/landed"`);
+    const started = tip();
+    let own = "";
+    const r = await land([], {
+      out: during(() => {
+        own = commit(wt, "src/three.txt", "three\n");
+        write(wt, "src/two.txt", "edited\n");
+      }),
+    });
+    expect(r.code).toBe(0);
+    expect(readFileSync(join(kase, "landed"), "utf8")).toBe(`${started}\n${tree()}\n`);
+    expect(tip()).toBe(own);
+    expect(readFileSync(join(wt, "src/two.txt"), "utf8")).toBe("edited\n");
+    gone();
   });
 
-  it("a file edited while the checks ran is left out and named, and the checked commit lands (RISA-5064)", async () => {
-    on("land", `echo "checked $RISA_LAND_CHECKED" >> "$CASE/calls"`);
-    const checked = tip();
-    const lines = [];
-    const out = (l) => (lines.push(l), during(() => write(wt, "src/two.txt", "edited\n"))(l));
-    const code = await checkAndLand(["t", "-m", "feat(t): two"], { ...deps(), out });
-    expect(code, lines.join("\n")).toBe(0);
-    expect(lines.join("\n")).toMatch(/left out of this landing[^]*src\/two\.txt/);
-    expect(readFileSync(join(kase, "calls"), "utf8")).toContain(`checked ${checked}`);
-    expect(tip()).toBe(checked);
-    expect(readFileSync(join(wt, "src/two.txt"), "utf8")).toBe("edited\n");
+  it("a second call while one runs is refused, and the first lands", async () => {
+    let second;
+    const r = await land([], { out: during(() => void (second = land())) });
+    expect(r.code).toBe(0);
+    const other = await second;
+    expect(other.code).toBe(1);
+    expect(other.text).toContain(`pid ${process.pid}`);
+    expect(calls().filter((c) => c === "land")).toHaveLength(1);
   });
 });
 
@@ -522,7 +545,7 @@ n=$(git -C "$repo" show "$head:guide.md" | wc -c)
     expect(events().map((e) => [e.check, e.result])).toEqual([["landPrepare", "failed"]]);
   });
 
-  it("landPrepare failing returns at once, its changes left to look at", async () => {
+  it("landPrepare failing returns at once, what it changed kept as a diff, and the builder's worktree as it was", async () => {
     hooks({ landPrepare: 'echo half > "$1/made.txt"; echo "no generator" >&2; exit 4' });
     const before = tip();
     const r = await land();
@@ -530,7 +553,10 @@ n=$(git -C "$repo" show "$head:guide.md" | wc -c)
     expect(r.text).toContain("no generator");
     expect(calls()).toEqual(["backlog", "sync"]);
     expect(tip()).toBe(before);
-    expect(existsSync(join(wt, "made.txt"))).toBe(true);
+    expect(git(wt, "status", "--porcelain")).toBe("");
+    const diff = /what it changed is in (\S+)/.exec(r.text)?.[1] ?? "";
+    expect(readFileSync(diff, "utf8")).toContain("+half");
+    gone();
   });
 
   it("landPrepare that never ends is ended at the limit with its children, and named", async () => {
@@ -550,23 +576,38 @@ n=$(git -C "$repo" show "$head:guide.md" | wc -c)
     expect(r.text).toContain("adds twice");
   });
 
-  it("landCheck isn't run on a worktree changed since the tip was taken: nothing lands (RISA-5064)", async () => {
-    hooks({ landCheck: 'touch "$CASE/hook-ran"' });
-    const lines = [];
-    const out = (l) => {
-      lines.push(l);
-      if (l.startsWith("check-and-land: the checks")) write(wt, "src/two.txt", "edited\n");
-    };
-    expect(await checkAndLand(["t", "-m", "feat(t): two"], { ...deps(), out })).toBe(1);
-    expect(lines.join("\n")).toContain("changed before the hook ran");
-    expect(existsSync(join(kase, "hook-ran"))).toBe(false);
-    expect(calls()).not.toContain("land");
+  it("an edit made in the builder's worktree while landCheck runs refuses nothing, and the hook never sees it (RISA-5166, RISA-5168)", async () => {
+    hooks({
+      landCheck: `echo edited > ${join(wt, "src/two.txt")}; cat "$1/src/two.txt" > "$CASE/seen"; git -C "$1" status --porcelain >> "$CASE/seen"`,
+    });
+    const r = await land();
+    expect(r.code, r.text).toBe(0);
+    expect(readFileSync(join(kase, "seen"), "utf8")).toBe("two\n");
   });
 
-  it("landCheck that edits the worktree: nothing lands", async () => {
-    hooks({ landCheck: 'echo edited > "$1/src/two.txt"' });
-    expect((await land()).code).toBe(1);
-    expect(calls()).not.toContain("land");
+  it("what landCheck writes in the landing's worktree is left out, and the checked commit lands", async () => {
+    hooks({ landCheck: 'echo edited > "$1/src/two.txt"; echo new > "$1/new.txt"' });
+    on("land", `git status --porcelain > "$CASE/landed"; cat src/two.txt >> "$CASE/landed"`);
+    const r = await land();
+    expect(r.code, r.text).toBe(0);
+    expect(readFileSync(join(kase, "landed"), "utf8")).toBe("two\n");
+  });
+
+  it("a doc over its budget in a commit made meanwhile refuses nothing; one in the landing's own does", async () => {
+    const hook = join(at, "budget.sh");
+    const script = `while (($#)); do [[ $1 != --head ]] || head=$2; [[ $1 != --repo ]] || repo=$2; shift; done
+(($(git -C "$repo" show "$head:guide.md" | wc -c) <= 5)) || { echo "guide.md is over"; exit 1; }
+`;
+    writeFileSync(hook, script);
+    hooks({ docBudget: `bash ${hook} "$@"` });
+    commit(wt, "guide.md", "one\n");
+    on("sync", `cd ${wt}; echo 'far too long' > guide.md; git commit -qam later`);
+    const r = await land();
+    expect(r.code, r.text).toBe(0);
+    on("sync", "true");
+    const over = await land();
+    expect(over.code).toBe(1);
+    expect(over.text).toContain("guide.md is over");
   });
 });
 
@@ -681,6 +722,68 @@ describe("past round-3 blockers (RISA-4727)", () => {
   });
 });
 
+describe("handing back", () => {
+  const syncs = `echo made > made.txt; git add made.txt; git commit -qm "a sync's merge"`;
+
+  it("a failed check moves an idle builder's branch up; the next call lands from its new commit, with no forced push", async () => {
+    on("sync", `[[ -e made.txt ]] || { ${syncs}; }`);
+    answers("tests", FAILED("ci", "a unit test failed"));
+    const before = tip();
+    expect((await land()).code).toBe(1);
+    expect(git(wt, "log", "-1", "--format=%s")).toBe("a sync's merge");
+    expect(git(wt, "rev-parse", "HEAD~1")).toBe(before);
+    gone();
+    const next = commit(wt, "src/three.txt", "three\n");
+    answers("tests", {});
+    on("land", `git rev-parse HEAD > "$CASE/landed"`);
+    const r = await land();
+    expect(r.code, r.text).toBe(0);
+    expect(readFileSync(join(kase, "landed"), "utf8").trim()).toBe(next);
+    expect(git(main, "ls-remote", "origin", "refs/heads/prd/t")).toContain(next);
+  });
+
+  it("a builder that committed meanwhile keeps its branch, and the next landing holds what the failed one pushed", async () => {
+    on("sync", `[[ -e made.txt ]] || { ${syncs}; }`);
+    answers("tests", FAILED("ci", "a unit test failed"));
+    let own = "";
+    const more = {
+      out: (l) => l.startsWith("check-and-land: Codex") && (own = commit(wt, "src/three.txt", "3\n")),
+    };
+    expect((await land([], more)).code).toBe(1);
+    expect(tip()).toBe(own);
+    const pushed = git(main, "rev-parse", "landing/prd/t");
+    answers("tests", {});
+    const r = await land();
+    expect(r.code, r.text).toBe(0);
+    for (const sha of [own, pushed]) expect(git(wt, "merge-base", sha, "HEAD")).toBe(sha);
+    gone();
+  });
+
+  it("packages are installed there, and again when the sync moved the lockfile", async () => {
+    await land(["--stop-at-ready"]);
+    const installs = () => readFileSync(join(kase, "installs"), "utf8").trim().split("\n");
+    expect(installs()).toEqual([`${tree()} install --frozen-lockfile`]);
+    on("sync", "echo lock > pnpm-lock.yaml; git add pnpm-lock.yaml; git commit -qm lock");
+    await land(["--stop-at-ready"]);
+    expect(installs()).toHaveLength(3);
+  });
+});
+
+it("a code review started in the landing's worktree is told the session of the builder's, known by its folder alone", async () => {
+  const sessions = join(at, "sessions");
+  const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+  const record = { dir: wt, pid: process.pid, started, kind: "prd", program: "codex" };
+  write(sessions, "prd-t.json", JSON.stringify(record));
+  const own = { ...env, RISA_SESSIONS_DIR: sessions };
+  for (const name of ["RISA_SESSION", "RISA_SESSION_NAME", "RISA_SESSION_PID", "RISA_NO_SESSION"])
+    delete own[name];
+  on("sync", 'echo "$RISA_SESSION_NAME" > "$CASE/session"');
+  expect(callerSession(main, own, wt)).toBe("prd-t");
+  const r = await land(["--stop-at-ready"], { env: own });
+  expect(r.code, r.text).toBe(0);
+  expect(readFileSync(join(kase, "session"), "utf8").trim()).toBe("prd-t");
+});
+
 describe("the static check", () => {
   const leases = () => calls().filter((c) => c === "lease").length;
 
@@ -696,16 +799,6 @@ describe("the static check", () => {
     commit(wt, "src/two.txt", "more\n");
     await land(["--stop-at-ready"]);
     expect(leases()).toBe(3);
-  });
-
-  // RISA-4716
-  it("finds the store's plan copy formatted, though git excludes it", async () => {
-    writeFileSync(join(main, ".git/info/exclude"), "plans/t-prd.md\n");
-    write(wt, "plans/t-prd.md", "# PRD: t\n\n\n*  one\n*  two\n");
-    on("lease", 'cat plans/t-prd.md > "$CASE/seen"');
-    const r = await land(["--stop-at-ready"]);
-    expect(r.code, r.text).toBe(0);
-    expect(readFileSync(join(kase, "seen"), "utf8")).toBe("# PRD: t\n\n- one\n- two\n");
   });
 });
 
@@ -869,4 +962,5 @@ await runAsProcess(["t", "-m", "feat: t"], { ...d, isBuilder: () => true, usersH
   expect(await ended).toBe(143);
   expect(alive(kid)).toBe(false);
   expect(calls()).not.toContain("land");
+  gone();
 });

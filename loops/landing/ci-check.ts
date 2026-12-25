@@ -108,12 +108,11 @@ async function judge(
 }
 
 /** Whether the project has no CI workflow: land's own test (landing-lib.sh no_ci_workflow). */
-function noCiWorkflow(main: string, branch: string): boolean {
+function noCiWorkflow(main: string, tip: string): boolean {
   const { trunk } = loadConfig().config.branches;
   const script = 'source "$1/landing/landing-lib.sh" && no_ci_workflow "$2" "$3" "$4"';
   return (
-    spawnSync("bash", ["-c", script, "ci-check", LOOPS, main, trunk, branch], { stdio: "ignore" }).status ===
-    0
+    spawnSync("bash", ["-c", script, "ci-check", LOOPS, main, trunk, tip], { stdio: "ignore" }).status === 0
   );
 }
 
@@ -135,7 +134,7 @@ if (isMain(import.meta.url)) {
   const [tip, main, answer, minutes] = ["--tip", "--main", "--answer", "--minutes"].map((o) => opts.get(o));
   if (!branch || !tip || !main || !answer || !minutes)
     throw new Error("usage: ci-check.ts <branch> --tip <sha> --main <main> --answer <file> --minutes <n>");
-  const noWorkflow = noCiWorkflow(main, branch);
+  const noWorkflow = noCiWorkflow(main, tip);
   const result = await ciCheck(
     { branch, tip, tier: noWorkflow ? "none" : proposedTier(), noWorkflow, waitMin: Number(minutes) },
     checkIo(),

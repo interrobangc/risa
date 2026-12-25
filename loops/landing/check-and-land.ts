@@ -4,19 +4,21 @@
 //   check-and-land <topic>|hotfix/<name> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr]
 //                  [--fixed <id>[,<id>…]] [--by-user]
 //
-// Run in the topic's or the hotfix's own worktree (land-target.ts). In order:
+// Run in the topic's or the hotfix's own worktree (land-target.ts), the builder's. In order:
 //   1. it refuses, before any work: outside that worktree, a topic that isn't a builder's, work
 //      that isn't committed, a plan copy that isn't saved, a landing cut off midway (a hotfix has
-//      no plan and no builder's row);
+//      no plan and no builder's row). Then the landing gets a worktree of its own (landing-tree.ts), at the
+//      commit the builder's is at, where all that follows runs: the builder goes on editing and committing in
+//      its own, and none of it is in this landing;
 //   2. prepare (check-prepare.ts), returning at once on a failure: `sync`, `hooks.landPrepare` (what it changed
-//      is committed), the migration clash, the project's static check (the store's plan copies
-//      formatted first; skipped when this tip already passed it: a `land-static` event), `pr` (the push, and Codex's ask; skipped when the open PR already holds the tip);
+//      is committed), the migration clash, the project's static check (skipped when this tip already
+//      passed it: a `land-static` event), `pr` (the push, and Codex's ask; skipped when the open PR already holds the tip);
 //   3. side by side on that tip (check-side.ts): the code review (commands/code-review-front.ts), the GitHub tests
 //      (ci-check.ts), Codex (`review --wait`; from a PR's third pass its findings below P1 are filed, not fixed, once the other checks have passed: codex-late.ts) and `hooks.landCheck`. All end, or the time limit (--wait, 45 minutes
 //      for them together, so that the whole call mostly ends within the hour its session's
 //      prompt cache lives, RISA-4720) ends what is left; so does the trunk moving into a conflict with the tip meanwhile (trunk-watch.ts, RISA-5195), reported as a failed check, exit 1. As each ends, a line says which are still out;
 //   4. one report of everything (landing-report.ts), the whole logs in a folder under $TMPDIR;
-//   5. all passed, and the branch still at the tip (a file changed since, uncommitted, is left out and named; RISA_LAND_CHECKED tells `land` the tip): `land`, which decides for
+//   5. all passed: `land`, told of the landing's worktree (RISA_LANDING_TREE), which decides for
 //      itself, its refusals as ever, the plan saved first if it was edited since (RISA-4948). --stop-at-ready stops before it; the same call without it
 //      lands later, reusing what still holds. A hotfix lands through its PR; one the user
 //      started (its session record) stops there too, until --pr says they gave their word. Past
@@ -25,6 +27,8 @@
 //   6. once landed, each small finding of its code reviews is filed as a backlog item
 //      (file-findings.ts), but those --fixed named by the ids the report gives them, on this call
 //      or an earlier one (a `land-fixed` event in the run log). The exit code stays the landing's.
+// However it ends, the builder's branch is moved up to what the landing added when nothing was committed
+// there since, else its next `sync` brings it in, and the landing's worktree goes.
 // Exit 0 landed or ready; 1 a failure or a refusal; 75 a check still out at the time limit; else
 // `land`'s own.
 //
@@ -40,18 +44,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readRunLog, appendEvent, runLogPath } from "./run-log.ts";
 import { codeRecordsSince, gitOut, skepticDir, trunkRef } from "../review/door.ts";
-import { loadConfig } from "../config/config.ts";
+import { configPath, loadConfig } from "../config/config.ts";
 import { builderTopic, rowFlags } from "../planning/door.ts";
 import "../config/config-or-exit.ts";
+import { callerSession } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { type Attempt, Groups } from "./check-groups.ts";
+import { type Attempt, Groups, tail } from "./check-groups.ts";
 import { prepare } from "./check-prepare.ts";
 import { TIMED_OUT, TRUNK_CHECK, sideBySide } from "./check-side.ts";
 import { lateLines, lateOf } from "./codex-late.ts";
-import { CHECKED_ENV } from "./land-preconditions.ts";
 import { type OpenFinding, fileFindings, openFindings } from "./file-findings.ts";
 import { journalOf } from "./journal-store.ts";
 import { hotfixRecord, landTarget } from "./land-target.ts";
+import { LANDING_TREE, landingRef } from "./landing-ref.ts";
+import { type Tree, TreeRefused, openTree } from "./landing-tree.ts";
 import {
   type CheckRun,
   type CheckTime,
@@ -139,23 +145,36 @@ function optionsOf(argv: string[]): Options {
   return o;
 }
 
+/** Git ARGS in DIR, trimmed; one that fails is a refusal. */
+function gitIn(dir: string, args: string[]): string {
+  const text = gitOut(dir, ...args);
+  if (text === null) throw new Refused(`git ${args.join(" ")} failed in ${dir}`);
+  return text.trim();
+}
+
+/**
+ * ENV for work in DIR: a config found in a checkout (not one named by the user) is then DIR's own, so that
+ * an edit of the builder's to its copy meanwhile is no part of the landing.
+ */
+function envIn(env: Env, dir: string): Env {
+  if (env.RISA_CONFIG && env.RISA_CONFIG !== env.RISA_CONFIG_FOUND) return env;
+  const own = configPath(env, dir);
+  return { ...env, RISA_CONFIG: own, RISA_CONFIG_FOUND: own };
+}
+
 /** The command: its exit code. Throws Refused before any work. */
 async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   const { config } = loadConfig({ env: d.env });
   const { branch, topic, name, hotfix } = landTarget(o.given, config);
   if (o.pr && !hotfix) throw new Refused("--pr is a hotfix's: a topic lands through its PR anyway");
-  const git = (...args: string[]): string => {
-    const text = gitOut(d.dir, ...args);
-    if (text === null) throw new Refused(`git ${args.join(" ")} failed in ${d.dir}`);
-    return text.trim();
-  };
-  const dirty = () => git("status", "--porcelain");
+  const git = (...args: string[]) => gitIn(d.dir, args);
 
   if (d.dir !== join(d.main, ".loops", topic) || git("branch", "--show-current") !== branch)
     throw new Refused(`run check-and-land ${name} in its own worktree, ${join(d.main, ".loops", topic)}`);
   if (!hotfix && !d.isBuilder(topic))
     throw new Refused(`${topic} isn't a builder's topic: land it by the landing skill's steps`);
-  if (dirty()) throw new Refused(`commit your work first: ${d.dir} has uncommitted changes`);
+  if (git("status", "--porcelain"))
+    throw new Refused(`commit your work first: ${d.dir} has uncommitted changes`);
   const backlog = (args: string[]) =>
     spawnSync(d.risa, ["--no-pin", "backlog", ...args], { cwd: d.dir, env: d.env, encoding: "utf8" });
   const planStatus = () => backlog(["plans", "status", topic]);
@@ -179,8 +198,9 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
       `a landing of ${branch} was cut off midway: \`risa land --resume ${branch}\` finishes or undoes it first`,
     );
 
-  const trunk = trunkRef(d.dir, config.branches.trunk);
-  if (!trunk) throw new Refused(`no trunk ${config.branches.trunk} in ${d.dir}`);
+  const found = trunkRef(d.dir, config.branches.trunk);
+  if (!found) throw new Refused(`no trunk ${config.branches.trunk} in ${d.dir}`);
+  const trunk: string = found;
   const runLog = runLogPath(d.env, d.main);
   const records = skepticDir(d.main, d.env);
   let fixed = fixedOf(readRunLog(runLog), branch);
@@ -209,149 +229,182 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   const before = attemptsOf(readRunLog(runLog), branch);
   const n = before.next;
   const logs = mkdtempSync(join(tmpdir(), `risa-land-${topic}-${n}-`));
-  const times: CheckTime[] = [...before.times];
-  const a: Attempt = {
-    dir: d.dir,
-    main: d.main,
-    env: d.env,
-    risa: d.risa,
-    config,
-    branch,
-    topic,
-    name,
-    hotfix,
-    trunk,
-    subject: o.subject,
-    waitMin: o.waitMin,
-    n,
-    tip: git("rev-parse", "HEAD"),
-    runLog,
-    groups,
-    out: d.out,
-    logs,
-    file: (name) => join(logs, name),
-    git,
-    record(run) {
-      const { check, result, round, start, seconds } = run;
-      const fields = { attempt: n, check, result, ...(round ? { round } : {}), start, seconds };
-      times.push(fields);
-      appendEvent(runLog, "land-check", { topic, branch, tip: a.tip, ...fields });
-      return run;
-    },
-  };
-  const report = (checks: CheckRun[], toFile: OpenFinding[] = []): void =>
-    d.out(reportText({ topic, tip: a.tip, attempt: n, checks, times, toFile, dir: logs }));
-
-  const failedStep = await prepare(a);
-  if (failedStep) {
-    report([failedStep]);
-    return 1;
-  }
-  const { tip } = a;
-  const { reviewFile, ciFile, goals } = d;
-  const side = { reviewFile, ciFile, goals, records, byUser: o.byUser };
-  const { checks, onTheirWord } = await sideBySide(a, side);
-  // Kept for the report of the call that lands: this one may hold yet, or stop at ready (RISA-5169).
-  for (const filed of lateOf(checks))
-    if (!appendEvent(runLog, "land-late", { topic, branch, ...filed }))
-      d.out(
-        `${runLog} can't be written, so a later call's report won't name this late Codex finding, filed and its thread resolved: name it in the landing report yourself:\n  - ${filed.item}: ${filed.where}: ${filed.what}`,
-      );
-  let toFile: OpenFinding[];
+  const file = (name: string) => join(logs, name);
+  // Named here, in the builder's worktree: in the landing's its folder names no session, and the code review
+  // would take the author for the default program's.
+  const session = callerSession(d.main, d.env, d.dir);
+  const env = session ? { ...d.env, RISA_SESSION_NAME: session } : d.env;
+  const at = git("rev-parse", "HEAD");
+  let tree: Tree;
   try {
-    toFile = openAt(tip);
+    d.out(`check-and-land: a worktree of its own for ${branch} at ${at.slice(0, 7)}: go on working in yours`);
+    const home = { main: d.main, home: d.dir, branch };
+    const log = file("install.log");
+    tree = await openTree({ ...home, at, config, env, groups, log, tail, say: d.out });
   } catch (e) {
-    report(checks);
-    throw e;
+    if (!(e instanceof TreeRefused)) throw e;
+    throw new Refused(`nothing landed: ${e.message}`);
   }
-  report(checks, toFile);
-  writeFileSync(a.file("report.json"), `${JSON.stringify({ tip, attempt: n, checks, toFile }, null, 2)}\n`);
-  // The trunk moved into a conflict: the checks it ended are out, and waiting on them lands nothing.
-  if (checks.some((c) => c.check === TRUNK_CHECK)) return 1;
-  if (checks.some((c) => c.result === "out")) return TIMED_OUT;
-  if (checks.some((c) => c.result !== "passed")) return 1;
+  try {
+    return await landTree();
+  } finally {
+    await tree.close();
+  }
 
-  // A moved branch isn't what the checks saw. A file changed since, uncommitted, is no part of the
-  // commit they passed: it is left out and named, and that commit lands (RISA-5064).
-  const now = git("rev-parse", "HEAD");
-  if (now !== tip) {
-    d.out(
-      `nothing landed: the checks passed ${tip.slice(0, 7)}, and ${branch} is at ${now.slice(0, 7)} now\nCommit what you mean to land, then run the same command again.`,
-    );
-    return 1;
-  }
-  const left = dirty();
-  if (left)
-    d.out(
-      `left out of this landing: ${d.dir} has uncommitted changes since the checks started, no part of ${tip.slice(0, 7)}, which they passed:\n${left}`,
-    );
-  // The user chooses how a hotfix they started lands: --pr is their word for it.
-  const word = hotfix && !o.pr && d.usersHotfix(topic);
-  if (o.stopAtReady || word) {
-    const how = [
-      ...(o.stopAtReady ? ["without --stop-at-ready"] : []),
-      ...(word
-        ? ["with --pr, once the user, who started this hotfix, has said to land it through a PR"]
-        : []),
-    ].join(" and ");
-    d.out(`ready: ${branch} at ${tip.slice(0, 7)}. The same command ${how}, lands it.`);
-    return 0;
-  }
-  // `land` refuses a plan copy with unsaved edits, which the plan's _Status_ gets while the checks run. The
-  // copy is no part of the tip they passed.
-  if (!hotfix && planStatus().status !== 0) {
-    const message = `docs(${topic}): the plan as its landing starts`;
-    const saved = backlog(["plans", "save", topic, "-m", message]);
-    if (saved.status !== 0) {
-      d.out(
-        `nothing landed: the checks passed ${tip.slice(0, 7)}, and the plan edited since couldn't be saved: ${(saved.stderr || saved.stdout || "").trim()}\nSave it (risa backlog plans save ${topic}), then run the same command again.`,
-      );
+  /** The rest, in the landing's worktree, which holds the commit alone and which nobody else touches. */
+  async function landTree(): Promise<number> {
+    const { dir } = tree;
+    const inTree = (...args: string[]) => gitIn(dir, args);
+    const treeEnv = envIn(env, dir);
+    const times: CheckTime[] = [...before.times];
+    const a: Attempt = {
+      dir,
+      main: d.main,
+      home: d.dir,
+      env: treeEnv,
+      landEnv: { ...treeEnv, [LANDING_TREE]: dir },
+      risa: d.risa,
+      config,
+      branch,
+      ref: landingRef(branch),
+      topic,
+      name,
+      hotfix,
+      trunk,
+      subject: o.subject,
+      waitMin: o.waitMin,
+      n,
+      tip: inTree("rev-parse", "HEAD"),
+      runLog,
+      groups,
+      out: d.out,
+      logs,
+      file,
+      git: inTree,
+      record(run) {
+        const { check, result, round, start, seconds } = run;
+        const fields = { attempt: n, check, result, ...(round ? { round } : {}), start, seconds };
+        times.push(fields);
+        appendEvent(runLog, "land-check", { topic, branch, tip: a.tip, ...fields });
+        return run;
+      },
+    };
+    const report = (checks: CheckRun[], toFile: OpenFinding[] = []): void =>
+      d.out(reportText({ topic, tip: a.tip, attempt: n, checks, times, toFile, dir: logs }));
+
+    const failedStep = await prepare(a);
+    if (failedStep) {
+      report([failedStep]);
+      d.out(`Fix it in ${d.dir} and commit, then run the same command again.`);
       return 1;
     }
-    d.out(`saved ${topic}'s plan, edited since the checks started`);
-  }
-  const noCredits = checks.some((c) => c.codexState === "out-of-credits");
-  // A hotfix's land takes the user's word only beside --no-review.
-  const noReview = hotfix && (noCredits || onTheirWord);
-  const land = ["--no-pin", "land", name, ...(hotfix ? ["--pr"] : []), ...(noReview ? ["--no-review"] : [])];
-  if (onTheirWord) land.push("--by-user");
-  land.push("-m", o.subject);
-  const landings = () => landingsOf(readRunLog(runLog), branch);
-  const earlier = landings();
-  const late = lateFiled(readRunLog(runLog), branch);
-  const code = await groups.run(d.risa, land, {
-    cwd: d.dir,
-    env: { ...d.env, [CHECKED_ENV]: tip },
-    land: true,
-  });
-  d.out(
-    [
-      ...goalLines(checks),
-      ...lateLines(late),
-      "For the landing report, the times of each attempt:",
-      ...timesLines(times),
-    ].join("\n"),
-  );
-  if (code !== 0) d.out(`risa land ended with exit ${code}: its words are above`);
-  // `land` can merge and still end non-zero (a flake it couldn't file): its run log's end says which.
-  const landed = code === 0 || landings() > earlier;
-  if (toFile.length && !landed) d.out("It didn't land, so the small findings above aren't filed.");
-  else if (toFile.length) {
-    // Read now: the landing marks the row of a topic it was the last of done. One that merged and
-    // stopped short hasn't yet, and an item under the topic would keep its resume from doing it.
-    const stopped = () => {
-      try {
-        return d.cutOff(branch);
-      } catch (e) {
-        d.out(`${branch}'s landing journal can't be read: ${e instanceof Error ? e.message : String(e)}`);
-        return true;
+    const { tip } = a;
+    const { reviewFile, ciFile, goals } = d;
+    const side = { reviewFile, ciFile, goals, records, byUser: o.byUser };
+    const { checks, onTheirWord } = await sideBySide(a, side);
+    // Kept for the report of the call that lands: this one may hold yet, or stop at ready (RISA-5169).
+    for (const filed of lateOf(checks))
+      if (!appendEvent(runLog, "land-late", { topic, branch, ...filed }))
+        d.out(
+          `${runLog} can't be written, so a later call's report won't name this late Codex finding, filed and its thread resolved: name it in the landing report yourself:\n  - ${filed.item}: ${filed.where}: ${filed.what}`,
+        );
+    let toFile: OpenFinding[];
+    try {
+      toFile = openAt(tip);
+    } catch (e) {
+      report(checks);
+      throw e;
+    }
+    report(checks, toFile);
+    writeFileSync(a.file("report.json"), `${JSON.stringify({ tip, attempt: n, checks, toFile }, null, 2)}\n`);
+    // The trunk moved into a conflict: the checks it ended are out, and waiting on them lands nothing.
+    if (checks.some((c) => c.check === TRUNK_CHECK)) return 1;
+    if (checks.some((c) => c.result === "out")) return TIMED_OUT;
+    if (checks.some((c) => c.result !== "passed")) return 1;
+
+    // What a check wrote in the worktree is no part of the commit they passed, which is what lands.
+    const left = inTree("status", "--porcelain");
+    if (left || inTree("rev-parse", "HEAD") !== tip) {
+      inTree("reset", "--quiet", "--hard", tip);
+      inTree("clean", "--quiet", "-fd");
+      d.out(
+        `left out of this landing, what a check changed in its worktree:\n${left || "commits of its own"}`,
+      );
+    }
+    // The user chooses how a hotfix they started lands: --pr is their word for it.
+    const word = hotfix && !o.pr && d.usersHotfix(topic);
+    if (o.stopAtReady || word) {
+      const how = [
+        ...(o.stopAtReady ? ["without --stop-at-ready"] : []),
+        ...(word
+          ? ["with --pr, once the user, who started this hotfix, has said to land it through a PR"]
+          : []),
+      ].join(" and ");
+      d.out(`ready: ${branch} at ${tip.slice(0, 7)}. The same command ${how}, lands it.`);
+      return 0;
+    }
+    // `land` refuses a plan copy with unsaved edits, which the plan's _Status_ gets while the checks run. The
+    // copy is no part of the tip they passed.
+    if (!hotfix && planStatus().status !== 0) {
+      const message = `docs(${topic}): the plan as its landing starts`;
+      const saved = backlog(["plans", "save", topic, "-m", message]);
+      if (saved.status !== 0) {
+        d.out(
+          `nothing landed: the checks passed ${tip.slice(0, 7)}, and the plan edited since couldn't be saved: ${(saved.stderr || saved.stdout || "").trim()}\nSave it (risa backlog plans save ${topic}), then run the same command again.`,
+        );
+        return 1;
       }
-    };
-    const under = !hotfix && (code === 0 || !stopped()) && d.rowOpen(topic) ? topic : null;
-    const lines = fileFindings(toFile, { branch, topic: under, run: backlog });
-    d.out(["The code reviews' small findings, as backlog items:", ...lines].join("\n"));
+      d.out(`saved ${topic}'s plan, edited since the checks started`);
+    }
+    const noCredits = checks.some((c) => c.codexState === "out-of-credits");
+    // A hotfix's land takes the user's word only beside --no-review.
+    const noReview = hotfix && (noCredits || onTheirWord);
+    const land = [
+      "--no-pin",
+      "land",
+      name,
+      ...(hotfix ? ["--pr"] : []),
+      ...(noReview ? ["--no-review"] : []),
+    ];
+    if (onTheirWord) land.push("--by-user");
+    land.push("-m", o.subject);
+    const landings = () => landingsOf(readRunLog(runLog), branch);
+    const earlier = landings();
+    const late = lateFiled(readRunLog(runLog), branch);
+    const code = await groups.run(d.risa, land, {
+      cwd: dir,
+      env: a.landEnv,
+      land: true,
+    });
+    d.out(
+      [
+        ...goalLines(checks),
+        ...lateLines(late),
+        "For the landing report, the times of each attempt:",
+        ...timesLines(times),
+      ].join("\n"),
+    );
+    if (code !== 0) d.out(`risa land ended with exit ${code}: its words are above`);
+    // `land` can merge and still end non-zero (a flake it couldn't file): its run log's end says which.
+    const landed = code === 0 || landings() > earlier;
+    if (toFile.length && !landed) d.out("It didn't land, so the small findings above aren't filed.");
+    else if (toFile.length) {
+      // Read now: the landing marks the row of a topic it was the last of done. One that merged and
+      // stopped short hasn't yet, and an item under the topic would keep its resume from doing it.
+      const stopped = () => {
+        try {
+          return d.cutOff(branch);
+        } catch (e) {
+          d.out(`${branch}'s landing journal can't be read: ${e instanceof Error ? e.message : String(e)}`);
+          return true;
+        }
+      };
+      const under = !hotfix && (code === 0 || !stopped()) && d.rowOpen(topic) ? topic : null;
+      const lines = fileFindings(toFile, { branch, topic: under, run: backlog });
+      d.out(["The code reviews' small findings, as backlog items:", ...lines].join("\n"));
+    }
+    return code;
   }
-  return code;
 }
 
 /** `check-and-land` with ARGV and D: its exit code. */

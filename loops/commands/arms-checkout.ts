@@ -32,7 +32,6 @@ import { CI_LIST_KEYS, DRIFT_SKIP_KEYS, getValue } from "../config/config.ts";
 import { onPath } from "../config/host.ts";
 import { configText, folder, handedOn, isFile, put, refuse, startNode, useNode } from "./arms-base.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
-import { landingOfRef, landingRef } from "../landing/landing-ref.ts";
 import { DEFAULT_MIGRATIONS, isMigration } from "../landing/land-migrations.ts";
 import { GitFailed, staleImports } from "./sync-renamed.ts";
 import { PLAN_KINDS, planFile } from "../planning/door.ts";
@@ -40,7 +39,7 @@ import { PLAN_KINDS, planFile } from "../planning/door.ts";
 const require = createRequire(import.meta.url);
 const trunkDriftModule = (): typeof import("../landing/trunk-drift.ts") =>
   require("../landing/trunk-drift.ts");
-const landingTree = (): typeof import("../landing/landing-tree.ts") => require("../landing/landing-tree.ts");
+const landingDoor = (): typeof import("../landing/door.ts") => require("../landing/door.ts");
 
 /**
  * The library runner's options: the file of landing/ the function sits in (else lib.sh), and whether the
@@ -565,6 +564,7 @@ function syncIn(args: string[], h: Here, env: Env): number {
   const lib = (from: LandingFile, fn: string, libArgs: string[], io: Io = {}) =>
     libChild(fn, libArgs, h.dir, env, { from, read: true }, io);
   // In a landing's own worktree the branch checked out is `landing/<branch>`: `ref`, what git is given.
+  const { dropLandingRef, landingLive, landingOfRef, landingRef } = landingDoor();
   const ref = read(git(["branch", "--show-current"]));
   const landing = landingOfRef(ref) !== null;
   const branch = landingOfRef(ref) ?? ref;
@@ -600,7 +600,6 @@ function syncIn(args: string[], h: Here, env: Env): number {
     const from = landingRef(branch);
     const at = inMain("rev-parse", "--verify", "--quiet", `refs/heads/${from}`);
     if (!at) return;
-    const { dropLandingRef, landingLive } = landingTree();
     const live = landingLive(h.main, dir);
     if (live) {
       say(`A landing of ${branch} runs (pid ${live.pid}): what it adds comes in when it ends`);

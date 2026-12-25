@@ -141,7 +141,7 @@ export async function sideBySide(
   const codex = async (onStart: (pid: number) => void) => {
     const [json, log] = [a.file("codex.json"), a.file("codex.log")];
     const args = ["--no-pin", "review", a.name, "--wait", minutes, "--json"];
-    const code = await groups.run(a.risa, args, { cwd: a.dir, env: a.env, log, out: json, onStart });
+    const code = await groups.run(a.risa, args, { cwd: a.dir, env: a.landEnv, log, out: json, onStart });
     return codexAnswer(code, json, log);
   };
   /**
@@ -178,23 +178,9 @@ export async function sideBySide(
     });
   };
 
-  /**
-   * The project's hook, which reads the worktree's files: one changed since the tip was taken, before the
-   * hook or by it, means it checked something other than the commit that would land.
-   */
-  const landCheck = async (onStart: (pid: number) => void): Promise<CheckAnswer> => {
-    const changed = (when: string) => {
-      const left = a.git("status", "--porcelain");
-      const why = `${a.dir} changed ${when}, so hooks.landCheck doesn't answer for ${tip.slice(0, 7)}: commit or discard it`;
-      return left ? failed(`${why}\n${left}`) : null;
-    };
-    return (
-      changed("before the hook ran") ??
-      (await runHook(a, "landCheck", onStart)) ??
-      changed("while the hook ran") ??
-      passed("exit 0")
-    );
-  };
+  /** The project's hook, on the landing's worktree: nobody else changes a file there. */
+  const landCheck = async (onStart: (pid: number) => void): Promise<CheckAnswer> =>
+    (await runHook(a, "landCheck", onStart)) ?? passed("exit 0");
 
   a.out(`check-and-land: the checks, side by side on ${tip.slice(0, 7)}, for up to ${a.waitMin} min`);
   /** Ends what is still out, each saying WHY, and the late filing's commands at once. */

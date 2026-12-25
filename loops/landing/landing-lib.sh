@@ -68,13 +68,13 @@ propose_tier() {
     ${3:+--declared "$3"} "${wave[@]}"
 }
 
-# ci_verdict BRANCH TIER BASE → one line for reports: the CI verdict at TIER or
-# higher on BRANCH's tip (ci gate --peek: it reads only, and requests no run),
+# ci_verdict BRANCH TIER BASE [REF] → one line for reports: the CI verdict at TIER or
+# higher on BRANCH's tip, or REF's (ci gate --peek: it reads only, and requests no run),
 # "none needed (tier none)", or "no verdict read" when CI couldn't be asked.
 ci_verdict() {
   local line
   if [[ $2 == none ]]; then echo "none needed (tier none)"; return 0; fi
-  line=$(cd "$main" && node "$loops_lib_dir/../ci/ci.mjs" gate "$1" --tier "$2" \
+  line=$(cd "$main" && node "$loops_lib_dir/../ci/ci.mjs" gate "$1" --sha "$(git -C "$main" rev-parse "${4:-$1}")" --tier "$2" \
     --base "$(git -C "$main" rev-parse "$3")" --peek 2>&1 | grep -m1 -E '^(verdict|no )' || true)
   echo "${line:-no verdict read}"
 }
@@ -248,6 +248,19 @@ land_dir() {
     "$hotfix_prefix"*) echo "$loops/hotfix-${1#"$hotfix_prefix"}" ;;
     *) echo "$loops/${1#*/}" ;;
   esac
+}
+
+# landing_ref BRANCH → what git reads of BRANCH, pushes and merges: the branch of a landing's own worktree
+# (RISA_LANDING_TREE, set by check-and-land: landing-tree.ts), which starts at the commit that lands; else
+# BRANCH itself. A folder that isn't there, or is on another branch, is refused: 1, said on stderr.
+landing_ref() {
+  local ref=landing/$1
+  [[ -n ${RISA_LANDING_TREE:-} ]] || { echo "$1"; return 0; }
+  [[ -d $RISA_LANDING_TREE && $(git -C "$RISA_LANDING_TREE" branch --show-current 2>/dev/null) == "$ref" ]] || {
+    echo "RISA_LANDING_TREE names $RISA_LANDING_TREE, which isn't a landing's worktree on $ref: nothing landed" >&2
+    return 1
+  }
+  echo "$ref"
 }
 
 # land_subject BRANCH → the subject `land` gives a branch without -m:

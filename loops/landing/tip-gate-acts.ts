@@ -153,10 +153,10 @@ export async function runGate(
   /** A migration the branch adds numbers above every one of the trunk's; --force never skips it. A branch that adds none can't clash. */
   function migrations(): Step {
     const dir = (read.config.paths?.migrations || DEFAULT_MIGRATIONS).replace(/\/+$/, "");
-    const added = git("diff", "--diff-filter=A", "--name-only", `${o.base}...${o.branch}`, "--", `${dir}/`);
+    const added = git("diff", "--diff-filter=A", "--name-only", `${o.base}...${o.ref}`, "--", `${dir}/`);
     if (added === "") return null;
     const r = said(() => {
-      const { lines, code } = checkBranch({ repo: o.main, base: o.base, branch: o.branch, dir });
+      const { lines, code } = checkBranch({ repo: o.main, base: o.base, branch: o.ref, dir });
       return { code, out: lines.join("\n") };
     });
     if (r.code === 0) return null;
@@ -169,7 +169,7 @@ export async function runGate(
   function contextGate(): Step {
     if (tip === state.context) return null;
     const files =
-      refs && refs === o["changed-at"] ? o.changed : git("diff", "--name-only", `${o.base}...${o.branch}`);
+      refs && refs === o["changed-at"] ? o.changed : git("diff", "--name-only", `${o.base}...${o.ref}`);
     if (files === null)
       return refuse("ci", `couldn't read ${o.branch}'s changed files for the context check: nothing landed`);
     if (!files.split("\n").includes(MAP_PATH)) return null;
@@ -200,7 +200,7 @@ export async function runGate(
     values.gate_base = base;
     const dir = mkdtempSync(join(tmpdir(), "risa-land-gate-"));
     const out = join(dir, "out");
-    const words = ["gate", o.branch, "--tier", o.tier, "--base", base, "--out", out];
+    const words = ["gate", o.branch, "--sha", at, "--tier", o.tier, "--base", base, "--out", out];
     const gate = startLive("node", [CI, ...words, ...(o.fixes ? ["--fixes", o.fixes] : [])], { cwd: o.main });
     const stopGate = async () => {
       gate.stop();
@@ -285,11 +285,14 @@ export async function runGate(
 
   /** The one rerun of a flake in the branch's own files: a fresh run, whose verdict the gate then reads. */
   async function rerunFlake() {
-    const at = sha().slice(0, 7);
+    const tip = sha();
+    const at = tip.slice(0, 7);
     say(
       `the ${o.tier} gate refused ${o.branch} on a flake in its own files (run ${o.rerun}): requesting one fresh run, then the gate once more`,
     );
-    const code = await runLive("node", [CI, "run", o.tier, "--ref", o.branch, "--wait"], { cwd: o.main });
+    const code = await runLive("node", [CI, "run", o.tier, "--ref", o.branch, "--sha", tip, "--wait"], {
+      cwd: o.main,
+    });
     say(`the fresh run of ${at} ended (exit ${code}): reading the gate again`);
     values.rerun_report = `CI reran ${at} once at ${o.tier}: run ${o.rerun} flaked in the branch's own files`;
   }
@@ -301,7 +304,7 @@ export async function runGate(
     const brought = broughtBy(o.sha);
     if (brought.goes === false || read.conflictsWith(o.sha)) return says("no");
     if (!l.force && facts.brake(o.sha, "all").why) return says("no");
-    if (docsOnly(git, o.sha, o.branch, o.docs)) return says("yes");
+    if (docsOnly(git, o.sha, o.ref, o.docs)) return says("yes");
     if (!facts.hasWorktree() || !facts.atTip() || !facts.isClean()) return says("no");
     const r = await typecheckMerge(l, checks, o.sha, brought.lint);
     return r?.outcome === "refuse" ? r : says(r ? "no" : "yes");

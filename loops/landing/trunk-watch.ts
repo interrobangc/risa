@@ -70,11 +70,11 @@ export async function trunkClash(
 }
 
 /** What a clash's check says: the commit, the files, and the way on. */
-export const clashNote = (a: Pick<Attempt, "config" | "tip">, { commit, files }: Clash): string =>
+export const clashNote = (a: Pick<Attempt, "config" | "home" | "tip">, { commit, files }: Clash): string =>
   [
     `${a.config.branches.trunk} moved to ${commit.slice(0, 9)} while the checks ran, and ${a.tip.slice(0, 7)} no longer merges with it: a conflict in ${files.join(", ") || "its files"}.`,
     "The checks were ended: `land` would refuse this tip whatever they said.",
-    "Run `risa sync --force`, resolve the conflict, commit, then run the same command again.",
+    `Run \`risa sync --force\` in ${a.home}, resolve the conflict, commit, then run the same command again.`,
   ].join("\n");
 
 /**

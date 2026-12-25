@@ -19,6 +19,7 @@
 //   node landing/tip-acts.ts <stage> --out <file> --state <the last answer's tip_state> [--fresh]
 //       --branch <b> --what <as land was given it> --path pr|local --main <checkout> --loops <its .loops>
 //       --worktree <the branch's> --trunk <t> --base <the trunk as the landing sees it> --docs <docs files' regex>
+//       [--ref <what git reads of it: a landing's own branch>] [--home <the builder's worktree, where --worktree is the landing's>]
 //       --skeptic-dir <d> [--row <row>] [--fixes <ids>] [--force] [--by-user] [--queue] [--queue-id <n>]
 //       [--keep-file <f>] [--tier <t>]
 //       enter: [--fresh]   join: [--fresh] [--again] [--hot user|coordinator]   sync: --reason <why> [--tooling]
@@ -129,6 +130,8 @@ export function optionsOf(argv: string[]) {
         out: text,
         state: text,
         branch: text,
+        ref: text,
+        home: text,
         what: text,
         path: text,
         main: text,
@@ -149,7 +152,9 @@ export function optionsOf(argv: string[]) {
       ...{ fresh: flag, force: flag, "by-user": flag, queue: flag, again: flag, tooling: flag },
     },
   });
-  return { o: values as Options & { out: string }, stage: positionals[0] ?? "" };
+  // The branch itself, in its own worktree, unless a landing has one.
+  const [ref, home] = [values.ref || values.branch, values.home || values.worktree];
+  return { o: { ...values, ref, home } as Options & { out: string }, stage: positionals[0] ?? "" };
 }
 
 if (isMain(import.meta.url)) {

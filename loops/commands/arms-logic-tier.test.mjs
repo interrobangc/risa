@@ -94,6 +94,28 @@ const TIER = [
   },
   { name: "a machine config that doesn't load", want: { code: 2 }, args: ["tier"], at: "wt", env: broken },
   {
+    // Proposed for the branch it lands, its row read: a standing topic's cap holds there too (RISA-4996).
+    name: "in a landing's own worktree, the row standing",
+    want: {
+      code: 0,
+      logged: [rows(), propose("repo/.loops/.land-t", "main", ...BRANCH, "--standing")],
+    },
+    args: ["tier"],
+    at: ".loops/.land-t",
+    env: () => ({ STUB_ROWS: "standing" }),
+    setup: (f) =>
+      git(
+        f.repo,
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "landing/topic/t",
+        join(f.repo, ".loops/.land-t"),
+        "topic/t",
+      ),
+  },
+  {
     name: "a branch without the topic prefix",
     want: { code: 0, logged: [propose("repo", "main", "--branch", "main")] },
     args: ["tier"],

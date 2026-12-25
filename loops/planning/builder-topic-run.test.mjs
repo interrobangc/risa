@@ -230,7 +230,7 @@ it("is built by one session on the builder's prompt, reopened after it dies, lan
   expectClosed(TOPIC, landed.stdout + landed.stderr);
 });
 
-it("lands through one check-and-land, its review, CI and Codex read for real, then closes", () => {
+it("lands through one check-and-land, a commit made meanwhile left on the branch, its review, CI and Codex read for real, then closes", () => {
   const made = run("commands/new.sh", ["prd", CALL_TOPIC]);
   expect(made.status, made.stderr).toBe(0);
   const wt = join(loops, CALL_TOPIC);
@@ -241,7 +241,9 @@ it("lands through one check-and-land, its review, CI and Codex read for real, th
   );
   const branch = `prd/${CALL_TOPIC}`;
   const reviewer = join(root, "bin/reviewer");
-  writeFileSync(reviewer, "#!/bin/sh\nprintf 'go\\nholds up\\n'\n");
+  // The builder commits once more while its landing is being reviewed.
+  const meanwhile = `[ -e ${root}/went-on ] || { touch ${root}/went-on; git -C ${wt} commit -q --allow-empty -m "went on"; }`;
+  writeFileSync(reviewer, `#!/bin/sh\n${meanwhile} >&2\nprintf 'go\\nholds up\\n'\n`);
   chmodSync(reviewer, 0o755);
   // The reviewer stands in for the default program, which this machine's entry names for the review.
   const machine = join(root, "machine-reviewer.json");
@@ -257,6 +259,8 @@ it("lands through one check-and-land, its review, CI and Codex read for real, th
   const said = r.stdout + r.stderr;
   expect(r.status, said).toBe(0);
   expect(readFileSync(at.GH_MERGE_LOG, "utf8").trim()).toBe("merged");
+  expect(git(wt, "log", "-1", "--format=%s")).toBe("went on");
+  expect(existsSync(join(loops, `.land-${CALL_TOPIC}`))).toBe(false);
   const events = readFileSync(at.RISA_RUN_LOG, "utf8")
     .trim()
     .split("\n")

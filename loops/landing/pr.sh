@@ -75,10 +75,13 @@ case $branch in
 esac
 topic=$(branch_name "$branch")
 dir=$(land_dir "$branch")
+# ref: what is judged, measured and pushed (landing-lib.sh); the pull request's head stays the branch.
+ref=$(landing_ref "$branch") || exit 1
+export -n RISA_LANDING_TREE # not the project's hooks' to see
 pr_seam "$branch"
 
-git -C "$main" rev-parse --verify --quiet "$branch" >/dev/null || die "no branch $branch"
-(($(git -C "$main" rev-list --count "$drift_ref..$branch") > 0)) || die "nothing to review: $branch has no commits that $drift_ref lacks"
+git -C "$main" rev-parse --verify --quiet "$ref" >/dev/null || die "no branch $ref"
+(($(git -C "$main" rev-list --count "$drift_ref..$ref") > 0)) || die "nothing to review: $branch has no commits that $drift_ref lacks"
 # Whether the landing queue is live, read as land.sh reads it (landing/land-line.ts
 # queueLive; no queue call).
 queue_live=""
@@ -86,16 +89,16 @@ if node --input-type=module -e 'const { queueLive } = await import(process.argv[
   "$(cd "$(dirname "$0")" && pwd)/land-line.ts" 2>/dev/null; then
   queue_live=1
 fi
-drift=$(node "$loops_lib_dir/landing/trunk-drift.ts" drift "$main" "$branch" "$drift_ref" ${drift_skipped[@]+"${drift_skipped[@]}"}) || drift=""
-if [[ -n $drift ]] && ! unsynced_safe "$branch" "$drift_ref"; then
+drift=$(node "$loops_lib_dir/landing/trunk-drift.ts" drift "$main" "$ref" "$drift_ref" ${drift_skipped[@]+"${drift_skipped[@]}"}) || drift=""
+if [[ -n $drift ]] && ! unsynced_safe "$ref" "$drift_ref"; then
   [[ -n $queue_live ]] ||
     die "$drift_ref has moved since $branch last synced: run \`${prd_cmd} sync\` in $dir, then \`${prd_cmd} pr\` again: the CI gate tests the synced tip"
   echo "$drift_ref has moved since $branch last synced: the landing queue's head syncs it before its gate"
 fi
-[[ ! -d $dir || -z $(git -C "$dir" status --porcelain) ]] ||
+[[ $ref != "$branch" || ! -d $dir || -z $(git -C "$dir" status --porcelain) ]] ||
   echo "note: $dir has uncommitted changes; only the commits go up"
 
-proposed=$(propose_tier "$drift_ref" "$branch" "$tier") || die "unknown tier $tier (none, static, unit, integration, components, full)"
+proposed=$(propose_tier "$drift_ref" "$ref" "$tier" "$branch") || die "unknown tier $tier (none, static, unit, integration, components, full)"
 { read -r proposal; read -r proposal_why; read -r tier_status; } <<< "$proposed"
 tier=${tier:-$proposal}
 # --tier none, which the diff refuses, opens with --why as a tier below the
@@ -109,14 +112,14 @@ tierline="$tier (proposed $proposal: $proposal_why)"
 # The doc budget land will hold it to (RISA-1575): a breach refuses here, before
 # any push or gh call, not late at land (RISA-2657). On a tip the trunk has moved
 # past, it reads the merge with the trunk, as land does (RISA-2684).
-doc_budget_note "$branch" --refuse --merge "$drift_ref" ||
+doc_budget_note "$ref" --refuse --merge "$drift_ref" ||
   die "$branch grows a doc past its budget (the config's docBudget hook), which land refuses: trim it, commit, then \`${prd_cmd} pr\` again; no PR was opened or updated"
 
 repo=$(gh_repo) || die "gh couldn't name origin's repository (gh auth status?)"
 if [[ ${RISA_PR_THROWAWAY:-} != 1 ]]; then push_trunk; fi
-git_push_retry -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" ||
+git_push_retry -C "$main" push --quiet origin "refs/heads/$ref:refs/heads/$branch" ||
   die "couldn't push $branch to origin: $push_err (it is never forced: if origin's copy has moved, find out why first)"
-tip=$(git -C "$main" rev-parse --short "$branch")
+tip=$(git -C "$main" rev-parse --short "$ref")
 echo "pushed $branch ($tip)"
 
 [[ -n $msg ]] || msg=$(land_subject "$branch")
@@ -133,7 +136,7 @@ $items
 
 **Tier:** $tierline
 
-**CI:** $(ci_verdict "$branch" "$tier" "$drift_ref")
+**CI:** $(ci_verdict "$branch" "$tier" "$drift_ref" "$ref")
 
 Plans, PRDs and the backlog are written outside review (a plan branch merges onto \`$trunk\` locally; with \`inbox.planning\` they live in the inbox store), so review the code here, not \`plans/\` or docs prose.
 
@@ -197,7 +200,7 @@ else
 fi
 # A prd/ branch whose whole diff is Markdown (landing-lib.sh, docs_only, the test land's
 # verdict skip uses) asks none: land lands it without a verdict (RISA-4124).
-if [[ $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; then
+if [[ $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$ref"; then
   echo "no Codex review: the diff against $drift_ref is Markdown only, which land lands without a verdict"
   exit 0
 fi

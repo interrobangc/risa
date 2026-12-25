@@ -257,7 +257,8 @@ export async function openTree(o: Opening): Promise<Tree> {
  */
 export function handBack({ main, home, branch, at, env }: Home & { at: string; env: Env }): string {
   const tip = commitOf(main, `refs/heads/${landingRef(branch)}`);
-  if (!tip || holds(main, `refs/heads/${branch}`, tip)) return "";
+  // A landing may have taken the branch away with it.
+  if (!tip || !commitOf(main, `refs/heads/${branch}`) || holds(main, `refs/heads/${branch}`, tip)) return "";
   const later = (why: string) =>
     `${branch} doesn't hold what this landing added yet (${why}): the next \`risa sync\` in ${home} brings it in`;
   const git = gitIn(home, "ignore");
@@ -278,17 +279,24 @@ export function handBack({ main, home, branch, at, env }: Home & { at: string; e
   return lib(where, 'relink_types "$1" "$2"', home, at).out;
 }
 
-/** The landing over: its commits handed back, its groups ended, the tree and its hold gone. */
+/**
+ * The landing over: its groups ended, its commits handed back, the tree and its hold gone. What goes wrong
+ * here is said and changes nothing of how the landing ended; the next one clears what is left.
+ */
 async function closeTree(o: Opening): Promise<void> {
   const { main, home, branch, groups, say } = o;
+  groups.watch(null);
   try {
-    groups.watch(null);
     await endChecks(main, home);
     const line = handBack(o);
     if (line) say(line);
     removeTree(main, home, o);
     dropLandingRef(main, branch, o.config.branches.trunk);
-  } finally {
     letGo(main, home);
+  } catch (e) {
+    rmSync(join(marksDir(main), `${basename(home)}.${process.pid}`), { force: true });
+    say(
+      `the landing's worktree ${treeOf(main, home)} is left, for the next landing to clear: ${e instanceof Error ? e.message : String(e)}`,
+    );
   }
 }

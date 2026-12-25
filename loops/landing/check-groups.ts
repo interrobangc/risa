@@ -17,14 +17,20 @@ const LOG_LINES = 30;
 
 /** One attempt: where it runs, what it lands, and how it notes a check. */
 export type Attempt = {
-  /** the worktree, and the main checkout */
+  /** the landing's own worktree (landing-tree.ts), where every step and check runs; and the main checkout */
   dir: string;
   main: string;
+  /** the builder's worktree, which goes on meanwhile: the plan's, and where a failure is fixed */
+  home: string;
   env: Env;
+  /** ENV for this release's `pr`, `review` and `land`, which it tells of the landing's worktree */
+  landEnv: Env;
   /** this release's own command */
   risa: string;
   config: ReturnType<typeof loadConfig>["config"];
+  /** the branch that lands, by name: git reads the landing's own, `ref` */
   branch: string;
+  ref: string;
   topic: string;
   /** what `risa pr`, `review` and `land` call the branch */
   name: string;
