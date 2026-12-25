@@ -51,7 +51,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { landingConfig, loadServicesFile, serviceEnv, servicesFor } from "./service-config.ts";
 import type { Service } from "./service-config.ts";
 import { stateOf } from "./service-state.ts";
-import { LoadError, NEED_SECS, ROOT, THROTTLE_SECS, heldLine, restart } from "./service.ts";
+import { LoadError, NEED_SECS, ROOT, THROTTLE_SECS, restart } from "./service.ts";
 
 const SELF = fileURLToPath(import.meta.url);
 
@@ -343,10 +343,6 @@ export async function wait({
     restarted.push(svc.name);
     watches.push(watch(svc).catch((e) => say(`${svc.name}: its health watch failed: ${whyOf(e)}`)));
   };
-  const sayHeld = (svc: Service, { held }: { held: boolean }) => {
-    const line = heldLine(svc, held);
-    if (line) say(line);
-  };
   /** The result, once every watch has ended. */
   const finish = async (stopped: boolean) => {
     await Promise.all(watches);
@@ -371,7 +367,8 @@ export async function wait({
       return finish(true);
     }
     try {
-      sayHeld(svc, restart(svc, { env, host: h, root }));
+      const { warning } = await restart(svc, { env, host: h, root });
+      if (warning) say(warning);
     } catch (e) {
       const why = whyOf(e);
       if (e instanceof LoadError) {
@@ -397,7 +394,8 @@ export async function wait({
     }
     h.unload(svc.label);
     try {
-      sayHeld(svc, restart(svc, { env, host: h, root, unloaded: true }));
+      const { warning } = await restart(svc, { env, host: h, root, unloaded: true });
+      if (warning) say(warning);
     } catch (e) {
       const why = whyOf(e);
       say(`${svc.name}: restart failed again: ${why}`);

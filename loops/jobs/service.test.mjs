@@ -234,7 +234,7 @@ describe("unitFor with the service's env", () => {
 });
 
 describe("servicePath", () => {
-  it("carries the folder of the risa link on PATH once, after Node's, when no other tool is there", () => {
+  it("carries the folder of the risa link on PATH once, after Node's, when no other tool is there", async () => {
     stub(join(root, "release", "bin"), "risa", "exit 0");
     const local = join(root, "local-bin");
     mkdirSync(local);
@@ -244,7 +244,7 @@ describe("servicePath", () => {
     const dirs = path.split(":");
     expect(dirs.filter((d) => d === local)).toEqual([local]);
     expect(dirs.slice(0, 2)).toEqual([join(root, "node24"), local]);
-    const { file } = restart(svc(), { env: e });
+    const { file } = await restart(svc(), { env: e });
     expect(/<key>PATH<\/key>\s*<string>([^<]*)<\/string>/.exec(readFileSync(file, "utf8"))?.[1]).toBe(path);
   });
 
@@ -256,25 +256,25 @@ describe("servicePath", () => {
 });
 
 describe("restart and stop on launchd", () => {
-  it("writes under the services folder without atLogin, and under LaunchAgents with it", () => {
-    const { file } = restart(svc(), { env });
+  it("writes under the services folder without atLogin, and under LaunchAgents with it", async () => {
+    const { file } = await restart(svc(), { env });
     expect(file).toBe(join(root, "services", `${LABEL}.plist`));
     expect(readFileSync(file, "utf8")).toContain("<key>KeepAlive</key>");
     expect(existsSync(join(root, "LaunchAgents", `${LABEL}.plist`))).toBe(false);
-    const again = restart(svc({ atLogin: true }), { env });
+    const again = await restart(svc({ atLogin: true }), { env });
     expect(again.file).toBe(join(root, "LaunchAgents", `${LABEL}.plist`));
     expect(existsSync(again.file)).toBe(true);
     expect(existsSync(file)).toBe(false);
     expect(existsSync(`${again.file}.tmp`)).toBe(false);
   });
 
-  it("boots a loaded service out, then bootstraps it, and stop boots it out", () => {
-    restart(svc(), { env });
+  it("boots a loaded service out, then bootstraps it, and stop boots it out", async () => {
+    await restart(svc(), { env });
     const file = join(root, "services", `${LABEL}.plist`);
     expect(logged()).toEqual([`launchctl print ${domain}/${LABEL}`, `launchctl bootstrap ${domain} ${file}`]);
     expect(serviceHost(env).pidOf(LABEL)).toBe(4242);
     writeFileSync(calls, "");
-    restart(svc(), { env });
+    await restart(svc(), { env });
     expect(logged()).toEqual([
       `launchctl print ${domain}/${LABEL}`,
       `launchctl bootout ${domain}/${LABEL}`,
@@ -300,18 +300,18 @@ describe("restart and stop on launchd", () => {
     };
     const kept = await holder(60_000);
     try {
-      restart(svc({ port: kept.port }), { env });
-      expect(restart(svc({ port: kept.port }), { env }).held).toBe(true);
+      await restart(svc({ port: kept.port }), { env });
+      expect((await restart(svc({ port: kept.port }), { env })).warning).toContain("still taken");
     } finally {
       await kept.thread.terminate();
     }
     const brief = await holder(700);
     const patient = { ...env, RISA_SERVICE_PORT_WAIT_MS: "10000" };
-    restart(svc({ port: brief.port }), { env: patient });
-    expect(restart(svc({ port: brief.port }), { env: patient }).held).toBe(false);
+    await restart(svc({ port: brief.port }), { env: patient });
+    expect((await restart(svc({ port: brief.port }), { env: patient })).warning).toBeNull();
   });
 
-  it("clears starts and backoffUntil from the state file, keeping its other fields", () => {
+  it("clears starts and backoffUntil from the state file, keeping its other fields", async () => {
     const dir = join(main, ".loops", ".services");
     mkdirSync(dir, { recursive: true });
     const file = join(dir, "web.json");
@@ -319,33 +319,33 @@ describe("restart and stop on launchd", () => {
       file,
       JSON.stringify({ sha: "abc123", startedAt: "2026-01-01T00:00:00Z", starts: [1, 2], backoffUntil: 9 }),
     );
-    restart(svc(), { env });
+    await restart(svc(), { env });
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
       sha: "abc123",
       startedAt: "2026-01-01T00:00:00Z",
     });
   });
 
-  it("leaves a missing or unreadable state file alone", () => {
-    restart(svc(), { env });
+  it("leaves a missing or unreadable state file alone", async () => {
+    await restart(svc(), { env });
     const dir = join(main, ".loops", ".services");
     expect(existsSync(join(dir, "web.json"))).toBe(false);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "web.json"), "not json");
-    restart(svc(), { env });
+    await restart(svc(), { env });
     expect(readFileSync(join(dir, "web.json"), "utf8")).toBe("not json");
   });
 
-  it("keeps the start history when a need fails", () => {
+  it("keeps the start history when a need fails", async () => {
     const dir = join(main, ".loops", ".services");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "web.json"), JSON.stringify({ sha: "abc", starts: [1] }));
-    expect(() => restart(svc({ needs: ["exit 3"] }), { env })).toThrow(/need failed/);
+    await expect(restart(svc({ needs: ["exit 3"] }), { env })).rejects.toThrow(/need failed/);
     expect(JSON.parse(readFileSync(join(dir, "web.json"), "utf8"))).toEqual({ sha: "abc", starts: [1] });
   });
 
-  it("refuses on a failing need, naming it, and writes no unit", () => {
-    expect(() => restart(svc({ needs: ["true", "exit 3"] }), { env })).toThrow(/need failed: exit 3/);
+  it("refuses on a failing need, naming it, and writes no unit", async () => {
+    await expect(restart(svc({ needs: ["true", "exit 3"] }), { env })).rejects.toThrow(/need failed: exit 3/);
     expect(existsSync(join(root, "services"))).toBe(false);
     expect(logged()).toEqual([]);
   });
@@ -358,10 +358,10 @@ describe("restart and stop on launchd", () => {
 });
 
 describe("restart and stop on systemd", () => {
-  it("writes to the user unit folder either way, starting it, or enabling it at login", () => {
+  it("writes to the user unit folder either way, starting it, or enabling it at login", async () => {
     const e = systemdEnv();
     const file = join(root, "systemd", `${LABEL}.service`);
-    expect(restart(svc(), { env: e }).file).toBe(file);
+    expect((await restart(svc(), { env: e })).file).toBe(file);
     expect(readFileSync(file, "utf8")).toContain("Restart=always");
     expect(logged()).toEqual([
       `systemctl --user is-active ${LABEL}.service`,
@@ -370,7 +370,7 @@ describe("restart and stop on systemd", () => {
     ]);
     expect(serviceHost(e).pidOf(LABEL)).toBe(4343);
     writeFileSync(calls, "");
-    expect(restart(svc({ atLogin: true }), { env: e }).file).toBe(file);
+    expect((await restart(svc({ atLogin: true }), { env: e })).file).toBe(file);
     expect(logged()).toEqual([
       `systemctl --user is-active ${LABEL}.service`,
       `systemctl --user stop ${LABEL}.service`,
@@ -434,10 +434,10 @@ describe("a worktree copy's unit", () => {
       );
   });
 
-  it("gives a copy no login plist, and RISA_WORKTREE, the base RISA_SERVICE and its own PORT", () => {
+  it("gives a copy no login plist, and RISA_WORKTREE, the base RISA_SERVICE and its own PORT", async () => {
     const c = copy();
     expect(c.name).toBe("web@slice-4");
-    const { file } = restart(c, { env });
+    const { file } = await restart(c, { env });
     expect(file).toBe(join(root, "services", `${LABEL}.slice-4.plist`));
     expect(existsSync(join(root, "LaunchAgents", `${LABEL}.slice-4.plist`))).toBe(false);
     const v = vars(readFileSync(file, "utf8"));
@@ -457,7 +457,7 @@ describe("a worktree copy's unit", () => {
     expect(sd).toContain('Environment="PORT=6100"');
   });
 
-  it("clears only the copy's own starts and runs its needs in the worktree", () => {
+  it("clears only the copy's own starts and runs its needs in the worktree", async () => {
     const mainDir = join(main, ".loops", ".services");
     const wtDir = join(WT(), ".loops", ".services");
     mkdirSync(mainDir, { recursive: true });
@@ -469,16 +469,16 @@ describe("a worktree copy's unit", () => {
       JSON.stringify({ sha: "def", starts: [3], backoffUntil: 7 }),
     );
     writeFileSync(join(WT(), "only-here"), "");
-    restart(copy({ needs: ["test -f only-here"] }), { env });
+    await restart(copy({ needs: ["test -f only-here"] }), { env });
     expect(JSON.parse(readFileSync(join(wtDir, "web@slice-4.json"), "utf8"))).toEqual({ sha: "def" });
     for (const n of ["web", "web@slice-4"])
       expect(readFileSync(join(mainDir, `${n}.json`), "utf8")).toBe(mainText);
-    expect(() => restart(svc({ needs: ["test -f only-here"] }), { env })).toThrow(/need failed/);
+    await expect(restart(svc({ needs: ["test -f only-here"] }), { env })).rejects.toThrow(/need failed/);
   });
 
-  it("removes a copy: unloads it and deletes its plist, and twice in a row is fine", () => {
+  it("removes a copy: unloads it and deletes its plist, and twice in a row is fine", async () => {
     const c = copy();
-    const { file } = restart(c, { env });
+    const { file } = await restart(c, { env });
     writeFileSync(calls, "");
     remove(c, { env });
     expect(logged()).toEqual([
@@ -491,17 +491,17 @@ describe("a worktree copy's unit", () => {
     expect(existsSync(file)).toBe(false);
   });
 
-  it("removes a login plist too", () => {
-    const { file } = restart(svc({ atLogin: true }), { env });
+  it("removes a login plist too", async () => {
+    const { file } = await restart(svc({ atLogin: true }), { env });
     expect(file).toBe(join(root, "LaunchAgents", `${LABEL}.plist`));
     remove(svc({ atLogin: true }), { env });
     expect(existsSync(file)).toBe(false);
   });
 
-  it("removes a systemd unit: stops, disables, deletes and forgets it, twice in a row", () => {
+  it("removes a systemd unit: stops, disables, deletes and forgets it, twice in a row", async () => {
     const e = systemdEnv();
     const c = copy();
-    const { file } = restart(c, { env: e });
+    const { file } = await restart(c, { env: e });
     expect(logged()).toContain(`systemctl --user start ${c.label}.service`);
     writeFileSync(calls, "");
     expect(remove(c, { env: e })).toEqual({ forgot: { ok: true, out: "" } });
