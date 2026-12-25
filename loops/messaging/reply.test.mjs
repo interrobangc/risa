@@ -56,6 +56,16 @@ describe("a reply", () => {
     expect(c.sent().map((m) => m.session ?? null)).toEqual([null, null, null]);
   });
 
+  it.each(["dispatch", "ship"])(
+    "to a notice of %s, which reads no mail, is refused, nothing sent (RISA-3484)",
+    async (session) => {
+      const c = caller();
+      c.given({ from: { ...from, session } });
+      await expect(c.answer({})).rejects.toThrow(/reads no replies/);
+      expect([c.sent(), c.waiting(), c.open()]).toEqual([[], [], ["m1"]]);
+    },
+  );
+
   it("to a console's message is a signed row to the console, its session the sender's", async () => {
     const c = caller();
     const signed = { id: "c1", to: "tender", sentAt: "2026-12-01T09:00:00Z", sig: "00" };

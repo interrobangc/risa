@@ -2,6 +2,7 @@
 // sent messages with their state, and the whole thread a message is in.
 import { dirname, resolve } from "node:path";
 import { toolCmd } from "../config/config.ts";
+import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { defaultHub, defaultLog, hereHub, unserved, viaHub } from "../store/live-backend.ts";
 import { NOT_SESSIONS } from "./address.ts";
@@ -80,6 +81,9 @@ export async function findForReply(
   return found[0];
 }
 
+/** The senders that read no mail: programs, whose notices a reply would only wait on until it is dropped (RISA-3484). */
+const NO_READER = new Set([DISPATCH_SESSION, "ship"]);
+
 /** The folders `--reply --box` names: the project mailbox, or the session's own folder. */
 const BOXES = ["project", "own"];
 
@@ -88,7 +92,7 @@ const BOXES = ["project", "own"];
  * the reply went. A peer's message: sent to its `from` (its project, its session as the address when
  * that is a session's name, else the project's mailbox), `inReplyTo` the sender's id for it (its store
  * id, else its mailbox id). A console message: a signed row to project `console` with `session` its
- * sender's, `inReplyTo` the console's id. A notice from Risa itself is refused. The original is marked
+ * sender's, `inReplyTo` the console's id. A notice from Risa itself, or from a program that reads no mail, is refused. The original is marked
  * done once the reply is in the outbox, and a drain failing after that throws, saying so; the same
  * reply again drains the queued one rather than sending a second (RISA-2455). A refused send leaves the
  * original undone, and so does a hub that goes down before the mark, the error saying the reply went.
@@ -103,6 +107,10 @@ export async function reply(
   const { dir, message: m } = await findForReply(id, caller, box);
   if (m.from?.session === RISA_SENDER)
     throw new MessageError(`not sent: ${id} is a notice from Risa itself, and it takes no reply`);
+  if (m.via !== "console" && NO_READER.has(m.from?.session))
+    throw new MessageError(
+      `not sent: ${id} is a notice from ${m.from.project}'s ${m.from.session}, a program that reads no replies: mark it done (\`${toolCmd.prd} messages --done ${id}\`), or write to the project's session with \`${toolCmd.prd} message ${m.from.project} "<text>"\``,
+    );
   let marked = false;
   const done = async () => {
     if (marked) return;
