@@ -70,7 +70,6 @@ const MARKS_ELSEWHERE = {
   "loops/commands/recover.sh":
     "an argument of recover-lib.ts' words, which a changed word would end: not this topic",
   "loops/commands/stack-lib.sh": "$leases: rewrite-workshop-20 part 6",
-  "loops/commands/stack.sh": "$leases: rewrite-workshop-20 part 6",
   "loops/shared/lib.sh": "$leases, which ls.sh walks: rewrite-workshop-20-later",
 };
 
