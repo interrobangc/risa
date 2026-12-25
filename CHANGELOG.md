@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.49.2
+
 ### Changes a project may need to act on
 
 - **PRD cap read as decimal:** a cap with a leading zero in `RISA_MAX_PRDS` or the stored cap is now decimal (`010` is 10, not 8), and `08` and `09` now cap instead of failing with bash's error; check the cap for a leading zero (RISA-5140)
