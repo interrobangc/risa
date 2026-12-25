@@ -22,8 +22,10 @@ export const laneAccountsStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
   runs: () => true,
   fails: "said",
   step({ p, g, env, mode }, { fleet, acct }, say) {
-    const { changes, lines } = laneAccounts(p, { fleet, env, now: g.facts.now, acct });
+    const { changes, unlocked, lines } = laneAccounts(p, { fleet, env, now: g.facts.now, acct });
     if (mode.dryRun) return lines.forEach((l) => say(`would move ${l}`));
+    // Before the moves: one of these lanes may move too.
+    for (const name of unlocked) writeRecord(p.sessions, name, { accountLock: undefined });
     for (const { name, account, accountAt, accountLock } of changes)
       writeRecord(p.sessions, name, { account, accountAt, accountLock });
     lines.forEach(say);

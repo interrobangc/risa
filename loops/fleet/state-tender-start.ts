@@ -6,7 +6,9 @@
 //   resolves it), `not-configured` (MAIN is not a repo's main checkout in the machine config,
 //   compared as resolved paths; no machine config too), `running` (the lock's live holder is
 //   on this release or a newer one, by versionBelow), `replaced` (a live holder on an older
-//   release: SIGTERM, wait up to STOP_WAIT_MS for the lock to go, then start) or `started`.
+//   release: SIGTERM, wait up to STOP_WAIT_MS for the lock to go, then start), `waiting` (the older one
+//   still holds the lock then, in a long scan: a detached shell waits up to LATE_WAIT_S more for its process
+//   to end and starts this release's, RISA-5047) or `started`.
 //   The start is `node ENTRY run` (the tender's front, which the caller names), detached, its output
 //   appended to `~/.risa/state-tender.log`, unref'd. It never throws: an error is `failed`
 //   with its message.
@@ -23,9 +25,14 @@ import { LOCK_FILE, LOG_FILE } from "./state-tender.ts";
 
 /** How long an older tender gets to remove its lock after SIGTERM. */
 export const STOP_WAIT_MS = 5000;
+/** How long the start left behind waits for a slower one: less than the watchdog's 300 s between runs, so two never pile up. */
+export const LATE_WAIT_S = 240;
+/** Waits for the pid $1 to end, up to $2 s, then becomes the rest of its words; one that never ends starts nothing. */
+const LATE_START =
+  'for _ in $(seq 1 "$2"); do kill -0 "$1" 2>/dev/null || { shift 2; exec "$@"; }; sleep 1; done; echo "state tender: the older one (pid $1) did not end in $2 s: none started"';
 
 export type Ensured = {
-  did: "off" | "no-hub" | "not-configured" | "running" | "replaced" | "started" | "failed";
+  did: "off" | "no-hub" | "not-configured" | "running" | "replaced" | "waiting" | "started" | "failed";
   pid?: number | null;
   message?: string;
 };
@@ -63,23 +70,23 @@ export async function ensureTender({
     const dir = join(env.HOME || homedir(), MACHINE_DIR);
     const held = holder ?? (() => lockHolder(join(dir, LOCK_FILE)));
     const h = held();
-    let did: "started" | "replaced" = "started";
+    let did: "started" | "replaced" | "waiting" = "started";
+    let words = [process.execPath, entry, "run"];
     if (h) {
       if (!release || !versionBelow(h.release, release)) return { did: "running", pid: h.pid };
       kill(h.pid, "SIGTERM");
       const until = now() + STOP_WAIT_MS;
       while (held() && now() < until) await sleep(100);
-      if (held())
-        return {
-          did: "failed",
-          message: `the older state tender (pid ${h.pid}, ${h.release ?? "unknown release"}) still holds its lock ${STOP_WAIT_MS / 1000} s after SIGTERM`,
-        };
       did = "replaced";
+      if (held()) {
+        did = "waiting";
+        words = ["bash", "-c", LATE_START, "state-tender-late", String(h.pid), String(LATE_WAIT_S), ...words];
+      }
     }
     mkdirSync(dir, { recursive: true });
     const out = openSync(join(dir, LOG_FILE), "a");
     try {
-      const child = spawn(process.execPath, [entry, "run"], {
+      const child = spawn(words[0]!, words.slice(1), {
         detached: true,
         stdio: ["ignore", out, out],
         env: env as NodeJS.ProcessEnv,

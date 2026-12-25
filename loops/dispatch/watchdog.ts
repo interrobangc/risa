@@ -132,6 +132,8 @@ async function keepTender({ main, env, log }: Run) {
   const entry = fileURLToPath(new URL("../commands/state-tender.ts", import.meta.url));
   const t = await ensureTender({ main, entry, env });
   if (t.did === "started" || t.did === "replaced") log(`state tender ${t.did} (pid ${t.pid ?? "?"})`);
+  else if (t.did === "waiting")
+    log("state tender: the older one is still stopping; this release's starts once it has ended");
   else if (t.did === "failed") log(`state tender failed: ${t.message}`);
 }
 

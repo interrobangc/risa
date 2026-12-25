@@ -505,6 +505,25 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict }, io) 
 }
 
 /**
+ * Waits for a run of the commit already going at TIER or higher, on any ci/ ref, in place of
+ * a second one (RISA-4697): requestRun joins only one on its own tier's ref. Null when none is.
+ * @param {{ tier: string, branch: string, sha: string, waitMin: number, onVerdict?: (v: any, run: Run) => void }} request
+ * @param {Io} io
+ * @returns {Promise<number | null>}
+ */
+export async function joinRun({ tier, branch, sha, waitMin, onVerdict }, io) {
+  const rank = (/** @type {string} */ t) => ciTiers().TIERS.indexOf(/** @type {any} */ (t));
+  for (const run of commitRuns(io, sha) ?? []) {
+    const at = ciTiers().parseCiRef(run.headBranch ?? "");
+    if (run.headSha !== sha || run.status === "completed" || !at || rank(at.tier) < rank(tier)) continue;
+    io.log(`waiting for run ${run.databaseId}, already going at ${at.tier}: no second one`);
+    const deadline = io.now() + waitMin * 60_000;
+    return awaitRun(io, { run, ref: run.headBranch ?? "", sha, tier: at.tier, branch, deadline, onVerdict });
+  }
+  return null;
+}
+
+/**
  * The latest whole-tier verdict for a commit.
  * @param {{ sha: string }} request
  * @param {Io} io

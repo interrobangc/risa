@@ -180,7 +180,10 @@ export function autoSwapOf(
   // Due a swap: the other machines' records are read first, so the target is one none of them last read near
   // its limit either, and one a newer reading of theirs clears though this machine's last figure is old.
   // Read on such a tick alone: a hub call.
-  const records = swapDue({ ...local, swapLine }) ? machineRecords(fleet, env, now) : null;
+  const due = swapDue({ ...local, swapLine });
+  const records = due ? machineRecords(fleet, env, now) : null;
+  // With none due nothing is read, so an outage said before may be over: the next one is said anew (RISA-5392).
+  if (!due) unreadSaid = false;
   if (records) {
     const all = { ...local, fleet: records };
     target = usableTarget(all);
@@ -219,14 +222,21 @@ export function autoSwapOf(
   return { decision, target, backup, moving, auto: a };
 }
 
-/** The other machines' records with their last figures (fleet's machinesNow); null: no store, or unread (said). */
+/** Whether this outage's failed read was said: a swap that stays due reads the records every tick (RISA-5379). */
+let unreadSaid = false;
+
+/** The other machines' records with their last figures (fleet's machinesNow); null: no store, or unread (said once, until one is read or no swap is due). */
 function machineRecords(fleet: FleetDigest | null, env: NodeJS.ProcessEnv, now: number) {
   if (!fleet?.machinesNow) return null;
   try {
     const target = fleet.targetOf(loadConfig({ env }).config, env);
-    return target ? fleet.machinesNow({ store: target.store, now, lastFigures: true, env }) : null;
+    const records = target ? fleet.machinesNow({ store: target.store, now, lastFigures: true, env }) : null;
+    unreadSaid = false;
+    return records;
   } catch (e) {
-    console.error(`account swap: the machine records couldn't be read: ${(e as Error).message}`);
+    if (!unreadSaid)
+      console.error(`account swap: the machine records couldn't be read: ${(e as Error).message}`);
+    unreadSaid = true;
     return null;
   }
 }

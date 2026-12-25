@@ -3,7 +3,7 @@
 // checkouts, the fleet's claims, the backlog's topics, the roles' names. Which mailbox a caller reads
 // is here too.
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { HOMES_FILE, INBOX_HOME, homesOf, repoPeers } from "../fleet/door.ts";
@@ -26,6 +26,7 @@ import {
   coordinatorLiveIn,
   readRecord,
   restartLine,
+  idleDownTopics,
   sessionFacts,
   sessionsDirFor,
   sessionsDirOf,
@@ -284,13 +285,16 @@ export function consoleFacts(
     ...naming,
     main,
     self: () => ({ project: here().self, machine: here().machine }),
-    records: () =>
-      new Map(
-        sessionFacts(sessionsDirOf(main), { now }).seats.map((s) => [
+    records: () => {
+      const dir = sessionsDirOf(main);
+      const idle = new Set(idleDownTopics(dir, dirname(dir)).map((d) => naming.orchestratorOf(d.topic)));
+      return new Map(
+        sessionFacts(dir, { now }).seats.map((s) => [
           s.name,
-          { topic: s.topic || null, live: s.live },
+          { topic: s.topic || null, live: s.live, idle: idle.has(s.name) },
         ]),
-      ),
+      );
+    },
     claimed: (topic) => claimedElsewhere(topic, here().self, here(), { env, hub, log, now }),
     // By name, as the hub's errors are: the claims load on a call, a second copy under vitest.
     claimsUnread: (e) => e instanceof Error && e.name === "ClaimsError",

@@ -223,18 +223,20 @@ config_in() {
 }
 
 # installed → whether this file is an installed copy (config.ts's `installed`: a
-# path under node_modules, or a folder in $HOME/.risa/releases).
+# path under node_modules, or a folder in $HOME/.risa/releases, or in any .risa/releases:
+# a test's own HOME isn't the one that holds it, RISA-5343).
 # Compared as folders (-ef) where no symlink is on loops/'s path, so it starts no
 # subshell (RISA-3616); else by pwd -P, as before.
 installed() {
   [[ /$loops_lib_dir/ == */node_modules/* ]] && return 0
   if _git_real "$loops_lib_dir"; then
-    [[ ${loops_lib_dir%/*/*} -ef ${HOME:-}/.risa/releases ]]
+    [[ ${loops_lib_dir%/*/*} == */.risa/releases || ${loops_lib_dir%/*/*} -ef ${HOME:-}/.risa/releases ]]
     return
   fi
   local tool releases
-  releases=$(cd "${HOME:-}/.risa/releases" 2> /dev/null && pwd -P) || return 1
   tool=$(cd "$loops_lib_dir/.." && pwd -P)
+  [[ ${tool%/*} != */.risa/releases ]] || return 0
+  releases=$(cd "${HOME:-}/.risa/releases" 2> /dev/null && pwd -P) || return 1
   [[ ${tool%/*} == "$releases" ]]
 }
 

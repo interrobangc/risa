@@ -18,7 +18,7 @@ import { openFacts } from "../commands/open-front.ts";
 import { inboxDirOf, inboxUntrusted } from "./inbox-place.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { machineProblems } from "../config/machine.ts";
-import { adapterFor } from "../providers/door.ts";
+import { adapterFor, keepFleetMode } from "../providers/door.ts";
 import { namesOf } from "../roles/persona.ts";
 import { shellWord } from "../commands/start-arms.ts";
 import { sweepTabs } from "./tabs.ts";
@@ -721,6 +721,26 @@ describe("a standing session started headless (RISA-4083)", () => {
       // Only the stand-in: the folder holds the real cost modules the driver imports.
       rmSync(cost, { force: true });
     }
+  });
+});
+
+describe("under a fleet lock on an account this machine doesn't list (RISA-5369)", () => {
+  it("a session is chosen for, and resumes on its record's own account", () => {
+    const home = testTempDir("open-lock-");
+    const account = join(realpathSync(home), "work");
+    const machine = join(home, "machine.json");
+    const accounts = [
+      { name: "personal", dir: join(home, "personal") },
+      { name: "work", dir: account },
+    ];
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: main }], accounts }));
+    const folder = join(projects, projectFolder(join(loops, "auto")));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "s-2.jsonl"), '{"type":"user"}\n');
+    writeRecord("prd-auto", { kind: "prd", headless: "true", sessionId: "s-2", account: "work", configDir: account, pid: 1, ended: "2026-11-30T00:00:00Z" }); // prettier-ignore
+    vi.stubEnv("RISA_HUB_URL", "postgres://fictional.invalid/open-lock");
+    keepFleetMode({ ...process.env, RISA_MACHINE_CONFIG: machine }, /** @type {any} */ ({ mode: "fleet-locked", account: "pantry", why: "drain it", at: "2026-12-01T09:00:00Z" })); // prettier-ignore
+    expect(choose("auto", { machine })).toMatchObject({ mode: "resume" });
   });
 });
 

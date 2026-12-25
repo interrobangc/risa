@@ -8,7 +8,7 @@ import { MARKER_FILE, liveBackend, parseMarker } from "./live-backend.ts";
 /**
  * Whether CONFIG's project store serves claims from the hub.
  * STRICT (the journal's and the skeptic's records'): a store with no read function, or no
- * marker, is not on the hub, but a marker read that throws or text that can't be parsed
+ * marker, is not on the hub, but a marker git can't read (RISA-4669) or text that can't be parsed
  * throws; not strict, both read as not on the hub (liveBackend).
  */
 export function servedFromHub({
@@ -23,5 +23,5 @@ export function servedFromHub({
   const s = store ?? target.store;
   if (!strict) return liveBackend(s, "claims") === "hub";
   if (typeof s?.read !== "function") return false;
-  return parseMarker(s.read(MARKER_FILE, { fetch: false })).kinds.includes("claims");
+  return parseMarker(s.read(MARKER_FILE, { fetch: false, strict: true })).kinds.includes("claims");
 }

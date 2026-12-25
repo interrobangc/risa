@@ -514,8 +514,8 @@ describe("the bash side", () => {
     expect(run(project, { RISA_MACHINE_CONFIG: other }).stdout).toBe(`${project}|${project}\n`);
     const listed = machineFile({ repos: [{ path: project }] });
     expect(run(wt, { RISA_MACHINE_CONFIG: listed }).stdout).toBe(`${project}|${project}\n`);
-    // The same lib.sh outside HOME's releases (a checkout being worked on): its own repo.
-    expect(run(project, { HOME: join(tmp, "nobody") }).stdout).toBe(`${release}|${release}\n`);
+    // Still a release under a HOME that isn't the one holding it (a test's own): the project (RISA-5343).
+    expect(run(project, { HOME: join(tmp, "nobody") }).stdout).toBe(`${project}|${project}\n`);
   });
 });
 

@@ -5,12 +5,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toolCmd } from "../config/config.ts";
 import { mainOf } from "../config/host.ts";
-import { accountEnv, accountsProgram, launchChoice } from "../providers/door.ts";
+import { accountChoice, accountEnv, accountsProgram } from "../providers/door.ts";
 import { countsAs } from "../roles/door.ts";
 
-/** The environment a session of KIND in MAIN's repo runs with (its account's folder). */
+/**
+ * The environment a session of KIND in MAIN's repo runs with (its account's folder). Only read, so it never
+ * refuses: under a fleet lock on an account this machine doesn't list, a launch does (RISA-5369: the tick stopped here).
+ */
 export const envOf = (kind: string, main: string | null) =>
-  accountEnv(process.env, launchChoice({ main, pin: countsAs(kind).project })?.dir);
+  accountEnv(process.env, accountChoice({ main, pin: countsAs(kind).project })?.dir);
 
 export const ownMain = () => {
   try {
