@@ -4,8 +4,6 @@
 import { costPerItem, formatItems, formatTopicChurn, topicChurn } from "./cost-items.ts";
 import type { Churn, Kind, Landed } from "./cost-items.ts";
 import { laneHours } from "./lane-hours.ts";
-import { formatLanes, laneReport } from "./lane-report.ts";
-import type { LanesFacts } from "./lane-report.ts";
 import type { IsHotfix } from "./lane-hours.ts";
 import type { projectRows } from "./ledger.ts";
 import { COUNTS, dayOf } from "./rows.ts";
@@ -147,16 +145,6 @@ export function itemsBody(
   const list = topicChurn({ rows, churn });
   const byTopic = Object.fromEntries(list.map(({ topic, ...t }) => [topic, t]));
   return { lines: [formatItems(result), ...formatTopicChurn(list)], json: { ...result, byTopic } };
-}
-
-/** The lanes' report over ROWS between FROM and TO (ms): what each lane built and its idle time. */
-export function lanesBody(
-  rows: Row[],
-  facts: LanesFacts,
-  { from, to }: { from: number; to: number },
-): ReportBody {
-  const report = laneReport({ rows, ...facts, from, to });
-  return { lines: formatLanes(report), json: report };
 }
 
 /** One project's report body, by topic or by day. */

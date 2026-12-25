@@ -20,6 +20,8 @@
 //       idle      span less worked.
 //     Lanes by idle time, longest first, then by name; and the totals.
 //   - formatLanes(report): a header line, then a line per lane.
+//   - lanesBody(rows, facts, { from, to }): both, as the cost front prints them.
+// The door loads this module on a call: the hub's child, which loads the door, never needs it.
 import { execFileSync } from "node:child_process";
 
 import { workingIntervals } from "./lane-hours.ts";
@@ -165,4 +167,14 @@ export function formatLanes(r: LaneReport): string[] {
         `  ${l.lane || "(no topic)"}${l.open ? "" : " (closed)"}: ${built(l)}; worked ${span(l.workedMs)}, idle ${span(l.idleMs)}`,
     ),
   ];
+}
+
+/** The lanes' report over ROWS between FROM and TO (ms), as the cost front prints it: its lines and its JSON. */
+export function lanesBody(
+  rows: LaneRow[],
+  facts: LanesFacts,
+  { from, to }: { from: number; to: number },
+): { lines: string[]; json: object } {
+  const report = laneReport({ rows, ...facts, from, to });
+  return { lines: formatLanes(report), json: report };
 }
