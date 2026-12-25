@@ -230,6 +230,15 @@ describe("prd status: a topic down idle (RISA-5240)", () => {
       expect(out).toContain("PRD worktrees: 0 of 4");
       expect(out).toMatch(/^down: garden, its session ended idle .*back once a9 is answered/m);
     }
+    // A read that fails is said, never shown as no topic down.
+    const cli = join(main, "loops", "sessions", "sessions.ts");
+    const code = readFileSync(cli, "utf8");
+    writeFileSync(cli, 'console.error("boom"); process.exit(3);\n');
+    const failed = status(main);
+    writeFileSync(cli, code);
+    expect(failed.stdout).toContain("PRD worktrees: 1 of 4");
+    expect(failed.stdout).toMatch(/^down: .*can't be read \(exit 3\)/m);
+    expect(failed.stderr).toContain("boom");
     rmSync(join(root, "sessions", "prd-garden.json"));
     git(main, "worktree", "remove", join(main, ".loops", "garden"));
   });

@@ -190,6 +190,25 @@ describe("going up at the cap", () => {
     },
   );
 
+  it("waits while the fixes hold their share, so a lane stays for other work; the urgent topic doesn't", () => {
+    const at = (/** @type {string} */ topic) => {
+      const here = [topic, "barn", "mill", "pond"];
+      const rows = [
+        ...here.map((t) => row(t, { claimed: 1, here, ...FIX })),
+        row("orchard", { triaged: ["B-9"], here }),
+      ];
+      const sessions = [
+        { ...ended({ question: "a9" }), name: `prd-${topic}` },
+        ...["barn", "mill", "pond"].map(live),
+      ];
+      return go({ prds: 4, rows, sessions, worktrees: here.map(tree) });
+    };
+    const p = at("garden");
+    expect(p).toMatchObject({ action: "start", topic: "orchard" });
+    expect(whyOf(p)).toContain("fixes topics hold 3 of the 3");
+    expect(at("fixes-urgent")).toMatchObject({ action: "reopen", topic: "fixes-urgent" });
+  });
+
   it("never opens beside a dead session that comes back: that one's lane is still its own", () => {
     const rows = [row("garden", { claimed: 1 }), row("barn", { claimed: 1, here: ["barn"] })];
     const dead = { ...live("barn"), live: false };

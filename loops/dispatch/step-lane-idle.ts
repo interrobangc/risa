@@ -45,15 +45,19 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** The sessions' own asks: a stuck or context question is the coordinator's, never what a lane waits on. */
 const OWN = new Set([DISPATCH_SESSION, STUCK_SESSION, LANE_IDLE_SESSION]);
 
-/** Whether every heartbeat of SESSION under FOLDER can be read; none there counts as read. */
-function beatsReadable(folder: string, session: string): boolean {
+/** Whether every heartbeat of SESSION under FOLDER can be read, one that can't said; none there counts as read. */
+function beatsReadable(folder: string, session: string, say: Say): boolean {
   const dir = join(folder, session);
+  let at = dir;
   try {
-    for (const f of readdirSync(dir).filter((name: string) => name.endsWith(".json")))
-      if (typeof (JSON.parse(readFileSync(join(dir, f), "utf8")) ?? "") !== "object") return false;
+    for (const f of readdirSync(dir).filter((name: string) => name.endsWith(".json"))) {
+      at = join(dir, f);
+      if (typeof (JSON.parse(readFileSync(at, "utf8")) ?? "") !== "object") throw new Error("not an object");
+    }
     return true;
-  } catch {
-    // fallback: no idle time is read from it, so nothing ends its session
+  } catch (e) {
+    // No idle time is read from it, so nothing ends its session.
+    say(`lane-idle: ${session} is left alone, its heartbeat ${at} can't be read: ${messageOf(e)}`);
     return false;
   }
 }
@@ -122,7 +126,7 @@ export function readLanes(
       .flatMap((h: any) => Object.values<any>(h.running ?? {}))
       .filter((c) => !onlyWaits(c?.command));
     // One that can't be read may hold a call: its idle time is unknown.
-    const known = beats.length && !calls.length && beatsReadable(heartbeatDirOf(p.sessions), s.name);
+    const known = beats.length && !calls.length && beatsReadable(heartbeatDirOf(p.sessions), s.name, say);
     const idle = known ? idleOf(beats, now, 0).ago : null;
     const waits = (g.facts.laneWaits ?? []).filter((w) => w.topic === topic);
     // One whose own time passed has ended: nothing waits on it.

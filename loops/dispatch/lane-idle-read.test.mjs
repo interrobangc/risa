@@ -41,8 +41,15 @@ describe("readLanes", () => {
     live: true,
     record: { pid, kind: "prd", topic, managed: true, auto: true, started: ago(300), ...more },
   });
-  /** @param {any[]} records @param {object} [pick] @param {(b: string) => boolean} [lands] @param {Map<number, any>} [table] @param {string} [jobs] */
-  const read = (records, pick = {}, lands = () => false, table = new Map(), jobs = join(dir, "jobs")) => {
+  /** @param {any[]} records @param {object} [pick] @param {(b: string) => boolean} [lands] @param {Map<number, any>} [table] @param {string} [jobs] @param {(line: string) => void} [say] */
+  const read = (
+    records,
+    pick = {},
+    lands = () => false,
+    table = new Map(),
+    jobs = join(dir, "jobs"),
+    say = () => {},
+  ) => {
     const g = {
       records,
       processes: () => table,
@@ -56,7 +63,7 @@ describe("readLanes", () => {
       every: 60,
       handed: HANDED,
     });
-    return readLanes(facts, 5 * MIN, () => {}, lands);
+    return readLanes(facts, 5 * MIN, say, lands);
   };
 
   it("reads only live, managed, run-through prd sessions that aren't rotating", () => {
@@ -94,10 +101,14 @@ describe("readLanes", () => {
     expect([none.idleMs, call.idleMs, waits.idleMs]).toEqual([null, null, 30 * MIN]);
   });
 
-  it("knows no idle time for a session with a heartbeat it can't read: it may hold a call", () => {
+  it("knows no idle time for a session with a heartbeat it can't read, and says so: it may hold a call", () => {
     beat("prd-barn", 31, 30);
     writeFileSync(join(dir, ".heartbeat", "prd-barn", "32.json"), "{ cut");
-    expect(read([record("barn", 31)])[0].idleMs).toBeNull();
+    /** @type {string[]} */
+    const said = [];
+    const lanes = read([record("barn", 31)], {}, undefined, undefined, undefined, (line) => said.push(line));
+    expect(lanes[0].idleMs).toBeNull();
+    expect(said).toEqual([expect.stringContaining("32.json")]);
   });
 
   it("names the open question that holds its topic, never the dispatcher's own stuck question", () => {

@@ -3,7 +3,15 @@
 
 import { toolCmd } from "../config/config.ts";
 import { ROTATING_GRACE_MS, downIdle, idleBack } from "../sessions/door.ts";
-import { MAX_REOPENS, REOPEN_OPTIONS, asTime, entryOf, planning } from "./pick-facts.ts";
+import {
+  MAX_REOPENS,
+  REOPEN_OPTIONS,
+  SHARE_WHY,
+  asTime,
+  entryOf,
+  fixesShare,
+  planning,
+} from "./pick-facts.ts";
 import { comeback } from "./pick-comeback.ts";
 import { selfEndBlock } from "./pick-standing.ts";
 import { hotfixLanes } from "./urgent-hotfix.ts";
@@ -33,6 +41,7 @@ export function reopenRule(facts: PickFacts, view: PickView) {
     runningRows,
     inFlight,
     standing,
+    urgent,
     idleStanding,
     cuttable,
     short,
@@ -67,8 +76,8 @@ export function reopenRule(facts: PickFacts, view: PickView) {
   const atWorkBeside = (topic: string): number =>
     [...running].filter((t) => t !== topic && !gone.has(t)).length + urgentHotfixes;
   /**
-   * What a topic ended idle waits for though it may come back, or null: it is a start, never over the cap, and
-   * the first in the queue: a lane that frees goes to it before any start (the reopen goes ahead of one).
+   * What a topic ended idle waits for though it may come back, or null: it is a start, never over the cap or
+   * the fixes' share (rule 5: a lane always stays for other work; the urgent topic aside), and the first in the queue: a lane that frees goes to it before any start (the reopen goes ahead of one).
    */
   const comebackWaits = (topic: string): string | null => {
     const held = lanes.size + urgentHotfixes;
@@ -76,11 +85,14 @@ export function reopenRule(facts: PickFacts, view: PickView) {
     if (facts.busy) return "the machine is busy";
     if (held >= caps.prds) return `it waits for a lane, first in the queue (${held} of ${caps.prds} running)`;
     const others = runningRows.filter((r) => r.topic !== topic && lanes.has(r.topic));
+    const row = byTopic.get(topic);
+    const share = fixesShare(caps.prds);
+    const fixesHeld = others.filter(standing).length + urgentHotfixes;
+    if (row && standing(row) && !urgent(row) && fixesHeld >= share)
+      return `${SHARE_WHY} ${fixesHeld} of the ${share} they may`;
     const alone = others.find((r) => flags(r).includes("alone"));
     if (alone) return `${alone.topic} runs alone`;
-    return flags(byTopic.get(topic)).includes("alone") && held
-      ? "it runs alone, and others are running"
-      : null;
+    return flags(row).includes("alone") && held ? "it runs alone, and others are running" : null;
   };
   for (const w of worktrees) {
     const s = sessions.get(w.session);

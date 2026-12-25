@@ -7,11 +7,28 @@ import { jobState, liveWait as live } from "../jobs/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
 import { topicOfName } from "../roles/door.ts";
 
-const WAIT =
-  /(?:\bprd(?:\.sh)?|\brisa|\bcli\.ts)\s+(?:(?:watch|ask|messages)\b[^;&|]*\s--wait\b|wait\s+any\b)(?![^'"]*(?:&&|\|\||;|\n)\s*[^\s'"])/;
+const WAIT_CALL =
+  /(?:\bprd(?:\.sh)?|\brisa|\bcli\.ts)\s+(?:(?:watch|ask|messages)\b[^;&|]*\s--wait\b|wait\s+any\b)/;
+const WAIT = new RegExp(`${WAIT_CALL.source}(?![^'"]*(?:&&|\\|\\||;|\\n)\\s*[^\\s'"])`);
 
-/** Whether a command only waits, with nothing chained after the wait (`watch … --wait`, `ask … --wait`, `messages … --wait`, `wait any`). */
-export const onlyWaits = (command: string | null | undefined) => WAIT.test(command ?? "");
+/** The first command chained after a wait, when it only prints or sets the exit code (`; echo "exit $?"`, `|| true`). */
+const TRIVIAL =
+  /^((?:[<>]&|&>|[^'"&;|\n])*)(?:&&|\|\||;|\n)\s*(?:true|:|exit|echo)(?![\w-])(?:"[^"]*"|'[^']*'|[^'"&;|\n])*(?=$|&&|\|\||;|\n|['"])/;
+
+/** COMMAND without the trivial commands chained after its wait; one with a command substitution there stays whole. */
+function withoutTrivial(command: string): string {
+  const at = command.search(WAIT_CALL);
+  if (at < 0 || /\$\(|`/.test(command.slice(at))) return command;
+  let tail = command.slice(at);
+  while (TRIVIAL.test(tail)) tail = tail.replace(TRIVIAL, "$1");
+  return command.slice(0, at) + tail;
+}
+
+/**
+ * Whether a command only waits (`watch … --wait`, `ask … --wait`, `messages … --wait`, `wait any`), with nothing
+ * chained after the wait but what only prints or sets the exit code.
+ */
+export const onlyWaits = (command: string | null | undefined) => WAIT.test(withoutTrivial(command ?? ""));
 
 /** Whether a process command line is a tool or backlog command that isn't only a wait. */
 export const busyCommand = (args: string, commandLineArgs: CommandOf) =>

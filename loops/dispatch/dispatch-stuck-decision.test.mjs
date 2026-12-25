@@ -72,6 +72,16 @@ describe("the stuck decision", () => {
     expect(onlyWaits("risa wait any && pnpm test")).toBe(false);
     for (const then of ["; pnpm test", " && pnpm test", " || pnpm test", "\npnpm test"])
       expect(onlyWaits(`risa watch x --wait${then}`)).toBe(false);
+    for (const then of ['; echo "exit $?"', " || true", "; echo done; exit 0", " 2>&1; echo $?"])
+      expect(onlyWaits(`risa ask x --wait${then}`)).toBe(true);
+    for (const then of [
+      '; echo "x"; pnpm test',
+      "; true && pnpm test",
+      '; echo "$(pnpm test)"',
+      "; pnpm test; true",
+    ])
+      expect(onlyWaits(`risa ask x --wait${then}`)).toBe(false);
+    expect(onlyWaits("bash -c 'risa wait any; echo $?' < /dev/null && pwd")).toBe(true);
     expect(onlyWaits("bash -c 'risa wait any;'")).toBe(true);
     expect(onlyWaits("bash -c 'risa wait any; pnpm test'")).toBe(false);
     expect(onlyWaits("zsh -c eval 'risa wait any' < /dev/null && pwd")).toBe(true);
