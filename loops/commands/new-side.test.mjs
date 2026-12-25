@@ -28,6 +28,8 @@ import {
   newShEnv,
   runNewSh,
 } from "../test-support/new-sh-fixture.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const fields = (extra) => `Stack: no · Reads: none · Tests: unit${extra}`;
@@ -69,6 +71,10 @@ ${fields(" · Repo: side")}
 `;
 
 describe("commands/new.sh slice in another repo (RISA-820)", () => {
+  // A slice in a side is three runs of new.sh, each several node starts: one compile cache for the file.
+  const compileCache = useCompileCache();
+  /** A case of seven starts in the home, each three runs of new.sh: twice a case's limit. */
+  const SEVEN_STARTS = scaledWait(2 * BASE.testTimeout);
   let root, home, side, off, env;
   const newSh = (...args) => runNewSh(home, env, args);
   const heads = (repo) => git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/");
@@ -113,7 +119,7 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
         ],
       }),
     );
-    env = newShEnv(root, { RISA_MACHINE_CONFIG: machine, RISA_WORK_SELF: "" });
+    env = newShEnv(root, { RISA_MACHINE_CONFIG: machine, RISA_WORK_SELF: "", ...compileCache(root) });
     // Each repo's config is found through the machine config, as on a real machine.
     for (const k of [
       "RISA_CONFIG",
@@ -182,30 +188,34 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     expect(state()).toEqual(before);
   });
 
-  it("reuses the side's topic worktree for a later slice, and reruns a Sonnet one there on --redo, fresh on opus (RISA-2877)", () => {
-    sideTopic();
-    const head = git(side, "rev-parse", "prd/home-t");
-    let r = newSh("slice", "t", "7");
-    expect(r.status, r.out).toBe(0);
-    expect(r.out).not.toContain("Worktree home-t ready");
-    expect(git(side, "rev-parse", "prd/home-t")).toBe(head);
-    expect(r.out).toContain(`${join(home, ".loops/t")}/bin/risa`);
-    const attempt = git(side, "rev-parse", "slice/home-t/7");
-    r = newSh("slice", "t", "7", "--redo", "check-failed-twice");
-    expect(r.status, r.out).toBe(0);
-    // The side's rerun log names it, so its start (and any later one) is on opus.
-    expect(redoModel(side, "home-t", 7, {})).toBe("opus");
-    expect(redoModel(home, "t", 7, {})).toBe(null);
-    expect(git(side, "rev-parse", "sonnet-attempt/home-t/7")).toBe(attempt);
-    expect(git(join(side, ".loops/home-t-7"), "branch", "--show-current")).toBe("slice/home-t/7");
-    // The kept worktree's ready lines (RISA-3444): the agent is spawned on the rerun's model.
-    const wt = join(side, ".loops/home-t-7");
-    expect(r.out).toContain(
-      `Worktree home-t-7 ready (kept from its sonnet attempt, tag sonnet-attempt/home-t/7) at ${wt}`,
-    );
-    expect(r.out).toContain("spawn its agent on opus");
-    expect(r.out).toContain(`${join(home, ".loops/t")}/bin/risa`);
-  });
+  it(
+    "reuses the side's topic worktree for a later slice, and reruns a Sonnet one there on --redo, fresh on opus (RISA-2877)",
+    () => {
+      sideTopic();
+      const head = git(side, "rev-parse", "prd/home-t");
+      let r = newSh("slice", "t", "7");
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).not.toContain("Worktree home-t ready");
+      expect(git(side, "rev-parse", "prd/home-t")).toBe(head);
+      expect(r.out).toContain(`${join(home, ".loops/t")}/bin/risa`);
+      const attempt = git(side, "rev-parse", "slice/home-t/7");
+      r = newSh("slice", "t", "7", "--redo", "check-failed-twice");
+      expect(r.status, r.out).toBe(0);
+      // The side's rerun log names it, so its start (and any later one) is on opus.
+      expect(redoModel(side, "home-t", 7, {})).toBe("opus");
+      expect(redoModel(home, "t", 7, {})).toBe(null);
+      expect(git(side, "rev-parse", "sonnet-attempt/home-t/7")).toBe(attempt);
+      expect(git(join(side, ".loops/home-t-7"), "branch", "--show-current")).toBe("slice/home-t/7");
+      // The kept worktree's ready lines (RISA-3444): the agent is spawned on the rerun's model.
+      const wt = join(side, ".loops/home-t-7");
+      expect(r.out).toContain(
+        `Worktree home-t-7 ready (kept from its sonnet attempt, tag sonnet-attempt/home-t/7) at ${wt}`,
+      );
+      expect(r.out).toContain("spawn its agent on opus");
+      expect(r.out).toContain(`${join(home, ".loops/t")}/bin/risa`);
+    },
+    SEVEN_STARTS,
+  );
 
   it("reruns a home Sonnet slice on its kept worktree: on opus, its attempt tagged, no second worktree (RISA-3444)", () => {
     let r = newSh("slice", "t", "8");

@@ -314,7 +314,8 @@ export const CHILD_KEYS = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "RISA_TES
  * without it session.sh's stand-in claude guard (RISA-2310) measures against /tmp and refuses
  * a temp repo's records folder under a session's own TMPDIR (RISA-3983). With FROM's
  * RISA_TEST_COMPILE_CACHE, NODE_COMPILE_CACHE is that folder, as in hermeticEnv (RISA-3997); with
- * FROM's RISA_TEST_TOOL_ROOT, the child carries it, so it refuses the checkout's own config (RISA-4212). Throws
+ * FROM's RISA_TEST_TOOL_ROOT, the child carries it, so it refuses the checkout's own config (RISA-4212); with
+ * FROM's RISA_HUB_CONNECT_SECS, the hub connect's wait the setup step stretched for the load (RISA-4997). Throws
  * when FROM lacks a CHILD_KEYS key: the test setup never ran.
  * @param {Record<string, string | undefined>} named
  * @param {Record<string, string | undefined>} [from]
@@ -334,6 +335,7 @@ export function childEnv(named, from = process.env) {
   for (const name of CHILD_KEYS) out[name] = from[name];
   if (from.RISA_TEST_COMPILE_CACHE) out.NODE_COMPILE_CACHE = from.RISA_TEST_COMPILE_CACHE;
   if (from.RISA_TEST_TOOL_ROOT) out.RISA_TEST_TOOL_ROOT = from.RISA_TEST_TOOL_ROOT;
+  if (from.RISA_HUB_CONNECT_SECS) out.RISA_HUB_CONNECT_SECS = from.RISA_HUB_CONNECT_SECS;
   if (!named.HOME || named.HOME === from.HOME) out.RISA_INBOX_STORE = from.RISA_INBOX_STORE;
   return { ...out, ...named };
 }
