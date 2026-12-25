@@ -12,8 +12,12 @@ export const reportPorts: FilePorts = {
   send,
   log: { read: readRunLog, append: appendEvent },
   notices: (list) => sendNotices(list, () => {}),
-  released: (commit, version, repo) =>
-    spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", commit, `v${version}`]).status === 0,
+  released(commit, version, repo) {
+    const args = ["-C", repo, "merge-base", "--is-ancestor", commit, `v${version}`];
+    const { status } = spawnSync("git", args);
+    // Any other exit: the commit or the tag isn't in this checkout.
+    return status === 0 ? true : status === 1 ? false : null;
+  },
 };
 
 /** Attention's signal with its ports: what reports a fault the machinery sees itself. Never throws. */

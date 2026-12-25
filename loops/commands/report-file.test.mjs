@@ -152,6 +152,17 @@ describe("report file", () => {
     expect(undone()).toEqual([]);
   });
 
+  it("notes any report from a release that lacks the fix; one whose release isn't told reopens (RISA-5462)", () => {
+    const lacks = { evidence: "seen on it all day, Risa 1.0.0", project: "pond" };
+    expect(file(report("The slow check died", lacks)).status).toBe(0);
+    expect(items()["SAM-5"]).toMatch(/- status: live[\s\S]*not a reopen/);
+    // The only release its words name is the reporter's; two could be either.
+    expect(file(report("The slow check died", { evidence: "on v1.0.0." })).status).toBe(0);
+    expect(items()["SAM-5"]).toContain("- status: live");
+    expect(file(report("The slow check died", { evidence: "v1.0.0, then v9.9.9" })).status).toBe(0);
+    expect(items()["SAM-5"]).toContain("- status: triaged");
+  });
+
   it("notes a match that is built but not landed, keeping its commit", () => {
     expect(file("The hose leaks", "--evidence", "a puddle").status).toBe(0);
     expect(items()["SAM-6"]).toMatch(

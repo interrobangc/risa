@@ -313,7 +313,10 @@ export function runReport(
     return [
       `already reported ${age(dup.time, now)} ago (to ${dup.target}, by ${dup.session}): nothing sent; it holds 24 hours`,
     ];
-  const text = reportMessage({ ...args, session, project: storeNameOf(config) });
+  // Risa's backlog tells by it whether a fix had reached this project (report-file.ts; RISA-5462).
+  const running = target.risa && !/\bRisa v?\d/.test(args.evidence ?? "") ? releaseOf() : null;
+  const evidence = [args.evidence, running && `Risa ${running}`].filter(Boolean).join("; ");
+  const text = reportMessage({ ...args, evidence, session, project: storeNameOf(config) });
   const out: string[] = [];
   try {
     out.push(ports.send({ main, project: target.project, text, session, env: runEnv }));
