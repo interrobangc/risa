@@ -202,8 +202,9 @@
 // RISA_ASK_ARCHIVE_DAYS (1) ago moves to the archive, which getAsk still reads, so the
 // answer to one of its own asks is acted on. The dispatcher's own asks (the context, stuck, keep-alive and reopen questions)
 // start their helper only when `risa ask` printed its push line: while a go-between is
-// live it prints the relay line, and none starts; a stall question addressed to a live
-// tender (asks.ts TENDER_LINE) starts none either, and logs it as held for the tender.
+// live it prints the relay line, and none starts; a stuck or context question
+// addressed to a live coordinator (COORDINATOR_LINE), or a stall one to a live tender (TENDER_LINE),
+// starts none either, and logs it as held for that one.
 //
 // The message watcher (messaging's watch): for a project with `inbox`, each tick
 // of the long-running loop, after the home step and paused or not, starts one detached

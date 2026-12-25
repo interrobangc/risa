@@ -6,10 +6,10 @@
 // the mailbox is on the file's one hub (hub-mailbox-fixture.ts, direct-messaging-4), which the
 // cases' own pickup and lists reach in this process (RISA-4546).
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { handToCoordinator, answerAsk, createAsk } from "../attention/door.ts";
+import { COORDINATOR_LINE, handToCoordinator, answerAsk, createAsk } from "../attention/door.ts";
 import { STUCK_SESSION } from "../dispatch/names.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { hubMailbox, listHere, mailboxHub, pickupHere } from "../test-support/hub-mailbox-fixture.ts";
@@ -186,5 +186,64 @@ describe("asks --to-coordinator", () => {
     expect(wait().status).toBe(75);
     // Past the window (none), the relay is overdue at once: the asker pushes it.
     expect(wait({ RISA_COORDINATOR_MIN: "0" }).status).toBe(76);
+  });
+});
+
+describe("a stuck or context question filed with a coordinator live (RISA-5231)", () => {
+  const file = (session, extra = {}, topic = "demo") =>
+    prd(
+      ["ask", "--topic", topic, "--question", "prd-demo: what now?", "--option", "rotate it now"].concat([
+        "--option",
+        "leave it",
+        "--waits",
+        "--session",
+        session,
+      ]),
+      extra,
+    );
+  const answer = (id, name) => prd(["answer", id, "leave it", "--settled"], { RISA_SESSION_NAME: name });
+
+  it.each([STUCK_SESSION, "dispatch-context"])(
+    "%s: it is the coordinator's by a message, unmarked, with no push and no notification, and it settles it",
+    async (session) => {
+      live("coordinator", "coordinator");
+      live("tender", "tender");
+      live("backlog", "backlog");
+      const seen = join(root, "seen");
+      const r = file(session, { RISA_ASK_NOTIFY: `touch ${seen};:` });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toBe("");
+      expect(r.stdout.split("\n")[1]).toBe(COORDINATOR_LINE);
+      expect(existsSync(seen)).toBe(false);
+      expect(stored("a1")).toMatchObject({ for: "coordinator", push: "go-between" });
+      expect(stored("a1").needsUser).toBeUndefined();
+      await pickupHere(root, env());
+      const mail = await listHere(box);
+      expect(mail).toHaveLength(1);
+      expect(mail[0].text).toMatch(/^The dispatcher: .*a1 .*answer a1 "<option>" --settled/);
+      expect(JSON.parse(prd(["asks", "--relay", "--json"]).stdout).questions).toEqual([]);
+      const done = answer("a1", "coordinator");
+      expect(done.status, done.stderr).toBe(0);
+      expect(stored("a1")).toMatchObject({ answer: "leave it", settled: true });
+    },
+  );
+
+  it("with none live it is marked and pushed as before, and the backlog session settles it only once one is", async () => {
+    const r = file("dispatch-context");
+    expect(r.stdout).toMatch(/^Now send a PushNotification: /m);
+    expect(stored("a1").for).toBeUndefined();
+    expect(stored("a1").needsUser).toBe(true);
+    expect(await listHere(box)).toEqual([]);
+    expect(answer("a1", "backlog").status).not.toBe(0);
+    live("coordinator", "coordinator");
+    expect(answer("a1", "prd-demo").status).not.toBe(0);
+    expect(answer("a1", "backlog").status).toBe(0);
+  });
+
+  it("one about the coordinator's own session isn't sent to it", async () => {
+    live("coordinator", "coordinator");
+    expect(file("dispatch-context", {}, "coordinator").status).toBe(0);
+    expect(stored("a1").for).toBeUndefined();
+    expect(await listHere(box)).toEqual([]);
   });
 });

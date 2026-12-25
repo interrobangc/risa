@@ -26,17 +26,14 @@ import {
   movedPastWhy,
   rankAsks,
   recordShown,
-  relayFrom,
   relayPlan,
-  shorten,
   tidyAsks,
   watchAsks,
 } from "../attention/door.ts";
-import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
+import { toolCmd } from "../config/config.ts";
 import { isLateCard } from "../planning/door.ts";
 import { coordinatorLiveIn, factsPaths, fromOrchestrator } from "../sessions/door.ts";
 import { age } from "../shared/age.ts";
-import { headOf } from "../shared/is-main.mjs";
 import { daysOf, dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import {
   askerLabel,
@@ -256,45 +253,21 @@ async function toCoordinator(dir: string, id: string) {
       ? "it awaits no answer"
       : a.for === "coordinator"
         ? "it is the coordinator's already"
-        : "it isn't held for the tender";
+        : a.for === "tender"
+          ? "it isn't the coordinator's to settle"
+          : "it isn't held for the tender";
     console.log(`${a.id} not handed: ${why}`);
     return;
   }
-  const until = new Date(relayFrom(a, windowsOf())).toISOString();
-  // Loaded here alone: filing an ask never needs them (a fixture copying a list of loops/ has none).
-  const { machineName } = await import("../config/machine-name.ts");
-  const { MAX_TEXT, deliverLocal, ownMailbox } = await import("../messaging/door.ts");
-  const project = storeNameOf(loadConfig().config);
-  deliverLocal(
-    ownMailbox(main),
-    {
-      from: { project, machine: machineName(), session: "tender" },
-      to: project,
-      text: handOverText(a, until, MAX_TEXT),
-      now,
-    },
-    { env: process.env },
-  );
+  // Loaded here alone: a list needs none of it.
+  const { mailCoordinator } = await import("./coordinator-mail.ts");
+  const until = await mailCoordinator(main, a, {
+    session: "tender",
+    opening: "The tender: I hand you",
+    windows: windowsOf(),
+    now,
+  });
   console.log(`${a.id} handed to the coordinator: it reaches the user by itself at ${clock(until)}`);
-}
-
-/**
- * The hand-over message: opens "The tender: ", names the ask, its session and question,
- * its options, both ways out and when it reaches the user by itself (UNTIL); the question
- * is cut so the whole fits MAX (messages.ts MAX_TEXT).
- */
-function handOverText(a: any, until: string, max: number) {
-  const text = (question: string) =>
-    `The tender: I hand you ${a.id} (${a.topic}${a.session ? `, from ${a.session}` : ""}): ${question}` +
-    (a.options.length
-      ? ` Options: ${a.options.map((o: string, i: number) => `${i + 1}. ${o}`).join("; ")}.`
-      : "") +
-    ` Answer it with ${toolCmd.prd} answer ${a.id} "<option>" --settled, or pass it to the user with ${toolCmd.prd} asks --to-user ${a.id}.` +
-    ` Left alone, it reaches the user by itself at ${clock(until)}.`;
-  const room = max - text("").length;
-  const full = text(shorten(a.text, Math.max(40, room)));
-  // Options too long to leave the question room: the tail is cut, the opening kept.
-  return full.length <= max ? full : headOf(full, max - 1) + "…";
 }
 
 /**

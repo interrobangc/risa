@@ -9,9 +9,10 @@
 //   other's is handed back to the dispatcher (fallbackPushes, handToDispatcher).
 // - "dispatcher": its asker can't push, so the dispatcher's tick does (toPush, markPushed).
 //
-// An ask's `for` names who gets it before the user: "tender" (filed so for a stall question while a tender
-// is live) for tenderMin minutes from its filing, "coordinator" (the tender gave up on it) for
-// coordinatorMin minutes from when it was handed on. A held one (heldFor) is in no relay and no fallback,
+// An ask's `for` names who gets it before the user: "coordinator" (filed so for the dispatcher's stuck and
+// context questions while a coordinator is live, or handed on by the tender) for coordinatorMin minutes from
+// its filing or its hand-over, "tender" (filed so for a stall question while only a tender is live) for
+// tenderMin minutes from its filing. A held one (heldFor) is in no relay and no fallback,
 // and its relay's clock starts as its window ends (relayFrom). Dropping `for` sends it on at once.
 import { thisMachine } from "../store/live-backend.ts";
 import { rankAsks } from "./ask-list.ts";
@@ -26,10 +27,12 @@ export const RELAY_MIN = 10;
 export const IDLE_MIN = 10;
 /** How long a stall question is held for a live tender, in minutes. */
 export const TENDER_MIN = 30;
-/** How long a question the tender handed on is held for a live coordinator, in minutes. */
+/** How long a question is held for a live coordinator, in minutes. */
 export const COORDINATOR_MIN = 15;
 /** The session whose questions a live tender takes first: the dispatcher's stall session. */
 export const TENDER_ASKER = "dispatch-stuck";
+/** The sessions whose questions are a live coordinator's before anyone's: the stall and the context one. */
+const COORDINATOR_ASKERS = [TENDER_ASKER, "dispatch-context"];
 /** How old a report is when it is to be checked again before it is passed on, in ms. */
 export const STALE_MS = 86_400_000;
 
@@ -43,6 +46,8 @@ export type RelayFacts = AskFacts & { live: Live; promptAt?: string | null };
 export type FilingFacts = {
   /** Whether the asker is headless: it can't push. */
   headless: () => boolean;
+  /** Whether a coordinator is live. */
+  coordinator: () => boolean;
   /** Whether a tender is live. */
   tender: () => boolean;
   /** Whether a go-between is live and watching the asks. */
@@ -58,17 +63,33 @@ export type RelayPlan = { questions: Ask[]; reports: Ask[] };
 const MIN = 60_000;
 
 /**
- * An ask's `push` and `for` as SESSION files it; OPEN: a question the user is still to answer (no report,
- * none the skeptic decided). A live tender takes the dispatcher's stall questions first, filed for the
- * go-between, live or not, for when it hands one over or its window ends. A live go-between takes every other
+ * Whether a question is a coordinator's to settle (RISA-5231): the dispatcher's stuck or context one, never a
+ * card, and never one about the coordinator's own session, whose name is then its topic.
+ */
+export const coordinatorsOwn = ({
+  session = null,
+  topic,
+  card,
+}: {
+  session?: string | null;
+  topic: string;
+  card?: boolean;
+}): boolean => COORDINATOR_ASKERS.includes(session ?? "") && topic !== "coordinator" && card !== true;
+
+/**
+ * An ask's `push` and `for` as SESSION files it on TOPIC; OPEN: a question the user is still to answer (no
+ * report, none the skeptic decided). A live coordinator takes the dispatcher's stuck and context questions
+ * first (coordinatorsOwn), else a live tender its stall ones, filed for the go-between, live or not, for when
+ * the holder hands one over or its window ends. A live go-between takes every other
  * question, a headless asker's too (the dispatcher pushes it once overdue: fallbackPushes); with none, a
  * headless asker's goes to the dispatcher.
  */
 export function filedReach(
-  { open, session }: { open: boolean; session: string | null },
-  { headless, tender, attending }: FilingFacts,
-): { push: "go-between" | "dispatcher" | null; for?: "tender" } {
+  { open, session, topic }: { open: boolean; session: string | null; topic: string },
+  { headless, coordinator, tender, attending }: FilingFacts,
+): { push: "go-between" | "dispatcher" | null; for?: "tender" | "coordinator" } {
   if (!open) return { push: null };
+  if (coordinatorsOwn({ session, topic }) && coordinator()) return { push: "go-between", for: "coordinator" };
   if (session === TENDER_ASKER && tender()) return { push: "go-between", for: "tender" };
   if (attending()) return { push: "go-between" };
   return { push: headless() ? "dispatcher" : null };
@@ -77,7 +98,7 @@ export function filedReach(
 /** The user is still to be told of it: a question awaiting an answer, or an open notice. */
 export const awaitsUser = (ask: Ask): boolean => awaitsAnswer(ask) || openNotice(ask);
 
-/** When a coordinator's question was handed on; with no readable time, when it was asked. */
+/** When a coordinator's question was handed on; filed for it (no hand-over), when it was asked. */
 const handedOn = (ask: Ask): number => {
   const at = Date.parse(ask.handedAt ?? "");
   return Number.isNaN(at) ? Date.parse(ask.askedAt) : at;

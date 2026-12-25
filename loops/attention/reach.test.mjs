@@ -71,12 +71,13 @@ const handedBack = (/** @type {any[]} */ asks, /** @type {any} */ f, /** @type {
 const SETTLED = [{ answeredAt: iso(T), answer: "rye" }, { doneAt: iso(T) }];
 
 describe("as it is filed", () => {
-  const there = ({ headless = false, tender = false, attending = false } = {}) => ({
+  const there = ({ headless = false, coordinator = false, tender = false, attending = false } = {}) => ({
+    coordinator: vi.fn(() => coordinator),
     headless: vi.fn(() => headless),
     tender: vi.fn(() => tender),
     attending: vi.fn(() => attending),
   });
-  const question = { open: true, session: "prd-oven" };
+  const question = { open: true, session: "prd-oven", topic: "oven" };
 
   it("goes to a go-between that attends, a headless asker's too; else a headless asker's to the dispatcher", () => {
     expect(filedReach(question, there({ attending: true }))).toEqual({ push: "go-between" });
@@ -86,7 +87,7 @@ describe("as it is filed", () => {
   });
 
   it("a stall question is held for a live tender, a go-between there or not; no other asker's is", () => {
-    const stall = { open: true, session: TENDER_ASKER };
+    const stall = { open: true, session: TENDER_ASKER, topic: "oven" };
     expect(filedReach(stall, there({ tender: true }))).toEqual({ push: "go-between", for: "tender" });
     expect(filedReach(stall, there())).toEqual({ push: null });
     const facts = there({ tender: true });
@@ -94,9 +95,44 @@ describe("as it is filed", () => {
     expect(facts.tender).not.toHaveBeenCalled();
   });
 
+  it("a stuck or context question is a live coordinator's, before a tender's or a go-between's (RISA-5231)", () => {
+    const all = { coordinator: true, tender: true, attending: true };
+    for (const session of ["dispatch-stuck", "dispatch-context"])
+      expect(filedReach({ open: true, session, topic: "oven" }, there(all))).toEqual({
+        push: "go-between",
+        for: "coordinator",
+      });
+    // No other asker's, the dispatcher's other sessions among them, and none about the coordinator itself.
+    for (const session of ["prd-oven", "dispatch", "dispatch-login", null])
+      expect(filedReach({ open: true, session, topic: "oven" }, there(all))).toEqual({ push: "go-between" });
+    expect(filedReach({ open: true, session: "dispatch-context", topic: "coordinator" }, there(all))).toEqual(
+      { push: "go-between" },
+    );
+  });
+
+  it("with no live coordinator a context question goes the way of any other", () => {
+    const context = { open: true, session: "dispatch-context", topic: "oven" };
+    expect(filedReach(context, there({ tender: true, attending: true }))).toEqual({ push: "go-between" });
+    expect(filedReach(context, there({ tender: true }))).toEqual({ push: null });
+  });
+
+  it("one filed for the coordinator reaches the user once it dies, or its window ends", () => {
+    const held = ask({ session: "dispatch-context", for: "coordinator" });
+    const up = facts({ coordinator: true, goBetween: true });
+    const end = T + COORDINATOR_MIN * MIN;
+    expect(relayed([held], up, end - 1)).toEqual([]);
+    expect(handedBack([held], facts({ coordinator: true }), end - 1)).toEqual([]);
+    expect(relayOverdue(held, end - 1)).toBe(false);
+    expect(relayed([held], up, end)).toEqual(["a1"]);
+    expect(handedBack([held], facts({ coordinator: true }), end)).toEqual(["a1"]);
+    // Dead inside its window: at once.
+    expect(relayed([held], facts({ goBetween: true }), T)).toEqual(["a1"]);
+    expect(handedBack([held], facts(), T)).toEqual(["a1"]);
+  });
+
   it("a report, and one the skeptic decided, reads nobody and is nobody's to push", () => {
-    const facts = there({ headless: true, tender: true, attending: true });
-    expect(filedReach({ open: false, session: TENDER_ASKER }, facts)).toEqual({ push: null });
+    const facts = there({ headless: true, coordinator: true, tender: true, attending: true });
+    expect(filedReach({ open: false, session: TENDER_ASKER, topic: "oven" }, facts)).toEqual({ push: null });
     for (const read of Object.values(facts)) expect(read).not.toHaveBeenCalled();
   });
 });
@@ -424,7 +460,8 @@ describe("the marks", () => {
   });
 
   it("handed on: the tender's to the coordinator, either's to the user; no other, and none once answered", () => {
-    const id = file({ for: "tender" });
+    const STALL = { for: "tender", session: TENDER_ASKER };
+    const id = file(STALL);
     expect(handToCoordinator(dir, id, { now: T + MIN })).toMatchObject({
       handed: true,
       ask: { for: "coordinator", handedAt: iso(T + MIN) },
@@ -438,12 +475,14 @@ describe("the marks", () => {
     expect(given).toMatchObject({ needsUser: true, needsUserAt: iso(T + 3 * MIN) });
     expect(given.for).toBeUndefined();
     expect(handToUser(dir, id).handed).toBe(false);
-    expect(handToUser(dir, file({ for: "tender" }), { now: T }).handed).toBe(true);
-    const answered = file({ for: "tender" });
+    expect(handToUser(dir, file(STALL), { now: T }).handed).toBe(true);
+    const answered = file(STALL);
     answerAsk(dir, answered, "rye", { now: T });
     const before = getAsk(dir, answered);
     expect(handToCoordinator(dir, answered)).toEqual({ handed: false, ask: before });
     expect(handToUser(dir, answered)).toEqual({ handed: false, ask: before });
+    // A question about the coordinator's own session is never handed to it.
+    expect(handToCoordinator(dir, file({ ...STALL, topic: "coordinator" })).handed).toBe(false);
   });
 });
 

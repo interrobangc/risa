@@ -12,6 +12,9 @@ export const RELAY_LINE = "The backlog session relays it to the user: send no Pu
 /** The line a filing prints in place of the push line when the tender takes the question. */
 export const TENDER_LINE = "The tender takes it: send no PushNotification.";
 
+/** The line a filing prints in place of the push line when the coordinator takes the question. */
+export const COORDINATOR_LINE = "The coordinator takes it: send no PushNotification.";
+
 /** The push's own words (after the asker's LABEL): the topic, the text and any default's time. */
 export const pushText = (ask: Ask, label: string = ""): string =>
   `${label}${ask.topic}: ${shorten(ask.text, 120)}` +

@@ -3,7 +3,7 @@
 import { AskError, awaitsAnswer, markNeedsUser, nowIso, toldAt } from "./ask-record.ts";
 import type { Ask } from "./ask-record.ts";
 import { changeAsk } from "./asks.ts";
-import { awaitsUser, relayOverdue } from "./reach.ts";
+import { awaitsUser, coordinatorsOwn, relayOverdue } from "./reach.ts";
 import type { Windows } from "./reach.ts";
 
 /** A mark's options: when (ms), and how long to wait for the ask's lock. */
@@ -92,7 +92,7 @@ export function handToDispatcher(
   return { handed: written, ask };
 }
 
-/** Hand a question the tender holds to the coordinator, its window from now. */
+/** Hand a question the tender holds to the coordinator, its window from now; never one about the coordinator itself. */
 export function handToCoordinator(
   dir: string,
   id: string,
@@ -102,7 +102,9 @@ export function handToCoordinator(
     dir,
     id,
     (a) =>
-      awaitsAnswer(a) && a.for === "tender" ? { ...a, for: "coordinator", handedAt: nowIso(now) } : null,
+      awaitsAnswer(a) && a.for === "tender" && coordinatorsOwn(a)
+        ? { ...a, for: "coordinator", handedAt: nowIso(now) }
+        : null,
     lockWaitMs,
   );
   return { handed: written, ask };
