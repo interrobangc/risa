@@ -379,7 +379,7 @@ export function checkPlanFor(
    */
   const ruleProposal = (file: string, scriptsOnly: Set<string>): { tier: string; why: string } => {
     if (isDocsFile(file)) return { tier: "none", why: "docs" };
-    if (scriptsOnly.has(file)) return { tier: "none", why: "a package.json's scripts" };
+    if (scriptsOnly.has(file)) return { tier: "none", why: "a package.json's scripts or description" };
     for (const r of suite) if (r.re.test(file)) return { tier: suiteTier, why: r.why };
     for (const r of byPath) if (r.re.test(file)) return { tier: r.tier, why: r.why };
     if (isHarness(file)) return { tier: harnessTier, why: "the browser harness" };

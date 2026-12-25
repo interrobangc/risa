@@ -350,6 +350,13 @@ describe("proposeTier on a package.json's contents", () => {
     expect(propose("web/package.json", base, head).tier).toBe("none");
   });
 
+  it("a description-only change asks for nothing (RISA-3974)", () => {
+    const [base, head] = [manifest({ description: "Old" }), manifest({ description: "New" })];
+    expect(propose("web/package.json", base, head).tier).toBe("none");
+    const more = manifest({ description: "New", type: "module" });
+    expect(propose("web/package.json", base, more).tier).toBe("e2e");
+  });
+
   it.each([
     ["a dependency", manifest({ dependencies: { a: "1.0.0" } }), manifest({ dependencies: { a: "1.0.1" } })],
     ["another field", manifest({ type: "module" }), manifest({ type: "commonjs" })],
