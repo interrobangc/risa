@@ -14,7 +14,13 @@ import type { Step } from "./step.ts";
 
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type Fleet = FleetDigest & Required<Pick<FleetDigest, "homeStep" | "claimIn">>;
-type Where = { target: Target; machine: string; account: StartAccount["nameOf"] };
+type Where = {
+  target: Target;
+  machine: string;
+  account: StartAccount["nameOf"];
+  /** Whether a topic's start has an account with room here (step-limits.ts). */
+  room: StartAccount["room"];
+};
 
 /** What the home made of the pick: whether it starts here, what is offered instead, and the choice now. */
 export type Started = { start: boolean; offer: Offer | null; choice: DispatchPick };
@@ -38,13 +44,13 @@ export function notStarted(choice: DispatchPick, topic: string, why: string): Di
 
 /**
  * The home's start (scheduling's homeStep): it claims first, a refused claim skips it naming the holder; one this
- * machine can't run (the gate, the machine's lane cap) is the digest's offer while its plan is on origin's trunk.
+ * machine can't run (the gate, the machine's lane cap, no account with room) is the digest's offer while its plan is on origin's trunk.
  */
 export const homeStartStep: Step<Where & { fleet: Fleet; next: Next }, Started | null> = {
   name: "fleet",
   runs: ({ homeBlocked, hubDown }) => !homeBlocked && !hubDown,
   fails: "throws",
-  step(facts, { fleet, target, machine, account, next }, say) {
+  step(facts, { fleet, target, machine, account, room, next }, say) {
     const { p, g, env, mode } = facts;
     const { now } = g.facts;
     const { project, store } = target;
@@ -71,6 +77,8 @@ export const homeStartStep: Step<Where & { fleet: Fleet; next: Next }, Started |
         offered,
         gate,
         laneRoom,
+        // Asked before any claim, and of a start alone: a hotfix opens as any session does.
+        account: candidate?.action === "start" && candidate.topic ? room(candidate.topic) : null,
         published,
         claim,
         now,
@@ -104,7 +112,7 @@ export const placingStep: Step<Where & { fleet: PlacingFleet; choice: DispatchPi
   name: "fleet",
   runs: ({ paused, hubDown }) => !paused && !hubDown,
   fails: "throws",
-  step({ p, g, env, mode }, { fleet, target, machine, choice: before, account }, say) {
+  step({ p, g, env, mode }, { fleet, target, machine, choice: before, account, room: _room }, say) {
     let choice = before;
     const start = (topic: string, why: string) => {
       choice = { action: "start", topic, why, reasons: before.reasons.filter((r) => r.topic !== topic) };

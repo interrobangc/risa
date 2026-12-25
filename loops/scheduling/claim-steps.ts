@@ -4,7 +4,7 @@
 //   its landed claim on a non-standing row as a done row; this machine's own are left to its own records.
 // - homeStep, the home dispatcher's start: a start it can run claims first (a topic it offered starts only on
 //   a claim it holds; one it never offered starts unclaimed when the store can't be reached); a start it can't
-//   run (the load gate busy, or the machine's set lane cap full) becomes the offer when its plan file is on
+//   run (the load gate busy, the machine's set lane cap full, or no account with room) becomes the offer when its plan file is on
 //   origin's trunk. The offer's `at` is kept while the topic stays the same and while the store gives no
 //   answer, so its age doesn't restart on an outage.
 // - laneStep renews each live lane's claim due for it, marks a gone lane's claim landed when its prd/ branch is
@@ -64,7 +64,8 @@ export const needsOf = (planText: string) => (/\bStack:\s*yes\b/i.test(planText 
  * gate), or a lone urgent item's hotfix (RISA-1743): the gate and the lane cap hold it as a
  * start, but it is never offered (it waits for a lane here) and claims nothing (the topic's
  * claim is its orchestrator's); anything else is no start and no offer. OFFERED: the last tick's offer. GATE: the
- * load gate (`busy`). LANEROOM: the machine's lane cap (null: none) and its running lanes.
+ * load gate (`busy`). LANEROOM: the machine's lane cap (null: none) and its running lanes. ACCOUNT: whether
+ * an account signed in here has room for a start (RISA-1782; unset or null: not judged), never asked of a hotfix.
  * PUBLISHED: a topic's plan text on origin's trunk, or null. CLAIM: claims the topic in the
  * store, returning the holder after the write; it throws when the store can't be reached.
  * Pure, but for CLAIM.
@@ -76,6 +77,7 @@ export function homeStep({
   offered,
   gate,
   laneRoom,
+  account,
   published,
   claim,
   now,
@@ -86,6 +88,7 @@ export function homeStep({
   offered?: Offer | null;
   gate?: { busy?: boolean } | null;
   laneRoom?: { cap: number | null; running: number } | null;
+  account?: { ok: boolean; why: string | null } | null;
   published: (topic: string) => string | null;
   claim: (topic: string) => { holder: Claim | null };
   now: number;
@@ -96,15 +99,16 @@ export function homeStep({
   const topic = choice.topic;
   const name = claimName({ project, topic });
   const full = laneRoom && laneRoom.cap !== null && laneRoom.running >= laneRoom.cap;
-  const cant = gate?.busy
+  const noLane = gate?.busy
     ? "the machine is busy"
     : full
       ? `the machine's lane cap is full (${laneRoom?.running} of ${laneRoom?.cap})`
       : null;
   if (hotfix)
-    return cant
-      ? { start: false, offer: null, why: `${cant}: its hotfix waits for a lane here`, lines: [] }
+    return noLane
+      ? { start: false, offer: null, why: `${noLane}: its hotfix waits for a lane here`, lines: [] }
       : { start: true, offer: null, why: null, lines: [] };
+  const cant = noLane ?? (account && !account.ok ? `no account here has room (${account.why})` : null);
   const was = offered?.topic === topic ? offered : null;
   if (cant) {
     const plan = published(topic);

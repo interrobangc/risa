@@ -342,6 +342,8 @@ export function swapNotice(
       pin: countsAs(session.kind).project,
       account: lane?.name,
       env,
+      // No hub call in a hook: it only compares with the current account, and the fleet's lock moves nothing.
+      lock: false,
     });
     const to = accountKey(current.dir, env);
     if (accountKey(choice?.dir, env) !== to) return null;

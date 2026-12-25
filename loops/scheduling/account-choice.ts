@@ -253,7 +253,7 @@ function headroomReading(
 }
 
 /** What headroomAccount reads of each account, by name. */
-type HeadroomFacts = {
+export type HeadroomFacts = {
   accounts: Account[];
   readings?: Readings;
   /** What was last known of each account on this machine, however old (usage's `last`), by name. */
@@ -267,22 +267,27 @@ type HeadroomFacts = {
   now: number;
 };
 
+/** A usable account as the picks weigh it: its place in the config, its reading, the percent it counts at. */
+export type Usable = {
+  a: Account;
+  i: number;
+  r: ReturnType<typeof headroomReading>;
+  percent: number | null;
+  unsure: boolean;
+};
+
 /**
- * The account a new start opens on: the one with the most headroom. Pure. Among ACCOUNTS
- * (the machine config's, in its order), those logged out (LOGGEDOUT), stalled (one a session left at its limit too: LASTS, and a
- * machine record's while no machine has a fresh reading), at or over their drain line (DRAINS,
- * by name: the line in percent, or an AccountDrain's `line`), or with as many lanes
- * (LANESBYACCOUNT) as their fleet budget (BUDGETS, budgets.ts) allows are passed
- * over; of the rest, the lowest of each one's highest window percent (readingPercent),
- * a reading in any machine's record (FLEET, machinesNow's, by account name) counting over
- * the local one (READINGS: each account's merged reading, by name) when newer. An account
- * with no reading counts at its last figure (LASTS, or a machine record's when higher),
- * for the drain line too, else as unused (0), as swapTarget has it; one a record names without
- * saying its last figure, or with lanes on it and no figure at all (a read that fails), sorts
- * after the others; a tie keeps the config's order. Null with no accounts, or
- * when every one is passed over.
+ * The accounts a start may open on, in the config's order, and a line for each one passed over. Pure. The
+ * one test every mode's pick shares: among ACCOUNTS, those logged out (LOGGEDOUT), stalled (one a session
+ * left at its limit too: LASTS, and a machine record's while no machine has a fresh reading), at or over
+ * their drain line (DRAINS, by name: the line in percent, or an AccountDrain's `line`), or with as many lanes
+ * (LANESBYACCOUNT) as their fleet budget (BUDGETS, budgets.ts) allows are passed over. A reading in any
+ * machine's record (FLEET, machinesNow's, by account name) counts over the local one (READINGS: each
+ * account's merged reading, by name) when newer; an account with no reading counts at its last figure
+ * (LASTS, or a machine record's when higher), for the drain line too. `unsure`: a record names it without
+ * saying its last figure, or lanes are on it with no figure at all (a read that fails).
  */
-export function headroomAccount({
+export function usableAccounts({
   accounts,
   readings = {},
   lasts = {},
@@ -292,11 +297,10 @@ export function headroomAccount({
   drains = {},
   loggedOut,
   now,
-}: HeadroomFacts): { account: Account; why: string } | null {
-  if (!accounts?.length) return null;
+}: HeadroomFacts): { usable: Usable[]; passed: string[] } {
   const passed: string[] = [];
-  const usable = [];
-  for (const [i, a] of accounts.entries()) {
+  const usable: Usable[] = [];
+  for (const [i, a] of (accounts ?? []).entries()) {
     const r = headroomReading(a.name, readings[a.name], fleet, now);
     const known = [lastPercent(lasts[a.name], now), r.last].filter((p) => p !== null);
     const percent = r.percent ?? (known.length ? Math.max(...known) : null);
@@ -315,18 +319,36 @@ export function headroomAccount({
       passed.push(`${a.name} at its budget's ${budget.lanes} lane${budget.lanes === 1 ? "" : "s"}`);
     else usable.push({ a, i, r, percent, unsure });
   }
+  return { usable, passed };
+}
+
+/** How used a usable account reads, in words. */
+export function readingText({ r, percent, unsure }: Usable): string {
+  const source = r.percent === null ? " when last read" : r.from ? ` (${r.from}'s record, newer)` : "";
+  return percent === null
+    ? `no reading${unsure ? "" : ", taken as unused"}`
+    : `${Math.round(percent)}% used${source}`;
+}
+
+/**
+ * The account a new start opens on: the one with the most headroom. Pure. Of the usable accounts
+ * (usableAccounts), the lowest of each one's highest window percent (readingPercent); one with no reading
+ * and no last figure counts as unused (0), as swapTarget has it; an unsure one sorts after the others; a
+ * tie keeps the config's order. Null with no accounts, or when every one is passed over.
+ */
+export function headroomAccount(facts: HeadroomFacts): { account: Account; why: string } | null {
+  if (!facts.accounts?.length) return null;
+  const { usable, passed } = usableAccounts(facts);
   if (!usable.length) return null;
   usable.sort(
     (x, y) => Number(x.unsure) - Number(y.unsure) || (x.percent ?? 0) - (y.percent ?? 0) || x.i - y.i,
   );
-  const { a, r, percent, unsure } = usable[0];
-  const source = r.percent === null ? " when last read" : r.from ? ` (${r.from}'s record, newer)` : "";
-  const reading =
-    percent === null
-      ? `no reading${unsure ? "" : ", taken as unused"}`
-      : `${Math.round(percent)}% used${source}`;
+  const reading = readingText(usable[0]);
   const head = usable.length > 1 ? `the most headroom, ${reading}` : `the one usable, ${reading}`;
-  return { account: a, why: `${head}${passed.length ? `; passed over ${passed.join(", ")}` : ""}` };
+  return {
+    account: usable[0].a,
+    why: `${head}${passed.length ? `; passed over ${passed.join(", ")}` : ""}`,
+  };
 }
 
 /** A lane's move: its session, the account it leaves and the one it takes, and when (ISO). */

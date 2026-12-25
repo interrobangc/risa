@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { skepticAgents } from "../review/skeptic-agents.ts";
 import { adapterFor } from "../providers/door.ts";
+import { keepFleetMode } from "../providers/fleet-mode.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
@@ -146,6 +147,23 @@ describe("a session's launch", () => {
   it("opens on its record's account, else the current one", () => {
     expect(gather("prd", { name: "quay" }).account?.dir).toBe("/acct/lantern");
     expect(gather("prd").account?.dir).toBe("/acct/harbor");
+  });
+
+  it("under a fleet lock opens every kind on the locked account, and refuses where it isn't listed (RISA-2660)", () => {
+    const lock = (/** @type {string} */ account, /** @type {string} */ hub) => {
+      const e = { ...env, RISA_HUB_URL: `postgres://fictional.invalid/${hub}` };
+      const row = { mode: "fleet-locked", account, why: "drain it", at: "2026-12-01T09:00:00Z" };
+      keepFleetMode(/** @type {any} */ (e), /** @type {any} */ (row));
+      return /** @type {any} */ (e);
+    };
+    const listed = lock("lantern", "launch-listed");
+    for (const kind of ["plan", "hotfix", "prd"])
+      expect(gather(kind, { env: listed }).account?.dir, kind).toBe("/acct/lantern");
+    const unlisted = lock("pantry", "launch-unlisted");
+    for (const kind of ["plan", "hotfix"])
+      expect(() => gather(kind, { env: unlisted }), kind).toThrow(/pantry.*doesn't list/);
+    // A session whose record names a listed account stays on it.
+    expect(gather("prd", { name: "quay", env: unlisted }).account?.dir).toBe("/acct/lantern");
   });
 
   it("one of the machine's errands gets no skills, agents, tools or trust of a session's", () => {

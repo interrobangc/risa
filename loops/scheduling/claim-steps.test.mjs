@@ -1,9 +1,10 @@
-// Another machine's claims on the facts of the pick (claim-steps.ts applyClaims, RISA-1194), from values; the
-// home's start and the lane step are in loops/fleet/fleet-home.test.mjs and reclaim.test.mjs. All
+// Another machine's claims on the facts of the pick (claim-steps.ts applyClaims, RISA-1194), from values, and
+// the home's start with no account that has room (RISA-1782); the rest of the home's start and the lane step
+// are in loops/fleet/fleet-home.test.mjs and reclaim.test.mjs. All
 // projects, machines and topics are fictional.
 import { describe, expect, it } from "vitest";
 import { claimTopic, land, parseClaims } from "./claim-rules.ts";
-import { applyClaims } from "./claim-steps.ts";
+import { applyClaims, homeStep } from "./claim-steps.ts";
 
 const AT = "2026-11-29T12:00:00.000Z";
 const none = parseClaims(null);
@@ -63,5 +64,55 @@ describe("applyClaims", () => {
     });
     expect(r.claims).not.toBe(c);
     expect(r.holder).toMatchObject({ machine: "mac-a", state: "running" });
+  });
+});
+
+describe("homeStep with the account's verdict (RISA-1782)", () => {
+  const T = Date.parse(AT);
+  /** The home's step on a free machine, its plan on origin's trunk; the topics claimed. */
+  const step = (/** @type {Partial<Parameters<typeof homeStep>[0]>} */ over = {}) => {
+    /** @type {string[]} */
+    const claimed = [];
+    const r = homeStep({
+      project: "bakery",
+      machine: "mac-home",
+      choice: { action: "start", topic: "oven-timer" },
+      offered: null,
+      gate: { busy: false },
+      laneRoom: { cap: null, running: 0 },
+      published: () => "# Plan",
+      claim: (topic) => {
+        claimed.push(topic);
+        return claimTopic(none, { project: "bakery", topic, machine: "mac-home", at: AT });
+      },
+      now: T,
+      ...over,
+    });
+    return { ...r, claimed };
+  };
+  const full = { ok: false, why: "work at its budget's 3 lanes" };
+
+  it("with no account that has room it writes no claim and offers the topic", () => {
+    const r = step({ account: full });
+    expect(r.claimed).toEqual([]);
+    expect(r.start).toBe(false);
+    expect(r.offer).toEqual({ topic: "oven-timer", at: AT, needs: [] });
+    expect(r.why).toContain("work at its budget's 3 lanes");
+    // Its plan not on origin's trunk: held here, offered to nobody.
+    const held = step({ account: full, published: () => null });
+    expect(held).toMatchObject({ start: false, offer: null, claimed: [] });
+  });
+
+  it("with an account, or with none judged, it claims as before", () => {
+    for (const account of [{ ok: true, why: null }, null, undefined]) {
+      const r = step({ account });
+      expect(r.claimed).toEqual(["oven-timer"]);
+      expect(r).toMatchObject({ start: true, offer: null });
+    }
+  });
+
+  it("a lone urgent item's hotfix is never held by it", () => {
+    const r = step({ choice: { action: "hotfix", topic: "fixes-urgent" }, account: full });
+    expect(r).toMatchObject({ start: true, offer: null });
   });
 });

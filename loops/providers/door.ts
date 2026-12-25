@@ -44,11 +44,14 @@ export {
   accountStatePath,
   currentAccount,
   currentAccountOf,
+  followsCurrent,
+  launchChoice,
+  lockRefusal,
   readAccountState,
   startEnv,
   writeAccountState,
 } from "./accounts.ts";
-export type { Account, AccountState } from "./accounts.ts";
+export type { Account, AccountState, LockRead } from "./accounts.ts";
 export type { FleetMode, FleetModeName, FleetModeRead } from "./fleet-mode.ts";
 export { accountKey } from "./claude/home.ts";
 export { linkProblems, setUpAccount } from "./claude/links.ts";
@@ -89,6 +92,8 @@ export const fleetModeNow: Mode["fleetModeNow"] = (...a) => mode().fleetModeNow(
 export const fleetLock: Mode["fleetLock"] = (...a) => mode().fleetLock(...a);
 export const readFleetMode: Mode["readFleetMode"] = (...a) => mode().readFleetMode(...a);
 export const setFleetMode: Mode["setFleetMode"] = (...a) => mode().setFleetMode(...a);
+/** A row kept as if read: a dry run's, which reads no hub. */
+export const keepFleetMode: Mode["keepFleetMode"] = (...a) => mode().keepFleetMode(...a);
 const copy = (): Copy => require("./memory-copy.ts");
 const retiring = (): Retire => require("./memory-retire.ts");
 /** A project's Claude memory and its store's copy: made one, and what that would do. */

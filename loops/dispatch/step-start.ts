@@ -19,7 +19,8 @@ import { clearFailed, countFailed, countOpened } from "./start-count.ts";
 import { jobOf, startDoor } from "./start-door.ts";
 import type { Go, Job, Launched, PlacedClaim, StartDoor } from "./start-door.ts";
 import { actsOnPick } from "./step-act.ts";
-import type { StartAccount } from "./step-limits.ts";
+import { openedOf } from "./step-limits.ts";
+import type { Opened, StartAccount } from "./step-limits.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 
 type Read = StepFacts["g"]["facts"];
@@ -95,12 +96,7 @@ function openWave(topic: string, read: Read, spent: Spent | null, door: StartDoo
  * The session's record before its launch: an earlier headless run's fields go (session.sh's tab path keeps a
  * record's fields, and a headless launch writes its own), so a tab session, the fallback's too, has none.
  */
-function recordStart(
-  { session, kind, topic }: Job,
-  on: ReturnType<Account["of"]> | undefined,
-  now: number,
-  door: StartDoor,
-) {
+function recordStart({ session, kind, topic }: Job, on: Opened | null, now: number, door: StartDoor) {
   door.writeRecord(session, {
     kind,
     topic,
@@ -162,19 +158,22 @@ export function actOnStart(job: Job, { read, account, loggedOut }: StartRead, do
     return;
   }
   const fresh = there.state !== "worktree";
+  const wave = kind === "prd";
+  // A wave asks for its account before anything is made (RISA-1782): with none that has room it is held, with
+  // no worktree, no record and no launch. The home's step holds it first where the project has a store.
+  const held = wave ? account.of(topic) : null;
+  if (held && "none" in held) return say(`  ${session}: no account has room (${held.none})`);
   // An earlier session of the topic still live (its worktree gone) is ended first (RISA-1249).
   if (!door.supersede(session, say)) return;
   if (there.state === "stray") say(`  ${session}: ${there.clear()}`);
-  const wave = kind === "prd";
   // Decided before the go is spent, so a spent one still names the coordinator.
   const ordered = wave && coordinatorOrdered(read, topic);
   if (fresh && !makeTree(job, { ordered, now }, door, say)) return;
   // The account it opens on: every launch of the session, rotations included, takes the record's. None: today's
   // choice. A plan takes the current account, unless that one is logged out (RISA-4269).
-  if (wave || loggedOut) account.of(topic);
+  const on = wave ? openedOf(held) : loggedOut ? openedOf(account.of(topic)) : null;
   const spent = wave ? goSpent(read, topic) : null;
   if (wave) openWave(topic, read, spent, door, say);
-  const on = account.picked();
   if (on) say(`  ${session}: on account ${on.account.name} (${on.why})`);
   // Read before this start's: a wave handed back (`landerBack`) opens on the usual model.
   const before = door.recordOf(session);

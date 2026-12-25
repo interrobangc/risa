@@ -44,7 +44,7 @@ describe("a start", () => {
   it("makes the worktree, picks the account, writes the record and launches", () => {
     const picked = { account: { name: "spare" }, why: "most room" };
     const { did, lines, calls } = start({ picked });
-    expect(did).toEqual(["make", "account", "launch"]);
+    expect(did).toEqual(["account", "make", "launch"]);
     expect(lines).toEqual([
       "  new.sh prd ebb: made",
       "  prd-ebb: on account spare (most room)",
@@ -63,10 +63,27 @@ describe("a start", () => {
     ]);
   });
 
+  it("holds a wave with no account that has room: no worktree, no record, no launch (RISA-1782)", () => {
+    const held = start({ picked: { none: "work at its budget's 3 lanes" } });
+    expect(held.did).toEqual(["account"]);
+    expect(held.calls).toEqual([]);
+    expect(held.lines).toEqual(["  prd-ebb: no account has room (work at its budget's 3 lanes)"]);
+    // A planner's start is as ever: it asks for none, and one logged out opens on the usual account.
+    const plan = start({ kind: "plan", picked: { none: "work logged out" } });
+    expect(plan.did).toEqual(["make", "launch"]);
+    const out = start({ kind: "plan", picked: { none: "work logged out" }, loggedOut: true });
+    expect(out.did).toEqual(["make", "account", "launch"]);
+    expect(out.calls).toContainEqual([
+      "writeRecord",
+      "plan-ebb",
+      expect.not.objectContaining({ account: expect.anything() }),
+    ]);
+  });
+
   it("takes a worktree that is there, clears a stray one, and refuses any other once", () => {
     expect(start({ folder: { state: "worktree" } }).did).toEqual(["account", "launch"]);
     const stray = start({ folder: { state: "stray", clear: () => "cleared" } });
-    expect([stray.lines[0], stray.did[0]]).toEqual(["  prd-ebb: cleared", "make"]);
+    expect([stray.lines[0], stray.did]).toEqual(["  prd-ebb: cleared", ["account", "make", "launch"]]);
     const folder = { state: "refused", line: "it holds notes.md" };
     const first = start({ folder });
     expect([first.lines, first.did, first.state.strayFolders]).toEqual([
@@ -78,7 +95,7 @@ describe("a start", () => {
   });
 
   it("waits a tick while the session it supersedes is mid-call", () => {
-    expect(start({ midCall: true })).toMatchObject({ did: [], lines: [] });
+    expect(start({ midCall: true })).toMatchObject({ did: ["account"], lines: [] });
   });
 
   it("undoes a half-made worktree, counts it, gives the claim back and tells who ordered it", () => {
@@ -88,7 +105,7 @@ describe("a start", () => {
       half: true,
       read,
     });
-    expect(did).toEqual(["make", "undo forced", "unplace"]);
+    expect(did).toEqual(["account", "make", "undo forced", "unplace"]);
     expect(lines).toEqual([
       "  new.sh prd ebb: failed (exit 3): disk; ebb removed; its claim dropped (failure 1 of 2)",
     ]);
@@ -108,7 +125,7 @@ describe("a start", () => {
       rows: [row("ebb", { flags: ["standing"], waitingIds: ["TIDE-1"], waiting: 1 })],
     };
     const { did, lines, state } = start({ launched: said(false, "failed (exit 1): no such model"), read });
-    expect(did).toEqual(["make", "account", "spend", "launch", "adopt", "undo", "unplace", "keep go"]);
+    expect(did).toEqual(["account", "make", "spend", "launch", "adopt", "undo", "unplace", "keep go"]);
     expect(lines.at(-1)).toBe(
       "  prd-ebb: its launch failed (failed (exit 1): no such model), so nothing started (failure 1 of 2; a later tick retries); ebb removed; its claim dropped",
     );
@@ -120,7 +137,7 @@ describe("a start", () => {
     const failed = { "prd-ebb": "an earlier one" };
     const state = { codexFailed: { ...failed }, reopens: { "prd-ebb": 1 } };
     const live = start({ launched, left: "live", state, read: { codexFailed: failed } });
-    expect(live.did).toEqual(["make", "account", "launch", "adopt"]);
+    expect(live.did).toEqual(["account", "make", "launch", "adopt"]);
     expect(live.state).toMatchObject({ codexFailed: {}, reopens: {} });
     const unknown = start({ launched, left: "unknown" });
     expect(unknown.did).not.toContain("undo");

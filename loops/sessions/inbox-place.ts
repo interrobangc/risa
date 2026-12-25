@@ -5,12 +5,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toolCmd } from "../config/config.ts";
 import { mainOf } from "../config/host.ts";
-import { accountChoice, accountEnv, accountsProgram } from "../providers/door.ts";
+import { accountEnv, accountsProgram, launchChoice } from "../providers/door.ts";
 import { countsAs } from "../roles/door.ts";
 
 /** The environment a session of KIND in MAIN's repo runs with (its account's folder). */
 export const envOf = (kind: string, main: string | null) =>
-  accountEnv(process.env, accountChoice({ main, pin: countsAs(kind).project })?.dir);
+  accountEnv(process.env, launchChoice({ main, pin: countsAs(kind).project })?.dir);
 
 export const ownMain = () => {
   try {

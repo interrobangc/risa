@@ -7,6 +7,7 @@
 //   fleetModeNow(env)        the row; null (no row, or no hub configured); "unread" when the hub can't
 //                            serve. Kept 30 seconds in the process, so a loop asks the hub once a round
 //   fleetLock(env)           the account every machine is locked to, null, or "unread"
+//   keepFleetMode(env, row)  a test's row, kept as if read
 //
 // What a mode means for a start is not decided here: scheduling reads the row. The store's modules load
 // on the first call, since every hook loads providers' door.
@@ -79,6 +80,14 @@ const kept: Kept = (holder[KEPT] ??= new Map());
 /** Forget every kept read (tests, and a process that must see a change at once). */
 export const forgetFleetMode = (): void => kept.clear();
 
+/** What a read is kept under: the hub ENV names. */
+const keyOf = (env: NodeJS.ProcessEnv) => env.RISA_HUB_URL ?? env.RISA_MACHINE_CONFIG ?? env.HOME ?? "";
+
+/** Keep VALUE as ENV's hub's row, read at NOW: a test's fleet mode with no hub behind it. */
+export function keepFleetMode(env: NodeJS.ProcessEnv, value: FleetModeRead, now = Date.now()): void {
+  kept.set(keyOf(env), { at: now, value });
+}
+
 /**
  * The fleet's row as this process last read it, read again once KEEP_MS old: null with no row or no hub
  * configured, "unread" when the hub can't serve. OPTS inject the hub call and the clock.
@@ -86,7 +95,7 @@ export const forgetFleetMode = (): void => kept.clear();
 export function fleetModeNow(env: NodeJS.ProcessEnv = process.env, opts: FleetModeOpts = {}): FleetModeRead {
   if (opts.hub === undefined && !outage().hubConfigured(env)) return null;
   const now = opts.now ?? Date.now();
-  const key = opts.hub ? "" : (env.RISA_HUB_URL ?? env.RISA_MACHINE_CONFIG ?? env.HOME ?? "");
+  const key = opts.hub ? "" : keyOf(env);
   const had = opts.hub ? undefined : kept.get(key);
   if (had && now - had.at < KEEP_MS && now >= had.at) return had.value;
   let value: FleetModeRead;

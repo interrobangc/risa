@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { loadHome, refreshHome, runLoop } from "../dispatch.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { homeStep } from "../scheduling/claim-steps.ts";
+import { pathsOf } from "./state.ts";
+import { homeStartStep } from "./step-place.ts";
 
 describe("the home gate between ticks (RISA-1083)", () => {
   const STOP = new Error("stop");
@@ -104,5 +107,62 @@ describe("the home gate between ticks (RISA-1083)", () => {
       ...["awayFacts", "placeTick", "queueNow", "hereOf"],
     ];
     expect(named.filter((name) => typeof steps?.[name] !== "function")).toEqual([]);
+  });
+});
+
+describe("the home's start step and the account a start opens on (RISA-1782)", () => {
+  const NOW = Date.parse("2026-12-01T09:00:00Z");
+  /** The home's step on a free machine, the pick a start of oven-timer; ROOM: the account's verdict. */
+  const tick = (/** @type {{ ok: boolean, why: string | null }} */ room, more = {}) => {
+    const main = realpathSync(tempDir("dispatch-home-start-"));
+    const env = { ...process.env, RISA_CONFIG: FIXTURE_CONFIG, RISA_MACHINE_CONFIG: "" };
+    /** @type {any[]} */
+    const claimed = [];
+    /** @type {string[]} */
+    const asked = [];
+    const fleet = {
+      homeStep,
+      claimIn: (/** @type {unknown} */ _store, /** @type {any} */ c) => {
+        claimed.push(c);
+        return { holder: { ...c, renewedAt: c.at, state: "running" }, written: "abc" };
+      },
+      ...more,
+    };
+    const choice = { action: "start", topic: "oven-timer", why: "next", reasons: [] };
+    const facts = {
+      p: pathsOf(main, env),
+      g: { facts: { now: NOW }, state: {}, gate: { busy: false } },
+      env,
+      mode: { dryRun: false },
+    };
+    const earlier = {
+      fleet,
+      target: { project: "bakery", store: {} },
+      machine: "mac-home",
+      account: () => "work",
+      room: (/** @type {string} */ topic) => (asked.push(topic), room),
+      next: { choice, behindLoad: null },
+    };
+    /** @type {string[]} */
+    const lines = [];
+    const started = homeStartStep.step(/** @type {any} */ (facts), /** @type {any} */ (earlier), (l) =>
+      lines.push(l),
+    );
+    rmSync(main, { recursive: true, force: true });
+    return { started, claimed, asked, lines };
+  };
+
+  it("with no account that has room it asks before any claim, claims nothing and starts nothing", () => {
+    const r = tick({ ok: false, why: "work at its budget's 3 lanes" });
+    expect(r.asked).toEqual(["oven-timer"]);
+    expect(r.claimed).toEqual([]);
+    expect(r.started).toMatchObject({ start: false, choice: { action: "none" } });
+    expect(r.started?.choice.why).toContain("work at its budget's 3 lanes");
+  });
+
+  it("with an account it claims on that account and starts", () => {
+    const r = tick({ ok: true, why: null });
+    expect(r.claimed).toMatchObject([{ project: "bakery", topic: "oven-timer", account: "work" }]);
+    expect(r.started).toMatchObject({ start: true, choice: { action: "start" } });
   });
 });

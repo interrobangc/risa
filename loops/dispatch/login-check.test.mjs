@@ -12,6 +12,8 @@ import { tenderFacts } from "../fleet/door.ts";
 import { stubScanners } from "../test-support/stub-scanners.ts";
 import { pick } from "../scheduling/pick.ts";
 import { startAccountOf } from "../scheduling/door.ts";
+import { openedOf } from "./step-limits.ts";
+import { keepFleetMode } from "../providers/fleet-mode.ts";
 import { laneAccountsTick } from "./step-calls-fixture.ts";
 import { forgetLogins, loggedInEnv, loginsOf, startHeld } from "./login-check.ts";
 import { LOGGED_IN, loginAsks } from "./step-login.ts";
@@ -138,7 +140,7 @@ describe("the logins of a tick", () => {
     const start = () => {
       const logins = w.read();
       const acct = /** @type {any} */ ({ account: "/acct/harbor", logins });
-      const opens = () => startAccountOf(w.p, { fleet: null, env: w.env, now: NOW, acct });
+      const opens = () => openedOf(startAccountOf(w.p, { fleet: null, env: w.env, now: NOW, acct }));
       return [opens()?.account.name, startHeld(logins, "prd", opens), loggedInEnv(w.env, logins)];
     };
     const [name, held, helper] = start();
@@ -182,12 +184,30 @@ describe("the logins of a tick", () => {
     expect(held).toEqual([false, false, false, true]);
   });
 
+  it("under a fleet lock no kind follows the current account, and the locked one logged out holds its starts (RISA-2660)", () => {
+    const w = world();
+    expect(w.read().of("plan")).toMatchObject({ name: "harbor", follows: true });
+    w.env.RISA_HUB_URL = "postgres://fictional.invalid/login-check-lock";
+    const row = { mode: "fleet-locked", account: "lantern", why: "drain it", at: "2026-12-01T09:00:00Z" };
+    keepFleetMode(w.env, /** @type {any} */ (row));
+    for (const kind of ["prd", "plan", "hotfix"])
+      expect(w.read().of(kind), kind).toMatchObject({ name: "lantern", follows: false, out: false });
+    w.logins["/acct/lantern"] = false;
+    const logins = w.read();
+    // Harbor is logged in and has room: nothing leaves the locked account for it.
+    for (const kind of ["prd", "plan", "hotfix"])
+      expect(
+        startHeld(logins, kind, () => ({ account: ACCOUNTS[0] })),
+        kind,
+      ).toContain("lantern is logged out");
+  });
+
   it("machine-locked holds the start rather than leave the machine's account", () => {
     const w = world({ accountMode: "machine-locked" });
     w.logins["/acct/harbor"] = false;
     const logins = w.read();
     const acct = /** @type {any} */ ({ account: "/acct/harbor", logins });
-    const opens = () => startAccountOf(w.p, { fleet: null, env: w.env, now: NOW, acct });
+    const opens = () => openedOf(startAccountOf(w.p, { fleet: null, env: w.env, now: NOW, acct }));
     expect(startHeld(logins, "prd", opens)).toContain("harbor is logged out");
     // A dead session reopens on its own account, whatever the machine's.
     expect(startHeld(logins, "prd", opens, "lantern")).toBeNull();

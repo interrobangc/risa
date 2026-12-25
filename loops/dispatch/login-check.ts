@@ -18,6 +18,7 @@ import {
   accountKey,
   accountsProgram,
   adapters,
+  followsCurrent,
   loginCheckOff,
   refusalOf,
 } from "../providers/door.ts";
@@ -76,7 +77,7 @@ export function loginsOf(
     const key = choice ? choice.dir : envAccount(env);
     let own = accounts.find((a) => accountKey(a.dir, env) === key);
     if (!own) accounts.push((own = { name: key ?? "default", dir: key }));
-    opens.set(kind, { name: own.name, follows: choice?.from.startsWith("the current account") ?? false });
+    opens.set(kind, { name: own.name, follows: followsCurrent(choice) });
   }
   const { id, account } = accountsProgram();
   const all = accounts.map((a): Login => {

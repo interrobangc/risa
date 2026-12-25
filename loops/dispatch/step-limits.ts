@@ -65,6 +65,13 @@ export function limitsOf(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, say: Say
   }
   const drain = drainOf(p, g, env, acct.account, auto?.backup.has(acct.account) ?? false);
   facts.drain = { state: drain.state, why: drain.why, allow: drain.allow ?? null };
+  // The fleet locked to an account this machine doesn't list (RISA-2660): nothing opens here, as near a limit.
+  if (acct.lock && !acct.lock.listed && drain.state === "normal")
+    facts.drain = {
+      state: "draining",
+      why: `the fleet is locked to the account ${acct.lock.name}, which this machine doesn't list`,
+      allow: null,
+    };
   readOwnDrains(p, g, env, acct, say);
   let swap: ReturnType<typeof swapOf> = null;
   let swapError: string | null = null;
@@ -94,16 +101,24 @@ export const limitsStep: Step<object, ReturnType<typeof limitsOf>> = {
 };
 
 type Picked = ReturnType<typeof startAccountOf>;
+/** A pick that names an account: never the answer that none has room. */
+export type Opened = Extract<NonNullable<Picked>, { account: unknown }>;
+/** PICKED when it names an account. */
+export const openedOf = (picked: Picked | undefined): Opened | null =>
+  picked && "account" in picked ? picked : null;
+
 /** The account a start opens on, picked once a tick, when it is first asked for: for the claim and for the record. */
 export type StartAccount = {
-  /** The account TOPIC's start opens on; null: none, or none could be picked (said once). */
+  /** The account TOPIC's start opens on; `{ none }`: accounts are in use and none has room; null: none is chosen here, or the pick failed (said once). */
   of: (topic: string) => Picked;
-  /** Its name, else the current account's. */
-  nameOf: (topic: string) => string;
+  /** Its name; null when no account has room; where accounts aren't chosen, the current account's. */
+  nameOf: (topic: string) => string | null;
+  /** Whether TOPIC's start has an account with room here, and why not. */
+  room: (topic: string) => { ok: boolean; why: string | null };
   /** The one picked so far, none asked for now. */
   picked: () => Picked | undefined;
-  /** The pick itself, read anew and thrown on: what the login's question asks. */
-  other: () => Picked;
+  /** The pick itself, read anew and thrown on: what the login's question asks. Null with none usable. */
+  other: () => Opened | null;
 };
 
 /** Picks nothing itself. Its failure's line is said when an account is first asked for. */
@@ -113,11 +128,11 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
   fails: "throws",
   step({ p, g, env }, { fleet, acct }, say) {
     let opensOn: Picked | undefined;
-    const other = () => startAccountOf(p, { fleet, env, now: g.facts.now, acct });
+    const read = () => startAccountOf(p, { fleet, env, now: g.facts.now, acct });
     const of = (topic: string) => {
       if (opensOn !== undefined) return opensOn;
       try {
-        opensOn = other();
+        opensOn = read();
       } catch (e) {
         opensOn = null;
         say(`  prd-${topic}: no account picked (${wordsOf(e)})`);
@@ -126,9 +141,17 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
     };
     return {
       of,
-      nameOf: (topic) => of(topic)?.account.name ?? accountNameOf(acct.account, env),
+      nameOf(topic) {
+        const on = of(topic);
+        if (on && "none" in on) return null;
+        return openedOf(on)?.account.name ?? accountNameOf(acct.account, env);
+      },
+      room(topic) {
+        const on = of(topic);
+        return on && "none" in on ? { ok: false, why: on.none } : { ok: true, why: null };
+      },
       picked: () => opensOn,
-      other,
+      other: () => openedOf(read()),
     };
   },
 };
