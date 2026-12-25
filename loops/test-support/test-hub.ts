@@ -5,8 +5,12 @@
 // pid of the process that made it: `risa tidy` drops it once that process is gone, never
 // while it is alive.
 import { cpSync, rmSync } from "node:fs";
-import { connect, connectFailure, migrate } from "../store/hub-db.ts";
+import { connect, migrate } from "../store/hub-db.ts";
 import { hubDbName } from "./test-db.mjs";
+
+/** Whether E is the hub's connect or query timing out (HubDown's words), never a refused or dropped connection. */
+const unanswered = (e: unknown) =>
+  (e as Error)?.name === "HubDown" && /CONNECT_TIMEOUT|took over \d+ s/.test(String((e as Error)?.message));
 
 /**
  * A migrated hub (empty with `{ migrate: false }`): its URL, and `drop`, which removes its database (nothing for a PGlite
@@ -47,7 +51,7 @@ export async function freshHub(
       } catch (e) {
         // fallback: a clean-up the loaded server didn't answer fails no test whose assertions
         // passed (RISA-4997); the database carries this process's pid, and `risa tidy` drops it.
-        if (!connectFailure(e)) throw e;
+        if (!unanswered(e)) throw e;
         log(`${name} is left for risa tidy: ${(e as Error).message}`);
       }
     };

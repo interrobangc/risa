@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   CONNECT_SECONDS,
   HubDown,
+  clientOptions,
   connectFailure,
   connectSeconds,
   withRetry,
@@ -340,6 +341,12 @@ describe("a postgres hub's connect wait (RISA-4997)", () => {
     expect(connectSeconds({ RISA_HUB_CONNECT_SECS: "25" })).toBe(25);
     for (const bad of ["", "0", "-3", "soon"])
       expect(connectSeconds({ RISA_HUB_CONNECT_SECS: bad })).toBe(CONNECT_SECONDS);
+  });
+
+  it("is the wait the client is opened with", () => {
+    expect(clientOptions({}).connect_timeout).toBe(CONNECT_SECONDS);
+    expect(clientOptions({ RISA_HUB_CONNECT_SECS: "25" }).connect_timeout).toBe(25);
+    expect(clientOptions({ RISA_HUB_QUERY_SECS: "3" }).query_timeout).toBe(3);
   });
 
   it("a server that takes the connection and never answers is HubDown after the given wait", async () => {

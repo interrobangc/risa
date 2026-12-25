@@ -336,17 +336,20 @@ async function hubCall<T>(url: string, secs: number, call: () => Promise<T>): Pr
   }
 }
 
+/** The options the client is opened with: ENV's connect wait and query deadline. */
+export const clientOptions = (env: Env = process.env) => ({
+  max: 1,
+  connect_timeout: connectSeconds(env),
+  query_timeout: querySeconds(env),
+  onnotice: false,
+  idle_timeout: 0,
+});
+
 /** Open a `postgres:` URL with the client; the driver's error as it threw it. */
 async function openPostgres(url: string, env: Env = process.env): Promise<Db> {
   const { default: postgres } = await load("postgres", peerRepairLine(RELEASE_DIR, "postgres"));
   const secs = querySeconds(env);
-  const sql = postgres(url, {
-    max: 1,
-    connect_timeout: connectSeconds(env),
-    query_timeout: secs,
-    onnotice: false,
-    idle_timeout: 0,
-  });
+  const sql = postgres(url, clientOptions(env));
   // The calls in flight, for abort to cancel.
   const live = new Set<any>();
   const run = (q: any) => {

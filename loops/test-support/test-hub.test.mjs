@@ -64,6 +64,9 @@ it.skipIf(!process.env.RISA_TEST_PG_URL)(
     expect(lines).toHaveLength(2);
     failure = new Error("permission denied to drop database");
     await expect(hub.drop()).rejects.toThrow("permission denied");
+    // A server that is down, not slow, still fails the clean-up.
+    failure = new HubDown("the hub at postgres://bakery doesn't answer: connect ECONNREFUSED 127.0.0.1:5438");
+    await expect(hub.drop()).rejects.toThrow("ECONNREFUSED");
     // The real drop: the database is gone, and nothing more is said.
     failure = /** @type {any} */ (null);
     await hub.drop();
