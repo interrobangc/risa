@@ -68,7 +68,7 @@ A pid lock, this release's version, a project's pin as text and the line that re
 
 ## Formats that must not change
 
-- `homes.json`, `<project>.status.json` (`v` 1), `<machine>.machine.json` (`v` 1), `charter.md`.
+- `homes.json`, `<project>.status.json` (`v` 1), `<machine>.machine.json` (`v` 1), `charter.md`. The machine record only gains keys: an account's `last` also says when its limit was met and when a figure of it last changed here (`limitedAt`, `changedAt`, RISA-5158; usage's own times, no clock of fleet's), and a release before them says neither.
 - `~/.risa/state-tender.lock`, `.log` and `.wake`; `releases/v<version>`; the autostart unit and plist, and the two older forms still read.
 - The hub's records (kinds `digest` and `machine`), `machine_facts` (`FACTS_SCHEMA` 4), the operations `facts.publish` and `facts.list`, and the `fleet_read` views, which risa-console reads.
 - `risa home`, `machine`, `install`, `upgrade`, `pin`, `workspace`, `autostart` and `db state`.

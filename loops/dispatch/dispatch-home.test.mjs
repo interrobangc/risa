@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { loadHome, refreshHome, runLoop } from "../dispatch.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { overBudget } from "../scheduling/budgets.ts";
 import { homeStep } from "../scheduling/claim-steps.ts";
 import { pathsOf } from "./state.ts";
 import { homeStartStep } from "./step-place.ts";
@@ -158,6 +159,57 @@ describe("the home's start step and the account a start opens on (RISA-1782)", (
     expect(r.claimed).toEqual([]);
     expect(r.started).toMatchObject({ start: false, choice: { action: "none" } });
     expect(r.started?.choice.why).toContain("work at its budget's 3 lanes");
+  });
+
+  it("a claim over its account's budget across the fleet is dropped and nothing starts (RISA-1782)", () => {
+    /** @type {any[]} */
+    const dropped = [];
+    const at = new Date(NOW).toISOString();
+    const theirs = {
+      project: "cellar",
+      topic: "wine-rack",
+      machine: "mac-b",
+      account: "work",
+      at,
+      renewedAt: at,
+      state: "running",
+    };
+    const ours = { ...theirs, project: "bakery", topic: "oven-timer", machine: "mac-home" };
+    /** The fleet's parts with LANES on work's budget, the other machine's claim written at the same moment. */
+    const parts = (
+      /** @type {number} */ lanes,
+      /** @type {any} */ claimsNow = () => ({ v: 1, claims: [theirs, ours] }),
+    ) => ({
+      budgetsNow: () => ({ v: 1, seq: 1, budgets: [{ id: "b1", account: "work", lanes }] }),
+      claimsNow,
+      overBudget,
+      dropIn: (/** @type {unknown} */ _store, /** @type {any} */ c) => dropped.push(c),
+    });
+    // Bakery sorts before cellar: with one place, ours keeps it.
+    expect(tick({ ok: true, why: null }, parts(1)).started).toMatchObject({ start: true });
+    expect(dropped).toEqual([]);
+    // With none left it is ours that goes.
+    const r = tick(
+      { ok: true, why: null },
+      parts(1, () => ({ v: 1, claims: [{ ...theirs, at: "2026-12-01T08:00:00.000Z" }, ours] })),
+    );
+    expect(r.claimed).toHaveLength(1);
+    expect(dropped).toMatchObject([{ project: "bakery", topic: "oven-timer", machine: "mac-home" }]);
+    expect(r.started).toMatchObject({ start: false, choice: { action: "none" } });
+    expect(r.started?.choice.why).toContain("work is at its budget across the fleet");
+    expect(r.lines).toContain(
+      "fleet: bakery/oven-timer not started: work is at its budget across the fleet; its claim dropped",
+    );
+    // A check that can't read the claims starts nothing either.
+    dropped.length = 0;
+    const unread = tick(
+      { ok: true, why: null },
+      parts(1, () => {
+        throw new Error("hub gone");
+      }),
+    );
+    expect(unread.started).toMatchObject({ start: false });
+    expect(dropped).toHaveLength(1);
   });
 
   it("with an account it claims on that account and starts", () => {

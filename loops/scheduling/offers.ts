@@ -21,7 +21,8 @@
 // plan isn't on origin's trunk in this machine's fetched copy; the project's dispatcher
 // here can't act (dispatcherVerdict, over facts the caller reads: none runs, or it is
 // paused, draining or limited); a `needs` tag the machine lacks; the
-// load gate is busy; the machine's lane cap is full. firstRunnable (pure) is the first
+// load gate is busy; the machine's lane cap is full; no account signed in here has room (RISA-1782: the
+// dispatcher's own pick, handed in; a view with none skips it). firstRunnable (pure) is the first
 // entry it passes.
 //
 // queueNow reads the store's last fetched copy (no network: digestsNow, ranksNow,
@@ -78,6 +79,8 @@ export type Here = {
   tags: string[];
   published: boolean;
   dispatcher: Verdict;
+  /** Whether an account signed in here has room for a start; unset or null: not judged. */
+  account?: Verdict | null;
 };
 
 /** The `after` awayFacts adds to each kept row: no row is it, so the pick never starts or plans one. */
@@ -152,7 +155,7 @@ export function fleetQueue({
 /** Whether this machine could run ENTRY: the first refusal's reason, else ok. Pure. */
 export function runnableHere(
   entry: Entry,
-  { machine, records, home, gate, laneRoom, tags, published, dispatcher }: Here,
+  { machine, records, home, gate, laneRoom, tags, published, dispatcher, account }: Here,
 ): Verdict {
   const no = (why: string) => ({ ok: false, why });
   if (home === machine) return no(`this machine is ${entry.project}'s home: its own dispatcher starts it`);
@@ -169,6 +172,7 @@ export function runnableHere(
   if (gate?.busy) return no(`the machine is busy`);
   if (laneRoom && laneRoom.cap !== null && laneRoom.running >= laneRoom.cap)
     return no(`the machine's lane cap is full (${laneRoom.running} of ${laneRoom.cap})`);
+  if (account && !account.ok) return no(`no account signed in here has room: ${account.why}`);
   return { ok: true, why: null };
 }
 
@@ -203,16 +207,20 @@ const tryStep = (step: () => Step): Step => {
   }
 };
 
+const BUDGET_STEP = "the account's budget";
+
 /**
  * One away tick's placement: the first entry of QUEUE HERE passes, claimed, checked and
  * started when it is PROJECT's; a failure after the claim drops it. A refused claim with
- * no holder is one never written (the hub down). Pure but for the effects.
+ * no holder is one never written (the hub down). BUDGET, asked first after the claim: whether the claim
+ * fits its account's budget across the fleet (RISA-1782), its `why` the line's words. Pure but for the effects.
  */
 export function placeTick({
   project,
   queue,
   here,
   claim,
+  budget,
   onTrunk,
   fastForward,
   ready,
@@ -224,6 +232,7 @@ export function placeTick({
   queue: Entry[];
   here: (e: Entry) => Here;
   claim: (e: Entry, o: { at: string }) => { ok: boolean; holder: string | null };
+  budget?: (e: Entry) => Step;
   onTrunk: (e: Entry) => Step;
   fastForward: (e: Entry) => Step;
   ready: (e: Entry) => Step;
@@ -255,6 +264,7 @@ export function placeTick({
       ],
     };
   const steps: [string, (e: Entry) => Step][] = [
+    ...(budget ? [[BUDGET_STEP, budget] as [string, (e: Entry) => Step]] : []),
     ["the trunk check", onTrunk],
     ["the fast-forward", fastForward],
     ["the readiness", ready],
@@ -269,11 +279,11 @@ export function placeTick({
     } catch (e) {
       dropped = `dropping its claim failed (${e instanceof Error ? e.message : String(e)})`;
     }
-    return {
-      placed: null,
-      entry,
-      lines: [`fleet: placing ${name} stopped at ${label}${r.why ? ` (${r.why})` : ""}; ${dropped}`],
-    };
+    const line =
+      label === BUDGET_STEP
+        ? `fleet: ${name} not started: ${r.why}; ${dropped}`
+        : `fleet: placing ${name} stopped at ${label}${r.why ? ` (${r.why})` : ""}; ${dropped}`;
+    return { placed: null, entry, lines: [line] };
   }
   return { placed: entry.topic, entry, lines: [`fleet: placed ${name} here (claimed from the queue)`] };
 }
@@ -345,7 +355,8 @@ export function queueNow({
  * trunk). DISPATCHEROF: the facts of the dispatcher of a main checkout, asked only of another
  * project's. A project with no checkout here: no plan, no dispatcher. SELF: the calling
  * dispatcher's own project, whose dispatcher is the caller (its brakes its own to check) and
- * whose plan PUBLISHED says.
+ * whose plan PUBLISHED says. ACCOUNT: whether a start of a topic has an account with room here (the tick's
+ * pick), asked once an entry is judged; unset: not judged.
  */
 export function hereOf({
   store,
@@ -357,6 +368,7 @@ export function hereOf({
   gate,
   self,
   dispatcherOf,
+  account,
 }: {
   store: ReadStore;
   records: Here["records"];
@@ -367,6 +379,7 @@ export function hereOf({
   gate?: { busy?: boolean } | null;
   self?: { project: string; published: (topic: string) => boolean };
   dispatcherOf: (main: string) => DispatcherFacts;
+  account?: (topic: string) => Verdict;
 }): (e: Entry) => Here {
   let homes: Record<string, { machine: string }> = {};
   try {
@@ -405,6 +418,7 @@ export function hereOf({
         : main
           ? dispatcherVerdict(dispatcherOf(main))
           : { ok: false, why: "no checkout of it here" },
+      ...(account ? { account: account(entry.topic) } : {}),
     };
   };
 }

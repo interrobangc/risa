@@ -2,9 +2,9 @@
 // offered when this machine can't run it; away from it, one of the queue's offers is placed here (place.ts).
 // Scheduling decides both.
 import { laneCapOf, loadMachineConfig } from "../config/machine.ts";
-import type { Offer, Pick as DispatchPick } from "../scheduling/door.ts";
+import type { Claims, Offer, Pick as DispatchPick } from "../scheduling/door.ts";
 import { runningLanes } from "../sessions/door.ts";
-import { placeStep, publishedPlan } from "./place.ts";
+import { overFleetBudget, placeStep, publishedPlan } from "./place.ts";
 import type { FleetDigest } from "./project-load.ts";
 import type { Target } from "./step-claims.ts";
 import { stepDoor } from "./step-door.ts";
@@ -45,6 +45,8 @@ export function notStarted(choice: DispatchPick, topic: string, why: string): Di
 /**
  * The home's start (scheduling's homeStep): it claims first, a refused claim skips it naming the holder; one this
  * machine can't run (the gate, the machine's lane cap, no account with room) is the digest's offer while its plan is on origin's trunk.
+ * A claim just written is checked against its account's budget across the fleet once more (RISA-1782,
+ * overFleetBudget): over it, or unchecked, the claim is dropped and nothing starts.
  */
 export const homeStartStep: Step<Where & { fleet: Fleet; next: Next }, Started | null> = {
   name: "fleet",
@@ -58,13 +60,16 @@ export const homeStartStep: Step<Where & { fleet: Fleet; next: Next }, Started |
     const { choice } = next;
     const candidate = candidateOf(next);
     let started: ReturnType<Fleet["homeStep"]>;
+    let written: Claims["claims"][number] | null = null;
     try {
       const m = loadMachineConfig({ env });
       const at = new Date(now).toISOString();
       const claim = (topic: string) => {
         const ours = { project, topic, machine, account: account(topic), at };
         if (dryRun) return { holder: { ...ours, renewedAt: at, state: "running" as const } };
-        return fleet.claimIn(store, ours);
+        const got = fleet.claimIn(store, ours);
+        written = got.holder?.machine === machine ? got.holder : null;
+        return got;
       };
       const published = (topic: string) => publishedPlan(p.main, topic, env);
       const laneRoom = { cap: laneCapOf(m), running: runningLanes(m, { now }) };
@@ -87,6 +92,25 @@ export const homeStartStep: Step<Where & { fleet: Fleet; next: Next }, Started |
       say(`fleet: ${wordsOf(e)}; no claim or offer`);
       return null;
     }
+    const ours = written as Claims["claims"][number] | null;
+    if (started.start && ours && fleet.dropIn) {
+      let over: string | null;
+      try {
+        over = overFleetBudget(fleet, store, ours, env);
+      } catch (e) {
+        over = `its account's budget across the fleet couldn't be checked (${wordsOf(e)})`;
+      }
+      if (over) {
+        let dropped = "its claim dropped";
+        try {
+          fleet.dropIn(store, { project, topic: ours.topic, machine, by: machine });
+        } catch (e) {
+          dropped = `dropping its claim failed (${wordsOf(e)})`;
+        }
+        const line = `fleet: ${project}/${ours.topic} not started: ${over}; ${dropped}`;
+        started = { start: false, offer: started.offer, why: over, lines: [...started.lines, line] };
+      }
+    }
     const { start, why, offer, lines } = started;
     for (const l of lines) say(dryRun ? l.replace(/^fleet: claimed/, "fleet: would claim") : l);
     if (!dryRun && JSON.stringify(offer) !== JSON.stringify(g.state.offer ?? null))
@@ -106,20 +130,21 @@ export type PlacingFleet = Required<FleetDigest>;
 
 /**
  * The placement (scheduling's placeTick), away from the home with no brake on: the queue's first offer this machine
- * can run, when it is this project's.
+ * can run, when it is this project's. With no account that has room here (the tick's pick) it runs none, and the
+ * offer stays for another machine.
  */
 export const placingStep: Step<Where & { fleet: PlacingFleet; choice: DispatchPick }, Placed> = {
   name: "fleet",
   runs: ({ paused, hubDown }) => !paused && !hubDown,
   fails: "throws",
-  step({ p, g, env, mode }, { fleet, target, machine, choice: before, account, room: _room }, say) {
+  step({ p, g, env, mode }, { fleet, target, machine, choice: before, account, room }, say) {
     let choice = before;
     const start = (topic: string, why: string) => {
       choice = { action: "start", topic, why, reasons: before.reasons.filter((r) => r.topic !== topic) };
     };
     const how = { fleet, target, machine, gate: g.gate, env, now: g.facts.now, dryRun: mode.dryRun };
     try {
-      const topic = placeStep(p, { ...how, account, start, out: say });
+      const topic = placeStep(p, { ...how, account, room, start, out: say });
       return { topic, choice };
     } catch (e) {
       say(`fleet: ${wordsOf(e)}; nothing placed`);

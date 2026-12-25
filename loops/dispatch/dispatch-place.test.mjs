@@ -34,6 +34,7 @@ import {
 } from "./dispatch-fixture.mjs";
 import { loadDispatch, useTickProcess } from "./dispatch-place-fixture.ts";
 import { CLAIMS_FILE, claimTopic, parseClaims, renderClaims } from "../scheduling/claim-rules.ts";
+import { overBudget } from "../scheduling/budgets.ts";
 import { claimIn, claimsNow, dropIn } from "../scheduling/claims.ts";
 import { DIGEST_V } from "../fleet/fleet-digest.ts";
 import { machineFileFor } from "../fleet/fleet-machine.ts";
@@ -177,6 +178,29 @@ describe("placeTick", () => {
       // A trunk off the branch or dirty runs no fast-forward.
       if (name === "onTrunk") expect(fx.log.some((l) => l.startsWith("fastForward"))).toBe(false);
     }
+  });
+
+  it("a claim over its account's budget is dropped before any check, with the budget's line (RISA-1782)", () => {
+    const fx = effects();
+    const budget = (/** @type {any} */ e) => {
+      fx.log.push(`budget ${e.topic}`);
+      return { ok: false, why: "work is at its budget across the fleet" };
+    };
+    const r = placeTick({ project: "bakery", queue: QUEUE, here, ...fx, budget, now: NOW });
+    expect(r.placed).toBeNull();
+    expect(fx.log).toEqual([
+      "claim oven-timer 2026-11-29T12:00:00.000Z",
+      "budget oven-timer",
+      "drop oven-timer",
+    ]);
+    expect(r.lines).toEqual([
+      "fleet: bakery/oven-timer not started: work is at its budget across the fleet; its claim dropped",
+    ]);
+    // Within its budget it goes on as before.
+    const ok = effects();
+    expect(
+      placeTick({ project: "bakery", queue: QUEUE, here, ...ok, budget: () => OK, now: NOW }).placed,
+    ).toBe("oven-timer");
   });
 
   it("a step that throws is its failure, and a drop that throws is named", () => {
@@ -338,12 +362,18 @@ describe("the placement in the tick away from home", () => {
     digestStep: (/** @type {any} */ o) => ({ lines: [], state: o.state ?? {} }),
   });
   /** One tick in this process. */
-  const tickOnce = async (/** @type {NodeJS.ProcessEnv} */ extra = {}, dryRun = false) => {
+  const tickOnce = async (/** @type {NodeJS.ProcessEnv} */ extra = {}, dryRun = false, more = {}) => {
     const { pathsOf, tick } = await loadDispatch();
     const env = { ...tickEnv, ...extra };
     // The stubs the start runs read this process's environment.
     for (const [k, v] of Object.entries(env)) if (k.startsWith("STUB_")) process.env[k] = v;
-    return tick(pathsOf(fixtureMain, env), { env, say: () => {}, home, fleet: fleet(), dryRun });
+    return tick(pathsOf(fixtureMain, env), {
+      env,
+      say: () => {},
+      home,
+      fleet: { ...fleet(), ...more },
+      dryRun,
+    });
   };
   const setState = (/** @type {object} */ s) =>
     writeFileSync(join(fixtureLoops, ".dispatch.json"), JSON.stringify(s));
@@ -410,6 +440,51 @@ describe("the placement in the tick away from home", () => {
         state: "running",
       }),
     ]);
+  });
+
+  it("a claim that lands over its account's budget across the fleet is dropped and nothing starts (RISA-1782)", async () => {
+    reading("prd-x", "/acct/harbor", 80);
+    reading("prd-y", "/acct/lantern", 10);
+    const earlier = new Date(T0 * 1000 - 5_000).toISOString();
+    const more = {
+      budgetsNow: () => ({ v: 1, seq: 1, budgets: [{ id: "b1", account: "lantern", lanes: 1 }] }),
+      overBudget,
+      // Another machine claims a lane on the same account in the same moment.
+      claimIn: (/** @type {any} */ store, /** @type {any} */ args, /** @type {any} */ o) => {
+        claimIn(store, { project: "cellar", topic: "wine-rack", machine: "mac-c", account: args.account, at: earlier }); // prettier-ignore
+        return claimIn(store, args, o);
+      },
+    };
+    const r = await tickOnce({ RISA_MACHINE_CONFIG: accountsMachine }, false, more);
+    expect(r.lines).toContain(
+      "fleet: fixture/gamma not started: lantern is at its budget across the fleet; its claim dropped",
+    );
+    expect(r.action).not.toBe("start");
+    expect(calls("new")).toEqual([]);
+    expect(openCalls()).toEqual([]);
+    expect(storeClaims()).toEqual([expect.objectContaining({ project: "cellar", account: "lantern" })]);
+  });
+
+  it("with no account that has room here it claims nothing and leaves the offer (RISA-1782)", async () => {
+    reading("prd-x", "/acct/harbor", 80);
+    reading("prd-y", "/acct/lantern", 10);
+    // Each account's one lane runs on another machine.
+    const theirs = ["harbor", "lantern"].map((account, i) => ({ project: "cellar", topic: `rack-${i}`, machine: "mac-c", account, at: AT, renewedAt: AT, state: "running" })); // prettier-ignore
+    put(CLAIMS_FILE, renderClaims(/** @type {any} */ ({ v: 1, claims: theirs })));
+    const budgets = ["harbor", "lantern"].map((account, i) => ({ id: `b${i + 1}`, account, lanes: 1 }));
+    const more = { budgetsNow: () => ({ v: 1, seq: 2, budgets }), overBudget };
+    const r = await tickOnce({ RISA_MACHINE_CONFIG: accountsMachine }, false, more);
+    expect(r.action).not.toBe("start");
+    expect(calls("new")).toEqual([]);
+    expect(openCalls()).toEqual([]);
+    expect(storeClaims().map((c) => c.machine)).toEqual(["mac-c", "mac-c"]);
+    // With a place on one of them it claims as before.
+    budgets[1].lanes = 2;
+    const placed = await tickOnce({ RISA_MACHINE_CONFIG: accountsMachine }, false, more);
+    expect(placed.lines).toContain("fleet: placed fixture/gamma here (claimed from the queue)");
+    expect(storeClaims()).toContainEqual(
+      expect.objectContaining({ project: PROJECT, topic: TOPIC, machine: ME, account: "lantern" }),
+    );
   });
 
   it("with the main checkout on another branch nothing moves and the claim is dropped", async () => {

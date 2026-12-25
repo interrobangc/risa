@@ -4,7 +4,7 @@
 // projects, machines and topics are fictional.
 import { describe, expect, it } from "vitest";
 import { claimTopic, land, parseClaims } from "./claim-rules.ts";
-import { applyClaims, homeStep } from "./claim-steps.ts";
+import { RENEW_MS, applyClaims, homeStep, laneStep } from "./claim-steps.ts";
 
 const AT = "2026-11-29T12:00:00.000Z";
 const none = parseClaims(null);
@@ -114,5 +114,44 @@ describe("homeStep with the account's verdict (RISA-1782)", () => {
   it("a lone urgent item's hotfix is never held by it", () => {
     const r = step({ choice: { action: "hotfix", topic: "fixes-urgent" }, account: full });
     expect(r).toMatchObject({ start: true, offer: null });
+  });
+});
+
+describe("laneStep with the lane's account (RISA-1782)", () => {
+  const T = Date.parse(AT);
+  const claims = claimTopic(none, { ...one, machine: "mac-home", account: "personal", at: AT }).claims;
+  /** The lane step a minute after the claim (not yet due), the lane on ACCOUNT; each renewal's account. */
+  const step = (/** @type {string | null | undefined} */ account, now = T + 60_000) => {
+    /** @type {(string | null)[]} */
+    const renewed = [];
+    const r = laneStep({
+      project: "bakery",
+      machine: "mac-home",
+      lanes: ["oven-timer"],
+      claims,
+      renew: (_c, on) => renewed.push(on),
+      land: () => {},
+      drop: () => {},
+      merged: () => false,
+      now,
+      ...(account === undefined ? {} : { accountOf: () => account }),
+    });
+    return { ...r, renewed };
+  };
+
+  it("renews a claim not yet due when its lane is on another account, handing the account on", () => {
+    const r = step("work");
+    expect(r.renewed).toEqual(["work"]);
+    expect(r.lines).toHaveLength(1);
+  });
+
+  it("leaves a claim not yet due alone on the same account, with none known, or with no accountOf", () => {
+    for (const account of ["personal", null, undefined])
+      expect(step(account)).toEqual({ lines: [], renewed: [] });
+  });
+
+  it("a due renewal hands the lane's account on too", () => {
+    expect(step("personal", T + RENEW_MS).renewed).toEqual(["personal"]);
+    expect(step(undefined, T + RENEW_MS).renewed).toEqual([null]);
   });
 });

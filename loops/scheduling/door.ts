@@ -93,6 +93,7 @@ const lanesModule = (): typeof import("./lanes.ts") => require("./lanes.ts");
 export const accountNameOf = onCall(lanesModule, "accountNameOf");
 export const laneAccounts = onCall(lanesModule, "laneAccounts");
 export const startAccountOf = onCall(lanesModule, "startAccountOf");
+export const fleetLanesOf = onCall(lanesModule, "fleetLanesOf");
 
 const swapRulesModule = (): typeof import("./swap-rules.ts") => require("./swap-rules.ts");
 export const swapVerdict = onCall(swapRulesModule, "swapVerdict");
@@ -149,6 +150,7 @@ export const setBudgetIn = onCall(budgetsModule, "setBudgetIn");
 export const dropBudgetIn = onCall(budgetsModule, "dropBudgetIn");
 export const applyBudget = onCall(budgetsModule, "applyBudget");
 export const budgetsNow = onCall(budgetsModule, "budgetsNow");
+export const overBudget = onCall(budgetsModule, "overBudget");
 
 const offersModule = (): typeof import("./offers.ts") => require("./offers.ts");
 export const awayFacts = onCall(offersModule, "awayFacts");

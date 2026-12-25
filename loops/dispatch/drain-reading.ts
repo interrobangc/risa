@@ -1,6 +1,7 @@
 // What the drain and the swap are judged from (RISA-5075): the account the dispatcher judges by, the automatic
 // swap's facts, the readings, and which live sessions run a landing. The rules are scheduling's; the acts are
 // step-drain.ts's.
+import { loadConfig } from "../config/config.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import type { MachineAccount } from "../config/machine.ts";
 import { type Journal, JournalDown, journalOf, landingPids } from "../landing/door.ts";
@@ -30,9 +31,11 @@ import {
   usableTarget,
 } from "../scheduling/door.ts";
 import type { AccountDrain, SwapState } from "../scheduling/door.ts";
-import { envAccount, readReadings, readUsage, staleMsOf } from "../usage/door.ts";
+import { envAccount, readAccounts, readReadings, readUsage, staleMsOf, usageFolders } from "../usage/door.ts";
+import type { LastUse } from "../usage/door.ts";
 import type { gather } from "./facts.ts";
 import type { Logins } from "./login-check.ts";
+import type { FleetDigest } from "./project-load.ts";
 import { readState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
 
@@ -149,22 +152,38 @@ export function autoSwapOf(
   g: ReturnType<typeof gather>,
   env: NodeJS.ProcessEnv,
   acct: AccountsNow,
+  fleet: FleetDigest | null = null,
 ) {
   const a = acct.auto;
   if (!a || !p.usage || drainSettings(env).off) return null;
   const now = g.facts.now;
   const drains: Record<string, AccountDrain> = {};
-  for (const x of a.accounts) {
-    const key = accountKey(x.dir, env);
+  // Each account's last figure over every configured repo's folder, as a start's pick reads it (RISA-5155).
+  const keys = a.accounts.map((x) => accountKey(x.dir, env));
+  const folders = usageFolders(p.usage, loadMachineConfig({ env })?.repos);
+  const read = readAccounts({ folders, accounts: keys, now, staleMs: staleMsOf(env) });
+  const lasts: Record<string, LastUse | undefined> = {};
+  for (const [i, x] of a.accounts.entries()) {
+    const key = keys[i];
     drains[x.name] = {
       usage: readUsage(p.usage, { now, env, account: key }),
       line: drainSettings(env, planOf(key, env)).drain,
     };
+    lasts[x.name] = read.get(key)?.last;
   }
   const loggedOut = acct.logins?.loggedOut;
-  const facts = { accounts: a.accounts, current: a.current, drains, state: a.state, now, loggedOut };
-  const target = usableTarget(facts);
-  const decision = autoSwapDecision({ ...facts, swapLine: swapPercent(env) });
+  const local = { accounts: a.accounts, current: a.current, drains, state: a.state, now, loggedOut, lasts };
+  const swapLine = swapPercent(env);
+  let target = usableTarget(local);
+  let decision = autoSwapDecision({ ...local, swapLine });
+  // About to swap: the other machines' records are read first, so the target is one none of them last read
+  // near its limit either. Read on such a tick alone: a hub call.
+  const records = decision ? machineRecords(fleet, env, now) : null;
+  if (records) {
+    const all = { ...local, fleet: records };
+    target = usableTarget(all);
+    decision = autoSwapDecision({ ...all, swapLine });
+  }
   const backup: Set<string | null> = new Set();
   if (target) backup.add(acct.account);
   const from = acct.swap?.from ? a.accounts.find((x) => x.name === acct.swap?.from) : null;
@@ -196,6 +215,18 @@ export function autoSwapOf(
     if (byRole.get(key)) moving.add(r.name);
   }
   return { decision, target, backup, moving, auto: a };
+}
+
+/** The other machines' records with their last figures (fleet's machinesNow); null: no store, or unread (said). */
+function machineRecords(fleet: FleetDigest | null, env: NodeJS.ProcessEnv, now: number) {
+  if (!fleet?.machinesNow) return null;
+  try {
+    const target = fleet.targetOf(loadConfig({ env }).config, env);
+    return target ? fleet.machinesNow({ store: target.store, now, lastFigures: true, env }) : null;
+  } catch (e) {
+    console.error(`account swap: the machine records couldn't be read: ${(e as Error).message}`);
+    return null;
+  }
 }
 
 /**

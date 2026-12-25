@@ -110,11 +110,15 @@ function byHolder(claims: Claims, args: HolderArgs, change: (c: Claim) => Claim)
 }
 
 /**
- * The holder renews its running claim (`renewedAt`); anyone else's renew changes nothing.
- * Pure.
+ * The holder renews its running claim (`renewedAt`); with ACCOUNT, the account its lane runs on now is
+ * written too (RISA-1782: a lane that changed account). Anyone else's renew changes nothing. Pure.
  */
-export const renew = (claims: Claims, args: HolderArgs): Edit =>
-  byHolder(claims, args, (c) => ({ ...c, renewedAt: isoNow(args.at) }));
+export const renew = (claims: Claims, args: HolderArgs & { account?: string | null }): Edit =>
+  byHolder(claims, args, (c) => ({
+    ...c,
+    ...(typeof args.account === "string" && args.account ? { account: args.account } : {}),
+    renewedAt: isoNow(args.at),
+  }));
 
 /**
  * The holder marks its running claim landed; anyone else's land changes nothing. Pure.

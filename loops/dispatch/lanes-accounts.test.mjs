@@ -151,7 +151,7 @@ describe("machineTick's accounts", () => {
     w.put(1, "s1", 33);
     w.put(1, "s2", 95, "codex:/acct/codex");
     expect(w.record()).toEqual([
-      { name: "default", usage: expect.objectContaining({ known: true, sessions: 1, fiveHour: expect.objectContaining({ percent: 33 }) }), last: { windows: [expect.objectContaining({ percent: 33 })], limitedUntil: null } }, // prettier-ignore
+      { name: "default", usage: expect.objectContaining({ known: true, sessions: 1, fiveHour: expect.objectContaining({ percent: 33 }) }), last: { windows: [expect.objectContaining({ percent: 33 })], limitedUntil: null, limitedAt: null, changedAt: null } }, // prettier-ignore
     ]);
   });
 });
@@ -207,6 +207,34 @@ describe("a start's account by the mode in force (RISA-2660)", () => {
     expect(w.start({ fleet: fleetOf({ personal: 1 }) })).toMatchObject({
       none: expect.stringContaining("budget"),
     });
+  });
+
+  it("a budget counts the other machines' running claims with this machine's lanes (RISA-1782)", () => {
+    const w = world(TWO);
+    // Work has the headroom, and two lanes here.
+    w.put(0, "s1", 60, "/acct/personal");
+    w.put(0, "s2", 5, "/acct/work");
+    w.lane("first", "work");
+    w.lane("second", "work");
+    const theirs = {
+      project: "cellar",
+      topic: "wine-rack",
+      machine: "mac-b",
+      account: "work",
+      at: iso(NOW - 3_600_000),
+      renewedAt: iso(NOW - 3_000_000),
+      state: "running",
+    };
+    const ours = { ...theirs, project: "fixture", topic: "first", machine: "mac-a" };
+    const start = (/** @type {Record<string, unknown>[]} */ claims) =>
+      w.start({ machine: "mac-a", fleet: fleetOf({ work: 3 }, claims) });
+    // Two of three: room. This machine's own claims aren't counted twice.
+    expect(nameOf(start([ours]))).toBe("work");
+    // A third lane on another machine, its claim stale: work is passed over.
+    expect(nameOf(start([ours, theirs]))).toBe("personal");
+    // Landed, or on no account: it takes no place.
+    expect(nameOf(start([ours, { ...theirs, state: "landed" }]))).toBe("work");
+    expect(nameOf(start([ours, { ...theirs, account: null }]))).toBe("work");
   });
 
   it("with the fleet's mode unread nothing starts and no lane moves", () => {

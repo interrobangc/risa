@@ -242,8 +242,10 @@ two `{ "name", "dir" }`, each `dir` a Claude Code config folder (absolute or `~/
 `~/.claude` is Claude Code's default), the first the main one. Sessions open on the current
 account's folder unless `RISA_CLAUDE_CONFIG_DIR` or the repo's own `claudeConfigDir` names
 another; `~/.risa/account.json` keeps which is current (missing: the first).
-`risa account` (`status`, `--json`) shows each account, the current one, its plan and
-usage, and the repos pinned to a folder. With no `accounts`, nothing changes.
+`risa account` (`status`, `--json`) shows the account mode in force and whose setting it is, each
+account, the current one, its plan and usage, its running lanes across the fleet (this machine's and the
+other machines' claims; unread while the hub can't serve), and the repos pinned to a folder. With no
+`accounts`, nothing changes.
 
 The account mode says how a start's account is chosen. `risa fleet account-mode <mode> --why "<text>"`
 sets it for the whole fleet (one row on the hub; every machine follows it from its next start), and the

@@ -47,6 +47,22 @@ describe.skipIf(!SERVER)("the hub on real Postgres", () => {
     expect(claims).toEqual([results[0].holder]);
   });
 
+  it("a renewal with an account is what the list then reads (RISA-1782)", async () => {
+    const [db] = await connections(await hub(), 1);
+    const edit = (kind, args) =>
+      OPS["claims.edit"](db, { project: "bakery", edit: kind, args: { topic: "oven-timer", ...args } });
+    await edit("claim", { machine: "galley-1", account: "crew", at: T0 });
+    const later = "2026-11-30T09:04:00.000Z";
+    const moved = await edit("renew", { machine: "galley-1", account: "mess", at: later });
+    expect(moved.holder).toMatchObject({ account: "mess", at: T0, renewedAt: later, state: "running" });
+    const { claims } = await OPS["claims.list"](db, { project: "bakery" });
+    expect(claims).toEqual([moved.holder]);
+    // Another machine's renewal with an account changes nothing; a plain renewal keeps the account.
+    expect((await edit("renew", { machine: "galley-2", account: "crew", at: later })).written).toBeNull();
+    const plain = await edit("renew", { machine: "galley-1", at: "2026-11-30T09:09:00.000Z" });
+    expect(plain.holder).toMatchObject({ account: "mess", renewedAt: "2026-11-30T09:09:00.000Z" });
+  });
+
   it("records each file once when two migrators run at once on an empty database", async () => {
     const [a, b] = await connections(await hub({ migrate: false }), 2);
     const [ra, rb] = await Promise.all([migrate(a), migrate(b)]);

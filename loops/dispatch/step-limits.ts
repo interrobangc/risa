@@ -47,7 +47,13 @@ function readOwnDrains(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, acct: Acco
  * nothing opens a claude), into G's `facts.drain`, and the account swap: a managed session still on the
  * old account holds the pick as draining (no start, plan or reopen; no allowance past it).
  */
-export function limitsOf(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, say: Say) {
+export function limitsOf(
+  p: Paths,
+  g: Gathered,
+  env: NodeJS.ProcessEnv,
+  say: Say,
+  fleet: FleetDigest | null = null,
+) {
   const facts = g.facts;
   // With the machine config's `accounts`, judged by the current account (the one new sessions open on).
   const acct = accountsNow(env);
@@ -59,7 +65,7 @@ export function limitsOf(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, say: Say
   // The automatic swap (autoSwapDecision): a usable backup makes the stop line drain.
   let auto: ReturnType<typeof autoSwapOf> = null;
   try {
-    auto = autoSwapOf(p, g, env, acct);
+    auto = autoSwapOf(p, g, env, acct, fleet);
   } catch (e) {
     say(`account swap: ${wordsOf(e)}`);
   }
@@ -93,11 +99,11 @@ export function limitsOf(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, say: Say
   return { acct, auto, drain, swap, swapError, limited, resumeDrain };
 }
 
-export const limitsStep: Step<object, ReturnType<typeof limitsOf>> = {
+export const limitsStep: Step<{ fleet?: FleetDigest | null }, ReturnType<typeof limitsOf>> = {
   name: "usage",
   runs: () => true,
   fails: "throws",
-  step: ({ p, g, env }, _earlier, say) => limitsOf(p, g, env, say),
+  step: ({ p, g, env }, { fleet }, say) => limitsOf(p, g, env, say, fleet ?? null),
 };
 
 type Picked = ReturnType<typeof startAccountOf>;

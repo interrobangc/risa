@@ -7,7 +7,7 @@
 //   run (the load gate busy, the machine's set lane cap full, or no account with room) becomes the offer when its plan file is on
 //   origin's trunk. The offer's `at` is kept while the topic stays the same and while the store gives no
 //   answer, so its age doesn't restart on an outage.
-// - laneStep renews each live lane's claim due for it, marks a gone lane's claim landed when its prd/ branch is
+// - laneStep renews each live lane's claim due for it or left on an account its lane has moved off, marks a gone lane's claim landed when its prd/ branch is
 //   merged into origin's trunk and drops it otherwise, and drops a landed claim once the home's own row reads
 //   done.
 import { branchKinds } from "../config/config.ts";
@@ -189,7 +189,9 @@ export function runningHere({
 
 /**
  * The lane step: over PROJECT's claims, MACHINE's running claim on a topic in LANES (its
- * worktree is here) is renewed once RENEW_MS has passed since its last renewal; one whose
+ * worktree is here) is renewed once RENEW_MS has passed since its last renewal, or at once when ACCOUNTOF
+ * (the account the topic's lane runs on now, null: not known) names another account than the claim's, and
+ * RENEW is handed that account (RISA-1782: the fleet's count follows the lane); one whose
  * topic isn't in LANES (the worktree went) is landed when MERGED says its prd/ branch is in
  * origin's trunk, else dropped. A landed claim (any machine's) on a topic in DONE (the
  * home's own rows that read done; pass none away from home) is dropped. Each topic in
@@ -211,12 +213,13 @@ export function laneStep({
   now,
   unclaimed = [],
   claim,
+  accountOf,
 }: {
   project: string;
   machine: string;
   lanes: string[];
   claims: Claims | null | undefined;
-  renew: (c: Claim) => unknown;
+  renew: (c: Claim, account: string | null) => unknown;
   land: (c: Claim) => unknown;
   drop: (c: Claim) => unknown;
   merged: (topic: string) => boolean;
@@ -224,6 +227,7 @@ export function laneStep({
   now: number;
   unclaimed?: string[];
   claim?: (topic: string) => true | { holder: Claim | null };
+  accountOf?: (topic: string) => string | null;
 }): { lines: string[] } {
   const lines: string[] = [];
   const act = (what: string, f: () => unknown) => {
@@ -242,7 +246,11 @@ export function laneStep({
     if (c.state === "running" && c.machine === machine) {
       if (lanes.includes(c.topic)) {
         const last = Date.parse(c.renewedAt ?? c.at ?? "");
-        if (!Number.isFinite(last) || now - last >= RENEW_MS) act(`renewed ${name}`, () => renew(c));
+        const account = accountOf?.(c.topic) ?? null;
+        if (account !== null && account !== c.account)
+          act(`renewed ${name}: its lane is on ${account} now`, () => renew(c, account));
+        else if (!Number.isFinite(last) || now - last >= RENEW_MS)
+          act(`renewed ${name}`, () => renew(c, account));
       } else if (merged(c.topic))
         act(`landed ${name}: its lane is gone and its branch merged`, () => land(c));
       else act(`dropped ${name}: its lane is gone and its branch isn't merged`, () => drop(c));

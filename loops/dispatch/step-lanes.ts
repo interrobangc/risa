@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { branchKinds, loadConfig } from "../config/config.ts";
 import { laneAccounts } from "../scheduling/door.ts";
 import type { Claims } from "../scheduling/door.ts";
-import { writeRecord } from "../sessions/door.ts";
+import { readRecord, writeRecord } from "../sessions/door.ts";
 import type { AccountsNow } from "./drain-reading.ts";
 import type { FleetDigest } from "./project-load.ts";
 import type { Mode, Step, StepFacts } from "./step.ts";
@@ -85,7 +85,8 @@ type Earlier = {
  * (or CLAIMED, this tick's start); at HOME, a landed claim goes once its row reads done. With `claims` on the
  * hub (the re-claim, fleet-state-2-3), a topic this machine runs (runningHere over WORKTREES, the tick's list)
  * with no claim row for the project is claimed again as a start claims; in git mode none is. No store write on
- * a dry run.
+ * a dry run. A lane's claim follows its record's account (RISA-1782): one the lane accounts' step moved this
+ * tick is renewed onto the new account now, due or not.
  */
 export const laneClaimsStep: Step<Earlier, void, Facts> = {
   name: "fleet: the lane step",
@@ -113,12 +114,25 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
             (t) => !held.has(t),
           )
         : [];
+    /** The account TOPIC's lane runs on by its record; null: none written, or it can't be read (said). */
+    const accountOf = (topic: string) => {
+      try {
+        const on: unknown = readRecord(p.sessions, `prd-${topic}`)?.account;
+        return typeof on === "string" && on ? on : null;
+      } catch (e) {
+        say(`fleet: prd-${topic}'s record unread: ${(e as Error).message}`);
+        return null;
+      }
+    };
     const { lines } = fleet.laneStep({
       project,
       machine,
       lanes,
       claims,
-      renew: (c) => dryRun || renewIn(target.store, { project, topic: c.topic, machine, at }),
+      accountOf,
+      renew: (c, on) =>
+        dryRun ||
+        renewIn(target.store, { project, topic: c.topic, machine, at, ...(on ? { account: on } : {}) }),
       land: (c) => dryRun || landIn(target.store, { project, topic: c.topic, machine, at }),
       drop: (c) => dryRun || dropIn(target.store, { project, topic: c.topic, by: machine }),
       merged: (t) => branchMerged(p.main, t, { config, done: done.includes(t) }),

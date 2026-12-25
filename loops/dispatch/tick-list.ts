@@ -166,7 +166,7 @@ const BEFORE: Line<Taken, Results>[] = [
   { name: "counts", step: countsStep, takes: nothing },
   { name: "keep-alive answers", step: keptAnswersStep, takes: nothing },
   { name: "tidy clock", step: tidyClockStep, takes: nothing },
-  { name: "limits", step: limitsStep, takes: nothing, as: "limits" },
+  { name: "limits", step: limitsStep, takes: ({ given: { fleet } }) => ({ fleet }), as: "limits" },
   {
     name: "start account",
     step: startAccountStep,

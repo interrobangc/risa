@@ -6,9 +6,10 @@
 // lists but one pinned by its own claudeConfigDir (clearLaneAccounts, RISA-1508; unpinFolders,
 // RISA-1639).
 //
-//   node account-front.ts [status] [--json]   each account (the current one marked), its plan
-//                                        and drain line, its merged usage reading, and each
-//                                        repo pinned by its own claudeConfigDir
+//   node account-front.ts [status] [--json]   the account mode in force and whose setting it is; each
+//                                        account (the current one marked), its plan and drain
+//                                        line, its lanes across the fleet, its merged usage
+//                                        reading, and each repo pinned by its own claudeConfigDir
 //   node account-front.ts setup <name>        link backup account NAME's folder to the main
 //                                        one's shared entries; prints
 //                                        every row that isn't already linked
@@ -24,20 +25,25 @@ import { existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, sep } from "node:path";
 import { toolCmd } from "../config/config.ts";
-import { MachineConfigError, accountsOf, loadMachineConfig } from "../config/machine.ts";
+import { MachineConfigError, accountModeOf, accountsOf, loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import {
   accountKey,
   accountStatePath,
   currentAccount,
+  fleetModeNow,
   readAccountState,
   setUpAccount,
   writeAccountState,
 } from "../providers/door.ts";
-import type { Account, AccountState } from "../providers/door.ts";
+import type { Account, AccountState, FleetModeRead } from "../providers/door.ts";
 import {
+  claimsNow,
   clearLaneAccounts,
   drainSettings,
+  fleetLanesOf,
+  modeInForce,
+  modeText,
   planOf,
   swapGraceMs,
   swapTarget,
@@ -55,7 +61,10 @@ type Plan = { key: string; label: string };
  * account's drain line is the one the gates enforce (DRAINSETTINGS with ENV and its plan:
  * RISA_USAGE_DRAIN over the plan's, capped at the stop line), and `drainWhy` names it.
  * USAGE: an account's merged reading (usage's readUsage); PLANOF and DRAINSETTINGS:
- * scheduling's.
+ * scheduling's. `mode`: the account mode in force here (modeInForce over FLEETMODE, the fleet's row as read,
+ * and the machine's own setting). FLEETLANES: each account's lanes across the fleet by name, as a start's
+ * pick counts them (scheduling's fleetLanesOf), or null where none is counted; with the fleet's row unread
+ * every account's `fleetLanes` is null.
  */
 export function accountStatus({
   machine,
@@ -63,14 +72,20 @@ export function accountStatus({
   usage,
   planOf,
   drainSettings,
+  fleetMode = null,
+  fleetLanes,
 }: {
   machine: Machine | null;
   env?: Env;
   usage: (account: string | null) => AccountReading;
   planOf: (account: string | null) => Plan | null;
   drainSettings: (env: Env, plan: Plan | null) => { drain: number; line: string | null };
+  fleetMode?: FleetModeRead;
+  fleetLanes?: Record<string, number> | null;
 }) {
   const accounts = accountsOf(machine);
+  const mode = modeInForce({ fleet: fleetMode, machine: accountModeOf(machine) });
+  const lanes = mode.unread ? null : (fleetLanes ?? null);
   const file = accountStatePath(env);
   const state = readAccountState(file);
   const current = currentAccount(accounts, state);
@@ -79,6 +94,7 @@ export function accountStatus({
     stateFile: file,
     state,
     current: current?.name ?? null,
+    mode,
     accounts: accounts.map((a) => {
       const key = accountKey(a.dir, env);
       const plan = planOf(key);
@@ -91,6 +107,7 @@ export function accountStatus({
         plan,
         drainLine: drain,
         drainWhy: line,
+        fleetLanes: lanes ? (lanes[a.name] ?? 0) : null,
         usage: usage(key),
       };
     }),
@@ -107,16 +124,24 @@ export function statusText(
   s: ReturnType<typeof accountStatus>,
   usageLine: (u: AccountReading) => string,
 ): string {
+  const mode = `Account mode: ${modeText(s.mode)}`;
   if (!s.accounts.length)
-    return `No accounts: ${s.machine ?? "the machine config"} names none (its "accounts" key), so sessions open on the folder each repo or risa.json names.\n`;
+    return `No accounts: ${s.machine ?? "the machine config"} names none (its "accounts" key), so sessions open on the folder each repo or risa.json names.\n${mode}\n`;
   const lines = [`Accounts (current: ${s.current}; ${s.stateFile ?? "no state file"}):`];
   for (const a of s.accounts) {
     // "Max 5x: drain line 95%"; an override or an unknown plan after the plan's name.
     const label = a.plan?.label ?? "plan unknown";
     const why = a.drainWhy ?? `drain line ${a.drainLine}%`;
     const plan = why.startsWith(`${label}:`) ? why : `${label}, ${why}`;
-    lines.push(`${a.current ? "*" : " "} ${a.name}  ${a.dir}  ${plan}`, `    ${usageLine(a.usage)}`);
+    const lanes =
+      a.fleetLanes !== null
+        ? `, ${a.fleetLanes} lane${a.fleetLanes === 1 ? "" : "s"} across the fleet`
+        : s.mode.unread
+          ? ", lanes across the fleet unread (the hub can't serve)"
+          : "";
+    lines.push(`${a.current ? "*" : " "} ${a.name}  ${a.dir}  ${plan}${lanes}`, `    ${usageLine(a.usage)}`);
   }
+  lines.push(mode);
   if (s.pinned.length) {
     lines.push("Pinned repos (their own claudeConfigDir, above the current account):");
     for (const p of s.pinned) {
@@ -257,6 +282,37 @@ async function unpinLanes(account: string, at: string, machine: Machine | null):
   }
 }
 
+/**
+ * Each account's lanes across the fleet, as a start's pick counts them (scheduling's fleetLanesOf): this
+ * machine's live lanes and the other machines' running claims. Null where none is counted, or when it
+ * can't be (said).
+ */
+async function fleetLanesHere(
+  machine: Machine | null,
+  usage: string,
+  now: number,
+): Promise<Record<string, number> | null> {
+  try {
+    const env = process.env;
+    const accounts = accountsOf(machine);
+    const current = currentAccount(accounts, readAccountState(accountStatePath(env)));
+    const sessions = await import("../sessions/door.ts");
+    const { targetOf } = await import("../fleet/door.ts");
+    return fleetLanesOf(
+      { usage, sessions: sessions.defaultDir() },
+      {
+        fleet: { targetOf, claimsNow },
+        env,
+        now,
+        acct: { account: current ? accountKey(current.dir, env) : null },
+      },
+    );
+  } catch (e) {
+    console.error(`account status: the fleet's lanes couldn't be counted: ${(e as Error).message}`);
+    return null;
+  }
+}
+
 /** The CLI: `status` (the default), as text or --json; `setup <name>`; `use <name>`; `swap [<name>] [--why <text>]`. */
 async function main(): Promise<void> {
   const args: string[] = process.argv.slice(2);
@@ -307,7 +363,7 @@ async function main(): Promise<void> {
     await unpinLanes(r.account.name, r.state.at, machine);
     return;
   }
-  const { readUsage, statusLine, staleMsOf, usageDirOf } = await import("../usage/door.ts");
+  const { readAccounts, readUsage, statusLine, staleMsOf, usageDirOf } = await import("../usage/door.ts");
   const now = Date.now();
   const dir = usageDirOf();
   if (verb === "swap") {
@@ -325,7 +381,15 @@ async function main(): Promise<void> {
     const readings = Object.fromEntries(
       accounts.map((a) => [a.name, readUsage(dir, { now, account: accountKey(a.dir) })]),
     );
-    const r = swapTarget(accounts, current, readings, { name: swap.name, now });
+    // An account with no fresh reading counts at its last figure (RISA-5155).
+    const read = readAccounts({
+      folders: [dir],
+      accounts: accounts.map((a) => accountKey(a.dir)),
+      now,
+      staleMs: staleMsOf(),
+    });
+    const lasts = Object.fromEntries(accounts.map((a) => [a.name, read.get(accountKey(a.dir))?.last]));
+    const r = swapTarget(accounts, current, readings, { name: swap.name, now, lasts });
     if ("error" in r) {
       console.error(`account swap: ${r.error}`);
       return process.exit(1);
@@ -337,11 +401,20 @@ async function main(): Promise<void> {
     await unpinLanes(r.account.name, at, machine);
     return;
   }
+  let fleetMode: FleetModeRead;
+  try {
+    fleetMode = fleetModeNow(process.env);
+  } catch (e) {
+    console.error(`account status: ${(e as Error).message}`);
+    fleetMode = "unread";
+  }
   const s = accountStatus({
     machine,
     usage: (account) => readUsage(dir, { now, account }),
     planOf: (account) => planOf(account, process.env),
     drainSettings,
+    fleetMode,
+    fleetLanes: fleetMode === "unread" ? null : await fleetLanesHere(machine, dir, now),
   });
   if (args.includes("--json")) process.stdout.write(`${JSON.stringify(s, null, 2)}\n`);
   else process.stdout.write(statusText(s, (u) => statusLine(u, { now, staleMs: staleMsOf() })));

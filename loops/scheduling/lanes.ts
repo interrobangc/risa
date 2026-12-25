@@ -6,6 +6,7 @@
 import { accountModeOf, accountsOf, loadMachineConfig } from "../config/machine.ts";
 import type { Machine, MachineAccount } from "../config/machine.ts";
 import { loadConfig } from "../config/config.ts";
+import { MACHINE_STALE_MS } from "../fleet/door.ts";
 import { CONFIG_DIR_VAR, accountKey, fleetModeNow } from "../providers/door.ts";
 import type { FleetModeRead } from "../providers/door.ts";
 import { readRecords, recordLive, sessionsDirOf } from "../sessions/door.ts";
@@ -183,6 +184,7 @@ function accountFactsOf(p: Paths, m: Machine | null, accounts: MachineAccount[],
     starts,
     lanes,
     fleet: fleetRecords,
+    recordStaleMs: MACHINE_STALE_MS,
     budgets,
     loggedOut,
     current,

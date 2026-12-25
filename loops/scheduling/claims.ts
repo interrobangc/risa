@@ -111,8 +111,8 @@ export const claimIn = (store: WriteStore, args: Parameters<typeof claimTopic>[1
     writeClaims(store, (c) => claimTopic(c, args), `fleet: claim ${claimName(args)} on ${args.machine}`),
   );
 
-/** renew in one store write (or on the hub). */
-export const renewIn = (store: WriteStore, args: HolderArgs, opts: HubOpts = {}) =>
+/** renew in one store write (or on the hub); with `account`, the claim follows its lane onto it. */
+export const renewIn = (store: WriteStore, args: Parameters<typeof renew>[1], opts: HubOpts = {}) =>
   routed(store, "renew", args, opts, () =>
     writeClaims(store, (c) => renew(c, args), `fleet: renew ${claimName(args)} on ${args.machine}`),
   );
