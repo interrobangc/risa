@@ -131,7 +131,7 @@ export function reopenRule(facts: PickFacts, view: PickView) {
       else if (s.stalled)
         why = `${what} stopped on a usage limit: not reopened before its reset (the resume brings it back)`;
       else if (holds(w.topic, "prd", s))
-        why = `its wave is done; ${what} isn't reopened while ${whyOfHeld("prd", w.topic, s)}`;
+        why = `its wave is done; ${what} isn't reopened while ${whyOfHeld("prd", s)}`;
       else {
         why = `its wave is done: ${what} comes back to close it`;
         reopen ??= {
@@ -162,7 +162,7 @@ export function reopenRule(facts: PickFacts, view: PickView) {
     else if (beingRotated(s)) why = `${what} is being rotated`;
     else if (idle && !back) why = `down, its session ended idle, its lane free: back once ${idleBack(idle)}`;
     else if (holds(w.topic, w.kind === "plan" ? "plan" : "prd", s))
-      why = `${what} ${idle ? "ended idle" : "died"}; not reopened while ${whyOfHeld(w.kind === "plan" ? "plan" : "prd", w.topic, s)}`;
+      why = `${what} ${idle ? "ended idle" : "died"}; not reopened while ${whyOfHeld(w.kind === "plan" ? "plan" : "prd", s)}`;
     else if (idle && comebackWaits(w.topic)) why = `ended idle, and ${back}: ${comebackWaits(w.topic)}`;
     // Ended by itself while it waits by order (RISA-5225): its named wait holds the reopen, at most to its
     // own time. A death (a crash, a kill) with such a wait is reopened as any: the other work was its own.

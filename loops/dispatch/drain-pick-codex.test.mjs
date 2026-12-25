@@ -34,29 +34,6 @@ describe("the pick's drain hold by CLI", () => {
     expect(p.action).not.toBe("start");
     expect(JSON.stringify(p)).toContain("Codex usage is limited");
   });
-  it("judges a topic whose setting names its model by that program, and one opened again by its record's (RISA-5425)", () => {
-    const codex = { ownDrains: { codex: normal }, ownTopics: { t: "codex" } };
-    const login = { prd: "logged out" };
-    expect(startOf({ drain: limited, loginHeld: login, ownKinds: {}, ...codex }).action).toBe("start");
-    // Whatever its name: `constructor` is every object's.
-    const odd = {
-      rows: [{ ...planned, topic: "constructor" }],
-      loginHeld: login,
-      ownKinds: {},
-      ownTopics: {},
-    };
-    expect(startOf({ drain: normal, ...odd }).why).toContain("logged out");
-    const back = { ownDrains: { codex: normal }, ownKinds: { prd: "codex" }, ownTopics: { t: null } };
-    expect(startOf({ drain: limited, ...back }).why).toContain("usage is limited");
-    const dead = (/** @type {string | null} */ own) =>
-      startOf({
-        ...{ drain: limited, ownKinds: {}, ...codex },
-        rows: [{ ...planned, state: "running" }],
-        worktrees: [{ name: "t", branch: "prd/t" }],
-        sessions: [{ name: "prd-t", live: false, managed: true, own }],
-      }).action;
-    expect([dead("codex"), dead(null)]).toEqual(["reopen", "none"]);
-  });
   it("judges a plan by the planner's CLI apart from the orchestrator's", () => {
     const draft = { ...planned, state: "draft", waiting: 0 };
     const p = pick({

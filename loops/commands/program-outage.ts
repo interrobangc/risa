@@ -1,8 +1,7 @@
 // What a skeptic's run tells of a program that is out (review's ReviewerLaunch: onOutage, onAnswer): one
 // report to the user and one message to the coordinator an outage, on this machine, and none until that
 // program has answered again (providers' noteOutage). Each run still tries the program first, so the checks
-// go back to it by themselves. A report that can't be filed is said, and the next run tells instead. Where the
-// machine's note can't be written, it is this project's, in its `.loops`: one report a project.
+// go back to it by themselves. A report that can't be filed is said, and the next run tells instead.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { asksDirOf } from "../attention/door.ts";
@@ -63,41 +62,38 @@ function message(main: string, text: string, env: NodeJS.ProcessEnv) {
 }
 
 /** What the runs in MAIN's project tell, under ENV. */
-export function outageTeller(main: string, env: NodeJS.ProcessEnv) {
-  const beside = join(main, ".loops", ".program-outages");
-  /** DO, its failure said after WHAT. Whether it went. */
-  const tried = (what: string, act: () => void): boolean => {
+export const outageTeller = (main: string, env: NodeJS.ProcessEnv) => ({
+  onOutage(program: string, why: string, model: string) {
+    let noted = true;
     try {
-      act();
-      return true;
+      if (!noteOutage(env, program, why)) return;
     } catch (e) {
-      console.error(`skeptic: ${what}: ${wordsOf(e)}`);
-      return false;
+      // With no note, a report still standing with the same words is what keeps it to one.
+      noted = false;
+      console.error(`skeptic: ${why}, and that couldn't be noted: ${wordsOf(e)}`);
     }
-  };
-  return {
-    onOutage(program: string, why: string, model: string) {
-      let news = true;
-      const noted = tried(`${why}, and that couldn't be noted`, () => {
-        news = noteOutage(env, program, why, { beside });
-      });
-      if (!news) return;
-      const text = `${why}, on ${machineName()}. The checks (plans, questions, stalls, landings, code reviews) run on ${model} until it is back, and go back to it by themselves. This is told once an outage.`;
-      // With no folder for a note, a report still standing with the same words is what keeps it to one.
-      const more = noted ? [] : ["--unless-same"];
-      if (
-        !tried("telling the user of it failed, so the next run tells", () => report(main, text, env, more))
-      ) {
-        if (noted) tried("its note couldn't be cleared", () => clearOutage(env, program, beside));
-        return;
-      }
-      // Unnoted, each run comes here: the user's report is enough.
-      if (!noted) return;
-      tried("the user is told, but that couldn't be noted", () => outageTold(env, program, beside));
-      tried("the user is told, but the coordinator's message failed", () => message(main, text, env));
-    },
-    onAnswer(program: string) {
-      tried("the note of an outage that is over is still there", () => clearOutage(env, program, beside));
-    },
-  };
-}
+    const text = `${why}, on ${machineName()}. The checks (plans, questions, stalls, landings, code reviews) run on ${model} until it is back, and go back to it by themselves. This is told once an outage.`;
+    try {
+      report(main, text, env, noted ? [] : ["--unless-same"]);
+      if (noted) outageTold(env, program);
+    } catch (e) {
+      if (noted) clearOutage(env, program);
+      console.error(`skeptic: telling the user of it failed (${wordsOf(e)}): the next run tells`);
+      return;
+    }
+    // Unnoted, each run comes here: the user's report is enough.
+    if (!noted) return;
+    try {
+      message(main, text, env);
+    } catch (e) {
+      console.error(`skeptic: the user is told, but the coordinator's message failed: ${wordsOf(e)}`);
+    }
+  },
+  onAnswer(program: string) {
+    try {
+      clearOutage(env, program);
+    } catch (e) {
+      console.error(`skeptic: the note of an outage that is over is still there: ${wordsOf(e)}`);
+    }
+  },
+});

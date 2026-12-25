@@ -38,11 +38,6 @@ describe("what a logged-out account holds", () => {
     const g = gathered([], { prd: "codex" });
     holdStarts(g, loginsOf(), none);
     expect(g.facts.loginHeld.prd).toBeUndefined();
-    // But a topic of it that opens on these accounts is still held by them (RISA-5425).
-    const one = gathered([], { prd: "codex" });
-    Object.assign(one.facts, { ownTopics: { dawn: null } });
-    holdStarts(one, loginsOf(), none);
-    expect(one.facts.loginHeld.prd).toContain("logged out");
   });
 
   it("judges a dead session's reopen on its own account, and no live one", () => {

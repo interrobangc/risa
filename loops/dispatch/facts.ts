@@ -479,8 +479,6 @@ export function gather(
       // each kind's (`prd`, `plan`) role runs on, for a kind judged by it.
       ownDrains: {} as Record<string, Pick<Drain, "state" | "why"> & { allow: string | null }>,
       ownKinds: {} as Record<string, string>,
-      // The program of each topic's start whose model a setting names, null for one on the accounts (limitsOf).
-      ownTopics: {} as Record<string, string | null>,
       // The drain of the account this repo pins for a kind's role (limitsOf).
       pinDrains: {} as Partial<
         Record<"prd" | "plan", Pick<Drain, "state" | "why"> & { allow: string | null }>
