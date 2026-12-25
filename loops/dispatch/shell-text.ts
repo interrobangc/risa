@@ -1,4 +1,4 @@
-// A shell command's text read piece by piece, as the shell quotes it: what live-work.ts asks to tell a wait from
+// A shell command's text read piece by piece, as the shell quotes it: what only-waits.ts asks to tell a wait from
 // work (RISA-5359 to RISA-5362). A quote inside a `$(…)` inside a quoted word opens a word of its own, which no flat
 // pattern follows. Pure. What it can't read stays as it stands, and a substitution among it counts as work.
 
@@ -81,11 +81,29 @@ export function expands(text: string): boolean {
 /** TEXT without its comments. A `#` inside a quoted word is none. */
 export const withoutComments = (text: string): string => piecesOf(text).join("");
 
+/** PIECE as a plain character or word, or `$(:)` when expanding it runs a command. */
+const plainPiece = (piece: string): string =>
+  piece.length === 1 ? piece : /^["$`]/.test(piece) && expands(piece) ? "$(:)" : "word";
+
 /** TEXT with each quoted word, escape and substitution a plain word, or `$(:)` when expanding it runs a command. */
-export const plainWords = (text: string): string =>
-  piecesOf(text)
-    .map((p) => (p.length === 1 ? p : /^["$`]/.test(p) && expands(p) ? "$(:)" : "word"))
-    .join("");
+export const plainWords = (text: string): string => piecesOf(text).map(plainPiece).join("");
+
+/**
+ * The commands of TEXT, in order, each as it stands: what `;`, a new line, `&&`, `||`, a pipe, a lone `&` and brackets
+ * keep apart, so a group's and a process substitution's (`<(…)`) are its own too. A redirect's `&` or `|` (`2>&1`,
+ * `&>`, `>|`) parts none.
+ */
+export function commandsIn(text: string): string[] {
+  const pieces = piecesOf(text);
+  const out = [""];
+  pieces.forEach((p, i) => {
+    const [last, next] = [pieces[i - 1] ?? "", pieces[i + 1] ?? ""];
+    const redirects = (p === "&" && (/^[<>]$/.test(last) || next === ">")) || (p === "|" && last === ">");
+    if (/^[;\n&|()]$/.test(p) && !redirects) out.push("");
+    else out[out.length - 1] += p;
+  });
+  return out.filter((c) => c.trim());
+}
 
 /** What the shell makes of WORD's quotes and escapes: the text its command gets. */
 export const unquote = (word: string): string =>
@@ -98,21 +116,20 @@ export const unquote = (word: string): string =>
     })
     .join("");
 
-/** The first quoted word of TEXT whose own text, a script given to a shell, MATCHES, with the word and what follows it. */
-export function scriptIn(
-  text: string,
-  matches: (script: string) => boolean,
-): { script: string; word: string; rest: string } | null {
-  let word = "";
-  let read = 0;
-  for (const p of [...piecesOf(text), " "]) {
-    if (!/^[\s;&|()<>]$/.test(p)) word += p;
-    else {
-      const script = unquote(word);
-      if (script !== word && matches(script)) return { script, word, rest: text.slice(read) };
-      word = "";
-    }
-    read += p.length;
+/** A redirect at a word's start, its target with it or in the next word. */
+const REDIRECT = /^(?:\d*|&)[<>]{1,3}[&|]?/;
+
+/** The words of COMMAND, one of commandsIn's, each as it stands with its quotes, its redirects left out. */
+export function wordsOf(command: string): string[] {
+  const words = [""];
+  for (const p of piecesOf(command)) {
+    if (/^\s$/.test(p) || (/^[<>]$/.test(p) && !/^(?:\d+|&|[<>]+)$/.test(words[words.length - 1])))
+      words.push("");
+    if (!/^\s$/.test(p)) words[words.length - 1] += p;
   }
-  return null;
+  const full = words.filter(Boolean);
+  // A bare redirect takes the word after it.
+  return full.filter(
+    (w, i) => !REDIRECT.test(w) && !(i > 0 && REDIRECT.exec(full[i - 1])?.[0] === full[i - 1]),
+  );
 }

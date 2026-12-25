@@ -90,7 +90,8 @@
 import { awaitsAnswer, holdsTopic } from "../attention/door.ts";
 import { rotationGate } from "./dispatch-context.ts";
 import type { RotationGates } from "./dispatch-context.ts";
-import { bareWait, namedWait, onlyWaits, sliceJob, topicJob, turnOpen } from "./live-work.ts";
+import { bareWait, namedWait, sliceJob, topicJob, turnOpen } from "./live-work.ts";
+import { onlyWaits } from "./only-waits.ts";
 import type { liveJobs } from "./live-work.ts";
 import { topicOfName } from "../roles/door.ts";
 import { STUCK_IDLE_OPTIONS } from "./names.ts";
