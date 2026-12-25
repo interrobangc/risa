@@ -223,11 +223,12 @@ describe("names held on the machine (RISA-1063)", () => {
 
   it("a start's draw reads every record, whatever a listing's index of ended ones says (RISA-5323)", () => {
     const dir = sessionsOf(repoB);
-    writeRecord(dir, "plan-lamp", { kind: "plan", persona: "Kira", ...live });
+    writeRecord(dir, "plan-lamp", { kind: "plan", persona: "Lamplighter", ...live });
     const { ino, mtimeMs, size } = statSync(join(dir, "plan-lamp.json"));
     writeFileSync(join(dir, ".ended-index"), JSON.stringify({ "plan-lamp": `${ino}:${mtimeMs}:${size}` }));
     expect(readUnended(dir).map((r) => r.name)).not.toContain("plan-lamp");
-    expect(machineHeld({ machine })).toContain("Kira");
+    // A name no other case's record wears.
+    expect(machineHeld({ machine })).toContain("Lamplighter");
     writeRecord(dir, "plan-lamp", { ended: "2026-11-01T00:00:00Z" });
   });
 

@@ -249,15 +249,20 @@ describe("the un-ended records (RISA-5323)", () => {
     const whole = readFileSync(join(dir, INDEX), "utf8");
     put("prd-old", { pid: 2, start: ENDED });
     const said = vi.spyOn(console, "error").mockImplementation(() => {});
-    for (const text of [null, "", whole.slice(0, -4), "null", "[]", '{"prd-old":true}']) {
+    for (const text of [
+      null,
+      "",
+      whole.slice(0, -4),
+      "null",
+      "[]",
+      whole.replace("{", '{"prd-oven":true,'),
+    ]) {
       rmSync(join(dir, INDEX), { force: true });
       if (text !== null) writeFileSync(join(dir, INDEX), text);
       said.mockClear();
       expect(names(), String(text)).toEqual(["prd-old", "prd-oven"]);
-      // Said, but for no index yet and one whose entry only matches nothing.
-      expect(said.mock.calls.length > 0, String(text)).toBe(
-        text !== null && !text.startsWith('{"prd-old":t'),
-      );
+      // Said, but for no index yet.
+      expect(said.mock.calls.length > 0, String(text)).toBe(text !== null);
     }
     // A folder there: no user can read it as a file, root neither.
     rmSync(join(dir, INDEX), { force: true });

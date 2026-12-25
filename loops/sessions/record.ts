@@ -172,7 +172,9 @@ const isGone = (e: unknown) => (e as NodeJS.ErrnoException | undefined)?.code ==
 function readEndedIndex(dir: string): Record<string, string> {
   try {
     const kept: unknown = JSON.parse(readFileSync(join(dir, ENDED_INDEX), "utf8"));
-    if (!kept || typeof kept !== "object" || Array.isArray(kept)) throw new Error("it holds no index");
+    const stamps = kept && typeof kept === "object" && !Array.isArray(kept) ? Object.values(kept) : [null];
+    // One wrong entry, and none is trusted.
+    if (!stamps.every((s) => typeof s === "string")) throw new Error("it holds no index");
     return kept as Record<string, string>;
   } catch (e) {
     // fallback: every record is read, and the index made anew; none yet is no fault
