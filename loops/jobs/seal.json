@@ -2,6 +2,7 @@
   "door": "loops/jobs/door.ts",
   "imports": ["config"],
   "exports": [
+    "JOB_BEGUN",
     "JOB_USAGE",
     "JobRefusal",
     "JobUsageError",

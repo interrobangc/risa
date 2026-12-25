@@ -438,8 +438,10 @@ const tier: Command = (_word, args, h, _start) => {
   const tip = child("git", ["rev-parse", "HEAD"], h.dir, env);
   if (tip.status !== 0) return refuse("not in a git worktree");
   const ref = child("git", ["branch", "--show-current"], h.dir, env).out;
-  // A landing's own branch is proposed for as the one it lands: its row, its wave cap.
-  const branch = landingDoor().landingOfRef(ref) ?? ref;
+  // A landing's own branch is proposed for as the one it lands: its row, its wave cap. On none, a check of a
+  // landing is told which.
+  const { LANDING_BRANCH, landingOfRef } = landingDoor();
+  const branch = landingOfRef(ref) ?? (ref || h.env[LANDING_BRANCH] || "");
   const proposed = nodeChild("check-plan.mjs", proposeArgs(h, env, base, tip.out, branch), h.dir, env);
   if (proposed.status !== 0) return refuse(`can't propose a tier for ${base}...HEAD`);
   // `read -r` per line: leading and trailing blanks go.

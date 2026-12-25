@@ -1,7 +1,7 @@
 // What `risa check-and-land` (check-and-land.ts) does before its checks, in order: sync,
 // `hooks.landPrepare`, the doc budget (on the merge with the trunk, as `pr` and `land` read it, so that a doc
 // a few bytes over costs no static check: RISA-4740), the migration clash, the project's static check and the PR. The first that
-// fails ends the attempt. Every step works in the landing's own worktree.
+// fails ends the attempt. Every step works in the landing's own worktree, a project's own command off its branch.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { PREPARE_TRAILER, gitOut } from "../review/door.ts";
@@ -71,9 +71,8 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
 
   try {
     const before = a.git("rev-parse", "HEAD");
-    /** The commit as a step left it is the landing's own, and so is its config. */
+    /** The commit as a step left it is the landing's own, and so is its config: read again. */
     const moved = (): CheckAnswer | null => {
-      a.keep(a.git("rev-parse", "HEAD"));
       try {
         a.config = configOf(a.env, a.dir);
         return null;
@@ -103,9 +102,13 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
       });
     if (a.config.hooks?.landPrepare)
       await step("landPrepare", async () => {
+        a.apart();
         const answer = await runHook(a, "landPrepare");
         if (answer) return leaving("landPrepare", answer);
-        if (!dirty()) return moved();
+        if (!dirty()) {
+          a.rejoin();
+          return moved();
+        }
         const log = a.file("landPrepare-commit.log");
         const subject = `chore(${topic}): what hooks.landPrepare changed`;
         const trailer = `${PREPARE_TRAILER}: ${topic}`;
@@ -118,6 +121,7 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
               "landPrepare",
               failed(`what hooks.landPrepare changed couldn't be committed: the end of ${log}\n${tail(log)}`),
             );
+        a.rejoin();
         return moved();
       });
     if (a.config.hooks?.docBudget)
@@ -156,6 +160,7 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
         RISA_STATIC_CHANGED: changed.stdout.trimEnd(),
         RISA_STATIC_BASE: base,
       };
+      a.apart();
       const lease = ["--no-pin", "lease", "run", "--label", "static check", "--", "bash", "-c", cmd];
       return command("static", a.risa, lease, env);
     };
@@ -168,6 +173,7 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
         failed(`the static check changed files: make its changes and commit\n${left}`),
       );
     });
+    if (!passedStatic) a.rejoin();
     if (!passedStatic) appendEvent(runLog, "land-static", { topic, attempt: a.n, ...checked });
     a.tip = a.git("rev-parse", "HEAD");
     const open = lib('pr_for "$1"', branch);

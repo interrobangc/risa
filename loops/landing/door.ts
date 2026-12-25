@@ -103,9 +103,6 @@ export const splitChangelog = onCall(changelog, "splitChangelog");
 const tidy = (): typeof import("./tidy-facts.ts") => require("./tidy-facts.ts");
 export const tidyFacts = onCall(tidy, "tidyFacts");
 
-const started = (): typeof import("./landing-at.ts") => require("./landing-at.ts");
-export const atCommit = onCall(started, "atCommit");
-
 const tree = (): typeof import("./landing-tree.ts") => require("./landing-tree.ts");
 export const dropHeldRef = onCall(tree, "dropHeldRef");
 export const dropLandingRef = onCall(tree, "dropLandingRef");

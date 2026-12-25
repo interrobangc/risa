@@ -83,7 +83,6 @@
     "LANDING_BRANCH",
     "answerStep",
     "appendEvent",
-    "atCommit",
     "blockedOf",
     "ciListPaths",
     "ciPorts",

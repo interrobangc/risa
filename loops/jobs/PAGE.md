@@ -4,7 +4,7 @@ The page the user accepted on 2026-12-21. Every change here is read against it.
 
 **What it is:** jobs runs a command so its caller doesn't have to stay alive for it: it keeps the command's record and log, waits on it, brings it back after a reboot, and runs the caller's follow-up when it ends. It also keeps a project's services running.
 
-**Its door** (the only thing other code or projects may use): start, run, stop, list, show, wait; the record reader and `list --json` (versioned format); the env it hands a command: `RISA_JOB_ID`, `RISA_JOB_EXIT`, `RISA_JOB_LOG`; `risa service` restart, stop and status.
+**Its door** (the only thing other code or projects may use): start, run, stop, list, show, wait; the record reader and `list --json` (versioned format); the env it hands a command: `RISA_JOB_ID`, `RISA_JOB_EXIT`, `RISA_JOB_LOG`, `RISA_JOB_BEGUN`; `risa service` restart, stop and status.
 
 The record reader is `readRecord` and `readRecords`, and what a caller asks of a record they give: `jobState` (with `STATES` and `LIVE_STATES`), `liveWait` (is it a wait still looking), `comesBack` (will the tick start it again), `followUpOver` (is nothing of it left to run), `jobOver` (has it ended for good, its follow-up too), `waitExitOf` (its exit), `tailLines` (its log's last lines), `resultOf` (a met wait's result, from its log) and `jobFolder` (its caller's files). They take whose jobs as `{ cwd }` or a known `{ main }`, with the env, and find the folder themselves, so nobody else names it; a record so read also gives its `log`'s path. `oldJobs` gives the ended jobs past their keep, for a tidy.
 
@@ -13,6 +13,8 @@ The record reader is `readRecord` and `readRecords`, and what a caller asks of a
 **The service readings:** `runningServices` (which run now, with their pids), `serviceLines` (status' lines), `servicesPath` (the machine's services file), `releaseServices` (a removed worktree's copies ended) and `serviceRunner` (a release's `service-run.sh`, or none).
 
 A command, a clean-up and a follow-up also get `RISA_JOBS_DIR`, the records' folder they were started from, so what they ask of jobs is asked of the same one.
+
+A command whose caller says so (`begins`) is also given `RISA_JOB_BEGUN`, a file it writes once it has begun: its start returns only then, and is refused, with the log's last lines, when the command fails first.
 
 A met wait's log holds the line `wait met: <result>`, which its follow-up reads through `RISA_JOB_LOG` (`resultOf`).
 

@@ -5,7 +5,7 @@
 //
 //   node ci-check.ts <branch> --tip <40-hex sha> --main <main checkout> --answer <file> --minutes <n>
 //
-// Run in the branch's worktree. The log is stdout, the answer (check-answer.ts) goes in --answer.
+// Run in a worktree at the tip: the branch's, or a landing's, told which branch by name (LANDING_BRANCH). The log is stdout, the answer (check-answer.ts) goes in --answer.
 // Exit 0 once it has answered, whatever the answer.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";

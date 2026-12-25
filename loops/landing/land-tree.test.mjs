@@ -169,16 +169,33 @@ describe.concurrent("land in a landing's own worktree", LANDING, () => {
     expect([landed.includes("work"), landed.includes("a newer commit")]).toEqual([true, false]);
   });
 
-  it("refuses a folder that isn't on the landing's branch, one named like it either", async ({
+  for (const [what, ...on] of [
+    ["on no branch", "--detach"],
+    ["on a branch named like it", "-b", "scratch/prd/throwaway-x"],
+  ])
+    it(`refuses a folder that isn't on the landing's branch: ${what}`, async ({ expect, ...context }) => {
+      const c = twoTrees(/** @type {any} */ (context));
+      c.git("-C", c.tree, "checkout", "-q", ...on);
+      const before = c.git("rev-parse", "dev");
+      const r = await c.land("--local", "--by-user");
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("isn't the worktree of a landing of prd/throwaway-x");
+      expect(c.git("rev-parse", "dev")).toBe(before);
+    });
+
+  it("is asked for on no branch by a check told which it is of, and by no other name", async ({
     expect,
     ...context
   }) => {
     const c = twoTrees(/** @type {any} */ (context));
-    c.git("-C", c.tree, "checkout", "-q", "-b", "scratch/prd/throwaway-x");
-    const before = c.git("rev-parse", "dev");
-    const r = await c.land("--local", "--by-user");
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain("isn't the worktree of a landing of prd/throwaway-x");
-    expect(c.git("rev-parse", "dev")).toBe(before);
+    c.git("-C", c.tree, "checkout", "-q", "--detach");
+    const script = 'source loops/shared/lib.sh && source loops/landing/landing-lib.sh && landing_ref "$1"';
+    const ref = async (/** @type {string} */ told) =>
+      (
+        await c.run("bash", ["-c", script, "_", BRANCH], {
+          env: { ...c.env({ RISA_LANDING_TREE: c.tree }), RISA_LANDING_BRANCH: told },
+        })
+      ).stdout.trim();
+    expect([await ref(BRANCH), await ref("prd/other")]).toEqual([REF, ""]);
   });
 });

@@ -11,7 +11,7 @@ export const LANDED_TRAILER = "Risa-Landing";
 /** LANDED_TRAILER's line for a merge that brings the commit AT of a landing of BRANCH. */
 export const landedLine = (branch: string, at: string): string => `${LANDED_TRAILER}: ${branch} ${at}`;
 
-/** The name, for a review in a detached copy of a landing's commit, of the variable that says which branch it is of. */
+/** Names, for this release's own checks of a landing, which run on no branch, the branch it is of. */
 export const LANDING_BRANCH = "RISA_LANDING_BRANCH";
 
 /** The folder, in `.loops/`, of the worktree of a landing started in the builder's folder NAME. */

@@ -7,9 +7,10 @@
 // Run in the topic's or the hotfix's own worktree (land-target.ts), the builder's. In order:
 //   1. it refuses, before any work: outside that worktree, a topic that isn't a builder's, work
 //      that isn't committed, a plan copy that isn't saved, a landing cut off midway (a hotfix has
-//      no plan and no builder's row). Then the landing gets a worktree of its own (landing-tree.ts), at the
-//      commit the builder's is at, where all that follows runs: the builder goes on editing and committing in
-//      its own, and none of it is in this landing;
+//      no plan and no builder's row). All of it with the landing held, at the commit the builder's worktree is
+//      at (landing-tree.ts holdLanding); then it says it has begun, which is what `risa job start` returns on.
+//      From there the builder goes on editing and committing, and none of it is in this landing, which gets a
+//      worktree of its own at that commit, where all that follows runs;
 //   2. prepare (check-prepare.ts), returning at once on a failure: `sync`, `hooks.landPrepare` (what it changed
 //      is committed), the migration clash, the project's static check (skipped when this tip already
 //      passed it: a `land-static` event), `pr` (the push, and Codex's ask; skipped when the open PR already holds the tip);
@@ -54,10 +55,11 @@ import { prepare } from "./check-prepare.ts";
 import { type Place, TIMED_OUT, TRUNK_CHECK, sideBySide } from "./check-side.ts";
 import { lateLines, lateOf } from "./codex-late.ts";
 import { type OpenFinding, fileFindings, openFindings } from "./file-findings.ts";
+import { JOB_BEGUN } from "../jobs/door.ts";
 import { journalOf } from "./journal-store.ts";
 import { hotfixRecord, landTarget } from "./land-target.ts";
 import { LANDING_TREE, landingRef } from "./landing-ref.ts";
-import { type Tree, TreeRefused, configOf, dropHeldRef, envIn, openTree } from "./landing-tree.ts";
+import { type Hold, type Tree, TreeRefused, configOf, envIn, holdLanding, openTree } from "./landing-tree.ts";
 import {
   type CheckRun,
   type CheckTime,
@@ -72,7 +74,7 @@ import {
 
 const LOOPS = join(import.meta.dirname, "..");
 const USAGE =
-  'usage: check-and-land <topic>|<hotfix branch> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr (a hotfix only)] [--fixed <id>[,<id>…]] [--by-user (past round-3 blockers)] [--at <commit> (risa job gives it: the one it was called at)]';
+  'usage: check-and-land <topic>|<hotfix branch> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr (a hotfix only)] [--fixed <id>[,<id>…]] [--by-user (past round-3 blockers)]';
 /** With the steps before them, the checks end within the hour a prompt cache lives (RISA-4720). */
 const WAIT_MIN = 45;
 
@@ -92,14 +94,16 @@ export type Deps = {
   ciFile: string;
   isBuilder(topic: string): boolean;
   /** whether the user started the hotfix whose session is TOPIC */
-  usersHotfix(topic: string): boolean;
+  usersHotfix(topic: string, env: Env): boolean;
   /** whether TOPIC's row takes a waiting item: it has one, not done */
-  rowOpen(topic: string): boolean;
+  rowOpen(topic: string, env: Env): boolean;
   /** the goals of TOPIC's card a code review of TIP answers (commands/skeptic-front.ts goals) */
   goals(topic: string, tip: string, at: Place): string[];
   /** whether a landing of BRANCH was cut off midway */
   cutOff(branch: string, config: Config): boolean;
   out(line: string): void;
+  /** told once, as the landing is held at its commit: what the builder does from here on is no part of it */
+  begun(): void;
   /** milliseconds from a group's TERM to its KILL */
   graceMs: number;
 };
@@ -112,8 +116,6 @@ type Options = {
   pr: boolean;
   byUser: boolean;
   fixed: string[];
-  /** the commit that lands; "" for the one the worktree is at */
-  at: string;
 };
 
 /** A refusal before any work: its line, and exit 1. */
@@ -128,7 +130,6 @@ function optionsOf(argv: string[]): Options {
     pr: false,
     byUser: false,
     fixed: [],
-    at: "",
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -137,10 +138,7 @@ function optionsOf(argv: string[]): Options {
     else if (a === "--stop-at-ready") o.stopAtReady = true;
     else if (a === "--pr") o.pr = true;
     else if (a === "--by-user") o.byUser = true;
-    else if (a === "--at") {
-      o.at = argv[++i] ?? "";
-      if (!/^[0-9a-f]{40,64}$/.test(o.at)) throw new Refused(USAGE);
-    } else if (a === "--fixed") {
+    else if (a === "--fixed") {
       const ids = (argv[++i] ?? "").split(",").filter(Boolean);
       if (!ids.length) throw new Refused(USAGE);
       o.fixed.push(...ids);
@@ -168,13 +166,35 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
 
   if (d.dir !== join(d.main, ".loops", topic) || git("branch", "--show-current") !== branch)
     throw new Refused(`run check-and-land ${name} in its own worktree, ${join(d.main, ".loops", topic)}`);
-  // What the builder commits or edits from the call on is no part of this landing: `risa job` read the
-  // commit, and that nothing was uncommitted, before it gave the job's id (landing-at.ts).
-  const at = git("rev-parse", "--verify", `${o.at || "HEAD"}^{commit}`);
-  const uncommitted = !o.at && git("status", "--porcelain");
   if (!hotfix && !d.isBuilder(topic))
     throw new Refused(`${topic} isn't a builder's topic: land it by the landing skill's steps`);
-  if (uncommitted) throw new Refused(`commit your work first: ${d.dir} has uncommitted changes`);
+  const target = { config, branch, topic, name, hotfix };
+  let hold: Hold;
+  try {
+    hold = holdLanding({ main: d.main, home: d.dir, branch });
+  } catch (e) {
+    if (!(e instanceof TreeRefused)) throw e;
+    throw new Refused(`nothing landed: ${e.message}`);
+  }
+  // Ended before it has a worktree, whose close is then what hears of it.
+  groups.watch({ started() {}, ended() {}, stopped: async () => hold.letGo() });
+  try {
+    return await landHeld(o, d, groups, hold, target);
+  } finally {
+    // Closed with its worktree, it is let go of already.
+    hold.letGo();
+  }
+}
+
+type Target = { config: Config; branch: string; topic: string; name: string; hotfix: boolean };
+
+/** The landing HOLD begins, of TARGET: its last refusals, then its work. Its exit code. */
+async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target: Target): Promise<number> {
+  const { config, branch, topic, name, hotfix } = target;
+  const { at } = hold;
+  const git = (...args: string[]) => gitIn(d.dir, args);
+  if (git("status", "--porcelain"))
+    throw new Refused(`commit your work first: ${d.dir} has uncommitted changes`);
   // On the commit's config once there is a worktree for it: the builder may be editing theirs.
   let backlogEnv = d.env;
   const backlog = (args: string[]) =>
@@ -187,12 +207,10 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     d.out(`saved ${topic}'s plan, edited since the landing was called`);
     return "";
   };
-  if (!hotfix) {
-    const plan = planStatus();
-    // With --at the edit may be one made since the call, which stops nothing.
-    const why =
-      plan.status === 0 ? "" : o.at ? savePlan() : (plan.stdout || plan.stderr || "").trim() || "unsaved";
-    if (why) throw new Refused(`save the plan first (risa backlog plans save ${topic}): ${why}`);
+  const plan = hotfix ? null : planStatus();
+  if (plan && plan.status !== 0) {
+    const why = (plan.stdout || plan.stderr || "").trim() || "unsaved";
+    throw new Refused(`save the plan first (risa backlog plans save ${topic}): ${why}`);
   }
   let cutOff;
   try {
@@ -245,10 +263,11 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   const env = session ? { ...d.env, RISA_SESSION_NAME: session } : d.env;
   let tree: Tree;
   try {
+    d.begun();
     d.out(`check-and-land: a worktree of its own for ${branch} at ${at.slice(0, 7)}: go on working in yours`);
     const home = { main: d.main, home: d.dir, branch };
     const log = file("install.log");
-    tree = await openTree({ ...home, at, env, groups, log, tail, say: d.out });
+    tree = await openTree({ ...home, hold, env, groups, log, tail, say: d.out });
   } catch (e) {
     if (!(e instanceof TreeRefused)) throw e;
     throw new Refused(`nothing landed: ${e.message}`);
@@ -276,7 +295,8 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
       landEnv: { ...treeEnv, [LANDING_TREE]: dir },
       risa: d.risa,
       config,
-      keep: tree.keep,
+      apart: tree.apart,
+      rejoin: tree.rejoin,
       branch,
       ref: landingRef(branch),
       topic,
@@ -315,14 +335,10 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     const side = { reviewFile, ciFile, goals, records, byUser: o.byUser };
     const { checks, onTheirWord } = await sideBySide(a, side);
     // What a check wrote in the worktree, or committed there, is no part of the commit they were given.
-    const left = inTree("status", "--porcelain");
-    if (left || inTree("rev-parse", "HEAD") !== tip || inTree("branch", "--show-current") !== a.ref) {
-      inTree("checkout", "--quiet", "--force", "-B", a.ref, tip);
-      inTree("clean", "--quiet", "-fd");
-      d.out(
-        `left out of this landing, what a check changed in its worktree:\n${left || "commits of its own"}`,
-      );
-    }
+    const left =
+      inTree("status", "--porcelain") || (inTree("rev-parse", "HEAD") === tip ? "" : "commits of its own");
+    if (left) d.out(`left out of this landing, what a check changed in its worktree:\n${left}`);
+    a.rejoin(tip);
     // Kept for the report of the call that lands: this one may hold yet, or stop at ready (RISA-5169).
     for (const filed of lateOf(checks))
       if (!appendEvent(runLog, "land-late", { topic, branch, ...filed }))
@@ -344,7 +360,7 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     if (checks.some((c) => c.result !== "passed")) return 1;
 
     // The user chooses how a hotfix they started lands: --pr is their word for it.
-    const word = hotfix && !o.pr && d.usersHotfix(topic);
+    const word = hotfix && !o.pr && d.usersHotfix(topic, a.env);
     if (o.stopAtReady || word) {
       const how = [
         ...(o.stopAtReady ? ["without --stop-at-ready"] : []),
@@ -379,8 +395,6 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     const landings = () => landingsOf(readRunLog(runLog), branch);
     const earlier = landings();
     const late = lateFiled(readRunLog(runLog), branch);
-    // Its sync moves the branch, which is then the landing's own.
-    tree.keep(null);
     const code = await groups.run(d.risa, land, {
       cwd: dir,
       env: a.landEnv,
@@ -409,7 +423,7 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
           return true;
         }
       };
-      const under = !hotfix && (code === 0 || !stopped()) && d.rowOpen(topic) ? topic : null;
+      const under = !hotfix && (code === 0 || !stopped()) && d.rowOpen(topic, a.env) ? topic : null;
       const lines = fileFindings(toFile, { branch, topic: under, run: backlog });
       d.out(["The code reviews' small findings, as backlog items:", ...lines].join("\n"));
     }
@@ -424,9 +438,6 @@ export async function checkAndLand(argv: string[], d: Deps, groups = new Groups(
   } catch (e) {
     if (!(e instanceof Refused)) throw e;
     d.out(e.message);
-    // The branch its call made (landing-at.ts) goes with a landing that never began.
-    const branch = argv.includes("--at") && gitOut(d.dir, "branch", "--show-current")?.trim();
-    if (branch) dropHeldRef({ main: d.main, home: d.dir, branch });
     return 1;
   }
 }
@@ -450,6 +461,9 @@ export const goalsIn: Deps["goals"] = (topic, tip, { cwd, env }) => {
 
 if (isMain(import.meta.url)) {
   const env = process.env;
+  // Its job's alone: what the landing starts may run jobs of its own.
+  const begun = env[JOB_BEGUN];
+  delete env[JOB_BEGUN];
   const top = gitOut(process.cwd(), "rev-parse", "--show-toplevel")?.trim();
   const common = gitOut(process.cwd(), "rev-parse", "--path-format=absolute", "--git-common-dir")?.trim();
   if (!top || !common) throw new Error("check-and-land: run it in the topic's worktree");
@@ -463,8 +477,8 @@ if (isMain(import.meta.url)) {
     ciFile: join(import.meta.dirname, "ci-check.ts"),
     isBuilder: (topic) => builderTopic(topic, main, { env }),
     goals: goalsIn,
-    usersHotfix: (topic) => hotfixRecord(topic, main, env).users,
-    rowOpen: (topic) => {
+    usersHotfix: (topic, env) => hotfixRecord(topic, main, env).users,
+    rowOpen: (topic, env) => {
       try {
         const flags = rowFlags(topic, main, env);
         return flags.includes("builder") && !flags.includes("done");
@@ -477,6 +491,7 @@ if (isMain(import.meta.url)) {
     },
     cutOff: (branch, config) => journalOf({ config, env, root: join(main, ".loops") }).get(branch) !== null,
     out: (line) => console.log(line),
+    begun: () => void (begun && writeFileSync(begun, "")),
     graceMs: 5000,
   });
 }

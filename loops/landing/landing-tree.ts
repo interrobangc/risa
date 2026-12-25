@@ -2,8 +2,10 @@
 // on the local branch `landing/<branch>`, which starts at the commit the landing was started on. This module
 // alone makes and removes one (PAGE.md, _A landing, start to end_).
 //
-//   openTree    takes the tree (one landing of a builder's worktree at a time), clears what a killed one left,
-//               makes it at the commit and installs the project's packages there
+//   holdLanding takes the tree (one landing of a builder's worktree at a time), reads the commit that lands
+//               and makes `landing/<branch>`: from there nothing the builder does reaches the landing
+//   openTree    clears what a killed landing left, makes the held tree at the commit and installs the
+//               project's packages there
 //   closeTree   gives the builder's branch what the landing added (handBack), then removes the tree
 //   landingLive whether a landing of a builder's worktree runs
 //   holdTree    what a killed landing left, removed as the builder's worktree goes (`risa rm`), which keeps the
@@ -11,6 +13,9 @@
 //
 // `risa pr`, `review` and `land` are told of the tree by LANDING_TREE (landing-ref.ts), which goes no
 // further: a project's own command may start a landing of its own (this repo's tests do).
+//
+// Only the landing's own steps move `landing/<branch>`: whatever runs a project's own command there (a hook, a
+// check) runs with the worktree on no branch (Tree.apart), so a commit it makes is on none, a KILL then included.
 //
 // Who holds a tree is in `.loops/.landing-trees/`: the owner's file `<folder>.<pid>`, and an empty mark for
 // each process group the attempt started, `<folder>~group.<pid>`, or `<folder>~land.<pid>` for its `land`
@@ -101,6 +106,44 @@ function take({ main, home, branch }: Home, pid = process.pid): void {
     for (const m of marksOf(main, name)) rmSync(m.file, { force: true });
     nameWriter(join(dir, `${name}.${pid}`), undefined, pid);
   });
+}
+
+/** A landing begun: the commit it is of, and how it is let go of where it goes no further. */
+export type Hold = { at: string; letGo(): void };
+
+/**
+ * A landing of BRANCH begun by this process: HOME's tree taken, the commit HOME is at read, and the landing's
+ * branch made there, which keeps the dispatcher from pushing a newer commit to the pull request
+ * (dispatch/step-branch-push.ts) and which no sync drops while the tree is held. One an earlier landing left
+ * stays as it is: openTree merges it. Throws TreeRefused, nothing taken.
+ */
+export function holdLanding(where: Home): Hold {
+  const { main, home, branch } = where;
+  take(where);
+  const ref = `refs/heads/${landingRef(branch)}`;
+  let made = "";
+  const letGo = () => {
+    // Once the tree is let go of, the branch may be the next landing's.
+    if (!existsSync(join(marksDir(main), `${basename(home)}.${process.pid}`))) return;
+    if (made) gitIn(main, "ignore")("update-ref", "-d", ref, made);
+    releaseTree(main, home);
+  };
+  try {
+    const at = gitIn(home, "ignore")("rev-parse", "--verify", "HEAD^{commit}");
+    if (!at) throw new TreeRefused(`the commit ${home} is at can't be read`);
+    if (!commitOf(main, ref)) {
+      const r = spawnSync("git", ["-C", main, "update-ref", ref, at, ""], { encoding: "utf8" });
+      if (r.status !== 0)
+        throw new TreeRefused(
+          `${landingRef(branch)} couldn't be made: ${(r.stderr ?? "").trim() || `exit ${r.status}`}`,
+        );
+      made = at;
+    }
+    return { at, letGo };
+  } catch (e) {
+    letGo();
+    throw e;
+  }
 }
 
 /** HOME's groups of checks still running ended, and their marks gone; one whose leader can't be read refuses. */
@@ -255,8 +298,8 @@ export function dropHeldRef({ main, home, branch }: Home): void {
 
 /** What a landing opens its tree with. */
 export type Opening = Home & {
-  /** the commit that lands: HOME's own when the landing was started */
-  at: string;
+  /** the landing begun, by this process */
+  hold: Hold;
   env: Env;
   groups: Groups;
   /** the install's log */
@@ -266,11 +309,16 @@ export type Opening = Home & {
   say: (line: string) => void;
 };
 
-/**
- * An open tree: its folder, how it is closed, once however often it is asked, and `keep`, told the commit that is
- * the landing's own: what a check commits past it is dropped at the close. Null while a step may move it.
- */
-export type Tree = { dir: string; close: () => Promise<void>; keep: (tip: string | null) => void };
+/** An open tree. */
+export type Tree = {
+  dir: string;
+  /** closes it, once however often it is asked */
+  close(): Promise<void>;
+  /** takes the worktree off the landing's branch, for a command that isn't the landing's own */
+  apart(): void;
+  /** puts it back on the branch, at TIP with all else dropped; with none, at the commit it is at, its changes kept */
+  rejoin(tip?: string): void;
+};
 
 /** The project's packages installed in DIR: null, or its last lines on a failure. */
 export async function installIn(
@@ -285,21 +333,20 @@ export async function installIn(
   return code === 0 ? null : `commands.install: exit ${code}: the end of ${o.log}\n${o.tail(o.log)}`;
 }
 
-/** The landing's worktree at o.at, ready to work in. Throws TreeRefused, no tree left behind. */
+/** The held landing's worktree, ready to work in. Throws TreeRefused, no tree left behind and the hold let go. */
 export async function openTree(o: Opening): Promise<Tree> {
-  const { main, home, branch, at, env, groups, say } = o;
+  const { main, home, branch, hold, env, groups, say } = o;
+  const { at } = hold;
   const dir = treeOf(main, home);
-  take(o);
   const marks = marksDir(main);
   const mark = (pid: number, land: boolean) => join(marks, `${basename(home)}${land ? LAND : GROUP}.${pid}`);
   let closing: Promise<void> | null = null;
-  let own: string | null = null;
-  const close = () => (closing ??= closeTree(o, own));
+  const close = () => (closing ??= closeTree(o));
   try {
     await endChecks(main, home);
   } catch (e) {
     // The marks stay, and the tree a check may still run in.
-    releaseTree(main, home);
+    hold.letGo();
     throw e;
   }
   try {
@@ -337,7 +384,26 @@ export async function openTree(o: Opening): Promise<Tree> {
       throw new TreeRefused(
         `the project's packages couldn't be installed in the landing's worktree\n${failed}`,
       );
-    return { dir, close, keep: (tip) => (own = tip) };
+    const inTree = (...args: string[]) => {
+      const r = git(dir, ...args);
+      if (!r.ok) throw new Error(`git ${args.join(" ")} failed in ${dir}: ${r.said}`);
+    };
+    return {
+      dir,
+      close,
+      apart: () => inTree("checkout", "--quiet", "--detach"),
+      rejoin: (tip) => {
+        inTree(
+          "checkout",
+          "--quiet",
+          ...(tip ? ["--force"] : []),
+          "-B",
+          landingRef(branch),
+          ...(tip ? [tip] : []),
+        );
+        if (tip) inTree("clean", "--quiet", "-fd");
+      },
+    };
   } catch (e) {
     groups.watch(null);
     try {
@@ -367,11 +433,13 @@ export function handBack({ main, home, branch, at, env }: Home & { at: string; e
   const git = gitIn(home, "ignore");
   if (git("rev-parse", "HEAD") !== at || git("branch", "--show-current") !== branch)
     return later("it has commits of its own since");
+  // Their config may be half written: the tree's own is asked, while it is there.
+  const own = existsSync(treeOf(main, home)) ? envIn(env, treeOf(main, home)) : env;
   for (const kind of ["check", "browser"]) {
     const words = ["wait", kind, "--worktree", basename(home), "--timeout", "0"];
     const free = spawnSync(join(import.meta.dirname, "../lease.sh"), words, {
       cwd: main,
-      env,
+      env: own,
       stdio: "ignore",
     });
     if (free.status !== 0) return later(`a ${kind} runs in ${home}`);
@@ -383,17 +451,14 @@ export function handBack({ main, home, branch, at, env }: Home & { at: string; e
 }
 
 /**
- * The landing over: its groups ended, its commits handed back, up to OWN where a check made more, the tree and its hold gone. What goes wrong
- * here is said and changes nothing of how the landing ended; the next one clears what is left.
+ * The landing over: its groups ended, its commits handed back, the tree and its hold gone. What goes wrong here is said and changes nothing of how the landing ended; the next one clears what is left.
  */
-async function closeTree(o: Opening, own: string | null): Promise<void> {
-  const { main, home, branch, groups, say } = o;
+async function closeTree(o: Opening): Promise<void> {
+  const { main, home, branch, hold, groups, say } = o;
   groups.watch(null);
   try {
     await endChecks(main, home);
-    const ref = `refs/heads/${landingRef(branch)}`;
-    if (own && commitOf(main, ref) && commitOf(main, ref) !== own) gitIn(main)("update-ref", ref, own);
-    const line = handBack(o);
+    const line = handBack({ ...o, at: hold.at });
     if (line) say(line);
     removeTree(main, home, o);
     dropOwn(main, branch);

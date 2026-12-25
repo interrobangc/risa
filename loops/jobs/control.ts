@@ -1,14 +1,17 @@
 // Starting, waiting on and stopping a job (RISA-4773), for callers in this process; command.ts gives
 // the same to a shell. runner.ts runs the command.
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync } from "node:fs";
 import { cleanUp } from "./clean-up.ts";
 import { callerIdName, callerOwner, checkoutOf, headCommit } from "../shared/checkout.ts";
 import { rerunWords } from "../shared/rerun-words.ts";
 import {
+  JOB_BEGUN,
   JobRefusal,
   LIVE_STATES,
+  begunPath,
   groupLive,
   isTwin,
+  jobFolder,
   jobState,
   jobsDir,
   logPath,
@@ -21,6 +24,7 @@ import {
   runnerRead,
   sleep,
   settledOf,
+  tailLines,
   waitExitOf,
   writeRecord,
 } from "./record.ts";
@@ -53,7 +57,31 @@ export type NewJob = {
   about?: string;
   shown?: string[];
   data?: Record<string, unknown> | ((id: string) => Record<string, unknown>);
+  /**
+   * The command says itself when it has begun, by writing the file JOB_BEGUN names in its environment: the
+   * start returns then, not before, and throws if the command failed first. Not with AT, whose start is later.
+   */
+  begins?: boolean;
+  /** Told the id as a start with BEGINS starts to wait. */
+  onBegin?: (id: string) => void;
 };
+
+/** The log's last lines a start that failed before it began is refused with. */
+const REFUSAL_LINES = 30;
+
+/** Returns once job ID's command has said it began, or ended well without; throws where it ended otherwise. */
+function untilBegun(dir: string, id: string, env: Place["env"]): void {
+  const began = () => existsSync(begunPath(dir, id));
+  for (const poll = Math.min(pollMs(env), 200); !began(); sleep(poll)) {
+    const record = readRecord(dir, id);
+    const state = record ? jobState(record) : "lost";
+    if (state === "done") return;
+    // A last look: it may have begun, or its end been written, as its runner went.
+    if (LIVE_STATES.includes(state) || began()) continue;
+    const said = tailLines(logPath(dir, id), REFUSAL_LINES).join("\n");
+    throw new JobRefusal(`job ${id}: ${state} before it began${said ? `:\n${said}` : ""}`);
+  }
+}
 
 /**
  * Starts a job: its record, then its detached runner; returns its id once the runner has written
@@ -61,7 +89,8 @@ export type NewJob = {
  * nothing starts (RISA-1443).
  */
 export function startJob(job: NewJob, { env, cwd }: Place): { id: string; attached: boolean } {
-  const { then = "", at = null, rearm = false, shown } = job;
+  const { then = "", at = null, rearm = false, shown, onBegin } = job;
+  const begins = job.begins && !at;
   const dir = jobsDir(env, cwd);
   const id = newId(callerIdName(env, cwd), new Date());
   const made = <T extends object>(v: T | ((id: string) => T)): T => (typeof v === "function" ? v(id) : v);
@@ -73,7 +102,10 @@ export function startJob(job: NewJob, { env, cwd }: Place): { id: string; attach
     const twin = readRecords(dir)
       .filter((r: JobRecord) => isTwin(r, { owner, checkout, cwd, cmd, then, head }))
       .find((r: JobRecord) => jobState(r) === "running");
-    if (twin) return { id: twin.id, attached: true };
+    if (twin) {
+      if (begins) untilBegun(dir, twin.id, env);
+      return { id: twin.id, attached: true };
+    }
   }
   const { kind, about } = job;
   const data = job.data && made(job.data);
@@ -101,7 +133,12 @@ export function startJob(job: NewJob, { env, cwd }: Place): { id: string; attach
       onLost,
     }),
   );
-  spawnRunner(dir, id, env, cwd);
+  if (begins) mkdirSync(jobFolder(dir, id), { recursive: true });
+  spawnRunner(dir, id, begins ? { ...env, [JOB_BEGUN]: begunPath(dir, id) } : env, cwd);
+  if (begins) {
+    onBegin?.(id);
+    untilBegun(dir, id, env);
+  }
   return { id, attached: false };
 }
 

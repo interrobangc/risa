@@ -128,6 +128,15 @@ const TIER = [
     setup: (f) => git(f.repo, "worktree", "add", "-q", "--detach", join(f.repo, ".loops/d")),
   },
   {
+    // As while a landing's checks run: which branch it is of is told by name.
+    name: "detached, a landing's branch named, the row standing",
+    want: { code: 0, logged: [rows(), propose("repo/.loops/d", "main", ...BRANCH, "--standing")] },
+    args: ["tier"],
+    at: ".loops/d",
+    env: () => ({ STUB_ROWS: "standing", RISA_LANDING_BRANCH: "topic/t" }),
+    setup: (f) => git(f.repo, "worktree", "add", "-q", "--detach", join(f.repo, ".loops/d"), "topic/t"),
+  },
+  {
     name: "the checker failing",
     want: { ...proposed(), code: 1 },
     args: ["tier"],

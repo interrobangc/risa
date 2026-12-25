@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { nameWriter } from "../shared/processes.ts";
 import { alive, runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { Groups } from "./check-groups.ts";
 import {
   TreeRefused,
   dropHeldRef,
+  holdLanding,
   holdTree,
   landingLive,
   openTree,
@@ -18,6 +20,7 @@ import {
 } from "./landing-tree.ts";
 
 const BRANCH = "prd/t";
+const LANDING = `landing/${BRANCH}`;
 const REF = "refs/heads/landing/prd/t";
 /** @type {string} */ let at;
 /** @type {string} */ let main;
@@ -45,9 +48,10 @@ const tree = () => treeOf(main, home);
 const marks = () => join(main, ".loops/.landing-trees");
 const branchAt = () => run(main, "rev-parse", "--verify", "--quiet", REF).stdout.trim();
 
-const open = (more = {}) =>
+const open = async (more = {}) =>
   openTree({
-    ...{ main, home, branch: BRANCH, at: head(), env, groups: new Groups(500) },
+    ...{ main, home, branch: BRANCH, env, groups: new Groups(500) },
+    hold: holdLanding({ main, home, branch: BRANCH }),
     ...{ log: join(at, "install.log"), tail: (/** @type {string} */ f) => readFileSync(f, "utf8") },
     ...{ say: (/** @type {string} */ l) => void said.push(l) },
     ...more,
@@ -109,14 +113,15 @@ async function killed(/** @type {boolean} */ land) {
     driver,
     `import { writeFileSync, readFileSync } from "node:fs";
 import { Groups } from ${module("check-groups.ts")};
-import { openTree } from ${module("landing-tree.ts")};
+import { holdLanding, openTree } from ${module("landing-tree.ts")};
 const [o, land, pidFile] = [JSON.parse(process.argv[2]), process.argv[3] === "land", process.argv[4]];
 const groups = new Groups(500);
-const tree = await openTree({ ...o, env: process.env, groups, tail: (f) => readFileSync(f, "utf8"), say: () => {} });
+const hold = holdLanding(o);
+const tree = await openTree({ ...o, hold, env: process.env, groups, tail: (f) => readFileSync(f, "utf8"), say: () => {} });
 void groups.run("sleep", ["600"], { cwd: tree.dir, env: process.env, land, onStart: (pid) => writeFileSync(pidFile, String(pid)) });
 `,
   );
-  const o = { main, home, branch: BRANCH, at: head(), log: join(at, "install.log") };
+  const o = { main, home, branch: BRANCH, log: join(at, "install.log") };
   const pidFile = join(at, "kid");
   const args = [driver, JSON.stringify(o), land ? "land" : "check", pidFile];
   const child = spawnGroup(process.execPath, args, { env, stdio: "inherit" });
@@ -341,11 +346,61 @@ describe("a config found in the checkouts", () => {
   });
 });
 
+describe("a landing begun", () => {
+  const hold = () => holdLanding({ main, home, branch: BRANCH });
+
+  it("holds the tree and the commit before anything is made: beside it a sync drops nothing and no other begins", () => {
+    const h = hold();
+    expect([h.at, branchAt()]).toEqual([head(), head()]);
+    dropHeldRef({ main, home, branch: BRANCH });
+    expect(branchAt()).toBe(h.at);
+    expect(hold).toThrow(`pid ${process.pid}`);
+    expect(branchAt()).toBe(h.at);
+    h.letGo();
+    expect([branchAt(), landingLive(main, home)]).toEqual(["", null]);
+  });
+
+  it("let go of late, it leaves the branch of the landing that has the tree by then", () => {
+    const h = hold();
+    releaseTree(main, home);
+    const owner = spawnGroup("sleep", ["600"], { stdio: "ignore" });
+    nameWriter(join(main, ".loops/.landing-trees", `t.${owner.pid}`), undefined, Number(owner.pid));
+    h.letGo();
+    expect([branchAt(), landingLive(main, home)?.pid]).toEqual([head(), owner.pid]);
+    owner.kill("SIGKILL");
+  });
+
+  it("killed before it had a worktree, it is no landing's any more, and the next begins", async () => {
+    const module = JSON.stringify(join(import.meta.dirname, "landing-tree.ts"));
+    const code = `import(${module}).then((m) => { m.holdLanding(${JSON.stringify({ main, home, branch: BRANCH })}); process.kill(process.pid, "SIGKILL"); })`;
+    runGroup(process.execPath, ["-e", code], { env });
+    expect([branchAt(), landingLive(main, home)]).toEqual([head(), null]);
+    const later = commit(home, "later.txt", "later\n");
+    const t = await open();
+    expect(branchAt()).toBe(later);
+    await t.close();
+    expect(branchAt()).toBe("");
+  });
+
+  it("leaves what an earlier landing left as it is, let go of too", () => {
+    git(main, "branch", LANDING, BRANCH);
+    commit(home, "later.txt", "later\n");
+    const before = branchAt();
+    hold().letGo();
+    expect(branchAt()).toBe(before);
+  });
+});
+
 describe("the landing's branch, once the landing is over", () => {
-  it("holds no commit a check made past the landing's own", async () => {
+  it("holds no commit a check made, for a project's command runs with the worktree on no branch", async () => {
     const t = await open();
     const own = commit(t.dir, "made.txt", "made\n");
-    t.keep(own);
+    t.apart();
+    commit(t.dir, "stray.txt", "stray\n");
+    expect(branchAt()).toBe(own);
+    t.rejoin(own);
+    expect([git(t.dir, "branch", "--show-current"), git(t.dir, "rev-parse", "HEAD")]).toEqual([LANDING, own]);
+    t.apart();
     commit(t.dir, "stray.txt", "stray\n");
     await t.close();
     expect([head(), branchAt()]).toEqual([own, ""]);

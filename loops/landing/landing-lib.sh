@@ -259,7 +259,10 @@ landing_ref() {
   # The name is landing-ref.ts's to give.
   ref=$(ts_node -e 'import(process.argv[1]).then((m) => console.log(m.landingRef(process.argv[2])))' \
     "$loops_lib_dir/landing/landing-ref.ts" "$1") || return 1
-  [[ -d $RISA_LANDING_TREE && $(git -C "$RISA_LANDING_TREE" branch --show-current 2>/dev/null) == "$ref" ]] || {
+  local on
+  on=$([[ -d $RISA_LANDING_TREE ]] && git -C "$RISA_LANDING_TREE" branch --show-current 2>/dev/null) || on=none
+  # On no branch while its checks run, which are then told whose it is by name (check-side.ts).
+  [[ $on == "$ref" || (-z $on && ${RISA_LANDING_BRANCH:-} == "$1") ]] || {
     echo "RISA_LANDING_TREE names $RISA_LANDING_TREE, which isn't the worktree of a landing of $1: nothing landed" >&2
     return 1
   }

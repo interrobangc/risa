@@ -2,7 +2,16 @@
 // the builder's after a landing that couldn't hand back what it added. Each case is the front door
 // on a throwaway repo.
 // Tests ./arms-checkout.ts
-import { copyFileSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
@@ -36,6 +45,14 @@ const holds = (/** @type {string} */ ref, /** @type {string} */ sha) =>
   runGroup("git", ["-C", main, "merge-base", "--is-ancestor", sha, ref]).status === 0;
 
 function sync(/** @type {string} */ cwd, /** @type {string[]} */ ...args) {
+  return syncWith({}, cwd, ...args);
+}
+/** A sync with MORE in its environment. */
+function syncWith(
+  /** @type {Record<string, string>} */ more,
+  /** @type {string} */ cwd,
+  /** @type {string[]} */ ...args
+) {
   const kept = Object.entries(process.env).filter(([k]) => !k.startsWith("RISA_") && !k.startsWith("GIT_"));
   // No machine config, in a home of its own: the command must know no project but this one.
   const root = dirname(main);
@@ -45,6 +62,7 @@ function sync(/** @type {string} */ cwd, /** @type {string[]} */ ...args) {
   const env = {
     ...{ ...Object.fromEntries(kept), ...own, ...git_ },
     ...{ RISA_MACHINE_CONFIG: "", RISA_NO_PIN: "1", RISA_INBOX_STORE: join(root, "clones") },
+    ...more,
   };
   const r = runGroup(process.execPath, [join(main, "loops/commands/cli.ts"), "sync", ...args], {
     ...{ cwd, encoding: "utf8", limit: 60 },
@@ -153,4 +171,36 @@ it("a landing that landed but still runs comes in with the trunk, and stays the 
   git(main, "branch", "-D", LANDING);
   forgetLocalBranches(main);
   expect(landingsOf(main, BRANCH, TRUNK)).toEqual([{ sha: merge, tip: made }]);
+});
+
+it("a landing that lands while the sync judges the trunk is left to the next one, and stays the branch's", () => {
+  const made = landingAdds("web/made.ts", "// made\n");
+  mkdirSync(join(main, ".loops/.landing-trees"));
+  nameWriter(join(main, `.loops/.landing-trees/t.${process.pid}`));
+  commit(home, "web/later.ts", "// later\n");
+  // The trunk has drifted already; the landing lands as the sync starts its merge.
+  const drift = commit(main, "web/dev.ts", "// dev\n");
+  const real = runGroup("bash", ["-c", "type -P git"], { encoding: "utf8" }).stdout.trim();
+  const bin = join(dirname(main), "bin");
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh
+case " $* " in *" merge --no-ff --no-commit "*)
+  [ -e "${bin}/landed" ] || { touch "${bin}/landed"; ${real} -C "${main}" merge -q --no-ff -m "feat(t): landed" ${made}; } ;;
+esac
+exec ${real} "$@"
+`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  const r = syncWith({ PATH: `${bin}:${process.env.PATH}` }, home, "--force");
+  expect(r, r.said).toMatchObject({ code: 0 });
+  expect(existsSync(join(bin, "landed"))).toBe(true);
+  expect([holds(BRANCH, drift), holds(BRANCH, made)]).toEqual([true, false]);
+  const again = sync(home, "--force");
+  expect(again, again.said).toMatchObject({ code: 0 });
+  git(main, "worktree", "remove", "--force", tree);
+  git(main, "branch", "-D", LANDING);
+  forgetLocalBranches(main);
+  expect(landingsOf(main, BRANCH, TRUNK).map((l) => l.tip)).toEqual([made]);
 });

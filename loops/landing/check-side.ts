@@ -75,6 +75,8 @@ export async function sideBySide(
   f: SideFacts,
 ): Promise<{ checks: CheckRun[]; onTheirWord: boolean }> {
   const { tip, groups, trunk, topic } = a;
+  // Until the caller puts it back (check-and-land.ts): what a check commits is then on no branch.
+  a.apart();
   /** One side-by-side check: started at once, its group ended when it answers or at the limit. */
   const ends: ((why: string) => void)[] = [];
   const pids: number[] = [];
@@ -113,27 +115,29 @@ export async function sideBySide(
     a.out(`check-and-land: ${check}: ${run_.result} after ${Math.round(run_.seconds / 60)} min${left}`);
     return run_;
   };
-  const here: Place = { cwd: a.dir, env: a.env };
+  /** Told by name which branch it is of, as the worktree is on none: this release's own commands alone. */
+  const named = { [LANDING_BRANCH]: a.branch };
+  const here: Place = { cwd: a.dir, env: { ...a.env, ...named } };
   const minutes = String(Math.ceil(a.waitMin));
-  /** A check that is a file of this release, answering in a file; AT, where it runs, is the landing's worktree. */
-  const child =
-    (name: string, script: string, args: string[], at: Place = here) =>
-    async (onStart: (pid: number) => void) => {
-      const answer = a.file(`${name}.json`);
-      const log = a.file(`${name}.log`);
-      const code = await groups.run(
-        process.execPath,
-        [script, ...args, "--tip", tip, "--main", a.main, "--answer", answer, "--minutes", minutes],
-        { ...at, log, onStart },
-      );
-      return readAnswer(answer) ?? notRun(`it gave no answer (exit ${code}): ${lastWord(log) || log}`);
-    };
-
-  /** Where the code is reviewed, brief and all: a copy of the commit where `hooks.landCheck` may write to the worktree. */
-  const reviewed = (): Place => {
+  let copied: Place | null = null;
+  /** Where the commit is read: a copy of it where `hooks.landCheck` may write to the worktree, one for all who read. */
+  const reading = (): Place => {
     if (!a.config.hooks?.landCheck) return here;
+    if (copied) return copied;
     const cwd = readCopy(a.main, a.home, tip);
-    return { cwd, env: { ...envIn(a.env, cwd), [LANDING_BRANCH]: a.branch } };
+    return (copied = { cwd, env: { ...envIn(a.env, cwd), ...named } });
+  };
+  /** A check that is a file of this release, answering in a file, run where the commit is read. */
+  const child = (name: string, script: string, args: string[]) => async (onStart: (pid: number) => void) => {
+    const at = reading();
+    const answer = a.file(`${name}.json`);
+    const log = a.file(`${name}.log`);
+    const code = await groups.run(
+      process.execPath,
+      [script, ...args, "--tip", tip, "--main", a.main, "--answer", answer, "--minutes", minutes],
+      { ...at, log, onStart },
+    );
+    return readAnswer(answer) ?? notRun(`it gave no answer (exit ${code}): ${lastWord(log) || log}`);
   };
 
   /** The code review passed on the user's word alone, which `land` is then told. */
@@ -146,7 +150,7 @@ export async function sideBySide(
       ? passed(go.line, { ...(goals ? { goals } : {}), ...(round ? { round } : {}) })
       : onTheirWord
         ? passed("no review is left to run past round-3 blockers: on the user's word (--by-user)")
-        : await child("code-review", f.reviewFile, [topic, "--dir", a.logs], reviewed())(onStart);
+        : await child("code-review", f.reviewFile, [topic, "--dir", a.logs])(onStart);
     // A verdict with no goals answered (an override, an older record) names those it leaves open.
     if (a.hotfix || answer.goals || answer.result === "not-run") return answer;
     const open = f
@@ -158,7 +162,13 @@ export async function sideBySide(
   const codex = async (onStart: (pid: number) => void) => {
     const [json, log] = [a.file("codex.json"), a.file("codex.log")];
     const args = ["--no-pin", "review", a.name, "--wait", minutes, "--json"];
-    const code = await groups.run(a.risa, args, { cwd: a.dir, env: a.landEnv, log, out: json, onStart });
+    const code = await groups.run(a.risa, args, {
+      cwd: a.dir,
+      env: { ...a.landEnv, ...named },
+      log,
+      out: json,
+      onStart,
+    });
     return codexAnswer(code, json, log);
   };
   /**

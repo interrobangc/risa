@@ -11,6 +11,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, copyFixture, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { callerSession } from "../sessions/door.ts";
 import { checkAndLand, goalsIn } from "./check-and-land.ts";
+import { landingLive } from "./landing-tree.ts";
 
 const CLEAN = `echo '{"state":"clean","findings":[]}'`;
 
@@ -161,6 +162,7 @@ const deps = () => ({
     goals: () => [],
     rowOpen: () => true,
     cutOff: () => false,
+    begun: () => {},
   },
 });
 
@@ -170,6 +172,19 @@ async function land(args = [], more = {}, what = "t") {
   const code = await checkAndLand(argv, { ...deps(), out: (l) => lines.push(l), ...more });
   return { code, text: lines.join("\n") };
 }
+
+/** The fixture's config with HOOKS, each a script of this text, given the worktree and the trunk. */
+const hooks = (scripts) => {
+  const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  raw.hooks = {};
+  for (const [name, text] of Object.entries(scripts)) {
+    const file = join(at, `${name}.sh`);
+    writeFileSync(file, text);
+    raw.hooks[name] = `bash ${file}`;
+  }
+  env.RISA_CONFIG = join(at, "risa.json");
+  writeFileSync(env.RISA_CONFIG, JSON.stringify(raw));
+};
 
 describe("before any work, it refuses", () => {
   const refused = async (word, more = {}) => {
@@ -470,38 +485,55 @@ describe("side by side", () => {
 });
 
 describe("the commit it was started on", () => {
-  it("is the builder's as the call began: a commit and an edit made during its first questions are left out", async () => {
+  it("is held before the builder is told to go on: work, edits and a config half written from then on stop nothing", async () => {
+    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    const started_ = commit(wt, "risa.json", JSON.stringify(raw));
+    env.RISA_CONFIG = env.RISA_CONFIG_FOUND = join(wt, "risa.json");
     on("land", `git rev-parse HEAD > "$CASE/landed"`);
-    const started = tip();
+    on(
+      "backlog",
+      `[[ $3 == save ]] || ! grep -qs '^{$' ${join(wt, "risa.json")} || { echo 'unsaved: plan'; exit 1; }`,
+    );
     let own = "";
-    const asks = () => {
-      own ||= commit(wt, "src/three.txt", "three\n");
+    const begun = () => {
+      expect([git(main, "rev-parse", "landing/prd/t"), landingLive(main, wt)?.pid]).toEqual([
+        started_,
+        process.pid,
+      ]);
+      own = commit(wt, "src/three.txt", "three\n");
       write(wt, "src/two.txt", "edited\n");
-      return true;
+      write(wt, "risa.json", "{\n");
     };
-    const r = await land([], { isBuilder: asks });
+    const r = await land([], { begun });
     expect(r.code, r.text).toBe(0);
-    expect(readFileSync(join(kase, "landed"), "utf8").trim()).toBe(started);
+    expect(readFileSync(join(kase, "landed"), "utf8").trim()).toBe(started_);
+    expect(r.text).toContain("saved t's plan");
     expect(tip()).toBe(own);
   });
 
-  it("is the one its call named: work committed or left uncommitted since, and a config half written, stop nothing", async () => {
-    const started = tip();
-    commit(wt, "src/three.txt", "three\n");
+  it("refused, it never says it has begun, and leaves no hold and no branch of its own", async () => {
+    let told = 0;
+    const begun = () => void (told += 1);
+    const refused = async (more = {}) => {
+      expect((await land([], { begun, ...more })).code).toBe(1);
+      expect([told, existsSync(tree())]).toEqual([0, false]);
+      gone();
+    };
+    on("backlog", "echo 'unsaved: plan'; exit 1");
+    await refused();
+    on("backlog", "true");
+    await refused({ cutOff: () => true });
     write(wt, "src/two.txt", "edited\n");
-    write(wt, "risa.json", "{");
-    on("land", `git rev-parse HEAD > "$CASE/landed"`);
-    const r = await land(["--at", started]);
-    expect(r.code, r.text).toBe(0);
-    expect(readFileSync(join(kase, "landed"), "utf8").trim()).toBe(started);
-    expect((await land(["--at", "HEAD"])).code).toBe(1);
+    await refused();
   });
 
-  it("refused before it began, it leaves no branch of its call's, which would keep the builder's from origin", async () => {
-    git(main, "branch", "landing/prd/t", tip());
-    const r = await land(["--at", tip()], { isBuilder: () => false });
+  it("whose branch can't be made refuses, with git's reason", async () => {
+    // A branch named `landing` leaves no room for `landing/prd/t`.
+    git(main, "branch", "landing");
+    const r = await land([], { begun: () => expect.unreachable() });
     expect(r.code).toBe(1);
-    expect(git(main, "for-each-ref", "refs/heads/landing")).toBe("");
+    expect(r.text).toContain("landing/prd/t couldn't be made");
+    expect([readdirSync(join(main, ".loops/.landing-trees")), calls()]).toEqual([[], []]);
   });
 
   it("is what the real pr.sh pushes, the sync's merge and landPrepare's commit in it, and no commit made meanwhile", async () => {
@@ -533,19 +565,6 @@ describe("the commit it was started on", () => {
 });
 
 describe("the project's hooks", () => {
-  /** The fixture's config with HOOKS, each a script of this text, given the worktree and the trunk. */
-  const hooks = (scripts) => {
-    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-    raw.hooks = {};
-    for (const [name, text] of Object.entries(scripts)) {
-      const file = join(at, `${name}.sh`);
-      writeFileSync(file, text);
-      raw.hooks[name] = `bash ${file}`;
-    }
-    env.RISA_CONFIG = join(at, "risa.json");
-    writeFileSync(env.RISA_CONFIG, JSON.stringify(raw));
-  };
-
   it("landPrepare's change is one commit, which the static check, the review and the tests all see", async () => {
     hooks({ landPrepare: 'echo "made on $2" > "$1/made.txt"' });
     on("lease", "git log -1 --format=static:%s%b >> $CASE/seen; cat made.txt >> $CASE/seen");
@@ -692,6 +711,31 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify
     expect(r.text).toContain("read two");
     expect(readFileSync(join(kase, "landed"), "utf8")).toBe("change src/two.txt\n");
     expect(readdirSync(join(main, ".loops")).filter((f) => f.startsWith(".land-"))).toEqual([]);
+  });
+
+  it("the GitHub tests' tier beside landCheck is read from the commit, whatever the hook commits", async () => {
+    hooks({
+      landCheck: 'git -C "$1" rm -q src/two.txt; git -C "$1" commit -qm stray; touch "$CASE/wrote"',
+    });
+    const ciFile = join(at, "tier.mjs");
+    writeFileSync(
+      ciFile,
+      `import { execFileSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const end = Date.now() + ${scaledWait(20_000)};
+while (!existsSync(join(process.env.CASE, "wrote"))) {
+  if (Date.now() > end) throw new Error("landCheck never wrote");
+  await new Promise((r) => setTimeout(r, 20));
+}
+const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+const note = "of " + process.env.RISA_LANDING_BRANCH + " at " + head;
+writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify({ result: "passed", note, findings: [], others: [] }));
+`,
+    );
+    const r = await land([], { ciFile });
+    expect(r.code, r.text).toBe(0);
+    expect(r.text).toContain(`of prd/t at ${tip()}`);
   });
 
   it("what a check commits is the builder's in no case, a failed attempt's neither", async () => {
@@ -1106,7 +1150,7 @@ function started(env_ = env) {
     driver,
     `import { runAsProcess } from ${JSON.stringify(join(import.meta.dirname, "check-and-land.ts"))};
 const d = JSON.parse(process.argv[2]);
-await runAsProcess(["t", "-m", "feat: t"], { ...d, env: process.env, isBuilder: () => true, usersHotfix: () => false, goals: () => [], rowOpen: () => true, cutOff: () => false, out: (l) => console.log(l) });\n`,
+await runAsProcess(["t", "-m", "feat: t"], { ...d, env: process.env, isBuilder: () => true, usersHotfix: () => false, goals: () => [], rowOpen: () => true, cutOff: () => false, begun: () => {}, out: (l) => console.log(l) });\n`,
   );
   const o = { cwd: wt, env: env_, stdio: ["ignore", "pipe", "inherit"] };
   const child = spawnGroup(process.execPath, [driver, JSON.stringify(deps())], o);
@@ -1149,6 +1193,20 @@ it("killed outright, it leaves its worktree and its checks; the next call ends a
   expect(r.code, r.text).toBe(0);
   expect(alive(kid)).toBe(false);
   expect(calls()).toContain("land");
+  gone();
+});
+
+it("killed while landCheck runs, what the hook had committed is in no later landing", async () => {
+  hooks({ landCheck: 'git -C "$1" commit -q --allow-empty -m stray; echo $$ > "$CASE/kid"; sleep 600' });
+  const { child, ended } = started();
+  await comes("kid");
+  child.kill("SIGKILL");
+  await ended;
+  hooks({ landCheck: "true" });
+  on("land", `git log --format=%s > "$CASE/landed"`);
+  const r = await land();
+  expect(r.code, r.text).toBe(0);
+  expect(readFileSync(join(kase, "landed"), "utf8")).not.toContain("stray");
   gone();
 });
 

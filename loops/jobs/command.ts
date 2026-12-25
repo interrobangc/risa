@@ -45,6 +45,8 @@ export type Extras = {
   lostWords?: LostWords;
   /** The command to run in place of the one typed (which is kept as `shown`), or null for that one. */
   wrap?: (cmd: string[]) => string[] | null;
+  /** Whether the command typed says itself when it has begun (control.ts NewJob `begins`): its id is printed only then. */
+  begins?: (cmd: string[]) => boolean;
   /**
    * Told the job's id as `run` or `wait` starts to wait on it; what it returns is told whether that
    * wait saw the job through: false when its own timeout passed first, or it threw.
@@ -85,7 +87,13 @@ export function jobCommand(
   argv: string[],
   env: Record<string, string | undefined> = process.env,
   cwd: string = process.cwd(),
-  { usage = `usage: risa job ${JOB_USAGE}`, lostWords, wrap = () => null, waiting }: Extras = {},
+  {
+    usage = `usage: risa job ${JOB_USAGE}`,
+    lostWords,
+    wrap = () => null,
+    begins = () => false,
+    waiting,
+  }: Extras = {},
 ): number {
   const out = (s: string | Uint8Array) => void process.stdout.write(s);
   const err = (s: string) => console.error(s);
@@ -118,7 +126,12 @@ export function jobCommand(
       const { cmd, timeout, ...words } = startWords(args, run, usage);
       const wrapped = wrap(cmd);
       const { id, attached } = startJob(
-        { ...words, ...(wrapped ? { cmd: wrapped, shown: cmd } : { cmd }) },
+        {
+          ...words,
+          ...(wrapped ? { cmd: wrapped, shown: cmd } : { cmd }),
+          begins: begins(cmd),
+          onBegin: (id) => err(`job ${id}: started; its id comes once its command has begun`),
+        },
         place,
       );
       // `run`: the id first on stdout too, before the log: a caller keeping only stdout (`| tail`, a

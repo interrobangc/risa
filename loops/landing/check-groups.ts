@@ -29,8 +29,9 @@ export type Attempt = {
   risa: string;
   /** the worktree's own, read again once a prepare step has moved its commit */
   config: ReturnType<typeof loadConfig>["config"];
-  /** told the commit that is the landing's own so far (landing-tree.ts Tree) */
-  keep(tip: string): void;
+  /** off the landing's branch for a project's own command, and back on it (landing-tree.ts Tree) */
+  apart(): void;
+  rejoin(tip?: string): void;
   /** the branch that lands, by name: git reads the landing's own, `ref` */
   branch: string;
   ref: string;

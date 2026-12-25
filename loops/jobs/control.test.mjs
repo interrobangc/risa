@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dir, env, live, until, useJobs } from "./job-fixture.ts";
 import { startJob, stopJob } from "./control.ts";
-import { readRecord, runnerAlive } from "./record.ts";
+import { JOB_BEGUN, JobRefusal, readRecord, runnerAlive } from "./record.ts";
 
 useJobs();
 
@@ -68,5 +68,39 @@ describe("a caller's clean-up (onLost)", () => {
     await until(() => !runnerAlive(record));
     expect(stop(id)).toMatch(/clean-up didn't finish \(exit 3\)/);
     expect(cleaned()).toBe(`${id} ${id}\n`.repeat(2));
+  });
+});
+
+describe("a command that says itself when it has begun (begins)", () => {
+  /** @param {string} line @param {object} [more] */
+  const begins = (line, more = {}) =>
+    startJob({ cmd: ["bash", "-c", line], begins: true, ...more }, { env, cwd: dir });
+  const SAYS = `touch "$${JOB_BEGUN}"`;
+
+  it("is started once it has said so, not before, and a twin of it as well", () => {
+    const line = `sleep 0.5; touch "${join(dir, "did")}"; ${SAYS}; sleep 60`;
+    /** @type {string[]} */ const told = [];
+    const { id } = begins(line, { onBegin: (/** @type {string} */ i) => told.push(i) });
+    expect([existsSync(join(dir, "did")), told]).toEqual([true, [id]]);
+    expect(begins(line)).toEqual({ id, attached: true });
+  });
+
+  it("that fails first is a start refused, with its last words; one that ends well isn't", () => {
+    expect(() => begins("echo 'commit your work first'; exit 1")).toThrow(JobRefusal);
+    expect(() => begins("echo 'commit your work first'; exit 1")).toThrow("commit your work first");
+    expect(() => begins("kill -9 $$")).toThrow("failed before it began");
+    expect(readRecord(dir, begins("true").id).state).toBe("done");
+  });
+
+  it("whose runner is killed first is a start refused", () => {
+    // The command kills the runner, its parent's parent, as a crash would.
+    const line = `kill -9 $(ps -o ppid= -p $PPID); sleep 60`;
+    expect(() => begins(line)).toThrow("lost before it began");
+  });
+
+  it("set for a later time is started at once", () => {
+    const at = new Date(Date.now() + 3_600_000).toISOString();
+    const { id } = begins("exit 1", { at });
+    expect(readRecord(dir, id).state).toBe("waiting");
   });
 });
