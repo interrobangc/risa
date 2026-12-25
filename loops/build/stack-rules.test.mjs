@@ -324,3 +324,79 @@ describe("what holds a merged slice for gc and reclaim", () => {
     expect(rules.gcHeld({ landed: true, runs: () => ({ status: 0, out: "" }) })).toBe("");
   });
 });
+
+describe("what gc does with a worktree", () => {
+  const ready =
+    (/** @type {Partial<ReturnType<rules.GcWorktree["ready"]>>} */ r = {}) =>
+    () => ({
+      status: 0,
+      ready: "yes",
+      project: "sample-loop3",
+      stoppedSecs: "",
+      ...r,
+    });
+
+  const w = { name: "t-3", branch: "slice/t/3", parent: "prd/t", merged: false, held: unread, ready: unread };
+
+  it("removes a merged slice nothing holds, its stack never asked", () => {
+    expect(rules.gcCandidate({ ...w, merged: true, held: () => "" }, 86400)).toEqual({
+      does: "remove",
+      line: "remove      t-3 (slice/t/3 is merged into prd/t)",
+    });
+  });
+
+  it("keeps a merged slice its wave still needs, saying why", () => {
+    expect(rules.gcCandidate({ ...w, merged: true, held: () => "its wave hasn't landed" }, 86400)).toEqual({
+      does: "keep",
+      line: "keep        t-3 (merged, but its wave hasn't landed)",
+    });
+  });
+
+  it("takes down a stack stopped for the limit or longer, the worktree staying", () => {
+    expect(rules.gcCandidate({ ...w, ready: ready({ ready: "no", stoppedSecs: "90000" }) }, 86400)).toEqual({
+      does: "down",
+      line: "stack down  t-3 (sample-loop3 stopped 1d ago; the worktree stays)",
+    });
+    expect(rules.gcCandidate({ ...w, ready: ready({ ready: "no", stoppedSecs: "86400" }) }, 86400).does).toBe(
+      "down",
+    );
+  });
+
+  it("leaves a running stack, one stopped for less, one with no project and one with no stack", () => {
+    const none = { does: "none", line: "" };
+    expect(rules.gcCandidate({ ...w, ready: ready() }, 86400)).toEqual(none);
+    expect(rules.gcCandidate({ ...w, ready: ready({ ready: "no", stoppedSecs: "86399" }) }, 86400)).toEqual(
+      none,
+    );
+    expect(rules.gcCandidate({ ...w, ready: ready({ project: "", stoppedSecs: "90000" }) }, 86400)).toEqual(
+      none,
+    );
+    expect(rules.gcCandidate({ ...w, ready: ready({ ready: "no", stoppedSecs: "soon" }) }, 86400)).toEqual(
+      none,
+    );
+    // No stackReady hook at all (127): a project without a stack, not a failure.
+    expect(rules.gcCandidate({ ...w, ready: ready({ status: 127, ready: "", project: "" }) }, 86400)).toEqual(
+      none,
+    );
+  });
+
+  it("keeps a worktree whose ready hook failed: no ready= on its answer", () => {
+    for (const status of [0, 1, 2])
+      expect(rules.gcCandidate({ ...w, ready: ready({ status, ready: "" }) }, 0)).toEqual({
+        does: "keep",
+        line: "keep        t-3 (its stack is unknown: the stackReady hook failed)",
+      });
+  });
+
+  it("writes an age in days, hours or minutes, rounded down", () => {
+    expect([86400, 172799, 3600, 86399, 3599, 59, 0].map(rules.age)).toEqual([
+      "1d",
+      "1d",
+      "1h",
+      "23h",
+      "59m",
+      "0m",
+      "0m",
+    ]);
+  });
+});

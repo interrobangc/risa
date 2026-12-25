@@ -212,3 +212,51 @@ export function gcHeld(f: { landed: boolean; runs: () => { status: number | null
   if (r.status === 10) return `its topic's run has no verdict: ${r.out.replaceAll("\n", ", ")}`;
   return "GitHub can't be read, so its wave's run is unknown";
 }
+
+/** 3d, 5h or 12m. */
+export function age(secs: number): string {
+  if (secs >= 86400) return `${Math.floor(secs / 86400)}d`;
+  if (secs >= 3600) return `${Math.floor(secs / 3600)}h`;
+  return `${Math.floor(secs / 60)}m`;
+}
+
+/** A worktree as gc reads it. */
+export type GcWorktree = {
+  name: string;
+  branch: string;
+  /** the branch its own merges into */
+  parent: string;
+  /** a slice whose tip its PRD branch has merged */
+  merged: boolean;
+  /** gcHeld's line, read for a merged one only */
+  held: () => Line;
+  /** the stackReady hook's answer, read for one not merged: its exit and its `ready`, `project` and `stopped_secs` */
+  ready: () => { status: number; ready: string; project: string; stoppedSecs: string };
+};
+
+/**
+ * What gc does with one worktree, and its line ("" for nothing): a merged slice is removed unless its wave
+ * still needs it; another's stack, stopped for LIMIT seconds or more, is taken down. A stackReady hook that
+ * failed (no `ready=` on its answer, but exit 127: no such hook) leaves the stack unknown, and kept.
+ */
+export function gcCandidate(
+  w: GcWorktree,
+  limit: number,
+): { does: "keep" | "remove" | "down" | "none"; line: Line } {
+  if (w.merged) {
+    const held = w.held();
+    return held
+      ? { does: "keep", line: `keep        ${w.name} (merged, but ${held})` }
+      : { does: "remove", line: `remove      ${w.name} (${w.branch} is merged into ${w.parent})` };
+  }
+  const r = w.ready();
+  if (r.status !== 127 && !r.ready)
+    return { does: "keep", line: `keep        ${w.name} (its stack is unknown: the stackReady hook failed)` };
+  const secs = shellNumber(r.stoppedSecs);
+  return r.project && secs !== null && secs >= limit
+    ? {
+        does: "down",
+        line: `stack down  ${w.name} (${r.project} stopped ${age(secs)} ago; the worktree stays)`,
+      }
+    : { does: "none", line: "" };
+}
