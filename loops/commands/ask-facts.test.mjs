@@ -9,6 +9,7 @@ import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import {
   gatherFacts,
   askerHeadless,
+  askersBeside,
   askerLabel,
   goBetweenAttending,
   pushLabel,
@@ -48,6 +49,12 @@ describe("the session facts", () => {
     expect(byName["plan-gone"]).toMatchObject({ live: false, headless: false });
     expect(byName["dispatch-flour"]).toMatchObject({ live: false, headless: true });
     expect(sessionsBeside(asks, ["plan-gone"]).seats.map((s) => s.name)).toEqual(["plan-gone"]);
+  });
+
+  it("are the askers' alone for a ranking, one with no session or no session's name left out (RISA-5323)", () => {
+    const ask = (/** @type {string | null} */ session) => /** @type {any} */ ({ session });
+    const facts = askersBeside(asks, ["prd-oven", null, "../x", "prd-oven", "prd-elsewhere"].map(ask));
+    expect(facts.seats.map((s) => [s.name, s.live])).toEqual([["prd-oven", true]]);
   });
 
   it("are none without a sessions folder, and no rows without a backlog", async () => {

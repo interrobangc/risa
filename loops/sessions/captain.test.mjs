@@ -1,8 +1,9 @@
 // The main backlog session's name (captain.ts): the pack's admirals, the pure pick, the record it reads, the CLI.
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import {
   CAPTAINS,
   CAPTAIN_SESSION,
@@ -11,6 +12,7 @@ import {
   lastCaptain,
   machineHeld,
   machinePersona,
+  listingAhead,
   wornNow,
   nextCaptain,
   pickCaptain,
@@ -19,7 +21,7 @@ import {
 import { namesOf, personaFor } from "../roles/persona.ts";
 import { startName } from "./session-names.ts";
 import { processOf } from "../shared/processes.ts";
-import { readRecord, writeRecord } from "./record.ts";
+import { readRecord, readUnended, writeRecord } from "./record.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -218,6 +220,48 @@ describe("names held on the machine (RISA-1063)", () => {
     expect(worn.but({ dir: theirs, name })).not.toContain(hashed);
     // The cases share the folders: theirs holds no name after this one.
     for (const dir of [mine, theirs]) writeRecord(dir, name, { ended: "2026-11-01T00:00:00Z" });
+  });
+
+  it("a start's draw reads every record, whatever a listing's index of ended ones says (RISA-5323)", () => {
+    const dir = sessionsOf(repoB);
+    writeRecord(dir, "plan-lamp", { kind: "plan", persona: "Lamplighter", ...live });
+    const { ino, mtimeMs, size } = statSync(join(dir, "plan-lamp.json"));
+    const wrong = JSON.stringify({ "plan-lamp": `${ino}:${mtimeMs}:${size}` });
+    const sum = createHash("sha256").update(wrong).digest("hex");
+    writeFileSync(join(dir, ".ended-index"), `${sum}\n${wrong}`);
+    expect(readUnended(dir).map((r) => r.name)).not.toContain("plan-lamp");
+    // A name no other case's record wears.
+    expect(machineHeld({ machine })).toContain("Lamplighter");
+    writeRecord(dir, "plan-lamp", { ended: "2026-11-01T00:00:00Z" });
+  });
+
+  it("a listing asks every account at once, one of a single session its own alone, or none (RISA-5323)", async () => {
+    const at = join(root, "accounts");
+    const dir = join(at, ".sessions");
+    mkdirSync(dir, { recursive: true });
+    const [log, claude] = [join(at, "asked"), join(at, "claude")];
+    writeFileSync(claude, `#!/bin/bash\necho "$CLAUDE_CONFIG_DIR" >>"${log}"\necho "[]"\n`, { mode: 0o755 });
+    vi.stubEnv("RISA_CLAUDE_BIN", claude);
+    const hosted = (/** @type {string} */ name) =>
+      writeRecord(dir, name, {
+        kind: "prd",
+        headless: true,
+        bgId: "d4c3b2a1",
+        configDir: join(at, name),
+        ...live,
+      });
+    for (const n of ["prd-a", "prd-b"]) hosted(n);
+    writeRecord(dir, "prd-tab", { kind: "prd", ...live });
+    const asked = async (/** @type {string | null} */ session) => {
+      writeFileSync(log, "");
+      await listingAhead(dir, "none", session);
+      return readFileSync(log, "utf8").split("\n").filter(Boolean).sort();
+    };
+    expect(await asked(null)).toEqual([join(at, "prd-a"), join(at, "prd-b")]);
+    expect(await asked("prd-a")).toEqual([join(at, "prd-a")]);
+    expect(await asked("prd-tab")).toEqual([]);
+    expect(await asked("prd-nobody")).toEqual([]);
+    vi.unstubAllEnvs();
   });
 
   it("the admiral draw never returns one another project's live backlog session holds", () => {

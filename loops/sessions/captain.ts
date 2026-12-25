@@ -37,8 +37,8 @@ import type { Persona } from "../roles/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import type { SessionRecord } from "./record.ts";
-import { defaultDir, readRecord, readRecords, writeRecord } from "./record.ts";
-import { passProbe, recordLive } from "./liveness.ts";
+import { defaultDir, readRecord, readRecords, readUnended, writeRecord } from "./record.ts";
+import { passProbe, readAhead, recordLive } from "./liveness.ts";
 
 /** The pool before the flavor packs, in no order that matters. */
 export const CAPTAINS = Object.freeze([
@@ -111,6 +111,10 @@ type Self = { dir: string; name: string };
 
 /** The names worn on the machine, read once for a listing's many labels (RISA-5323). */
 export type Worn = {
+  /** The records they are judged from. */
+  records: readonly { record: SessionRecord }[];
+  /** The one ps over their pids and OWN's, for a caller that judges its own too. */
+  probe: () => ReturnType<typeof passProbe>;
   /** The names held by all but SELF. */
   but: (self: Self | null) => string[];
   /** SELF, when live, wears PERSONA from now on. */
@@ -122,34 +126,36 @@ export type Worn = {
  * none. The records are read now, so a caller that then judges its own shares one read of their
  * program's service with them; who is live is judged at the first question.
  * FACTS: MACHINE (default: the machine config's), LIVE (default: the record's pid is its process),
- * OWN, a records' folder the caller has read already
+ * OWN, a records' folder the caller has read already, READ, how the others are (a listing's: readUnended)
  */
 export function wornNow({
   machine = machineOrNull(),
   live,
   flavor = machineFlavor(),
   own,
+  read = readRecords,
 }: {
   machine?: Machine | null;
   live?: (record: SessionRecord) => boolean;
   flavor?: string;
   own?: { dir: string; records: { name: string; record: SessionRecord }[] };
+  read?: typeof readUnended;
 } = {}): Worn {
   const ownDir = own && real(own.dir);
   const dirs = new Set(
     (machine?.repos ?? []).map((repo: { path: string }) => real(join(repo.path, ".loops", ".sessions"))),
   );
   const rows = [...dirs].flatMap((dir) =>
-    (own && dir === ownDir ? own.records : readRecords(dir))
+    (own && dir === ownDir ? own.records : read(dir))
       .filter(({ record }) => record?.pid && !record.ended)
       .map(({ name, record }) => ({ dir, name, record })),
   );
+  let probed: ReturnType<typeof passProbe> | undefined;
+  const probe = () => (probed ??= passProbe([...rows, ...(own?.records ?? [])]));
   const judge = () => {
     if (!rows.length) return [];
-    const now = Date.now();
-    const probe = live ? undefined : passProbe(rows, now);
     return rows
-      .filter(({ record }) => (live ? live(record) : recordLive(record, { now, probe })))
+      .filter(({ record }) => (live ? live(record) : recordLive(record, { probe: probe() })))
       .map(({ dir, name, record }) => ({ dir, name, persona: wornBy(name, record, flavor) }));
   };
   let judged: ReturnType<typeof judge> | undefined;
@@ -159,6 +165,8 @@ export function wornNow({
     return (w: Self) => w.dir === dir && w.name === self?.name;
   };
   return {
+    records: rows,
+    probe,
     but: (self) => {
       const mine = is(self);
       return [...new Set(worn().flatMap((w) => (w.persona && !mine(w) ? [w.persona] : [])))];
@@ -167,6 +175,35 @@ export function wornNow({
       for (const w of worn().filter(is(self))) w.persona = persona;
     },
   };
+}
+
+/** What a listing of a folder's sessions reads first: its un-ended records, and the names worn unless none are asked for. */
+export type Listing = { records: { name: string; record: SessionRecord }[]; worn?: Worn };
+
+/** SESSIONS' listing. Read before any is judged live: all then share one read of the sessions' service (RISA-5323). */
+export function listingOf(sessions: string, flavor: string): Listing {
+  const records = readUnended(sessions);
+  return {
+    records,
+    worn:
+      flavor === "none" ? undefined : wornNow({ flavor, own: { dir: sessions, records }, read: readUnended }),
+  };
+}
+
+/**
+ * listingOf, with what the judging asks of the services read already (readAhead). For SESSION alone, only
+ * its own is: the others are asked about only once its label turns out to need the names they wear.
+ */
+export async function listingAhead(
+  sessions: string,
+  flavor: string = machineFlavor(),
+  session: string | null = null,
+): Promise<Listing> {
+  const listing = listingOf(sessions, flavor);
+  const { records, worn } = listing;
+  if (session !== null) await readAhead(records.filter((r) => r.name === session));
+  else if (records.length) await readAhead([...records, ...(worn?.records ?? [])]);
+  return listing;
 }
 
 /** The names worn on the machine now (wornNow, by its FACTS), but SELF's. */

@@ -2,6 +2,7 @@
 // session.sh; its fields, its folder, and every read and write of it. Another area sets its own fields
 // here too, by name (writeRecord). A record stays after its session exits and goes with its worktree
 // (dropRecord), so whether one runs is liveness.ts's to say.
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -147,6 +148,99 @@ export function readRecords(dir: string, names?: string[]): { name: string; reco
   const at = Date.now();
   for (const { record } of found) if (record && typeof record === "object") passOf.set(record, at);
   return found;
+}
+
+/**
+ * The records of a folder last read as ended, each with its file's stamp then. A cache: losing it costs one full read.
+ * Never a `.json` name: readRecords, an older release's too, takes each of those for a session's and throws on this one.
+ */
+const ENDED_INDEX = ".ended-index";
+
+/**
+ * How old a write must be before its stamp is kept: one within the same tick of the disk's clock could leave
+ * the same stamp, so a record just written is read until no later write can share its time.
+ */
+const SETTLED_MS = 5_000;
+
+/** What changes with every write of a record, whichever release writes it, and whether the last is settled. */
+const stampOf = (f: string): { stamp: string; settled: boolean } => {
+  const { ino, mtimeMs, size } = statSync(f);
+  return { stamp: `${ino}:${mtimeMs}:${size}`, settled: Date.now() - mtimeMs > SETTLED_MS };
+};
+
+const isGone = (e: unknown) => (e as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+
+/** The index's first line, over the rest: a change to any of it, and none of it is trusted. */
+const sumOf = (text: string) => createHash("sha256").update(text).digest("hex");
+
+function readEndedIndex(dir: string): Record<string, string> {
+  try {
+    const text = readFileSync(join(dir, ENDED_INDEX), "utf8");
+    const cut = text.indexOf("\n");
+    const kept = text.slice(cut + 1);
+    if (cut < 0 || text.slice(0, cut) !== sumOf(kept)) throw new Error("it isn't as it was written");
+    return JSON.parse(kept);
+  } catch (e) {
+    // fallback: every record is read, and the index made anew; none yet is no fault
+    if (!isGone(e))
+      console.error(`sessions: every record read: the index of ended ones can't be: ${(e as Error).message}`);
+    return {};
+  }
+}
+
+/**
+ * readRecords less the ended ones, whose files aren't opened again until they change: a folder keeps every
+ * record it ever had, and a listing of who runs spent most of its time on them (RISA-5323). Each file is
+ * stamped before it is read, so one written meanwhile is read again next time. For a listing alone: what
+ * starts, ends, removes or tidies a session reads its record itself (record.test.mjs holds the readers).
+ */
+export function readUnended(dir: string): { name: string; record: SessionRecord }[] {
+  if (!existsSync(dir)) return [];
+  const before = readEndedIndex(dir);
+  const ended: Record<string, string> = {};
+  let news = false;
+  const open: string[] = [];
+  const stamps = new Map<string, string>();
+  for (const f of readdirSync(dir)) {
+    if (!f.endsWith(".json")) continue;
+    const name = f.slice(0, -5);
+    let seen: ReturnType<typeof stampOf> | null = null;
+    try {
+      seen = stampOf(join(dir, f));
+    } catch (e) {
+      // fallback: one gone since the folder was listed is none; any other is said, and its read still tried
+      if (isGone(e)) continue;
+      console.error(`sessions: ${name}'s record can't be looked at: ${(e as Error).message}`);
+    }
+    if (seen && before[name] === seen.stamp) ended[name] = seen.stamp;
+    else {
+      open.push(name);
+      if (seen?.settled) stamps.set(name, seen.stamp);
+    }
+  }
+  const found = readRecords(dir, open).filter(({ name, record }) => {
+    if (!record.ended) return true;
+    const stamp = stamps.get(name);
+    if (stamp) {
+      ended[name] = stamp;
+      news = true;
+    }
+    return false;
+  });
+  if (news && !liveDirRefusal(dir)) keepEndedIndex(dir, ended);
+  return found;
+}
+
+function keepEndedIndex(dir: string, ended: Record<string, string>): void {
+  const f = join(dir, ENDED_INDEX);
+  const tmp = `${f}.${process.pid}.tmp`;
+  try {
+    const text = JSON.stringify(ended);
+    writeFileSync(tmp, `${sumOf(text)}\n${text}`);
+    renameSync(tmp, f);
+  } catch (e) {
+    console.error(`sessions: the index of ended records wasn't kept: ${(e as Error).message}`);
+  }
 }
 
 /** The fields a set's key=value words give (pid, exit: numbers; auto, managed, builder, plain, rotating: booleans; key=: removed). */
