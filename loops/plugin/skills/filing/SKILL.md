@@ -34,7 +34,7 @@ The command never picks one. `risa doc backlog "Fix topics"` names the project's
 
 ## An item that isn't a report
 
-1. `risa backlog similar "<title>"`: a note on the item it already is (`risa backlog note <id> "<text>"`), or `risa backlog reopen <id> --why "<text>"` for a finished one, beats a second item.
+1. `risa backlog similar "<title>"`: a note on the item it already is (`risa backlog note <id> "<text>"`), or `risa backlog reopen <id> --why "<text>"` for a finished one (`--prd <topic>` when its own takes no more work), beats a second item.
 2. Else `risa backlog add <type> "<title>" --prd <topic> --status triaged --note "<why, with the user's words quoted>"`. It stops at a look-alike; `--anyway` only once you have read it.
 
 ## This project's steps
