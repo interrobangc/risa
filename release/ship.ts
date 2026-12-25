@@ -1327,11 +1327,14 @@ export async function migrateHub(
         ...opts,
       }));
   const read = deps.readSchema ?? readHubSchema;
-  let before = Infinity;
+  // A hub that can't be read now may answer the migrate: every migration may be pending then.
+  let before = 0;
   try {
     before = await read(url);
-  } catch {
-    // fallback: a hub that can't be read has the migrate say so, in one deadline
+  } catch (e) {
+    out(
+      `migrate: the hub's schema couldn't be read first (${maskUrl(e instanceof Error ? e.message : String(e))}): time for every migration`,
+    );
   }
   const pending = migrationFiles().filter((f: { n: number }) => f.n > before).length;
   const r = run(join(dir, "bin", "risa"), ["db", "migrate"], { env, timeout: migrateMs(env, pending) });

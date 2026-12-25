@@ -136,6 +136,14 @@ describe("the ship's migrate step", () => {
     await step({ hub: DEAD, run, readSchema: async () => TOP - 3, lowest: 0 });
     expect(timeouts[0]).toBeGreaterThan(3 * MIGRATE_SECONDS * 1000);
     expect(migrateMs({ RISA_HUB_QUERY_SECS: "7200" }, 1)).toBeGreaterThan(7_200_000);
+    // A hub that can't be read first may still answer the migrate, with all of them pending.
+    const unread = fakeRun(0);
+    const readSchema = async () => {
+      throw new HubDown("no answer");
+    };
+    const { lines } = await step({ hub: DEAD, run: unread.run, readSchema, lowest: 0 });
+    expect(unread.timeouts[0]).toBeGreaterThan(migrationFiles().length * MIGRATE_SECONDS * 1000);
+    expect(lines[0]).toContain("no answer");
     // A timer holds no more than this.
     expect(migrateMs({ RISA_HUB_QUERY_SECS: "9999999" }, 9)).toBe(2 ** 31 - 1);
   });
