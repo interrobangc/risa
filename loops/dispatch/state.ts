@@ -113,7 +113,13 @@ export type DispatchState = PauseState & {
 };
 
 /** What the lead step keeps between ticks (step-lead.ts): the digest's prebuild and its lines read it. */
-export type LeadState = { pid?: number; holds?: boolean | null; said?: string };
+export type LeadState = {
+  pid?: number;
+  holds?: boolean | null;
+  said?: string;
+  /** When this machine last gave the lease up for another that can open the sessions (lead-offer.ts), in ms. */
+  offeredAt?: number;
+};
 
 export const readState = (file: string): DispatchState => readStateFile<DispatchState>(file);
 

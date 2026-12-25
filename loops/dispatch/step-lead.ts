@@ -13,6 +13,8 @@ import { isLateCard } from "../planning/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { machineOf } from "./facts.ts";
 import { START_GRACE_MS, workOffWhy } from "./keep-alive.ts";
+import { cannotOpen, machineWithRoom, offering } from "./lead-offer.ts";
+import type { Opens } from "./lead-offer.ts";
 import type { FleetDigest, homeModule } from "./project-load.ts";
 import { readState } from "./state.ts";
 import type { HubCall } from "./step-early.ts";
@@ -55,18 +57,54 @@ function notHolding(answer: LeadAnswer, name: string, me: string) {
     : `no machine leads ${name} yet`;
 }
 
+type Given = Opens & {
+  home: typeof homeModule;
+  hub: HubCall | null;
+  /** The machines' records; null: placement off, so no other machine is known. */
+  fleet: FleetDigest | null;
+  /** The time as it is now, not the tick's (tests' seam). */
+  clock?: () => number;
+};
+
+/** Another machine that can open PROJECT's sessions by its record; null: none, or records that can't be read (said). */
+function roomElsewhere(
+  fleet: FleetDigest | null,
+  {
+    store,
+    ...at
+  }: {
+    store: Parameters<NonNullable<FleetDigest["machinesNow"]>>[0]["store"];
+    project: string;
+    machine: string;
+    now: number;
+  },
+  say: (line: string) => void,
+): string | null {
+  if (!fleet?.machinesNow) return null;
+  try {
+    return machineWithRoom(fleet.machinesNow({ store, now: at.now }), at);
+  } catch (e) {
+    say(
+      `lead: the machines' records couldn't be read (${e instanceof Error ? e.message : String(e)}): ${at.machine} keeps ${at.project}'s lead`,
+    );
+    return null;
+  }
+}
+
 /**
  * The lead: this machine takes the project's lease when it is free or lapsed, and renews its own. Another
  * machine's lead stops only what is done once per project and the standing sessions' keep-alive; topics start,
  * plan, resume and rotate on every machine with work on. The inbox session's lease is the inbox keeper's alone.
+ * A machine that can't open the project's sessions gives the lease up for one that can (lead-offer.ts, RISA-5481).
  * A dry run takes nothing: it reads who leads.
  */
-export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, LeadNow> = {
+export const leadStep: Step<Given, LeadNow> = {
   name: "lead",
   runs: () => true,
   fails: "throws",
-  step(facts, { home, hub }, say) {
+  step(facts, { home, hub, fleet, drain, logins, clock = Date.now }, say) {
     const { p, g, env, mode } = facts;
+    const { now: at } = g.facts;
     const me = machineOf(env);
     const now: LeadNow = { notLead: null, workOff: null, inboxWhy: null, holds: null, me, keepsInbox: false };
     if (!home) return now;
@@ -81,20 +119,39 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
       now.workOff = workOffWhy(work);
       const keeper = home.inboxKeeper({ env });
       now.keepsInbox = keeper !== null && real(keeper.main) === real(p.main);
-      const ask = (project: string): LeadAnswer => {
+      const ask = (project: string, edit: "take" | "renew" | "offer" = "take"): LeadAnswer => {
         const how = { store, env, log: say, ...(hub ? { hub } : {}) };
-        if (!mode.dryRun) return home.leadTick({ project, machine: me, work: work.on, ...how });
+        if (!mode.dryRun) return home.leadTick({ project, machine: me, work: work.on, edit, ...how });
         // A dry run takes nothing: a lease that is free or lapsed reads as this machine's to take.
         const leads = home.leadsNow(how);
         if (leads === null) return null;
         const row = leads[project];
-        if (row?.machine === me || ((!row || row.lapsed) && work.on))
+        if (row?.machine === me || ((!row || row.lapsed) && work.on && edit === "take"))
           return { holds: true, since: "", took: false };
         return { holds: false, machine: row?.machine ?? null };
       };
-      const answer = ask(name);
+      // A lease given up a moment ago is left for another machine; one held again (a user's take) is kept.
+      const left = g.state.lead?.offeredAt;
+      let offeredAt = offering(left, at) ? left : undefined;
+      let offered = offeredAt === undefined ? null : "another machine";
+      let answer = ask(name, offered ? "renew" : "take");
+      // Why a session of the project that is down can't open here.
+      const cannot = work.on ? cannotOpen(facts, { drain, logins }) : null;
+      if (cannot && !mode.dryRun && answer && "since" in answer) {
+        const other = roomElsewhere(fleet, { store, project: name, machine: me, now: at }, say);
+        if (other) {
+          // Written first: a lease given up with nothing written would be taken straight back.
+          stepDoor(facts).update((s) => void (s.lead = { ...s.lead, offeredAt: clock() }));
+          answer = ask(name, "offer");
+          // Still held: the hub keeps a lease this young here. Else the wait runs from the answer, by a clock
+          // read then: the machine may have slept since the tick's own time.
+          if (!answer || !("since" in answer)) [offeredAt, offered] = [clock(), other];
+        }
+      }
       now.holds = answer === null ? null : "holds" in answer && answer.holds;
       now.notLead = notHolding(answer, name, me) ?? (answer === null ? null : now.workOff);
+      if (offered && answer && "machine" in answer && answer.machine === null)
+        now.notLead = `${name}'s lead is left for ${offered}: its sessions couldn't open on ${me}${cannot ? ` (${cannot})` : ""}`;
       if (!now.keepsInbox)
         now.inboxWhy = `the inbox keeper is ${keeper ? keeper.main : "no repo"} (the machine config's first \`work: true\` repo with inbox)`;
       else now.inboxWhy = notHolding(ask(home.INBOX_LEAD), home.INBOX_LEAD, me);
@@ -109,7 +166,12 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
       }
       if (!mode.dryRun)
         stepDoor(facts).update((s) => {
-          s.lead = { pid: process.pid, holds: now.holds, said };
+          s.lead = {
+            pid: process.pid,
+            holds: now.holds,
+            said,
+            ...(offeredAt === undefined ? {} : { offeredAt }),
+          };
           delete (s as Record<string, unknown>).home;
           delete (s as Record<string, unknown>).homeHeld;
           delete (s as Record<string, unknown>).offer;

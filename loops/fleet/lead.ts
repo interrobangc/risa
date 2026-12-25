@@ -179,22 +179,30 @@ function mirrorAfter(store: Store, name: string, machine: string, since: string,
 /**
  * One tick's lease step for PROJECT (a project's name, or INBOX_LEAD) on MACHINE. With WORK on it
  * takes a missing or lapsed lease and renews its own; with WORK off it takes none and gives one
- * it holds, so a machine that does no chores never leads.
+ * it holds, so a machine that does no chores never leads. EDIT says another step for one with WORK on:
+ * `renew` keeps a lease it holds and takes none, `offer` gives one it has held HOLD_MS up for another machine.
  */
 export function leadTick({
   project,
   machine,
   work,
+  edit = "take",
   store,
   ...opts
-}: { project: string; machine: string; work: boolean; store: Store } & HubOpts): LeadAnswer {
+}: {
+  project: string;
+  machine: string;
+  work: boolean;
+  edit?: "take" | "renew" | "offer";
+  store: Store;
+} & HubOpts): LeadAnswer {
   try {
     if (!leaseInUse(store)) return null;
   } catch (e) {
     if (!(e instanceof StoreError)) throw e;
     return { unknown: e.message };
   }
-  const r = call("leads.edit", { project, edit: work ? "take" : "give", machine }, opts);
+  const r = call("leads.edit", { project, edit: work ? edit : "give", machine }, opts);
   if ("why" in r) return { unknown: r.why as string };
   const lead = r.result.lead as Lead | null;
   if (lead?.machine !== machine) return { holds: false, machine: lead?.machine ?? null };

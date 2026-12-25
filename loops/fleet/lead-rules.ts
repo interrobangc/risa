@@ -11,6 +11,9 @@ export const INBOX_LEAD = "inbox";
 /** A lease unrenewed this long has lapsed: another machine may take it. */
 export const LAPSE_MS = 10 * 60_000;
 
+/** The holder may offer its lease to another machine only once it has held it this long, a user's take included. */
+export const HOLD_MS = 30 * 60_000;
+
 /** The holder writes its renewal only once the last one is this old, so a tick is mostly a read. */
 export const RENEW_MS = 60_000;
 
@@ -51,6 +54,15 @@ export function renewLead(row: Lead | null, machine: string, now: number): LeadE
   if (!row || row.machine !== machine) return { row, changed: false };
   if (now - Date.parse(row.renewedAt) < RENEW_MS) return { row, changed: false };
   return { row: { ...row, renewedAt: iso(now) }, changed: true };
+}
+
+/**
+ * The holder gives its lease up for another machine that can do more (RISA-5481), once it has held it HOLD_MS by
+ * the hub's clock; a younger one (a user's take among them), or one with no readable start, only renews.
+ */
+export function offerLead(row: Lead | null, machine: string, now: number): LeadEdit {
+  if (row && now - Date.parse(row.since) >= HOLD_MS) return giveLead(row, machine);
+  return renewLead(row, machine, now);
 }
 
 /** The holder gives its lease up (the row goes); any other machine's give changes nothing. */

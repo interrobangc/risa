@@ -1,7 +1,7 @@
 // The lead lease on the hub (fleet-reconciler, RISA-1333): the two operations loops/store/hub-ops.ts
 // OPS holds, async functions of (db, args) as state-facts.ts's are.
 //
-// - leads.edit({ project, edit: "take" | "renew" | "give", machine, force? }): in one transaction,
+// - leads.edit({ project, edit: "take" | "renew" | "give" | "offer", machine, force? }): in one transaction,
 //   under a per-project advisory lock, reads PROJECT's row, applies the rule (lead-rules.ts) with
 //   the hub's now() and writes what changed. A take by the holder renews. Returns
 //   { ready: true, lead, changed, lapsed }: the row after the edit (null: none), whether it was
@@ -12,7 +12,7 @@
 // On a hub whose schema is below leadsSchema() (no `leads` table yet) both answer
 // { ready: false } and query nothing more. No caller's clock is read: machines' clocks never matter.
 import { migrationFiles, schemaOf } from "../store/hub-db.ts";
-import { giveLead, lapsed, renewLead, takeLead } from "./lead-rules.ts";
+import { giveLead, lapsed, offerLead, renewLead, takeLead } from "./lead-rules.ts";
 import type { Lead } from "./lead-rules.ts";
 
 /** The migration that adds `leads`: a hub below it has no lease. */
@@ -38,12 +38,12 @@ const toLead = (r: any): Lead => ({
 /** The hub's clock, in milliseconds. */
 const hubNow = async (db: LeadsDb) => Date.parse(iso((await db.query("select now() as now"))[0].now));
 
-const EDITS = ["take", "renew", "give"];
+const EDITS = ["take", "renew", "give", "offer"];
 
 async function editLead(db: LeadsTxDb, a: any) {
   const { project, edit, machine, force = false } = a ?? {};
   if (!EDITS.includes(edit))
-    throw new Error(`leads.edit: no edit ${JSON.stringify(edit)} (take, renew, give)`);
+    throw new Error(`leads.edit: no edit ${JSON.stringify(edit)} (${EDITS.join(", ")})`);
   if (!named(project)) throw new Error("leads.edit: no project");
   if (!named(machine)) throw new Error("leads.edit: no machine");
   if ((await schemaOf(db)) < leadsSchema()) return { ready: false };
@@ -58,9 +58,11 @@ async function editLead(db: LeadsTxDb, a: any) {
     const r =
       edit === "give"
         ? giveLead(before, machine)
-        : edit === "renew" || before?.machine === machine
-          ? renewLead(before, machine, now)
-          : takeLead(before, { project, machine }, now, { force: force === true });
+        : edit === "offer"
+          ? offerLead(before, machine, now)
+          : edit === "renew" || before?.machine === machine
+            ? renewLead(before, machine, now)
+            : takeLead(before, { project, machine }, now, { force: force === true });
     if (r.changed && r.row)
       await t.query(
         `insert into leads (project, machine, since, renewed_at) values ($1, $2, $3, $4)
