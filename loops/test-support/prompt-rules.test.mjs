@@ -85,7 +85,7 @@ describe.each(PROMPTS)("the %s prompt, trimmed", (kind) => {
 it("the fixes orchestrator's left-unsliced rule names the declared wait and status=dropped", () => {
   for (const args of [["fixes-x"], ["fixes-x", "--auto"]]) {
     const text = rendered[["orchestrator", ...args].join(" ")] ?? "";
-    const rule = text.match(/An item neither sliced [^.]*never stays triaged[^.]*\./)?.[0] ?? "";
+    const rule = text.match(/left unsliced never stays triaged[^.]*\./)?.[0] ?? "";
     expect(rule).toContain("declared wait");
     expect(rule).toContain("`risa job watch`");
     expect(rule).toContain("`status=dropped");
