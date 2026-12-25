@@ -92,6 +92,9 @@ describe("the automatic swap", () => {
     expect(autoSwapWords(autoOf({ window: null }), GRACE)?.report).toContain(
       "harbor stopped on a rate limit",
     );
+    const out = autoSwapWords(autoOf({ window: null, resetsAt: null, loggedOut: true }), GRACE)?.report;
+    expect(out).toContain("harbor is logged out");
+    expect(out).not.toContain("reset");
   });
 });
 

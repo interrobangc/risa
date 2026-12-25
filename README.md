@@ -294,7 +294,8 @@ different accounts can't message each other (rotate the backlog session with the
 
 The dispatcher swaps by itself when the current account's 5-hour or weekly window reaches
 the swap line, `RISA_USAGE_SWAP` (99%), and another account is usable: under its own drain
-line, no rate-limit stall, and not one an automatic swap left before its reset.
+line, no rate-limit stall, and not one an automatic swap left before its reset. It leaves a
+logged-out current account the same way.
 
 ## License
 
