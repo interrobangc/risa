@@ -87,8 +87,11 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   const session = `hotfix-${name}`;
   // The program follows the model named here: one no program runs is refused before anything is made,
   // filed or handed to the coordinator.
-  const program = programStart("hotfix", { kind: "hotfix", role: null, asked: modelGiven ? model : "", env });
-  if ("refused" in program) die(program.refused);
+  const programOn = (asked: string) => {
+    const chosen = programStart("hotfix", { kind: "hotfix", role: null, asked, env });
+    return "refused" in chosen ? die(chosen.refused) : chosen;
+  };
+  let program = programOn(modelGiven ? model : "");
   const dir = `${h.loops}/${session}`;
   const backlogCmd = configText(h, "tool.backlog");
   const sessions = sessionsModule();
@@ -172,7 +175,11 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   let claimed = false;
   let itemId = "";
   // A small follow-up of a topic runs on that topic's builder model (RISA-5242).
-  if (follows && !modelGiven) model = followModel(follows, backlog, env);
+  // Its program follows that model too: a topic built on another program's model is followed there.
+  if (follows && !modelGiven) {
+    model = followModel(follows, backlog, env);
+    program = programOn(model);
+  }
   // With no --item, a rerun restores the item its record names, and that runs the same
   // reservation and checks as --item (RISA-2187).
   const restored = item ? "" : field("item");
