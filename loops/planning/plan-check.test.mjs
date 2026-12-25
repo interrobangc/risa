@@ -96,6 +96,12 @@ describe("planBudget", () => {
     expect(planRules(none)).toContainEqual({ slice: 1, text: expect.stringContaining("no **Build:**") });
   });
 
+  it("reads a Build past a # line in its fenced block, and ends it at a real heading (RISA-5348)", () => {
+    const text =
+      "**Build:** run\n\n```\n# a comment\nrisa x\n```\n\nand edit `web/a.js`.\n\n### After\n\n`web/b.js`";
+    expect(buildFiles(text)).toEqual(["web/a.js"]);
+  });
+
   it("gives a plan within budget no warning", () => {
     const ok = budgetPlan(
       [1, 2].map((n) => slice(n, ` · Blocked by: none · Check: web/${n}.test.js`)).join("\n"),
