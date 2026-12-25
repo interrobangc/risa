@@ -64,11 +64,15 @@ export type Reader = { holder: string } | { lead: string | null };
 export const readerWords = (r: Reader): string =>
   "holder" in r ? `holder: ${r.holder}` : `lead: ${r.lead ?? "none yet"}`;
 
-/** Where a row for SESSION is read, in a send's line: a standing session's waits for a machine where one is live. */
-const whereRead = (session: string | null, reader: Reader): string =>
-  session !== null && STANDING.has(session)
-    ? `it waits there until a machine where the ${session} session is live takes it`
-    : readerWords(reader);
+/** Who reads a message, in words for its line: once it is on the hub, and while it waits in the outbox. */
+type Where = { sent: string; queued: string };
+
+/** WHERE for a row for SESSION: on the hub, a standing session's waits for a machine where one is live. */
+const whereRead = (session: string | null, reader: Reader): Where => {
+  const queued = readerWords(reader);
+  if (session === null || !STANDING.has(session)) return { sent: queued, queued };
+  return { sent: `it waits there until a machine where the ${session} session is live takes it`, queued };
+};
 
 export type SendArgs = SendOpts & {
   /** The project's store name, or its config's name (RISA-1815, RISA-2429). */
@@ -223,7 +227,7 @@ export type Sent = { line: string; queued: boolean };
  */
 export function sendViaHub(
   message: OutMessage,
-  where: string | null,
+  where: Where | null,
   { outbox, queued: onQueued, ...opts }: SendOpts & { now: number; env: Env },
 ): Sent | Promise<Sent> {
   const dir = outbox ?? outboxDir(opts.env);
@@ -288,15 +292,15 @@ function checkSend(message: any, queued: number) {
  */
 export function drainLine(
   to: string,
-  reader: string | null,
+  where: Where | null,
   opts: { dir: string } & Record<string, any>,
 ): Sent | Promise<Sent> {
-  const where = reader ? ` (${reader})` : "";
+  const said = (words?: string) => (words ? ` (${words})` : "");
   const lineOf = (r: DrainResult): Sent =>
     r.sent
-      ? { line: `sent to ${to} over the hub${where}`, queued: false }
+      ? { line: `sent to ${to} over the hub${said(where?.sent)}`, queued: false }
       : {
-          line: `queued to ${to} in this machine's outbox: the hub isn't answering, and it is sent when it does${where}`,
+          line: `queued to ${to} in this machine's outbox: the hub isn't answering, and it is sent when it does${said(where?.queued)}`,
           queued: true,
         };
   const r = drain(opts);

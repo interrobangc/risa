@@ -138,6 +138,8 @@ describe("the notice of mail no machine takes (RISA-5461)", () => {
     const state = {};
     /** @type {string[]} */
     const filed = [];
+    /** @type {string[]} */
+    let seen = [];
     let broken = true;
     const door = {
       update: (/** @type {(s: any) => void} */ change) => change(state),
@@ -150,6 +152,7 @@ describe("the notice of mail no machine takes (RISA-5461)", () => {
       tellMail(
         sessions.map((session) => ({ session, count: 2, since: "2026-12-01T09:00:00.000Z" })),
         { project: "bakery", told: state.mailNotice ?? [], now: NOW },
+        (words) => seen.some((t) => t.includes(words)),
         door,
         () => {},
       );
@@ -165,5 +168,11 @@ describe("the notice of mail no machine takes (RISA-5461)", () => {
     expect(state).toEqual({});
     tick("backlog");
     expect(filed).toHaveLength(3);
+    // Another machine took the lead, with no mark of its own: the project's asks hold the report.
+    delete state.mailNotice;
+    seen = filed;
+    tick("backlog");
+    expect(filed).toHaveLength(3);
+    expect(state).toEqual({ mailNotice: ["backlog"] });
   });
 });

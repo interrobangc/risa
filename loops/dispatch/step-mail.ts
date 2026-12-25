@@ -1,7 +1,9 @@
 // Mail no machine takes (RISA-5461): a message to the project's `backlog` or `coordinator` waits on the hub until
 // a machine where that session is live takes it, and is never dropped. The project's lead reports each session
 // whose mail has waited too long (messaging's waitingMail), once; the mark, `mailNotice` in the state, goes
-// when none of its mail waits so any more. Nothing is moved or dropped here.
+// when none of its mail waits so any more. A machine that took the lead since has no mark: it looks for the
+// report in the project's asks first, by the time its oldest message was sent. Nothing is moved or dropped here.
+import { listAsks } from "../attention/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { waitingMail } from "../messaging/door.ts";
 import type { Waiting } from "../messaging/door.ts";
@@ -12,10 +14,11 @@ import type { ReportDoor } from "./step-door.ts";
 import type { HubCall } from "./step-early.ts";
 import type { Say, Step } from "./step.ts";
 
-/** Reports each of WAITING, PROJECT's, not in TOLD, and keeps the sessions told. */
+/** Reports each of WAITING, PROJECT's, not in TOLD nor in a report FILED before, its words, and keeps the sessions told. */
 export function tellMail(
   waiting: Waiting[],
   { project, told, now }: { project: string; told: string[]; now: number },
+  filed: (words: string) => boolean,
   door: Pick<ReportDoor, "file" | "update">,
   say: Say,
 ) {
@@ -23,7 +26,12 @@ export function tellMail(
   for (const { session, count, since } of waiting) {
     if (kept.includes(session)) continue;
     const mail = count === 1 ? "1 message" : `${count} messages`;
-    const text = `${mail} to ${project}'s ${session} session, the oldest sent ${since}, not taken by any machine: the hub keeps mail for it until a machine where that session is live, on a release that has ${toolCmd.prd} lead, takes it. Open one there to read it.`;
+    const words = `${project}'s ${session} session, the oldest sent ${since}`;
+    if (filed(words)) {
+      kept.push(session);
+      continue;
+    }
+    const text = `${mail} to ${words}, not taken by any machine: the hub keeps mail for it until a machine where that session is live, on a release that has ${toolCmd.prd} lead, takes it. Open one there to read it.`;
     try {
       door.file(text, now);
     } catch (e) {
@@ -52,6 +60,12 @@ export const mailStep: Step<{ hub: HubCall | null }, void> = {
     const { records } = (hub ?? defaultHub(env))("messages.untaken", { project });
     const { now } = g.facts;
     const told = readState(p.state).mailNotice ?? [];
-    tellMail(waitingMail(records, now), { project, told, now }, reportDoor(p, env, hub), say);
+    let reports: string[] | null = null;
+    const filed = (words: string) => {
+      const all = () => listAsks(p.asks, { all: true }, hub ? { hub } : {});
+      reports ??= all().flatMap((a) => (a.kind === "report" ? [a.text] : []));
+      return reports.some((text) => text.includes(words));
+    };
+    tellMail(waitingMail(records, now), { project, told, now }, filed, reportDoor(p, env, hub), say);
   },
 };
