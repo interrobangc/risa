@@ -1,6 +1,7 @@
 // Running a command from a tick: each within a limit, the heartbeat told of it while it runs.
 import { basename, join } from "node:path";
 import { RUN_GROUP_GRACE_MS, boundedRun } from "../shared/bounded-run.ts";
+import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { HERE } from "./code-stamp.ts";
 import { runLimit } from "./worktrees.ts";
@@ -20,7 +21,7 @@ export const setOnRun = (fn: RunWatch | null) => {
 const shortName = (cmd: string, args: string[]) =>
   /[\w-]+\.(?:sh|ts|mjs)\b/.exec(args.join(" "))?.[0] ?? basename(cmd);
 
-/** CMD ARGS within a limit (opts.timeout, else runLimit), as shared/bounded-run.ts runs it, onRun told of it. */
+/** CMD ARGS within a limit (opts.timeout, else runLimit), as shared/bounded-run.ts runs it, onRun told of it. Any but git may start or end a session. */
 export const run = (cmd: string, args: string[], opts: Record<string, any> = {}) => {
   const timeout = opts.timeout ?? runLimit();
   onRun?.({ what: shortName(cmd, args), limitMs: timeout + RUN_GROUP_GRACE_MS });
@@ -28,6 +29,7 @@ export const run = (cmd: string, args: string[], opts: Record<string, any> = {})
     return boundedRun(cmd, args, { ...opts, timeout });
   } finally {
     onRun?.(null);
+    if (cmd !== "git") sessionsMayHaveChanged();
   }
 };
 

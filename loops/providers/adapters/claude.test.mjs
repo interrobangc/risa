@@ -1,14 +1,20 @@
 // The Claude adapter, through the door, against a stub claude (RISA_CLAUDE_BIN) that logs each call
 // with the config folder it ran under. The row's pid is a real sleeping process of the test's, so
 // `ps` has a start.
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { adapterFor } from "../door.ts";
 import { parseBg, recordFields, rowFor } from "./claude.ts";
+import { processProbe, sleep } from "../../shared/processes.ts";
 import { standIn } from "../../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../../test-support/test-limits.mjs";
 import { removeTemp, tempDir } from "../../test-support/test-temp.mjs";
+
+// The door loads an adapter with require(), so its tick is the one Node's own loader has.
+/** @type {typeof import("../../shared/tick-memo.ts")} */
+const { sessionsMayHaveChanged, withTickMemo } = createRequire(import.meta.url)("../../shared/tick-memo.ts");
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -194,6 +200,77 @@ describe("the Claude adapter", () => {
     for (const dir of [a, a, b, a, b]) claude.state({ bgId: "d4c3b2a1", configDir: dir }, { pass });
     const reads = calls().filter((c) => c.args[0] === "agents");
     expect(reads.map((c) => c.configDir).sort()).toEqual([a, b].sort());
+  });
+
+  describe("in a dispatcher's tick (RISA-5272)", () => {
+    const reads = () => calls().filter((c) => c.args[0] === "agents").length;
+    const rowOf = (/** @type {string} */ dir) => join(state, `row-${Buffer.from(dir).toString("hex")}.json`);
+    /** The clock SECS on. */
+    const later = (/** @type {number} */ secs) => {
+      const at = Date.now() + secs * 1000;
+      vi.spyOn(Date, "now").mockImplementation(() => at);
+    };
+    /** An account with one live session: its record, and how to ask after it, by a pass begun now. */
+    const live = (stand = standIn()) => {
+      const dir = configDir();
+      const row = { pid: stand.pid, id: "d4c3b2a1", kind: "background", sessionId: CHOSEN };
+      const write = (over = {}) => writeFileSync(rowOf(dir), JSON.stringify({ ...row, ...over }));
+      write();
+      const record = { bgId: row.id, sessionId: CHOSEN, configDir: dir, pid: stand.pid };
+      const ask = (held = true) => claude.state(record, { pass: Date.now(), held });
+      return { stand, write, ask, dir };
+    };
+    beforeEach(() => () => vi.restoreAllMocks());
+
+    it("one read serves live records however far apart, until the tick acts on a session or ends", () => {
+      const { ask } = live();
+      const twice = () => {
+        const before = reads();
+        expect(ask().state).toBe("live");
+        later(30);
+        expect(ask().state).toBe("live");
+        return reads() - before;
+      };
+      expect(twice()).toBe(2);
+      later(30);
+      withTickMemo(() => {
+        expect(twice()).toBe(1);
+        const before = reads();
+        sessionsMayHaveChanged();
+        expect(ask().state).toBe("live");
+        expect(reads()).toBe(before + 1);
+      });
+      // The next tick doesn't go by the last one's.
+      expect(withTickMemo(twice)).toBe(1);
+    });
+
+    it("a failed read is asked again as soon as ever", () => {
+      const { ask } = live();
+      withTickMemo(() => {
+        vi.stubEnv("STUB_AGENTS", "fail");
+        expect(ask().state).toBe("unknown");
+        vi.stubEnv("STUB_AGENTS", "");
+        later(3);
+        expect(ask().state).toBe("live");
+      });
+    });
+
+    it("a session that ended since isn't live, and one the daemon moved isn't gone", () => {
+      const [ended, moved] = [live(), live()];
+      const to = standIn();
+      withTickMemo(() => {
+        expect([ended.ask().state, moved.ask().state]).toEqual(["live", "live"]);
+        process.kill(ended.stand.pid, "SIGKILL");
+        process.kill(moved.stand.pid, "SIGKILL");
+        moved.write({ pid: to.pid });
+        rmSync(rowOf(ended.dir));
+        const gone = (/** @type {number} */ pid) => processProbe(pid).state === "gone";
+        while (!gone(ended.stand.pid) || !gone(moved.stand.pid)) sleep(20);
+        later(30);
+        expect(ended.ask(false)).toEqual({ state: "gone" });
+        expect(moved.ask(false)).toMatchObject({ state: "live", pid: to.pid });
+      });
+    });
   });
 
   it("reads each account's rows ahead once for the whole pass, and leaves a read that fails to the asking", async () => {
