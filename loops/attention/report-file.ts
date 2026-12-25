@@ -23,7 +23,9 @@ import {
   KINDS,
   SIGNAL_TAG,
   machineRepos,
+  namedRelease,
   parseReport,
+  plainVersion,
   reportPlace,
   reporter,
   runReport,
@@ -78,11 +80,11 @@ export type FilePorts = ReportPorts & {
 
 /** The release EVIDENCE names: `Risa <version>`, else the only `v<version>` in it, or null. */
 function versionIn(evidence: string): string | null {
-  const plain = (v: string | undefined) => v?.replace(/[.-]+$/, "") ?? null;
-  const named = plain(/\bRisa v?(\d+\.\d+\.\d+[\w.-]*)/.exec(evidence)?.[1]);
+  const named = namedRelease(evidence);
   if (named) return named;
-  const all = new Set([...evidence.matchAll(/\bv(\d+\.\d+\.\d+[\w.-]*)/g)].map((m) => plain(m[1])));
-  return all.size === 1 ? ([...all][0] ?? null) : null;
+  const found = [...evidence.matchAll(/\bv(\d+\.\d+\.\d+[\w.+-]*)/g)].map((m) => plainVersion(m[1]));
+  const all = new Set(found);
+  return all.size === 1 ? (found[0] ?? null) : null;
 }
 
 const lineOf = (m: Match) =>
@@ -126,7 +128,9 @@ export async function runReportFile(
   if (args.risa && !inRisa) {
     const { kind, what, evidence, workaround, session } = fault;
     const said = ["--kind", kind, "--evidence", evidence, "--workaround", workaround, "--session", session];
-    return finish(...runReport([what, ...said, "--main", main, "--risa"], { ports, env: runEnv, cwd }));
+    return finish(
+      ...runReport([what, ...said, "--main", main, "--risa"], { ports, env: runEnv, cwd, own: !args.id }),
+    );
   }
 
   const head = `Report ${args.id ? `${args.id} ` : ""}(${fault.kind}) from ${fault.session} in ${from}`;

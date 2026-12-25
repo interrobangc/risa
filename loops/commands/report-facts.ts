@@ -14,9 +14,11 @@ export const reportPorts: FilePorts = {
   notices: (list) => sendNotices(list, () => {}),
   released(commit, version, repo) {
     const args = ["-C", repo, "merge-base", "--is-ancestor", commit, `v${version}`];
-    const { status } = spawnSync("git", args);
-    // Any other exit: the commit or the tag isn't in this checkout.
-    return status === 0 ? true : status === 1 ? false : null;
+    const { status, stderr, error } = spawnSync("git", args, { encoding: "utf8" });
+    if (status === 0 || status === 1) return status === 0;
+    const why = error?.message ?? ((stderr ?? "").trim().split("\n")[0] || `exit ${status ?? "none"}`);
+    console.error(`report: whether v${version} has ${commit} can't be told: ${why}`);
+    return null;
   },
 };
 

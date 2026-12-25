@@ -35,6 +35,7 @@ beforeAll(() => {
   git("tag", "v1.0.0");
   git("commit", "-q", "--allow-empty", "-m", "fix: a later one");
   later = git("rev-parse", "HEAD");
+  git("tag", "v1.0.0+b2");
   writeFileSync(
     join(repo, "work/backlog.md"),
     [
@@ -159,6 +160,11 @@ describe("report file", () => {
     // The only release its words name is the reporter's; two could be either.
     expect(file(report("The slow check died", { evidence: "on v1.0.0." })).status).toBe(0);
     expect(items()["SAM-5"]).toContain("- status: live");
+    // A build's tag is its own: this one has the fix.
+    const built = { evidence: "Risa 1.0.0+b2" };
+    expect(file(report("The slow check died", built)).status).toBe(0);
+    expect(items()["SAM-5"]).toContain("- status: triaged");
+    git("reset", "-q", "--hard", start);
     expect(file(report("The slow check died", { evidence: "v1.0.0, then v9.9.9" })).status).toBe(0);
     expect(items()["SAM-5"]).toContain("- status: triaged");
   });

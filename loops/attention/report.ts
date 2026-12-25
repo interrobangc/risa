@@ -178,6 +178,13 @@ export const FILE_USAGE = `usage: ${toolCmd.prd} report file <message id> | "<wh
 /** Both commands' usage. */
 export const reportUsage = (): string => `${USAGE}\n${FILE_USAGE}`;
 
+/** The release EVIDENCE names as the reporter's, `Risa <version>`, or null. */
+export const namedRelease = (evidence: string): string | null =>
+  plainVersion(/\bRisa v?(\d+\.\d+\.\d+[\w.+-]*)/.exec(evidence)?.[1]);
+
+/** A version found in prose, less the sentence's own end. */
+export const plainVersion = (v: string | undefined): string | null => v?.replace(/[.+-]+$/, "") ?? null;
+
 /** The fields of a report's text as reportMessage writes it, or null when it isn't one. */
 export function parseReport(text: string) {
   const m = /^Report \(([^)\n]+)\) from (\S+) in (.+)\nWhat: (.+)\nEvidence: (.*)\nWorkaround: (.*)/.exec(
@@ -282,7 +289,8 @@ export const reporter = (
 
 /**
  * Run `report` with ARGV through PORTS; returns the lines it prints. Throws a ReportError on a refusal.
- * VERSION stands in for Risa's running one in a signal's hash (tests).
+ * VERSION stands in for Risa's running one in a signal's hash (tests). Not OWN: another's report passed on,
+ * whose release isn't this one's to name.
  */
 export function runReport(
   argv: string[],
@@ -292,12 +300,14 @@ export function runReport(
     cwd = process.cwd(),
     now = Date.now(),
     version = null,
+    own = true,
   }: {
     ports: ReportPorts;
     env?: Record<string, string | undefined>;
     cwd?: string;
     now?: number;
     version?: string | null;
+    own?: boolean;
   },
 ): string[] {
   const args = parseArgs(argv);
@@ -313,8 +323,9 @@ export function runReport(
     return [
       `already reported ${age(dup.time, now)} ago (to ${dup.target}, by ${dup.session}): nothing sent; it holds 24 hours`,
     ];
-  // Risa's backlog tells by it whether a fix had reached this project (report-file.ts; RISA-5462).
-  const running = target.risa && !/\bRisa v?\d/.test(args.evidence ?? "") ? releaseOf() : null;
+  // Risa's backlog tells by it whether a fix had reached the reporter (report-file.ts; RISA-5462).
+  const toRisa = target.risa || config.tool?.self === true;
+  const running = own && toRisa && !namedRelease(args.evidence ?? "") ? releaseOf() : null;
   const evidence = [args.evidence, running && `Risa ${running}`].filter(Boolean).join("; ");
   const text = reportMessage({ ...args, evidence, session, project: storeNameOf(config) });
   const out: string[] = [];

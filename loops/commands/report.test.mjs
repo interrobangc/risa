@@ -267,17 +267,35 @@ describe("the CLI", () => {
     expect(listMessages(box)).toEqual([]);
   });
 
+  it("file --risa adds no release of its own to another's report (RISA-5462)", () => {
+    const { id } = createMessage(/** @type {string} */ (env.RISA_MESSAGES_DIR), {
+      from: { project: "sample", machine: "mac-a", session: "prd-pump" },
+      to: "sample",
+      text: reportMessage({
+        kind: "fault",
+        what: "The pump hums",
+        evidence: "on v0.34.0",
+        session: "prd-pump",
+        project: "sample",
+      }),
+    });
+    expect(run(sample, ["file", id, "--risa"]).status).toBe(0);
+    expect(sent("toolsmith").at(-1)?.text).toContain("Evidence: on v0.34.0\n");
+  });
+
   it("--risa goes to the tool.self repo's backlog, and to its own from that repo", () => {
     const r = run(sample, ["the dispatcher drops a tick", "--risa"]);
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     const [m] = sent("toolsmith");
     expect(m.text).toContain("What: the dispatcher drops a tick");
+    expect(m.text).toMatch(/Evidence: Risa \d+\.\d+\.\d+/);
     expect(m.from.project).toBe("sample");
     expect(own()).toHaveLength(0);
     expect(reports()[0].target).toBe("toolsmith");
-    const self = run(toolsmith, ["the check lease leaks", "--risa"]);
+    const self = run(toolsmith, ["the check lease leaks", "--risa", "--evidence", "Risa 1 leaks"]);
     expect(self.status).toBe(0);
+    expect(sent("toolsmith").at(-1)?.text).toMatch(/Evidence: Risa 1 leaks; Risa \d+\.\d+\.\d+/);
     expect(sent("toolsmith").map((e) => e.from.project)).toContain("toolsmith");
   });
 
