@@ -94,6 +94,7 @@ export const activityRows = onCall(activityModule, "activityRows");
 
 const agentJobModule = (): typeof import("./agent-job.ts") => require("./agent-job.ts");
 export const startAgent = onCall(agentJobModule, "startAgent");
+export const sideProgram = onCall(agentJobModule, "sideProgram");
 
 const byeModule = (): typeof import("./bye.ts") => require("./bye.ts");
 export const byeCommand = onCall(byeModule, "byeCommand");

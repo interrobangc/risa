@@ -19,8 +19,9 @@ import { PARROT } from "../test-support/parrot-fixture.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { authorsOf } from "../commands/reviewer-launch.ts";
 import * as reviewSeam from "../build/lander-review.ts";
-import { parseAgentArgs, sessionStart } from "./agent-job.ts";
+import { parseAgentArgs, sessionStart, sideProgram } from "./agent-job.ts";
 import { isFailedResult, isResult, resultPath } from "./agent-job-result.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -152,6 +153,22 @@ describe("one-shot", () => {
   };
   const run = (/** @type {ReturnType<typeof setup>} */ s, script = SCRIPT) =>
     runGroup(process.execPath, [script, "one-shot", ID], { cwd: s.cwd, env: s.env, encoding: "utf8" });
+
+  it("a side session's program is its job's choice, which its record doesn't hold (RISA-5426)", () => {
+    const s = setup({});
+    const of = (/** @type {string} */ session, /** @type {any} */ machine = null) =>
+      sideProgram(session, machine, s.env, s.cwd);
+    const name = `side-${ID}`;
+    expect(of(name, { repos: [], agents: { review: CODEX } })).toBe("codex");
+    expect(of(name)).toBe("claude");
+    s.record({ role: undefined, asked: "gpt-asked" });
+    expect(of(name)).toBe("codex");
+    expect([of("side-none"), of("prd-crust")]).toEqual([null, null]);
+    // So a review it asks for is of that program's work.
+    runShort("git", ["init", "-q", s.cwd], { env: s.env });
+    const asker = { ...s.env, RISA_SESSION_NAME: name, RISA_SESSIONS_DIR: join(s.root, "sessions") };
+    expect(authorsOf({ kind: "plan" }, asker, s.cwd)).toEqual(["codex"]);
+  });
 
   it("makes the last message the job's result, from the role's model and the job's prompt", () => {
     const text = `Job result: ${ID}\n\nclean`;

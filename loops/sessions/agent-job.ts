@@ -48,7 +48,7 @@ import { fileURLToPath } from "node:url";
 import { loadMachineConfig } from "../config/machine.ts";
 import { namesOf } from "../config/names.ts";
 import type { Machine } from "../config/machine.ts";
-import { JobRefusal, jobFolder, startJob } from "../jobs/door.ts";
+import { JobRefusal, jobFolder, readRecord as readJob, startJob } from "../jobs/door.ts";
 import type { Jobs } from "../jobs/door.ts";
 import { describe } from "../roles/door.ts";
 import { checkoutOf, mainCheckout } from "../shared/checkout.ts";
@@ -282,6 +282,18 @@ export function parseAgentArgs(args: string[]): {
     then,
     prompt,
   };
+}
+
+/**
+ * The program the side session SESSION's agent runs on, by its job in CWD's jobs, as its start chose it: a
+ * program run in session.sh's plain mode isn't in its record. Null when it is no agent job's here.
+ */
+export function sideProgram(session: string, machine: Machine | null, env: Env, cwd: string): string | null {
+  const id = session.startsWith(sessionOf("")) ? session.slice(sessionOf("").length) : "";
+  const jobs = { env, cwd };
+  if (!id || readJob(jobs, id)?.kind !== AGENT) return null;
+  const { role, asked } = agentJob(jobs, id);
+  return programFor({ role: role ?? null, asked, machine }).cli;
 }
 
 /** `agent`: starts the job; returns its id. */
