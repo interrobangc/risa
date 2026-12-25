@@ -2,13 +2,11 @@
 // and ConsoleFacts), gathered here: the sessions' records and heartbeats, the projects' homes and
 // checkouts, the fleet's claims, the backlog's topics, the roles' names. Which mailbox a caller reads
 // is here too.
+import { createRequire } from "node:module";
 import { join } from "node:path";
-import { readBacklog } from "../../backlog/door.ts";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
-import { claimsNow, stale } from "../scheduling/door.ts";
 import { HOMES_FILE, INBOX_HOME, homesOf, repoPeers } from "../fleet/door.ts";
-import { readRecord as readJob } from "../jobs/door.ts";
 import { ownMailbox, sessionMailbox, topicInName } from "../messaging/door.ts";
 import type {
   AddressFacts,
@@ -38,6 +36,13 @@ import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { isReport, reportMinOf, reportWindowEnd } from "../attention/door.ts";
 import { heldHere } from "./pickup-facts.ts";
+
+// What only a send or a wait asks for loads on its call: a listing of the mail (`messages`, `messages
+// --held`) is mostly the time its modules take to load (RISA-5323).
+const require = createRequire(import.meta.url);
+const backlog = (): typeof import("../../backlog/door.ts") => require("../../backlog/door.ts");
+const jobs = (): typeof import("../jobs/door.ts") => require("../jobs/door.ts");
+const scheduling = (): typeof import("../scheduling/door.ts") => require("../scheduling/door.ts");
 
 type Config = Record<string, any>;
 type Env = Record<string, string | undefined>;
@@ -139,14 +144,14 @@ function claimedElsewhere(
 ): boolean {
   const store = find();
   if (!store) return false;
-  const { claims } = claimsNow({ store, env, machine, hub, log });
+  const { claims } = scheduling().claimsNow({ store, env, machine, hub, log });
   return claims.some(
     (c: any) =>
       c.project === project &&
       c.topic === topic &&
       c.machine !== machine &&
       c.state === "running" &&
-      !stale(c, now),
+      !scheduling().stale(c, now),
   );
 }
 
@@ -204,7 +209,8 @@ export function addressFacts(main: string, own: boolean, env: Env): Omit<Address
   const topics = () => {
     const { config } = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env });
     return new Set<string>(
-      readBacklog(config, main, { env })
+      backlog()
+        .readBacklog(config, main, { env })
         .topics()
         .map((r) => r.topic),
     );
@@ -233,7 +239,7 @@ function toBacklog(main: string, env: Env): boolean {
  */
 function backlogOwned(sessions: string, env: Env): boolean {
   if (env.RISA_JOB_ID && env.RISA_JOBS_DIR) {
-    if (readJob({ env, cwd: process.cwd() }, env.RISA_JOB_ID)?.owner === "backlog") return true;
+    if (jobs().readRecord({ env, cwd: process.cwd() }, env.RISA_JOB_ID)?.owner === "backlog") return true;
   }
   const name = env.RISA_SESSION_NAME;
   if (!name || name === "backlog" || !isSessionName(name)) return false;
