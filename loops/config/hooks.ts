@@ -3,10 +3,12 @@
 // project's config is in (it has the hook scripts, even when the config is a
 // worktree's own; the tool lives outside the project, B-846, RISA-972), ARGs after it. A hook prints facts as key=value lines and exits non-zero on failure.
 //
-//   runHook(name, args, { env })   { status, ok, out, err }: status 127 when the
+//   runHook(name, args, { env, stderr })   { status, ok, out, err }: status 127 when the
 //                                  config sets no such hook; a hook killed by a signal
 //                                  is 128 + its number, as bash reports it, and one that
-//                                  couldn't start 125 (never 1, a docBudget breach: RISA-2683)
+//                                  couldn't start 125 (never 1, a docBudget breach: RISA-2683);
+//                                  stderr "inherit": what the hook says goes to the caller's
+//                                  own stderr as it comes, and err is empty
 //   startHook(name, args, { env, onStart })   the same, as a promise, the hook in a child
 //                                  whose pid onStart gets before the hook's command runs
 //                                  (it waits for a line on stdin first: a caller that dies
@@ -66,11 +68,11 @@ const noHook = (name: string): HookResult => ({
   err: `no hooks.${name} in the config`,
 });
 
-/** Runs the hook NAME (stackReady, testDb…) with ARGS. */
+/** Runs the hook NAME (stackReady, testDb…) with ARGS. STDERR "inherit": its stderr is the caller's own. */
 export function runHook(
   name: string,
   args: string[] = [],
-  { env = process.env }: { env?: Env } = {},
+  { env = process.env, stderr = "pipe" }: { env?: Env; stderr?: "pipe" | "inherit" } = {},
 ): HookResult {
   const hook = hookCommand(name, env);
   if (!hook) return noHook(name);
@@ -78,7 +80,7 @@ export function runHook(
     cwd: hook.cwd,
     encoding: "utf8",
     env,
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ["ignore", "pipe", stderr],
   });
   // A signal (or a spawn that failed) is a hook that didn't run, never a hook's own 1 (RISA-2683).
   const status = r.status ?? (r.signal ? 128 + (constants.signals[r.signal] ?? 0) : 125);

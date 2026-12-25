@@ -26,32 +26,37 @@ for a in "$@"; do
   esac
 done
 
-remove=() down=()
+# The rules are build's (build/stack-rules.ts), asked through one front (commands/stack-front.ts, which says
+# what each word answers): this file sequences, and runs the hooks that change anything. ask WORD ARG… runs a
+# word and takes its `key=value` answer from fd 3; the lines for the user pass as they come. Any ending but 0
+# is the front's own, said by it, and ends this with it; an answer cut short is no answer.
+front=$loops_lib_dir/commands/stack-front.ts
+ask() {
+  local rc=0 line
+  answered=()
+  { answer=$(node "$front" "$@" 3>&1 >&4 4>&- </dev/null); } 4>&1 || rc=$?
+  ((rc == 0)) || exit "$rc"
+  while IFS= read -r line; do answered+=("$line"); done <<<"$answer"
+}
+# told KEY → the answer's value for KEY (its last), nothing when it has none.
+told() {
+  local line value=""
+  for line in ${answered[@]+"${answered[@]}"}; do [[ $line != "$1="* ]] || value=${line#*=}; done
+  printf '%s' "$value"
+}
+# whole WORD → dies unless the answer came whole.
+whole() { [[ $(told checked) == 1 ]] || die "gc: stack-front.ts $1 ended without its whole answer; nothing was done"; }
+
+# What goes and what stays, a line each as it is read (build's gcCandidate).
 limit=$(gc_stopped_after)
-for dir in "$loops"/*/; do
-  [[ -d $dir ]] || continue
-  dir=${dir%/}; name=$(basename "$dir")
-  if slice_merged "$dir"; then
-    if held=$(slice_held "$dir"); then
-      echo "keep        $name (merged, but $held)"
-      continue
-    fi
-    remove+=("$name")
-    echo "remove      $name ($(git -C "$dir" branch --show-current) is merged into $(parent_of "$(git -C "$dir" branch --show-current)"))"
-    continue
-  fi
-  # One stack hook call per worktree: its project and how long it has been stopped.
-  # It prints ready= on every answer; without one (but no such hook, 127) it failed.
-  rc=0; facts=$(stack_hook stackReady "$dir" 2>/dev/null) || rc=$?
-  if ((rc != 127)) && [[ -z $(fact ready "$facts") ]]; then
-    echo "keep        $name (its stack is unknown: the stackReady hook failed)"
-    continue
-  fi
-  secs=$(fact stopped_secs "$facts")
-  if [[ -n $(fact project "$facts") && -n $secs ]] && ((secs >= limit)); then
-    down+=("$name")
-    echo "stack down  $name ($(fact project "$facts") stopped $(fmt_age "$secs") ago; the worktree stays)"
-  fi
+ask gc --loops "$loops" --trunk "$trunk" --limit "$limit" -- "$loops"/*/
+whole gc
+remove=() down=()
+for line in ${answered[@]+"${answered[@]}"}; do
+  case $line in
+    remove=*) remove+=("${line#remove=}") ;;
+    down=*) down+=("${line#down=}") ;;
+  esac
 done
 
 total=$((${#remove[@]} + ${#down[@]}))

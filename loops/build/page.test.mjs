@@ -69,8 +69,6 @@ const MARKS_ELSEWHERE = {
   "loops/commands/ls.sh": "$leases: rewrite-workshop-20-later",
   "loops/commands/recover.sh":
     "an argument of recover-lib.ts' words, which a changed word would end: not this topic",
-  "loops/commands/stack-lib.sh": "$leases: rewrite-workshop-20 part 6",
-  "loops/commands/stack.sh": "$leases: rewrite-workshop-20 part 6",
   "loops/shared/lib.sh": "$leases, which ls.sh walks: rewrite-workshop-20-later",
 };
 
@@ -87,6 +85,7 @@ const WORKSHOP = [
     "slice-merged",
     "slot-wait",
     "slots",
+    "stack-rules",
     "tidy",
     "tidy-facts",
     "tidy-machine",
@@ -95,6 +94,7 @@ const WORKSHOP = [
     "tidy-work",
   ].map((f) => `loops/build/${f}.ts`),
   ...["inventory-facts", "recover-lib", "slot-front"].map((f) => `loops/commands/${f}.ts`),
+  ...["front", "read", "worktrees"].map((f) => `loops/commands/stack-${f}.ts`),
   ...["first", "front", "wait"].map((f) => `loops/commands/new-${f}.ts`),
   ...["checks", "fate", "first", "read", "registry-step", "steps"].map((f) => `loops/commands/rm-${f}.ts`),
   ...["tidy-acts", "tidy-cli", "tidy-read", "tidy-sources"].map((f) => `loops/commands/${f}.ts`),
@@ -220,6 +220,16 @@ describe("build's page", () => {
     const building = (/** @type {string[]} */ some) => some.filter((f) => MARKS.test(codeIn(read(f)))).sort();
     expect(building(outside)).toEqual(Object.keys(MARKS_ELSEWHERE));
     expect(building(own)).toEqual(["loops/build/down-marks.ts", "loops/build/slots.ts"]);
+  });
+
+  it("has no caller left of the shell's slot and held functions, which went with their rules", () => {
+    const gone =
+      /\b(?:lease_slot|leased_by|any_slot|slot_front|slot_busy|lease_free_slot|slice_held|release_slot)\b/;
+    expect(gone.test('trap "release_slot" ERR')).toBe(true);
+    // A slice's slot, scheduling's, given back by a function of that script's own with the same name.
+    const own = ["loops/sessions/rotate-into.sh"];
+    expect(files.filter((f) => gone.test(codeIn(read(f)))).sort()).toEqual(own);
+    expect(read(own[0])).toMatch(/^release_slot\(\) \{$/m);
   });
 
   it("spells a hand-off's folder, a slice's record name and a model in one module each", () => {
