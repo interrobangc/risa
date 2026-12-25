@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { dir, env, held, live, until, useJobs } from "./job-fixture.ts";
+import { dir, env, goPath, held, live, until, useJobs } from "./job-fixture.ts";
 import { startJob, stopJob } from "./control.ts";
 import { JOB_BEGUN, JobRefusal, readRecord, runnerAlive } from "./record.ts";
 
@@ -98,13 +98,13 @@ describe("a command that says itself when it has begun (begins)", () => {
   ])(
     "that ends %s between the look at its record and the one at its runner isn't lost",
     (_how, exit, told) => {
-      // The first look at the runner once the start waits lets the command end, and answers when the runner has
-      // gone (ten seconds at most): the record read just before still says running.
-      const bin = join(dir, "bin");
+      // A look at the runner once the start waits lets the command end, and answers when it saw the runner go: the
+      // record read just before still says running. One that gives up, after ten seconds, says so by no file.
+      const [bin, gone] = [join(dir, "bin"), join(dir, "gone")];
       mkdirSync(bin);
-      const gone = `s=$(/bin/ps -o stat= -p "$3") && [[ $s != Z* ]] || break`;
-      const wait = `for _ in {1..200}; do ${gone}; sleep 0.05; done`;
-      const ps = `#!/bin/bash\ntouch "${dir}/go" && ${wait}\nexec /bin/ps "$@"\n`;
+      const seen = `if ! kill -0 "$3" 2>/dev/null || [[ $(/bin/ps -o stat= -p "$3") == Z* ]]`;
+      const wait = `for _ in {1..200}; do ${seen}; then touch "${gone}"; break; fi; sleep 0.05; done`;
+      const ps = `#!/bin/bash\ntouch "${goPath()}"\n${wait}\nexec /bin/ps "$@"\n`;
       writeFileSync(join(bin, "ps"), ps, { mode: 0o755 });
       const onBegin = () => vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
       const start = () => begins(`${held()}; exit ${exit}`, { onBegin });
@@ -114,7 +114,7 @@ describe("a command that says itself when it has begun (begins)", () => {
       } finally {
         vi.unstubAllEnvs();
       }
-      expect(existsSync(join(dir, "go"))).toBe(true);
+      expect(existsSync(gone)).toBe(true);
     },
   );
 
