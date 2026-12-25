@@ -17,6 +17,7 @@
     "AnswerError",
     "AskError",
     "BLOCKS",
+    "COORDINATOR_LINE",
     "COORDINATOR_MIN",
     "DEFAULT_WAIT_MIN",
     "DISPATCHER_SESSIONS",

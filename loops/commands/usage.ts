@@ -374,7 +374,8 @@ export function usage(n: Names): string {
     asks --watch              exit printing the ids of questions filed (or overdue) since it started
     answer <id> <n|text> [--settled]   answer a question by its option's number or in words (wakes its
                               --wait; refused once defaulted); --settled: a triager settles it, refused
-                              on a question marked as needing the user
+                              on a question marked as needing the user (but the dispatcher's stuck and
+                              context ones, from the coordinator)
     card <topic> [--ask <id> | --show]   attach the topic's card (its newest ask --card, answered with a go,
                               or unanswered and filed --no-wait on a no-card-wait row) to its PRD in this worktree
                               as a ## Card section; --ask: a question the user answered with a go, archived or not;

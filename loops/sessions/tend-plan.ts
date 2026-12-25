@@ -14,6 +14,7 @@
 //   - to-coordinator: the same two with a coordinator live (agent-roles-tender): the stall's
 //     `line` is `asks --to-coordinator <id>`; the dead dispatcher's is a `message <project>
 //     "The tender: …"` saying it died again and wasn't restarted. Marked `handed`, as to-user.
+//     None for a stall whose question was filed for the live coordinator: it has it already.
 //   - restart: the dispatcher's lock names a gone pid (key `dispatch:<pid>`) with no stop
 //     mark for it (it died, RISA-1030): `line` is `dispatch --restart`. One stopped on
 //     purpose is never restarted. A live lock pid whose last tick (its state's
@@ -147,6 +148,8 @@ export function tendPlan(
       });
       continue;
     }
+    // Already the coordinator's, live: it settles it, or its window ends (RISA-5231).
+    if (facts.coordinator && ask.for === "coordinator") continue;
     const at = Date.parse(mark.at);
     if (Number.isNaN(at) || now - at >= nudgeMin * 60_000)
       items.push({
