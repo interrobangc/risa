@@ -813,10 +813,14 @@ function pickRows({
   }
 }
 
+/** A claim older than this when its answer is read is not copied on: well under how long the hub holds one (CLAIM_MS). */
+const SLOW_CLAIM_MS = 10 * 60_000;
+
 /**
  * STEPS, the decisions for ROWS, with each standing session's row to copy claimed for MACHINE first
  * (messages.claim), and left where another machine has it. Null: the hub can't serve, so nothing is copied.
- * A hub with no claims yet (an older schema) leaves the steps as they were, said. A dry run claims nothing.
+ * A claim answered later than SLOW_CLAIM_MS after it was asked (the machine slept) may have been taken over since:
+ * nothing is copied on it, and the next pickup claims again. A hub with no claims yet (an older schema) leaves the steps as they were, said. A dry run claims nothing.
  */
 function claimStanding(
   rows: any[],
@@ -828,6 +832,7 @@ function claimStanding(
   );
   const ids = rows.filter((_, i) => standing[i]).map((m) => m.id);
   if (dryRun || !ids.length) return steps;
+  const asked = Date.now();
   return after(via("messages.claim", { ids, machine }), (c: any) => {
     if (c.down) return null;
     if (c.result.ready !== true) {
@@ -836,10 +841,16 @@ function claimStanding(
       );
       return steps;
     }
-    const mine = new Set<string>(c.result.claimed);
+    // The copies follow in this same turn, so the claim is fresh for them or not used.
+    const slept = Date.now() - asked > SLOW_CLAIM_MS;
+    if (slept)
+      out(
+        `pickup: ${ids.length} standing sessions' rows wait for the next pickup: their claim took too long`,
+      );
+    const mine = new Set<string>(slept ? [] : c.result.claimed);
     return steps.map((step, i) => {
       if (!standing[i] || mine.has(rows[i].id)) return step;
-      out(`pickup: ${rows[i].id} for ${rows[i].session} is left: another machine has taken it`);
+      if (!slept) out(`pickup: ${rows[i].id} for ${rows[i].session} is left: another machine has taken it`);
       return "leave" as const;
     });
   });

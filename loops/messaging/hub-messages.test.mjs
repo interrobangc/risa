@@ -322,8 +322,12 @@ describe("messages.claim on a hub below its migration (RISA-5448)", () => {
     const old = testTempDir("hub-messages-claims-");
     for (const f of migrationFiles())
       if (f.n < claimsSchema()) copyFileSync(join(MIGRATIONS_DIR, f.file), join(old, f.file));
-    const below = await connect("pglite:");
-    onTestFinished(() => below.end());
+    const { url, drop } = await freshHub(join(old, "hub"), undefined, { migrate: false });
+    const below = await connect(url);
+    onTestFinished(async () => {
+      await below.end();
+      await drop();
+    });
     await migrate(below, { dir: old });
     const m = message("pantry");
     await sync(below, [m]);

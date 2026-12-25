@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { liveSessions, pickupFacts } from "../commands/pickup-facts.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -402,6 +402,25 @@ describe("pickup on the hub, two machines of one project", () => {
     // Its machine never came back: the mail isn't lost.
     await second.run(hub, where["mac-c"]);
     expect([boxOf(second, "coordinator"), await untaken()]).toEqual([[a.id], []]);
+  });
+
+  it("copies nothing on a claim it slept through, which another machine may have taken over (RISA-5448)", async () => {
+    const p = project("mac-a");
+    p.live("coordinator");
+    const a = rowFor("coordinator");
+    await sync([a]);
+    onTestFinished(() => void vi.useRealTimers());
+    const slept = async (/** @type {string} */ op, /** @type {any} */ args) => {
+      const r = await hub(op, args);
+      if (op === "messages.claim") vi.setSystemTime(Date.now() + CLAIM_MS);
+      return r;
+    };
+    vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+    await p.run(slept);
+    expect([boxOf(p, "coordinator"), await untaken()]).toEqual([[], [a.id]]);
+    vi.useRealTimers();
+    await p.run(hub);
+    expect(boxOf(p, "coordinator")).toEqual([a.id]);
   });
 
   it("copies nothing when the claim can't be made, and as before on a hub with no claims yet", async () => {
