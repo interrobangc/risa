@@ -128,11 +128,11 @@ describe("a PR's late Codex passes", () => {
     });
     const got = await fileLate(failed([finding("P2", 1), finding("P3", 2)], 3), {
       ...hung,
-      over: () => over,
+      stopped: () => (over ? "the time limit" : null),
     });
     expect(got.result).toBe("failed");
     expect(hung.calls.backlog).toHaveLength(1);
-    expect(got.findings[0].what).toContain("NOT FILED: the time limit ended its filing");
+    expect(got.findings[0].what).toContain("NOT FILED: the time limit came during its filing");
     expect(got.findings[1].what).toContain("NOT FILED: the time limit came first");
 
     // The limit fires as an add ends: the item is named, and no reply starts.
@@ -143,7 +143,10 @@ describe("a PR's late Codex passes", () => {
         return { stdout: "added RISA-901\n" };
       },
     });
-    const open = await fileLate(failed([finding("P2", 1)], 3), { ...added, over: () => late });
+    const open = await fileLate(failed([finding("P2", 1)], 3), {
+      ...added,
+      stopped: () => (late ? "the time limit" : null),
+    });
     expect(open.findings[0].what).toContain(
       "filed as RISA-901, but its thread isn't resolved: the time limit",
     );

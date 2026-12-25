@@ -4,9 +4,15 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.53.0
+
 ### Changes a project may need to act on
 
 - **Landing hooks get a worktree of the landing's own:** `check-and-land` works at the commit it was started on in a worktree of its own, so a builder goes on editing and committing meanwhile. Start it with `risa job start`, which prints the job's id once the landing holds that commit, and is refused where the landing is. `landPrepare` and `landCheck` get that worktree, on no branch: packages installed, no stack, no `.env.loop`, nothing uncommitted. A project whose hook reads the builder's stack or env file changes the hook; a database it makes for the worktree is dropped through its `testDb` hook (RISA-4996, RISA-5166, RISA-5168)
+
+### Other changes
+
+- **Faster session listings:** `risa asks --json`, `context --all --json` and `activity --json` no longer open every session record a checkout ever had: `asks` opens its askers' records, the other two those of sessions that haven't ended. Medians against main before the change, run in turn at a load of 40 to 50: asks 3.3 to 2.6 s, `context --all` 5.9 to 3.9 s; `activity --json` (4.65 to 4.45 s) and `activity --session` (8.2 to 6.1 s) are within the noise. What it does for a click in the console isn't measured. Each `.loops/.sessions` folder gains an index file of its ended sessions, which Risa keeps itself; a project does nothing (RISA-5323)
 
 ## v0.52.1
 

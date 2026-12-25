@@ -1,6 +1,7 @@
 // The checks `risa check-and-land` (check-and-land.ts) runs side by side on one tip: the code review,
 // the GitHub tests, Codex and `hooks.landCheck`. All end, or the time limit ends what is left; or the
-// trunk moving into a conflict with the tip does (trunk-watch.ts), as `land` would refuse it then.
+// trunk moving into a conflict with the tip does, where the builder can't be told of it (trunk-watch.ts):
+// `land` would refuse it then. Told, they resolve it while the checks finish.
 import { readFileSync } from "node:fs";
 import { codeNextRound } from "../review/door.ts";
 import { groupAlive, killGroupNow } from "../shared/run-group.ts";
@@ -11,7 +12,7 @@ import { codeGo } from "./land-skeptic.ts";
 import type { CheckRun } from "./landing-report.ts";
 import { LANDING_BRANCH } from "./landing-ref.ts";
 import { envIn, readCopy } from "./landing-tree.ts";
-import { type Clash, clashNote, watchTrunk } from "./trunk-watch.ts";
+import { type Clash, clashNote, tellClash, watchTrunk } from "./trunk-watch.ts";
 
 /** The check a trunk moved into a conflict is reported as. */
 export const TRUNK_CHECK = "trunk";
@@ -87,6 +88,9 @@ export async function sideBySide(
   const running = new Set<string>();
   /** Whether the time limit has fired. */
   let over = false;
+  /** The trunk's move into a conflict with the tip, and whether the builder was told as it came. */
+  let clash: Clash | null = null;
+  let told = false;
   const beside = async (
     check: string,
     run: (onStart: (pid: number) => void) => Promise<CheckAnswer | Out>,
@@ -202,7 +206,7 @@ export async function sideBySide(
       backlog: cli("backlog"),
       review: cli("review"),
       notNow: not.length ? `${not.join(", ")} didn't pass` : null,
-      over: () => over,
+      stopped: () => (over ? "the time limit" : clash ? "a conflict with the trunk" : null),
     });
   };
 
@@ -211,18 +215,26 @@ export async function sideBySide(
     (await runHook(a, "landCheck", onStart)) ?? passed("exit 0");
 
   a.out(`check-and-land: the checks, side by side on ${tip.slice(0, 7)}, for up to ${a.waitMin} min`);
-  /** Ends what is still out, each saying WHY, and the late filing's commands at once. */
+  /** Ends the late filing's commands at once: fileLate then says what it filed and what it didn't. */
+  const endFiling = () => {
+    filingEnded = groups.end(filing.filter(groupAlive));
+  };
+  /** Ends what is still out, each saying WHY, and the late filing's commands. */
   const endAll = (why: string) => {
     over = true;
     ends.forEach((end) => end(why));
-    filingEnded = groups.end(filing.filter(groupAlive));
+    endFiling();
   };
   const began = Date.now();
   const limit = setTimeout(() => endAll(`no answer within ${a.waitMin} min`), a.waitMin * 60_000);
-  let clash: Clash | null = null;
   const unwatch = watchTrunk(a, (found) => {
     clash = found;
-    endAll(`ended: ${a.config.branches.trunk} moved into a conflict with the tip`);
+    // First: a tip that won't land files nothing more, told or not.
+    endFiling();
+    const moved = `${a.config.branches.trunk} moved into a conflict with the tip`;
+    told = tellClash(a, found);
+    if (told) a.out(`check-and-land: ${moved}, so it won't land: the builder is told, and the checks finish`);
+    else endAll(`ended: ${moved}`);
   });
   const two = [
     beside("code review", review),
@@ -239,6 +251,6 @@ export async function sideBySide(
   if (checks.some((c) => c.result === "out")) await groups.end(pids.filter(groupAlive));
   const moved = clash as Clash | null;
   if (!moved) return { checks, onTheirWord };
-  const stopped = a.record({ check: TRUNK_CHECK, ...failed(clashNote(a, moved)), ...since(began) });
+  const stopped = a.record({ check: TRUNK_CHECK, ...failed(clashNote(a, moved, told)), ...since(began) });
   return { checks: [stopped, ...checks], onTheirWord };
 }

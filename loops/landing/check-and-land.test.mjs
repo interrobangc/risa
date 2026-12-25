@@ -5,6 +5,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { loadConfig } from "../config/config.ts";
 import { recordVerdict } from "../review/door.ts";
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -12,6 +13,7 @@ import { alive, copyFixture, runGroup, spawnGroup, tempDir } from "../test-suppo
 import { callerSession } from "../sessions/door.ts";
 import { checkAndLand, goalsIn } from "./check-and-land.ts";
 import { landingLive } from "./landing-tree.ts";
+import { tellClash } from "./trunk-watch.ts";
 
 const CLEAN = `echo '{"state":"clean","findings":[]}'`;
 
@@ -417,12 +419,97 @@ describe("side by side", () => {
     expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
   });
 
-  it("the trunk moving into a conflict ends the checks at once, naming the file; a move with none changes nothing (RISA-5195)", async () => {
-    const watched = { env: { ...env, RISA_LAND_TRUNK_POLL_MS: "300" } };
-    /** Another topic's landing: FILE changed on the trunk and pushed. */
-    const lands = (file, text) => {
-      commit(main, file, text);
-      git(main, "push", "-q", "origin", "dev");
+  /** Another topic's landing: FILE changed on the trunk and pushed. */
+  const lands = (file, text) => {
+    commit(main, file, text);
+    git(main, "push", "-q", "origin", "dev");
+  };
+
+  describe("the trunk moving into a conflict, with a session to tell (RISA-5451)", () => {
+    const box = () => join(main, ".loops/.messages-to/prd-t");
+    const mail = () =>
+      existsSync(box())
+        ? readdirSync(box())
+            .filter((f) => /^m\d+\.json$/.test(f))
+            .map((f) => JSON.parse(readFileSync(join(box(), f), "utf8")).text)
+        : [];
+    const finding = (n) => ({
+      ...{ path: "src/two.txt", line: n, priority: "P2" },
+      ...{ body: `case ${n}`, threadId: `T_${n}` },
+    });
+    /** The landing with Codex's third pass finding two small things; TICK runs beside it until it ends. */
+    const landWith = async (tick) => {
+      const said = { state: "findings", findings: [finding(1), finding(2)], passes: 3 };
+      on("review", `[[ $* == *--reply* ]] && exit 0; echo '${JSON.stringify(said)}'; exit 1`);
+      const timer = setInterval(tick, 20);
+      try {
+        return await land([], {
+          env: { ...env, RISA_LAND_TRUNK_POLL_MS: "300", RISA_SESSION_NAME: "prd-t" },
+        });
+      } finally {
+        clearInterval(timer);
+      }
+    };
+    const adds = () =>
+      readFileSync(join(kase, "calls"), "utf8")
+        .split("\n")
+        .filter((l) => l.startsWith("backlog add"));
+
+    it("messages it at once, and the checks finish: one report has both, and nothing is filed", async () => {
+      lands("src/two.txt", "another two\n");
+      // The tests answer only once the builder has the message.
+      answers("tests", { meets: "builder told" });
+      const r = await landWith(() => {
+        if (mail().length) writeFileSync(join(kase, "calls"), "builder told\n", { flag: "a" });
+      });
+      expect(r.code, r.text).toBe(1);
+      expect(mail()).toHaveLength(1);
+      expect(mail()[0]).toMatch(/a conflict in src\/two\.txt[^]*risa sync --force/);
+      expect(r.text).toMatch(/a conflict in src\/two\.txt/);
+      expect(r.text).toContain("GitHub tests: passed");
+      expect(r.text).toContain("code review: passed");
+      // Every other check passed: the conflict alone keeps Codex's findings from being filed.
+      for (const n of [1, 2])
+        expect(r.text).toMatch(new RegExp(`P2 case ${n} .*NOT FILED: a conflict with the trunk came first`));
+      expect(adds()).toEqual([]);
+      expect(calls()).not.toContain("land");
+    });
+
+    it("coming while a late Codex finding is filed ends that filing, and the next never starts", async () => {
+      on("backlog", `[[ $2 == add ]] || exit 0; echo $$ > "$CASE/adding"; exec sleep 600`);
+      let moved = false;
+      const r = await landWith(() => {
+        if (!moved && existsSync(join(kase, "adding"))) {
+          moved = true;
+          lands("src/two.txt", "another two\n");
+        }
+      });
+      expect(r.code, r.text).toBe(1);
+      expect(adds()).toHaveLength(1);
+      expect(alive(Number(readFileSync(join(kase, "adding"), "utf8")))).toBe(false);
+      expect(mail()).toHaveLength(1);
+      expect(r.text).toMatch(/P2 case 1 .*NOT FILED: a conflict with the trunk came during its filing/);
+      expect(r.text).toMatch(/P2 case 2 .*NOT FILED: a conflict with the trunk came first/);
+      expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("--reply");
+    });
+
+    it("a message that only waits for a hub that is down tells nobody", () => {
+      const messages = join(main, ".loops/.messages");
+      mkdirSync(messages, { recursive: true });
+      writeFileSync(join(messages, ".on-hub"), JSON.stringify({ v: 1, project: "fixture", machine: "box" }));
+      const lines = [];
+      const down = { HOME: at, RISA_HUB_URL: "postgres://127.0.0.1:1/none" };
+      const { config } = loadConfig({ path: FIXTURE_CONFIG });
+      const a = { ...{ config, main, home: wt, tip: tip(), branch: "prd/t", out: (l) => lines.push(l) } };
+      a.env = { ...env, ...down, RISA_SESSION_NAME: "prd-t" };
+      expect(tellClash(a, { commit: tip(), files: ["src/two.txt"] })).toBe(false);
+      expect(lines.join("\n")).toContain("the hub is down");
+    });
+  });
+
+  it("with no session to tell, the trunk moving into a conflict ends the checks at once, naming the file; a move with none changes nothing (RISA-5195)", async () => {
+    const watched = {
+      env: { ...env, RISA_LAND_TRUNK_POLL_MS: "300", RISA_SESSION_NAME: "", RISA_SESSION: "" },
     };
     // The tests end only once the watch has judged the trunk another topic moved as the checks started.
     answers("tests", { meets: "trunk judged" });

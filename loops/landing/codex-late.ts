@@ -23,8 +23,8 @@ export type LateFacts = {
   review: RunCli;
   /** why nothing is filed on this call (another check didn't pass); null or absent: file */
   notNow?: string | null;
-  /** whether the call's time limit has fired: no command starts after it */
-  over?: () => boolean;
+  /** what stops the filing by now, no command starting after it: the call's time limit, the trunk's move into a conflict */
+  stopped?: () => string | null;
 };
 
 /** Whether ANSWER, Codex's, holds a late finding below P1: one fileLate would file. */
@@ -82,24 +82,26 @@ export async function fileLate(answer: CheckAnswer, f: LateFacts): Promise<Check
       continue;
     }
     // A command started after the limit is one nothing ends (RISA-5170).
-    if (f.over?.()) {
-      unfiled("the time limit came first");
+    const before = f.stopped?.();
+    if (before) {
+      unfiled(`${before} came first`);
       continue;
     }
     const got = await itemOf(finding, f, pass);
+    const since = f.stopped?.();
     if ("why" in got) {
       // Ended by the limit, the add may still have written its item.
       unfiled(
-        f.over?.()
-          ? `the time limit ended its filing (${got.why}): look for its item (${f.branch} in its note) before filing it again`
+        since
+          ? `${since} came during its filing (${got.why}): look for its item (${f.branch} in its note) before filing it again`
           : got.why,
       );
       continue;
     }
-    if (f.over?.()) {
+    if (since) {
       holds.push({
         ...finding,
-        what: `${finding.what} (filed as ${got.item}, but its thread isn't resolved: the time limit came first)`,
+        what: `${finding.what} (filed as ${got.item}, but its thread isn't resolved: ${since} came first)`,
       });
       continue;
     }
