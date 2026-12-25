@@ -583,19 +583,9 @@ fixes_id() {
   fi
   grep -qiE "(^|[^[:alnum:]-])($pat)([^[:alnum:]]|\$)" <<< "$2"
 }
-# moved_only FILE: whether the slice only moved the test FILE here (RISA-3206): renamed since BASE, and
-# the same text but for the folders of the paths it quotes. A failed read is no: the test runs.
-moved_only() {
-  local fork old was now
-  fork=$(git -C "$top" merge-base "$base" HEAD 2> /dev/null) || return 1
-  old=$(git -C "$top" diff -M --diff-filter=R --name-status "$fork" HEAD 2> /dev/null |
-    awk -F'\t' -v f="$1" '$3 == f { print $2 }')
-  [[ -n $old ]] || return 1
-  was=$(git -C "$top" show "$fork:$old" 2> /dev/null) && now=$(git -C "$top" show "HEAD:$1" 2> /dev/null) || return 1
-  [[ $(no_folders <<< "$was") == "$(no_folders <<< "$now")" ]]
-}
-# no_folders: stdin with each quoted relative path cut to its last name.
-no_folders() { sed -E "s#([\"'])\\.{1,2}/([^\"']*/)?#\\1#g"; }
+# moved_only FILE: whether the slice only moved the test FILE here (RISA-3206): renamed since BASE, its
+# text the same and its relative paths reaching the same files. A failed read is no: the test runs.
+moved_only() { node "$here/checks/moved-only.ts" "$top" "$base" "$1"; }
 # hold_quarantined FILE…: of the quarantined tests among FILE… (the files the unit
 # step runs), those the slice fixes run (RISA-1409, RISA-3054, RISA-1856): its Build
 # names the entry's id, or its changes against BASE change the test file, more than a move

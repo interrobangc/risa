@@ -4,6 +4,7 @@
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { sameTest } from "./checks/moved-only.ts";
 import { sampleData } from "./sample-project/repo.mjs";
 import { makeTemplate, named, packRepo, useHookCases } from "./test-support/check-hook-fixture.ts";
 import { runShort } from "./test-support/test-temp.mjs";
@@ -533,5 +534,25 @@ describe("a Check test the slice moved (RISA-3661)", () => {
     const r = await on("part/t/12", ["--files", "slice", base, "0"], { RISA_CHECK_FILES_LIST: listed });
     expect(r.count).toBe(1);
     expect(readFileSync(listed, "utf8").trim()).toBe("old/never.test.mjs");
+  });
+});
+
+describe("a test file only moved (checks/moved-only.ts)", () => {
+  const was = { file: "src/q.test.mjs", text: 'import { q } from "./q.mjs";\nq("a");\n' };
+  const now = (/** @type {string} */ text) => ({ file: "src/deep/q.test.mjs", text });
+  /** @type {Map<string, string>} */
+  const none = new Map();
+
+  it("is one test when its paths reach the same files, one moved beside it included (RISA-3206)", () => {
+    expect(sameTest(was, now(was.text.replace("./q.mjs", "../q.mjs")), none)).toBe(true);
+    expect(sameTest(was, now(was.text), new Map([["src/q.mjs", "src/deep/q.mjs"]]))).toBe(true);
+  });
+
+  it("is another when a path reaches another file, the text changed, or it reads its own place", () => {
+    expect(sameTest(was, now(was.text), none)).toBe(false);
+    expect(sameTest(was, now(was.text.replace("./q.mjs", "../other/q.mjs")), none)).toBe(false);
+    expect(sameTest(was, now('import { q } from "../q.mjs";\nq("b");\n'), none)).toBe(false);
+    const own = 'const f = join(import.meta.dirname, "data");\n';
+    expect(sameTest({ ...was, text: own }, now(own), none)).toBe(false);
   });
 });
