@@ -1,6 +1,6 @@
 // The tag proposal's rules (tag-rules.ts): the version, the breaking rule, and when it is due.
 import { describe, expect, it } from "vitest";
-import { breakingSince, nextVersion, proposalDue } from "./tag-rules.ts";
+import { breakingSince, closedSince, nextVersion, proposalDue } from "./tag-rules.ts";
 import { HOUR, T0 } from "../test-support/tag-fixture.ts";
 
 describe("nextVersion", () => {
@@ -9,6 +9,25 @@ describe("nextVersion", () => {
     expect(nextVersion("v0.4.2", true)).toBe("0.5.0");
     expect(nextVersion("v1.2.3", false)).toBe("1.2.4");
     expect(nextVersion("v1.2.3", true)).toBe("2.0.0");
+  });
+});
+
+describe("a topic closed since the tag (RISA-5423)", () => {
+  it("makes the next version a minor, below a breaking change's from 1.0", () => {
+    expect(nextVersion("v0.49.7", false, true)).toBe("0.50.0");
+    expect(nextVersion("v1.2.3", false, true)).toBe("1.3.0");
+    expect(nextVersion("v1.2.3", true, true)).toBe("2.0.0");
+  });
+
+  it("is a finished one with an item landed among the commits, not one finished before", () => {
+    const commits = ["abc1234def", "0f0f0f0f0f"];
+    const items = [
+      { prd: "clinic-hours", commit: "7777777, abc1234" },
+      { prd: "old-topic", commit: "9999999" },
+      { prd: "still-open", commit: "0f0f0f0" },
+      { prd: "no-commit", commit: "" },
+    ];
+    expect(closedSince(["clinic-hours", "old-topic", "no-commit"], items, commits)).toEqual(["clinic-hours"]);
   });
 });
 

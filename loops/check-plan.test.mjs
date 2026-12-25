@@ -1259,8 +1259,13 @@ describe("the changed browser specs a tier doesn't run (RISA-4445)", () => {
     expect(proposeTier(["web/a.js", spec], new Map(), [spec]).tier).toBe("test");
     const other = fixture.proposeTier(["app/a.tsx", "e2e/a.spec.mjs"]);
     expect(other).toEqual({ tier: "candidate", reason: "a changed browser check (e2e/a.spec.mjs)" });
-    // A helper beside the specs stays the harness's.
-    expect(fixture.proposeTier(["e2e/fixtures.mjs"]).tier).toBe("integration");
+  });
+
+  it("proposes that tier for a helper beside the specs too, not for a doc or a test there (RISA-4741)", () => {
+    const why = "a helper beside the browser checks (e2e/fixtures.mjs)";
+    expect(fixture.proposeTier(["e2e/fixtures.mjs"])).toEqual({ tier: "candidate", reason: why });
+    expect(fixture.proposeTier(["e2e/README.md"]).tier).toBe("none");
+    expect(fixture.proposeTier(["e2e/fixtures.test.mjs"]).tier).not.toBe("candidate");
   });
 
   it("a trunk sync asks for a brought spec's run only when the branch changed it too", () => {

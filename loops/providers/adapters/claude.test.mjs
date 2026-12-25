@@ -127,6 +127,39 @@ describe("the Claude adapter", () => {
     expect(calls()).toEqual([{ args: ["stop", "d4c3b2a1"], configDir: dir }]);
   });
 
+  // RISA-4787: a requested session works in the main checkout, as others do.
+  it("finds a launch in a shared folder only by a session begun since that no record names", () => {
+    const dir = configDir();
+    const rowFile = join(state, `row-${Buffer.from(dir).toString("hex")}.json`);
+    const row = { pid: sleeperPid, id: "d4c3b2a1", kind: "background", sessionId: CHOSEN, startedAt: 5000 };
+    writeFileSync(rowFile, JSON.stringify(row));
+    const table = new Map([[sleeperPid, { ppid: 1, args: "/opt/claude/versions/2.1.0" }]]);
+    const cwd = realpathSync(process.cwd());
+    const find = (/** @type {number} */ since, /** @type {string[]} */ taken = [], ...homes) =>
+      claude.find({
+        ...{ name: "backlog-ux", cwd, files: root, homes: homes.length ? homes : [dir], table },
+        among: { since, taken: new Set(taken) },
+      });
+    expect(find(4000)).toMatchObject({ state: "live", pid: sleeperPid, fields: { sessionId: CHOSEN } });
+    expect(find(6000)).toEqual({ state: "none" });
+    expect(find(4000, [CHOSEN])).toEqual({ state: "none" });
+    // Another account's, begun since too: which is the launch's can't be told.
+    const [other, second] = [configDir(), standIn()];
+    writeFileSync(
+      join(state, `row-${Buffer.from(other).toString("hex")}.json`),
+      JSON.stringify({ ...row, pid: second.pid, id: "e5d4c3b2", sessionId: `e5${CHOSEN.slice(2)}` }),
+    );
+    table.set(second.pid, { ppid: 1, args: "/opt/claude/versions/2.1.0" });
+    expect(find(4000, [], dir, other).state).toBe("unknown");
+    // One found while another account can't be read (its row cut short): that one may hold the launch's.
+    const broken = configDir();
+    writeFileSync(join(state, `row-${Buffer.from(broken).toString("hex")}.json`), "{");
+    expect(find(4000, [], dir, broken).state).toBe("unknown");
+    expect(find(4000, [], dir).state).toBe("live");
+    vi.stubEnv("STUB_AGENTS", "fail");
+    expect(find(4000, [], configDir()).state).toBe("unknown");
+  });
+
   it("answers live with the row's pid and status, gone with no row, unknown when the call fails", () => {
     const dir = configDir();
     const { bgId, sessionId } = claude.launch(launchSpec(dir));

@@ -31,6 +31,28 @@ const TESTS = [
   "",
 ].join("\n");
 
+/**
+ * A `node` for the case's PATH that stands in for `backlog plans pull` alone, writing the plan as it was before
+ * AMEND made its copy the older one (slice 7's Check file absent). Its folder is under AT.
+ */
+const stalePlan = (/** @type {string} */ at) => {
+  const bin = join(at, "stale-bin");
+  const stored = join(at, "stored-plan.md");
+  mkdirSync(bin, { recursive: true });
+  const amend = (/** @type {string} */ repo) => {
+    const plan = join(repo, "work/plans/t-plan.md");
+    const text = readFileSync(plan, "utf8");
+    writeFileSync(stored, text);
+    writeFileSync(plan, text.replace("Check: src/other.test.mjs", "Check: src/gone.test.mjs"));
+    writeFileSync(
+      join(bin, "node"),
+      `#!/bin/sh\ncase "$*" in *"backlog-front.ts plans pull t "*) cp "${stored}" "${plan}" ;; *) exec "${process.execPath}" "$@" ;; esac\n`,
+      { mode: 0o755 },
+    );
+  };
+  return { bin, amend };
+};
+
 describe("a slice's Check files and its changed files' affected tests, and its quarantined tests (RISA-1404, RISA-1409, RISA-3054)", () => {
   // A sample repo setting commands.testFile and affectedTests and a quarantine list.
   // The affectedTests stub is TESTS, above.
@@ -125,6 +147,17 @@ describe("a slice's Check files and its changed files' affected tests, and its q
     expect(r.tested).toEqual(["src/other.test.mjs", "src/m.test.mjs"]);
     expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
   });
+
+  // RISA-4465: the orchestrator amended the store's plan after this copy was pulled. The pull is a stub's.
+  it.concurrent(
+    "pulls an older plan copy whose Check file isn't there, and runs the amended one",
+    async (context) => {
+      const { bin, amend } = stalePlan(at);
+      const r = await on(context, 7, { PATH: `${bin}:${process.env.PATH}` }, amend);
+      expect(r.status, r.err).toBe(0);
+      expect(r.tested).toEqual(["src/other.test.mjs", "src/m.test.mjs"]);
+    },
+  );
 
   it.concurrent(
     "fails the quick check when the changed module's own test fails, though the Check file passes",

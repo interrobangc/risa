@@ -1,9 +1,13 @@
 // The pick's words and what the home, a hold or an outage makes of the choice (step-pick.ts, step-place.ts), and
 // what a tick forgets of its counts and answers (step-memory.ts, step-asks.ts): the pure parts.
-import { describe, expect, it } from "vitest";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import { forgetAsked, holdTopic, settledWords } from "./step-asks.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { reopensOver, restartsOver } from "./step-memory.ts";
+import { run, setOnRun } from "./run.ts";
+import { pauseRuns, reopensOver, restartsOver } from "./step-memory.ts";
 import { outagePick, pickWordsStep, withHolds } from "./step-pick.ts";
 import { candidateOf, notStarted } from "./step-place.ts";
 import { takeStep } from "./step.ts";
@@ -186,5 +190,23 @@ describe("an answer to the dispatcher's question", () => {
     ).toBe(false);
     expect(failed.asks).toEqual([{ ...ask, answeredAt: null, doneAt: null, defaulted: false }]);
     expect(lines[1]).toContain("flagging ebb hold failed (retried next tick): no hub");
+  });
+});
+
+describe("a command waited on before the facts are gathered (RISA-4750)", () => {
+  afterEach(() => setOnRun(null));
+
+  it("moves the last tick on by its own time only, so failing gathers still add up to stuck", () => {
+    const dir = testTempDir("pause-runs-");
+    const [state, clock] = [join(dir, "state.json"), join(dir, "clock")];
+    writeFileSync(state, JSON.stringify({ lastTickAt: 1_000_000 }));
+    writeFileSync(clock, "2000");
+    pauseRuns(/** @type {any} */ ({ p: { state }, env: { RISA_CLOCK_FILE: clock } }));
+    // Ten minutes go by while the first runs, none while the second does, and some between them.
+    run("sh", ["-c", `echo 2600 > "${clock}"`]);
+    writeFileSync(clock, "3000");
+    run("true", []);
+    const after = JSON.parse(readFileSync(state, "utf8"));
+    expect(after).toEqual({ lastTickAt: 1_000_000 + 600_000 });
   });
 });

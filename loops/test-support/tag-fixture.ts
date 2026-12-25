@@ -83,6 +83,7 @@ export const deadPid = () =>
 export const handed = (file: string) => ({
   asker: "dispatch",
   startGraceMs: 2 * 60_000,
+  done: () => [] as string[],
   update: (fn: (s: Record<string, any>) => void) => {
     const s = readState(file);
     fn(s);

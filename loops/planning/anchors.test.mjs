@@ -215,6 +215,21 @@ describe("checkAnchors", () => {
     ]);
   });
 
+  it("warns of a Check file that is neither there nor said to be new (RISA-4501)", () => {
+    const plan = (/** @type {string} */ check, body = "Fix it.") =>
+      `# T\n\n## Slice 1: s\n\nStack: no · Reads: x.md · Tests: unit · Check: ${check}\n\n**Build:** ${body}\n`;
+    const base = { files: ["src/here.test.mjs"], read: () => "", ignored: () => false };
+    const texts = (/** @type {string} */ check, body = undefined) =>
+      checkAnchors({ planText: plan(check, body), historyText: "", subjects: "", topic: "t", base })
+        .warnings.map((w) => w.text)
+        .filter((t) => t.includes("Check field names"));
+    expect(texts("src/gone.test.mjs")).toEqual([expect.stringContaining("`src/gone.test.mjs`")]);
+    expect(texts("src/gone.test.mjs (new)")).toEqual([]);
+    expect(texts("src/gone.test.mjs", "Add a new `src/gone.test.mjs`.")).toEqual([]);
+    expect(texts("src/here.test.mjs")).toEqual([]);
+    expect(texts("pnpm docs:budget")).toEqual([]);
+  });
+
   it("passes a slice's own Check file the base lacks, but not another slice's (RISA-1387)", () => {
     const fields = (/** @type {string} */ check) =>
       `Stack: no · Reads: x.md · Tests: unit · Blocked by: none · Check: ${check}\n\n`;
