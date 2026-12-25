@@ -1,5 +1,5 @@
 // Whether a session's command only waits (cut from live-work.ts, RISA-5335): its text is parted into the commands the
-// shell runs, and each must be a wait, or on a list of what is over at once or only reads a wait's output. Any other
+// shell runs, and each must be a wait, or on a list of what is over at once or only filters text. Any other
 // counts as work, wherever it stands: a lane wrongly kept costs little, one wrongly ended costs its run. Pure.
 import {
   commandsIn,
@@ -10,64 +10,105 @@ import {
   withoutComments,
   wordsOf,
 } from "./shell-text.ts";
-import type { ShellCommand } from "./shell-text.ts";
 
-/** A wait's call in a command with its words plain. */
-const WAIT_CALL =
-  /(?:\bprd(?:\.sh)?|\brisa|\bcli\.ts)\s+(?:(?:watch|ask|messages)\b.*\s--wait\b|wait\s+any\b)/;
+/** Risa's front door as a command names it: `risa`, `pnpm prd`, `node …/cli.ts`, `bash …/bin/risa`. */
+const RISA =
+  "(?:(?:\\S*\\/)?(?:node\\s(?:.*\\s)?|(?:ba|z)?sh\\s+)|pnpm\\s+)?(?:\\S*\\/)?(?:risa|prd(?:\\.sh)?|cli\\.ts)\\s+";
+const WAIT = new RegExp(`^${RISA}(?:(?:watch|ask|messages)\\b.*\\s--wait\\b|wait\\s+any\\b)`);
 
-/** A shell given its script, or an `eval`: `bash -c`, `/bin/zsh -lc`, `zsh -c eval`. */
-const SHELL = /^(?:\S*\/)?(?:(?:ba|z|da|k)?sh(?:\s+-\w+)+(?:\s+eval)?|eval)(?=\s|$)\s*/;
-
-/** What may stand before a command's name: a group's braces, redirects and assignments. */
-const LEAD = /^(?:[{}](?=\s|$)|(?:\d*|&)[<>]{1,3}[&|]?\s*[^\s<>]+|\w+\+?=[^\s]*)\s*/;
+/** What runs the command after it: `timeout 60`, `nohup`, `env A=1`. */
+const RUNNER = /^(?:(?:nohup|time|command|exec|env|!)|timeout(?:\s+-\S+)*\s+[\d.]+[smhd]?)(?=\s|$)/;
+const ASSIGNS = /^\w+\+?=/;
+const SHELL = /^(?:\S*\/)?(?:ba|z|da|k)?sh$/;
 
 /**
- * Over at once, or no work of its own: what sessions write round a wait (2150 of their commands read, 2026-12-25). The
- * shell's `wait` waits for the text's other commands, each judged itself; a followed file (`tail -f`) never ends.
+ * Over at once, or no work of its own: what sessions write round a wait (2150 of their commands read, 2026-12-25), and
+ * what reads or keeps its output. The shell's `wait` waits for the text's other commands, each judged itself; a
+ * followed file (`tail -f`) never ends, and a long `sleep` is no step.
  */
 const QUICK = new RegExp(
   `^(?:${[
-    "cd|pwd|true|false|:|exit|echo|printf|export|unset|set|mkdir|touch|rm|cat|date|test|\\[|wait|sleep|ls|head|grep|wc",
-    "tail(?!.*\\s-(?:\\w*[fF]|-follow))",
+    "cd|pwd|true|false|:|exit|echo|printf|export|unset|set|mkdir|touch|rm|cp|mv|date|test|\\[|\\[\\[|wait|ls",
+    "sleep(?=\\s+(?:[1-5]?\\d|60)(?:\\.\\d+)?s?$)|(?:source|\\.)(?=\\s+\\S*\\.env$)",
+    "(?:\\/(?:usr\\/)?bin\\/)?(?:tee|cat|head|grep|jq|uniq|wc|cut|tr|nl|column|fold)",
+    "(?:\\/(?:usr\\/)?bin\\/)?(?:sort(?!.*--compress)|tail(?!.*\\s-(?:\\w*[fF]|-follow)))",
     "git\\s+(?:-C\\s+\\S+\\s+)?(?:fetch|log|status|show|diff|rev-parse|merge-tree)",
-    "(?:\\S*\\/)?risa\\s+(?:ask|messages?|report|backlog|job\\s+(?:start|list|show|watch))",
-  ].join("|")})(?=\\s|$)`,
+  ].join("|")})(?=\\s|$)|^${RISA}(?:ask|messages?|report|backlog|job\\s+(?:start|list|show|watch))(?=\\s|$)`,
 );
 
-/** What only reads or keeps the output piped to it. */
-const READER =
-  /^(?:\/(?:usr\/)?bin\/)?(?:tee|cat|head|tail|grep|jq|sort(?!.*--compress)|uniq|wc|cut|tr|nl|column|fold)(?=\s|$)/;
+/** A sed command that only prints, drops or swaps text, with the `;` after it: `1,20p`, `/x/d`, `s/a/b/g`. */
+const SED =
+  /^\s*(?:(?:\d+|\$|\/(?:\\.|[^/\\\n])*\/)(?:,(?:\d+|\$|\/(?:\\.|[^/\\\n])*\/))?)?\s*(?:[pdq]|s([/|#,])(?:\\.|(?!\1)[^\\\n])*\1(?:\\.|(?!\1)[^\\\n])*\1[gpI\d]*)\s*(?:;|$)/;
 
-/** A sed script that only prints, drops or swaps text: `5p`, `1,20p`, `s/a/b/g`. Its `e` runs a command. */
-const SED_SCRIPT =
-  /^(?:(?:\d+|\$)(?:,(?:\d+|\$))?[pdq]|s([/|#,])(?:\\.|(?!\1)[^\\\n])*\1(?:\\.|(?!\1)[^\\\n])*\1[gpI\d]*)$/;
+/** SCRIPT, a sed's, without the commands it can be read to have: empty when none can run a command (its `e`). */
+function unreadSed(script: string): string {
+  let rest = script;
+  while (rest && SED.test(rest)) rest = rest.replace(SED, "");
+  return rest;
+}
 
-/** Whether COMMAND, a `sed` or an `awk` fed by a pipe, only filters: its program can run no command. */
-function filters(command: ShellCommand): boolean {
-  const [name, ...rest] = wordsOf(command.raw.replace(/\s(?:\d*|&)>{1,2}(?:&\d|\s*[^\s<>&]+)/g, " "));
-  const words = rest.map(unquote);
-  if (/^(?:\/usr\/bin\/)?sed$/.test(name ?? ""))
-    return words.length > 0 && words.every((w) => /^-[nEre]+$/.test(w) || SED_SCRIPT.test(w));
-  if (!/^(?:\/usr\/bin\/)?awk$/.test(name ?? "")) return false;
-  const program = words.filter((w) => !/^-F./.test(w));
-  return program.length === 1 && !/^-|system|getline|[|@]/.test(program[0]);
+/** Whether WORD is just the text it shows: single quotes, or nothing the shell puts something else in for. */
+const literal = (word: string): boolean => /^'[^']*'$/.test(word) || !/[$`]/.test(word);
+
+/** Whether WORDS, a `sed` or an `awk` with what it is given, only filter: a program that can run a command is work. */
+function filters([name, ...rest]: string[]): boolean {
+  const tool = /^(?:\/usr\/bin\/)?(sed|awk)$/.exec(name ?? "")?.[1];
+  if (!tool) return false;
+  const programs: string[] = [];
+  while (rest.length && /^-/.test(rest[0])) {
+    const option = rest.shift() as string;
+    if (tool === "sed" && option === "-e") programs.push(rest.shift() ?? "$");
+    else if (tool === "awk" && /^-F/.test(option)) {
+      if (option === "-F") rest.shift();
+    } else if (tool === "awk" || !/^-[nEr]+$/.test(option)) return false;
+  }
+  if (!programs.length) programs.push(rest.shift() ?? "$");
+  if (!programs.every(literal) || rest.some((w) => /^-/.test(w))) return false;
+  if (tool === "sed") return programs.every((p) => !unreadSed(unquote(p)));
+  // A pattern at its start may hold a `|`; anywhere else one can be a pipe to a command.
+  const program = unquote(programs[0])
+    .replace(/^\s*\/(?:\\.|[^/\\\n])*\//, "")
+    .replaceAll("||", "");
+  return !/system|getline|[|@]/.test(program);
+}
+
+/** The script WORDS give a shell (`bash -c '…'`, `eval '…'`), as it reads it, or null: none, or its quotes are gone. */
+function scriptOf(words: string[]): string | null {
+  let at = 1;
+  if (words[0] !== "eval") {
+    if (!SHELL.test(words[0] ?? "")) return null;
+    let given = false;
+    for (; /^[-+]\w/.test(words[at] ?? ""); at++) {
+      given ||= /^-\w*c/.test(words[at]);
+      if (/^[-+]\w*o$/.test(words[at])) at++;
+    }
+    if (!given) return null;
+    if (words[at] === "eval") at++;
+  }
+  const script = words[at] ?? "";
+  return unquote(script) === script ? null : unquote(script);
 }
 
 /** What COMMAND is: a wait, nothing that counts, or work. */
-function kindOf(command: ShellCommand): "wait" | "nothing" | "work" {
-  if (WAIT_CALL.test(command.plain)) return "wait";
-  let plain = command.plain.trim();
-  while (LEAD.test(plain)) plain = plain.replace(LEAD, "");
-  if (SHELL.test(plain)) {
-    // The script is read as its own shell reads it (RISA-5362); what the outer one expands in it, by the caller.
-    if (wordsOf(command.raw).some((w) => unquote(w) !== w && onlyWaits(unquote(w)))) return "wait";
-    // As ps prints it, the script's quotes are gone.
-    plain = plain.replace(SHELL, "");
-    if (!plain) return "work";
+function kindOf(command: string): "wait" | "nothing" | "work" {
+  let words = wordsOf(command);
+  for (let lead = 1; lead && words.length;) {
+    lead = /^[{}]$/.test(words[0]) || ASSIGNS.test(words[0]) ? 1 : 0;
+    const runner = lead ? null : RUNNER.exec(words.join(" "));
+    if (runner) lead = runner[0].split(/\s+/).length;
+    words = words.slice(lead);
   }
-  if (!plain || QUICK.test(plain)) return "nothing";
-  return command.piped && (READER.test(plain) || filters(command)) ? "nothing" : "work";
+  if (!words.length) return "nothing";
+  // The script is read as its own shell reads it (RISA-5362); what the outer one expands in it, by the caller.
+  const script = scriptOf(words);
+  if (script !== null) return onlyWaits(script) ? "wait" : "work";
+  // As ps prints it, a script's quotes are gone.
+  const plain = words
+    .map(plainWords)
+    .join(" ")
+    .replace(/^(?:\S*\/)?(?:ba|z|da|k)?sh\s+-\w*c\s+(?:eval\s+)?/, "");
+  if (WAIT.test(plain)) return "wait";
+  return QUICK.test(plain) || filters(words) ? "nothing" : "work";
 }
 
 /** A heredoc's text, QUOTED or not, with what follows its mark on the line kept: it is the wait's input, no command. */

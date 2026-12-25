@@ -295,6 +295,20 @@ describe("the stuck decision", () => {
       "risa wait any | sed 's/a/b/e'",
       `risa wait any | awk '{ print | "pnpm test" }'`,
       "risa wait any | awk -f run.awk",
+      // A `>` inside its program is no redirect.
+      `risa wait any | awk '$1 > 5{system("pnpm test")}'`,
+      `risa wait any | awk '{print > "f";system("pnpm test")}'`,
+      `risa wait any | awk '/a|b/{print | "pnpm test"}'`,
+      'risa wait any | awk "$P"',
+      "risa wait any | awk $P",
+      "risa wait any | sed -n $p",
+      "risa wait any | sed 's/a/b/; e pnpm test'",
+      // Only a shell's script is one, not what the script is handed.
+      "bash -c 'pnpm test' 'risa wait any'",
+      "bash run.sh 'risa wait any'",
+      "bash -c 'pnpm test' risa wait any",
+      "pnpm test risa wait any",
+      "sleep 7200; risa wait any",
       "tail -f log & risa wait any",
       "tail -n 5 --follow log; risa wait any",
       "git commit -m x; risa wait any",
@@ -318,6 +332,14 @@ describe("the stuck decision", () => {
       // RISA-5399: a printed word's redirect.
       "risa wait any & echo started >&2; wait",
       "risa wait any & pid=$!; wait $pid",
+      "risa wait any | sed -n '/x/p'",
+      "risa wait any | sed 's/a/b/; s/c/d/' | awk -F '|' '{print $1}'",
+      "risa wait any | awk '/a|b/ || $1 > 2'",
+      "risa wait any |\n  jq .",
+      "timeout 600 bash -c 'risa wait any'",
+      "nohup bash -euo pipefail -c 'risa wait any' > f 2>&1 &",
+      "sed -n 1,5p f; jq . f; cp a b; source ~/.env; [[ -f x ]] && pnpm risa messages; risa wait any",
+      "cat>q <<EOF\nwhich?\nEOF\nrisa ask x --wait",
     ])
       expect(onlyWaits(wait), wait).toBe(true);
   });
