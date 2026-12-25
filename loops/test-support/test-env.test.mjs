@@ -323,6 +323,15 @@ describe("dropCallerRepoVars", () => {
 });
 
 describe("childEnv", () => {
+  it("carries the hub connect's stretched wait, so a started command waits as its test does (RISA-4997)", () => {
+    const from = { ...process.env, RISA_HUB_CONNECT_SECS: "25" };
+    expect(childEnv({ PATH: "" }, from).RISA_HUB_CONNECT_SECS).toBe("25");
+    expect(toolChildEnv({ PATH: "" }, from).RISA_HUB_CONNECT_SECS).toBe("25");
+    expect(childEnv({ PATH: "", RISA_HUB_CONNECT_SECS: "2" }, from).RISA_HUB_CONNECT_SECS).toBe("2");
+    const none = { ...process.env, RISA_HUB_CONNECT_SECS: undefined };
+    expect(childEnv({ PATH: "" }, none)).not.toHaveProperty("RISA_HUB_CONNECT_SECS");
+  });
+
   it("carries the tests' git config, test home and no hub under the named keys, which win", () => {
     const env = childEnv({ PATH: "/usr/bin:/bin", HOME: "/home/sam" });
     for (const name of CHILD_KEYS) expect(env[name]).toBe(process.env[name]);
