@@ -2,10 +2,11 @@
 // the caller's clean-up of a job whose runner can't.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { runGroup } from "../test-support/test-temp.mjs";
 import { dir, env, live, until, useJobs } from "./job-fixture.ts";
 import { startJob, stopJob } from "./control.ts";
-import { JOB_BEGUN, JobRefusal, readRecord, runnerAlive } from "./record.ts";
+import { JOB_BEGUN, JobRefusal, readRecord, runnerAlive, sleep } from "./record.ts";
 
 useJobs();
 
@@ -90,6 +91,31 @@ describe("a command that says itself when it has begun (begins)", () => {
     expect(() => begins("echo 'commit your work first'; exit 1")).toThrow("commit your work first");
     expect(() => begins("kill -9 $$")).toThrow("failed before it began");
     expect(readRecord(dir, begins("true").id).state).toBe("done");
+  });
+
+  it("that ends between the look at its record and the one at its runner isn't lost", () => {
+    const kill = process.kill.bind(process);
+    // Gone, or a zombie: this process, its parent, waits in place, so it reaps none.
+    const ended = (/** @type {number} */ pid) =>
+      /^(Z|$)/.test(runGroup("ps", ["-p", String(pid), "-o", "stat="], { encoding: "utf8" }).stdout.trim());
+    let [waited, looking] = [0, false];
+    // Each look at a runner is answered once it has gone: the record read just before says running.
+    const look = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+      // runGroup's own signals pass as they are.
+      if (signal === 0 && !looking) {
+        looking = true;
+        while (!ended(pid) && waited++ < 200) sleep(20);
+        looking = false;
+      }
+      return kill(pid, signal);
+    });
+    try {
+      expect(readRecord(dir, begins("sleep 0.5").id).state).toBe("done");
+      expect(() => begins("sleep 0.5; exit 1")).toThrow("failed before it began");
+    } finally {
+      look.mockRestore();
+    }
+    expect(waited).toBeGreaterThan(0);
   });
 
   it("whose runner is killed first is a start refused, the command ended with it", () => {

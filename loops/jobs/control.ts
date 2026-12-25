@@ -87,8 +87,12 @@ function untilBegun(dir: string, id: string, { env, cwd }: Place, own: boolean, 
     const record = readRecord(dir, id);
     const state = record ? jobState(record) : "lost";
     if (state === "done") return true;
-    // A last look: it may have begun, or its end been written, as its runner went.
+    // A last look: it may have begun, or its end been written, as its runner went (RISA-5513).
     if (began()) continue;
+    if (state === "lost") {
+      const again = readRecord(dir, id);
+      if (again && jobState(again) !== "lost") continue;
+    }
     if (LIVE_STATES.includes(state)) {
       const waited = Date.now() - from;
       if (waited >= limit) {
