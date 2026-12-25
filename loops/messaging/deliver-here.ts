@@ -16,6 +16,9 @@
 /** How long a session-addressed row no machine has taken is kept. */
 export const SESSION_KEEP_MS = 24 * 60 * 60_000;
 
+/** How long a standing session's row may wait untaken before the project's lead tells of it. */
+export const STANDING_TELL_MS = 30 * 60_000;
+
 /** The sessions every project has: their mail waits on the hub for the machine where one is live. */
 export const STANDING = new Set(["backlog", "coordinator"]);
 
@@ -68,6 +71,23 @@ export function dropDue({ row, lead, now }: { row: Row; lead: boolean; now: numb
   if (row.keep !== true && (!forSession(row) || STANDING.has(row.session ?? ""))) return false;
   const sent = Date.parse(row.sentAt ?? "");
   return !Number.isNaN(sent) && now - sent > SESSION_KEEP_MS;
+}
+
+/** Mail no machine takes: the standing session it is for, how many, and since when. */
+export type Waiting = { session: string; count: number; since: string };
+
+/**
+ * The standing sessions whose mail, of ROWS (a project's untaken), has waited past STANDING_TELL_MS at NOW:
+ * none is live where it could be taken, and nothing drops it (RISA-5461).
+ */
+export function waitingMail(rows: Row[], now: number): Waiting[] {
+  return [...STANDING].flatMap((session) => {
+    const sent = rows.filter((r) => r.keep !== true && r.session === session).map((r) => r.sentAt ?? "");
+    const since = sent.filter((at) => !Number.isNaN(Date.parse(at))).sort()[0];
+    return since && now - Date.parse(since) > STANDING_TELL_MS
+      ? [{ session, count: sent.length, since }]
+      : [];
+  });
 }
 
 /** The decision for each of ROWS, in order: "copy" (taken here), "drop" (the lead's, uncopied) or "leave". */

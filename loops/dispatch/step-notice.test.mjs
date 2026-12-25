@@ -1,6 +1,7 @@
 // The move's notice (step-notice.ts) through a fake door: said once, one report at a time, and where it goes.
 import { describe, expect, it } from "vitest";
 import { HubDown } from "../store/hub-db.ts";
+import { tellMail } from "./step-mail.ts";
 import { UNFIT_TELL_MS, noticeOf, tellCheckout, tellMove } from "./step-notice.ts";
 
 const DAY = 86_400_000;
@@ -128,5 +129,41 @@ describe("the checkout gate's notice", () => {
     expect(tellCheckout(WHY, facts, door, c.state.checkoutNotice, (l) => void said.push(l))).toBe(false);
     expect(said.join()).toContain("no asks folder");
     expect(c.at(UNFIT_TELL_MS + 1, WHY)).toBe(true);
+  });
+});
+
+describe("the notice of mail no machine takes (RISA-5461)", () => {
+  it("reports each session's once while it waits, again after it was taken, and next tick when filing failed", () => {
+    /** @type {any} */
+    const state = {};
+    /** @type {string[]} */
+    const filed = [];
+    let broken = true;
+    const door = {
+      update: (/** @type {(s: any) => void} */ change) => change(state),
+      file: (/** @type {string} */ text) => {
+        if (broken) throw new Error("no asks folder");
+        return { id: `a${filed.push(text)}`, at: NOW };
+      },
+    };
+    const tick = (/** @type {string[]} */ ...sessions) =>
+      tellMail(
+        sessions.map((session) => ({ session, count: 2, since: "2026-12-01T09:00:00.000Z" })),
+        { project: "bakery", told: state.mailNotice ?? [], now: NOW },
+        door,
+        () => {},
+      );
+    tick("backlog");
+    expect(state).toEqual({});
+    broken = false;
+    tick("backlog");
+    tick("backlog", "coordinator");
+    expect(filed.map((t) => /'s (\w+) session/.exec(t)?.[1])).toEqual(["backlog", "coordinator"]);
+    tick("coordinator");
+    expect(state).toEqual({ mailNotice: ["coordinator"] });
+    tick();
+    expect(state).toEqual({});
+    tick("backlog");
+    expect(filed).toHaveLength(3);
   });
 });

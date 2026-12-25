@@ -6,6 +6,7 @@ import { dirname } from "node:path";
 import { hereHub } from "../store/live-backend.ts";
 import { EndedSliceError, checkTo, notLiveWarning, orchestratorIn, resolveTo } from "./address.ts";
 import type { AddressFacts, Naming } from "./address.ts";
+import { STANDING } from "./deliver-here.ts";
 import { machineKey, signEnvelope } from "./envelope.ts";
 import {
   MAX_QUEUED,
@@ -62,6 +63,12 @@ export type Reader = { holder: string } | { lead: string | null };
 /** READER in a send's line. */
 export const readerWords = (r: Reader): string =>
   "holder" in r ? `holder: ${r.holder}` : `lead: ${r.lead ?? "none yet"}`;
+
+/** Where a row for SESSION is read, in a send's line: a standing session's waits for a machine where one is live. */
+const whereRead = (session: string | null, reader: Reader): string =>
+  session !== null && STANDING.has(session)
+    ? `it waits there until a machine where the ${session} session is live takes it`
+    : readerWords(reader);
 
 export type SendArgs = SendOpts & {
   /** The project's store name, or its config's name (RISA-1815, RISA-2429). */
@@ -171,7 +178,7 @@ function sendWork(
     ...(inReplyTo ? { inReplyTo } : {}),
   };
   const go = (reader: Reader): SendResult | Promise<SendResult> => {
-    const sent = sendViaHub(message, readerWords(reader), { ...hubOpts, hub: sendHub, now, env });
+    const sent = sendViaHub(message, whereRead(addressed, reader), { ...hubOpts, hub: sendHub, now, env });
     const result = ({ line, queued }: Sent): SendResult => ({
       line,
       route: "outbox",
