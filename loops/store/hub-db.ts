@@ -79,6 +79,8 @@ export const LOWEST_SCHEMA = 3;
 export const CONNECT_SECONDS = 5;
 /** Seconds a `postgres:` query, exec or transaction may take (RISA_HUB_QUERY_SECS overrides). */
 export const QUERY_SECONDS = 60;
+/** Seconds one step of `db migrate` may take, its wait for another migrator's lock included (RISA-4408). */
+export const MIGRATE_SECONDS = 1800;
 /** The most abort() waits for its cancels to reach the server before it closes the connection. */
 export const CANCEL_WAIT_MS = 500;
 // pg_advisory_lock's key for migrate: one migrator at a time, across machines.
@@ -310,6 +312,12 @@ const positive = (text: string | undefined, or: number) => {
 
 /** The query deadline in seconds: ENV's RISA_HUB_QUERY_SECS when a positive number, else QUERY_SECONDS. */
 export const querySeconds = (env: Env = process.env) => positive(env.RISA_HUB_QUERY_SECS, QUERY_SECONDS);
+
+/** ENV for a migrator's connection: MIGRATE_SECONDS as its query deadline unless ENV sets one. */
+export const migrateEnv = (env: Env = process.env): Env => ({
+  ...env,
+  RISA_HUB_QUERY_SECS: String(positive(env.RISA_HUB_QUERY_SECS, MIGRATE_SECONDS)),
+});
 
 /** The connect's wait in seconds: ENV's RISA_HUB_CONNECT_SECS when a positive number, else CONNECT_SECONDS. */
 export const connectSeconds = (env: Env = process.env) =>
