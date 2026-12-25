@@ -370,6 +370,8 @@ export type AnchorsBase = {
   read(path: string): string | null | undefined;
   ignored(path: string): boolean;
   grep?(word: string): boolean | undefined;
+  /** Whether a code file holds this name as a whole quoted string. */
+  quoted?(name: string): boolean;
   /** Told once of every word `grep` will be asked, to look for them together (RISA-4817). */
   seek?(words: string[]): void;
 };
@@ -506,6 +508,11 @@ export function checkAnchors({
       if (resolve(path).exists) continue;
       // a dependency's installed file is never in the base, whatever the repo's .gitignore says (RISA-2330)
       if (path.split("/")[0] === "node_modules" || base.ignored(path)) {
+        if (!ignored.some((g) => g.slice === n && g.path === path)) ignored.push({ slice: n, path });
+        continue;
+      }
+      // A bare name the code itself writes in quotes is a file made at run time, never in git (RISA-4270).
+      if (!path.includes("/") && base.quoted?.(path)) {
         if (!ignored.some((g) => g.slice === n && g.path === path)) ignored.push({ slice: n, path });
         continue;
       }
@@ -709,6 +716,26 @@ export function gitBase(repo: string, ref: string, { exclude = [] }: { exclude?:
         found.set(word, r.status !== 1);
       }
       return found.get(word);
+    },
+    /** NAME in quotes in a code file of the tree, tests left out; a git failure counts as not found. */
+    quoted(name: string) {
+      const text = name.replace(/[.\\[\]*^$+?(){}|]/g, "\\$&");
+      const code = ["*.ts", "*.tsx", "*.js", "*.mjs", "*.cjs", "*.sh"].map((g) => `:(glob)**/${g}`);
+      const tests = ["test", "spec"].map((k) => `:(exclude,glob)**/*.${k}.*`);
+      const args = [
+        "-C",
+        repo,
+        "grep",
+        "-q",
+        "-E",
+        "-e",
+        `["'\`]${text}["'\`]`,
+        ref,
+        "--",
+        ...code,
+        ...tests,
+      ];
+      return spawnSync("git", args).status === 0;
     },
     /**
      * Ignored by the repo's `.gitignore`: the path or a folder it is under. Each
