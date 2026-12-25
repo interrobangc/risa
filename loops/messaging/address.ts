@@ -102,6 +102,29 @@ export function resolveTo(
 }
 
 /**
+ * What a send to NAME, a topic's session resolveTo let through though it isn't live here, warns of
+ * (RISA-3289): that nothing reads it until that session starts, and which of the topic's is live.
+ * Null for a live one, a role's, or one another machine runs; the claims unread: said as not live here.
+ */
+export function notLiveWarning(
+  name: string,
+  { live, elsewhere }: Pick<AddressFacts, "live" | "elsewhere">,
+  naming: Pick<Naming, "topicOf">,
+): string | null {
+  if (name === "backlog" || name === "coordinator" || live.has(name)) return null;
+  try {
+    if (elsewhere(name)) return null;
+  } catch {
+    // fallback: the claims can't be read; the message is sent all the same, and the warning says "here"
+  }
+  const topic = topicInName(name, naming);
+  const others = [...live].filter((n) => topic !== null && topicInName(n, naming) === topic);
+  return `no session ${name} is live here: nothing reads this until it starts${
+    others.length ? `; live on ${topic}: ${others.join(", ")}` : ""
+  }`;
+}
+
+/**
  * resolveTo's refusal of a headless slice whose session has ended (RISA-3016): its name
  * (SESSION) and its RESTART command. send files the message in its mailbox first, read once it restarts.
  */
