@@ -30,7 +30,7 @@ The choice of an account, the account mode, the caps, the claims' rules, the led
 
 ## What it must never know
 
-- How the backlog or its ranks are stored: it is handed parsed rows and ranks. _Today: `checkpoint-due.ts` starts the backlog's command as a child. The backlog door's `prdRows` wants the plans' list, the areas and a sender for notices, which a command front gathers, and no name there gives an archived topic's stored `after`. `close-facts.ts` starts that command too, for the claimed items._
+- How the backlog or its ranks are stored: it is handed parsed rows and ranks. _Today: `checkpoint-due.ts` starts the backlog's command as a child. No name on the backlog's door gives a topic's row outside a tick without the plans' list, the areas and a sender for notices, which a command front gathers, and none gives an archived topic's stored `after`. `close-facts.ts` starts that command too, for the claimed items._
 - How a session is started or ended, or what its record holds: sessions knows. _Mistake: a swap rewrote records by path._
 - What an account is or how one logs in: providers knows.
 - How the tick runs, what its state file or lock holds. The caller hands in what a dispatcher says of itself.

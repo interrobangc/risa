@@ -13,7 +13,7 @@ import type { Form } from "../form.ts";
 import * as fmt from "../items.ts";
 import * as frozen from "./frozen.ts";
 import { hubTexts, writeHub } from "./hub-home.ts";
-import type { Hub, QueueRef } from "./hub-home.ts";
+import type { Hub, QueueRef, Wanted } from "./hub-home.ts";
 import { onHub, readSwitch, writeStore } from "./store-home.ts";
 import type { Config, Edit, Env, Message, ReadOpts } from "./store-home.ts";
 
@@ -21,8 +21,8 @@ type Backlog = import("../items.ts").Backlog;
 
 // ---- one read ---------------------------------------------------------------
 
-/** `hub` injects the hub (default: hubCall with this machine's hub URL and HUB_LIMIT_MS); `topicsOnly`: the hub gives no items. */
-export type HubOpts = ReadOpts & { hub?: Hub; topicsOnly?: boolean };
+/** `hub` injects the hub (default: hubCall with this machine's hub URL and HUB_LIMIT_MS); `wanted`: the items the hub gives (all). */
+export type HubOpts = ReadOpts & { hub?: Hub; wanted?: Wanted };
 
 /** What a read of a project's home gave. */
 interface HomeRead {
@@ -42,7 +42,7 @@ interface HomeRead {
 function readHome(
   config: Config,
   main: string,
-  { fetch = true, env, hub, topicsOnly, archived }: HubOpts & { archived: boolean },
+  { fetch = true, env, hub, wanted = "all", archived }: HubOpts & { archived: boolean },
 ): HomeRead {
   const planning = planningStore(config);
   if (!planning)
@@ -52,9 +52,9 @@ function readHome(
       backlog: readText(join(main, config.paths.backlog)),
       archive: () => readText(join(main, config.paths.archive)),
     };
-  const { value: moved, fetched } = readSwitch(config, { fetch, env });
+  const { value: moved, fetched } = readSwitch(config, { fetch, env, alone: wanted !== "all" });
   if (moved) {
-    const texts = hubTexts(config, { env, hub, archived, topicsOnly });
+    const texts = hubTexts(config, { env, hub, archived, wanted });
     return { home: "hub", storeRead: fetched, backlog: texts.backlog, archive: () => texts.archive };
   }
   const store = storeFor(planning.repo, { env });
@@ -146,11 +146,16 @@ export const noBacklog = ({ PLANNING: p, file }: BacklogRun): Error =>
 
 /**
  * The backlog as it is now. The store is fetched first, unless FETCH is false, or `"if-missing"`:
- * then only when the last fetched copy holds none.
+ * then only when the last fetched copy holds none. WANTED: a hub's copy holds only those items, to read and
+ * never to write from; the other homes' is whole.
  */
-export function current(run: BacklogRun, { fetch = true }: { fetch?: boolean | "if-missing" } = {}): Copy {
+export function current(
+  run: BacklogRun,
+  { fetch = true, wanted }: { fetch?: boolean | "if-missing"; wanted?: Wanted } = {},
+): Copy {
+  const { env, hub } = run;
   const readWith = (now: boolean) =>
-    readHome(run.config, run.mainCheckout, { fetch: now, env: run.env, hub: run.hub, archived: true });
+    readHome(run.config, run.mainCheckout, { fetch: now, env, hub, wanted, archived: true });
   let read = readWith(fetch === true);
   if (read.backlog === null && fetch === "if-missing" && read.home === "store") read = readWith(true);
   if (read.backlog === null) throw noBacklog(run);

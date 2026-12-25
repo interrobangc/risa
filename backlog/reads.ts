@@ -12,6 +12,7 @@ import { parse, subjectIds as idsIn } from "./items.ts";
 import { archivedRowsOf, openRowsOf } from "./topic-checks.ts";
 import { parseRegistry, stateOf } from "./topics.ts";
 import type { Item } from "./items.ts";
+import type { Wanted } from "./storage/hub-home.ts";
 import type { Facts, Row } from "./topics.ts";
 
 type Config = Record<string, any>;
@@ -31,8 +32,8 @@ export type ReadOpts = {
   /** The hub call, for a caller that holds a connection; one of its own by default. */
   hub?: (op: string, args?: any) => any;
   archived?: boolean | "if-readable";
-  /** Only the topics are wanted: a home that keeps rows (the hub) reads no items, and `items` gives none of them. */
-  topicsOnly?: boolean;
+  /** The items the caller wants (all): the hub reads no others, "none" for a reader of the topics alone; the other homes give all. */
+  wanted?: Wanted;
   warn?: (line: string) => void;
 };
 
@@ -51,8 +52,8 @@ export type BacklogRead = {
 
 /** MAIN's backlog, by CONFIG. A home that can't be read throws its own error (StoreError, HubDown, NoHub). */
 export function readBacklog(config: Config, main: string, opts: ReadOpts = {}): BacklogRead {
-  const { archived = false, warn, env = process.env, fetch, hub, topicsOnly } = opts;
-  const read = { env, fetch, hub, topicsOnly };
+  const { archived = false, warn, env = process.env, fetch, hub, wanted } = opts;
+  const read = { env, fetch, hub, wanted };
   const texts =
     archived === "if-readable"
       ? home.backlogTextsOrNoArchive(config, main, { ...read, ...(warn ? { warn } : {}) })
@@ -84,9 +85,9 @@ export function readBacklog(config: Config, main: string, opts: ReadOpts = {}): 
 export function openTopics(
   config: Config,
   main: string,
-  opts: Omit<ReadOpts, "archived" | "topicsOnly"> = {},
+  opts: Omit<ReadOpts, "archived" | "wanted"> = {},
 ): { topic: string; after: string[] }[] {
-  const read = readBacklog(config, main, { ...opts, archived: "if-readable", topicsOnly: true });
+  const read = readBacklog(config, main, { ...opts, archived: "if-readable", wanted: "none" });
   const rows = read.topics();
   if (!rows.length) return [];
   let archived: string[] = [];

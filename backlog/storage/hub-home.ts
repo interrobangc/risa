@@ -78,35 +78,50 @@ export function hubOf(config: Config, env: Env, hub?: Hub, run: typeof hubCall =
 }
 
 /**
- * One hub read of PROJECT's rows, for the filing queue QUEUE when given, without its items when TOPICSONLY; a
+ * Which items a read wants: every one, those not archived, one topic's that aren't archived, or none (the
+ * topics alone). The topics come with each. Only the hub narrows by it: the other homes give their whole
+ * text, so a caller filters all the same. A narrowed read is never written from.
+ */
+export type Wanted = "all" | "open" | "none" | { prd: string };
+
+/** WANTED as backlog.read takes it. */
+const wantedArgs = (wanted: Wanted): { items?: false | "open"; prd?: string } =>
+  typeof wanted === "object"
+    ? { prd: wanted.prd }
+    : wanted === "all"
+      ? {}
+      : { items: wanted === "none" ? false : "open" };
+
+/**
+ * One hub read of PROJECT's rows, for the filing queue QUEUE when given, with the items WANTED; a
  * project the hub holds none of is refused.
  */
 function hubRead(
   call: Hub,
   project: string,
   archived: boolean,
-  { queue, topicsOnly = false }: { queue?: string; topicsOnly?: boolean } = {},
+  { queue, wanted = "all" }: { queue?: string; wanted?: Wanted } = {},
 ) {
   const r = call("backlog.read", {
     project,
     archived,
     ...(queue ? { queue } : {}),
-    ...(topicsOnly ? { items: false } : {}),
+    ...wantedArgs(wanted),
   });
   if (!r)
     throw new BacklogError(`the hub holds no backlog for ${project}, though its switch file says it moved`);
   return r;
 }
 
-/** The project's texts from one hub read, one state; the archive's null unless ARCHIVED asked for it; with TOPICSONLY they hold no items. */
+/** The project's texts from one hub read, one state; the archive's null unless ARCHIVED asked for it; they hold the items WANTED. */
 export function hubTexts(
   config: Config,
-  { env, hub, archived, topicsOnly }: { env: Env; hub?: Hub; archived: boolean; topicsOnly?: boolean },
+  { env, hub, archived, wanted }: { env: Env; hub?: Hub; archived: boolean; wanted?: Wanted },
 ): Texts {
   // A read changes nothing, so one that didn't get through is asked once more (RISA-3898); quietly: a hub still
   // down is said once, by the error. A write's own read isn't: it queues instead.
   const ask = withRetry(hubOf(config, env, hub), { delays: READ_RETRY, log: () => {} });
-  const read = hubRead(ask, storeNameOf(config), archived, { topicsOnly });
+  const read = hubRead(ask, storeNameOf(config), archived, { wanted });
   return toTexts(formOf(config), rowsOf(read));
 }
 

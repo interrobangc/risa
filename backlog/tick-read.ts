@@ -1,8 +1,8 @@
 // The backlog's reads made in a caller's process, with no node child, on the config the caller
 // hands in: the dispatcher tick's (RISA-4473), what `backlog prd list --json --items [--fetch]
 // [--digest]` prints; a slice start's (RISA-4554), `prd list --json`'s rows with `list --prd
-// <topic> --json --notes`'s; the topics' rows alone (status, RISA-4483); and a close-out's, with
-// its sweep (RISA-4577). The steps are the command's own: the filing queue filed first on the hub,
+// <topic> --json --notes`'s; one topic's items (the tick's steps, RISA-5272); the topics on hold
+// (status, RISA-5273); and a close-out's, with its sweep (RISA-4577). The steps are the command's own: the filing queue filed first on the hub,
 // then the rows and the items. Their git calls (the store's one fetch among them) stay children,
 // each with its own limit.
 import { planningStore } from "../loops/config/config.ts";
@@ -10,14 +10,19 @@ import { listedItems } from "./command-items.ts";
 import { withFound } from "./notices.ts";
 import { opening } from "./opening.ts";
 import { fileWaiting } from "./storage/drain.ts";
+import { containment } from "./statuses.ts";
 import { current } from "./storage/homes.ts";
 import { hubErrorLine } from "./storage/hub-home.ts";
 import { listItems, listRows, sweep } from "./topic-facts.ts";
+import { rowsOf } from "./topics.ts";
+import type { Item } from "./items.ts";
 import type { Notice } from "./notices.ts";
 import type { BacklogRun, Handed, LoadedConfig } from "./run.ts";
 
 /** What each read is handed: what the backlog can't know, and its caller's environment. */
-export type ReadIn = Handed & { env: Record<string, string | undefined> };
+export type ReadIn = Handed & BareIn;
+/** The environment alone, for a read that says nothing of a topic's plan or areas. */
+export type BareIn = { env: Record<string, string | undefined> };
 
 /**
  * FN on a run of CONFIG, the project's own (never that of the folder the caller started in,
@@ -28,7 +33,7 @@ export type ReadIn = Handed & { env: Record<string, string | undefined> };
 function reading<T extends object>(
   config: LoadedConfig,
   main: string,
-  { drift = false, ...handed }: ReadIn & { drift?: boolean },
+  { drift = false, ...handed }: BareIn & Partial<Handed> & { drift?: boolean },
   fn: (run: BacklogRun) => T,
 ): T & { notices: Notice[] } {
   const checkDrift = drift && planningStore(config.config) !== null;
@@ -47,18 +52,40 @@ function reading<T extends object>(
 
 /**
  * MAIN's registry rows, open items and blocked count; with DIGEST the digest's fields and the
- * closed ids too; with FETCH the store fetched first. A moved project whose hub is down, too
+ * closed ids too; with FETCH the store fetched first. OPEN: the caller needs no archived item, so
+ * none is read, but for a DIGEST, which takes the closed ids from them. A moved project whose hub is down, too
  * old or not configured throws HubDown, its message the command's line, `backlog` set.
  */
 export function tickRead(
   config: LoadedConfig,
   main: string,
-  { digest = false, fetch = false, ...handed }: { digest?: boolean; fetch?: boolean } & ReadIn,
+  {
+    digest = false,
+    fetch = false,
+    open = false,
+    ...handed
+  }: { digest?: boolean; fetch?: boolean; open?: boolean } & ReadIn,
 ) {
   return reading(config, main, { ...handed, drift: true }, (run) => {
     fileWaiting(run, { landed: null });
-    const { b, copy, rows } = listRows(run, { fetch });
+    const { b, copy, rows } = listRows(run, { fetch, wanted: open && !digest ? "open" : "all" });
     return { rows, ...listItems(run, b, copy, { digest }) };
+  });
+}
+
+/**
+ * TOPIC's items that aren't archived, by the store's last fetched copy: their statuses from git, as
+ * `list --prd <topic> --all --json` gives them. Only finished items are archived, so what is left of the
+ * topic is all here. The errors are tickRead's.
+ */
+export function topicItems(config: LoadedConfig, main: string, topic: string, handed: BareIn) {
+  return reading(config, main, handed, (run) => {
+    fileWaiting(run, { landed: null });
+    const copy = current(run, { fetch: false, wanted: { prd: topic } });
+    const mine = copy.backlog().items.filter((i) => i.prd === topic);
+    const status = containment(run, false);
+    status.prime(mine);
+    return { items: mine.map(({ notes: _notes, ...i }) => ({ ...i, status: status(i as Item) })) };
   });
 }
 
@@ -89,7 +116,7 @@ export function sliceRead(config: LoadedConfig, main: string, topic: string, han
 }
 
 /** Runs one after another in the folder HERE on one hub connection, the queue filed before each; `notices` takes what they found so far. */
-function readings(config: LoadedConfig, here: string, handed: ReadIn) {
+function readings(config: LoadedConfig, here: string, handed: BareIn & Partial<Handed>) {
   const open = opening(config, { ...handed, here, checkDrift: planningStore(config.config) !== null });
   let notices: Notice[] = [];
   return {
@@ -110,12 +137,15 @@ function readings(config: LoadedConfig, here: string, handed: ReadIn) {
 /** The topics' rows, the store's plans listed from the copy last fetched (RISA-4593). */
 const rowsIn = (run: BacklogRun) => listRows(run, { fetchPlans: false }).rows;
 
-/** `prd list --json`'s rows, in the folder HERE, and the notices the caller must send. Throws where the command would exit. */
-export function prdRows(config: LoadedConfig, here: string, handed: ReadIn) {
+/** The topics on hold and not done, in their order, from the folder HERE with no item read, and the notices the caller must send. */
+export function heldTopics(config: LoadedConfig, here: string, handed: BareIn) {
   const { on, notices, close } = readings(config, here, handed);
   try {
-    const rows = on(rowsIn);
-    return { rows, notices: notices() };
+    const rows = on((run) =>
+      rowsOf(run.form, current(run, { fetch: "if-missing", wanted: "none" }).backlog().preamble),
+    );
+    const held = rows.filter((r) => r.flags.includes("hold") && !r.flags.includes("done"));
+    return { held: held.map(({ topic, flags, held }) => ({ topic, flags, held })), notices: notices() };
   } finally {
     close();
   }

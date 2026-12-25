@@ -51,7 +51,7 @@ export function backlogItems(config: Record<string, any>, main: string): Backlog
 
 /** The project's finished topics: the archive's, and the rows marked done that aren't there yet. */
 export function doneTopics(config: Record<string, any>, main: string): string[] {
-  const read = readBacklog(config, main, { archived: true, topicsOnly: true });
+  const read = readBacklog(config, main, { archived: true, wanted: "none" });
   const done = read.topics().filter((t) => t.flags.includes("done"));
   return [...read.archivedTopics(), ...done].map((t) => t.topic);
 }

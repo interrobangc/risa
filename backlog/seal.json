@@ -21,6 +21,7 @@
     "dropRank",
     "fileReport",
     "heldText",
+    "heldTopics",
     "isCheckpoint",
     "isFinished",
     "newInboxLines",
@@ -28,7 +29,6 @@
     "openTopics",
     "parseRanks",
     "placeOf",
-    "prdRows",
     "queueFolder",
     "ranksFor",
     "readBacklog",
@@ -41,6 +41,7 @@
     "tickRead",
     "telling",
     "told",
+    "topicItems",
     "topicState",
     "unfiledEntries",
     "waitOnItem"

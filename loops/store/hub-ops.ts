@@ -471,10 +471,15 @@ async function backlogState(db: Db, a: any) {
     : { rows: false, live: false, rev: null };
 }
 
-/** A project's rows, the archive's too with ARCHIVED; no items with ITEMS false, for a reader of the topics (RISA-5323). */
+/**
+ * A project's rows, the archive's too with ARCHIVED. ITEMS narrows the items alone: false gives none, for a
+ * reader of the topics (RISA-5323), "open" none archived. PRD: only that topic's, none archived (RISA-5272).
+ */
 async function backlogRead(db: Db, a: any) {
   const project = await backlogProject(db, "backlog.read", a);
   const all = Boolean(a.archived);
+  const prd = typeof a.prd === "string" ? a.prd : null;
+  const archivedItems = all && a.items !== "open" && prd === null;
   return db.tx(async (t) => {
     // Shared lock on the project's row first: a write (which holds it for update) is
     // either wholly before the item and topic reads or wholly after them.
@@ -488,8 +493,8 @@ async function backlogRead(db: Db, a: any) {
         ? []
         : await t.query(
             `select ${ITEM_COLS.map(q).join(", ")} from backlog_items where project = $1 and ($2 or not archived)
-         order by n`,
-            [project, all],
+         and ($3::text is null or prd = $3) order by n`,
+            [project, archivedItems, prd],
           );
     const topics = await t.query(
       `select ${TOPIC_COLS.map(q).join(", ")} from backlog_topics where project = $1 and ($2 or not archived)

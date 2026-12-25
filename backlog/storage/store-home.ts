@@ -46,18 +46,20 @@ export function parseSwitch(text: string): Record<string, any> {
 /**
  * The switch as read: from the clone with no fetch first (a moved project never moves
  * back), then, absent there and with FETCH, from a fetched tip. `fetched` says whether a
- * fetch ran, so the read that follows needn't fetch again.
+ * fetch ran, so the read that follows needn't fetch again. ALONE: the two backlog files aren't
+ * read with it, for a read that wants only some of a moved project's items (RISA-5272).
  */
 export function readSwitch(
   config: Config,
-  { fetch = true, env }: ReadOpts,
+  { fetch = true, env, alone = false }: ReadOpts & { alone?: boolean },
 ): { value: Record<string, any> | null; fetched: boolean } {
   const planning = planningStore(config);
   if (!planning) return { value: null, fetched: false };
   const path = switchPath(config) as string;
   const st = storeFor(planning.repo, { env });
   // The backlog and archive come in the same read (RISA-3645): a git-form command reads them next.
-  let text = st.readMany([path, planning.backlog, planning.archive], { fetch: false })[path];
+  const files = alone ? [path] : [path, planning.backlog, planning.archive];
+  let text = st.readMany(files, { fetch: false })[path];
   let fetched = false;
   if (text === null && fetch) {
     text = st.read(path, { fetch: true });

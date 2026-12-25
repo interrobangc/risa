@@ -139,8 +139,8 @@ export function refuseUnknownAreas(run: BacklogRun, pairs: string[]): void {
 /**
  * `prd list`'s rows, each with its worked-out state, and the backlog they came from. FETCH: the
  * store fetched first, else its last fetched copy. FETCHPLANS false: its plans from that copy too
- * (status, which reads no row's planned state; RISA-4593). COPY: the backlog, where the caller has
- * read it.
+ * (a close-out, which reads no row's planned state; RISA-4593). COPY: the backlog, where the caller has
+ * read it. WANTED: the items to read; the rows' states and counts need the open ones.
  */
 export function listRows(
   run: BacklogRun,
@@ -148,7 +148,8 @@ export function listRows(
     fetch = false,
     fetchPlans = true,
     copy: given,
-  }: { fetch?: boolean; fetchPlans?: boolean; copy?: Copy } = {},
+    wanted,
+  }: { fetch?: boolean; fetchPlans?: boolean; copy?: Copy; wanted?: "all" | "open" } = {},
 ) {
   const { config } = run;
   // No fetch of the store unless asked (RISA-1250): writers fetch, and the dispatcher's tick passes --fetch.
@@ -157,7 +158,7 @@ export function listRows(
     projectStore(run).read(switchPath(config) as string);
     checkFrozen(run);
   }
-  const copy = given ?? current(run, { fetch: fetch || "if-missing" });
+  const copy = given ?? current(run, { fetch: fetch || "if-missing", wanted });
   const b = copy.backlog();
   // An After naming an archived (done) topic is met: the dispatcher reads this list.
   const live = checks.withoutAfter(

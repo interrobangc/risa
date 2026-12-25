@@ -98,6 +98,21 @@ describe("backlog.import and backlog.read", () => {
     await expect(op("backlog.read", {})).rejects.toThrow(/no project/);
   });
 
+  it("narrowed, it gives one topic's open items, or the open ones beside the archived topics", async () => {
+    const items = [...sample.items, item(6, { prd: "rye", archived: true }), item(7, { prd: "spelt" })];
+    await op("backlog.import", { project: "cooler", ...sample, items });
+    await op("backlog.import", { project: "loft", ...sample });
+    const read = (/** @type {any} */ a) => op("backlog.read", { project: "cooler", archived: true, ...a });
+    const ids = (/** @type {any} */ r) => r.items.map((/** @type {any} */ i) => i.n);
+    const rye = await read({ prd: "rye" });
+    expect(ids(rye)).toEqual([2]);
+    expect(rye.topics).toEqual(sample.topics);
+    const some = await read({ items: "open" });
+    expect(ids(some)).toEqual([2, 5, 7]);
+    expect(some.topics).toEqual(sample.topics);
+    expect(ids(await read({}))).toEqual([1, 2, 5, 6, 7]);
+  });
+
   it("topics come back in pos order, not the order given", async () => {
     await op("backlog.import", {
       project: "scullery",
