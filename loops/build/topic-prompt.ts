@@ -11,13 +11,14 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isFixTopic, planChecklist, readRules } from "../review/door.ts";
-import { backlogIds, configPath, loadConfig, planningStore } from "../config/config.ts";
+import { backlogIds, configPath, loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import {
   cardIn,
   copyStatus,
   fixRules,
   planAnswer,
   planFile,
+  planText,
   readCard,
   topicFlags,
 } from "../planning/door.ts";
@@ -89,6 +90,26 @@ export type TopicSources = {
   planChecker: () => Promise<string>;
 };
 
+/**
+ * TOPIC's PRD, or null with none: the copy in HERE, else, for a topic kept in the store, the store's own
+ * (RISA-4700), stderr saying it isn't pulled. "unread": the store couldn't say, which is never "there is none".
+ */
+function prdOf(g: Gathering, here: string, topic: string, inStore: boolean): string | null | "unread" {
+  const copy = prdAt(g, here, topic);
+  if (copy !== null || !inStore || isFixTopic(topic)) return copy;
+  try {
+    const prd = planText(planningConfig(g), g.main, topic, "prd", { env: g.env });
+    if (prd !== null)
+      console.error(
+        `prompt: ${topic}'s PRD isn't pulled into ${here}, so it is read from the store: ${toolCmd.prd} backlog plans pull ${topic}`,
+      );
+    return prd;
+  } catch (e) {
+    console.error(`prompt: ${topic}'s PRD can't be read from the store: ${said(e)}`);
+    return "unread";
+  }
+}
+
 async function topicSession(
   topic: string,
   args: string[],
@@ -100,18 +121,21 @@ async function topicSession(
   const { env, main } = g;
   const here = checkoutHere(main);
   const { flags, builder } = topicFlags(topic, main, { env });
-  const prd = prdAt(g, here, topic);
+  const inStore = storeTopic(g, here, topic);
+  const read = prdOf(g, here, topic, inStore);
+  const prd = read === "unread" ? null : read;
   const facts = {
     ...commonFacts(g),
     topic,
-    hasPrd: prd !== null,
-    storeTopic: storeTopic(g, here, topic),
+    hasPrd: read !== null,
+    storeTopic: inStore,
     fixes: isFixTopic(topic),
     auto: args.includes("--auto"),
     resume: args.includes("--resume"),
     waits: waitsFor(`prd-${topic}`, g),
   };
-  if (builder) return prompt("builder", { ...facts, card: builderCard(prd, topic) });
+  if (builder)
+    return prompt("builder", { ...facts, card: read === "unread" ? "unreadable" : builderCard(prd, topic) });
   // Code runs a lander topic's waves: its row says so, or this machine
   // holds its marker while the row doesn't, or can't be read.
   const marked = await landerHolds(topic, { env, cwd: main });
