@@ -13,7 +13,7 @@ import { isLateCard } from "../planning/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { machineOf } from "./facts.ts";
 import { START_GRACE_MS, workOffWhy } from "./keep-alive.ts";
-import { cannotOpen, machineWithRoom, mayGive, offering } from "./lead-offer.ts";
+import { cannotOpen, machineWithRoom, offering } from "./lead-offer.ts";
 import type { Opens } from "./lead-offer.ts";
 import type { FleetDigest, homeModule } from "./project-load.ts";
 import { readState } from "./state.ts";
@@ -117,35 +117,38 @@ export const leadStep: Step<Given, LeadNow> = {
       now.workOff = workOffWhy(work);
       const keeper = home.inboxKeeper({ env });
       now.keepsInbox = keeper !== null && real(keeper.main) === real(p.main);
-      const ask = (project: string, on = work.on): LeadAnswer => {
+      const ask = (project: string, edit: "take" | "renew" | "offer" = "take"): LeadAnswer => {
         const how = { store, env, log: say, ...(hub ? { hub } : {}) };
-        if (!mode.dryRun) return home.leadTick({ project, machine: me, work: on, ...how });
+        if (!mode.dryRun) return home.leadTick({ project, machine: me, work: work.on, edit, ...how });
         // A dry run takes nothing: a lease that is free or lapsed reads as this machine's to take.
         const leads = home.leadsNow(how);
         if (leads === null) return null;
         const row = leads[project];
-        if (row?.machine === me || ((!row || row.lapsed) && on))
+        if (row?.machine === me || ((!row || row.lapsed) && work.on && edit === "take"))
           return { holds: true, since: "", took: false };
         return { holds: false, machine: row?.machine ?? null };
       };
-      // Why a session that is down can't open here; and the lease given up for that, still left for another.
+      // A lease given up a moment ago is left for another machine; one held again (a user's take) is kept.
+      const left = g.state.lead?.offeredAt;
+      let offeredAt = offering(left, at) ? left : undefined;
+      let offered = offeredAt === undefined ? null : "another machine";
+      let answer = ask(name, offered ? "renew" : "take");
+      // Why a session of the project that is down can't open here.
       const cannot = work.on ? cannotOpen(facts, { drain, logins }) : null;
-      let offeredAt = cannot ? g.state.lead?.offeredAt : undefined;
-      let offered = cannot && offering(offeredAt, at) ? "another machine" : null;
-      let answer = ask(name, work.on && !offered);
-      if (cannot && !offered && !mode.dryRun && answer && "since" in answer && mayGive(answer.since, at)) {
-        offered = roomElsewhere(fleet, { store, project: name, machine: me, now: at }, say);
-        if (offered) {
-          // Written first: a give that fails is made again next tick, and one never written would be taken back.
-          offeredAt = at;
+      if (cannot && !mode.dryRun && answer && "since" in answer) {
+        const other = roomElsewhere(fleet, { store, project: name, machine: me, now: at }, say);
+        if (other) {
+          // Written first: a lease given up with nothing written would be taken straight back.
           stepDoor(facts).update((s) => void (s.lead = { ...s.lead, offeredAt: at }));
-          answer = ask(name, false);
+          answer = ask(name, "offer");
+          // Still held: the hub keeps a lease this young here.
+          if (!answer || !("since" in answer)) [offeredAt, offered] = [at, other];
         }
       }
       now.holds = answer === null ? null : "holds" in answer && answer.holds;
       now.notLead = notHolding(answer, name, me) ?? (answer === null ? null : now.workOff);
       if (offered && answer && "machine" in answer && answer.machine === null)
-        now.notLead = `${name}'s lead is left for ${offered}: its sessions can't open on ${me} (${cannot})`;
+        now.notLead = `${name}'s lead is left for ${offered}: its sessions couldn't open on ${me}${cannot ? ` (${cannot})` : ""}`;
       if (!now.keepsInbox)
         now.inboxWhy = `the inbox keeper is ${keeper ? keeper.main : "no repo"} (the machine config's first \`work: true\` repo with inbox)`;
       else now.inboxWhy = notHolding(ask(home.INBOX_LEAD), home.INBOX_LEAD, me);

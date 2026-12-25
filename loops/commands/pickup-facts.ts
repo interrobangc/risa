@@ -81,7 +81,7 @@ export function whereOf(
   hub?: (op: string, args?: any) => any,
 ): Where {
   const machine = machineName(env as NodeJS.ProcessEnv);
-  const leads = leadsNow({ store, env, hub, fetch: true });
+  const leads = leadsNow({ store, env, hub });
   let claims: { project: string; topic: string; machine: string; state: string }[] | null = null;
   return {
     lead: leads === null || leads[project]?.machine === machine,

@@ -78,9 +78,32 @@ describe("a marker that can't be read (RISA-5486)", () => {
     },
   };
 
+  it("is the marker another process fetched meanwhile, not the miss before it", () => {
+    let copied = false;
+    const store = {
+      ...storeOf({}),
+      files: () => {
+        const had = copied;
+        copied = true;
+        return had ? ["bakery.md"] : [];
+      },
+      read: (/** @type {string} */ _file, /** @type {any} */ { fetch }) => {
+        // This read misses; the other process's fetch lands right after it.
+        const seen = copied && fetch ? markerText(["claims"]) : null;
+        copied = true;
+        return seen;
+      },
+    };
+    const lead = { project: "bakery", machine: "pantry", since: "", renewedAt: "" };
+    expect(tick(store, () => ({ ready: true, lead, changed: false }))).toEqual({
+      holds: false,
+      machine: "pantry",
+    });
+  });
+
   it.each(Object.entries(stores))("is an unknown lead, never 'no lease in use': %s", (_what, store) => {
     expect(tick(store, asked)).toHaveProperty("unknown");
-    const o = /** @type {any} */ ({ store, hub: asked, log: () => {}, fetch: true });
+    const o = /** @type {any} */ ({ store, hub: asked, log: () => {} });
     expect(() => leadsNow(o)).toThrow(StoreError);
     expect(() => take("bakery", { machine: "galley", ...o })).toThrow(StoreError);
     expect(() => whereOf(/** @type {any} */ (store), "bakery", {}, asked)).toThrow(/read/);

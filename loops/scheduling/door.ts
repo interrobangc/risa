@@ -11,6 +11,7 @@ export {
   autoSwapDecision,
   swapDue,
   autoSwapState,
+  headroomAccount,
   sliceAccount,
   swapPercent,
   swapTarget,

@@ -71,14 +71,17 @@ const FIRST_FETCH_MS = 10_000;
 
 /**
  * Whether STORE's marker puts the claims on the hub, so a lease is in use. Throws a StoreError when that
- * can't be told: a clone git can't read, or a marker that doesn't parse. FETCH: a store with no copy here
- * yet is fetched first, and one that can't be is an unread marker too; without it, it is no lease.
+ * can't be told: a clone git can't read, a marker that doesn't parse, or a store with no copy here yet (fetched
+ * first) that can't be fetched.
  */
-function leaseInUse(store: Store, { fetch = false }: { fetch?: boolean } = {}): boolean {
+function leaseInUse(store: Store): boolean {
   if (typeof store?.read !== "function") return false;
-  let text = store.read(MARKER_FILE, { fetch: false, strict: true });
-  if (text === null && fetch && store.files?.({ fetch: false }).length === 0)
-    text = store.read(MARKER_FILE, { fetch: true, strict: true, fetchMs: FIRST_FETCH_MS });
+  // Whether there is a copy is asked before the marker is read: one another process fetches in between is
+  // then read by the fetching read, never missed.
+  const copied = store.files?.({ fetch: false }).length !== 0;
+  const text =
+    store.read(MARKER_FILE, { fetch: false, strict: true }) ??
+    (copied ? null : store.read(MARKER_FILE, { fetch: true, strict: true, fetchMs: FIRST_FETCH_MS }));
   try {
     return parseMarker(text).kinds.includes("claims");
   } catch (e) {
@@ -176,22 +179,30 @@ function mirrorAfter(store: Store, name: string, machine: string, since: string,
 /**
  * One tick's lease step for PROJECT (a project's name, or INBOX_LEAD) on MACHINE. With WORK on it
  * takes a missing or lapsed lease and renews its own; with WORK off it takes none and gives one
- * it holds, so a machine that does no chores never leads.
+ * it holds, so a machine that does no chores never leads. EDIT says another step for one with WORK on:
+ * `renew` keeps a lease it holds and takes none, `offer` gives one it has held HOLD_MS up for another machine.
  */
 export function leadTick({
   project,
   machine,
   work,
+  edit = "take",
   store,
   ...opts
-}: { project: string; machine: string; work: boolean; store: Store } & HubOpts): LeadAnswer {
+}: {
+  project: string;
+  machine: string;
+  work: boolean;
+  edit?: "take" | "renew" | "offer";
+  store: Store;
+} & HubOpts): LeadAnswer {
   try {
-    if (!leaseInUse(store, { fetch: true })) return null;
+    if (!leaseInUse(store)) return null;
   } catch (e) {
     if (!(e instanceof StoreError)) throw e;
     return { unknown: e.message };
   }
-  const r = call("leads.edit", { project, edit: work ? "take" : "give", machine }, opts);
+  const r = call("leads.edit", { project, edit: work ? edit : "give", machine }, opts);
   if ("why" in r) return { unknown: r.why as string };
   const lead = r.result.lead as Lead | null;
   if (lead?.machine !== machine) return { holds: false, machine: lead?.machine ?? null };
@@ -202,15 +213,10 @@ export function leadTick({
 
 /**
  * Every lease now, by name; null when the claims aren't on the hub (no lease in use). Throws a
- * StoreError when the hub can't say, or the store's marker can't be read. FETCH: a store with no copy
- * here yet is fetched first.
+ * StoreError when the hub can't say, or the store's marker can't be read.
  */
-export function leadsNow({
-  store,
-  fetch,
-  ...opts
-}: { store: Store; fetch?: boolean } & HubOpts): Record<string, LeadRow> | null {
-  if (!leaseInUse(store, { fetch })) return null;
+export function leadsNow({ store, ...opts }: { store: Store } & HubOpts): Record<string, LeadRow> | null {
+  if (!leaseInUse(store)) return null;
   const all = leases(opts);
   if ("why" in all) throw new StoreError(`the leads can't be read: ${all.why}`);
   return Object.fromEntries(all.rows.map((l) => [l.project, l]));
@@ -234,7 +240,7 @@ export function take(
   project: string,
   { store, machine, ...opts }: { store: Store; machine: string } & HubOpts,
 ): { lead: Lead; moved: boolean } {
-  if (!leaseInUse(store, { fetch: true }))
+  if (!leaseInUse(store))
     throw new StoreError(
       "the claims aren't on the hub, so there is no lease: every step runs on this machine",
     );
@@ -274,7 +280,7 @@ function cli(argv: string[]) {
   const store = storeFor(repo);
   const me = machineName();
   if (verb === undefined) {
-    const leads = leadsNow({ store, fetch: true });
+    const leads = leadsNow({ store });
     if (leads === null) {
       console.log("no lease in use: the claims aren't on the hub, so every step runs on this machine");
       return;
