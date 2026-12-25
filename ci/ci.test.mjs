@@ -1055,6 +1055,8 @@ describe("a narrowed run", () => {
         mktree: "tree1",
         "commit-tree": NARROWED,
       };
+      // The commit's workflow files: it has one.
+      if (args.includes(".github/workflows/")) return { ok: true, out: ".github/workflows/ci.yml" };
       const out = plumbing[/** @type {keyof typeof plumbing} */ (args[0])];
       if (out !== undefined) {
         w.calls.push(`git ${args.join(" ")}`);
@@ -1969,6 +1971,16 @@ describe("a trunk verdict read by ci run or ci gate", () => {
   });
 });
 
+describe("ci run on a commit with no workflow (RISA-3172)", () => {
+  it("is refused before anything is pushed", async () => {
+    const w = world();
+    const git = w.io.git;
+    w.io.git = (/** @type {string[]} */ args) => (args[0] === "ls-tree" ? { ok: true, out: "" } : git(args));
+    expect(await main(["run", "unit"], /** @type {any} */ (w.io))).toBe(EXIT.usage);
+    expect(w.pushes()).toEqual([]);
+  });
+});
+
 describe("ci cancel", () => {
   /** A world for cancel: the commit's runs, and whether GitHub answers. */
   const cancelWorld = (/** @type {any[]} */ runs, { reachable = true, cancels = true } = {}) => {
@@ -2005,6 +2017,20 @@ describe("ci cancel", () => {
       `git push --force-with-lease=refs/heads/${REF}:${SHA} origin :refs/heads/${REF}`,
     );
     expect(w.lines).toContain(`cancelled run 7 on ${REF}`);
+  });
+
+  it("drops the commit's ci/ ref no run started for, and no other commit's (RISA-3172)", async () => {
+    const w = cancelWorld([]);
+    const git = w.io.git;
+    w.io.git = (/** @type {string[]} */ args) =>
+      args[0] === "ls-remote"
+        ? { ok: true, out: `${SHA}\trefs/heads/${REF}\n${OTHER}\trefs/heads/ci/unit/prd-y` }
+        : git(args);
+    expect(await main(["cancel", SHA], /** @type {any} */ (w.io))).toBe(EXIT.green);
+    expect(w.calls.filter((c) => c.startsWith("git push"))).toEqual([
+      `git push --force-with-lease=refs/heads/${REF}:${SHA} origin :refs/heads/${REF}`,
+    ]);
+    expect(w.lines).toEqual([`dropped ${REF}: no run had started for it`]);
   });
 
   it("reads unknown when GitHub can't be read or a run won't cancel", async () => {

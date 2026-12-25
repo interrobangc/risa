@@ -35,6 +35,14 @@ export const exitFor = (/** @type {string} */ kind) => {
     ? EXIT[/** @type {keyof typeof EXIT} */ (k)]
     : EXIT.unknown;
 };
+/**
+ * Whether commit SHA holds no CI workflow (no .yml or .yaml in .github/workflows/), so a run asked of it
+ * never starts (RISA-3172). A tree git can't read here is no such answer: false.
+ */
+export const noWorkflow = (/** @type {Pick<Io, "git">} */ io, /** @type {string} */ sha) => {
+  const r = io.git(["ls-tree", "-r", "--full-tree", "--name-only", sha, "--", ".github/workflows/"]);
+  return r.ok && !/\.ya?ml$/m.test(r.out);
+};
 export const DEFAULT_WAIT_MIN = 30;
 export const RUN_FIELDS =
   "databaseId,headSha,headBranch,status,conclusion,createdAt,url,workflowName,attempt";

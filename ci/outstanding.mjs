@@ -1,7 +1,7 @@
 // The requested CI runs with no verdict yet: what holds a topic's rotation and
 // its merged slice worktrees. A run is out while its ci/<tier>/<name> ref's commit
 // has a run going, or none yet. A finished run isn't out, cancelled included: there
-// is nothing left to wait for.
+// is nothing left to wait for. A commit with no workflow never gets a run, so it isn't out.
 //
 //   node outstanding.mjs <topic> [dir]   (dir: the repo to ask)
 //                                  one line per run; exit 0 none, 10 some (a crash's
@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process";
 import { isMain } from "../loops/shared/is-main.mjs";
 import { branchKinds } from "../loops/config/config.ts";
 import { gh } from "../loops/config/host.ts";
+import { noWorkflow } from "./ci-io.mjs";
 import { ciTiers } from "./tier-data.mjs";
 
 /**
@@ -54,7 +55,7 @@ export function outstandingRuns(io) {
     }
     const ours = runs.filter((x) => x.headSha === sha && x.workflowName === "CI");
     const going = ours.find((x) => x.status !== "completed");
-    if (ours.length && !going) continue;
+    if (ours.length ? !going : noWorkflow(io, sha)) continue;
     out.push({ ref, name: parsed.name, sha, run: going?.databaseId ?? null, url: going?.url ?? null });
   }
   return out;

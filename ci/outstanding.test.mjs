@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { noWorkflow } from "./ci-io.mjs";
 import { describeRun, isTopicRun, outstandingRuns } from "./outstanding.mjs";
 
 const SHA = "a".repeat(40);
@@ -6,7 +7,9 @@ const io = (/** @type {any} */ runs, { origin = true, listed = true, ghOk = true
   git: (/** @type {string[]} */ args) =>
     args[0] === "remote"
       ? { ok: origin, out: "" }
-      : { ok: listed, out: `${SHA}\trefs/heads/ci/full/prd-x\n` },
+      : args[0] === "ls-tree"
+        ? { ok: true, out: ".github/workflows/ci.yml" }
+        : { ok: listed, out: `${SHA}\trefs/heads/ci/full/prd-x\n` },
   gh: () => ({ ok: ghOk, out: JSON.stringify(runs) }),
 });
 const run = (status = "in_progress", over = {}) => ({
@@ -28,6 +31,18 @@ describe("outstandingRuns", () => {
     expect(outstandingRuns(io([run("completed")]))).toEqual([]);
     expect(outstandingRuns(io([run("completed"), run("queued", { headSha: "b" })]))).toEqual([]);
     expect(outstandingRuns(io([run("completed"), run("queued", { workflowName: "Deploy" })]))).toEqual([]);
+  });
+
+  it("doesn't count a ref whose commit holds no workflow: no run ever starts for it (RISA-3172)", () => {
+    const at = (/** @type {{ ok: boolean, out: string }} */ tree) => ({
+      ...io([]),
+      git: (/** @type {string[]} */ args) => (args[0] === "ls-tree" ? tree : io([]).git(args)),
+    });
+    expect(outstandingRuns(at({ ok: true, out: "" }))).toEqual([]);
+    expect(outstandingRuns(at({ ok: true, out: ".github/workflows/ci.yml" }))).toHaveLength(1);
+    // A commit this clone lacks says nothing of its workflow.
+    expect(outstandingRuns(at({ ok: false, out: "" }))).toHaveLength(1);
+    expect(noWorkflow(at({ ok: true, out: ".github/workflows/README.md" }), SHA)).toBe(true);
   });
 
   it("no origin is none; an unreadable GitHub is unknown, never none", () => {
