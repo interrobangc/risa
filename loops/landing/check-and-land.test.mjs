@@ -417,12 +417,46 @@ describe("side by side", () => {
     expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
   });
 
-  it("the trunk moving into a conflict ends the checks at once, naming the file; a move with none changes nothing (RISA-5195)", async () => {
-    const watched = { env: { ...env, RISA_LAND_TRUNK_POLL_MS: "300" } };
-    /** Another topic's landing: FILE changed on the trunk and pushed. */
-    const lands = (file, text) => {
-      commit(main, file, text);
-      git(main, "push", "-q", "origin", "dev");
+  /** Another topic's landing: FILE changed on the trunk and pushed. */
+  const lands = (file, text) => {
+    commit(main, file, text);
+    git(main, "push", "-q", "origin", "dev");
+  };
+
+  it("the trunk moving into a conflict messages the builder's session at once, and the checks finish: one report has both, no late finding filed (RISA-5451)", async () => {
+    const box = join(main, ".loops/.messages-to/prd-t");
+    const watched = { env: { ...env, RISA_LAND_TRUNK_POLL_MS: "300", RISA_SESSION_NAME: "prd-t" } };
+    const late = { path: "src/two.txt", line: 1, priority: "P2", body: "an edge case", threadId: "T_9" };
+    on("review", `echo '${JSON.stringify({ state: "findings", findings: [late], passes: 3 })}'; exit 1`);
+    lands("src/two.txt", "another two\n");
+    // The tests answer only once the builder has been told.
+    answers("tests", { meets: "builder told" });
+    let mail = "";
+    const out = (l) => {
+      if (!l.includes("the builder is told")) return;
+      mail = readdirSync(box)
+        .filter((f) => f.endsWith(".json"))
+        .map((f) => JSON.parse(readFileSync(join(box, f), "utf8")).text)
+        .join("");
+      writeFileSync(join(kase, "calls"), "builder told\n", { flag: "a" });
+    };
+    answers("review", FAILED("src/two.txt:1", "adds twice"));
+    const lines = [];
+    const r = await land([], { ...watched, out: (l) => void (lines.push(l), out(l)) });
+    const text = lines.join("\n");
+    expect(r.code, text).toBe(1);
+    expect(mail).toMatch(/a conflict in src\/two\.txt[^]*risa sync --force/);
+    expect(text).toMatch(/a conflict in src\/two\.txt[^]*The checks ran on/);
+    expect(text).toContain("adds twice");
+    expect(text).toContain("GitHub tests: passed");
+    expect(text).toMatch(/NOT FILED: .*trunk didn't pass/);
+    expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("backlog add");
+    expect(calls()).not.toContain("land");
+  });
+
+  it("with no session to tell, the trunk moving into a conflict ends the checks at once, naming the file; a move with none changes nothing (RISA-5195)", async () => {
+    const watched = {
+      env: { ...env, RISA_LAND_TRUNK_POLL_MS: "300", RISA_SESSION_NAME: "", RISA_SESSION: "" },
     };
     // The tests end only once the watch has judged the trunk another topic moved as the checks started.
     answers("tests", { meets: "trunk judged" });

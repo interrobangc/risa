@@ -95,7 +95,7 @@
     "landing -> dispatch": 1,
     "landing -> fleet": 8,
     "landing -> jobs": 2,
-    "landing -> messaging": 3,
+    "landing -> messaging": 4,
     "landing -> planning": 8,
     "landing -> providers": 1,
     "landing -> queueing": 4,
