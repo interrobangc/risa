@@ -10,19 +10,33 @@ import { expands, plainWords, scriptIn, SUBSTITUTES, unquote, withoutComments } 
 
 const WAIT_CALL =
   /(?:\bprd(?:\.sh)?|\brisa|\bcli\.ts)\s+(?:(?:watch|ask|messages)\b[^;&|]*\s--wait\b|wait\s+any\b)/;
-/** What ends a command and lets another follow, a lone `&` too (RISA-5391): not a redirect's (`2>&1`, `&>`) or `|&`. */
-const NEXT = /(?:&&|\|\||;|\n|(?<![<>&|])&(?![>&]))/.source;
+/** A lone `&`, which puts what stands before it in the background: not a redirect's (`2>&1`, `&>`), nor `|&`'s. */
+const LONE = /(?<![<>&|])&(?![>&])/.source;
+/** What ends a command and lets another follow, a lone `&` (RISA-5391) and a pipe too. */
+const NEXT = `(?:&&|\\|[|&]?|;|\\n|${LONE})`;
 const WAIT = new RegExp(`${WAIT_CALL.source}(?![^'"]*${NEXT}\\s*[^\\s'"])`);
 
 /**
- * The first command chained after a wait, when it only prints, sets the exit code or waits for the wait put in the
- * background (`; echo "exit $?"`, `|| true`, `& wait`).
+ * The first command chained after a wait, when it only prints or sets the exit code (`; echo "exit $?"`, `|| true`).
  * Its words are matched whole (the lookahead and its \2), never cut back to a quote inside them.
  */
 const TRIVIAL = new RegExp(
-  `^((?:[<>]&|&>|[^'"&;|\\n])*)${NEXT}\\s*(?:true|:|exit|echo|wait)(?![\\w-])` +
+  `^((?:[<>]&|&>|[^'"&;|\\n])*)${NEXT}\\s*(?:true|:|exit|echo)(?![\\w-])` +
     `(?=((?:"[^"]*"|'[^']*'|[<>]&|[^'"&;|\\n])*))\\2(?=$|${NEXT}|['"])`,
 );
+
+/** A pipe into what only reads or keeps the output: any other command piped to is work beside the wait. */
+const READER =
+  /(?<!\|)\|&?\s*(?:tee|cat|head|tail|grep|sed|awk|jq|sort|wc|cut|tr)(?![\w-])(?:[<>]&|&>|[^&;|\n(])*(?=$|[&;|\n])/g;
+
+/** A group's close with what ends its last command (`; }`, `& }`, `&)`): the `}` is no command (RISA-5390). */
+const CLOSE = new RegExp(`(?:;|\\n|${LONE})\\s*(?:\\}(?=\\s*(?:$|[;\\n&|)]|\\d*[<>]))|(?=\\)))`, "g");
+
+/** The shell's own `wait` for the wait just put in the background: `$!`, or bare, which waits for all there is. */
+const awaited = (bare: boolean) =>
+  new RegExp(
+    `^((?:[<>]&|&>|[^'"&;|\\n])*)${LONE}\\s*wait(?:\\s+\\$!)${bare ? "?" : ""}\\s*(?=$|\\)|${NEXT})`,
+  );
 
 /** A heredoc's text, QUOTED or not, with what follows its mark on the line kept: it is the wait's input, no command. */
 const heredoc = (quoted: boolean) =>
@@ -58,14 +72,14 @@ function waitOf(command: string): string {
   const own = plain.search(WAIT_CALL);
   const inner = own < 0 ? scriptIn(text, (script) => !!waitOf(script)) : null;
   if (own < 0 && !(inner && onlyWaits(inner.script))) return "";
-  const after = plainWords(inner ? ` ${inner.word}${inner.rest}` : "")
-    .replace(/&&\s*pwd\b/, "&& true")
-    .replace(/>\|/g, ">");
+  const after = plainWords(inner ? ` ${inner.word}${inner.rest}` : "").replace(/&&\s*pwd\b/, "&& true");
   const tail = inner ? `risa wait any${after}` : plain.slice(own);
-  // A group's closing `}` is no command, whatever follows it (RISA-5390).
-  return SUBSTITUTES.test(tail)
-    ? ""
-    : withoutTrivial(tail.replace(/[;\n]\s*\}(?=\s*(?:$|[;\n&|]|\d*[<>]))/g, ""));
+  const before = inner
+    ? plainWords(text.slice(0, text.length - inner.rest.length - inner.word.length))
+    : plain.slice(0, own);
+  if (SUBSTITUTES.test(tail)) return "";
+  const read = tail.replace(/>\|/g, ">").replace(READER, "").replace(CLOSE, "");
+  return withoutTrivial(read.replace(awaited(!new RegExp(LONE).test(before)), "$1"));
 }
 
 /**

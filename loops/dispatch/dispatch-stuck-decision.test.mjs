@@ -206,6 +206,8 @@ describe("the stuck decision", () => {
       // RISA-5390: a group piped to a file.
       "{ risa wait any; } | tee f",
       "{ risa wait any; } |& tee f",
+      "risa wait any 2>&1 | grep -v x | tail -5",
+      "risa wait any >| f",
       // RISA-5391: in the background, with nothing beside it but a wait for it.
       "risa wait any > f 2>&1 & wait $!",
       "{ risa wait any; } & echo started",
@@ -216,7 +218,13 @@ describe("the stuck decision", () => {
       for (const then of ["; pnpm test", "\npnpm test", " & pnpm test", ' "$(pnpm test)"'])
         expect(onlyWaits(w + then), w + then).toBe(false);
     }
-    for (const w of ["risa wait any &", "{ risa wait any; } &", "bash -c 'risa wait any' &"])
+    for (const w of [
+      "risa wait any &",
+      "{ risa wait any; } &",
+      "bash -c 'risa wait any' &",
+      "{ risa wait any & }",
+      "(risa wait any &)",
+    ])
       expect(onlyWaits(w), w).toBe(true);
     // An empty comment is one too.
     expect(onlyWaits("risa wait any\n#\n# waiting")).toBe(true);
@@ -230,6 +238,17 @@ describe("the stuck decision", () => {
       "{ risa wait any; } & pnpm test",
       "{ risa wait any; pnpm test; } | tee f",
       "risa wait any & echo x & pnpm test",
+      "{ risa wait any & } && pnpm test",
+      "(risa wait any &); pnpm test",
+      // What is piped to runs beside the wait; only a reader of its output is none.
+      "risa wait any | pnpm test",
+      "{ risa wait any; } | xargs pnpm test",
+      "risa wait any | tee >(pnpm test)",
+      // The shell's `wait` for something else.
+      "pnpm test & risa wait any; wait",
+      "pnpm test & risa wait any & wait",
+      "pnpm test & bash -c 'risa wait any' & wait",
+      "pnpm test & pid=$!; risa wait any & wait $pid",
       "risa wait any &\npnpm test",
       "(risa wait any) & pnpm test",
       "bash -c 'risa wait any & pnpm test'",
