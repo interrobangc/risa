@@ -10,6 +10,10 @@
 // autostart job and the workspace move.
 import { createRequire } from "node:module";
 export { HOMES_FILE, INBOX_HOME, homeOf, homeTick, homesOf } from "./home.ts";
+export { INBOX_LEAD, LAPSE_MS as LEAD_LAPSE_MS } from "./lead-rules.ts";
+export type { Lead } from "./lead-rules.ts";
+export { leadOps, leadsSchema } from "./lead-hub.ts";
+export type { LeadAnswer, LeadRow } from "./lead.ts";
 export type { HomeState, Homes } from "./home.ts";
 export {
   STALE_MS as MACHINE_STALE_MS,
@@ -48,6 +52,15 @@ const require = createRequire(import.meta.url);
 const onCall = <M, K extends keyof M>(load: () => M, name: K): M[K] =>
   // One module's own function, its arguments passed on as they come.
   ((...args: unknown[]) => (load()[name] as (...a: unknown[]) => unknown)(...args)) as M[K];
+
+const leads = (): typeof import("./lead.ts") => require("./lead.ts");
+export const leadTick = onCall(leads, "leadTick");
+export const leadOf = onCall(leads, "leadOf");
+export const leadsNow = onCall(leads, "leadsNow");
+export const takeLead = onCall(leads, "take");
+
+const keepers = (): typeof import("./inbox-keeper.ts") => require("./inbox-keeper.ts");
+export const inboxKeeper = onCall(keepers, "inboxKeeper");
 
 const peers = (): typeof import("./peers.ts") => require("./peers.ts");
 export const peersOf = onCall(peers, "peersOf");

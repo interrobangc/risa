@@ -545,7 +545,10 @@ describe("the inbox session is kept by the inbox home alone (RISA-1079)", () => 
 
 describe("the front door's inbox hop to the inbox keeper", () => {
   it("names the first work-on repo with inbox, skipping one switched off", () => {
-    const r = spawnSync("node", [join(HERE, "home.ts"), "inbox-repo"], { encoding: "utf8", env: base });
+    const r = spawnSync("node", [join(HERE, "inbox-keeper.ts"), "inbox-repo"], {
+      encoding: "utf8",
+      env: base,
+    });
     expect(r.stdout.trim()).toBe(repos.first);
   });
 

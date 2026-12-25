@@ -22,16 +22,17 @@
 //
 //   node home.ts                      the claims, one a line: name, machine, since
 //   node home.ts take <project|inbox> moves that home to this machine
-//   node home.ts inbox-repo           the inbox keeper's main checkout (else the
-//                                      machine config's first repo with inbox); exit 1: none
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StoreError } from "../store/private-store-read.ts";
-import { findStoreRepo, storeFor, storeProjectList, storeProjects } from "../store/private-store-write.ts";
+import { findStoreRepo, storeFor, storeProjectList } from "../store/private-store-write.ts";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
-import { MachineConfigError, WORK_VAR, loadMachineConfig, workSwitch } from "../config/machine.ts";
+import { MachineConfigError, WORK_VAR, workSwitch } from "../config/machine.ts";
+import { inboxKeeper } from "./inbox-keeper.ts";
+
+export { inboxKeeper };
 
 /** The store file holding the claims. */
 export const HOMES_FILE = "homes.json";
@@ -129,20 +130,6 @@ const real = (p: string) => {
     return resolve(p);
   }
 };
-
-/**
- * The inbox keeper: the machine config's first repo with `inbox` whose work switch is
- * on (read without RISA_WORK_SELF, so a dispatcher and a shell agree), or null.
- */
-export function inboxKeeper({ env = process.env }: { env?: Env } = {}) {
-  const machine = loadMachineConfig({ env });
-  const { [WORK_VAR]: _self, ...plain } = env;
-  return (
-    storeProjects({ env }).find(
-      (p) => workSwitch({ main: p.main, config: p.config, machine, env: plain }).on,
-    ) ?? null
-  );
-}
 
 /** The dispatcher's state's `home`. */
 export type HomeState = {
@@ -305,12 +292,6 @@ const isMain = () => {
 
 function cli(argv: string[]) {
   const [verb, ...rest] = argv;
-  if (verb === "inbox-repo") {
-    const p = inboxKeeper() ?? storeProjects()[0] ?? null;
-    if (!p) process.exit(1);
-    console.log(p.main);
-    return;
-  }
   const repo = findStoreRepo();
   const store = storeFor(repo);
   const me = machineName();
