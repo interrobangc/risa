@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { ResearchRefusal, appended, dayOf, research } from "./research.ts";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { runShort, tempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./research.ts", import.meta.url).pathname;
 const RISA = new URL("../../bin/risa", import.meta.url).pathname;
@@ -93,6 +93,28 @@ describe("edit, show and list", () => {
     expect(r.status).toBe(0);
     expect(r.out).toBe("t: unchanged; nothing written\n");
     expect(commits()).toBe(before);
+  });
+});
+
+describe("show's output", () => {
+  /** `show big` in bash with REST after it, its own exit code the shell's. */
+  const shown = (rest) => {
+    const script = `"$1" "$2" show big ${rest}; exit "\${PIPESTATUS[0]}"`;
+    const args = ["--norc", "--noprofile", "-c", script, "bash", process.execPath, CLI];
+    return runShort("bash", args, { cwd: project, env, encoding: "utf8" });
+  };
+
+  it("ends quietly when its reader closes early, and fails on any other write error", () => {
+    // Far over a pipe's buffer, so show is still writing when head ends.
+    const text = "a line of the note\n".repeat(50_000);
+    const f = join(root, "big.md");
+    writeFileSync(f, text);
+    expect(cli(["edit", "big", "--from", f]).status).toBe(0);
+    expect(cli(["show", "big"]).out === text).toBe(true);
+    const early = shown("| head -c 1");
+    expect([early.status, early.stdout, early.stderr]).toEqual([0, "a", ""]);
+    // Standard output open for reading only: the write fails EBADF.
+    expect(shown("1< /dev/null").status).not.toBe(0);
   });
 });
 

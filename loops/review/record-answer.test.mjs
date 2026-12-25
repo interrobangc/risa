@@ -48,6 +48,16 @@ it("says of a blockers record what each one needs: its slice and model, a rerun 
   expect(record(no, { listed: () => ({ shown: [], parts: true }) }).lines).toEqual(["blocker src/a.ts:1"]);
 });
 
+it("prints no rerun line for an opus slice's blocker, nor for a slice the brief didn't list", () => {
+  const redos = (n, shown) => {
+    const answer = () => NO.replace("slice 2", `slice ${n}`);
+    const { lines } = record({ verdict: "blockers", answer }, { listed: () => ({ shown, parts: false }) });
+    return lines.filter((l) => l.includes("--redo"));
+  };
+  expect(redos(1, SLICES)).toEqual([]);
+  expect(redos(2, [])).toEqual([]);
+});
+
 it.each([
   ["a design verdict", { kind: "design" }, /nothing recorded/],
   ["a round on another kind", { kind: "ask", answer: null }, /--round is a code verdict's/],

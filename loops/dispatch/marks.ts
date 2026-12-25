@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:f
 import { dirname, join } from "node:path";
 import { readRecoverLock as recoverLock } from "../build/door.ts";
 import { type Unreadable, pidIn, readMark } from "../shared/read-mark.ts";
-import { pathsOf } from "./lock-holder.ts";
+import { pathsOf, signalable } from "./lock-holder.ts";
 
 export { readDownRecord, readStayDown, stayDownMark } from "../build/door.ts";
 export { type Unreadable, readMark } from "../shared/read-mark.ts";
@@ -40,12 +40,7 @@ export const writeWatchdogState = (main: string, state: object) => writeMark(mar
 /** Is process PID alive? (EPERM means it is, just not ours; a zombie counts, as recover.sh's own check has it.) */
 export function pidAlive(pid: number | null | undefined) {
   if (!pid || !Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
+  return signalable(pid);
 }
 
 /** Whether a recover runs in MAIN, and the pid its lock holds. */

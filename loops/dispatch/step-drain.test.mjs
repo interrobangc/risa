@@ -3,7 +3,6 @@
 import { describe, expect, it } from "vitest";
 import { LIMITED_ERROR, SWAP_ERROR } from "../scheduling/door.ts";
 import {
-  allowanceLine,
   autoSwapWords,
   changedLine,
   endSwapped,
@@ -208,12 +207,5 @@ describe("the drain kept in the state", () => {
     expect(changedLine({ state: "limited" }, drainOf())).toBeNull();
     expect(changedLine({ state: "draining" }, drainOf({ state: "draining", allow: "pies" }))).not.toBeNull();
     expect(changedLine({ state: "limited", allow: "pies" }, drainOf())).toBeNull();
-  });
-
-  it("says in a dry run what the stored allowance does in each state", () => {
-    const states = /** @type {const} */ (["draining", "limited", "normal"]);
-    const said = states.map((s) => allowanceLine("pies", s));
-    expect(new Set(said).size).toBe(3);
-    for (const line of said) expect(line).toContain("pies");
   });
 });

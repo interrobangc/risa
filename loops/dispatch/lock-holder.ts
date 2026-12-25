@@ -93,7 +93,7 @@ export function pidDying(pid: number): boolean {
 }
 
 /** Whether `kill(pid, 0)` finds PID (EPERM: it does, someone else's). */
-const signalable = (pid: number): boolean => {
+export const signalable = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
     return true;
