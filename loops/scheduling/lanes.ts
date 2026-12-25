@@ -214,10 +214,18 @@ export type StartPick = { account: MachineAccount; why: string } | { none: strin
 /** What a start may open on: ROLE, whose pin in the repo's entry counts; ALLOWED past the drain lines, to the stop lines. */
 export type StartAsk = { role?: string; allowed?: boolean };
 
-/** The account folder M's entry for P's repo pins for ROLE, by its key; null: none. A fleet lock wins over it. */
-function pinOf(p: Paths, m: Machine | null, role: string | undefined, env: NodeJS.ProcessEnv): string | null {
-  const dir = p.main && role ? claudeConfigDirOf(repoEntry(m, p.main), role) : null;
-  return dir ? accountKey(dir, env) : null;
+/**
+ * The account folder M's entry for P's repo pins for ROLE, as accountChoice reads it: its key null is Claude Code's
+ * default folder, which an entry naming folders for other roles alone pins too. Null: no pin. A fleet lock wins over it.
+ */
+function pinOf(
+  p: Paths,
+  m: Machine | null,
+  role: string | undefined,
+  env: NodeJS.ProcessEnv,
+): { key: string | null } | null {
+  const entry = p.main && role ? repoEntry(m, p.main) : null;
+  return entry?.claudeConfigDir ? { key: accountKey(claudeConfigDirOf(entry, role), env) } : null;
 }
 
 /** The pick among ONLY under LABEL (a lock's one account), or none with what passed it over. */
@@ -247,8 +255,8 @@ export function startAccountOf(p: Paths, opts: Facts & StartAsk): StartPick | nu
   if (!accounts.length) return mode.mode === "fleet-locked" ? { none: unlisted } : null;
   if (mode.unread) return { none: UNREAD };
   const pin = mode.mode === "fleet-locked" ? null : pinOf(p, m, opts.role, opts.env);
-  const pinned = accounts.find((a) => accountKey(a.dir, opts.env) === pin);
-  if (pin && !pinned) return { unlisted: pin };
+  const pinned = pin && accounts.find((a) => accountKey(a.dir, opts.env) === pin.key);
+  if (pin && !pinned) return { unlisted: pin.key ?? "the default folder" };
   const { lanes: _lanes, current, starts, stops, ...local } = accountFactsOf(p, m, accounts, opts);
   // The claims are read only where they count: an account with a budget, or the turn.
   const counted = Boolean(local.budgets?.budgets?.length) || mode.mode === "round-robin";

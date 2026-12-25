@@ -4,7 +4,13 @@
 import { loadMachineConfig } from "../config/machine.ts";
 import { adapters, onOwnAccount } from "../providers/door.ts";
 import { countsAs } from "../roles/door.ts";
-import { accountNameOf, drainSettings, stalledSessions, startAccountOf } from "../scheduling/door.ts";
+import {
+  accountNameOf,
+  drainSettings,
+  readAllowance,
+  stalledSessions,
+  startAccountOf,
+} from "../scheduling/door.ts";
 import { agentFor } from "../sessions/door.ts";
 import { readReadings } from "../usage/door.ts";
 import { accountStateAt, accountsNow, autoSwapOf, drainOf, swapOf } from "./drain-reading.ts";
@@ -148,8 +154,9 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
     // accounts: with none of them usable, none is chosen and its start goes on, judged by its own drain.
     const own = Boolean(g.facts.ownKinds?.prd);
     const of = (topic: string, kind: "prd" | "plan" = "prd") => {
-      // The topic the user let past the drain line (`dispatch --allow`), as the pick reads it: a wave's alone.
-      const allowed = kind === "prd" && g.facts.drain?.allow === topic;
+      // The topic the user let past the drain line (`dispatch --allow`): a wave's alone. The stored one, as
+      // the facts' says nothing while the current account, not always the one judged here, is under its line.
+      const allowed = kind === "prd" && readAllowance(p.allow) === topic;
       const key = `${kind}:${allowed}`;
       const before = picks.get(key);
       if (before !== undefined) return (opensOn = before);
