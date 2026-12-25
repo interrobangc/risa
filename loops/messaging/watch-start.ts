@@ -47,7 +47,7 @@ const PICKUP = fileURLToPath(new URL("../commands/message-pickup.ts", import.met
 export function pinnedPickup(main: string, env: NodeJS.ProcessEnv): string {
   const { pinIn, pinnedConfig } =
     require("../config/project-pin.ts") as typeof import("../config/project-pin.ts");
-  let pin: string | null = null;
+  let pin: string | null;
   const own = (why: string) => {
     console.error(
       `watch-start: ${main}'s ${why}: its message watcher starts from the release this session runs`,
