@@ -40,7 +40,14 @@ describe("a slice's Check files and its changed files' affected tests, and its q
     "## Slice 9: checks with a quarantined test it doesn't fix\n\nStack: no · Reads: a · Tests: unit · Check: src/q.test.mjs\n\n" +
     "**Build (SAM-9):** change p (SAM-12).\n\n" +
     "## Slice 10: changes a quarantined test file\n\nStack: no · Reads: a · Tests: unit · Check: src/q.test.mjs\n\n" +
-    "**Build (SAM-10):** rewrite q's test.\n";
+    "**Build (SAM-10):** rewrite q's test.\n\n" +
+    [11, 12]
+      .map(
+        (n) =>
+          `## Slice ${n}: moves a quarantined test file\n\nStack: no · Reads: a · Tests: unit · Check: src/deep/q.test.mjs\n\n` +
+          "**Build (SAM-11):** move the test.\n\n",
+      )
+      .join("");
   // The template the cases copy, in a folder of its own.
   const at = join(root, "quarantine");
   const q = join(at, "repo");
@@ -59,7 +66,7 @@ describe("a slice's Check files and its changed files' affected tests, and its q
         "src/p.mjs": "export const p = 1;\n",
         "src/m.test.mjs": test,
         "src/p.test.mjs": test,
-        "src/q.test.mjs": test,
+        "src/q.test.mjs": 'import { q } from "./q.mjs";\n// it reads q and says what it got\nq();\n',
         "src/other.test.mjs": test,
       },
     });
@@ -82,6 +89,17 @@ describe("a slice's Check files and its changed files' affected tests, and its q
     ]) {
       git("checkout", "-q", "-B", `part/t/${n}`, base);
       writeFileSync(join(q, file), "export const changed = 2;\n");
+      git("commit", "-qam", `slice ${n}`);
+    }
+    // Slices 11 and 12 move the quarantined test into a folder; 12 changes it too.
+    for (const n of [11, 12]) {
+      git("checkout", "-q", "-B", `part/t/${n}`, base);
+      mkdirSync(join(q, "src/deep"), { recursive: true });
+      git("mv", "src/q.test.mjs", "src/deep/q.test.mjs");
+      const moved = join(q, "src/deep/q.test.mjs");
+      const text = readFileSync(moved, "utf8").replace(/(["'])\.\//g, "$1../");
+      writeFileSync(moved, n === 12 ? `${text}\n// steadier\n` : text);
+      writeFileSync(join(q, "work/quarantine.txt"), "src/deep/q.test.mjs\twaits\tSAM-1\n");
       git("commit", "-qam", `slice ${n}`);
     }
     packRepo(q);
@@ -146,6 +164,20 @@ describe("a slice's Check files and its changed files' affected tests, and its q
       expect(r.tested).toContain("src/q.test.mjs");
     },
   );
+
+  it.concurrent("leaves a quarantined test the slice only moves skipped (RISA-3206)", async (context) => {
+    const moved = "src/deep/q.test.mjs";
+    const only = await on(context, 11, { STUB_FAILING: moved });
+    expect(only.status, only.err).toBe(0);
+    expect(only.skipped).toContain(moved);
+  });
+
+  it.concurrent("runs a quarantined test the slice moves and changes (RISA-3206)", async (context) => {
+    const moved = "src/deep/q.test.mjs";
+    const changed = await on(context, 12, { STUB_FAILING: moved });
+    expect(changed.status).toBe(1);
+    expect(changed.tested).toContain(moved);
+  });
 
   it.concurrent(
     "runs a Check file's quarantined test, with a line, when the slice's Build can't be read",
