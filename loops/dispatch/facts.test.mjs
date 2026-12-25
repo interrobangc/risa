@@ -135,7 +135,14 @@ describe("a dispatch tick", () => {
     };
     const p = pathsOf(main, env);
     const g = { ...gather(p, env, { backlog: false }), processes: tickProcesses(ps) };
-    const mode = { dryRun: false, paused: false, limited: false, homeBlocked: null, hubDown: false };
+    const mode = {
+      dryRun: false,
+      paused: false,
+      limited: false,
+      notLead: null,
+      workOff: null,
+      hubDown: false,
+    };
     const facts = { p, g, env, every: 60, mode, handed: HANDED };
     expect(takeStep(stuckStep, facts, { gates: {} }).result).toBe(true);
     expect(calls("rotate")).toEqual(["x --mid-wave --reason stuck"]);

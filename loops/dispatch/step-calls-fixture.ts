@@ -25,7 +25,7 @@ type Reason = Parameters<typeof deadLane.step>[1]["reasons"][number];
 type Paths = StepFacts["p"];
 type Gathered = StepFacts["g"];
 
-/** STEP taken on P and G, in a tick that is neither limited nor away from its home. */
+/** STEP taken on P and G, in a tick that is neither limited nor led elsewhere. */
 function call<Earlier, Result>(
   step: Step<Earlier, Result>,
   { p, g }: { p: Paths; g: Gathered },
@@ -33,7 +33,7 @@ function call<Earlier, Result>(
   { dryRun, env = process.env, out, tell }: Call,
 ) {
   const paused = g.facts.paused === true;
-  const mode = { dryRun, paused, limited: false, homeBlocked: null, hubDown: false };
+  const mode = { dryRun, paused, limited: false, notLead: null, workOff: null, hubDown: false };
   const { lines, result } = takeStep(step, { p, g, env, every: 60, mode, handed: HANDED, tell }, earlier);
   lines.forEach(out);
   return result;

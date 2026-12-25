@@ -2,7 +2,7 @@
 // unit cases, and the tick's laneClaimsStep on a temp checkout with an injected fleet (the claim
 // writes spies, the store a stub whose marker lists `claims` or not). No hub, no git, no
 // child process. All projects, machines, accounts and topics are fictional.
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { laneStep, runningHere } from "./claim-steps.ts";
@@ -39,6 +39,20 @@ describe("runningHere", () => {
       wt("rye-sifter", "prd/rye-sifter"),
     ];
     expect(runningHere({ worktrees, rows, prdBranch })).toEqual(["oven-timer", "flour-scale"]);
+  });
+
+  it("names a topic with a worktree on its plan/ branch, so a planner's claim lasts while it plans", () => {
+    const rows = [
+      { topic: "yeast-meter", state: "to-write" },
+      { topic: "crust-gauge", state: "done" },
+      { topic: "oven-timer", state: "to-write" },
+    ];
+    const worktrees = [
+      wt("plan-yeast-meter", "plan/yeast-meter"),
+      wt("plan-crust-gauge", "plan/crust-gauge"),
+    ];
+    const planBranch = (/** @type {string} */ t) => `plan/${t}`;
+    expect(runningHere({ worktrees, rows, prdBranch, planBranch })).toEqual(["yeast-meter"]);
   });
 
   it("the clash: a folder named as a topic on another topic's slice branch is not that topic", () => {
@@ -180,7 +194,7 @@ describe("laneTick's re-claim", () => {
       target: { project: "bakery", store: storeOf(kinds) },
       claims,
       machine: "mac-a",
-      home: false,
+      lead: false,
       rows,
       claimed: null,
       env,
@@ -204,6 +218,42 @@ describe("laneTick's re-claim", () => {
       "fleet: claimed bakery/flour-scale again: the hub had no claim",
       "fleet: claimed bakery/fleet-x again: the hub had no claim",
     ]);
+  });
+
+  it("keeps a planner's claim while its plan worktree is here, and drops it once that is gone with no lane after it", () => {
+    const { p, env } = checkout();
+    const { fleet } = fleetOf();
+    /** @type {string[]} */
+    const dropped = [];
+    fleet.dropIn = (/** @type {any} */ _store, /** @type {any} */ args) => {
+      dropped.push(args.topic);
+      return { holder: null, written: 1 };
+    };
+    const planning = {
+      v: /** @type {const} */ (1),
+      claims: [{ ...claims.claims[0], topic: "yeast-meter", machine: "mac-a" }],
+    };
+    const tick = () =>
+      laneTick(p, {
+        fleet,
+        target: { project: "bakery", store: storeOf(["claims"]) },
+        claims: planning,
+        machine: "mac-a",
+        lead: false,
+        rows: [{ topic: "yeast-meter", state: "to-write" }],
+        claimed: null,
+        env,
+        now: T,
+        dryRun: false,
+        worktrees: [],
+        account: () => "personal",
+      });
+    mkdirSync(join(p.loops, "plan-yeast-meter"), { recursive: true });
+    tick();
+    expect(dropped).toEqual([]);
+    rmSync(join(p.loops, "plan-yeast-meter"), { recursive: true });
+    tick();
+    expect(dropped).toEqual(["yeast-meter"]);
   });
 
   it("claims nothing with no marker or a marker without claims", () => {

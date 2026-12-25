@@ -108,6 +108,7 @@ describe("the worktree's adding", () => {
       detached: false,
       planFile: "",
       branchExists: late("branchExists", false),
+      onOrigin: late("onOrigin", false),
       ahead: late("ahead", 0),
       behind: late("behind", 0),
       moveBranch: late("moveBranch", true),
@@ -120,8 +121,30 @@ describe("the worktree's adding", () => {
 
   it("cuts a new branch from its base", () => {
     const { f, did } = facts();
-    expect(rules.worktreeAdd(f)).toEqual({ add: ["-b", "prd/shelf", "/r/.loops/shelf", "dev"] });
-    expect(did).toEqual(["branchExists"]);
+    expect(rules.worktreeAdd(f)).toEqual({
+      add: ["--no-track", "-b", "prd/shelf", "/r/.loops/shelf", "dev"],
+    });
+    expect(did).toEqual(["branchExists", "onOrigin"]);
+  });
+
+  it("cuts a prd or slice branch that origin has from origin's branch, following it; never a plan's or a hotfix's", () => {
+    for (const [kind, branch] of [
+      ["prd", "prd/shelf"],
+      ["slice", "slice/shelf/1"],
+    ]) {
+      const { f, did } = facts({ kind, branch, onOrigin: () => true });
+      expect(rules.worktreeAdd(f)).toEqual({
+        add: ["--track", "-b", branch, "/r/.loops/shelf", `origin/${branch}`],
+      });
+      expect(did.some((d) => d.startsWith("say ") && d.includes("origin"))).toBe(true);
+    }
+    for (const kind of ["plan", "hotfix"]) {
+      const { f, did } = facts({ kind });
+      expect(rules.worktreeAdd(f)).toEqual({
+        add: ["--no-track", "-b", "prd/shelf", "/r/.loops/shelf", "dev"],
+      });
+      expect(did).toEqual(["branchExists"]);
+    }
   });
 
   it("detaches a store topic's planner at its base, reading no branch", () => {
@@ -133,10 +156,10 @@ describe("the worktree's adding", () => {
   it("forwards the behind base of a side's new slice just before it is cut, and no other's", () => {
     const side = facts({ kind: "slice", planFile: "/tmp/plan.md" });
     rules.worktreeAdd(side.f);
-    expect(side.did).toEqual(["branchExists", "forward"]);
+    expect(side.did).toEqual(["branchExists", "onOrigin", "forward"]);
     const home = facts({ kind: "slice" });
     rules.worktreeAdd(home.f);
-    expect(home.did).toEqual(["branchExists"]);
+    expect(home.did).toEqual(["branchExists", "onOrigin"]);
     const resumed = facts({ kind: "slice", planFile: "/tmp/plan.md", branchExists: () => true });
     rules.worktreeAdd(resumed.f);
     expect(resumed.did).toEqual(["say branch prd/shelf exists: checking it out (base dev ignored)"]);

@@ -15,7 +15,6 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -74,7 +73,7 @@ const IDENTITY = {
 };
 
 /**
- * The file's one inbox store: a bare repo with `lighthouse` at home on test-machine and
+ * The file's one inbox store: a bare repo with
  * `messages` on the hub, and the folder of its clone, made here. The sends only read it (its
  * last fetched copy), so the cases share it; its wake-up calls no hub.
  */
@@ -89,14 +88,10 @@ function lighthouseStore() {
     ...IDENTITY,
     RISA_INBOX_STORE: clones,
   });
-  const home = { machine: "test-machine", since: "2026-11-28T10:00:00Z" };
-  storeFor(remote, { env, hub: () => null }).writeFiles(
-    [HOMES_FILE, MARKER_FILE],
-    () => ({
-      [HOMES_FILE]: `${JSON.stringify({ lighthouse: home })}\n`,
-      [MARKER_FILE]: markerText(["messages"]),
-    }),
-    "homes and fixture marker",
+  storeFor(remote, { env, hub: () => null }).write(
+    MARKER_FILE,
+    () => markerText(["messages"]),
+    "fixture marker",
     { log: () => {} },
   );
   return { dir, remote, clones };

@@ -20,7 +20,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { MachineConfigError, loadMachineConfig, machineConfigPath, workSwitch } from "../config/machine.ts";
@@ -152,6 +152,74 @@ export function readinessOf({
     if (c.behind) why.push(`${trunk} is ${c.behind} commit(s) behind origin/${trunk}`);
   }
   return out(storeNameOf(config));
+}
+
+/** Whether a checkout may take new work: fit (FORWARDED: its trunk was fast-forwarded just now), or why not. */
+export type Fit = { fit: true; forwarded: boolean } | { fit: false; why: string };
+
+/** git in DIR for checkoutFit: its trimmed output, or the last line git said on a failure. */
+function gitSaid(
+  dir: string,
+  args: string[],
+  timeout = 15000,
+): { ok: true; out: string } | { ok: false; err: string } {
+  try {
+    const out = execFileSync("git", ["-C", dir, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout,
+    });
+    return { ok: true, out: out.trim() };
+  } catch (e) {
+    const said = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
+    return { ok: false, err: said.split("\n").pop() ?? "" };
+  }
+}
+
+/**
+ * The checkout gate (fleet-reconciler, RISA-1333), asked before a machine claims: MAIN's TRUNK is brought up
+ * to origin's, or the checkout takes no new work. Origin's trunk is fetched; a checkout that is behind is
+ * fast-forwarded and is fit. One that is off the trunk, mid-merge or mid-rebase, dirty in tracked files, ahead
+ * of origin or diverged from it, or whose fetch failed, is not fit, with its reason: nothing is repaired, and
+ * its files and refs are left as they were. A repository with no `origin` is fit as it stands (one machine,
+ * nothing to follow); untracked files block nothing.
+ */
+export function checkoutFit(main: string, trunk: string): Fit {
+  const no = (why: string): Fit => ({ fit: false, why });
+  if (!gitSaid(main, ["remote", "get-url", "origin"]).ok) return { fit: true, forwarded: false };
+  const head = gitSaid(main, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+  const on = "out" in head ? head.out : "";
+  if (on !== trunk)
+    return no(`the main checkout isn't on ${trunk} (${on ? `on ${on}` : "no branch checked out"})`);
+  for (const [mark, what] of [
+    ["MERGE_HEAD", "a merge"],
+    ["rebase-merge", "a rebase"],
+    ["rebase-apply", "a rebase"],
+  ]) {
+    const at = gitSaid(main, ["rev-parse", "--git-path", mark]);
+    if ("out" in at && existsSync(isAbsolute(at.out) ? at.out : join(main, at.out)))
+      return no(`the main checkout is in the middle of ${what}`);
+  }
+  const dirty = gitSaid(main, ["status", "--porcelain", "--untracked-files=no"]);
+  if ("err" in dirty) return no(`git status failed (${dirty.err})`);
+  if (dirty.out)
+    return no(`the main checkout has uncommitted changes (${dirty.out.split("\n").length} file(s))`);
+  const fetched = gitSaid(main, ["fetch", "--quiet", "origin", trunk], 60000);
+  if ("err" in fetched) return no(`origin's ${trunk} couldn't be fetched (${fetched.err})`);
+  const counts = gitSaid(main, [
+    "rev-list",
+    "--left-right",
+    "--count",
+    `refs/heads/${trunk}...refs/remotes/origin/${trunk}`,
+  ]);
+  if ("err" in counts) return no(`no origin/${trunk} to compare ${trunk} with`);
+  const [ahead, behind] = counts.out.split(/\s+/).map(Number);
+  if (ahead && behind)
+    return no(`${trunk} has diverged from origin/${trunk} (${ahead} commit(s) here, ${behind} there)`);
+  if (ahead) return no(`${trunk} is ${ahead} commit(s) ahead of origin/${trunk}`);
+  if (!behind) return { fit: true, forwarded: false };
+  const ff = gitSaid(main, ["merge", "--ff-only", "--quiet", `origin/${trunk}`], 60000);
+  return "err" in ff ? no(`${trunk} couldn't be fast-forwarded (${ff.err})`) : { fit: true, forwarded: true };
 }
 
 /**

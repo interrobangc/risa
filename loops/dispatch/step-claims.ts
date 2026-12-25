@@ -7,7 +7,7 @@ import type { Claims } from "../scheduling/door.ts";
 import type { Ranks } from "../../backlog/door.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 import type { FleetDigest, homeModule } from "./project-load.ts";
-import type { HomeNow } from "./step-home.ts";
+import type { LeadNow } from "./step-lead.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 
 export type PickFacts = StepFacts["g"]["facts"];
@@ -79,11 +79,11 @@ export type ClaimsNow = {
   placing: boolean;
   claimsTarget: Target | null;
   claimsRead: Claims | null;
-  /** Away from the home, placement on: the topics this machine holds a running claim for here. */
+  /** Placement on: the topics this machine holds a running claim for in this project. */
   lanes: string[];
   /**
-   * What stops a rotation here: the home's gates hold the automatic ones too, so no fresh session opens on a
-   * machine that lost it (RISA-1084). `lanes`, away with the claims read: its claimed lanes are rotated as at home.
+   * What stops a rotation here: the standing sessions are the lead's, so none is rotated into a fresh one on a
+   * machine that isn't (RISA-1084). A topic's sessions are their own machine's and rotate wherever they run.
    */
   gates: RotationGates;
 };
@@ -93,7 +93,7 @@ export type ClaimsNow = {
  * RISA_FLEET_PLACEMENT=off: none.
  */
 export const claimsStep: Step<
-  { fleet: FleetDigest | null; home: typeof homeModule; at: HomeNow },
+  { fleet: FleetDigest | null; home: typeof homeModule; at: LeadNow },
   ClaimsNow
 > = {
   name: "fleet",
@@ -101,9 +101,9 @@ export const claimsStep: Step<
   fails: "throws",
   step({ env }, { fleet, home, at }, say) {
     const placing = env.RISA_FLEET_PLACEMENT !== "off";
-    const gates: RotationGates = { project: at.homeBlocked, inbox: at.homeInbox };
+    const gates: RotationGates = { project: at.notLead, inbox: at.inboxWhy };
     const now: ClaimsNow = { placing, claimsTarget: null, claimsRead: null, lanes: [], gates };
-    if (!placing || !fleet?.claimsNow || !home || at.holds === null) return now;
+    if (!placing || !fleet?.claimsNow || !home) return now;
     try {
       now.claimsTarget = fleet.targetOf(loadConfig({ env }).config, env);
       now.claimsRead = now.claimsTarget ? fleet.claimsNow({ store: now.claimsTarget.store }) : null;
@@ -111,18 +111,17 @@ export const claimsStep: Step<
       say(`fleet: ${wordsOf(e)}; no claim read`);
     }
     const { claimsTarget: target, claimsRead } = now;
-    if (!at.away || !target || !claimsRead) return now;
+    if (!target || !claimsRead) return now;
     now.lanes = claimsRead.claims
-      .filter((c) => c.state === "running" && c.machine === at.homeMe && c.project === target.project)
+      .filter((c) => c.state === "running" && c.machine === at.me && c.project === target.project)
       .map((c) => c.topic);
-    gates.lanes = now.lanes;
     return now;
   },
 };
 
 type Claimed = { fleet: FleetDigest; read: PickFacts; claims: Claims; project: string; machine: string };
 
-/** The pick's facts by the claims, at the home: a topic another machine holds isn't started here. */
+/** The pick's facts by the claims, on every machine: a topic another machine holds isn't started here. */
 export const claimedStep: Step<Claimed, PickFacts> = {
   name: "fleet",
   runs: ({ hubDown }) => !hubDown,

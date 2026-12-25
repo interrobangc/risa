@@ -192,6 +192,7 @@
         "loops/test-support/test-env.mjs",
         "loops/test-support/test-global-setup.mjs",
         "loops/test-support/test-hub.ts",
+        "loops/test-support/test-lead.ts",
         "loops/test-support/test-limits.mjs",
         "loops/test-support/test-load.ts",
         "loops/test-support/test-loops-files.mjs",

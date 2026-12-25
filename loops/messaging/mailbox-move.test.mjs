@@ -132,7 +132,9 @@ const files = () =>
     .map(String)
     .filter((f) => /m\d+\.json/.test(f))
     .sort();
-const take = () => pickup({ main, project, hub: local, out: () => {}, liveSessions: () => new Set() });
+/** A pickup here, the sessions named LIVE live on this machine. */
+const take = (/** @type {string[]} */ live = []) =>
+  pickup({ main, project, hub: local, out: () => {}, liveSessions: () => new Set(live) });
 
 describe("risa messages --move", () => {
   it("moves each mailbox's open mail with its number and state, leaves done files, and runs again", async () => {
@@ -205,7 +207,8 @@ describe("risa messages --move", () => {
       tell("w1", { jobs: jobsIn(jobs), project, machine: "alpha", nameOf, backlogLive: () => false }),
     ).not.toBeNull();
     send({ main, project, text: "a send", session: "prd-tarts", to: "coordinator" });
-    await take();
+    // A coordinator's row is taken where a coordinator is live.
+    await take(["coordinator"]);
     const told = "m62 wait w1 (the ovens) ended: ok.";
     expect(texts(box).sort()).toEqual(["m61 from the console", told, "m63 a send"]);
     expect(files()).toEqual(before);

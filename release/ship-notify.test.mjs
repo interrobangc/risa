@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { storeFor } from "../loops/store/private-store-write.ts";
-import { HOMES_FILE } from "../loops/fleet/home.ts";
 import { entries, outboxDir } from "../loops/messaging/outbox.ts";
 import { MARKER_FILE, markerText } from "../loops/store/live-backend.ts";
 import { installDir } from "./ship.ts";
@@ -52,9 +51,7 @@ describe("notify", () => {
       gitIn(root, "init", "-q", "--bare", "-b", "main", remote);
       const s = storeFor(remote, { env: { ...process.env, ...ident, RISA_INBOX_STORE: clones } });
       const log = { log: () => {} };
-      const away = { machine: "mac-far", since: "2026-11-28T10:00:00Z" };
       s.write("faraway.md", () => "# faraway\n", "seed", log);
-      s.write(HOMES_FILE, () => `${JSON.stringify({ faraway: away })}\n`, "homes", log);
       s.write(MARKER_FILE, () => markerText(["messages"]), "marker", log);
 
       const r = hook("notify", VERSION, {

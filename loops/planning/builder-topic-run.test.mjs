@@ -162,7 +162,7 @@ const expectClosed = (/** @type {string} */ topic, /** @type {string} */ said) =
   const closed = run("commands/rm.sh", [topic]);
   expect(closed.status, closed.stdout + closed.stderr).toBe(0);
   expect(existsSync(join(loops, topic))).toBe(false);
-  expect(git(main, "branch", "--list", `prd/${topic}`)).toBe("");
+  expect(git(main, "branch", "--list", `prd/${topic}`), closed.stdout + closed.stderr).toBe("");
 };
 
 it("is built by one session on the builder's prompt, reopened after it dies, landed only on a code review's go, then closed", async () => {
@@ -231,6 +231,9 @@ it("is built by one session on the builder's prompt, reopened after it dies, lan
 });
 
 it("lands through one check-and-land, its review, CI and Codex read for real, then closes", () => {
+  // New work is cut from origin's trunk (fleet-reconciler): the case above landed in the local trunk only, where a
+  // real landing leaves both level, so origin is brought level first.
+  git(main, "push", "-q", "origin", "dev");
   const made = run("commands/new.sh", ["prd", CALL_TOPIC]);
   expect(made.status, made.stderr).toBe(0);
   const wt = join(loops, CALL_TOPIC);

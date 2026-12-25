@@ -225,21 +225,19 @@ export type SentRow = {
 };
 
 /**
- * Why a message queued on the hub for PROJECT isn't picked up, when that can be told here: its
- * home is this machine, or has none, its main checkout is on this machine (this project, or a
- * peer's) and no pickup watcher is live in it (RISA-2567). Else null: a project whose home is
- * another machine waits for that machine's watcher, which this one can't see (RISA-2595).
+ * Why a message queued on the hub for PROJECT may not be picked up, when that can be told here: its
+ * main checkout is on this machine (this project, or a peer's) and no pickup watcher is live in it
+ * (RISA-2567). Else null: a project with no checkout here waits for another machine's watcher, which
+ * this one can't see (RISA-2595); so does a row another machine's session is to read.
  */
 export function unpickedNote(
   project: string,
-  facts: Pick<RouteFacts, "homes" | "machine" | "self" | "peers" | "own">,
+  facts: Pick<RouteFacts, "self" | "peers" | "own">,
   live: (main: string) => boolean = watcherLive,
 ): string | null {
-  const home = facts.homes[project]?.machine;
-  if (home && home !== facts.machine) return null;
   const there = project === facts.self ? facts.own.main : facts.peers.find((p) => p.name === project)?.main;
   if (!there || live(there)) return null;
-  return `not picked up: ${project}'s pickup watcher isn't running (its dispatcher is stopped)`;
+  return `not picked up here: ${project}'s pickup watcher isn't running on this machine (its dispatcher is stopped)`;
 }
 
 /**

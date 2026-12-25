@@ -115,7 +115,7 @@ import { JOURNAL_OPS } from "../landing/hub-journal.ts";
 import { LINE_RULES, NOTE_MAX, noteText } from "../landing/land-note.ts";
 import { lineOps } from "../queueing/door.ts";
 import { costOps } from "../usage/door.ts";
-import { factOps } from "../fleet/door.ts";
+import { factOps, leadOps } from "../fleet/door.ts";
 
 // pg_advisory_xact_lock's first key for claims.edit; the second is the project's hash.
 const CLAIMS_LOCK = 1325;
@@ -624,6 +624,7 @@ export const OPS = {
   ...mailOps,
   ...turnsOps,
   ...factOps,
+  ...leadOps,
   "notes.add": addNote,
   "notes.list": listNotes,
   "notes.done": doneNotes,

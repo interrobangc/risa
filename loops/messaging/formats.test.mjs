@@ -200,7 +200,7 @@ describe("the files a release beside this one reads", () => {
     expect(fileOf(dir, "galley-1-aa")).toEqual({ ...message, syncedAt: expect.any(String) });
   });
 
-  it("the watcher's lock is a pid and a line's end, its start stamp too, its record the inbox and mode", () => {
+  it("the watcher's lock is a pid and a line's end, its start stamp too, its record the inbox", () => {
     const main = testTempDir("formats-watcher");
     const loops = join(main, ".loops");
     const read = (/** @type {string} */ f) => readFileSync(join(loops, f), "utf8");
@@ -210,10 +210,8 @@ describe("the files a release beside this one reads", () => {
     expect(read(".messages-watch.lock")).toBe(`${process.pid}\n`);
     releaseWatchLock(watchLockOf(main));
     const store = { repo: "git@example.com:bakery/inbox.git", file: "mill.md" };
-    recordWatchedInbox({ loops }, inboxKey(store, false));
+    recordWatchedInbox({ loops }, inboxKey(store));
     expect(JSON.parse(read(".messages-watch.json"))).toEqual(store);
-    recordWatchedInbox({ loops }, inboxKey(store, true));
-    expect(JSON.parse(read(".messages-watch.json"))).toEqual({ ...store, away: true });
     expect(readdirSync(loops).sort()).toEqual([".messages-watch-start", ".messages-watch.json"]);
   });
 });

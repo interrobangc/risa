@@ -36,8 +36,7 @@ function checkout(/** @type {Partial<import("./console-send.ts").ConsoleFacts>} 
     records: () => new Map(),
     claimed: never("a claim"),
     claimsUnread: (e) => e instanceof Unread,
-    home: () => "beta",
-    homeElsewhere: never("the home"),
+    lead: never("the lead"),
     ...given,
   };
   return { ...s, main, to: (/** @type {string} */ to) => consoleTo(rawOf({ to }), s.opts, facts) };
@@ -68,8 +67,16 @@ describe("parseConsole", () => {
 });
 
 describe("a console's message to the backlog or the coordinator", () => {
-  it("is filed here when this machine is the home, once", () => {
-    const c = checkout({ homeElsewhere: () => null });
+  it.each([
+    ["this machine leads", { lead: () => "alpha" }],
+    ["nobody leads", { lead: () => null }],
+    ["that session is live here, another machine leading", { lead: never("the lead"), live: true }],
+  ])("is filed here when %s, once", (_when, { lead, live = false }) => {
+    const c = checkout({
+      lead,
+      records: () =>
+        new Map(live ? ["backlog", "coordinator"].map((name) => [name, { topic: null, live: true }]) : []),
+    });
     expect(c.to("backlog")).toContain("filed console message c1 as m1");
     expect(c.to("backlog")).toContain("nothing filed");
     c.to("coordinator");
@@ -78,9 +85,9 @@ describe("a console's message to the backlog or the coordinator", () => {
     expect(c.sent()).toEqual([]);
   });
 
-  it("is sent over the hub to a home elsewhere, the same row each time", () => {
-    const c = checkout({ homeElsewhere: () => "beta" });
-    for (let i = 0; i < 2; i++) expect(c.to("coordinator")).toContain("(home: beta)");
+  it("is sent over the hub when another machine leads and it isn't live here, the same row each time", () => {
+    const c = checkout({ lead: () => "beta" });
+    for (let i = 0; i < 2; i++) expect(c.to("coordinator")).toContain("(lead: beta)");
     const [first, again] = c.sent();
     expect(first).toMatchObject({
       to: "bakery",
@@ -90,18 +97,6 @@ describe("a console's message to the backlog or the coordinator", () => {
     });
     expect(again.id).toBe(first.id);
     expect(listMessages(mailboxDir(c.main))).toEqual([]);
-  });
-
-  it("is refused when the home can't be read", () => {
-    const c = checkout({
-      homeElsewhere: () => {
-        throw new Error("no such\nstore");
-      },
-    });
-    expect(() => c.to("backlog")).toThrow(
-      /bakery's home can't be read.*its backlog is unknown: no such store/,
-    );
-    expect([c.sent(), listMessages(backlogMailbox(c.main))]).toEqual([[], []]);
   });
 });
 
@@ -126,7 +121,9 @@ describe("a console's message to a session", () => {
       /has ended/,
     );
     const c = checkout({ records: records("prd-rye"), claimed });
-    expect(c.to("prd-rye")).toMatch(/for whichever machine runs it: .*\(home: beta\)/);
+    const line = c.to("prd-rye");
+    expect(line).toContain("for whichever machine runs it: ");
+    expect(line).not.toMatch(/\((?:home|lead|holder)\b/);
     expect(c.sent()).toMatchObject([{ to: "bakery", session: "prd-rye", via: "console" }]);
   });
 

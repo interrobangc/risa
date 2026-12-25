@@ -83,10 +83,10 @@ describe("the resume's acts", () => {
     expect(killed.claimed["prd-b"]).toEqual(claim);
   });
 
-  it("runs every act at home, and away from it only the wake the tick took", () => {
+  it("runs every act with work on, and with work off only the wake the tick took (a claimed lane's)", () => {
     expect(actsHere([end, open], null, null)).toEqual([end, open]);
-    expect(actsHere([end, open], "the home is Galileo's", "prd-a")).toEqual([open]);
-    expect(actsHere([end, open], "the home is Galileo's", null)).toEqual([]);
+    expect(actsHere([end, open], "work is off here", "prd-a")).toEqual([open]);
+    expect(actsHere([end, open], "work is off here", null)).toEqual([]);
     expect(acted([]).did).toBe(false);
   });
 });

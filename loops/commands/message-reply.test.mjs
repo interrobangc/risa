@@ -11,7 +11,6 @@ import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { reply, sentList } from "./message-send.ts";
 import { pickup } from "../messaging/pickup.ts";
@@ -36,7 +35,7 @@ const IDENTITY = {
 };
 
 /**
- * Project sample on machine alpha, its own backlog's home here and other's on beta, with
+ * Project sample on machine alpha, and other known to the store alone (no checkout here), with
  * messages on the hub when HUB is true. Returns its env, folders and a fake hub.
  */
 function project(hub = true) {
@@ -68,11 +67,7 @@ function project(hub = true) {
     RISA_MACHINE_KEY: join(dir, "alpha.key"),
   };
   const store = storeFor(remote, { env });
-  const homes = {
-    sample: { machine: "alpha", since: "2026-12-01T10:00:00Z" },
-    other: { machine: "beta", since: "2026-12-01T10:00:00Z" },
-  };
-  store.write(HOMES_FILE, () => `${JSON.stringify(homes)}\n`, "homes", { log: () => {} });
+  store.write("other.md", () => "# other\n", "fixture other", { log: () => {} });
   if (hub) store.write(MARKER_FILE, () => markerText(["messages"]), "marker", { log: () => {} });
   /** @type {{ op: string, args: any }[]} */
   const calls = [];
@@ -308,7 +303,8 @@ describe("a named session's send and its reply", () => {
             hub: (op, args) => /** @type {any} */ (OPS)[op](db, args),
             stateDir: join(p.dir, "state"),
             out: () => {},
-            liveSessions: () => new Set(["prd-sample"]),
+            // Both sessions run here: the backlog's row waits on the hub for the machine where it is live.
+            liveSessions: () => new Set(["prd-sample", "backlog"]),
           });
         } finally {
           await db.end();

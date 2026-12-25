@@ -25,9 +25,6 @@ import {
 } from "../attention/door.ts";
 import type { Entry } from "../attention/door.ts";
 import { ConfigError, storeNameOf, toolCmd } from "../config/config.ts";
-import { machineName } from "../config/machine-name.ts";
-import { loadMachineConfig } from "../config/machine.ts";
-import { dispatcherHere } from "../dispatch/door.ts";
 import {
   DigestError,
   MACHINE_STALE_MS,
@@ -47,7 +44,6 @@ import {
   formatClaims,
   formatQueue,
   queueNow,
-  verdictsHere,
 } from "../scheduling/door.ts";
 import { byHere } from "../sessions/door.ts";
 import { span } from "../shared/span.ts";
@@ -440,8 +436,8 @@ export function claims({ main, args, env }: Ctx) {
 }
 
 /**
- * `queue [--json]`: the queue with this machine's verdict on each entry, from the store's
- * last fetched copy.
+ * `queue [--json]`: each project's lead, what its dispatcher picks next and its running claims by
+ * machine, from the store's last fetched copy and the hub.
  */
 export function queue({ main, args, env }: Ctx) {
   const { opts, rest } = options("fleet queue", args, { "--json": "flag" });
@@ -456,22 +452,6 @@ export function queue({ main, args, env }: Ctx) {
       throw new FleetError(e.message);
     throw e;
   }
-  const rows = verdictsHere(got.queue, {
-    store,
-    records: got.records,
-    machine: machineName(env),
-    config: loadMachineConfig({ env }),
-    env,
-    now,
-    dispatcherOf: dispatcherHere,
-  });
-  if (opts["--json"])
-    console.log(
-      JSON.stringify(
-        rows.map(({ entry, verdict }) => ({ ...entry, here: verdict })),
-        null,
-        2,
-      ),
-    );
-  else console.log(formatQueue(rows, { now }));
+  if (opts["--json"]) console.log(JSON.stringify(got.queue, null, 2));
+  else console.log(formatQueue(got.queue, { now }));
 }
