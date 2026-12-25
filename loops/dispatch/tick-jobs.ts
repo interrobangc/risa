@@ -3,8 +3,8 @@
 import { join } from "node:path";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { shellWord } from "../shared/rerun-words.ts";
-import { namedJobs } from "./lander-store.ts";
-import type { DirOpts } from "./lander-store.ts";
+import { namedJobs } from "../build/door.ts";
+import type { DirOpts } from "../build/door.ts";
 
 /** The shell line jobs runs for a job someone must hear of. */
 const ON_LOST = [

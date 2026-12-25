@@ -8,7 +8,7 @@
 import "./open-config.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { readBacklog } from "../../backlog/door.ts";
-import { orchestratorModel } from "../dispatch/lander-model.ts";
+import { orchestratorModel } from "../build/door.ts";
 import { planFileIn, plannerModelFor, runsThrough } from "../planning/door.ts";
 import { chooseFor, chooseMainFor } from "../sessions/door.ts";
 import type { OpenFacts } from "../sessions/door.ts";

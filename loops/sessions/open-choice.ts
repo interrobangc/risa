@@ -50,7 +50,7 @@
 // with any `lander` mark (fix-lander, PRD _The switch_): the closer after a lander wave, or a
 // restart of it, starts fresh with the resume prompt, never the conversation the start ended.
 //
-// An orchestrator's model (orchestratorModelFor, dispatch/lander-model.ts, RISA-1884): opus for a record
+// An orchestrator's model (orchestratorModelFor, build/lander-model.ts, RISA-1884): opus for a record
 // with `landerBack` (a wave handed back); else its row's answer (read time-limited, as
 // plannerModelFor reads a planner's: a `lander` row takes the project's `lander.model` or the
 // machine's `sessions.landerModel`, and with neither set is as a row without the flag; a
@@ -189,7 +189,7 @@ export type OpenFacts = {
   plannerModel: (topic: string, main: string) => string | undefined;
   /** TOPIC's registry row in MAIN's backlog (a hub read time-limited), else null. */
   row: (topic: string, main: string, o: { config: Record<string, any>; env: NodeJS.ProcessEnv }) => unknown;
-  /** The model an orchestrator opens again on, by its row, its record and the two keys (dispatch/lander-model.ts). */
+  /** The model an orchestrator opens again on, by its row, its record and the two keys (build/lander-model.ts). */
   orchestratorModel: (facts: {
     when: "reopen";
     row?: unknown;
@@ -500,7 +500,7 @@ function otherFlags(row: unknown): string[] {
 }
 
 /**
- * The model TOPIC's orchestrator reopens on (dispatch/lander-model.ts, RISA-1884). The row is read
+ * The model TOPIC's orchestrator reopens on (build/lander-model.ts, RISA-1884). The row is read
  * (ROW) only when the answer can depend on it: never for a record with `landerBack`. Its flags
  * may name the model (RISA-5141), so no setting spares the read; with neither `lander.model` nor
  * the machine's `sessions.landerModel` set, its `lander` flag doesn't count. A read that throws

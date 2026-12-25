@@ -2,13 +2,15 @@
 // lists what it may export and the few taken by path); what build is and must never know is in PAGE.md.
 //
 // It and what it imports load with require() too, so with no top-level await, and with a config that is
-// missing or broken. The lander and the slot count load it on every pass, so what is heavy loads on a
+// missing or broken. The dispatcher's tick and the slot count load it on every pass, so what is heavy loads on a
 // call: the watch's reading, the prompts (whose module ends the process on a broken config), a slice's
 // start, the stack's way down, the slots and the down marks.
 import { createRequire } from "node:module";
 export { sliceMark } from "../shared/slice-subjects.ts";
 export { readBranchMerged, sayUnread, sliceMerged, worktreeHeads } from "./slice-merged.ts";
 export type { Facts, LockFacts } from "./inventory.ts";
+export type { Deps as LanderDeps } from "./lander.ts";
+export type { DirOpts } from "./lander-store.ts";
 export type { DoneSoFar, Tail } from "./rm-registry.ts";
 export type { FirstFacts, Prefixes } from "./rm-rules.ts";
 export type { AddFacts, ForwardFacts } from "./new-rules.ts";
@@ -194,6 +196,24 @@ export const writeStayDown: typeof import("./down-marks.ts").writeStayDown = (..
 export const readRecoverLock: typeof import("./down-marks.ts").readRecoverLock = (...args) =>
   downMarks().readRecoverLock(...args);
 
+const landerStore = (): typeof import("./lander-store.ts") => require("./lander-store.ts");
+
+/** Whether the lander has a wave to step here: a marker, or a topic's session marked `running` (lander-store.ts). */
+export const landerWork: typeof import("./lander-store.ts").landerWork = (...args) =>
+  landerStore().landerWork(...args);
+
+/** The ids of the jobs the lander's waves here name, which a tick keeps. */
+export const namedJobs: typeof import("./lander-store.ts").namedJobs = (...args) =>
+  landerStore().namedJobs(...args);
+
+/** Whether a topic holds the lander's marker here. */
+export const hasMarker: typeof import("./lander-store.ts").hasMarker = (...args) =>
+  landerStore().hasMarker(...args);
+
+/** The model a topic's orchestrator runs on, by its row, its record and the two keys (lander-model.ts). */
+export const orchestratorModel: typeof import("./lander-model.ts").orchestratorModel = (...args) =>
+  (require("./lander-model.ts") as typeof import("./lander-model.ts")).orchestratorModel(...args);
+
 // These load with import(), so each answers with a promise: what they reach awaits at its top, or ends
 // the process on a broken config, and require() refuses the first.
 
@@ -252,3 +272,7 @@ export const redoSlice = async (...args: Parameters<typeof import("./redo.ts").r
 /** What a slice's start reads first, in tagged lines (start-probe.ts). */
 export const startProbe = async (...args: Parameters<typeof import("./start-probe.ts").startProbe>) =>
   (await import("./start-probe.ts")).startProbe(...args);
+
+/** The lander's command line, on the facts its front hands it: the exit (lander.ts). */
+export const landerMain = async (...args: Parameters<typeof import("./lander.ts").main>) =>
+  (await import("./lander.ts")).main(...args);
