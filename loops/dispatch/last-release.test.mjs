@@ -14,6 +14,7 @@ import { takeStep } from "./step.ts";
 const OLD = "v0.45.0";
 /** Ended: no release's code took one from there. */
 const ENDED = [
+  "HOME_SESSION", // went with the home: no machine reports as one (RISA-1333)
   "branchMerged", // its one caller's own now (step-lanes.ts)
   "laneAccountsTick", // a step, called another way (step-lanes.ts laneAccountsStep)
   "laneTick", // the same (laneClaimsStep)

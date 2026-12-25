@@ -415,7 +415,7 @@ describe("the tick's answers step", () => {
   useDispatchRepo();
 
   /** A stand-in for fleet's door: this machine leads the project, or (AWAY) another does. */
-  const homeOf = ({ away = false } = {}) =>
+  const leadIs = ({ away = false } = {}) =>
     leadDoor(
       {
         INBOX_LEAD: "inbox",
@@ -467,7 +467,7 @@ describe("the tick's answers step", () => {
 
   it("where this machine leads, calls the step once with the asks folder and prints its lines", async () => {
     const f = fleetOf();
-    const { p, lines } = await tickWith({ home: homeOf(), fleet: f });
+    const { p, lines } = await tickWith({ home: leadIs(), fleet: f });
     expect(f.calls).toHaveLength(1);
     expect(f.calls[0]).toMatchObject({ project: "fictional", asksDir: p.asks, dryRun: false });
     expect(lines).toContain("fleet: answer of a1 from mac-b: a1 answered: rye");
@@ -475,7 +475,7 @@ describe("the tick's answers step", () => {
 
   it("where another machine leads, isn't called", async () => {
     const f = fleetOf();
-    await tickWith({ home: homeOf({ away: true }), fleet: f });
+    await tickWith({ home: leadIs({ away: true }), fleet: f });
     expect(f.calls).toHaveLength(0);
   });
 
@@ -486,7 +486,7 @@ describe("the tick's answers step", () => {
         throw new Error("the answers broke");
       },
     };
-    const { lines } = await tickWith({ home: homeOf(), fleet: f });
+    const { lines } = await tickWith({ home: leadIs(), fleet: f });
     expect(lines).toContain("fleet: the answers broke");
   });
 });

@@ -605,7 +605,7 @@ describe("the tick's digest step", () => {
   useDispatchRepo();
 
   /** A stand-in for fleet's door: this machine leads the project, or (AWAY) another does. */
-  const homeOf = ({ away = false } = {}) =>
+  const leadIs = ({ away = false } = {}) =>
     leadDoor(
       {
         INBOX_LEAD: "inbox",
@@ -661,7 +661,7 @@ describe("the tick's digest step", () => {
     const itemsFile = join(rowsFile, "..", "items.json");
     writeFileSync(itemsFile, JSON.stringify(items.slice(0, 1)));
     const fleet = fleetOf();
-    const lines = await tickWith({ home: homeOf(), fleet }, { STUB_ITEMS: itemsFile });
+    const lines = await tickWith({ home: leadIs(), fleet }, { STUB_ITEMS: itemsFile });
     expect(fleet.calls).toHaveLength(1);
     const [c] = fleet.calls;
     expect(c.project).toBe("fictional");
@@ -678,7 +678,7 @@ describe("the tick's digest step", () => {
 
   it("isn't called on a machine that isn't the lead", async () => {
     const fleet = fleetOf();
-    await tickWith({ home: homeOf({ away: true }), fleet });
+    await tickWith({ home: leadIs({ away: true }), fleet });
     expect(fleet.calls).toHaveLength(0);
   });
 
@@ -689,7 +689,7 @@ describe("the tick's digest step", () => {
         throw new Error("the store refused");
       },
     };
-    const lines = await tickWith({ home: homeOf(), fleet });
+    const lines = await tickWith({ home: leadIs(), fleet });
     expect(lines).toContain("fleet: the store refused");
   });
 });

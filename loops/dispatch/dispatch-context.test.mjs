@@ -522,7 +522,7 @@ const readyToAsk = (pid) =>
     nudgeDeliveredAt: iso(T0 - 900),
   });
 /** A stand-in for fleet's door: this machine leads the project, or the machine LEADER does. */
-const homeOf = (/** @type {string | null} */ leader) =>
+const leadIs = (/** @type {string | null} */ leader) =>
   leadDoor(
     {
       INBOX_LEAD: "inbox",
@@ -537,7 +537,7 @@ let dispatcher;
  * One tick in this process, with HOME standing in for fleet's door; its lines. A child
  * tick costs seconds (RISA-3644), past the test's limit under load in a few.
  */
-const tickHere = (/** @type {any} */ home = homeOf(null)) => {
+const tickHere = (/** @type {any} */ home = leadIs(null)) => {
   const saved = { ...process.env };
   Object.assign(process.env, env);
   const cwd = process.cwd();
@@ -803,10 +803,10 @@ describe("the tick", () => {
     it("isn't rotated on a machine that isn't the lead, says why once, and rotates once it leads (RISA-1084)", async () => {
       liveBacklog();
       askAndAnswer();
-      const first = tickHere(homeOf("Galileo"));
+      const first = tickHere(leadIs("Galileo"));
       expect(first).toMatch(/context: backlog isn't rotated here: Galileo leads fictional/);
       // Not every tick: the line comes back only with another reason.
-      expect(tickHere(homeOf("Galileo"))).not.toContain("isn't rotated here");
+      expect(tickHere(leadIs("Galileo"))).not.toContain("isn't rotated here");
       expect(callsOf("rotate-into")).toEqual([]);
       expect(contextState().backlog).toMatchObject({ answer: "rotate" });
       expect(contextState().backlog.gated).toContain("Galileo leads fictional");
@@ -869,7 +869,7 @@ describe("the tick", () => {
     readyToAsk(liveSession());
     tick();
     answer(listAsks(asksDir, { owed: isLateCard })[0].id, CONTEXT_OPTIONS[0]);
-    expect(tickHere(homeOf("Galileo"))).not.toContain("isn't rotated here");
+    expect(tickHere(leadIs("Galileo"))).not.toContain("isn't rotated here");
     expect(callsOf("rotate")).toEqual(["x --mid-wave --reason context"]);
   });
 

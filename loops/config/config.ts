@@ -969,7 +969,7 @@ export function inboxStore(config: Config): { repo: string; file: string } | nul
 
 /**
  * A config's store name: its inbox file's stem, else its name (the name `message` takes,
- * homes.json keys and the hub keys a project's rows by). Here, so the asks store reads it
+ * a lease's name and the hub keys a project's rows by). Here, so the asks store reads it
  * without the inbox store's modules.
  */
 export const storeNameOf = (config: Config): string => {

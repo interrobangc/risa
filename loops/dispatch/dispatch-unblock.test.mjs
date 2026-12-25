@@ -20,7 +20,7 @@ import {
 useDispatchRepo();
 
 /** A stand-in for fleet's door: this machine leads, with AWAY another does, with NONE no lease is in use. */
-const homeOf = ({ away = false, none = false } = {}) =>
+const leadIs = ({ away = false, none = false } = {}) =>
   leadDoor(
     {
       INBOX_LEAD: "inbox",
@@ -57,7 +57,7 @@ const tickAt = async (
   const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
   const e = { ...fixtureEnv, ...extra };
   Object.assign(process.env, extra);
-  return tick(pathsOf(main, e), { env: e, say: () => {}, fleet: null, home: homeOf(), ...opts }).lines;
+  return tick(pathsOf(main, e), { env: e, say: () => {}, fleet: null, home: leadIs(), ...opts }).lines;
 };
 
 describe("the unblock pass", () => {
@@ -142,12 +142,12 @@ describe("the unblock pass", () => {
   });
 
   it("runs no pass where another machine leads the project", async () => {
-    await tickAt(0, { home: homeOf({ away: true }) });
+    await tickAt(0, { home: leadIs({ away: true }) });
     expect(calls("unblock")).toEqual([]);
   });
 
   it("runs for a project with no lease in use", async () => {
-    await tickAt(0, { home: homeOf({ none: true }) });
+    await tickAt(0, { home: leadIs({ none: true }) });
     expect(calls("unblock")).toEqual(["--tell --json"]);
   });
 });

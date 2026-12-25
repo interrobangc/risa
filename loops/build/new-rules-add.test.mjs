@@ -120,7 +120,9 @@ describe("the worktree's adding", () => {
 
   it("cuts a new branch from its base", () => {
     const { f, did } = facts();
-    expect(rules.worktreeAdd(f)).toEqual({ add: ["-b", "prd/shelf", "/r/.loops/shelf", "dev"] });
+    expect(rules.worktreeAdd(f)).toEqual({
+      add: ["--no-track", "-b", "prd/shelf", "/r/.loops/shelf", "dev"],
+    });
     expect(did).toEqual(["branchExists"]);
   });
 

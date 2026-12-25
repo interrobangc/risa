@@ -286,7 +286,7 @@ describe("the digest's backlog read (RISA-3734)", () => {
   /** The project's ranks the tick's overlay reads (null: none). */
   /** @type {any} */ let ranks;
   /** This machine leads, or with AWAY another does; the fleet's digest step the real one, its store a recorder. */
-  const homeOf = (away = false) =>
+  const leadIs = (away = false) =>
     leadDoor(
       {
         INBOX_LEAD: "inbox",
@@ -314,7 +314,7 @@ describe("the digest's backlog read (RISA-3734)", () => {
     rmSync(log, { force: true });
     setClock(T0 + secs);
     const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
-    tick(pathsOf(main, process.env), { env: process.env, say: () => {}, home: homeOf(away), fleet });
+    tick(pathsOf(main, process.env), { env: process.env, say: () => {}, home: leadIs(away), fleet });
     return calls("backlog-reads");
   };
 

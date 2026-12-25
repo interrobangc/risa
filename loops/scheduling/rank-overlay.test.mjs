@@ -367,7 +367,7 @@ describe("the tick's overlay", () => {
   useDispatchRepo();
 
   /** A stand-in for fleet's door: this machine leads the project, or (AWAY) another does. */
-  const homeOf = ({ away = false } = {}) =>
+  const leadIs = ({ away = false } = {}) =>
     leadDoor(
       {
         INBOX_LEAD: "inbox",
@@ -430,7 +430,7 @@ describe("the tick's overlay", () => {
 
   it("on the lead, with a hold rank, a dry run prints the fleet: note and picks the next row", async () => {
     const f = fleetOf(holdRank);
-    const lines = await dryTick({ home: homeOf(), fleet: f });
+    const lines = await dryTick({ home: leadIs(), fleet: f });
     expect(lines[0]).toBe("start beta: planned, and nothing stops it");
     expect(lines).toContain("  alpha: on hold since 2026-11-20: fleet rank r4 (opus): waits on the oven");
     expect(lines).toContain("fleet: rank r4 (opus) holds alpha: waits on the oven");
@@ -480,7 +480,7 @@ describe("the tick's overlay", () => {
   const AT0 = "2026-11-20T09:00:00.000Z";
 
   it("with a budget, a dry run prints the fleet: budget note and picks under the lower cap", async () => {
-    const lines = await dryTick({ home: homeOf(), fleet: budgetFleetOf(budgetOne(1)) });
+    const lines = await dryTick({ home: leadIs(), fleet: budgetFleetOf(budgetOne(1)) });
     expect(lines).toContain(
       "fleet: budget b1 (user) caps fictional at 0 lanes: default reserves 1 of 1 elsewhere",
     );
@@ -489,7 +489,7 @@ describe("the tick's overlay", () => {
   });
 
   it("with an unreadable budgets file, the pick is the table's own and one line says so", async () => {
-    const lines = await dryTick({ home: homeOf(), fleet: budgetFleetOf("{ not json") });
+    const lines = await dryTick({ home: leadIs(), fleet: budgetFleetOf("{ not json") });
     expect(lines[0]).toBe("start alpha: planned, and nothing stops it");
     expect(lines.filter((l) => l.startsWith("fleet:"))).toEqual([
       expect.stringMatching(/^fleet: fleet-budget\.json: not JSON .*; no budget applied$/),
@@ -498,14 +498,14 @@ describe("the tick's overlay", () => {
 
   it("on a machine that isn't the lead the rank holds too, and no digest is written there", async () => {
     const f = fleetOf(holdRank);
-    const lines = await dryTick({ home: homeOf({ away: true }), fleet: f });
+    const lines = await dryTick({ home: leadIs({ away: true }), fleet: f });
     expect(lines[0]).toBe("start beta: planned, and nothing stops it");
     expect(lines).toContain("fleet: rank r4 (opus) holds alpha: waits on the oven");
     expect(f.digests).toEqual([]);
   });
 
   it("with an unreadable file, the pick is the table's own and one line says so", async () => {
-    const lines = await dryTick({ home: homeOf(), fleet: fleetOf("{ not json") });
+    const lines = await dryTick({ home: leadIs(), fleet: fleetOf("{ not json") });
     expect(lines[0]).toBe("start alpha: planned, and nothing stops it");
     expect(lines.filter((l) => l.startsWith("fleet:"))).toEqual([
       expect.stringMatching(/^fleet: fleet-ranks\.json: not JSON .*; no rank applied$/),
@@ -522,7 +522,7 @@ describe("the tick's overlay", () => {
     const { targetOf, charterOf, digestOf, digestStep } = fleetOf(holdRank);
     const { applyRanks: apply, ranksNow: read } = loaded;
     const fleet = { targetOf, charterOf, digestOf, digestStep, applyRanks: apply, ranksNow: read };
-    const lines = await dryTick({ home: homeOf(), fleet });
+    const lines = await dryTick({ home: leadIs(), fleet });
     expect(lines[0]).toBe("start beta: planned, and nothing stops it");
     expect(lines).toContain("fleet: rank r4 (opus) holds alpha: waits on the oven");
   });

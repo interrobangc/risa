@@ -53,13 +53,4 @@ describe("the land-idle backstop's act", () => {
     expect(act(refused, { next }).state).toEqual(next);
     expect(act(refused, { next, answers: { report: "the hub is down" } }).state).toEqual({ x: ENTRY });
   });
-
-  it("says why it isn't rotated here once per reason, and writes nothing that didn't change", () => {
-    const why = "the home is Galileo's";
-    const gated = { type: "gated", why };
-    expect(act(gated).lines).toEqual([`land-idle: prd-x isn't rotated here: ${why}`]);
-    const said = { x: { ...ENTRY, gated: why } };
-    const again = act(gated, { prev: said, next: said });
-    expect([again.acted, again.lines, again.state]).toEqual([false, [], said]);
-  });
 });

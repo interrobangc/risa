@@ -331,7 +331,7 @@ describe("the tick's machine step", () => {
   useDispatchRepo();
 
   /** A stand-in for fleet's door, no lease in use: KEEPS says this repo is the machine's inbox keeper. */
-  const homeOf = (/** @type {boolean} */ keeps) =>
+  const leadIs = (/** @type {boolean} */ keeps) =>
     leadDoor(
       {
         INBOX_LEAD: "inbox",
@@ -386,7 +386,7 @@ describe("the tick's machine step", () => {
 
   it("the inbox keeper's dispatcher builds and steps the record", async () => {
     const f = fleetOf();
-    const lines = await dryTick({ home: homeOf(true), fleet: f });
+    const lines = await dryTick({ home: leadIs(true), fleet: f });
     expect(lines).toContain("fleet: would write mac-a.machine.json (changed)");
     expect(f.built).toHaveLength(1);
     const { machine, record } = f.built[0];
@@ -399,7 +399,7 @@ describe("the tick's machine step", () => {
 
   it("another repo's dispatcher writes no record", async () => {
     const f = fleetOf();
-    const lines = await dryTick({ home: homeOf(false), fleet: f });
+    const lines = await dryTick({ home: leadIs(false), fleet: f });
     expect(lines.join("\n")).not.toMatch(/machine\.json/);
     expect(f.built).toEqual([]);
   });
