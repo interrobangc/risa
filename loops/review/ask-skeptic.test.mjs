@@ -7,15 +7,18 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { describe as roleGets } from "../roles/door.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { listMessages, ownMailbox } from "../messaging/door.ts";
+import { noteOutage } from "../providers/door.ts";
 import { recordVerdict } from "./records.ts";
 
 const ASK = fileURLToPath(new URL("../commands/ask-front.ts", import.meta.url));
@@ -163,6 +166,33 @@ describe("ask --evidence", () => {
     expect(of("report")).toHaveLength(1);
     expect(withEvidence("ask\nIt costs money.\n", undefined, out).status).toBe(0);
     expect(of("report")).toHaveLength(2);
+  });
+
+  it("tells the user of an outage it can't note, and of one whose teller died before it told", () => {
+    const out = {
+      RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
+      FAKE_CODEX_SAYS: "Error: Not logged in. Run `codex login`.",
+    };
+    const reports = () =>
+      readdirSync(asks).filter(
+        (f) => /^a\d+\.json$/.test(f) && JSON.parse(readFileSync(join(asks, f), "utf8")).kind === "report",
+      ).length;
+    // The notes' folder is a file here, so none can be written.
+    const notes = join(dirname(env.RISA_ACCOUNT_STATE), "program-outages");
+    writeFileSync(notes, "");
+    for (const _ of [1, 2]) {
+      expect(withEvidence("ask\nIt costs money.\n", undefined, out).status).toBe(0);
+      expect(reports()).toBe(1);
+    }
+    rmSync(notes);
+    noteOutage({ ...env }, "codex", "Codex is logged out", Date.now());
+    const [note] = readdirSync(notes);
+    const old = new Date(Date.now() - 600_000);
+    utimesSync(join(notes, note), old, old);
+    for (const _ of [1, 2]) {
+      expect(withEvidence("ask\nIt costs money.\n", undefined, out).status).toBe(0);
+      expect(reports()).toBe(2);
+    }
   });
 
   it("files it as decided on decide, with the option offered whatever its case", () => {

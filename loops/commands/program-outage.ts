@@ -8,7 +8,7 @@ import { asksDirOf } from "../attention/door.ts";
 import { loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { MAX_TEXT, deliverLocal, ownMailbox } from "../messaging/door.ts";
-import { clearOutage, noteOutage } from "../providers/door.ts";
+import { clearOutage, noteOutage, outageTold } from "../providers/door.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
@@ -20,10 +20,19 @@ const LIMIT_MS = 40_000;
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Files TEXT as a report to the user; throws saying why it couldn't. */
-function report(main: string, text: string, env: NodeJS.ProcessEnv) {
+function report(main: string, text: string, env: NodeJS.ProcessEnv, more: string[]) {
   const r = spawnSync(
     process.execPath,
-    [...TS_HOOK_ARGS, join(import.meta.dirname, "ask-front.ts"), "ask", "--topic", TOPIC, "--report", text],
+    [
+      ...TS_HOOK_ARGS,
+      join(import.meta.dirname, "ask-front.ts"),
+      "ask",
+      "--topic",
+      TOPIC,
+      "--report",
+      text,
+      ...more,
+    ],
     {
       cwd: main,
       env: { ...env, RISA_ASKS_DIR: env.RISA_ASKS_DIR || asksDirOf(main, env) },
@@ -55,20 +64,25 @@ function message(main: string, text: string, env: NodeJS.ProcessEnv) {
 /** What the runs in MAIN's project tell, under ENV. */
 export const outageTeller = (main: string, env: NodeJS.ProcessEnv) => ({
   onOutage(program: string, why: string, model: string) {
+    let noted = true;
     try {
       if (!noteOutage(env, program, why)) return;
     } catch (e) {
+      // With no note, a report still standing with the same words is what keeps it to one.
+      noted = false;
       console.error(`skeptic: ${why}, and that couldn't be noted: ${wordsOf(e)}`);
-      return;
     }
     const text = `${why}, on ${machineName()}. The checks (plans, questions, stalls, landings, code reviews) run on ${model} until it is back, and go back to it by themselves. This is told once an outage.`;
     try {
-      report(main, text, env);
+      report(main, text, env, noted ? [] : ["--unless-same"]);
+      if (noted) outageTold(env, program);
     } catch (e) {
-      clearOutage(env, program);
-      console.error(`skeptic: the report of it wasn't filed (${wordsOf(e)}): the next run files it`);
+      if (noted) clearOutage(env, program);
+      console.error(`skeptic: telling the user of it failed (${wordsOf(e)}): the next run tells`);
       return;
     }
+    // Unnoted, each run comes here: the user's report is enough.
+    if (!noted) return;
     try {
       message(main, text, env);
     } catch (e) {

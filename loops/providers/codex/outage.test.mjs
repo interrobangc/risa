@@ -11,6 +11,7 @@ it.each([
     "You\u2019ve hit your usage limit. Visit https://chatgpt.com/settings/usage or try again at 9:40 AM.",
   ),
   twice("Quota exceeded. Check your plan and billing details."),
+  twice("You hit your spend cap set in your workspace."),
   twice("To use Codex with your ChatGPT plan, upgrade to Plus: https://chatgpt.com/explore/plus."),
   twice("unexpected status 401 Unauthorized: Unauthorized, url: http://127.0.0.1:1/v1/responses"),
   "Reading additional input from stdin...\nError: Not logged in. Run `codex login` or set CODEX_API_KEY.\n",

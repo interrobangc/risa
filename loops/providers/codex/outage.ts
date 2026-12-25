@@ -10,7 +10,7 @@ const LOGGED_OUT =
   /^not logged in\b|^unexpected status 401\b|access token could not be refreshed|session could not be refreshed|sign in again/i;
 // A throttled run ("exceeded retry limit, last status: 429") and a busy service are no outage: they pass.
 const SPENT =
-  /hit your usage limit\b|^quota exceeded\b|^to use codex with your chatgpt plan, upgrade|reached its spend limit|out of credits/i;
+  /hit your (?:usage limit|spend cap)\b|^quota exceeded\b|^to use codex with your chatgpt plan, upgrade|reached its spend limit|out of credits/i;
 
 /** Why Codex is out, by what a failed run SAID; null: it failed for another reason. Pure. */
 export function codexOutage(said: string): string | null {

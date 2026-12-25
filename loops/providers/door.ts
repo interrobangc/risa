@@ -60,7 +60,6 @@ export { linkProblems, setUpAccount } from "./claude/links.ts";
 export { isOwnAccount, loginCheckOff } from "./login.ts";
 export type { AccountFacts, Login, LoginCache, LoginRun } from "./login.ts";
 export { REFUSALS, noteLogin, refusalOf } from "./login-refusals.ts";
-export { clearOutage, noteOutage } from "./outages.ts";
 export { hookInput } from "./hook-input.ts";
 export type { InputWindow } from "./hook-input.ts";
 export {
@@ -91,6 +90,12 @@ type Copy = typeof import("./memory-copy.ts");
 type Retire = typeof import("./memory-retire.ts");
 type Mode = typeof import("./fleet-mode.ts");
 const mode = (): Mode => require("./fleet-mode.ts");
+type Outages = typeof import("./outages.ts");
+const outages = (): Outages => require("./outages.ts");
+/** A program that is out, noted once until it answers again, and that whoever must hear of it has. */
+export const noteOutage: Outages["noteOutage"] = (...a) => outages().noteOutage(...a);
+export const outageTold: Outages["outageTold"] = (...a) => outages().outageTold(...a);
+export const clearOutage: Outages["clearOutage"] = (...a) => outages().clearOutage(...a);
 /** The fleet's account mode, one row on the hub: read, set, and the account a lock names. */
 export const fleetModeNow: Mode["fleetModeNow"] = (...a) => mode().fleetModeNow(...a);
 export const fleetLock: Mode["fleetLock"] = (...a) => mode().fleetLock(...a);
