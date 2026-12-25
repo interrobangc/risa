@@ -90,7 +90,7 @@
 import { awaitsAnswer, holdsTopic } from "../attention/door.ts";
 import { rotationGate } from "./dispatch-context.ts";
 import type { RotationGates } from "./dispatch-context.ts";
-import { onlyWaits, sliceJob, topicJob } from "./live-work.ts";
+import { bareWait, namedWait, onlyWaits, sliceJob, topicJob } from "./live-work.ts";
 import type { liveJobs } from "./live-work.ts";
 import { topicOfName } from "../roles/door.ts";
 import { STUCK_IDLE_OPTIONS } from "./names.ts";
@@ -251,7 +251,7 @@ type StallFacts = {
   slices?: any[];
   sliceActive?: boolean;
   sliceJob?: boolean;
-  declaredWait?: boolean; // a live `job watch` of its topic: it waits by design (RISA-5126)
+  declaredWait?: boolean; // a live named `job watch` of its topic: it waits by order (RISA-5126, RISA-5239)
   live?: string[];
   background?: boolean;
   held?: boolean;
@@ -438,7 +438,7 @@ function stallNow(
       busy: running.has(s.name),
       job: topicJob(s, jobs) !== null,
       sliceJob: !planner && sliceJob(topic, jobs) !== null,
-      declaredWait: !planner && jobs.some((j) => j.state === "running" && !!j.watch && j.topic === topic),
+      declaredWait: !planner && namedWait(topic, jobs),
       openAsk: topicHeld(asks, topic, askId),
       watch: planner ? null : (watch[topic]?.state ?? null),
       marks: planner ? [] : (watch[topic]?.marks ?? []),
@@ -584,7 +584,7 @@ export function stuckDecision({
     const stall = stallNow(s, e?.askId, eff, facts);
     if (!stall) continue;
     if (!e) {
-      fresh.push({ s, stall });
+      fresh.push({ s, stall: { ...stall, why: stall.why + bareWait(s.topic ?? "", jobs) } });
       continue;
     }
     stuck.add(s.name);
