@@ -16,7 +16,7 @@
 // - claims.import(claims): replaces every row with a Claims value (the git file's, at the
 //   cutover), each claim given a new fence; returns { imported }.
 // - claims.export(): every claim as the git file holds them, without fences.
-// - messages.sync, untaken, claim, taken, read, drop, sent, thread: the messages between sessions
+// - messages.sync, untaken, taken, read, drop, sent, thread: the messages between sessions
 //   (loops/messaging/hub-messages.ts), as keys.publish, get, replace: the machines' public keys.
 // - mailbox.file, list, shown, done, move, summary: a machine's mailboxes, their state on the
 //   message rows (loops/messaging/hub-mailbox.ts), each answering HubOld on a hub

@@ -13,10 +13,6 @@
 //   the hub's order (seq), IMPORTED the ids of those the cutover copied; none for project
 //   `console` (its rows are read through fleet_read.console_replies). On a hub below the
 //   messages-protocol migration, oldest sent first and none imported.
-// - messages.claim({ ids, machine }): MACHINE claims each untaken row of IDS that no other machine holds
-//   (its own claim renewed, one over CLAIM_MS old taken over, by the hub's clock), in one statement, so of
-//   two machines one gets it; { ready: true, claimed: [ids] }. On a hub below the message-claims
-//   migration { ready: false }, nothing claimed.
 // - messages.taken({ ids, now? }): stamps taken_at (NOW, an ISO time, else the clock) on the
 //   rows of IDS not yet stamped, deletes the rows taken (not dropped) over 90 days before NOW,
 //   those dropped over 90 days before, and the rows to `console` sent over 90 days before
@@ -50,16 +46,6 @@ const TAKEN_KEEP = "90 days";
 /** The messages-protocol migration's number, from the release's files (renumbered at landing). */
 export const protocolSchema = () =>
   migrationFiles().find((f) => f.name === "messages-protocol")?.n ?? Infinity;
-
-/** The message-claims migration's number, from the release's files (renumbered at landing). */
-export const claimsSchema = () => migrationFiles().find((f) => f.name === "message-claims")?.n ?? Infinity;
-
-/**
- * How long a claim holds a row for the machine that copies it. The copy and its taken stamp follow at once,
- * so an old claim is a machine that died between them, or one that copied and then lost the hub: long enough
- * that the hub is mostly back by then and that machine has stamped it, or the row would be copied twice.
- */
-export const CLAIM_MS = 60 * 60_000;
 
 /** Whether the hub holds the protocol's columns (seq, imported, read and drop marks, keys). */
 const protocolReady = async (db: Tx) => (await schemaOf(db)) >= protocolSchema();
@@ -160,23 +146,6 @@ async function untakenMessages(db: Db, a: any) {
     records: rows.map(recordOf),
     imported: rows.filter((r) => r.imported).map((r) => recordOf(r).id),
   };
-}
-
-async function claimMessages(db: Db, a: any) {
-  const machine = a?.machine;
-  if (typeof machine !== "string" || !machine) throw new Error("messages.claim: no machine");
-  const ids: string[] = Array.isArray(a?.ids) ? a.ids.filter((id: unknown) => typeof id === "string") : [];
-  if ((await schemaOf(db)) < claimsSchema()) return { ready: false };
-  if (!ids.length) return { ready: true, claimed: [] };
-  const rows = await db.query(
-    `update messages set claimed_by = $2, claimed_at = now()
-     where id in ${IDS} and taken_at is null
-       and (claimed_by is null or claimed_by = $2
-         or claimed_at < now() - make_interval(secs => $3::float8))
-     returning id`,
-    [JSON.stringify(ids), machine, CLAIM_MS / 1000],
-  );
-  return { ready: true, claimed: rows.map((r) => r.id) };
 }
 
 async function takenMessages(db: Db, a: any) {
@@ -369,7 +338,6 @@ export const mailOps = {
   ...mailboxOps,
   "messages.sync": syncMessages,
   "messages.untaken": untakenMessages,
-  "messages.claim": claimMessages,
   "messages.taken": takenMessages,
   "messages.read": readMessages,
   "messages.drop": dropMessage,
