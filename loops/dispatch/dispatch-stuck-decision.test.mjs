@@ -207,9 +207,13 @@ describe("the stuck decision", () => {
       "{ risa wait any; } | tee f",
       "{ risa wait any; } |& tee f",
       "risa wait any 2>&1 | grep -v x | tail -5",
+      "risa wait any | sort | uniq -c",
+      "risa wait any | /usr/bin/tail -5",
       "risa wait any >| f",
       // RISA-5391: in the background, with nothing beside it but a wait for it.
       "risa wait any > f 2>&1 & wait $!",
+      'risa wait any & echo started; wait "$!"',
+      "risa wait any & wait %1",
       "{ risa wait any; } & echo started",
       "bash -c 'risa wait any' &> f & wait",
     ];
@@ -244,9 +248,13 @@ describe("the stuck decision", () => {
       "risa wait any | pnpm test",
       "{ risa wait any; } | xargs pnpm test",
       "risa wait any | tee >(pnpm test)",
+      `risa wait any | awk 'BEGIN { system("pnpm test") }'`,
+      "risa wait any | sed '1e pnpm test'",
       // The shell's `wait` for something else.
       "pnpm test & risa wait any; wait",
       "pnpm test & risa wait any & wait",
+      "pnpm test & risa wait any & wait %1",
+      "risa wait any & echo x; pnpm test & wait $!",
       "pnpm test & bash -c 'risa wait any' & wait",
       "pnpm test & pid=$!; risa wait any & wait $pid",
       "risa wait any &\npnpm test",

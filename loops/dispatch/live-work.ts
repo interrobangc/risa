@@ -25,17 +25,24 @@ const TRIVIAL = new RegExp(
     `(?=((?:"[^"]*"|'[^']*'|[<>]&|[^'"&;|\\n])*))\\2(?=$|${NEXT}|['"])`,
 );
 
-/** A pipe into what only reads or keeps the output: any other command piped to is work beside the wait. */
+/**
+ * A pipe into what only reads or keeps the output: any other command piped to is work beside the wait, one whose own
+ * program can run a command (`awk`, `sed`) too.
+ */
 const READER =
-  /(?<!\|)\|&?\s*(?:tee|cat|head|tail|grep|sed|awk|jq|sort|wc|cut|tr)(?![\w-])(?:[<>]&|&>|[^&;|\n(])*(?=$|[&;|\n])/g;
+  /(?<!\|)\|&?\s*(?:\/(?:usr\/)?bin\/)?(?:tee|cat|head|tail|grep|jq|sort|uniq|wc|cut|tr|nl|column|fold)(?![\w-])(?:[<>]&|&>|[^&;|\n(])*(?=$|[&;|\n])/g;
 
 /** A group's close with what ends its last command (`; }`, `& }`, `&)`): the `}` is no command (RISA-5390). */
 const CLOSE = new RegExp(`(?:;|\\n|${LONE})\\s*(?:\\}(?=\\s*(?:$|[;\\n&|)]|\\d*[<>]))|(?=\\)))`, "g");
 
-/** The shell's own `wait` for the wait just put in the background: `$!`, or bare, which waits for all there is. */
-const awaited = (bare: boolean) =>
+/**
+ * The shell's own `wait` for the wait just put in the background, straight after it or after a word printed: `$!`, or,
+ * when nothing else is in the background (ALONE), bare or `%1`.
+ */
+const awaited = (alone: boolean) =>
   new RegExp(
-    `^((?:[<>]&|&>|[^'"&;|\\n])*)${LONE}\\s*wait(?:\\s+\\$!)${bare ? "?" : ""}\\s*(?=$|\\)|${NEXT})`,
+    `^((?:[<>]&|&>|[^'"&;|\\n])*)${LONE}\\s*(?:echo(?![\\w-])[^'"&;|\\n]*[;\\n]\\s*)*` +
+      `wait(?:\\s+\\$!|${alone ? "\\s+%1|" : "(?!)"})\\s*(?=$|\\)|${NEXT})`,
   );
 
 /** A heredoc's text, QUOTED or not, with what follows its mark on the line kept: it is the wait's input, no command. */
@@ -67,7 +74,7 @@ function withoutTrivial(tail: string): string {
  * the wrapper's own `pwd`.
  */
 function waitOf(command: string): string {
-  const text = withoutText(command);
+  const text = withoutText(command).replace(/\bwait "\$!"/g, "wait $!");
   const plain = plainWords(text);
   const own = plain.search(WAIT_CALL);
   const inner = own < 0 ? scriptIn(text, (script) => !!waitOf(script)) : null;
