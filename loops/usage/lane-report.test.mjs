@@ -75,6 +75,22 @@ describe("laneReport", () => {
     expect(lane(fresh, "garden")).toMatchObject({ workedMs: 4 * MIN, idleMs: 66 * MIN });
   });
 
+  it("counts no idle time between an earlier worktree's last work and the present one's making (RISA-5285)", () => {
+    const early = ["01:00", "01:04", "01:20", "01:24"];
+    const at7 = { open: { garden: at("05:00") }, to: at("07:00") };
+    const r = report({ rows: rows("garden", early), ...at7 });
+    // The 16 minutes between its two early runs, and the two hours since the making.
+    expect(lane(r, "garden")).toMatchObject({ workedMs: 8 * MIN, spanMs: 144 * MIN, idleMs: 136 * MIN });
+    const back = report({ rows: rows("garden", [...early, "06:00", "06:05"]), ...at7 });
+    expect(lane(back, "garden")).toMatchObject({ workedMs: 13 * MIN, idleMs: 131 * MIN });
+    // Its earlier life before the span asked for: the present one alone.
+    const late = report({ rows: rows("garden", early), ...at7, from: at("03:00") });
+    expect(lane(late, "garden")).toMatchObject({ workedMs: 0, spanMs: 120 * MIN });
+    // A run crossing the making is counted once.
+    const over = report({ rows: rows("garden", ["04:56", "05:00", "05:04"]), ...at7 });
+    expect(lane(over, "garden")).toMatchObject({ workedMs: 8 * MIN, spanMs: 124 * MIN });
+  });
+
   it("counts an open lane with no message idle the whole span", () => {
     const r = report({ open: { meadow: OLD } });
     expect(lane(r, "meadow")).toMatchObject({ workedMs: 0, idleMs: 8 * 60 * MIN });
