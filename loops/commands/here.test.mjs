@@ -171,6 +171,9 @@ describe("here.ts against lib.sh", () => {
     const tool = join(release, "loops");
     expect(same(join(loops, "topic-1"), { tool })).toContain(`RISA_CONFIG=${loops}/topic-1/risa.json`);
     same(join(loops, "topic-1"), { tool, extra: { RISA_MACHINE_CONFIG: "" } });
+    // Under another HOME it is still a release (RISA-5408).
+    const other = { RISA_MACHINE_CONFIG: "", HOME: join(root, "outside") };
+    expect(same(join(loops, "topic-1"), { tool, extra: other })).toContain(`RISA_MAIN=${main}\n`);
   });
 
   it("a found RISA_CONFIG inherited from another checkout, and a pinned one", () => {
