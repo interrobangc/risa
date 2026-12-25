@@ -342,8 +342,9 @@ export function swapNotice(
       pin: countsAs(session.kind).project,
       account: lane?.name,
       env,
-      // No hub call in a hook: it only compares with the current account, and the fleet's lock moves nothing.
-      lock: false,
+      // No hub call in a hook. A lane the fleet's lock moved (its record's `accountLock`, the dispatcher's)
+      // opens on its record's account whatever a pin says, as its next launch will.
+      lock: lane && session.accountLock === true ? lane.name : false,
     });
     const to = accountKey(current.dir, env);
     if (accountKey(choice?.dir, env) !== to) return null;

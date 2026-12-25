@@ -72,6 +72,27 @@ describe("the edits", () => {
     },
   );
 
+  it("refuses a claim that would put its account past its budget, whatever its time (RISA-1782)", () => {
+    const pies = { project: "galley", topic: "pies" };
+    // An earlier `at` than the running claim's: the order of the writes decides, never the times.
+    const early = "2026-11-29T11:00:00.000Z";
+    const args = { ...pies, machine: "mac-b", account: "personal", at: early };
+    const refused = claimTopic(claimA.claims, { ...args, budget: 1 });
+    expect(refused).toEqual({ claims: claimA.claims, holder: null, over: "personal" });
+    expect(claimTopic(claimA.claims, { ...args, budget: 2 }).holder).toMatchObject({ machine: "mac-b" });
+    // Claims the given value doesn't hold count too (the hub's, which reads one project).
+    expect(claimTopic(none, { ...args, budget: 1, elsewhere: 1 }).over).toBe("personal");
+    expect(claimTopic(none, { ...args, budget: 1 }).holder).toMatchObject({ topic: "pies" });
+    // Another account's claims, a landed one, and a claim with no budget or no account: never refused.
+    expect(claimTopic(claimA.claims, { ...args, account: "work", budget: 1 }).over).toBeUndefined();
+    const landed = land(claimA.claims, { ...one, machine: "mac-a", at: AT }).claims;
+    expect(claimTopic(landed, { ...args, budget: 1 }).over).toBeUndefined();
+    expect(claimTopic(claimA.claims, args).over).toBeUndefined();
+    expect(claimTopic(claimA.claims, { ...args, account: null, budget: 0 }).over).toBeUndefined();
+    // A topic already running stays its holder's, budget or not.
+    expect(claimTopic(claimA.claims, { ...one, machine: "mac-b", account: "personal", budget: 1 }).holder).toBe(claimA.holder); // prettier-ignore
+  });
+
   it("replaces a landed claim", () => {
     const landed = land(claimA.claims, { ...one, machine: "mac-a", at: "2026-11-29T13:00:00.000Z" }).claims;
     const before = frozen(landed);

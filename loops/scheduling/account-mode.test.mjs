@@ -1,14 +1,9 @@
 // The account mode in force on a machine (account-mode.ts, RISA-2660): the fleet's row against the
 // machine's own setting. Pure: values in, a value out.
 import { describe, expect, it } from "vitest";
-import { FLEET_MODES } from "../providers/fleet-mode.ts";
-import { ACCOUNT_MODES, modeInForce, modeText } from "./account-mode.ts";
+import { modeInForce, modeText } from "./account-mode.ts";
 
 describe("modeInForce", () => {
-  it("knows the modes the fleet's row may hold", () => {
-    expect([...ACCOUNT_MODES]).toEqual([...FLEET_MODES]);
-  });
-
   it("a fleet lock beats a machine's own setting", () => {
     expect(
       modeInForce({ fleet: { mode: "fleet-locked", account: "personal" }, machine: "machine-locked" }),

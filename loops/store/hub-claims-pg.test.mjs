@@ -47,6 +47,43 @@ describe.skipIf(!SERVER)("the hub on real Postgres", () => {
     expect(claims).toEqual([results[0].holder]);
   });
 
+  it(`starts only an account's budget of ${N} concurrent claims across projects, whatever their times (RISA-1782)`, async () => {
+    const dbs = await connections(await hub(), N);
+    // Each from another project and machine, the later callers with the earlier times.
+    const results = await Promise.all(
+      dbs.map((db, i) =>
+        OPS["claims.edit"](db, {
+          project: `bakery-${i}`,
+          edit: "claim",
+          args: {
+            topic: "oven-timer",
+            machine: `galley-${i}`,
+            account: "crew",
+            at: new Date(Date.parse(T0) - i * 60_000).toISOString(),
+            budget: 2,
+          },
+        }),
+      ),
+    );
+    expect(results.filter((r) => r.written === 1)).toHaveLength(2);
+    const refused = results.filter((r) => r.over);
+    expect(refused).toHaveLength(N - 2);
+    expect(refused[0]).toEqual({ holder: null, written: null, over: "crew" });
+    const { claims } = await OPS["claims.list"](dbs[0]);
+    expect(claims.filter((c) => c.account === "crew" && c.state === "running")).toHaveLength(2);
+    // The same project's second topic is refused too; another account's, and one with no budget, aren't.
+    const holder = results.findIndex((r) => r.written === 1);
+    const more = (args) =>
+      OPS["claims.edit"](dbs[0], {
+        project: `bakery-${holder}`,
+        edit: "claim",
+        args: { topic: "pies", machine: "galley-x", at: T0, ...args },
+      });
+    expect((await more({ account: "crew", budget: 2 })).over).toBe("crew");
+    expect((await more({ account: "mess", budget: 1 })).written).toBe(1);
+    expect((await more({ topic: "bread", account: "crew" })).written).toBe(1);
+  });
+
   it("a renewal with an account is what the list then reads (RISA-1782)", async () => {
     const [db] = await connections(await hub(), 1);
     const edit = (kind, args) =>

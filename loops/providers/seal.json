@@ -45,6 +45,7 @@
     "programOf",
     "readAccountState",
     "readFleetMode",
+    "recordFirst",
     "refusalOf",
     "restoreMemory",
     "retireMemory",

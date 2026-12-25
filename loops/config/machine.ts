@@ -460,8 +460,8 @@ export function machineProblems(top: unknown): string[] {
     problems.push(
       `accountMode: fleet-locked is the fleet's to set (risa fleet account-mode fleet-locked <account> --why "<text>"); one machine is machine-locked`,
     );
-  else if ("accountMode" in top && !ACCOUNT_MODES.includes(top.accountMode as string))
-    problems.push(`accountMode: must be one of ${ACCOUNT_MODES.join(", ")}`);
+  else if ("accountMode" in top && !MACHINE_MODES.includes(top.accountMode as MachineMode))
+    problems.push(`accountMode: must be one of ${MACHINE_MODES.join(", ")}`);
   if (
     "install" in top &&
     !(Array.isArray(top.install) && top.install.every((c) => typeof c === "string" && c.trim() !== ""))
@@ -520,7 +520,16 @@ export function machineConfigPath(env: Env = process.env): string | null {
   return join(env.HOME || homedir(), MACHINE_DIR, MACHINE_NAME);
 }
 
-const ACCOUNT_MODES = ["balanced", "round-robin", "machine-locked"];
+/**
+ * The account modes (RISA-2660), their one list: what the fleet's row may hold (providers' fleet-mode.ts),
+ * what the mode in force may be (scheduling's account-mode.ts), and, but for the fleet's lock, what a
+ * machine may set for itself.
+ */
+export const ACCOUNT_MODES = ["balanced", "round-robin", "machine-locked", "fleet-locked"] as const;
+export type AccountModeName = (typeof ACCOUNT_MODES)[number];
+/** What a machine may set for itself: a fleet lock is the fleet's alone. */
+export type MachineMode = Exclude<AccountModeName, "fleet-locked">;
+const MACHINE_MODES = ACCOUNT_MODES.filter((m): m is MachineMode => m !== "fleet-locked");
 
 export type MachineRepo = {
   path: string;
@@ -540,7 +549,7 @@ export type Machine = {
   hub?: { url: string };
   usage?: MachineUsage;
   followReleases?: boolean;
-  accountMode?: "balanced" | "round-robin" | "machine-locked";
+  accountMode?: MachineMode;
   install?: string[];
   sessions?: { permissionMode?: string; inboxModel?: string; landerModel?: string; tenderTools?: string };
   agents?: Partial<Record<string, { cli: AgentCli; model?: string; effort?: Effort }>>;
@@ -602,7 +611,7 @@ export function loadMachineConfig({
  * The machine's own account mode, or null when unset or with no config: the mode in force is
  * scheduling's to say (account-mode.ts), from this and the fleet's.
  */
-export function accountModeOf(machine: Machine | null): "balanced" | "round-robin" | "machine-locked" | null {
+export function accountModeOf(machine: Machine | null): MachineMode | null {
   return machine?.accountMode ?? null;
 }
 

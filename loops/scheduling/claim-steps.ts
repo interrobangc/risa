@@ -90,7 +90,7 @@ export function homeStep({
   laneRoom?: { cap: number | null; running: number } | null;
   account?: { ok: boolean; why: string | null } | null;
   published: (topic: string) => string | null;
-  claim: (topic: string) => { holder: Claim | null };
+  claim: (topic: string) => { holder: Claim | null; over?: string };
   now: number;
 }): { start: boolean; offer: Offer | null; why: string | null; lines: string[] } {
   const hotfix = choice?.action === "hotfix";
@@ -110,7 +110,7 @@ export function homeStep({
       : { start: true, offer: null, why: null, lines: [] };
   const cant = noLane ?? (account && !account.ok ? `no account here has room (${account.why})` : null);
   const was = offered?.topic === topic ? offered : null;
-  if (cant) {
+  const offerFor = (cant: string) => {
     const plan = published(topic);
     if (plan === null)
       return {
@@ -126,10 +126,14 @@ export function homeStep({
       why: `${cant}: offered to the fleet`,
       lines: was ? [] : [`fleet: offered ${name} (${cant})`],
     };
-  }
+  };
+  if (cant) return offerFor(cant);
   let holder: Claim | null;
   try {
-    holder = claim(topic).holder;
+    const got = claim(topic);
+    // Refused in the write itself: its account is at its budget across the fleet (claimTopic).
+    if (got.over) return offerFor(`no account here has room (${got.over} is at its budget across the fleet)`);
+    holder = got.holder;
   } catch (e) {
     const err = e instanceof Error ? e.message : String(e);
     if (was)

@@ -121,7 +121,13 @@ export type PickFacts = {
   caps?: Partial<typeof DEFAULT_CAPS>;
   now?: number;
   machine?: string;
-  drain?: { state: "normal" | "draining" | "limited"; why: string; allow?: string | null };
+  drain?: {
+    state: "normal" | "draining" | "limited";
+    why: string;
+    allow?: string | null;
+    /** Set when the drain is only the fleet's lock on an account this machine doesn't list (RISA-2660): its why. Nothing opens here, and the home offers its start. */
+    unlisted?: string;
+  };
   /** The drain of each program with an account of its own, by its id, and the kinds (`prd`, `plan`) whose role runs on one: judged by it, not `drain`. */
   ownDrains?: Record<
     string,

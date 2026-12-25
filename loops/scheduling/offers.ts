@@ -231,7 +231,7 @@ export function placeTick({
   project: string;
   queue: Entry[];
   here: (e: Entry) => Here;
-  claim: (e: Entry, o: { at: string }) => { ok: boolean; holder: string | null };
+  claim: (e: Entry, o: { at: string }) => { ok: boolean; holder: string | null; over?: string };
   budget?: (e: Entry) => Step;
   onTrunk: (e: Entry) => Step;
   fastForward: (e: Entry) => Step;
@@ -243,7 +243,7 @@ export function placeTick({
   const { entry } = firstRunnable(queue, here);
   if (!entry || entry.project !== project) return { placed: null, entry: null, lines: [] };
   const name = `${entry.project}/${entry.topic}`;
-  let got: { ok: boolean; holder: string | null };
+  let got: { ok: boolean; holder: string | null; over?: string };
   try {
     got = claim(entry, { at: new Date(now).toISOString() });
   } catch (e) {
@@ -258,9 +258,11 @@ export function placeTick({
       placed: null,
       entry,
       lines: [
-        got.holder
-          ? `fleet: ${name} is claimed by ${got.holder}; not placed`
-          : `fleet: ${name}: the claim couldn't be written (hub down?); not placed`,
+        got.over
+          ? `fleet: ${name} not placed: ${got.over} is at its budget across the fleet`
+          : got.holder
+            ? `fleet: ${name} is claimed by ${got.holder}; not placed`
+            : `fleet: ${name}: the claim couldn't be written (hub down?); not placed`,
       ],
     };
   const steps: [string, (e: Entry) => Step][] = [

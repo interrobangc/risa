@@ -42,6 +42,20 @@ export function overFleetBudget(
     : null;
 }
 
+/**
+ * ACCOUNT's lanes across the fleet, for the claim's own write to hold it to (claimTopic's `budget`); null with
+ * no account, no budget for it or no budgets read here. Throws what the read throws.
+ */
+export function budgetLanes(
+  fleet: Pick<FleetDigest, "budgetsNow">,
+  store: NonNullable<ReturnType<FleetDigest["targetOf"]>>["store"],
+  account: string | null,
+  env: NodeJS.ProcessEnv,
+): number | null {
+  if (!account || !fleet.budgetsNow) return null;
+  return fleet.budgetsNow({ store, env })?.budgets.find((b) => b.account === account)?.lanes ?? null;
+}
+
 /** The checks on MAIN's checkout before a start is placed: clean and on TRUNK, then fast-forwarded to origin's. */
 function checkoutChecks(main: string, trunk: string) {
   const git = (args: string[]) => run("git", ["-C", main, ...args], { timeout: 30_000 });
@@ -141,9 +155,12 @@ export function placeStep(
   const r = fleet.placeTick({
     ...trip,
     claim: (e, { at }) => {
-      const got = fleet.claimIn(store, { project, topic: e.topic, machine, account: account(e.topic), at });
+      const on = account(e.topic);
+      const budget = budgetLanes(fleet, store, on, env);
+      const got = fleet.claimIn(store, { project, topic: e.topic, machine, account: on, at, budget });
       written = got.holder?.machine === machine ? got.holder : null;
-      return { ok: got.holder?.machine === machine, holder: got.holder?.machine ?? null };
+      const mine = got.holder?.machine === machine;
+      return { ok: mine, holder: got.holder?.machine ?? null, ...(got.over ? { over: got.over } : {}) };
     },
     budget: () => {
       const over = written ? overFleetBudget(fleet, store, written, env) : null;

@@ -11,6 +11,7 @@ import { processOf } from "../shared/processes.ts";
 import { laneAccounts, startAccountOf } from "../scheduling/door.ts";
 import { accountsNow } from "./drain-reading.ts";
 import { machineTick } from "./step-calls-fixture.ts";
+import { startAccountStep } from "./step-limits.ts";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
@@ -91,7 +92,7 @@ function world(
     machineTick(p, g, { fleet, env, now: NOW, dryRun: true, machine: "mac-a" });
     return built.accounts;
   };
-  return { put, record, start, moves, lane, env };
+  return { put, record, start, moves, lane, env, p };
 }
 
 /** The other machines' facts as the dispatcher hands them in: BUDGETS by account, CLAIMS as the store lists them. */
@@ -259,9 +260,31 @@ describe("a start's account by the mode in force (RISA-2660)", () => {
     // Spare has the most headroom: balanced would take it.
     expect(w.moves().changes.map((c) => [c.name, c.account])).toEqual([["prd-first", "spare"]]);
     expect(w.moves(locked).changes.map((c) => [c.name, c.account])).toEqual([["prd-first", "personal"]]);
+    // The move says the lock made it (the context hook's word over a repo's pin); another mode's doesn't.
+    expect(w.moves(locked).changes[0]).toMatchObject({ accountLock: true });
+    expect(w.moves().changes[0]).not.toHaveProperty("accountLock");
     // The locked account itself unusable: the lane stays where it is.
     w.put(0, "s2", 99.5, "/acct/personal");
     expect(w.moves(locked).changes).toEqual([]);
+  });
+});
+
+describe("the tick's start account (startAccountStep)", () => {
+  it("holds a start with no usable account, but never an orchestrator on a program's own account", () => {
+    const w = world(TWO);
+    const out = { account: null, logins: { loggedOut: new Set(["personal", "work"]), of: () => ({ follows: true }) } }; // prettier-ignore
+    const account = (/** @type {Record<string, string>} */ ownKinds) =>
+      startAccountStep.step(
+        /** @type {any} */ ({ p: w.p, env: w.env, g: { facts: { now: NOW, ownKinds } } }),
+        /** @type {any} */ ({ fleet: null, acct: out }),
+        () => {},
+      );
+    const held = account({});
+    expect(held.room("first")).toMatchObject({ ok: false });
+    expect(held.of("first")).toMatchObject({ none: expect.stringContaining("logged out") });
+    // Its orchestrator runs on another program, with an account of its own: these accounts don't hold it.
+    const own = account({ prd: "codex" });
+    expect([own.room("first"), own.of("first")]).toEqual([{ ok: true, why: null }, null]);
   });
 });
 

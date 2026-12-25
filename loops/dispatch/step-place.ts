@@ -4,7 +4,7 @@
 import { laneCapOf, loadMachineConfig } from "../config/machine.ts";
 import type { Claims, Offer, Pick as DispatchPick } from "../scheduling/door.ts";
 import { runningLanes } from "../sessions/door.ts";
-import { overFleetBudget, placeStep, publishedPlan } from "./place.ts";
+import { budgetLanes, overFleetBudget, placeStep, publishedPlan } from "./place.ts";
 import type { FleetDigest } from "./project-load.ts";
 import type { Target } from "./step-claims.ts";
 import { stepDoor } from "./step-door.ts";
@@ -67,7 +67,8 @@ export const homeStartStep: Step<Where & { fleet: Fleet; next: Next }, Started |
       const claim = (topic: string) => {
         const ours = { project, topic, machine, account: account(topic), at };
         if (dryRun) return { holder: { ...ours, renewedAt: at, state: "running" as const } };
-        const got = fleet.claimIn(store, ours);
+        // The account's budget goes with the claim: its write refuses one lane too many (RISA-1782).
+        const got = fleet.claimIn(store, { ...ours, budget: budgetLanes(fleet, store, ours.account, env) });
         written = got.holder?.machine === machine ? got.holder : null;
         return got;
       };
@@ -82,8 +83,13 @@ export const homeStartStep: Step<Where & { fleet: Fleet; next: Next }, Started |
         offered,
         gate,
         laneRoom,
-        // Asked before any claim, and of a start alone: a hotfix opens as any session does.
-        account: candidate?.action === "start" && candidate.topic ? room(candidate.topic) : null,
+        // Asked before any claim, and of a start alone: a hotfix opens as any session does. Under a fleet lock
+        // on an account this machine doesn't list, none here has room: the start is only offered.
+        account: next.behindLock
+          ? { ok: false, why: next.behindLock }
+          : candidate?.action === "start" && candidate.topic
+            ? room(candidate.topic)
+            : null,
         published,
         claim,
         now,

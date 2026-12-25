@@ -230,6 +230,27 @@ describe("swapNotice with a record's account", () => {
     expect(two.message).toContain("moved from harbor to lantern");
   });
 
+  it("tells a pinned repo's lane only when the fleet's lock moved it (RISA-2660)", () => {
+    // The repo pins harbor; the lock moved this lane to quarry, where its next launch opens.
+    const pinned = join(root, "pinned.json");
+    const repos = [{ path: join(root, "repo"), claudeConfigDir: "/acct/harbor" }];
+    writeFileSync(pinned, JSON.stringify({ repos, accounts: ACCOUNTS }));
+    const at = "2026-03-04T11:00:00.000Z";
+    const fields = { kind: "prd", topic: "dawn", managed: true, account: "quarry", accountAt: at };
+    const told = (/** @type {any} */ rec) =>
+      swapNotice(rec, "prd-dawn", sessions, {
+        ...env,
+        RISA_MACHINE_CONFIG: pinned,
+        CLAUDE_CONFIG_DIR: "/acct/harbor",
+      });
+    expect(told(record("prd-dawn", { ...fields, accountLock: true }))).toEqual({
+      at,
+      line: handOffLine("prd", "dawn", "harbor", "quarry", { lane: true }),
+    });
+    // With no lock's move the pin chooses the folder: never a swap.
+    expect(told(record("prd-dawn", fields))).toBeNull();
+  });
+
   it("tells a session with no record account as today", () => {
     const rec = record("prd-noon", { kind: "prd", topic: "noon", managed: true });
     expect(notice("prd-noon", rec, "/acct/lantern")).toEqual({

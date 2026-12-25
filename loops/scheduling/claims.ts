@@ -47,20 +47,22 @@ function writeClaims(
   store: WriteStore,
   edit: (c: Claims) => Edit,
   message: string,
-): { holder: Claim | null; written: string | null } {
+): { holder: Claim | null; written: string | null; over?: string } {
   let holder: Claim | null = null;
+  let over: string | undefined;
   const written = store.write(
     CLAIMS_FILE,
     (text) => {
       const before = parseClaims(text);
       const r = edit(before);
       holder = r.holder;
+      over = r.over;
       return r.claims === before ? text : renderClaims(r.claims);
     },
     message,
     { log: () => {} },
   );
-  return { holder, written };
+  return over ? { holder, written, over } : { holder, written };
 }
 
 type HubOpts = {
@@ -90,8 +92,8 @@ function routed(
   edit: string,
   args: { project: string; topic: string; by?: string } & Record<string, any>,
   opts: HubOpts,
-  git: () => { holder: Claim | null; written: string | null },
-): { holder: Claim | null; written: string | number | null | false } {
+  git: () => { holder: Claim | null; written: string | null; over?: string },
+): { holder: Claim | null; written: string | number | null | false; over?: string } {
   if (liveBackend(store, "claims") !== "hub") return git();
   const hub = opts.hub ?? defaultHub(opts.env);
   const { project, by: _, ...rest } = args;
@@ -104,7 +106,7 @@ function routed(
 
 /**
  * claimTopic in one store write (or on the hub). The claim holds when `holder.machine` is
- * MACHINE.
+ * MACHINE; `over` names its account when the account's `budget` refused it.
  */
 export const claimIn = (store: WriteStore, args: Parameters<typeof claimTopic>[1], opts: HubOpts = {}) =>
   routed(store, "claim", args, opts, () =>

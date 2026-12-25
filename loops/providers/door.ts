@@ -45,6 +45,7 @@ export {
   currentAccount,
   currentAccountOf,
   followsCurrent,
+  recordFirst,
   launchChoice,
   lockRefusal,
   readAccountState,

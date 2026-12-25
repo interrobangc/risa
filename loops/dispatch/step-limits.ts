@@ -72,12 +72,11 @@ export function limitsOf(
   const drain = drainOf(p, g, env, acct.account, auto?.backup.has(acct.account) ?? false);
   facts.drain = { state: drain.state, why: drain.why, allow: drain.allow ?? null };
   // The fleet locked to an account this machine doesn't list (RISA-2660): nothing opens here, as near a limit.
-  if (acct.lock && !acct.lock.listed && drain.state === "normal")
-    facts.drain = {
-      state: "draining",
-      why: `the fleet is locked to the account ${acct.lock.name}, which this machine doesn't list`,
-      allow: null,
-    };
+  // The pick keeps its start for the home to offer to a machine that lists it (nextPick's behindLock).
+  if (acct.lock && !acct.lock.listed && drain.state === "normal") {
+    const why = `the fleet is locked to the account ${acct.lock.name}, which this machine doesn't list`;
+    facts.drain = { state: "draining", why, allow: null, unlisted: why };
+  }
   readOwnDrains(p, g, env, acct, say);
   let swap: ReturnType<typeof swapOf> = null;
   let swapError: string | null = null;
@@ -135,10 +134,14 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
   step({ p, g, env }, { fleet, acct }, say) {
     let opensOn: Picked | undefined;
     const read = () => startAccountOf(p, { fleet, env, now: g.facts.now, acct });
+    // An orchestrator on a program with an account of its own (the pick's ownKinds) isn't held by these
+    // accounts: with none of them usable, none is chosen and its start goes on, judged by its own drain.
+    const own = Boolean(g.facts.ownKinds?.prd);
     const of = (topic: string) => {
       if (opensOn !== undefined) return opensOn;
       try {
         opensOn = read();
+        if (own && opensOn && "none" in opensOn) opensOn = null;
       } catch (e) {
         opensOn = null;
         say(`  prd-${topic}: no account picked (${wordsOf(e)})`);

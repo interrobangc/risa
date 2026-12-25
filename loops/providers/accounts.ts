@@ -145,6 +145,13 @@ const LOCK_FROM = "the fleet's lock";
 export const followsCurrent = (choice: ClaudeChoice | null | undefined): boolean =>
   choice?.from.startsWith(CURRENT_FROM) ?? false;
 
+/**
+ * Whether a session record's own account counts over CHOICE: one the current account made, or the fleet's
+ * lock (a running session stays on its account under a lock). Never over a pin or RISA_CLAUDE_CONFIG_DIR.
+ */
+export const recordFirst = (choice: ClaudeChoice | null | undefined): boolean =>
+  followsCurrent(choice) || (choice?.from.startsWith(LOCK_FROM) ?? false);
+
 /** What the fleet's lock reads as: the locked account's name, null with none, "unread" when the hub can't serve. */
 export type LockRead = string | null | "unread";
 

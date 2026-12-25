@@ -12,13 +12,14 @@
 // What a mode means for a start is not decided here: scheduling reads the row. The store's modules load
 // on the first call, since every hook loads providers' door.
 import { createRequire } from "node:module";
+import { ACCOUNT_MODES } from "../config/machine.ts";
+import type { AccountModeName } from "../config/machine.ts";
 
 export const KIND = "account-mode";
 /** The one row's key. */
 export const FLEET_KEY = "fleet";
-/** The modes the fleet's row may hold. */
-export const FLEET_MODES = ["balanced", "round-robin", "machine-locked", "fleet-locked"] as const;
-export type FleetModeName = (typeof FLEET_MODES)[number];
+/** The modes the fleet's row may hold: the machine config's one list. */
+export type FleetModeName = AccountModeName;
 
 /** The row: `account` with `fleet-locked` alone; `by` as its writer gave it. */
 export type FleetMode = {
@@ -44,7 +45,7 @@ export const KEEP_MS = 30_000;
 /** Why RECORD isn't a mode row, or null. */
 function malformed(rec: any): string | null {
   if (!rec || typeof rec !== "object" || Array.isArray(rec)) return "not an object";
-  if (!FLEET_MODES.includes(rec.mode)) return `mode must be one of ${FLEET_MODES.join(", ")}`;
+  if (!ACCOUNT_MODES.includes(rec.mode)) return `mode must be one of ${ACCOUNT_MODES.join(", ")}`;
   if (typeof rec.at !== "string") return "no time";
   const named = typeof rec.account === "string" && rec.account !== "";
   if (rec.mode === "fleet-locked" && !named) return "fleet-locked names no account";

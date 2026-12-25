@@ -128,7 +128,7 @@ describe("the logins of a tick", () => {
     const run = () => ({ status: 0, out: JSON.stringify({ loggedIn: false }) });
     forgetLogins();
     const r = loginsOf(w.main, { env: w.env, now: NOW, runs: { claude: run } });
-    expect(r?.of("prd")).toEqual({ name: "default", out: true, follows: false });
+    expect(r?.of("prd")).toEqual({ name: "default", out: true, follows: false, record: false });
     expect(
       loginsOf(w.main, { env: { ...w.env, RISA_LOGIN_CHECK: "off" }, now: NOW, runs: { claude: run } }),
     ).toBeNull();
@@ -200,6 +200,24 @@ describe("the logins of a tick", () => {
         startHeld(logins, kind, () => ({ account: ACCOUNTS[0] })),
         kind,
       ).toContain("lantern is logged out");
+    // The push helper stays off harbor too.
+    expect(loggedInEnv(w.env, logins).RISA_CLAUDE_CONFIG_DIR).toBeUndefined();
+  });
+
+  it("under a fleet lock a dead session's reopen is judged on its record's account, as it opens (RISA-2660)", () => {
+    const w = world();
+    w.env.RISA_HUB_URL = "postgres://fictional.invalid/login-check-record";
+    const row = { mode: "fleet-locked", account: "lantern", why: "drain it", at: "2026-12-01T09:00:00Z" };
+    keepFleetMode(w.env, /** @type {any} */ (row));
+    expect(w.read().of("prd")).toMatchObject({ name: "lantern", follows: false, record: true });
+    // Recorded on harbor, which is logged out: held, though the locked account is logged in.
+    w.logins["/acct/harbor"] = false;
+    expect(startHeld(w.read(), "prd", () => null, "harbor")).toContain("harbor is logged out");
+    expect(startHeld(w.read(), "prd")).toBeNull();
+    // The locked account logged out: one recorded on logged-in harbor still reopens there.
+    Object.assign(w.logins, { "/acct/harbor": true, "/acct/lantern": false });
+    expect(startHeld(w.read(), "prd", () => null, "harbor")).toBeNull();
+    expect(startHeld(w.read(), "prd")).toContain("lantern is logged out");
   });
 
   it("machine-locked holds the start rather than leave the machine's account", () => {

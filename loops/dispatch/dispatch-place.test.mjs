@@ -196,6 +196,15 @@ describe("placeTick", () => {
     expect(r.lines).toEqual([
       "fleet: bakery/oven-timer not started: work is at its budget across the fleet; its claim dropped",
     ]);
+    // Refused in the claim's own write: nothing to drop, no check run.
+    const full = effects();
+    const claim = () => ({ ok: false, holder: null, over: "work" });
+    const refused = placeTick({ project: "bakery", queue: QUEUE, here, ...full, claim, budget, now: NOW });
+    expect([refused.placed, full.log, refused.lines]).toEqual([
+      null,
+      [],
+      ["fleet: bakery/oven-timer not placed: work is at its budget across the fleet"],
+    ]);
     // Within its budget it goes on as before.
     const ok = effects();
     expect(
@@ -442,7 +451,7 @@ describe("the placement in the tick away from home", () => {
     ]);
   });
 
-  it("a claim that lands over its account's budget across the fleet is dropped and nothing starts (RISA-1782)", async () => {
+  it("a claim that would put its account over its budget across the fleet is refused in its write and nothing starts (RISA-1782)", async () => {
     reading("prd-x", "/acct/harbor", 80);
     reading("prd-y", "/acct/lantern", 10);
     const earlier = new Date(T0 * 1000 - 5_000).toISOString();
@@ -456,9 +465,8 @@ describe("the placement in the tick away from home", () => {
       },
     };
     const r = await tickOnce({ RISA_MACHINE_CONFIG: accountsMachine }, false, more);
-    expect(r.lines).toContain(
-      "fleet: fixture/gamma not started: lantern is at its budget across the fleet; its claim dropped",
-    );
+    // The other machine's write came first, though this tick's time is the earlier or the later: refused.
+    expect(r.lines).toContain("fleet: fixture/gamma not placed: lantern is at its budget across the fleet");
     expect(r.action).not.toBe("start");
     expect(calls("new")).toEqual([]);
     expect(openCalls()).toEqual([]);

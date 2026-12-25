@@ -470,7 +470,8 @@ export function gather(
       work: workSwitch({ main: p.main, env }),
       ...waitsOf(p.main, env, nowOf(env)),
       // The drain in force (limitsOf fills it each tick, the swap's hold included): none read yet.
-      drain: undefined as (Pick<Drain, "state" | "why"> & { allow: string | null }) | undefined,
+      drain: undefined as
+        (Pick<Drain, "state" | "why"> & { allow: string | null; unlisted?: string }) | undefined,
       // The drain of each program with an account of its own (limitsOf), by its id, and the one of those
       // each kind's (`prd`, `plan`) role runs on, for a kind judged by it.
       ownDrains: {} as Record<string, Pick<Drain, "state" | "why"> & { allow: string | null }>,

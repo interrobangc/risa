@@ -1,13 +1,14 @@
 // The home gate between ticks (RISA-1083): a running dispatcher stats its config each
 // tick and gates a project moved to an inbox store. Pure: no dispatch fixture repo.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadHome, refreshHome, runLoop } from "../dispatch.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { overBudget } from "../scheduling/budgets.ts";
 import { homeStep } from "../scheduling/claim-steps.ts";
+import { nextPick } from "../scheduling/next-pick.ts";
 import { pathsOf } from "./state.ts";
 import { homeStartStep } from "./step-place.ts";
 
@@ -114,8 +115,20 @@ describe("the home gate between ticks (RISA-1083)", () => {
 describe("the home's start step and the account a start opens on (RISA-1782)", () => {
   const NOW = Date.parse("2026-12-01T09:00:00Z");
   /** The home's step on a free machine, the pick a start of oven-timer; ROOM: the account's verdict. */
-  const tick = (/** @type {{ ok: boolean, why: string | null }} */ room, more = {}) => {
+  const tick = (/** @type {{ ok: boolean, why: string | null }} */ room, /** @type {any} */ given = {}) => {
+    const { next: nextGiven, plan, ...more } = given;
     const main = realpathSync(tempDir("dispatch-home-start-"));
+    // PLAN: oven-timer's plan on origin's trunk, as the last fetch left it.
+    if (plan) {
+      const git = (/** @type {string[]} */ args) =>
+        runGroup("git", ["-C", main, "-c", "user.name=Fleet Test", "-c", "user.email=fleet@example.invalid", ...args]); // prettier-ignore
+      git(["init", "-q", "-b", "dev"]);
+      mkdirSync(join(main, "plans"));
+      writeFileSync(join(main, "plans", "oven-timer-plan.md"), plan);
+      git(["add", "plans"]);
+      git(["commit", "-q", "-m", "docs: the plan"]);
+      git(["update-ref", "refs/remotes/origin/dev", "HEAD"]);
+    }
     const env = { ...process.env, RISA_CONFIG: FIXTURE_CONFIG, RISA_MACHINE_CONFIG: "" };
     /** @type {any[]} */
     const claimed = [];
@@ -142,7 +155,7 @@ describe("the home's start step and the account a start opens on (RISA-1782)", (
       machine: "mac-home",
       account: () => "work",
       room: (/** @type {string} */ topic) => (asked.push(topic), room),
-      next: { choice, behindLoad: null },
+      next: nextGiven ?? { choice, behindLoad: null, behindLock: null },
     };
     /** @type {string[]} */
     const lines = [];
@@ -210,6 +223,26 @@ describe("the home's start step and the account a start opens on (RISA-1782)", (
     );
     expect(unread.started).toMatchObject({ start: false });
     expect(dropped).toHaveLength(1);
+  });
+
+  it("under a fleet lock this machine doesn't list, the pick's kept start is offered, never claimed (RISA-2660)", () => {
+    // The real pick on the drain the limits step sets, handed to the home's step as the tick hands it.
+    const why = "the fleet is locked to the account pantry, which this machine doesn't list";
+    const next = nextPick(
+      /** @type {any} */ ({
+        now: NOW,
+        rows: [{ topic: "oven-timer", state: "planned", waiting: 1, waitingIds: ["BAK-1"] }],
+        drain: { state: "draining", why, allow: null, unlisted: why },
+      }),
+      { resume: null, lanes: [], homeBlocked: null },
+    );
+    expect(next.choice.action).toBe("none");
+    // The start's own pick isn't asked: no account here can run it, whatever it would say.
+    const r = tick({ ok: true, why: null }, { next, plan: "# Plan\n" });
+    expect(r.asked).toEqual([]);
+    expect(r.claimed).toEqual([]);
+    expect(r.started).toMatchObject({ start: false, offer: { topic: "oven-timer" } });
+    expect(r.lines.join("\n")).toContain("pantry");
   });
 
   it("with an account it claims on that account and starts", () => {

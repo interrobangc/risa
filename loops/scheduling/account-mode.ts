@@ -1,15 +1,16 @@
 // The account mode in force on a machine (RISA-2660), from the fleet's row (providers' fleet-mode.ts) and
-// the machine's own setting (`accountMode` in the machine config). Pure, with no imports.
+// the machine's own setting (`accountMode` in the machine config). Pure. The modes' one list is the machine
+// config's (config/machine.ts), passed on here.
 //
 // A fleet lock wins over everything; else the machine's own setting; else the fleet's mode; else
 // `balanced`. With the fleet's row unread (the hub can't serve) the machine's setting stands, marked
 // `unread`: a lock can't be ruled out, so a caller starts nothing and moves no lane.
 
-/** The modes, as the fleet's row may hold them (providers' fleet-mode.ts checks a row against the same). */
-export const ACCOUNT_MODES = ["balanced", "round-robin", "machine-locked", "fleet-locked"] as const;
-export type AccountModeName = (typeof ACCOUNT_MODES)[number];
-/** What a machine may set for itself: a fleet lock is the fleet's alone. */
-export type MachineMode = Exclude<AccountModeName, "fleet-locked">;
+import { ACCOUNT_MODES } from "../config/machine.ts";
+import type { AccountModeName, MachineMode } from "../config/machine.ts";
+
+export { ACCOUNT_MODES };
+export type { AccountModeName, MachineMode };
 
 export type ModeInForce = {
   mode: AccountModeName;

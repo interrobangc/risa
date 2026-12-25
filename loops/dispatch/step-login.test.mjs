@@ -12,7 +12,7 @@ const loginsOf = (follows = true) =>
       { name: "lantern", loggedIn: true, line: "log in to lantern" },
     ],
     loggedOut: new Set(["harbor"]),
-    of: () => ({ name: "harbor", out: true, follows }),
+    of: () => ({ name: "harbor", out: true, follows, record: follows }),
   });
 /** @param {Record<string, any>} record @param {boolean} [live] */
 const rec = (record, live = false) => ({ name: `${record.kind}-${record.topic}`, record, live });

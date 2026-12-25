@@ -103,6 +103,14 @@ describe("homeStep with the account's verdict (RISA-1782)", () => {
     expect(held).toMatchObject({ start: false, offer: null, claimed: [] });
   });
 
+  it("a claim its account's budget refused in the write starts nothing and offers the topic", () => {
+    const claim = () => ({ holder: null, over: "work" });
+    const r = step({ account: { ok: true, why: null }, claim });
+    expect(r).toMatchObject({ start: false, offer: { topic: "oven-timer", at: AT, needs: [] } });
+    expect(r.why).toContain("work is at its budget across the fleet");
+    expect(step({ claim, published: () => null })).toMatchObject({ start: false, offer: null });
+  });
+
   it("with an account, or with none judged, it claims as before", () => {
     for (const account of [{ ok: true, why: null }, null, undefined]) {
       const r = step({ account });
