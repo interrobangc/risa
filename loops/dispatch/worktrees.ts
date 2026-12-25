@@ -15,6 +15,15 @@ export const runLimit = (env = process.env) =>
   Number(env.RISA_DISPATCH_RUN_SECS) > 0 ? Number(env.RISA_DISPATCH_RUN_SECS) * 1000 : RUN_TIMEOUT_MS;
 
 /**
+ * The longest a session's launch may take: a loaded machine's start still makes progress past
+ * RUN_TIMEOUT_MS, and killing it there only makes the next one start over (RISA-5034).
+ */
+export const LAUNCH_TIMEOUT_MS = 300_000;
+/** A launch's limit: RISA_DISPATCH_RUN_SECS, else LAUNCH_TIMEOUT_MS. */
+export const launchLimit = (env = process.env) =>
+  Number(env.RISA_DISPATCH_RUN_SECS) > 0 ? runLimit(env) : LAUNCH_TIMEOUT_MS;
+
+/**
  * The .loops worktrees in PORCELAIN (`git worktree list --porcelain` of MAIN): { name, branch, dir }
  * for each on a branch, and { name, branch: "", dir, detached: true } for a detached plan-<topic>
  * checkout (a store topic's planner). Any other detached worktree is left out.

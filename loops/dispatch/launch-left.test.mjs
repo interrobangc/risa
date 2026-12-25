@@ -24,6 +24,7 @@ import {
   stubBin,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
+import { createRequest } from "../sessions/request-store.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup } from "../test-support/test-temp.mjs";
 import { REMOVAL_RETRY_MS } from "./launch-left.ts";
@@ -59,7 +60,7 @@ afterEach(() => {
  * A session.sh whose session comes up in plan-a's worktree, its daemon row too with ROW, and which
  * then fails unrecorded. The session is this test's own process (spawnGroup), waiting for the folder.
  */
-const launchLeavesSession = ({ row }) => {
+const launchLeavesSession = ({ row, at = join(loops, "plan-a") }) => {
   const claude = join(root, CLAUDE);
   writeFileSync(
     claude,
@@ -67,7 +68,7 @@ const launchLeavesSession = ({ row }) => {
 const t = setInterval(() => {
   if (!fs.existsSync(${JSON.stringify(join(state, "session.calls"))})) return;
   clearInterval(t);
-  process.chdir(${JSON.stringify(join(loops, "plan-a"))});
+  process.chdir(${JSON.stringify(at)});
   if (${row}) fs.writeFileSync(${JSON.stringify(join(stubBin, "claude-bg.row.json"))}, JSON.stringify({
     pid: process.pid, id: "abcdef12", sessionId: "${SESSION_ID}", kind: "background", startedAt: Date.now() }));
   fs.writeFileSync(${JSON.stringify(pidFile())}, String(process.pid));
@@ -127,6 +128,18 @@ describe("a planner's launch that fails with its session up", () => {
   });
 });
 
+describe("a requested session's launch that fails with its session up (RISA-4787)", () => {
+  it("is opened, its record naming the session, so nobody asks for a second", () => {
+    launchLeavesSession({ row: true, at: main });
+    const r = createRequest(join(loops, ".requests"), { name: "ux", now: T0 * 1000 });
+    expect(ok()).toContain(`session request ${r.id}: opened backlog-ux`);
+    expect(record("backlog-ux")).toMatchObject({
+      ...{ kind: "backlog", remote: r.remote, managed: true, headless: true },
+      ...{ pid: Number(readFileSync(pidFile(), "utf8")), sessionId: SESSION_ID },
+    });
+  });
+});
+
 describe("a removal cut off part way", () => {
   /** rm.sh killed inside git's removal: the record marked, a tracked file gone, the worktree left. */
   const cutOff = () => {
@@ -173,6 +186,21 @@ exit 1
     expect(calls("rm")).toEqual(["plan-a --no-registry", "plan-a --no-registry"]);
     expect(listed("plan-a")).toBe(false);
     expect(existsSync(join(sessions, "plan-a.json"))).toBe(false);
+  });
+
+  it("is a heartbeat while a later tick finishes it, before that tick's facts are read (RISA-4750)", () => {
+    cutOff();
+    toWrite("a");
+    ok(undefined, FAILS);
+    writeFileSync(
+      scripts("commands/rm.sh"),
+      `#!/usr/bin/env bash\ncp ".loops/.dispatch.json" "$STUB_STATE/during.json"\nexit 1\n`,
+    );
+    setClock(T0 + REMOVAL_RETRY_MS / 1000);
+    ok(undefined, MAKES);
+    const during = JSON.parse(readFileSync(join(state, "during.json"), "utf8"));
+    expect(during.busy).toMatchObject({ what: "rm.sh" });
+    expect(dstate().busy).toBeUndefined();
   });
 
   it("past the folder, has rm release what is left, then clears git's entry and the record", () => {

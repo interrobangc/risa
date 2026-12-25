@@ -339,11 +339,15 @@ function rowState(record: RunnerRecord, since?: number, pass?: number): RunnerSt
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** Whether ROW's session began since the launch did and has no record yet. */
+const begunBy = (row: AgentRow, { since, taken }: NonNullable<LeftLaunch["among"]>) =>
+  (row.startedAt ?? 0) >= since && !taken.has(row.sessionId ?? "");
+
 /**
  * The background session working in the launch's folder. The daemon that runs it says which session
  * it is, and its account is whichever of HOMES has its row; the launch's id is in its settings file.
  */
-function find({ name, cwd, files, homes, table }: LeftLaunch): LaunchFound {
+function find({ name, cwd, files, homes, table, among }: LeftLaunch): LaunchFound {
   const settingsFile = settingsFileOf(files, name);
   const mine = [...table]
     .filter(([, p]) => adapter.ours(p.args, { background: true }) && !adapter.service(p.args))
@@ -364,7 +368,13 @@ function find({ name, cwd, files, homes, table }: LeftLaunch): LaunchFound {
       failed.push(message(e));
       continue;
     }
-    const row = rows.find((r) => r.kind === "background" && live.includes(r.pid as number));
+    const its = rows.filter(
+      (r) => r.kind === "background" && live.includes(r.pid as number) && (!among || begunBy(r, among)),
+    );
+    // Two begun at once in a shared folder: which is the launch's can't be told.
+    if (among && its.length > 1)
+      return { state: "unknown", cause: `${its.length} new claude sessions work in ${cwd}` };
+    const row = its[0];
     const proc = row && processOf(row.pid as number);
     if (!row || !proc) continue;
     const settings = existsSync(settingsFile)
@@ -382,6 +392,9 @@ function find({ name, cwd, files, homes, table }: LeftLaunch): LaunchFound {
     };
   }
   const why = failed.length ? ` (${failed.join("; ")})` : "";
+  // The folder's other sessions are no sign of this launch; an account that couldn't be read may hold it.
+  if (among)
+    return failed.length ? { state: "unknown", cause: `claude agents failed${why}` } : { state: "none" };
   return {
     state: "unknown",
     cause: `claude pid ${live.join(", ")} works in ${cwd}, with no background row${why}`,
