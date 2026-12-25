@@ -140,7 +140,7 @@ fi
 # skeptic's go instead, as when Codex is out of credits: that state's exit 4, "off".
 codex_die=fail topic=$(branch_name "$branch")
 if ((!again && ${#reply[@]} + ${#resolve[@]} == 0)) && ! codex_asked; then
-  off=off rc=4 next="run a code skeptic on the tip (prompt skeptic code) and record its go (skeptic record --kind code): land takes it in Codex's place"
+  off=off rc=4 next="have a skeptic's run review the tip (its brief: prompt skeptic code; its run: skeptic run --kind code) and record its go (skeptic record --kind code): land takes it in Codex's place"
   if [[ $branch == "$prd_prefix"* ]]; then
     code_row_read
     [[ $code_row == standing ]] || off=not-needed rc=0 next="land gates it on its code review"
