@@ -211,6 +211,7 @@ export const selfEndMemory = onCall(pickStandingModule, "selfEndMemory");
 export const standingMemory = onCall(pickStandingModule, "standingMemory");
 export const standingRun = onCall(pickStandingModule, "standingRun");
 export const waitedItems = onCall(pickStandingModule, "waitedItems");
+export const sessionWaits = onCall(pickStandingModule, "sessionWaits");
 
 const pickWordsModule = (): typeof import("./pick-words.ts") => require("./pick-words.ts");
 export const coordinatorTells = onCall(pickWordsModule, "coordinatorTells");

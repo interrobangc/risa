@@ -101,6 +101,8 @@ export interface StepDoor {
   rotate(r: { topic: string; midWave: boolean; reason: string }): string | null;
   /** Rotates TOPIC's idle orchestrator, its script's own close and guards deciding: its first line. */
   rotateIdle(topic: string): Outcome;
+  /** Parks TOPIC's idle lane (rotate.sh --park), its script's guards deciding: its first line, a refusal's last. */
+  park(topic: string, reason: string): Outcome;
   /** Starts SESSION's end and a fresh one after it, not waited for. BRIEF: whether it takes its brief; unset: it has none. */
   rotateInto(r: { session: string; pid: number; reason: string; brief?: boolean }): string | null;
   /** Leaves the nudge in the session's size record, for its hook, while it is still over LIMIT. */
@@ -262,7 +264,7 @@ function rotationDoor({
   p,
   g,
   env,
-}: DoorFacts): Pick<StepDoor, "rotate" | "rotateIdle" | "rotateInto" | "nudge"> {
+}: DoorFacts): Pick<StepDoor, "rotate" | "rotateIdle" | "park" | "rotateInto" | "nudge"> {
   const script = (name: string) => releaseScript(launchBin({ main: p.main, env }), name);
   // A rotation may have ended the session, even one refused part way: later steps read ps again (RISA-3046).
   const rotated = <R extends Ran>(r: R) => {
@@ -279,6 +281,13 @@ function rotationDoor({
       const r = rotated(run("bash", [script("rotate.sh"), topic], { cwd: p.main, env }));
       const first = (r.out || r.err).split("\n")[0]?.trim();
       return { ok: r.ok, said: first || (r.ok ? "done" : `exit ${r.code ?? "timeout"}`) };
+    },
+    park(topic, reason) {
+      const words = [script("rotate.sh"), topic, "--park", "--reason", reason];
+      const r = rotated(run("bash", words, { cwd: p.main, env }));
+      const lines = (r.ok ? r.out : r.err || r.out).split("\n").filter((l) => l.trim());
+      const line = (r.ok ? lines[0] : lines.at(-1))?.trim();
+      return { ok: r.ok, said: line || (r.ok ? "done" : `exit ${r.code ?? "timeout"}`) };
     },
     rotateInto({ session, pid, reason, brief }) {
       const file =
