@@ -149,6 +149,7 @@ export function reopen(run: BacklogRun, pos: string[], opts: Opts): string[] {
   write(run, "reopen", about([id], "reopen"), (b, c) => {
     if (b.archived?.includes(id)) fmt.unarchive(run.form, b, c.archive(), id);
     const it = fmt.reopen(run.form, b, id, { why, prd, ...by(run) });
+    if (opts.notify) fmt.setField(run.form, it, "notify+", String(opts.notify));
     if (prd === undefined) return;
     followRedirect(run.config, it);
     refuseFiling(run, b.preamble, [it], c.copy);

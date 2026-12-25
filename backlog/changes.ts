@@ -132,6 +132,10 @@ export function planOf(
       // `--note` or a `note=` pair alone notes each item (RISA-2135).
       if (!pairs.length && note === undefined) throw new fmt.BacklogError(usage);
       if (note !== undefined && !note.trim()) throw new fmt.BacklogError(`${usage} (--note needs text)`);
+      // Each pair is applied in turn, so a field given twice would be judged by one value and keep another.
+      const keys = pairs.map((p) => p.slice(0, Math.max(p.indexOf("="), 0))).filter((k) => /[^+-]$/.test(k));
+      const twice = keys.find((k, i) => keys.indexOf(k) !== i);
+      if (twice) throw new fmt.BacklogError(`${twice}= is given twice: give one`);
       const waits = pairs
         .find((p) => p.startsWith("waits="))
         ?.slice("waits=".length)

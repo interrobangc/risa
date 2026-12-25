@@ -162,6 +162,7 @@ describe("report file", () => {
   it.each([
     ["the same words in another order", "In rain sticks the gate", ["SAM-1"]],
     ["an item its words name (RISA-4757)", "The stairs creak, as before (SAM-10)", ["SAM-10"]],
+    ["one named in lower case (RISA-5307)", "The stairs creak, as before (sam-10)", ["SAM-10"]],
     ["a dropped match", "The fence is painted badly", ["SAM-7"]],
     ["two finished ones", "The bell rings twice", ["SAM-8", "SAM-9"]],
   ])("files nothing on %s, and lists it", (_what, what, ids) => {
@@ -180,6 +181,51 @@ describe("report file", () => {
     expect(file(report(what), "--new", "--prd", "gate").status).toBe(0);
     expect(items()["SAM-12"]).toContain(what);
     expect(undone()).toEqual([]);
+  });
+
+  /** The backlog with a topic table of ROWS (topic, flags). */
+  const topics = (...rows) => {
+    const path = join(repo, "work/backlog.md");
+    const table = [
+      "| PRD | Flags | After | Hot files | Doc and notes |",
+      "| --- | ----- | ----- | --------- | ------------- |",
+      ...rows.map(([topic, flags]) => `| \`${topic}\` | ${flags} | — | — | — |`),
+    ];
+    const text = readFileSync(path, "utf8").replace(
+      "## Items",
+      `## Topics\n\n${table.join("\n")}\n\n## Items`,
+    );
+    writeFileSync(path, text);
+    git("commit", "-qam", "chore: topics");
+  };
+
+  it("files into the inbox when the project has no open fix topic (RISA-3180), else names the open ones", () => {
+    topics(["gate", "—"], ["fixes-old", "done"]);
+    for (const [topic, what] of [
+      ["fixes-bug", "A heron eats every fish"],
+      ["fixes-old", "The kettle never boils"],
+    ]) {
+      const r = file(report(what), "--prd", topic);
+      expect(r.status, r.stderr).toBe(0);
+    }
+    expect(items()["SAM-12"]).toMatch(/A heron[\s\S]*- status: inbox\n- prd: *\n/);
+    expect(items()["SAM-13"]).toMatch(/The kettle[\s\S]*- status: inbox/);
+    expect(undone()).toEqual([]);
+    git("reset", "-q", "--hard", start);
+    topics(["fixes-ui", "standing"]);
+    const r = file(report("A heron eats every fish"), "--prd", "fixes-bug");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("fix topics: fixes-ui");
+    expect(items()["SAM-12"]).toBeUndefined();
+  });
+
+  it("a reopen its topic refuses leaves the project to tell unwritten (RISA-5308)", () => {
+    topics(["gate", "—"], ["fixes-old", "done"]);
+    const id = report("The lamp flickers at dusk", { project: "pond" });
+    expect(file(id, "--prd", "fixes-old").status).toBe(1);
+    expect(items()["SAM-2"]).not.toContain("pond");
+    expect(file(id, "--prd", "gate").status).toBe(0);
+    expect(items()["SAM-2"]).toMatch(/- status: triaged[\s\S]*- notify: pond/);
   });
 
   it("refuses a message that isn't a report", () => {
