@@ -167,6 +167,14 @@ describe("the stuck decision", () => {
     expect(onlyWaits(`${asked}; pnpm test`)).toBe(false);
     expect(onlyWaits('risa ask --question "a; b"; pnpm test --wait')).toBe(false);
     expect(busy(asked)).toBe(false);
+    expect(onlyWaits('risa ask x --question "say \\"a; b\\" ok" --wait')).toBe(true);
+    expect(onlyWaits('risa ask x --question "a; b" --wait | tee "a b"; pnpm test')).toBe(false);
+    expect(onlyWaits("risa ask x --wait <<EOF\nuse \\`x\\`; or not?\nEOF")).toBe(true);
+    // A command the shell runs to build the question is work; reading a file is over at once.
+    expect(onlyWaits('risa ask x --question "$(pnpm test; cat f)" --wait')).toBe(false);
+    expect(onlyWaits("risa ask x --question `pnpm test` --wait")).toBe(false);
+    expect(onlyWaits('risa ask x --question "$(cat q.md)" --wait')).toBe(true);
+    expect(onlyWaits("risa ask x --question 'what does `x; y` do' --wait")).toBe(true);
     const front = (/** @type {string} */ rest) => busyCommand(`node /r/bin/risa ${rest}`, () => rest);
     expect(front("ask --topic x --question Which; or it's both? --wait")).toBe(false);
     expect(front("slice x 3")).toBe(true);

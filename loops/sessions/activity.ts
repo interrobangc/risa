@@ -59,7 +59,6 @@ const entries = (map: unknown): any[] =>
     .filter((e) => e && typeof e === "object")
     .sort((a, b) => String(a.at).localeCompare(String(b.at)));
 
-/** A kept command on one line. */
 /** A command as it is shown: one line, and no more than its start (a wait is recorded whole). */
 const oneLine = (command: string) => command.replace(/\s+/g, " ").slice(0, 200);
 
