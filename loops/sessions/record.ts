@@ -123,6 +123,7 @@ export const takenBy = (pid: number, startedMs = processOf(pid)?.startedMs ?? Da
   exit: undefined,
   bye: undefined,
   removing: undefined,
+  idleEnd: undefined,
 });
 
 /** Whether RECORD is a headless session's (session.sh --headless writes the string "true"). Pure. */

@@ -11,12 +11,13 @@ import { accountDirs, defaultHome, stopDirs } from "./headless.ts";
 export type { LaunchFound };
 
 /** The marks of an earlier end, cleared as session.sh clears them at a start. */
-const STARTED = {
+export const STARTED = {
   ended: undefined,
   exit: undefined,
   bye: undefined,
   removing: undefined,
   selfEnded: undefined,
+  idleEnd: undefined,
   rotating: undefined,
   lander: undefined,
   plain: undefined,

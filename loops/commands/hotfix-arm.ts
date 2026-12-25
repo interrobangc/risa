@@ -116,6 +116,8 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     const filing = field("filing");
     return filing && !stillQueued(filing, h.main) ? filedItem(filing, session, backlog) : "";
   };
+  // The topic a rerun's hotfix follows is its record's (RISA-5242), handed over or opened here.
+  follows ||= field("follows");
   // A backlog session's open is the live coordinator's: asked for, and nothing made here (RISA-4701).
   if (open) {
     const known = item || field("item") || filedSince();
@@ -165,8 +167,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // any exit lets it go, so a failed open claims nothing and leaves the item free.
   let claimed = false;
   let itemId = "";
-  // A small follow-up of a topic runs on that topic's builder model (RISA-5242), a rerun's too.
-  follows ||= field("follows");
+  // A small follow-up of a topic runs on that topic's builder model (RISA-5242).
   if (follows && !modelGiven) model = followModel(follows, backlog, env);
   // With no --item, a rerun restores the item its record names, and that runs the same
   // reservation and checks as --item (RISA-2187).

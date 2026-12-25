@@ -50,7 +50,7 @@ import { endSession } from "./end-session.ts";
 import { recordsNow, sessionFacts } from "./facts-sessions.ts";
 import type { Handed } from "./handed.ts";
 import { nowOf } from "./cadence.ts";
-import { waitHolds } from "./live-work.ts";
+import { laneWaits, waitHolds } from "./live-work.ts";
 import { worktreesOf } from "./worktrees.ts";
 import type { Drain, UrgentItem } from "../scheduling/door.ts";
 
@@ -488,7 +488,8 @@ export function gather(
  * `waited`: the items the live declared waits in MAIN's jobs name (RISA-1972, scheduling/pick-standing.ts
  * waitedItems): a standing topic whose waiting items are all among them doesn't start.
  * Ids keyed as the backlog names them (a former B-772 as RISA-772). `waitHolds`: the topics a
- * named wait holds a reopen for (live-work.ts waitHolds, RISA-5225). Unreadable jobs: none.
+ * named wait holds a reopen for (live-work.ts waitHolds, RISA-5225). `laneWaits`: every live
+ * wait of a topic, bare or named (RISA-5240). Unreadable jobs: none, and `laneWaits` undefined.
  */
 function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
   try {
@@ -500,10 +501,14 @@ function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
       console.error(`warning: facts: loading the config failed: ${(e as Error).message}`);
       normalize = undefined;
     }
-    return { waited: waitedItems(waits, normalize), waitHolds: waitHolds(waits, now) };
+    return {
+      waited: waitedItems(waits, normalize),
+      waitHolds: waitHolds(waits, now),
+      laneWaits: laneWaits(waits, now),
+    };
   } catch {
     // fallback: no waits read; the job tick reports a broken jobs folder
-    return { waited: {}, waitHolds: {} };
+    return { waited: {}, waitHolds: {}, laneWaits: undefined };
   }
 }
 

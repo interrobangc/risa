@@ -8,9 +8,9 @@ import type { JobRecord } from "../jobs/door.ts";
 import { topicOfName } from "../roles/door.ts";
 
 const WAIT =
-  /(?:\bprd(?:\.sh)?|\brisa|\bcli\.ts)\s+(?:(?:watch|ask|messages)\b[^;&|]*\s--wait\b|wait\s+any\b(?![^'"]*(?:&&|;)\s*[^\s'"]))/;
+  /(?:\bprd(?:\.sh)?|\brisa|\bcli\.ts)\s+(?:(?:watch|ask|messages)\b[^;&|]*\s--wait\b|wait\s+any\b)(?![^'"]*(?:&&|\|\||;|\n)\s*[^\s'"])/;
 
-/** Whether a command only waits (`watch … --wait`, `ask … --wait`, `messages … --wait`, `wait any`). */
+/** Whether a command only waits, with nothing chained after the wait (`watch … --wait`, `ask … --wait`, `messages … --wait`, `wait any`). */
 export const onlyWaits = (command: string | null | undefined) => WAIT.test(command ?? "");
 
 /** Whether a process command line is a tool or backlog command that isn't only a wait. */
@@ -178,6 +178,36 @@ export function waitHolds(records: JobRecord[], now: number, alive?: (record: Jo
       : { line: `the hold of its wait ${r.id} (${condition}) ran out`, over: true };
   }
   return out;
+}
+
+/** One live declared wait of a topic. `over`: past its hold; `timed`: its own time passed, so it has ended. */
+export type LaneWait = { id: string; topic: string; line: string; over?: boolean; timed?: boolean };
+
+/**
+ * Every live wait of a topic, a bare one too (RISA-5240): to an idle lane a declared wait is a wait, with its two
+ * names or without. Only the stuck alarm and a dead session's reopen ask for the names (waitHolds). Pure.
+ */
+export function laneWaits(
+  records: JobRecord[],
+  now: number,
+  alive?: (record: JobRecord) => boolean,
+): LaneWait[] {
+  return records.flatMap((r) => {
+    const topic = r.data?.topic;
+    if (typeof topic !== "string" || !r.watch || !live(r, jobState(r, alive?.(r)))) return [];
+    const condition = String(r.watch.condition ?? "");
+    const at = condition.startsWith("time:") ? Date.parse(condition.slice(5)) : Number.NaN;
+    const timed = !Number.isNaN(at);
+    const over = now >= (timed ? at : Date.parse(String(r.started ?? "")) + WAIT_HOLD_MS);
+    return [
+      {
+        id: String(r.id),
+        topic,
+        line: `its wait ${r.id} (${condition})`,
+        ...(over ? { over, ...(timed ? { timed } : {}) } : {}),
+      },
+    ];
+  });
 }
 
 /** Whether TOPIC has a live wait by order: one with its two names (RISA-5239). Pure. */

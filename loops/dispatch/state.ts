@@ -11,6 +11,7 @@ import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "./dispatch-stuck.ts";
 import type { KeepState } from "./keep-alive.ts";
 import type { LandIdleState } from "./land-idle.ts";
+import type { LaneIdleState } from "./lane-idle.ts";
 import { pathsOf as lockPaths, readStateFile, storedCap, updateStateFile } from "./lock-holder.ts";
 import type { Claim } from "./resume-decision.ts";
 
@@ -87,6 +88,7 @@ export type DispatchState = PauseState & {
   resume?: { claimed?: Record<string, Claim> };
   finish?: { reported?: string[] };
   landIdle?: LandIdleState;
+  laneIdle?: LaneIdleState;
   code?: { hash: string | null; pid: number; at: string; root?: string; follows?: boolean; every?: number };
   /** The last end's mark: BY is the stop request's (--stop, --restart), absent for a stray signal or a crash. */
   stopped?: { pid: number; stoppedAt: string; why: string; by?: string } | null;

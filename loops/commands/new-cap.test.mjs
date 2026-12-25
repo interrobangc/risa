@@ -1,0 +1,36 @@
+// The PRD cap a start is judged by (new-first.ts firstFacts, RISA-5240): the worktrees the script counted, less
+// each topic down since its session was ended idle, read from real records in a temp folder. All made up.
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { newRules } from "../build/door.ts";
+import { writeRecord } from "../sessions/record.ts";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { firstFacts } from "./new-first.ts";
+
+/** @type {string} */ let root;
+/** @type {string} */ let sessions;
+beforeAll(() => {
+  root = tempDir("new-cap-");
+  sessions = join(root, "records");
+  mkdirSync(join(root, "garden"));
+  mkdirSync(join(root, "orchard"));
+});
+afterAll(() => removeTemp(root));
+
+describe("a start at the cap", () => {
+  const prds = () => {
+    const asked = { main: root, loops: root, kind: "prd", topic: "pond", "prd-count": "2", "max-prds": "2" };
+    return firstFacts(asked, [], { ...process.env, RISA_SESSIONS_DIR: sessions }).prds();
+  };
+  const refused = () => newRules().prdCapRefusal({ ...prds(), exists: false, prdCmd: "risa" });
+
+  it("is refused for two topics at work, and let through once one of them is down idle", () => {
+    const fields = { kind: "prd", pid: 999_999, started: "2027-01-15T01:00:00Z" };
+    for (const topic of ["garden", "orchard"]) writeRecord(sessions, `prd-${topic}`, { ...fields, topic });
+    expect(refused()).toContain("already 2 PRD worktrees (cap 2");
+    writeRecord(sessions, "prd-garden", { idleEnd: { at: "2027-01-15T03:00:00Z", items: [] } });
+    expect(prds().count).toBe(1);
+    expect(refused()).toBe("");
+  });
+});

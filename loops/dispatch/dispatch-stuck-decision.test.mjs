@@ -70,6 +70,8 @@ describe("the stuck decision", () => {
     expect(onlyWaits("risa watch x --json")).toBe(false);
     expect(onlyWaits("risa slice x 3")).toBe(false);
     expect(onlyWaits("risa wait any && pnpm test")).toBe(false);
+    for (const then of ["; pnpm test", " && pnpm test", " || pnpm test", "\npnpm test"])
+      expect(onlyWaits(`risa watch x --wait${then}`)).toBe(false);
     expect(onlyWaits("bash -c 'risa wait any;'")).toBe(true);
     expect(onlyWaits("bash -c 'risa wait any; pnpm test'")).toBe(false);
     expect(onlyWaits("zsh -c eval 'risa wait any' < /dev/null && pwd")).toBe(true);

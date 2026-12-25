@@ -87,7 +87,21 @@ status_prd_count() {
   for d in "$loops"/*/; do
     [[ -d $d && $(wt_branch "$d") == "$prd_prefix"* ]] && n=$((n + 1))
   done
-  echo "$n"
+  echo $((n - $(idle_down | grep -c .)))
+}
+# idle_down → the topics whose session was ended idle, a line each: topic, when, what brings it back
+# (sessions/idle-end.ts, RISA-5240). They hold no lane. No Node starts while no record has the mark.
+idle_down() {
+  local dir=${RISA_SESSIONS_DIR:-$loops/.sessions}
+  grep -qs '"idleEnd"' "$dir"/*.json || return 0
+  RISA_SESSIONS_DIR=$dir node "$(dirname "$0")/../sessions/sessions.ts" idle-down "$loops" 2>/dev/null || true
+}
+# show_idle_down → those lines as status prints them.
+show_idle_down() {
+  local topic at back
+  idle_down | while IFS=$'\t' read -r topic at back; do
+    printf 'down: %s, its session ended idle at %s, its lane free; back once %s\n' "$topic" "$at" "$back"
+  done
 }
 
 # --short (RISA-1322): the counts (PRD worktrees of the cap, slices in flight,
@@ -103,6 +117,7 @@ if [[ ${1:-} == --short ]]; then
   short=$(RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
     RISA_STATUS_WHOLE=$(whole_left) node "$(dirname "$0")/status-extra.ts" --short "$counts" 2>/dev/null) || short=""
   printf '%s\n' "${short:-$counts · sessions live: ?}"
+  show_idle_down
   exit 0
 fi
 
@@ -230,6 +245,7 @@ for dir in "$loops"/*/; do
 done
 [[ -n $found ]] || echo "(no worktrees: ${prd_cmd} start <topic>)"
 echo "PRD worktrees: $(status_prd_count) of $max_prds${max_prds_from:+ ($max_prds_from)}"
+show_idle_down
 
 # The table is read: the sessions and workers may start. In a subshell: a Node already gone is a SIGPIPE.
 # Each part prints nothing, heading included, when it has nothing to show.

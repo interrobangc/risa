@@ -26,6 +26,8 @@ type Answers = {
   records?: Record<string, ReturnType<StepDoor["recordOf"]>>;
   /** Why a requested session doesn't open. */
   unopened?: string;
+  /** How ending a session goes; unset: well. */
+  ended?: string;
   /** What a session's record reads now; unset: live. */
   state?: ReturnType<StepDoor["sessionState"]>;
   /** Whether a hotfix doesn't open. */
@@ -53,7 +55,7 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     markPushed: (id) => noted("markPushed", id),
     rotate: (r) => (noted("rotate", r), answers.rotate ?? null),
     rotateIdle: (topic) => (noted("rotateIdle", topic), outcome),
-    end: (s) => (noted("end", s), "sent"),
+    end: (s) => (noted("end", s), answers.ended ?? "sent"),
     wake: (worktree) => (noted("wake", worktree), outcome),
     clearStalled: (session) => noted("clearStalled", session),
     markStalled(session, mark) {
