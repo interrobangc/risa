@@ -17,6 +17,7 @@ import {
   applyWatch,
   CAPTAIN_SESSION,
   contextDirOf,
+  findLaunched,
   liveState,
   markRequest,
   nextCaptain,
@@ -56,6 +57,7 @@ import { markSwapEnded, swapDeps } from "./swap-reopen.ts";
 import type { SwapDeps } from "./swap-reopen.ts";
 import { mailboxTell, tellCoordinator, tellOnce } from "./tell.ts";
 import { wake } from "./wake.ts";
+import { launchLimit } from "./worktrees.ts";
 
 /** What the door is built from. */
 export type DoorFacts = Pick<StepFacts, "p" | "g" | "env" | "handed" | "tell">;
@@ -384,9 +386,22 @@ function requestDoor({
       return () => {
         // The line is the session's background launch (session.sh --headless): it exits once the
         // session is listed, and its refusal (no start) refuses the request.
-        const r = run("bash", ["-c", line], { cwd: p.main, env });
+        const since = Date.now();
+        const r = run("bash", ["-c", line], { cwd: p.main, env, timeout: launchLimit(env) });
+        if (r.ok) return null;
+        // Cut off at its limit, it may have started the session all the same: a second would stop it mid-work (RISA-4787).
+        const found = findLaunched(p.sessions, request.session, p.main, since);
+        if (found.state === "live") {
+          const { role, model, remote } = request;
+          writeRecord(p.sessions, request.session, {
+            ...{ kind: "backlog", role, model, remote, managed: true },
+            ...found.fields,
+          });
+          return null;
+        }
         // The opener's last line says why: it dies on stderr.
-        return r.ok ? null : lastWords(r.err) || lastWords(r.out) || "the opener failed with no reason";
+        const why = lastWords(r.err) || lastWords(r.out) || "the opener failed with no reason";
+        return found.state === "none" ? why : `${why}; can't tell whether it came up (${found.cause})`;
       };
     },
     sessionState: (session) => liveState(readRecord(p.sessions, session)).state,

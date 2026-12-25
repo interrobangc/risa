@@ -48,7 +48,10 @@ export async function ciCheck(
   io: CiIo,
 ): Promise<CheckAnswer> {
   if (noWorkflow) return passed("none needed: the project has no CI workflow");
-  if (tier === "none") return passed("none needed: docs and tooling only (land runs the tooling tests)");
+  if (tier === "none")
+    return passed(
+      "none run: the diff proposes no CI tier (land runs commands.toolingTests, else the whole commands.check, on this machine for a tooling change)",
+    );
   const deadline = io.now() + waitMin * 60_000;
   const left = () => Math.max(1, Math.ceil((deadline - io.now()) / 60_000));
   const onVerdict = (v: any, r: CiRun) => {

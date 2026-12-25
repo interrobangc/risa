@@ -25,6 +25,7 @@ import type { Target } from "./step-claims.ts";
 import { stepDoor } from "./step-door.ts";
 import type { DoorFacts, Outcome, StepDoor } from "./step-door.ts";
 import type { Say } from "./step.ts";
+import { launchLimit } from "./worktrees.ts";
 
 /** A start: its session, and its worktree's folder NAME and path. */
 export type Job = Who & { name: string; dir: string };
@@ -149,7 +150,7 @@ export function startDoor(facts: DoorFacts, placed: PlacedClaim | null): StartDo
       }
       const wrapper = releaseScript(bin, "session.sh");
       const line = sessionLine({ kind, topic, dir, wrapper, model, agent, headless: true });
-      const r = run("bash", ["-c", line], { cwd: p.main });
+      const r = run("bash", ["-c", line], { cwd: p.main, timeout: launchLimit() });
       const why = (r.err || r.out).split("\n").pop() || `exit ${r.code ?? "timeout"}`;
       return { ok: r.ok, said: resultOf(r), why, cli: agent.cli };
     },

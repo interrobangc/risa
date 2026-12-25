@@ -31,6 +31,27 @@ const beatRuns = ({ p, env }: Pick<StepFacts, "p" | "env">) =>
     }),
   );
 
+/**
+ * The same for a command waited on before the facts are gathered (RISA-4750): `busy` while it runs, and its end
+ * moves `lastTickAt` by the time it took, no further. Its minutes never read as a stuck tick, and a gather that
+ * fails tick after tick still does.
+ */
+export const pauseRuns = ({ p, env }: Pick<StepFacts, "p" | "env">) => {
+  let from = 0;
+  setOnRun((busy) =>
+    updateState(p.state, (s) => {
+      const at = nowOf(env);
+      if (busy) {
+        from = at;
+        s.busy = { what: busy.what, at, until: at + busy.limitMs };
+        return;
+      }
+      delete s.busy;
+      if (typeof s.lastTickAt === "number") s.lastTickAt += at - from;
+    }),
+  );
+};
+
 /** Keeps in the state what G recomputed: the stray folders still there, the standing memory, the self-ends. */
 export function remember({ state, standing, selfEnds }: Gathered, door: Update, there = existsSync) {
   // A stray folder's logged refusal (RISA-2232) is forgotten once the folder is gone.

@@ -8,11 +8,12 @@ import { removeTemp, tempDir, testTempDir } from "../../loops/test-support/test-
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { ConfigError, loadConfig, planningStore } from "../../loops/config/config.ts";
 import { SAMPLE_CONFIG } from "../../loops/sample-project/repo.mjs";
-import { connect } from "../../loops/store/hub-db.ts";
+import { HubDown, connect } from "../../loops/store/hub-db.ts";
 import { heldHub } from "../../loops/store/hub-worker.ts";
 import { freshHub } from "../../loops/test-support/test-hub.ts";
 import { scaledWait } from "../../loops/test-support/test-limits.mjs";
 import { archiveText, backlogText, backlogTextsOrNoArchive, writeBacklog } from "./homes.ts";
+import { hubTexts } from "./hub-home.ts";
 import { BRANCH } from "../../loops/store/private-store-read.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
 import { BACKLOG, backlog, hubItems, useQueueFixture } from "../test-backlog-queue-fixture.mjs";
@@ -36,6 +37,40 @@ const onRemote = (...args) => execFileSync("git", ["-C", remote, ...args], { enc
 const commits = () => Number(onRemote("rev-list", "--count", BRANCH));
 const touched = (sha) =>
   onRemote("diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha).split("\n");
+
+describe("a hub read that didn't get through (RISA-3898)", () => {
+  const down = () => new HubDown("the hub call backlog.read took over 10 s");
+  /** hubTexts over a hub that fails with ERRORS, one a call, then answers. */
+  const read = (/** @type {Error[]} */ ...errors) => {
+    let asked = 0;
+    const hub = () => {
+      asked += 1;
+      const e = errors.shift();
+      if (e) throw e;
+      return null; // the hub answers: it holds no such backlog
+    };
+    const opts = { env: {}, hub, archived: false };
+    const config = loadConfig({ path: SAMPLE_CONFIG }).config;
+    try {
+      hubTexts(config, opts);
+    } catch (e) {
+      return { asked, said: /** @type {Error} */ (e).message };
+    }
+    return { asked, said: "" };
+  };
+
+  it("is asked once more, and no further", () => {
+    expect(read(down())).toEqual({
+      asked: 2,
+      said: expect.stringContaining("holds no backlog"),
+    });
+    expect(read(down(), down(), down())).toEqual({ asked: 2, said: down().message });
+  });
+
+  it("isn't asked again for any other failure", () => {
+    expect(read(new Error("no such column"))).toEqual({ asked: 1, said: "no such column" });
+  });
+});
 
 /** The sample config with INBOX as its `inbox` group (undefined: none), loaded from a temp file. */
 const configWith = (inbox, name = "cfg") => {

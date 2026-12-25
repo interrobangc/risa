@@ -364,6 +364,9 @@ function alternatives(text: string, nearest: string, bases: string[]) {
 
 export { mergedSlices };
 
+/** A Check entry that is a test file's path. */
+const TEST_FILE = /^\S+\.(?:test|spec)\.[cm]?[jt]sx?$/;
+
 /** The base's files as checkAnchors reads them (gitBase makes one). */
 export type AnchorsBase = {
   files: string[];
@@ -448,7 +451,21 @@ export function checkAnchors({
     const makes = anchors.paths.filter((p) => p.isNew).map((p) => p.path);
     for (const p of anchors.paths) if ([...own, ...makes].some((c) => sameFile(c, p.path))) p.isNew = true;
     const created = anchors.paths.filter((p) => p.isNew).map((p) => p.path);
-    return { n, body, merged: false, names, blockedBy: fields.blockedBy as number[], created, own, anchors };
+    // its own test files (never a command's words) that nothing says are new
+    const unmarked = own.filter(
+      (c) => TEST_FILE.test(c) && ![...fields.checkNew, ...makes].some((m) => sameFile(c, m)),
+    );
+    return {
+      n,
+      body,
+      merged: false,
+      names,
+      blockedBy: fields.blockedBy as number[],
+      created,
+      own,
+      anchors,
+      unmarked,
+    };
   });
   const at = new Map<number, number[]>(); // a slice number → its sections
   sections.forEach((s, i) => at.set(s.n, [...(at.get(s.n) ?? []), i]));
@@ -484,6 +501,13 @@ export function checkAnchors({
       warnings.push({ slice: n, text: `line-number anchor "${a}": name the file and function instead` });
     const { paths, symbols, loose, adds, unpinned } = anchors;
     for (const o of anchors.otherRepo) otherRepo.push({ slice: n, ...o });
+    // The slice check refuses a Check file the slice's commit doesn't hold (RISA-4501).
+    for (const f of section.unmarked ?? [])
+      if (!resolve(f).exists && !createdBefore(f))
+        warnings.push({
+          slice: n,
+          text: `its Check field names \`${f}\`, which isn't there: name a test file that is, or mark it (new)`,
+        });
     for (const r of unpinned)
       warnings.push({
         slice: n,

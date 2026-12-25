@@ -34,12 +34,26 @@ export const boundedGit =
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
     });
 /** A backlog item as the proposal reads it. */
-export type BacklogItem = { id: string; type?: string; title?: string; notify?: string };
+export type BacklogItem = {
+  id: string;
+  type?: string;
+  title?: string;
+  notify?: string;
+  prd?: string;
+  commit?: string;
+};
 
 /** The project's backlog items, the archive's too, as `risa ship` reads them. */
 export function backlogItems(config: Record<string, any>, main: string): BacklogItem[] {
   const read = readBacklog(config, main, { archived: true });
   return [...read.items(), ...read.archivedItems()];
+}
+
+/** The project's finished topics: the archive's, and the rows marked done that aren't there yet. */
+export function doneTopics(config: Record<string, any>, main: string): string[] {
+  const read = readBacklog(config, main, { archived: true, topicsOnly: true });
+  const done = read.topics().filter((t) => t.flags.includes("done"));
+  return [...read.archivedTopics(), ...done].map((t) => t.topic);
 }
 
 /**

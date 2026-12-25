@@ -315,7 +315,7 @@ export function checkPlanFor(
       `${file}: can't read the check plan's rules (${e instanceof Error ? e.message : e})`,
     ]);
   }
-  const { TIERS, TOOLING_TIER, PIN_TIER, isBrowserCheckFile, fileTier } = tierData(project);
+  const { TIERS, TOOLING_TIER, PIN_TIER, isBrowserCheckFile, browserCheckFile, fileTier } = tierData(project);
   const problems = checkPlanRulesProblems(data, TIERS);
   if (problems.length) throw new CheckPlanRulesError(problems.map((p) => `${file}: ${p}`));
 
@@ -352,6 +352,19 @@ export function checkPlanFor(
   const isProjectConfig = (file: string) => PROJECT_CONFIGS.includes(file);
 
   /**
+   * Whether FILE is code beside the browser specs, which a spec may import: no spec, doc or test of its
+   * own. A change to one alone is run by no check but theirs (RISA-4741).
+   */
+  const specFolder = dirname(browserCheckFile("x"));
+  const browserTier = fileTier(browserCheckFile("x"));
+  const isBrowserHelper = (file: string) =>
+    specFolder !== "." &&
+    file.startsWith(`${specFolder}/`) &&
+    !isBrowserCheckFile(file) &&
+    !isDocsFile(file) &&
+    !/\.(test|spec)\.[cm]?[jt]sx?$/.test(file);
+
+  /**
    * One file's tier. Docs (isDocsFile) come first, so a note can't match the seeds' pattern;
    * a file no rule covers asks for the suite's.
    * @param pinMoves the files moving the Risa pin (pinMoveFiles): the tier
@@ -368,6 +381,8 @@ export function checkPlanFor(
     const own = ruleProposal(file, scriptsOnly);
     if (isBrowserCheckFile(file) && !unrun.has(file) && tierRank(fileTier(file)) > tierRank(own.tier))
       return { tier: fileTier(file), why: "a changed browser check" };
+    if (isBrowserHelper(file) && tierRank(browserTier) > tierRank(own.tier))
+      return { tier: browserTier, why: "a helper beside the browser checks" };
     const pin = PIN_TIER ?? "none";
     return pinMoves.has(file) && !isDocsFile(file) && tierRank(pin) > tierRank(own.tier)
       ? { tier: pin, why: "a Risa pin move" }

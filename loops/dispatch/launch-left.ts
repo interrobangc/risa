@@ -16,10 +16,11 @@ import {
 import type { LaunchFound } from "../sessions/door.ts";
 import { launchBin } from "./launch-bin.ts";
 import { nowOf } from "./cadence.ts";
-import { resultOf, run } from "./run.ts";
+import { resultOf, run, setOnRun } from "./run.ts";
 import { runLimit } from "./worktrees.ts";
 import { updateState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
+import { pauseRuns } from "./step-memory.ts";
 import type { EarlyFacts, Say, Step } from "./step.ts";
 
 /** How long after a removal began a cut-off one is tried again: past any try still running. */
@@ -193,14 +194,20 @@ export const settleLeftStep: Step<object, Set<string>, EarlyFacts> = {
     const now = nowOf(env);
     const door = leftDoor(p, env);
     const unsettled = new Set<string>();
-    for (const left of readLeft(p.sessions))
-      try {
-        if (settleOne(left, now, door, say)) unsettled.add(left.session);
-      } catch (e) {
-        say(
-          `  ${left.session}: settling its cut-off start failed: ${e instanceof Error ? e.message : String(e)}`,
-        );
-      }
+    // A removal may take minutes, and this runs before the tick's own heartbeat is set (RISA-4750).
+    pauseRuns({ p, env });
+    try {
+      for (const left of readLeft(p.sessions))
+        try {
+          if (settleOne(left, now, door, say)) unsettled.add(left.session);
+        } catch (e) {
+          say(
+            `  ${left.session}: settling its cut-off start failed: ${e instanceof Error ? e.message : String(e)}`,
+          );
+        }
+    } finally {
+      setOnRun(null);
+    }
     return unsettled;
   },
 };

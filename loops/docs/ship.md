@@ -11,4 +11,4 @@
 - **CI wait:** a phase refused as CI pending waits for its run (`--ci-wait <min>`, 60; 0 off).
 - **`--dry-run`** runs `check` alone, unrecorded. **The report** (an ask, topic `ship`): facts, skips, a failure's tail, how to resume. Exit 0 shipped, 1 failed, 2 refused.
 
-**The tag proposal** (Risa's dispatcher) asks once the newest untagged fix (a `bug` or `notify` item) is an hour on `main`; "Not yet" waits for another.
+**The tag proposal** (Risa's dispatcher) asks once the newest untagged fix (a `bug` or `notify` item) is an hour on `main`; "Not yet" waits for another. It offers a patch, or a minor when a topic closed since the last tag.

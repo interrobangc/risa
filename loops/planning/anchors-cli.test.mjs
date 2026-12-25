@@ -113,7 +113,7 @@ describe("the command line", () => {
   });
 
   it("warns about no added, plain or earlier-named identifier, nor one in its own Check field (RISA-1447)", () => {
-    const body = (/** @type {string} */ text, n = 1, check = `scripts/a${n}.test.mjs`) =>
+    const body = (/** @type {string} */ text, n = 1, check = `scripts/a${n}.test.mjs (new)`) =>
       `### Slice ${n}: thing\n\nStack: no · Reads: x.md · Tests: unit · Blocked by: none · Check: ${check}\n\n${text}\n`;
     writeFileSync(
       join(repo, "plans/t-plan.md"),

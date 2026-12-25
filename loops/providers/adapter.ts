@@ -124,6 +124,11 @@ export type LeftLaunch = {
   /** The accounts' folders it may run under. */
   homes: string[];
   table: ProcTable;
+  /**
+   * For a launch in a folder other sessions work in too (a requested session's, in the main checkout): when it
+   * began (ms), and the session ids already recorded. Only a session begun since, and none of those, is it.
+   */
+  among?: { since: number; taken: ReadonlySet<string> };
 };
 
 /** What became of it. live: FIELDS are its record's; unknown: something may run there, so nothing may be removed. */
