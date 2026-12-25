@@ -5,6 +5,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { loadConfig } from "../config/config.ts";
 import { recordVerdict } from "../review/door.ts";
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -12,6 +13,7 @@ import { alive, copyFixture, runGroup, spawnGroup, tempDir } from "../test-suppo
 import { callerSession } from "../sessions/door.ts";
 import { checkAndLand, goalsIn } from "./check-and-land.ts";
 import { landingLive } from "./landing-tree.ts";
+import { tellClash } from "./trunk-watch.ts";
 
 const CLEAN = `echo '{"state":"clean","findings":[]}'`;
 
@@ -423,35 +425,86 @@ describe("side by side", () => {
     git(main, "push", "-q", "origin", "dev");
   };
 
-  it("the trunk moving into a conflict messages the builder's session at once, and the checks finish: one report has both, no late finding filed (RISA-5451)", async () => {
-    const box = join(main, ".loops/.messages-to/prd-t");
-    const watched = { env: { ...env, RISA_LAND_TRUNK_POLL_MS: "300", RISA_SESSION_NAME: "prd-t" } };
-    const late = { path: "src/two.txt", line: 1, priority: "P2", body: "an edge case", threadId: "T_9" };
-    on("review", `echo '${JSON.stringify({ state: "findings", findings: [late], passes: 3 })}'; exit 1`);
-    lands("src/two.txt", "another two\n");
-    // The tests answer only once the builder has been told.
-    answers("tests", { meets: "builder told" });
-    let mail = "";
-    const out = (l) => {
-      if (!l.includes("the builder is told")) return;
-      mail = readdirSync(box)
-        .filter((f) => f.endsWith(".json"))
-        .map((f) => JSON.parse(readFileSync(join(box, f), "utf8")).text)
-        .join("");
-      writeFileSync(join(kase, "calls"), "builder told\n", { flag: "a" });
+  describe("the trunk moving into a conflict, with a session to tell (RISA-5451)", () => {
+    const box = () => join(main, ".loops/.messages-to/prd-t");
+    const mail = () =>
+      existsSync(box())
+        ? readdirSync(box())
+            .filter((f) => /^m\d+\.json$/.test(f))
+            .map((f) => JSON.parse(readFileSync(join(box(), f), "utf8")).text)
+        : [];
+    const finding = (n) => ({
+      ...{ path: "src/two.txt", line: n, priority: "P2" },
+      ...{ body: `case ${n}`, threadId: `T_${n}` },
+    });
+    /** The landing with Codex's third pass finding two small things; TICK runs beside it until it ends. */
+    const landWith = async (tick) => {
+      const said = { state: "findings", findings: [finding(1), finding(2)], passes: 3 };
+      on("review", `[[ $* == *--reply* ]] && exit 0; echo '${JSON.stringify(said)}'; exit 1`);
+      const timer = setInterval(tick, 20);
+      try {
+        return await land([], {
+          env: { ...env, RISA_LAND_TRUNK_POLL_MS: "300", RISA_SESSION_NAME: "prd-t" },
+        });
+      } finally {
+        clearInterval(timer);
+      }
     };
-    answers("review", FAILED("src/two.txt:1", "adds twice"));
-    const lines = [];
-    const r = await land([], { ...watched, out: (l) => void (lines.push(l), out(l)) });
-    const text = lines.join("\n");
-    expect(r.code, text).toBe(1);
-    expect(mail).toMatch(/a conflict in src\/two\.txt[^]*risa sync --force/);
-    expect(text).toMatch(/a conflict in src\/two\.txt[^]*The checks ran on/);
-    expect(text).toContain("adds twice");
-    expect(text).toContain("GitHub tests: passed");
-    expect(text).toMatch(/NOT FILED: .*trunk didn't pass/);
-    expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("backlog add");
-    expect(calls()).not.toContain("land");
+    const adds = () =>
+      readFileSync(join(kase, "calls"), "utf8")
+        .split("\n")
+        .filter((l) => l.startsWith("backlog add"));
+
+    it("messages it at once, and the checks finish: one report has both, and nothing is filed", async () => {
+      lands("src/two.txt", "another two\n");
+      // The tests answer only once the builder has the message.
+      answers("tests", { meets: "builder told" });
+      answers("review", FAILED("src/two.txt:1", "adds twice"));
+      const r = await landWith(() => {
+        if (mail().length) writeFileSync(join(kase, "calls"), "builder told\n", { flag: "a" });
+      });
+      expect(r.code, r.text).toBe(1);
+      expect(mail()).toHaveLength(1);
+      expect(mail()[0]).toMatch(/a conflict in src\/two\.txt[^]*risa sync --force/);
+      expect(r.text).toMatch(/a conflict in src\/two\.txt/);
+      expect(r.text).toContain("adds twice");
+      expect(r.text).toContain("GitHub tests: passed");
+      expect(adds()).toEqual([]);
+      expect(calls()).not.toContain("land");
+    });
+
+    it("coming while a late Codex finding is filed: the next isn't, and no thread is resolved", async () => {
+      on(
+        "backlog",
+        `[[ $2 == add ]] || exit 0; touch "$CASE/adding"; while [[ ! -e $CASE/told ]]; do sleep 0.05; done; echo "added RISA-77"`,
+      );
+      let moved = false;
+      const r = await landWith(() => {
+        if (!moved && existsSync(join(kase, "adding"))) {
+          moved = true;
+          lands("src/two.txt", "another two\n");
+        }
+        if (mail().length) writeFileSync(join(kase, "told"), "");
+      });
+      expect(r.code, r.text).toBe(1);
+      expect(adds()).toHaveLength(1);
+      expect(r.text).toContain("filed as RISA-77, but its thread isn't resolved");
+      expect(r.text).toMatch(/P2 case 2 \(below P1 on pass 3, but NOT FILED/);
+      expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("--reply");
+    });
+
+    it("a message that only waits for a hub that is down tells nobody", () => {
+      const messages = join(main, ".loops/.messages");
+      mkdirSync(messages, { recursive: true });
+      writeFileSync(join(messages, ".on-hub"), JSON.stringify({ v: 1, project: "fixture", machine: "box" }));
+      const lines = [];
+      const down = { HOME: at, RISA_HUB_URL: "postgres://127.0.0.1:1/none" };
+      const { config } = loadConfig({ path: FIXTURE_CONFIG });
+      const a = { ...{ config, main, home: wt, tip: tip(), branch: "prd/t", out: (l) => lines.push(l) } };
+      a.env = { ...env, ...down, RISA_SESSION_NAME: "prd-t" };
+      expect(tellClash(a, { commit: tip(), files: ["src/two.txt"] })).toBe(false);
+      expect(lines.join("\n")).toContain("the hub is down");
+    });
   });
 
   it("with no session to tell, the trunk moving into a conflict ends the checks at once, naming the file; a move with none changes nothing (RISA-5195)", async () => {

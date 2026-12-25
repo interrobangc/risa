@@ -184,7 +184,6 @@ export async function sideBySide(
     if (!hasLate(answer)) return answer;
     // REST ends at the limit at the latest, each check still out an `out`.
     const not = (await rest).filter((c) => c.result !== "passed").map((c) => c.check);
-    if (clash) not.push(TRUNK_CHECK);
     // Its group among the attempt's (`pids`), never the check's own (`onStart`), whose group is ended as
     // it answers; and among `filing`, which the limit ends at once, so that fileLate goes on to say what
     // it filed and what it didn't.
@@ -207,7 +206,7 @@ export async function sideBySide(
       backlog: cli("backlog"),
       review: cli("review"),
       notNow: not.length ? `${not.join(", ")} didn't pass` : null,
-      over: () => over,
+      stopped: () => (over ? "the time limit" : clash ? "a conflict with the trunk" : null),
     });
   };
 

@@ -19,6 +19,7 @@ export type { MoveFacts, SessionHere } from "./mailbox-move.ts";
 export {
   MAX_TEXT,
   MessageError,
+  RISA_SENDER,
   backlogMailbox,
   hubFailed,
   isShownTo,

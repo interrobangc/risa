@@ -10,8 +10,8 @@
 // A trunk that moved with none changes nothing here: `land` judges that drift. A remote that can't
 // be read, or a git that can't say, is no evidence: the checks run on.
 import { readFileSync } from "node:fs";
-import { hostname } from "node:os";
-import { deliverLocal, sessionMailbox } from "../messaging/door.ts";
+import { machineName } from "../config/machine-name.ts";
+import { RISA_SENDER, deliverLocal, sessionMailbox } from "../messaging/door.ts";
 import type { Attempt } from "./check-groups.ts";
 import { ciListPaths } from "./ci-paths.ts";
 import { gitIn } from "./phase-run.ts";
@@ -88,20 +88,22 @@ export const clashNote = (a: Noted, clash: Clash, told: boolean): string =>
     `Run \`risa sync --force\` in ${a.home}, unless you did when it was told, resolve the conflict, commit, then run the same command again.`,
   ].join("\n");
 
-/** Messages the builder's session of CLASH, the checks still running: whether it was told. */
+/** Messages the builder's session of CLASH, the checks still running: whether it was told, which one queued for a hub that is down isn't. */
 export function tellClash(a: Attempt, clash: Clash): boolean {
   const session = a.env.RISA_SESSION_NAME;
   if (!session) return false;
   const project = a.config.name;
-  const machine = a.env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
   const text = [
     `The landing of ${a.branch} can't land this tip: ${movedLine(a, clash)}`,
-    `Run \`risa sync --force\` in ${a.home} now, resolve the conflict and commit. The checks run on meanwhile, and the landing's job ends with all they found: fix that too, then make the same call again. To start over without waiting for them, end that job with \`risa job stop <id>\`.`,
+    `Run \`risa sync --force\` in ${a.home} now, resolve the conflict and commit. While the landing's job still runs, its checks go on, and it ends with all they found: fix that too, then make the same call again. To start over without waiting for them, end that job with \`risa job stop <id>\`.`,
   ].join("\n");
   try {
-    const from = { project, machine, session: "risa" };
-    deliverLocal(sessionMailbox(a.main, session, a.env), { from, to: project, text }, { env: a.env });
-    return true;
+    const from = { project, machine: machineName(a.env), session: RISA_SENDER };
+    const box = sessionMailbox(a.main, session, a.env);
+    const sent = deliverLocal(box, { from, to: project, text }, { env: a.env });
+    if (!sent?.queued) return true;
+    a.out(`check-and-land: the hub is down, so the message to ${session} only waits`);
+    return false;
   } catch (e) {
     // fallback: a builder who can't be told hears of it by the call's end, which then comes at once
     a.out(`check-and-land: ${session} couldn't be told: ${e instanceof Error ? e.message : String(e)}`);
