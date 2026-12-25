@@ -122,16 +122,27 @@ describe("ensureTender", () => {
     }
   });
 
-  it("an older holder that keeps its lock past the wait: failed, nothing spawned", async () => {
+  it("an older holder past the wait: this release's start is left behind, and runs once that one ends (RISA-5047)", async () => {
     const m = machine();
-    m.hold(process.pid, "0.6.0");
+    const old = spawnGroup(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    m.hold(old.pid, "0.6.0");
     const s = stubs(m.lock, { stubborn: true });
+    const ran = join(m.root, "ran");
+    const entry = join(m.root, "tender.mjs");
+    writeFileSync(entry, `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(ran)}, process.argv[2]);\n`); // prettier-ignore
     const start = clock;
-    const r = await ensureTender({ main: m.main, env: m.env, ...s, ...fast });
-    expect(r.did).toBe("failed");
-    expect(r.message).toMatch(/still holds its lock/);
+    const r = await ensureTender({ main: m.main, env: m.env, ...s, ...fast, entry });
+    expect(r.did).toBe("waiting");
     expect(clock - start).toBeGreaterThanOrEqual(STOP_WAIT_MS);
-    expect(s.spawned).toEqual([]);
+    expect(s.spawned).toHaveLength(1);
+    const late = spawnGroup(s.spawned[0].cmd, s.spawned[0].args, { stdio: "ignore" });
+    const ended = new Promise((done) => late.on("exit", done));
+    expect(existsSync(ran)).toBe(false);
+    const gone = new Promise((done) => old.on("exit", done));
+    old.kill("SIGKILL");
+    await gone;
+    expect(await ended).toBe(0);
+    expect(readFileSync(ran, "utf8")).toBe("run");
   });
 
   it("a lock naming a dead pid: started", async () => {
