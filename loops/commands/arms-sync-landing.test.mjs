@@ -239,3 +239,20 @@ it("one that added commits to it stops the sync, saying how to keep or drop both
   expect(r.said).toContain(`git branch -D ${LANDING}`);
   expect([holds(BRANCH, start), at(`refs/heads/${LANDING}`)]).toEqual([false, made]);
 });
+
+it("a trunk whose commit can't be read stops the sync, nothing merged", () => {
+  commit(main, "web/dev.ts", "// dev\n");
+  const before = at(`refs/heads/${BRANCH}`);
+  const bin = join(dirname(main), "unread");
+  mkdirSync(bin);
+  const real = String(runGroup("bash", ["-c", "command -v git"], { encoding: "utf8" }).stdout).trim();
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/bash\n[[ " $* " != *" rev-parse --verify --quiet ${TRUNK}^{commit} "* ]] || exit 128\nexec "${real}" "$@"\n`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  const r = syncWith({ PATH: `${bin}:${process.env.PATH}` }, home, "--force");
+  expect(r.code).toBe(1);
+  expect(r.said).toContain(`the commit ${TRUNK} is at can't be read`);
+  expect(at(`refs/heads/${BRANCH}`)).toBe(before);
+});

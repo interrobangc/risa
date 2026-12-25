@@ -5,7 +5,7 @@ import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { dir, env, until, useJobs } from "../jobs/job-fixture.ts";
-import { readRecord } from "../jobs/record.ts";
+import { readRecord, readRecords } from "../jobs/record.ts";
 import { runGroup, spawnGroup } from "../test-support/test-temp.mjs";
 
 useJobs();
@@ -33,8 +33,9 @@ it("a landing's id comes only once it has begun, however the command is named", 
     child.stdout.on("data", (/** @type {Buffer} */ d) => (said += d));
     child.stderr.on("data", (/** @type {Buffer} */ d) => (told += d));
     const ended = new Promise((resolve) => child.on("close", resolve));
-    await until(() => told.includes("started; its id comes"));
-    expect(said).toBe("");
+    await until(() => told.includes("its id comes once"));
+    const [held] = readRecords(dir).filter((r) => r.state === "running");
+    expect([said, told.includes(held.id)]).toEqual(["", false]);
     writeFileSync(join(dir, "held"), "");
     expect(await ended).toBe(0);
     const id = said.trim();
@@ -60,4 +61,27 @@ it("a command that only names it is started as any other, its words untouched", 
     expect(readRecord(dir, id).cmd).toEqual(cmd);
     expect(existsSync(join(dir, `${id}.d`))).toBe(false);
   }
+});
+
+/** The front run to its end on ARGS, with MORE in its environment. @param {string[]} args @param {object} [more] */
+const front = (args, more = {}) =>
+  runGroup(process.execPath, [FRONT, ...args], {
+    ...{ cwd: dir, encoding: "utf8" },
+    env: /** @type {NodeJS.ProcessEnv} */ ({ ...env, ...more }),
+  });
+
+it("a run's timeout holds while its landing hasn't begun: 75, the job going on", () => {
+  const r = front(["run", "--timeout", "1", "--", risa, "check-and-land", "lamp"]);
+  expect(r.status, r.stderr).toBe(75);
+  expect(r.stderr).toContain("hasn't begun yet");
+  expect(readRecords(dir).map((j) => j.state)).toEqual(["running"]);
+});
+
+it("a landing by a name only an unreadable config could tell is refused, nothing started", () => {
+  const config = join(dir, "risa.json");
+  writeFileSync(config, "{ half");
+  const r = front(["start", "--", "pnpm", "lamps", "check-and-land", "lamp"], { RISA_CONFIG: config });
+  expect(r.status).toBe(1);
+  expect(r.stderr).toContain("is a landing can't be read");
+  expect(readRecords(dir)).toEqual([]);
 });

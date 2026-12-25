@@ -250,7 +250,7 @@ land_dir() {
   esac
 }
 
-# landing_ref BRANCH → what git reads of BRANCH, pushes and merges: the branch of a landing's own worktree
+# landing_ref BRANCH [apart] → what git reads of BRANCH, pushes and merges: the branch of a landing's own worktree
 # (RISA_LANDING_TREE, set by check-and-land: landing-tree.ts), which starts at the commit that lands; else
 # BRANCH itself. A folder that isn't there, or is on another branch, is refused: 1, said on stderr.
 landing_ref() {
@@ -261,8 +261,9 @@ landing_ref() {
     "$loops_lib_dir/landing/landing-ref.ts" "$1") || return 1
   local on
   on=$([[ -d $RISA_LANDING_TREE ]] && git -C "$RISA_LANDING_TREE" branch --show-current 2>/dev/null) || on=none
-  # On no branch while its checks run, which are then told whose it is by name (check-side.ts).
-  [[ $on == "$ref" || (-z $on && ${RISA_LANDING_BRANCH:-} == "$1") ]] || {
+  # On no branch while its checks run, which are then told whose it is by name (check-side.ts): for a caller
+  # that only reads (`apart`), never one that pushes or merges.
+  [[ $on == "$ref" || (${2:-} == apart && -z $on && ${RISA_LANDING_BRANCH:-} == "$1") ]] || {
     echo "RISA_LANDING_TREE names $RISA_LANDING_TREE, which isn't the worktree of a landing of $1: nothing landed" >&2
     return 1
   }

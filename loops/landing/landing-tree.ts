@@ -129,12 +129,18 @@ function moveRefs(main: string, lines: string[]): string {
   const r = spawnSync("git", ["-C", main, "update-ref", "--stdin"], { input, encoding: "utf8" });
   return r.status === 0 ? "" : (r.stderr ?? "").trim() || `exit ${r.status}`;
 }
-/** BRANCH's landing branch LEFT gone, with where it started; false where it moved meanwhile. */
-const dropLeft = (main: string, branch: string, { tip, start }: Left): boolean =>
-  !moveRefs(main, [
-    `delete refs/heads/${landingRef(branch)} ${tip}`,
+/** BRANCH's landing branch LEFT gone, with where it started: "", or a line saying why it is still there. */
+function dropLeft(main: string, branch: string, { tip, start }: Left): string {
+  const ref = landingRef(branch);
+  const why = moveRefs(main, [
+    `delete refs/heads/${ref} ${tip}`,
     ...(start ? [`delete ${startRef(branch)}`] : []),
   ]);
+  return (
+    why &&
+    `${ref} couldn't be deleted, and ${branch} isn't pushed beside it until the next sync or landing deletes it: ${why}`
+  );
+}
 
 /**
  * What a landing over since added to BRANCH, for a sync at INTO: `commit` to merge, "" with nothing to bring;
@@ -161,16 +167,17 @@ export type Hold = { at: string; letGo(): void };
  * A landing of BRANCH begun by this process: HOME's tree taken, the commit HOME is at read, and the landing's
  * branch made there, which keeps the dispatcher from pushing a newer commit to the pull request
  * (dispatch/step-branch-push.ts) and which no sync drops while the tree is held. One an earlier landing added
- * to stays as it is: openTree merges it. Throws TreeRefused, nothing taken.
+ * to stays as it is: openTree merges it. SAY is told what letting go leaves. Throws TreeRefused, nothing taken.
  */
-export function holdLanding(where: Home): Hold {
-  const { main, home, branch } = where;
+export function holdLanding(where: Home & { say(line: string): void }): Hold {
+  const { main, home, branch, say } = where;
   take(where);
   let made: Left | null = null;
   const letGo = () => {
     // Once the tree is let go of, the branch may be the next landing's.
     if (!existsSync(join(marksDir(main), `${basename(home)}.${process.pid}`))) return;
-    if (made) dropLeft(main, branch, made);
+    const left = made && dropLeft(main, branch, made);
+    if (left) say(left);
     releaseTree(main, home);
   };
   try {
@@ -312,33 +319,39 @@ const homes = (branch: string, trunk: string) => [
   `refs/heads/${trunk}`,
   `refs/remotes/origin/${trunk}`,
 ];
-/** BRANCH's landing branch deleted at the commit it was read at, but where it is unheld by REFS; true while it is kept. */
-function dropWhere(main: string, branch: string, refs: string[]): boolean {
+/** Whether a landing branch is still there, and dropLeft's line where that is not for the commits it holds. */
+type Kept = { kept: boolean; why: string };
+/** BRANCH's landing branch deleted at the commit it was read at, but where it is unheld by REFS. */
+function dropWhere(main: string, branch: string, refs: string[]): Kept {
   const left = leftOf(main, branch);
-  return unheld(main, left, refs) || (left !== null && !dropLeft(main, branch, left));
+  if (!left) return { kept: false, why: "" };
+  if (unheld(main, left, refs)) return { kept: true, why: "" };
+  const why = dropLeft(main, branch, left);
+  return { kept: why !== "", why };
 }
 
 /** BRANCH's landing branch where it holds commits that neither BRANCH nor the TRUNK has, else "". */
 export const landingAhead = (main: string, branch: string, trunk: string): string =>
   unheld(main, leftOf(main, branch), homes(branch, trunk)) ? landingRef(branch) : "";
 
-/** As BRANCH goes: its landing branch gone with it, true where it is kept instead (landingAhead). */
-export const dropLandingRef = (main: string, branch: string, trunk: string): boolean =>
+/** As BRANCH goes: its landing branch gone with it, or kept (landingAhead). */
+export const dropLandingRef = (main: string, branch: string, trunk: string): Kept =>
   dropWhere(main, branch, homes(branch, trunk));
 
 /**
  * While BRANCH stays: its landing branch gone once BRANCH itself holds its commits. The trunk's holding
  * them isn't enough: a sync skips a trunk that brings nothing risky, and BRANCH would never get them.
  */
-const dropOwn = (main: string, branch: string): boolean => dropWhere(main, branch, [`refs/heads/${branch}`]);
+const dropOwn = (main: string, branch: string): string =>
+  dropWhere(main, branch, [`refs/heads/${branch}`]).why;
 
-/** dropOwn for a sync in HOME, but beside a landing that took the tree meanwhile: the branch is then that one's. */
-export function dropHeldRef({ main, home, branch }: Home): void {
+/** dropOwn for a sync in HOME, but beside a landing that took the tree meanwhile: the branch is then that one's. Its line. */
+export function dropHeldRef({ main, home, branch }: Home): string {
   const dir = marksDir(main);
   mkdirSync(dir, { recursive: true });
-  withLock(join(dir, `${basename(home)}~lock`), () => {
-    if (!landingLive(main, home)) dropOwn(main, branch);
-  });
+  return withLock(join(dir, `${basename(home)}~lock`), () =>
+    landingLive(main, home) ? "" : dropOwn(main, branch),
+  );
 }
 
 /** What a landing opens its tree with. */
@@ -463,7 +476,8 @@ export async function openTree(o: Opening): Promise<Tree> {
       // An install that failed may have left children of its own writing there.
       await endChecks(main, home);
       removeTree(main, home, o);
-      dropOwn(main, branch);
+      const left = dropOwn(main, branch);
+      if (left) say(left);
       letGo(main, home);
     } finally {
       releaseTree(main, home);
@@ -517,7 +531,8 @@ async function closeTree(o: Opening): Promise<void> {
     const line = handBack({ ...o, at: hold.at });
     if (line) say(line);
     removeTree(main, home, o);
-    dropOwn(main, branch);
+    const left = dropOwn(main, branch);
+    if (left) say(left);
     letGo(main, home);
   } catch (e) {
     releaseTree(main, home);

@@ -125,12 +125,15 @@ export function jobCommand(
       const run = sub === "run";
       const { cmd, timeout, ...words } = startWords(args, run, usage);
       const wrapped = wrap(cmd);
-      const { id, attached } = startJob(
+      const from = Date.now();
+      const { id, attached, late } = startJob(
         {
           ...words,
           ...(wrapped ? { cmd: wrapped, shown: cmd } : { cmd }),
           begins: begins(cmd),
-          onBegin: (id) => err(`job ${id}: started; its id comes once its command has begun`),
+          within: timeout,
+          // Without the id, which is a caller's word to go on.
+          onBegin: () => err("job started: its id comes once its command has begun"),
         },
         place,
       );
@@ -139,7 +142,8 @@ export function jobCommand(
       out(run ? `job ${id}\n` : `${id}\n`);
       if (attached) err(attachedLine(id));
       else if (run) err(`job ${id}`);
-      return run ? waited(id, timeout) : 0;
+      if (late) err(`job ${id}: its command hasn't begun yet: change nothing it reads until it has`);
+      return run ? waited(id, Math.max(0, timeout - (Date.now() - from))) : 0;
     }
     case "wait": {
       const [id, option, value, ...more] = args;

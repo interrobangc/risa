@@ -677,6 +677,18 @@ n=$(git -C "$repo" show "$head:guide.md" | wc -c)
     gone();
   });
 
+  it("landPrepare failing after a commit of its own keeps that in the diff too", async () => {
+    hooks({
+      landPrepare:
+        'cd "$1"; echo half > made.txt; git add made.txt; git commit -qm own; echo more > more.txt; exit 4',
+    });
+    const r = await land();
+    expect(r.code).toBe(1);
+    const diff = readFileSync(/what it changed is in (\S+)/.exec(r.text)?.[1] ?? "", "utf8");
+    expect([diff.includes("+half"), diff.includes("+more")]).toEqual([true, true]);
+    gone();
+  });
+
   it("landPrepare that never ends is ended at the limit with its children, and named", async () => {
     hooks({ landPrepare: 'sleep 600 & echo $! > "$CASE/kid"; wait' });
     const r = await land(["--wait", String(scaledWait(3000) / 60_000)]);

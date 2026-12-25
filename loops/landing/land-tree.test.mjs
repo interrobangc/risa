@@ -83,13 +83,15 @@ function twoTrees(/** @type {import("vitest").TestContext} */ context, { queue =
     RISA_LOAD_GATE: "off",
   });
   const log = join(root, "tooling.log");
+  const landWith = (/** @type {Record<string, string>} */ more, /** @type {string[]} */ ...args) =>
+    c.run("bash", ["loops/landing/land.sh", "throwaway-x", "-m", "feat(throwaway-x): t (B-1)", ...args], {
+      env: { ...env, ...more },
+    });
   return {
     ...{ ...c, home, tree },
     ran: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []),
-    land: (/** @type {string[]} */ ...args) =>
-      c.run("bash", ["loops/landing/land.sh", "throwaway-x", "-m", "feat(throwaway-x): t (B-1)", ...args], {
-        env,
-      }),
+    land: (/** @type {string[]} */ ...args) => landWith({}, ...args),
+    landWith,
     /** DEV's own commit of FILES, on origin too. */
     toDev: (/** @type {Record<string, string>} */ files) => {
       c.commit(files, "dev work");
@@ -170,14 +172,14 @@ describe.concurrent("land in a landing's own worktree", LANDING, () => {
   });
 
   for (const [what, ...on] of [
-    ["on no branch", "--detach"],
+    ["on no branch, whatever a check is told", "--detach"],
     ["on a branch named like it", "-b", "scratch/prd/throwaway-x"],
   ])
     it(`refuses a folder that isn't on the landing's branch: ${what}`, async ({ expect, ...context }) => {
       const c = twoTrees(/** @type {any} */ (context));
       c.git("-C", c.tree, "checkout", "-q", ...on);
       const before = c.git("rev-parse", "dev");
-      const r = await c.land("--local", "--by-user");
+      const r = await c.landWith({ RISA_LANDING_BRANCH: BRANCH }, "--local", "--by-user");
       expect(r.status).toBe(1);
       expect(r.stderr).toContain("isn't the worktree of a landing of prd/throwaway-x");
       expect(c.git("rev-parse", "dev")).toBe(before);
@@ -189,7 +191,8 @@ describe.concurrent("land in a landing's own worktree", LANDING, () => {
   }) => {
     const c = twoTrees(/** @type {any} */ (context));
     c.git("-C", c.tree, "checkout", "-q", "--detach");
-    const script = 'source loops/shared/lib.sh && source loops/landing/landing-lib.sh && landing_ref "$1"';
+    const script =
+      'source loops/shared/lib.sh && source loops/landing/landing-lib.sh && landing_ref "$1" apart';
     const ref = async (/** @type {string} */ told) =>
       (
         await c.run("bash", ["-c", script, "_", BRANCH], {

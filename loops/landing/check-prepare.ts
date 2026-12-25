@@ -54,19 +54,21 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
       maxBuffer: 64 * 1024 * 1024,
     });
 
-  /** What a failed step left changed, for the log's folder: the landing's worktree goes. */
-  const kept = async (name: string): Promise<string> => {
-    if (!dirty()) return "";
+  /** What a failed step left changed since the commit FROM, committed or not, for the log's folder: the landing's worktree goes. */
+  const kept = async (name: string, from: string): Promise<string> => {
     const [diff, log] = [a.file(`${name}.diff`), a.file(`${name}-diff.log`)];
     const o = { cwd: a.dir, env: a.env, log };
+    const back = (await groups.run("git", ["reset", "--soft", from], o)) === 0;
+    if (back && !dirty()) return "";
     const kept =
+      back &&
       (await groups.run("git", ["add", "-A"], o)) === 0 &&
       (await groups.run("git", ["diff", "--cached", "--binary", "HEAD"], { ...o, out: diff })) === 0;
     return kept ? `\nwhat it changed is in ${diff}` : `\nwhat it changed couldn't be kept: see ${log}`;
   };
-  const leaving = async (name: string, answer: CheckAnswer): Promise<CheckAnswer> => ({
+  const leaving = async (name: string, from: string, answer: CheckAnswer): Promise<CheckAnswer> => ({
     ...answer,
-    note: `${answer.note}${await kept(name)}`,
+    note: `${answer.note}${await kept(name, from)}`,
   });
 
   try {
@@ -107,7 +109,7 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
         const own = a.git("rev-parse", "HEAD");
         a.apart();
         const answer = await runHook(a, "landPrepare");
-        if (answer) return leaving("landPrepare", answer);
+        if (answer) return leaving("landPrepare", own, answer);
         // What it committed itself is its change too: all of it is the one commit that says so.
         a.git("reset", "--soft", own);
         if (!dirty()) {
@@ -124,6 +126,7 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
           if ((await groups.run("git", args, { cwd: a.dir, env: a.env, log })) !== 0)
             return leaving(
               "landPrepare",
+              own,
               failed(`what hooks.landPrepare changed couldn't be committed: the end of ${log}\n${tail(log)}`),
             );
         a.adopt();
@@ -175,6 +178,7 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
       if (!left) return null;
       return leaving(
         "static",
+        checked.tip,
         failed(`the static check changed files: make its changes and commit\n${left}`),
       );
     });

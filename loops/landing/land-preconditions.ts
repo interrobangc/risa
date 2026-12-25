@@ -9,6 +9,9 @@
 import type { Cause, PhaseResult, Values } from "./phase-result.ts";
 import { CARD_EXIT, IDLE_LINE } from "./plan-finish.ts";
 
+/** Whether `plans status`' words STATUS are of a pulled plan with edits not saved. */
+export const isUnsaved = (status: string): boolean => status.startsWith("unsaved:");
+
 const refuse = (cause: Cause, why: string): PhaseResult => ({ outcome: "refuse", cause, why, exit: 1 });
 const go = (values: Values = {}): PhaseResult => ({ outcome: "go", values });
 /** A landing with nothing left to do: land.sh exits 0. */
@@ -116,7 +119,6 @@ export function firstPreconditions(l: Landing, f: FirstFacts): PhaseResult {
       "precondition",
       `${l.topic}'s pulled plan in ${l.home ?? l.worktree} has unsaved edits (${status.replace(/^unsaved: ?/, "")}): run \`${l.backlog} plans save ${l.topic}\` in ${l.home ?? l.worktree} first, then land`,
     );
-  const isUnsaved = (status: string) => status.startsWith("unsaved:");
   const finish = (how: { branch: boolean; check: boolean }) => {
     const done = f.finishPlan(how);
     if (done.code === 0 && done.out && !how.check) f.say(done.out);

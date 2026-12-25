@@ -1,6 +1,6 @@
 // The landing's own worktree (landing-tree.ts) on real git repos in temp folders: a builder's worktree,
 // what a killed landing left, and an owner that lives.
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -51,7 +51,7 @@ const branchAt = () => run(main, "rev-parse", "--verify", "--quiet", REF).stdout
 const open = async (more = {}) =>
   openTree({
     ...{ main, home, branch: BRANCH, env, groups: new Groups(500) },
-    hold: holdLanding({ main, home, branch: BRANCH }),
+    hold: holdLanding({ main, home, branch: BRANCH, say: (l) => void said.push(l) }),
     ...{ log: join(at, "install.log"), tail: (/** @type {string} */ f) => readFileSync(f, "utf8") },
     ...{ say: (/** @type {string} */ l) => void said.push(l) },
     ...more,
@@ -359,7 +359,7 @@ describe("a config found in the checkouts", () => {
 });
 
 describe("a landing begun", () => {
-  const hold = () => holdLanding({ main, home, branch: BRANCH });
+  const hold = () => holdLanding({ main, home, branch: BRANCH, say: (l) => void said.push(l) });
 
   it("holds the tree and the commit before anything is made: beside it a sync drops nothing and no other begins", () => {
     const h = hold();
@@ -370,6 +370,24 @@ describe("a landing begun", () => {
     expect(branchAt()).toBe(h.at);
     h.letGo();
     expect([branchAt(), landingLive(main, home)]).toEqual(["", null]);
+  });
+
+  it("whose branch can't be deleted says so and why, let go of, closed or synced", async () => {
+    const lock = join(main, ".git/refs/heads/landing/prd/t.lock");
+    const told = expect.stringMatching(/^landing\/prd\/t couldn't be deleted.*isn't pushed.*t\.lock/s);
+    const h = hold();
+    write(main, ".git/refs/heads/landing/prd/t.lock", "");
+    h.letGo();
+    expect(said).toEqual([told]);
+    expect(dropHeldRef({ main, home, branch: BRANCH })).toEqual(told);
+    rmSync(lock);
+    said = [];
+    const t = await open();
+    write(main, ".git/refs/heads/landing/prd/t.lock", "");
+    await t.close();
+    expect(said).toEqual([told]);
+    rmSync(lock);
+    expect([dropHeldRef({ main, home, branch: BRANCH }), branchAt()]).toEqual(["", ""]);
   });
 
   it("let go of late, it leaves the branch of the landing that has the tree by then", () => {

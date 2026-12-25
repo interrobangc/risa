@@ -72,9 +72,10 @@ export function runFate(a: FateAsked): number {
   if (fate.act === "delete") {
     // First, while the branch still says what it holds: what only a landing's branch has is never dropped.
     const { dropLandingRef, landingRef } = landing();
-    if (dropLandingRef(main, branch, parent))
+    const { kept, why } = dropLandingRef(main, branch, parent);
+    if (kept)
       console.log(
-        `Kept ${landingRef(branch)}: commits of a landing that neither ${branch} nor ${parent} holds`,
+        why || `Kept ${landingRef(branch)}: commits of a landing that neither ${branch} nor ${parent} holds`,
       );
     const gone = spawnSync("git", ["-C", main, "branch", "-D", branch], {
       stdio: ["ignore", "ignore", "inherit"],

@@ -596,7 +596,8 @@ function syncIn(args: string[], h: Here, env: Env): number {
     return r.status === 0 ? r.out : null;
   };
   // Read once: the trunk may move meanwhile (a landing of this very branch), and what is judged is what is merged.
-  const from = inMain("rev-parse", "--verify", "--quiet", `${trunk}^{commit}`) ?? trunk;
+  const from = inMain("rev-parse", "--verify", "--quiet", `${trunk}^{commit}`);
+  if (from === null) die(`sync: the commit ${trunk} is at can't be read in ${h.main}: run it again`);
   /** What a landing of this branch added and couldn't hand back, merged in first, and its branch gone. */
   function landed(): void {
     const theirs = landingRef(branch);
@@ -631,7 +632,8 @@ function syncIn(args: string[], h: Here, env: Env): number {
       }
       say(`Merged what a landing of ${branch} added (${theirs})`);
     }
-    dropHeldRef({ main: h.main, home: dir, branch });
+    const left = dropHeldRef({ main: h.main, home: dir, branch });
+    if (left) say(left);
   }
   const { listTaken, listsToSync, trunkDrift } = trunkDriftModule();
   if (!landing) landed();

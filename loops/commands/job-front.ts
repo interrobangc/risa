@@ -2,11 +2,12 @@
 // own (start, run, wait, list, show, stop, tick); job-watch.ts has `watch`; sessions/agent-job.ts has
 // `agent`. What jobs can't know is added here: the usage of them all, the session's one wait, a lost
 // landing's way on, a foreground wait's mark on what the session has heard, who hears of a lost job at a tick, and the record of a project's own tooling tests.
+import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { wrapTooling } from "../checks/tooling-job.ts";
 import { configPath, loadConfig } from "../config/config.ts";
 import { lostNext } from "./lost-next.ts";
-import { JOB_USAGE, jobCommand, jobOver, readRecord, runToExit } from "../jobs/door.ts";
+import { JOB_USAGE, JobRefusal, jobCommand, jobOver, readRecord, runToExit } from "../jobs/door.ts";
 import { foregroundWait, keepsOneWait, startAgent } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { jobWatch } from "./job-watch.ts";
@@ -19,11 +20,14 @@ function isLanding(cmd: string[], env: NodeJS.ProcessEnv, cwd: string): boolean 
   if (i < 1) return false;
   const tool = cmd.slice(0, i).filter((w) => w !== "--no-pin");
   if (tool.length === 1 && basename(tool[0] ?? "") === "risa") return true;
+  const path = configPath(env, cwd);
+  if (!existsSync(path)) return false;
   try {
-    return tool.join(" ") === loadConfig({ path: configPath(env, cwd) }).config.tool?.prd;
-  } catch {
-    // fallback: no config to name the command by; the command itself says what is wrong with it
-    return false;
+    return tool.join(" ") === loadConfig({ path }).config.tool?.prd;
+  } catch (e) {
+    throw new JobRefusal(
+      `whether \`${cmd.join(" ")}\` is a landing can't be read: ${e instanceof Error ? e.message : String(e)}`,
+    );
   }
 }
 

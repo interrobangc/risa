@@ -1,6 +1,6 @@
 // Starting and stopping a job from this process: a command made from the job's id, and
 // the caller's clean-up of a job whose runner can't.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dir, env, live, until, useJobs } from "./job-fixture.ts";
@@ -79,9 +79,9 @@ describe("a command that says itself when it has begun (begins)", () => {
 
   it("is started once it has said so, not before, and a twin of it as well", () => {
     const line = `sleep 0.5; touch "${join(dir, "did")}"; ${SAYS}; sleep 60`;
-    /** @type {string[]} */ const told = [];
-    const { id } = begins(line, { onBegin: (/** @type {string} */ i) => told.push(i) });
-    expect([existsSync(join(dir, "did")), told]).toEqual([true, [id]]);
+    let told = 0;
+    const { id } = begins(line, { onBegin: () => told++ });
+    expect([existsSync(join(dir, "did")), told]).toEqual([true, 1]);
     expect(begins(line)).toEqual({ id, attached: true });
   });
 
@@ -103,6 +103,31 @@ describe("a command that says itself when it has begun (begins)", () => {
     const cmd = ["sleep", "60"];
     const { id } = startJob({ cmd }, { env, cwd: dir });
     expect(startJob({ cmd, begins: true }, { env, cwd: dir })).toEqual({ id, attached: true });
+  });
+
+  it("has its folder before its record, by which a twin knows to wait", () => {
+    let id = "";
+    const cmd = (/** @type {string} */ i) => {
+      writeFileSync(join(dir, `${(id = i)}.d`), "in the folder's place");
+      return ["true"];
+    };
+    expect(() => startJob({ cmd, begins: true }, { env, cwd: dir })).toThrow("EEXIST");
+    expect(readRecord(dir, id)).toBeNull();
+  });
+
+  it("that never says so is stopped at the limit, and a twin's start refused with it left running", () => {
+    const own = { ...env, RISA_JOB_BEGIN_LIMIT: "0.5" };
+    const cmd = ["bash", "-c", `echo $$ > "${join(dir, "pid")}"; sleep 60`];
+    expect(() => startJob({ cmd, begins: true }, { env: own, cwd: dir })).toThrow("so stopped");
+    expect(live(Number(readFileSync(join(dir, "pid"), "utf8")))).toBe(false);
+    const { id, late } = startJob({ cmd, begins: true, within: 300 }, { env, cwd: dir });
+    expect(late).toBe(true);
+    expect(() => startJob({ cmd, begins: true }, { env: own, cwd: dir })).toThrow("not begun after 0.5 s");
+    expect(readRecord(dir, id).state).toBe("running");
+  });
+
+  it("is never one the tick starts again", () => {
+    expect(() => begins("true", { rearm: true })).toThrow("--rearm");
   });
 
   it("set for a later time is started at once", () => {

@@ -14,7 +14,7 @@ The record reader is `readRecord` and `readRecords`, and what a caller asks of a
 
 A command, a clean-up and a follow-up also get `RISA_JOBS_DIR`, the records' folder they were started from, so what they ask of jobs is asked of the same one.
 
-A command whose caller says so (`begins`) is also given `RISA_JOB_BEGUN`, a file it writes once it has begun: its start returns only then, and is refused, with the log's last lines, when the command fails first.
+A command whose caller says so (`begins`) is also given `RISA_JOB_BEGUN`, a file it writes once it has begun: its start returns only then, and is refused, with the log's last lines, when the command fails first. One that hasn't begun after five minutes (`RISA_JOB_BEGIN_LIMIT`, seconds) is stopped and refused; `run --timeout` passing first exits 75 as ever, the job going on. It takes no `--rearm`: started again, it would hold whatever is there by then.
 
 A met wait's log holds the line `wait met: <result>`, which its follow-up reads through `RISA_JOB_LOG` (`resultOf`).
 

@@ -171,7 +171,7 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   const target = { config, branch, topic, name, hotfix };
   let hold: Hold;
   try {
-    hold = holdLanding({ main: d.main, home: d.dir, branch });
+    hold = holdLanding({ main: d.main, home: d.dir, branch, say: d.out });
   } catch (e) {
     if (!(e instanceof TreeRefused)) throw e;
     throw new Refused(`nothing landed: ${e.message}`);

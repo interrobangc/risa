@@ -95,7 +95,7 @@ done
 [[ -n $what ]] || fail "which branch? (${prd_cmd} review <topic|branch>)"
 branch=$(pr_branch "$what")
 # ref: what git reads of it (landing-lib.sh).
-ref=$(landing_ref "$branch") || fail "no landing's worktree at $RISA_LANDING_TREE"
+ref=$(landing_ref "$branch" apart) || fail "no landing's worktree at $RISA_LANDING_TREE"
 export -n RISA_LANDING_TREE
 
 # The repo's name once, in this shell: gh_repo's cache set in a $(…) is lost, a host start per read.
