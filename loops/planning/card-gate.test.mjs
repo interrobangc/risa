@@ -145,12 +145,18 @@ describe("the gate over each state of the card", () => {
     // A redraft names the card it takes the place of, that one alone and only while it waits (RISA-5113).
     expect(secondCard(port, "demo", { ...rows(), replaces: "a1" })).toBeNull();
     expect(secondCard(port, "demo", { ...rows(), replaces: "a9" })).toMatch(/a9 isn't demo's waiting card/);
-    answer(ask.id, "Go");
+    answer(ask.id, AS_CARDED);
     expect(secondCard(port, "demo", { ...rows(), replaces: "a1" })).toMatch(/a1 isn't demo's waiting card/);
-    expect(secondCard(port, "demo", rows())).toMatch(/a1 was answered 'Go': plan to it/);
+    expect(secondCard(port, "demo", rows())).not.toContain("--replaces");
+    // One in the user's own words may be no go: the refusal names the way past it (RISA-5253).
+    answer(ask.id, "hold this until spring");
+    expect(secondCard(port, "demo", rows())).toMatch(/'hold this until spring': plan to it .*--replaces a1/);
+    expect(secondCard(port, "demo", { ...rows(), replaces: "a1" })).toBeNull();
     expect(secondCard(port, "demo", rows("replan"))).toBeNull();
-    answer(ask.id, "Steer: smaller");
-    expect(secondCard(port, "demo", rows())).toBeNull();
+    for (const steer of ["Steer: smaller", "3. Steer: smaller"]) {
+      answer(ask.id, steer);
+      expect(secondCard(port, "demo", rows())).toBeNull();
+    }
     const newer = card({ askedAt: iso(T0 + 1000) });
     card({ card: false, askedAt: iso(T0 + 2000) });
     expect(findCard(port, "demo")?.id).toBe(newer.id);

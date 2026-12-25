@@ -23,7 +23,8 @@
 //                                     refused while the topic's card waits or was answered
 //                                     with a go, unless its row is flagged `replan`;
 //                                     --replaces <id>: a redraft, filed in the place of the
-//                                     waiting card <id>, which is dismissed (RISA-5113)
+//                                     waiting card <id>, which is dismissed (RISA-5113), or of one
+//                                     answered in the user's own words, which keeps its answer
 //   ask --decided --skeptic <id> --topic <t> --question <text> --option <a>… --chose <a|n>
 //                                     file what a skeptic decided: settled, never pushed, listed
 //                                     under "decided for you"
