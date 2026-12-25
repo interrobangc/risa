@@ -18,6 +18,66 @@ const require = createRequire(import.meta.url);
 export const startWords: Adapter["startWords"] = (ask) =>
   (require("../providers/door.ts") as typeof import("../providers/door.ts")).adapterFor(null).startWords(ask);
 
+/** How a start by hand runs on the program its model names (sessions' programFor). */
+export type ProgramStart = {
+  /** The program's id when it isn't the default one, else null. */
+  other: string | null;
+  /** What a person calls the program. */
+  label: string;
+  /** The model the start or the machine's entry named, if either did. */
+  model?: string;
+  /** session.sh's options for it: the background and `--cli <program>` on another program than the default one. */
+  flags: string[];
+  /** What the prompt script's environment adds: whose prompt it renders. */
+  promptEnv: Env;
+  /** The words that ask for a start (all but the prompt), the chosen program's: what it doesn't take is left out. */
+  words: Adapter["startWords"];
+};
+
+/**
+ * The program a start by hand of KIND runs on: ASKED's (its `--model`, or the setting that names its
+ * model), else the machine's entry for ROLE, else the default one. A refusal (a model no program
+ * runs, a kind the program can't run) is the line to say, before anything is made. A machine config
+ * that doesn't load names no entry.
+ */
+export function programStart(
+  word: string,
+  { kind, role, asked, env }: { kind: string; role: string | null; asked?: string; env: Env },
+): ProgramStart | { refused: string } {
+  const providers = require("../providers/door.ts") as typeof import("../providers/door.ts");
+  const sessions = require("../sessions/door.ts") as typeof import("../sessions/door.ts");
+  const { loadMachineConfig } = require("../config/machine.ts") as typeof import("../config/machine.ts");
+  let machine = null;
+  try {
+    machine = loadMachineConfig({ env });
+  } catch {
+    // fallback: a machine config that doesn't load names no agent; the callers that need it say so themselves
+  }
+  let choice;
+  try {
+    choice = sessions.programFor({ role, asked: asked || undefined, machine });
+  } catch (e) {
+    if (!(e instanceof providers.Refusal)) throw e;
+    return { refused: `${word}: ${e.message}` };
+  }
+  const why = sessions.startRefusal({ cli: choice.cli, kind });
+  if (why) return { refused: `${word}: ${why}` };
+  const program = providers.adapterFor(choice.cli);
+  const other = program.id === providers.programOf(null) ? null : program.id;
+  return {
+    other,
+    label: program.label,
+    ...(choice.model ? { model: choice.model } : {}),
+    flags: other ? ["--headless", "--cli", other] : [],
+    promptEnv: other ? { [sessions.AGENT_CLI_VAR]: other } : {},
+    words: (ask) => program.startWords(ask),
+  };
+}
+
+/** The line that says a start which would open here runs in the background instead, on a program with no terminal start. */
+export const backgroundLine = (word: string, session: string, start: ProgramStart): string =>
+  `${word}: ${session} runs on ${start.label}, which runs in the background only: started there, with no tab\n`;
+
 /** Writes TEXT whole to descriptor FD; false when the reader has gone (a closed pipe). */
 export function put(fd: number, text: string): boolean {
   const buf = Buffer.from(text);

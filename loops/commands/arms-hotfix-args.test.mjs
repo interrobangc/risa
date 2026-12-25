@@ -37,6 +37,8 @@ describe("risa hotfix's refused arguments", () => {
       ["x", "--item", "--open"],
       ["x", "--model"],
       ["x", "--model="],
+      // A model no program runs, refused where it is named.
+      ["x", "--model", "warble-3", "Fix it"],
       ["x", "Fix it", "now"],
     ])
       expect(run("hotfix", args, h, start), args.join(" ")).toBe(1);

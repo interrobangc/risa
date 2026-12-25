@@ -376,7 +376,7 @@ export function chooseMainCommand({
 }: {
   name: string;
   main: string;
-  record: { kind?: string; managed?: boolean; model?: string; remote?: string; dir?: string };
+  record: { kind?: string; managed?: boolean; model?: string; remote?: string; dir?: string; cli?: string };
   wrapper?: string;
   inboxDir?: string;
   captain?: string;
@@ -405,16 +405,25 @@ export function chooseMainCommand({
         `cd ${sh(main)} && ${sh(resolve(scriptLoops(wrapper), "..", "bin", "risa"))} --no-pin inbox --dir ${sh(inboxDir ?? inboxDirOf(record))}` +
         `${managed ? " --managed" : ""} --headless`,
     };
+  // It stays on its record's program (program-choice.ts): one on another than the default one opens again
+  // there, on its recorded model, its prompt rendered for that program. The inbox, above, follows its
+  // setting's model at every start (the inbox arm).
+  const program = adapterFor(programFor({ role: null, recorded: record }).cli);
+  const other = program.id !== DEFAULT_PROGRAM;
   const tender = kind === "tender";
   const coordinator = kind === COORDINATOR;
   const gets = describe(kind, {
     when: "reopen",
     tools: tenderTools,
     configured: tender ? env.RISA_TENDER_MODEL : null,
-    recorded: { provider: DEFAULT_PROGRAM, model: record.model },
+    recorded: { provider: program.id, model: record.model },
   });
-  const model = gets.model.claude;
-  const only = gets.tools.claude?.only;
+  const model = gets.model[program.id];
+  const only = gets.tools[DEFAULT_PROGRAM]?.only;
+  if (other && !model)
+    throw new Error(`open: ${name} is a ${program.label} record with no model to start it on`);
+  const cli = other ? ` --cli ${sh(program.id)}` : "";
+  const forProgram = other ? `${AGENT_CLI_VAR}=${sh(program.id)} ` : "";
   const captained = kind === "backlog" && name === CAPTAIN_SESSION;
   const remote = tender
     ? TENDER
@@ -433,8 +442,8 @@ export function chooseMainCommand({
     managed,
     headless: true as const,
     command:
-      `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${managed ? " --managed" : ""}${tender || coordinator ? " --alone start" : ""} --headless -- ` +
-      `${shWords(adapterFor(null).startWords({ model, permissionMode, only, remote }))}"$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${sh(join(scriptLoops(wrapper), "prompt.sh"))} ${role})"`,
+      `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${managed ? " --managed" : ""}${tender || coordinator ? " --alone start" : ""} --headless${cli} -- ` +
+      `${shWords(program.startWords({ model, permissionMode, only, remote }))}"$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${forProgram}${sh(join(scriptLoops(wrapper), "prompt.sh"))} ${role})"`,
   };
 }
 
@@ -615,7 +624,7 @@ const programModelOf = (
 ) =>
   describe(kind, {
     when: "reopen",
-    machine: programFor({ role: countsAs(kind).machine, machine }),
+    machine: programFor({ role: countsAs(kind).machine, recorded: { cli: provider }, machine }),
     recorded: { provider, model: recorded },
   }).model[provider];
 

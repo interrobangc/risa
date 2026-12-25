@@ -31,6 +31,30 @@ function flagsOf(row: unknown): string[] {
   return r.lander === true ? ["lander", ...flags] : flags;
 }
 
+/** Whether FLAGS hold FLAG, which may carry words after its name. */
+const flagged = (flags: readonly string[], flag: string) => flags.some((f) => f.split(/\W/, 1)[0] === flag);
+
+/**
+ * The model a setting names for a lander topic's orchestrator (the project's `lander.model`, else the
+ * machine's `sessions.landerModel`), or undefined: the row has no `lander` flag, its wave was handed
+ * back, or neither key is set. A start asks which program runs it (sessions' programFor).
+ */
+export function landerSetting({
+  row,
+  config,
+  machine,
+  record,
+}: {
+  row?: unknown;
+  config?: unknown;
+  machine?: import("../config/machine.ts").Machine | null;
+  record?: { landerBack?: number } | null;
+}): string | undefined {
+  if (record?.landerBack != null || !flagged(flagsOf(row), "lander")) return undefined;
+  const lander = config && typeof config === "object" ? (config as any).lander : undefined;
+  return nameOr(lander?.model) ?? nameOr(landerModelOf(machine));
+}
+
 export function orchestratorModel({
   when,
   row,

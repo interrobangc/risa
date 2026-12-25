@@ -42,6 +42,8 @@ import type { RetryOpts } from "../store/hub-db.ts";
 import type { RequestRow } from "../store/hub-requests.ts";
 import { defaultHub, thisMachine, unserved } from "../store/live-backend.ts";
 import { servedFromHub } from "../store/served.ts";
+import { Refusal } from "../providers/door.ts";
+import { programFor, startRefusal } from "./program-choice.ts";
 import { RequestError } from "./request-error.ts";
 import { ageOf, gone, withRequestLock } from "./request-lock.ts";
 
@@ -322,6 +324,18 @@ export function createRequest(
   if (role && !ROLES.includes(role as any)) throw new RequestError(`not a role: ${role}. ${USAGE}`);
   if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
   if (model && !MODEL.test(model)) throw new RequestError(`not a model name: ${model}`);
+  // The program follows the model named: one no program runs, or a kind its program can't run, is refused
+  // here, before the request is stored.
+  if (model) {
+    let why: string | null;
+    try {
+      why = startRefusal({ cli: programFor({ role: null, asked: model }).cli, kind: role || "backlog" });
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+      why = e.message;
+    }
+    if (why) throw new RequestError(why);
+  }
   const hub = hubOf(dir);
   if (hub) {
     pruneHub(hub, dir, now);

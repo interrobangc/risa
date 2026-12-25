@@ -147,7 +147,8 @@ describe("slice builders on Codex", () => {
       writeFileSync(f, JSON.stringify({ repos: [{ path: main }], ...extra }));
       return f;
     };
-    machines.codex = config({ agents: { slice: { cli: "codex", model: "gpt-test" } } });
+    // A model alone: the slice starts on the program that runs it.
+    machines.codex = config({ agents: { slice: { model: "gpt-test" } } });
     machines.headless = config({ headless: ["slice"] });
     env = {
       ...process.env,
