@@ -14,6 +14,8 @@
 //                   permission prompt nobody sees, all night (RISA-2522).
 //   bye             a message of just "bye": the role doc's own checks (bye_checks), then the command.
 //                   bye-clean is what follows a clean one; bye-report the tender's and coordinator's line.
+//   claim-handed    an item a builder or an orchestrator is given after its start is claimed before it is
+//                   built, so two topics never build one (RISA-5477).
 //   in-context      the agents doc is loaded already, so nobody reads it twice.
 //   one-wait        the one background wait for answers, messages and jobs (RISA-4702); in the
 //                   foreground for a session with no background tasks (no-agent-tool).
