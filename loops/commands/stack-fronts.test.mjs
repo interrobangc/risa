@@ -269,47 +269,27 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
     untouched();
   });
 
-  // A git read that fails is never "merged" or "not held" (gc and reclaim remove on those words): a worktree
-  // whose .git is broken has no branch, so it is no slice; a slice whose PRD branch is gone isn't merged; a
-  // trunk that can't be read is a wave not landed; an origin that can't be read is a run unknown. One read
-  // fails the other way, as the shell's did: a `git status` that fails reads as no change (dirtyOf), which
-  // frees nothing by itself, since only a merged slice goes and rm.sh checks the worktree again.
-  it("a git read that fails never makes a worktree one to remove", () => {
-    git(repo, "worktree", "add", "-q", "-b", "prd/torn", tree("torn"), "dev");
-    writeFileSync(tree("torn/.git"), "gitdir: /no/such/place\n");
-    git(repo, "branch", "-q", "v-base", "dev");
-    git(repo, "worktree", "add", "-q", "-b", "slice/v/1", tree("v-1"), "v-base");
+  // A reader that fails is never "not held" (gc and reclaim remove on that word): the reader of a topic's runs
+  // (ci/outstanding.mjs) isn't in this copy, so it ends with Node's 1, which is no answer; a trunk that can't
+  // be read is a wave not landed. (A merged slice whose own git reads fail: stack-words.test.mjs.)
+  it("a reader of what holds a merged slice that fails keeps it", () => {
     const front = join(repo, "loops/commands/stack-front.ts");
-    const gcWith = (/** @type {string} */ trunk) =>
-      runGroup(
-        "bash",
-        // prettier-ignore
-        ["-c", '"$@" 3>&1 >&2', "_", process.execPath, front, "gc", "--loops", tree(""), "--trunk", trunk, "--limit", "86400", "--", ...["own", "bare", "t", "t-1", "torn", "v-1"].map(tree)],
-        { cwd: repo, env, encoding: "utf8" },
-      );
-    try {
-      // Neither is read as merged: a merged one has a line, to go or to stay. t-1, merged and landed, stays here
-      // too: the reader of its topic's runs (ci/outstanding.mjs) isn't in this copy, and a reader that fails is no answer.
-      const listed = sh("gc.sh", ["--list"]);
-      expect(listed.status, listed.err).toBe(0);
-      expect(listed.out).toContain(
-        "keep        t-1 (merged, but GitHub can't be read, so its wave's run is unknown)",
-      );
-      expect(listed.out).not.toMatch(/torn|v-1/);
-      const reclaimed = sh("reclaim.sh", ["--list"]);
-      expect(reclaimed.status, reclaimed.err).toBe(0);
-      expect(reclaimed.out).toContain("t-1: merged, but GitHub can't be read, so its wave's run is unknown");
-      expect(reclaimed.out).not.toMatch(/torn|v-1/);
-      // The trunk unread: the slice's wave hasn't landed, and it is told to stay.
-      const unlanded = gcWith("no-such-trunk");
-      expect([unlanded.status, unlanded.stdout]).toEqual([0, "checked=1\n"]);
-      expect(unlanded.stderr).toContain("keep        t-1 (merged, but its wave hasn't landed)");
-      expect(unlanded.stderr).not.toMatch(/torn|v-1/);
-    } finally {
-      runGroup("git", ["-C", repo, "worktree", "remove", "--force", tree("v-1")]);
-      runGroup("rm", ["-rf", tree("torn")]);
-      runGroup("git", ["-C", repo, "worktree", "prune"]);
-    }
+    const listed = sh("gc.sh", ["--list"]);
+    expect(listed.status, listed.err).toBe(0);
+    expect(listed.out).toContain(
+      "keep        t-1 (merged, but GitHub can't be read, so its wave's run is unknown)",
+    );
+    const reclaimed = sh("reclaim.sh", ["--list"]);
+    expect(reclaimed.status, reclaimed.err).toBe(0);
+    expect(reclaimed.out).toContain("t-1: merged, but GitHub can't be read, so its wave's run is unknown");
+    const unlanded = runGroup(
+      "bash",
+      // prettier-ignore
+      ["-c", '"$@" 3>&1 >&2', "_", process.execPath, front, "gc", "--loops", tree(""), "--trunk", "no-such-trunk", "--limit", "86400", "--", ...["own", "bare", "t", "t-1"].map(tree)],
+      { cwd: repo, env, encoding: "utf8" },
+    );
+    expect([unlanded.status, unlanded.stdout]).toEqual([0, "checked=1\n"]);
+    expect(unlanded.stderr).toContain("keep        t-1 (merged, but its wave hasn't landed)");
     untouched();
   });
 

@@ -62,6 +62,16 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
   const stacked = (/** @type {string} */ name, /** @type {string} */ slot) =>
     writeFileSync(tree(`${name}/.sample-stack`), `slot=${slot}\nproject=sample-loop${slot}\nweb_port=6173\n`);
 
+  /** Slice N of TOPIC with a commit, merged into its PRD branch in that branch's worktree. */
+  const merged = (/** @type {string} */ topic, /** @type {string} */ n) => {
+    const name = `${topic}-${n}`;
+    git(repo, "worktree", "add", "-q", "-b", `slice/${topic}/${n}`, tree(name), `prd/${topic}`);
+    writeFileSync(tree(`${name}/work-${name}.txt`), "x\n");
+    git(tree(name), "add", ".");
+    git(tree(name), "commit", "-q", "-m", `feat: ${n}`);
+    git(tree(topic), "merge", "-q", "--no-ff", "-m", `merge: ${n}`, `slice/${topic}/${n}`);
+  };
+
   beforeAll(() => {
     root = tempDir("stack-words-");
     repo = join(root, "repo");
@@ -93,15 +103,19 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
     lease("4", "other");
     writeFileSync(join(root, "stack-state/busy-slots"), "1\n");
     // u-1 and u-2 are merged into their topic, which landed; u-2 has a change not committed.
-    for (const n of ["1", "2"]) {
-      git(repo, "worktree", "add", "-q", "-b", `slice/u/${n}`, tree(`u-${n}`), "prd/u");
-      writeFileSync(tree(`u-${n}/work-${n}.txt`), "x\n");
-      git(tree(`u-${n}`), "add", ".");
-      git(tree(`u-${n}`), "commit", "-q", "-m", `feat: ${n}`);
-      git(tree("u"), "merge", "-q", "--no-ff", "-m", `merge: ${n}`, `slice/u/${n}`);
-    }
+    for (const n of ["1", "2"]) merged("u", n);
     git(repo, "merge", "-q", "--no-ff", "-m", "merge: u", "prd/u");
     writeFileSync(tree("u-2/loose.txt"), "x\n");
+    // x-1 and y-1 are merged and landed as u-1 is, and gc would remove them: then x-1's .git is broken, and
+    // y-1's PRD branch is deleted.
+    for (const topic of ["x", "y"]) {
+      git(repo, "worktree", "add", "-q", "-b", `prd/${topic}`, tree(topic), "dev");
+      merged(topic, "1");
+      git(repo, "merge", "-q", "--no-ff", "-m", `merge: ${topic}`, `prd/${topic}`);
+    }
+    writeFileSync(tree("x-1/.git"), "gitdir: /no/such/place\n");
+    git(repo, "worktree", "remove", "--force", tree("y"));
+    git(repo, "branch", "-q", "-D", "prd/y");
   });
   afterAll(() => removeTemp(root));
   beforeEach(() => writeFileSync(join(root, "stack-state/calls"), ""));
@@ -216,6 +230,12 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
     expect(n.out).toMatch(/^remove {6}u-1 \(slice\/u\/1 is merged into prd\/u\)$/m);
     expect(n.out).toMatch(/^remove {6}u-2 \(slice\/u\/2 is merged into prd\/u\)$/m);
     expect(n.out).toBe(list.out);
+    // A merged slice whose git reads fail is never one to remove: with a broken .git it has no branch, so it
+    // is no slice; with its PRD branch gone it can't be read as merged. Neither has a line, to go or to stay.
+    // (A `git status` that fails reads as no change, as the shell's did: only a merged slice goes, and rm.sh
+    // checks the worktree again.)
+    expect(n.out).not.toMatch(/x-1|y-1/);
+    expect(sh("reclaim.sh", ["--list"]).out).not.toMatch(/x-1|y-1/);
     expect([existsSync(tree("u-1")), existsSync(tree("u-2"))]).toEqual([true, true]);
     // rm.sh refuses the one with a change not committed (gc reads no dirt: rm.sh does).
     const r = sh("gc.sh", ["--yes"]);
@@ -223,7 +243,32 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
     expect(r.err).toContain("kept u-2 (see above)\n");
     expect(r.err.trim().split("\n").at(-1)).toBe("1 of 2 not cleaned up");
     expect([existsSync(tree("u-1")), existsSync(tree("u-2"))]).toEqual([false, true]);
+    expect([existsSync(tree("x-1")), existsSync(tree("y-1"))]).toEqual([true, true]);
     expect(leases()).toEqual(["3:own", "4:other"]);
+  });
+
+  it("--yes keeps a merged slice its wave still needs: not landed, and landed with an origin that can't be read", () => {
+    // u-3 merged and landed, u-4 merged after the landing; the origin is a path with no repository.
+    merged("u", "3");
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge: u again", "prd/u");
+    merged("u", "4");
+    git(repo, "remote", "add", "origin", join(root, "no-such-remote"));
+    try {
+      const cleaned = sh("gc.sh", ["--yes"]);
+      expect(cleaned.status, cleaned.err).toBe(0);
+      expect(cleaned.out).toContain(
+        "keep        u-3 (merged, but GitHub can't be read, so its wave's run is unknown)",
+      );
+      expect(cleaned.out).toContain("keep        u-4 (merged, but its wave hasn't landed)");
+      const freed = sh("reclaim.sh", ["--yes"]);
+      expect(freed.status, freed.err).toBe(0);
+      expect(freed.out).toContain("u-3: merged, but GitHub can't be read, so its wave's run is unknown");
+      expect(freed.out).toContain("u-4: merged, but its wave hasn't landed");
+      expect(["u-2", "u-3", "u-4", "x-1", "y-1"].filter((name) => !existsSync(tree(name)))).toEqual([]);
+      expect(git(repo, "branch", "--list", "slice/u/3", "slice/u/4").split("\n")).toHaveLength(2);
+    } finally {
+      git(repo, "remote", "remove", "origin");
+    }
   });
 
   it("up with every slot taken refuses, leasing none", () => {
