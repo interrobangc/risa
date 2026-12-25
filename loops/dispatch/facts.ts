@@ -2,7 +2,7 @@
 // lines, the worktrees and the facts builder every tick reads (gather).
 import { realpathSync } from "node:fs";
 import { hostname } from "node:os";
-import { doneTopicsOf, listAsks, TENDER_LINE } from "../attention/door.ts";
+import { COORDINATOR_LINE, doneTopicsOf, listAsks, TENDER_LINE } from "../attention/door.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { jobState, readRecords as readJobRecords, liveWait } from "../jobs/door.ts";
 import {
@@ -223,11 +223,14 @@ export const pushLineOf = (printed: string) =>
     ?.slice(PUSH_PREFIX.length) ?? null;
 /**
  * Why no helper starts for a filed question that printed no push line: one `risa ask`
- * addressed to a live tender (asks.ts TENDER_LINE, `for: tender`) is held for it; any
+ * addressed to a live coordinator or tender (COORDINATOR_LINE, TENDER_LINE) is held for it; any
  * other the backlog session relays.
  */
-export const noPushWhy = (printed: string) =>
-  `none started: ${printed.split("\n").includes(TENDER_LINE) ? "held for the tender" : "the backlog session relays it"}`;
+export const noPushWhy = (printed: string) => {
+  const lines = printed.split("\n");
+  if (lines.includes(COORDINATOR_LINE)) return "none started: held for the coordinator";
+  return `none started: ${lines.includes(TENDER_LINE) ? "held for the tender" : "the backlog session relays it"}`;
+};
 
 /**
  * The landed topics (rule 8's guard) less any with an item truly left (RISA-1248): merged is
