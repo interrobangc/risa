@@ -19,9 +19,15 @@ describe("a topic closed since the tag (RISA-5423)", () => {
     expect(nextVersion("v1.2.3", true, true)).toBe("2.0.0");
   });
 
-  it("is a finished one whose landing is among the commits, not one finished before", () => {
-    const subjects = ["feat(clinic-hours): wave 2 (ACME-4)", "fix(doses): the list fills (ACME-1)"];
-    expect(closedSince(["clinic-hours", "old-topic"], subjects)).toEqual(["clinic-hours"]);
+  it("is a finished one with an item landed among the commits, not one finished before", () => {
+    const commits = ["abc1234def", "0f0f0f0f0f"];
+    const items = [
+      { prd: "clinic-hours", commit: "abc1234" },
+      { prd: "old-topic", commit: "9999999" },
+      { prd: "still-open", commit: "0f0f0f0" },
+      { prd: "no-commit", commit: "" },
+    ];
+    expect(closedSince(["clinic-hours", "old-topic", "no-commit"], items, commits)).toEqual(["clinic-hours"]);
   });
 });
 

@@ -131,8 +131,8 @@ export function tagStep(
     const judge = () =>
       proposalDue({ fixes, lastTag, breaking, closed, open: false, notYet: prior?.notYet ?? null, now });
     if (!judge()) return;
-    const landings = git(["log", "--first-parent", "--format=%s", `${lastTag}..${ref}`, "--"]).split("\n");
-    closed.push(...closedSince(opts.done ? opts.done() : doneTopics(config, p.main), landings));
+    const commits = git(["rev-list", `${lastTag}..${ref}`, "--"]).split("\n");
+    closed.push(...closedSince(opts.done ? opts.done() : doneTopics(config, p.main), items, commits));
     const due = judge();
     if (!due) return;
     const sessions =

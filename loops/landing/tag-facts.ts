@@ -34,7 +34,14 @@ export const boundedGit =
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
     });
 /** A backlog item as the proposal reads it. */
-export type BacklogItem = { id: string; type?: string; title?: string; notify?: string };
+export type BacklogItem = {
+  id: string;
+  type?: string;
+  title?: string;
+  notify?: string;
+  prd?: string;
+  commit?: string;
+};
 
 /** The project's backlog items, the archive's too, as `risa ship` reads them. */
 export function backlogItems(config: Record<string, any>, main: string): BacklogItem[] {

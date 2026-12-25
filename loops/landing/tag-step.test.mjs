@@ -82,9 +82,12 @@ describe("tagStep", () => {
   });
 
   it("offers a minor when a whole topic closed since the tag (RISA-5423)", () => {
-    const { p, g } = landed();
-    const opts = { env: {}, out: () => {}, config, items, sessions: [] };
-    tagStep(p, g(), { ...opts, done: () => ["reports", "older-topic"] });
+    const { p, g, git } = landed();
+    // Its landing's subject names no topic, as a topic's may.
+    const commit = git(T0, ["rev-parse", "--short", "HEAD"]).trim();
+    const withTopic = () => [...items(), { id: "ACME-4", type: "feature", prd: "clinic-hours", commit }];
+    const opts = { env: {}, out: () => {}, config, items: withTopic, sessions: [] };
+    tagStep(p, g(), { ...opts, done: () => ["clinic-hours", "older-topic"] });
     const { ask, version } = g().state.tagProposal;
     expect(version).toBe("0.2.0");
     expect(getAsk(p.asks, ask).options).toEqual(["Tag v0.2.0", "Not yet"]);
