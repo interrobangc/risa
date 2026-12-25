@@ -9,7 +9,7 @@ import { branchKinds, loadConfig, planningStore } from "../config/config.ts";
 import { isFinished } from "../../backlog/door.ts";
 import { oldJobs } from "../jobs/door.ts";
 import { ageOf } from "../shared/age.ts";
-import { namedJobs } from "../dispatch/lander-store.ts";
+import { namedJobs } from "../build/door.ts";
 import { clearableAsks } from "../attention/asks-import.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { asksDirOf } from "../attention/door.ts";

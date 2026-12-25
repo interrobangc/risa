@@ -186,6 +186,9 @@ export function usage(n: Names): string {
     cost --items [--since <date>] [--until <date>] [--json]   weighted tokens (priced as Opus 5.5 input) per
                               landed item, a line per day and kind (fix, design, feature) split into planning,
                               orchestration and slices, and a total
+    cost --lanes [--hours <n>] [--json]   what each lane built (items landed, commits not landed yet) and its
+                              working and idle time over the last n hours (12), the longest idle first: the opening
+                              of a night or morning report
     cost import               put each old .loops/.cost/<topic>.json on the hub (dated from transcripts still on
                               disk), the files left as they are; safe twice
     types link [--check]      in a project: link .risa-types to the pinned release's console types; --check: exit 1
@@ -310,11 +313,15 @@ export function usage(n: Names): string {
     job run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…>   start, then wait
                               (on a running twin, waits on it); --timeout as wait's: past S seconds exit 75,
                               the job runs on
-    job watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>]   a wait: checks
+    job watch --for <condition> --tell <role> [--label L] [--note "<text>"] [--blocked "<step>" --meanwhile "<work>"]
+                              [-- <command…>]   a wait: checks
                               the condition (commit:<text>, ci:<sha>, review:<topic>, time:<when>, cmd -- <command>)
                               each minute until met, then tells the role (backlog, orchestrator:<topic>,
                               planner:<topic>) in its mailbox; restarted whenever its runner is gone; prints the id
-                              and the job wait line to run in the background
+                              and the job wait line to run in the background. --blocked and --meanwhile, together,
+                              name the step that waits and the other work under way: only such a wait quiets the
+                              dispatcher's stuck alarm, and it holds the reopen of a session that ended itself,
+                              to its own time (a day at most with no time: condition)
     job watch --stop-for <session> | --stop-from <worktree>   stop each live wait that tells the session
                               (prd-<topic>, plan-<topic>, backlog), or declared in the worktree; a line per wait
     job wait <id> [--timeout S]   follow its log until it ends; exits with its code (1 lost, 75 at the timeout)

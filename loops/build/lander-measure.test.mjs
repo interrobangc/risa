@@ -1,6 +1,6 @@
 // The measure at the tenth lander wave (fix-lander slice 10): measureDue and fileMeasure on a
 // temp run log with fake `risa` runners, and the after-landing job's measure part through
-// loops/dispatch/lander.ts doJob with the land seam and an in-memory hub. All fictional: a bakery
+// loops/build/lander.ts doJob with the land seam and an in-memory hub. All fictional: a bakery
 // project, topics `crust` and `crumb`.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

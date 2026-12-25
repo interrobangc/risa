@@ -34,7 +34,7 @@ Scripts: `loops/sessions/` (`bin`: `loops/`), `loops/commands/`; another release
 
 **Codex:** `loops/providers/adapters/codex.ts` → `providers/codex/driver.ts` (`codex app-server`; refuses an answering socket), its mail and readings through `sessions/codex-companion.ts`; `headless.ts resume` steers a live one (marks kept), else `thread/resume`; rotate is fresh; stop, signal: interrupt, kill its tree; mail (5 s poll) steers or starts a turn; idle with none: `RISA_CODEX_WAKE_MS` (15 min).
 
-**`activity --json`**: state, jobs, `userAt`; **`cost --items`**: spend per item.
+**`activity --json`**: state, jobs, `userAt`; **`cost --items`**: spend per item. **`cost --lanes`**: what each lane built and its idle time.
 
 ### Allowed commands
 

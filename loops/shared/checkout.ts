@@ -27,6 +27,15 @@ export function mainCheckout(cwd: string) {
   return common === null ? null : dirname(common);
 }
 
+/**
+ * The main checkout CWD is in (the parent of a git common dir named `.git`), else CWD itself: outside
+ * a repo, or in a bare one. The lander's folder rule, in one place (RISA-5173).
+ */
+export function mainOrHere(cwd: string) {
+  const common = gitCommonDir(cwd) ?? "";
+  return common && basename(common) === ".git" ? dirname(common) : cwd;
+}
+
 /** The checkout CWD is in (its top), or null. */
 function checkoutTop(cwd: string) {
   const r = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8" });

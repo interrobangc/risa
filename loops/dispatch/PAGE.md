@@ -17,7 +17,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **The marks beside it:** the kept intent to reopen it (`readIntent`) and the lock as the inventory judges it (`readDispatchLock`); and, asked of build's door, the down record (`readDownRecord`), a running recover (`readRecoverLock`) and whether a checkout is marked to stay down (`stayDownMark`).
   - `readDispatchLock` keeps no lock, a stale one and a zombie's apart, and a zombie's is live; `lockHolder` answers null for all three.
   - The door's `pidAlive` is `lockHolder`'s check: a zombie is dead. The other check is on no door.
-- **Follow-ups:** the jobs a stuck check counts as live (`liveJobs`), the words of the job tick (`tickWords`), the states an unblock judges by (`waitStates`, handed the reader of the fleet's digests).
+- **Follow-ups:** the jobs a stuck check counts as live (`liveJobs`; a declared wait only with its two names, the blocked step and the other work under way, and such a wait holds the reopen of a session that ended itself, to the wait's own time), the words of the job tick (`tickWords`), the states an unblock judges by (`waitStates`, handed the reader of the fleet's digests).
 - **A finish by hand:** `risa finish` on its arguments (`finishCommand`, handed what reports a signal).
 - **A test's guard:** why a test may not act on a live checkout (`liveMainRefusal`), which down and recover ask too.
 - **Supervision:** whether the dispatcher's service is installed (`serviceInstalled`).
@@ -32,7 +32,7 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 
 - Which topic goes next, how many lanes there are, which account or machine a lane gets, whether a start is held: scheduling answers. The dispatcher keeps the pause's copy and the marks of a swap in its state, and scheduling is handed them (`pause-here.ts`).
 - How a session is started, what its record or its command line holds: sessions' door starts, ends and reads one. _Today: `everyOf` reads `ps`._
-- How a slice is built, watched or merged, or what a lander keeps: build answers. _Today: `step-children.ts`, `start-door.ts` and `tick-jobs.ts` read the lander's store and model._
+- How a slice is built, watched or merged, or what a lander keeps: build answers.
 - Whether a landing may merge, what a ship or a tag proposal holds: landing answers. _Today: `machine-move.ts` by path: the fleet's round, landing's door later._
 - How an ask, a message, a job, a usage reading or a backlog row is stored: each area's door. _Today: `asks-import.ts` by path, which attention keeps off its door until every project is on the hub._
 - How a message is sent, a signal reported, a notice of the backlog's passed on or a command line read by the front door's names: commands gather those from every area, so their front hands them in (`handed.ts`), and they are passed on as arguments, from `runMain` and the tick into each step's facts. No module keeps them, so nothing here can run without them unnoticed. _Mistake: ten modules imported commands._
@@ -63,7 +63,6 @@ What is stored and what is printed for another program never changes with the co
 
 ## Not here yet
 
-- The lander (`lander*.ts`), one topic's wave: build's second topic, its merge verdict asked of landing's door and its review of review's. Only its import lines change here.
 - The dispatcher's fields in a session's record (`lander`, `landerBack`, `account`, `accountAt`): existing data, the user's to change.
 
 ## Imports

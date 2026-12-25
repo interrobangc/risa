@@ -26,6 +26,7 @@ import {
   standingTranscripts,
   sweepPaths,
   sweepStanding,
+  unsweptHotfixRows,
 } from "./cost-standing.ts";
 import { writeLedger } from "./ledger.ts";
 import { FACTS } from "./transcript-fixture.ts";
@@ -495,6 +496,26 @@ describe("hotfix, side and recovery sessions (cost-measure-4)", () => {
           .map((r) => [r.topic, r.kind ?? null]),
       ),
     ).toEqual([[["demo", null]], [["demo", null]]]);
+  });
+});
+
+describe("unsweptHotfixRows (RISA-5241)", () => {
+  it("reads what a hotfix wrote since the last sweep, putting and stamping nothing", () => {
+    const fx = fixture();
+    const h1 = join(dirname(fx.files.backlog), "h1.jsonl");
+    put(h1, jsonl(user("fix"), reply("un-h1", 10)));
+    age(h1);
+    appendFileSync(fx.log, `${event("hotfix", "h1", h1, "hotfix-demo")}\n`);
+    const unswept = (from = 0) => unsweptHotfixRows(fx.main, fx.log, from);
+    // Never swept: the hotfix's rows alone, as the hub would hold them, and none older than FROM.
+    expect(shape(unswept())).toEqual([["un-h1", "hotfix", "hotfix", false, "hotfix-demo", 10]]);
+    expect(unswept(Date.now() - 60_000)).toEqual([]);
+    expect(existsSync(fx.stamp) || existsSync(fx.lock)).toBe(false);
+    // Swept: nothing, until it works again.
+    sweep({ main: fx.main, project: project(), env: fx.env });
+    expect(unswept()).toEqual([]);
+    appendFileSync(h1, `${reply("un-h2", 20)}\n`);
+    expect(shape(unswept()).map(([id]) => id)).toContain("un-h2");
   });
 });
 

@@ -26,6 +26,12 @@
 //     and the registry's kinds; then a line per topic, its weighted spend beside its test
 //     churn (cost/cost-churn.ts, from this machine's run log and check log: RISA_RUN_LOG,
 //     RISA_CHECK_LOG, else <main>/.loops/), and --json's byTopic, keyed by topic
+//   node loops/commands/cost-front.ts report --lanes [--hours <n>] [--json]
+//     what each lane built and its idle time over the last N hours (12 without --hours), the
+//     opening of a night or morning report (RISA-5241, usage/lane-report.ts): per lane the items
+//     landed on the trunk (by the item's topic), its branch's commits not landed yet, its
+//     working time and its idle time, the longest idle first. A lane is a topic or a hotfix; one
+//     with a worktree here is open and idle to now. This checkout's project only.
 //     Every report form, after printing, writes `cost: unpriced model ids: …` to stderr and
 //     exits 1 when its rows have a model id loops/usage/token-price.ts doesn't price (RISA-1899)
 //   node loops/commands/cost-front.ts ledger <topic>              put the topic's transcript rows on the hub
@@ -47,7 +53,7 @@
 // config as it loads: so the backlog, the churn and the run log are imported on a call, after that check.
 // The main checkout is RISA_MAIN, else the first worktree of this repo.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { backlogIds, branchKinds, configIn, loadConfig, loadConfigOrExit } from "../config/config.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
@@ -63,7 +69,9 @@ import {
   isDay,
   itemTopics,
   itemsBody,
+  landedBetween,
   landedByDay,
+  lanesBody,
   ledgerDir,
   logRoots,
   notImported,
@@ -72,9 +80,10 @@ import {
   sweepStanding,
   topicKinds,
   unpricedLine,
+  unsweptHotfixRows,
   writeLedger,
 } from "../usage/door.ts";
-import type { HubFn, ItemsFacts, Row } from "../usage/door.ts";
+import type { HubFn, ItemsFacts, LanesFacts, Row } from "../usage/door.ts";
 
 export type Sizes = typeof import("../cost/ceilings.ts");
 export type Flags = ReturnType<typeof parseArgs>["flags"];
@@ -105,7 +114,7 @@ const mainCheckout = (env = process.env) =>
     .replace(/^worktree /, "");
 
 const USAGE =
-  "usage: cost.mjs report [<topic>] [--since <date>] [--until <date>] | [--day <date>] [--by-day] [--json] [--ci] [--ceilings] | cost.mjs report [...] --project <name> | --all | cost.mjs report --items [--since <date>] [--until <date>] [--json] | cost.mjs report import | cost.mjs ledger <topic> | cost.mjs ledger --standing [--backfill]";
+  "usage: cost.mjs report --lanes [--hours <n>] [--json] | cost.mjs report [<topic>] [--since <date>] [--until <date>] | [--day <date>] [--by-day] [--json] [--ci] [--ceilings] | cost.mjs report [...] --project <name> | --all | cost.mjs report --items [--since <date>] [--until <date>] [--json] | cost.mjs report import | cost.mjs ledger <topic> | cost.mjs ledger --standing [--backfill]";
 
 const NO_HUB = "risa cost needs a hub (hub.url)";
 
@@ -122,6 +131,8 @@ function parseArgs(argv: string[]) {
     ci: false,
     byDay: false,
     items: false,
+    lanes: false,
+    hours: undefined as number | undefined,
     ceilings: false,
     since: undefined as string | undefined,
     until: undefined as string | undefined,
@@ -138,7 +149,13 @@ function parseArgs(argv: string[]) {
     else if (a === "--by-day") flags.byDay = report = true;
     else if (a === "--items") flags.items = report = true;
     else if (a === "--ceilings") flags.ceilings = report = true;
-    else if (a === "--all") flags.all = report = true;
+    else if (a === "--lanes") flags.lanes = report = true;
+    else if (a === "--hours") {
+      const v = Number(argv[++i]);
+      if (!(v > 0 && v <= 24 * 14)) usage("--hours needs a number of hours, up to 336");
+      flags.hours = v;
+      report = true;
+    } else if (a === "--all") flags.all = report = true;
     else if (a === "--project") {
       const v = argv[++i];
       if (!v || v.startsWith("-")) usage("--project needs a project name");
@@ -158,6 +175,10 @@ function parseArgs(argv: string[]) {
   if (flags.project && flags.all) usage("--project names one project and --all every one: give one");
   if (flags.items && (flags.day || flags.byDay || flags.ci || flags.ceilings || words.length))
     usage("--items takes only --since, --until and --json");
+  const withLanes =
+    flags.since || flags.until || flags.byDay || flags.ci || flags.ceilings || flags.items || flags.all;
+  if (flags.lanes && (withLanes || words.length)) usage("--lanes takes only --hours and --json");
+  if (flags.hours !== undefined && !flags.lanes) usage("--hours goes with --lanes");
   return { flags, words, report };
 }
 
@@ -188,9 +209,10 @@ export function checkoutOf(project: string, env: NodeJS.ProcessEnv = process.env
  * its ids, registry and trunk come from this checkout's config. Else "".
  */
 function itemsElsewhere(f: Flags, current: string, env: NodeJS.ProcessEnv) {
-  if (!f.items || !(f.all || (f.project && f.project !== current))) return "";
+  const flag = f.items ? "--items" : f.lanes ? "--lanes" : "";
+  if (!flag || !(f.all || (f.project && f.project !== current))) return "";
   const where = f.project ? (checkoutOf(f.project, env) ?? "its checkout") : "each project's checkout";
-  return `cost: --items reads this checkout's project only; run it in ${where}`;
+  return `cost: ${flag} reads this checkout's project only; run it in ${where}`;
 }
 
 /**
@@ -257,6 +279,72 @@ async function itemsFacts(mainDir: string, range: { since?: string; until?: stri
   };
 }
 
+/** Git's stdout in DIR, trimmed; a failure ends the report with git's line: a count is never guessed. */
+const gitOut = (dir: string, ...args: string[]) => {
+  try {
+    return execFileSync("git", ["-C", dir, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+  } catch (e) {
+    const { stderr, message } = e as Error & { stderr?: string };
+    console.error(`cost: git ${args[0]} failed: ${stderr?.trim().split("\n").at(-1) || message}`);
+    return process.exit(1);
+  }
+};
+
+/** When WORKTREE was made (ms): git writes its .git file once, then; undefined when it is gone from disk. */
+const madeAt = (worktree: string) => statSync(join(worktree, ".git"), { throwIfNoEntry: false })?.mtimeMs;
+
+/**
+ * What --lanes needs of MAINDIR between FROM and TO (ms): the items landed, the backlog's topics,
+ * each lane's commits not on the trunk, and the lanes with a worktree. A lane is a prd branch's
+ * topic, or a hotfix branch's name as its session is named (`hotfix-<name>`).
+ */
+async function lanesFacts(mainDir: string, from: number, to: number): Promise<LanesFacts> {
+  const [{ readBacklog }, { kindOfName }] = await Promise.all([
+    import("../../backlog/door.ts"),
+    import("../roles/door.ts"),
+  ]);
+  const { config } = loadConfig();
+  const read = readBacklog(config, mainDir, { fetch: false, archived: true });
+  const ids = backlogIds(config);
+  const kinds = branchKinds();
+  const laneOfBranch = (branch: string) => {
+    const topic = kinds.nameOf(branch, "prd");
+    if (topic) return topic;
+    const hotfix = kinds.nameOf(branch, "hotfix");
+    return hotfix ? `hotfix-${hotfix}` : null;
+  };
+  const open: Record<string, number> = {};
+  let worktree = "";
+  for (const line of gitOut(mainDir, "worktree", "list", "--porcelain").split("\n")) {
+    if (line.startsWith("worktree ")) worktree = line.slice(9);
+    const lane = line.startsWith("branch refs/heads/") ? laneOfBranch(line.slice(18)) : null;
+    if (lane) open[lane] = madeAt(worktree) ?? from;
+  }
+  // A lane's branch here, else the remote's: its commits since FROM that the trunk lacks.
+  const unlanded: Record<string, number> = {};
+  const refs = gitOut(mainDir, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin");
+  for (const ref of refs.split("\n").sort()) {
+    const lane = laneOfBranch(ref.replace(/^refs\/(heads|remotes\/origin)\//, ""));
+    if (!lane || lane in unlanded) continue;
+    const since = `--since=${new Date(from).toISOString()}`;
+    const until = `--until=${new Date(to).toISOString()}`;
+    const n = Number(
+      gitOut(mainDir, "rev-list", "--count", "--no-merges", since, until, ref, `^${kinds.trunk}`),
+    );
+    unlanded[lane] = n || 0;
+  }
+  return {
+    landed: landedBetween(mainDir, kinds.trunk, { from, to, ids }),
+    itemTopic: itemTopics([...read.items(), ...read.archivedItems()], ids),
+    unlanded,
+    open,
+    isHotfix: (line) => kindOfName(line) === "hotfix",
+  };
+}
+
 /**
  * The report: the hub's rows and the live transcripts, by topic or by day, then the
  * not-imported line (CURRENT's, this checkout's project); returns its rows. --project
@@ -275,10 +363,18 @@ async function printReport(
     console.error(NO_HUB);
     process.exit(1);
   }
-  const range = { since: f.since, until: f.until };
+  // --lanes: the last hours to now, its rows from the UTC day before the span's first.
+  const now = Date.now();
+  const from = now - (f.hours ?? 12) * 3600e3;
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const range = f.lanes ? { since: day(from - 864e5), until: day(now) } : { since: f.since, until: f.until };
   const facts = await factsOf(mainDir);
   let reports!: { project: string; live: boolean; got: ReturnType<typeof projectRows>; wide?: Row[] }[];
   let missing!: string[];
+  // Before the hub is read, so a sweep meanwhile loses no row: one read twice counts once.
+  const unswept = f.lanes
+    ? unsweptHotfixRows(mainDir, (await import("../landing/door.ts")).runLogPath(env, mainDir), from)
+    : [];
   try {
     const projects = f.all ? costProjects({ env: hubEnv(env), hub }) : [f.project ?? current];
     reports = projects.map((project) => {
@@ -300,10 +396,13 @@ async function printReport(
   }
   const rows = reports.flatMap((r) => r.got.rows);
   const items = f.items ? await itemsFacts(mainDir, range) : null;
+  const lanes = f.lanes ? await lanesFacts(mainDir, from, now) : null;
   const bodyOf = ({ got, wide }: (typeof reports)[number]) =>
-    items
-      ? itemsBody(got.rows, items, { ...range, wide })
-      : reportBody(got, { topic, byDay: f.byDay, ci: f.ci });
+    lanes
+      ? lanesBody([...got.rows, ...unswept], lanes, { from, to: now })
+      : items
+        ? itemsBody(got.rows, items, { ...range, wide })
+        : reportBody(got, { topic, byDay: f.byDay, ci: f.ci });
   // This checkout's size and speed numbers (RISA-2923), never another project's.
   const sizes = !measures || (f.project && f.project !== current) ? null : measures.ceilings(mainDir);
   const hubOnly = (project: string) => `cost: ${project}: hub rows only`;
@@ -314,7 +413,9 @@ async function printReport(
     }));
     const body = f.all ? { projects: bodies } : bodies[0];
     const extra = sizes ? { ceilings: sizes } : {};
-    console.log(JSON.stringify({ ...range, ...body, notImported: missing, ...extra }, null, 2));
+    console.log(
+      JSON.stringify({ ...(f.lanes ? {} : range), ...body, notImported: missing, ...extra }, null, 2),
+    );
     return rows;
   }
   const lines = reports.flatMap((r) => [

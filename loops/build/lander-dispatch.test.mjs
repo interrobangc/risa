@@ -35,7 +35,7 @@ import {
   useDispatchRepo,
   worktree,
   copyHub,
-} from "./dispatch-fixture.mjs";
+} from "../dispatch/dispatch-fixture.mjs";
 import { readWave } from "./lander-store.ts";
 import { commands as startCommands } from "./lander-start.ts";
 import { readRecord, writeRecord } from "../sessions/record.ts";

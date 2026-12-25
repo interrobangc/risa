@@ -179,9 +179,9 @@ describe("the caller check", () => {
       "  encoding: 'utf8',",
       "});",
     ].join("\n");
-    const problems = scanFile("loops/dispatch/lander-wake.ts", text);
+    const problems = scanFile("loops/build/lander-wake.ts", text);
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(/^loops\/dispatch\/lander-wake\.ts: .*front door job, a front command/);
+    expect(problems[0]).toMatch(/^loops\/build\/lander-wake\.ts: .*front door job, a front command/);
   });
 
   it("fails a front door call of a word with no route, in code and in a shell line", () => {
