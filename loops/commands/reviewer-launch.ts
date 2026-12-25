@@ -15,7 +15,6 @@ import {
   programFor,
   readRecords,
   sessionsDirOf,
-  sideProgram,
 } from "../sessions/door.ts";
 
 /** What makes a hook or a `risa` command act as the session, or the job, it runs in. */
@@ -63,15 +62,10 @@ export type Reviewed = { kind?: string; topic?: string | null };
  * The programs of the sessions whose work is checked. A code review's authors are the sessions that
  * built the tip, not whoever runs the review: the topic's slice sessions when it has any (an
  * orchestrator or the lander's woken agent reviews what slices wrote), else the caller (a builder
- * reviews its own work). Every other kind's is the calling session, an agent job's on the program its job
- * chose (MACHINE's entry counts, RISA-5426); a run from no session counts as the default program's.
+ * reviews its own work). Every other kind's is the calling session, a one-shot agent job's by the
+ * program its run wrote in its record (RISA-5426); a run from no session counts as the default program's.
  */
-export function authorsOf(
-  { kind, topic }: Reviewed,
-  env: NodeJS.ProcessEnv,
-  cwd = process.cwd(),
-  machine: ReturnType<typeof machineHere> = null,
-): string[] {
+export function authorsOf({ kind, topic }: Reviewed, env: NodeJS.ProcessEnv, cwd = process.cwd()): string[] {
   const main = mainOf(cwd);
   if (!main) return [programOf(null)];
   const records = readRecords(env.RISA_SESSIONS_DIR || sessionsDirOf(main));
@@ -83,8 +77,8 @@ export function authorsOf(
     if (slices.length) return [...new Set(slices.map(({ record }) => programOf(record)))];
   }
   const caller = callerSession(main, env, cwd);
-  const side = caller ? sideProgram(caller, machine, env, cwd) : null;
-  return [side ?? programOf(records.find(({ name }) => name === caller)?.record ?? null)];
+  const record = records.find(({ name }) => name === caller)?.record;
+  return [programOf(record?.program ? { cli: record.program } : (record ?? null))];
 }
 
 /**
@@ -102,7 +96,7 @@ export function reviewerLaunch(what: Reviewed = {}): ReviewerLaunch {
     throw new SkepticError(e.message);
   }
   // Read before the session's marks are taken off the child's environment.
-  const authors = authorsOf(what, process.env, process.cwd(), machine);
+  const authors = authorsOf(what, process.env);
   // The child is no Risa session: its hooks and `risa` calls must not act as the one that runs it.
   // RISA_NO_SESSION: it runs in the parent's checkout, and without the marker callerSession
   // would take it for the session whose record names that dir.
