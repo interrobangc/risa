@@ -120,13 +120,13 @@ describe("waitingMail (RISA-5461)", () => {
   it("counts a standing session's mail once its oldest has waited too long, and nobody else's", () => {
     const old = ago(STANDING_TELL_MS + 1);
     const rows = [
-      { session: "coordinator", sentAt: ago(1000) },
-      { session: "coordinator", sentAt: old },
+      { id: "late", session: "coordinator", sentAt: ago(1000) },
+      { id: "early", session: "coordinator", sentAt: old },
       { session: "backlog", sentAt: ago(STANDING_TELL_MS - 1) },
       { session: "prd-kiln", sentAt: old },
       { session: "coordinator", keep: true, sentAt: ago(9 * HOUR) },
       { sentAt: old },
     ];
-    expect(waitingMail(rows, NOW)).toEqual([{ session: "coordinator", count: 2, since: old }]);
+    expect(waitingMail(rows, NOW)).toEqual([{ session: "coordinator", since: old, ids: ["early", "late"] }]);
   });
 });

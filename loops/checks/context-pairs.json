@@ -65,7 +65,7 @@
     "cost -> review": 1,
     "cost -> testing": 3,
     "cost -> usage": 1,
-    "dispatch -> attention": 29,
+    "dispatch -> attention": 28,
     "dispatch -> backlog": 7,
     "dispatch -> build": 10,
     "dispatch -> checks": 1,

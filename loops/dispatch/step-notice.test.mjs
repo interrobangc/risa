@@ -133,46 +133,62 @@ describe("the checkout gate's notice", () => {
 });
 
 describe("the notice of mail no machine takes (RISA-5461)", () => {
-  it("reports each session's once while it waits, again after it was taken, and next tick when filing failed", () => {
-    /** @type {any} */
-    const state = {};
+  /** Machines that share one hub's reports, each with a state of its own. */
+  const fleet = () => {
     /** @type {string[]} */
-    const filed = [];
-    /** @type {string[]} */
-    let seen = [];
-    let broken = true;
-    const door = {
-      update: (/** @type {(s: any) => void} */ change) => change(state),
-      file: (/** @type {string} */ text) => {
-        if (broken) throw new Error("no asks folder");
-        return { id: `a${filed.push(text)}`, at: NOW };
-      },
+    const reports = [];
+    const hub = { home: true };
+    const machine = () => {
+      /** @type {any} */
+      const state = {};
+      /** @type {string[]} */
+      const said = [];
+      const door = {
+        update: (/** @type {(s: any) => void} */ change) => change(state),
+        hubReports: () => reports,
+        fileOnHub: (/** @type {string} */ text) =>
+          hub.home ? { id: `a${reports.push(text)}`, at: NOW } : null,
+      };
+      /** One tick, with each session's untaken ids, the oldest first. */
+      const tick = (/** @type {Record<string, string[]>} */ mail) =>
+        tellMail(
+          Object.entries(mail).map(([session, ids]) => ({ session, since: `the send of ${ids[0]}`, ids })),
+          { project: "bakery", told: state.mailNotice ?? [], now: NOW },
+          door,
+          (l) => void said.push(l),
+        );
+      return { state, said, tick };
     };
-    const tick = (/** @type {string[]} */ ...sessions) =>
-      tellMail(
-        sessions.map((session) => ({ session, count: 2, since: "2026-12-01T09:00:00.000Z" })),
-        { project: "bakery", told: state.mailNotice ?? [], now: NOW },
-        (words) => seen.some((t) => t.includes(words)),
-        door,
-        () => {},
-      );
-    tick("backlog");
+    return { reports, hub, machine };
+  };
+
+  it("reports each session's once a wait, and says each tick that it couldn't", () => {
+    const { reports, hub, machine } = fleet();
+    const { state, said, tick } = machine();
+    hub.home = false;
+    tick({ backlog: ["x1"] });
     expect(state).toEqual({});
-    broken = false;
-    tick("backlog");
-    tick("backlog", "coordinator");
-    expect(filed.map((t) => /'s (\w+) session/.exec(t)?.[1])).toEqual(["backlog", "coordinator"]);
-    tick("coordinator");
-    expect(state).toEqual({ mailNotice: ["coordinator"] });
-    tick();
+    expect(said[0]).toContain("no home");
+    hub.home = true;
+    tick({ backlog: ["x1"] });
+    tick({ backlog: ["x1", "x2"], coordinator: ["y1"] });
+    expect(reports.map((t) => /'s (\w+) session/.exec(t)?.[1])).toEqual(["backlog", "coordinator"]);
+    expect(state).toEqual({ mailNotice: ["x1", "x2", "y1"] });
+    tick({});
     expect(state).toEqual({});
-    tick("backlog");
-    expect(filed).toHaveLength(3);
-    // Another machine took the lead, with no mark of its own: the project's asks hold the report.
-    delete state.mailNotice;
-    seen = filed;
-    tick("backlog");
-    expect(filed).toHaveLength(3);
-    expect(state).toEqual({ mailNotice: ["backlog"] });
+    tick({ backlog: ["x3"] });
+    expect(reports).toHaveLength(3);
+  });
+
+  it("isn't filed again by another lead, and is for a new wait whatever an old mark says", () => {
+    const { reports, machine } = fleet();
+    const [a, b] = [machine(), machine()];
+    a.tick({ backlog: ["x1"] });
+    // An older message reached the hub late: still the same wait.
+    b.tick({ backlog: ["x0", "x1"] });
+    expect(reports).toHaveLength(1);
+    // Taken while B led; A leads again, its mark still the old wait's.
+    a.tick({ backlog: ["x5"] });
+    expect(reports).toHaveLength(2);
   });
 });

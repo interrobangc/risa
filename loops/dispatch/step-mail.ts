@@ -1,9 +1,9 @@
 // Mail no machine takes (RISA-5461): a message to the project's `backlog` or `coordinator` waits on the hub until
 // a machine where that session is live takes it, and is never dropped. The project's lead reports each session
-// whose mail has waited too long (messaging's waitingMail), once; the mark, `mailNotice` in the state, goes
-// when none of its mail waits so any more. A machine that took the lead since has no mark: it looks for the
-// report in the project's asks first, by the time its oldest message was sent. Nothing is moved or dropped here.
-import { listAsks } from "../attention/door.ts";
+// whose mail has waited too long (messaging's waitingMail), once a wait. The lead may change, so the report is
+// filed on the hub, whatever this checkout's asks are in, and names a message: while that one waits, any lead
+// finds it told. `mailNotice` in the state, the ids of the mail told, only saves reading the reports each tick.
+// Nothing is moved or dropped here.
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { waitingMail } from "../messaging/door.ts";
 import type { Waiting } from "../messaging/door.ts";
@@ -14,34 +14,29 @@ import type { ReportDoor } from "./step-door.ts";
 import type { HubCall } from "./step-early.ts";
 import type { Say, Step } from "./step.ts";
 
-/** Reports each of WAITING, PROJECT's, not in TOLD nor in a report FILED before, its words, and keeps the sessions told. */
+/** Reports each of WAITING, PROJECT's, with no message in TOLD nor named by a report on the hub, and keeps the ids told. */
 export function tellMail(
   waiting: Waiting[],
   { project, told, now }: { project: string; told: string[]; now: number },
-  filed: (words: string) => boolean,
-  door: Pick<ReportDoor, "file" | "update">,
+  door: Pick<ReportDoor, "fileOnHub" | "hubReports" | "update">,
   say: Say,
 ) {
-  const kept = waiting.filter((w) => told.includes(w.session)).map((w) => w.session);
-  for (const { session, count, since } of waiting) {
-    if (kept.includes(session)) continue;
-    const mail = count === 1 ? "1 message" : `${count} messages`;
-    const words = `${project}'s ${session} session, the oldest sent ${since}`;
-    if (filed(words)) {
-      kept.push(session);
-      continue;
-    }
-    const text = `${mail} to ${words}, not taken by any machine: the hub keeps mail for it until a machine where that session is live, on a release that has ${toolCmd.prd} lead, takes it. Open one there to read it.`;
+  const kept: string[] = [];
+  for (const { session, since, ids } of waiting) {
+    const mail = ids.length === 1 ? "1 message" : `${ids.length} messages`;
+    const text = `${mail} to ${project}'s ${session} session, the oldest sent ${since} (${ids[0]}), not taken by any machine: the hub keeps mail for it until a machine where that session is live, on a release that has ${toolCmd.prd} lead, takes it. Open one there to read it.`;
     try {
-      door.file(text, now);
+      const known = ids.some((id) => told.includes(id));
+      if (!known && !door.hubReports().some((report) => ids.some((id) => report.includes(`(${id})`)))) {
+        if (!door.fileOnHub(text, now)) throw new Error("the project's asks have no home on the hub yet");
+        say(`mail: ${mail} for the ${session} session taken by no machine since ${since}: reported`);
+      }
+      kept.push(...ids);
     } catch (e) {
       say(
-        `mail: couldn't file the report (${e instanceof Error ? e.message : e}); the next tick tries again`,
+        `mail: ${mail} for the ${session} session taken by no machine since ${since}, and the report couldn't be filed (${e instanceof Error ? e.message : e}); the next tick tries again`,
       );
-      continue;
     }
-    kept.push(session);
-    say(`mail: ${mail} for the ${session} session taken by no machine since ${since}: reported`);
   }
   if (kept.join() !== told.join())
     door.update((s) => {
@@ -60,12 +55,6 @@ export const mailStep: Step<{ hub: HubCall | null }, void> = {
     const { records } = (hub ?? defaultHub(env))("messages.untaken", { project });
     const { now } = g.facts;
     const told = readState(p.state).mailNotice ?? [];
-    let reports: string[] | null = null;
-    const filed = (words: string) => {
-      const all = () => listAsks(p.asks, { all: true }, hub ? { hub } : {});
-      reports ??= all().flatMap((a) => (a.kind === "report" ? [a.text] : []));
-      return reports.some((text) => text.includes(words));
-    };
-    tellMail(waitingMail(records, now), { project, told, now }, filed, reportDoor(p, env, hub), say);
+    tellMail(waitingMail(records, now), { project, told, now }, reportDoor(p, env, hub), say);
   },
 };

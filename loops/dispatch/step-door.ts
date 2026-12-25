@@ -427,6 +427,8 @@ export interface ReportDoor extends Pick<StepDoor, "update"> {
   file(text: string, now: number): Filed;
   /** The same on the hub, under this machine's name; null, filing none: the project's asks have no home there yet. */
   fileOnHub(text: string, now: number): Filed | null;
+  /** The texts of the project's reports on the hub, the archive's too. */
+  hubReports(): string[];
 }
 
 /** The door of the move's notice (step-notice.ts). HUB: a test's, else the store's own. */
@@ -463,6 +465,11 @@ export function reportDoor(p: DoorFacts["p"], env: NodeJS.ProcessEnv, hub: HubCa
       const { id } = hubCall("asks.create", { project, machine: thisMachine(env), ask });
       return { id, at: now, hub: true };
     },
+    hubReports: () =>
+      call()("asks.list", { project: asksProjectOf(p.asks, env), archived: true }).flatMap(
+        ({ ask }: { ask: { kind?: string; text?: string } }) =>
+          ask.kind === "report" ? [ask.text ?? ""] : [],
+      ),
   };
 }
 

@@ -23,7 +23,13 @@ export const STANDING_TELL_MS = 30 * 60_000;
 export const STANDING = new Set(["backlog", "coordinator"]);
 
 /** A row as the decision reads it. */
-export type Row = { session?: string | null; keep?: boolean; from?: { machine?: string }; sentAt?: string };
+export type Row = {
+  id?: string;
+  session?: string | null;
+  keep?: boolean;
+  from?: { machine?: string };
+  sentAt?: string;
+};
 
 /** Whether ROW is addressed to a recorded session other than the backlog. */
 export const forSession = (m: Row | null | undefined): boolean =>
@@ -73,8 +79,8 @@ export function dropDue({ row, lead, now }: { row: Row; lead: boolean; now: numb
   return !Number.isNaN(sent) && now - sent > SESSION_KEEP_MS;
 }
 
-/** Mail no machine takes: the standing session it is for, how many, and since when. */
-export type Waiting = { session: string; count: number; since: string };
+/** Mail no machine takes: the standing session it is for, since when, and its messages' ids, the oldest first. */
+export type Waiting = { session: string; since: string; ids: string[] };
 
 /**
  * The standing sessions whose mail, of ROWS (a project's untaken), has waited past STANDING_TELL_MS at NOW:
@@ -82,10 +88,12 @@ export type Waiting = { session: string; count: number; since: string };
  */
 export function waitingMail(rows: Row[], now: number): Waiting[] {
   return [...STANDING].flatMap((session) => {
-    const sent = rows.filter((r) => r.keep !== true && r.session === session).map((r) => r.sentAt ?? "");
-    const since = sent.filter((at) => !Number.isNaN(Date.parse(at))).sort()[0];
+    const its = rows
+      .filter((r) => r.keep !== true && r.session === session && !Number.isNaN(Date.parse(r.sentAt ?? "")))
+      .sort((a, b) => Date.parse(a.sentAt ?? "") - Date.parse(b.sentAt ?? ""));
+    const since = its[0]?.sentAt;
     return since && now - Date.parse(since) > STANDING_TELL_MS
-      ? [{ session, count: sent.length, since }]
+      ? [{ session, since, ids: its.flatMap((r) => (r.id ? [r.id] : [])) }]
       : [];
   });
 }
