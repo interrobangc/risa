@@ -167,12 +167,18 @@ const stampOf = (f: string): { stamp: string; settled: boolean } => {
   return { stamp: `${ino}:${mtimeMs}:${size}`, settled: Date.now() - mtimeMs > SETTLED_MS };
 };
 
+const isGone = (e: unknown) => (e as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+
 function readEndedIndex(dir: string): Record<string, string> {
   try {
-    const kept = JSON.parse(readFileSync(join(dir, ENDED_INDEX), "utf8"));
-    return kept && typeof kept === "object" ? kept : {};
-  } catch {
-    return {}; // fallback: no index yet, or one cut short: every record is read
+    const kept: unknown = JSON.parse(readFileSync(join(dir, ENDED_INDEX), "utf8"));
+    if (!kept || typeof kept !== "object" || Array.isArray(kept)) throw new Error("it holds no index");
+    return kept as Record<string, string>;
+  } catch (e) {
+    // fallback: every record is read, and the index made anew; none yet is no fault
+    if (!isGone(e))
+      console.error(`sessions: every record read: the index of ended ones can't be: ${(e as Error).message}`);
+    return {};
   }
 }
 
@@ -192,16 +198,18 @@ export function readUnended(dir: string): { name: string; record: SessionRecord 
   for (const f of readdirSync(dir)) {
     if (!f.endsWith(".json")) continue;
     const name = f.slice(0, -5);
-    let seen: ReturnType<typeof stampOf>;
+    let seen: ReturnType<typeof stampOf> | null = null;
     try {
       seen = stampOf(join(dir, f));
-    } catch {
-      continue; // fallback: the record went since the folder was listed
+    } catch (e) {
+      // fallback: one gone since the folder was listed is none; any other is said, and its read still tried
+      if (isGone(e)) continue;
+      console.error(`sessions: ${name}'s record can't be looked at: ${(e as Error).message}`);
     }
-    if (before[name] === seen.stamp) ended[name] = seen.stamp;
+    if (seen && before[name] === seen.stamp) ended[name] = seen.stamp;
     else {
       open.push(name);
-      if (seen.settled) stamps.set(name, seen.stamp);
+      if (seen?.settled) stamps.set(name, seen.stamp);
     }
   }
   const found = readRecords(dir, open).filter(({ name, record }) => {

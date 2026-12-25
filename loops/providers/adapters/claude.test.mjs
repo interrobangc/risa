@@ -208,7 +208,12 @@ describe("the Claude adapter", () => {
     expect(claude.state(of(b), { pass })).toEqual({ state: "gone" });
     expect(reads()).toBe(before + 2);
     vi.stubEnv("STUB_AGENTS", "fail");
-    await claude.readAhead?.([of(broken)]);
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    // A's kept rows are just read: a read ahead that fails doesn't leave them to stand in for it.
+    await claude.readAhead?.([of(broken), of(a)]);
+    expect(said).toHaveBeenCalledTimes(2);
+    said.mockRestore();
+    expect(claude.state(of(a), { pass })).toMatchObject({ state: "unknown" });
     expect(claude.state(of(broken), { pass })).toMatchObject({ state: "unknown" });
   });
 

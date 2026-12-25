@@ -291,15 +291,21 @@ function agentsCached(env: NodeJS.ProcessEnv, since?: number, pass?: number): un
 /** A read of ENV's config folder kept for agentsCached, made while others run. */
 async function agentsAhead(env: NodeJS.ProcessEnv): Promise<void> {
   const at = Date.now();
+  const key = env.CLAUDE_CONFIG_DIR ?? "";
+  // An older read never stands in for this one, should it fail.
+  rowsRead.delete(key);
   try {
     const { stdout } = await promisify(execFile)(claudeBin(env), ["agents", "--json"], {
       env,
       encoding: "utf8",
       timeout: AGENTS_MS,
     });
-    rowsRead.set(env.CLAUDE_CONFIG_DIR ?? "", { at, rows: runningRows(JSON.parse(stdout)) });
-  } catch {
-    // fallback: nothing kept, so the first record asked about reads it again and says why it fails
+    rowsRead.set(key, { at, rows: runningRows(JSON.parse(stdout)) });
+  } catch (e) {
+    // fallback: nothing kept, so the first record asked about reads it again, and is unknown if that fails too
+    console.error(
+      `providers: claude agents failed, asked again: ${firstLine((e as Error)?.message ?? `${e}`)}`,
+    );
   }
 }
 

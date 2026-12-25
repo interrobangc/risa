@@ -113,6 +113,8 @@ type Self = { dir: string; name: string };
 export type Worn = {
   /** The records they are judged from. */
   records: readonly { record: SessionRecord }[];
+  /** The one ps over their pids and OWN's, for a caller that judges its own too. */
+  probe: () => ReturnType<typeof passProbe>;
   /** The names held by all but SELF. */
   but: (self: Self | null) => string[];
   /** SELF, when live, wears PERSONA from now on. */
@@ -148,12 +150,12 @@ export function wornNow({
       .filter(({ record }) => record?.pid && !record.ended)
       .map(({ name, record }) => ({ dir, name, record })),
   );
+  let probed: ReturnType<typeof passProbe> | undefined;
+  const probe = () => (probed ??= passProbe([...rows, ...(own?.records ?? [])]));
   const judge = () => {
     if (!rows.length) return [];
-    const now = Date.now();
-    const probe = live ? undefined : passProbe(rows, now);
     return rows
-      .filter(({ record }) => (live ? live(record) : recordLive(record, { now, probe })))
+      .filter(({ record }) => (live ? live(record) : recordLive(record, { probe: probe() })))
       .map(({ dir, name, record }) => ({ dir, name, persona: wornBy(name, record, flavor) }));
   };
   let judged: ReturnType<typeof judge> | undefined;
@@ -164,6 +166,7 @@ export function wornNow({
   };
   return {
     records: rows,
+    probe,
     but: (self) => {
       const mine = is(self);
       return [...new Set(worn().flatMap((w) => (w.persona && !mine(w) ? [w.persona] : [])))];
@@ -187,10 +190,19 @@ export function listingOf(sessions: string, flavor: string): Listing {
   };
 }
 
-/** listingOf, with what the judging asks of the services read already (readAhead). */
-export async function listingAhead(sessions: string, flavor: string = machineFlavor()): Promise<Listing> {
+/**
+ * listingOf, with what the judging asks of the services read already (readAhead). For SESSION alone, only
+ * its own is: the others are asked about only once its label turns out to need the names they wear.
+ */
+export async function listingAhead(
+  sessions: string,
+  flavor: string = machineFlavor(),
+  session: string | null = null,
+): Promise<Listing> {
   const listing = listingOf(sessions, flavor);
-  await readAhead([...listing.records, ...(listing.worn?.records ?? [])]);
+  const { records, worn } = listing;
+  if (session !== null) await readAhead(records.filter((r) => r.name === session));
+  else if (records.length) await readAhead([...records, ...(worn?.records ?? [])]);
   return listing;
 }
 

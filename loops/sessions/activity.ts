@@ -187,7 +187,7 @@ export function activityRows(
         const p = proc(pid);
         return p ? { state: "running" as const, proc: p } : { state: "gone" as const };
       }
-    : passProbe(asked, now);
+    : (worn?.probe() ?? passProbe(asked, now));
   const live = asked.filter(({ record }) => recordLive(record, { now, probe }));
   if (!live.length) return [];
   const pids = new Map(
@@ -249,7 +249,7 @@ export async function cli(args: string[], env = process.env, cwd = process.cwd()
   // No git checkout and no RISA_JOBS_DIR: no jobs.
   const jobs = env.RISA_JOBS_DIR || mainCheckout(cwd) ? { env, cwd } : null;
   const [sessions, flavor] = [defaultDir(), machineFlavor()];
-  const listing = await listingAhead(sessions, wornIn(flavor, session));
+  const listing = await listingAhead(sessions, wornIn(flavor, session), session);
   const rows = activityRows(sessions, { jobs, session, flavor, listing });
   if (json) console.log(JSON.stringify(rows));
   else for (const r of rows) console.log(`${r.name} ${r.state} ${r.since ?? "-"}`);

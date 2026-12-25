@@ -210,7 +210,7 @@ export function liveSizes(
 ) {
   const dir = contextDirOf(sessions);
   const { records, worn } = listing ?? (pass ? { records: pass.records } : listingOf(sessions, flavor));
-  const probe = pass ? undefined : passProbe(records, now);
+  const probe = pass ? undefined : (worn?.probe() ?? passProbe(records, now));
   const live = records.filter(({ record }) =>
     pass ? pass.stateOf(record).state !== "dead" : recordLive(record, { now, probe }),
   );

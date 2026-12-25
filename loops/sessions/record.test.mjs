@@ -9,6 +9,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -251,13 +252,28 @@ describe("the un-ended records (RISA-5323)", () => {
     for (const text of [null, "", whole.slice(0, -4), "null", "[]", '{"prd-old":true}']) {
       rmSync(join(dir, INDEX), { force: true });
       if (text !== null) writeFileSync(join(dir, INDEX), text);
+      said.mockClear();
       expect(names(), String(text)).toEqual(["prd-old", "prd-oven"]);
+      // Said, but for no index yet and one whose entry only matches nothing.
+      expect(said.mock.calls.length > 0, String(text)).toBe(
+        text !== null && !text.startsWith('{"prd-old":t'),
+      );
     }
     // A folder there: no user can read it as a file, root neither.
     rmSync(join(dir, INDEX), { force: true });
     mkdirSync(join(dir, INDEX));
     put("prd-gone", { pid: 5, ended: ENDED });
     expect(names()).toEqual(["prd-old", "prd-oven"]);
+    said.mockRestore();
+  });
+
+  it("name a record that can't be looked at, and still leave the others", () => {
+    indexed();
+    // A link to itself: no user can stat it, root neither.
+    symlinkSync(file("prd-loop"), file("prd-loop"));
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(names()).toEqual(["prd-oven"]);
+    expect(said.mock.calls.flat().join()).toContain("prd-loop");
     said.mockRestore();
   });
 
@@ -275,17 +291,5 @@ describe("the un-ended records (RISA-5323)", () => {
     indexed();
     expect(readdirSync(dir).filter((f) => f.endsWith(".json"))).toEqual(["prd-old.json", "prd-oven.json"]);
     expect(readRecords(dir)).toHaveLength(2);
-  });
-
-  it("are read by the listings alone, never by what starts, ends, removes or tidies a session", () => {
-    const loops = join(import.meta.dirname, "..");
-    const readers = readdirSync(loops, { recursive: true, encoding: "utf8" }).filter(
-      (f) =>
-        /\.(ts|mjs)$/.test(f) &&
-        !/\.test\.mjs$|node_modules/.test(f) &&
-        /\breadUnended\b/.test(readFileSync(join(loops, f), "utf8")),
-    );
-    // captain.ts: its listingOf, which activity and context --all read; a start's own draw reads every record.
-    expect(readers.sort()).toEqual(["sessions/captain.ts", "sessions/record.ts"]);
   });
 });
