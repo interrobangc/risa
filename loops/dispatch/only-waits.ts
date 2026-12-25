@@ -16,9 +16,12 @@ const RISA =
   "(?:(?:\\S*\\/)?(?:node(?:\\s+-\\S+)*\\s+|(?:ba|z)?sh\\s+)|pnpm(?:\\s+-\\S+)*\\s+)?(?:\\S*\\/)?(?:risa(?:\\s+prd)?|prd(?:\\.sh)?|cli\\.ts)\\s+";
 const WAIT = new RegExp(`^${RISA}(?:(?:watch|ask|messages)\\b.*\\s--wait\\b|wait\\s+any\\b)`);
 
-/** What runs the command after it: `timeout 60`, `nohup`, `env A=1`. */
+/**
+ * What runs the command after it: `timeout 60`, `nohup`, `env A=1`. An option is read one way only, a bare `-k` or `-s`
+ * with its value: read two ways, a run of them backtracks for seconds (RISA-5414).
+ */
 const RUNNER =
-  /^(?:nohup|time|command|exec|env|!|npx|pnpm(?:\s+-\S+)*\s+exec|caffeinate(?:\s+-\w+)*|timeout(?:\s+(?:-[ks]\s+\S+|-\S+))*\s+[\d.]+[smhd]?)(?=\s|$)/;
+  /^(?:nohup|time|command|exec|env|!|npx|pnpm(?:\s+-\S+)*\s+exec|caffeinate(?:\s+-\w+)*|timeout(?:\s+(?:-[ks]\s+\S+|(?!-[ks]\s)-\S+))*\s+[\d.]+[smhd]?)(?=\s|$)/;
 const ASSIGNS = /^\w+\+?=/;
 const SHELL = /^(?:\S*\/)?(?:ba|z|da|k)?sh$/;
 

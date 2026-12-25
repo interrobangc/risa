@@ -354,6 +354,14 @@ describe("the stuck decision", () => {
       expect(onlyWaits(wait), wait).toBe(true);
   });
 
+  // RISA-5414: each `-k` more doubled the time; 40 took two minutes.
+  it("reads a timeout with many options and no duration at once", () => {
+    const start = performance.now();
+    expect(onlyWaits(`timeout ${"-k ".repeat(40)}; risa wait any`)).toBe(false);
+    expect(performance.now() - start).toBeLessThan(2000);
+    expect(onlyWaits("timeout -s KILL -k 5 --foreground -v 600 risa wait any")).toBe(true);
+  });
+
   it("asks about one whose slice agent is hung: an old unfinished call is no recent heartbeat", () => {
     const hung = agent({
       lastStart: ago(90),
