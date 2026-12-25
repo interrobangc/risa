@@ -301,6 +301,14 @@ export function addFacts(a: Asked): AddFacts {
     detached: !!a.detached,
     planFile: a["plan-file"] ?? "",
     branchExists: () => git(main, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]).ok,
+    onOrigin: () =>
+      git(main, ["remote", "get-url", "origin"], "ignore").ok &&
+      git(
+        main,
+        ["fetch", "--quiet", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`],
+        "ignore",
+      ).ok &&
+      git(main, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}^{commit}`], "ignore").ok,
     ahead: () => count(mustGit(main, ["rev-list", "--count", `${base}..${branch}`])),
     behind: () => count(mustGit(main, ["rev-list", "--count", `${branch}..${base}`])),
     moveBranch: () =>

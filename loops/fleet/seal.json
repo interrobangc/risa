@@ -41,6 +41,9 @@
     "binLink",
     "charterOf",
     "checkoutFit",
+    "cloneConfigured",
+    "cloneDue",
+    "cloneUrls",
     "digestBuilds",
     "digestOf",
     "digestStep",
@@ -81,6 +84,7 @@
     "pinTarget",
     "pinWarningAt",
     "pinnedBelow",
+    "readCloneTries",
     "readinessOf",
     "readyAll",
     "readyCli",
@@ -106,6 +110,7 @@
     "watchdogJobPath",
     "where",
     "workspaceMain",
+    "writeCloneTries",
     "xml"
   ],
   "temporary": {}

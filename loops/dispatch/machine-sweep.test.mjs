@@ -1,7 +1,7 @@
 // machine-sweep (RISA-4350): the leader test and the sweep over a temp machine config,
 // temp repos and a temp LaunchAgents folder, with the install injected: nothing here
 // touches the real ~/.risa, a LaunchAgent or launchd.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { plist, units } from "../fleet/autostart.ts";
@@ -239,5 +239,104 @@ describe("sweepIfLeader", () => {
     ).toBeNull();
     expect(lines).toHaveLength(1);
     expect(r.calls).toEqual([]);
+  });
+});
+
+describe("the sweep's clone of a configured project with no checkout (RISA-4170)", () => {
+  const HOUR = 60 * 60_000;
+  const T0 = Date.parse("2026-12-01T09:00:00Z");
+  /** A machine led by `lead`, with `acme` configured (WORK) and its folder gone; URL: whether the user's file names it. */
+  function scene({ work = true, url = true } = {}) {
+    const m = machine([
+      { name: "lead", work: true, job: "live" },
+      { name: "acme", work, job: "none" },
+    ]);
+    const acme = m.repos[1].path;
+    const config = readFileSync(join(acme, "risa.json"), "utf8");
+    rmSync(acme, { recursive: true });
+    mkdirSync(join(m.env.HOME, ".risa"), { recursive: true });
+    if (url)
+      writeFileSync(
+        join(m.env.HOME, ".risa", "clone-urls.json"),
+        JSON.stringify({ [acme]: "git@example.invalid:pat/acme.git" }),
+      );
+    /** @type {string[]} */ const cloned = [];
+    /** @type {string[]} */ const lines = [];
+    const r = runs();
+    /** One sweep at AT; FAILS: the clone's failure. */
+    const go = (/** @type {number} */ at, /** @type {string | null} */ fails = null) =>
+      sweep({
+        main: m.repos[0].path,
+        env: m.env,
+        run: r.run,
+        out: (l) => lines.push(l),
+        tool: m.tool,
+        now: at,
+        clone: (path, from) => {
+          cloned.push(`${path} <- ${from}`);
+          if (fails) return { cloned: false, why: fails };
+          mkdirSync(path, { recursive: true });
+          writeFileSync(join(path, "risa.json"), config);
+          return { cloned: true };
+        },
+      });
+    const reports = () => r.calls.filter((c) => c.args.includes("--report"));
+    return { m, acme, cloned, lines, calls: r.calls, go, reports };
+  }
+
+  it("clones it, installs its watchdog job and starts its dispatcher", () => {
+    const s = scene();
+    const res = s.go(T0);
+    expect(s.cloned).toEqual([`${s.acme} <- git@example.invalid:pat/acme.git`]);
+    expect(res.map((x) => [x.repo, x.job])).toEqual([[s.acme, "installed"]]);
+    const risa = join(s.m.tool, "..", "bin", "risa");
+    expect(s.calls).toEqual([
+      { cmd: risa, args: ["autostart", "install", "--main", s.acme], cwd: s.acme },
+      { cmd: risa, args: ["dispatch", "--restart"], cwd: s.acme },
+    ]);
+    expect(s.lines.some((l) => l.includes("cloned from"))).toBe(true);
+    // The next sweep finds a checkout: nothing is cloned or started again.
+    s.go(T0 + 1000);
+    expect(s.cloned).toHaveLength(1);
+    expect(s.calls.filter((c) => c.args[0] === "dispatch")).toHaveLength(1);
+  });
+
+  it("leaves alone one with work off, and one the user's file gives no URL", () => {
+    for (const given of [{ work: false }, { url: false }]) {
+      const s = scene(given);
+      s.go(T0);
+      expect(s.cloned).toEqual([]);
+      expect(s.calls).toEqual([]);
+      expect(existsSync(s.acme)).toBe(false);
+    }
+  });
+
+  it("reports a failed clone once, and tries again no sooner than an hour on", () => {
+    const s = scene();
+    s.go(T0, "no route to the host");
+    expect(s.cloned).toHaveLength(1);
+    expect(s.reports()).toHaveLength(1);
+    expect(s.reports()[0].args.join(" ")).toContain("no route to the host");
+    expect(s.reports()[0].cwd).toBe(s.m.repos[0].path);
+    expect(s.calls.some((c) => c.args[0] === "autostart" || c.args[0] === "dispatch")).toBe(false);
+    s.go(T0 + HOUR - 1, "no route to the host");
+    expect(s.cloned).toHaveLength(1);
+    s.go(T0 + HOUR, "no route to the host");
+    expect(s.cloned).toHaveLength(2);
+    expect(s.reports()).toHaveLength(1);
+    // Once it goes through, the try is forgotten.
+    s.go(T0 + 2 * HOUR);
+    expect(s.cloned).toHaveLength(3);
+    expect(existsSync(join(s.m.env.HOME, ".risa", "clone-tries.json"))).toBe(false);
+  });
+
+  it("says a broken URL file once, in a report, and clones nothing", () => {
+    const s = scene();
+    writeFileSync(join(s.m.env.HOME, ".risa", "clone-urls.json"), "{ not json");
+    s.go(T0);
+    s.go(T0 + 1000);
+    expect(s.cloned).toEqual([]);
+    expect(s.reports()).toHaveLength(1);
+    expect(s.lines.filter((l) => l.includes("clone-urls.json"))).toHaveLength(1);
   });
 });

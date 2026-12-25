@@ -449,6 +449,8 @@ export type AddFacts = {
   /** --plan-file as given, "" for none: a side's slice, whose base is forwarded only here */
   planFile: string;
   branchExists: () => boolean;
+  /** whether origin has the branch, fetched now (false: no origin, none there, or it can't be reached) */
+  onOrigin: () => boolean;
   /** the branch's commits the base lacks */
   ahead: () => number;
   /** the base's commits the branch lacks */
@@ -462,11 +464,17 @@ export type AddFacts = {
 
 /**
  * How the worktree is added: git's words after `worktree add`, or why not. A branch that is there is checked
- * out (a hotfix's with nothing of its own moved to the base first); else it is cut from the base.
+ * out (a hotfix's with nothing of its own moved to the base first). One that isn't: a `prd/` or `slice/` branch
+ * origin has (another machine's, or this one's before its folder was lost) is cut from origin's branch,
+ * following it, so the work pushed there goes on (RISA-4171); else it is cut from the base.
  */
 export function worktreeAdd(f: AddFacts): { refuse: string } | { add: string[] } {
   if (f.detached) return { add: ["--detach", f.dir, f.base] };
   if (!f.branchExists()) {
+    if ((f.kind === "prd" || f.kind === "slice") && f.onOrigin()) {
+      f.say(`${f.branch} is on origin: the worktree starts from origin's branch, with the work pushed there`);
+      return { add: ["--track", "-b", f.branch, f.dir, `origin/${f.branch}`] };
+    }
     if (f.kind === "slice" && f.planFile) f.forward();
     // Never tracking its base: a branch cut from origin's trunk is no branch of the trunk's.
     return { add: ["--no-track", "-b", f.branch, f.dir, f.base] };

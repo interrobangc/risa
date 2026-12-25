@@ -1080,6 +1080,35 @@ describe("commands/new.sh cuts new work from origin's trunk (fleet-reconciler)",
     expect(git(main, "branch", "--list", "prd/ash")).toBe("");
   });
 
+  it("starts a prd worktree whose branch is on origin only at origin's tip, following it (RISA-4171)", () => {
+    // Another machine's clone made prd/urn, committed on it and pushed it.
+    const other = join(root, "other-urn");
+    runGroup("git", ["clone", "-q", origin, other]);
+    git(other, "config", "core.hooksPath", "/dev/null");
+    git(other, "checkout", "-q", "-b", "prd/urn");
+    git(
+      other,
+      "-c",
+      "user.name=T",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "urn",
+    );
+    git(other, "push", "-q", "origin", "prd/urn");
+    const tip = git(other, "rev-parse", "HEAD");
+    expect(git(main, "branch", "--list", "prd/urn")).toBe("");
+    const r = newSh("--no-stack", "prd", "urn");
+    expect(r.status, r.out).toBe(0);
+    expect(git(join(loops, "urn"), "rev-parse", "HEAD")).toBe(tip);
+    expect(git(main, "for-each-ref", "--format=%(upstream:short)", "refs/heads/prd/urn")).toBe(
+      "origin/prd/urn",
+    );
+  });
+
   it("cuts from the local trunk where the repository has no origin", () => {
     git(main, "remote", "remove", "origin");
     const r = newSh("--no-stack", "prd", "slip");

@@ -365,6 +365,14 @@ here_topic=""
 topic=${topic:-$here_topic}
 [[ -n $topic ]] || die "rotate: name a topic, or run it inside a PRD's worktree"
 dir=$loops/$topic
+# A worktree folder that is gone while origin has the topic's branch (pushed each tick, RISA-4171): made
+# again first, from origin's branch when the local one went with it (commands/new.sh's cut).
+if [[ ! -e $dir ]] && git -C "$main" ls-remote --exit-code --heads origin "$prd_prefix$topic" >/dev/null 2>&1; then
+  echo "rotate: $dir is gone and origin has $prd_prefix$topic: making the worktree again"
+  # A step after the worktree that failed (its install, a stack) leaves the worktree: the test below decides.
+  (cd "$main" && "$bin/commands/new.sh" prd "$topic") ||
+    echo "rotate: making $dir again didn't finish (above)" >&2
+fi
 [[ $(git -C "$dir" branch --show-current 2>/dev/null) == "$prd_prefix$topic" ]] || die "rotate: no PRD worktree for $topic ($dir on $prd_prefix$topic)"
 name=prd-$topic
 log_name=$name log_topic=$topic

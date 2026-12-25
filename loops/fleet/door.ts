@@ -12,6 +12,14 @@ import { createRequire } from "node:module";
 export { INBOX_LEAD, LAPSE_MS as LEAD_LAPSE_MS } from "./lead-rules.ts";
 export type { Lead } from "./lead-rules.ts";
 export { leadOps, leadsSchema } from "./lead-hub.ts";
+export {
+  cloneConfigured,
+  cloneDue,
+  cloneUrls,
+  readCloneTries,
+  writeCloneTries,
+  type CloneTries,
+} from "./clone-configured.ts";
 export type { LeadAnswer, LeadRow } from "./lead.ts";
 export {
   STALE_MS as MACHINE_STALE_MS,

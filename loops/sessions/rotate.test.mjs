@@ -986,3 +986,38 @@ describe("the model a rotation goes on with (rotateInto, RISA-5141)", () => {
     expect(backlog.words).toContain("'--model' 'sonnet'");
   });
 });
+
+describe(
+  "pnpm prd rotate on a topic whose worktree folder is gone (RISA-4171)",
+  { timeout: scaledWait(120_000) },
+  () => {
+    it("makes the worktree again at origin's tip when origin has the branch, and refuses as before when it has none", () => {
+      const origin = join(root, "origin.git");
+      expect(runGroup("git", ["init", "-q", "--bare", "-b", "dev", origin]).status).toBe(0);
+      git(main, "remote", "add", "origin", origin);
+      git(main, "push", "-q", "origin", "dev", "prd/w");
+      const tipOf = (/** @type {string} */ dir, /** @type {string} */ ref) =>
+        String(runGroup("git", ["-C", dir, "rev-parse", ref], { encoding: "utf8" }).stdout).trim();
+      const tip = tipOf(main, "prd/w");
+      try {
+        // A topic origin doesn't have: no worktree is made.
+        let r = run("commands/cli.ts", ["rotate", "gone"]);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toMatch(/no PRD worktree for gone/);
+        expect(existsSync(join(loops, "gone"))).toBe(false);
+
+        // The folder and the local branch lost, the branch on origin.
+        git(main, "worktree", "remove", "--force", wt);
+        git(main, "branch", "-D", "prd/w");
+        r = run("commands/cli.ts", ["rotate", "w"]);
+        expect(r.stdout + r.stderr).toContain("making the worktree again");
+        expect(existsSync(wt)).toBe(true);
+        expect(tipOf(wt, "HEAD")).toBe(tip);
+        // From there it is any rotation, whatever that one then meets: the missing worktree refuses it no more.
+        expect(r.stderr).not.toMatch(/no PRD worktree/);
+      } finally {
+        git(main, "remote", "remove", "origin");
+      }
+    });
+  },
+);

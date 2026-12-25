@@ -30,6 +30,7 @@ import { landIdleStep } from "./step-land-idle.ts";
 import { leadStep, otherAnswersStep, tagProposalStep } from "./step-lead.ts";
 import type { LeadNow } from "./step-lead.ts";
 import { laneIdleStep } from "./step-lane-idle.ts";
+import { branchPushStep } from "./step-branch-push.ts";
 import { laneAccountsStep, laneClaimsStep } from "./step-lanes.ts";
 import { accountStateStep, limitsStep, stalledStep, startAccountStep } from "./step-limits.ts";
 import type { StartAccount, limitsOf } from "./step-limits.ts";
@@ -348,6 +349,8 @@ const BESIDE: Line<Taken, Results>[] = [
       return { fleet: t.given.fleet, ...read, ...here, claimed: claimedNow(t), account: accountFor(t) };
     },
   },
+  // On every machine, paused or not: a lost machine's topic work is on origin within a tick (RISA-4171).
+  { name: "branch push", step: branchPushStep, takes: (t) => ({ hub: t.given.hub }) },
   { name: "pickup", step: pickupStep, takes: nothing },
   { name: "drain", step: drainStep, takes: (t) => need(t, "limits"), acts: true },
   { name: "jobs", step: jobsStep, takes: nothing },

@@ -28,7 +28,7 @@ const stoppedBy = (/** @type {object} */ more) =>
 /** Not on a dry run, which changes nothing: */
 const NOT_DRY = [
   // each would write the state, so the next real tick would take for done what never was;
-  ...["memory", "counts", "tidy clock", "machine move", "tag proposal"],
+  ...["memory", "counts", "tidy clock", "machine move", "tag proposal", "branch push"],
   // each would settle, tidy or answer asks;
   ...["coordinator", "due defaults", "asks tidy", "ask fallback", "answers", "keep-alive answers"],
   // each starts a program or a session, or moves something, and has its words on the pick's or the dry words' lines.
@@ -40,7 +40,7 @@ const NOT_DRY = [
  */
 const HUB_DOWN = [
   ...["memory", "limits", "lead", "watcher", "claims", "resume", "resuming", "pick", "pick words"],
-  ...["lane accounts", "lane claims", "pickup", "drain", "jobs", "resume acts"],
+  ...["lane accounts", "lane claims", "branch push", "pickup", "drain", "jobs", "resume acts"],
 ];
 /** Not while paused: each would start something, or end what a paused dispatcher leaves as it is. */
 const NOT_PAUSED = ["finish", "dead lanes", "land-idle", "lane-idle", "release cycle", "tidy"];
@@ -53,7 +53,16 @@ const NOT_WORK_OFF = ["claim start"];
 /** On every machine, whoever leads: the picking, the claims and this machine's own lanes and sessions. */
 const EVERY_MACHINE = [
   ...["ranks", "claims", "claimed", "pick", "claim start", "resume", "resume acts", "start", "reopen"],
-  ...["lane claims", "lane accounts", "watcher", "session watch", "context", "stuck", "machine move"],
+  ...[
+    "lane claims",
+    "lane accounts",
+    "watcher",
+    "session watch",
+    "context",
+    "stuck",
+    "machine move",
+    "branch push",
+  ],
 ];
 
 /** What must come before what, and why. @type {[string, string, string][]} */
