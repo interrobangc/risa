@@ -208,7 +208,7 @@ the {{role}} role's additions file
 {{/fragment}}
 
 {{fragment fixes-topic}}
- **This is a fixes topic:** before each wave, append one slice per waiting item (`{{backlog}} list`, status triaged, prd={{topic}}) to {{plans_dir}}/{{topic}}-plan.md (numbered on from `{{prd}} status-trim {{topic}} --next`, counting history), each with `Reads: {{plans_dir}}/fixes-rules.md`. Its _Status_ slice table keeps its header and separator with no slice in flight (note an idle hand-over beside them). Leave for a later wave any fix that would touch a running topic's hot files (`{{backlog}} prd list --fetch`). Any other item left unsliced never stays triaged {{> ways-out}} Then set the slices' path prefixes as your row's hot files: `{{backlog}} prd set {{topic}} hot=<path prefixes>`.
+ **This is a fixes topic:** before each wave, append one slice per waiting item it takes (`{{backlog}} list`, status triaged, prd={{topic}}), urgent first, as many as fit one landing, about 100 changed files, to {{plans_dir}}/{{topic}}-plan.md (numbered on from `{{prd}} status-trim {{topic}} --next`, counting history), each with `Reads: {{plans_dir}}/fixes-rules.md`. Its _Status_ slice table keeps its header and separator with no slice in flight (note an idle hand-over beside them). Leave for a later wave any fix that would touch a running topic's hot files (`{{backlog}} prd list --fetch`). An item neither sliced nor left for a later wave never stays triaged {{> ways-out}} Then set the slices' path prefixes as your row's hot files: `{{backlog}} prd set {{topic}} hot=<path prefixes>`.
 {{/fragment}}
 
 ## A store topic
