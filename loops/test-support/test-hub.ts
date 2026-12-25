@@ -88,12 +88,15 @@ export async function freshHub(
   }
   if (doMigrate && !template) {
     // A PGlite folder loads the run's migrated dump instead of a fresh boot (RISA-4398).
-    const db = await answered(() => open(url, { cache: true }), log);
-    try {
-      await migrate(db);
-    } finally {
-      await db.end();
-    }
+    // Migrating again goes on from the migrations already applied.
+    await answered(async () => {
+      const db = await open(url, { cache: true });
+      try {
+        await migrate(db);
+      } finally {
+        await db.end();
+      }
+    }, log);
   }
   return { url, drop };
 }

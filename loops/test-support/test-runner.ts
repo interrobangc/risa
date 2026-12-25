@@ -45,6 +45,12 @@ export default class LoadRunner extends TestRunner {
     process.env.RISA_HUB_CONNECT_SECS = now;
   }
 
+  /** Before the case's own beforeEach hooks, which may connect too; runTask raises it again after them. */
+  override onBeforeTryTask(...args: Parameters<TestRunner["onBeforeTryTask"]>): void {
+    this.#raiseConnect();
+    super.onBeforeTryTask(...args);
+  }
+
   async runTask(test: RunnerTestCase): Promise<void> {
     this.#raiseConnect();
     const run = TestRunner.getTestFn(test);
