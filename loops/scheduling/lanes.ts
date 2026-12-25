@@ -3,12 +3,19 @@
 // choice itself (account-choice.ts), by the account mode in force (account-mode.ts): balanced, round robin
 // (account-turn.ts), or a lock on one account, the machine's or the fleet's. It writes nothing: a lane's
 // change is the caller's to record.
-import { accountModeOf, accountsOf, loadMachineConfig } from "../config/machine.ts";
+import {
+  accountModeOf,
+  accountsOf,
+  claudeConfigDirOf,
+  loadMachineConfig,
+  repoEntry,
+} from "../config/machine.ts";
 import type { Machine, MachineAccount } from "../config/machine.ts";
 import { loadConfig } from "../config/config.ts";
 import { MACHINE_STALE_MS } from "../fleet/door.ts";
 import { CONFIG_DIR_VAR, accountKey, fleetModeNow } from "../providers/door.ts";
 import type { FleetModeRead } from "../providers/door.ts";
+import { countsAs } from "../roles/door.ts";
 import { readRecords, recordLive, sessionsDirOf } from "../sessions/door.ts";
 import { readAccounts, staleMsOf, usageFolders } from "../usage/door.ts";
 import type { LastUse } from "../usage/door.ts";
@@ -23,8 +30,8 @@ import type { Claims } from "./claim-rules.ts";
 import type { claimsNow } from "./claims.ts";
 import { drainSettings, planOf } from "./drain-facts.ts";
 
-/** This project's readings and its session records. */
-type Paths = { usage: string; sessions: string };
+/** This project's readings, its session records and its main checkout (unset: no pin of its own is read). */
+type Paths = { usage: string; sessions: string; main?: string };
 type FleetDoor = typeof import("../fleet/door.ts");
 type Facts = {
   /** What the inbox store holds of the other machines and the budgets; null: a project with none. */
@@ -141,11 +148,12 @@ function accountFactsOf(p: Paths, m: Machine | null, accounts: MachineAccount[],
   const readings: Record<string, any> = {};
   const lasts: Record<string, LastUse | undefined> = {};
   const drains: Record<string, number> = {};
+  const stops: Record<string, number> = {};
   for (const a of accounts) {
     const key = accountKey(a.dir, env);
     readings[a.name] = byAccount.get(key)?.usage;
     lasts[a.name] = byAccount.get(key)?.last;
-    if (watch) drains[a.name] = drainSettings(env, planOf(key, env)).drain;
+    if (watch) ({ drain: drains[a.name], stop: stops[a.name] } = drainSettings(env, planOf(key, env)));
   }
   const current = accounts.find((a) => accountKey(a.dir, env) === acct.account)?.name ?? accounts[0].name;
   const lanesByAccount: Record<string, number> = {};
@@ -185,6 +193,7 @@ function accountFactsOf(p: Paths, m: Machine | null, accounts: MachineAccount[],
     readings,
     lasts,
     drains,
+    stops,
     lanesByAccount,
     starts,
     lanes,
@@ -196,8 +205,20 @@ function accountFactsOf(p: Paths, m: Machine | null, accounts: MachineAccount[],
   };
 }
 
-/** A start's account: the one it opens on and why; `none`: accounts are in use here and none has room. */
-export type StartPick = { account: MachineAccount; why: string } | { none: string };
+/**
+ * A start's account: the one it opens on and why; `none`: accounts are in use here and none has room;
+ * `unlisted`: the folder the repo pins, an account the machine doesn't list, so nothing is known of it here.
+ */
+export type StartPick = { account: MachineAccount; why: string } | { none: string } | { unlisted: string };
+
+/** What a start may open on: ROLE, whose pin in the repo's entry counts; ALLOWED past the drain lines, to the stop lines. */
+export type StartAsk = { role?: string; allowed?: boolean };
+
+/** The account folder M's entry for P's repo pins for ROLE, by its key; null: none. A fleet lock wins over it. */
+function pinOf(p: Paths, m: Machine | null, role: string | undefined, env: NodeJS.ProcessEnv): string | null {
+  const dir = p.main && role ? claudeConfigDirOf(repoEntry(m, p.main), role) : null;
+  return dir ? accountKey(dir, env) : null;
+}
 
 /** The pick among ONLY under LABEL (a lock's one account), or none with what passed it over. */
 function among(facts: HeadroomFacts, only: MachineAccount[], label: string): StartPick {
@@ -212,10 +233,12 @@ function among(facts: HeadroomFacts, only: MachineAccount[], label: string): Sta
  * `round-robin` the fewest lanes across the fleet (turnAccount), `machine-locked` the machine's current
  * account alone, `fleet-locked` the fleet's named one alone. `{ none }`: accounts are in use and none has
  * room, the fleet is locked to an account this machine doesn't list, or the fleet's mode couldn't be read;
- * the start is held. Null where accounts aren't chosen: RISA_FLEET_PLACEMENT=off, RISA_CLAUDE_CONFIG_DIR
+ * the start is held. A repo's pin (ROLE's) is what its launch opens on in every mode but a fleet lock, so it alone
+ * is judged; one the machine doesn't list holds nothing (RISA-5363). ALLOWED (`dispatch --allow`): an account over its
+ * drain line has room until its stop line (RISA-5366). Null where accounts aren't chosen: RISA_FLEET_PLACEMENT=off, RISA_CLAUDE_CONFIG_DIR
  * set (every claude opens on it), or no accounts and no fleet lock.
  */
-export function startAccountOf(p: Paths, opts: Facts): StartPick | null {
+export function startAccountOf(p: Paths, opts: Facts & StartAsk): StartPick | null {
   if (off(opts.env)) return null;
   const m = loadMachineConfig({ env: opts.env });
   const accounts = accountsOf(m);
@@ -223,7 +246,10 @@ export function startAccountOf(p: Paths, opts: Facts): StartPick | null {
   const unlisted = `the fleet is locked to ${mode.account}, which this machine doesn't list`;
   if (!accounts.length) return mode.mode === "fleet-locked" ? { none: unlisted } : null;
   if (mode.unread) return { none: UNREAD };
-  const { lanes: _lanes, current, starts, ...local } = accountFactsOf(p, m, accounts, opts);
+  const pin = mode.mode === "fleet-locked" ? null : pinOf(p, m, opts.role, opts.env);
+  const pinned = accounts.find((a) => accountKey(a.dir, opts.env) === pin);
+  if (pin && !pinned) return { unlisted: pin };
+  const { lanes: _lanes, current, starts, stops, ...local } = accountFactsOf(p, m, accounts, opts);
   // The claims are read only where they count: an account with a budget, or the turn.
   const counted = Boolean(local.budgets?.budgets?.length) || mode.mode === "round-robin";
   const claims = counted ? claimsOf(opts) : null;
@@ -231,8 +257,10 @@ export function startAccountOf(p: Paths, opts: Facts): StartPick | null {
   const facts = {
     ...local,
     lanesByAccount: withFleetLanes(local.lanesByAccount, claims, me),
+    ...(opts.allowed ? { drains: stops, lineName: "stop" as const } : {}),
     now: opts.now,
   };
+  if (pinned) return among(facts, [pinned], `the repo's pinned account ${pinned.name}`);
   if (mode.mode === "fleet-locked") {
     const locked = accounts.find((a) => a.name === mode.account);
     return locked ? among(facts, [locked], `fleet-locked to ${locked.name}`) : { none: unlisted };
@@ -269,7 +297,8 @@ export function fleetLanesOf(p: Paths, opts: Facts): Record<string, number> | nu
  * unread none moves, and one line says why. A move the fleet's lock made says so (`accountLock`, written to
  * the record too): its next open takes that account over a repo's pin, which the context hook can't ask the hub.
  * `unlocked`: this repo's sessions still marked so once the lock is known to be lifted, a planner or a dead one
- * too, their mark to be dropped (RISA-5376).
+ * too, their mark to be dropped (RISA-5376). A repo that pins its orchestrators' account moves none but under a
+ * fleet lock: their next open takes the pin whatever the record says.
  */
 export function laneAccounts(
   p: Paths,
@@ -287,6 +316,8 @@ export function laneAccounts(
     ? readRecords(p.sessions).flatMap(({ name, record }) => (record?.accountLock === true ? [name] : []))
     : [];
   if (!local.lanes.length) return { ...none, unlocked };
+  if (mode.mode !== "fleet-locked" && pinOf(p, m, countsAs("prd").project, opts.env))
+    return { ...none, unlocked };
   const onto =
     mode.mode === "fleet-locked"
       ? (mode.account ?? "")

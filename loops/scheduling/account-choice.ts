@@ -286,6 +286,8 @@ export type HeadroomFacts = {
   /** How old a machine record may be for its silence about an account to count (fleet's stale time); unset: any age. */
   recordStaleMs?: number;
   drains?: Record<string, number | AccountDrain | undefined>;
+  /** What DRAINS' lines are, in words: the drain lines, unless the start may go on to the stop lines. */
+  lineName?: "drain" | "stop";
   /** The accounts logged out, by name (dispatch/login-check.ts). */
   loggedOut?: ReadonlySet<string>;
   now: number;
@@ -323,6 +325,7 @@ export function usableAccounts({
   settledLanes = lanesByAccount,
   recordStaleMs,
   drains = {},
+  lineName = "drain",
   loggedOut,
   now,
 }: HeadroomFacts): { usable: Usable[]; passed: string[] } {
@@ -347,7 +350,7 @@ export function usableAccounts({
     if (loggedOut?.has(a.name)) passed.push(`${a.name} logged out`);
     else if (r.stalled || limited) passed.push(`${a.name} stalled`);
     else if (line !== null && percent !== null && percent >= line)
-      passed.push(`${a.name} at ${Math.round(percent)}%, at or over its drain line ${line}%`);
+      passed.push(`${a.name} at ${Math.round(percent)}%, at or over its ${lineName} line ${line}%`);
     else if (budget && lanes >= budget.lanes)
       passed.push(`${a.name} at its budget's ${budget.lanes} lane${budget.lanes === 1 ? "" : "s"}`);
     else usable.push({ a, i, r, percent, unsure });

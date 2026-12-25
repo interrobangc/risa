@@ -117,11 +117,14 @@ export type Opened = Extract<NonNullable<Picked>, { account: unknown }>;
 export const openedOf = (picked: Picked | undefined): Opened | null =>
   picked && "account" in picked ? picked : null;
 
-/** The account a start opens on, picked once a tick, when it is first asked for: for the claim and for the record. */
+/** The account a start opens on, picked once a tick for each kind and allowance, when it is first asked for: for the claim and for the record. */
 export type StartAccount = {
-  /** The account TOPIC's start opens on; `{ none }`: accounts are in use and none has room; null: none is chosen here, or the pick failed (said once). */
-  of: (topic: string) => Picked;
-  /** Its name; null when no account has room; where accounts aren't chosen, the current account's. */
+  /**
+   * The account TOPIC's start opens on, a wave's unless KIND says a plan's; `{ none }`: accounts are in use and none
+   * has room; `{ unlisted }`: the repo pins one this machine doesn't list; null: none is chosen here, or the pick failed (said once).
+   */
+  of: (topic: string, kind?: "prd" | "plan") => Picked;
+  /** Its name; null when no account has room, or for a pinned one without a name here; where accounts aren't chosen, the current account's. */
   nameOf: (topic: string) => string | null;
   /** Whether TOPIC's start has an account with room here, and why not. */
   room: (topic: string) => { ok: boolean; why: string | null };
@@ -138,26 +141,34 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
   fails: "throws",
   step({ p, g, env }, { fleet, acct }, say) {
     let opensOn: Picked | undefined;
-    const read = () => startAccountOf(p, { fleet, env, now: g.facts.now, acct });
+    const picks = new Map<string, Picked>();
+    const read = (ask: { role?: string; allowed?: boolean } = {}) =>
+      startAccountOf(p, { fleet, env, now: g.facts.now, acct, ...ask });
     // An orchestrator on a program with an account of its own (the pick's ownKinds) isn't held by these
     // accounts: with none of them usable, none is chosen and its start goes on, judged by its own drain.
     const own = Boolean(g.facts.ownKinds?.prd);
-    const of = (topic: string) => {
-      if (opensOn !== undefined) return opensOn;
+    const of = (topic: string, kind: "prd" | "plan" = "prd") => {
+      // The topic the user let past the drain line (`dispatch --allow`), as the pick reads it: a wave's alone.
+      const allowed = kind === "prd" && g.facts.drain?.allow === topic;
+      const key = `${kind}:${allowed}`;
+      const before = picks.get(key);
+      if (before !== undefined) return (opensOn = before);
+      let picked: Picked;
       try {
-        opensOn = read();
-        if (own && opensOn && "none" in opensOn) opensOn = null;
+        picked = read({ role: countsAs(kind).project, allowed });
+        if (own && picked && "none" in picked) picked = null;
       } catch (e) {
-        opensOn = null;
-        say(`  prd-${topic}: no account picked (${wordsOf(e)})`);
+        picked = null;
+        say(`  ${kind}-${topic}: no account picked (${wordsOf(e)})`);
       }
-      return opensOn;
+      picks.set(key, picked);
+      return (opensOn = picked);
     };
     return {
       of,
       nameOf(topic) {
         const on = of(topic);
-        if (on && "none" in on) return null;
+        if (on && ("none" in on || "unlisted" in on)) return null;
         return openedOf(on)?.account.name ?? accountNameOf(acct.account, env);
       },
       room(topic) {
