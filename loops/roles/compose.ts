@@ -18,6 +18,7 @@
 //   one-wait        the one background wait for answers, messages and jobs (RISA-4702); in the
 //                   foreground for a session with no background tasks (no-agent-tool).
 //   start-reading   the one command that prints a role's first reads (RISA-4703).
+//   lanes-first     a night or morning report opens with what each lane built (RISA-5241).
 //   asking-cue, filing-cue, sessions-cue, release-cue, skills   when to open one of Risa's skills
 //                   (RISA-4683, RISA-4692): the steps live there, not in a prompt.
 //   message-fallback   a message to a project session can fail upstream (RISA-1457): the text goes
