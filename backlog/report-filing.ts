@@ -5,7 +5,7 @@
 // queue, and a filing whose caller died after it is found by its marker and only finished.
 import { listedItems, reopen } from "./command-items.ts";
 import { lookAlikes } from "./inbox/filing.ts";
-import { BacklogError, subjectIds } from "./items.ts";
+import { BacklogError } from "./items.ts";
 import { failureOf, opening } from "./opening.ts";
 import { isFinished } from "./questions.ts";
 import { fileWaiting, runSix } from "./storage/drain.ts";
@@ -97,9 +97,11 @@ function file(run: BacklogRun, report: Report): Filed {
     if (!on) return { end: "no-item", item: id };
   } else if (copy && item !== "new") {
     const matches: Match[] = lookAlikes(run, copy, title);
-    // An item the title names is one it may be, however else it is worded (RISA-4757).
-    const ids = subjectIds(run.form, title).filter((id) => !matches.some((m) => m.id === id));
-    matches.push(...listedItems(run, { all: true }, copy).filter((r) => ids.includes(r.id)));
+    // An item the title names is one it may be, however else it is worded (RISA-4757). By this project's
+    // own prefix only: a former one's id is another project's item in a report forwarded from there.
+    const ids = new Set(title.match(new RegExp(`\\b${run.form.ids.pattern}\\b`, "g")));
+    for (const m of matches) ids.delete(m.id);
+    if (ids.size) matches.push(...listedItems(run, { all: true }, copy).filter((r) => ids.has(r.id)));
     on = sureMatch(matches);
     if (!on && matches.length) return { end: "alike", matches };
   }
