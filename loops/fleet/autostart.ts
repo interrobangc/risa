@@ -47,7 +47,7 @@ import { pinIn, pinnedConfig } from "../config/project-pin.ts";
 import { sharedNames, toolCmd } from "../config/config.ts";
 import { autostartHost } from "../config/host.ts";
 import { TOOLS, jobPath, nodeBin, which } from "../config/unit-path.ts";
-import { compareVersions, versionParts } from "../shared/versions.ts";
+import { compareVersions } from "../shared/versions.ts";
 import { INTERVAL_SECS, PROCESS_TYPE, execWord, risaBin, unitText, unitWord, xml } from "./unit-words.ts";
 
 /** The tool's own loops/ (one up from this file's dispatch/), whose release's bin/risa the job runs. */
@@ -309,15 +309,10 @@ function unknownKeyTail(file: string | null): string | null {
   }
 }
 
-/** The version of the installed release PATH lies in (`…/risa-v1.2.3/…`), or null. */
-const releaseIn = (path: string): string | null =>
-  /\/\.risa\/releases\/[^/]*?v?(\d+\.\d+\.\d+[^/]*)(?=\/|$)/.exec(path)?.[1] ?? null;
-
-/** Whether ENTRY is a newer installed release's than TOOL, both told by their folders. */
-function newerRelease(entry: string, tool: string): boolean {
-  const [theirs, ours] = [releaseIn(entry), releaseIn(tool)];
-  if (!theirs || !ours || !versionParts(theirs) || !versionParts(ours)) return false;
-  return compareVersions(theirs, ours) > 0;
+/** Whether a job's ENTRY (`<release>/bin/risa`, `<release>/loops/prd.sh`) is a newer installed release's than TOOL's (`<release>/loops`). */
+function newerRelease(entry: string, tool: string, home: string): boolean {
+  const [theirs, ours] = [dirname(dirname(entry)), dirname(tool)].map((root) => runningRelease(root, home));
+  return Boolean(theirs && ours) && compareVersions(theirs!, ours!) > 0;
 }
 
 /**
@@ -357,7 +352,7 @@ export function otherRelease({
   if (runsRelease(w.kind, text, tool, env.HOME || homedir())) return null;
   const job = jobOf(w.kind, text);
   // A newer one's: this process outlived a ship, or is an older pin's, and the job is right (RISA-5458).
-  if (job && existsSync(job.entry) && newerRelease(job.entry, tool)) return null;
+  if (job && existsSync(job.entry) && newerRelease(job.entry, tool, env.HOME || homedir())) return null;
   return {
     file: w.file,
     runs: job?.entry ?? null,
