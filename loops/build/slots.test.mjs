@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { leaseSlot, releaseSlot, slotLeases, slotNames, slotOf } from "./slots.ts";
+import { leaseSlot, releaseSlot, slotLeases, slotNames, slotOf, slotTaken } from "./slots.ts";
 
 const fresh = () => testTempDir("slots-");
 /** Slot N as it is left on disk, its name file TEXT; none with null. @param {string} loops @param {string} n @param {string | null} text */
@@ -32,6 +32,18 @@ describe("a stack slot's lease", () => {
     releaseSlot(loops, "rye");
     expect(slotLeases(loops)).toEqual([{ slot: "7", dir: join(loops, ".slots/7"), name: "oat" }]);
     expect(leaseSlot(loops, "3", "oat")).toBe(true);
+  });
+
+  it("is taken by whatever has its folder's name: a lease, one cut off before its name, a stray file", () => {
+    const loops = fresh();
+    expect(slotTaken(loops, "1")).toBe(false);
+    leaseSlot(loops, "1", "rye");
+    mkdirSync(join(loops, ".slots/2"));
+    writeFileSync(join(loops, ".slots/3"), "");
+    expect(["1", "2", "3", "4"].map((n) => slotTaken(loops, n))).toEqual([true, true, true, false]);
+    // The stray file holds no lease, and none can be taken under its name.
+    expect(slotLeases(loops).map((l) => l.slot)).toEqual(["1", "2"]);
+    expect(leaseSlot(loops, "3", "oat")).toBe(false);
   });
 
   it("is the same lock an older release's shell takes, either first", () => {
