@@ -84,7 +84,8 @@ else
 fi
 if [[ $at != "$to" ]] && ! git -C "$dir" merge-base --is-ancestor "$to" "$at"; then
   if [[ -z $(git -C "$dir" status --porcelain 2>&1) ]] && git -C "$dir" merge-base --is-ancestor "$at" "$to"; then
-    if moved=$(git -C "$dir" switch -q --detach "$to" 2>&1); then
+    # An ignored file where the trunk now tracks one is the planner's own: git refuses rather than replace it.
+    if moved=$(git -C "$dir" switch -q --no-overwrite-ignore --detach "$to" 2>&1); then
       echo "$session's checkout moved from ${at:0:9} to $trunk (${to:0:9})."
     else
       echo "open: $session's checkout stays at ${at:0:9}, behind $trunk: $moved"
