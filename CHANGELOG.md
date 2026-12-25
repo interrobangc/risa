@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.49.7
+
 ### Changes a project may need to act on
 
 - **Backlog fields, reports and fix topics:** a repeated field is now refused, a report's ids and notify hold, and fix topics take what is filed. A project gives each field only once. (RISA-5306, RISA-5307, RISA-5308, RISA-2701, RISA-2680, RISA-3180, RISA-3351)
