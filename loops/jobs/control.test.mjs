@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { dir, env, live, until, useJobs } from "./job-fixture.ts";
+import { dir, env, held, live, until, useJobs } from "./job-fixture.ts";
 import { startJob, stopJob } from "./control.ts";
 import { JOB_BEGUN, JobRefusal, readRecord, runnerAlive } from "./record.ts";
 
@@ -99,21 +99,22 @@ describe("a command that says itself when it has begun (begins)", () => {
     "that ends %s between the look at its record and the one at its runner isn't lost",
     (_how, exit, told) => {
       // The first look at the runner once the start waits lets the command end, and answers when the runner has
-      // gone: the record read just before still says running.
-      const [bin, go] = [join(dir, "bin"), join(dir, "go")];
+      // gone (ten seconds at most): the record read just before still says running.
+      const bin = join(dir, "bin");
       mkdirSync(bin);
-      const gone = `while s=$(/bin/ps -o stat= -p "$3") && [[ $s != Z* ]]; do sleep 0.05; done`;
-      const ps = `#!/bin/bash\ntouch "${go}"\n${gone}\nexec /bin/ps "$@"\n`;
+      const gone = `s=$(/bin/ps -o stat= -p "$3") && [[ $s != Z* ]] || break`;
+      const wait = `for _ in {1..200}; do ${gone}; sleep 0.05; done`;
+      const ps = `#!/bin/bash\ntouch "${dir}/go" && ${wait}\nexec /bin/ps "$@"\n`;
       writeFileSync(join(bin, "ps"), ps, { mode: 0o755 });
       const onBegin = () => vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
-      const start = () => begins(`until [ -e "${go}" ]; do sleep 0.05; done; exit ${exit}`, { onBegin });
+      const start = () => begins(`${held()}; exit ${exit}`, { onBegin });
       try {
         if (exit) expect(start).toThrow(told);
         else expect(readRecord(dir, start().id).state).toBe(told);
       } finally {
         vi.unstubAllEnvs();
       }
-      expect(existsSync(go)).toBe(true);
+      expect(existsSync(join(dir, "go"))).toBe(true);
     },
   );
 
