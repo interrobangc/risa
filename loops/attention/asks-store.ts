@@ -625,7 +625,8 @@ function hubStore(
     form: "hub",
     list({ archived = false } = {}) {
       // A read changes nothing, so one that didn't get through is asked once more (RISA-3898).
-      const ask = withRetry(hub, { delays: [1], log: () => {} });
+      // Not past 12 s: a call that ran out its whole 30 s isn't waited for twice.
+      const ask = withRetry(hub, { delays: [1], budgetMs: 12_000, log: () => {} });
       return ask("asks.list", { project, archived }).map(stored);
     },
     read(id) {

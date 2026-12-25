@@ -87,10 +87,7 @@ function hubRead(
   archived: boolean,
   { queue, topicsOnly = false }: { queue?: string; topicsOnly?: boolean } = {},
 ) {
-  // A read changes nothing, so one that didn't get through is asked once more (RISA-3898).
-  // Quietly: a hub still down is said once, by the error.
-  const ask = withRetry(call, { delays: READ_RETRY, log: () => {} });
-  const r = ask("backlog.read", {
+  const r = call("backlog.read", {
     project,
     archived,
     ...(queue ? { queue } : {}),
@@ -106,7 +103,10 @@ export function hubTexts(
   config: Config,
   { env, hub, archived, topicsOnly }: { env: Env; hub?: Hub; archived: boolean; topicsOnly?: boolean },
 ): Texts {
-  const read = hubRead(hubOf(config, env, hub), storeNameOf(config), archived, { topicsOnly });
+  // A read changes nothing, so one that didn't get through is asked once more (RISA-3898); quietly: a hub still
+  // down is said once, by the error. A write's own read isn't: it queues instead.
+  const ask = withRetry(hubOf(config, env, hub), { delays: READ_RETRY, log: () => {} });
+  const read = hubRead(ask, storeNameOf(config), archived, { topicsOnly });
   return toTexts(formOf(config), rowsOf(read));
 }
 
