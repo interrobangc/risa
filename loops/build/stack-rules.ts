@@ -198,3 +198,17 @@ export function freeSlot(f: SlotFacts): { slot: string } | { refuse: Line } {
   }
   return { refuse: `all ${SLOTS} slots are taken` };
 }
+
+/**
+ * What holds a merged slice's worktree for gc and reclaim, or "": its wave hasn't landed (nothing else is
+ * read then), else its topic's requested runs with no verdict. Not tidy's sliceHeld, which reads GitHub first.
+ * @param f.landed whether the slice's tip is in the trunk
+ * @param f.runs the outstanding runs' reading: exit 0 none, 10 some (a line each), any other GitHub unread
+ */
+export function gcHeld(f: { landed: boolean; runs: () => { status: number | null; out: string } }): Line {
+  if (!f.landed) return "its wave hasn't landed";
+  const r = f.runs();
+  if (r.status === 0) return "";
+  if (r.status === 10) return `its topic's run has no verdict: ${r.out.replaceAll("\n", ", ")}`;
+  return "GitHub can't be read, so its wave's run is unknown";
+}

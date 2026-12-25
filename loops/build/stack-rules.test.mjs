@@ -301,3 +301,26 @@ describe("a free slot", () => {
     });
   });
 });
+
+describe("what holds a merged slice for gc and reclaim", () => {
+  it("is its wave not landed, with GitHub never asked", () => {
+    expect(rules.gcHeld({ landed: false, runs: unread })).toBe("its wave hasn't landed");
+  });
+
+  it("is a requested run of its topic with no verdict, each named", () => {
+    expect(rules.gcHeld({ landed: true, runs: () => ({ status: 10, out: "wave t (run 7)\nfull t" }) })).toBe(
+      "its topic's run has no verdict: wave t (run 7), full t",
+    );
+  });
+
+  it("is GitHub unread, on any ending but 0 and 10", () => {
+    for (const status of [5, 1, 127, null])
+      expect(rules.gcHeld({ landed: true, runs: () => ({ status, out: "" }) })).toBe(
+        "GitHub can't be read, so its wave's run is unknown",
+      );
+  });
+
+  it("is nothing once it landed and no run is out", () => {
+    expect(rules.gcHeld({ landed: true, runs: () => ({ status: 0, out: "" }) })).toBe("");
+  });
+});
