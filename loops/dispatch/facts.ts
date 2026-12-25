@@ -479,6 +479,10 @@ export function gather(
       // each kind's (`prd`, `plan`) role runs on, for a kind judged by it.
       ownDrains: {} as Record<string, Pick<Drain, "state" | "why"> & { allow: string | null }>,
       ownKinds: {} as Record<string, string>,
+      // The drain of the account this repo pins for a kind's role (limitsOf).
+      pinDrains: {} as Partial<
+        Record<"prd" | "plan", Pick<Drain, "state" | "why"> & { allow: string | null }>
+      >,
       loginHeld: undefined as Record<string, string> | undefined,
     },
   };

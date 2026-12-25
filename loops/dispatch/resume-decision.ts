@@ -25,7 +25,7 @@
 //     the branch and `land --resume <branch>`) and records it (`journalReported`: the journal's
 //     branch and start), so that journal is never reported again; a live journal only waits, and
 //     a new journal for the branch (another start) reports again.
-import { END_WAIT_MS, SWAP_ERROR, drainHolds } from "../scheduling/door.ts";
+import { END_WAIT_MS, SWAP_ERROR, accountDrain, drainHolds } from "../scheduling/door.ts";
 import { ROTATING_GRACE_MS } from "../sessions/door.ts";
 import { stallHolds, usageWord } from "../usage/door.ts";
 import { timeOf } from "../shared/time-of.ts";
@@ -54,6 +54,8 @@ export type ResumeSession = {
   rotatingAt?: number | string | null;
   /** The CLI its record runs on (sessions.ts `cli`): one with its own account is resumed by its own drain. */
   cli?: string | null;
+  /** Its kind: one whose role's account the repo pins is resumed by that account's drain. */
+  kind?: string | null;
 };
 /**
  * at: when it was claimed; since: when it stalled; pid: the stalled session's; termPid,
@@ -106,6 +108,8 @@ export type ResumeFacts = {
     string,
     { state: "normal" | "draining" | "limited"; why: string; allow?: string | null }
   >;
+  /** The drain of the account the repo pins for a kind's role: its sessions reopen on it, so are resumed by it. */
+  pinDrains?: Partial<Record<"prd" | "plan", ResumeFacts["drain"]>>;
   paused?: boolean;
   now: number;
   endWaitMs?: number;
@@ -241,6 +245,7 @@ export function resumeDecision({
   commands = new Set(),
   drain,
   ownDrains,
+  pinDrains,
   paused = false,
   now,
   endWaitMs = END_WAIT_MS,
@@ -256,7 +261,7 @@ export function resumeDecision({
   // CLI (not the machine config's, which may have changed since it started).
   const drainOf = (session: string) => {
     const own = onOwnAccount(records.get(session)?.cli);
-    if (!own) return drain;
+    if (!own) return accountDrain({ drain, pinDrains }, records.get(session)?.kind ?? "") ?? drain;
     return ownDrains?.[own.id] ?? { state: "normal" as const, why: `no ${own.label} reading` };
   };
   const known: Known = { records, trees, drainOf, now };

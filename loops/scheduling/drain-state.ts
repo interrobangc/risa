@@ -38,5 +38,12 @@ export function drainHolds(
   return !topic || drain.allow !== topic;
 }
 
+/** The drain KIND is judged by on the machine's accounts: its repo's pinned account's, where it pins one, else the current one's (RISA-5403). Pure. */
+export const accountDrain = <D, P>(
+  facts: { drain?: D; pinDrains?: Partial<Record<"prd" | "plan", P>> },
+  kind: string,
+): D | P | undefined =>
+  (kind === "prd" || kind === "plan" ? facts.pinDrains?.[kind] : undefined) ?? facts.drain;
+
 /** Whether anything may run a claude to probe the limit (`claude -p`): never while limited. Pure. */
 export const probeAllowed = (d: Drain) => d.state !== "limited";

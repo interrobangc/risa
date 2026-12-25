@@ -2,7 +2,7 @@
 // account swap (scheduling's rules, on drain-reading.ts's facts), the account a start takes, and the dead sessions
 // that wait for the resume.
 import { loadMachineConfig } from "../config/machine.ts";
-import { adapters, onOwnAccount } from "../providers/door.ts";
+import { CONFIG_DIR_VAR, accountChoice, adapters, onOwnAccount, recordFirst } from "../providers/door.ts";
 import { countsAs } from "../roles/door.ts";
 import {
   accountNameOf,
@@ -49,6 +49,25 @@ function readOwnDrains(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, acct: Acco
 }
 
 /**
+ * Into FACTS the drain of the account the repo pins for each kind's role (RISA-5403): what its start or reopen
+ * opens on, whatever the current account's use and with no swap to wait for. None under a fleet lock, which wins
+ * over a pin, or with RISA_CLAUDE_CONFIG_DIR, which the current account's drain is already judged on.
+ */
+function readPinDrains(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, acct: AccountsNow, say: Say) {
+  if (acct.lock || env[CONFIG_DIR_VAR]) return;
+  for (const kind of ["prd", "plan"] as const) {
+    try {
+      const choice = accountChoice({ main: p.main, pin: countsAs(kind).login, env });
+      if (!choice || recordFirst(choice)) continue;
+      const { state, why, allow = null } = drainOf(p, g, env, choice.dir);
+      g.facts.pinDrains[kind] = { state, why, allow };
+    } catch (e) {
+      say(`drain: the account pinned for ${kind} couldn't be read: ${wordsOf(e)}`);
+    }
+  }
+}
+
+/**
  * The usage limits: the drain decision (scheduling's; near a limit nothing new opens, past it
  * nothing opens a claude), into G's `facts.drain`, and the account swap: a managed session still on the
  * old account holds the pick as draining (no start, plan or reopen; no allowance past it).
@@ -88,6 +107,7 @@ export function limitsOf(
         : { ...facts.drain, why: `${drain.why}; ${why}`, unlisted: why };
   }
   readOwnDrains(p, g, env, acct, say);
+  readPinDrains(p, g, env, acct, say);
   let swap: ReturnType<typeof swapOf> = null;
   let swapError: string | null = null;
   try {

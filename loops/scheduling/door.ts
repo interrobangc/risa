@@ -38,6 +38,7 @@ export {
   LIMITED_ERROR,
   SWAP_ERROR,
   SWAP_REOPEN_MS,
+  accountDrain,
   allowableTopic,
   drainHolds,
   probeAllowed,
