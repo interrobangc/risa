@@ -79,6 +79,13 @@ describe("hungInSetup", () => {
     expect(at([passed, inSetup])).toEqual(["components (5) (in Run actions/setup-node@abc)"]);
   });
 
+  it("takes a project's own setup action, never its own test action (RISA-4589)", () => {
+    const own = (/** @type {string} */ name) => at([passed, cut([step(name, "cancelled")])]);
+    expect(own("Run ./.github/actions/setup")).toEqual(["components (5) (in Run ./.github/actions/setup)"]);
+    expect(own("Run ./.github/actions/run-tests")).toBeNull();
+    expect(own("Run ./scripts/setup.sh")).toBeNull();
+  });
+
   it("is null for a person's cancel, a job cut in its tests, and an unreadable run", () => {
     expect(at([passed, inSetup], '[{"message":"The operation was canceled."}]')).toBeNull();
     const inTests = cut([step("Set up job"), step("Run tests", "cancelled", 2)]);

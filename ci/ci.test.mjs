@@ -872,7 +872,7 @@ describe("a run cut at its time limit in setup (RISA-4589)", () => {
         databaseId: 71,
         name: "components (5)",
         conclusion: "cancelled",
-        steps: [{ name: "Run actions/setup-node@abc", conclusion: "cancelled", number: 1 }],
+        steps: [{ name: "Run ./.github/actions/setup", conclusion: "cancelled", number: 1 }],
       },
     ];
     w.io.gh = (args) => {

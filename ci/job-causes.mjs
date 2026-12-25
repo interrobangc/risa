@@ -72,11 +72,15 @@ const matches = (/** @type {string} */ job, /** @type {string} */ name) =>
 
 const failed = (/** @type {{ conclusion?: string | null }} */ j) => j.conclusion === "failure";
 
-/** The setup step a GitHub job died in (its first step that DIED: failed), or null. */
-function setupStepOf(/** @type {GhJob} */ gh, /** @type {(s: GhStep) => boolean} */ died = failed) {
+/** The setup step (ISSETUP) a GitHub job died in: its first step that DIED (failed), or null. */
+function setupStepOf(
+  /** @type {GhJob} */ gh,
+  /** @type {(s: GhStep) => boolean} */ died = failed,
+  /** @type {(name: string) => boolean} */ isSetup = isSetupStep,
+) {
   const steps = [...(gh.steps ?? [])].sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
   const step = steps.find(died)?.name;
-  return step && isSetupStep(step) ? step : null;
+  return step && isSetup(step) ? step : null;
 }
 
 /** A run's jobs (`gh run view <run> --json jobs`); [] when they can't be read. @returns {GhJob[]} */
@@ -118,6 +122,10 @@ export function readInfra(io, v, runId) {
   };
 }
 
+/** A project's own setup action (`Run ./.github/actions/setup`): a hang there is no test's. Its failure
+ * may be the branch's doing, so only a job cut at its limit reads it as setup. */
+const LOCAL_SETUP = /^Run \.\/(?:[\w.-]+\/)*[\w-]*setup[\w-]*$/i;
+
 const TIME_LIMIT = /exceeded the maximum execution time/i;
 
 /** Whether GitHub says it cut this job at its time limit, not a person or a newer run. */
@@ -137,7 +145,15 @@ function hitTimeLimit(/** @type {Io} */ io, /** @type {GhJob} */ gh) {
  */
 export function hungInSetup(io, runId) {
   const down = jobsOfRun(io, runId).filter((j) => !PASSED.includes(j.conclusion ?? ""));
-  const at = down.map((j) => setupStepOf(j, (s) => failed(s) || s.conclusion === "cancelled"));
+  const at = down.map((j) =>
+    failed(j)
+      ? setupStepOf(j)
+      : setupStepOf(
+          j,
+          (s) => failed(s) || s.conclusion === "cancelled",
+          (name) => isSetupStep(name) || LOCAL_SETUP.test(name),
+        ),
+  );
   if (!down.length || at.some((step) => step === null)) return null;
   if (!down.some((j) => j.conclusion === "cancelled" && hitTimeLimit(io, j))) return null;
   return down.map((j, i) => `${j.name ?? "a job"} (in ${at[i]})`);
