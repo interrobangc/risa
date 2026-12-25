@@ -219,14 +219,21 @@ export function autoSwapOf(
   return { decision, target, backup, moving, auto: a };
 }
 
-/** The other machines' records with their last figures (fleet's machinesNow); null: no store, or unread (said). */
+/** The last failed read said: a swap that stays due reads the records every tick, so one outage is one line (RISA-5379). */
+let unreadSaid: string | null = null;
+
+/** The other machines' records with their last figures (fleet's machinesNow); null: no store, or unread (said once, until one is read). */
 function machineRecords(fleet: FleetDigest | null, env: NodeJS.ProcessEnv, now: number) {
   if (!fleet?.machinesNow) return null;
   try {
     const target = fleet.targetOf(loadConfig({ env }).config, env);
-    return target ? fleet.machinesNow({ store: target.store, now, lastFigures: true, env }) : null;
+    const records = target ? fleet.machinesNow({ store: target.store, now, lastFigures: true, env }) : null;
+    unreadSaid = null;
+    return records;
   } catch (e) {
-    console.error(`account swap: the machine records couldn't be read: ${(e as Error).message}`);
+    const line = `account swap: the machine records couldn't be read: ${(e as Error).message}`;
+    if (line !== unreadSaid) console.error(line);
+    unreadSaid = line;
     return null;
   }
 }
