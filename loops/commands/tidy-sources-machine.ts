@@ -13,7 +13,7 @@ import {
 import { factList, runHook } from "../config/hooks.ts";
 import { configIn } from "../config/config.ts";
 import { autostartHost, serviceHost } from "../config/host.ts";
-import { binLink, releasesDir, unitText, xml } from "../fleet/door.ts";
+import { binLink, execWord, releasesDir, unitText, xml } from "../fleet/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { pinIn } from "../config/project-pin.ts";
 import { git, lines, ageSecs, messageOf, lexists, mtimeOf, type Probe } from "./tidy-read.ts";
@@ -116,18 +116,24 @@ function jobUses({ env, prefixes, add }: Uses): string | undefined {
       return [];
     }
   })();
-  const named = releaseNames([...prefixes, ...prefixes.map(xml), ...prefixes.map(unitText)]);
+  // A path as each kind of file writes it: plain, in a plist, in a unit's setting, in its command line.
+  const written = [(p: string) => p, xml, unitText, (p: string) => execWord(p).slice(1, -1)];
+  const named = releaseNames(prefixes.flatMap((p) => written.map((as) => as(p))));
   for (const dir of new Set(dirs)) {
-    let at = dir;
+    let files: string[];
     try {
-      for (const file of jobFiles(dir)) {
-        at = file;
-        for (const name of named(readFileSync(file, "utf8"))) add(name, `the job ${file} runs it`);
-      }
+      files = jobFiles(dir);
     } catch (e) {
-      // Gone since the listing: no job any more.
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-        return `the job ${at} can't be read (${messageOf(e)})`;
+      return `the jobs in ${dir} can't be read (${messageOf(e)})`;
+    }
+    for (const file of files) {
+      try {
+        for (const name of named(readFileSync(file, "utf8"))) add(name, `the job ${file} runs it`);
+      } catch (e) {
+        // Gone since the listing, or a link to nothing: no job. The ones after it are still read.
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+          return `the job ${file} can't be read (${messageOf(e)})`;
+      }
     }
   }
   return undefined;
