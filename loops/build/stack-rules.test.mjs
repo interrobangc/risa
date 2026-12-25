@@ -2,7 +2,6 @@
 // loops/commands/stack.sh, gc.sh, reclaim.sh and stack-lib.sh made them. No repository, stack or slot is on
 // disk: a fact a rule reads late is a function here, and one it must not read throws.
 import { describe, expect, it } from "vitest";
-
 import * as rules from "./stack-rules.ts";
 
 /** A fact a rule must not get to. @returns {never} */
@@ -151,7 +150,6 @@ describe("a stack word on a named worktree", () => {
     leased: unread,
     owner: unread,
   };
-
   /** The status hook's answer by key. @param {Record<string, string>} said */
   const status = (said) => (/** @type {string} */ key) => said[key] ?? "";
 
@@ -335,7 +333,6 @@ describe("what gc does with a worktree", () => {
       stoppedSecs: "",
       ...r,
     });
-
   const w = { name: "t-3", branch: "slice/t/3", parent: "prd/t", merged: false, held: unread, ready: unread };
 
   it("removes a merged slice nothing holds, its stack never asked", () => {
@@ -416,7 +413,6 @@ describe("what reclaim frees of a worktree", () => {
     tracked: unread,
     vites: () => [],
   };
-
   const there =
     (/** @type {string[]} */ ...paths) =>
     (/** @type {string} */ p) =>
@@ -485,5 +481,37 @@ describe("what reclaim frees of a worktree", () => {
       ).kept,
     ).toEqual([line]);
     expect(rules.reclaimClass(serving, "risa")).toEqual({ free: [], kept: [] });
+  });
+
+  it("reads the leftovers hook's lines: an id, its KB and why, and what it keeps", () => {
+    const out = [
+      "volume=sample-loop9_data 12500 dangling; no worktree uses sample-loop9",
+      "image=sha256img 120000 dangling image",
+      "kept=volume sample_data: the main checkout's",
+      "note=nothing of this",
+      "",
+    ].join("\n");
+    expect(rules.leftoverItems(out)).toEqual({
+      free: [
+        {
+          kind: "volume",
+          target: "sample-loop9_data",
+          kb: "12500",
+          why: "dangling; no worktree uses sample-loop9",
+        },
+        { kind: "image", target: "sha256img", kb: "120000", why: "dangling image" },
+      ],
+      kept: ["volume sample_data: the main checkout's"],
+    });
+    expect(rules.leftoverItems("")).toEqual({ free: [], kept: [] });
+  });
+
+  it("gives a leftovers line cut short the shell's reading: what is left, again", () => {
+    expect(rules.leftoverItems("volume=only").free).toEqual([
+      { kind: "volume", target: "only", kb: "only", why: "only" },
+    ]);
+    expect(rules.leftoverItems("image=id 7").free).toEqual([
+      { kind: "image", target: "id", kb: "7", why: "7" },
+    ]);
   });
 });

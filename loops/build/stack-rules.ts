@@ -321,3 +321,26 @@ export function reclaimClass(w: ReclaimWorktree, prdCmd: string): { free: Freed[
   for (const path of w.vites()) free.push({ kind: "vite", target: path, why: `${w.name}'s Vite cache` });
   return { free, kept };
 }
+
+/**
+ * The leftovers hook's answer: its `volume=` and `image=` lines (ID KB why) as things to free with their sizes
+ * as said, its `kept=` lines as kept; any other line is nothing.
+ */
+export function leftoverItems(out: string): { free: (Freed & { kb: string })[]; kept: Line[] } {
+  const free: (Freed & { kb: string })[] = [];
+  const kept: Line[] = [];
+  for (const line of out.split("\n")) {
+    const kind = line.startsWith("volume=") ? "volume" : line.startsWith("image=") ? "image" : null;
+    if (kind) {
+      // The shell's ${rest%% *} and ${rest#* }: a line with no space left gives the whole of it again.
+      const cut = (text: string) => {
+        const at = text.indexOf(" ");
+        return at < 0 ? [text, text] : [text.slice(0, at), text.slice(at + 1)];
+      };
+      const [target, afterId] = cut(line.slice(kind.length + 1));
+      const [kb, why] = cut(afterId);
+      free.push({ kind, target, kb, why });
+    } else if (line.startsWith("kept=")) kept.push(line.slice("kept=".length));
+  }
+  return { free, kept };
+}
