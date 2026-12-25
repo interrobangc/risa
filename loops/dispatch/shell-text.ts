@@ -1,0 +1,110 @@
+// A shell command's text read piece by piece, as the shell quotes it: what live-work.ts asks to tell a wait from
+// work (RISA-5359 to RISA-5362). A quote inside a `$(…)` inside a quoted word opens a word of its own, which no flat
+// pattern follows. Pure. What it can't read stays as it stands, and a substitution among it counts as work.
+
+/** What runs a command as the shell expands a text: `$(…)` or backquotes. */
+export const SUBSTITUTES = /\$\(|`/;
+
+/** The end of what opens at AT in TEXT (an escape, a quoted word, backquotes, `$(…)` or `(…)`), or -1: never closed. */
+function closeOf(text: string, at: number): number {
+  const c = text[at];
+  if (c === "\\") return at + 1 < text.length ? at + 2 : -1;
+  if (c === "'") return text.indexOf("'", at + 1) + 1 || -1;
+  const close = c === '"' || c === "`" ? c : ")";
+  // What opens a text of its own inside this one: in a quoted word a `'` or a `(` is only a character.
+  const opens = c === '"' ? /^(?:\\|`|\$\()/ : c === "`" ? /^\\/ : /^(?:["'\\`(]|\$\()/;
+  let i = at + (c === "$" ? 2 : 1);
+  while (i < text.length) {
+    if (text[i] === close) return i + 1;
+    if (!opens.test(text.slice(i, i + 2))) i++;
+    else if ((i = closeOf(text, i)) < 0) return -1;
+  }
+  return -1;
+}
+
+/** TEXT in pieces: a quoted word, an escaped character, a substitution, a comment, or any other single character. */
+function piecesOf(text: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < text.length;) {
+    const comment = text[i] === "#" && (i === 0 || /[\s;&|()]/.test(text[i - 1]));
+    const opens = /^(?:["'\\`]|\$\()/.test(text.slice(i, i + 2));
+    const end = comment
+      ? i + (/^[^\n]*/.exec(text.slice(i))?.[0].length ?? 1)
+      : opens
+        ? closeOf(text, i)
+        : -1;
+    out.push(text.slice(i, end < 0 ? i + 1 : end));
+    i += out[out.length - 1].length;
+  }
+  return out;
+}
+
+const isComment = (piece: string) => piece.startsWith("#") && piece.length > 1;
+
+/** Whether PIECE, a whole substitution, is over at once: shell arithmetic, or a file, the date or a temp name read. */
+function atOnce(piece: string): boolean {
+  if (/^\$\(\([\s\S]*\)\)$/.test(piece)) {
+    // `$((a); (b))` and two words side by side are commands in a subshell, no arithmetic.
+    const sum = piece.slice(3, -2);
+    if (!/[;&|\n]|\w\s+[\w"'$./]/.test(sum) && !expands(sum)) return true;
+  }
+  if (!piece.startsWith("$(")) return false;
+  return /^(?:<|(?:cat|date|mktemp)\b)[^;&|()`\n]*$/.test(plainWords(piece.slice(2, -1)).trim());
+}
+
+/** Whether the shell runs a command that can take its time as it expands TEXT; an escaped one is only text. */
+export function expands(text: string): boolean {
+  for (let i = 0; i < text.length;) {
+    const opens = SUBSTITUTES.test(text[i] === "$" ? text.slice(i, i + 2) : text[i]);
+    if (!opens) {
+      i += text[i] === "\\" ? 2 : 1;
+      continue;
+    }
+    const end = closeOf(text, i);
+    if (end < 0 || !atOnce(text.slice(i, end))) return true;
+    i = end;
+  }
+  return false;
+}
+
+/** TEXT without its comments. A `#` inside a quoted word is none. */
+export const withoutComments = (text: string): string =>
+  piecesOf(text)
+    .filter((p) => !isComment(p))
+    .join("");
+
+/** TEXT with each quoted word, escape and substitution a plain word, or `$(:)` when expanding it runs a command. */
+export const plainWords = (text: string): string =>
+  piecesOf(text)
+    .map((p) => (p.length === 1 || isComment(p) ? p : /^["$`]/.test(p) && expands(p) ? "$(:)" : "word"))
+    .join("");
+
+/** What the shell makes of WORD's quotes and escapes: the text its command gets. */
+export const unquote = (word: string): string =>
+  piecesOf(word)
+    .map((p) => {
+      if (p.length === 1) return p;
+      if (p.startsWith("'")) return p.slice(1, -1);
+      if (p.startsWith('"')) return p.slice(1, -1).replace(/\\(["\\$`])/g, "$1");
+      return p.startsWith("\\") ? p.slice(1) : p;
+    })
+    .join("");
+
+/** The first quoted word of TEXT whose own text, a script given to a shell, MATCHES, with what follows the word. */
+export function scriptIn(
+  text: string,
+  matches: (script: string) => boolean,
+): { script: string; rest: string } | null {
+  let word = "";
+  let read = 0;
+  for (const p of [...piecesOf(text), " "]) {
+    if (!/^[\s;&|()<>]$/.test(p)) word += p;
+    else {
+      const script = unquote(word);
+      if (script !== word && matches(script)) return { script, rest: text.slice(read) };
+      word = "";
+    }
+    read += p.length;
+  }
+  return null;
+}
