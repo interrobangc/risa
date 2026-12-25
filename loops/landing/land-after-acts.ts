@@ -38,6 +38,7 @@ import { type PhaseResult, writePhase } from "./phase-result.ts";
 import { trimmed } from "./phase-run.ts";
 import { type QuarantineLines, quarantineLines } from "./quarantine-drop.ts";
 import { queueLive } from "./land-line.ts";
+import { isUnsaved } from "./land-preconditions.ts";
 
 const HERE = import.meta.dirname;
 const LOOPS = join(HERE, "..");
@@ -281,10 +282,10 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
     } else if (reportFile) attempt(() => writeFileSync(reportFile, `${text}\n`, { flag: "a" }));
   };
 
-  const flakeWords = [
-    ...["file", o.branch, "--base", f.gateBase ?? "", "--run", f.gateRun ?? ""],
-    ...(local && o.localOnly ? ["--no-push"] : []),
-  ];
+  // By the commit that landed: the branch here may be past it.
+  const landedAt = f.tip ? ["--sha", f.tip] : [];
+  const gate = ["--base", f.gateBase ?? "", "--run", f.gateRun ?? ""];
+  const flakeWords = ["file", o.branch, ...landedAt, ...gate, ...(local && o.localOnly ? ["--no-push"] : [])];
   const flakeRetry = () => (landed.flakes ? `${prd} ci ${flakeWords.join(" ")}` : "");
 
   const splits = () => {
@@ -356,6 +357,17 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
         `Not marking ${topic} done: no slice is left, but ${open?.join(", ") || "its items (unreadable)"} aren't landed`,
       );
     const flags = done.flags.join(",");
+    // The builder may have edited the plan while the landing ran: new parts in it are not in the store's.
+    const home = join(o.loops, topic);
+    const status = shown && existsSync(home) ? backlog(["plans", "status", topic, "--dir", home]) : null;
+    if (status && (!status.ok || isUnsaved(status.out)))
+      return say(
+        `Not marking ${topic} done: ${
+          isUnsaved(status.out)
+            ? `the plan in ${home} has edits that aren't saved (${config.tool.backlog} plans save ${topic})`
+            : `whether the plan in ${home} has edits that aren't saved can't be read (${status.err || status.out || "no reason given"})`
+        }; if it has no part left, then: ${config.tool.backlog} prd set ${topic} flags=${flags}`,
+      );
     const set = backlog(["prd", "set", topic, `flags=${flags}`]);
     if (set.err) console.error(set.err);
     if (!set.ok)

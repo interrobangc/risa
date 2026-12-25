@@ -68,13 +68,13 @@ propose_tier() {
     ${3:+--declared "$3"} "${wave[@]}"
 }
 
-# ci_verdict BRANCH TIER BASE → one line for reports: the CI verdict at TIER or
-# higher on BRANCH's tip (ci gate --peek: it reads only, and requests no run),
+# ci_verdict BRANCH TIER BASE [REF] → one line for reports: the CI verdict at TIER or
+# higher on BRANCH's tip, or REF's (ci gate --peek: it reads only, and requests no run),
 # "none needed (tier none)", or "no verdict read" when CI couldn't be asked.
 ci_verdict() {
   local line
   if [[ $2 == none ]]; then echo "none needed (tier none)"; return 0; fi
-  line=$(cd "$main" && node "$loops_lib_dir/../ci/ci.mjs" gate "$1" --tier "$2" \
+  line=$(cd "$main" && node "$loops_lib_dir/../ci/ci.mjs" gate "$1" --sha "$(git -C "$main" rev-parse "${4:-$1}")" --tier "$2" \
     --base "$(git -C "$main" rev-parse "$3")" --peek 2>&1 | grep -m1 -E '^(verdict|no )' || true)
   echo "${line:-no verdict read}"
 }
@@ -248,6 +248,26 @@ land_dir() {
     "$hotfix_prefix"*) echo "$loops/hotfix-${1#"$hotfix_prefix"}" ;;
     *) echo "$loops/${1#*/}" ;;
   esac
+}
+
+# landing_ref BRANCH [apart] → what git reads of BRANCH, pushes and merges: the branch of a landing's own worktree
+# (RISA_LANDING_TREE, set by check-and-land: landing-tree.ts), which starts at the commit that lands; else
+# BRANCH itself. A folder that isn't there, or is on another branch, is refused: 1, said on stderr.
+landing_ref() {
+  local ref
+  [[ -n ${RISA_LANDING_TREE:-} ]] || { echo "$1"; return 0; }
+  # The name is landing-ref.ts's to give.
+  ref=$(ts_node -e 'import(process.argv[1]).then((m) => console.log(m.landingRef(process.argv[2])))' \
+    "$loops_lib_dir/landing/landing-ref.ts" "$1") || return 1
+  local on
+  on=$([[ -d $RISA_LANDING_TREE ]] && git -C "$RISA_LANDING_TREE" branch --show-current 2>/dev/null) || on=none
+  # On no branch while its checks run, which are then told whose it is by name (check-side.ts): for a caller
+  # that only reads (`apart`), never one that pushes or merges.
+  [[ $on == "$ref" || (${2:-} == apart && -z $on && ${RISA_LANDING_BRANCH:-} == "$1") ]] || {
+    echo "RISA_LANDING_TREE names $RISA_LANDING_TREE, which isn't the worktree of a landing of $1: nothing landed" >&2
+    return 1
+  }
+  echo "$ref"
 }
 
 # land_subject BRANCH → the subject `land` gives a branch without -m:

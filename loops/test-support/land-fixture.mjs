@@ -65,7 +65,7 @@ export const commit = (files, msg) => {
 // summary comment (a JSON array of comment nodes; $PR_REACTIONS, the PR's reactions). A merge is logged to
 // $GH_MERGE_LOG, and the PR's state (a resume's question) is $GH_PR_STATE, else
 // MERGED once that log has a line, else OPEN. $GH_MERGE_FLAKY (a file) scripts the next merges, a line each: `fail <error>` fails one with that error, merging nothing; `after <error>` merges, then fails with it, as GitHub can. A merge fast-forwards origin's dev
-// to the branch ($PR_BRANCH, else prd/throwaway-x); with $GH_MERGE_REAL set it writes a two-parent merge of it there, as GitHub does,
+// to the branch as pushed, else the local one ($PR_BRANCH, else prd/throwaway-x); with $GH_MERGE_REAL set it writes a two-parent merge of it there, as GitHub does,
 // and gives the local dev a commit of its own, so the landing's dev-sync merges origin's. With $GH_NO_PR set the branch has no
 // open PR until a \`pr create\` (logged to $GH_CREATE_LOG; $GH_CREATE_FAIL refuses it). A
 // \`pr comment\` (landing/pr.sh's Codex ask) succeeds.
@@ -77,8 +77,8 @@ case "$1 $2" in
   "pr merge") [[ -z "$GH_MERGE_FAIL" ]] || { echo "merge refused" >&2; exit 1; }
     if [[ -s "$GH_MERGE_FLAKY" ]]; then read -r how said < "$GH_MERGE_FLAKY"; tail -n +2 "$GH_MERGE_FLAKY" > "$GH_MERGE_FLAKY.t"; mv "$GH_MERGE_FLAKY.t" "$GH_MERGE_FLAKY"
       [[ $how == after ]] || { echo "$said" >&2; exit 1; }; fi
-    pr=\${PR_BRANCH:-prd/throwaway-x}
-    if [[ -z "$GH_MERGE_REAL" ]]; then git push -q origin "$pr:dev"
+    pr=\${PR_BRANCH:-prd/throwaway-x}; pushed=$(git ls-remote origin "refs/heads/$pr" | cut -f1); pr=\${pushed:-$pr}
+    if [[ -z "$GH_MERGE_REAL" ]]; then git push -q origin "$pr:refs/heads/dev"
     else git fetch -q origin dev && m=$(git commit-tree "$(git merge-tree --write-tree origin/dev "$pr")" -p origin/dev -p "$pr" -m "Merge pull request #7") && git push -q origin "$m:refs/heads/dev" && git commit -q --allow-empty -m "dev's own commit" || exit 1; fi
     [[ -z "$GH_MERGE_LOG" ]] || echo merged >> "$GH_MERGE_LOG"; [[ -z "$GH_BREAK_SYNC" ]] || touch "$(git rev-parse --absolute-git-dir)/REVERT_HEAD"
     [[ $how != after ]] || { echo "$said" >&2; exit 1; } ;;

@@ -10,6 +10,7 @@
 //   node landing/land-preconditions-acts.ts first|last|path|finish --out <file> --branch <b>
 //       --main <checkout> --loops <its .loops> --trunk <t> --base <the trunk as the landing sees it>
 //       --worktree <the branch's> --skeptic-dir <d> [--force] [--by-user] [--skeptic <id>]…
+//       [--ref <what git reads of it: a landing's own branch>] [--home <the builder's worktree>]
 //       first: [--pr], a landing by PR; its go names the branch's `row`, `row_why` and `codex_off`
 //       last: [--tier <t>] [--why <reason>]
 //
@@ -30,7 +31,6 @@ import { brakeFacts, devBrake, verdictSays } from "./dev-brake.ts";
 import { askFence, said } from "./fence-word.ts";
 import { main as journalCommand } from "./land-journal.ts";
 import {
-  CHECKED_ENV,
   type Finish,
   type Landing,
   finishAnswer,
@@ -48,6 +48,10 @@ const HERE = import.meta.dirname;
 
 type Options = {
   branch: string;
+  /** what git reads of it: a landing's own branch (landing-tree.ts), else the name */
+  ref: string;
+  /** the builder's worktree, which holds the plan; `worktree` may be the landing's */
+  home: string;
   main: string;
   loops: string;
   trunk: string;
@@ -86,6 +90,8 @@ export async function runPreconditions(stage: string, o: Options): Promise<Phase
         ? "hotfix"
         : "plan",
     worktree: o.worktree,
+    home: o.home,
+    ref: o.ref,
     hasWorktree: existsSync(o.worktree),
     ...{ force: o.force, byUser: o.byUser },
   };
@@ -125,15 +131,12 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
           const changes = gitIn(o.worktree)("status", "--porcelain");
           return changes === null ? null : changes !== "";
         },
-        atChecked() {
-          const checked = process.env[CHECKED_ENV];
-          return !!checked && gitIn(o.worktree)("rev-parse", "HEAD")?.trim() === checked;
-        },
-        crossGate: () => said(() => crossGate(["check", "--branch", o.branch, "--main", o.main])),
+        crossGate: () =>
+          said(() => crossGate(["check", "--branch", o.branch, "--ref", o.ref, "--main", o.main])),
         fence,
-        noWorkflow: () => lib('no_ci_workflow "$main" "$drift_ref" "$branch"').code === 0,
+        noWorkflow: () => lib('no_ci_workflow "$main" "$drift_ref" "$1"', o.ref).code === 0,
         propose() {
-          const r = lib('propose_tier "$drift_ref" "$branch" "$1"', o.tier);
+          const r = lib('propose_tier "$drift_ref" "$1" "$2" "$branch"', o.ref, o.tier);
           const [tier = "", why = "", status = ""] = r.out.split("\n");
           return r.code === 0 ? { tier, why, status } : null;
         },
@@ -146,8 +149,8 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
   // where that fails, the branch alone is what may be missing.
   const seen = once(() => {
     const head = ["rev-parse", "--absolute-git-dir", "--symbolic-full-name", "HEAD"];
-    const all = ask(...head, o.branch);
-    const hasBranch = all !== null || ask("rev-parse", "--verify", "--quiet", o.branch) !== null;
+    const all = ask(...head, o.ref);
+    const hasBranch = all !== null || ask("rev-parse", "--verify", "--quiet", o.ref) !== null;
     const [gitDir = "", ref = ""] = (all ?? (hasBranch ? ask(...head) : null) ?? "").split("\n");
     return { hasBranch, gitDir, ref };
   });
@@ -174,16 +177,16 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
     midMerge: () => existsSync(join(seen().gitDir, "MERGE_HEAD")),
     storePlans: config.inbox?.planning === true,
     planSaved: () =>
-      lib('cd "$main" && backlog_run plans status "$1" --dir "$2" 2> /dev/null', topic, o.worktree).out,
+      lib('cd "$main" && backlog_run plans status "$1" --dir "$2" 2> /dev/null', topic, o.home).out,
     commits: once(() => {
-      const count = git("rev-list", "--count", `${o.base}..${o.branch}`);
+      const count = git("rev-list", "--count", `${o.base}..${o.ref}`);
       return count === null ? null : Number(count);
     }),
     finishPlan,
     budget: hook
       ? {
-          synced: () => git("merge-base", "--is-ancestor", o.base, o.branch) !== null,
-          merge: () => lib("budget_merge || true").out,
+          synced: () => git("merge-base", "--is-ancestor", o.base, o.ref) !== null,
+          merge: () => lib('budget_merge "$1" "$drift_ref" || true', o.ref).out,
           run(base, head) {
             const top = trimmed(
               spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout,
@@ -197,12 +200,12 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
           },
         }
       : null,
-    authorize: () => skepticWord(git("rev-parse", o.branch) ?? ""),
+    authorize: () => skepticWord(git("rev-parse", o.ref) ?? ""),
     brake() {
       const trunkTip = git("rev-parse", o.base) ?? "";
       const read = devBrake(trunkTip, brakeFacts({ ...where, trunk: o.trunk }));
       if (read.why) return { known: read.why };
-      const tip = git("rev-parse", o.branch) ?? "";
+      const tip = git("rev-parse", o.ref) ?? "";
       const ci = spawnSync("node", [join(HERE, "../../ci/ci.mjs"), tip], { cwd: o.main, encoding: "utf8" });
       if (verdictSays(exitOf(ci), ci.stdout ?? "", tip) === "brake")
         return { known: `CI reads a brake on ${o.branch}'s tip ${tip.slice(0, 8)}` };
@@ -221,12 +224,23 @@ if (isMain(import.meta.url)) {
   const { values: v, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      ...{ out: text, branch: text, main: text, loops: text, trunk: text, base: text, worktree: text },
+      ...{
+        out: text,
+        branch: text,
+        ref: text,
+        home: text,
+        main: text,
+        loops: text,
+        trunk: text,
+        base: text,
+        worktree: text,
+      },
       ...{ "skeptic-dir": text, tier: text, why: text },
       ...{ force: flag, "by-user": flag, pr: flag },
       skeptic: { type: "string", multiple: true, default: [] },
     },
   });
-  const o = { ...v, skepticDir: v["skeptic-dir"], byUser: v["by-user"], skeptics: v.skeptic };
+  const at = { ref: v.ref || v.branch, home: v.home || v.worktree };
+  const o = { ...v, ...at, skepticDir: v["skeptic-dir"], byUser: v["by-user"], skeptics: v.skeptic };
   writePhase(v.out, await runPreconditions(positionals[0] ?? "", o));
 }

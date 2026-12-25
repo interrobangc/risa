@@ -55,10 +55,15 @@ export async function syncTip(l: Tip, a: SyncAsk, f: SyncFacts): Promise<PhaseRe
     f.warn(said);
     const kept = f.keepPlace();
     const clash = f.clash();
+    // A landing's own worktree goes with it, the half-made merge too.
+    const own = l.home !== undefined && l.home !== l.worktree;
+    const put = own
+      ? `run \`${l.risa} sync --force\` in ${l.home} and finish the merge there`
+      : `finish the merge in ${l.worktree} (or \`${l.risa} sync --force\` there)`;
     return {
       outcome: "refuse",
       cause: "drift",
-      why: `${l.base} has moved since ${l.branch} last synced (${reason}), and land's sync stopped: finish the merge in ${l.worktree} (or \`${l.risa} sync --force\` there)${clash && `; the clash: ${clash}`}, ${landAgain(l, f.docsOnly)}${kept && `; ${kept}`}`,
+      why: `${l.base} has moved since ${l.branch} last synced (${reason}), and land's sync stopped: ${put}${clash && `; the clash: ${clash}`}, ${landAgain(l, f.docsOnly)}${kept && `; ${kept}`}`,
       exit: 1,
     };
   }

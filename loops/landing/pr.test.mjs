@@ -80,6 +80,21 @@ describe("pr.sh", () => {
     expect(body).toMatch(/\*\*Tier:\*\* \w+ \(proposed /);
   });
 
+  it("told of a landing's worktree, pushes its commit under the branch's name, and never the builder's newer one (RISA-4996)", () => {
+    branch({ "web/b.ts": "2" });
+    const name = "prd/throwaway-x";
+    const landing = git("rev-parse", name);
+    git("branch", `landing/${name}`, landing);
+    const tree = join(repo, ".loops/.land-throwaway-x");
+    git("worktree", "add", "-q", tree, `landing/${name}`);
+    git("branch", "-f", name, git("commit-tree", `${name}^{tree}`, "-p", name, "-m", "the builder's next"));
+    expect(git("rev-parse", name)).not.toBe(landing);
+    const r = pr({ RISA_LANDING_TREE: tree }, "throwaway-x");
+    expect(r.status, r.stderr).toBe(0);
+    expect(onOrigin(name)).toBe(landing);
+    expect(onOrigin(`landing/${name}`)).toBe("");
+  });
+
   it("updates the open PR instead, with -m as its title", () => {
     branch({ "web/b.ts": "2" });
     const r = pr({ PR_NUMBER: "7" }, "throwaway-x", "-m", "fix(throwaway-x): a subject");

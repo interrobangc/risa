@@ -224,6 +224,9 @@ type Options = {
   main: string;
   loops: string;
   worktree: string;
+  /** what git reads of the branch, and the builder's worktree: tip-readings.ts Options */
+  ref: string;
+  home: string;
   synced: boolean;
 };
 
@@ -306,7 +309,8 @@ export async function toolingChecks(o: Options): Promise<PhaseResult> {
   };
   const names = sharedNames(config);
   const inGitDir = (name: string) => () => {
-    const dir = gitIn(o.worktree)("rev-parse", "--absolute-git-dir");
+    // The builder's: a landing's own worktree is new, and a record says itself which tip or tree it is of.
+    const dir = gitIn(o.home, "ignore")("rev-parse", "--absolute-git-dir");
     return dir ? recordLine(join(dir, name), warn) : "";
   };
   const commit = (ref: string) => ask("rev-parse", "-q", "--verify", `${ref}^{commit}`);
@@ -317,7 +321,7 @@ export async function toolingChecks(o: Options): Promise<PhaseResult> {
     trunk: o.base,
     worktree: o.worktree,
     synced: o.synced,
-    changed: () => git("diff", "--name-only", `${o.base}...${o.branch}`)?.split("\n").filter(Boolean) ?? null,
+    changed: () => git("diff", "--name-only", `${o.base}...${o.ref}`)?.split("\n").filter(Boolean) ?? null,
     tooling,
     command: () => config.commands?.toolingTests ?? config.commands?.check ?? null,
     ready: readyAt(o),
@@ -340,7 +344,7 @@ export async function toolingChecks(o: Options): Promise<PhaseResult> {
         ...{ branch: o.branch, tip: o.tip, exit, seconds },
         ...(record ? { record } : {}),
       }),
-    still: () => git("rev-parse", o.branch) === o.tip,
+    still: () => git("rev-parse", o.ref) === o.tip,
     say,
     warn,
   });

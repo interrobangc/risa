@@ -39,6 +39,7 @@ import { PLAN_KINDS, planFile } from "../planning/door.ts";
 const require = createRequire(import.meta.url);
 const trunkDriftModule = (): typeof import("../landing/trunk-drift.ts") =>
   require("../landing/trunk-drift.ts");
+const landingDoor = (): typeof import("../landing/door.ts") => require("../landing/door.ts");
 
 /**
  * The library runner's options: the file of landing/ the function sits in (else lib.sh), and whether the
@@ -562,13 +563,18 @@ function syncIn(args: string[], h: Here, env: Env): number {
     run("node", [...TS_HOOK_ARGS, file, ...nodeArgs], h.dir, env, io);
   const lib = (from: LandingFile, fn: string, libArgs: string[], io: Io = {}) =>
     libChild(fn, libArgs, h.dir, env, { from, read: true }, io);
-  const branch = read(git(["branch", "--show-current"]));
+  // In a landing's own worktree the branch checked out is `landing/<branch>`: `ref`, what git is given.
+  const { dropHeldRef, landedLine, landingLeft, landingLive, landingOfRef, landingRef } = landingDoor();
+  const ref = read(git(["branch", "--show-current"]));
+  const landing = landingOfRef(ref) !== null;
+  const branch = landingOfRef(ref) ?? ref;
   const prefix = (kind: string) => String(getValue(h.config, `branches.prefixes.${kind}`).value ?? "");
   const [prd, plan, hotfix] = [prefix("prd"), prefix("plan"), prefix("hotfix")];
   if (![prd, plan, hotfix].some((p) => branch.startsWith(p)))
     return refuse(`${branch} isn't a ${prd}, ${plan} or ${hotfix} branch`);
   must(libChild("unsynced_clear", [dir], h.dir, env, { from: "unsynced" }, shown).status);
   const before = read(git(["rev-parse", "HEAD"]));
+  const say = (text: string) => put(1, `${text}\n`);
   let force = false;
   if (args[0] === "--force") force = true;
   else if (args[0])
@@ -576,8 +582,9 @@ function syncIn(args: string[], h: Here, env: Env): number {
   const topic = branch.slice(branch.indexOf("/") + 1);
   const trunk = env.TRUNK || configText(h, "branches.trunk");
   const stored = git(["rev-parse", "--path-format=absolute", "--git-path", `risa-plans/${topic}.base`]);
-  if (isFile(stored.out)) node(PLAN_SYNC, ["retry", topic, dir]);
-  const unquarantined = read(lib("landing-lib", "trunk_unquarantined", [branch]));
+  // A landing's worktree holds no plan copy: they are the builder's.
+  if (!landing && isFile(stored.out)) node(PLAN_SYNC, ["retry", topic, dir]);
+  const unquarantined = read(lib("landing-lib", "trunk_unquarantined", [ref]));
   const files = (keys: readonly string[]) =>
     keys.flatMap((key) => {
       const v = getValue(h.config, key).value;
@@ -588,14 +595,65 @@ function syncIn(args: string[], h: Here, env: Env): number {
     const r = run("git", ["-C", h.main, ...gitArgs], h.dir, env);
     return r.status === 0 ? r.out : null;
   };
+  // Read once: the trunk may move meanwhile (a landing of this very branch), and what is judged is what is merged.
+  const from = inMain("rev-parse", "--verify", "--quiet", `${trunk}^{commit}`);
+  if (from === null) die(`sync: the commit ${trunk} is at can't be read in ${h.main}: run it again`);
+  /** What a landing of this branch added and couldn't hand back, merged in first, and its branch gone. */
+  function landed(): void {
+    const theirs = landingRef(branch);
+    if (!inMain("rev-parse", "--verify", "--quiet", `refs/heads/${theirs}`)) return;
+    const live = landingLive(h.main, dir);
+    if (live) {
+      say(`A landing of ${branch} runs (pid ${live.pid}): what it adds comes in when it ends`);
+      return;
+    }
+    const { commit: at, withdrawn } = landingLeft(h.main, branch, ref);
+    if (withdrawn) die(`sync: ${withdrawn}`);
+    if (at && inMain("merge-base", "--is-ancestor", at, ref) === null) {
+      const message = `chore(${topic}): merge what a landing of ${branch} added`;
+      const level = inMain("merge-base", "--is-ancestor", ref, at) !== null;
+      const how = level
+        ? ["--ff-only"]
+        : ["--no-ff", "--no-commit", "-m", message, "-m", landedLine(branch, at)];
+      const out = merged(["-C", dir, "merge", ...how, at], h.dir, env);
+      const begun = git(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).status === 0;
+      if (!begun && inMain("merge-base", "--is-ancestor", at, ref) === null) {
+        say(out);
+        die(`the merge of ${theirs} into ${branch} didn't start`);
+      }
+      if (begun) {
+        if (isFile(join(dir, "CHANGELOG.md")))
+          must(node(join(LOOPS_DIR, "landing/sync-changelog.ts"), ["apply", dir]).status);
+        if (git(["diff", "--name-only", "--diff-filter=U"]).out) {
+          say(out);
+          die(`the merge of ${theirs} into ${branch} stopped on conflicts: resolve them and commit`);
+        }
+        must(git(["commit", "-q", "--no-edit"], shown).status);
+      }
+      say(`Merged what a landing of ${branch} added (${theirs})`);
+    }
+    const left = dropHeldRef({ main: h.main, home: dir, branch });
+    if (left) say(left);
+  }
   const { listTaken, listsToSync, trunkDrift } = trunkDriftModule();
-  const lists = listsToSync(inMain, branch, trunk, ciLists).join("\n");
-  const say = (text: string) => put(1, `${text}\n`);
+  if (!landing) landed();
+  const lists = listsToSync(inMain, ref, from, ciLists).join("\n");
   const planSync = (verb: string) => must(node(PLAN_SYNC, [verb, topic, dir]).status);
+
+  /** What names a landing whose commits landed and come in with the trunk while it still runs, as landed() does. */
+  const besideWords = (): string[] => {
+    const own = landing
+      ? null
+      : inMain("rev-parse", "--verify", "--quiet", `refs/heads/${landingRef(branch)}`);
+    const has = (into: string) => inMain("merge-base", "--is-ancestor", own ?? "", into) !== null;
+    return own && !has(ref) && has(from) ? ["-m", landedLine(branch, own)] : [];
+  };
+  const beside = besideWords();
 
   /** sync_merge: the trunk merged into the branch; a CI list taken earlier takes the trunk's side. */
   const merge = (message: string, moved = ""): void => {
-    const out = merged(["-C", dir, "merge", "--no-ff", "--no-commit", "-m", message, trunk], h.dir, env);
+    const how = ["--no-ff", "--no-commit", "-m", message, ...beside];
+    const out = merged(["-C", dir, "merge", ...how, from], h.dir, env);
     if (git(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).status !== 0) {
       say(out);
       if (moved) planSync("drop");
@@ -605,10 +663,10 @@ function syncIn(args: string[], h: Here, env: Env): number {
       must(git(["rm", "-q", "--cached", "--ignore-unmatch", "--", ...words(moved)], shown).status);
       planSync("restore");
     }
-    const base = inMain("merge-base", branch, trunk);
+    const base = inMain("merge-base", ref, from);
     for (const f of ciLists)
-      if (base !== null && listTaken(inMain, branch, f, trunk, base))
-        must(git(["checkout", trunk, "--", f], shown).status);
+      if (base !== null && listTaken(inMain, ref, f, from, base))
+        must(git(["checkout", from, "--", f], shown).status);
     if (isFile(join(dir, "CHANGELOG.md")))
       must(node(join(LOOPS_DIR, "landing/sync-changelog.ts"), ["apply", dir]).status);
     if (git(["diff", "--name-only", "--diff-filter=U"]).out) {
@@ -620,30 +678,33 @@ function syncIn(args: string[], h: Here, env: Env): number {
 
   /** sync_aside: the plan files the trunk moved to the store and the branch still tracks, set aside. */
   const aside = (): string => {
+    if (landing) return "";
     const plans = need(h, "paths.plans");
     const files = PLAN_KINDS.map((kind) => planFile({ paths: { plans } }, topic, kind));
-    if (!git(["diff", "--name-only", "--diff-filter=D", `HEAD...${trunk}`, "--", ...files]).out) return "";
-    return read(node(PLAN_SYNC, ["aside", topic, dir, trunk], {}));
+    if (!git(["diff", "--name-only", "--diff-filter=D", `HEAD...${from}`, "--", ...files]).out) return "";
+    return read(node(PLAN_SYNC, ["aside", topic, dir, from], {}));
   };
 
   const relink = (): number =>
     libChild("relink_types", [dir, before], h.dir, env, { from: "landing-lib" }, shown).status;
   // A read git refuses has its words on stderr and counts as no drift.
-  const drift = trunkDrift((...a) => inMain(...a) ?? "", branch, trunk, files(DRIFT_SKIP_KEYS)).join("\n");
+  const drift = trunkDrift((...a) => inMain(...a) ?? "", ref, from, files(DRIFT_SKIP_KEYS)).join("\n");
   if (!drift && !lists) {
     say(`${branch} is up to date with ${trunk} (only backlog commits are newer, if any)`);
   } else if (!drift) {
     merge(`chore(${topic}): merge ${trunk} into ${branch} (CI lists)`);
     say(`Merged ${trunk}'s CI lists into ${branch} (nothing else but backlog commits). No recheck needed`);
   } else if (
+    // A landing named on a merge is still found as the branch's: a fast-forward has nowhere to name it.
+    !beside.length &&
     !force &&
     !unquarantined &&
-    lib("unsynced", "unsynced_safe", [branch, trunk], shown).status === 0
+    lib("unsynced", "unsynced_safe", [ref, from], shown).status === 0
   ) {
     // A branch whose own commits have all landed is fast-forwarded level (RISA-1592).
-    if (git(["merge-base", "--is-ancestor", branch, trunk]).status === 0) {
+    if (git(["merge-base", "--is-ancestor", ref, from]).status === 0) {
       const moved = aside();
-      if (git(["merge", "-q", "--ff-only", trunk], shown).status !== 0) {
+      if (git(["merge", "-q", "--ff-only", from], shown).status !== 0) {
         if (moved) planSync("drop");
         die(`the fast-forward of ${branch} to ${trunk} failed`);
       }
@@ -655,7 +716,7 @@ function syncIn(args: string[], h: Here, env: Env): number {
       return relink();
     }
     if (lists) {
-      must(git(["checkout", trunk, "--", ...words(lists)], shown).status);
+      must(git(["checkout", from, "--", ...words(lists)], shown).status);
       const commit = [
         "commit",
         "-q",
@@ -686,7 +747,7 @@ function syncIn(args: string[], h: Here, env: Env): number {
     // A clean merge can leave an import pointing at a file the trunk renamed or removed (RISA-3944).
     let stale: string[];
     try {
-      stale = staleImports(dir, before, trunk, env);
+      stale = staleImports(dir, before, from, env);
     } catch (e) {
       if (e instanceof GitFailed)
         die(`sync: the merge is committed, but its imports couldn't be read: ${e.message}`);

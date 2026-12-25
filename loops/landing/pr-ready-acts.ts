@@ -8,7 +8,7 @@
 //           before any merge
 //   merge   gh's merge, its words after `--`, tried again on a transient error
 //
-//   node landing/pr-ready-acts.ts ready|code|merge --out <file> --branch <b> --main <checkout> [--by-user]
+//   node landing/pr-ready-acts.ts ready|code|merge --out <file> --branch <b> [--ref <what git reads of it> --tree <the landing's worktree>] --main <checkout> [--by-user]
 //       ready, code: --base <the trunk as the landing sees it> --docs <docs files' regex>
 //             --skeptic-dir <d> [--row standing|builder|topic|unread] [--row-why <why>]
 //             [--verdicts <the report's verdict lines so far>]
@@ -32,6 +32,7 @@ import { type Review, codeGate, creditsGate, isTopicWave } from "./code-gate.ts"
 import { PR_QUERY } from "./codex-query.ts";
 import { sleepSync } from "./hub-retry.ts";
 import { hotfixOf } from "./land-target.ts";
+import { LANDING_TREE } from "./landing-ref.ts";
 import { type PhaseResult, writePhase } from "./phase-result.ts";
 import { exitOf, gitIn, trimmed } from "./phase-run.ts";
 import { type Row, type Seen, mergePr, openPr, prReady } from "./pr-ready.ts";
@@ -42,6 +43,10 @@ const HERE = import.meta.dirname;
 
 type Options = {
   branch: string;
+  /** what git reads of it and pushes: a landing's own branch (landing-tree.ts), else the name */
+  ref: string;
+  /** the landing's own worktree, for the pr.sh and review.sh it starts; "" with none */
+  tree: string;
   main: string;
   byUser: boolean;
   base: string;
@@ -85,8 +90,8 @@ const seconds = (name: string, otherwise: number) => {
 function readings(o: Options, topic: string) {
   const git = gitIn(o.main);
   const tip = () => {
-    const at = git("rev-parse", o.branch);
-    if (at === null) throw new Error(`git couldn't read ${o.branch}'s tip`);
+    const at = git("rev-parse", o.ref);
+    if (at === null) throw new Error(`git couldn't read ${o.ref}'s tip`);
     return at;
   };
   const review = (command: "code" | "credits", own: string, noted: string, at = tip()): Review => {
@@ -98,7 +103,7 @@ function readings(o: Options, topic: string) {
   return {
     git,
     tip,
-    docsOnly: () => docsOnly(git, o.base, o.branch, o.docs),
+    docsOnly: () => docsOnly(git, o.base, o.ref, o.docs),
     codeGate(noted: string, cleanOn: string) {
       const asked = review("code", topic, noted);
       const unread = o.row === "unread" ? `the PRD row couldn't be read (${o.rowWhy})` : "";
@@ -129,7 +134,7 @@ function runReady(o: Options): PhaseResult {
     exitOf(
       spawnSync("bash", [join(HERE, name), o.branch, ...words], {
         stdio: "inherit",
-        env: { ...process.env, _gh_repo: repo },
+        env: { ...process.env, ...(o.tree && { [LANDING_TREE]: o.tree }), _gh_repo: repo },
       }),
     );
 
@@ -191,8 +196,8 @@ function runReady(o: Options): PhaseResult {
       read,
       pause: () => sleepSync(seconds("RISA_LAND_HEAD_SLEEP", 2)),
       push() {
-        const ref = `refs/heads/${o.branch}`;
-        return facts.git("push", "--quiet", "origin", `${ref}:${ref}`) !== null;
+        const heads = `refs/heads/${o.ref}:refs/heads/${o.branch}`;
+        return facts.git("push", "--quiet", "origin", heads) !== null;
       },
       review: (again) => script("review.sh", ...(again ? ["--again"] : []), "--wait", wait),
       codeGate: (seen) =>
@@ -251,7 +256,17 @@ function main() {
   const { values: v, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      ...{ out: text, branch: text, main: text, base: text, docs: text, "skeptic-dir": text, row: text },
+      ...{
+        out: text,
+        branch: text,
+        ref: text,
+        tree: text,
+        main: text,
+        base: text,
+        docs: text,
+        "skeptic-dir": text,
+        row: text,
+      },
       ...{ "row-why": text, verdicts: text, what: text, trunk: text, subject: text, tier: text, why: text },
       ...{ number: text, repo: text, "codex-off": text, before: text, "codex-clean": text, url: text },
       ...{ "by-user": flag, "no-review": flag, synced: flag },
@@ -260,6 +275,7 @@ function main() {
   });
   const o: Options = {
     ...v,
+    ref: v.ref || v.branch,
     ...{ skepticDir: v["skeptic-dir"], row: v.row as Row, rowWhy: v["row-why"], codexOff: v["codex-off"] },
     ...{ codexClean: v["codex-clean"], byUser: v["by-user"], noReview: v["no-review"], skeptics: v.skeptic },
   };

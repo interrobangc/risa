@@ -37,6 +37,7 @@ import { age } from "../shared/age.ts";
 import { daysOf, dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import {
   askerLabel,
+  askersBeside,
   gatherFacts,
   goBetweenAttending,
   minutesOf,
@@ -172,7 +173,11 @@ export async function asks(argv: string[]) {
   // The asks and the topics on one connection: a Node a call was half the listing (RISA-5323).
   const { open, now, ranked } = await onHeldHub(async (hub) => {
     const open = listAsks(dir, { owed: isLateCard }, { hub });
-    return { open, now: nowOf(), ranked: rankAsks(open, await gatherFacts(dir, undefined, { hub })) };
+    return {
+      open,
+      now: nowOf(),
+      ranked: rankAsks(open, await gatherFacts(dir, askersBeside(dir, open), { hub })),
+    };
   });
   // --json keeps the store's order (oldest first), each ask carrying its urgency and reasons.
   if (opts.json) {
@@ -215,7 +220,7 @@ async function review(dir: string, id: string | undefined) {
   }
   const open = listAsks(dir, { owed: isLateCard });
   const kept = open.filter((a) => !movedPastWhy(a, all, past));
-  const ranked = rankAsks(kept, await gatherFacts(dir));
+  const ranked = rankAsks(kept, await gatherFacts(dir, askersBeside(dir, kept)));
   recordShown(
     dir,
     ranked.map((a) => a.id),

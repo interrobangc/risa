@@ -182,6 +182,7 @@ beforeAll(() => {
   old(join(leases, "check", ".waiting"));
   // A browser-hang log from last month.
   mkdirSync(join(loops, ".browser-hangs"), { recursive: true });
+  mkdirSync(join(loops, ".land-t"));
   writeFileSync(join(loops, ".browser-hangs", "t-ui-1.log"), "hung\n");
   const month = new Date(Date.now() - 30 * 86400_000);
   utimesSync(join(loops, ".browser-hangs", "t-ui-1.log"), month, month);
@@ -232,8 +233,8 @@ describe("tidy (no --yes)", () => {
     expect(existsSync(join(sessions, "prd-gone.json"))).toBe(true);
     expect(filedAsks()).toEqual([]);
     expect(existsSync(join(loops, ".browser-hangs", "t-ui-1.log"))).toBe(true);
-    // The hooks were asked with every worktree's name; nothing was removed.
-    expect(readFileSync(log, "utf8")).toMatch(/^test-db orphans t-1 t-2 t-3$/m);
+    // The hooks were asked with every worktree's name, a landing's own too; nothing was removed.
+    expect(readFileSync(log, "utf8")).toMatch(/^test-db orphans t-1 t-2 t-3 \.land-t$/m);
     expect(readFileSync(log, "utf8")).not.toMatch(/drop-db|leftovers remove/);
   });
 

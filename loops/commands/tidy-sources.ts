@@ -118,7 +118,7 @@ export function collectTidyFacts({
   const branches = collectBranches({ main, env, checkedOut });
   const { staleRemotes, ciRefs } = remoteRefs(main, now);
   const locks = ticketFacts(base, now);
-  const { testDbOrphans, volumes, volumesSkipped } = leftovers(worktrees, base, env);
+  const { testDbOrphans, volumes, volumesSkipped } = leftovers(worktrees, base, loops, env);
   const hangLogs = hangLogFacts(loops, now);
   const looseFiles = collectLooseFiles(loops, listedWorktrees, now);
   const { allItems, registry } = backlogRows(main, env);

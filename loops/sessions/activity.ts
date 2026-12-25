@@ -1,6 +1,6 @@
 // Session activity (`risa activity`): what each live recorded session is doing now,
 // for the console's agent list and chat page, cheap enough to poll every few seconds.
-// It reads, and never writes: the session records (sessions.ts), each session's own
+// It reads, and writes nothing but the records' index of ended ones: the session records (sessions.ts), each session's own
 // heartbeat record (heartbeat.ts, `.heartbeat/<name>/session.json`, written by the
 // context hook) and the session's own `risa job` records (jobs/door.ts).
 //
@@ -34,10 +34,11 @@ import { contextDirOf, recordLimits, sizeNote, sizeRecord } from "./context-size
 import { jobState, readRecords as readJobs } from "../jobs/door.ts";
 import type { Jobs } from "../jobs/door.ts";
 import { mainCheckout } from "../shared/checkout.ts";
-import { CAPTAIN_SESSION, machineFlavor, wornNow } from "./captain.ts";
+import { CAPTAIN_SESSION, listingAhead, listingOf, machineFlavor } from "./captain.ts";
+import type { Listing } from "./captain.ts";
 import { sessionLabel } from "./session-names.ts";
-import { defaultDir, readRecords } from "./record.ts";
-import { recordLive } from "./liveness.ts";
+import { defaultDir } from "./record.ts";
+import { passProbe, recordLive } from "./liveness.ts";
 
 const USAGE = "usage: risa activity [--json] [--session <name>]";
 
@@ -144,10 +145,13 @@ function contextOf(
   };
 }
 
+/** The flavor to read the worn names under: the main backlog's own name needs no other's. */
+const wornIn = (flavor: string, session: string | null) => (session === CAPTAIN_SESSION ? "none" : flavor);
+
 /**
  * One row per live session in SESSIONS (the records' folder), in name order.
  * @param opts session: that one session alone; config: the project's, for the context limits
- *   (unset: limitsFor reads the cwd's); proc, jobAlive: the process and job-runner checks (tests fake them)
+ *   (unset: limitsFor reads the cwd's); listing: SESSIONS' (listingOf), read already; proc, jobAlive: the process and job-runner checks (tests fake them)
  */
 export function activityRows(
   sessions: string,
@@ -159,6 +163,7 @@ export function activityRows(
     now = Date.now(),
     flavor = machineFlavor(),
     session = null,
+    listing,
     proc,
     jobAlive,
   }: {
@@ -169,30 +174,21 @@ export function activityRows(
     now?: number;
     flavor?: string;
     session?: string | null;
+    listing?: Listing;
     proc?: (pid: number) => { startedMs: number } | null;
     jobAlive?: (job: any) => boolean;
   } = {},
 ) {
-  const records = readRecords(sessions);
-  // Read before any is judged live: both then share one read of the sessions' service (RISA-5323). The
-  // main backlog's own name needs no other's.
-  const worn =
-    flavor === "none" || session === CAPTAIN_SESSION
-      ? undefined
-      : wornNow({ flavor, own: { dir: sessions, records } });
-  const live = records.filter(
-    ({ name, record }: { name: string; record: any }) =>
-      (session === null || name === session) &&
-      recordLive(record, {
-        now,
-        ...(proc && {
-          probe: (pid: number) => {
-            const p = proc(pid);
-            return p ? { state: "running" as const, proc: p } : { state: "gone" as const };
-          },
-        }),
-      }),
-  );
+  const { records, worn } = listing ?? listingOf(sessions, wornIn(flavor, session));
+  const asked = records.filter(({ name }) => session === null || name === session);
+  // One ps for them all, not one each.
+  const probe = proc
+    ? (pid: number) => {
+        const p = proc(pid);
+        return p ? { state: "running" as const, proc: p } : { state: "gone" as const };
+      }
+    : (worn?.probe() ?? passProbe(asked, now));
+  const live = asked.filter(({ record }) => recordLive(record, { now, probe }));
   if (!live.length) return [];
   const pids = new Map(
     live.map(({ name, record }: { name: string; record: any }) => [name, Number(record.pid)]),
@@ -239,7 +235,7 @@ export function activityRows(
 }
 
 /** The CLI; returns the exit code. */
-export function cli(args: string[], env = process.env, cwd = process.cwd()) {
+export async function cli(args: string[], env = process.env, cwd = process.cwd()) {
   let json = false;
   let session: string | null = null;
   for (let i = 0; i < args.length; i++) {
@@ -252,10 +248,16 @@ export function cli(args: string[], env = process.env, cwd = process.cwd()) {
   }
   // No git checkout and no RISA_JOBS_DIR: no jobs.
   const jobs = env.RISA_JOBS_DIR || mainCheckout(cwd) ? { env, cwd } : null;
-  const rows = activityRows(defaultDir(), { jobs, session });
+  const [sessions, flavor] = [defaultDir(), machineFlavor()];
+  const listing = await listingAhead(sessions, wornIn(flavor, session), session);
+  const rows = activityRows(sessions, { jobs, session, flavor, listing });
   if (json) console.log(JSON.stringify(rows));
   else for (const r of rows) console.log(`${r.name} ${r.state} ${r.since ?? "-"}`);
   return 0;
 }
 
-if (isMain(import.meta.url)) process.exitCode = cli(process.argv.slice(2));
+// No top-level await: sessions' door loads this with require().
+if (isMain(import.meta.url))
+  void cli(process.argv.slice(2)).then((code) => {
+    process.exitCode = code;
+  });

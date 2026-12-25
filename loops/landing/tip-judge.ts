@@ -22,6 +22,8 @@ export type Tip = {
   base: string;
   main: string;
   worktree: string;
+  /** the builder's worktree, where that one is a landing's own, gone with it: where a refusal sends its reader */
+  home?: string;
   /** what the project calls the tool's own command */
   risa: string;
   row: Row;
@@ -108,7 +110,7 @@ export function driftRefusal(
   const tested = `${landAgain(l, f.docsOnly)}: the CI gate tests the synced tip`;
   const from = `and its worktree is gone`;
   const line = f.hasWorktree()
-    ? `${moved}: run \`${l.risa} sync --force\` in ${l.worktree}, ${tested}`
+    ? `${moved}: run \`${l.risa} sync --force\` in ${l.home ?? l.worktree}, ${tested}`
     : l.kind === "prd" && ["empty", "plan", "docs"].includes(f.tail())
       ? `${moved}, ${from}; all it has past its last landing is Markdown, which rm lands: from the main checkout, run \`cd ${l.main} && ${l.risa} rm ${l.topic}\``
       : `${moved}, ${from}: from the main checkout, run \`cd ${l.main} && ${l.risa} ${l.kind === "prd" ? "start" : l.kind} ${l.topic}\` to put it back, then \`${l.risa} sync --force\` in it, ${tested}`;
@@ -274,7 +276,7 @@ export function judgeEntry(l: Tip, f: EntryFacts): PhaseResult {
       return {
         outcome: "refuse",
         cause: "code-review",
-        why: `${l.branch} merges ${ref} cleanly, but its code review won't carry to the synced tip: ${line} once synced (\`${l.risa} sync --force\` in ${l.worktree}), then land`,
+        why: `${l.branch} merges ${ref} cleanly, but its code review won't carry to the synced tip: ${line} once synced (\`${l.risa} sync --force\` in ${l.home ?? l.worktree}), then land`,
         exit: 1,
       };
   }

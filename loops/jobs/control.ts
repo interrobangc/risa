@@ -1,14 +1,17 @@
 // Starting, waiting on and stopping a job (RISA-4773), for callers in this process; command.ts gives
 // the same to a shell. runner.ts runs the command.
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync } from "node:fs";
 import { cleanUp } from "./clean-up.ts";
 import { callerIdName, callerOwner, checkoutOf, headCommit } from "../shared/checkout.ts";
 import { rerunWords } from "../shared/rerun-words.ts";
 import {
+  JOB_BEGUN,
   JobRefusal,
   LIVE_STATES,
+  begunPath,
   groupLive,
   isTwin,
+  jobFolder,
   jobState,
   jobsDir,
   logPath,
@@ -21,11 +24,12 @@ import {
   runnerRead,
   sleep,
   settledOf,
+  tailLines,
   waitExitOf,
   writeRecord,
 } from "./record.ts";
 import type { JobRecord, OwnRecord } from "./record.ts";
-import { kill, killGrace, pollMs, spawnRunner, stopped } from "./runner.ts";
+import { beginLimit, kill, killGrace, pollMs, spawnRunner, stopped } from "./runner.ts";
 import { stopWait } from "./waits.ts";
 
 /** Where a call is made from. */
@@ -53,15 +57,64 @@ export type NewJob = {
   about?: string;
   shown?: string[];
   data?: Record<string, unknown> | ((id: string) => Record<string, unknown>);
+  /**
+   * The command says itself when it has begun, by writing the file JOB_BEGUN names in its environment: the
+   * start returns then, not before, and throws if the command failed first. Not with AT, whose start is later;
+   * never with REARM, which would start it again on whatever is there by then.
+   */
+  begins?: boolean;
+  /** How long (ms) the caller waits for that: past it the start returns all the same, `late`. */
+  within?: number;
+  /** Told as a start with BEGINS starts to wait. */
+  onBegin?: () => void;
 };
+
+/** The log's last lines a start that failed before it began is refused with. */
+const REFUSAL_LINES = 30;
+
+/**
+ * True once job ID's command has said it began, or ended well without; false once WITHIN ms pass first.
+ * Throws where it ended otherwise, or hasn't begun at beginLimit: it is then stopped, where it is this call's OWN.
+ */
+function untilBegun(dir: string, id: string, { env, cwd }: Place, own: boolean, within = Infinity): boolean {
+  const began = () => existsSync(begunPath(dir, id));
+  const refusal = (what: string) => {
+    const said = tailLines(logPath(dir, id), REFUSAL_LINES).join("\n");
+    return new JobRefusal(`job ${id}: ${what}${said ? `:\n${said}` : ""}`);
+  };
+  const [from, limit] = [Date.now(), beginLimit(env)];
+  for (const poll = Math.min(pollMs(env), 200); !began(); sleep(poll)) {
+    const record = readRecord(dir, id);
+    const state = record ? jobState(record) : "lost";
+    if (state === "done") return true;
+    // A last look: it may have begun, or its end been written, as its runner went.
+    if (began()) continue;
+    if (LIVE_STATES.includes(state)) {
+      const waited = Date.now() - from;
+      if (waited >= limit) {
+        if (own) stopJob(id, { env, cwd, out: () => {} });
+        throw refusal(`not begun after ${limit / 1000} s${own ? ", so stopped" : ""}`);
+      }
+      if (waited >= within) return false;
+      continue;
+    }
+    // Its command outlives a lost runner: ended, so that what was refused doesn't go on unseen.
+    if (state === "lost") stopJob(id, { env, cwd, out: () => {} });
+    throw refusal(`${state} before it began`);
+  }
+  return true;
+}
 
 /**
  * Starts a job: its record, then its detached runner; returns its id once the runner has written
  * its pid. With no AT and no REARM a running twin (`isTwin`) is given instead, `attached`, and
- * nothing starts (RISA-1443).
+ * nothing starts (RISA-1443). `late`: its command hadn't begun WITHIN the time given.
  */
-export function startJob(job: NewJob, { env, cwd }: Place): { id: string; attached: boolean } {
-  const { then = "", at = null, rearm = false, shown } = job;
+export function startJob(job: NewJob, { env, cwd }: Place): { id: string; attached: boolean; late?: true } {
+  const { then = "", at = null, rearm = false, shown, onBegin, within } = job;
+  if (job.begins && rearm)
+    throw new JobRefusal("--rearm: this command holds what it finds as it begins, so run it again yourself");
+  const begins = job.begins && !at;
   const dir = jobsDir(env, cwd);
   const id = newId(callerIdName(env, cwd), new Date());
   const made = <T extends object>(v: T | ((id: string) => T)): T => (typeof v === "function" ? v(id) : v);
@@ -73,13 +126,20 @@ export function startJob(job: NewJob, { env, cwd }: Place): { id: string; attach
     const twin = readRecords(dir)
       .filter((r: JobRecord) => isTwin(r, { owner, checkout, cwd, cmd, then, head }))
       .find((r: JobRecord) => jobState(r) === "running");
-    if (twin) return { id: twin.id, attached: true };
+    if (twin) {
+      // One an older release started has no folder to say so in.
+      const waits = begins && existsSync(jobFolder(dir, twin.id));
+      const late = waits && !untilBegun(dir, twin.id, { env, cwd }, false, within);
+      return { id: twin.id, attached: true, ...(late && { late }) };
+    }
   }
   const { kind, about } = job;
   const data = job.data && made(job.data);
   const label = job.label || (shown ?? cmd).join(" ").slice(0, 60);
   const onLost = job.onLost && made(job.onLost);
   const now = new Date();
+  // Before its record: a twin that finds the record looks for the folder.
+  if (begins) mkdirSync(jobFolder(dir, id), { recursive: true });
   writeRecord(
     dir,
     newRecord({
@@ -101,7 +161,11 @@ export function startJob(job: NewJob, { env, cwd }: Place): { id: string; attach
       onLost,
     }),
   );
-  spawnRunner(dir, id, env, cwd);
+  spawnRunner(dir, id, begins ? { ...env, [JOB_BEGUN]: begunPath(dir, id) } : env, cwd);
+  if (begins) {
+    onBegin?.();
+    if (!untilBegun(dir, id, { env, cwd }, true, within)) return { id, attached: false, late: true };
+  }
   return { id, attached: false };
 }
 

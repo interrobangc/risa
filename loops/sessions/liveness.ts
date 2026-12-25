@@ -116,6 +116,19 @@ export function liveState(
 }
 
 /**
+ * Reads what liveState will ask the programs' services about RECORDS, every account's at once: a service
+ * takes a second or more to answer on a busy machine, one after the other (RISA-5323). Called once the
+ * records are read, so theirs is a read made since.
+ */
+export async function readAhead(records: readonly { record: SessionRecord }[]): Promise<void> {
+  const asked = records.flatMap(({ record }) =>
+    record.pid && !record.ended && isHosted(record) ? [record] : [],
+  );
+  const programs = new Set(asked.map((r) => adapterFor(r)));
+  await Promise.all([...programs].map((p) => p.readAhead?.(asked.filter((r) => adapterFor(r) === p))));
+}
+
+/**
  * liveState as a yes or no for a reader that shows or counts sessions: `unknown` reads as
  * live (a failed read is never taken for a dead session).
  */

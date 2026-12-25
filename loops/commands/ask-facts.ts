@@ -2,7 +2,7 @@
 // what, who takes an ask before the user, the registry's rows, and what the tidy retires a report on. Each is optional: a missing folder,
 // backlog or ps gives none.
 import { COORDINATOR_MIN, DISPATCHER_SESSIONS, RELAY_MIN, TENDER_MIN } from "../attention/door.ts";
-import type { AskFacts, Live, RelayFacts, Windows } from "../attention/door.ts";
+import type { Ask, AskFacts, Live, RelayFacts, Windows } from "../attention/door.ts";
 import { loadConfig } from "../config/config.ts";
 import {
   CAPTAIN_SESSION,
@@ -17,12 +17,17 @@ import {
   whoIsLive,
 } from "../sessions/door.ts";
 import type { Seat, SessionFacts } from "../sessions/door.ts";
+import { isSessionName } from "../shared/session-name.ts";
 import { minutesIn } from "../shared/minutes.ts";
 import { kindOfName } from "../roles/door.ts";
 
 /** The sessions beside the asks folder DIR (factsPaths), only NAMES when given; none when they can't be read. */
 export const sessionsBeside = (dir: string, names?: string[]): SessionFacts =>
   sessionFacts(factsPaths(dir).sessionsDir, { names, orNone: true });
+
+/** The sessions that asked ASKS, no other record read: all the ranking asks about, of the thousands kept (RISA-5323). */
+export const askersBeside = (dir: string, asks: Ask[]): SessionFacts =>
+  sessionsBeside(dir, [...new Set(asks.flatMap(({ session }) => (isSessionName(session) ? [session] : [])))]);
 
 /**
  * The facts rankAsks reads, gathered from the asks folder (factsPaths): the session

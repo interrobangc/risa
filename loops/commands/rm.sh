@@ -165,7 +165,7 @@ planning=""
 [[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || planning=1
 gone="" branch="" record="" detached_plan="" slice_merged=false end_self="" real_dir="" cost_topic=""
 topic="" home_topic="" mark="" config_to="" config_unset="" config_said="" left="" checked="" slice_record=""
-sides=() mark_done="" flags="" held_free="" tail_kind="" tail_act="" tail_n=0 replan_tail="" parked="" clear_hot=""
+sides=() mark_done="" flags="" held_free="" tail_kind="" tail_act="" tail_n=0 replan_tail="" parked="" clear_hot="" landing_tree=""
 backlog_at="" hub=${RISA_RM_HUB:-}
 checks_rc=0
 { facts=$(node "$loops_lib_dir/commands/rm-checks.ts" --main "$main" --loops "$loops" --dir "$dir" --name "$name" \
@@ -192,6 +192,7 @@ while IFS= read -r fact; do
     config=*) config_to=${fact#*=} ;;
     config_unset=*) config_unset=1 ;;
     config_said=*) config_said=${fact#*=} ;;
+    landing_tree=*) landing_tree=1 ;;
     side=*) sides+=("${fact#*=}") ;;
     cost=*) hub=${fact#*=} ;;
     done=*) mark_done=${fact#*=} ;;
@@ -220,6 +221,14 @@ registry_set() {
   (cd "$main" && if [[ -n $backlog_at ]]; then unset RISA_CONFIG_FOUND; export RISA_CONFIG=$backlog_at; fi &&
     backlog_run prd set "$1" "$2" >/dev/null)
 }
+
+# From here to its end no landing starts from the worktree: this rm holds the landings' tree (landing/landing-tree.ts)
+# by its pid, and what a killed one left there, its databases too, goes first. One that started since the checks
+# refuses the removal.
+if [[ -n $landing_tree ]]; then
+  (cd "$main" && node "$loops_lib_dir/commands/rm-checks.ts" landing-tree "$main" "$dir" "$branch" "$$") ||
+    die "rm: nothing was removed"
+fi
 
 # --replan's tail (a topic not marked done): landed now, before any teardown (RISA-1167), with the
 # local merge a finished topic's docs tail gets, so the branch is merged and goes. A merge that
@@ -342,6 +351,7 @@ fi
 fate=(--main "$main" --name "$name" --parent "$(parent_of "$branch")")
 [[ -z $branch ]] || fate+=(--branch "$branch")
 [[ -z $gone ]] || fate+=(--gone 1)
+[[ -z $landing_tree ]] || fate+=(--dir "$dir" --hold "$$")
 [[ -z $detached_plan ]] || fate+=(--detached-plan "$detached_plan")
 [[ -z $keep ]] || fate+=(--keep 1)
 [[ -z $parked ]] || fate+=(--parked "$topic")

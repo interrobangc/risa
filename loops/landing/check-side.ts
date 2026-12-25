@@ -9,6 +9,8 @@ import { type Attempt, lastWord, runHook, since } from "./check-groups.ts";
 import { fileLate, hasLate } from "./codex-late.ts";
 import { codeGo } from "./land-skeptic.ts";
 import type { CheckRun } from "./landing-report.ts";
+import { LANDING_BRANCH } from "./landing-ref.ts";
+import { envIn, readCopy } from "./landing-tree.ts";
 import { type Clash, clashNote, watchTrunk } from "./trunk-watch.ts";
 
 /** The check a trunk moved into a conflict is reported as. */
@@ -48,6 +50,9 @@ function codexAnswer(code: number, json: string, log: string): CheckAnswer | Out
   });
 }
 
+/** Where a command runs, and its environment. */
+export type Place = { cwd: string; env: NodeJS.ProcessEnv };
+
 /** What the checks of an attempt take beside it. */
 export type SideFacts = {
   /** the two checks that are files of this release */
@@ -58,7 +63,7 @@ export type SideFacts = {
   /** the user's word passes a code review past round-3 blockers */
   byUser: boolean;
   /** the goals of TOPIC's card a code review of TIP answers */
-  goals(topic: string, tip: string): string[];
+  goals(topic: string, tip: string, at: Place): string[];
 };
 
 /**
@@ -70,6 +75,9 @@ export async function sideBySide(
   f: SideFacts,
 ): Promise<{ checks: CheckRun[]; onTheirWord: boolean }> {
   const { tip, groups, trunk, topic } = a;
+  // Until the caller puts it back (check-and-land.ts): what a check commits is then on no branch.
+  a.reset(tip);
+  a.apart();
   /** One side-by-side check: started at once, its group ended when it answers or at the limit. */
   const ends: ((why: string) => void)[] = [];
   const pids: number[] = [];
@@ -108,15 +116,27 @@ export async function sideBySide(
     a.out(`check-and-land: ${check}: ${run_.result} after ${Math.round(run_.seconds / 60)} min${left}`);
     return run_;
   };
+  /** Told by name which branch it is of, as the worktree is on none: this release's own commands alone. */
+  const named = { [LANDING_BRANCH]: a.branch };
+  const here: Place = { cwd: a.dir, env: { ...a.env, ...named } };
   const minutes = String(Math.ceil(a.waitMin));
-  /** A check that is a file of this release, answering in a file. */
+  let copied: Place | null = null;
+  /** Where the commit is read: a copy of it where `hooks.landCheck` may write to the worktree, one for all who read. */
+  const reading = (): Place => {
+    if (!a.config.hooks?.landCheck) return here;
+    if (copied) return copied;
+    const cwd = readCopy(a.main, a.home, tip);
+    return (copied = { cwd, env: { ...envIn(a.env, cwd), ...named } });
+  };
+  /** A check that is a file of this release, answering in a file, run where the commit is read. */
   const child = (name: string, script: string, args: string[]) => async (onStart: (pid: number) => void) => {
+    const at = reading();
     const answer = a.file(`${name}.json`);
     const log = a.file(`${name}.log`);
     const code = await groups.run(
       process.execPath,
       [script, ...args, "--tip", tip, "--main", a.main, "--answer", answer, "--minutes", minutes],
-      { cwd: a.dir, env: a.env, log, onStart },
+      { ...at, log, onStart },
     );
     return readAnswer(answer) ?? notRun(`it gave no answer (exit ${code}): ${lastWord(log) || log}`);
   };
@@ -134,14 +154,22 @@ export async function sideBySide(
         : await child("code-review", f.reviewFile, [topic, "--dir", a.logs])(onStart);
     // A verdict with no goals answered (an override, an older record) names those it leaves open.
     if (a.hotfix || answer.goals || answer.result === "not-run") return answer;
-    const open = f.goals(topic, tip).map((goal, i) => ({ n: i + 1, goal, state: "unanswered" as const }));
+    const open = f
+      .goals(topic, tip, here)
+      .map((goal, i) => ({ n: i + 1, goal, state: "unanswered" as const }));
     return { ...answer, goals: open };
   };
   let lateCalls = 0;
   const codex = async (onStart: (pid: number) => void) => {
     const [json, log] = [a.file("codex.json"), a.file("codex.log")];
     const args = ["--no-pin", "review", a.name, "--wait", minutes, "--json"];
-    const code = await groups.run(a.risa, args, { cwd: a.dir, env: a.env, log, out: json, onStart });
+    const code = await groups.run(a.risa, args, {
+      cwd: a.dir,
+      env: { ...a.landEnv, ...named },
+      log,
+      out: json,
+      onStart,
+    });
     return codexAnswer(code, json, log);
   };
   /**
@@ -178,23 +206,9 @@ export async function sideBySide(
     });
   };
 
-  /**
-   * The project's hook, which reads the worktree's files: one changed since the tip was taken, before the
-   * hook or by it, means it checked something other than the commit that would land.
-   */
-  const landCheck = async (onStart: (pid: number) => void): Promise<CheckAnswer> => {
-    const changed = (when: string) => {
-      const left = a.git("status", "--porcelain");
-      const why = `${a.dir} changed ${when}, so hooks.landCheck doesn't answer for ${tip.slice(0, 7)}: commit or discard it`;
-      return left ? failed(`${why}\n${left}`) : null;
-    };
-    return (
-      changed("before the hook ran") ??
-      (await runHook(a, "landCheck", onStart)) ??
-      changed("while the hook ran") ??
-      passed("exit 0")
-    );
-  };
+  /** The project's hook, on the landing's worktree: nobody else changes a file there. */
+  const landCheck = async (onStart: (pid: number) => void): Promise<CheckAnswer> =>
+    (await runHook(a, "landCheck", onStart)) ?? passed("exit 0");
 
   a.out(`check-and-land: the checks, side by side on ${tip.slice(0, 7)}, for up to ${a.waitMin} min`);
   /** Ends what is still out, each saying WHY, and the late filing's commands at once. */

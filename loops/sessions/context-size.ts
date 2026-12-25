@@ -31,10 +31,10 @@ import { loadConfig } from "../config/config.ts";
 import { adapterFor, can, unknownProgram } from "../providers/door.ts";
 import { describe, isRole } from "../roles/door.ts";
 import { readRecordFile } from "../shared/update-record.ts";
-import { machineFlavor, wornNow } from "./captain.ts";
+import { listingOf, machineFlavor } from "./captain.ts";
+import type { Listing } from "./captain.ts";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
 import { passProbe, recordLive } from "./liveness.ts";
-import { readRecords } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 import { sessionLabel } from "./session-names.ts";
 
@@ -198,19 +198,19 @@ export function liveSizes(
     now = Date.now(),
     flavor = machineFlavor(),
     pass,
+    listing,
   }: {
     limit?: number;
     hardLimit?: number;
     now?: number;
     flavor?: string;
     pass?: { records: { name: string; record: any }[]; stateOf: (record: any) => { state: string } };
+    listing?: Listing;
   } = {},
 ) {
   const dir = contextDirOf(sessions);
-  const records: { name: string; record: SessionRecord }[] = pass?.records ?? readRecords(sessions);
-  // Read before any is judged live: both then share one read of the sessions' service (RISA-5323).
-  const worn = flavor === "none" ? undefined : wornNow({ flavor, own: { dir: sessions, records } });
-  const probe = pass ? undefined : passProbe(records, now);
+  const { records, worn } = listing ?? (pass ? { records: pass.records } : listingOf(sessions, flavor));
+  const probe = pass ? undefined : (worn?.probe() ?? passProbe(records, now));
   const live = records.filter(({ record }) =>
     pass ? pass.stateOf(record).state !== "dead" : recordLive(record, { now, probe }),
   );

@@ -103,6 +103,12 @@ describe("before the drift is judged", () => {
       expect(f[later]).not.toHaveBeenCalled();
   });
 
+  it("a landing with a worktree of its own stops at no edit made to the builder's plan since it began", () => {
+    const facts = { storePlans: true, planSaved: () => "unsaved: x-plan.md" };
+    expect(first({ worktree: "/tree", home: "/home" }, facts).outcome).toBe("go");
+    expect(first({ worktree: "/home", home: "/home" }, facts).cause).toBe("precondition");
+  });
+
   it("a store topic with no plan branch ends with its plan finished, unless its copy is unsaved", () => {
     const facts = { storePlans: true, hasBranch: () => false };
     const f = firstFacts(facts);
@@ -133,6 +139,12 @@ describe("before the drift is judged", () => {
       why: expect.stringContaining("couldn't be counted"),
     });
     expect(f.finishPlan).not.toHaveBeenCalled();
+  });
+
+  it("a synced tip's budget is read on what git reads of the branch, a landing's own", () => {
+    const run = vi.fn(() => 0);
+    first({ ref: "landing/prd/x" }, { budget: { synced: () => true, merge: () => "", run } });
+    expect(run.mock.calls).toEqual([["main", "landing/prd/x"]]);
   });
 
   it("an unsynced tip's budget is read on its merge with the trunk, the tip where none can be built", () => {
@@ -176,13 +188,6 @@ describe("after the drift is judged", () => {
   it.each([
     ["uncommitted work", {}, { dirty: () => true }, "precondition", "uncommitted changes in /w/x"],
     [
-      "uncommitted work off the checked commit",
-      {},
-      { dirty: () => true, atChecked: () => false },
-      "precondition",
-      "uncommitted changes in /w/x",
-    ],
-    [
       "a worktree git cannot read",
       {},
       { dirty: () => null },
@@ -215,12 +220,6 @@ describe("after the drift is judged", () => {
     ],
   ])("refuses %s", (_, l, over, cause, why) => {
     expect(last(l, over)).toMatchObject({ outcome: "refuse", cause, why: expect.stringContaining(why) });
-  });
-
-  it("goes on past uncommitted work at the commit check-and-land's checks passed, saying it is left out (RISA-5064)", () => {
-    const f = facts({ dirty: () => true, atChecked: () => true });
-    expect(lastPreconditions({ ...landing(), tier: "", why: "" }, f).outcome).toBe("go");
-    expect(f.say).toHaveBeenCalledWith(expect.stringContaining("uncommitted changes in /w/x are left out"));
   });
 
   it("hands on the tier: the diff's, or the one declared with its reason", () => {
