@@ -126,13 +126,14 @@ function file(run: BacklogRun, report: Report): Filed {
   if (isFinished(on) && reached(on.commit)) {
     // One write: a topic that refuses it leaves the project to tell unwritten too (RISA-5308).
     const id = on.id;
-    const again = (prd?: string) => reopen(run, [id], { why: note, prd, notify });
+    const again = (where: { prd?: string; "or-inbox"?: true }) =>
+      reopen(run, [id], { why: note, notify, ...where });
     try {
-      return { end: "reopened", lines: again(topic) };
+      return { end: "reopened", lines: again({ prd: topic }) };
     } catch (e) {
-      // With no open fix topic to name, it reopens in its own.
+      // With no open fix topic to name, it reopens in its own, or in the inbox when that takes no work.
       if (!(e instanceof BacklogError) || !topic || !lacksFixTopic(run, topic)) throw e;
-      return { end: "reopened", lines: again() };
+      return { end: "reopened", lines: again({ "or-inbox": true }) };
     }
   }
   const text = isFinished(on) ? `${note}${unreached}` : note;

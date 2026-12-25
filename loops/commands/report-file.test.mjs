@@ -214,6 +214,13 @@ describe("report file", () => {
     // A finished one it surely is reopens in its own topic.
     expect(file(report("The lamp flickers at dusk"), "--prd", "fixes-bug").status).toBe(0);
     expect(items()["SAM-2"]).toMatch(/- status: triaged\n- prd: gate/);
+    // Its own closed: the inbox, and the line says so.
+    git("reset", "-q", "--hard", start);
+    topics(["gate", "done"], ["fixes-old", "done"]);
+    const back = file(report("The lamp flickers at dusk"), "--prd", "fixes-old");
+    expect(back.status, back.stderr).toBe(0);
+    expect(back.stdout).toContain("inbox");
+    expect(items()["SAM-2"]).toMatch(/- status: inbox\n- prd: *\n/);
     git("reset", "-q", "--hard", start);
     topics(["fixes-ui", "standing"]);
     const r = file(report("A heron eats every fish"), "--prd", "fixes-bug");

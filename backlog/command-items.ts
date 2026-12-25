@@ -8,7 +8,7 @@ import { about } from "./changes.ts";
 import { by } from "./run.ts";
 import { containment, hotfixNamed, refreshStatuses } from "./statuses.ts";
 import { current, onHubNow } from "./storage/homes.ts";
-import { refuseFiling } from "./topic-facts.ts";
+import { refuseFiling, topicRefusal } from "./topic-facts.ts";
 import { followRedirect } from "./topic-rows.ts";
 import { write } from "./storage/write.ts";
 import type { Opts } from "./arguments.ts";
@@ -137,7 +137,8 @@ export function archive(run: BacklogRun, pos: string[]): void {
 
 /**
  * `reopen B-n --why <text> [--prd P]`: a finished item (archived too: moved back) to triaged, in topic
- * P when given, which must be one that takes waiting items. The lines it prints.
+ * P when given, which must be one that takes waiting items. The lines it prints. With `or-inbox` (a
+ * report's filing) and no P, one whose own topic takes no work goes to the inbox.
  */
 export function reopen(run: BacklogRun, pos: string[], opts: Opts): string[] {
   const usage = `usage: reopen ${run.form.ids.prefix}n --why <text> [--prd <topic>]`;
@@ -150,10 +151,13 @@ export function reopen(run: BacklogRun, pos: string[], opts: Opts): string[] {
     if (b.archived?.includes(id)) fmt.unarchive(run.form, b, c.archive(), id);
     const it = fmt.reopen(run.form, b, id, { why, prd, ...by(run) });
     if (opts.notify) fmt.setField(run.form, it, "notify+", String(opts.notify));
-    if (prd === undefined) return;
+    if (prd === undefined && !opts["or-inbox"]) return;
     followRedirect(run.config, it);
-    refuseFiling(run, b.preamble, [it], c.copy);
-    topic = it.prd;
+    if (prd === undefined && (!it.prd || topicRefusal(run, b.preamble, it.prd, c.copy))) {
+      fmt.setField(run.form, it, "status", "inbox");
+      it.prd = "";
+    } else refuseFiling(run, b.preamble, [it], c.copy);
+    topic = it.prd || "the inbox, for triage";
   });
   return [`reopened ${id}${topic ? ` in ${topic}` : ""}`];
 }
