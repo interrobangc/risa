@@ -241,7 +241,7 @@ describe("the tick's watch step", () => {
   };
   const step = (p, { now, records = [], retry = true, dryRun = false }) => {
     const g = /** @type {any} */ ({ facts: { now }, records });
-    const mode = { dryRun, paused: false, limited: !retry, homeBlocked: null, hubDown: false };
+    const mode = { dryRun, paused: false, limited: !retry, notLead: null, workOff: null, hubDown: false };
     const facts = { p: /** @type {any} */ (p), g, env: process.env, every: 60, mode, handed: HANDED };
     const { result, lines } = takeStep(watchStep, facts, {});
     return { acted: result, lines };
@@ -391,7 +391,14 @@ describe("the coordinator's mailbox (RISA-2230)", () => {
   };
   const step = (p, env, { now, records = [] }) => {
     const g = /** @type {any} */ ({ facts: { now }, records });
-    const mode = { dryRun: false, paused: false, limited: false, homeBlocked: null, hubDown: false };
+    const mode = {
+      dryRun: false,
+      paused: false,
+      limited: false,
+      notLead: null,
+      workOff: null,
+      hubDown: false,
+    };
     const facts = { p: /** @type {any} */ (p), g, env, every: 60, mode, handed: HANDED };
     return takeStep(watchStep, facts, {}).result;
   };

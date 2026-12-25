@@ -41,6 +41,7 @@ import { commands as startCommands } from "./lander-start.ts";
 import { readRecord, writeRecord } from "../sessions/record.ts";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
+import { leadDoor, leadsHere } from "../test-support/test-lead.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
@@ -104,19 +105,16 @@ afterEach(() => {
   Object.assign(process.env, saved);
 });
 
-/** A stand-in home.ts: the home held here. */
-const homeHere = {
-  homeTick: () => ({
-    name: "bakery",
-    me: "oven-a",
-    away: {},
-    unknown: [],
-    lines: [],
-    blocked: null,
-    inboxWhy: null,
-    state: {},
-  }),
-};
+/** A stand-in for fleet's lead: this machine leads the project. */
+const homeHere = leadDoor(
+  {
+    INBOX_LEAD: "inbox",
+    targetOf: () => ({ project: "bakery", store: { read: () => null, write: () => null } }),
+    inboxKeeper: () => null,
+  },
+  { bakery: leadsHere },
+  "oven-a",
+);
 
 /** One tick in this process with EXTRA in its environment; its result. */
 const tick = async (

@@ -30,6 +30,18 @@ it("a landing is given the commit the worktree is at; one that names its own, an
     expect(atCommit(cmd, dir)).toBe(null);
 });
 
+it("the landing's own branch is made at the call, and one an earlier landing left stays", () => {
+  const ref = () => git("for-each-ref", "--format=%(objectname)", "refs/heads/landing/");
+  atCommit(["risa", "check-and-land", "other", "-m", "x"], dir);
+  expect(ref()).toBe("");
+  atCommit(LAND, dir);
+  const first = git("rev-parse", "HEAD");
+  expect(ref()).toBe(first);
+  git("commit", "-q", "--allow-empty", "-m", "more");
+  atCommit(LAND, dir);
+  expect(ref()).toBe(first);
+});
+
 it("over uncommitted work it refuses at the call", () => {
   writeFileSync(join(dir, "lamp.txt"), "on\n");
   expect(() => atCommit(LAND, dir)).toThrow("commit your work first");

@@ -9,12 +9,14 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 ## The dispatcher
 
 - **`{{prd}} dispatch`**, per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, requests, context, stuck, pickup, hourly `tidy`; asks tidy retires done topics, landed reports; `--pause`/`--resume`: the project's, on the hub (a pause stops starts, plans and reopens; a lander's wave and the kept sessions go on); `--project <p>`: any project's; a resume by a release without `--project` clears only its machine's copy: resume from one that has it. `--until RISA-n` lifts on release.
+- **Branch push:** each tick, every machine, paused too: its lanes' `prd/`, `slice/` branches to origin, never forced; a refused one reported once. A missing worktree whose branch origin has: cut from origin's (`new`, `rotate`).
+- **Clone:** the machine sweep clones a `work: true` repo with a URL in `~/.risa/clone-urls.json` and no folder, installs its job, starts its dispatcher; a failure reported once, retried hourly.
 - **Draft rows:** no start, no finish ask; `plan` again.
 - **Keep-alive** (by record and daemon row) reopens dead inbox, backlog sessions homed here; cycles a tender/coordinator whose prompt a release changed.
 - **Asks waits:** hub notices (60 s). **Tender** (`RISA_TENDER=off`): `{{prd}} tend`, reports, ingests, stalls to coordinator (hub).
 - **Fixes lanes:** 3 waiting (`RISA_FIXES_MIN`), cap - 1 lanes, `fixes-urgent` first (lone: `hotfix-urgent-<n>`; `--wave-go --by --why`); idle end.
 - **Stuck watch:** one ask per stuck orchestrator (quiet 30m, unhandled action, notice unread 10m).
-- **Fleet,** home: answers, ranks, budget, claims shape picks; inbox keeper per machine. Away: claimed lanes rotate/reopen/resume.
+- **Fleet:** the lead (hub lease, `risa lead`) does chores, standing sessions; every machine fetches, claims, then starts; tends its lanes.
 - **The service** (`risa autostart install` installs it, `remove` undoes it, `status` reports it; never on its own): a login service per project, `com.<name>.dispatcher` (launchd, or a systemd user unit), restarted only after a failure, throttled 30 s, at normal priority (all it starts inherits it, so a changed unit needs `--restart`). `--service` is the unit's own flag: a `--stop` mark or a held lock exits 0, so a stop survives a reboot and a loose dispatcher starts no loop. With it installed, `--restart` and a plain start unload then load it, never a loose copy; `--stop` takes it down. `autostart install` leaves a loaded unit whose pid (or nothing) holds the lock, else starts the service (`--restart`, replacing a loose dispatcher), keeps a `--stop` or stay-down project down, and writes no unit (removing any) when the pinned release can't run it.
 - **A start's account:** most headroom, logged in (one out or refused, Codex too: passed over, its lanes moved, one question with the login line). **Stop mark:** `--stop`/`--restart` set `stopped` (`.dispatch.json`); gone unmarked: crashed.
 

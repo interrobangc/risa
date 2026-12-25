@@ -3,8 +3,9 @@
 // one signed hub row and no file; in one without it, a file. One freshHub reached through
 // hubCall's child, one machine key (the hub holds one per machine); each test has a checkout, an
 // outbox and a hub state of its own. A console message for the backlog or coordinator of a project
-// homed on another machine goes to that home instead (RISA-4454). Projects, machines and sessions are fictional.
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+// another machine leads, with that session not live here, goes over the hub for the machine where it is live
+// (RISA-4454, fleet-reconciler). Projects, machines and sessions are fictional.
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { liveSessions } from "./pickup-facts.ts";
@@ -13,7 +14,6 @@ import { sweep } from "./pickup-facts.ts";
 import { pickup } from "../messaging/pickup.ts";
 import { consoleTo, send } from "./message-send.ts";
 import {
-  MessageError,
   ON_HUB,
   backlogMailbox,
   consoleSig,
@@ -26,12 +26,13 @@ import {
 } from "../messaging/messages.ts";
 import { EXPIRY, KEEP_MS, drain, entries, outboxDir, put } from "../messaging/outbox.ts";
 import { storeFor } from "../store/private-store-write.ts";
-import { HOMES_FILE } from "../fleet/home.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { hereCall, listHere } from "../test-support/hub-mailbox-fixture.ts";
+import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
+import { leadScene } from "../test-support/test-lead.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
@@ -241,7 +242,7 @@ it("in a checkout not moved each is a file, and nothing is sent", async () => {
   expect(await rows()).toEqual([]);
 });
 
-describe("a console message for the backlog or coordinator, by the project's home (RISA-4454)", () => {
+describe("a console message for the backlog or coordinator, by the project's lead (RISA-4454)", () => {
   const ROLES = ["backlog", "coordinator"];
   const IDENTITY = {
     GIT_AUTHOR_NAME: "Fleet Test",
@@ -249,28 +250,29 @@ describe("a console message for the backlog or coordinator, by the project's hom
     GIT_COMMITTER_NAME: "Fleet Test",
     GIT_COMMITTER_EMAIL: "fleet@example.invalid",
   };
-  /** Give the checkout an inbox store at REPO. */
-  const useStore = (/** @type {string} */ repo) => {
+  /** Give the checkout an inbox store whose claims are on the hub, so the project's lease is in use. */
+  const leased = () => {
+    Object.assign(env, IDENTITY);
+    const repo = join(main, "store.git");
+    runGroup("git", ["init", "-q", "--bare", "-b", "main", repo]);
     const config = JSON.parse(readFileSync(join(main, "risa.json"), "utf8"));
     writeFileSync(
       join(main, "risa.json"),
       JSON.stringify({ ...config, inbox: { repo, file: `${project}.md` } }),
     );
+    storeFor(repo, { env }).write(MARKER_FILE, () => markerText(["claims"]), "the marker", { log: () => {} });
   };
-  /** A store whose homes file is TEXT, written through the clones folder CLONES (the checkout's own). */
-  const homes = (/** @type {string} */ text, clones = env.RISA_INBOX_STORE) => {
-    Object.assign(env, IDENTITY);
-    const repo = join(main, "store.git");
-    if (!existsSync(repo)) runGroup("git", ["init", "-q", "--bare", "-b", "main", repo]);
-    useStore(repo);
-    const store = storeFor(repo, { env: { ...env, RISA_INBOX_STORE: clones } });
-    store.write(HOMES_FILE, () => text, "homes", { log: () => {} });
-  };
-  const homeOn = (/** @type {string} */ machine) => JSON.stringify({ [project]: { machine } });
+  const ledBy = (/** @type {string} */ machine) => leadScene(hub.url, { project, machine });
+  const started = () => new Date(Date.now() - process.uptime() * 1000).toISOString();
+  const filedHere = () => [
+    listMessages(backlogMailbox(main)).map((m) => m.console?.id),
+    listMessages(ownMailbox(main, env)).map((m) => m.console?.id),
+  ];
 
-  it("homed on another machine: one hub row for each, sent twice or not, and the home posts it to its live session", async () => {
-    homes(homeOn("beta"));
-    for (const to of [...ROLES, ...ROLES]) toConsole(fromConsole(to));
+  it("led by another machine, neither live here: one hub row for each, sent twice or not, and the machine where they are live posts it", async () => {
+    leased();
+    await ledBy("beta");
+    for (const to of [...ROLES, ...ROLES]) expect(toConsole(fromConsole(to))).toContain("(lead: beta)");
     const found = await rows();
     expect(found).toMatchObject(ROLES.map((session) => ({ to: project, session, via: "console" })));
     expect(found).toHaveLength(2);
@@ -280,16 +282,20 @@ describe("a console message for the backlog or coordinator, by the project's hom
     expect(found.map((r) => verifyConsole(r, CONSOLE_KEY))).toEqual([true, true]);
     expect(files()).toEqual([]);
 
-    // The home's checkout, its mailboxes on the hub and both sessions live.
-    const home = join(root, `${project}-home`);
+    // The other machine's checkout, its mailboxes on the hub and both sessions live.
+    const home = join(root, `${project}-there`);
     mkdirSync(join(home, ".loops", ".sessions"), { recursive: true });
     mkdirSync(mailboxDir(home), { recursive: true });
     writeFileSync(join(mailboxDir(home), ON_HUB), JSON.stringify({ v: 1, project, machine: "beta" }));
-    const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
     for (const name of ROLES)
       writeFileSync(
         join(home, ".loops", ".sessions", `${name}.json`),
-        JSON.stringify({ kind: name, pid: process.pid, started, inboxSocket: join(home, `${name}.sock`) }),
+        JSON.stringify({
+          kind: name,
+          pid: process.pid,
+          started: started(),
+          inboxSocket: join(home, `${name}.sock`),
+        }),
       );
     const there = { ...env, HOME: join(home, "home"), RISA_MACHINE_NAME: "beta" };
     const opts = {
@@ -299,7 +305,7 @@ describe("a console message for the backlog or coordinator, by the project's hom
       stateDir: join(home, "state"),
       out: () => {},
     };
-    await pickup({ ...opts, project, liveSessions, home: true });
+    await pickup({ ...opts, project, liveSessions, where: { lead: true, holderOf: () => null } });
     const filed = [
       await listHere(backlogMailbox(home), {}, there),
       await listHere(ownMailbox(home, there), {}, there),
@@ -315,34 +321,34 @@ describe("a console message for the backlog or coordinator, by the project's hom
     expect(posts.sort()).toEqual(ROLES.map((to) => `${join(home, `${to}.sock`)} ${to}`));
   });
 
+  it("led by another machine, the session live here: it is filed here, and only the other's is sent", async () => {
+    leased();
+    await ledBy("beta");
+    record("backlog", { kind: "backlog", pid: process.pid, started: started() });
+    for (const to of ROLES) toConsole(fromConsole(to));
+    expect(filedHere()).toEqual([["c/backlog"], []]);
+    expect(await rows()).toMatchObject([{ session: "coordinator" }]);
+  });
+
   it.each(["alpha", null])(
-    "homed here or nowhere (%s): each is filed here, and nothing is sent",
+    "led here or by nobody (%s): each is filed here, and nothing is sent",
     async (on) => {
-      homes(on ? homeOn(on) : "{}");
+      leased();
+      if (on) await ledBy(on);
       for (const to of ROLES) toConsole(fromConsole(to));
-      expect(listMessages(backlogMailbox(main))).toMatchObject([{ console: { id: "c/backlog" } }]);
-      expect(listMessages(ownMailbox(main, env))).toMatchObject([{ console: { id: "c/coordinator" } }]);
+      expect(filedHere()).toEqual([["c/backlog"], ["c/coordinator"]]);
       expect(await rows()).toEqual([]);
     },
   );
 
-  it("a home that moved away since the last fetch is seen before anything is filed here", async () => {
-    homes(homeOn("alpha"));
-    homes(homeOn("beta"), join(main, "other-clones"));
+  it("a lead that moved away since the last send is seen before anything is filed here", async () => {
+    leased();
+    await ledBy("alpha");
     toConsole(fromConsole("backlog"));
-    expect(files()).toEqual([]);
-    expect(await rows()).toMatchObject([{ session: "backlog" }]);
-  });
-
-  it("a home that can't be read refuses, filing and sending nothing: no store there, a broken homes file", async () => {
-    const refused = async () => {
-      for (const to of ROLES) expect(() => toConsole(fromConsole(to))).toThrow(MessageError);
-      expect(files()).toEqual([]);
-      expect(await rows()).toEqual([]);
-    };
-    useStore(join(main, "no-such-store.git"));
-    await refused();
-    homes("{ not json");
-    await refused();
+    expect(filedHere()).toEqual([["c/backlog"], []]);
+    await ledBy("beta");
+    toConsole(fromConsole("coordinator"));
+    expect(filedHere()).toEqual([["c/backlog"], []]);
+    expect(await rows()).toMatchObject([{ session: "coordinator" }]);
   });
 });

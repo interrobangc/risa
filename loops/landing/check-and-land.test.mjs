@@ -497,6 +497,13 @@ describe("the commit it was started on", () => {
     expect((await land(["--at", "HEAD"])).code).toBe(1);
   });
 
+  it("refused before it began, it leaves no branch of its call's, which would keep the builder's from origin", async () => {
+    git(main, "branch", "landing/prd/t", tip());
+    const r = await land(["--at", tip()], { isBuilder: () => false });
+    expect(r.code).toBe(1);
+    expect(git(main, "for-each-ref", "refs/heads/landing")).toBe("");
+  });
+
   it("is what the real pr.sh pushes, the sync's merge and landPrepare's commit in it, and no commit made meanwhile", async () => {
     env.RISA_CONFIG = sampleFoldersConfig(join(at, "config"));
     const raw = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8"));

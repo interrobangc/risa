@@ -82,7 +82,19 @@ async function first(a: Asked, rest: string[], env: NodeJS.ProcessEnv): Promise<
   const found = newStart().newFirst(firstFacts(a, rest, env));
   if ("refuse" in found) throw new Refused(found.refuse);
   if ("missing" in found) return [`say=${found.missing}`];
-  if (found.does === "make") return [...made(found), "checked=1"];
+  if (found.does === "make") {
+    // A prd/, plan/ or hotfix worktree on the trunk is cut from origin's, fetched now (fleet-reconciler).
+    const onTrunk = !a.base && found.base === a.trunk && ["prd", "plan", "hotfix"].includes(a.kind ?? "");
+    if (!onTrunk) return [...made(found), "checked=1"];
+    const { originBase } = await import("./new-first.ts");
+    let base: string;
+    try {
+      base = originBase(a);
+    } catch (e) {
+      throw new Refused([(e as Error).message]);
+    }
+    return [...made({ ...found, base }), "checked=1"];
+  }
   const { sliceQueue } = await import("../scheduling/door.ts");
   return [
     `do=${found.does}`,

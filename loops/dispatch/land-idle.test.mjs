@@ -70,16 +70,13 @@ describe("landIdleDecide", () => {
     expect(types(decide(idleFor(30)))).toEqual(["nudge"]);
   });
 
-  it("nudges but doesn't rotate while the project's home is another machine's, then rotates once it's back", () => {
-    const gates = { project: "the home is on tower", inbox: null };
+  it("nudges and rotates whoever leads the project: a topic's session is its own machine's", () => {
+    const gates = { project: "tower leads the project", inbox: null };
     expect(types(decide(facts({ gates })))).toEqual(["nudge"]);
     const nudged = { fixes: { landedAt: LANDED, nudgedAt: NOW - 600_000 } };
-    const held = decide(facts({ gates }, { session: { ...topic().session, heartbeats: [hb(21)] } }), nudged);
-    expect(held.actions).toEqual([expect.objectContaining({ type: "gated", why: "the home is on tower" })]);
-    expect(held.state.fixes).toEqual({ ...nudged.fixes, gated: "the home is on tower" });
-    const back = decide(idleFor(22), held.state, NOW + 60_000);
-    expect(types(back)).toEqual(["rotate"]);
-    expect(back.state.fixes).toEqual({ ...nudged.fixes, rotatedAt: NOW + 60_000 });
+    const r = decide(facts({ gates }, { session: { ...topic().session, heartbeats: [hb(21)] } }), nudged);
+    expect(types(r)).toEqual(["rotate"]);
+    expect(r.state.fixes).toEqual({ ...nudged.fixes, rotatedAt: NOW });
   });
 
   it("reports a failed rotate once", () => {

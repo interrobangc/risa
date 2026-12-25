@@ -11,7 +11,9 @@ import {
   keptKinds,
 } from "./keep-alive.ts";
 import type { KeepDecision, KeepOpenFacts } from "./keep-alive.ts";
-import { inboxDirOf, inboxUntrusted } from "../sessions/door.ts";
+import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
+import { Refusal } from "../providers/door.ts";
+import { inboxDirOf, inboxUntrusted, programFor } from "../sessions/door.ts";
 import { startHeld } from "./login-check.ts";
 import type { Logins } from "./login-check.ts";
 import { COORDINATOR_KIND, KEEP_SESSION, TENDER_KIND } from "../shared/dispatch-names.ts";
@@ -40,14 +42,28 @@ export function actOnInbox(why: string | null, reported: boolean, door: StepDoor
   return true;
 }
 
-/** Why the inbox session isn't opened yet: its folder isn't trusted (Claude Code's own files, only read). */
+/** The program `risa inbox` opens on by the machine's setting, at every start; undefined, SAID, when that can't be told. */
+export function inboxProgram(env: NodeJS.ProcessEnv, say: Say): string | undefined {
+  try {
+    const machine = loadMachineConfig({ env });
+    return programFor({ role: null, asked: machine?.sessions?.inboxModel, machine }).cli;
+  } catch (e) {
+    if (!(e instanceof Refusal || e instanceof MachineConfigError)) throw e;
+    say(`keep-alive inbox: its program can't be told, the default one's trust is read: ${e.message}`);
+    return undefined;
+  }
+}
+
+/** Why the inbox session isn't opened yet: its folder isn't trusted (the program's own files, only read). */
 export type InboxTrust = { untrusted: string | null };
 export const inboxTrustStep: Step<object, InboxTrust> = {
   name: "keep-alive inbox",
   runs: (mode) => !mode.hubDown,
   fails: "throws",
-  step: ({ g, env }) => ({
-    untrusted: inboxUntrusted(inboxDirOf(g.records.find((r) => r.name === "inbox")?.record, env)),
+  step: ({ g, env }, _earlier, say) => ({
+    untrusted: inboxUntrusted(inboxDirOf(g.records.find((r) => r.name === "inbox")?.record, env), {
+      cli: inboxProgram(env, say),
+    }),
   }),
 };
 
@@ -77,13 +93,14 @@ type Earlier = {
 /** What the keep-alive did: the kinds it opens this tick, for the session requests. */
 export type Kept = { acted: boolean; opening: string[] };
 
-/** Each kept kind that isn't opened here, by why: another machine's home, the inbox's own, a login. */
-function unreadyOf(kinds: string[], homeBlocked: string | null, { logins, inboxHeld }: Earlier) {
+/** Each kept kind that isn't opened here, by why: another machine leads, the inbox's own lease, a login. */
+function unreadyOf(kinds: string[], notLead: string | null, { logins, inboxHeld }: Earlier) {
   const unready: Record<string, string> = {};
-  // The inbox kind reads the inbox home alone, the backlog kind the project's (RISA-1079).
+  // The inbox kind reads the inbox lease alone, the backlog kind the project's (RISA-1079). A session this
+  // machine keeps is left running when the lease moves away: it only stops being reopened here.
   // The tender tends this project's lanes, so it waits with the backlog kind (queue-tender),
   // and the coordinator reads this project's mailbox, so it waits too (agent-roles).
-  if (homeBlocked) unready.backlog = unready[TENDER_KIND] = unready[COORDINATOR_KIND] = homeBlocked;
+  if (notLead) unready.backlog = unready[TENDER_KIND] = unready[COORDINATOR_KIND] = notLead;
   if (inboxHeld) unready.inbox = inboxHeld;
   for (const kind of kinds) {
     const why = startHeld(logins, kind);
@@ -98,7 +115,7 @@ function readKept({ p, g, env, mode }: StepFacts, earlier: Earlier): Parameters<
   const kinds = keptKinds(env, { hub: hubConfigured(env) });
   return {
     kinds,
-    unready: unreadyOf(kinds, mode.homeBlocked, earlier),
+    unready: unreadyOf(kinds, mode.notLead, earlier),
     sessions: g.facts.sessions,
     keep: readState(p.state).keepAlive ?? {},
     // Draining or limited holds it: a kept session is a reopen. A pause doesn't: it stops new

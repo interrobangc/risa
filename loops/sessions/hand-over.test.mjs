@@ -9,7 +9,6 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import { MAX_TEXT } from "../messaging/messages.ts";
-import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { liveProcess } from "../test-support/mailbox-fixture.ts";
@@ -102,8 +101,6 @@ beforeAll(() => {
     expect(runGroup("git", args, { cwd: main, env }).status).toBe(0);
   const store = storeFor(remote, { env });
   const quiet = { log: () => {} };
-  const homes = { sample: { machine: "alpha", since: "2026-12-01T10:00:00Z" } };
-  store.write(HOMES_FILE, () => `${JSON.stringify(homes)}\n`, "homes", quiet);
   store.write(MARKER_FILE, () => markerText(["messages"]), "marker", quiet);
 });
 

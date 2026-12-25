@@ -8,9 +8,7 @@ import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { pickupFacts } from "../commands/pickup-facts.ts";
-import { storeFor } from "../store/private-store-write.ts";
 import { publicKeyOf, signEnvelope } from "./envelope.ts";
-import { HOMES_FILE } from "../fleet/home.ts";
 import { SESSION_KEEP_MS, pickup, pickupPass } from "./pickup.ts";
 import { watch } from "./watcher.ts";
 import { NOTE, ON_HUB, mailboxDir, readNote, writeNote } from "./messages.ts";
@@ -120,8 +118,8 @@ const mail = async (/** @type {string} */ name) =>
 const untaken = async () =>
   (await OPS["messages.untaken"](db, { project })).records.map((/** @type {any} */ m) => m.text);
 
-/** Give the checkout a config and an inbox store whose homes file names HOME its home. */
-function withStore(/** @type {string} */ home) {
+/** Give the checkout a config and an inbox store. */
+function withStore() {
   const repo = join(main, "store.git");
   runGroup("git", ["init", "-q", "--bare", "-b", "main", repo]);
   const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
@@ -129,8 +127,6 @@ function withStore(/** @type {string} */ home) {
     join(main, "risa.json"),
     JSON.stringify({ ...fixture, name: project, inbox: { repo, file: `${project}.md` } }),
   );
-  const homes = `${JSON.stringify({ [project]: { machine: home } })}\n`;
-  storeFor(repo, { env }).write(HOMES_FILE, () => homes, "homes", { log: quiet });
 }
 
 describe("the pickup of a moved checkout", () => {
@@ -145,7 +141,8 @@ describe("the pickup of a moved checkout", () => {
       bad,
       long,
     );
-    const r = await take({ liveSessions: () => new Set(["prd-tarts"]) });
+    // Each named session is live here: a row for one that isn't waits on the hub.
+    const r = await take({ liveSessions: () => new Set(["prd-tarts", "backlog", "coordinator"]) });
     expect(r.delivered).toHaveLength(4);
     expect(r.removed).toHaveLength(4);
     expect(r.dropped).toEqual([bad.id]);
@@ -165,7 +162,7 @@ describe("the pickup of a moved checkout", () => {
     });
   });
 
-  it("files a kept row of this machine for a session not live, home or not; leaves the others", async () => {
+  it("files a kept row of this machine for a session not live, lead or not; leaves the others", async () => {
     const ended = { session: "slice-tarts-1" };
     await send(
       message("kept here", { ...ended, machine: "alpha", keep: true }),
@@ -173,7 +170,7 @@ describe("the pickup of a moved checkout", () => {
       message("kept there", { ...ended, keep: true }),
       message("kept there for the project", { keep: true }),
     );
-    await take({ home: false });
+    await take({ where: { lead: false, holderOf: () => null } });
     expect(await mail("slice-tarts-1")).toEqual(["m1 kept here"]);
     const left = ["not kept", "kept there", "kept there for the project"];
     await take();
@@ -331,7 +328,7 @@ describe("open message files of a moved checkout", () => {
 
 describe("a moved checkout's outbox", () => {
   it("is sent by a reader's pass, which files what an outage queued", async () => {
-    withStore("beta");
+    withStore();
     const stateDir = join(main, "state");
     const wake = { machine: "alpha", session: "slice-tarts-1", keep: true };
     put(message("the oven is free", wake), { dir: join(stateDir, "outbox") });
@@ -340,9 +337,9 @@ describe("a moved checkout's outbox", () => {
   });
 
   it(
-    "is drained by an away machine's watcher",
+    "is drained by the watcher of a machine that doesn't lead, which leaves the project's row to the lead",
     async () => {
-      withStore("beta");
+      withStore();
       put(message("the oven is free", { machine: "alpha" }), { dir: join(main, "home", ".risa", "outbox") });
       const lock = join(main, ".loops", ".dispatch.lock");
       writeFileSync(lock, `${process.pid}\n`);
@@ -350,7 +347,8 @@ describe("a moved checkout's outbox", () => {
       const exits = process.listeners("exit");
       // The watcher's connection is the file's own; closing it must not close that.
       const opened = async () => ({ ...db, end: async () => {} });
-      const running = watch({ main, facts: pickupFacts, env, connect: opened, hub, away: true });
+      const facts = { ...pickupFacts, where: () => ({ lead: false, holderOf: () => null }) };
+      const running = watch({ main, facts, env, connect: opened, hub });
       try {
         const by = Date.now() + scaledWait(5000);
         while (!(await untaken()).length && Date.now() < by) await new Promise((r) => setTimeout(r, 50));

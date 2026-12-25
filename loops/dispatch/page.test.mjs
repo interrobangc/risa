@@ -135,7 +135,7 @@ describe("dispatch's page", () => {
     expect(programs.filter((f) => read(`loops/sessions/${f}`).includes(".dispatch."))).toEqual([]);
   });
 
-  it("is alone in spelling its files' names, but for the shell, a help text and a refusal's words", () => {
+  it("is alone in spelling its files' names, but for the shell and a help text", () => {
     const spelled = /\.dispatch\.(lock|json|log)|\.dispatch-intent|\.watchdog\.json/;
     const code = (/** @type {string} */ f) =>
       read(f)
@@ -155,7 +155,6 @@ describe("dispatch's page", () => {
       "loops/commands/lander-front.ts", // whether a dispatcher runs here, for the lander: the lock and the state beside the sessions folder
       "loops/commands/recover.sh", // the lock, the log and the intent
       "loops/commands/usage.ts", // a help text
-      "loops/scheduling/offers.ts", // a refusal's words
       "loops/shared/lib.sh", // the lock, for the shell commands
     ]);
   });

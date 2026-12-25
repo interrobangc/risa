@@ -2,7 +2,7 @@
 // verdict's facts, on lander-review-fixture.ts's bakery repo.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { applyResult } from "./lander-plan.ts";
 import { realAgentJobs } from "../test-support/real-agent-jobs.ts";
@@ -319,6 +319,16 @@ describe("the review agent's command", () => {
     expect(at({ agents: { review: { model: "gpt-test" } } })).toBe("gpt-test");
     // An entry for another role is not the review's.
     expect(at({ agents: { skeptic: { cli: "codex", model: "gpt-test" } } })).toBe(usual);
+    // A config that doesn't load is said, by a caller that hands in no log too (RISA-5435).
+    writeFileSync(join(dir, "machine.json"), "not json");
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const env = { ...process.env, RISA_MACHINE_CONFIG: join(dir, "machine.json") };
+      expect(reviewSeam.reviewModel({ env })).toBe(usual);
+      expect(said.mock.calls.join()).toContain("doesn't load");
+    } finally {
+      said.mockRestore();
+    }
   });
 
   it("starts this release's bin/risa job agent, never prd.sh, which refuses front commands (RISA-1984)", () => {

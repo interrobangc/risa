@@ -21,6 +21,7 @@ import {
   useDispatchRepo,
   worktree,
 } from "../dispatch/dispatch-fixture.mjs";
+import { leadDoor, ledBy } from "../test-support/test-lead.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 
@@ -228,10 +229,17 @@ console.log("opened");
         expect(marks.rows.size).toBe(0);
         return lines;
       };
-      const home = {
-        homeTick: () => ({ lines: [], blocked: "mac-b holds the home", inboxWhy: null, state: {} }),
-      };
-      await held({}, { home });
+      // Another machine leads the project: the bump is the lead's.
+      const home = leadDoor(
+        {
+          INBOX_LEAD: "inbox",
+          targetOf: () => ({ project: "fixture", store: { read: () => null, write: () => null } }),
+          inboxKeeper: () => null,
+        },
+        { fixture: ledBy("mac-b") },
+        "mac-a",
+      );
+      expect(await held({}, { home })).toContain("mac-b leads fixture");
       const machine = join(root, "machine.json");
       writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work: false }] }));
       expect(await held({ RISA_MACHINE_CONFIG: machine })).toContain("pin bump to v0.2.0 not opened:");

@@ -6,8 +6,8 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 **Its door** (the only thing other code may use):
 
-- **Projects:** a project's home (who holds it, the claim, the keeper, the dispatcher's step), the peers of a checkout (the machine config's, the store's).
-- **Machines:** the machine record (built from facts handed in, published, parsed, the machines now), the readiness check.
+- **Projects:** a project's lead (the lease on the hub: the tick's step, who leads, the leases now, the take by hand, its hub operations), the inbox keeper, the peers of a checkout (the machine config's, the store's).
+- **Machines:** the machine record (built from facts handed in, published, parsed, the machines now), the readiness check, and the checkout gate asked before a machine claims (`checkoutFit`: the trunk fetched and fast-forwarded to origin's; a checkout off the trunk, mid-merge, dirty, ahead or diverged, or one whose fetch failed, takes no new work, and nothing in it is repaired). A configured project with no checkout is cloned (`cloneConfigured`, into a holding folder under `~/.risa/incoming`, then one rename): the user's two entries are the yes, the repo listed `work: true` in the machine config and its path given a git URL in `~/.risa/clone-urls.json` (`cloneUrls`; a file of its own, since an older release's parser refuses an unknown repo key). The failed tries are kept on the machine (`readCloneTries`, `writeCloneTries`), a clone due again an hour after it failed (`cloneDue`); dispatch's machine sweep is the caller.
 - **The digest:** a project's digest built from facts handed in, its cut, its publishing when due, its parser, the digests now, the store it goes to.
 - **The state tender:** make sure one runs, wake it, its facts and its loop given scanners, the facts' hub operations, the state view.
 - **Installs:** install a release, the link and its check, the pin (which release runs, its bump), upgrade.
@@ -25,7 +25,7 @@ An installed release runs some of the next one's files by path, so these stay wh
 - `loops/commands/state-tender.ts`: the tender's process, which hands in the scanners. The watchdog starts it through `ensureTender`, naming the file: fleet names no command. An older release's tender ran `loops/fleet/state-tender.ts`; it is found by its lock, whatever its path.
 - `loops/landing/upgrade.ts` and `loops/landing/workspace.ts`: the commands' own fronts.
 
-**Its modules:** `home.ts` and `peers.ts` (projects), `fleet-machine.ts`, `machine-show.ts` and `ready.ts` (machines), `fleet-digest.ts` (the digest), `state-tender.ts` (the loop), `state-tender-start.ts`, `tender-facts.ts` (the scanners and the facts), `tender-tails.ts`, `tender-hub.ts` (what it puts there), `tender-text.ts`, `tender-wake.ts`, `state-accounts.ts`, `state-facts.ts` (the hub operations), `state-view.ts`, `install.ts` and `install-hooks.ts`, `link-check.ts`, `pin.ts`, `pin-write.ts`, `pin-bump.ts`, `service-root.ts`, `upgrade.ts`, `workspace.ts` and `workspace-steps.ts`, `autostart.ts`, `autostart-install.ts` and `autostart-status.ts`, `unit-words.ts`.
+**Its modules:** `lead.ts`, `lead-rules.ts` (the lease's rules, which import nothing), `lead-hub.ts` (its hub operations), `inbox-keeper.ts` and `peers.ts` (projects), `fleet-machine.ts`, `machine-show.ts` and `ready.ts` (machines), `fleet-digest.ts` (the digest), `state-tender.ts` (the loop), `state-tender-start.ts`, `tender-facts.ts` (the scanners and the facts), `tender-tails.ts`, `tender-hub.ts` (what it puts there), `tender-text.ts`, `tender-wake.ts`, `state-accounts.ts`, `state-facts.ts` (the hub operations), `state-view.ts`, `install.ts` and `install-hooks.ts`, `link-check.ts`, `pin.ts`, `pin-write.ts`, `pin-bump.ts`, `service-root.ts`, `upgrade.ts`, `workspace.ts` and `workspace-steps.ts`, `autostart.ts`, `autostart-install.ts` and `autostart-status.ts`, `unit-words.ts`.
 
 ## What it must never know
 
@@ -68,10 +68,10 @@ A pid lock, this release's version, a project's pin as text and the line that re
 
 ## Formats that must not change
 
-- `homes.json`, `<project>.status.json` (`v` 1), `<machine>.machine.json` (`v` 1), `charter.md`. The machine record only gains keys: an account's `last` also says when its limit was met and when a figure of it last changed here (`limitedAt`, `changedAt`, RISA-5158; usage's own times, no clock of fleet's), and a release before them says neither.
+- `homes.json` (written for releases before the lead only: kept in step after a take, removed once every name in it has a lease; nothing here reads it as the truth), `<project>.status.json` (`v` 1), `<machine>.machine.json` (`v` 1), `charter.md`. The machine record only gains keys: an account's `last` also says when its limit was met and when a figure of it last changed here (`limitedAt`, `changedAt`, RISA-5158; usage's own times, no clock of fleet's), and a release before them says neither.
 - `~/.risa/state-tender.lock`, `.log` and `.wake`; `releases/v<version>`; the autostart unit and plist, and the two older forms still read.
-- The hub's records (kinds `digest` and `machine`), `machine_facts` (`FACTS_SCHEMA` 4), the operations `facts.publish` and `facts.list`, and the `fleet_read` views, which risa-console reads.
-- `risa home`, `machine`, `install`, `upgrade`, `pin`, `workspace`, `autostart` and `db state`.
+- The hub's records (kinds `digest` and `machine`), `machine_facts` (`FACTS_SCHEMA` 4), the operations `facts.publish` and `facts.list`, the `leads` table (one row a project and one named `inbox`: `machine`, `since`, `renewed_at`) with `leads.edit` and `leads.list`, and the `fleet_read` views, which risa-console reads.
+- `risa lead`, `machine`, `install`, `upgrade`, `pin`, `workspace`, `autostart` and `db state`.
 
 ## What keeps this page true
 

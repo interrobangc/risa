@@ -57,7 +57,7 @@ import { type OpenFinding, fileFindings, openFindings } from "./file-findings.ts
 import { journalOf } from "./journal-store.ts";
 import { hotfixRecord, landTarget } from "./land-target.ts";
 import { LANDING_TREE, landingRef } from "./landing-ref.ts";
-import { type Tree, TreeRefused, configOf, envIn, openTree } from "./landing-tree.ts";
+import { type Tree, TreeRefused, configOf, dropHeldRef, envIn, openTree } from "./landing-tree.ts";
 import {
   type CheckRun,
   type CheckTime,
@@ -424,6 +424,9 @@ export async function checkAndLand(argv: string[], d: Deps, groups = new Groups(
   } catch (e) {
     if (!(e instanceof Refused)) throw e;
     d.out(e.message);
+    // The branch its call made (landing-at.ts) goes with a landing that never began.
+    const branch = argv.includes("--at") && gitOut(d.dir, "branch", "--show-current")?.trim();
+    if (branch) dropHeldRef({ main: d.main, home: d.dir, branch });
     return 1;
   }
 }

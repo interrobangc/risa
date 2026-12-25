@@ -111,7 +111,7 @@ export function limitsOf(
   facts.drain = { state: drain.state, why: drain.why, allow: drain.allow ?? null };
   // The fleet locked to an account this machine doesn't list (RISA-2660): nothing opens here, as near a limit,
   // whatever this machine's own account reads (RISA-5374).
-  // The pick keeps its start for the home to offer to a machine that lists it (nextPick's behindLock).
+  // A machine that lists it picks the start for itself: nothing is offered.
   if (acct.lock && !acct.lock.listed) {
     const why = `the fleet is locked to the account ${acct.lock.name}, which this machine doesn't list`;
     facts.drain =

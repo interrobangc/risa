@@ -17,7 +17,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { HOMES_FILE } from "../fleet/home.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { heldOf, readerOf } from "./message-facts.ts";
@@ -460,9 +459,7 @@ function sampleStore(remote) {
       RISA_INBOX_STORE: join(root, "clones"),
       RISA_HUB_URL: DEAD,
     });
-    const home = { machine: "test-machine", since: "2026-11-28T10:00:00Z" };
     const store = storeFor(bare, { env });
-    store.write(HOMES_FILE, () => `${JSON.stringify({ sample: home })}\n`, "home", { log: () => {} });
     store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
     storeTemplate = bare;
   }

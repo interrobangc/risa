@@ -4,7 +4,7 @@ import { statSync } from "node:fs";
 import { answersStep } from "../attention/door.ts";
 import { configPath, inboxStore, loadConfig } from "../config/config.ts";
 
-/** Fleet's door, when the project has `inbox` (main loads it); null: no homes. */
+/** Fleet's door, when the project has `inbox` (main loads it); null: no store, so no lead and no claims. */
 export let homeModule: typeof import("../fleet/door.ts") | null = null;
 
 /** The digest, the machine record and what goes with them, loaded with the door; null: none. */
@@ -24,16 +24,11 @@ export type FleetDigest = Pick<
       | "renewIn"
       | "landIn"
       | "dropIn"
-      | "homeStep"
       | "laneStep"
       | "runningHere"
       | "applyBudget"
       | "budgetsNow"
       | "overBudget"
-      | "awayFacts"
-      | "placeTick"
-      | "queueNow"
-      | "hereOf"
     >
   > &
   Partial<
@@ -125,14 +120,9 @@ async function loadFleet(door: typeof import("../fleet/door.ts")) {
     renewIn: scheduling.renewIn,
     landIn: scheduling.landIn,
     dropIn: scheduling.dropIn,
-    homeStep: scheduling.homeStep,
     laneStep: scheduling.laneStep,
     runningHere: scheduling.runningHere,
     liveBackend: live.liveBackend,
-    awayFacts: scheduling.awayFacts,
-    placeTick: scheduling.placeTick,
-    queueNow: scheduling.queueNow,
-    hereOf: scheduling.hereOf,
   };
 }
 

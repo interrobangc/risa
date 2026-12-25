@@ -28,7 +28,6 @@ import {
   writeNote,
 } from "../messaging/messages.ts";
 import { pickupPass } from "../messaging/pickup.ts";
-import { HOMES_FILE } from "../fleet/home.ts";
 import { processOf } from "../shared/processes.ts";
 import { readUnreadMail } from "../build/watch-mail.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
@@ -291,9 +290,8 @@ describe("a one-shot command's children (RISA-4482)", () => {
       RISA_NO_SESSION: "",
       RISA_MESSAGES_WATCH: "",
     };
-    const since = ANNA.started;
-    const homes = `${JSON.stringify({ [project]: { machine: "alpha", since }, bakery: { machine: "galley", since } })}\n`;
-    storeFor(remote, { env }).write(HOMES_FILE, () => homes, "homes", { log: () => {} });
+    // bakery has no checkout here: the store's file names it.
+    storeFor(remote, { env }).write("bakery.md", () => "# bakery\n", "fixture bakery", { log: () => {} });
     const run = (/** @type {string[]} */ ...args) => {
       writeFileSync(log, "");
       const r = runGroup(process.execPath, [CLI, ...args, "--main", main], {

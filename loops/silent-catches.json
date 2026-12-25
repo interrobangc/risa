@@ -55,7 +55,6 @@
   "loops/dispatch/keep-alive.ts": 1,
   "loops/docs-budget.ts": 2,
   "loops/fleet/fleet-digest.ts": 1,
-  "loops/fleet/home.ts": 1,
   "loops/fleet/peers.ts": 1,
   "loops/fleet/ready.ts": 4,
   "loops/fleet/state-tender.ts": 2,

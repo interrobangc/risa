@@ -1,7 +1,7 @@
 // The coordinator's keep-alive (agent-roles): dispatch/keep-alive.ts keptKinds and the decision for
 // the `coordinator` kind, and dispatch.mjs's tick on dispatch-fixture.mjs's throwaway repo:
 // kept beside the tender only with a hub configured (a PGlite URL nothing connects to on a dry run; a migrated hub for a live tick), the
-// open through the stub opener, the work switch, a live record, a blocked home and the
+// open through the stub opener, the work switch, a live record, another machine's lead and the
 // session cap.
 import { cpSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -73,9 +73,9 @@ describe("keepAliveDecision for the coordinator", () => {
   });
 
   it("waits with a reason in unready, and stays stopped once told", () => {
-    expect(coordinator({ unready: { coordinator: "the home is elsewhere" } })).toMatchObject({
+    expect(coordinator({ unready: { coordinator: "another machine leads" } })).toMatchObject({
       action: "none",
-      why: "the home is elsewhere",
+      why: "another machine leads",
     });
     expect(coordinator({ keep: { coordinator: { stopped: true } } })).toMatchObject({
       action: "none",
@@ -148,9 +148,16 @@ describe("the coordinator's keep-alive tick", () => {
     expect(out).toMatch(/session request \S+: would open backlog-notes \(1 of 2 backlog sessions live\)/);
   });
 
-  it("waits with the backlog session while the home is blocked", async () => {
-    const AWAY = "the home is the fictional machine Galileo";
-    const home = { homeTick: () => ({ lines: [], blocked: AWAY, inboxWhy: null, state: {} }) };
+  it("waits with the backlog session while another machine leads the project, and opens once its lease has lapsed", async () => {
+    const AWAY = "galileo leads fixture, not";
+    // Fleet's door as the lead step reads it: a lease held by the fictional machine galileo.
+    let lapsed = false;
+    const home = {
+      INBOX_LEAD: "inbox",
+      targetOf: () => ({ store: {}, project: "fixture" }),
+      inboxKeeper: () => null,
+      leadsNow: () => ({ fixture: { project: "fixture", machine: "galileo", lapsed } }),
+    };
     const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
     const e = { ...env, ...hub() };
     const saved = { ...process.env };
@@ -162,6 +169,11 @@ describe("the coordinator's keep-alive tick", () => {
       expect(out).toContain(`keep-alive backlog: ${AWAY}`);
       expect(out).toContain(`keep-alive coordinator: ${AWAY}`);
       expect(out).not.toContain(WOULD);
+      // galileo's lease lapsed: this machine's next tick takes it, and the standing sessions open here.
+      lapsed = true;
+      const taken = tick(pathsOf(main, e), { dryRun: true, env: e, say: () => {}, home }).lines.join("\n");
+      expect(taken).toContain(WOULD);
+      expect(taken).not.toContain(AWAY);
     } finally {
       process.chdir(cwd);
       for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];

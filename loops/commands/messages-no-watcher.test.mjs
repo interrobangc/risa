@@ -1,7 +1,7 @@
 // A message waiting for a project whose pickup watcher isn't running (its dispatcher is
 // stopped: a drain): `risa messages` runs one pickup pass itself (messaging/pickup.ts
 // pickupPass, from the hub: its only route), and `message --sent` names the stopped watcher
-// (RISA-2567). A temp bare repo stands in for the inbox store (its homes file), a fake call
+// (RISA-2567). A temp bare repo stands in for the inbox store (its marker), a fake call
 // (op, args) for the hub. The project (sample) and machines (alpha, beta) are fictional. The store
 // and its fetched clone are written once, each case taking a copy (RISA-4433: its two writes were
 // twenty git calls a case). The two pickup cases file into a mailbox of files, so they stay on
@@ -14,7 +14,6 @@ import { cloneName } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown } from "../store/hub-db.ts";
-import { HOMES_FILE } from "../fleet/home.ts";
 import { HUB_STATE, MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { sentList } from "./message-send.ts";
 import { PICKUP_DOWN_SEC, PICKUP_SEC, nextPassSec, pickupPass } from "../messaging/pickup.ts";
@@ -30,7 +29,7 @@ const IDENTITY = {
 };
 const quiet = () => {};
 
-/** The store every case copies: its folder and bare repo, sample's home alpha and messages on the hub. */
+/** The store every case copies: its folder and bare repo, messages on the hub. */
 /** @type {{ dir: string, remote: string }} */ let template;
 beforeAll(() => {
   const dir = tempDir("messages-no-watcher-store-");
@@ -38,9 +37,6 @@ beforeAll(() => {
   runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
   const store = storeFor(remote, {
     env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(dir, "clones") },
-  });
-  store.write(HOMES_FILE, () => `${JSON.stringify({ sample: { machine: "alpha" } })}\n`, "homes", {
-    log: quiet,
   });
   // --sent reads the marker until every send goes through the hub.
   store.write(MARKER_FILE, () => markerText(["messages"]), "marker", { log: quiet });
@@ -59,7 +55,7 @@ function copyStore(/** @type {string} */ dir) {
   return remote;
 }
 
-/** Project sample on machine alpha, its home, its store's marker listing messages; a peer
+/** Project sample on machine alpha, its store's marker listing messages; a peer
  * project (fleetpeer) with its main here too. */
 function project() {
   const dir = testTempDir("messages-no-watcher-");
@@ -95,13 +91,9 @@ function project() {
     RISA_MESSAGES_WATCH: "",
     RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet",
   };
-  const store = storeFor(remote, { env });
-  /** Rewrites the homes file. @param {Record<string, { machine: string }>} homes */
-  const setHomes = (homes) =>
-    store.write(HOMES_FILE, () => `${JSON.stringify(homes)}\n`, "homes", { log: quiet });
   /** A live watcher: the lock names this (live) test process. */
   const watcherUp = () => writeFileSync(watchLockOf(main), `${process.pid}\n`);
-  return { dir, main, peerMain, env, watcherUp, setHomes, stateDir: join(dir, "state") };
+  return { dir, main, peerMain, env, watcherUp, stateDir: join(dir, "state") };
 }
 
 const row = (/** @type {string} */ id, /** @type {string} */ text) => ({
@@ -255,7 +247,7 @@ describe("message --sent for a project with no pickup watcher", () => {
     ]);
   });
 
-  it("notes a queued row only for a project whose home is this machine, or has none (RISA-2595)", async () => {
+  it("notes a queued row only for a project with a checkout on this machine (RISA-2595)", async () => {
     const p = project();
     const queued = (/** @type {string} */ id, /** @type {string} */ to) => ({
       record: { ...row(id, id), to, from: { project: "sample", machine: "alpha", session: null } },
@@ -264,35 +256,23 @@ describe("message --sent for a project with no pickup watcher", () => {
       dropReason: null,
     });
     const hub = (/** @type {string} */ op) => {
-      if (op === "messages.sent") return { rows: [queued("s1", "sample"), queued("p1", "fleetpeer")] };
+      if (op === "messages.sent")
+        return { rows: [queued("s1", "sample"), queued("p1", "fleetpeer"), queued("f1", "faraway")] };
       throw new Error(`fake hub: no ${op}`);
     };
-    const notes = async () => {
-      const { rows } = await sentList({
-        main: p.main,
-        env: p.env,
-        hub,
-        log: () => {},
-        outbox: join(p.dir, "outbox"),
-        stateDir: p.stateDir,
-      });
-      return rows.map((r) => [r.id, r.note]);
-    };
-
-    p.setHomes({ sample: { machine: "beta" }, fleetpeer: { machine: "beta" } });
-    expect(await notes()).toEqual([
-      ["s1", null],
-      ["p1", null],
-    ]);
-    p.setHomes({ sample: { machine: "alpha" }, fleetpeer: { machine: "alpha" } });
-    expect(await notes()).toEqual([
-      ["s1", expect.any(String)],
-      ["p1", expect.any(String)],
-    ]);
-    p.setHomes({});
-    expect(await notes()).toEqual([
-      ["s1", expect.any(String)],
-      ["p1", expect.any(String)],
+    const { rows } = await sentList({
+      main: p.main,
+      env: p.env,
+      hub,
+      log: () => {},
+      outbox: join(p.dir, "outbox"),
+      stateDir: p.stateDir,
+    });
+    // faraway's watcher is another machine's, which this one can't see.
+    expect(rows.map((r) => [r.id, r.note])).toEqual([
+      ["s1", expect.stringContaining("sample's pickup watcher isn't running on this machine")],
+      ["p1", expect.stringContaining("fleetpeer's pickup watcher isn't running on this machine")],
+      ["f1", null],
     ]);
   });
 });

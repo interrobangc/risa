@@ -12,6 +12,7 @@ import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { leadDoor, leadsHere, ledBy } from "../test-support/test-lead.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { pidAlive } from "./dispatch-tick.ts";
 import { digestBuilds, digestOf, digestStep } from "../fleet/fleet-digest.ts";
@@ -284,19 +285,17 @@ describe("the digest's backlog read (RISA-3734)", () => {
   /** @type {any[]} */ let digests;
   /** The project's ranks the tick's overlay reads (null: none). */
   /** @type {any} */ let ranks;
-  /** The home held here, or AWAY; the fleet's digest step the real one, its store a recorder. */
-  const homeOf = (away = false) => ({
-    homeTick: () => ({
-      name: "fictional",
-      me: "mac-a",
-      away: away ? { fictional: "mac-b" } : {},
-      unknown: [],
-      lines: [],
-      blocked: away ? "fictional's home isn't here" : null,
-      inboxWhy: null,
-      state: {},
-    }),
-  });
+  /** This machine leads, or with AWAY another does; the fleet's digest step the real one, its store a recorder. */
+  const leadIs = (away = false) =>
+    leadDoor(
+      {
+        INBOX_LEAD: "inbox",
+        targetOf: () => ({ project: "fictional", store: {} }),
+        inboxKeeper: () => null,
+      },
+      { fictional: away ? ledBy("mac-b") : leadsHere },
+      "mac-a",
+    );
   const fleet = {
     targetOf: () => ({
       project: "fictional",
@@ -315,7 +314,7 @@ describe("the digest's backlog read (RISA-3734)", () => {
     rmSync(log, { force: true });
     setClock(T0 + secs);
     const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
-    tick(pathsOf(main, process.env), { env: process.env, say: () => {}, home: homeOf(away), fleet });
+    tick(pathsOf(main, process.env), { env: process.env, say: () => {}, home: leadIs(away), fleet });
     return calls("backlog-reads");
   };
 
@@ -353,13 +352,13 @@ describe("the digest's backlog read (RISA-3734)", () => {
     ]);
   });
 
-  it("a tick that builds none, inside the minute or away from home, reads no archived item", async () => {
+  it("a tick that builds none, inside the minute or not on the lead, reads no archived item", async () => {
     await reads(0);
     expect(await reads(30)).toEqual(["fetch"]);
     await reads(60, { away: true });
-    expect(dstate().homeHeld).toBe(false);
+    expect(dstate().lead).toMatchObject({ holds: false });
     expect(await reads(240, { away: true })).toEqual(["fetch"]);
-    // Home again: this tick's read was the plain one, and the digest still has its items.
+    // The lead again: this tick's read was the plain one, and the digest still has its items.
     expect(await reads(600)).toEqual(["fetch", "digest"]);
     expect(digests.at(-1).items.max).toBe(9);
   });

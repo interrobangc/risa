@@ -380,6 +380,9 @@ if [[ $branch == "$slice_prefix"* ]]; then
   fated=1
 fi
 [[ -z $parked || -n $mark_done ]] || steps+=(--claim "$topic")
+# A planner's worktree (fleet-reconciler): its plan claimed the topic for this machine. With no topic worktree
+# here the claim is dropped with it, so the machine that starts the topic claims it anew.
+if [[ $record == plan-* && ! -d $loops/${record#plan-} ]]; then steps+=(--claim "${record#plan-}"); fi
 steps_rc=0
 (cd "$main" && node "$loops_lib_dir/commands/rm-steps.ts" "${steps[@]}") || steps_rc=$?
 # A slot it couldn't release (the steps' 12, said by them) ends rm here, as it always did.

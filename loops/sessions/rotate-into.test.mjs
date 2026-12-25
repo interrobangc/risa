@@ -600,7 +600,7 @@ echo "$*" >"$SLICE_STATE/prompt-args"
       ]);
       const starts = (/** @type {string} */ end) => counted.starts().filter((l) => l.trim().endsWith(end));
       expect(starts("-v").length).toBeLessThanOrEqual(1);
-      expect(starts("home.ts inbox-repo")).toHaveLength(1);
+      expect(starts("inbox-keeper.ts inbox-repo")).toHaveLength(1);
       // The successor's record goes to the keeper's sessions (the hop), its folder the recorded one.
       const [at, recordsIn] = stateFile("session-at").split("\n");
       expect(realpathSync(at)).toBe(realpathSync(dir));

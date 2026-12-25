@@ -28,12 +28,7 @@ const WOULD = { nudge: "report", rotate: "rotate", "report-refused": "report the
 
 /** Says what each of ACTIONS would do. */
 function sayWould(actions: LandIdleAction[], say: Say) {
-  for (const a of actions)
-    say(
-      a.type === "gated"
-        ? `land-idle: ${a.session} isn't rotated here: ${a.why}`
-        : `land-idle: would ${WOULD[a.type]} ${a.topic} (${a.why})`,
-    );
+  for (const a of actions) say(`land-idle: would ${WOULD[a.type]} ${a.topic} (${a.why})`);
 }
 
 /** PREV and NEXT: the entries before and after the decision; an act that failed corrects NEXT's own. */
@@ -69,11 +64,7 @@ export function actOnLandIdle(actions: LandIdleAction[], facts: Facts, door: Ste
   const { prev, next } = facts;
   let acted = false;
   for (const a of actions) {
-    // The home is another machine's: no fresh orchestrator here; the line once per reason (RISA-1084).
-    if (a.type === "gated") {
-      if (prev[a.topic]?.gated === a.why) continue;
-      say(`land-idle: ${a.session} isn't rotated here: ${a.why}`);
-    } else if (a.type === "rotate") rotateOne(a, facts, door, say);
+    if (a.type === "rotate") rotateOne(a, facts, door, say);
     else reportOne(a, facts, door, say);
     acted = true;
   }

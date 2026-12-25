@@ -14,7 +14,7 @@ import type { Step } from "./step.ts";
 /** Not while the work switch is off, as the keep-alive opens nothing then. Returns whether it cycled one. */
 export const cycleStep: Step<{ drain: Drain }> = {
   name: "release-cycle",
-  runs: ({ dryRun, paused, homeBlocked, hubDown }) => !dryRun && !paused && !homeBlocked && !hubDown,
+  runs: ({ dryRun, paused, notLead, hubDown }) => !dryRun && !paused && !notLead && !hubDown,
   fails: "said",
   step(facts, { drain }, say) {
     const { p, g, env } = facts;

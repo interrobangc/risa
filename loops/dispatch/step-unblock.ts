@@ -2,7 +2,6 @@
 // checkout, at most once every UNBLOCK_EVERY_MS (`lastUnblock` in the state, stamped on a try, a failed one
 // too); a dry run passes `--dry-run` and stamps nothing.
 import { join } from "node:path";
-import { inboxStore, loadConfig } from "../config/config.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { HERE } from "./code-stamp.ts";
 import { unblockDue } from "./cadence.ts";
@@ -11,7 +10,7 @@ import { updateState } from "./state.ts";
 import type { Mode, Step, StepFacts } from "./step.ts";
 
 type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: Pick<Mode, "dryRun" | "hubDown"> };
-/** HOME: the project has one. HOLDS: this machine holds it; null: nobody says. */
+/** HOME: the project has an inbox store. HOLDS: this machine leads it; null: no lease in use. */
 type Earlier = { home: boolean; holds: boolean | null };
 type Unblocked = {
   items?: { id: string; flip?: boolean; flipped?: boolean; note?: string | null }[];
@@ -49,19 +48,19 @@ function pass({ p, env, mode: { dryRun } }: Facts): string[] {
 }
 
 /**
- * Only where the digest is written, the home held here, or anywhere for a project with no inbox, so one machine
- * a project flips and tells. With the backlog read finding no blocked item it has nothing to flip: no child
+ * Only on the project's lead, or anywhere for a project with no lease in use, so one machine a project flips
+ * and tells. With the backlog read finding no blocked item it has nothing to flip: no child
  * (RISA-3725).
  */
 export const unblockStep: Step<Earlier, void, Facts> = {
   name: "unblock: failed",
   runs: ({ hubDown }) => !hubDown,
   fails: "said",
-  step(facts, { home, holds }, say) {
-    const { p, g, env, mode } = facts;
+  step(facts, { holds }, say) {
+    const { p, g, mode } = facts;
     const now = g.facts.now;
     if (g.blocked === 0) return;
-    if (!(home && holds === true) && !(holds === null && !inboxStore(loadConfig({ env }).config))) return;
+    if (holds === false) return;
     if (!unblockDue(g.state, now)) return;
     if (!mode.dryRun) updateState(p.state, (s) => void (s.lastUnblock = now));
     pass(facts).forEach(say);

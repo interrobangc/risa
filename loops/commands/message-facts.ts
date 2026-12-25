@@ -1,12 +1,12 @@
 // The facts a message's address, a reply and a console's send are decided from (messaging's SendFacts
-// and ConsoleFacts), gathered here: the sessions' records and heartbeats, the projects' homes and
-// checkouts, the fleet's claims, the backlog's topics, the roles' names. Which mailbox a caller reads
+// and ConsoleFacts), gathered here: the sessions' records and heartbeats, the projects' checkouts,
+// the fleet's claims and leads, the backlog's topics, the roles' names. Which mailbox a caller reads
 // is here too.
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
-import { HOMES_FILE, INBOX_HOME, homesOf, repoPeers } from "../fleet/door.ts";
+import { leadOf, repoPeers } from "../fleet/door.ts";
 import { ownMailbox, sessionMailbox, topicInName } from "../messaging/door.ts";
 import type {
   AddressFacts,
@@ -33,6 +33,7 @@ import {
   sliceIdle,
 } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
+import { liveBackend } from "../store/live-backend.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { isReport, reportMinOf, reportWindowEnd } from "../attention/door.ts";
@@ -85,15 +86,12 @@ const hasBacklog = (main: string) =>
   sessionFacts(sessionsDirOf(main)).seats.some((s) => s.kind === "backlog");
 
 /**
- * The store's part of a send's facts, from one view of it (private-store-read.ts view: three git
- * calls, the fetch first when FETCH): the homes (but the inbox session's own, which is no project's) and the store's project names
+ * The store's part of a send's facts (the fetch first when FETCH): the store's project names
  * (null: no store).
  */
-function storeFacts(store: Store | null, fetch: boolean): Pick<RouteFacts, "homes" | "storeProjects"> {
-  if (!store) return { homes: {}, storeProjects: null };
-  const { texts, files } = store.view([HOMES_FILE], { fetch });
-  const { [INBOX_HOME]: _inbox, ...homes } = homesOf(texts[HOMES_FILE]);
-  return { homes, storeProjects: [...new Set([...files.map(stem), ...Object.keys(homes)])] };
+function storeFacts(store: Store | null, fetch: boolean): Pick<RouteFacts, "storeProjects"> {
+  if (!store) return { storeProjects: null };
+  return { storeProjects: [...new Set(store.files({ fetch }).map(stem))] };
 }
 
 /** This checkout as ENV's config names it. */
@@ -132,48 +130,44 @@ const routesOf = (here: Here, main: string, env: Env): RouteFacts => ({
 });
 
 /**
- * Whether the fleet claims (the store's or the hub's: claimsNow) show a machine other than
- * this one (MACHINE) running TOPIC of PROJECT, its claim not stale: the one reader of "another
- * machine runs this topic" for an address (sendFacts) and the console's route (consoleFacts).
- * No store: false. Claims that can't be read throw (ClaimsError): each caller names it.
+ * The machine whose running claim (the store's or the hub's: claimsNow) holds TOPIC of PROJECT, or null:
+ * the one reader of "which machine runs this topic" for an address (sendFacts), the console's route
+ * (consoleFacts) and a send's line. A stale claim still names its holder: a running claim is never taken
+ * over, so its mail is that machine's. No store: null. Claims that can't be read throw (ClaimsError): each
+ * caller names it.
  */
-function claimedElsewhere(
+export function holderOf(
   topic: string,
   project: string,
-  { store: find, machine }: Here,
-  { env, hub, log, now }: ClaimOpts,
-): boolean {
+  { store: find, machine }: Pick<Here, "store" | "machine">,
+  { env, hub, log }: Omit<ClaimOpts, "now">,
+): string | null {
   const store = find();
-  if (!store) return false;
+  if (!store) return null;
   const { claims } = scheduling().claimsNow({ store, env, machine, hub, log });
-  return claims.some(
-    (c: any) =>
-      c.project === project &&
-      c.topic === topic &&
-      c.machine !== machine &&
-      c.state === "running" &&
-      !scheduling().stale(c, now),
-  );
+  const claim = claims.find((c: any) => c.project === project && c.topic === topic && c.state === "running");
+  return claim?.machine ?? null;
 }
 
-/**
- * The other machine that is PROJECT's home, or null: this one (MACHINE), no home, or no inbox
- * store. The last fetched copy naming another machine is enough (the hub's row goes to whichever
- * machine is the home); any other answer is read again from a fetch, so a home that moved away is
- * seen before anything is filed here (offline: the last copy, as the pickup's homeOf). Throws when
- * the homes can't be read.
- */
-function homeElsewhere({ config, self, machine }: Here, env: Env): string | null {
-  const where = inboxStore(config);
-  if (!where) return null;
-  const store = storeFor(where.repo, { env });
-  // readMany, not read: a git failure there throws, where read would see no homes file.
-  const other = (fetch: boolean) => {
-    const { [HOMES_FILE]: text } = store.readMany([HOMES_FILE], { fetch, strict: true });
-    const home = homesOf(text)[self]?.machine ?? null;
-    return home === machine ? null : home;
-  };
-  return other(false) ?? other(true);
+/** Whether a machine other than this one holds TOPIC of PROJECT (holderOf). */
+const heldElsewhere = (topic: string, project: string, here: Here, opts: ClaimOpts): boolean => {
+  const holder = holderOf(topic, project, here, opts);
+  return holder !== null && holder !== here.machine;
+};
+
+/** The machine that leads PROJECT (fleet's lease), or null: nobody, no store, or it can't be told. Never throws. */
+function leadFor(
+  project: string,
+  { store: find }: Here,
+  { env, hub, log }: Omit<ClaimOpts, "now">,
+): string | null {
+  try {
+    const store = find();
+    return store ? leadOf(project, { store, env, hub, log }) : null;
+  } catch {
+    // fallback: a store that can't be read names no lead; the send goes on
+    return null;
+  }
 }
 
 /**
@@ -248,6 +242,34 @@ function backlogOwned(sessions: string, env: Env): boolean {
   return record?.kind === "backlog" && record?.role === "task";
 }
 
+/**
+ * A send's reader asked of CALL, the send's own hub call in this process (no child: RISA-4461): TOPIC's holder
+ * by the claims, else PROJECT's lead by the leases; `lead: null` with no lease in use or on any failure.
+ */
+async function readerHere(
+  project: string,
+  topic: string | null,
+  here: () => Here,
+  call: (op: string, args?: any) => any,
+): Promise<{ holder: string } | { lead: string | null }> {
+  try {
+    const store = here().store();
+    if (!store || liveBackend(store, "claims") !== "hub") return { lead: null };
+    if (topic) {
+      const { claims = [] } = (await call("claims.list", null)) ?? {};
+      const holder = claims.find(
+        (c: any) => c.project === project && c.topic === topic && c.state === "running",
+      )?.machine;
+      if (holder) return { holder };
+    }
+    const { leads = [] } = (await call("leads.list", { project })) ?? {};
+    return { lead: leads[0]?.machine ?? null };
+  } catch {
+    // fallback: a hub or store that can't say names no reader; the send goes on
+    return { lead: null };
+  }
+}
+
 /** The facts a send, a reply and the sent list from MAIN take, each read once it is needed; HUB, LOG and NOW are the claims'. */
 export function sendFacts(
   main: string,
@@ -267,10 +289,21 @@ export function sendFacts(
       // one live only on another machine can't be told here without session presence on the hub (RISA-2727).
       elsewhere: (name) => {
         const topic = topicInName(name, naming);
-        return !!topic && claimedElsewhere(topic, project, here(), { env, hub, log, now });
+        return !!topic && heldElsewhere(topic, project, here(), { env, hub, log, now });
       },
     }),
     defaultTo: (text) => (!isReport(text) && toBacklog(main, env) ? "backlog" : null),
+    reader: (project, session, inProcess) => {
+      const topic = session ? (topicOfName(session, "prd") ?? topicOfName(session, "plan")) : null;
+      if (inProcess) return readerHere(project, topic, here, inProcess);
+      try {
+        const holder = topic ? holderOf(topic, project, here(), { env, hub, log }) : null;
+        if (holder) return { holder };
+      } catch {
+        // fallback: claims that can't be read name no holder; the line names the lead
+      }
+      return { lead: leadFor(project, here(), { env, hub, log }) };
+    },
   };
 }
 
@@ -295,11 +328,10 @@ export function consoleFacts(
         ]),
       );
     },
-    claimed: (topic) => claimedElsewhere(topic, here().self, here(), { env, hub, log, now }),
+    claimed: (topic) => heldElsewhere(topic, here().self, here(), { env, hub, log, now }),
     // By name, as the hub's errors are: the claims load on a call, a second copy under vitest.
     claimsUnread: (e) => e instanceof Error && e.name === "ClaimsError",
-    home: () => storeFacts(here().store(), false).homes[here().self]?.machine ?? null,
-    homeElsewhere: () => homeElsewhere(here(), env),
+    lead: () => leadFor(here().self, here(), { env, hub, log }),
   };
 }
 

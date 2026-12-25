@@ -13,7 +13,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cloneName } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { HOMES_FILE } from "../fleet/home.ts";
 import { callerSession } from "../sessions/caller-session.ts";
 import { ownMailbox, sessionMailbox } from "../messaging/messages.ts";
 import {
@@ -40,7 +39,7 @@ const compileCache = useCompileCache();
 
 let projects = 0;
 
-/** The store every case copies: its folder and bare repo, sample's home alpha and messages on the hub. */
+/** The store every case copies: its folder and bare repo, messages on the hub. */
 /** @type {{ dir: string, remote: string }} */ let template;
 /** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
 beforeAll(async () => {
@@ -51,8 +50,6 @@ beforeAll(async () => {
   const store = storeFor(remote, {
     env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(dir, "clones") },
   });
-  const home = { machine: "alpha", since: "2026-11-28T10:00:00Z" };
-  store.write(HOMES_FILE, () => `${JSON.stringify({ sample: home })}\n`, "homes", { log: () => {} });
   store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
   template = { dir, remote };
 });

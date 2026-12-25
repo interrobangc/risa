@@ -54,6 +54,43 @@ describe("rebuildChangelog", () => {
     expect(out).toContain(`${ACT}\n\n- Main's next line (T-6).\n- **The branch's line** (T-4).\n\n${OTHER}`);
   });
 
+  it("keeps the branch's line in a released section, and says one that conflicts with main's (RISA-5457)", () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const late = (/** @type {string} */ line) => `${V1.trimEnd()}\n${line}\n`;
+      const branch = BRANCH.replace(V1, late("- A late line (T-9)."));
+      const out = rebuildChangelog({ branch, trunk: MAIN, base: BASE }) ?? "";
+      expect(out.slice(out.indexOf(V1.trimEnd()))).toContain("- A late line (T-9).");
+      expect(out.replace("- A late line (T-9).\n", "")).toBe(EXPECTED);
+      expect(said).not.toHaveBeenCalled();
+      const trunk = MAIN.replace(V1, late("- Main's late line (T-8)."));
+      const kept = rebuildChangelog({ branch, trunk, base: BASE }) ?? "";
+      expect(kept).toContain("- Main's late line (T-8).");
+      expect(kept).not.toContain("(T-9)");
+      expect(said.mock.calls.join("\n")).toContain("- A late line (T-9).");
+      // A line another release holds too is still lost from this one.
+      said.mockClear();
+      const twice = BRANCH.replace(V1, late("- Main's early line (T-2)."));
+      const released = MAIN.replace("## v1.1.0", "## v1.1.0\n\n- Main's early line (T-2).").replace(
+        V1,
+        late("- Another."),
+      );
+      rebuildChangelog({ branch: twice, trunk: released, base: BASE });
+      expect(said.mock.calls.join("\n")).toContain("- Main's early line (T-2).");
+      // The branch's first release, where the merge base had none.
+      const none = BASE.replace(V1, "");
+      const first =
+        rebuildChangelog({
+          branch: BRANCH,
+          trunk: `${none.trimEnd()}\n- Main's next (T-7).\n`,
+          base: none,
+        }) ?? "";
+      expect(first).toContain(V1.trimEnd());
+    } finally {
+      said.mockRestore();
+    }
+  });
+
   it("leaves a file without an Unreleased heading to git", () => {
     expect(rebuildChangelog({ branch: "# Changelog\n", trunk: MAIN })).toBeNull();
   });

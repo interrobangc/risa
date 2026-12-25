@@ -9,8 +9,18 @@
 // the state view, the state tender, the installs, the pin, the upgrade, the
 // autostart job and the workspace move.
 import { createRequire } from "node:module";
-export { HOMES_FILE, INBOX_HOME, homeOf, homeTick, homesOf } from "./home.ts";
-export type { HomeState, Homes } from "./home.ts";
+export { INBOX_LEAD, LAPSE_MS as LEAD_LAPSE_MS } from "./lead-rules.ts";
+export type { Lead } from "./lead-rules.ts";
+export { leadOps, leadsSchema } from "./lead-hub.ts";
+export {
+  cloneConfigured,
+  cloneDue,
+  cloneUrls,
+  readCloneTries,
+  writeCloneTries,
+  type CloneTries,
+} from "./clone-configured.ts";
+export type { LeadAnswer, LeadRow } from "./lead.ts";
 export {
   STALE_MS as MACHINE_STALE_MS,
   MACHINE_SUFFIX,
@@ -39,6 +49,7 @@ export {
 export type { Digest, DigestState } from "./fleet-digest.ts";
 export { TTL_SEC, factOps } from "./state-facts.ts";
 export type { Peer } from "./peers.ts";
+export type { Fit } from "./ready.ts";
 export type { Scanners } from "./tender-facts.ts";
 export { INTERVAL_SECS, PROCESS_TYPE, execWord, risaBin, unitText, unitWord, xml } from "./unit-words.ts";
 export type { Kind } from "./autostart.ts";
@@ -49,12 +60,22 @@ const onCall = <M, K extends keyof M>(load: () => M, name: K): M[K] =>
   // One module's own function, its arguments passed on as they come.
   ((...args: unknown[]) => (load()[name] as (...a: unknown[]) => unknown)(...args)) as M[K];
 
+const leads = (): typeof import("./lead.ts") => require("./lead.ts");
+export const leadTick = onCall(leads, "leadTick");
+export const leadOf = onCall(leads, "leadOf");
+export const leadsNow = onCall(leads, "leadsNow");
+export const takeLead = onCall(leads, "take");
+
+const keepers = (): typeof import("./inbox-keeper.ts") => require("./inbox-keeper.ts");
+export const inboxKeeper = onCall(keepers, "inboxKeeper");
+
 const peers = (): typeof import("./peers.ts") => require("./peers.ts");
 export const peersOf = onCall(peers, "peersOf");
 export const repoPeers = onCall(peers, "repoPeers");
 
 const ready = (): typeof import("./ready.ts") => require("./ready.ts");
 export const readinessOf = onCall(ready, "readinessOf");
+export const checkoutFit = onCall(ready, "checkoutFit");
 export const readyAll = onCall(ready, "readyAll");
 export const readyCli = onCall(ready, "readyCli");
 

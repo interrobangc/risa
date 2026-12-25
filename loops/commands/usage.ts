@@ -123,9 +123,10 @@ export function usage(n: Names): string {
                               (--model <m>: another model, this session only; a reopen or rotation is Sonnet),
                               Remote Control "inbox", opened in its own directory outside the repository ($RISA_INBOX_DIR, default ~/.risa/inbox; created);
                               the dispatcher keeps it open once you have opened it by hand and trusted the folder
-    home [take <project|inbox>]   which machine is each project's home (and the inbox session's), from the
-                              inbox store's homes.json; take moves one here: another machine's dispatcher
-                              then leaves it alone within about five minutes (a project with inbox only)
+    lead [take [<project|inbox>]]   which machine leads each project (and keeps the inbox session): the one that
+                              does its release chores and keeps its backlog, coordinator and tender alive, by a
+                              lease on the hub; take moves one here (default: this project's). A lease unrenewed
+                              for ten minutes is taken by another machine with work on
     slice <topic> <n>         a slice's worktree (orchestrators run this); a stack only for Stack: yes
     slice <topic> <n> --restart   a headless slice's session on its existing worktree: stop it, start it again
                               with the --continue prompt (a dead one after a limit too); nothing else
@@ -718,7 +719,7 @@ export function summaries(n: Names): Record<string, string> {
     inbox: "the inbox agent: ideas in plain words become inbox lines",
     slice: "a slice's worktree (orchestrators run this); --restart its session",
     "step-up": "a Sonnet slice asks to rerun on Opus (run in its worktree)",
-    home: "which machine is each project's home; take one here",
+    lead: "which machine leads each project; take a lead here",
     hotfix: `a stackless worktree on ${n.hotfixPrefix}<name> for a fix outside any PRD`,
     prototype: "a worktree for a design steered in an outside tool; prints its opening prompt",
     start: "create (or resume) a PRD's worktree and stack",

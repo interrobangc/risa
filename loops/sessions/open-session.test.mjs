@@ -367,6 +367,8 @@ describe("backlog, recovery and hotfix sessions", () => {
     expect(inboxUntrusted(dir, opts)).toBeNull();
     writeFileSync(config, "not json");
     expect(inboxUntrusted(dir, opts)).toMatch(/isn't trusted yet/);
+    // A program that asks nothing before it starts in a folder (RISA-5427).
+    expect(inboxUntrusted(dir, { projects, cli: "codex" })).toBeNull();
     mkdirSync(join(projects, projectFolder(dir)), { recursive: true });
     writeFileSync(join(projects, projectFolder(dir), "s.jsonl"), "{}\n");
     expect(inboxUntrusted(dir, opts)).toBeNull();
@@ -654,6 +656,23 @@ describe("pnpm prd open", () => {
     expect(open(["plan-w"]).stdout).toContain("checkout moved from");
     expect(git(dir, "rev-parse", "HEAD")).toBe(now);
     expect(git(dir, "branch", "--show-current")).toBe("");
+    // An ignored file of its own where the trunk now tracks one is never replaced (RISA-5442).
+    writeFileSync(join(main, ".gitignore"), "local.txt\n", { flag: "a" });
+    git(main, "add", "-f", ".gitignore");
+    git(main, "commit", "-q", "-m", "chore: ignore");
+    dead();
+    open(["plan-w"]);
+    const ignoring = git(dir, "rev-parse", "HEAD");
+    expect(ignoring).toBe(git(main, "rev-parse", "dev"));
+    writeFileSync(join(dir, "local.txt"), "its own\n");
+    writeFileSync(join(main, "local.txt"), "the trunk's\n");
+    git(main, "add", "-f", "local.txt");
+    git(main, "commit", "-q", "-m", "feat: track it");
+    dead();
+    expect(open(["plan-w"]).stdout).toContain("checkout stays at");
+    expect(git(dir, "rev-parse", "HEAD")).toBe(ignoring);
+    expect(readFileSync(join(dir, "local.txt"), "utf8")).toBe("its own\n");
+    rmSync(join(dir, "local.txt"));
   });
 
   it("reopens a design-fable row's planner on Fable, and any other on opus", () => {
