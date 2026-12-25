@@ -4,6 +4,7 @@
 // place, what, and the slice a finding names: `slice <n>:`, required on a blocker when the brief
 // listed slices), so each follow-up is countable, never just the first (RISA-2748, RISA-2117).
 import { toolCmd } from "../config/config.ts";
+import { stepsUpTo } from "../roles/door.ts";
 import { type Finding, SkepticError } from "./verdict-values.ts";
 
 /** A code finding's levels, as the brief names them. */
@@ -115,9 +116,9 @@ export function findingCounts(findings: Finding[] | null | undefined): string {
 
 /**
  * What a code blockers record prints after its id: each blocker's slice and model, then the
- * rerun line for each Sonnet slice a blocker names (RISA-2117), which the orchestrator runs as
- * printed; a slice already rerun is opus, and gets none. SHOWN: codeSlices's, or null for a plan
- * in parts, whose blockers name no slice and rerun none. Pure.
+ * rerun line for each slice a blocker names whose model steps up (RISA-2117), which the orchestrator
+ * runs as printed; a slice already rerun, or of no known model, gets none.
+ * SHOWN: codeSlices's, or null for a plan in parts, whose blockers name no slice and rerun none. Pure.
  */
 export function blockerLines(
   findings: Finding[],
@@ -133,9 +134,11 @@ export function blockerLines(
       ? `blocker ${f.where}: no slice named`
       : `blocker ${f.where}: slice ${f.slice}, ${label.get(f.slice) ?? "model unknown"}`,
   );
-  const sonnet = [...new Set(blockers.map((f) => f.slice))].filter(
-    (n): n is number => n != null && modelOf.get(n) === "sonnet",
-  );
-  for (const n of sonnet) lines.push(`${toolCmd.prd} slice ${topic} ${n} --redo code-blocker`);
+  const again = [...new Set(blockers.map((f) => f.slice))].filter((n): n is number => {
+    const model = n == null ? undefined : modelOf.get(n);
+    // stepsUpTo names a model for one it doesn't know, so an unknown slice never asks it.
+    return model !== undefined && stepsUpTo("slice", model) !== null;
+  });
+  for (const n of again) lines.push(`${toolCmd.prd} slice ${topic} ${n} --redo code-blocker`);
   return lines;
 }
