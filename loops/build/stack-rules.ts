@@ -90,3 +90,61 @@ export function resetRefusal(f: {
   // No reset hook: down and up would delete its data silently, so neither runs.
   return f.hook ? "" : "stack reset: no stackReset hook in the config";
 }
+
+/** What a stack word does once its worktree is named. `said` goes to stderr and ends it well. */
+export type StackDoes =
+  | { refuse: Line }
+  | { does: "up" }
+  | { does: "release"; said: Line }
+  | { does: "nothing" }
+  | { does: "down" }
+  | { does: "reset"; proj: string }
+  | { does: "hook"; hook: "stackStatus" | "stackReady" }
+  | { does: "none"; said: Line }
+  | { does: "usage" };
+
+/** What a stack word reads of a worktree's stack, each when its rule gets to it. */
+export type StackFacts = {
+  cmd: string;
+  name: string;
+  ifUp: boolean;
+  /** whether the config sets a hook */
+  hook: (name: string) => boolean;
+  /** a key of the status hook's answer for the worktree, "" when it has none or the hook failed */
+  status: (key: string) => string;
+  leased: () => boolean;
+  owner: (slot: string) => string;
+};
+
+/** What a stack word does to a named worktree's stack (stack.sh's `case`), before any hook that changes anything. */
+export function stackAsk(f: StackFacts): StackDoes {
+  if (f.cmd === "up") return { does: "up" };
+  if (f.cmd === "down")
+    return downFirst({
+      name: f.name,
+      hook: f.hook("stackDown"),
+      ifUp: f.ifUp,
+      leased: f.leased,
+      proj: () => f.status("project"),
+    });
+  if (f.cmd === "reset") {
+    const proj = f.status("project");
+    const refuse = resetRefusal({
+      name: f.name,
+      proj,
+      slot: f.status("slot"),
+      host: f.status("host"),
+      leased: f.leased,
+      owner: f.owner,
+      hook: f.hook("stackReset"),
+    });
+    return refuse ? { refuse } : { does: "reset", proj };
+  }
+  if (f.cmd === "status" || f.cmd === "ready") {
+    const hook = f.cmd === "status" ? "stackStatus" : "stackReady";
+    return f.hook(hook)
+      ? { does: "hook", hook }
+      : { does: "none", said: `${f.name}: no stack hooks in the config` };
+  }
+  return { does: "usage" };
+}

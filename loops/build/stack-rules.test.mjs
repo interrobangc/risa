@@ -140,3 +140,77 @@ describe("stack reset's guards", () => {
     expect(rules.resetRefusal({ ...own, hook: false, host: "far" })).toContain("is on far");
   });
 });
+
+describe("a stack word on a named worktree", () => {
+  const facts = {
+    cmd: "",
+    name: "shelf",
+    ifUp: false,
+    hook: unread,
+    status: unread,
+    leased: unread,
+    owner: unread,
+  };
+
+  /** The status hook's answer by key. @param {Record<string, string>} said */
+  const status = (said) => (/** @type {string} */ key) => said[key] ?? "";
+
+  it("sends up to its own word, reading nothing first", () => {
+    expect(rules.stackAsk({ ...facts, cmd: "up" })).toEqual({ does: "up" });
+  });
+
+  it("asks down's rule of the stackDown hook", () => {
+    expect(rules.stackAsk({ ...facts, cmd: "down", hook: (h) => h !== "stackDown" })).toEqual({
+      does: "release",
+      said: "shelf has no stack",
+    });
+    expect(rules.stackAsk({ ...facts, cmd: "down", hook: (h) => h === "stackDown" })).toEqual({
+      does: "down",
+    });
+    const ifUp = { ...facts, cmd: "down", ifUp: true, hook: () => true, leased: () => false };
+    expect(rules.stackAsk({ ...ifUp, status: status({}) })).toEqual({ does: "nothing" });
+    expect(rules.stackAsk({ ...ifUp, status: status({ project: "p" }) })).toEqual({ does: "down" });
+  });
+
+  it("asks reset's guards of the status hook's project, slot and host", () => {
+    const reset = {
+      ...facts,
+      cmd: "reset",
+      hook: (/** @type {string} */ h) => h === "stackReset",
+      leased: () => true,
+    };
+    expect(
+      rules.stackAsk({ ...reset, status: status({ project: "p", slot: "3" }), owner: () => "shelf" }),
+    ).toEqual({ does: "reset", proj: "p" });
+    expect(rules.stackAsk({ ...reset, status: status({}) })).toEqual({
+      refuse: "stack reset: shelf has no stack",
+    });
+    expect(
+      rules.stackAsk({ ...reset, status: status({ project: "p", slot: "3" }), owner: () => "other" }),
+    ).toEqual({ refuse: "stack reset: shelf's stack names slot 3, whose lease isn't shelf's" });
+    expect(rules.stackAsk({ ...reset, status: status({ project: "p", host: "far" }) })).toEqual({
+      refuse: "stack reset: shelf's stack is on far, not this machine",
+    });
+  });
+
+  it("runs the status or the ready hook, and with none says so and ends well", () => {
+    expect(rules.stackAsk({ ...facts, cmd: "status", hook: (h) => h === "stackStatus" })).toEqual({
+      does: "hook",
+      hook: "stackStatus",
+    });
+    expect(rules.stackAsk({ ...facts, cmd: "ready", hook: (h) => h === "stackReady" })).toEqual({
+      does: "hook",
+      hook: "stackReady",
+    });
+    for (const cmd of ["status", "ready"])
+      expect(rules.stackAsk({ ...facts, cmd, hook: () => false })).toEqual({
+        does: "none",
+        said: "shelf: no stack hooks in the config",
+      });
+  });
+
+  it("shows the usage for any other word, an empty one too", () => {
+    for (const cmd of ["", "restart", "UP"])
+      expect(rules.stackAsk({ ...facts, cmd })).toEqual({ does: "usage" });
+  });
+});
