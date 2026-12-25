@@ -150,6 +150,9 @@ export const newRules = (): typeof import("./new-rules.ts") => require("./new-ru
 /** The order of a start's refusals: newFirst, newSlice, newLast (new-start.ts), loaded on the first call. */
 export const newStart = (): typeof import("./new-start.ts") => require("./new-start.ts");
 
+/** What stack, gc and reclaim decide: a stack word's worktree and guards, a free slot, what gc clears and reclaim frees (stack-rules.ts), loaded on the first call. */
+export const stackRules = (): typeof import("./stack-rules.ts") => require("./stack-rules.ts");
+
 /** A start's wait for a slice slot (slot-wait.ts' waitAtStart, its limits and its queue), loaded on the first call. */
 export const slotWait = (): typeof import("./slot-wait.ts") => require("./slot-wait.ts");
 
@@ -163,6 +166,9 @@ export const slotNames: typeof import("./slots.ts").slotNames = (...args) => slo
 
 /** The folder of the slot a worktree holds, or null. */
 export const slotOf: typeof import("./slots.ts").slotOf = (...args) => slots().slotOf(...args);
+
+/** Whether a slot's folder is there at all, whatever holds it. */
+export const slotTaken: typeof import("./slots.ts").slotTaken = (...args) => slots().slotTaken(...args);
 
 /** A slot leased for a worktree; false when it is held. */
 export const leaseSlot: typeof import("./slots.ts").leaseSlot = (...args) => slots().leaseSlot(...args);

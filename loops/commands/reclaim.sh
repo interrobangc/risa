@@ -35,9 +35,6 @@ for a in "$@"; do
   esac
 done
 
-# du_kb PATH → its size in KB.
-du_kb() { du -sk "$1" 2>/dev/null | awk 'NR == 1 { print $1 + 0 }'; }
-
 # human KB → 340 KB, 12.5 MB, 1.2 GB.
 human() {
   awk -v k="$1" 'BEGIN {
@@ -47,64 +44,45 @@ human() {
   }'
 }
 
-# Each item: kind, target, KB, why. Kept things go in $kept.
-kinds=() targets=() sizes=() whys=() kept=""
-add() { kinds+=("$1") targets+=("$2") sizes+=("$3") whys+=("$4"); }
-keep() { kept+="  $1"$'\n'; }
 # A worktree's check build (stack.checkBuild), or none.
 check_build=$(config_get stack.checkBuild 2>/dev/null) || check_build=""
 
-# Worktrees: merged ones go whole; the rest give up their caches.
-# A failed stack status hook would leave a project out of the ones in use and
-# its data looking unused, so it stops reclaim. No stack is project= empty, exit 0.
-used_projects=()
-for dir in "$loops"/*/; do
-  [[ -d $dir ]] || continue
-  dir=${dir%/}; name=$(basename "$dir")
-  [[ $dir != "$main" ]] || continue
-  status=$(stack_hook stackStatus "$dir") ||
-    die "reclaim: the stack status hook failed for $name, so its volumes can't be told from unused ones; nothing changed"
-  proj=$(fact project "$status")
-  [[ -z $proj ]] || used_projects+=("$proj")
-  branch=$(git -C "$dir" branch --show-current 2>/dev/null || true)
-  dirty=$([[ -n $(git -C "$dir" status --porcelain 2>/dev/null) ]] && echo 1 || true)
-  if slice_merged "$dir"; then
-    if [[ -n $dirty ]]; then
-      keep "$name: merged, but has uncommitted changes (commit or discard them, then ${prd_cmd} reclaim)"
-    elif held=$(slice_held "$dir"); then
-      keep "$name: merged, but $held"
-    else
-      add worktree "$name" "$(du_kb "$dir")" "$branch is merged into $(parent_of "$branch")"
-      continue
-    fi
-  fi
-  port=$(web_port "$dir")
-  if [[ -n $port && -n $(server_pids "$port") ]]; then
-    for p in ${check_build:+"$check_build"} node_modules/.vite; do
-      if [[ -d $dir/$p ]]; then keep "$name: its server is running, so its caches stay (${prd_cmd} serve $name --stop)"; break; fi
-    done
-    continue
-  fi
-  if [[ -n $check_build && -d $dir/$check_build && -z $(git -C "$dir" ls-files "$check_build" 2>/dev/null | head -1) ]]; then
-    add build "$dir/$check_build" "$(du_kb "$dir/$check_build")" "$name's check build"
-  fi
-  for p in "$dir"/node_modules/.vite "$dir"/*/*/node_modules/.vite; do
-    if [[ -d $p ]]; then add vite "$p" "$(du_kb "$p")" "$name's Vite cache"; fi
-  done
-done
+# The rules are build's (build/stack-rules.ts), asked through one front (commands/stack-front.ts, which says
+# what each word answers): this file sequences, and runs the hooks that change anything. ask WORD ARG… runs a
+# word and takes its `key=value` answer from fd 3; the lines for the user pass as they come. Any ending but 0
+# is the front's own, said by it, and ends this with it; an answer cut short is no answer.
+front=$loops_lib_dir/commands/stack-front.ts
+ask() {
+  local rc=0 line
+  answered=()
+  { answer=$(node "$front" "$@" 3>&1 >&4 4>&- </dev/null); } 4>&1 || rc=$?
+  ((rc == 0)) || exit "$rc"
+  while IFS= read -r line; do answered+=("$line"); done <<<"$answer"
+}
+# told KEY → the answer's value for KEY (its last), nothing when it has none.
+told() {
+  local line value=""
+  for line in ${answered[@]+"${answered[@]}"}; do [[ $line != "$1="* ]] || value=${line#*=}; done
+  printf '%s' "$value"
+}
+# whole WORD → dies unless the answer came whole.
+whole() { [[ $(told checked) == 1 ]] || die "reclaim: stack-front.ts $1 ended without its whole answer; nothing was done"; }
 
-# The stack's leftovers: what no stack in use holds (the hook's volume= and
-# image= lines: ID KB why), and what it keeps (kept= lines).
-left=$(stack_hook stackLeftovers --all ${used_projects[@]+"${used_projects[@]}"}) ||
-  die "reclaim: the stack leftovers hook failed, so what's unused can't be told; nothing changed"
-while IFS= read -r line; do
+# What can go and what is kept (build's reclaimClass and leftoverItems): merged worktrees whole, the rest's
+# caches, then the stack's leftovers. A stack hook that fails stops it, nothing changed.
+ask reclaim --main "$main" --loops "$loops" --trunk "$trunk" --prd-cmd "$prd_cmd" --check-build "$check_build" -- "$loops"/*/
+whole reclaim
+# Each item: kind, target, KB, why. Kept things go in $kept.
+kinds=() targets=() sizes=() whys=() kept=""
+for line in ${answered[@]+"${answered[@]}"}; do
   case $line in
-    volume=* | image=*)
-      rest=${line#*=} id=${rest%% *} rest=${rest#* } kb=${rest%% *}
-      add "${line%%=*}" "$id" "$kb" "${rest#* }" ;;
-    kept=*) keep "${line#kept=}" ;;
+    kind=*) kinds+=("${line#kind=}") ;;
+    target=*) targets+=("${line#target=}") ;;
+    kb=*) sizes+=("${line#kb=}") ;;
+    why=*) whys+=("${line#why=}") ;;
+    kept=*) kept+="  ${line#kept=}"$'\n' ;;
   esac
-done <<<"$left"
+done
 
 disk_line
 echo
