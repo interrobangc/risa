@@ -66,8 +66,6 @@ export type DispatchState = PauseState & {
   lastPickup?: number;
   /** Since when this checkout takes no new work (fleet's checkoutFit), and whether that was reported (step-notice.ts). */
   checkoutNotice?: { since: number; told: boolean };
-  /** The ids of the reported mail no machine takes, for a standing session (step-mail.ts). */
-  mailNotice?: string[];
   /** The topic branches origin refused as not a fast-forward, by branch: the local tip refused, reported (step-branch-push.ts). */
   pushNotice?: Record<string, { tip: string; told: boolean }>;
   moveNotice?: { kind: string; key: string; report?: { id: string; at: number; hub?: boolean } };

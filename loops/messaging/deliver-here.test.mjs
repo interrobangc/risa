@@ -1,14 +1,7 @@
 // Which machine takes a row from the hub (deliver-here.ts), with values: the claim's holder, the machine where
 // a session is live, the lead. All machines, sessions and topics are fictional.
 import { describe, expect, it } from "vitest";
-import {
-  SESSION_KEEP_MS,
-  STANDING_TELL_MS,
-  deliverHere,
-  deliverSteps,
-  dropDue,
-  waitingMail,
-} from "./deliver-here.ts";
+import { SESSION_KEEP_MS, deliverHere, deliverSteps, dropDue } from "./deliver-here.ts";
 
 const NOW = Date.parse("2026-12-01T12:00:00.000Z");
 const ago = (/** @type {number} */ ms) => new Date(NOW - ms).toISOString();
@@ -113,20 +106,5 @@ describe("deliverSteps", () => {
       "copy",
       "copy",
     ]);
-  });
-});
-
-describe("waitingMail (RISA-5461)", () => {
-  it("counts a standing session's mail once its oldest has waited too long, and nobody else's", () => {
-    const old = ago(STANDING_TELL_MS + 1);
-    const rows = [
-      { id: "late", session: "coordinator", sentAt: ago(1000) },
-      { id: "early", session: "coordinator", sentAt: old },
-      { session: "backlog", sentAt: ago(STANDING_TELL_MS - 1) },
-      { session: "prd-kiln", sentAt: old },
-      { session: "coordinator", keep: true, sentAt: ago(9 * HOUR) },
-      { sentAt: old },
-    ];
-    expect(waitingMail(rows, NOW)).toEqual([{ session: "coordinator", since: old, ids: ["early", "late"] }]);
   });
 });

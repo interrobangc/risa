@@ -80,7 +80,6 @@
     "turnsOps",
     "waitForMessages",
     "waitMessage",
-    "waitingMail",
     "watch",
     "watchLockOf",
     "watchedInbox",

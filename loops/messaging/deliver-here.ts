@@ -16,20 +16,11 @@
 /** How long a session-addressed row no machine has taken is kept. */
 export const SESSION_KEEP_MS = 24 * 60 * 60_000;
 
-/** How long a standing session's row may wait untaken before the project's lead tells of it. */
-export const STANDING_TELL_MS = 30 * 60_000;
-
 /** The sessions every project has: their mail waits on the hub for the machine where one is live. */
 export const STANDING = new Set(["backlog", "coordinator"]);
 
 /** A row as the decision reads it. */
-export type Row = {
-  id?: string;
-  session?: string | null;
-  keep?: boolean;
-  from?: { machine?: string };
-  sentAt?: string;
-};
+export type Row = { session?: string | null; keep?: boolean; from?: { machine?: string }; sentAt?: string };
 
 /** Whether ROW is addressed to a recorded session other than the backlog. */
 export const forSession = (m: Row | null | undefined): boolean =>
@@ -77,25 +68,6 @@ export function dropDue({ row, lead, now }: { row: Row; lead: boolean; now: numb
   if (row.keep !== true && (!forSession(row) || STANDING.has(row.session ?? ""))) return false;
   const sent = Date.parse(row.sentAt ?? "");
   return !Number.isNaN(sent) && now - sent > SESSION_KEEP_MS;
-}
-
-/** Mail no machine takes: the standing session it is for, since when, and its messages' ids, the oldest first. */
-export type Waiting = { session: string; since: string; ids: string[] };
-
-/**
- * The standing sessions whose mail, of ROWS (a project's untaken), has waited past STANDING_TELL_MS at NOW:
- * none is live where it could be taken, and nothing drops it (RISA-5461).
- */
-export function waitingMail(rows: Row[], now: number): Waiting[] {
-  return [...STANDING].flatMap((session) => {
-    const its = rows
-      .filter((r) => r.keep !== true && r.session === session && !Number.isNaN(Date.parse(r.sentAt ?? "")))
-      .sort((a, b) => Date.parse(a.sentAt ?? "") - Date.parse(b.sentAt ?? ""));
-    const since = its[0]?.sentAt;
-    return since && now - Date.parse(since) > STANDING_TELL_MS
-      ? [{ session, since, ids: its.flatMap((r) => (r.id ? [r.id] : [])) }]
-      : [];
-  });
 }
 
 /** The decision for each of ROWS, in order: "copy" (taken here), "drop" (the lead's, uncopied) or "leave". */

@@ -36,7 +36,6 @@ import { accountStateStep, limitsStep, stalledStep, startAccountStep } from "./s
 import type { StartAccount, limitsOf } from "./step-limits.ts";
 import type { Line } from "./step-list.ts";
 import { loginStep } from "./step-login.ts";
-import { mailStep } from "./step-mail.ts";
 import { machineMoveStep, machineRecordStep } from "./step-machine.ts";
 import { countsStep, memoryStep, toldStep } from "./step-memory.ts";
 import { noticeStep } from "./step-notice.ts";
@@ -196,11 +195,6 @@ const BEFORE: Line<Taken, Results>[] = [
     name: "move notice",
     step: noticeStep,
     takes: (t) => ({ notLead: need(t, "lead").holds === false, hub: t.given.hub }),
-  },
-  {
-    name: "mail",
-    step: mailStep,
-    takes: ({ given: { hub }, env }) => (hub || hubConfigured(env) ? { hub } : null),
   },
 ];
 
