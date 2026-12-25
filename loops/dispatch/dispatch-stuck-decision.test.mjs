@@ -311,6 +311,11 @@ describe("the stuck decision", () => {
       "sleep 7200; risa wait any",
       "tail -f log & risa wait any",
       "tail -n 5 --follow log; risa wait any",
+      'tail "-f" log; risa wait any',
+      "node big.mjs /x/risa report; risa wait any",
+      "node test.mjs risa wait any",
+      `eval "risa wait any" "; pnpm test"`,
+      "bash --norc -c 'pnpm test' 'risa wait any'",
       "git commit -m x; risa wait any",
     ])
       expect(onlyWaits(work), work).toBe(false);
@@ -337,6 +342,11 @@ describe("the stuck decision", () => {
       "risa wait any | awk '/a|b/ || $1 > 2'",
       "risa wait any |\n  jq .",
       "timeout 600 bash -c 'risa wait any'",
+      "bash --norc --rcfile f -c 'risa wait any'",
+      "timeout -k 5 600 pnpm exec risa wait any",
+      "risa prd watch x --wait",
+      "caffeinate -i pnpm -s risa wait any",
+      'risa wait any | awk "{print \\$1}" | sed -ne 5p',
       "nohup bash -euo pipefail -c 'risa wait any' > f 2>&1 &",
       "sed -n 1,5p f; jq . f; cp a b; source ~/.env; [[ -f x ]] && pnpm risa messages; risa wait any",
       "cat>q <<EOF\nwhich?\nEOF\nrisa ask x --wait",

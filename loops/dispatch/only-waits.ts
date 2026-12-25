@@ -11,13 +11,14 @@ import {
   wordsOf,
 } from "./shell-text.ts";
 
-/** Risa's front door as a command names it: `risa`, `pnpm prd`, `node …/cli.ts`, `bash …/bin/risa`. */
+/** Risa's front door as a command names it: `risa`, `risa prd`, `pnpm prd`, `node …/cli.ts`, `bash …/bin/risa`. */
 const RISA =
-  "(?:(?:\\S*\\/)?(?:node\\s(?:.*\\s)?|(?:ba|z)?sh\\s+)|pnpm\\s+)?(?:\\S*\\/)?(?:risa|prd(?:\\.sh)?|cli\\.ts)\\s+";
+  "(?:(?:\\S*\\/)?(?:node(?:\\s+-\\S+)*\\s+|(?:ba|z)?sh\\s+)|pnpm(?:\\s+-\\S+)*\\s+)?(?:\\S*\\/)?(?:risa(?:\\s+prd)?|prd(?:\\.sh)?|cli\\.ts)\\s+";
 const WAIT = new RegExp(`^${RISA}(?:(?:watch|ask|messages)\\b.*\\s--wait\\b|wait\\s+any\\b)`);
 
 /** What runs the command after it: `timeout 60`, `nohup`, `env A=1`. */
-const RUNNER = /^(?:(?:nohup|time|command|exec|env|!)|timeout(?:\s+-\S+)*\s+[\d.]+[smhd]?)(?=\s|$)/;
+const RUNNER =
+  /^(?:nohup|time|command|exec|env|!|npx|pnpm(?:\s+-\S+)*\s+exec|caffeinate(?:\s+-\w+)*|timeout(?:\s+(?:-[ks]\s+\S+|-\S+))*\s+[\d.]+[smhd]?)(?=\s|$)/;
 const ASSIGNS = /^\w+\+?=/;
 const SHELL = /^(?:\S*\/)?(?:ba|z|da|k)?sh$/;
 
@@ -48,7 +49,8 @@ function unreadSed(script: string): string {
 }
 
 /** Whether WORD is just the text it shows: single quotes, or nothing the shell puts something else in for. */
-const literal = (word: string): boolean => /^'[^']*'$/.test(word) || !/[$`]/.test(word);
+const literal = (word: string): boolean =>
+  /^'[^']*'$/.test(word) || !/[$`]/.test(word.replace(/\\[\s\S]/g, ""));
 
 /** Whether WORDS, a `sed` or an `awk` with what it is given, only filter: a program that can run a command is work. */
 function filters([name, ...rest]: string[]): boolean {
@@ -57,7 +59,7 @@ function filters([name, ...rest]: string[]): boolean {
   const programs: string[] = [];
   while (rest.length && /^-/.test(rest[0])) {
     const option = rest.shift() as string;
-    if (tool === "sed" && option === "-e") programs.push(rest.shift() ?? "$");
+    if (tool === "sed" && /^-[nEr]*e$/.test(option)) programs.push(rest.shift() ?? "$");
     else if (tool === "awk" && /^-F/.test(option)) {
       if (option === "-F") rest.shift();
     } else if (tool === "awk" || !/^-[nEr]+$/.test(option)) return false;
@@ -78,15 +80,16 @@ function scriptOf(words: string[]): string | null {
   if (words[0] !== "eval") {
     if (!SHELL.test(words[0] ?? "")) return null;
     let given = false;
-    for (; /^[-+]\w/.test(words[at] ?? ""); at++) {
+    for (; /^(?:[-+]|--)\w/.test(words[at] ?? ""); at++) {
       given ||= /^-\w*c/.test(words[at]);
-      if (/^[-+]\w*o$/.test(words[at])) at++;
+      if (/^(?:[-+]\w*o|--(?:rcfile|init-file))$/.test(words[at])) at++;
     }
     if (!given) return null;
     if (words[at] === "eval") at++;
   }
-  const script = words[at] ?? "";
-  return unquote(script) === script ? null : unquote(script);
+  // An eval joins all it is given.
+  const given = words[0] === "eval" ? words.slice(at) : words.slice(at, at + 1);
+  return given.every((w) => unquote(w) === w) ? null : given.map(unquote).join(" ");
 }
 
 /** What COMMAND is: a wait, nothing that counts, or work. */
@@ -103,12 +106,13 @@ function kindOf(command: string): "wait" | "nothing" | "work" {
   const script = scriptOf(words);
   if (script !== null) return onlyWaits(script) ? "wait" : "work";
   // As ps prints it, a script's quotes are gone.
-  const plain = words
-    .map(plainWords)
-    .join(" ")
-    .replace(/^(?:\S*\/)?(?:ba|z|da|k)?sh\s+-\w*c\s+(?:eval\s+)?/, "");
+  if (SHELL.test(words[0]) && /^-\w*c$/.test(words[1] ?? ""))
+    words = words.slice(words[2] === "eval" ? 3 : 2);
+  const plain = words.map(plainWords).join(" ");
   if (WAIT.test(plain)) return "wait";
-  return QUICK.test(plain) || filters(words) ? "nothing" : "work";
+  // A quoted flag is one too: `tail "-f"`.
+  const shown = words.map((w) => (literal(w) ? unquote(w).replace(/\s/g, "_") : plainWords(w))).join(" ");
+  return QUICK.test(shown) || filters(words) ? "nothing" : "work";
 }
 
 /** A heredoc's text, QUOTED or not, with what follows its mark on the line kept: it is the wait's input, no command. */
