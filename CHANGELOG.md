@@ -4,6 +4,20 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.49.5
+
+### Changes a project may need to act on
+
+- **Empty hand-over exits 1:** A hand-over that hands nothing over now exits 1. A project does nothing. (RISA-4822)
+- **Replies to program notices refused:** A reply to a program's notice is now refused. A project does nothing. (RISA-3484)
+- **Sends to a session that isn't live:** A send to a topic's session that isn't live now says so. A project does nothing. (RISA-3289)
+- **Replaced card's answer:** A replaced card's answer is now said as the card is replaced. A project does nothing. (RISA-5253)
+
+### Other changes
+
+- **Filing a card's later parts:** Later parts are filed once, unwaited and by the project's own ids too. A part moved into the carded topic isn't filed again, and a part whose look-alike can't be read is not filed. (RISA-3000, RISA-3280, RISA-3348, RISA-3596)
+- **Numbered steers and redrafts:** A numbered steer is no go, and a redraft can replace a card put off in words. (RISA-3263, RISA-5253)
+
 ## v0.49.4
 
 ## v0.49.3
