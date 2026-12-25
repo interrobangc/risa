@@ -4,7 +4,7 @@ For Risa's fix topics (`fixes-urgent`, `fixes-bug`, `fixes-bug-later`, `fixes-te
 
 ## Shape
 
-- **One slice and one backlog item per fix.** The orchestrator appends a slice per waiting item at a wave boundary (its number: `risa status-trim <topic> --next`), and claims the item before it runs.
+- **One slice and one backlog item per fix.** The orchestrator appends a slice per waiting item it takes at a wave boundary, urgent first, as many as fit one landing, about 100 changed files (its number: `risa status-trim <topic> --next`), and claims the item before it runs.
 - **A wave needs the wave minimum** (`risa dispatch --wave-min`, 3 by default): below it, a fixes topic other than `fixes-urgent` closes and frees its lane. A go (`risa dispatch --wave-go <topic> --by user|coordinator --why <text>`) lets one wave through below it.
 - **A lone urgent item goes to a hotfix:** with one `fixes-urgent` item waiting, the dispatcher opens a hotfix for it, and a running urgent orchestrator closes at its hand-over (RISA-1659).
 - **A topic flagged `lander` hands each wave to code** after its slices start (`risa lander start`; `risa doc orchestrator "A lander topic"`).
