@@ -186,6 +186,9 @@ export function usage(n: Names): string {
     cost --items [--since <date>] [--until <date>] [--json]   weighted tokens (priced as Opus 5.5 input) per
                               landed item, a line per day and kind (fix, design, feature) split into planning,
                               orchestration and slices, and a total
+    cost --lanes [--hours <n>] [--json]   what each lane built (items landed, commits not landed yet) and its
+                              working and idle time over the last n hours (12), the longest idle first: the opening
+                              of a night or morning report
     cost import               put each old .loops/.cost/<topic>.json on the hub (dated from transcripts still on
                               disk), the files left as they are; safe twice
     types link [--check]      in a project: link .risa-types to the pinned release's console types; --check: exit 1

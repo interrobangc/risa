@@ -86,6 +86,10 @@ run `{{prd}} skeptic run --brief <brief file> --out <answer file>` with `run_in_
 Before any question to the user, in this tab or through `{{prd}} ask`, open the skill `risa:asking` (`{{prd}} doc asking` where skills aren't listed) and follow it: it holds every step, the skeptic's included.
 {{/fragment}}
 
+{{fragment lanes-first}}
+- **A night or morning report** (any summary for the user of a night's or a day's work, asked for or your own): open it with what `{{prd}} cost --lanes` prints (`--hours <n>` for a span other than 12 hours), as it stands: what each lane built and how long it sat idle. Then the rest.
+{{/fragment}}
+
 {{fragment filing-cue}}
 Before you file one, or add an item, open the skill `risa:filing` (`{{prd}} doc filing` where skills aren't listed): one command files a report and marks its message done.
 {{/fragment}}
