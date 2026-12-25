@@ -284,15 +284,18 @@ describe("the CLI", () => {
   });
 
   it("--risa goes to the tool.self repo's backlog, and to its own from that repo", () => {
-    const r = run(sample, ["the dispatcher drops a tick", "--risa", "--evidence", "Node v24.9.0"]);
+    const r = run(sample, ["the dispatcher drops a tick", "--risa"]);
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     const [m] = sent("toolsmith");
     expect(m.text).toContain("What: the dispatcher drops a tick");
-    expect(m.text).toMatch(/Evidence: Node v24\.9\.0; Risa \d+\.\d+\.\d+/);
+    expect(m.text).toMatch(/Evidence: Risa \d+\.\d+\.\d+/);
     expect(m.from.project).toBe("sample");
     expect(own()).toHaveLength(0);
     expect(reports()[0].target).toBe("toolsmith");
+    // Another program's version is no release of Risa's.
+    expect(run(sample, ["the tick is late", "--risa", "--evidence", "Node v24.9.0"]).status).toBe(0);
+    expect(sent("toolsmith").at(-1)?.text).toMatch(/Evidence: Node v24\.9\.0; Risa \d+\.\d+\.\d+/);
     const self = run(toolsmith, ["the check lease leaks", "--risa", "--evidence", "Risa 1 leaks"]);
     expect(self.status).toBe(0);
     expect(sent("toolsmith").at(-1)?.text).toMatch(/Evidence: Risa 1 leaks; Risa \d+\.\d+\.\d+/);
