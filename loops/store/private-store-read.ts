@@ -40,6 +40,7 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { tickForget, tickRead } from "../shared/tick-memo.ts";
 
 /** Pushes tried before a write gives up: about 11 s of backoff, past a busy fleet's burst. */
 export const TRIES = 7;
@@ -518,6 +519,12 @@ export interface ReadOpts {
   fetchMs?: number;
 }
 
+/** What a tick keeps of REPO's fetches: the clones fetched in it. */
+const fetchedKey = (repo: string) => `store fetched ${repo}`;
+
+/** Lets the next read of REPO in this tick fetch again: for a caller about to act on what the store says now (RISA-5272). */
+export const forgetFetch = (repo: string): void => tickForget(fetchedKey(repo));
+
 /** The store's reads, on CLONE. */
 export function readsOf(clone: Clone) {
   const { repo, dir, state, tryRun, ensure, fetch, tip, show, showMany } = clone;
@@ -533,10 +540,15 @@ export function readsOf(clone: Clone) {
   };
   /**
    * Fetches when DOFETCH; with STRICT, a failed fetch with no fetched tip to fall back
-   * on throws (the store couldn't be read), where a plain read sees no file.
+   * on throws (the store couldn't be read), where a plain read sees no file. A dispatcher's tick
+   * fetches once: a fetch that worked serves its later reads, a failed one is made again.
    */
   const refresh = (doFetch: boolean, strict: boolean, withinMs?: number) => {
-    if (doFetch && !fetch({ withinMs }) && strict && !tip())
+    if (!doFetch) return;
+    const fetched = tickRead(fetchedKey(repo), () => new Set<string>());
+    if (fetched.has(dir)) return;
+    if (fetch({ withinMs })) fetched.add(dir);
+    else if (strict && !tip())
       throw new StoreError(`couldn't read the store (${repo}): ${state.fetchError || "the fetch failed"}`);
   };
   /** Whether there is a clone to read; makes one when DOFETCH. */
@@ -598,7 +610,7 @@ export function readsOf(clone: Clone) {
      */
     files({ fetch: doFetch = true }: { fetch?: boolean } = {}): string[] {
       if (!present(doFetch)) return [];
-      if (doFetch) fetch();
+      refresh(doFetch, false);
       return inboxFiles(tip());
     },
     /**
@@ -640,7 +652,7 @@ export function readsOf(clone: Clone) {
      */
     names({ fetch: doFetch = true }: { fetch?: boolean } = {}): string[] {
       if (!present(doFetch)) return [];
-      if (doFetch) fetch();
+      refresh(doFetch, false);
       const at = tip();
       const names = at ? tryRun(["ls-tree", "--name-only", at]) : null;
       return (names ? names.split("\n") : []).filter(Boolean).sort();

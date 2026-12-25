@@ -64,10 +64,11 @@
 //   loops/attention/hub-asks.ts), each answering HubOld on a hub below the asks migration.
 // - backlog.state({ project }): { rows, live, rev }: whether PROJECT has a backlog_projects
 //   row, whether its live_at is set, its rev (null without a row).
-// - backlog.read({ project, archived?, queue? }): { rev, preamble, archivePreamble, items, topics }:
+// - backlog.read({ project, archived?, queue?, items?, prd? }): { rev, preamble, archivePreamble, items, topics }:
 //   the items ({ n, id, type, title, status, prd, owner, commit, waits, notify, notes,
 //   archived }) by n, the topics ({ topic, pos, flags, held, after, hot, notes, review,
-//   archived }) by pos, unarchived only; the archived ones too with ARCHIVED. Null without a
+//   archived }) by pos, unarchived only; the archived ones too with ARCHIVED. ITEMS "open": no
+//   archived item; false: no item; PRD: that topic's unarchived ones alone. Null without a
 //   row. One state: the project's row is read first, held for share. ARCHIVEPREAMBLE null:
 //   no archive file (import and write store a null as null, "" as ""). With QUEUE (a
 //   queue's key) also `applied`: the highest number backlog.write applied for it (0: none).

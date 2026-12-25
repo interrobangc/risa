@@ -80,7 +80,7 @@
     "dispatch -> roles": 13,
     "dispatch -> scheduling": 43,
     "dispatch -> sessions": 41,
-    "dispatch -> store": 22,
+    "dispatch -> store": 23,
     "dispatch -> usage": 12,
     "fleet -> config": 39,
     "fleet -> jobs": 4,

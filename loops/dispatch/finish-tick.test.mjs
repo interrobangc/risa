@@ -168,7 +168,85 @@ for (const name of ["execFileSync", "spawnSync", "spawn", "execFile"]) {
 syncBuiltinESMExports();
 `;
 
+/**
+ * A node hook for a dispatcher whose plans are in a store: once the finish has read doc's facts (the
+ * look at its worktree's files comes after its plan), the plan in $GAINED is pushed there as doc's, as another
+ * machine's session would.
+ */
+const GAINS = `import { createRequire, syncBuiltinESMExports } from "node:module";
+const cp = createRequire(import.meta.url)("node:child_process");
+const real = cp.execFileSync;
+let gained = false;
+cp.execFileSync = (file, args, ...rest) => {
+  if (!gained && args?.[0] === "--no-optional-locks" && args[2]?.endsWith("/.loops/doc") && args[3] === "status") {
+    gained = true;
+    const git = (...a) => real("git", ["-C", process.env.WRITER, ...a], { stdio: "pipe" });
+    // The dispatcher has written to the store since.
+    git("pull", "-q", "--rebase", "origin", "main");
+    real("cp", [process.env.GAINED, process.env.WRITER + "/sample/doc-plan.md"]);
+    git("commit", "-q", "-am", "a slice more");
+    git("push", "-q", "origin", "main");
+  }
+  return real(file, args, ...rest);
+};
+syncBuiltinESMExports();
+`;
+
 describe.concurrent("finishStep (dispatch.mjs)", () => {
+  it(
+    "a plan that gains a slice in the store after the gather keeps its topic; one that doesn't is finished (RISA-5272)",
+    TICKS,
+    async (context) => {
+      const { expect } = context;
+      const c = await docLanded(context, { session: false });
+      const store = join(c.root, "store.git");
+      const writer = join(c.root, "writer");
+      git(c.root, "init", "-q", "--bare", "-b", "main", store);
+      git(c.root, "init", "-q", "-b", "main", writer);
+      for (const [k, v] of Object.entries({ "user.email": "test@example.com", "user.name": "Test" }))
+        git(writer, "config", k, v);
+      mkdirSync(join(writer, "sample"));
+      writeFileSync(join(writer, "sample/doc-plan.md"), PLAN);
+      // The backlog lives with the plans.
+      writeFileSync(
+        join(writer, "sample/backlog.md"),
+        readFileSync(join(c.main, "plans/backlog.md"), "utf8"),
+      );
+      git(writer, "add", "-A");
+      git(writer, "commit", "-q", "-m", "plans");
+      git(writer, "remote", "add", "origin", store);
+      git(writer, "push", "-q", "origin", "main");
+      const config = join(c.main, "risa.json");
+      const inbox = { repo: store, planning: true };
+      writeFileSync(
+        config,
+        JSON.stringify({ ...JSON.parse(readFileSync(config, "utf8")), name: "sample", inbox }),
+      );
+      const hook = join(c.root, "gains.mjs");
+      writeFileSync(hook, GAINS);
+      const gained = join(c.root, "gained.md");
+      writeFileSync(gained, `${PLAN}| 2 | 2 | todo | |\n`);
+      const env = { RISA_INBOX_STORE: join(c.root, "clones"), RISA_MACHINE_NAME: "galley" };
+      const watched = { ...env, WRITER: writer, GAINED: gained, NODE_OPTIONS: `--import=${hook}` };
+
+      const first = await c.dispatch(["--once"], watched);
+      expect(first.status, first.stderr).toBe(0);
+      expect(first.stdout).toMatch(/finish: doc left as it is: it changed during the tick/);
+      expect(existsSync(join(c.loops, "doc"))).toBe(true);
+      expect(c.filedFor("doc")).toEqual([]);
+
+      // The slice dropped again: the topic is done, and the next tick finishes it.
+      git(writer, "pull", "-q", "--rebase", "origin", "main");
+      writeFileSync(join(writer, "sample/doc-plan.md"), PLAN);
+      git(writer, "commit", "-q", "-am", "dropped");
+      git(writer, "push", "-q", "origin", "main");
+      const second = await c.dispatch(["--once"], env);
+      expect(second.status, second.stderr).toBe(0);
+      expect(second.stdout).toMatch(/finish: .*removed doc/);
+      expect(existsSync(join(c.loops, "doc"))).toBe(false);
+    },
+  );
+
   it(
     "a tick reads a landed and an idle standing topic's items with no backlog process, the facts from outside with one (RISA-5272)",
     TICKS,

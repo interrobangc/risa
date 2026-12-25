@@ -2,10 +2,11 @@
 // topic a tick. It reads each landed topic's facts, finish.ts decides and picks one, and its sessions are
 // ended and its worktree removed, or why not is reported, through the step's door.
 import { slotNames } from "../build/door.ts";
-import { branchKinds } from "../config/config.ts";
+import { branchKinds, configPath, loadConfig, planningStore } from "../config/config.ts";
 import { doneFlags, landedTopics, landedWithCode } from "../landing/door.ts";
 import { kindOfName } from "../roles/door.ts";
 import type { Drain } from "../scheduling/door.ts";
+import { forgetFetch } from "../store/private-store-read.ts";
 import { gatherFinish } from "./finish-facts.ts";
 import { failedKey, finishDecision, finishPick } from "./finish.ts";
 import type { FinishDecision } from "./finish.ts";
@@ -75,6 +76,36 @@ function readFinish({ p, g, env, handed }: StepFacts, reported: string[], say: S
   });
 }
 
+/** What finishing by D does, as one value; null: it is no act. */
+const actOf = (d: FinishDecision | null | undefined) =>
+  d?.kind === "act" ? JSON.stringify([d.topic, d.end]) : null;
+
+/**
+ * PICKED, if what is to be done is still what the store, the backlog and the sessions say now, else null, said.
+ * The tick's reads may be minutes old by the finish, and an act ends sessions and removes a worktree
+ * (RISA-5272). What isn't an act stands as it was picked.
+ */
+export function stillFinishes(picked: Candidate | null, again: () => FinishDecision | null, say: Say) {
+  const was = actOf(picked?.decision);
+  if (!picked || !was) return picked;
+  const d = again();
+  if (actOf(d) === was) return picked;
+  say(`finish: ${picked.topic} left as it is: it changed during the tick (${d?.why ?? "nothing to do now"})`);
+  return null;
+}
+
+/** What is decided for the topic of PICKED on facts read now, the store fetched again. */
+function decideAgain({ p, g, env, handed }: StepFacts, { topic }: Candidate, reported: string[]) {
+  const { config } = loadConfig({ path: configPath(env, p.main) });
+  const store = planningStore(config);
+  if (store) forgetFetch(store.repo);
+  g.processes.stale();
+  const items = topicItemsNow(p.main, handed.sendNotices);
+  const table = g.processes();
+  const opts = { main: p.main, env, now: g.facts.now, reported, rows: g.facts.rows, items, table };
+  return finishDecision(gatherFinish(topic, opts));
+}
+
 /** Says what each of CANDIDATES waits on, and what the one PICKED would do. */
 function sayWould(candidates: Candidate[], picked: Candidate | null, say: Say) {
   for (const x of candidates)
@@ -124,7 +155,11 @@ export const finishStep: Step<{ drain: Drain }> = {
     const reported = readState(facts.p.state).finish?.reported ?? [];
     const candidates = readFinish(facts, reported, say);
     const picked = finishPick(candidates, { reported });
-    if (!facts.mode.dryRun) return actOnFinish(picked, { candidates, reported }, stepDoor(facts), say);
+    if (!facts.mode.dryRun) {
+      const again = () => picked && decideAgain(facts, picked, reported);
+      const still = stillFinishes(picked, again, say);
+      return actOnFinish(still, { candidates, reported }, stepDoor(facts), say);
+    }
     sayWould(candidates, picked, say);
     return false;
   },
