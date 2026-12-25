@@ -242,6 +242,30 @@ export function planOf(
       });
     }
     case "done": {
+      const byHand = opts["no-commit"] as string | undefined;
+      if (byHand !== undefined) {
+        if (opts.commit !== undefined)
+          throw new UsageError("done: --commit and --no-commit don't go together; give one");
+        if (!byHand.trim()) throw new UsageError("done: --no-commit needs what was done by hand");
+        const list = ids(run, pos);
+        return typed<void>({
+          tool: "done",
+          describe: about(list, "done by hand, no commit"),
+          change: (b, c) => {
+            const items = list.map((id) => target(run, b, c, id, opts.archived));
+            const built = items.filter((it) => it.commit);
+            if (built.length)
+              throw new fmt.BacklogError(
+                `${built.map((it) => `${it.id} has commit ${it.commit}`).join(", ")}: its status follows from that; nothing closed`,
+              );
+            for (const it of items) {
+              fmt.setField(run.form, it, "status", "live");
+              fmt.addNote(it, { text: `Done by hand, no commit: ${byHand.trim()}`, ...ctx() });
+            }
+          },
+          lines: () => [`${list.join(", ")} done by hand, with no commit`],
+        });
+      }
       const full =
         commit ?? git(here, "rev-parse", `${(opts.commit as string | undefined) ?? "HEAD"}^{commit}`);
       const sha = git(here, "rev-parse", "--short", full);
@@ -275,7 +299,8 @@ export function planOf(
             const now = given ? "ready" : status(asReady[i] as Item);
             if (now !== "ready") already.push({ id: it.id, sha: it.commit as string });
             else it.commit = sha;
-            it.status = now;
+            // Not blocked any more: its wait goes with it (RISA-2925).
+            fmt.setField(run.form, it, "status", now);
           }
           return already;
         },

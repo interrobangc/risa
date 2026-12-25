@@ -1,4 +1,4 @@
-// `backlog reopen` end to end, against a throwaway repo with a backlog and an archive.
+// `backlog reopen`, and `done` by hand, end to end, against a throwaway repo with a backlog and an archive.
 import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -99,6 +99,16 @@ describe("backlog reopen", () => {
     expect(run(repo, "show", "B-2").out).not.toMatch(/archived/);
   });
 
+  it("moves it to --prd's topic, and clears a blocked item's wait (RISA-2631, RISA-2925)", () => {
+    run(repo, "set", "B-1", "status=dropped");
+    const r = run(repo, "reopen", "B-1", "--why", "back again", "--prd", "fixes-photos");
+    expect(r).toMatchObject({ code: 0, out: "reopened B-1 in fixes-photos" });
+    expect(read("plans/backlog.md")).toMatch(/### B-1 [^\n]*\n\n- status: triaged\n- prd: fixes-photos\n/);
+    run(repo, "set", "B-1", "waits=B-3");
+    expect(run(repo, "reopen", "B-1", "--why", "no need to wait").code).toBe(0);
+    expect(read("plans/backlog.md")).not.toContain("waits:");
+  });
+
   it("refuses an open item, leaving the backlog unchanged", () => {
     const before = head();
     const text = read("plans/backlog.md");
@@ -120,6 +130,23 @@ describe("backlog reopen", () => {
     expect(r.code).toBe(1);
     expect(r.err).toContain("usage: reopen B-n --why <text>");
     expect(run(repo, "reopen", "B-1", "--why").err).toContain("--why needs a value");
+    expect(head()).toBe(before);
+  });
+
+  const added = (title) => /B-\d+/.exec(run(repo, "add", "chore", title, "--anyway").out)[0];
+  const itemBlock = (id) => new RegExp(`### ${id} [^]*?(?=\\n### |$)`).exec(read("plans/backlog.md"))[0];
+
+  it("done clears a blocked item's wait, and --no-commit closes one finished by hand (RISA-2925, RISA-4795)", () => {
+    const [held, hand] = [added("Hang the lamp"), added("Renew the lease")];
+    run(repo, "set", held, "waits=B-3");
+    expect(run(repo, "done", held).code).toBe(0);
+    expect(itemBlock(held)).toMatch(/- status: landed/);
+    expect(itemBlock(held)).not.toContain("waits:");
+    expect(run(repo, "done", hand, "--no-commit", "signed at the office").code).toBe(0);
+    expect(itemBlock(hand)).toMatch(/- status: live\n[^]*- commit:\n[^]*signed at the office/);
+    const before = head();
+    expect(run(repo, "done", held, "--no-commit", "by hand").err).toContain(`${held} has commit`);
+    expect(run(repo, "done", "B-3", "--no-commit", "x", "--commit", "HEAD").code).toBe(2);
     expect(head()).toBe(before);
   });
 });
