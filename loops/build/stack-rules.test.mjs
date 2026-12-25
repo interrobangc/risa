@@ -1,0 +1,53 @@
+// stack's, gc's and reclaim's rules on literal facts (./stack-rules.ts): each refusal's line and each choice, as
+// loops/commands/stack.sh, gc.sh, reclaim.sh and stack-lib.sh made them. No repository, stack or slot is on
+// disk: a fact a rule reads late is a function here, and one it must not read throws.
+import { describe, expect, it } from "vitest";
+
+import * as rules from "./stack-rules.ts";
+
+/** A fact a rule must not get to. @returns {never} */
+const unread = () => {
+  throw new Error("read too early");
+};
+
+describe("the worktree a stack word means", () => {
+  const at = { cmd: "down", args: [], here: "", loops: "/r/.loops", isDir: () => true };
+
+  it("takes the name given, else the worktree it runs in", () => {
+    expect(rules.stackName({ ...at, args: ["shelf"], here: "other" })).toEqual({
+      name: "shelf",
+      dir: "/r/.loops/shelf",
+    });
+    expect(rules.stackName({ ...at, here: "other" })).toEqual({ name: "other", dir: "/r/.loops/other" });
+    // A name given empty is none given; a second name is never read.
+    expect(rules.stackName({ ...at, args: ["", "x"], here: "other" })).toMatchObject({ name: "other" });
+    expect(rules.stackName({ ...at, args: ["shelf", "x"] })).toMatchObject({ name: "shelf" });
+  });
+
+  it("refuses with no name outside a worktree, naming the word, an empty one too", () => {
+    for (const cmd of ["up", "status", "", "nope"])
+      expect(rules.stackName({ ...at, cmd })).toEqual({
+        refuse: `stack ${cmd}: give a worktree name, or run it inside a .loops worktree`,
+      });
+  });
+
+  it("refuses a name with no folder", () => {
+    expect(rules.stackName({ ...at, args: ["gone"], isDir: () => false })).toEqual({
+      refuse: "no worktree at /r/.loops/gone",
+    });
+  });
+
+  it("gives reset no name, before it looks where it runs", () => {
+    expect(rules.stackName({ ...at, cmd: "reset", args: ["shelf"], here: "shelf" })).toEqual({
+      refuse: "stack reset: it takes no name; run it inside the worktree whose stack it resets",
+    });
+    expect(rules.stackName({ ...at, cmd: "reset", args: [""], here: "shelf" })).toHaveProperty("refuse");
+  });
+
+  it("never resets from outside a worktree", () => {
+    expect(rules.stackName({ ...at, cmd: "reset" })).toEqual({
+      refuse: "stack reset: run it inside a .loops worktree; the main checkout's stack is never reset",
+    });
+    expect(rules.stackName({ ...at, cmd: "reset", here: "shelf" })).toMatchObject({ name: "shelf" });
+  });
+});
