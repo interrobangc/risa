@@ -57,14 +57,20 @@ const running = (e: QueueEntry): boolean => Number.isSafeInteger(e.pid) && q.ali
 
 /**
  * Entry E run as when it was queued: its name, day, branch and commit stand in for this session's.
- * LATE: its own command is gone.
+ * LATE: its own command is gone. What it waits on was judged when it was queued, so not again here.
  */
 function fileEntry(
   run: BacklogRun,
   e: QueueEntry,
   { key, late, landed }: { key: string; late: boolean; landed: LandedNames | null },
 ): Filed {
-  const as: BacklogRun = { ...run, who: () => e.by, today: () => e.date, myBranch: () => e.branch };
+  const as: BacklogRun = {
+    ...run,
+    who: () => e.by,
+    today: () => e.date,
+    myBranch: () => e.branch,
+    waitRefusal: null,
+  };
   const [cmd = "", ...rest] = e.argv;
   const { pos, opts } = parseArgs(rest);
   const plan = planOf(as, cmd, pos, opts, landed, { commit: e.commit, late });

@@ -16,7 +16,7 @@ import type { Opts } from "./arguments.ts";
 import type { StoreMove } from "./moves/backlog-moves.ts";
 import type { Releases } from "./moves/backlog-to-hub.ts";
 import type { Notice } from "./notices.ts";
-import type { BacklogRun, Handed, LoadedConfig } from "./run.ts";
+import type { BacklogRun, Handed, LoadedConfig, WaitRefusal } from "./run.ts";
 import type { QueueLoaded } from "./storage/drain.ts";
 import type { TrunkFiling } from "./trunk-filing.ts";
 import type { Unblocking } from "./unblock.ts";
@@ -61,6 +61,8 @@ export interface Given extends Partial<Handed> {
   env: Record<string, string | undefined>;
   /** The folder it runs in. */
   here: string;
+  /** Why an item can't wait on another area's id (run.ts): asked when `set` is given one. */
+  waitRefusal?: WaitRefusal;
   /** Commands of other areas, by their first word; each prints, and sets its own exit code. */
   words?: Record<string, (word: WordRun) => void | Promise<void>>;
   /** Their usage: each command's lines, listed before the topic table's. */
@@ -272,9 +274,9 @@ const DRIFT = ["prd", "ingest", "doctor"];
 
 /** One run of `risa backlog`, as GIVEN. The caller sends the notices, then calls `end`. */
 export async function runBacklog(given: Given): Promise<Ran> {
-  const { config, argv, env, here, planned, areas } = given;
+  const { config, argv, env, here, planned, areas, waitRefusal } = given;
   const checkDrift = planningStore(config.config) !== null && DRIFT.includes(argv[0] ?? "");
-  const open = opening(config, { env, here, checkDrift, planned, areas });
+  const open = opening(config, { env, here, checkDrift, planned, areas, waitRefusal });
   const run = open.run();
   let failed: { e: unknown } | null = null;
   try {
