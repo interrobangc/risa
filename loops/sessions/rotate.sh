@@ -43,24 +43,11 @@
 # topic done instead (every slice landed, every item done), done wins: the
 # close says the replan is dropped. A failed rm leaves the session running.
 #
-# --park (RISA-5240, RISA-5242; the dispatcher's lane-idle step, dispatch/lane-idle.ts):
-# the topic gives up its lane and keeps its work, and nothing is ever forced. After the refusals
-# above (an uncommitted or unsaved plan, a slice worktree, no session: --mid-wave is refused with
-# it), it takes the last look (dispatch/park-look.ts): an uncommitted or untracked file, or the
-# session at work since --since (epoch ms, its last event as the dispatcher read it), refuses. So
-# does a plan that names another repo, whose side worktrees would go too. Then it pushes prd/<topic>
-# to origin when it has commits past the trunk and an origin (a failed push refuses) and removes the
-# worktree with commands/rm.sh --park, which takes that look again right before the removal: the
-# branch stays, the row is untouched, its declared waits keep running. A refusal ends nothing. Only
-# then is the session ended, and its record dropped last: a park cut off once the worktree is gone
-# leaves a live record, which the dispatcher's next tick reads, and ends the session.
-# The dispatcher starts the topic again on its kept branch by scheduling/lane-park.ts.
-#
 # Every run, once it knows the topic (with --self, the session), appends one
 # rotate event to the run log (landing/run-log.ts): topic, name, outcome (opened, once
 # the hand-off is confirmed: rotate-into.sh started, and with --self the hand-off
 # seen to start; failed, with its line, when rotate-into doesn't start or --self's
-# wait sees no start (RISA-1168); closed; parked; replan; refused, with its
+# wait sees no start (RISA-1168); closed; replan; refused, with its
 # line), midWave and the reason when given (RISA-1040: a landing with no
 # rotation after it shows; dispatch/land-idle.ts counts neither failed nor refused).
 #
@@ -241,18 +228,16 @@ slice_caller() {
   (cd "$main" && node "$bin/commands/slice-front.ts" live "$t" "$n") >/dev/null 2>&1
 }
 
-topic="" mid_wave="" reason="" self="" brief="" brief_path="" park="" since=""
+topic="" mid_wave="" reason="" self="" brief="" brief_path=""
 while (($#)); do
   case $1 in
     --mid-wave) mid_wave=1 ;;
     --reason) reason=${2:?--reason <text>}; shift ;;
     --self) self=1 ;;
-    --park) park=1 ;;
-    --since) since=${2:?--since <epoch ms>}; shift ;;
     --brief) brief=${2:?--brief <file>}; shift ;;
     --brief-path) brief_path=1 ;;
     -h | --help) sed -n '2,80p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    -*) die "rotate: unknown option $1 (--mid-wave, --park [--since <ms>], --reason <text>, --self, --brief <file>, --brief-path)" ;;
+    -*) die "rotate: unknown option $1 (--mid-wave, --reason <text>, --self, --brief <file>, --brief-path)" ;;
     *) [[ -z $topic ]] || die "rotate: one topic at a time"; topic=$1 ;;
   esac
   shift
@@ -260,8 +245,6 @@ done
 
 [[ -n $self || (-z $brief && -z $brief_path) ]] || die "rotate: --brief and --brief-path go with --self"
 [[ -z $brief || -z $brief_path ]] || die "rotate: --brief or --brief-path, not both"
-[[ -z $park || (-z $self && -z $mid_wave) ]] || die "rotate: --park takes a topic, --since and --reason only"
-[[ -z $since || (-n $park && $since =~ ^[0-9]+$) ]] || die "rotate: --since <epoch ms> goes with --park"
 if [[ -n $self ]]; then
   [[ -z $topic ]] || die "rotate --self: takes no topic (it rotates the calling session)"
   branch=$(git branch --show-current 2>/dev/null) || branch=""
@@ -499,43 +482,6 @@ elif [[ $here_topic == "$topic" ]]; then
   refuse "rotate: no session to end: no live record $name, and this shell isn't under a claude process"
 else
   refuse "rotate: no session to end: no live record $name (without one, run it from $topic's own session)"
-fi
-
-# --park: the lane is given up, the work kept (the header's rule). Nothing is removed before
-# every test has passed, and a refusal leaves the session running.
-if [[ -n $park ]]; then
-  [[ -z $headless && -z $kept ]] ||
-    refuse "rotate --park: slice worktrees of $topic still exist ($headless$kept); nothing was removed"
-  why=$(node "$bin/dispatch/park-look.ts" --dir "$dir" --branch "$prd_prefix$topic" --trunk "$trunk" \
-    --session "$name" --sessions "$RISA_SESSIONS_DIR" --since "$since") ||
-    refuse "rotate --park: ${why:-the last look failed}; nothing was removed"
-  # Its sides aren't read or pushed here, so a cross-repo topic keeps its lane.
-  [[ -f $dir/$plan ]] || refuse "rotate --park: $topic has no plan at $dir/$plan to read its other repos from; nothing was removed"
-  sides=$(node "$bin/landing/cross.ts" repos <"$dir/$plan") ||
-    refuse "rotate --park: $topic's other repos can't be read from its plan (above); nothing was removed"
-  [[ -z $sides ]] ||
-    refuse "rotate --park: $topic also works in ${sides//$'\n'/, }, whose worktrees a park doesn't keep; nothing was removed"
-  if [[ -n $(git -C "$dir" rev-list -n 1 "$trunk..HEAD" 2>/dev/null) ]] &&
-    git -C "$dir" remote get-url origin >/dev/null 2>&1; then
-    said=$(git -C "$dir" push -q origin "$prd_prefix$topic" 2>&1) ||
-      refuse "rotate --park: pushing $prd_prefix$topic failed (${said##*$'\n'}); nothing was removed"
-  fi
-  echo "Parking $name: ${reason:-it sat idle}. Its branch $prd_prefix$topic is kept."
-  rc=0
-  # rm's own last line is the reason the dispatcher reports: said again on one line with ours.
-  said=$(cd "$main" && "$bin/commands/rm.sh" "$topic" "--park=$since" 2>&1) || rc=$?
-  [[ -z $said ]] || echo "$said"
-  if ((rc != 0)); then
-    [[ ! -d $dir ]] || refuse "rotate --park: ${said##*$'\n'}; $topic's worktree stays and $name was left running"
-    # Past the removal the session has nowhere to work: it ends, and what is left is said.
-    echo "rotate --park: $topic's worktree is gone, but rm stopped after it: \`$(tool_command prd) rm $topic --keep-branch --no-registry\` clears what is left" >&2
-  fi
-  echo "Ending $name (pid $pid): its worktree is gone."
-  rotate_log parked
-  end_session "$pid" "$name" || die "rotate --park: $name (pid $pid) couldn't be ended; its worktree is gone, and the dispatcher's next tick ends it"
-  RISA_SESSIONS_DIR=$RISA_SESSIONS_DIR node "$bin/sessions/sessions.ts" drop "$name" ||
-    echo "rotate --park: couldn't drop $name's session record" >&2
-  exit 0
 fi
 
 # A standing topic with no slice in flight and nothing runnable waiting closes instead (RISA-952):

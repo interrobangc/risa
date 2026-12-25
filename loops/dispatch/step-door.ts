@@ -40,7 +40,6 @@ import { clearStalled, markStalled } from "../usage/door.ts";
 import { HELPER_SESSION } from "./names.ts";
 import { HERE } from "./code-stamp.ts";
 import { launchBin } from "./launch-bin.ts";
-import { REMOVAL_TIMEOUT_MS } from "./launch-left.ts";
 import { launchHelper } from "./session-line.ts";
 import { accountStateAt } from "./drain-reading.ts";
 import { endSuperseded, noPushWhy, pushLineOf } from "./facts.ts";
@@ -50,7 +49,6 @@ import { endSession } from "./end-session.ts";
 import { openHotfix } from "./open-hotfix.ts";
 import { resultOf, run } from "./run.ts";
 import { updateState } from "./state.ts";
-import { runLimit } from "./worktrees.ts";
 import type { DispatchState } from "./state.ts";
 import type { HubCall } from "./step-early.ts";
 import type { Say, StepFacts } from "./step.ts";
@@ -103,11 +101,6 @@ export interface StepDoor {
   rotate(r: { topic: string; midWave: boolean; reason: string }): string | null;
   /** Rotates TOPIC's idle orchestrator, its script's own close and guards deciding: its first line. */
   rotateIdle(topic: string): Outcome;
-  /**
-   * Parks TOPIC's idle lane (rotate.sh --park), its script's guards deciding: its first line, a refusal's
-   * last. SINCE: its session's last event, epoch ms: a later one stops it.
-   */
-  park(topic: string, reason: string, since: number): Outcome;
   /** Starts SESSION's end and a fresh one after it, not waited for. BRIEF: whether it takes its brief; unset: it has none. */
   rotateInto(r: { session: string; pid: number; reason: string; brief?: boolean }): string | null;
   /** Leaves the nudge in the session's size record, for its hook, while it is still over LIMIT. */
@@ -269,7 +262,7 @@ function rotationDoor({
   p,
   g,
   env,
-}: DoorFacts): Pick<StepDoor, "rotate" | "rotateIdle" | "park" | "rotateInto" | "nudge"> {
+}: DoorFacts): Pick<StepDoor, "rotate" | "rotateIdle" | "rotateInto" | "nudge"> {
   const script = (name: string) => releaseScript(launchBin({ main: p.main, env }), name);
   // A rotation may have ended the session, even one refused part way: later steps read ps again (RISA-3046).
   const rotated = <R extends Ran>(r: R) => {
@@ -286,15 +279,6 @@ function rotationDoor({
       const r = rotated(run("bash", [script("rotate.sh"), topic], { cwd: p.main, env }));
       const first = (r.out || r.err).split("\n")[0]?.trim();
       return { ok: r.ok, said: first || (r.ok ? "done" : `exit ${r.code ?? "timeout"}`) };
-    },
-    park(topic, reason, since) {
-      const words = [script("rotate.sh"), topic, "--park", "--since", String(since), "--reason", reason];
-      // As long as any removal: cut off part way, it would leave a worktree half gone.
-      const timeout = Math.max(REMOVAL_TIMEOUT_MS, runLimit());
-      const r = rotated(run("bash", words, { cwd: p.main, env, timeout }));
-      const lines = (r.ok ? r.out : r.err || r.out).split("\n").filter((l) => l.trim());
-      const line = (r.ok ? lines[0] : lines.at(-1))?.trim();
-      return { ok: r.ok, said: line || (r.ok ? "done" : `exit ${r.code ?? "timeout"}`) };
     },
     rotateInto({ session, pid, reason, brief }) {
       const file =

@@ -1,7 +1,6 @@
 // The pick's rules 4 and 5 (pick.ts): who may start, and the first reason each other planned topic may not. Pure.
 
 import { toolCmd } from "../config/config.ts";
-import { laneParkedWhy } from "./lane-park.ts";
 import { SHARE_WHY, entryOf, fixesShare, planning } from "./pick-facts.ts";
 import { hotCollision, hotHold, parkedRow, spentRow } from "./pick-holds.ts";
 import { outsideWaits, parkedBlock } from "./pick-standing.ts";
@@ -78,7 +77,7 @@ export function startRule(facts: PickFacts, view: PickView) {
   };
   /**
    * The running topic whose hot files hold back `o`, when `o` would start but for them: planned,
-   * not held, no open question, not parked idle, no late answer, no unmet `After` (as firstBlock's head), no plan
+   * not held, no open question, no late answer, no unmet `After` (as firstBlock's head), no plan
    * worktree or live planner, not under the wave minimum. Such a row reserves its hot files against rows after it (RISA-2041); a row
    * held for any other reason may never start, so it reserves nothing. A missing slot or the
    * fixes share doesn't stop it.
@@ -88,7 +87,6 @@ export function startRule(facts: PickFacts, view: PickView) {
     !holds(o.topic, startKind(o)) &&
     !flags(o).includes("hold") &&
     !questionOf(o.topic) &&
-    !entryOf(facts.laneParks, o.topic) &&
     !lateOf(o.topic) &&
     !unmet(o).length &&
     !plannerBlock(o) &&
@@ -115,8 +113,6 @@ export function startRule(facts: PickFacts, view: PickView) {
   const firstBlock = (r: PickRow): string | null => {
     const q = questionOf(r.topic);
     if (q) return `has an open question (${q.id})`;
-    const idle = entryOf(facts.laneParks, r.topic);
-    if (idle) return laneParkedWhy(r.topic, idle, toolCmd.prd);
     const late = lateOf(r.topic);
     if (late)
       return `its card ${late.id} was answered late: "${(late as Ask).answer}" (\`${toolCmd.backlog} prd set ${r.topic} flags+=replan\` for a new card, or \`${toolCmd.prd} asks --done ${late.id}\` on the user's word that the plan stands)`;

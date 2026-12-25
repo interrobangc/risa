@@ -2,7 +2,6 @@
   "door": "loops/dispatch/door.ts",
   "entries": [
     "loops/dispatch/autostart.ts",
-    "loops/dispatch/park-look.ts",
     "loops/dispatch/watchdog.ts",
     "loops/sessions/coordinator.ts",
     "loops/sessions/tend.ts"

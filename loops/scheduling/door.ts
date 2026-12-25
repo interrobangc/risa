@@ -52,7 +52,6 @@ export {
   parseLedger,
   renderLedger,
 } from "./ledger.ts";
-export type { LanePark } from "./lane-park.ts";
 export type { Ledger } from "./ledger.ts";
 export { pauseText } from "./pause-words.ts";
 export { MAX_REOPENS, REOPEN_OPTIONS, SHARE_WHY } from "./pick-facts.ts";
@@ -212,9 +211,6 @@ export const selfEndMemory = onCall(pickStandingModule, "selfEndMemory");
 export const standingMemory = onCall(pickStandingModule, "standingMemory");
 export const standingRun = onCall(pickStandingModule, "standingRun");
 export const waitedItems = onCall(pickStandingModule, "waitedItems");
-
-const laneParkModule = (): typeof import("./lane-park.ts") => require("./lane-park.ts");
-export const lanePark = onCall(laneParkModule, "lanePark");
 
 const pickWordsModule = (): typeof import("./pick-words.ts") => require("./pick-words.ts");
 export const coordinatorTells = onCall(pickWordsModule, "coordinatorTells");

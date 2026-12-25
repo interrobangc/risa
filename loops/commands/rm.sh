@@ -96,14 +96,7 @@
 # Several names (RISA-4360) are removed one after another, each by its own run with the
 # same flags, past any one's refusal: non-zero when any was refused.
 #
-# --park=<epoch ms, or nothing> (rotate.sh --park, RISA-5240, RISA-5242): a prd topic's worktree goes and
-# its work stays: its branch, its registry row and its live waits as they are, never with --force.
-# What can fail goes first (its stack, its slot); then the last look (dispatch/park-look.ts: nothing
-# uncommitted, untracked or unpushed, and no work of its session's since that time), then git's own
-# unforced removal. A refusal there leaves the worktree and says what is already down. Its session
-# record stays, for rotate.sh, which drops it once the session has ended.
-#
-#   loops/commands/rm.sh <name>… [--force] [--keep-branch] [--no-registry] [--park=[<ms>]] [--replan]
+#   loops/commands/rm.sh <name>… [--force] [--keep-branch] [--no-registry] [--replan]
 set -euo pipefail
 names=() opts=()
 for a in "$@"; do if [[ $a == -* ]]; then opts+=("$a"); else names+=("$a"); fi; done
@@ -118,18 +111,16 @@ source "$(dirname "$0")/stack-lib.sh"
 source "$(dirname "$0")/../sessions/end-own.sh"
 
 name=${1:?name}; shift
-force="" keep="" registry=1 replan="" park="" since=""
+force="" keep="" registry=1 replan=""
 for a in "$@"; do
   case $a in
     --force) force=1 ;;
     --replan) replan=1 ;;
     --keep-branch) keep=1 ;;
-    --park=*) park=1 keep=1 registry="" since=${a#*=} ;;
     --no-registry) registry="" ;;
     *) echo "unknown option $a" >&2; exit 1 ;;
   esac
 done
-[[ -z $park || (-z $force && -z $replan) ]] || { echo "rm: --park goes with neither --force nor --replan" >&2; exit 1; }
 dir=$loops/$name
 # The worktree's service copies (jobs/service-release.ts, the services-3 PRD): their units
 # removed and ports freed just before the worktree goes, or with it already gone. It
@@ -256,24 +247,6 @@ if [[ -n $mark ]]; then
     echo "rm: couldn't mark $record's record as being removed (the dispatcher may reopen it as a death)" >&2
 fi
 
-# last_look → --park's (the header): it ends rm while the worktree stays, its record no longer marked,
-# or a death of the session that lives on would read as rm's.
-last_look() {
-  local why
-  why=$(node "$loops_lib_dir/dispatch/park-look.ts" --dir "$dir" --branch "$branch" --trunk "$trunk" \
-    --session "$record" --sessions "$loops/.sessions" --since "$since" --pushed 1) || park_stops "${why:-the last look failed}"
-}
-park_down=""
-park_stops() {
-  session_record set "$record" removing= || true
-  die "rm --park: $1$park_down"
-}
-if [[ -n $park ]]; then
-  [[ -z $gone && $branch == "$prd_prefix"* ]] || die "rm --park: $name has no $prd_prefix worktree here"
-  ((${#sides[@]} == 0)) || park_stops "$name has worktrees in other repos, which a park doesn't read"
-  last_look
-fi
-
 # The sides go first (read above): from each side's main checkout with this file's
 # own path, the side's config (RISA_CONFIG and its mark) and none of this repo's
 # trunk or main, RISA_CROSS_HOME naming the home's worktree, as commands/new.sh runs a side;
@@ -328,7 +301,7 @@ fi
 # A repo with no stack hooks has neither to do (RISA-973). With no worktree
 # (RISA-1205), the rm that removed it took these, and its slot, already.
 if [[ -z $gone ]] && has_hook stackDown; then
-  stack_hook stackDown "$dir" >/dev/null || { [[ -z $park ]] || park_stops "couldn't take down $name's stack"; false; } || die "couldn't take down $name's stack; the worktree stays ($(tool_command prd) stack down $name)"
+  stack_hook stackDown "$dir" >/dev/null || die "couldn't take down $name's stack; the worktree stays ($(tool_command prd) stack down $name)"
 fi
 # Its test databases, worker copies too (the testDb hook; nothing when that server isn't running).
 if [[ -z $gone ]] && has_hook testDb; then
@@ -344,19 +317,13 @@ elif [[ -n $config_unset ]]; then
   unset RISA_CONFIG RISA_CONFIG_FOUND
 fi
 slot=()
-if [[ -n $park ]]; then
-  ! has_hook stackDown || park_down="; its stack is down ($(tool_command prd) stack up $name)"
-  # Released here, not after the removal: it can fail.
-  (release_slot "$name") || park_stops "couldn't release $name's slot"
-  last_look
-fi
 if [[ -z $gone ]]; then
   # Git can delete the folder and then fail on its admin folder (`.git/worktrees/<name>`:
   # Directory not empty, a stray write into it, RISA-1958): with the folder gone, a prune
   # drops the dangling entry and the removal goes on. A real refusal (the folder still
   # here: dirty, locked) or an entry the prune left stops rm as before.
   if ! git -C "$main" worktree remove ${force:+--force} "$dir"; then
-    [[ ! -e $dir ]] || { [[ -z $park ]] || park_stops "git wouldn't remove the worktree"; exit 1; }
+    [[ ! -e $dir ]] || exit 1
     git -C "$main" worktree prune
     if git -C "$main" worktree list --porcelain | grep -qxF "worktree ${real_dir:-$dir}"; then
       echo "rm: $dir is gone but git still lists it after a prune" >&2
@@ -367,7 +334,7 @@ if [[ -z $gone ]]; then
   # The caller was inside it (its own session, above): keep a cwd that exists.
   [[ -z $end_self ]] || cd "$main"
   # Its slot goes first of the steps below, in their Node; with none leased there is nothing to release.
-  [[ -n $park ]] || ! any_slot || slot=(--slot-loops "$loops")
+  ! any_slot || slot=(--slot-loops "$loops")
 fi
 # What becomes of the branch (commands/rm-fate.ts, build's branchFate), said last. A slice has nothing
 # between its steps and that, so the steps' Node goes on to it; any other's follows the registry's writes.
@@ -393,7 +360,7 @@ fate+=(--tail-n "$tail_n")
 # headless one through claude stop; rm-steps exits 10 for it). A dead one's end is only
 # recorded (RISA-3500: the daemon drops an idle session's process before the rm).
 steps=(--main "$main" --dir "$dir" --name "$name" ${slot[@]+"${slot[@]}"})
-[[ -n $park ]] || case $record in prd-* | plan-*) steps+=(--stop-for "$record") ;; esac
+case $record in prd-* | plan-*) steps+=(--stop-for "$record") ;; esac
 fated=""
 if [[ $branch == "$slice_prefix"* ]]; then
   steps+=(--stop-from "${real_dir:-$dir}" --slice-end "$branch" --merged "$slice_merged")
@@ -408,7 +375,7 @@ steps_rc=0
 ((steps_rc != 12)) || exit 1
 # Its session record (session.sh), if it had one: the session itself isn't
 # touched (a planner removes its worktree, then ends with prd end).
-if [[ -n $record && -z $park ]]; then
+if [[ -n $record ]]; then
   session_record drop "$record" || echo "rm: couldn't drop $record's session record; the removal goes on" >&2
 fi
 # A live slice session (rm-steps' 10, above) is ended; a failed end never fails rm. 11: the branch

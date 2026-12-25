@@ -53,7 +53,6 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     markPushed: (id) => noted("markPushed", id),
     rotate: (r) => (noted("rotate", r), answers.rotate ?? null),
     rotateIdle: (topic) => (noted("rotateIdle", topic), outcome),
-    park: (topic, reason, since) => (noted("park", topic, reason, since), outcome),
     end: (s) => (noted("end", s), "sent"),
     wake: (worktree) => (noted("wake", worktree), outcome),
     clearStalled: (session) => noted("clearStalled", session),
