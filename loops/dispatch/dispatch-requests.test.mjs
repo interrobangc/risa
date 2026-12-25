@@ -187,6 +187,19 @@ describe("the session-request tick", () => {
     });
   });
 
+  // RISA-5439: one stored by an older release stopped the queue: it was neither opened nor settled.
+  it("a request on a model no program runs is refused, and the next one opens on the next tick", () => {
+    const bad = file("odd");
+    const at = join(requests(), `${bad.id}.json`);
+    writeFileSync(at, JSON.stringify({ ...stored(bad.id), model: "warble-3" }));
+    const good = file("after-odd");
+    expect(ok()).toContain(`session request ${bad.id}: refused (`);
+    expect(stored(bad.id)).toMatchObject({ state: "refused", why: expect.stringContaining("warble-3") });
+    expect(launchesOf("odd")).toEqual([]);
+    ok();
+    expect(stored(good.id).state).toBe("opened");
+  });
+
   // RISA-4453: a request for a session already up was refused, and its wait exited 1.
   it("serves a live name by its session, opening nothing, and never takes it again", () => {
     writeFileSync(join(root, "processes"), `${CLAUDE} --remote-control backlog - busy You are\n`);
