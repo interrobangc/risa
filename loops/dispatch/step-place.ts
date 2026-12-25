@@ -8,7 +8,6 @@ import { publishedPlan as publishedText } from "../planning/door.ts";
 import { claimStep, mayStartHere, needsOf } from "../scheduling/door.ts";
 import type { Claims, Pick as DispatchPick } from "../scheduling/door.ts";
 import { runningLanes } from "../sessions/door.ts";
-import { othersOn } from "./lead-offer.ts";
 import type { FleetDigest } from "./project-load.ts";
 import { readState } from "./state.ts";
 import type { Target } from "./step-claims.ts";
@@ -112,8 +111,13 @@ function otherWith(
     );
     return null;
   }
-  const others = othersOn(records, { project: target.project, machine });
-  return others.find((r) => r.tags.includes(tag))?.machine ?? null;
+  const other = Object.values(records).find(
+    (r) =>
+      r.machine !== machine &&
+      r.tags.includes(tag) &&
+      r.projects.some((p) => p.project === target.project && p.ready),
+  );
+  return other?.machine ?? null;
 }
 
 /**

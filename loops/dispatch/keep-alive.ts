@@ -74,14 +74,6 @@ export const START_GRACE_MS = 2 * 60_000;
 export const workOffWhy = (work: { on: boolean; why: string } | null | undefined) =>
   work && !work.on ? `the work switch is off (${work.why}; ${WORK_VAR}=1 turns it on for one process)` : null;
 
-/** Why nothing kept opens under DRAIN, or null. */
-export const drainHeld = ({ state, why }: { state: string; why: string }) =>
-  state === "normal" ? null : `usage is ${state}: ${why}`;
-
-/** Why ENV keeps no session open, or null. */
-export const keepOff = (env: Record<string, string | undefined>) =>
-  env.RISA_KEEP_SESSIONS === "off" ? "RISA_KEEP_SESSIONS is off" : null;
-
 export type KeepEntry = {
   deaths?: number;
   openedAt?: number;
@@ -172,31 +164,6 @@ function onEnd(kind: string, e: KeepEntry, s: KeepSession | undefined, sinceOpen
   };
 }
 
-/** Whether S's successor is still to come: it is being rotated, and not for so long that the rotation failed. */
-function beingRotated(s: KeepSession | undefined, now: number): boolean {
-  if (!s?.rotating) return false;
-  const at = asTime(s.rotatingAt);
-  return Number.isNaN(at) || now - at < ROTATING_GRACE_MS;
-}
-
-/**
- * Whether the session KIND is live here or about to be: live, its liveness unread, being rotated, or opened
- * by the keep-alive (KEEP) a moment ago. Pure.
- */
-export function isUp(
-  kind: string,
-  { sessions, keep, now }: { sessions: KeepSession[]; keep: KeepState; now: number },
-): boolean {
-  const s = sessions.find((x) => x.name === kind);
-  const openedAt = keep[kind]?.openedAt;
-  return (
-    s?.live === true ||
-    s?.unknown === true ||
-    beingRotated(s, now) ||
-    (openedAt !== undefined && now - openedAt < START_GRACE_MS)
-  );
-}
-
 /** One decision per kept kind. */
 export function keepAliveDecision({
   kinds = keptKinds(),
@@ -235,7 +202,10 @@ export function keepAliveDecision({
     const recovered = (e.deaths ?? 0) > 0 && !e.asked && now - (e.openedAt ?? now) >= QUICK_DEATH_MS;
     const s = sessions.find((x) => x.name === kind);
     if (s?.live) return none("live", recovered);
-    if (beingRotated(s, now)) return none("being rotated");
+    if (s?.rotating) {
+      const at = asTime(s.rotatingAt);
+      if (Number.isNaN(at) || now - at < ROTATING_GRACE_MS) return none("being rotated");
+    }
     if (s?.unknown) return none("its record's liveness can't be read");
     if (e.asked) return none(`waits on ask ${e.asked.id}`);
     if (unready[kind]) return none(unready[kind]);

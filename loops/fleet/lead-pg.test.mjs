@@ -73,23 +73,6 @@ describe("the lead lease on a hub", () => {
     expect(tick("pantry")).toMatchObject({ holds: true, took: true });
   });
 
-  it("is offered only once held half an hour by the hub's clock, then free for the next machine (RISA-5481)", async () => {
-    const offer = () =>
-      leadTick({
-        project: "bakery",
-        machine: "galley",
-        work: true,
-        edit: "offer",
-        .../** @type {any} */ (opts()),
-      });
-    tick("galley");
-    expect(offer()).toMatchObject({ holds: true });
-    await sql("update leads set since = now() - make_interval(mins => 31)");
-    expect(offer()).toEqual({ holds: false, machine: null });
-    expect(tick("pantry")).toMatchObject({ holds: true, took: true });
-    expect(offer()).toEqual({ holds: false, machine: "pantry" });
-  });
-
   it("moves by hand at once, and the machine it left reads the new lead on its next tick", () => {
     tick("galley");
     const o = /** @type {any} */ (opts());
