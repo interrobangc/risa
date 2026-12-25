@@ -53,20 +53,17 @@ function settingFacts({ row, config, machine, record }: Setting): Omit<RoleFacts
   };
 }
 
-/** No model's name: an answer of it followed the setting. */
-const ANY_SETTING = "(the setting's)";
-
 /**
  * The model a setting names for a topic's orchestrator when a start takes it, or undefined (no key is
  * set, or the start runs on another model). Whether the setting counts is agent roles' answer, never
- * decided here: it does when the start's model follows whatever the setting names, the role's usual model
- * too (RISA-5433). A start asks which program runs it (sessions' programFor).
+ * decided here: the start's model is asked for, and the setting is the one when they are the same and
+ * the answer changes without it. A start asks which program runs it (sessions' programFor).
  */
 export function landerSetting(a: Setting): string | undefined {
   const { configured, ...rest } = settingFacts(a);
   if (!configured) return undefined;
-  const { model } = describe("prd", { when: "open", ...rest, configured: ANY_SETTING });
-  return model.claude === ANY_SETTING ? configured : undefined;
+  const model = (facts: Omit<RoleFacts, "when">) => describe("prd", { when: "open", ...facts }).model.claude;
+  return model({ ...rest, configured }) === configured && model(rest) !== configured ? configured : undefined;
 }
 
 export function orchestratorModel({
