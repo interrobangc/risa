@@ -295,7 +295,7 @@ import { loadMachineConfig } from "${from}/config/machine.ts";
 import { programFor } from "${from}/sessions/program-choice.ts";
 const [main] = process.argv.slice(1);
 const facts = (env) => {
-  const f = { now: Date.now(), ownDrains: {}, ownKinds: {}, rows: [{ topic: "t", state: "planned" }] };
+  const f = { now: Date.now(), ownDrains: {}, ownKinds: {}, pinDrains: {}, rows: [{ topic: "t", state: "planned" }] };
   const { acct } = limitsOf(pathsOf(main, env), { facts: f, records: [] }, env, (l) => console.error(l));
   const { action, why } = pick(f);
   return { drain: f.ownDrains.parrot, kinds: f.ownKinds, usage: f.drain.state, login: acct.logins.all.find((l) => l.own), action, why };

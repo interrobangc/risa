@@ -10,6 +10,7 @@ import { testTempDir } from "../test-support/test-temp.mjs";
 import { launchChoice } from "../providers/door.ts";
 import { processOf } from "../shared/processes.ts";
 import { laneAccounts, startAccountOf } from "../scheduling/door.ts";
+import { pick } from "../scheduling/pick.ts";
 import { accountsNow } from "./drain-reading.ts";
 import { machineTick } from "./step-calls-fixture.ts";
 import { limitsOf, startAccountStep } from "./step-limits.ts";
@@ -288,7 +289,7 @@ describe("a start's account by the mode in force (RISA-2660)", () => {
 describe("the usage limits (limitsOf)", () => {
   /** The drain of W's tick, and what it said. */
   const limits = (/** @type {ReturnType<typeof world>} */ w, /** @type {any} */ fleet = null) => {
-    const facts = /** @type {any} */ ({ now: NOW, ownDrains: {}, ownKinds: {}, rows: [] });
+    const facts = /** @type {any} */ ({ now: NOW, ownDrains: {}, ownKinds: {}, pinDrains: {}, rows: [] });
     limitsOf(w.p, /** @type {any} */ ({ facts, records: [] }), /** @type {any} */ (w.env), () => {}, fleet);
     return facts.drain;
   };
@@ -305,6 +306,33 @@ describe("the usage limits (limitsOf)", () => {
     expect(limits(w)).toMatchObject({ state: "draining", why: expect.stringContaining("98.5%"), ...locked });
     w.put(0, "s1", 100, "/acct/personal");
     expect(limits(w)).toMatchObject({ state: "limited", ...locked });
+  });
+
+  it("judge a kind whose role the repo pins by its own account, whatever the current one's use (RISA-5403)", () => {
+    const factsOf = (/** @type {unknown} */ pin, /** @type {[number, number]} */ [personal, work]) => {
+      const w = world(TWO);
+      const file = /** @type {string} */ (w.env.RISA_MACHINE_CONFIG);
+      const config = JSON.parse(readFileSync(file, "utf8"));
+      config.repos[0].claudeConfigDir = pin;
+      writeFileSync(file, JSON.stringify(config));
+      Object.assign(w.env, { RISA_LOGIN_CHECK: "off", RISA_ACCOUNT_STATE: join(w.p.main, "account.json") });
+      w.put(0, "s1", personal, "/acct/personal");
+      w.put(0, "s2", work, "/acct/work");
+      const facts = /** @type {any} */ ({ now: NOW, ownDrains: {}, ownKinds: {}, pinDrains: {} });
+      facts.rows = [{ topic: "first", state: "planned", flags: [], waiting: 1 }];
+      limitsOf(w.p, /** @type {any} */ ({ facts, records: [] }), /** @type {any} */ (w.env), () => {});
+      return facts;
+    };
+    // Pinned to an account no machine lists, both listed ones at their limit: the pick starts it.
+    const elsewhere = factsOf("/acct/pantry", [99, 99]);
+    expect(elsewhere.drain.state).not.toBe("normal");
+    expect(pick(elsewhere).action).toBe("start");
+    // Its own use holds it, though the current account has room; a kind the entry names no folder for isn't it.
+    const own = factsOf({ orchestrator: "/acct/work" }, [10, 99]);
+    expect(own.drain.state).toBe("normal");
+    expect(pick(own)).toMatchObject({ action: "none", why: expect.stringContaining("99%") });
+    // No pin: the current account's, as before.
+    expect(pick(factsOf(undefined, [99, 99])).action).not.toBe("start");
   });
 
   it("leave the tick running under that lock: the inbox's folder is still read (RISA-5369)", () => {

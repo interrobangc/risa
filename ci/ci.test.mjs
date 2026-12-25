@@ -22,6 +22,7 @@ import {
   verdictLines,
 } from "./ci.mjs";
 import { brakeNotice, sweepFixedNotices } from "./brake-notice.mjs";
+import { resolve } from "./ci-args.mjs";
 import { GIT_SSH_DEFAULT, gitEnv } from "./ci-io.mjs";
 import { trunkBranch } from "./ci-blame.mjs";
 import { commitRuns, findTipVerdict, findTrunkVerdict, findVerdict, isVerdict } from "./ci-runs.mjs";
@@ -104,6 +105,26 @@ function world({
 
 const request = (/** @type {any} */ w, waitMin = /** @type {number | null} */ (5)) =>
   requestRun({ tier: "unit", branch: "slice/t/2", sha: SHA, waitMin }, w.io);
+
+describe("the branch a request names", () => {
+  it("is read at origin when only origin has it, fetched first, under its own name (RISA-4238)", () => {
+    const asked = /** @type {string[]} */ ([]);
+    const io = (/** @type {boolean} */ there) =>
+      /** @type {any} */ ({
+        git(/** @type {string[]} */ args) {
+          asked.push(args[0] === "fetch" ? "fetch" : String(args.at(-1)));
+          if (args[0] === "fetch") return { ok: there, out: "" };
+          return args.at(-1)?.startsWith("refs/remotes/origin/")
+            ? { ok: true, out: SHA }
+            : { ok: false, out: "" };
+        },
+      });
+    const branch = "rc/20261216-0054";
+    expect(resolve(io(true), branch)).toEqual({ branch, sha: SHA });
+    expect(asked).toEqual([`${branch}^{commit}`, "fetch", `refs/remotes/origin/${branch}^{commit}`]);
+    expect(() => resolve(io(false), branch)).toThrow(/no such branch.*rc\/20261216-0054/);
+  });
+});
 
 describe("the tiers", () => {
   it("name a ref for each tier", () => {

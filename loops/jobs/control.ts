@@ -151,6 +151,12 @@ export function waitJob(
       closeSync(fd);
     }
   };
+  /** The exit of the ended job; a failed one's is the last line said too, as a pipe after the wait (`| tail`) hides it (RISA-4736). */
+  const ended = (...of: Parameters<typeof waitExitOf>): number => {
+    const code = waitExitOf(...of);
+    if (code) err(`job ${id}: ${of[1]}, exit ${code}`);
+    return code;
+  };
   for (;;) {
     const record = readRecord(dir, id);
     const state = record ? jobState(record) : "lost";
@@ -179,12 +185,12 @@ export function waitJob(
     }
     restarting = false;
     if (!LIVE_STATES.includes(state)) {
-      if (settledOf(record)) return waitExitOf(record, state);
+      if (settledOf(record)) return ended(record, state);
       if (!runnerAlive(record)) {
         const again = readRecord(dir, id);
         if (again && settledOf(again)) continue;
         err(`job ${id}: its follow-up was cut off (the runner, pid ${record.runnerPid ?? "?"}, is gone)`);
-        return waitExitOf(record, state);
+        return ended(record, state);
       }
     }
     if (Date.now() >= deadline) {

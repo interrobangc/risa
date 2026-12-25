@@ -6,7 +6,8 @@
 //     so a reopen or rotation leaves it. With no other account startHeld holds the kinds whose
 //     role opens on it (the pick's loginHeld, the keep-alive's unready); a logged-out program
 //     with an account of its own holds its kinds as a drain does;
-//   - step-login.ts files one pushed question per account and incident, and closes it.
+//   - step-login.ts files one pushed question per account and incident, and closes it;
+//   - login-expiry.ts asks for a new login days before one runs out (RISA-5320).
 // An account whose login was refused, or whose billing failed, counts as logged out whatever its
 // status reads (refusalOf, RISA-4275), until the user answers that they logged in
 // or a later turn on it succeeds.
@@ -36,6 +37,8 @@ export type Login = {
   at: number;
   line: string;
   refused?: string;
+  /** When it runs out (ms), where its status says so. */
+  expiresAt?: number;
 };
 /**
  * The account a session of one kind opens on when its record names none (a repo may pin each
@@ -84,13 +87,13 @@ export function loginsOf(
   }
   const { id, account } = accountsProgram();
   const all = accounts.map((a): Login => {
-    const { loggedIn, at } = account.login(a.dir, { run: runs[id], cache: cacheOf(id), now, env });
+    const { loggedIn, at, expiresAt } = account.login(a.dir, { run: runs[id], cache: cacheOf(id), now, env });
     const dir = accountKey(a.dir, env);
     const line = account.loginLine(a.dir, env);
     const refused = refusalOf(env, dir)?.error;
     return refused
       ? { name: a.name, dir, loggedIn: false, at, line, refused }
-      : { name: a.name, dir, loggedIn, at, line };
+      : { name: a.name, dir, loggedIn, at, line, ...(expiresAt === undefined ? {} : { expiresAt }) };
   });
   const loggedOut = new Set(all.filter((l) => l.loggedIn === false).map((l) => l.name));
   const inUse = Object.values(machine?.agents ?? {}).map((a) => a?.cli);

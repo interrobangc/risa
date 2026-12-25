@@ -7,9 +7,10 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CITATION, NOT_HANDBOOK, sectionHeadings } from "../checks/docs-headings.ts";
 import { promptSources } from "../commands/prompt-sources.ts";
-import { loadConfig } from "../config/config.ts";
+import { loadConfig, planningStore } from "../config/config.ts";
 import { landerDir, writeMarker } from "./lander-store.ts";
 import { pullPlan as pull, writePlans } from "../planning/door.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { promptRepo } from "./prompt-fixture.ts";
 import { topicPrompt } from "./topic-prompt.ts";
@@ -32,6 +33,7 @@ const ROWS = {
   bare: "builder",
   "fixes-lamp": "standing, builder",
   "fixes-wick": "standing",
+  afar: "builder",
 };
 
 /** @type {import("./prompt-fixture.ts").PromptRepo} */ let repo;
@@ -39,7 +41,8 @@ const ROWS = {
 const cwd = process.cwd();
 
 beforeAll(() => {
-  const files = Object.fromEntries(Object.keys(ROWS).map((t) => [`plans/${t}-plan.md`, PLAN]));
+  const here = Object.keys(ROWS).filter((t) => t !== "afar");
+  const files = Object.fromEntries(here.map((t) => [`plans/${t}-plan.md`, PLAN]));
   repo = promptRepo(
     tempDir("topic-prompt-"),
     {
@@ -234,6 +237,35 @@ describe("a topic whose plan is kept in the store", () => {
     writeFileSync(join(repo.main, "plans/edited-plan.md"), `${PLAN}\nMore.\n`);
     pull(config, "new", repo.main, { env, fresh: true });
   });
+  it("gives a builder the card of a PRD not pulled here, from the store, and says so (RISA-4700)", async () => {
+    const env = { ...repo.env, ...store.on };
+    const { config } = loadConfig({ path: store.on.RISA_CONFIG, env });
+    const files = { prd: CARD('Ask a12 · answered: "Go"'), plan: PARTS };
+    writePlans(config, "afar", () => files, "plans", { env, log: () => {} });
+    // Its row is the store's too, as the project's backlog is.
+    const home = /** @type {NonNullable<ReturnType<typeof planningStore>>} */ (planningStore(config));
+    const rows = readFileSync(join(repo.main, "plans/backlog.md"), "utf8");
+    storeFor(home.repo, { env }).writeFiles([home.backlog], () => ({ [home.backlog]: rows }), "rows", {
+      log: () => {},
+    });
+    const { sections, text } = await session("afar", store.on);
+    expect(sections).toContain("card");
+    expect(text).toContain("lights a `lamp`");
+    expect(said).toContainEqual(expect.stringContaining("backlog plans pull afar"));
+  });
+
+  it("never says a builder has no card while the store can't be read (RISA-4700)", async () => {
+    const gone = repo.configured("planning-unread", (c) => {
+      c.inbox = { ...c.inbox, repo: join(repo.root, "nowhere.git"), planning: true };
+    });
+    const { config } = loadConfig({ path: gone.RISA_CONFIG, env: { ...repo.env, ...store.on, ...gone } });
+    expect(planningStore(config)).not.toBeNull();
+    const { sections, text } = await session("afar", { ...store.on, ...gone });
+    expect(sections).not.toContain("no-card");
+    expect(text).not.toContain("there's no plans/afar-prd.md");
+    expect(said).toContainEqual(expect.stringContaining("where afar's plan is kept can't be read"));
+  });
+
   const saves = (/** @type {string} */ topic) => `backlog plans save ${topic} -m`;
 
   it("is saved there, by its planner in a detached checkout, its copy saved, edited or not begun", async () => {

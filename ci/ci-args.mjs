@@ -89,11 +89,16 @@ export function parseGateArgs(/** @type {string[]} */ args) {
   return { ref, tier, base, fixes: fixes.map(IDS.normalize), out, peek };
 }
 
-/** The branch name and commit a request means. */
+/** The branch name and commit a request means: a branch only origin has (a candidate's rc/) is fetched and read there (RISA-4238). */
 export function resolve(/** @type {Io} */ io, /** @type {string | null} */ ref) {
   const branch = ref ?? io.git(["branch", "--show-current"]).out;
   if (!branch) throw new Error("not on a branch: name one with --ref");
-  const sha = io.git(["rev-parse", "--verify", "--quiet", `${branch}^{commit}`]);
-  if (!sha.ok || !sha.out) throw new Error(`no such branch: ${branch}`);
+  let sha = io.git(["rev-parse", "--verify", "--quiet", `${branch}^{commit}`]);
+  if (!sha.ok || !sha.out) {
+    const there = `refs/remotes/origin/${branch}`;
+    if (io.git(["fetch", "--quiet", "origin", `+refs/heads/${branch}:${there}`]).ok)
+      sha = io.git(["rev-parse", "--verify", "--quiet", `${there}^{commit}`]);
+  }
+  if (!sha.ok || !sha.out) throw new Error(`no such branch, here or at origin: ${branch}`);
   return { branch, sha: sha.out };
 }

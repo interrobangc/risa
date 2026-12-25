@@ -10,7 +10,7 @@ import { HubDown, LOWEST_SCHEMA, MIGRATE_SECONDS, migrationFiles } from "../loop
 import { maskUrl } from "../loops/store/db-cli.ts";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
-import { Refusal, installFloor, migrateHub, readHubSchema } from "./ship.ts";
+import { Refusal, installFloor, migrateHub, migrateMs, readHubSchema } from "./ship.ts";
 
 const HERE = fileURLToPath(new URL("..", import.meta.url));
 const DB_CLI = join(HERE, "loops", "store", "db-cli.ts");
@@ -129,6 +129,23 @@ describe("the ship's migrate step", () => {
     await step({ hub: DEAD, run, readSchema: async () => 2, lowest: 2 });
     expect(timeouts).toHaveLength(1);
     expect(timeouts[0]).toBeGreaterThan(MIGRATE_SECONDS * 1000);
+  });
+
+  it("gives each pending migration the deadline the env sets, so the child's own line comes first (RISA-5404)", async () => {
+    const { run, timeouts } = fakeRun(0);
+    await step({ hub: DEAD, run, readSchema: async () => TOP - 3, lowest: 0 });
+    expect(timeouts[0]).toBeGreaterThan(3 * MIGRATE_SECONDS * 1000);
+    expect(migrateMs({ RISA_HUB_QUERY_SECS: "7200" }, 1)).toBeGreaterThan(7_200_000);
+    // A hub that can't be read first may still answer the migrate, with all of them pending.
+    const unread = fakeRun(0);
+    const readSchema = async () => {
+      throw new HubDown("no answer");
+    };
+    const { lines } = await step({ hub: DEAD, run: unread.run, readSchema, lowest: 0 });
+    expect(unread.timeouts[0]).toBeGreaterThan(migrationFiles().length * MIGRATE_SECONDS * 1000);
+    expect(lines[0]).toContain("no answer");
+    // A timer holds no more than this.
+    expect(migrateMs({ RISA_HUB_QUERY_SECS: "9999999" }, 9)).toBe(2 ** 31 - 1);
   });
 
   it("refuses an unreachable hub, naming it and risa db migrate", async () => {
