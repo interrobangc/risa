@@ -224,7 +224,7 @@ export function jobWatch(args: string[], env: Env, cwd: string, out: (s: string)
   const twin = readRecords({ env, cwd }).find((r: JobRecord) => sameWatch(r, jobState(r), wait));
   if (twin) console.error(`job ${twin.id} (already running: attached)`);
   const id = twin?.id ?? startWait(wait, { env, cwd });
-  if (wait.data.topic && !wait.data.named) console.error(BARE);
+  if (wait.data.watch.tell?.startsWith("orchestrator:") && !wait.data.named) console.error(BARE);
   out(`${id}\nrun \`risa ${keepsOneWait(env, cwd) ? "wait any" : `job wait ${id}`}\` in the background\n`);
   return 0;
 }

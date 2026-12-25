@@ -190,6 +190,9 @@ describe("waitHolds: a named wait holds its topic's reopen inside its own time (
 
   it("holds for a time wait and a commit wait, naming the wait and its two names; never a bare or ended one", () => {
     expect(waitHolds([timed], now, () => true).sample.line).toContain(timed.id);
+    // A time wait keeps its own time, past a day too.
+    const week = wait({ tell: "orchestrator:sample", hex: "cc03", cond: ["--for", "time:2026-06-08T10:00"] });
+    expect(waitHolds([week], now + 2 * WAIT_HOLD_MS, () => true).sample.over).toBeUndefined();
     const held = waitHolds([commit()], now + WAIT_HOLD_MS - M, () => true).sample;
     expect(held.over).toBeUndefined();
     expect(held.line).toContain("the landing");
