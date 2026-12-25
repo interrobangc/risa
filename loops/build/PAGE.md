@@ -34,6 +34,8 @@ The reading, the prompts, the start, the hand-off and its writer, a slice's name
 The half of build that makes and clears the places work happens: a topic's or slice's worktree and branch, the stack slot it runs on, and the clearing after. Its scripts (`new.sh`, `rm.sh`, `recover.sh`, `down.sh`, `stack.sh`, `gc.sh`, `reclaim.sh`, `tidy-cli.ts`, in `loops/commands`) stay at their paths, since a dispatcher starts them from the project's pinned release.
 
 - **A stack slot** is `.loops/.slots/<n>/name`; the exclusive `mkdir` of its folder is the lock, which an older release's shell takes too. A slice's slot is another thing, scheduling's.
+- **A script only sequences:** each decision (may this go, which slot, what to tidy, what to recover) is a rule here on facts handed in, asked through a front in `loops/commands` that answers `key=value` lines on a descriptor of its own, `checked=1` last. A front's no is an answer, or exit 10, never its failure: a script does nothing on an answer cut short, and ends on any other exit.
+- **Whether a slice is merged** has three readings, each under its own name since they differ: `sliceMerged` (the inventory, tidy, gc and reclaim), `readBranchMerged` (the watch and the slot count) and rm's ancestor check. What holds a merged slice has two: `sliceHeld` (tidy) and `gcHeld` (gc and reclaim).
 - **It must never know** why a worktree is made or may go: which topic is done, what a session is doing and what runs next are handed in.
 
 ## The lander
@@ -71,8 +73,7 @@ What is stored never changes with the code: a slice started by an older release 
 
 Each stays where it is, takes the door, and waits:
 
-- The workshop's rules, still in its scripts and `loops/commands` (rewrite-workshop-20): stack, gc and reclaim (part 6).
-- The status view (`loops/commands/ls.sh`, `status-extra.ts`, `status-holds.ts`, `workers.ts`): rewrite-workshop-20-later.
+- The status view (`loops/commands/ls.sh`, `status-extra.ts`, `status-holds.ts`, `workers.ts`): rewrite-workshop-20-later. Until then `slice_merged`, `slice_state`, `gc_stopped_after` and `fmt_age` stay in shell (`loops/commands/stack-lib.sh`) for `ls.sh` and `rotate.sh`, and `ls.sh` walks the slots by `$leases`.
 - The lander's reads of a session's record (its `lander` and `landerBack` marks, the model) and of the two files testing's door doesn't answer for: as it arrived; `page.test.mjs` lists them.
 - `idle-command.ts`'s list of other areas' wait commands.
 - A plan's fields (`loops/planning/slice-fields.ts`): planning's.
