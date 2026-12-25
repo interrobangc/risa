@@ -16,6 +16,7 @@ import { openedOf } from "./step-limits.ts";
 import { keepFleetMode } from "../providers/fleet-mode.ts";
 import { laneAccountsTick } from "./step-calls-fixture.ts";
 import { forgetLogins, loggedInEnv, loginsOf, startHeld } from "./login-check.ts";
+import { expiryAsks } from "./login-expiry.ts";
 import { LOGGED_IN, loginAsks } from "./step-login.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -349,6 +350,83 @@ describe("the login question", () => {
     s.fail(false);
     s.step();
     expect(s.filed).toHaveLength(1);
+  });
+});
+
+describe("a login that runs out (RISA-5320)", () => {
+  const DAY = 24 * 3_600_000;
+  /** Each step's questions in W, harbor's login running out at EXPIRES. */
+  const warner = (/** @type {ReturnType<typeof world>} */ w) => {
+    const filed = /** @type {string[]} */ ([]);
+    const asks = w.p.asks;
+    const step = (/** @type {number | undefined} */ expiresAt, now = NOW, /** @type {object} */ more = {}) =>
+      expiryAsks(
+        /** @type {any} */ ({
+          all: [{ name: "harbor", loggedIn: true, at: now, line: "log in to harbor", expiresAt, ...more }],
+        }),
+        {
+          asks,
+          env: w.env,
+          now,
+          machine: "quay",
+          file: (text, options) => {
+            const { id } = createAsk(asks, { kind: "question", topic: "login", text, options, waits: true });
+            filed.push(id);
+            return id;
+          },
+          tell: () => {},
+          out: () => {},
+        },
+      );
+    return { step, filed, ask: (/** @type {number} */ i) => getAsk(asks, /** @type {string} */ (filed[i])) };
+  };
+
+  it("is asked about days before and once more near its end, and closes when the date moves", () => {
+    const { step, filed, ask } = warner(world());
+    const end = NOW + 5 * DAY;
+    step(end);
+    expect(filed).toEqual([]);
+    step(end, NOW + 2 * DAY);
+    step(end, NOW + 2 * DAY + 60_000);
+    expect(filed).toHaveLength(1);
+    for (const said of ["harbor", "quay", "log in to harbor"]) expect(ask(0)?.text).toContain(said);
+    step(end, NOW + 4 * DAY);
+    step(end, NOW + 4 * DAY + 60_000);
+    expect(filed).toHaveLength(2);
+    expect(ask(0)?.doneAt).toBeTruthy();
+    expect(ask(1)?.doneAt).toBeFalsy();
+    step(end + 30 * DAY, NOW + 4 * DAY + 120_000);
+    expect(ask(1)?.doneAt).toBeTruthy();
+    // Another dispatcher still keeps the old answer: nothing is asked again.
+    step(end, NOW + 4 * DAY + 180_000, { at: NOW + 4 * DAY });
+    expect(filed).toHaveLength(2);
+    // The new login's own end is asked about in its turn.
+    step(end + 30 * DAY, NOW + 33 * DAY);
+    expect(filed).toHaveLength(3);
+  });
+
+  it("warns of nothing with no date or an unread login, and leaves a logged-out one to its own question", () => {
+    const { step, filed, ask } = warner(world());
+    step(undefined);
+    step(NOW + DAY, NOW, { loggedIn: null });
+    expect(filed).toEqual([]);
+    step(NOW + DAY);
+    step(NOW + DAY, NOW + 60_000, { loggedIn: null });
+    expect(ask(0)?.doneAt).toBeFalsy();
+    step(undefined, NOW + 120_000, { loggedIn: false });
+    expect(ask(0)?.doneAt).toBeTruthy();
+    expect(filed).toHaveLength(1);
+  });
+
+  it("takes the date from the status, one that is no date as none", () => {
+    const w = world();
+    const read = (/** @type {unknown} */ loginExpiresAt) => {
+      forgetLogins();
+      const status = { status: 0, out: JSON.stringify({ loggedIn: true, loginExpiresAt }) };
+      return loginsOf(w.p.main, { env: w.env, now: NOW, runs: { claude: () => status } })?.all[0]?.expiresAt;
+    };
+    expect(read("2026-03-06T12:00:00.000Z")).toBe(NOW + 2 * DAY);
+    expect([read(null), read("soon"), read(undefined)]).toEqual([undefined, undefined, undefined]);
   });
 });
 

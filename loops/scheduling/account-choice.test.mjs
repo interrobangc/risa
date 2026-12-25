@@ -108,6 +108,21 @@ describe("the automatic swap", () => {
     expect(autoSwapDecision({ ...facts(five(99), null), accounts: [ACCOUNTS[0]] })).toBeNull();
   });
 
+  it("leaves a logged-out account for one with room, and stays with none (RISA-4277)", () => {
+    const out = (/** @type {string[]} */ ...names) => ({
+      ...facts(five(10), five(20)),
+      loggedOut: new Set(names),
+    });
+    expect(autoSwapDecision(out())).toBeNull();
+    expect(autoSwapDecision(out("main"))).toMatchObject({
+      swap: ACCOUNTS[1],
+      why: "main is logged out (automatic)",
+      loggedOut: true,
+      resetsAt: null,
+    });
+    expect(autoSwapDecision(out("main", "work"))).toBeNull();
+  });
+
   it("never moves back to an account an automatic swap left before its reset; past it, it may", () => {
     // work is current: an automatic swap left main, its reset an hour ahead.
     const left = { account: "work", from: "main", auto: true, resetsAt: new Date(NOW + HOUR).toISOString() };

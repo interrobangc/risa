@@ -77,6 +77,7 @@
     "downTopics",
     "drainCheck",
     "drainDecision",
+    "accountDrain",
     "drainHolds",
     "drainLineFor",
     "drainSettings",

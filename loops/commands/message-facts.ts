@@ -2,13 +2,11 @@
 // and ConsoleFacts), gathered here: the sessions' records and heartbeats, the projects' checkouts,
 // the fleet's claims and leads, the backlog's topics, the roles' names. Which mailbox a caller reads
 // is here too.
-import { join } from "node:path";
-import { readBacklog } from "../../backlog/door.ts";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
-import { claimsNow } from "../scheduling/door.ts";
 import { leadOf, repoPeers } from "../fleet/door.ts";
-import { readRecord as readJob } from "../jobs/door.ts";
 import { ownMailbox, sessionMailbox, topicInName } from "../messaging/door.ts";
 import type {
   AddressFacts,
@@ -28,6 +26,7 @@ import {
   coordinatorLiveIn,
   readRecord,
   restartLine,
+  idleDownTopics,
   sessionFacts,
   sessionsDirFor,
   sessionsDirOf,
@@ -39,6 +38,13 @@ import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { isReport, reportMinOf, reportWindowEnd } from "../attention/door.ts";
 import { heldHere } from "./pickup-facts.ts";
+
+// What only a send or a wait asks for loads on its call: a listing of the mail (`messages`, `messages
+// --held`) is mostly the time its modules take to load (RISA-5323).
+const require = createRequire(import.meta.url);
+const backlog = (): typeof import("../../backlog/door.ts") => require("../../backlog/door.ts");
+const jobs = (): typeof import("../jobs/door.ts") => require("../jobs/door.ts");
+const scheduling = (): typeof import("../scheduling/door.ts") => require("../scheduling/door.ts");
 
 type Config = Record<string, any>;
 type Env = Record<string, string | undefined>;
@@ -138,7 +144,7 @@ export function holderOf(
 ): string | null {
   const store = find();
   if (!store) return null;
-  const { claims } = claimsNow({ store, env, machine, hub, log });
+  const { claims } = scheduling().claimsNow({ store, env, machine, hub, log });
   const claim = claims.find((c: any) => c.project === project && c.topic === topic && c.state === "running");
   return claim?.machine ?? null;
 }
@@ -198,7 +204,8 @@ export function addressFacts(main: string, own: boolean, env: Env): Omit<Address
   const topics = () => {
     const { config } = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env });
     return new Set<string>(
-      readBacklog(config, main, { env })
+      backlog()
+        .readBacklog(config, main, { env })
         .topics()
         .map((r) => r.topic),
     );
@@ -227,7 +234,7 @@ function toBacklog(main: string, env: Env): boolean {
  */
 function backlogOwned(sessions: string, env: Env): boolean {
   if (env.RISA_JOB_ID && env.RISA_JOBS_DIR) {
-    if (readJob({ env, cwd: process.cwd() }, env.RISA_JOB_ID)?.owner === "backlog") return true;
+    if (jobs().readRecord({ env, cwd: process.cwd() }, env.RISA_JOB_ID)?.owner === "backlog") return true;
   }
   const name = env.RISA_SESSION_NAME;
   if (!name || name === "backlog" || !isSessionName(name)) return false;
@@ -311,13 +318,16 @@ export function consoleFacts(
     ...naming,
     main,
     self: () => ({ project: here().self, machine: here().machine }),
-    records: () =>
-      new Map(
-        sessionFacts(sessionsDirOf(main), { now }).seats.map((s) => [
+    records: () => {
+      const dir = sessionsDirOf(main);
+      const idle = new Set(idleDownTopics(dir, dirname(dir)).map((d) => naming.orchestratorOf(d.topic)));
+      return new Map(
+        sessionFacts(dir, { now }).seats.map((s) => [
           s.name,
-          { topic: s.topic || null, live: s.live },
+          { topic: s.topic || null, live: s.live, idle: idle.has(s.name) },
         ]),
-      ),
+      );
+    },
     claimed: (topic) => heldElsewhere(topic, here().self, here(), { env, hub, log, now }),
     // By name, as the hub's errors are: the claims load on a call, a second copy under vitest.
     claimsUnread: (e) => e instanceof Error && e.name === "ClaimsError",

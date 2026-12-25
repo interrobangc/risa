@@ -103,11 +103,11 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scriptLoops } from "./release-script.ts";
 import { isHeadless, readRecord } from "./record.ts";
-import { accountsProgram, adapterFor, programOf } from "../providers/door.ts";
+import { accountChoice, accountEnv, accountsProgram, adapterFor, programOf } from "../providers/door.ts";
 import { AGENT_CLI_VAR, agentFor } from "./agent-cli.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
-import { envOf, inboxDirOf } from "./inbox-place.ts";
+import { inboxDirOf } from "./inbox-place.ts";
 import { countsAs, describe, topicOfName } from "../roles/door.ts";
 import { pendingPid } from "./start-claim.ts";
 import { recordLive } from "./liveness.ts";
@@ -302,6 +302,8 @@ export function chooseCommand({
         managed,
         mode: "resume" as const,
         headless: true as const,
+        // Its driver takes the prompt as input: the session is at work in its checkout.
+        ...(headless?.live ? { live: true as const } : {}),
         command: `cd ${sh(dir)} && ${sh(wrapper)} ${session} --headless${cli} --resume${flags} -- ${carryOn && kind !== "hotfix" ? sh(carryOnPrompt(kind, topic)) : `"$(${asked})"`}`,
       };
     if (headless?.live)
@@ -571,7 +573,11 @@ function headlessFacts(
   projects: string | undefined,
 ): HeadlessFacts {
   const live = !!record && isHeadless(record) && recordLive(record);
-  const env = envOf(kind, main);
+  // The folder its next launch gets, its record's own account first; read, never refused: under a fleet lock on
+  // an account this machine doesn't list a live one is still attached to, and a launch does its own refusing.
+  const account = typeof record?.account === "string" ? record.account : null;
+  const choice = accountChoice({ main, pin: countsAs(kind).login, account });
+  const env = accountEnv(process.env, choice?.dir);
   // A program without attach has no attach line (chooseCommand resumes it instead).
   const attachLine =
     live && adapterFor(record).can.attach

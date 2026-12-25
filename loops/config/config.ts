@@ -586,12 +586,18 @@ const real = (path: string): string => {
 
 /**
  * Whether TOOLROOT is an installed copy of the tool, not a checkout being worked on:
- * a package (under node_modules) or a release (a folder in HOME's .risa/releases).
+ * a package (under node_modules) or a release (a folder in HOME's .risa/releases, or in any
+ * `.risa/releases`: a test's own HOME isn't the one that holds it, RISA-5343).
  * No fleet/pin.ts here: it imports this module.
  */
-const installed = (toolRoot: string, home: string | undefined): boolean =>
-  resolve(toolRoot).split(sep).includes("node_modules") ||
-  (!!home && dirname(real(toolRoot)) === real(join(home, ".risa", "releases")));
+const installed = (toolRoot: string, home: string | undefined): boolean => {
+  if (resolve(toolRoot).split(sep).includes("node_modules")) return true;
+  const holder = dirname(real(toolRoot));
+  return (
+    holder.endsWith(join(sep, ".risa", "releases")) ||
+    (!!home && holder === real(join(home, ".risa", "releases")))
+  );
+};
 
 /**
  * The config of CWD's checkout when FILE (a found config: RISA_CONFIG equal to its

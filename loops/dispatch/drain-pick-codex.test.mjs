@@ -67,7 +67,7 @@ describe("the pick's drain hold by CLI", () => {
 
 describe("the resume's drain by CLI", () => {
   const worktrees = [{ name: "a", branch: "prd/a" }];
-  const decide = ({ cli, ...over }) =>
+  const decide = ({ cli, kind, ...over }) =>
     resumeDecision({
       marks: [
         {
@@ -88,6 +88,7 @@ describe("the resume's drain by CLI", () => {
           pid: 99_999_999,
           started: new Date(NOW - 180 * MIN).toISOString(),
           ...(cli ? { cli } : {}),
+          ...(kind ? { kind } : {}),
         },
       ],
       worktrees,
@@ -110,6 +111,12 @@ describe("the resume's drain by CLI", () => {
   it("judges a Claude orchestrator by Claude's drain", () => {
     const d = decide({ cli: "claude", drain: limited, ownDrains: { codex: normal } });
     expect(d.claim).toEqual([]);
+  });
+  it("judges a session of a kind the repo pins an account for by that account (RISA-5403)", () => {
+    const claims = (/** @type {any} */ over) => decide({ kind: "prd", ...over }).claim.map((c) => c.session);
+    expect(claims({ drain: limited, pinDrains: { prd: normal } })).toEqual(["prd-a"]);
+    expect(claims({ drain: normal, pinDrains: { prd: limited } })).toEqual([]);
+    expect(claims({ drain: normal, pinDrains: { plan: limited } })).toEqual(["prd-a"]);
   });
   it("resumes as today with no Codex roles", () => {
     expect(decide({ drain: normal }).claim.map((c) => c.session)).toEqual(["prd-a"]);

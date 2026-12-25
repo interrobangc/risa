@@ -108,6 +108,7 @@ function readResume(
         rotating: r.record.rotating === true,
         rotatingAt: r.rotatingAt,
         cli: r.record.cli ?? null,
+        kind: r.record.kind ?? null,
       })),
     worktrees: g.facts.worktrees,
     rows: g.facts.rows,
@@ -117,6 +118,7 @@ function readResume(
     commands,
     drain,
     ownDrains: g.facts.ownDrains,
+    pinDrains: g.facts.pinDrains,
     paused: g.facts.paused,
     now: g.facts.now,
   };

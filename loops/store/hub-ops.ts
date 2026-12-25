@@ -471,6 +471,7 @@ async function backlogState(db: Db, a: any) {
     : { rows: false, live: false, rev: null };
 }
 
+/** A project's rows, the archive's too with ARCHIVED; no items with ITEMS false, for a reader of the topics (RISA-5323). */
 async function backlogRead(db: Db, a: any) {
   const project = await backlogProject(db, "backlog.read", a);
   const all = Boolean(a.archived);
@@ -482,11 +483,14 @@ async function backlogRead(db: Db, a: any) {
       [project],
     );
     if (!p) return null;
-    const items = await t.query(
-      `select ${ITEM_COLS.map(q).join(", ")} from backlog_items where project = $1 and ($2 or not archived)
+    const items =
+      a.items === false
+        ? []
+        : await t.query(
+            `select ${ITEM_COLS.map(q).join(", ")} from backlog_items where project = $1 and ($2 or not archived)
          order by n`,
-      [project, all],
-    );
+            [project, all],
+          );
     const topics = await t.query(
       `select ${TOPIC_COLS.map(q).join(", ")} from backlog_topics where project = $1 and ($2 or not archived)
          order by archived, pos, topic`,

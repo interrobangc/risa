@@ -38,7 +38,7 @@ import { loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import type { SessionRecord } from "./record.ts";
 import { defaultDir, readRecord, readRecords, writeRecord } from "./record.ts";
-import { recordLive } from "./liveness.ts";
+import { passProbe, recordLive } from "./liveness.ts";
 
 /** The pool before the flavor packs, in no order that matters. */
 export const CAPTAINS = Object.freeze([
@@ -106,40 +106,74 @@ export function wornBy(name: string, record: SessionRecord, flavor: string = DEF
   return personaFor(kind, name, flavor)?.name ?? null;
 }
 
+/** A session: its records' folder and its name. */
+type Self = { dir: string; name: string };
+
+/** The names worn on the machine, read once for a listing's many labels (RISA-5323). */
+export type Worn = {
+  /** The names held by all but SELF. */
+  but: (self: Self | null) => string[];
+  /** SELF, when live, wears PERSONA from now on. */
+  wears: (self: Self, persona: string) => void;
+};
+
 /**
- * The names the live sessions of every repo the machine config lists wear
- * (wornBy), but SELF's (its records' folder and name). No machine config: none.
- * FACTS: MACHINE (default: the machine config's), LIVE (default: the record's pid is its process)
+ * The names the live sessions of every repo the machine config lists wear (wornBy). No machine config:
+ * none. The records are read now, so a caller that then judges its own shares one read of their
+ * program's service with them; who is live is judged at the first question.
+ * FACTS: MACHINE (default: the machine config's), LIVE (default: the record's pid is its process),
+ * OWN, a records' folder the caller has read already
  */
-export function machineHeld({
+export function wornNow({
   machine = machineOrNull(),
-  self = null,
-  live = recordLive,
-  flavor,
+  live,
+  flavor = machineFlavor(),
+  own,
 }: {
   machine?: Machine | null;
-  self?: { dir: string; name: string } | null;
   live?: (record: SessionRecord) => boolean;
   flavor?: string;
-} = {}): string[] {
-  if (!machine) return [];
-  const mine = self ? real(self.dir) : null;
-  const held = new Set<string>();
-  const seen = new Set<string>();
-  for (const repo of machine.repos) {
-    const dir = join(repo.path, ".loops", ".sessions");
-    const at = real(dir);
-    if (seen.has(at)) continue;
-    seen.add(at);
-    for (const { name, record } of readRecords(dir)) {
-      if (at === mine && name === self?.name) continue;
-      if (!record?.pid || record.ended || !live(record)) continue;
-      const worn = wornBy(name, record, flavor ?? machineFlavor());
-      if (worn) held.add(worn);
-    }
-  }
-  return [...held];
+  own?: { dir: string; records: { name: string; record: SessionRecord }[] };
+} = {}): Worn {
+  const ownDir = own && real(own.dir);
+  const dirs = new Set(
+    (machine?.repos ?? []).map((repo: { path: string }) => real(join(repo.path, ".loops", ".sessions"))),
+  );
+  const rows = [...dirs].flatMap((dir) =>
+    (own && dir === ownDir ? own.records : readRecords(dir))
+      .filter(({ record }) => record?.pid && !record.ended)
+      .map(({ name, record }) => ({ dir, name, record })),
+  );
+  const judge = () => {
+    if (!rows.length) return [];
+    const now = Date.now();
+    const probe = live ? undefined : passProbe(rows, now);
+    return rows
+      .filter(({ record }) => (live ? live(record) : recordLive(record, { now, probe })))
+      .map(({ dir, name, record }) => ({ dir, name, persona: wornBy(name, record, flavor) }));
+  };
+  let judged: ReturnType<typeof judge> | undefined;
+  const worn = () => (judged ??= judge());
+  const is = (self: Self | null) => {
+    const dir = self ? real(self.dir) : null;
+    return (w: Self) => w.dir === dir && w.name === self?.name;
+  };
+  return {
+    but: (self) => {
+      const mine = is(self);
+      return [...new Set(worn().flatMap((w) => (w.persona && !mine(w) ? [w.persona] : [])))];
+    },
+    wears: (self, persona) => {
+      for (const w of worn().filter(is(self))) w.persona = persona;
+    },
+  };
 }
+
+/** The names worn on the machine now (wornNow, by its FACTS), but SELF's. */
+export const machineHeld = ({
+  self = null,
+  ...facts
+}: { self?: Self | null } & Parameters<typeof wornNow>[0] = {}): string[] => wornNow(facts).but(self);
 
 /** The calling session's records' folder (RISA_SESSIONS_DIR, else RISA_MAIN's), or null. */
 const ownSessions = (): string | null =>
@@ -152,7 +186,8 @@ const ownSessions = (): string | null =>
  * other live session holds it, else the hashed one stepped past the names held
  * (machineHeld). A stepped persona is kept in the session's own record (when it has
  * one), so it stays the same for the session's life; one back on the hash clears it.
- * FACTS: SESSIONS, this session's records' folder (default: RISA_SESSIONS_DIR, else RISA_MAIN's)
+ * FACTS: SESSIONS, this session's records' folder (default: RISA_SESSIONS_DIR, else RISA_MAIN's);
+ * WORN, the names worn, read already
  */
 export function machinePersona(
   role: string,
@@ -162,16 +197,16 @@ export function machinePersona(
     sessions?: string | null;
     machine?: Machine | null;
     live?: (record: SessionRecord) => boolean;
+    worn?: Worn;
   } = {},
 ): Persona | null {
   if (role === "backlog") return sessionPersona(role, name, flavor);
+  // A role the flavor names no one for: none, whoever is live.
+  if (!personaFor(role, name, flavor)) return null;
   const sessions = facts.sessions === undefined ? ownSessions() : facts.sessions;
-  const held = machineHeld({
-    machine: facts.machine === undefined ? machineOrNull() : facts.machine,
-    self: sessions ? { dir: sessions, name } : null,
-    ...(facts.live ? { live: facts.live } : {}),
-    flavor,
-  });
+  const self = sessions ? { dir: sessions, name } : null;
+  const worn = facts.worn ?? wornNow({ machine: facts.machine, live: facts.live, flavor });
+  const held = worn.but(self);
   if (!held.length && !sessions) return personaFor(role, name, flavor);
   let record: SessionRecord | null;
   try {
@@ -185,6 +220,7 @@ export function machinePersona(
     (kept && !held.includes(kept) ? personaNamed(role, kept, flavor) : null) ??
     personaFor(role, name, flavor, held);
   if (!p) return null;
+  if (self) worn.wears(self, p.name);
   const keep = keptPersona(role, name, p, flavor);
   if (record && sessions && keep !== (kept ?? undefined)) {
     try {

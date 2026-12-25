@@ -227,10 +227,16 @@ describe("a console's facts", () => {
   it("are each session's topic by its record and whether it is live, and nobody leading with no lease in use", () => {
     session("prd-rye", { kind: "prd", topic: "rye" });
     session("plan-oats", { kind: "plan", ended: AT });
+    // Ended idle with its worktree kept, so its topic is down until a message (RISA-5336); another's is gone.
+    const down = { kind: "prd", pid: 0, started: AT, ended: AT, idleEnd: { at: AT, items: [] } };
+    for (const topic of ["bran", "spelt"]) session(`prd-${topic}`, { ...down, topic });
+    mkdirSync(join(main, ".loops", "bran"), { recursive: true });
     const facts = consoleFacts(main, { env });
     expect(Object.fromEntries(facts.records())).toEqual({
-      "prd-rye": { topic: "rye", live: true },
-      "plan-oats": { topic: null, live: false },
+      "prd-rye": { topic: "rye", live: true, idle: false },
+      "plan-oats": { topic: null, live: false, idle: false },
+      "prd-bran": { topic: "bran", live: false, idle: true },
+      "prd-spelt": { topic: "spelt", live: false, idle: false },
     });
     expect([facts.self(), facts.lead()]).toEqual([{ project: "bakery", machine: "alpha" }, null]);
   });

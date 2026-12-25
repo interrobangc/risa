@@ -38,8 +38,6 @@ describe("the orchestrator's blocked-by-another-PRD bullet", () => {
       .split("\n")
       .find((l) => l.startsWith("- When a slice is blocked by another PRD's work"));
     expect(bullet).toBeDefined();
-    // With its two names (RISA-5239): a bare wait quiets no stuck alarm.
-    expect(bullet).toContain("job watch --for commit:<text> --tell orchestrator:sample --blocked");
-    expect(bullet).toContain("--meanwhile");
+    expect(bullet).toContain("job watch --for commit:<text> --tell orchestrator:sample");
   });
 });

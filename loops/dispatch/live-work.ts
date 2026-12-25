@@ -6,87 +6,8 @@ import type { CommandOf } from "./dispatch-context.ts";
 import { jobState, liveWait as live } from "../jobs/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
 import { topicOfName } from "../roles/door.ts";
-
-const WAIT_CALL =
-  /(?:\bprd(?:\.sh)?|\brisa|\bcli\.ts)\s+(?:(?:watch|ask|messages)\b[^;&|]*\s--wait\b|wait\s+any\b)/;
-const WAIT = new RegExp(`${WAIT_CALL.source}(?![^'"]*(?:&&|\\|\\||;|\\n)\\s*[^\\s'"])`);
-
-/**
- * The first command chained after a wait, when it only prints or sets the exit code (`; echo "exit $?"`, `|| true`).
- * Its words are matched whole (the lookahead and its \2), never cut back to a quote inside them.
- */
-const TRIVIAL =
-  /^((?:[<>]&|&>|[^'"&;|\n])*)(?:&&|\|\||;|\n)\s*(?:true|:|exit|echo)(?![\w-])(?=((?:"[^"]*"|'[^']*'|[<>]&|[^'"&;|\n])*))\2(?=$|&&|\|\||;|\n|['"])/;
-
-/** A heredoc's text, QUOTED or not, with what follows its mark on the line kept: it is the wait's input, no command. */
-const heredoc = (quoted: boolean) =>
-  new RegExp(`<<-?[ ]*${quoted ? `(['"])` : "()"}(\\w+)\\1([^\\n]*)\\n(?:[^\\n]*\\n)*?\\s*\\2(?=\\n|$)`, "g");
-
-/** What runs a command as the shell expands a text: `$(…)` or backquotes; and the ones over at once. */
-const SUBSTITUTES = /\$\(|`/;
-const AT_ONCE = /\$\(\s*(?:<|(?:cat|date|mktemp)\b)[^;&|()`\n]*\)/g;
-
-/** Whether the shell runs a command that can take its time as it expands TEXT; an escaped one is only text. */
-const expands = (text: string) => SUBSTITUTES.test(text.replace(/\\[\s\S]/g, "").replace(AT_ONCE, ""));
-
-/** A shell text's next piece: a quoted word, an escaped character, a comment (its one group) or any other character. */
-const PIECE = /'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|(?<![^\s;&|()])(#[^\n]*)|[\s\S]/g;
-
-/**
- * COMMAND without its heredocs' text and its comments, whatever quotes are in them (RISA-5334). A `#` inside a
- * quoted word is none, so a comment in a `bash -c '…'` stays. A heredoc whose text runs a command counts as one
- * chained there.
- */
-const withoutText = (command: string): string =>
-  command
-    .replace(heredoc(true), "$3")
-    .replace(heredoc(false), (all, _quote, _mark, rest) => (expands(all) ? `${rest}; $(:)` : rest))
-    .replace(PIECE, (piece, comment) => (comment === undefined ? piece : ""))
-    .trimEnd();
-
-/** TEXT with each quoted word and escaped character as a plain word, or as `$(:)` when expanding it runs a command. */
-const plainWords = (text: string): string =>
-  text
-    .replace(PIECE, (piece) =>
-      piece.length === 1 ? piece : piece.startsWith('"') && expands(piece) ? "$(:)" : "word",
-    )
-    .replace(AT_ONCE, "word");
-
-/** TAIL, a wait's call and what follows it, without the trivial commands chained after it. */
-function withoutTrivial(tail: string): string {
-  while (TRIVIAL.test(tail)) tail = tail.replace(TRIVIAL, "$1");
-  return tail;
-}
-
-/**
- * COMMAND from its wait's call on, without what says nothing (its text, trivial commands), or "" with no wait. A
- * wait the shell runs itself is read with its quoted words plain, so nothing in a question ends it and nothing
- * after one hides (RISA-5333); one that expands a command first is no wait. A wait inside a quoted script
- * (`bash -c '…'`) is read as it stands, to the script's end.
- */
-function waitOf(command: string): string {
-  const text = withoutText(command);
-  const plain = plainWords(text);
-  const own = plain.search(WAIT_CALL);
-  if (own >= 0) {
-    const tail = plain.slice(own);
-    return SUBSTITUTES.test(tail) ? "" : withoutTrivial(tail);
-  }
-  const at = text.search(WAIT_CALL);
-  if (at < 0) return "";
-  // A redirect's quoted file is no end of the command.
-  const tail = text.slice(at).replace(/([<>]\s*)(?:"[^"]*"|'[^']*')/g, "$1file");
-  if (SUBSTITUTES.test(tail)) return tail;
-  // A comment with a quote in it stays: the quote may be the script's end.
-  return withoutTrivial(tail.replace(/\n\s*#[^\n'"]*(?=\n|$)/g, ""));
-}
-
-/**
- * Whether a command only waits (`watch … --wait`, `ask … --wait`, `messages … --wait`, `wait any`), with nothing
- * chained after the wait but what only prints or sets the exit code.
- */
-export const onlyWaits = (command: string | null | undefined) =>
-  WAIT.test(waitOf((command ?? "").replace(/\\\n/g, " ")));
+import { onlyWaits } from "./only-waits.ts";
+import { unquote } from "./shell-text.ts";
 
 /**
  * Whether the last turn of the session whose own heartbeat OWN is began and never ended cleanly. Claude Code fires
@@ -109,10 +30,7 @@ const EVALED =
 function commandOf(args: string): string {
   const lines = args.replace(/\\012/g, "\n");
   const word = EVALED.exec(lines)?.[1];
-  if (!word) return lines;
-  return word.replace(/'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|\\([\s\S])/g, (_all, single, double, escaped) =>
-    single !== undefined ? single : double !== undefined ? double.replace(/\\(["\\$`])/g, "$1") : escaped,
-  );
+  return word ? unquote(word) : lines;
 }
 
 /** A wait as the front door's own process runs it: no shell, so a `;` in its question is only text. */

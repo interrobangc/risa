@@ -316,7 +316,8 @@ export function usage(n: Names): string {
                               the job runs on
     job watch --for <condition> --tell <role> [--label L] [--note "<text>"] [--blocked "<step>" --meanwhile "<work>"]
                               [-- <command…>]   a wait: checks
-                              the condition (commit:<text>, ci:<sha>, review:<topic>, time:<when>, cmd -- <command>)
+                              the condition (commit:<text>, ci:<sha>, review:<topic>, job:<id>, time:<when>,
+                              cmd -- <command>)
                               each minute until met, then tells the role (backlog, coordinator,
                               orchestrator:<topic>, planner:<topic>) in its mailbox; restarted whenever its runner is gone; prints the id
                               and the job wait line to run in the background. --blocked and --meanwhile, together,

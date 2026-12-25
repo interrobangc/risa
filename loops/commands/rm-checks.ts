@@ -48,6 +48,7 @@ import { backlogConfig } from "./backlog-config.ts";
 import { firstFacts, siblingsOf } from "./rm-first.ts";
 import { type Asked, Ended, Refused, captured, git, merged, message, refuse } from "./rm-read.ts";
 import { registryStep } from "./rm-registry-step.ts";
+import { onHeldHub } from "./held-hub.ts";
 
 const HERE = import.meta.dirname;
 
@@ -135,12 +136,8 @@ async function sidesOf(a: Asked, topic: string, plan: string): Promise<string[]>
 async function costHub(project: string): Promise<"ok" | "none"> {
   const { checkHub, hubConfigured, hubDownLine, hubFault } = await import("../usage/door.ts");
   if (!hubConfigured()) return "none";
-  // The held hub reads process.env alone: the machine config's hub.url comes by hubEnv (RISA-4662).
-  const { hubEnv } = await import("../store/live-backend.ts");
-  const held = (await import("../store/hub-worker.ts")).heldHub();
   try {
-    const env = hubEnv();
-    checkHub(project, { hub: (op, args) => held.call(op, args, { env }) });
+    await onHeldHub((hub) => checkHub(project, { hub }));
     return "ok";
   } catch (e) {
     return refuse(
@@ -148,8 +145,6 @@ async function costHub(project: string): Promise<"ok" | "none"> {
         ? hubDownLine(e, "nothing was removed")
         : `cost: the hub check failed, and nothing was removed (${message(e)})`,
     );
-  } finally {
-    held.drop();
   }
 }
 

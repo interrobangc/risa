@@ -437,7 +437,14 @@ describe("backlog plans pull --new", () => {
     expect(text).toContain("| Slice | Wave | Item | Model | State | Merge into `prd/fixes-x` |");
     expect(existsSync(join(wt, "plans", "fixes-x-prd.md"))).toBe(false);
     expect(git(wt, "status", "--porcelain")).toBe("");
+    // Nobody's work yet, so nothing for rm to keep (RISA-4636); an edit is.
+    expect(backlog(["plans", "status", "fixes-x"])).toMatchObject({
+      status: 0,
+      out: expect.stringMatching(/^new store topic, no files yet/),
+    });
+    writeFileSync(plan, `${text}\nA line.\n`);
     expect(backlog(["plans", "status", "fixes-x"])).toMatchObject({ status: 1, out: "unsaved: plan" });
+    writeFileSync(plan, text);
     const before = storeCommits();
     expect(backlog(["plans", "save", "fixes-x"]).status).toBe(0);
     expect(storeCommits()).toBe(before + 1);

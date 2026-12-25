@@ -28,6 +28,7 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CAPTAIN_SESSION, keptPersona, machineFlavor, machinePersona } from "./captain.ts";
+import type { Worn } from "./captain.ts";
 import { defaultDir, readRecord } from "./record.ts";
 import {
   DEFAULT_FLAVOR,
@@ -98,7 +99,8 @@ const personaRole = (kind: string, role: string | null | undefined) =>
  * pool's rank, or the persona a qualified REMOTE carries), none for any other
  * backlog session or a session the user doesn't talk to (userFacing, on BY and
  * ROLE), else the role's hashed one (captain.ts's machinePersona): a researcher's
- * (a backlog session with role researcher) the researcher role's.
+ * (a backlog session with role researcher) the researcher role's. WORN: the names worn on the
+ * machine (wornNow), for a caller that labels many; read here by default.
  */
 export function personaOf(
   {
@@ -109,9 +111,11 @@ export function personaOf(
     role,
   }: { name: string; kind: string; remote?: string | null; by?: string | null; role?: string | null },
   flavor: string = DEFAULT_FLAVOR,
+  worn?: Worn,
 ): Persona | null {
   if (!userFacing(kind, by, role)) return null;
-  if (role === "researcher" && kind === "backlog") return machinePersona("researcher", name, flavor);
+  if (role === "researcher" && kind === "backlog")
+    return machinePersona("researcher", name, flavor, { worn });
   if (kind === "backlog") {
     if (!isMainBacklog(name, kind) || !remote || remote === CAPTAIN_SESSION) return null;
     const read = readDisplayName(remote, flavor);
@@ -119,12 +123,15 @@ export function personaOf(
     return sessionPersona("backlog", remote, flavor);
   }
   // The role's hashed one, stepped past names other live sessions on the machine wear (RISA-1063).
-  return machinePersona(kind, name, flavor);
+  return machinePersona(kind, name, flavor, { worn });
 }
 
 /** The session's label (`Captain Sisko`), or "". */
-export const sessionLabel = (session: Parameters<typeof personaOf>[0], flavor: string = DEFAULT_FLAVOR) =>
-  label(personaOf(session, flavor));
+export const sessionLabel = (
+  session: Parameters<typeof personaOf>[0],
+  flavor: string = DEFAULT_FLAVOR,
+  worn?: Worn,
+) => label(personaOf(session, flavor, worn));
 
 /**
  * The display name for the session NAME of KIND given the Remote Control name

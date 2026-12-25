@@ -171,7 +171,7 @@ export function actOnStart(job: Job, { read, account, loggedOut }: StartRead, do
   if (fresh && !makeTree(job, { ordered, now }, door, say)) return;
   // The account it opens on: every launch of the session, rotations included, takes the record's. None: today's
   // choice. A plan takes the current account, unless that one is logged out (RISA-4269).
-  const on = wave ? openedOf(held) : loggedOut ? openedOf(account.of(topic)) : null;
+  const on = wave ? openedOf(held) : loggedOut ? openedOf(account.of(topic, "plan")) : null;
   const spent = wave ? goSpent(read, topic) : null;
   if (wave) openWave(topic, read, spent, door, say);
   if (on) say(`  ${session}: on account ${on.account.name} (${on.why})`);

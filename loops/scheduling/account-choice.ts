@@ -34,7 +34,7 @@ type Readings = Record<string, AccountReading | null | undefined>;
 /**
  * The account a headless slice opens on (RISA-2733): its orchestrator's. The orchestrator's
  * record (PRD, prd-<topic>'s) `account` when ACCOUNTS lists it, else the listed account whose
- * folder is DIR, the folder the slice runs under (sessions/slice-session.ts configDirFor, the one
+ * folder is DIR, the folder the slice runs under (sessions/start-headless.ts folderBeside, the one
  * place that chooses it); null when neither names a listed one (the slice opens as any
  * session does). Folders compare through accountKey.
  */
@@ -286,6 +286,8 @@ export type HeadroomFacts = {
   /** How old a machine record may be for its silence about an account to count (fleet's stale time); unset: any age. */
   recordStaleMs?: number;
   drains?: Record<string, number | AccountDrain | undefined>;
+  /** What DRAINS' lines are, in words: the drain lines, unless the start may go on to the stop lines. */
+  lineName?: "drain" | "stop";
   /** The accounts logged out, by name (dispatch/login-check.ts). */
   loggedOut?: ReadonlySet<string>;
   now: number;
@@ -323,6 +325,7 @@ export function usableAccounts({
   settledLanes = lanesByAccount,
   recordStaleMs,
   drains = {},
+  lineName = "drain",
   loggedOut,
   now,
 }: HeadroomFacts): { usable: Usable[]; passed: string[] } {
@@ -347,7 +350,7 @@ export function usableAccounts({
     if (loggedOut?.has(a.name)) passed.push(`${a.name} logged out`);
     else if (r.stalled || limited) passed.push(`${a.name} stalled`);
     else if (line !== null && percent !== null && percent >= line)
-      passed.push(`${a.name} at ${Math.round(percent)}%, at or over its drain line ${line}%`);
+      passed.push(`${a.name} at ${Math.round(percent)}%, at or over its ${lineName} line ${line}%`);
     else if (budget && lanes >= budget.lanes)
       passed.push(`${a.name} at its budget's ${budget.lanes} lane${budget.lanes === 1 ? "" : "s"}`);
     else usable.push({ a, i, r, percent, unsure });
@@ -462,7 +465,7 @@ export function laneAccountStep({
 
 /**
  * The automatic swap's decision: the account moved to, the one left, and that one's reset (ms).
- * `window` and `percent`: null when a rate-limit stall alone decided it.
+ * `window` and `percent`: null when a rate-limit stall or a lost login (`loggedOut`) alone decided it.
  */
 type SwapDecision = {
   swap: Account;
@@ -471,19 +474,22 @@ type SwapDecision = {
   window: string | null;
   percent: number | null;
   resetsAt: number | null;
+  loggedOut?: boolean;
 };
 
 /**
- * Whether the current account is due a swap, a target aside: its windows at or over SWAPLINE (not yet reset)
- * and its rate-limit stalls with a reset ahead; null with neither, or with no other account. Pure.
+ * Whether the current account is due a swap, a target aside: its windows at or over SWAPLINE (not yet reset),
+ * its rate-limit stalls with a reset ahead, and whether it is logged out (LOGGEDOUT, RISA-4277); null with
+ * none of them, or with no other account. Pure.
  */
 export function swapDue({
   accounts,
   current,
   drains,
   now,
+  loggedOut,
   swapLine,
-}: Pick<SwapFacts, "accounts" | "current" | "drains" | "now"> & { swapLine: number }) {
+}: Pick<SwapFacts, "accounts" | "current" | "drains" | "now" | "loggedOut"> & { swapLine: number }) {
   if (!current || accounts.length < 2) return null;
   const usage = drains[current.name]?.usage;
   const windows = [
@@ -501,14 +507,14 @@ export function swapDue({
   const stalls = (Array.isArray(usage?.stalled) ? usage.stalled : []).flatMap((s) =>
     s.error !== SWAP_ERROR && s.resetsAt !== null && s.resetsAt > now ? [s.resetsAt] : [],
   );
-  return over.length || stalls.length ? { over, stalls } : null;
+  return over.length || stalls.length || loggedOut?.has(current.name) ? { over, stalls } : null;
 }
 
 /**
  * The automatic swap. Pure. The current account's reading (DRAINS' entry for it: its own
  * account's, never the dispatcher's environment's) at or over SWAPLINE on its 5-hour or weekly
  * window (not yet reset), or a rate-limit stall on it (never a swap's own) whose reset is ahead,
- * its percents often unknown by then (RISA-4655), and a usable target (usableTarget): the swap,
+ * its percents often unknown by then (RISA-4655), or its login gone (RISA-4277), and a usable target (usableTarget): the swap,
  * its `why`, and the old account's reset (the latest of the windows over the line and the stalls;
  * null unknown), which keeps an automatic swap from moving back to it before then. Else null.
  */
@@ -523,7 +529,7 @@ export function autoSwapDecision({
   lasts,
   fleet,
 }: SwapFacts & { swapLine: number }): SwapDecision | null {
-  const due = swapDue({ accounts, current, drains, now, swapLine });
+  const due = swapDue({ accounts, current, drains, now, loggedOut, swapLine });
   if (!current || !due) return null;
   const { over, stalls } = due;
   const target = usableTarget({ accounts, current, drains, state, now, loggedOut, lasts, fleet });
@@ -533,10 +539,11 @@ export function autoSwapDecision({
     return {
       swap: target,
       from: current.name,
-      why: `${current.name} stopped on a rate limit (automatic)`,
+      why: `${current.name} ${stalls.length ? "stopped on a rate limit" : "is logged out"} (automatic)`,
       window: null,
       percent: null,
-      resetsAt: Math.max(...resets),
+      resetsAt: resets.length ? Math.max(...resets) : null,
+      loggedOut: !stalls.length,
     };
   const { label: window, w } = over.reduce((a, b) => (b.w.percent > a.w.percent ? b : a));
   const percent = Math.round(w.percent);

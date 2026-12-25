@@ -18,7 +18,7 @@ import { openFacts } from "../commands/open-front.ts";
 import { inboxDirOf, inboxUntrusted } from "./inbox-place.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { machineProblems } from "../config/machine.ts";
-import { adapterFor } from "../providers/door.ts";
+import { adapterFor, keepFleetMode } from "../providers/door.ts";
 import { namesOf } from "../roles/persona.ts";
 import { shellWord } from "../commands/start-arms.ts";
 import { sweepTabs } from "./tabs.ts";
@@ -638,6 +638,24 @@ describe("pnpm prd open", () => {
     expect(command).toContain("prompt.sh plan w --auto)");
   });
 
+  it("moves a dead planner's old detached checkout to the trunk, never one with work of its own (RISA-4752)", () => {
+    // The move comes before the launch, which has no claude to start here.
+    const dir = join(loops, "plan-w");
+    const was = git(dir, "rev-parse", "HEAD");
+    const dead = () => writeRecord("plan-w", { pid: 1, managed: true, ended: "2026-11-21T00:00:00Z" });
+    git(main, "commit", "-q", "--allow-empty", "-m", "feat: another topic's landing");
+    const now = git(main, "rev-parse", "dev");
+    writeFileSync(join(dir, "notes.md"), "a draft\n");
+    dead();
+    expect(open(["plan-w"]).stdout).toContain("it holds work of its own");
+    expect(git(dir, "rev-parse", "HEAD")).toBe(was);
+    rmSync(join(dir, "notes.md"));
+    dead();
+    expect(open(["plan-w"]).stdout).toContain("checkout moved from");
+    expect(git(dir, "rev-parse", "HEAD")).toBe(now);
+    expect(git(dir, "branch", "--show-current")).toBe("");
+  });
+
   it("reopens a design-fable row's planner on Fable, and any other on opus", () => {
     mkdirSync(join(main, "plans"), { recursive: true });
     const table = (flags) =>
@@ -724,6 +742,26 @@ describe("a standing session started headless (RISA-4083)", () => {
   });
 });
 
+describe("under a fleet lock on an account this machine doesn't list (RISA-5369)", () => {
+  it("a session is chosen for, and resumes on its record's own account", () => {
+    const home = testTempDir("open-lock-");
+    const account = join(realpathSync(home), "work");
+    const machine = join(home, "machine.json");
+    const accounts = [
+      { name: "personal", dir: join(home, "personal") },
+      { name: "work", dir: account },
+    ];
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: main }], accounts }));
+    const folder = join(projects, projectFolder(join(loops, "auto")));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "s-2.jsonl"), '{"type":"user"}\n');
+    writeRecord("prd-auto", { kind: "prd", headless: "true", sessionId: "s-2", account: "work", configDir: account, pid: 1, ended: "2026-11-30T00:00:00Z" }); // prettier-ignore
+    vi.stubEnv("RISA_HUB_URL", "postgres://fictional.invalid/open-lock");
+    keepFleetMode({ ...process.env, RISA_MACHINE_CONFIG: machine }, /** @type {any} */ ({ mode: "fleet-locked", account: "pantry", why: "drain it", at: "2026-12-01T09:00:00Z" })); // prettier-ignore
+    expect(choose("auto", { machine })).toMatchObject({ mode: "resume" });
+  });
+});
+
 describe("the opener's old path (open-session.ts)", () => {
   const old = (args, extra = {}) =>
     runGroup(process.execPath, [join(main, "loops/sessions/open-session.ts"), ...args], {
@@ -796,6 +834,18 @@ exec '${process.execPath}' "$@"
     expect(r.stdout).toContain("prd-auto is live as a background session, reachable from Remote Control");
     expect(r.stdout).toContain(`  ${attach}`);
     expect(existsSync(join(state, "launched"))).toBe(false);
+  });
+
+  it("a live planner that takes the prompt as input keeps its checkout where it works (RISA-4752)", () => {
+    const dir = join(loops, "plan-w");
+    const old = git(main, "rev-list", "--max-parents=0", "dev");
+    git(dir, "switch", "-q", "--detach", old);
+    git(main, "commit", "-q", "--allow-empty", "-m", "feat: a landing meanwhile");
+    const planner = { session: "plan-w", mode: "resume", headless: true, command: "true" };
+    ok(["plan-w"], shimmed({ ...planner, live: true }));
+    expect(git(dir, "rev-parse", "HEAD")).toBe(old);
+    ok(["plan-w"], shimmed(planner));
+    expect(git(dir, "rev-parse", "HEAD")).toBe(git(main, "rev-parse", "dev"));
   });
 
   it("starts node once to read it", () => {

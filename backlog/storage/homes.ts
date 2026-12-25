@@ -21,8 +21,8 @@ type Backlog = import("../items.ts").Backlog;
 
 // ---- one read ---------------------------------------------------------------
 
-/** `hub` injects the hub (default: hubCall with this machine's hub URL and HUB_LIMIT_MS). */
-export type HubOpts = ReadOpts & { hub?: Hub };
+/** `hub` injects the hub (default: hubCall with this machine's hub URL and HUB_LIMIT_MS); `topicsOnly`: the hub gives no items. */
+export type HubOpts = ReadOpts & { hub?: Hub; topicsOnly?: boolean };
 
 /** What a read of a project's home gave. */
 interface HomeRead {
@@ -42,7 +42,7 @@ interface HomeRead {
 function readHome(
   config: Config,
   main: string,
-  { fetch = true, env, hub, archived }: HubOpts & { archived: boolean },
+  { fetch = true, env, hub, topicsOnly, archived }: HubOpts & { archived: boolean },
 ): HomeRead {
   const planning = planningStore(config);
   if (!planning)
@@ -54,7 +54,7 @@ function readHome(
     };
   const { value: moved, fetched } = readSwitch(config, { fetch, env });
   if (moved) {
-    const texts = hubTexts(config, { env, hub, archived });
+    const texts = hubTexts(config, { env, hub, archived, topicsOnly });
     return { home: "hub", storeRead: fetched, backlog: texts.backlog, archive: () => texts.archive };
   }
   const store = storeFor(planning.repo, { env });

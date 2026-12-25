@@ -157,7 +157,8 @@ export const deleteRef = (/** @type {Io} */ io, /** @type {string} */ ref, /** @
 /**
  * `ci cancel <sha>`: cancel the commit's live runs on `ci/` refs and delete those refs, so a
  * landing that synced past the commit stops paying for its run. Exit 0 when nothing is left
- * running, 5 when GitHub can't be read or a run won't cancel.
+ * running, 5 when GitHub can't be read or a run won't cancel. A `ci/` ref at the commit with no run
+ * goes too.
  * @param {{ sha: string }} request
  * @param {Io} io
  */
@@ -172,6 +173,17 @@ export function cancelRuns({ sha }, io) {
     else failed++;
     if (!deleteRef(io, run.headBranch, sha))
       io.log(`could not delete ${run.headBranch}; ${toolCmd.prd} tidy lists it`);
+  }
+  // A request no run ever started for holds its topic's rotation until its ref goes (RISA-3172).
+  const listed = io.git(["ls-remote", "origin", "refs/heads/ci/*"]);
+  if (!listed.ok) return unknown(io, "GitHub can't be reached");
+  const ran = new Set(runs.map((r) => r.headBranch));
+  for (const line of listed.out.split("\n").filter(Boolean)) {
+    const [at, full = ""] = line.split(/\s+/);
+    const ref = full.replace(/^refs\/heads\//, "");
+    if (at !== sha || !ref.startsWith("ci/") || ran.has(ref)) continue;
+    if (deleteRef(io, ref, sha)) io.log(`dropped ${ref}: no run had started for it`);
+    else io.log(`could not delete ${ref}; ${toolCmd.prd} tidy lists it`);
   }
   return failed ? unknown(io, `${failed} run(s) of ${sha.slice(0, 8)} wouldn't cancel`) : EXIT.green;
 }
@@ -502,6 +514,25 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict }, io) 
   if (run.url) io.log(run.url);
   if (waitMin === null) return EXIT.green;
   return awaitRun(io, { run, ref, sha, tier, branch, deadline: io.now() + waitMin * 60_000, onVerdict });
+}
+
+/**
+ * Waits for a run of the commit already going at TIER or higher, on any ci/ ref, in place of
+ * a second one (RISA-4697): requestRun joins only one on its own tier's ref. Null when none is.
+ * @param {{ tier: string, branch: string, sha: string, waitMin: number, onVerdict?: (v: any, run: Run) => void }} request
+ * @param {Io} io
+ * @returns {Promise<number | null>}
+ */
+export async function joinRun({ tier, branch, sha, waitMin, onVerdict }, io) {
+  const rank = (/** @type {string} */ t) => ciTiers().TIERS.indexOf(/** @type {any} */ (t));
+  for (const run of commitRuns(io, sha) ?? []) {
+    const at = ciTiers().parseCiRef(run.headBranch ?? "");
+    if (run.headSha !== sha || run.status === "completed" || !at || rank(at.tier) < rank(tier)) continue;
+    io.log(`waiting for run ${run.databaseId}, already going at ${at.tier}: no second one`);
+    const deadline = io.now() + waitMin * 60_000;
+    return awaitRun(io, { run, ref: run.headBranch ?? "", sha, tier: at.tier, branch, deadline, onVerdict });
+  }
+  return null;
 }
 
 /**

@@ -133,6 +133,8 @@ export const sleepSync = (ms: number): void => {
 const TIPS = new Map<string, { stamp: string; tip: string | null }>();
 const BLOBS = new Map<string, string | null>();
 const BLOB_CAP = 256;
+/** The paths a commit's own trees don't name, by clone and commit: a STRICT read's proof that one is missing. */
+const ABSENT = new Set<string>();
 export const refStamp = (dir: string): string | null => {
   if (existsSync(join(dir, "reftable"))) return null;
   return [join(dir, TRACKING), join(dir, "packed-refs")]
@@ -243,9 +245,12 @@ export interface Clone {
   tryRun: (args: string[], opts?: RunOpts) => string | null;
   ensure: () => void;
   fetch: (opts?: { sleep?: (ms: number) => void; quiet?: boolean; withinMs?: number }) => boolean;
-  tip: () => string | null;
-  show: (rev: string | null, file: string) => string | null;
-  showMany: (rev: string | null, files: string[]) => Record<string, string | null>;
+  /** The last fetched tip, null for none; one git can't read is null too, or thrown with STRICT. */
+  tip: (strict?: boolean) => string | null;
+  /** The file at a commit, null for none; one git can't read is null too, or thrown with STRICT. */
+  show: (rev: string | null, file: string, strict?: boolean) => string | null;
+  /** `show` for many files. */
+  showMany: (rev: string | null, files: string[], strict?: boolean) => Record<string, string | null>;
 }
 
 /** Input files this process has written (cloneOf's git): one count for every clone, as they share the temp folder. */
@@ -380,11 +385,25 @@ export function cloneOf(
     return true;
   };
   const cached = exec === execFileSync;
-  const tip = (): string | null => {
+  /** What a STRICT read says of a clone git can't read (RISA-4669): never "no such file". */
+  const unreadable = (e: unknown) =>
+    new StoreError(`couldn't read the store's clone at ${dir} (${repo}): ${gitError(e)}`);
+  const tip = (strict = false): string | null => {
     const stamp = cached ? refStamp(dir) : null;
     const was = stamp && TIPS.get(dir);
     if (was && was.stamp === stamp) return was.tip;
-    const at = tryRun(["rev-parse", "--verify", "--quiet", TRACKING]) || null;
+    let at: string | null;
+    try {
+      at = run(["rev-parse", "--verify", "--quiet", TRACKING]).trim() || null;
+    } catch (e) {
+      // No such ref: exit 1 and not a word. Anything else is a clone git can't read, asked again next time.
+      const { status, stderr } = e as { status?: unknown; stderr?: unknown };
+      if (status !== 1 || String(stderr ?? "").trim()) {
+        if (strict) throw unreadable(e);
+        return null;
+      }
+      at = null;
+    }
     // A stamp taken before the read: a ref moved meanwhile is read again next time.
     if (stamp) TIPS.set(dir, { stamp, tip: at });
     return at;
@@ -397,17 +416,42 @@ export function cloneOf(
     if (BLOBS.size >= BLOB_CAP) BLOBS.clear();
     BLOBS.set(key, text);
   };
-  /** The file at a commit, or null. */
-  const show = (rev: string | null, file: string): string | null => {
+  /**
+   * None of FILES at REV, said of STRICT only once REV's own trees name no such file: git calls a file whose
+   * commit, folder or text is lost missing too (RISA-5409).
+   */
+  const absent = (rev: string, files: string[], strict: boolean): null => {
+    const keyOf = (file: string) => `${dir}\0${rev}\0${file}`;
+    const todo = strict ? files.filter((f) => !ABSENT.has(keyOf(f))) : [];
+    if (!todo.length) return null;
+    let listed: string;
+    try {
+      listed = run(["ls-tree", "--full-tree", rev, "--", ...todo]);
+    } catch (e) {
+      throw unreadable(e);
+    }
+    const lost = /^\d+ blob \S+\t(.*)$/m.exec(listed)?.[1];
+    if (lost) throw unreadable(new Error(`the text of ${lost} is lost at ${rev}`));
+    if (cached) {
+      if (ABSENT.size >= BLOB_CAP) ABSENT.clear();
+      for (const f of todo) ABSENT.add(keyOf(f));
+    }
+    return null;
+  };
+  const show = (rev: string | null, file: string, strict = false): string | null => {
     if (!rev) return null;
     const key = blobKey(rev, file);
-    if (key && BLOBS.has(key)) return BLOBS.get(key) ?? null;
+    if (key && BLOBS.has(key)) return BLOBS.get(key) ?? absent(rev, [file], strict);
     try {
       const text = run(["show", `${rev}:${file}`]);
       keepBlob(key, text);
       return text;
     } catch (e) {
-      if (noSuchPath(e)) keepBlob(key, null);
+      if (noSuchPath(e)) {
+        keepBlob(key, null);
+        return absent(rev, [file], strict);
+      }
+      if (strict) throw unreadable(e);
       return null;
     }
   };
@@ -415,7 +459,17 @@ export function cloneOf(
    * FILES at a commit in one `git cat-file --batch`: `{ [file]: text | null }`, null
    * for a file that isn't there (or isn't a file).
    */
-  const showMany = (rev: string | null, files: string[]): Record<string, string | null> => {
+  const showMany = (rev: string | null, files: string[], strict = false): Record<string, string | null> => {
+    const texts = batchOf(rev, files);
+    if (rev)
+      absent(
+        rev,
+        files.filter((f) => texts[f] === null),
+        strict,
+      );
+    return texts;
+  };
+  const batchOf = (rev: string | null, files: string[]): Record<string, string | null> => {
     const texts: Record<string, string | null> = Object.fromEntries(files.map((f) => [f, null]));
     if (!rev) return texts;
     // Files read before at this commit come from BLOBS; the rest from one cat-file.
@@ -457,7 +511,7 @@ export function cloneOf(
   return { repo, dir, env, cached, state, run, runRaw, tryRun, ensure, fetch, tip, show, showMany };
 }
 
-/** A read's options: FETCH first (else the last fetched copy, no network); STRICT: a failed fetch with no copy throws; FETCHMS bounds the whole fetch. */
+/** A read's options: FETCH first (else the last fetched copy, no network); STRICT: a failed fetch with no copy, and a clone git can't read, throw; FETCHMS bounds the whole fetch. */
 export interface ReadOpts {
   fetch?: boolean;
   strict?: boolean;
@@ -486,8 +540,10 @@ export function readsOf(clone: Clone) {
       throw new StoreError(`couldn't read the store (${repo}): ${state.fetchError || "the fetch failed"}`);
   };
   /** Whether there is a clone to read; makes one when DOFETCH. */
-  const present = (doFetch: boolean): boolean => {
+  const present = (doFetch: boolean, strict = false): boolean => {
     if (existsSync(join(dir, "HEAD"))) return true;
+    if (!doFetch && strict && existsSync(dir))
+      throw new StoreError(`couldn't read the store's clone at ${dir} (${repo}): it has no HEAD`);
     if (!doFetch) return false;
     ensure();
     return true;
@@ -497,15 +553,16 @@ export function readsOf(clone: Clone) {
      * The file's text at the store's tip, or null when there is no such file. Fetches
      * first, best effort (offline: the last fetched copy); `fetch: false` reads that
      * copy with no network. `strict` (the plan's home) throws a StoreError, naming the
-     * repo and git's error, when the fetch fails and there is no fetched copy to read.
+     * repo and git's error, when the fetch fails and there is no fetched copy to read, or when
+     * git can't read the clone; a machine with no clone at all has no file, as ever.
      * `fetchMs` bounds the fetch, retries and all: past it, it has failed.
      * FILE is a store file (risa.md, research/topic.md).
      */
     read(file: string, { fetch: doFetch = true, strict = false, fetchMs }: ReadOpts = {}): string | null {
       checkFile(file);
-      if (!present(doFetch)) return null;
+      if (!present(doFetch, strict)) return null;
       refresh(doFetch, strict, fetchMs);
-      return show(tip(), file);
+      return show(tip(strict), file, strict);
     },
     /**
      * `read` for many files in one git call: `{ [file]: text | null }`, each as `read`
@@ -516,9 +573,9 @@ export function readsOf(clone: Clone) {
       { fetch: doFetch = true, strict = false }: Omit<ReadOpts, "fetchMs"> = {},
     ): Record<string, string | null> {
       files.forEach(checkFile);
-      if (!present(doFetch)) return showMany(null, files);
+      if (!present(doFetch, strict)) return showMany(null, files);
       refresh(doFetch, strict);
-      return showMany(tip(), files);
+      return showMany(tip(strict), files, strict);
     },
     /**
      * `readMany` and `files` from one fetch (as `read`'s) and one tip, in three git calls

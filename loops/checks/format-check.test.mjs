@@ -4,7 +4,15 @@
 // settle, at most 3 passes, and names a format that never does (RISA-1355). The repo's own
 // .gitignore covers Vitest's default JSON output, so the check skips it (RISA-2244).
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
@@ -191,6 +199,23 @@ describe("--fix", () => {
     expect(parts.flat().sort()).toEqual([...names].sort());
     const fewer = shardsOf(names.slice(1), 4);
     expect(fewer).toEqual(parts.map((part) => part.filter((f) => f !== names[0])));
+  });
+
+  // RISA-5282
+  it("--write over git's list fixes the bad file and says nothing of a check", async () => {
+    const wt = worktree();
+    const notes = join(wt, "notes.md");
+    writeFileSync(notes, UNFORMATTED);
+    const state = mkdtempSync(join(tmp, "state-"));
+    vi.stubEnv("RISA_CHECK_STATE", state);
+    vi.stubEnv("CI", "true");
+    try {
+      expect(await formatAll("--write", wt)).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(readFileSync(notes, "utf8")).toBe("# Plan\n\n- one\n- two\n");
+    expect(existsSync(join(state, "formatted"))).toBe(false);
   });
 
   it("fails when Prettier can't start, checking or fixing", async () => {

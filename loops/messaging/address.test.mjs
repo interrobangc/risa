@@ -125,6 +125,14 @@ describe("consoleTarget", () => {
     });
   });
 
+  it("files one ended idle here in its mailbox, which brings its topic back, unless another machine runs it (RISA-5336)", () => {
+    const idle = new Map([["prd-alpha", { topic: "alpha", live: false, idle: true }]]);
+    expect(consoleTarget("prd-alpha", { records: idle, claimed: none }, naming)).toEqual({ kind: "session" });
+    expect(consoleTarget("prd-alpha", { records: idle, claimed: () => true }, naming)).toEqual({
+      kind: "queue",
+    });
+  });
+
   it("asks for an ended record's topic by the record, not its name", () => {
     const moved = new Map([["prd-old", { topic: "gamma", live: false }]]);
     expect(consoleTarget("prd-old", { records: moved, claimed: (t) => t === "gamma" }, naming)).toEqual({

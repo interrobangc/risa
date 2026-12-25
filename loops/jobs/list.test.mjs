@@ -17,7 +17,7 @@ describe("risa job", () => {
     const ended = (/** @type {string} */ code) => {
       const r = job(["run", "--", "bash", "-c", `exit ${code}`], { RISA_SESSION_NAME: "prd-a" });
       expect(r.status).toBe(Number(code));
-      return String(r.stderr).trim().replace(/^job /, "");
+      return String(r.stderr).split("\n")[0].replace(/^job /, "");
     };
     const done = ended("0");
     const failed = ended("3");

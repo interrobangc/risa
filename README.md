@@ -293,7 +293,8 @@ The dispatcher reads every account's login (`claude auth status`, and `codex log
 a role runs on Codex) at most every five minutes. Nothing starts on a logged-out one, its
 orchestrators and planners move to a logged-in account (with none, they wait), and one question
 a machine, pushed, gives the command that logs it in; it closes itself once that has worked. A
-background launch on a logged-out account is refused with the same command.
+background launch on a logged-out account is refused with the same command. Four days before a Claude
+login runs out, and again a day and a half before, a pushed question gives that command too.
 `RISA_LOGIN_CHECK=off` turns this off.
 
 To add a backup account, list it in `accounts`, sign in once with `CLAUDE_CONFIG_DIR` set
@@ -311,7 +312,8 @@ different accounts can't message each other (rotate the backlog session with the
 
 The dispatcher swaps by itself when the current account's 5-hour or weekly window reaches
 the swap line, `RISA_USAGE_SWAP` (99%), and another account is usable: under its own drain
-line, no rate-limit stall, and not one an automatic swap left before its reset.
+line, no rate-limit stall, and not one an automatic swap left before its reset. It leaves a
+logged-out current account the same way.
 
 ## License
 

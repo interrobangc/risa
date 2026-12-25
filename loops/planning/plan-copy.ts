@@ -426,6 +426,10 @@ export function fixesPlan(config: Config, topic: string): string {
 `;
 }
 
+/** Whether TEXT is TOPIC's plan skeleton, unedited. */
+const isSkeleton = (config: Config, topic: string, text: string): boolean =>
+  topic.startsWith("fixes-") && text === fixesPlan(config, topic);
+
 /**
  * The line `pull` and `status` both print for a topic in neither the store nor the repo
  * (RISA-1643, RISA-2355): one text, so the two name the same next step.
@@ -556,7 +560,8 @@ export function save(
 /**
  * `saved`, `unsaved: <kinds>` (exit 1), `in the repo` (no recorded base, a repo topic),
  * pull's `no plan for …` (exit 1: no base, in neither the store nor the repo) or
- * `new store topic, no files yet: …` (an all-"-" base, no local copy, nothing in the store).
+ * `new store topic, no files yet: …` (an all-"-" base, nothing in the store, and no local copy but a
+ * fixes topic's plan skeleton as `pull --new` wrote it, which holds nobody's work: RISA-4636).
  * An unsaved copy whose base is behind the store's current copy adds a second line, the
  * safe step (save refuses it: behindAdvice), which `rm` prints. CONFIG is a valid config,
  * DIR the worktree.
@@ -577,7 +582,10 @@ export function status(
   if (
     base &&
     PLAN_KINDS.every((kind) => (base[kind] ?? "-") === "-" && !base[`${kind}+`]) &&
-    PLAN_KINDS.every((kind) => !existsSync(localPath(config, dir, topic, kind))) &&
+    PLAN_KINDS.every((kind) => {
+      const text = readLocal(localPath(config, dir, topic, kind));
+      return text === null || (kind === "plan" && isSkeleton(config, topic, text));
+    }) &&
     planHome(config, topic, { env, fetch }) === "repo"
   )
     return {

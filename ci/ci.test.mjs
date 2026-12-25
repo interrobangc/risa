@@ -22,6 +22,7 @@ import {
   verdictLines,
 } from "./ci.mjs";
 import { brakeNotice, sweepFixedNotices } from "./brake-notice.mjs";
+import { resolve } from "./ci-args.mjs";
 import { GIT_SSH_DEFAULT, gitEnv } from "./ci-io.mjs";
 import { trunkBranch } from "./ci-blame.mjs";
 import { commitRuns, findTipVerdict, findTrunkVerdict, findVerdict, isVerdict } from "./ci-runs.mjs";
@@ -104,6 +105,26 @@ function world({
 
 const request = (/** @type {any} */ w, waitMin = /** @type {number | null} */ (5)) =>
   requestRun({ tier: "unit", branch: "slice/t/2", sha: SHA, waitMin }, w.io);
+
+describe("the branch a request names", () => {
+  it("is read at origin when only origin has it, fetched first, under its own name (RISA-4238)", () => {
+    const asked = /** @type {string[]} */ ([]);
+    const io = (/** @type {boolean} */ there) =>
+      /** @type {any} */ ({
+        git(/** @type {string[]} */ args) {
+          asked.push(args[0] === "fetch" ? "fetch" : String(args.at(-1)));
+          if (args[0] === "fetch") return { ok: there, out: "" };
+          return args.at(-1)?.startsWith("refs/remotes/origin/")
+            ? { ok: true, out: SHA }
+            : { ok: false, out: "" };
+        },
+      });
+    const branch = "rc/20261216-0054";
+    expect(resolve(io(true), branch)).toEqual({ branch, sha: SHA });
+    expect(asked).toEqual([`${branch}^{commit}`, "fetch", `refs/remotes/origin/${branch}^{commit}`]);
+    expect(() => resolve(io(false), branch)).toThrow(/no such branch.*rc\/20261216-0054/);
+  });
+});
 
 describe("the tiers", () => {
   it("name a ref for each tier", () => {
@@ -1034,6 +1055,8 @@ describe("a narrowed run", () => {
         mktree: "tree1",
         "commit-tree": NARROWED,
       };
+      // The commit's workflow files: it has one.
+      if (args.includes(".github/workflows/")) return { ok: true, out: ".github/workflows/ci.yml" };
       const out = plumbing[/** @type {keyof typeof plumbing} */ (args[0])];
       if (out !== undefined) {
         w.calls.push(`git ${args.join(" ")}`);
@@ -1338,6 +1361,25 @@ describe("ci gate and ci file", () => {
     expect(await main(gateArgs, w.io)).toBe(EXIT.green);
     expect(w.pushes()[0]).toContain(`${SHA}:refs/heads/${REF}`);
     expect(w.lines.join("\n")).toContain("requesting one");
+  });
+
+  it("ci gate waits for a run of the tip going on another tier's ref, and starts one only when it leaves no verdict (RISA-4697)", async () => {
+    const going = { ...running, headBranch: "ci/components/slice-t-2" };
+    const w = branchWorld({
+      runs: [going],
+      verdict: { ...ranUnit, tier: "components", ranTier: "components" },
+    });
+    expect(await main(gateArgs, w.io)).toBe(EXIT.green);
+    expect(w.pushes().filter((c) => c.includes(`${SHA}:`))).toEqual([]);
+    const lower = branchWorld({
+      runs: [{ ...going, databaseId: 8, headBranch: "ci/check/slice-t-2" }],
+      verdict: ranUnit,
+    });
+    expect(await main(gateArgs, lower.io)).toBe(EXIT.green);
+    expect(lower.pushes()[0]).toContain(`${SHA}:refs/heads/${REF}`);
+    const cut = branchWorld({ runs: [going], view: { status: "completed", conclusion: "cancelled" }, verdict: null }); // prettier-ignore
+    await main(gateArgs, cut.io);
+    expect(cut.pushes()[0]).toContain(`${SHA}:refs/heads/${REF}`);
   });
 
   it("ci gate --peek requests nothing when the tip has no verdict", async () => {
@@ -1929,6 +1971,16 @@ describe("a trunk verdict read by ci run or ci gate", () => {
   });
 });
 
+describe("ci run on a commit with no workflow (RISA-3172)", () => {
+  it("is refused before anything is pushed", async () => {
+    const w = world();
+    const git = w.io.git;
+    w.io.git = (/** @type {string[]} */ args) => (args[0] === "ls-tree" ? { ok: true, out: "" } : git(args));
+    expect(await main(["run", "unit"], /** @type {any} */ (w.io))).toBe(EXIT.usage);
+    expect(w.pushes()).toEqual([]);
+  });
+});
+
 describe("ci cancel", () => {
   /** A world for cancel: the commit's runs, and whether GitHub answers. */
   const cancelWorld = (/** @type {any[]} */ runs, { reachable = true, cancels = true } = {}) => {
@@ -1965,6 +2017,20 @@ describe("ci cancel", () => {
       `git push --force-with-lease=refs/heads/${REF}:${SHA} origin :refs/heads/${REF}`,
     );
     expect(w.lines).toContain(`cancelled run 7 on ${REF}`);
+  });
+
+  it("drops the commit's ci/ ref no run started for, and no other commit's (RISA-3172)", async () => {
+    const w = cancelWorld([]);
+    const git = w.io.git;
+    w.io.git = (/** @type {string[]} */ args) =>
+      args[0] === "ls-remote"
+        ? { ok: true, out: `${SHA}\trefs/heads/${REF}\n${OTHER}\trefs/heads/ci/unit/prd-y` }
+        : git(args);
+    expect(await main(["cancel", SHA], /** @type {any} */ (w.io))).toBe(EXIT.green);
+    expect(w.calls.filter((c) => c.startsWith("git push"))).toEqual([
+      `git push --force-with-lease=refs/heads/${REF}:${SHA} origin :refs/heads/${REF}`,
+    ]);
+    expect(w.lines).toEqual([`dropped ${REF}: no run had started for it`]);
   });
 
   it("reads unknown when GitHub can't be read or a run won't cancel", async () => {

@@ -2,12 +2,35 @@
 // Codex session's sandbox may read the store but not write it, and a read still lists. The
 // fixture's temp bare repo and clone folders (private-store-fixture.mjs), never ~/.risa.
 // Tests ./private-store-read.ts
-import { chmodSync, readdirSync, statSync } from "node:fs";
+import { chmodSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { add, FILE, fast, root, store, useStoreFixture } from "../test-support/private-store-fixture.mjs";
+import { storeFor } from "./private-store-write.ts";
+import { runGroup } from "../test-support/test-temp.mjs";
+import {
+  add,
+  FILE,
+  fast,
+  remote,
+  root,
+  store,
+  useStoreFixture,
+} from "../test-support/private-store-fixture.mjs";
 
 useStoreFixture();
+
+/** An exec that isn't the default one, so the store keeps no answer: git's, its failure thrown as execFileSync's. */
+const uncached = (cmd, args, { env, encoding, stdio }) => {
+  const r = runGroup(cmd, args, { env, encoding, stdio });
+  if (r.status !== 0) throw Object.assign(new Error(`git ${args.join(" ")}`), r);
+  return r.stdout;
+};
+
+/** Removes every loose object of CLONE. */
+const emptied = (clone) => {
+  for (const d of readdirSync(join(clone, "objects")))
+    if (/^[0-9a-f]{2}$/.test(d)) rmSync(join(clone, "objects", d), { recursive: true });
+};
 
 /** Sets every folder under DIR (DIR too) to MODE. */
 const chmodDirs = (dir, mode) => {
@@ -29,5 +52,59 @@ describe("a read from a clone it can't write", () => {
     } finally {
       chmodDirs(clones, 0o755);
     }
+  });
+});
+
+describe("a strict read of a clone git can't read (RISA-4669)", () => {
+  /** A seeded store whose clone is the only folder in its own; an exec of its own, so no answer is kept. */
+  const seeded = () => {
+    const s = storeFor(remote, {
+      env: { RISA_INBOX_STORE: join(root, "clones-bad") },
+      exec: /** @type {any} */ (uncached),
+    });
+    s.writeFiles([FILE], () => ({ [FILE]: add("one")(null) }), "seed", fast);
+    const clone = join(root, "clones-bad", readdirSync(join(root, "clones-bad"))[0]);
+    const many = (strict) => s.readMany([FILE], { fetch: false, strict });
+    return { s, clone, many, read: (file, strict) => s.read(file, { fetch: false, strict }) };
+  };
+
+  it.each([
+    ["with no HEAD", (clone) => rmSync(join(clone, "HEAD"))],
+    ["with a garbled HEAD", (clone) => writeFileSync(join(clone, "HEAD"), "crumbs")],
+    ["with its objects gone", (clone) => emptied(clone)],
+  ])("%s throws, where a plain one sees no file", (_what, damage) => {
+    const { clone, many, read } = seeded();
+    damage(clone);
+    expect(read(FILE, false)).toBeNull();
+    expect(() => read(FILE, true)).toThrow(/couldn't read the store's clone/);
+    expect(() => many(true)).toThrow(/couldn't read the store's clone/);
+  });
+
+  it("throws for a file whose text or folder is lost, its commit whole (RISA-5409)", () => {
+    const { s, clone, many, read } = seeded();
+    const nested = "plans/sample-plan.md";
+    s.writeFiles([nested], () => ({ [nested]: "# Plan\n" }), "seed a folder", fast);
+    const git = (...args) => runGroup("git", ["-C", clone, ...args], { encoding: "utf8" }).stdout.trim();
+    const tip = "refs/remotes/origin/main";
+    const lose = (rev) => {
+      const id = git("rev-parse", rev);
+      rmSync(join(clone, "objects", id.slice(0, 2), id.slice(2)));
+    };
+    lose(`${tip}:${FILE}`);
+    expect(read(FILE, false)).toBeNull();
+    expect(() => read(FILE, true)).toThrow(/couldn't read the store's clone/);
+    expect(() => many(true)).toThrow(/couldn't read the store's clone/);
+    expect(read("other.md", true)).toBeNull();
+    lose(`${tip}:plans`);
+    expect(() => read(nested, true)).toThrow(/couldn't read the store's clone/);
+  });
+
+  it("still finds no file where there is none: a path the tip lacks, a branch never fetched, no clone", () => {
+    const { clone, read } = seeded();
+    expect(read("other.md", true)).toBeNull();
+    runGroup("git", ["-C", clone, "update-ref", "-d", "refs/remotes/origin/main"]);
+    expect(read(FILE, true)).toBeNull();
+    rmSync(clone, { recursive: true });
+    expect(read(FILE, true)).toBeNull();
   });
 });

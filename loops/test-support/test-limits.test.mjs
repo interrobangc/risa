@@ -9,6 +9,7 @@ import {
   BASE,
   checkSlots,
   CONNECT_BASE,
+  caseConnect,
   connectSecs,
   fileLimits,
   FOLLOWS,
@@ -213,14 +214,21 @@ describe("a load that changes while a file runs", () => {
     writeFileSync(
       join(dir, "a.test.mjs"),
       `import { writeFileSync } from "node:fs";
-       import { beforeEach, expect, it } from "vitest";
+       import { beforeAll, beforeEach, describe, expect, it } from "vitest";
        const load = (n) => writeFileSync(${JSON.stringify(load)}, n + " 4 4");
        beforeEach(({ task }) => load(task.name.startsWith("risen") ? 30 : task.name.startsWith("fallen") ? 1 : 4));
+       let hooked = "";
+       beforeEach(() => { hooked = process.env.RISA_HUB_CONNECT_SECS; });
        it("risen", async ({ task }) => {
          expect(task.timeout).toBe(${at(DOUBLED).testTimeout / 10});
+         expect(process.env.RISA_HUB_CONNECT_SECS).toBe("${CONNECT_SECONDS * DOUBLED}");
          await new Promise((r) => setTimeout(r, ${BASE.testTimeout / 10 + 300}));
        });
        it("fallen", ({ task }) => expect(task.timeout).toBe(${BASE.testTimeout / 10}));
+       describe("a hook's own connect", () => {
+         beforeAll(() => { load(58); });
+         it("highest", () => expect(hooked).toBe("${CONNECT_SECONDS * STEEP.max}"));
+       });
        it("risen, its own longer limit", ({ task }) => expect(task.timeout).toBe(90_000), 90_000);
        it("hung", () => new Promise(() => {}));
        it("after the hung one", () => {});`,
@@ -230,7 +238,7 @@ describe("a load that changes while a file runs", () => {
     const vitest = join(dir, "node_modules/vitest/vitest.mjs");
     const r = nestedNode([vitest, "run", "--root", dir, "--reporter=json", `--outputFile=${report}`], {
       cwd: dir,
-      env: { ...env, RISA_LOAD_FILE: load },
+      env: { ...env, RISA_LOAD_FILE: load, RISA_HUB_CONNECT_SECS: String(CONNECT_SECONDS) },
     });
     expect(r.status, `${r.error ?? ""}${r.stdout}${r.stderr}`).toBe(1);
     const cases = JSON.parse(readFileSync(report, "utf8")).testResults[0].assertionResults;
@@ -239,6 +247,7 @@ describe("a load that changes while a file runs", () => {
     ).toEqual([
       ["risen", "passed", ""],
       ["fallen", "passed", ""],
+      ["highest", "passed", ""],
       ["risen, its own longer limit", "passed", ""],
       ["hung", "failed", `Error: Test timed out in ${BASE.testTimeout / 10}ms.`],
       ["after the hung one", "passed", ""],
@@ -311,6 +320,10 @@ describe("a hub connect's wait under load (RISA-4997)", () => {
     expect(connectSecs({ load: 30 })).toBe(CONNECT_SECONDS * DOUBLED);
     expect(connectSecs({ load: 58 })).toBe(CONNECT_SECONDS * STEEP.max);
     expect(connectSecs({ load: 4, speed: 50 })).toBe(CONNECT_SECONDS * DOUBLED);
+    // A case starting under a higher load waits longer, and never less than the file (RISA-5250).
+    const facts = { speed: null, cores: null };
+    expect(caseConnect(CONNECT_SECONDS, { RISA_TEST_LOAD: "30" }, facts)).toBe(CONNECT_SECONDS * DOUBLED);
+    expect(caseConnect(25, { RISA_TEST_LOAD: "3" }, facts)).toBe(25);
   });
 
   it("is set in the environment a connect and a started command read", () => {

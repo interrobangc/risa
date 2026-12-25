@@ -11,7 +11,7 @@ import { jobsIn, tickNow } from "../test-support/job-record.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { waitRecord } from "../test-support/wait-record.ts";
-import { declare, parseCondition, sameWatch } from "./job-watch.ts";
+import { BARE, declare, parseCondition, sameWatch } from "./job-watch.ts";
 
 const NOW = new Date("2026-06-01T10:00:00Z");
 const MAIN = "/tmp/sample-main";
@@ -38,6 +38,12 @@ describe("parseCondition", () => {
     expect(parseCondition(`ci:${"A".repeat(40)}`)).toMatchObject({ kind: "ci", value: "a".repeat(40) });
     expect(parseCondition("review:sample")).toMatchObject({ kind: "review", value: "sample" });
     expect(() => parseCondition("ci:")).toThrow(/ci:<sha>/);
+    expect(parseCondition("job:land-1a")).toMatchObject({
+      kind: "job",
+      value: "land-1a",
+      text: "job:land-1a",
+    });
+    expect(() => parseCondition("job:")).toThrow(/job:<id>/);
   });
 });
 
@@ -235,12 +241,40 @@ describe("risa job watch", () => {
     expect(box[0].text).toContain("then land");
   });
 
+  it("tells a topic's wait without its two names so, a slice's too, and no other wait (RISA-5295)", () => {
+    const says = (/** @type {string} */ tell, /** @type {string[]} */ names = []) => {
+      const r = cli(["watch", "--for", "time:+60m", "--tell", tell, "--note", tell, ...names]);
+      expect(r.status, r.err).toBe(0);
+      return r.err.includes(BARE);
+    };
+    expect(says("orchestrator:sample")).toBe(true);
+    expect(says("orchestrator:sample", ["--blocked", "the landing", "--meanwhile", "wave 2"])).toBe(false);
+    expect(says("backlog")).toBe(false);
+    git(["checkout", "-q", "-b", "slice/sample/3"]);
+    expect(says("backlog")).toBe(true);
+  });
+
   it("attaches a second declaration to the first, also once its runner is lost", () => {
     const id = declareJob();
     expect(declareJob()).toBe(id);
     lose(id);
     expect(declareJob()).toBe(id);
     expect(readRecords(jobsIn(dir))).toHaveLength(1);
+  });
+
+  it("waits for another job's end, and refuses an id no job has (RISA-4333)", () => {
+    const other = declareJob();
+    const args = (/** @type {string} */ id) => ["watch", "--for", `job:${id}`, "--tell", "backlog"];
+    const refused = cli(args("no-such-job"));
+    expect(refused.status).toBe(1);
+    expect(refused.err).toContain("no such job");
+    const r = cli(args(other));
+    expect(r.status).toBe(0);
+    const id = r.out.split("\n")[0];
+    expect(readRecord(jobsIn(dir), id).state).toBe("running");
+    writeFileSync(flag, "");
+    expect(cli(["wait", id]).status).toBe(0);
+    expect(readRecord(jobsIn(dir), other).state).toBe("done");
   });
 
   it("list and show print a wait's condition and role", () => {

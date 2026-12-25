@@ -10,7 +10,8 @@ import {
   stuckSettings,
 } from "./dispatch-stuck.ts";
 import { busyUnder } from "../test-support/dispatch-calls.ts";
-import { busyCommand, liveBackground, onlyWaits } from "./live-work.ts";
+import { busyCommand, liveBackground } from "./live-work.ts";
+import { onlyWaits } from "./only-waits.ts";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./names.ts";
 
 describe("the stuck decision", () => {
@@ -178,6 +179,187 @@ describe("the stuck decision", () => {
     const front = (/** @type {string} */ rest) => busyCommand(`node /r/bin/risa ${rest}`, () => rest);
     expect(front("ask --topic x --question Which; or it's both? --wait")).toBe(false);
     expect(front("slice x 3")).toBe(true);
+  });
+
+  it("reads a wait whatever its question nests: a heredoc, a sum, a quoted path, a quoted script", () => {
+    const waits = [
+      // RISA-5359: the question a file's text, its wait on the same line or the next.
+      "risa ask x --question \"$(cat <<'EOF'\nWhich one; or it's both?\nEOF\n)\" --wait",
+      "risa ask x --question \"$(cat <<'EOF'\nWhich one?\nEOF\n)\"\nrisa ask --wait a7",
+      // RISA-5360: arithmetic runs nothing.
+      "risa wait any --timeout $((60*60))",
+      'risa wait any --timeout "$(( (n + 5) * 60 ))"',
+      "risa wait any --timeout $((600 / 60))",
+      'risa wait any --timeout "$(( MS / 1000 ))"',
+      "risa wait any --timeout $(( $(cat f) / 2 ))",
+      "risa wait any --timeout $((n & 3 || (a && b)))",
+      "risa wait any --timeout $((\n60*60\n))",
+      // RISA-5361: a quoted path inside the quoted word.
+      'risa ask --wait "$(cat "$T/id")"',
+      'risa ask --wait $(cat "$T/my id")',
+      // RISA-5362: the script's own quotes.
+      `bash -c 'risa ask x --question "a; b" --wait'`,
+      `bash -c "risa ask x --question \\"a; b\\" --wait"`,
+      `bash -c 'risa ask x --question '\\''a; b'\\'' --wait; echo $?' < /dev/null`,
+      `bash -c 'risa ask --wait "$(cat "$T/id")"'`,
+      "{ bash -c 'risa wait any'; }",
+      "{ risa wait any; echo $?; } 2>&1",
+      // RISA-5390: a group piped to a file.
+      "{ risa wait any; } | tee f",
+      "{ risa wait any; } |& tee f",
+      "risa wait any 2>&1 | grep -v x | tail -5",
+      "risa wait any | sort | uniq -c",
+      "risa wait any | /usr/bin/tail -5",
+      "risa wait any >| f",
+      // RISA-5391: in the background, with nothing beside it but a wait for it.
+      "risa wait any > f 2>&1 & wait $!",
+      'risa wait any & echo started; wait "$!"',
+      "risa wait any & wait %1",
+      "{ risa wait any; } & echo started",
+      "bash -c 'risa wait any' &> f & wait",
+    ];
+    for (const w of waits) {
+      expect(onlyWaits(w), w).toBe(true);
+      for (const then of ["; pnpm test", "\npnpm test", " & pnpm test", ' "$(pnpm test)"'])
+        expect(onlyWaits(w + then), w + then).toBe(false);
+    }
+    for (const w of [
+      "risa wait any &",
+      "{ risa wait any; } &",
+      "bash -c 'risa wait any' &",
+      "{ risa wait any & }",
+      "(risa wait any &)",
+    ])
+      expect(onlyWaits(w), w).toBe(true);
+    // An empty comment is one too.
+    expect(onlyWaits("risa wait any\n#\n# waiting")).toBe(true);
+    for (const work of [
+      'risa ask x --question "$(cat <<EOF\n$(pnpm test)\nEOF\n)" --wait',
+      'risa ask x --question "$(cat f\npnpm test)" --wait',
+      "risa wait any --timeout $(($(pnpm test) * 60))",
+      "risa wait any --timeout $((pnpm test); (pnpm check))",
+      "risa wait any --timeout $((pnpm test) && (pnpm check))",
+      "{ risa wait any; pnpm test; }",
+      "{ risa wait any; } & pnpm test",
+      "{ risa wait any; pnpm test; } | tee f",
+      "risa wait any & echo x & pnpm test",
+      "{ risa wait any & } && pnpm test",
+      "(risa wait any &); pnpm test",
+      // What is piped to runs beside the wait; only a reader of its output is none.
+      "risa wait any | pnpm test",
+      "{ risa wait any; } | xargs pnpm test",
+      "risa wait any | tee >(pnpm test)",
+      `risa wait any | awk 'BEGIN { system("pnpm test") }'`,
+      "risa wait any | sed '1e pnpm test'",
+      // The shell's `wait` for something else.
+      "pnpm test & risa wait any; wait",
+      "pnpm test & risa wait any & wait",
+      "pnpm test & risa wait any & wait %1",
+      "risa wait any & echo x; pnpm test & wait $!",
+      "pnpm test & bash -c 'risa wait any' & wait",
+      "pnpm test & pid=$!; risa wait any & wait $pid",
+      "risa wait any &\npnpm test",
+      "(risa wait any) & pnpm test",
+      "bash -c 'risa wait any & pnpm test'",
+      // The outer shell runs it, whatever quotes the script has round it.
+      `bash -c "risa ask x --question '$(pnpm test; cat f)' --wait"`,
+      // A `)` in a comment closes nothing.
+      'risa ask --wait "$(cat "f" # )\npnpm test\n)"',
+      'risa ask --wait "$(cat "$(pnpm test)")"',
+      `bash -c 'risa ask x --question "a; b" --wait; pnpm test'`,
+      `bash -c 'risa ask x --question "$(pnpm test)" --wait'`,
+      // Unreadable is work, and never a throw in the dispatcher's tick.
+      `risa ask x --question ${'"$('.repeat(3000)} --wait`,
+    ])
+      expect(onlyWaits(work), work).toBe(false);
+  });
+
+  it("reads work before a wait, beside it and in a process substitution as work (RISA-5335)", () => {
+    for (const work of [
+      ...[";", " &", " &&", " ||", " |", "\n"].map((then) => `pnpm test${then} risa wait any`),
+      "cd /a && pnpm test; risa wait any",
+      "(pnpm test &); risa wait any",
+      "bash -c 'pnpm test; risa wait any'",
+      "pnpm test; bash -c 'risa wait any'",
+      "bash run.sh & risa wait any",
+      "A=$(pnpm test); risa wait any",
+      "{ risa wait any; } 2>&1 & pnpm test",
+      "{ risa wait any; } > out | pnpm test",
+      "risa wait any < <(pnpm test)",
+      "{ risa wait any; } > >(pnpm test)",
+      // RISA-5400: a printed word's too.
+      "risa wait any; echo x > >(pnpm test)",
+      "risa wait any & echo x > >(pnpm test); wait",
+      // A reader by its whole name, and a filter whose program runs a command.
+      "risa wait any | tail.sh",
+      "risa wait any | sed 's/a/b/e'",
+      `risa wait any | awk '{ print | "pnpm test" }'`,
+      "risa wait any | awk -f run.awk",
+      // A `>` inside its program is no redirect.
+      `risa wait any | awk '$1 > 5{system("pnpm test")}'`,
+      `risa wait any | awk '{print > "f";system("pnpm test")}'`,
+      `risa wait any | awk '/a|b/{print | "pnpm test"}'`,
+      'risa wait any | awk "$P"',
+      "risa wait any | awk $P",
+      "risa wait any | sed -n $p",
+      "risa wait any | sed 's/a/b/; e pnpm test'",
+      // Only a shell's script is one, not what the script is handed.
+      "bash -c 'pnpm test' 'risa wait any'",
+      "bash run.sh 'risa wait any'",
+      "bash -c 'pnpm test' risa wait any",
+      "pnpm test risa wait any",
+      "sleep 7200; risa wait any",
+      "tail -f log & risa wait any",
+      "tail -n 5 --follow log; risa wait any",
+      'tail "-f" log; risa wait any',
+      "node big.mjs /x/risa report; risa wait any",
+      "node test.mjs risa wait any",
+      `eval "risa wait any" "; pnpm test"`,
+      "bash --norc -c 'pnpm test' 'risa wait any'",
+      "git commit -m x; risa wait any",
+    ])
+      expect(onlyWaits(work), work).toBe(false);
+    for (const wait of [
+      "cd /a/b && risa wait any",
+      "export A=1; B=2 risa wait any",
+      "A=$(cat f); risa ask --wait $A",
+      "mkdir -p d; cat > d/q <<'EOF'\npnpm test; x\nEOF\nrisa ask x --wait",
+      "risa messages; risa wait any",
+      "timeout 60 risa wait any",
+      "cd /a && sleep 5; risa wait any",
+      "tail -6 a/out-f; head -c 700 b; git fetch -q; risa wait any",
+      "bash -c cd /a && risa wait any",
+      // RISA-5398: a plain filter.
+      "risa wait any | sed -n 5p",
+      "risa wait any 2>&1 | sed -n '1,20p' > f",
+      "risa wait any | sed 's/a/b/g' | awk '{print $1}'",
+      "risa wait any | awk -F: '{print $2}' 2>&1",
+      // RISA-5399: a printed word's redirect.
+      "risa wait any & echo started >&2; wait",
+      "risa wait any & pid=$!; wait $pid",
+      "risa wait any | sed -n '/x/p'",
+      "risa wait any | sed 's/a/b/; s/c/d/' | awk -F '|' '{print $1}'",
+      "risa wait any | awk '/a|b/ || $1 > 2'",
+      "risa wait any |\n  jq .",
+      "timeout 600 bash -c 'risa wait any'",
+      "bash --norc --rcfile f -c 'risa wait any'",
+      "timeout -k 5 600 pnpm exec risa wait any",
+      "risa prd watch x --wait",
+      "caffeinate -i pnpm -s risa wait any",
+      'risa wait any | awk "{print \\$1}" | sed -ne 5p',
+      "nohup bash -euo pipefail -c 'risa wait any' > f 2>&1 &",
+      "sed -n 1,5p f; jq . f; cp a b; source ~/.env; [[ -f x ]] && pnpm risa messages; risa wait any",
+      "cat>q <<EOF\nwhich?\nEOF\nrisa ask x --wait",
+    ])
+      expect(onlyWaits(wait), wait).toBe(true);
+  });
+
+  // RISA-5414: each `-k` more doubled the time; 40 took two minutes.
+  it("reads a timeout with many options and no duration at once", () => {
+    const start = performance.now();
+    expect(onlyWaits(`timeout ${"-k ".repeat(40)}; risa wait any`)).toBe(false);
+    expect(performance.now() - start).toBeLessThan(2000);
+    expect(onlyWaits("timeout -s KILL -k 5 --foreground -v 600 risa wait any")).toBe(true);
   });
 
   it("asks about one whose slice agent is hung: an old unfinished call is no recent heartbeat", () => {
