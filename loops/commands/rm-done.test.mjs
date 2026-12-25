@@ -592,6 +592,21 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
       expect(claimed()).toEqual(["fcl"]);
     });
 
+    it("drops a planner's claim with its plan worktree, and keeps it while the topic's own worktree is here", async (context) => {
+      const { main, loops, sessions, run, fleet, project, setClaims, claimed } = claims(context, "fcl");
+      const planner = (/** @type {string} */ topic) =>
+        git(main, "worktree", "add", "-q", "--detach", join(loops, `plan-${topic}`), "dev");
+      setClaims(renderClaims({ v: 1, claims: [claimOn("pfree", project), claimOn("fcl", project)] }));
+      for (const topic of ["pfree", "fcl"]) {
+        planner(topic);
+        const r = await run("commands/rm.sh", [`plan-${topic}`], { ...fleet, RISA_SESSIONS_DIR: sessions });
+        expect(r.status, r.stderr).toBe(0);
+        expect(existsSync(join(loops, `plan-${topic}`))).toBe(false);
+      }
+      // fcl's lane is still here (its prd worktree): its claim stays the lane's.
+      expect(claimed()).toEqual(["fcl"]);
+    });
+
     it("removes the topic all the same when the claims can't be read, naming the unreleased claim", async (context) => {
       const { loops, run, fleet, project, setClaims } = claims(context, "prkx");
       setClaims("not json\n");

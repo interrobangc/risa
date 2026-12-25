@@ -31,9 +31,9 @@ export function watchHolder(p: ReturnType<typeof pathsOf>): { pid: number; watch
 
 /**
  * What the dispatcher does with the message watcher: start one when it may run here (HOLDS:
- * the home read, the watch on) and none is live, stop the live one only when the watch is
+ * a store here, the watch on) and none is live, stop the live one only when the watch is
  * switched OFF (offload-last-hop-4: a watcher stays up while any session is live, whatever the
- * home or the inbox), restart the live one when its inbox store or mode changed since its start
+ * lead or the inbox), restart the live one when its inbox store changed since its start
  * (RISA-1107) and it may run here, else nothing.
  */
 export const watcherAction = ({
@@ -49,19 +49,18 @@ export const watcherAction = ({
 }): "start" | "stop" | "restart" | "none" =>
   !alive ? (holds && !off ? "start" : "none") : off ? "stop" : holds && changed ? "restart" : "none";
 
-/** AWAY starts it in away mode (`--away`): only this machine's own live sessions' messages. */
 export type Watcher = {
-  spawn: (main: string, env: NodeJS.ProcessEnv, opts?: { away?: boolean }) => number | undefined;
+  spawn: (main: string, env: NodeJS.ProcessEnv) => number | undefined;
   kill: (pid: number) => void;
 };
 
 /**
  * The real watcher, for the long-running loop alone: messaging's spawnWatcher (detached by
- * path, never imported here; without RISA_MESSAGES_DIR: the mailbox is the main checkout's own),
- * with `--away` in away mode; stopped with TERM.
+ * path, never imported here; without RISA_MESSAGES_DIR: the mailbox is the main checkout's own);
+ * stopped with TERM.
  */
 export const realWatcher: Watcher = {
-  spawn: (main, env, { away = false } = {}) => spawnWatcher(main, env, { away }),
+  spawn: (main, env) => spawnWatcher(main, env),
   kill: (pid) => process.kill(pid, "SIGTERM"),
 };
 
@@ -80,53 +79,45 @@ export function stopWatcher(p: ReturnType<typeof pathsOf>, kill = realWatcher.ki
 }
 
 type Facts = Pick<StepFacts, "p" | "env"> & { mode: Pick<Mode, "dryRun"> };
-/** HOME: whether the project has one; HOLDS: whether it is here, null when it couldn't be read. WATCHER null: a tick alone, which starts none. */
-type Earlier = { home: boolean; holds: boolean | null; homeRead: boolean; watcher: Watcher | null };
+/** HOME: whether the project has an inbox store. WATCHER null: a tick alone, which starts none. */
+type Earlier = { home: boolean; watcher: Watcher | null };
 
 /**
- * The message watcher (messaging's), after the home step and paused or not: a
- * message is not work. Only the long-running loop passes a real one; a dry run prints.
- * Home mode where this machine holds the home, away mode where the home is elsewhere or
- * unknown. A live one is stopped only for RISA_MESSAGES_WATCH=off: one whose project has no
- * inbox any more (no home step), or whose home couldn't be read, is left running (it stays up
- * while any session is live, offload-last-hop-4); one whose inbox store or mode changed since its
- * start (its record beside the lock) is restarted.
+ * The message watcher (messaging's), paused or not: a message is not work. Only the long-running loop passes
+ * a real one; a dry run prints. It runs on every machine of a project with an inbox store, whoever leads: which
+ * rows this machine takes is the delivery rule's (messaging's deliverHere). A live one is stopped only for
+ * RISA_MESSAGES_WATCH=off: one whose project has no inbox any more is left running (it stays up while any
+ * session is live, offload-last-hop-4); one whose inbox store changed since its start (its record beside the
+ * lock) is restarted.
  * A failure of its own reads ends the tick, as thrown; one of the start or the stop is a line.
  */
 export const watcherStep: Step<Earlier, void, Facts> = {
   name: "messages",
   runs: () => true,
   fails: "throws",
-  step({ p, env, mode: { dryRun } }, { home, holds, homeRead, watcher }, say) {
+  step({ p, env, mode: { dryRun } }, { home, watcher }, say) {
     const lockFile = watchLockOf(p.main);
     const holder = watchHolder(p);
     const live = holder?.watcher ? holder.pid : null;
-    if (!((home && holds !== null) || (holds === null && live && (watcher || dryRun)))) return;
+    if (!(home || (live && (watcher || dryRun)))) return;
     /** The inbox store as the config is now (inboxKey); undefined: the config didn't load. */
     let inbox: ReturnType<typeof inboxKey> | undefined;
-    const awayMode = holds === false;
-    if (holds !== null)
+    if (home)
       try {
-        inbox = inboxKey(inboxStore(loadConfig({ env }).config), awayMode);
+        inbox = inboxKey(inboxStore(loadConfig({ env }).config));
       } catch (e) {
         say(`tick-steps: the config failed to load: ${e instanceof Error ? e.message : String(e)}`);
         inbox = undefined;
       }
     const off = env.RISA_MESSAGES_WATCH === "off";
-    const on = holds !== null && !off && (holds === true || homeRead);
     const was = live !== null ? watchedInbox(p) : null;
     const changed = live !== null && inbox !== undefined && inbox !== was;
-    const a = watcherAction({ holds: on, alive: live !== null, changed, off });
+    const a = watcherAction({ holds: home && !off, alive: live !== null, changed, off });
     const why = "RISA_MESSAGES_WATCH is off";
-    /** Why a restart: the mode moved, or the store. */
-    const moved =
-      was !== null && inbox != null && inboxKey(JSON.parse(was), false) === inboxKey(JSON.parse(inbox), false)
-        ? `it moves to ${awayMode ? "away" : "home"} mode`
-        : "its inbox store changed";
-    const mode = awayMode ? " in away mode" : "";
-    /** Starts one and records its inbox store and mode; its pid. */
+    const moved = "its inbox store changed";
+    /** Starts one and records its inbox store; its pid. */
     const start = () => {
-      const pid = watcher?.spawn(p.main, env, { away: awayMode });
+      const pid = watcher?.spawn(p.main, env);
       recordWatchedInbox(p, inbox ?? null);
       return pid;
     };
@@ -136,15 +127,14 @@ export const watcherStep: Step<Earlier, void, Facts> = {
       return !lockHolder(lockFile);
     };
     try {
-      if (a !== "none" && dryRun)
-        say(`messages: would ${a} the watcher${a === "stop" ? "" : mode}${live ? ` (pid ${live})` : ""}`);
+      if (a !== "none" && dryRun) say(`messages: would ${a} the watcher${live ? ` (pid ${live})` : ""}`);
       else if (a === "start" && watcher && holder && !freed())
         say(
           `messages: no watcher started: pid ${holder.pid} holds its lock and isn't one (a reader's pickup pass, or a mailbox move); the next tick starts one`,
         );
       else if (a === "start" && watcher) {
         const pid = start();
-        say(`messages: started the watcher${mode}${pid ? ` (pid ${pid})` : ""}`);
+        say(`messages: started the watcher${pid ? ` (pid ${pid})` : ""}`);
       } else if (a === "stop" && watcher && live) {
         watcher.kill(live);
         recordWatchedInbox(p, null);
@@ -156,7 +146,7 @@ export const watcherStep: Step<Earlier, void, Facts> = {
         if (!freed()) say(`messages: stopped the watcher (pid ${live}): ${moved}; the next tick starts one`);
         else {
           const pid = start();
-          say(`messages: restarted the watcher${mode} (pid ${live} -> ${pid ?? "?"}): ${moved}`);
+          say(`messages: restarted the watcher (pid ${live} -> ${pid ?? "?"}): ${moved}`);
         }
       }
     } catch (e) {

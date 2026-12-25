@@ -3,8 +3,8 @@
 import { takeStep } from "./step.ts";
 import type { Say, Step } from "./step.ts";
 
-/** Where a line's words wait: until the pick's are said, the resume's then before the home's. */
-export type Held = "resume" | "home";
+/** Where a line's words wait: until the pick's are said, the resume's then before the lead's. */
+export type Held = "resume" | "lead";
 
 /**
  * One line of the list. TAKEN: what its `takes` reads. RESULTS: the results kept so far, by name.
@@ -50,7 +50,7 @@ export function takeList<Taken, Results>(
   },
 ): TookList {
   const did: Set<string> = new Set();
-  const waiting: Record<Held, string[]> = { resume: [], home: [] };
+  const waiting: Record<Held, string[]> = { resume: [], lead: [] };
   for (const line of list) {
     const now = facts();
     // What it takes is worked out only for a step that runs.
@@ -60,7 +60,7 @@ export function takeList<Taken, Results>(
     const { held } = line;
     const heard = held ? (l: string) => void waiting[held].push(l) : say;
     const { result, ended } = takeStep(line.step, now, earlier, heard);
-    if (line.opens) for (const l of [...waiting.resume.splice(0), ...waiting.home.splice(0)]) say(l);
+    if (line.opens) for (const l of [...waiting.resume.splice(0), ...waiting.lead.splice(0)]) say(l);
     if (ended) return { acted: did, ended: true };
     if (line.as !== undefined && result !== null) keep(line.as, result);
     if (line.acts && acted(result)) did.add(line.name);

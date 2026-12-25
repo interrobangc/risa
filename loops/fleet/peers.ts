@@ -1,19 +1,19 @@
 // A backlog session's peers (RISA-984): the other projects it can reach. First each
 // repo in the machine config other than the one asked from, with its main checkout and
 // its backlog command (`tool.backlog`, for the inbox fallback); then the inbox store's
-// projects no repo here is (its inbox files' stems and the homes file's names, `inbox`
+// projects no repo here is (its inbox files' stems and the leases' names, `inbox`
 // itself left out), with no checkout. Each is named by its store name (its inbox
-// file's stem, else its config's name: the name `message` takes and homes.json keys),
-// with its home machine from the homes file (null: none yet, or no store) and whether
-// it is reached through the store (has `inbox`). The store is the asking repo's own
-// `inbox` repo, else the machine config's first repo's with one; it is read with no
-// fetch (the last fetched copy), so rendering a prompt never waits on the network.
+// file's stem, else its config's name: the name `message` takes and a lease's),
+// with the machine that leads it (lead.ts leadsNow; null: nobody yet, no store, or no
+// lease in use) and whether it is reached through the store (has `inbox`). The store is
+// the asking repo's own `inbox` repo, else the machine config's first repo's with one; it
+// is read with no fetch (the last fetched copy), and the leases in one hub call.
 // None without a machine config. A repo whose config won't load is left out with one
 // warning line; so is every peer when the machine config itself doesn't load
-// (`machine.ts check` names its problems); an unreadable homes file leaves every home
+// (`machine.ts check` names its problems); leases that can't be read leave every lead
 // null, with one warning.
 //
-//   node peers.ts --main <m>   one `<name>\t<main>\t<backlog>\t<home>\t<store>` line per
+//   node peers.ts --main <m>   one `<name>\t<main>\t<backlog>\t<lead>\t<store>` line per
 //                               peer, an empty field as `-` (bash's read merges runs of
 //                               tabs), <store> `store` or `-`; warnings on stderr; exit 0
 //                               (2 on a usage error)
@@ -25,14 +25,16 @@ import { fileURLToPath } from "node:url";
 import { StoreError } from "../store/private-store-read.ts";
 import { storeFor, storeProjects } from "../store/private-store-write.ts";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
-import { HOMES_FILE, INBOX_HOME, homesOf } from "./home.ts";
+import { leadsNow } from "./lead.ts";
+import { INBOX_LEAD } from "./lead-rules.ts";
 import { MachineConfigError, loadMachineConfig, repoEntry } from "../config/machine.ts";
 
 export type Peer = {
   name: string;
   main: string | null;
   backlog: string | null;
-  home: string | null;
+  /** The machine that leads it; null: nobody yet, or no lease in use. */
+  lead: string | null;
   store: boolean;
 };
 
@@ -95,7 +97,7 @@ function machinePeers(
 }
 
 /**
- * The machine config's peers alone (peersOf's with a checkout here, without their homes, with
+ * The machine config's peers alone (peersOf's with a checkout here, without their leads, with
  * their config's name: a send by it reaches the peer, RISA-2429):
  * no store read, so a send's facts (commands/message-facts.ts) take them in no git call (RISA-2598).
  */
@@ -121,37 +123,37 @@ export function peersOf(
   const { here, ownConfig } = repos;
   const repo = (ownConfig && inboxStore(ownConfig)?.repo) ?? storeProjects({ env })[0]?.repo ?? null;
   const store = repo ? storeFor(repo, { env }) : null;
-  let homes: Record<string, { machine: string }> | null = {};
+  let leads: Record<string, { machine: string }> | null = {};
   try {
-    if (store) homes = homesOf(store.read(HOMES_FILE, { fetch: false }));
+    if (store) leads = leadsNow({ store, env, log: () => {} }) ?? {};
   } catch (e) {
     if (!(e instanceof StoreError)) throw e;
-    warn(`peers: the inbox store's ${HOMES_FILE} can't be read, so no homes (${e.message})`);
-    homes = null;
+    warn(`peers: the leases can't be read, so no leads (${e.message})`);
+    leads = null;
   }
-  const homeOf = (name: string) => homes?.[name]?.machine ?? null;
+  const leadOf = (name: string) => leads?.[name]?.machine ?? null;
   const peers: Peer[] = here.map((p) => ({
     name: p.name,
     main: p.main,
     backlog: p.backlog,
     store: p.store,
-    home: homeOf(p.name),
+    lead: leadOf(p.name),
   }));
   if (!store) return peers;
   const taken = new Set([
     ...here.map((p) => p.name),
     ...(ownConfig ? [storeNameOf(ownConfig)] : []),
-    INBOX_HOME,
+    INBOX_LEAD,
   ]);
-  const names = new Set([...store.files({ fetch: false }).map(stem), ...Object.keys(homes ?? {})]);
+  const names = new Set([...store.files({ fetch: false }).map(stem), ...Object.keys(leads ?? {})]);
   for (const name of [...names].sort())
-    if (!taken.has(name)) peers.push({ name, main: null, backlog: null, home: homeOf(name), store: true });
+    if (!taken.has(name)) peers.push({ name, main: null, backlog: null, lead: leadOf(name), store: true });
   return peers;
 }
 
 /** A peer's CLI line: fixed columns, an empty field as `-`. */
 export const peerLine = (p: Peer) =>
-  [p.name, p.main, p.backlog, p.home, p.store ? "store" : null].map((f) => f || "-").join("\t");
+  [p.name, p.main, p.backlog, p.lead, p.store ? "store" : null].map((f) => f || "-").join("\t");
 
 const isMain = () => {
   try {

@@ -18,7 +18,7 @@ export type PeerFacts = {
   name: string;
   main: string | null;
   backlog: string | null;
-  home: string | null;
+  lead: string | null;
   store: boolean;
 };
 
@@ -43,9 +43,9 @@ export type GuideFacts = CommonFacts & {
 
 /** A peer, and what to run in its checkout when it can't be reached; "" with no checkout here. */
 function peerRows(c: Composer, p: PeerFacts): { row: string; fall: string } {
-  const on: string[] = [p.home ? "peer-home" : p.store ? "peer-no-home" : "peer-here"];
+  const on: string[] = [p.lead ? "peer-lead" : p.store ? "peer-no-lead" : "peer-here"];
   if (p.main) on.push("peer-checkout");
-  const values = { peer_name: p.name, peer_home: p.home ?? "", peer_main: p.main ?? "" };
+  const values = { peer_name: p.name, peer_lead: p.lead ?? "", peer_main: p.main ?? "" };
   return {
     row: c.rule("peer", values, on),
     fall: p.main ? c.rule("peer-fall", { ...values, peer_backlog: p.backlog ?? "" }) : "",

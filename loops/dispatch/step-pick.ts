@@ -1,10 +1,9 @@
 // The pick as steps of the tick (RISA-5075): the choice (scheduling's nextPick), a hold's words, and the lines that
-// say it, which the resume's and the home's follow. What the home or the placing makes of it is step-place.ts's.
+// say it, which the resume's follow. The claim before its start is step-place.ts's.
 import { heldText } from "../../backlog/door.ts";
 import { formatPick, nextPick } from "../scheduling/door.ts";
 import type { Pick as DispatchPick } from "../scheduling/door.ts";
 import { noRowLines } from "./facts.ts";
-import type { FleetDigest } from "./project-load.ts";
 import type { ResumeAct } from "./resume-decision.ts";
 import type { PickFacts } from "./step-claims.ts";
 import type { limitsOf } from "./step-limits.ts";
@@ -12,38 +11,32 @@ import type { Resumed } from "./step-resume.ts";
 import type { Step, StepFacts } from "./step.ts";
 
 /**
- * What the tick does next. PICKREASONS: the pick's own reasons, before a resume or the home gate rewrites them;
- * LANECARE: it is a claimed lane's reopen, ask or resume, which another machine's home doesn't hold, and which
- * placement waits on.
+ * What the tick does next. PICKREASONS: the pick's own reasons, before a resume rewrites them;
+ * LANECARE: it is a claimed lane's reopen, ask or resume, which runs with the work switch off too.
  */
 export type Next = ReturnType<typeof nextPick>;
 type Open = Extract<ResumeAct, { type: "open" }>;
 
-/** With the hub down the resume's open is the tick's one action; another machine's home passes only a claimed lane's. Pure. */
-export function outagePick(open: Open | null, lanes: string[], homeBlocked: string | null): Next {
+/** With the hub down the resume's open is the tick's one action; with work off only a claimed lane's passes. Pure. */
+export function outagePick(open: Open | null, lanes: string[], workOff: string | null): Next {
   const ours = (t: string) => open?.session === `prd-${t}` || open?.session === `plan-${t}`;
-  const laneCare = open !== null && Boolean(homeBlocked) && lanes.some(ours);
+  const laneCare = open !== null && Boolean(workOff) && lanes.some(ours);
   const choice: DispatchPick =
-    open && (!homeBlocked || laneCare)
+    open && (!workOff || laneCare)
       ? { action: "resume", session: open.session, worktree: open.worktree, why: open.why, reasons: [] }
       : { action: "none", why: "the hub is out", reasons: [] };
-  return { choice, pickReasons: [], laneCare, behindLoad: null, behindLock: null };
+  return { choice, pickReasons: [], laneCare };
 }
 
 /** READ: the pick's facts, by the ranks, the budget and the claims. LANES: the topics this machine claims. */
-export const nextStep: Step<
-  { read: PickFacts; resume: Resumed; lanes: string[]; away: FleetDigest["awayFacts"] },
-  Next
-> = {
+export const nextStep: Step<{ read: PickFacts; resume: Resumed; lanes: string[] }, Next> = {
   name: "pick",
   runs: () => true,
   fails: "throws",
-  step({ mode }, { read, resume, lanes, away }) {
-    const { homeBlocked } = mode;
+  step({ mode }, { read, resume, lanes }) {
+    const { workOff } = mode;
     const open = resume.decision.acts.find((a) => a.type === "open") ?? null;
-    return mode.hubDown
-      ? outagePick(open, lanes, homeBlocked)
-      : nextPick(read, { resume: open, lanes, homeBlocked, away });
+    return mode.hubDown ? outagePick(open, lanes, workOff) : nextPick(read, { resume: open, lanes, workOff });
   },
 };
 

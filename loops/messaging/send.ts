@@ -47,7 +47,21 @@ export type SendFacts = Naming & {
   address: (main: string, project: string) => AddressFacts;
   /** The session a send of TEXT to this own project goes to when it names none; null: the project's mailbox. */
   defaultTo: (text: string) => string | null;
+  /**
+   * Who reads a row for SESSION (null: none named) of PROJECT, for the send's line: the machine whose claim
+   * holds its topic, else the project's lead (null: nobody yet, or it can't be told). Never throws. HERE: the
+   * send's hub call when it runs in this process (sendResultHere), so naming the reader starts no child
+   * (RISA-4461); the answer may then be a promise.
+   */
+  reader: (project: string, session: string | null, here?: HubCall) => Reader | Promise<Reader>;
 };
+
+/** Who reads a sent row: its topic's holder, else the project's lead (null: none yet). */
+export type Reader = { holder: string } | { lead: string | null };
+
+/** READER in a send's line. */
+export const readerWords = (r: Reader): string =>
+  "holder" in r ? `holder: ${r.holder}` : `lead: ${r.lead ?? "none yet"}`;
 
 export type SendArgs = SendOpts & {
   /** The project's store name, or its config's name (RISA-1815, RISA-2429). */
@@ -66,14 +80,14 @@ export type SendArgs = SendOpts & {
 };
 
 /**
- * Where a send went: the LINE saying so, HOME (the recipient's home machine, null with none yet),
+ * Where a send went: the LINE saying so, READER (the machine that reads it: its topic's holder, else the project's lead),
  * QUEUED, true when it waits in the outbox for a hub that can't serve (RISA-2879), and a WARNING when
  * the session it names sits idle and mail doesn't wake it (RISA-3762), else null.
  */
 export type SendResult = {
   line: string;
   route: "outbox";
-  home: string | null;
+  reader: Reader;
   queued: boolean;
   warning: string | null;
 };
@@ -105,7 +119,7 @@ export const send = (args: SendArgs, facts: SendFacts): string => sendResult(arg
 
 /** sendResult with its hub calls in this process (RISA-4461), unless HUB is given. */
 export const sendResultHere = async (args: SendArgs, facts: SendFacts): Promise<SendResult> =>
-  sendWork(args, facts, args.hub ?? hereHub(args.env ?? process.env));
+  sendWork(args, facts, args.hub ?? hereHub(args.env ?? process.env), true);
 
 /** The send. SENDHUB makes its hub calls in place of HUB; with one that answers promises the result is one. */
 function sendWork(
@@ -122,6 +136,7 @@ function sendWork(
   }: SendArgs,
   facts: SendFacts,
   sendHub: HubCall | undefined = hubOpts.hub,
+  inProcess = false,
 ): SendResult | Promise<SendResult> {
   if (resolve && to != null) to = orchestratorIn(to, facts);
   if (to != null) checkTo(to);
@@ -155,10 +170,19 @@ function sendWork(
     ...(addressed != null ? { session: addressed } : {}),
     ...(inReplyTo ? { inReplyTo } : {}),
   };
-  const home = route.kind === "store" ? route.home : (routes.homes[project]?.machine ?? null);
-  const sent = sendViaHub(message, home, { ...hubOpts, hub: sendHub, now, env });
-  const result = ({ line, queued }: Sent): SendResult => ({ line, route: "outbox", home, queued, warning });
-  return isThen(sent) ? sent.then(result) : result(sent);
+  const go = (reader: Reader): SendResult | Promise<SendResult> => {
+    const sent = sendViaHub(message, readerWords(reader), { ...hubOpts, hub: sendHub, now, env });
+    const result = ({ line, queued }: Sent): SendResult => ({
+      line,
+      route: "outbox",
+      reader,
+      queued,
+      warning,
+    });
+    return isThen(sent) ? sent.then(result) : result(sent);
+  };
+  const reader = facts.reader(project, addressed, inProcess ? sendHub : undefined);
+  return isThen(reader) ? reader.then(go) : go(reader);
 }
 
 /** The refusal of a send to an ended slice (RISA-3016), whose message, KEPT in its mailbox, it reads once it restarts. */
@@ -187,12 +211,12 @@ export type Sent = { line: string; queued: boolean };
 /**
  * A send: MESSAGE checked (checkSend), signed by this machine's key (envelope.ts; the key
  * published first, once), into the outbox, then the outbox drained: its LINE, and QUEUED when
- * the hub couldn't serve and it waits in the outbox. A hub whose calls answer promises
- * (hereHub) makes the result one.
+ * the hub couldn't serve and it waits in the outbox. WHERE: who reads it, in words for the line (null:
+ * not said). A hub whose calls answer promises (hereHub) makes the result one.
  */
 export function sendViaHub(
   message: OutMessage,
-  home: string | null,
+  where: string | null,
   { outbox, queued: onQueued, ...opts }: SendOpts & { now: number; env: Env },
 ): Sent | Promise<Sent> {
   const dir = outbox ?? outboxDir(opts.env);
@@ -201,7 +225,7 @@ export function sendViaHub(
   const published = publishKey(key, message.from.machine, { ...opts, dir: opts.stateDir ?? dirname(dir) });
   const rest = (): Sent | Promise<Sent> => {
     put(signEnvelope(message, key.privateKey), { dir });
-    const drained = () => drainLine(message.to, home, { dir, ...opts });
+    const drained = () => drainLine(message.to, where, { dir, ...opts });
     const noted = onQueued?.();
     return noted ? noted.then(drained) : drained();
   };
@@ -257,15 +281,15 @@ function checkSend(message: any, queued: number) {
  */
 export function drainLine(
   to: string,
-  home: string | null,
+  reader: string | null,
   opts: { dir: string } & Record<string, any>,
 ): Sent | Promise<Sent> {
-  const where = `(home: ${home ?? "no home yet"})`;
+  const where = reader ? ` (${reader})` : "";
   const lineOf = (r: DrainResult): Sent =>
     r.sent
-      ? { line: `sent to ${to} over the hub ${where}`, queued: false }
+      ? { line: `sent to ${to} over the hub${where}`, queued: false }
       : {
-          line: `queued to ${to} in this machine's outbox: the hub isn't answering, and it is sent when it does ${where}`,
+          line: `queued to ${to} in this machine's outbox: the hub isn't answering, and it is sent when it does${where}`,
           queued: true,
         };
   const r = drain(opts);

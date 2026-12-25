@@ -3,7 +3,7 @@
 // here is what must be there for it to be taken at all. step-list.ts takes them; tick.ts reads the facts between
 // the two lists. With the hub down it is the same list: those that start, plan, reopen or ask don't run.
 import type { Release } from "../landing/door.ts";
-import { accountDrain, accountNameOf } from "../scheduling/door.ts";
+import { accountNameOf } from "../scheduling/door.ts";
 import type { Pick as DispatchPick } from "../scheduling/door.ts";
 import type { check as outageCheck } from "../store/hub-outage.ts";
 import { deadLaneStep } from "./dead-lane.ts";
@@ -24,26 +24,27 @@ import { outageCheckStep, pauseSyncStep, queueStep } from "./step-early.ts";
 import type { HubCall } from "./step-early.ts";
 import { finishStep } from "./step-finish.ts";
 import { holdStep } from "./step-hold.ts";
-import { homeGateStep, machineMoveStep, otherAnswersStep, tagProposalStep } from "./step-home.ts";
-import type { HomeNow } from "./step-home.ts";
 import { inboxReportStep, inboxTrustStep, keepAliveStep } from "./step-keep-alive.ts";
 import type { InboxTrust, Kept } from "./step-keep-alive.ts";
 import { landIdleStep } from "./step-land-idle.ts";
+import { leadStep, otherAnswersStep, tagProposalStep } from "./step-lead.ts";
+import type { LeadNow } from "./step-lead.ts";
 import { laneIdleStep } from "./step-lane-idle.ts";
+import { branchPushStep } from "./step-branch-push.ts";
 import { laneAccountsStep, laneClaimsStep } from "./step-lanes.ts";
 import { accountStateStep, limitsStep, stalledStep, startAccountStep } from "./step-limits.ts";
 import type { StartAccount, limitsOf } from "./step-limits.ts";
 import type { Line } from "./step-list.ts";
 import { loginStep } from "./step-login.ts";
-import { machineRecordStep } from "./step-machine.ts";
+import { machineMoveStep, machineRecordStep } from "./step-machine.ts";
 import { countsStep, memoryStep, toldStep } from "./step-memory.ts";
 import { noticeStep } from "./step-notice.ts";
 import { dryWordsStep, holdWordsStep, nextStep, pickWordsStep } from "./step-pick.ts";
 import type { Next, summaryOf } from "./step-pick.ts";
 import { pinStep } from "./step-pin.ts";
 import type { PinMarks } from "./step-pin.ts";
-import { homeStartStep, placingStep } from "./step-place.ts";
-import type { Placed, PlacingFleet, Started } from "./step-place.ts";
+import { claimStartStep } from "./step-place.ts";
+import type { Started } from "./step-place.ts";
 import { helpersStep, pushStep } from "./step-push.ts";
 import { reopenStep } from "./step-reopen.ts";
 import { requestsStep } from "./step-requests.ts";
@@ -82,14 +83,13 @@ export type Results = {
   limits: ReturnType<typeof limitsOf>;
   opens: StartAccount;
   accountState: KeepOpenFacts;
-  home: HomeNow;
+  lead: LeadNow;
   /** The pick's facts. */
   read: PickFacts;
   claims: ClaimsNow;
   resume: Resumed;
   next: Next;
   started: Started;
-  placed: Placed;
   /** The choice with a dry run's words. */
   worded: DispatchPick;
   summary: ReturnType<typeof summaryOf>;
@@ -117,15 +117,17 @@ export function need<K extends keyof Results>({ results }: Pick<Taken, "results"
 
 /** What the tick does next, as the last step to change it left it. */
 export const choiceOf = (t: Pick<Taken, "results">): DispatchPick =>
-  t.results.worded ?? t.results.placed?.choice ?? t.results.started?.choice ?? need(t, "next").choice;
+  t.results.worded ?? t.results.started?.choice ?? need(t, "next").choice;
 
 const nothing = () => ({});
 const readOf = (t: Taken): PickFacts => t.results.read ?? t.g.facts;
 const drainOf = (t: Taken) => ({ drain: need(t, "limits").drain });
 const gatesOf = (t: Taken) => ({ gates: need(t, "claims").gates });
-/** Fleet's door, while this machine holds the project's home. */
-const fleetHere = ({ given, results }: Taken) =>
-  given.home && results.home?.holds === true ? given.fleet : null;
+/** Fleet's door, on a machine that picks: any with the project's store, whoever leads. */
+const fleetHere = ({ given }: Taken) => (given.home ? given.fleet : null);
+/** Fleet's door, for what is done once per project: while this machine leads, or where no lease is in use. */
+const fleetLead = ({ given, results }: Taken) =>
+  given.home && results.lead?.holds !== false ? given.fleet : null;
 /** The claims' store and what is claimed in it, when both were read. */
 function claimsHere(t: Taken) {
   const { claimsTarget: target, claimsRead: claims } = need(t, "claims");
@@ -137,7 +139,7 @@ const accountFor = (t: Taken) =>
 /** Whether TOPIC's start has an account with room here; with no start to come, it has. */
 const roomFor = (t: Taken) => t.results.opens?.room ?? (() => ({ ok: true, why: null }));
 /** The keep-alive is on, and the inbox's home here. */
-const keepsInbox = (t: Taken) => t.env.RISA_KEEP_SESSIONS !== "off" && !need(t, "home").homeInbox;
+const keepsInbox = (t: Taken) => t.env.RISA_KEEP_SESSIONS !== "off" && !need(t, "lead").inboxWhy;
 
 // ---- before the facts --------------------------------------------------------------
 
@@ -180,35 +182,38 @@ const BEFORE: Line<Taken, Results>[] = [
     takes: (t) => ({ logins: need(t, "limits").acct.logins, other: need(t, "opens").other }),
   },
   { name: "account state", step: accountStateStep, takes: nothing, as: "accountState" },
-  { name: "home", step: homeGateStep, takes: ({ given: { home } }) => ({ home }), as: "home", held: "home" },
+  {
+    name: "lead",
+    step: leadStep,
+    takes: ({ given: { home, hub } }) => ({ home, hub }),
+    as: "lead",
+    held: "lead",
+  },
   { name: "machine move", step: machineMoveStep, takes: ({ given }) => ({ list: given.releases }) },
   { name: "tag proposal", step: tagProposalStep, takes: nothing },
   {
     name: "move notice",
     step: noticeStep,
-    takes: (t) => ({ away: need(t, "home").away, hub: t.given.hub }),
+    takes: (t) => ({ notLead: need(t, "lead").holds === false, hub: t.given.hub }),
   },
 ];
 
-/** The pick, and what the fleet's store and a resume make of it. The home's words follow the pick's. */
+/** The pick, and what the fleet's store and a resume make of it. The lead's and the claims' words follow the pick's. */
 const PICK: Line<Taken, Results>[] = [
   {
     name: "watcher",
     step: watcherStep,
-    takes(t) {
-      const { holds, homeRead } = need(t, "home");
-      return { home: Boolean(t.given.home), holds, homeRead, watcher: t.given.watcher };
-    },
-    held: "home",
+    takes: (t) => ({ home: Boolean(t.given.home), watcher: t.given.watcher }),
+    held: "lead",
   },
   {
     name: "other machines' answers",
     step: otherAnswersStep,
     takes(t) {
-      const fleet = fleetHere(t);
+      const fleet = fleetLead(t);
       return fleet?.answersStep ? { fleet } : null;
     },
-    held: "home",
+    held: "lead",
   },
   {
     name: "ranks",
@@ -219,14 +224,14 @@ const PICK: Line<Taken, Results>[] = [
       return { fleet, account: need(t, "limits").acct.account };
     },
     as: "read",
-    held: "home",
+    held: "lead",
   },
   {
     name: "claims",
     step: claimsStep,
-    takes: (t) => ({ fleet: t.given.fleet, home: t.given.home, at: need(t, "home") }),
+    takes: (t) => ({ fleet: t.given.fleet, home: t.given.home, at: need(t, "lead") }),
     as: "claims",
-    held: "home",
+    held: "lead",
   },
   {
     name: "claimed",
@@ -236,15 +241,15 @@ const PICK: Line<Taken, Results>[] = [
       const read = claimsHere(t);
       if (!fleet || !read) return null;
       const { target, claims } = read;
-      return { fleet, read: readOf(t), claims, project: target.project, machine: need(t, "home").homeMe };
+      return { fleet, read: readOf(t), claims, project: target.project, machine: need(t, "lead").me };
     },
     as: "read",
-    held: "home",
+    held: "lead",
   },
   {
     name: "resume",
     step: resumeStep,
-    takes: (t) => ({ drain: need(t, "limits").resumeDrain, lanes: need(t, "claims").gates.lanes }),
+    takes: (t) => ({ drain: need(t, "limits").resumeDrain }),
     as: "resume",
     held: "resume",
   },
@@ -262,36 +267,21 @@ const PICK: Line<Taken, Results>[] = [
       read: readOf(t),
       resume: need(t, "resume"),
       lanes: need(t, "claims").lanes,
-      away: t.given.fleet?.awayFacts,
     }),
     as: "next",
   },
   {
-    name: "home start",
-    step: homeStartStep,
+    // On every machine: the claim is the only lock. No store, or placement off: the start goes ahead unclaimed.
+    name: "claim start",
+    step: claimStartStep,
     takes(t) {
-      const fleet = fleetHere(t);
+      const { fleet } = t.given;
       const target = need(t, "claims").claimsTarget;
-      if (!fleet?.homeStep || !fleet.claimIn || !target) return null;
-      const machine = need(t, "home").homeMe;
-      const account = accountFor(t);
-      return { fleet, target, machine, next: need(t, "next"), account, room: roomFor(t) };
+      const here = { machine: need(t, "lead").me, account: accountFor(t), room: roomFor(t) };
+      return { fleet, target, next: need(t, "next"), hub: t.given.hub, ...here };
     },
     as: "started",
-    held: "home",
-  },
-  {
-    name: "placing",
-    step: placingStep,
-    takes(t) {
-      const fleet = placingFleet(t);
-      const target = claimsHere(t)?.target;
-      if (!fleet || !target) return null;
-      const here = { machine: need(t, "home").homeMe, account: accountFor(t), room: roomFor(t) };
-      return { fleet, target, choice: choiceOf(t), ...here };
-    },
-    as: "placed",
-    held: "home",
+    held: "lead",
   },
   {
     name: "hold words",
@@ -308,21 +298,10 @@ const PICK: Line<Taken, Results>[] = [
   },
 ];
 
-/** Fleet's door, when a start may be placed here: away from the home, nothing draining, no claimed lane cared for. */
-function placingFleet(t: Taken): PlacingFleet | null {
-  const { fleet } = t.given;
-  const { loginHeld } = t.g.facts;
-  const drain = accountDrain(t.g.facts, "prd");
-  if (!need(t, "home").away || need(t, "next").laneCare) return null;
-  if ((drain?.state ?? "normal") !== "normal" || loginHeld?.prd) return null;
-  const { placeTick, queueNow, hereOf, claimIn, dropIn, readinessOf } = fleet ?? {};
-  return placeTick && queueNow && hereOf && claimIn && dropIn && readinessOf ? (fleet as PlacingFleet) : null;
-}
-
-/** The topic whose lane is claimed this tick: the one placed here, else the home's start. */
+/** The topic claimed this tick: the start or plan the claim step let through. */
 const claimedNow = (t: Taken) => {
-  const { placed, started } = t.results;
-  return placed?.topic ?? (started?.start ? (choiceOf(t).topic ?? null) : null);
+  const { started } = t.results;
+  return started?.start ? (choiceOf(t).topic ?? null) : null;
 };
 
 /** Beside the pick, never in its way: the store's records, the lanes, and the sessions that are up. */
@@ -331,20 +310,19 @@ const BESIDE: Line<Taken, Results>[] = [
     name: "digest",
     step: digestStep,
     takes(t) {
-      const fleet = fleetHere(t);
+      const fleet = fleetLead(t);
       if (!fleet) return null;
       const { account } = need(t, "limits").acct;
-      const offer = t.results.started?.offer ?? null;
-      const built = { fleet, machine: need(t, "home").homeMe, choice: choiceOf(t), account, offer };
+      const built = { fleet, machine: need(t, "lead").me, choice: choiceOf(t), account };
       return { ...built, toolRoot: t.given.toolRoot, caps: readOf(t).caps };
     },
   },
   {
-    // The inbox keeper's dispatcher only, home held or not.
+    // The inbox keeper's dispatcher only, whoever leads.
     name: "machine record",
     step: machineRecordStep,
     takes(t) {
-      const { homeMe: machine, keepsInbox: keeper } = need(t, "home");
+      const { me: machine, keepsInbox: keeper } = need(t, "lead");
       const { fleet, home } = t.given;
       return fleet?.machineStep && home && keeper ? { fleet, machine } : null;
     },
@@ -352,7 +330,7 @@ const BESIDE: Line<Taken, Results>[] = [
   {
     name: "unblock",
     step: unblockStep,
-    takes: (t) => ({ home: Boolean(t.given.home), holds: need(t, "home").holds }),
+    takes: (t) => ({ home: Boolean(t.given.home), holds: need(t, "lead").holds }),
   },
   {
     name: "lane accounts",
@@ -366,11 +344,13 @@ const BESIDE: Line<Taken, Results>[] = [
       const read = claimsHere(t);
       if (!read) return null;
       const { rows, worktrees } = t.g.facts;
-      const { homeMe: machine, holds } = need(t, "home");
-      const here = { machine, home: holds === true, rows, worktrees };
+      const { me: machine, holds } = need(t, "lead");
+      const here = { machine, lead: holds !== false, rows, worktrees };
       return { fleet: t.given.fleet, ...read, ...here, claimed: claimedNow(t), account: accountFor(t) };
     },
   },
+  // On every machine, paused or not: a lost machine's topic work is on origin within a tick (RISA-4171).
+  { name: "branch push", step: branchPushStep, takes: (t) => ({ hub: t.given.hub }) },
   { name: "pickup", step: pickupStep, takes: nothing },
   { name: "drain", step: drainStep, takes: (t) => need(t, "limits"), acts: true },
   { name: "jobs", step: jobsStep, takes: nothing },
@@ -420,14 +400,14 @@ const ACTS: Line<Taken, Results>[] = [
     step: keepAliveStep,
     takes(t) {
       const { drain, acct } = need(t, "limits");
-      const inboxHeld = need(t, "home").homeInbox || (t.results.trust?.untrusted ?? null);
+      const inboxHeld = need(t, "lead").inboxWhy || (t.results.trust?.untrusted ?? null);
       return { drain, logins: acct.logins, inboxHeld, tick: need(t, "accountState") };
     },
     as: "kept",
     acts: true,
   },
   { name: "release cycle", step: cycleStep, takes: drainOf, acts: true },
-  // The start watch first: its confirm and fail run through a usage limit and another machine's home.
+  // The start watch first: its confirm and fail run through a usage limit and a work switch that is off.
   { name: "session watch", step: watchStep, takes: nothing, acts: true },
   {
     name: "session requests",
@@ -442,7 +422,7 @@ const ACTS: Line<Taken, Results>[] = [
     takes(t) {
       const { action, session } = choiceOf(t);
       const opens = need(t, "next").laneCare && action === "resume" ? (session ?? null) : null;
-      return { acts: actsHere(need(t, "resume").decision.acts, need(t, "home").homeBlocked, opens) };
+      return { acts: actsHere(need(t, "resume").decision.acts, need(t, "lead").workOff, opens) };
     },
     acts: true,
   },
@@ -457,8 +437,9 @@ const ACTS: Line<Taken, Results>[] = [
       const loggedOut = Boolean(logins?.of(choice.action === "start" ? "prd" : "plan").out);
       const { fleet } = t.given;
       const target = need(t, "claims").claimsTarget;
-      const ours = t.results.placed?.topic === choice.topic && fleet && target;
-      const placed = ours ? { fleet, target, machine: need(t, "home").homeMe } : null;
+      // A claim written this tick is given back when its start fails.
+      const ours = t.results.started?.start && fleet && target;
+      const placed = ours ? { fleet, target, machine: need(t, "lead").me } : null;
       return { choice, account: need(t, "opens"), loggedOut, placed };
     },
   },

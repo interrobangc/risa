@@ -215,6 +215,50 @@ ${side}
     expect(git(repo, "branch", "--list", "slice/kit/2")).toBe("");
   });
 
+  it("a removed branch takes origin's copy with it when origin has nothing past it, a dropped tail's too, and keeps one with more (RISA-4171)", async () => {
+    const { runFate } = await import("./rm-fate.ts");
+    const origin = join(root, "origin-fate.git");
+    expect(runGroup("git", ["init", "-q", "--bare", "-b", "dev", origin]).status).toBe(0);
+    git(repo, "remote", "add", "origin", origin);
+    const said = vi.spyOn(console, "log").mockImplementation(() => {});
+    const onOrigin = (/** @type {string} */ b) =>
+      git(repo, "ls-remote", "--heads", "origin", `refs/heads/${b}`);
+    const commit = (/** @type {string} */ b, /** @type {string} */ m) => {
+      git(repo, "checkout", "-q", b);
+      git(repo, "commit", "-q", "--allow-empty", "-m", m);
+      git(repo, "checkout", "-q", "dev");
+    };
+    try {
+      git(repo, "push", "-q", "origin", "dev");
+      // Merged, pushed as it is: both go.
+      git(repo, "branch", "prd/pier", "dev");
+      git(repo, "push", "-q", "origin", "prd/pier");
+      expect(runFate({ main: repo, name: "pier", branch: "prd/pier", parent: "dev" })).toBe(0);
+      expect(onOrigin("prd/pier")).toBe("");
+      // A dropped tail the dispatcher pushed one commit short of: origin's earlier commit is within it, and goes.
+      git(repo, "branch", "prd/jetty", "dev");
+      commit("prd/jetty", "docs: plan, pushed");
+      git(repo, "push", "-q", "origin", "prd/jetty");
+      commit("prd/jetty", "docs: plan, not pushed");
+      const tail = { "drop-tail": "empty", "tail-n": "2", "mark-done": "jetty" };
+      expect(runFate({ main: repo, name: "jetty", branch: "prd/jetty", parent: "dev", ...tail })).toBe(0);
+      expect(git(repo, "branch", "--list", "prd/jetty")).toBe("");
+      expect(onOrigin("prd/jetty")).toBe("");
+      // Origin holds a commit the removed branch never had: kept, and said.
+      git(repo, "branch", "prd/wharf", "dev");
+      commit("prd/wharf", "feat: another machine's");
+      git(repo, "push", "-q", "origin", "prd/wharf");
+      git(repo, "branch", "-f", "prd/wharf", "dev");
+      commit("prd/wharf", "docs: this machine's");
+      expect(runFate({ main: repo, name: "wharf", branch: "prd/wharf", parent: "dev", ...tail })).toBe(0);
+      expect(onOrigin("prd/wharf")).not.toBe("");
+      expect(said.mock.calls.join("\n")).toContain("Kept origin/prd/wharf");
+    } finally {
+      said.mockRestore();
+      git(repo, "remote", "remove", "origin");
+    }
+  });
+
   it("a fate with no row left reads no tool name: a config that won't load fails nothing once the branch is gone", async () => {
     const { runFate } = await import("./rm-fate.ts");
     const { toolCmd } = await import("../config/config.ts");

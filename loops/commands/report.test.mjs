@@ -10,7 +10,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { listAsks } from "../attention/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { storeFor } from "../store/private-store-write.ts";
-import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { createMessage, listMessages } from "../messaging/messages.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
@@ -166,10 +165,6 @@ describe("the CLI", () => {
     expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { limit: 30 }).status).toBe(0);
     const store = storeFor(remote, {
       env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(root, "store-clone") },
-    });
-    const home = { machine: "mac-a", since: "2026-11-28T10:00:00Z" };
-    store.write(HOMES_FILE, () => `${JSON.stringify({ sample: home, toolsmith: home })}\n`, "homes", {
-      log: () => {},
     });
     store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
     sample = project("sample");

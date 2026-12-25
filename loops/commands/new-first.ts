@@ -57,6 +57,20 @@ function git(dir: string, args: string[], err: Quiet = "inherit") {
   return { ok: r.status === 0, out: captured(r.stdout ?? ""), code: codeOf(r) };
 }
 
+/** Whether all of REF is in BASE already. Git answers 0 or 1; anything else ends the front with git's words. */
+function leftover(dir: string, ref: string, base: string): boolean {
+  // Git's own status, not the shell's count of it: one ended by a signal has none, and is no answer.
+  const r = spawnSync("git", ["-C", dir, "merge-base", "--is-ancestor", ref, base], {
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  if (r.status === 0) return true;
+  if (r.status === 1) return false;
+  say(
+    `new: git couldn't tell whether ${ref} is in ${base} already (${r.signal ?? r.error?.message ?? `exit ${r.status}`})`,
+  );
+  throw new Ended(codeOf(r));
+}
+
 /** git's answer in DIR; a failure ends the front with git's words and exit. */
 function mustGit(dir: string, args: string[]): string {
   const r = git(dir, args);
@@ -96,9 +110,40 @@ export const prefixesOf = (a: Asked): Prefixes => {
 /** A count git gave, as the shell's arithmetic read it. */
 const count = (text: string) => Number(text);
 
+/**
+ * The base a new prd/, plan/ or hotfix worktree is cut from (fleet-reconciler): origin's trunk, fetched now,
+ * when the repository has an `origin`, so work never starts from a stale local trunk; with none, the local
+ * trunk. A fetch that fails is thrown as its one line: nothing is cut from a trunk that may be behind.
+ */
+export function originBase(a: Asked): string {
+  const { main = "", trunk = "" } = a;
+  if (!git(main, ["remote", "get-url", "origin"], "ignore").ok) return trunk;
+  const r = spawnSync("git", ["-C", main, "fetch", "--quiet", "origin", trunk], {
+    encoding: "utf8",
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  if (r.status !== 0) {
+    const said =
+      captured(r.stderr ?? "")
+        .split("\n")
+        .pop() || `exit ${codeOf(r)}`;
+    throw new Error(
+      `origin's ${trunk} couldn't be fetched (${said}): nothing is cut from a ${trunk} that may be behind`,
+    );
+  }
+  return `origin/${trunk}`;
+}
+
+/** The trunk a behind base is forwarded to: origin's as last fetched, where there is one, else the local one. */
+const trunkRefOf = (main: string, trunk: string) =>
+  git(main, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${trunk}^{commit}`], "ignore").ok
+    ? `origin/${trunk}`
+    : trunk;
+
 /** What a behind base's forward reads and does. */
 export function forwardFacts(a: Asked): ForwardFacts {
-  const { main = "", trunk = "", topic = "" } = a;
+  const { main = "", topic = "" } = a;
+  const trunk = trunkRefOf(main, a.trunk ?? "");
   const base = `${prefixesOf(a).prd}${topic}`;
   return {
     kind: a.kind ?? "",
@@ -270,6 +315,19 @@ export function addFacts(a: Asked): AddFacts {
     detached: !!a.detached,
     planFile: a["plan-file"] ?? "",
     branchExists: () => git(main, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]).ok,
+    onOrigin: () =>
+      git(main, ["remote", "get-url", "origin"], "ignore").ok &&
+      git(
+        main,
+        ["fetch", "--quiet", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`],
+        "ignore",
+      ).ok &&
+      git(main, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}^{commit}`], "ignore")
+        .ok &&
+      // A finished topic's leftover (all of it in the base already) is no work to go on from: cut from the base.
+      // A rotation making a live topic's lost worktree again (RISA_NEW_AGAIN, sessions/rotate.sh) takes origin's
+      // tip whatever the trunk holds.
+      (process.env.RISA_NEW_AGAIN === "1" || !leftover(main, `refs/remotes/origin/${branch}`, base)),
     ahead: () => count(mustGit(main, ["rev-list", "--count", `${base}..${branch}`])),
     behind: () => count(mustGit(main, ["rev-list", "--count", `${branch}..${base}`])),
     moveBranch: () =>

@@ -50,18 +50,13 @@ const NO_HUB =
   "backlog: orchard's backlog is on the hub and this machine has no hub configured (hub.url in ~/.risa/machine.json)";
 const down = { STUB_BACKLOG_EXIT: "69", STUB_BACKLOG_ERR: DOWN };
 
-/** A stand-in home.ts: the home held here. */
+/** A stand-in for fleet's door as the lead step reads it: this machine leads orchard. */
 const homeHere = {
-  homeTick: () => ({
-    name: "orchard",
-    me: "galley",
-    away: {},
-    unknown: [],
-    lines: [],
-    blocked: null,
-    inboxWhy: null,
-    state: {},
-  }),
+  INBOX_LEAD: "inbox",
+  targetOf: () => ({ store: {}, project: "orchard" }),
+  inboxKeeper: () => null,
+  leadTick: () => ({ holds: true, since: "2026-12-01T09:00:00.000Z", took: false }),
+  leadsNow: () => ({ orchard: { project: "orchard", machine: "galley", lapsed: false } }),
 };
 
 /** @type {NodeJS.ProcessEnv} */

@@ -1,14 +1,17 @@
 // A backlog session's peers (peers.ts, RISA-984): the machine config's other
-// repos by their own configs' names, the inbox store's projects with their homes, its
+// repos by their own configs' names, the inbox store's projects with their leads, its
 // CLI's lines, and the backlog prompt's peer rule rendered from them. Temp repos, a
-// temp machine config and a temp bare repo as the store; never ~/.risa.
+// temp machine config, a temp bare repo as the store and a hub of the test's own for the leases; never ~/.risa.
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { HOMES_FILE } from "./home.ts";
+import { MARKER_FILE, markerText } from "../store/live-backend.ts";
+import { freshHub } from "../test-support/test-hub.ts";
+import { leadScene } from "../test-support/test-lead.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { peersOf } from "./peers.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -52,18 +55,18 @@ const peers = (/** @type {Record<string, string>} */ env, from = main) => {
   const warnings = [];
   return { peers: peersOf(from, env, (l) => void warnings.push(l)), warnings };
 };
-/** A peer here with no store and no home. */
+/** A peer here with no store and no lead. */
 const local = (/** @type {string} */ name, /** @type {string} */ path) => ({
   name,
   main: path,
   backlog: sample.tool.backlog,
-  home: null,
+  lead: null,
   store: false,
 });
 
 // The store: a temp bare repo holding inbox files for the first repo (sample.md) and
-// for sample-peer and gamma (gamma.md: the inbox stem of the gamma-app repo here), and a
-// homes file naming another machine for sample-peer and this one for gamma.
+// for sample-peer and gamma (gamma.md: the inbox stem of the gamma-app repo here), its claims
+// on the hub; the hub's leases name another machine for sample-peer and this one for gamma.
 const remote = join(root, "store.git");
 execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
 const storeEnv = {
@@ -80,15 +83,7 @@ for (const [file, text] of [
   ["sample.md", "# sample\n"],
   ["sample-peer.md", "# sample-peer\n"],
   ["gamma.md", "# gamma\n"],
-  [
-    HOMES_FILE,
-    JSON.stringify({
-      "sample-peer": { machine: "mac-b", since: "2026-11-28T10:00:00Z" },
-      gamma: { machine: "mac-a", since: "2026-11-28T10:00:00Z" },
-      sample: { machine: "mac-a", since: "2026-11-28T10:00:00Z" },
-      inbox: { machine: "mac-a", since: "2026-11-28T10:00:00Z" },
-    }),
-  ],
+  [MARKER_FILE, markerText(["claims"])],
 ])
   store.write(file, () => text, `seed ${file}`, { log: () => {} });
 store.files(); // the clone holds the last fetched copy, which peersOf reads
@@ -107,7 +102,22 @@ const gamma = repo(
 const stored = (/** @type {string} */ file, /** @type {string[]} */ repos) => ({
   ...machine(file, repos),
   RISA_INBOX_STORE: storeEnv.RISA_INBOX_STORE,
+  RISA_HUB_URL: hubUrl,
+  HOME: storeEnv.HOME,
 });
+let hubUrl = "";
+let dropHub = async () => {};
+beforeAll(async () => {
+  ({ url: hubUrl, drop: dropHub } = await freshHub(join(root, "hub")));
+  for (const [project, machine] of [
+    ["sample-peer", "mac-b"],
+    ["gamma", "mac-a"],
+    ["sample", "mac-a"],
+    ["inbox", "mac-a"],
+  ])
+    await leadScene(hubUrl, { project, machine });
+}, scaledWait(120_000));
+afterAll(() => dropHub());
 
 describe("peersOf", () => {
   it("answers in a process that loaded no budget, ledger or answers module", () => {
@@ -159,13 +169,13 @@ describe("peersOf", () => {
     expect(warnings[0]).toMatch(/^peers: the machine config doesn't load/);
   });
 
-  it("adds the store's projects with their homes and no main; a repo here by its inbox stem, once", () => {
+  it("adds the store's projects with their leads and no main; a repo here by its inbox stem, once", () => {
     const { peers: got, warnings } = peers(stored("store.json", [first, alpha, gamma]), first);
     expect(warnings).toEqual([]);
     expect(got).toEqual([
       local("alpha-app", alpha),
-      { name: "gamma", main: gamma, backlog: sample.tool.backlog, home: "mac-a", store: true },
-      { name: "sample-peer", main: null, backlog: null, home: "mac-b", store: true },
+      { name: "gamma", main: gamma, backlog: sample.tool.backlog, lead: "mac-a", store: true },
+      { name: "sample-peer", main: null, backlog: null, lead: "mac-b", store: true },
     ]);
   });
 
@@ -177,25 +187,22 @@ describe("peersOf", () => {
     });
   });
 
-  it("an unreadable homes file leaves every home null, with one warning", () => {
-    const bad = join(root, "bad-store.git");
-    execFileSync("git", ["init", "-q", "--bare", "-b", "main", bad]);
-    const badEnv = { ...storeEnv, RISA_INBOX_STORE: join(root, "bad-clones") };
-    const s = storeFor(bad, { env: badEnv });
-    s.write("sample-peer.md", () => "# sample-peer\n", "seed", { log: () => {} });
-    s.write(HOMES_FILE, () => "{ not json", "seed homes", { log: () => {} });
-    s.files();
-    const from = repo("bad-first", "sample", JSON.stringify({ ...sample, inbox: { repo: bad } }));
+  it("leases that can't be read leave every lead null, with one warning", () => {
     const { peers: got, warnings } = peers(
-      { ...machine("bad-homes.json", [from, alpha]), RISA_INBOX_STORE: badEnv.RISA_INBOX_STORE },
-      from,
+      {
+        ...stored("no-hub.json", [first, alpha]),
+        RISA_HUB_URL: "postgres://127.0.0.1:1/nowhere",
+        HOME: join(root, "no-hub-home"),
+      },
+      first,
     );
     expect(got).toEqual([
       local("alpha-app", alpha),
-      { name: "sample-peer", main: null, backlog: null, home: null, store: true },
+      { name: "gamma", main: null, backlog: null, lead: null, store: true },
+      { name: "sample-peer", main: null, backlog: null, lead: null, store: true },
     ]);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatch(/^peers: the inbox store's homes\.json can't be read/);
+    expect(warnings[0]).toMatch(/^peers: the leases can't be read/);
   });
 });
 
@@ -234,10 +241,10 @@ describe("peersOf, a project with the folder-form config (RISA-1106)", () => {
     );
     expect(warnings).toEqual([]);
     expect(got).toEqual([
-      { name: "other-app", main: other, backlog: sample.tool.backlog, home: null, store: true },
+      { name: "other-app", main: other, backlog: sample.tool.backlog, lead: null, store: true },
       local("alpha-app", alpha),
-      { name: "gamma", main: null, backlog: null, home: "mac-a", store: true },
-      { name: "sample-peer", main: null, backlog: null, home: "mac-b", store: true },
+      { name: "gamma", main: null, backlog: null, lead: "mac-a", store: true },
+      { name: "sample-peer", main: null, backlog: null, lead: "mac-b", store: true },
     ]);
   });
 
@@ -249,8 +256,8 @@ describe("peersOf, a project with the folder-form config (RISA-1106)", () => {
     expect(warnings).toEqual([]);
     expect(got).toEqual([
       local("alpha-folder", folderAlpha),
-      { name: "gamma", main: folderGamma, backlog: sample.tool.backlog, home: "mac-a", store: true },
-      { name: "sample-peer", main: null, backlog: null, home: "mac-b", store: true },
+      { name: "gamma", main: folderGamma, backlog: sample.tool.backlog, lead: "mac-a", store: true },
+      { name: "sample-peer", main: null, backlog: null, lead: "mac-b", store: true },
     ]);
   });
 
@@ -280,9 +287,9 @@ describe("node peers.ts --main", () => {
     expect(r.stderr).toContain(`peers: ${broken} left out`);
   });
 
-  it("prints a store-only peer with dashes for its main and backlog, and its home", () => {
+  it("prints a store-only peer with dashes for its main and backlog, and its lead", () => {
     const r = cli(["--main", first], stored("cli-store.json", [first, gamma]));
-    expect(r.status).toBe(0);
+    expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toBe(
       `gamma\t${gamma}\t${sample.tool.backlog}\tmac-a\tstore\nsample-peer\t-\t-\tmac-b\tstore\n`,
     );
@@ -302,11 +309,11 @@ describe("the backlog prompt's peer rule", () => {
       env: childEnv({ PATH: process.env.PATH, HOME: process.env.HOME, RISA_CAPTAIN: "", ...env }),
     });
 
-  it("names a peer, its home, risa message, the inbox fallback and that its word isn't the user's", () => {
+  it("names a peer, where it is, risa message, the inbox fallback and that its word isn't the user's", () => {
     const r = prompt(machine("prompt.json", [main, alpha]));
     expect(r.status).toBe(0);
     const line = r.stdout.split("\n").find((l) => l.startsWith("- **Peers**")) ?? "";
-    expect(line).toContain(`**alpha-app** (home: this machine, main checkout \`${alpha}\`)`);
+    expect(line).toContain(`**alpha-app** (on this machine, main checkout \`${alpha}\`)`);
     expect(line).toContain('`risa message <project> "<text>"`');
     expect(line).toContain("ListAgents, which lists other machines' sessions too");
     expect(line).toContain("only for a project the store doesn't know and that has no checkout here");
@@ -318,7 +325,8 @@ describe("the backlog prompt's peer rule", () => {
     expect(line).toContain("never the user's word");
   });
 
-  it("names a store-only peer's home, from the peers' lines", () => {
+  // The fixture's copy of loops/ has no database driver, so its leases can't be read: the rule says so.
+  it("names a store-only peer from the peers' lines, with no lead while the leases can't be read", () => {
     const r = spawnSync("bash", [join(first, "loops/prompt.sh"), "backlog"], {
       cwd: first,
       encoding: "utf8",
@@ -331,8 +339,8 @@ describe("the backlog prompt's peer rule", () => {
     });
     expect(r.status).toBe(0);
     const line = r.stdout.split("\n").find((l) => l.startsWith("- **Peers")) ?? "";
-    expect(line).toContain("**sample-peer** (home: mac-b, no checkout here)");
-    expect(line).toContain(`**gamma** (home: mac-a, main checkout \`${gamma}\`)`);
+    expect(line).toContain("**sample-peer** (no lead yet, no checkout here)");
+    expect(line).toContain(`**gamma** (no lead yet, main checkout \`${gamma}\`)`);
     expect(line).toContain(`for gamma, \`${sample.tool.backlog} inbox add <type> <text>\` in \`${gamma}\``);
     expect(line).not.toContain("for sample-peer,");
     expect(r.stdout).not.toContain("Messages from peers");

@@ -3,7 +3,6 @@
 // are handed it (dispatcherVerdict, RISA-5063), the tender plans over it. Reads only, and light: lock-holder.ts,
 // the heartbeat and Node built-ins.
 import { readFileSync } from "node:fs";
-import type { DispatcherFacts } from "../scheduling/door.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
 import { pathsOf, pidAlive, storedCap } from "./lock-holder.ts";
 import type { DispatchState } from "./state.ts";
@@ -15,6 +14,14 @@ import type { DispatchState } from "./state.ts";
  * alive past the stale limit, `stopped` its stop mark, `stuck` the sessions it holds stuck. `cap`: the
  * stored --cap, null with none, read when it is asked for.
  */
+/** What a project's dispatcher here says of itself: its lock's pid (null: none), whether that runs, the pause and the drain's state. */
+export type DispatcherFacts = {
+  pid: number | null;
+  alive: boolean;
+  paused: boolean;
+  drain: string | null;
+};
+
 export type DispatcherHere = DispatcherFacts & {
   tickAge: number | null;
   stale: boolean;

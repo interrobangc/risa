@@ -434,12 +434,12 @@ describe("the branch's fate", () => {
     for (const kept of [fate(every), fate({ rowLeft: true }), fate({ parked: "shelf" })])
       expect(kept.act).toBe("keep");
   });
-  it("drops a tail of its own plan or of nothing with the branch, merged or not, and leaves origin", () => {
+  it("drops a tail of its own plan or of nothing with the branch, merged or not, origin's copy of it too", () => {
     const unmerged = { merged: () => false, tailN: "2", planName: "plans/shelf-plan.md" };
     expect(fate({ ...unmerged, dropTail: "plan" })).toEqual({
       act: "delete",
       says: "Removed shelf and its branch prd/shelf, dropping its 2 commit(s) past its last landing in dev (they change only plans/shelf-plan.md)",
-      origin: false,
+      origin: true,
     });
     expect(fate({ ...unmerged, dropTail: "empty" }).says).toContain("(they change nothing)");
   });
@@ -455,6 +455,8 @@ describe("the branch's fate", () => {
       said: "Deleted origin/prd/shelf (merged into dev)",
       failed: "couldn't delete origin/prd/shelf (git push origin --delete prd/shelf)",
     });
+    // The very commit the local branch was removed at (a dropped tail the dispatcher had pushed) goes unmerged too.
+    expect(rules.originFate({ ...at, tip: "abc", same: true, tipMerged: () => false })?.act).toBe("delete");
   });
   it("ends rm non-zero for a row left, telling its own session it isn't ended", () => {
     const at = {

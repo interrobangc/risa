@@ -3,8 +3,8 @@
 // naming `messages`), one in-memory PGlite hub serves the whole file (a hub call here runs
 // OPS on it in this process, as the watcher's injectable hub call allows), and each test
 // has its own mailbox folder, clones folder and HOME, so viaHub's state file is the
-// test's, never ~/.risa. The projects (sample, other) and machines (mac-b, alpha, beta) are
-// fictional. Rows are signed (loops/messaging/envelope.ts) by keys made here, published on the PGlite.
+// test's, never ~/.risa. The projects (sample, other) and machines (mac-a, mac-b, mac-c, alpha, beta) are
+// fictional; two fixtures on the one hub, each under its own machine's name, stand for two machines. Rows are signed (loops/messaging/envelope.ts) by keys made here, published on the PGlite.
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import {
@@ -25,9 +25,10 @@ import { publicKeyOf, signEnvelope } from "./envelope.ts";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
+import { SESSION_KEEP_MS } from "./deliver-here.ts";
 import { KEY_WAIT_MS, PICKUP_SEC, pickup } from "./pickup.ts";
 import { BACKOFF_MAX_SEC, HEAD_SEC, WATCH_SEC, hubWatchStep, watch } from "./watcher.ts";
-import { backlogMailbox, createMessage, listMessages, markDone } from "./messages.ts";
+import { backlogMailbox, createMessage, listMessages, markDone, sessionMailbox } from "./messages.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -100,8 +101,11 @@ const rowOf = async (/** @type {string} */ id) =>
 const untaken = async () =>
   (await db.query("select id from messages where taken_at is null order by id")).map((r) => r.id);
 
-/** A project main (sample, with `inbox`), a bare store holding MARKER (text, or none), a mailbox. */
-function project(/** @type {string | null} */ marker = markerText(["messages"])) {
+/**
+ * A project main (sample, with `inbox`) on MACHINE, a bare store holding MARKER (text, or none), a mailbox.
+ * Its pickups read where the mail goes from WHERE (default: this machine alone, which leads).
+ */
+function project(machine = "mac-a", /** @type {string | null} */ marker = markerText(["messages"])) {
   const dir = realpathSync(testTempDir("message-pickup-hub-"));
   const remote = join(dir, "store.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
@@ -118,7 +122,8 @@ function project(/** @type {string | null} */ marker = markerText(["messages"]))
     ...IDENTITY,
     HOME: join(dir, "home"),
     RISA_HUB_URL: "",
-    RISA_MACHINE_NAME: "mac-a",
+    RISA_MACHINE_NAME: machine,
+    RISA_SESSIONS_DIR: "",
     RISA_INBOX_STORE: join(dir, "clones"),
     RISA_MESSAGES_DIR: box,
     RISA_MESSAGES_WATCH_SEC: "0.2",
@@ -127,9 +132,19 @@ function project(/** @type {string | null} */ marker = markerText(["messages"]))
   if (marker !== null) store.write(MARKER_FILE, () => marker, "fixture marker", { log: quiet });
   const stateDir = join(dir, "state");
   const files = () => (existsSync(box) ? readdirSync(box).filter((f) => /^m\d+\.json$/.test(f)) : []);
-  const run = (/** @type {any} */ via = hub) =>
-    pickup({ main, project: PROJECT, out: quiet, env, hub: via, stateDir, liveSessions });
-  return { dir, main, box, env, store, stateDir, files, run };
+  const run = (
+    /** @type {any} */ via = hub,
+    /** @type {import("./deliver-here.ts").Where | undefined} */ where = undefined,
+  ) => pickup({ main, project: PROJECT, out: quiet, env, hub: via, stateDir, liveSessions, where });
+  /** A live record for the session NAME on this machine: this test's own process. */
+  const live = (/** @type {string} */ name) => {
+    const sessions = join(main, ".loops", ".sessions");
+    mkdirSync(sessions, { recursive: true });
+    const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+    const kind = name === "backlog" || name === "coordinator" ? name : "prd";
+    writeFileSync(join(sessions, `${name}.json`), JSON.stringify({ kind, pid: process.pid, started }));
+  };
+  return { dir, main, box, env, store, stateDir, files, run, live };
 }
 
 describe("pickup on the hub", () => {
@@ -197,6 +212,7 @@ describe("pickup on the hub", () => {
 describe("pickup on the hub: verified, by address, marked read", () => {
   it("files a signed row from beta for the backlog in its folder, verified, and stamps it taken", async () => {
     const p = project();
+    p.live("backlog");
     const a = signed({
       ...unsigned("for the backlog", PROJECT, { machine: "beta", session: "backlog" }),
       inReplyTo: "alpha-1-000001",
@@ -216,10 +232,14 @@ describe("pickup on the hub: verified, by address, marked read", () => {
     expect((await rowOf(a.id)).taken_at).not.toBeNull();
   });
 
-  it("files a coordinator row with no live coordinator in the project mailbox", async () => {
+  it("leaves a coordinator row on the hub with no live coordinator, and files it in the project mailbox once one is", async () => {
     const p = project();
     const a = signed(unsigned("for the coordinator", PROJECT, { machine: "beta", session: "coordinator" }));
     await sync([a]);
+    const r = await p.run();
+    expect([r.delivered, r.dropped, p.files()]).toEqual([[], [], []]);
+    expect(await untaken()).toEqual([a.id]);
+    p.live("coordinator");
     await p.run();
     expect(listMessages(p.box).map((m) => [m.storeId, m.verified])).toEqual([[a.id, true]]);
     expect(await untaken()).toEqual([]);
@@ -282,6 +302,80 @@ describe("pickup on the hub: verified, by address, marked read", () => {
     opsMade = [];
     await p.run();
     expect(opsMade).not.toContain("messages.read");
+  });
+});
+
+describe("pickup on the hub, two machines of one project", () => {
+  /** A row to sample from beta for SESSION, sent AGO ms before now. */
+  const rowFor = (/** @type {string} */ session, ago = 60_000) =>
+    signed(unsigned(`for ${session}`, PROJECT, { machine: "beta", session, ago }));
+  /** What each machine reads of where the mail goes: LEAD leads, and HOLDS (session to machine) are the running claims. */
+  const whereOn = (/** @type {string} */ lead, /** @type {Record<string, string>} */ holds = {}) => {
+    const of = (/** @type {string} */ machine) => ({
+      lead: machine === lead,
+      holderOf: (/** @type {string} */ session) => holds[session] ?? null,
+    });
+    return { "mac-a": of("mac-a"), "mac-c": of("mac-c") };
+  };
+  const boxOf = (/** @type {ReturnType<typeof project>} */ p, /** @type {string} */ session) =>
+    listMessages(sessionMailbox(p.main, session, p.env)).map((m) => m.storeId);
+
+  it.each([
+    ["the lead", "mac-c"],
+    ["not the lead", "mac-a"],
+  ])(
+    "files a row for a topic's orchestrator on the machine holding the topic, %s, and not on the other",
+    async (_what, lead) => {
+      const [other, holder] = [project("mac-a"), project("mac-c")];
+      const where = whereOn(lead, { "prd-kiln": "mac-c" });
+      const a = rowFor("prd-kiln");
+      await sync([a]);
+      const passed = await other.run(hub, where["mac-a"]);
+      expect([passed.delivered, passed.dropped]).toEqual([[], []]);
+      expect(await untaken()).toEqual([a.id]);
+      const taken = await holder.run(hub, where["mac-c"]);
+      expect(taken.removed).toEqual([a.id]);
+      expect(boxOf(holder, "prd-kiln")).toEqual([a.id]);
+      expect(await untaken()).toEqual([]);
+      await other.run(hub, where["mac-a"]);
+      expect([boxOf(other, "prd-kiln"), other.files(), holder.files()]).toEqual([[], [], []]);
+    },
+  );
+
+  it("leaves a backlog row on the hub while no backlog is live, then files it on the first machine where one is", async () => {
+    const [lead, other] = [project("mac-a"), project("mac-c")];
+    const where = whereOn("mac-a");
+    const a = rowFor("backlog");
+    await sync([a]);
+    for (const r of [await lead.run(hub, where["mac-a"]), await other.run(hub, where["mac-c"])])
+      expect([r.delivered, r.removed, r.dropped]).toEqual([[], [], []]);
+    expect(await untaken()).toEqual([a.id]);
+    other.live("backlog");
+    await lead.run(hub, where["mac-a"]);
+    expect(await untaken()).toEqual([a.id]);
+    const taken = await other.run(hub, where["mac-c"]);
+    expect(taken.removed).toEqual([a.id]);
+    expect(boxOf(other, "backlog")).toEqual([a.id]);
+    expect([boxOf(lead, "backlog"), lead.files(), other.files()]).toEqual([[], [], []]);
+    expect(await untaken()).toEqual([]);
+  });
+
+  it("keeps a backlog row nobody took in a day, while the lead alone drops a named session's", async () => {
+    const [lead, other] = [project("mac-a"), project("mac-c")];
+    const where = whereOn("mac-a");
+    const old = SESSION_KEEP_MS + 60 * 60_000;
+    const [standing, named] = [rowFor("backlog", old), rowFor("prd-oven", old)];
+    await sync([standing, named]);
+    const passed = await other.run(hub, where["mac-c"]);
+    expect([passed.delivered, passed.dropped]).toEqual([[], []]);
+    expect((await untaken()).sort()).toEqual([standing.id, named.id].sort());
+    const swept = await lead.run(hub, where["mac-a"]);
+    expect([swept.delivered, swept.dropped]).toEqual([[], [named.id]]);
+    expect((await rowOf(named.id)).dropped_at).not.toBeNull();
+    const kept = await rowOf(standing.id);
+    expect([kept.taken_at, kept.dropped_at]).toEqual([null, null]);
+    expect(await untaken()).toContain(standing.id);
+    expect([boxOf(lead, "backlog"), boxOf(lead, "prd-oven"), boxOf(other, "prd-oven")]).toEqual([[], [], []]);
   });
 });
 

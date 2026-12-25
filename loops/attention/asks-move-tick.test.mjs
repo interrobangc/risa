@@ -40,6 +40,7 @@ import { hubCall } from "../store/hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { outageFile } from "../store/hub-outage.ts";
 import { freshHub } from "../test-support/test-hub.ts";
+import { ledBy, leadDoor } from "../test-support/test-lead.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { isLateCard } from "../planning/door.ts";
@@ -164,9 +165,17 @@ describe("the tick's notices and a down hub", () => {
   );
 
   it(
-    "away from home: the line once, nothing in the folder; on the hub only after home's move, once",
+    "on a machine that isn't the lead: the line once, nothing in the folder; on the hub only after the lead's move, once",
     async () => {
-      const away = { homeTick: () => ({ lines: [], away: { range: "galley" }, name: "range", state: {} }) };
+      const away = leadDoor(
+        {
+          INBOX_LEAD: "inbox",
+          targetOf: () => ({ store: { read: () => null, write: () => null }, project: name }),
+          inboxKeeper: () => null,
+        },
+        { [name]: ledBy("galley") },
+        "range",
+      );
       const hubFn = (/** @type {string} */ op, /** @type {any} */ args) => call(op, args);
       const opts = { home: away, hub: hubFn };
       const extra = { RISA_MACHINE_NAME: "range" };

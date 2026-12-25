@@ -7,10 +7,8 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { storeFor } from "../store/private-store-write.ts";
 import { publicKeyOf, signEnvelope } from "../messaging/envelope.ts";
 import { liveHolder, watchLockOf } from "../messaging/watch-lock.ts";
-import { HOMES_FILE } from "../fleet/home.ts";
 import { NOTE_STALE_MS, ON_HUB, mailboxDir, readNote, writeNote } from "../messaging/messages.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
@@ -195,8 +193,6 @@ describe("the hook in a moved checkout gives no mail (the inbox sweep posts it)"
       const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
       const config = { ...fixture, name: project, inbox: { repo, file: `${project}.md` } };
       writeFileSync(join(main, "risa.json"), JSON.stringify(config));
-      const homes = `${JSON.stringify({ [project]: { machine: "alpha" } })}\n`;
-      storeFor(repo).write(HOMES_FILE, () => homes, "homes", { log: () => {} });
 
       await note(Date.now() - 2 * NOTE_STALE_MS);
       const before = readNote(box)?.at;

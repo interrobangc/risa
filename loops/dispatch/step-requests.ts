@@ -167,9 +167,9 @@ export const requestsStep: Step<{ opening: string[] }> = {
   runs: ({ limited, hubDown }) => !limited && !hubDown,
   fails: "said",
   step(facts, { opening }, say) {
-    const { dryRun, homeBlocked } = facts.mode;
-    if (!homeBlocked) return takeRequest(facts, dryRun, opening, stepDoor(facts), say);
-    if (dryRun) say(`session request: waits (${homeBlocked})`);
+    const { dryRun, notLead } = facts.mode;
+    if (!notLead) return takeRequest(facts, dryRun, opening, stepDoor(facts), say);
+    if (dryRun) say(`session request: waits (${notLead})`);
     return false;
   },
 };

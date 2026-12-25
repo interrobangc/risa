@@ -16,7 +16,8 @@ import { IMPORTING, ON_HUB } from "./asks-store.ts";
 import { createAsk, getAsk, listAsks } from "./door.ts";
 import { readMarker } from "./asks-store.ts";
 import { toolCmd } from "../config/config.ts";
-import { HOMES_FILE } from "../fleet/home.ts";
+import { MARKER_FILE, markerText } from "../store/live-backend.ts";
+import { leadScene } from "../test-support/test-lead.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
@@ -57,12 +58,9 @@ const put = (/** @type {string} */ repo, /** @type {string} */ file, /** @type {
 beforeAll(async () => {
   ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
   for (const repo of [inbox, broken]) execFileSync("git", ["init", "-q", "--bare", "-b", "main", repo]);
-  put(
-    inbox,
-    HOMES_FILE,
-    `${JSON.stringify({ orchard: { machine: "galley" }, pantry: { machine: "galley" } })}\n`,
-  );
-  put(broken, HOMES_FILE, "{ not json\n");
+  // The claims are on the hub, so the lease is in use: galley leads orchard and pantry.
+  put(inbox, MARKER_FILE, markerText(["claims"]));
+  for (const project of ["orchard", "pantry"]) await leadScene(hub, { project, machine: "galley" });
   mkdirSync(join(root, "home"));
   vi.stubEnv("HOME", join(root, "home"));
   vi.stubEnv("RISA_MACHINE_CONFIG", join(root, "home", "machine.json"));
@@ -312,14 +310,11 @@ describe("a move refused", () => {
   );
 
   it(
-    "when the home claims can't be read; a store with no claim for the project moves as home",
+    "a project nobody leads yet, and one whose store has no lease in use, each move as the lead's",
     () => {
       const dir = checkout("fennel", { file: "fennel.md", repo: broken });
       question(dir, "Seed?");
-      expect(moveAsks(dir, { jobRelease: noJob })).toEqual({
-        refused: expect.stringContaining("the store's home claims can't be read"),
-      });
-      expect(existsSync(join(dir, ON_HUB))).toBe(false);
+      expect(moveAsks(dir, { jobRelease: noJob })).toMatchObject({ moved: true, imported: 1 });
       const unclaimed = checkout("chicory", { file: "chicory.md" });
       question(unclaimed, "Force?");
       expect(moveAsks(unclaimed, { jobRelease: noJob })).toMatchObject({ moved: true, imported: 1 });
@@ -329,9 +324,9 @@ describe("a move refused", () => {
   );
 });
 
-describe("a folder away from home", () => {
+describe("a folder on a machine that isn't the lead", () => {
   it(
-    "is refused before home moves, renumbers a taken id after, and names the new id for a day",
+    "is refused before the lead moves, renumbers a taken id after, and names the new id for a day",
     () => {
       const away = checkout("orchard-larder", { name: "orchard-site", file: "orchard.md" });
       const home = checkout("orchard-galley", { name: "orchard-site", file: "orchard.md" });
@@ -339,7 +334,7 @@ describe("a folder away from home", () => {
       try {
         question(away, "Ladder east?");
         expect(moveAsks(away, { jobRelease: noJob })).toEqual({
-          refused: "this machine is not orchard's home: move the asks on galley first",
+          refused: "this machine is not orchard's lead: move the asks on galley first",
         });
         expect(existsSync(join(away, ON_HUB))).toBe(false);
       } finally {
