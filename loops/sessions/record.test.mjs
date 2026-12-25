@@ -2,16 +2,19 @@
 // read it, so its fields and its form stay as they are, the dispatcher's own fields among them.
 import {
   existsSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
+  rmSync,
   statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 import {
   dropRecord,
@@ -174,41 +177,115 @@ describe("reads and writes", () => {
 
 describe("the un-ended records (RISA-5323)", () => {
   const ENDED = "2026-12-23T12:00:00Z";
-  const names = (/** @type {string} */ dir) => readUnended(dir).map((r) => r.name);
+  const INDEX = ".ended-index";
+  const LONG_AGO = 1_700_000_000;
+  /** @type {string} */ let dir;
+  beforeEach(() => {
+    dir = testTempDir("unended-");
+  });
+  const names = () => readUnended(dir).map((r) => r.name);
+  const file = (/** @type {string} */ name) => join(dir, `${name}.json`);
+  /** NAME's record, written AT (s). */
+  const put = (/** @type {string} */ name, /** @type {object} */ record, at = LONG_AGO) => {
+    writeFileSync(file(name), JSON.stringify(record));
+    utimesSync(file(name), at, at);
+  };
+  /** A folder whose index calls prd-old ended, beside an un-ended one. */
+  const indexed = () => {
+    put("prd-oven", { pid: 1 });
+    put("prd-old", { pid: 2, ended: ENDED });
+    expect(names()).toEqual(["prd-oven"]);
+    expect(readFileSync(join(dir, INDEX), "utf8")).toContain("prd-old");
+  };
 
-  it("are every record but the ended, each time, as sessions end, come back, start and go", () => {
-    const dir = testTempDir("unended-");
+  it("are readRecords less the ended, in its order, as sessions end, start and go", () => {
     expect(readUnended(join(dir, "none"))).toEqual([]);
-    for (const n of ["prd-oven-2", "prd-oven", "plan-jam"]) writeRecord(dir, n, { pid: 1 });
-    writeRecord(dir, "prd-old", { pid: 2, ended: ENDED });
     const open = () => readRecords(dir).filter((r) => !r.record.ended);
-    for (let i = 0; i < 2; i++) expect(readUnended(dir)).toEqual(open());
+    indexed();
+    for (const n of ["prd-oven-2", "plan-jam"]) writeRecord(dir, n, { pid: 1 });
+    expect(names()).toEqual(["plan-jam", "prd-oven-2", "prd-oven"]);
+    expect(readUnended(dir)).toEqual(open());
     writeRecord(dir, "prd-oven", { ended: ENDED });
-    expect(names(dir)).toEqual(["plan-jam", "prd-oven-2"]);
-    writeRecord(dir, "prd-old", { ended: undefined });
     dropRecord(dir, "plan-jam");
-    writeRecord(dir, "plan-new", { pid: 3 });
-    expect(names(dir)).toEqual(["plan-new", "prd-old", "prd-oven-2"]);
+    expect(names()).toEqual(["prd-oven-2"]);
     expect(readUnended(dir)).toEqual(open());
   });
 
-  it("don't open an ended one's file again while it is unchanged, and read it all where the index is broken", () => {
-    const dir = testTempDir("unended-");
-    const file = join(dir, "prd-old.json");
-    // The same file, length and times: only a read of it could tell.
-    const put = (/** @type {object} */ record) => {
-      writeFileSync(file, JSON.stringify(record));
-      utimesSync(file, 1_700_000_000, 1_700_000_000);
-    };
-    put({ pid: 2, ended: ENDED });
-    expect(names(dir)).toEqual([]);
-    put({ pid: 2, start: ENDED });
-    expect(names(dir)).toEqual([]);
-    const index = readdirSync(dir).filter((f) => f !== "prd-old.json");
-    // No record's file name: every release's readRecords takes a .json for a session's.
-    expect(index.filter((f) => f.endsWith(".json"))).toEqual([]);
-    expect(index).toHaveLength(1);
-    writeFileSync(join(dir, String(index[0])), "{");
-    expect(names(dir)).toEqual(["prd-old"]);
+  it("hold a session reopened under a record the index calls ended, at once", () => {
+    indexed();
+    writeRecord(dir, "prd-old", { pid: 3, ended: undefined });
+    expect(names()).toEqual(["prd-old", "prd-oven"]);
+  });
+
+  // v0.34.0, v0.36.5 and v0.50.0 know no index: they rename a new file in. An edit in place is seen too.
+  it("hold one that a release with no index wrote, by a rename or in place", () => {
+    indexed();
+    writeFileSync(join(dir, "new.tmp"), JSON.stringify({ pid: 3 }));
+    renameSync(join(dir, "new.tmp"), file("prd-old"));
+    expect(names()).toEqual(["prd-old", "prd-oven"]);
+    writeRecord(dir, "prd-old", { ended: ENDED });
+    utimesSync(file("prd-old"), LONG_AGO, LONG_AGO);
+    expect(names()).toEqual(["prd-oven"]);
+    writeFileSync(file("prd-old"), JSON.stringify({ pid: 4 }));
+    expect(names()).toEqual(["prd-old", "prd-oven"]);
+  });
+
+  it("keep no stamp of a record just written, which a write in the same tick would share", () => {
+    put("prd-new", { pid: 2, ended: ENDED }, Date.now() / 1000);
+    expect(names()).toEqual([]);
+    expect(existsSync(join(dir, INDEX))).toBe(false);
+  });
+
+  it("don't open an indexed record's file again while it is unchanged", () => {
+    indexed();
+    // The same file, length and time: only a read of it could tell.
+    put("prd-old", { pid: 2, start: ENDED });
+    expect(names()).toEqual(["prd-oven"]);
+  });
+
+  it("read every record where the index is missing, cut short, no index or can't be read", () => {
+    indexed();
+    const whole = readFileSync(join(dir, INDEX), "utf8");
+    put("prd-old", { pid: 2, start: ENDED });
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const text of [null, "", whole.slice(0, -4), "null", "[]", '{"prd-old":true}']) {
+      rmSync(join(dir, INDEX), { force: true });
+      if (text !== null) writeFileSync(join(dir, INDEX), text);
+      expect(names(), String(text)).toEqual(["prd-old", "prd-oven"]);
+    }
+    // A folder there: no user can read it as a file, root neither.
+    rmSync(join(dir, INDEX), { force: true });
+    mkdirSync(join(dir, INDEX));
+    put("prd-gone", { pid: 5, ended: ENDED });
+    expect(names()).toEqual(["prd-old", "prd-oven"]);
+    said.mockRestore();
+  });
+
+  it("outlive two writers: an older index put back over a newer one hides no one", () => {
+    indexed();
+    const older = readFileSync(join(dir, INDEX), "utf8");
+    writeRecord(dir, "prd-old", { pid: 3, ended: undefined });
+    put("prd-oven", { pid: 1, ended: ENDED });
+    expect(names()).toEqual(["prd-old"]);
+    writeFileSync(join(dir, INDEX), older);
+    expect(names()).toEqual(["prd-old"]);
+  });
+
+  it("keep the index out of what every release reads as a record", () => {
+    indexed();
+    expect(readdirSync(dir).filter((f) => f.endsWith(".json"))).toEqual(["prd-old.json", "prd-oven.json"]);
+    expect(readRecords(dir)).toHaveLength(2);
+  });
+
+  it("are read by the listings alone, never by what starts, ends, removes or tidies a session", () => {
+    const loops = join(import.meta.dirname, "..");
+    const readers = readdirSync(loops, { recursive: true, encoding: "utf8" }).filter(
+      (f) =>
+        /\.(ts|mjs)$/.test(f) &&
+        !/\.test\.mjs$|node_modules/.test(f) &&
+        /\breadUnended\b/.test(readFileSync(join(loops, f), "utf8")),
+    );
+    // captain.ts: its listingOf, which activity and context --all read; a start's own draw reads every record.
+    expect(readers.sort()).toEqual(["sessions/captain.ts", "sessions/record.ts"]);
   });
 });

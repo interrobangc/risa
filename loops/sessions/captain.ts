@@ -37,7 +37,7 @@ import type { Persona } from "../roles/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import type { SessionRecord } from "./record.ts";
-import { defaultDir, readRecord, readUnended, writeRecord } from "./record.ts";
+import { defaultDir, readRecord, readRecords, readUnended, writeRecord } from "./record.ts";
 import { passProbe, readAhead, recordLive } from "./liveness.ts";
 
 /** The pool before the flavor packs, in no order that matters. */
@@ -124,25 +124,27 @@ export type Worn = {
  * none. The records are read now, so a caller that then judges its own shares one read of their
  * program's service with them; who is live is judged at the first question.
  * FACTS: MACHINE (default: the machine config's), LIVE (default: the record's pid is its process),
- * OWN, a records' folder the caller has read already
+ * OWN, a records' folder the caller has read already, READ, how the others are (a listing's: readUnended)
  */
 export function wornNow({
   machine = machineOrNull(),
   live,
   flavor = machineFlavor(),
   own,
+  read = readRecords,
 }: {
   machine?: Machine | null;
   live?: (record: SessionRecord) => boolean;
   flavor?: string;
   own?: { dir: string; records: { name: string; record: SessionRecord }[] };
+  read?: typeof readUnended;
 } = {}): Worn {
   const ownDir = own && real(own.dir);
   const dirs = new Set(
     (machine?.repos ?? []).map((repo: { path: string }) => real(join(repo.path, ".loops", ".sessions"))),
   );
   const rows = [...dirs].flatMap((dir) =>
-    (own && dir === ownDir ? own.records : readUnended(dir))
+    (own && dir === ownDir ? own.records : read(dir))
       .filter(({ record }) => record?.pid && !record.ended)
       .map(({ name, record }) => ({ dir, name, record })),
   );
@@ -180,7 +182,8 @@ export function listingOf(sessions: string, flavor: string): Listing {
   const records = readUnended(sessions);
   return {
     records,
-    worn: flavor === "none" ? undefined : wornNow({ flavor, own: { dir: sessions, records } }),
+    worn:
+      flavor === "none" ? undefined : wornNow({ flavor, own: { dir: sessions, records }, read: readUnended }),
   };
 }
 

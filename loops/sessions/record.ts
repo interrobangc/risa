@@ -155,10 +155,16 @@ export function readRecords(dir: string, names?: string[]): { name: string; reco
  */
 const ENDED_INDEX = ".ended-index";
 
-/** What changes with every write of a record (writeRecord renames a new file in). */
-const stampOf = (f: string): string => {
+/**
+ * How old a write must be before its stamp is kept: one within the same tick of the disk's clock could leave
+ * the same stamp, so a record just written is read until no later write can share its time.
+ */
+const SETTLED_MS = 5_000;
+
+/** What changes with every write of a record, whichever release writes it, and whether the last is settled. */
+const stampOf = (f: string): { stamp: string; settled: boolean } => {
   const { ino, mtimeMs, size } = statSync(f);
-  return `${ino}:${mtimeMs}:${size}`;
+  return { stamp: `${ino}:${mtimeMs}:${size}`, settled: Date.now() - mtimeMs > SETTLED_MS };
 };
 
 function readEndedIndex(dir: string): Record<string, string> {
@@ -173,7 +179,8 @@ function readEndedIndex(dir: string): Record<string, string> {
 /**
  * readRecords less the ended ones, whose files aren't opened again until they change: a folder keeps every
  * record it ever had, and a listing of who runs spent most of its time on them (RISA-5323). Each file is
- * stamped before it is read, so one written meanwhile is read again next time.
+ * stamped before it is read, so one written meanwhile is read again next time. For a listing alone: what
+ * starts, ends, removes or tidies a session reads its record itself (record.test.mjs holds the readers).
  */
 export function readUnended(dir: string): { name: string; record: SessionRecord }[] {
   if (!existsSync(dir)) return [];
@@ -185,22 +192,25 @@ export function readUnended(dir: string): { name: string; record: SessionRecord 
   for (const f of readdirSync(dir)) {
     if (!f.endsWith(".json")) continue;
     const name = f.slice(0, -5);
-    let stamp: string;
+    let seen: ReturnType<typeof stampOf>;
     try {
-      stamp = stampOf(join(dir, f));
+      seen = stampOf(join(dir, f));
     } catch {
       continue; // fallback: the record went since the folder was listed
     }
-    if (before[name] === stamp) ended[name] = stamp;
+    if (before[name] === seen.stamp) ended[name] = seen.stamp;
     else {
       open.push(name);
-      stamps.set(name, stamp);
+      if (seen.settled) stamps.set(name, seen.stamp);
     }
   }
   const found = readRecords(dir, open).filter(({ name, record }) => {
     if (!record.ended) return true;
-    ended[name] = stamps.get(name) as string;
-    news = true;
+    const stamp = stamps.get(name);
+    if (stamp) {
+      ended[name] = stamp;
+      news = true;
+    }
     return false;
   });
   if (news && !liveDirRefusal(dir)) keepEndedIndex(dir, ended);
