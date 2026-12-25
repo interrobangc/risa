@@ -1,7 +1,7 @@
 // The dispatcher's stuck-orchestrator follow-up (B-408): an orchestrator can't
 // watch itself, so the tick (dispatch.mjs) does. Pure: the tick gathers the
 // session records, how a transcript ends, heartbeats (heartbeat.ts), the
-// commands under each session, the asks and the watch's files (sessions/watch.ts), and acts.
+// commands under each session, the asks and the watch's files (commands/watch-front.ts), and acts.
 //
 // A live, managed, run-through (`auto`) orchestrator is stuck when any of:
 //   - notified (RISA-1033): its newest transcript event is a delivered notification

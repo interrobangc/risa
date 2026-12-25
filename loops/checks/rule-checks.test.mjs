@@ -52,6 +52,16 @@ describe("testsBeside", () => {
     ).toEqual([]);
   });
 
+  it("passes an import with no extension, but not of itself (RISA-3477)", () => {
+    expect(
+      failing({
+        "a/x.ts": "",
+        "a/x.test.ts": 'import { x } from "./x";\n',
+        "b/y.test.ts": 'import "./y.test";\nimport "./gone";\n',
+      }),
+    ).toEqual(["b/y.test.ts"]);
+  });
+
   it("fails a test naming nothing beside it: itself, a parent's file, a subfolder, a missing file", () => {
     expect(
       failing({
@@ -406,5 +416,13 @@ describe("the CLI", () => {
     runGroup("git", ["init", "-q"], { cwd: repo });
     runGroup("git", ["add", "."], { cwd: repo });
     expect(runGroup("node", [CLI], { cwd: repo, encoding: "utf8" }).status).toBe(1);
+  });
+
+  it("judges a new test before it is tracked (RISA-4488)", () => {
+    const repo = folder({ "package.json": "{}", "a/apart.test.mjs": 'import "../x.mjs";\n' });
+    runGroup("git", ["init", "-q"], { cwd: repo });
+    const run = runGroup("node", [CLI], { cwd: repo, encoding: "utf8" });
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain("tests-beside: a/apart.test.mjs");
   });
 });

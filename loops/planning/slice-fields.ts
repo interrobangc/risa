@@ -10,7 +10,8 @@
 // Reads value may hold a ";" (RISA-2335); after "·" or "|" it warns. A missing
 // field gets its default (no stack, nothing extra to read, no tests named) and a
 // warning, as does a malformed one. An optional `Blocked by: slice 3` (or `3`,
-// `1, 2`, `none`) names the slices this one waits for, and an optional
+// `1, 2`, `none`) names the slices this one waits for (a `Blocks:`, its other end, is
+// taken and read by nothing), and an optional
 // `Check: loops/x.test.mjs` the one test file the slice's narrow check runs,
 // (a Check of `none`, or `none` then a parenthesised note, as
 // `none (Markdown only: pnpm format:check, …)`, names no check: RISA-1176;
@@ -43,7 +44,7 @@ import { wholeMarks } from "../shared/slice-subjects.ts";
 
 export const FIELDS = ["stack", "reads", "tests"];
 /** Known fields a slice may leave out without a warning. */
-export const OPTIONAL_FIELDS = ["blocked by", "check", "model", "repo"];
+export const OPTIONAL_FIELDS = ["blocked by", "blocks", "check", "model", "repo"];
 /** The models a slice may run on, the default first (haiku is a helper's, never a slice's). */
 export const MODELS = ["opus", "sonnet"];
 /** What `--get` prints. */
@@ -362,20 +363,29 @@ export function sliceSections(planText: string) {
   return out;
 }
 
+const BUILD = /^(?:\*\*(?:What to )?build\b|(?:What to )?build:)/i;
+const AFTER_BUILD = /^(?:\*\*[^*]+:\*\*|acceptance(?: criteria)?:|#)/i;
+
 /**
- * Slice N's Build text: its body from the line opening `**Build` to the next line
- * opening another bold label (`**Acceptance criteria:**`), or empty when it has none.
+ * The Build (or What to build) paragraph of a slice's BODY, its label bold or plain (RISA-4278): to the
+ * next bold label, `Acceptance criteria:` or heading. Empty when it has none.
+ */
+export function buildText(body: string): string {
+  const lines = body.split("\n");
+  const start = lines.findIndex((l) => BUILD.test(l));
+  if (start < 0) return "";
+  let end = start + 1;
+  while (end < lines.length && !AFTER_BUILD.test(lines[end]!)) end++;
+  return lines.slice(start, end).join("\n").trim();
+}
+
+/**
+ * Slice N's Build text (buildText).
  * check-hook.sh reads it for the quarantine ids the slice fixes (RISA-3054).
  */
 export function sliceBuild(planText: string, n: string | number) {
   const section = sliceSections(planText).find((s) => s.n === Number(n));
-  if (!section) return "";
-  const lines = section.body.split("\n");
-  const start = lines.findIndex((l) => /^\*\*Build\b/.test(l));
-  if (start < 0) return "";
-  let end = start + 1;
-  while (end < lines.length && !/^\*\*[^*]+:\*\*/.test(lines[end]!)) end++;
-  return lines.slice(start, end).join("\n").trim();
+  return section ? buildText(section.body) : "";
 }
 
 const SHA = /\b[0-9a-f]{7,40}\b/;

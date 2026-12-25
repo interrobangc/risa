@@ -174,6 +174,7 @@
 //                                            the ids left out (archived, live, dropped; RISA-3734)
 //   backlog prd show <topic> [--json]   one topic's row, archived or not
 //   backlog prd add <topic> [--first|--last|--before T|--after T] [flags=… after=… hot=… notes=…]
+//                                            (fixes-bug, -perf, -ui, -tooling and -nit start standing)
 //                                            an archived standing topic is brought back: its row, not
 //                                            done, its other cells kept, then the pairs applied; any
 //                                            other archived topic is refused (RISA-3593)

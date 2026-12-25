@@ -9,16 +9,16 @@ import { TOPIC_NAME, toldOf } from "./wait-message.ts";
 export type NameOf = (kind: "prd" | "plan", topic: string) => string;
 
 /**
- * The session a role tells: `backlog` (its mailbox is the project's), or its topic's orchestrator or
+ * The session a role tells: `backlog` or `coordinator` (the project's mailbox is both's), or its topic's orchestrator or
  * planner, by NAMEOF. Throws a one-line JobRefusal on any other.
  */
 export function sessionOf(role: string, nameOf: NameOf) {
   const r = String(role ?? "").trim();
-  if (r === "backlog") return "backlog";
+  if (r === "backlog" || r === "coordinator") return r;
   const m = /^(orchestrator|planner):(.+)$/.exec(r);
   if (m && TOPIC_NAME.test(m[2])) return nameOf(m[1] === "orchestrator" ? "prd" : "plan", m[2]);
   throw new JobRefusal(
-    `unknown role ${r || "(none)"}: give backlog, orchestrator:<topic> or planner:<topic>`,
+    `unknown role ${r || "(none)"}: give backlog, coordinator, orchestrator:<topic> or planner:<topic>`,
   );
 }
 

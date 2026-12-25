@@ -98,6 +98,13 @@ export function topicRefusal(run: BacklogRun, preamble: string, topic: string, c
   return checks.filingRefusal(run.form, reg.rowsOf(run.form, preamble), archivedRows(run, copy), topic);
 }
 
+/** Whether TOPIC is a fix topic that isn't open, in a project with no open one to name instead. */
+export function lacksFixTopic(run: BacklogRun, topic: string): boolean {
+  const { preamble } = current(run).backlog();
+  if (!reg.isFixTopic(topic) || reg.parseRegistry(run.form, preamble).format !== "new") return false;
+  return !checks.openFixTopics(reg.rowsOf(run.form, preamble)).length;
+}
+
 /**
  * The repo's areas, read once by what the caller handed in; null with no map. Where there is a map
  * and nothing was handed in to read it, a refusal: never a claim read as no paths.

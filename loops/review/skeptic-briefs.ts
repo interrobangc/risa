@@ -178,6 +178,7 @@ function cardBlock(
   const on = [
     ...(card ? ["carded"] : []),
     ...(kind === "code" ? ["code"] : []),
+    ...(kind === "plan" && isFixTopic(topic) ? ["fixes"] : []),
     ...(parts ? ["parts"] : []),
     ...(prd && cardIn(prd) !== null ? ["unreadable"] : []),
     ...(items.length ? ["items"] : []),
