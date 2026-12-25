@@ -173,10 +173,9 @@ export function firstFacts(a: Asked, rest: string[], env: NodeJS.ProcessEnv): Ne
     prefixes: prefixesOf(a),
     prdCmd: a["prd-cmd"] ?? "",
     crossHome: env.RISA_CROSS_HOME ?? "",
-    // The cap as the shell's arithmetic read it: a number, and a word as 0.
     prds: () => ({
       count: count(a["prd-count"] ?? ""),
-      max: /^[0-9]+$/.test(a["max-prds"] ?? "") ? Number(a["max-prds"]) : 0,
+      max: newRules().prdCap(a["max-prds"] ?? ""),
       from: a["max-from"] ?? "",
     }),
     enabled: () => node(SLICE_FRONT, ["enabled"]).code === 0,

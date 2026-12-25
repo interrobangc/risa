@@ -41,6 +41,13 @@ describe("a start's words", () => {
     ).toBe("already 0 PRD worktrees (cap 0; from RISA_MAX_PRDS: risa dispatch --cap <n> changes it)");
   });
 
+  it("reads the cap as a decimal number, a leading zero too, and a word or nothing as 0", () => {
+    expect(["4", "0", "40"].map(rules.prdCap)).toEqual([4, 0, 40]);
+    // Changed on purpose: bash read 010 as octal 8, and failed on 08, capping nothing.
+    expect(["010", "08", "09"].map(rules.prdCap)).toEqual([10, 8, 9]);
+    expect(["many", "", "-1", "4.5", " 4"].map(rules.prdCap)).toEqual([0, 0, 0, 0, 0]);
+  });
+
   it("wants a slice's number in digits", () => {
     for (const n of ["1", "07", "120"]) expect(rules.sliceNumberRefusal(n)).toBe("");
     for (const n of ["one", "1a", "-1", "1.5", " 1"])

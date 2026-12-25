@@ -21,6 +21,13 @@ export const sliceOnlyRefusal = (f: { kind: string; restart: boolean; continuing
   (f.restart || f.continuing) && f.kind !== "slice" ? "--restart and --continue are a slice's" : "";
 
 /**
+ * The PRD cap as a number: decimal digits, and anything else (a word, nothing) as 0, which the shell's arithmetic
+ * read a word as. A leading zero is decimal here ("010" is 10, "08" is 8): bash read "010" as octal 8 and failed on
+ * "08", capping nothing; no machine sets one.
+ */
+export const prdCap = (text: string): number => (/^[0-9]+$/.test(text) ? Number(text) : 0);
+
+/**
  * One PRD worktree more than the cap allows, or "". A worktree that is there already is no new one.
  * @param f.count the PRD worktrees there are
  * @param f.from what set the cap
