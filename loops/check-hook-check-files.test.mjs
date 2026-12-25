@@ -561,4 +561,21 @@ describe("a test file only moved (checks/moved-only.ts)", () => {
     const url = (/** @type {string} */ to) => `const f = new URL("${to}", import.meta.url);\n`;
     expect(sameTest({ ...was, text: url("./data") }, now(url("../data")), none)).toBe(true);
   });
+
+  it("reads only the paths its folder resolves: any other string is text (RISA-5368)", () => {
+    const run = (/** @type {string} */ to) => `run("node", ["${to}"]);\n`;
+    expect(sameTest({ ...was, text: run("./tool.mjs") }, now(run("./tool.mjs")), none)).toBe(true);
+    expect(sameTest({ ...was, text: run("./tool.mjs") }, now(run("../tool.mjs")), none)).toBe(false);
+    for (const call of [
+      "vi.mock(PATH)",
+      "await import(PATH)",
+      "require(PATH)",
+      "import PATH",
+      "vi.importActual<typeof X>(PATH)",
+    ]) {
+      // prettier-ignore
+      const text = (/** @type {string} */ to) => `${call.replace("PATH", `"${to}"`)};\n`;
+      expect(sameTest({ ...was, text: text("./q.mjs") }, now(text("../q.mjs")), none), call).toBe(true);
+    }
+  });
 });
