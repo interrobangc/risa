@@ -1,7 +1,8 @@
 // `risa cost --lanes` (RISA-5241) by path (cost-front.ts): what each lane built and its idle time,
-// on a sample-project repo with one open lane (a worktree with an unlanded commit) and the file's
-// own hub holding that lane's rows, dated back from now. Every topic, id and row is made up.
-import { mkdirSync } from "node:fs";
+// on a sample-project repo with two open lanes (one with an unlanded commit, each worktree
+// dated back) and the file's own hub holding their rows, dated back from now; and a hotfix's
+// transcript no sweep has put there. Every topic, id and row is made up.
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { loadConfig } from "../config/config.ts";
@@ -9,6 +10,7 @@ import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { projectFolder } from "../test-support/transcripts.ts";
 import { putCostRows } from "../usage/hub-cost.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -42,6 +44,7 @@ describe("risa cost --lanes", () => {
       RISA_CONFIG: join(main, "risa.json"),
       RISA_CLAUDE_PROJECTS: join(root, "projects"),
       RISA_HUB_URL: hub.url,
+      RISA_RUN_LOG: join(root, "run-log.jsonl"),
       HOME: root,
     };
     mkdirSync(join(root, "projects"), { recursive: true });
@@ -59,20 +62,51 @@ describe("risa cost --lanes", () => {
     );
     // The lane worked four minutes, three hours ago.
     const t0 = Date.now() - 180 * MIN;
-    putCostRows(
-      config.name,
-      "orchard",
-      [0, 2, 4].map((m, i) => ({
-        id: `l${i}`,
-        line: "builder",
-        model: "claude-opus-5-5",
-        input: 1,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        at: new Date(t0 + m * MIN).toISOString(),
-      })),
-      { env },
+    const dated = (/** @type {string} */ worktree, /** @type {number} */ ms) =>
+      utimesSync(join(worktree, ".git"), new Date(ms), new Date(ms));
+    dated(join(main, ".loops", "orchard"), t0);
+    const worked = (/** @type {string} */ topic) =>
+      putCostRows(
+        config.name,
+        topic,
+        [0, 2, 4].map((m, i) => ({
+          id: `${topic}-${i}`,
+          line: "builder",
+          model: "claude-opus-5-5",
+          input: 1,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          at: new Date(t0 + m * MIN).toISOString(),
+        })),
+        { env },
+      );
+    worked("orchard");
+    // Another open lane worked then too, in a worktree made two hours before.
+    const meadow = join(main, ".loops", "meadow");
+    git("worktree", "add", "-q", "-b", `${config.branches.prefixes.prd}meadow`, meadow);
+    dated(meadow, t0 - 120 * MIN);
+    worked("meadow");
+    // A hotfix, closed since, whose transcript only the run log names.
+    const folder = join(root, "projects", projectFolder(main));
+    const transcript = join(folder, "h1.jsonl");
+    mkdirSync(folder, { recursive: true });
+    const reply = (/** @type {number} */ m) =>
+      JSON.stringify({
+        type: "assistant",
+        timestamp: new Date(t0 + m * MIN).toISOString(),
+        message: {
+          id: `h1-${m}`,
+          model: "claude-opus-5-5",
+          role: "assistant",
+          usage: { input_tokens: 1, output_tokens: 1 },
+        },
+      });
+    writeFileSync(transcript, `${reply(0)}\n${reply(3)}\n`);
+    const tag = { kind: "session-claude", sessionKind: "hotfix", name: "hotfix-gate", id: "h1", transcript };
+    writeFileSync(
+      join(root, "run-log.jsonl"),
+      `${JSON.stringify({ time: new Date(t0).toISOString(), ...tag })}\n`,
     );
   });
 
@@ -94,6 +128,20 @@ describe("risa cost --lanes", () => {
       const short = JSON.parse(run("--lanes", "--hours", "1", "--json").stdout);
       const again = short.lanes.find((/** @type {any} */ l) => l.lane === "orchard");
       expect(again).toMatchObject({ workedMs: 0, idleMs: 60 * MIN });
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "starts an open lane at its worktree's making, and counts a hotfix no sweep has put on the hub (RISA-5286)",
+    () => {
+      const body = JSON.parse(run("--lanes", "--hours", "6", "--json").stdout);
+      const lane = (/** @type {string} */ name) => body.lanes.find((/** @type {any} */ l) => l.lane === name);
+      // Made five hours ago, though it first worked three hours ago.
+      expect(lane("meadow")).toMatchObject({ open: true, workedMs: 4 * MIN });
+      expect(lane("meadow").spanMs).toBeGreaterThanOrEqual(299 * MIN);
+      expect(lane("meadow").spanMs).toBeLessThan(320 * MIN);
+      expect(lane("hotfix-gate")).toMatchObject({ open: false, workedMs: 3 * MIN, idleMs: 0 });
     },
     scaledWait(60_000),
   );

@@ -13,11 +13,12 @@
 //                 landing counts for its item's topic); an item with no topic is under "".
 //       unlanded  the caller's count.
 //       worked    lane-hours.ts's working runs (messages up to the gap apart), clipped to the span.
-//       span      from the lane's first message, or from its worktree's making when it is open
-//                 (OPEN's time) and that is earlier, never before the span's start: the rows
-//                 may not reach back to an old lane's last work. To the span's end when the
-//                 lane is open, else its last message. A lane closed in the span therefore counts no idle time
-//                 after its last message: nothing here knows when it closed.
+//       span      a closed lane's: from its first message to its last, so it counts no idle time
+//                 after that: nothing here knows when it closed. An open lane's: from its
+//                 worktree's making (OPEN's time) to the span's end, and before that its earlier
+//                 life, from its first message to the end of its last run begun before the making
+//                 (RISA-5285): a topic whose worktree was removed and made again wasn't idle in
+//                 between. All clipped to the span asked for.
 //       idle      span less worked.
 //     Lanes by idle time, longest first, then by name; and the totals.
 //   - formatLanes(report): a header line, then a line per lane.
@@ -117,11 +118,17 @@ export function laneReport({
     const first = list.length ? Math.min(...list.map((r) => r.start)) : null;
     const lastIn = inSpan.length ? Math.min(to, Math.max(...inSpan.map((r) => r.end))) : null;
     const nowOpen = isOpen.has(lane);
-    // An open lane starts with its worktree, or its first message when that is earlier.
-    const began = nowOpen ? Math.min(open[lane] ?? from, first ?? Infinity) : first;
-    const start = began === null ? null : Math.max(from, began);
-    const end = nowOpen ? to : lastIn;
-    const spanMs = start === null || end === null ? 0 : Math.max(0, end - start);
+    const between = (start: number, end: number) => Math.max(0, Math.min(end, to) - Math.max(start, from));
+    let spanMs = first === null || lastIn === null ? 0 : between(first, lastIn);
+    if (nowOpen) {
+      // Its worktree's life, and what it lived before the making; the hours between are no lane's.
+      const made = open[lane] ?? from;
+      const before = list.filter((r) => r.start < made);
+      const left = Math.max(...before.map((r) => r.end));
+      spanMs = before.length
+        ? between(first as number, left) + between(Math.max(made, left), to)
+        : between(made, to);
+    }
     return {
       lane,
       open: nowOpen,
