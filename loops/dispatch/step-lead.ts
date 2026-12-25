@@ -62,6 +62,8 @@ type Given = Opens & {
   hub: HubCall | null;
   /** The machines' records; null: placement off, so no other machine is known. */
   fleet: FleetDigest | null;
+  /** The time as it is now, not the tick's (tests' seam). */
+  clock?: () => number;
 };
 
 /** Another machine that can open PROJECT's sessions by its record; null: none, or records that can't be read (said). */
@@ -100,7 +102,7 @@ export const leadStep: Step<Given, LeadNow> = {
   name: "lead",
   runs: () => true,
   fails: "throws",
-  step(facts, { home, hub, fleet, drain, logins }, say) {
+  step(facts, { home, hub, fleet, drain, logins, clock = Date.now }, say) {
     const { p, g, env, mode } = facts;
     const { now: at } = g.facts;
     const me = machineOf(env);
@@ -139,10 +141,11 @@ export const leadStep: Step<Given, LeadNow> = {
         const other = roomElsewhere(fleet, { store, project: name, machine: me, now: at }, say);
         if (other) {
           // Written first: a lease given up with nothing written would be taken straight back.
-          stepDoor(facts).update((s) => void (s.lead = { ...s.lead, offeredAt: at }));
+          stepDoor(facts).update((s) => void (s.lead = { ...s.lead, offeredAt: clock() }));
           answer = ask(name, "offer");
-          // Still held: the hub keeps a lease this young here.
-          if (!answer || !("since" in answer)) [offeredAt, offered] = [at, other];
+          // Still held: the hub keeps a lease this young here. Else the wait runs from the answer, by a clock
+          // read then: the machine may have slept since the tick's own time.
+          if (!answer || !("since" in answer)) [offeredAt, offered] = [clock(), other];
         }
       }
       now.holds = answer === null ? null : "holds" in answer && answer.holds;

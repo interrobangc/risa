@@ -203,6 +203,7 @@ describe("a lead that can't open its standing sessions (RISA-5481)", () => {
           fleet: { machinesNow: records },
           drain,
           logins: null,
+          clock: () => now + fast,
         });
         const { result, lines } = takeStep(leadStep, facts, earlier);
         return { leads: result?.holds, notLead: result?.notLead ?? "", lines: lines.join("\n") };
@@ -244,6 +245,23 @@ describe("a lead that can't open its standing sessions (RISA-5481)", () => {
     k.wait(60_000);
     expect([k.galley().leads, k.holder()]).toEqual([false, null]);
     k.wait(OFFER_MS);
+    expect(k.galley().leads).toBe(true);
+  });
+
+  it("waits the whole five minutes from the offer, though it slept between its tick's start and the offer", () => {
+    let sleep = 0;
+    const k = kitchen(() => {
+      k.wait(sleep);
+      return roomOnPantry;
+    });
+    k.galley();
+    k.wait(HOLD_MS);
+    sleep = OFFER_MS + 60_000;
+    k.galley(LIMITED);
+    sleep = 0;
+    k.wait(OFFER_MS - 1);
+    expect([k.galley().leads, k.holder()]).toEqual([false, null]);
+    k.wait(1);
     expect(k.galley().leads).toBe(true);
   });
 
