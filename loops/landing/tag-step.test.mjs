@@ -81,6 +81,15 @@ describe("tagStep", () => {
     expect(g().state.tagProposal.ask).toBe(state.ask);
   });
 
+  it("offers a minor when a whole topic closed since the tag (RISA-5423)", () => {
+    const { p, g } = landed();
+    const opts = { env: {}, out: () => {}, config, items, sessions: [] };
+    tagStep(p, g(), { ...opts, done: () => ["reports", "older-topic"] });
+    const { ask, version } = g().state.tagProposal;
+    expect(version).toBe("0.2.0");
+    expect(getAsk(p.asks, ask).options).toEqual(["Tag v0.2.0", "Not yet"]);
+  });
+
   it("files it for the go-between while one is live", () => {
     const { p, g } = landed();
     const sessions = [{ name: "backlog", kind: "backlog", live: true }];

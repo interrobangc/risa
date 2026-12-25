@@ -1,7 +1,7 @@
 // The rules of the tag proposal (tag-step.ts): the next version, whether it is due, and its words. Pure.
 //
-//   nextVersion(lastTag, breaking)   the next patch of LASTTAG; breaking: the next minor below
-//                         1.0, the next major from 1.0
+//   nextVersion(lastTag, breaking, closed)   the next patch of LASTTAG; a topic closed since: the
+//                         next minor; breaking: the next minor below 1.0, the next major from 1.0
 //   breakingSince(messages)   whether a commit message is breaking: a `<type>(<scope>)!:`
 //                         subject or a `BREAKING CHANGE:` line in its body
 //   proposalDue({ fixes, lastTag, breaking, open, notYet, now })   pure: `{ version, ids,
@@ -20,13 +20,13 @@ export const SETTLE_MS = 3_600_000;
 
 /**
  * The version after LASTTAG: its next patch, or, when BREAKING, its next minor below 1.0 and
- * its next major from 1.0. Throws on a tag that isn't a version.
+ * its next major from 1.0; its next minor too when a whole topic CLOSED since (RISA-5423). Throws on a tag that isn't a version.
  */
-export function nextVersion(lastTag: string, breaking: boolean): string {
+export function nextVersion(lastTag: string, breaking: boolean, closed = false): string {
   const parts = versionParts(lastTag);
   if (!parts) throw new Error(`not a version: ${lastTag}`);
   const [major, minor, patch] = parts.slice(0, 3) as number[];
-  if (!breaking) return `${major}.${minor}.${patch + 1}`;
+  if (!breaking) return closed ? `${major}.${minor + 1}.0` : `${major}.${minor}.${patch + 1}`;
   return major >= 1 ? `${major + 1}.0.0` : `${major}.${minor + 1}.0`;
 }
 
@@ -42,11 +42,18 @@ export const breakingSince = (messages: string[]) =>
     );
   });
 
+/** The topics finished since the tag: those of DONE whose landing is among SUBJECTS (`type(<topic>): …`). Pure. */
+export const closedSince = (done: string[], subjects: string[]) => {
+  const landed = new Set(subjects.map((s) => /^\w+\(([^)]+)\)!?:/.exec(s.trim())?.[1]));
+  return done.filter((t) => landed.has(t));
+};
+
 /** Whether the proposal is due, and what it proposes. Pure. */
 export function proposalDue({
   fixes,
   lastTag,
   breaking,
+  closed = [],
   open,
   notYet,
   now,
@@ -54,6 +61,7 @@ export function proposalDue({
   fixes: { id: string; title?: string; at: number }[];
   lastTag: string | null;
   breaking: boolean;
+  closed?: string[];
   open: boolean;
   notYet?: string[] | null;
   now: number;
@@ -63,7 +71,11 @@ export function proposalDue({
   if (fixes.every((f) => seen.has(f.id))) return null;
   const newest = Math.max(...fixes.map((f) => f.at));
   if (!(now - newest >= SETTLE_MS)) return null;
-  return { version: nextVersion(lastTag, breaking), ids: fixes.map((f) => f.id), breaking };
+  return {
+    version: nextVersion(lastTag, breaking, closed.length > 0),
+    ids: fixes.map((f) => f.id),
+    breaking,
+  };
 }
 
 /** The question's text. */
@@ -71,17 +83,21 @@ export function proposalText({
   version,
   lastTag,
   breaking,
+  closed = [],
   fixes,
 }: {
   version: string;
   lastTag: string;
   breaking: boolean;
+  closed?: string[];
   fixes: { id: string; title?: string }[];
 }) {
   const list = fixes.map((f) => (f.title ? `${f.id} (${f.title})` : f.id)).join(", ");
   const major = ((versionParts(lastTag)?.[0] as number | undefined) ?? 0) >= 1;
   const why = !breaking
-    ? `a patch: nothing since ${lastTag} is breaking`
+    ? closed.length
+      ? `a minor: ${closed.join(", ")} closed since ${lastTag}`
+      : `a patch: nothing since ${lastTag} is breaking, and no topic closed`
     : `a ${major ? "major" : "minor"}: a commit since ${lastTag} is breaking`;
   return `Tag Risa v${version}? The fixes landed since ${lastTag}: ${list}. It is ${why}.`;
 }

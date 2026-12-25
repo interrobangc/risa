@@ -32,12 +32,13 @@ import {
   type Git,
   backlogItems,
   boundedGit,
+  doneTopics,
   landedAt,
   newestOriginTag,
   newestTag,
   shipHeld,
 } from "./tag-facts.ts";
-import { NOT_YET, TAG_TOPIC, breakingSince, proposalDue, proposalText } from "./tag-rules.ts";
+import { NOT_YET, TAG_TOPIC, breakingSince, closedSince, proposalDue, proposalText } from "./tag-rules.ts";
 
 /** A change to the dispatcher's state. */
 export type StateFn = (s: Record<string, any>) => void;
@@ -75,6 +76,7 @@ export function tagStep(
     ref?: string;
     config?: Record<string, any>;
     items?: () => BacklogItem[];
+    done?: () => string[];
     sessions?: { name: string; kind?: string; live: boolean }[];
     createAsk?: typeof createAskDefault;
   },
@@ -124,7 +126,14 @@ export function tagStep(
     const fixes = kept.map((f) => ({ ...f, at: at.get(f.id) ?? now }));
     const messages = git(["log", "--format=%B%x00", `${lastTag}..${ref}`, "--"]).split("\0");
     const breaking = breakingSince(messages.map((m: string) => m.replace(/^\n+/, "")));
-    const due = proposalDue({ fixes, lastTag, breaking, open: false, notYet: prior?.notYet ?? null, now });
+    // The topics are read only once a proposal is due, and may still make it a minor.
+    const closed: string[] = [];
+    const judge = () =>
+      proposalDue({ fixes, lastTag, breaking, closed, open: false, notYet: prior?.notYet ?? null, now });
+    if (!judge()) return;
+    const landings = git(["log", "--first-parent", "--format=%s", `${lastTag}..${ref}`, "--"]).split("\n");
+    closed.push(...closedSince(opts.done ? opts.done() : doneTopics(config, p.main), landings));
+    const due = judge();
     if (!due) return;
     const sessions =
       opts.sessions ?? (g.records ?? []).map((r) => ({ name: r.name, kind: r.record?.kind, live: r.live }));
@@ -132,7 +141,7 @@ export function tagStep(
       kind: "question",
       topic: TAG_TOPIC,
       session: asker,
-      text: proposalText({ version: due.version, lastTag, breaking, fixes }),
+      text: proposalText({ version: due.version, lastTag, breaking, closed, fixes }),
       options: [`Tag v${due.version}`, NOT_YET],
       recommended: null,
       defaults: false,
