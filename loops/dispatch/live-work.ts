@@ -156,7 +156,8 @@ export const WAIT_HOLD_MS = 24 * 60 * 60_000;
  * Each topic with a live named wait, for the pick's reopen (RISA-5225), with the line naming the
  * wait: it holds a dead session's reopen while it is inside its own time, a `time:` wait's time, any
  * other WAIT_HOLD_MS from its declaration (a commit that never comes holds no topic for ever). Past
- * that it is `over`: the reopen goes ahead and says the hold ran out. A bare wait is left out. Pure.
+ * that it is `over`: the reopen goes ahead and says the hold ran out (a record with no readable start
+ * is over at once). The pick holds only a session that ended itself. A bare wait is left out. Pure.
  */
 export function waitHolds(records: JobRecord[], now: number, alive?: (record: JobRecord) => boolean) {
   const out: Record<string, { line: string; over?: boolean }> = {};
@@ -184,10 +185,12 @@ export const namedWait = (topic: string, jobs: ReturnType<typeof liveJobs>) =>
   jobs.some((j) => j.state === "running" && !!j.watch?.named && j.topic === topic);
 
 /**
- * A live wait of TOPIC that lacks the two names, as the stall's question says it (RISA-5126), or "":
- * it quiets nothing, and whoever reads the question learns why. Pure.
+ * A live wait of orchestrator S's topic that lacks the two names, as the stall's question says it
+ * (RISA-5126), or "": it quiets nothing, and whoever reads the question learns why. A planner's
+ * stall gets none: the wait is its topic's orchestrator's. Pure.
  */
-export const bareWait = (topic: string, jobs: ReturnType<typeof liveJobs>) => {
+export const bareWait = (s: { kind?: string; topic?: string }, jobs: ReturnType<typeof liveJobs>) => {
+  const topic = s.kind === "plan" ? "" : (s.topic ?? "");
   const j = jobs.find((x) => x.state === "running" && x.watch && !x.watch.named && x.topic === topic);
   return j
     ? `; its wait ${j.id} (${j.watch?.condition}) names no blocked step and other work, so it quiets nothing (declare it again with --blocked and --meanwhile)`

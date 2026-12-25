@@ -584,7 +584,7 @@ export function stuckDecision({
     const stall = stallNow(s, e?.askId, eff, facts);
     if (!stall) continue;
     if (!e) {
-      fresh.push({ s, stall: { ...stall, why: stall.why + bareWait(s.topic ?? "", jobs) } });
+      fresh.push({ s, stall: { ...stall, why: stall.why + bareWait(s, jobs) } });
       continue;
     }
     stuck.add(s.name);

@@ -3,7 +3,7 @@
 // transcripts and heartbeats only, in the OS temp dir: no real session.
 import { describe, expect, it } from "vitest";
 import { stuckDecision, stuckSettings } from "./dispatch-stuck.ts";
-import { backgroundSessions, liveJobs, topicJob } from "./live-work.ts";
+import { backgroundSessions, bareWait, liveJobs, topicJob } from "./live-work.ts";
 import { STUCK_SESSION } from "./names.ts";
 import { applyHeartbeat, heartbeatEvent } from "../sessions/heartbeat-event.ts";
 
@@ -233,6 +233,8 @@ describe("a running job of the topic (RISA-1469)", () => {
     const bare = asks({ jobs: read([wait({ data: { topic: "x" } })]) });
     expect(bare).toHaveLength(1);
     expect(bare[0].text).toContain("w-1");
+    // Never on a planner's stall of the same topic: the wait is the orchestrator's.
+    expect(bareWait({ kind: "plan", topic: "x" }, read([wait({ data: { topic: "x" } })]))).toBe("");
   });
 });
 
