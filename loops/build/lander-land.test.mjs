@@ -1,5 +1,5 @@
 // The wave's landing by code (fix-lander slice 6): the PR, Codex's verdict, the landing and its
-// refusals, through loops/dispatch/lander.ts stepWave and doJob with the land seam. Set-up in
+// refusals, through loops/build/lander.ts stepWave and doJob with the land seam. Set-up in
 // lander-land-fixture.ts.
 import { describe, expect, it } from "vitest";
 import { appendEvent } from "../landing/run-log.ts";

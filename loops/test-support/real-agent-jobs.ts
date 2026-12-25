@@ -9,7 +9,7 @@ import { bgClaudeStub } from "./bg-claude-stub.ts";
 import { spawnGroup } from "./test-temp.mjs";
 import { readRecords } from "../jobs/door.ts";
 import { resultPath } from "../sessions/agent-job-result.ts";
-import { defaultDeps } from "../dispatch/lander.ts";
+import { defaultDeps } from "../build/lander.ts";
 
 /** Takes the stand-ins for jobs and agents out of DEPS, the stub's files under ROOT. */
 export function realAgentJobs(deps: any, root: string) {

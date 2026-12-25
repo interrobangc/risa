@@ -1,5 +1,5 @@
 // The lander's wake (fix-lander, PRD _The wake_ and the hand-back of _The steps_): the seam
-// loops/dispatch/lander.ts runs. It decides nothing (loops/dispatch/lander-plan.ts `nextSteps` does); it
+// loops/build/lander.ts runs. It decides nothing (loops/build/lander-plan.ts `nextSteps` does); it
 // starts what a step says, and its commands build the `resolve` and `hand-back` steps.
 //
 //   steps.wake                 one `risa job agent --model <the wake's>` in the topic's worktree, under
@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { accountEnv, currentAccountOf } from "../providers/door.ts";
-import { recordName } from "../build/door.ts";
+import { recordName } from "./slice-name.ts";
 import { configPath, loadConfig } from "../config/config.ts";
 import { exceptionBrief } from "./lander-exceptions.ts";
 import { applyResult, closeEntry, writeStatusRows } from "./lander-plan.ts";

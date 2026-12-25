@@ -1,7 +1,7 @@
 // The lander's diff review record (fix-lander, PRD _The diff review record_): with the Codex
 // mark set, each slice that passed its check gets one Sonnet side session that reads its diff
 // and ends with `risa lander review`; the verdict is kept in the wave record with the head it
-// read, and a new commit on the slice voids it (loops/dispatch/lander-plan.ts `reviewFor` decides).
+// read, and a new commit on the slice voids it (loops/build/lander-plan.ts `reviewFor` decides).
 //
 //   steps.review                 starts the review agent (`risa job agent --model sonnet`), and
 //                                stops the slice's review agent of an older head
@@ -44,7 +44,7 @@ const FINAL = ["landed", "back"];
 const USAGE = 'usage: risa lander review <topic> <n> --head <sha> --verdict pass|send-back --why "<text>"';
 
 /** The project's config (loops/config/config.ts: RISA_CONFIG, `.risa/config.json` or risa.json, from
- * the main checkout), read once per deps; DEPS.config when given (as loops/dispatch/lander.ts configOf). */
+ * the main checkout), read once per deps; DEPS.config when given (as loops/build/lander.ts configOf). */
 const configs = new WeakMap();
 function configOf(deps: any) {
   if (deps.config) return deps.config;

@@ -11,7 +11,7 @@
 // project's first start here (no `lander` event in the run log), one coordinator note (its
 // failure one line), and last `risa end prd-<topic>`.
 //
-// Effects come from DEPS (loops/dispatch/lander.ts defaultDeps): `run` (this release's prd.sh), `hub`,
+// Effects come from DEPS (loops/build/lander.ts defaultDeps): `run` (this release's prd.sh), `hub`,
 // `env`, `now`, `log`, `mainDir`, `project`, `machine`, and `dispatcher(deps)` ({ running, why }),
 // which the lander's front hands in (no default here); tests may also pass
 // `sliceSession(topic, n)` ({ live, headless }) and `markSession(fields)`.
@@ -36,7 +36,8 @@ import {
 } from "./lander-store.ts";
 import { HUB_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { readRunLog, runLogPath } from "../landing/door.ts";
-import { readHandoff, recordName } from "../build/door.ts";
+import { readHandoff } from "./handoff.ts";
+import { recordName } from "./slice-name.ts";
 import { nameOf } from "../roles/door.ts";
 
 export const steps = {};

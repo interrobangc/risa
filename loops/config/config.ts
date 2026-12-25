@@ -336,7 +336,7 @@ export const SHAPE: [string, string][] = [
   // and archive in the inbox store, `<store>/backlog.md` and `<store>/backlog-archive.md`.
   ["inbox.planning", "flag?"],
   // The model the dispatcher gives a lander topic's orchestrator (fix-lander, RISA-1884;
-  // dispatch/lander-model.ts): over the machine's `sessions.landerModel`; none and neither: opus.
+  // build/lander-model.ts): over the machine's `sessions.landerModel`; none and neither: opus.
   ["lander.model", "text?"],
   // Which PR types ask for a Codex review, each on unless set here or in the machine config's
   // `codexReview` (this one wins, type by type; landing/codex-types.ts).

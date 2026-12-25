@@ -14,7 +14,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { reading } from "../build/door.ts";
 import { isStuck, lockHolder, staleLimitS, stopText, tickAgeS } from "../dispatch/door.ts";
-import { main, type Deps } from "../dispatch/lander.ts";
+import { landerMain as main, type LanderDeps as Deps } from "../build/door.ts";
 import { gitCommonDir } from "../shared/checkout.ts";
 import { isMain } from "../shared/is-main.mjs";
 

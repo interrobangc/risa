@@ -173,11 +173,14 @@ describe("build's page", () => {
       ["loops/dispatch/state.ts", "dispatch"],
       ["loops/commands/workers.ts", "commands"],
       ["loops/cost/metrics.ts", "cost"],
-      ["loops/landing/door.ts", "landing"],
+      ["loops/landing/carry.ts", "landing"],
       ["loops/store/hub-ops.ts", "store"],
     ])
       expect(importing(inside, "build", to, context), to).toHaveLength(1);
     expect(importing(inside, "build", "loops/roles/door.ts", "roles")).toEqual([]);
+    // The lander asks landing what a landing did, and keeps its waves through the store's hub modules.
+    expect(importing(inside, "build", "loops/landing/door.ts", "landing")).toEqual([]);
+    expect(importing(inside, "build", "loops/store/hub-kinds.ts", "store")).toEqual([]);
     expect(importing("loops/dispatch/x.ts", "dispatch", inside, "build")).toHaveLength(1);
     expect(importing("loops/dispatch/x.ts", "dispatch", seal.door, "build")).toEqual([]);
   });
@@ -215,11 +218,24 @@ describe("build's page", () => {
     expect(spelling(/["'`]slice-\$\{(?!process)/)).toEqual([]);
     // A session's record is sessions' to read: build hands it on whole, and asks its facts (sessionFacts, hookSession).
     const fields = /(?<![-\w])record\??\.\w|\bRISA_SESSION_(?:NAME|ID|PID)\b/;
-    expect(spelling(fields)).toEqual([]);
+    // The lander, as it arrived from dispatch (rewrite-lander-19, a move): its mark and model in a session's
+    // record (`lander`, `landerBack`, `model`: existing data); lander-start.ts names the wave's record so, and
+    // lander-wake.ts reads who resolves from RISA_SESSION_NAME.
+    expect(spelling(fields)).toEqual([
+      "loops/build/lander-model.ts",
+      "loops/build/lander-start.ts",
+      "loops/build/lander-store.ts",
+      "loops/build/lander-wake.ts",
+    ]);
     // A session's program, folder and launch are sessions' to know, the drain and the dispatcher's files dispatch's.
-    expect(spelling(/["'`]--(?:model|bg|name|headless|alone|cli)\b|CLAUDE_CONFIG_DIR|configDir\b/)).toEqual(
-      [],
-    );
+    // But git's --name-only (case-clash.ts, lander.ts) and the --model of `risa job agent`, a command's own flag
+    // (lander-review.ts, lander-wake.ts).
+    expect(spelling(/["'`]--(?:model|bg|name|headless|alone|cli)\b|CLAUDE_CONFIG_DIR|configDir\b/)).toEqual([
+      "loops/build/case-clash.ts",
+      "loops/build/lander-review.ts",
+      "loops/build/lander-wake.ts",
+      "loops/build/lander.ts",
+    ]);
     expect(spelling(/["'`/](?:session\.sh|headless\.ts|\.drain|\.dispatch)\b/)).toEqual([]);
     // A check's log and a verdict's folder are their own areas'; one module names a first attempt's model.
     expect(spelling(/\.check-times|RISA_CHECK_LOG|["'`/]\.skeptic\b/)).toEqual([]);

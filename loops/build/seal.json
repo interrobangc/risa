@@ -10,6 +10,10 @@
   "imports": [
     "attention",
     "config",
+    "loops/landing/door.ts",
+    "loops/store/hub-db.ts",
+    "loops/store/hub-kinds.ts",
+    "loops/store/live-backend.ts",
     "messaging",
     "planning",
     "providers",
@@ -28,19 +32,24 @@
     "handoffMarker",
     "handoffPath",
     "handoffSlice",
+    "hasMarker",
     "headlessPrompt",
     "holdsDispatcher",
     "inventory",
     "isFinal",
+    "landerMain",
+    "landerWork",
     "lastWatch",
     "leaseSlot",
     "markSlice",
     "mayClearLock",
     "mergeRecord",
     "minFreeGb",
+    "namedJobs",
     "newestReleases",
     "nextReading",
     "nextTime",
+    "orchestratorModel",
     "readBranchMerged",
     "readDownRecord",
     "readHandoff",
@@ -85,6 +94,8 @@
     "writeDownRecord",
     "writeStayDown"
   ],
-  "leaving": {},
+  "leaving": {
+    "loops/checks/check-digest.ts": "checks has no door yet"
+  },
   "entering": {}
 }

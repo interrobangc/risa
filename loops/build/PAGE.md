@@ -20,9 +20,10 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **What rm decides:** `rmRules` hands the rules of a removal (`loops/build/rm-rules.ts`): every refusal before anything goes, in the order `rm.sh` has always checked them (`rmFirst`), which checks follow, a cross-repo side's slice folders, and what becomes of the branch (`branchFate`, `originFate`, `rowLeftRefusal`). `rmRegistry` hands the rules of a topic's row (`rm-registry.ts`): done, parked, work left, `--replan`'s tail, a held topic's way out. Each takes facts, the late ones as functions read only when a rule gets to them; `loops/commands/rm-checks.ts` (with `rm-first.ts` and `rm-registry-step.ts`), `rm-steps.ts` and `rm-fate.ts` read them and carry out the answers for `rm.sh`, which only sequences.
 - **Down's and recover's rules:** what a down stops and records (`upNow`, `mergeRecord`), a wait until a time (`nextTime`, `waitUntil`), which stale lock stays (`mayClearLock`), a cut-off migrate's marker (`stackUpChoice`), what keeps the dispatcher shut (`holdsDispatcher`), what follows (`afterInfrastructure`) and which failure is reported (`saysReport`). `loops/commands/recover-lib.ts` asks them for the scripts.
 - **The workshop's marks:** the down record (`readDownRecord`, `writeDownRecord`), the stay-down mark (`readStayDown`, `stayDownMark`, `writeStayDown`) and whether a recover runs (`readRecoverLock`, handed how a pid is judged alive). Dispatch passes the readings on.
+- **The lander:** `landerWork` (whether a wave waits to be stepped here: a marker, or a topic's session marked `running`), `namedJobs` (the jobs its waves name, which a tick and tidy keep), `hasMarker` (whether a topic's wave is the lander's now), `orchestratorModel` (the model a topic's orchestrator runs on, by its row, its record and the two keys) and `landerMain`, its command line, which `loops/commands/lander-front.ts` runs for `risa lander` and the dispatcher's tick.
 - **Prompts:** `topicPrompt` and `slicePrompt`, on what `loops/commands/prompt-sources.ts` hands them of landing and the dispatcher; `headlessPrompt`.
 
-The reading, the prompts, the start, the hand-off's writer, the stack, the slots, the marks and rm's rules load on their first call, since the lander and the slot count load the door on every pass; all but the writer, the stack, the slots, the marks and rm's rules answer with a promise.
+The reading, the prompts, the start, the hand-off's writer, the stack, the slots, the marks, rm's rules and the lander load on their first call, since the dispatcher's tick and the slot count load the door on every pass; all but the writer, the stack, the slots, the marks, rm's rules and the lander's four answers answer with a promise.
 
 **Run by path,** the seal's `entries`: `redo-log.ts` (`new.sh` and review's front ask a slice's rerun model), `check-failures.ts` (a slice's check, before and after it), `step-up.ts` (`risa step-up`), `handoff-hook.ts` (a slice's Stop hook), and `loops/sessions/slice-context.ts` (a slice's context hook, at the path `RISA_CONTEXT_HOOK` names). **Build starts by path:** `loops/store/brief-home.ts`, `loops/prompt.sh`, `loops/commands/stack.sh`, `loops/commands/backlog-front.ts`, `loops/scheduling/slice-budget.ts`.
 
@@ -32,6 +33,15 @@ The half of build that makes and clears the places work happens: a topic's or sl
 
 - **A stack slot** is `.loops/.slots/<n>/name`; the exclusive `mkdir` of its folder is the lock, which an older release's shell takes too. A slice's slot is another thing, scheduling's.
 - **It must never know** why a worktree is made or may go: which topic is done, what a session is doing and what runs next are handed in.
+
+## The lander
+
+One sliced topic's wave, run with nobody watching (`lander*.ts`, its texts in `words.md`): it starts the slices, watches them, checks and merges each, asks for the reviews, lands, and wakes a short session for what it can't decide. Arrived from dispatch with rewrite-lander-19, its store unchanged.
+
+- **It decides on values.** What a landing did and what Codex said of a PR are landing's answers (`landingOutcome`, `reviewOutcome`); the lander reads no exit's meaning and no line of the run log. How often a busy landing or a waiting review runs again, and which refusal runs again once, are its own rules (`lander-exceptions.ts`).
+- **Two facts are handed in,** required, with no default: the watch's sources and whether a dispatcher runs here. Its front in `loops/commands` gathers both; `main` throws without them.
+- **Its store never changes with the code:** the hub's `lander` kind, the `.loops/.lander` files (`RISA_LANDER_DIR`), a session record's `lander` and `landerBack`, the run log's `lander` and `lander-measure` events. A wave an older release wrote is stepped by a newer one (`lander-last-release.test.mjs`).
+- **Still by path,** until testing's door answers the same: `<gitdir>/<project>-checked` and a slice's `.loops/.check-last.log`.
 
 ## What it must never know
 
@@ -61,13 +71,13 @@ Each stays where it is, takes the door, and waits:
 
 - The workshop's rules, still in its scripts and `loops/commands` (rewrite-workshop-20): new (part 5); stack, gc and reclaim (part 6).
 - The status view (`loops/commands/ls.sh`, `status-extra.ts`, `status-holds.ts`, `workers.ts`): rewrite-workshop-20-later.
-- The lander (`loops/dispatch/lander*.ts`): after dispatch's page.
+- The lander's reads of a session's record (its `lander` and `landerBack` marks, the model) and of the two files testing's door doesn't answer for: as it arrived; `page.test.mjs` lists them.
 - `idle-command.ts`'s list of other areas' wait commands.
 - A plan's fields (`loops/planning/slice-fields.ts`): planning's.
 
 ## Imports
 
-The base (config, shared), and the doors of sessions, planning, roles, providers, messaging, attention, testing, usage and review. What the seal's `leaving` names goes with its area's round.
+The base (config, shared), and the doors of sessions, planning, roles, providers, messaging, attention, testing, usage, review and landing; the lander takes the store's hub modules it keeps its waves through (`hub-db.ts`, `hub-kinds.ts`, `live-backend.ts`). What the seal's `leaving` names goes with its area's round.
 
 ## Receiving from agent roles
 

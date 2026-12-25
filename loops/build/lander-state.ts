@@ -6,7 +6,7 @@
 //   digestJson(wave, facts, { fromUser, head })   the same as data
 //   commands.state                            the command (node lander.ts state <topic> [--json])
 //
-// FACTS are loops/dispatch/lander.ts `gatherFacts`'s, plus `digests` ({ [slice]: the check's digest
+// FACTS are loops/build/lander.ts `gatherFacts`'s, plus `digests` ({ [slice]: the check's digest
 // lines }) and the landing's queue place and tier (`landing`), when known. HEAD: the first lines
 // (no dispatcher here, another machine's wave, a hand-back asked for), made by the command.
 import { existsSync, readFileSync } from "node:fs";

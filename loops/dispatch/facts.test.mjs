@@ -28,7 +28,7 @@ import {
 } from "./dispatch-fixture.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { tickProcesses, urgentItemsOf } from "./facts.ts";
-import { landerWork, namedJobs, writeMarker } from "./lander-store.ts";
+import { landerWork, namedJobs, writeMarker } from "../build/lander-store.ts";
 
 useDispatchRepo();
 

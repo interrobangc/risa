@@ -1,6 +1,6 @@
 // The lander's runner (fix-lander, PRD _The steps_ and the tick of _The switch_): it reads the
-// facts, asks loops/dispatch/lander-plan.ts `nextSteps` what to do, runs each step's handler and writes
-// the record after every step (dispatch/lander-store.ts), so a kill leaves every finished step
+// facts, asks loops/build/lander-plan.ts `nextSteps` what to do, runs each step's handler and writes
+// the record after every step (build/lander-store.ts), so a kill leaves every finished step
 // written. It decides nothing itself: the handlers do what a step says and report.
 //
 //   gatherFacts(wave, deps)        the facts nextSteps reads, from the machine and git
@@ -13,7 +13,7 @@
 // (loops/commands/lander-front.ts), and have no default here: `watch` (the watch's action per slice)
 // and `dispatcher` ({ running, why }: a live, ticking dispatcher here). `main` throws without them.
 //
-// The seams: loops/dispatch/lander-{state,wake,review,land,start}.ts each export `steps` (handlers run
+// The seams: loops/build/lander-{state,wake,review,land,start}.ts each export `steps` (handlers run
 // in the tick, by step kind), `jobSteps` (kinds run as a job: a list of `{ name, run }` parts)
 // and `commands` (`node lander.ts <name> …`). A step with no handler is left as it is, with one
 // step line saying so (`unrecognised`).
@@ -36,7 +36,6 @@ import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "../config/config.ts";
 import { frontDoor } from "../shared/front-door.ts";
 import { HubDown } from "../store/hub-db.ts";
-import { isMain } from "../shared/is-main.mjs";
 import { codexOut } from "../landing/door.ts";
 import { mergeCaseClashes } from "./case-clash.ts";
 import { JOB_KINDS, LINES_KEPT, applyResult, nextSteps, openMerge } from "./lander-plan.ts";
@@ -65,7 +64,8 @@ import {
   writeRecord,
 } from "../sessions/door.ts";
 import { gitCommonDir } from "../shared/checkout.ts";
-import { readHandoff, recordName, sliceWorktree } from "../build/door.ts";
+import { readHandoff } from "./handoff.ts";
+import { recordName, sliceWorktree } from "./slice-name.ts";
 import { nameOf, topicOfName } from "../roles/door.ts";
 import { readReadings, stallHolds, usageFolderFor } from "../usage/door.ts";
 import * as landSeam from "./lander-land.ts";
@@ -387,7 +387,7 @@ function judgmentOf(deps: Deps) {
 }
 
 /**
- * The facts loops/dispatch/lander-plan.ts `nextSteps` reads, for WAVE. BACK: the hand-back
+ * The facts loops/build/lander-plan.ts `nextSteps` reads, for WAVE. BACK: the hand-back
  * request already read (undefined: read it).
  */
 export async function gatherFacts(wave: Record<string, any>, deps: Deps, { back }: { back?: any } = {}) {
@@ -941,11 +941,3 @@ export async function main(argv: string[], over: Partial<Deps> = {}) {
 }
 
 export { JOB_KINDS };
-
-// Started by its path (a dispatcher's tick of an older checkout): the front, by its path, with the same arguments.
-if (isMain(import.meta.url))
-  process.exit(
-    spawnSync(process.execPath, [join(HERE, "..", "commands", "lander-front.ts"), ...process.argv.slice(2)], {
-      stdio: "inherit",
-    }).status ?? 1,
-  );

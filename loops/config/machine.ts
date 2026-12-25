@@ -59,7 +59,7 @@
 // rotation alike; a hand start's --model wins), an alias (`sonnet`, `opus`) or a full
 // model id; without it, agent roles' own (roles/table.ts). The same caveat as
 // hub's. Its `landerModel` (RISA-1884): the machine-wide model of a lander topic's
-// orchestrator (dispatch/lander-model.ts; a project's `lander.model` wins), checked as `inboxModel`;
+// orchestrator (build/lander-model.ts; a project's `lander.model` wins), checked as `inboxModel`;
 // landerModelOf reads it, undefined without it. Its `tenderTools` (lean-start, RISA-2215): the
 // tender's built-in Claude Code tool list, comma-separated names (letters, digits, `_`), passed
 // as `--tools` (open-choice.ts's chooseMainCommand); tenderToolsOf reads it, null (off, every
@@ -630,7 +630,7 @@ export const permissionModeOf = (machine: Machine | null | undefined): string =>
 
 /**
  * The machine-wide model of a lander topic's orchestrator (`sessions.landerModel`), undefined
- * without one (dispatch/lander-model.ts gives the default).
+ * without one (build/lander-model.ts gives the default).
  */
 export const landerModelOf = (machine: Machine | null | undefined): string | undefined =>
   machine?.sessions?.landerModel;

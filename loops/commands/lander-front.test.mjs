@@ -4,7 +4,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { main } from "../dispatch/lander.ts";
+import { main } from "../build/lander.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -37,14 +37,12 @@ describe("the lander's two facts", () => {
 });
 
 describe("the command", () => {
-  it("with no argument is the usage and exit 2: risa lander, the front, and the lander by its old path", () => {
+  it("with no argument is the usage and exit 2: risa lander and the front", () => {
     const cwd = testTempDir("lander-front-");
     const env = childEnv({ RISA_CONFIG: FIXTURE_CONFIG, HOME: cwd, PATH: process.env.PATH });
     for (const [cmd, args] of [
       [join(ROOT, "bin", "risa"), ["lander"]],
       [process.execPath, [join(ROOT, "loops", "commands", "lander-front.ts")]],
-      // A dispatcher's tick of an older checkout starts this path: it runs the front.
-      [process.execPath, [join(ROOT, "loops", "dispatch", "lander.ts")]],
     ]) {
       const r = runGroup(cmd, args, { cwd, env, encoding: "utf8" });
       expect([r.status, String(r.stderr).trim().split("\n").at(-1)], args.join(" ")).toEqual([
@@ -52,26 +50,6 @@ describe("the command", () => {
         expect.stringMatching(/^usage: lander\.ts step <topic>/),
       ]);
     }
-  });
-
-  it("started by its old path, the lander gives the front's exit and passes its arguments on", () => {
-    const cwd = testTempDir("lander-front-old-");
-    // No marker and no record marked running: a tick with nothing to do, exit 0 and no line.
-    const env = childEnv({
-      RISA_CONFIG: FIXTURE_CONFIG,
-      RISA_LANDER_DIR: join(cwd, "lander"),
-      RISA_SESSIONS_DIR: join(cwd, "sessions"),
-    });
-    const r = runGroup(
-      process.execPath,
-      [join(ROOT, "loops", "dispatch", "lander.ts"), "tick", "--dry-run"],
-      {
-        cwd,
-        env,
-        encoding: "utf8",
-      },
-    );
-    expect([r.status, r.stdout, r.stderr]).toEqual([0, "", ""]);
   });
 });
 

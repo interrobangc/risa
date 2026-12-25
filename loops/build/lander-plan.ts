@@ -29,7 +29,7 @@
 //   slices: { [n]: { handoff: { final, head, at }, tip, clean, check: { head, pass },
 //     review: { head, verdict: "pass" | "send-back", at }, files: [...],
 //     session: { live, started, rotating }, watch: { action, since }, limitMark } }.
-import { sliceMark } from "../build/door.ts";
+import { sliceMark } from "../shared/slice-subjects.ts";
 import { writeRows } from "../planning/door.ts";
 import {
   CODEX_WAITS,
@@ -474,7 +474,7 @@ function landingSteps(wave: Wave, facts: Facts) {
     const exit = ended.exit;
     const state = stateOf(ended, "codex");
     if (state === "clean") return [{ ...step, key: "codex", record: true, ended: { exit } }];
-    // The head Codex reviewed: a pass stands only on it (RISA-2234, dispatch/lander-wake.ts resolveCmd).
+    // The head Codex reviewed: a pass stands only on it (RISA-2234, build/lander-wake.ts resolveCmd).
     if (state === "findings")
       return [
         raise(
