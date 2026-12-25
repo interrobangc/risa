@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sessionLine } from "../dispatch.mjs";
 import { orchestratorModel } from "./lander-model.ts";
-import { calls, ok, openCalls, root, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";
+import { calls, ok, openCalls, root, setRows, useDispatchRepo } from "../dispatch/dispatch-fixture.mjs";
 import { chooseCommand, orchestratorModelFor } from "../sessions/open-choice.ts";
 
 const FLAGGED = { topic: "crust", flags: ["standing", "lander"] };

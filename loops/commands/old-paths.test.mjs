@@ -57,7 +57,7 @@ describe("the workshop's scripts, by an older release's command lines", () => {
     expect(existsSync(tree("shelf"))).toBe(false);
   });
 
-  it("new.sh plan <topic> (commands/start-arms.ts), hotfix <name> (commands/hotfix-arm.ts), review <name> as a program (commands/prototype.ts), and slice <topic> <n> --restart as the lander's `risa slice` hands it on (dispatch/lander.ts)", () => {
+  it("new.sh plan <topic> (commands/start-arms.ts), hotfix <name> (commands/hotfix-arm.ts), review <name> as a program (commands/prototype.ts), and slice <topic> <n> --restart as the lander's `risa slice` hands it on (build/lander-handlers.ts)", () => {
     for (const [kind, name, folder] of [
       ["plan", "mill", "plan-mill"],
       ["hotfix", "leak", "hotfix-leak"],

@@ -24,11 +24,11 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { lockHolder, releaseLock, takeLock } from "../shared/pid-lock.ts";
-import { gitCommonDir } from "../shared/checkout.ts";
+import { mainOrHere } from "../shared/checkout.ts";
 import { kindOfName } from "../roles/door.ts";
 
 export const KIND = "lander";
@@ -136,9 +136,7 @@ export function landerDir({
   cwd = process.cwd(),
 }: { env?: NodeJS.ProcessEnv; cwd?: string } = {}) {
   if (env.RISA_LANDER_DIR) return resolve(env.RISA_LANDER_DIR);
-  const common = gitCommonDir(cwd) ?? "";
-  const main = common && basename(common) === ".git" ? dirname(common) : cwd;
-  return join(main, ".loops", ".lander");
+  return join(mainOrHere(cwd), ".loops", ".lander");
 }
 
 export type DirOpts = { env?: NodeJS.ProcessEnv; cwd?: string; log?: (line: string) => void };

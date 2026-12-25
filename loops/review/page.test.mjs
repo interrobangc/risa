@@ -55,7 +55,7 @@ const NAMED_ELSEWHERE = {
   "loops/commands/code-review-front.ts": "hands the folder on to the skeptic's command, which it starts",
   "loops/commands/routes.ts": "the route table's default, handed on as RISA_SKEPTIC_DIR",
   "loops/commands/usage.ts": "the help's words",
-  "loops/dispatch/lander-review-fixture.ts": "a test's folder",
+  "loops/build/lander-review-fixture.ts": "a test's folder",
   "loops/test-support/test-env.mjs": "the variables a test's process is started without",
 };
 
