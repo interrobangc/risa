@@ -370,7 +370,7 @@ dir=$loops/$topic
 if [[ ! -e $dir ]] && git -C "$main" ls-remote --exit-code origin "refs/heads/$prd_prefix$topic" >/dev/null 2>&1; then
   echo "rotate: $dir is gone and origin has $prd_prefix$topic: making the worktree again"
   # A step after the worktree that failed (its install, a stack) leaves the worktree: the test below decides.
-  (cd "$main" && "$bin/commands/new.sh" prd "$topic") ||
+  (cd "$main" && RISA_NEW_AGAIN=1 "$bin/commands/new.sh" prd "$topic") ||
     echo "rotate: making $dir again didn't finish (above)" >&2
 fi
 [[ $(git -C "$dir" branch --show-current 2>/dev/null) == "$prd_prefix$topic" ]] || die "rotate: no PRD worktree for $topic ($dir on $prd_prefix$topic)"

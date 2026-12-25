@@ -59,9 +59,16 @@ function git(dir: string, args: string[], err: Quiet = "inherit") {
 
 /** Whether all of REF is in BASE already. Git answers 0 or 1; anything else ends the front with git's words. */
 function leftover(dir: string, ref: string, base: string): boolean {
-  const r = git(dir, ["merge-base", "--is-ancestor", ref, base]);
-  if (r.code !== 0 && r.code !== 1) throw new Ended(r.code);
-  return r.code === 0;
+  // Git's own status, not the shell's count of it: one ended by a signal has none, and is no answer.
+  const r = spawnSync("git", ["-C", dir, "merge-base", "--is-ancestor", ref, base], {
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  if (r.status === 0) return true;
+  if (r.status === 1) return false;
+  say(
+    `new: git couldn't tell whether ${ref} is in ${base} already (${r.signal ?? r.error?.message ?? `exit ${r.status}`})`,
+  );
+  throw new Ended(codeOf(r));
 }
 
 /** git's answer in DIR; a failure ends the front with git's words and exit. */
@@ -318,7 +325,9 @@ export function addFacts(a: Asked): AddFacts {
       git(main, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}^{commit}`], "ignore")
         .ok &&
       // A finished topic's leftover (all of it in the base already) is no work to go on from: cut from the base.
-      !leftover(main, `refs/remotes/origin/${branch}`, base),
+      // A rotation making a live topic's lost worktree again (RISA_NEW_AGAIN, sessions/rotate.sh) takes origin's
+      // tip whatever the trunk holds.
+      (process.env.RISA_NEW_AGAIN === "1" || !leftover(main, `refs/remotes/origin/${branch}`, base)),
     ahead: () => count(mustGit(main, ["rev-list", "--count", `${base}..${branch}`])),
     behind: () => count(mustGit(main, ["rev-list", "--count", `${branch}..${base}`])),
     moveBranch: () =>

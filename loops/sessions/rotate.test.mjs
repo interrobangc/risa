@@ -995,8 +995,7 @@ describe(
       const origin = join(root, "origin.git");
       expect(runGroup("git", ["init", "-q", "--bare", "-b", "dev", origin]).status).toBe(0);
       git(main, "remote", "add", "origin", origin);
-      // Work of the topic's own, whatever the tests before left: a branch all in the trunk is no start.
-      git(wt, "commit", "-q", "--allow-empty", "-m", "feat: w's own work");
+      // Whatever the tests before left: prd/w may be all in the trunk by now, and is made again at its own tip.
       git(main, "push", "-q", "origin", "dev", "prd/w");
       const tipOf = (/** @type {string} */ dir, /** @type {string} */ ref) =>
         String(runGroup("git", ["-C", dir, "rev-parse", ref], { encoding: "utf8" }).stdout).trim();
