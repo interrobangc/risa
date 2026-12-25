@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.50.0
+
 ### Changes a project may need to act on
 
 - **Fleet account mode:** `risa fleet account-mode <mode> [<account>] --why` sets the mode on the hub, and the mode in force is a fleet lock, else the machine's `accountMode`, else the fleet's, else `balanced`; `accountMode` also takes `round-robin` and refuses `fleet-locked`, naming the command to use. A project sets the fleet's mode with `risa fleet account-mode`, or a machine's with `accountMode` (RISA-2660)
