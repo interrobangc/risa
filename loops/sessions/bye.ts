@@ -345,7 +345,7 @@ export const HANDS_OFF = "coordinator";
 
 /**
  * Opens FACTS' successor once its session's pid has gone (bye --hand-off, RISA-4340): one
- * detached `open-session.sh coordinator` in MAIN, after up to 30 s for the pid (signal 0 only,
+ * detached `open-session.sh coordinator` in MAIN, after up to 10 minutes for the pid (a loaded machine ends one slowly, RISA-4939) (signal 0 only,
  * never a signal that ends it), its output in LOG. Never for another role or with no pid. SPAWN
  * stands in for node's (tests). Whether it started the opener.
  */
@@ -355,7 +355,7 @@ export function startSuccessor(
 ): boolean {
   if (facts.role !== HANDS_OFF || !facts.sessionPid) return false;
   const script =
-    'for _ in $(seq 1 150); do kill -0 "$1" 2>/dev/null || break; sleep 0.2; done; exec bash "$2" coordinator';
+    'for _ in $(seq 1 3000); do kill -0 "$1" 2>/dev/null || break; sleep 0.2; done; exec bash "$2" coordinator';
   let fd: number | "ignore" = "ignore";
   try {
     fd = openSync(log, "a");

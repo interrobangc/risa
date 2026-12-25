@@ -15,10 +15,25 @@ import type { Log } from "./settings.ts";
 import { everyOf, lockHolder, readState, stopHolder, updateState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
 
+/**
+ * How long a restart waits for the old dispatcher: it reads its TERM only between a tick's commands, and one
+ * launch may take 120 s (RISA-5049: after 10 s it gave up, and the old one then ended with none after it).
+ */
+const RESTART_STOP_SECS = 180;
+
 /** A restart's first step: TERM the lock's holder and wait for it; one that won't go exits 1. Its pid, or null. */
 async function stopForRestart(p: ReturnType<typeof pathsOf>) {
   const was = lockHolder(p.lock);
-  if (was && !(await stopHolder(p, was, "--restart"))) {
+  const slow = setTimeout(
+    () =>
+      console.error(
+        `${toolCmd.prd}: the dispatcher (pid ${was}) is mid-tick; waiting up to ${RESTART_STOP_SECS} s for it to stop`,
+      ),
+    10_000,
+  );
+  const stopped = !was || (await stopHolder(p, was, "--restart", RESTART_STOP_SECS));
+  clearTimeout(slow);
+  if (!stopped) {
     console.error(
       `${toolCmd.prd}: sent TERM to the dispatcher (pid ${was}); it hasn't exited, so none was started`,
     );

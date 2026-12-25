@@ -1340,6 +1340,25 @@ describe("ci gate and ci file", () => {
     expect(w.lines.join("\n")).toContain("requesting one");
   });
 
+  it("ci gate waits for a run of the tip going on another tier's ref, and starts one only when it leaves no verdict (RISA-4697)", async () => {
+    const going = { ...running, headBranch: "ci/components/slice-t-2" };
+    const w = branchWorld({
+      runs: [going],
+      verdict: { ...ranUnit, tier: "components", ranTier: "components" },
+    });
+    expect(await main(gateArgs, w.io)).toBe(EXIT.green);
+    expect(w.pushes().filter((c) => c.includes(`${SHA}:`))).toEqual([]);
+    const lower = branchWorld({
+      runs: [{ ...going, databaseId: 8, headBranch: "ci/check/slice-t-2" }],
+      verdict: ranUnit,
+    });
+    expect(await main(gateArgs, lower.io)).toBe(EXIT.green);
+    expect(lower.pushes()[0]).toContain(`${SHA}:refs/heads/${REF}`);
+    const cut = branchWorld({ runs: [going], view: { status: "completed", conclusion: "cancelled" }, verdict: null }); // prettier-ignore
+    await main(gateArgs, cut.io);
+    expect(cut.pushes()[0]).toContain(`${SHA}:refs/heads/${REF}`);
+  });
+
   it("ci gate --peek requests nothing when the tip has no verdict", async () => {
     const w = branchWorld({ verdict: ranUnit });
     expect(await main([...gateArgs, "--peek"], w.io)).toBe(EXIT.unknown);

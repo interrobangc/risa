@@ -268,19 +268,25 @@ export function fleetLanesOf(p: Paths, opts: Facts): Record<string, number> | nu
  * only onto the locked account (the machine's current one, or the fleet's named one); with the fleet's mode
  * unread none moves, and one line says why. A move the fleet's lock made says so (`accountLock`, written to
  * the record too): its next open takes that account over a repo's pin, which the context hook can't ask the hub.
+ * `unlocked`: this repo's sessions still marked so once the lock is known to be lifted, a planner or a dead one
+ * too, their mark to be dropped (RISA-5376).
  */
 export function laneAccounts(
   p: Paths,
   opts: Facts,
-): { changes: (LaneChange & { accountLock?: true })[]; lines: string[] } {
-  const none = { changes: [], lines: [] };
+): { changes: (LaneChange & { accountLock?: true })[]; unlocked: string[]; lines: string[] } {
+  const none = { changes: [], unlocked: [], lines: [] };
   if (off(opts.env)) return none;
   const m = loadMachineConfig({ env: opts.env });
   const accounts = accountsOf(m);
   if (!accounts.length) return none;
   const { current, starts: _starts, ...local } = accountFactsOf(p, m, accounts, opts);
-  if (!local.lanes.length) return none;
   const mode = modeOf(m, opts);
+  const lifted = !mode.unread && mode.mode !== "fleet-locked";
+  const unlocked = lifted
+    ? readRecords(p.sessions).flatMap(({ name, record }) => (record?.accountLock === true ? [name] : []))
+    : [];
+  if (!local.lanes.length) return { ...none, unlocked };
   const onto =
     mode.mode === "fleet-locked"
       ? (mode.account ?? "")
@@ -297,8 +303,12 @@ export function laneAccounts(
     now: opts.now,
   });
   if (mode.unread && step.changes.length)
-    return { changes: [], lines: [`lanes: ${UNREAD}: no lane changes account`] };
+    return { ...none, lines: [`lanes: ${UNREAD}: no lane changes account`] };
   if (mode.mode === "fleet-locked")
-    return { ...step, changes: step.changes.map((c) => ({ ...c, accountLock: true as const })) };
-  return step;
+    return {
+      ...step,
+      unlocked: [],
+      changes: step.changes.map((c) => ({ ...c, accountLock: true as const })),
+    };
+  return { ...step, unlocked };
 }

@@ -2,16 +2,19 @@
 // (machineTick): each listed account's merged reading over this repo's folder and every configured
 // one's, or with none listed the current account's. The fleet's step is a stand-in that builds the record and keeps it. Fictional accounts,
 // repos and sessions.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { launchChoice } from "../providers/door.ts";
 import { processOf } from "../shared/processes.ts";
 import { laneAccounts, startAccountOf } from "../scheduling/door.ts";
 import { accountsNow } from "./drain-reading.ts";
 import { machineTick } from "./step-calls-fixture.ts";
-import { startAccountStep } from "./step-limits.ts";
+import { limitsOf, startAccountStep } from "./step-limits.ts";
+import { inboxTrustStep } from "./step-keep-alive.ts";
+import { keepFleetMode } from "../providers/fleet-mode.ts";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
@@ -263,9 +266,90 @@ describe("a start's account by the mode in force (RISA-2660)", () => {
     // The move says the lock made it (the context hook's word over a repo's pin); another mode's doesn't.
     expect(w.moves(locked).changes[0]).toMatchObject({ accountLock: true });
     expect(w.moves().changes[0]).not.toHaveProperty("accountLock");
+    // The lock lifted: the lanes it marked are named, to drop the mark; not while it holds, or can't be read (RISA-5376).
+    const marked = join(w.p.sessions, "prd-first.json");
+    writeFileSync(marked, JSON.stringify({ ...JSON.parse(readFileSync(marked, "utf8")), accountLock: true }));
+    // A planner's and a dead lane's too.
+    const ended = { ...JSON.parse(readFileSync(marked, "utf8")), pid: 1, started: iso(0), ended: iso(NOW) };
+    for (const kind of ["plan", "prd"])
+      writeFileSync(
+        join(w.p.sessions, `${kind}-past.json`),
+        JSON.stringify({ ...ended, kind, topic: "past" }),
+      );
+    expect(w.moves().unlocked.sort()).toEqual(["plan-past", "prd-first", "prd-past"]);
+    expect(w.moves(locked).unlocked).toEqual([]);
+    expect(w.moves({ fleetMode: "unread" }).unlocked).toEqual([]);
     // The locked account itself unusable: the lane stays where it is.
     w.put(0, "s2", 99.5, "/acct/personal");
     expect(w.moves(locked).changes).toEqual([]);
+  });
+});
+
+describe("the usage limits (limitsOf)", () => {
+  /** The drain of W's tick, and what it said. */
+  const limits = (/** @type {ReturnType<typeof world>} */ w, /** @type {any} */ fleet = null) => {
+    const facts = /** @type {any} */ ({ now: NOW, ownDrains: {}, ownKinds: {}, rows: [] });
+    limitsOf(w.p, /** @type {any} */ ({ facts, records: [] }), /** @type {any} */ (w.env), () => {}, fleet);
+    return facts.drain;
+  };
+
+  it("say a lock on an unlisted account whatever this machine's own reads, through a swap too (RISA-5374, RISA-5375)", () => {
+    const w = world(TWO, { hub: { url: "postgres://fictional.invalid/limits-lock" } });
+    Object.assign(w.env, { RISA_LOGIN_CHECK: "off", RISA_ACCOUNT_STATE: join(w.p.main, "account.json") });
+    const row = { mode: "fleet-locked", account: "pantry", why: "drain it", at: iso(NOW) };
+    keepFleetMode(/** @type {any} */ (w.env), /** @type {any} */ (row));
+    const locked = { unlisted: expect.stringContaining("pantry") };
+    expect(limits(w)).toMatchObject({ state: "draining", ...locked });
+    w.put(0, "s1", 98.5, "/acct/personal");
+    w.put(0, "s2", 98.5, "/acct/work");
+    expect(limits(w)).toMatchObject({ state: "draining", why: expect.stringContaining("98.5%"), ...locked });
+    w.put(0, "s1", 100, "/acct/personal");
+    expect(limits(w)).toMatchObject({ state: "limited", ...locked });
+  });
+
+  it("leave the tick running under that lock: the inbox's folder is still read (RISA-5369)", () => {
+    const w = world(TWO);
+    const row = { mode: "fleet-locked", account: "pantry", why: "drain it", at: iso(NOW) };
+    for (const [k, v] of Object.entries({
+      ...w.env,
+      RISA_CLAUDE_CONFIG_DIR: "",
+      RISA_HUB_URL: "postgres://fictional.invalid/trust-lock",
+    }))
+      vi.stubEnv(k, v);
+    onTestFinished(() => void vi.unstubAllEnvs());
+    keepFleetMode(process.env, /** @type {any} */ (row));
+    expect(() => launchChoice({ main: w.p.main })).toThrow(/pantry/);
+    const facts = /** @type {any} */ ({ g: { records: [{ name: "inbox", record: { dir: w.p.main } }] }, env: w.env }); // prettier-ignore
+    expect(inboxTrustStep.step(facts, {}, () => {})).toMatchObject({
+      untrusted: expect.stringContaining("isn't trusted yet"),
+    });
+  });
+
+  it("say unread machine records once while a swap stays due, and again after a good read (RISA-5379)", () => {
+    const w = world(TWO);
+    Object.assign(w.env, { RISA_LOGIN_CHECK: "off", RISA_ACCOUNT_STATE: join(w.p.main, "account.json") });
+    w.put(0, "s1", 99.5, "/acct/personal");
+    w.put(0, "s2", 99.5, "/acct/work");
+    let down = true;
+    let calls = 0;
+    const fleet = {
+      targetOf: () => ({ store: {} }),
+      machinesNow: () => {
+        if (down) throw new Error(`the hub is down (call ${++calls})`);
+        return {};
+      },
+    };
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => said.mockRestore());
+    const lines = () => said.mock.calls.filter(([l]) => String(l).includes("machine records")).length;
+    limits(w, fleet);
+    limits(w, fleet);
+    expect(lines()).toBe(1);
+    down = false;
+    limits(w, fleet);
+    down = true;
+    limits(w, fleet);
+    expect(lines()).toBe(2);
   });
 });
 

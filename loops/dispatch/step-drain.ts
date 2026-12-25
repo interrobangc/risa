@@ -54,14 +54,15 @@ export function autoSwapWords(auto: Pick<AutoSwap, "decision" | "auto"> | null, 
   const from = auto.auto.current.name;
   const to = d.swap.name;
   const until = d.resetsAt === null ? "its reset" : `its reset (${new Date(d.resetsAt).toISOString()})`;
-  const cause =
-    d.window === null
+  const cause = d.loggedOut
+    ? `${from} is logged out`
+    : d.window === null
       ? `${from} stopped on a rate limit`
       : `${from}'s ${d.window} window reached ${d.percent}%`;
   return {
     would: `account swap: would swap to ${to} from ${from}: ${d.why}`,
     did: `account swap: swapped to ${to} from ${from}: ${d.why}`,
-    report: `Automatic account swap: ${cause}, so the machine moved to ${to}. New sessions and rotations open on ${to}; orchestrators and planners still on ${from} hand off, and are ended past the ${span(graceMs)} grace and reopened on ${to}; backlog, inbox and hand-opened sessions are told, never ended. No automatic swap moves back to ${from} before ${until}.`,
+    report: `Automatic account swap: ${cause}, so the machine moved to ${to}. New sessions and rotations open on ${to}; orchestrators and planners still on ${from} hand off, and are ended past the ${span(graceMs)} grace and reopened on ${to}; backlog, inbox and hand-opened sessions are told, never ended. No automatic swap moves back to ${from} ${d.loggedOut ? "while it is logged out" : `before ${until}`}.`,
   };
 }
 

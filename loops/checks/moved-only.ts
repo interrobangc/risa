@@ -7,19 +7,27 @@ import { execFileSync } from "node:child_process";
 import { posix } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 
-/** A quoted relative path, `..` and `.` alone too. */
-const RELATIVE = /(["'`])(\.{1,2}(?:\/[^"'`\n]*)?)\1/g;
+/**
+ * A quoted relative path the file's own folder resolves: an import's, a require's, a vi call's. Any other
+ * string stays text: one read from the working folder reaches the same file after a move (RISA-5368).
+ */
+const RELATIVE =
+  /(\b(?:from|import)\s*\(?\s*|\brequire(?:\.resolve)?\(\s*|\bimport\.meta\.resolve\(\s*|\bvi\.\w+(?:<[^\n]*?>)?\(\s*)(["'`])(\.{1,2}(?:\/[^"'`\n]*)?)\2/g;
+/** The same in a `new URL(…, import.meta.url)`. */
+const RELATIVE_URL = /(\bnew URL\(\s*)(["'`])(\.{1,2}(?:\/[^"'`\n]*)?)\2(?=\s*,\s*import\.meta\.url)/g;
 /** The file's own place read some other way: what it reaches from there can't be told from its text. */
 const OWN_PLACE = /import\.meta\.(?:dirname|filename|url)|\b__(?:dirname|filename)\b/;
-/** The one such read that names what it reaches, which RELATIVE resolves. */
+/** The one such read that names what it reaches, which RELATIVE_URL resolves. */
 const URL_OF_RELATIVE = /\bnew URL\(\s*(["'`])\.{1,2}(?:\/[^"'`\n]*)?\1\s*,\s*import\.meta\.url\s*,?\s*\)/g;
 
-/** TEXT of FILE with each quoted relative path as the repo path it reaches, one MOVES names as its new one. */
-const resolved = (text: string, file: string, moves: Map<string, string>) =>
-  text.replace(RELATIVE, (_all, quote: string, path: string) => {
+/** TEXT of FILE with each path its folder resolves as the repo path it reaches, one MOVES names as its new one. */
+const resolved = (text: string, file: string, moves: Map<string, string>) => {
+  const reached = (_all: string, lead: string, quote: string, path: string) => {
     const at = posix.normalize(posix.join(posix.dirname(file), path));
-    return `${quote}${moves.get(at) ?? at}${quote}`;
-  });
+    return `${lead}${quote}${moves.get(at) ?? at}${quote}`;
+  };
+  return text.replace(RELATIVE, reached).replace(RELATIVE_URL, reached);
+};
 
 /** Whether WAS at OLD and NOW at FILE are one test, reaching the same files. MOVES: every rename, old path to new. */
 export const sameTest = (
