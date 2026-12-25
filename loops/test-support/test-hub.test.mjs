@@ -40,35 +40,60 @@ it("makes a hub from a template: the template's rows, in a copy of its own", asy
   expect(await names(template.url)).toEqual(["rye"]);
 });
 
+/** The hub's error for the driver's CODE, as hub-db.ts throws it. */
+const late = (/** @type {string} */ code) =>
+  new HubDown("the hub at postgres://bakery", { cause: Object.assign(new Error(code), { code }) });
+
+it("a set-up the server doesn't answer is tried again, three times in all; a refused one isn't (RISA-4997)", async () => {
+  /** @type {string[]} */
+  const lines = [];
+  /** A hub whose first connects fail with CODES. */
+  const hubAfter = (/** @type {string[]} */ ...codes) =>
+    freshHub(join(root, `late-${codes.length}`), undefined, {
+      log: (line) => lines.push(line),
+      open: (url, opts) => {
+        const code = codes.shift();
+        return code ? Promise.reject(late(code)) : connect(url, opts);
+      },
+    });
+  const hub = await hubAfter("CONNECT_TIMEOUT", "QUERY_TIMEOUT");
+  drops.push(hub.drop);
+  expect(lines).toHaveLength(2);
+  expect(await on(hub.url, "select 1 as one")).toEqual([{ one: 1 }]);
+  const always = Array(4).fill("CONNECT_TIMEOUT");
+  await expect(hubAfter(...always)).rejects.toThrow("bakery");
+  expect(lines).toHaveLength(4);
+  await expect(hubAfter("ECONNREFUSED")).rejects.toThrow("bakery");
+  expect(lines).toHaveLength(4);
+});
+
 it.skipIf(!process.env.RISA_TEST_PG_URL)(
   "a drop the server doesn't answer says so and fails nothing; any other failure is thrown (RISA-4997)",
   async () => {
     /** @type {string[]} */
     const lines = [];
-    /** @type {Error} */
-    let failure = new HubDown(
-      "the hub at postgres://bakery doesn't answer: write CONNECT_TIMEOUT 127.0.0.1:5438",
-    );
+    let failure = /** @type {any} */ (null);
     const hub = await freshHub(join(root, "unanswered"), undefined, {
       migrate: false,
       log: (line) => lines.push(line),
       open: (url, opts) => (failure ? Promise.reject(failure) : connect(url, opts)),
     });
     const name = new URL(hub.url).pathname.slice(1);
+    failure = late("CONNECT_TIMEOUT");
     await hub.drop();
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(name);
     expect(lines[0]).toContain("risa tidy");
-    failure = new HubDown("the hub at postgres://bakery didn't answer: the call took over 60 s");
+    failure = late("QUERY_TIMEOUT");
     await hub.drop();
     expect(lines).toHaveLength(2);
     failure = new Error("permission denied to drop database");
     await expect(hub.drop()).rejects.toThrow("permission denied");
     // A server that is down, not slow, still fails the clean-up.
-    failure = new HubDown("the hub at postgres://bakery doesn't answer: connect ECONNREFUSED 127.0.0.1:5438");
+    failure = late("ECONNREFUSED");
     await expect(hub.drop()).rejects.toThrow("ECONNREFUSED");
     // The real drop: the database is gone, and nothing more is said.
-    failure = /** @type {any} */ (null);
+    failure = null;
     await hub.drop();
     expect(lines).toHaveLength(2);
     const left = await on(

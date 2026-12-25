@@ -8,16 +8,37 @@ import { cpSync, rmSync } from "node:fs";
 import { connect, migrate } from "../store/hub-db.ts";
 import { hubDbName } from "./test-db.mjs";
 
-/** Whether E is the hub's connect or query timing out (HubDown's words), never a refused or dropped connection. */
+/** Whether E is the hub's connect or query timing out (the driver's code, HubDown's cause), never a refused or dropped connection. */
 const unanswered = (e: unknown) =>
-  (e as Error)?.name === "HubDown" && /CONNECT_TIMEOUT|took over \d+ s/.test(String((e as Error)?.message));
+  (e as Error)?.name === "HubDown" &&
+  ["CONNECT_TIMEOUT", "QUERY_TIMEOUT"].includes(
+    ((e as Error).cause as { code?: string } | undefined)?.code ?? "",
+  );
+
+/** How often a set-up step the server didn't answer is tried in all. */
+const TRIES = 3;
+
+/**
+ * STEP's answer, a step the loaded server doesn't answer tried again (RISA-4997): a worker the machine
+ * holds up past the wait finds its timer due before it reads the answer that came. LOG is told of each.
+ */
+async function answered<T>(step: () => Promise<T>, log: (line: string) => void): Promise<T> {
+  for (let left = TRIES - 1; ; left--)
+    try {
+      return await step();
+    } catch (e) {
+      if (!left || !unanswered(e)) throw e;
+      log(`the test hub is asked again: ${(e as Error).message}`);
+    }
+}
 
 /**
  * A migrated hub (empty with `{ migrate: false }`): its URL, and `drop`, which removes its database (nothing for a PGlite
  * FOLDER, which goes with the test's temp folder). SERVER: the test Postgres's URL. TEMPLATE: an earlier hub's URL
  * (on the same SERVER, closed), copied as it stands instead of migrated: `create database … template` on the server,
  * its folder copied to FOLDER (replacing it) for PGlite. A `drop` the server doesn't answer (a connect or the
- * query timing out under load) says so through LOG and returns: `risa tidy` drops the database later. OPEN (tests' seam) is the drop's connect.
+ * query timing out under load) says so through LOG and returns: `risa tidy` drops the database later. A set-up step it
+ * doesn't answer is tried again, a create under a new name (`risa tidy` drops one made after all). OPEN (tests' seam) is the connect.
  */
 export async function freshHub(
   folder: string,
@@ -32,14 +53,17 @@ export async function freshHub(
   let url = `pglite:${folder}`;
   let drop = async () => {};
   if (server) {
-    const name = hubDbName(process.pid);
     const from = template ? ` template ${new URL(template).pathname.slice(1)}` : "";
-    const admin = await connect(server);
-    try {
-      await admin.query(`create database ${name}${from}`);
-    } finally {
-      await admin.end();
-    }
+    const name = await answered(async () => {
+      const made = hubDbName(process.pid);
+      const admin = await open(server);
+      try {
+        await admin.query(`create database ${made}${from}`);
+      } finally {
+        await admin.end();
+      }
+      return made;
+    }, log);
     drop = async () => {
       try {
         const db = await open(server);
@@ -64,7 +88,7 @@ export async function freshHub(
   }
   if (doMigrate && !template) {
     // A PGlite folder loads the run's migrated dump instead of a fresh boot (RISA-4398).
-    const db = await connect(url, { cache: true });
+    const db = await answered(() => open(url, { cache: true }), log);
     try {
       await migrate(db);
     } finally {
