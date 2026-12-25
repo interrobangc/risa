@@ -4,6 +4,36 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.51.0
+
+### Changes a project may need to act on
+
+- **Skeptics run on their own (breaking):** every skeptic is now a run of its own, on a model from another program than its author's, and sessions are no longer handed skeptic agent definitions; pass `--kind <ask|land|plan|stall|hard|code>` to `risa skeptic run`, which also takes `--topic`, `--model` and `--minutes` (RISA-4345, RISA-4114)
+- **One choice of program by model:** every start now chooses its program the same way, an adapter says which models it runs, a model no program runs is refused (including in a session request), and the role table names the skeptic and review models; a project does nothing (RISA-4345, RISA-4391, RISA-5439)
+- **Machine entry with a model alone:** a machine entry can now name just a model; a project does nothing (RISA-4345, RISA-4391)
+- **Machine config faults and the lander:** the lander's review follows the machine's entry, a machine config that doesn't load is reported on a start's line, and the drain read reports an entry the choice refuses; a project does nothing (RISA-4345)
+- **Reviewer outages:** while Codex is out, checks run on the next reviewer; a program that is out is passed over, work from every reviewer's program gets the first reviewer, and each outage is told once, including when a spend cap causes it; a project does nothing (RISA-5438, RISA-5440)
+- **Out-of-credits text:** it now names a skeptic's run, which passes over Codex; a project does nothing (RISA-5441)
+- **Closed topics and tag proposals:** a closed topic is recognised by its items' landings, including items naming several commits, and a tag proposal offers a minor when a topic closed since the last tag; a project does nothing (RISA-5423)
+- **Diffs with no CI tier:** the output now says no GitHub test ran and what `land` runs instead; a project does nothing (RISA-5290)
+- **Browser check helpers:** a helper beside the browser checks now proposes the tier that runs them; a project does nothing (RISA-4741)
+- **Plan checks and copies:** a missing Check file is warned of before a slice starts, and an older plan copy is pulled again and formatted as the first was; a project does nothing (RISA-4501, RISA-4465)
+- **Compile cache size:** a session's compile cache is started afresh once it is too big, and a full cache that can't be moved is reported; a project does nothing (RISA-5234)
+- **Watcher follows the pinned release:** a hook starts the watcher of the release its project pins, and reports a pin its watcher can't follow; a project does nothing (RISA-5318)
+
+### Other changes
+
+- **Waiting on jobs:** a wait can now be for another job's end (RISA-4333)
+- **Follow-up hotfixes:** they run on the program of the model they follow (RISA-4345)
+- **Session launches and adoption:** a launch gets five minutes, a requested session that comes up past its limit is adopted, new sessions are told apart across accounts, and a session found while another account can't be read isn't adopted (RISA-4787, RISA-5034)
+- **Cut-off start removals:** removals now count as heartbeats, while a failing gather still reads as stuck (RISA-4750)
+- **Dialogs for away users:** neither the soft limit's reminders nor anything past the urgent limit opens a dialog for a user who is away (RISA-4949)
+- **Planner checkouts:** a reopened planner's checkout moves to the trunk, and only a planner that isn't live is moved, to the newest trunk known locally (RISA-4752)
+- **Commits with no workflow:** they get no CI run, and a request for which no run started can be dropped (RISA-3172)
+- **Hub read retries:** a plain read that didn't get through is asked once more, but never a write's own read or one that timed out (RISA-3898)
+- **Lost file text:** a strict read of a file whose text is lost now throws (RISA-5409)
+- **Release detection:** `here.ts` now recognises a release under any `HOME` (RISA-5408)
+
 ## v0.50.0
 
 ### Changes a project may need to act on
