@@ -3,7 +3,7 @@
 // own hub holding that lane's rows, dated back from now. Every topic, id and row is made up.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -108,6 +108,22 @@ describe("risa cost --lanes", () => {
       expect(run("--lanes", "orchard").status).toBe(2);
       expect(run("--hours", "3").status).toBe(2);
       expect(run("--lanes", "--hours", "0").status).toBe(2);
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "fails with git's line when a count can't be read, never a zero",
+    () => {
+      const { config } = loadConfig({ path: join(main, "risa.json") });
+      const git = (/** @type {string[]} */ ...args) =>
+        runGroup("git", ["-C", main, ...args], { stdio: "ignore" });
+      const { trunk } = config.branches;
+      git("branch", "-m", trunk, "moved");
+      onTestFinished(() => void git("branch", "-m", "moved", trunk));
+      const r = run("--lanes", "--json");
+      expect(r).toMatchObject({ status: 1, stdout: "" });
+      expect(r.stderr).toContain("cost: git rev-list failed");
     },
     scaledWait(60_000),
   );

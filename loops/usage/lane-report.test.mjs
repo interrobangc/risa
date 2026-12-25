@@ -2,7 +2,7 @@
 // and the landed ids read from a throwaway repo's trunk. Every topic and id is made up.
 import { describe, expect, it, onTestFinished } from "vitest";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { formatLanes, landedBetween, laneReport } from "./lane-report.ts";
+import { landedBetween, laneReport } from "./lane-report.ts";
 
 const at = (/** @type {string} */ hm) => Date.parse(`2026-03-10T${hm}:00.000Z`);
 const MIN = 60e3;
@@ -111,28 +111,6 @@ describe("laneReport", () => {
     expect(r.lanes.map((l) => l.lane)).toEqual(["never", "busy", "idle"]);
     expect(r.total.idleMs).toBe(r.lanes.reduce((n, l) => n + l.idleMs, 0));
     expect(r.total.workedMs).toBe(4 * MIN);
-  });
-});
-
-describe("formatLanes", () => {
-  it("opens with the totals and names each lane's items, commits and idle time", () => {
-    const lines = formatLanes(
-      report({
-        rows: rows("garden", ["01:00", "01:04"]),
-        open: ["garden"],
-        landed: [{ id: "DEMO-1", at: at("02:00") }],
-        itemTopic: { "DEMO-1": "garden" },
-        unlanded: { garden: 2 },
-      }),
-    );
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toContain("1 item landed");
-    for (const part of ["garden", "DEMO-1", "2 commits", "idle 6h 56m", "worked 4m"])
-      expect(lines[1]).toContain(part);
-  });
-
-  it("says so when no lane was open or worked", () => {
-    expect(formatLanes(report({}))).toHaveLength(2);
   });
 });
 

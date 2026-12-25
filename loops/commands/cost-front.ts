@@ -278,16 +278,17 @@ async function itemsFacts(mainDir: string, range: { since?: string; until?: stri
   };
 }
 
-/** GIT's stdout in DIR, trimmed; "" when it fails. */
+/** Git's stdout in DIR, trimmed; a failure ends the report with git's line: a count is never guessed. */
 const gitOut = (dir: string, ...args: string[]) => {
   try {
     return execFileSync("git", ["-C", dir, ...args], {
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
     }).trim();
-  } catch {
-    // fallback: a ref or repo git can't read counts nothing
-    return "";
+  } catch (e) {
+    const { stderr, message } = e as Error & { stderr?: string };
+    console.error(`cost: git ${args[0]} failed: ${stderr?.trim().split("\n").at(-1) || message}`);
+    return process.exit(1);
   }
 };
 
