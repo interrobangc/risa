@@ -10,7 +10,7 @@ import {
   stuckSettings,
 } from "./dispatch-stuck.ts";
 import { busyUnder } from "../test-support/dispatch-calls.ts";
-import { liveBackground, onlyWaits } from "./live-work.ts";
+import { busyCommand, liveBackground, onlyWaits } from "./live-work.ts";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./names.ts";
 
 describe("the stuck decision", () => {
@@ -110,6 +110,18 @@ describe("the stuck decision", () => {
     }
     expect(onlyWaits("risa wait any\n# done")).toBe(true);
     expect(onlyWaits("risa wait any\n# then\npnpm test")).toBe(false);
+    // Whatever quotes a comment or the input holds (RISA-5334); a `#` in a quoted word is no comment.
+    expect(onlyWaits("risa wait any\n# it's done")).toBe(true);
+    expect(onlyWaits("# it's the wait\nrisa wait any\n# that's \"all\"")).toBe(true);
+    expect(onlyWaits("cat > q <<'EOF'\nit's which?\nEOF\nrisa ask x --wait\n# it's asked")).toBe(true);
+    for (const then of [
+      "\n# it's done\npnpm test",
+      '; echo "a\n# b"; pnpm test',
+      '; echo "x # y"; pnpm test',
+      " <<EOF\n$(pnpm test)\nEOF",
+    ])
+      expect(onlyWaits(`risa wait any${then}`)).toBe(false);
+    expect(onlyWaits("bash -c 'risa wait any\n# done'\npnpm test")).toBe(false);
     expect(onlyWaits("bash -c 'risa wait any;'")).toBe(true);
     expect(onlyWaits("bash -c 'risa wait any; pnpm test'")).toBe(false);
     expect(onlyWaits("zsh -c eval 'risa wait any' < /dev/null && pwd")).toBe(true);
@@ -132,6 +144,40 @@ describe("the stuck decision", () => {
       liveBackground(beats, 100, new Map([[201, { ppid: 100, args: "node /r/bin/risa slice x 2" }]])),
     ).toBe(false);
     expect(liveBackground([{ ...beats[0], pid: 99 }], 100, table)).toBe(false);
+  });
+
+  it("reads a wait through the shell that runs it, as macOS's ps prints it (RISA-5333)", () => {
+    // Claude Code's wrapper: the command one quoted word, each line's end `\\012`.
+    const shell = (/** @type {string} */ command) =>
+      `/bin/zsh -c source /s/snap.sh && { unalias -- 'which'; } || true && eval '${command
+        .replaceAll("'", `'"'"'`)
+        .replaceAll("\n", "\\012")}' < /dev/null && pwd -P >| /t/cwd`;
+    const busy = (/** @type {string} */ command) => busyCommand(shell(command), () => null);
+    for (const mark of ["EOF", "'EOF'"]) {
+      const ask = `risa ask x --wait <<${mark}\nwhich one; or it's both?\nEOF`;
+      expect(busy(ask)).toBe(false);
+      expect(busy(`${ask}\nrisa slice x 3`)).toBe(true);
+    }
+    expect(busy("risa wait any\n# it's done")).toBe(false);
+    expect(busy("risa wait any; echo 'x'; risa slice x 3")).toBe(true);
+    expect(busy("risa slice x 3")).toBe(true);
+    // A question with a `;` in it, quoted for the shell and bare in the process it starts.
+    const asked = 'risa ask --topic x --question "Which; or it\'s both?" --wait';
+    expect(onlyWaits(asked)).toBe(true);
+    expect(onlyWaits(`${asked}; pnpm test`)).toBe(false);
+    expect(onlyWaits('risa ask --question "a; b"; pnpm test --wait')).toBe(false);
+    expect(busy(asked)).toBe(false);
+    expect(onlyWaits('risa ask x --question "say \\"a; b\\" ok" --wait')).toBe(true);
+    expect(onlyWaits('risa ask x --question "a; b" --wait | tee "a b"; pnpm test')).toBe(false);
+    expect(onlyWaits("risa ask x --wait <<EOF\nuse \\`x\\`; or not?\nEOF")).toBe(true);
+    // A command the shell runs to build the question is work; reading a file is over at once.
+    expect(onlyWaits('risa ask x --question "$(pnpm test; cat f)" --wait')).toBe(false);
+    expect(onlyWaits("risa ask x --question `pnpm test` --wait")).toBe(false);
+    expect(onlyWaits('risa ask x --question "$(cat q.md)" --wait')).toBe(true);
+    expect(onlyWaits("risa ask x --question 'what does `x; y` do' --wait")).toBe(true);
+    const front = (/** @type {string} */ rest) => busyCommand(`node /r/bin/risa ${rest}`, () => rest);
+    expect(front("ask --topic x --question Which; or it's both? --wait")).toBe(false);
+    expect(front("slice x 3")).toBe(true);
   });
 
   it("asks about one whose slice agent is hung: an old unfinished call is no recent heartbeat", () => {
