@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toolCmd } from "../config/config.ts";
 import { mainOf } from "../config/host.ts";
-import { accountChoice, accountEnv, accountsProgram } from "../providers/door.ts";
+import { accountChoice, accountEnv, adapterFor, programOf } from "../providers/door.ts";
 import { countsAs } from "../roles/door.ts";
 
 /**
@@ -30,17 +30,17 @@ export function inboxDirOf(record: { dir?: string } | null | undefined, env = pr
 }
 
 /**
- * Why the inbox session can't be opened unattended in DIR, or null when it can:
- * Claude Code asks once whether to trust a new folder, and its default answer
- * exits. Trusted is a saved conversation there (a session got past the
- * question), or Claude Code's config marking DIR or a folder above it accepted.
- * Both are only read.
+ * Why the inbox session can't be opened unattended in DIR on the program CLI (the default one's when none is
+ * named), or null when it can: Claude Code asks once whether to trust a new folder, and its default answer
+ * exits. Trusted is a saved conversation there (a session got past the question), or the program's own
+ * word: Claude Code's config marking DIR or a folder above it accepted. Both are only read.
  */
 export function inboxUntrusted(
   dir: string,
   {
-    projects = accountsProgram().wrote.root(envOf("inbox", ownMain())),
-    trusts = (real: string) => accountsProgram().account.trusts(real, envOf("inbox", ownMain())),
+    cli = programOf(null),
+    projects = adapterFor(cli).wrote.root(envOf("inbox", ownMain())),
+    trusts = (real: string) => adapterFor(cli).account.trusts(real, envOf("inbox", ownMain())),
   } = {},
 ) {
   const ask = `run \`${toolCmd.prd} inbox\` once by hand and accept the folder`;
@@ -50,6 +50,6 @@ export function inboxUntrusted(
   } catch {
     return `its directory ${dir} doesn't exist yet: ${ask}`;
   }
-  if (accountsProgram().wrote.has(projects, real) || trusts(real)) return null;
+  if (adapterFor(cli).wrote.has(projects, real) || trusts(real)) return null;
   return `its directory ${real} isn't trusted yet: ${ask}`;
 }

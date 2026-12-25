@@ -80,6 +80,8 @@ export type PickSession = {
   bye?: number | string | null;
   /** Why its reopen can't open on Claude, judged on its own account (null: it can); unset: its kind's loginHeld. */
   loginHeld?: string | null;
+  /** The program with an account of its own it is recorded on, null for one on the accounts; unset: no record says. */
+  own?: string | null;
 };
 
 export type PickAsk = {
@@ -139,6 +141,8 @@ export type PickFacts = {
     { state: "normal" | "draining" | "limited"; why: string; allow?: string | null }
   >;
   ownKinds?: Record<string, string>;
+  /** The topics whose orchestrator a setting names the model of (a lander's): that program's id, null for one on the accounts. It wins over `ownKinds` (RISA-5425). */
+  ownTopics?: Record<string, string | null>;
   /** The drain of the account the repo pins for a kind's role, for a kind it pins one for: judged by it, not `drain`, the current account's (RISA-5403). */
   pinDrains?: Partial<
     Record<"prd" | "plan", { state: "normal" | "draining" | "limited"; why: string; allow?: string | null }>

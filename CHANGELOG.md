@@ -4,6 +4,51 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.52.1
+
+### Changes a project may need to act on
+
+- **Release named in attention reports:** a report names its own reporter's release, a release the reporter names stands, the version (build tags included) is read whole, and a failed look is said; a report from a release that lacks the fix notes the finished item, tagged or not. Pass `--risa` to add the running release (RISA-5462)
+- **Whole-suite warning in `anchors`:** `anchors` now warns when a slice's point asks for the whole tooling suite, reading every kind of list item. Run `anchors` to see the warning (RISA-3802)
+- **Service restarts wait for the port:** a restart now waits for the service's port to be free and says what it couldn't check; an unchecked port is never recorded, and a refused load keeps the port's warning. A project does nothing (RISA-4671)
+- **Sends that have to wait:** a send of mail for a backlog or coordinator that no machine takes now says it waits, and a queued send names its reader. A project does nothing (RISA-5461)
+
+### Other changes
+
+- **Lander program limits and logins:** a lander topic is held by the drain and login of the program its setting names, and that program's limit holds an offer placed here; a handed-back wave's recorded program has its login read, and programs in use are read by the pick's own worktree names (RISA-5425)
+- **Lander setting with the usual model:** a lander setting that names the role's usual model now counts too (RISA-5433)
+- **Watchdog job across releases:** an older process no longer treats a newer release's watchdog job as a fault, and the job's release is told by the installed folder's real path (RISA-5458)
+
+## v0.52.0
+
+### Changes a project may need to act on
+
+- **`risa home` is gone, `risa lead` replaces it (breaking):** no machine is a project's home any more; every working machine claims a topic on the hub and then starts it into its own free lanes, and one machine holds the project's lead lease on the hub for what must happen once (release chores, the standing sessions, a lone hotfix). Use `risa lead` to see who leads and `risa lead take <project>` to move it; drop `risa home` from scripts and notes. `homes.json` is kept in step with the leases for older releases and deletes itself once every name in it has a lease (RISA-1333)
+- **Every machine of a project upgrades together (breaking):** an older dispatcher still running once `homes.json` is gone sees no home and does the release chores and reopens standing sessions beside the lead. Stop or upgrade every machine's dispatcher, for every project, before the last name in `homes.json` takes its lease, and don't run `risa lead take <project>` from this release for a project whose other machines are still on an older one (RISA-1333, RISA-5452)
+- **The first machine to tick takes a free lease:** whatever `homes.json` names. A project whose home is another machine has that machine upgrade first, or take the lead with `risa lead take <project>` (RISA-1333)
+- **Backlog and coordinator mail:** it is taken by any machine on this release where that session is live, and waits on the hub while no such session is live there, so also when it is live only on a machine on an older release that isn't the home; a topic's mail goes to the machine that holds its claim. A project keeps its backlog and coordinator sessions on machines on this release (RISA-1333)
+- **The fleet digest has no `offer`:** a machine no longer offers a topic to another, since each claims for itself; a project that reads the digest's `offer` drops that read (RISA-1333)
+- **A project whose claims aren't on the hub has no lease:** it runs on one machine as before; a project does nothing, and moves its claims to the hub to work on more than one machine (RISA-1333)
+- **A checkout that can't be brought level takes no new work:** before a start the trunk is fetched and fast-forwarded and new work is cut from origin's trunk; a checkout that is off the trunk, dirty in tracked files, ahead of or diverged from origin starts nothing new, says why each tick and reports it once after ten minutes, while its running lanes go on. A project clears the checkout it names (RISA-1333)
+- **A configured project with no checkout is cloned:** a machine whose config names a project with work on and no folder clones it from the URL in `~/.risa/clone-urls.json` (`{ "<path>": "<git url>" }`), installs its job and starts its dispatcher; a failed clone is reported once and tried again no sooner than an hour on. A project adds its URL to that file on each machine that should clone it, or does nothing (RISA-4170)
+- **Topic branches reach origin by themselves:** each tick pushes a topic's and its slices' branches that moved, never with force, and a refused push is reported once; a topic's worktree whose folder is lost is made again from origin's branch at the next rotation, and removing a finished topic takes origin's copy of its branch with it when origin holds nothing past it. A project does nothing, and never force-pushes a topic branch (RISA-4171)
+- **A sync keeps a branch's change to a released changelog section:** `risa sync` now carries it over instead of dropping it; where the trunk changed the same lines, the trunk's text stands and the lost lines are printed. A project adds again any printed line that still holds, else does nothing (RISA-5457)
+- **An inbox on another program is kept open:** whether its folder is trusted is read from the program `sessions.inboxModel` runs on, not always Claude Code; a project does nothing (RISA-5427)
+- **A fixes wave takes what fits one landing:** the orchestrator's prompt says urgent first, about 100 changed files, not every waiting item; a project does nothing (RISA-3606)
+
+### Other changes
+
+- **A topic that needs a tag:** it is left to another working machine that has the tag and started here when none has it; machine records that can't be read are said (RISA-1333)
+- **A lone hotfix starts on the lead only:** it takes no claim, so one machine starts it (RISA-1333)
+- **The tick that fast-forwards a checkout starts nothing:** its pick was made before; the next tick picks again (RISA-1333)
+- **Lease renewals:** a lease is renewed at most once a minute, and a `homes.json` that isn't an object of names is left as it is and said (RISA-1333)
+- **A finished topic's leftover on origin is no start:** a new worktree for a reused topic name is cut from the trunk when origin's branch is all in it, and a git that couldn't answer ends the start (RISA-4171)
+- **Clone bookkeeping:** an unreadable record of failed clones is said and never keeps a clone's dispatcher from starting (RISA-4170)
+- **Test durations table:** refreshed from the topic's CI run (RISA-1333)
+- **An agent job's reviewer:** a skeptic run from a one-shot agent job now counts the work as the program the job ran on, so another program reviews it (RISA-5426)
+- **A reopened planner's checkout:** moving it to the trunk no longer overwrites an ignored file the trunk now tracks; it stays where it is and says why (RISA-5442)
+- **The lander's review:** a machine config that doesn't load is now always said, on stderr when there is no log (RISA-5435)
+
 ## v0.51.1
 
 ### Changes a project may need to act on

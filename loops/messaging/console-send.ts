@@ -125,8 +125,8 @@ export function consoleTo(
   if (target.kind === "refused") throw new MessageError(`not filed: ${target.why}`);
   const now = hubOpts.now ?? Date.now();
   const { project, machine } = facts.self();
-  /** A hub send to this project's session, under ID; WHERE is only named in the line. */
-  const overHub = (id: string, where: string | null): string => {
+  /** A hub send to this project's session, under ID; READER is only named in the line. */
+  const overHub = (id: string, reader: string | null): string => {
     const message = {
       id,
       from: { project, machine, session: "console" },
@@ -137,7 +137,14 @@ export function consoleTo(
       via: "console",
       console: signed,
     };
-    return settled(sendViaHub(message, where, { ...hubOpts, now, env }), "consoleTo").line;
+    return settled(
+      sendViaHub(message, reader === null ? null : { sent: reader, queued: reader }, {
+        ...hubOpts,
+        now,
+        env,
+      }),
+      "consoleTo",
+    ).line;
   };
   // Its session runs on another machine, or nowhere yet: filed by whichever machine's pickup runs it.
   if (target.kind === "queue")

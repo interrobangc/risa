@@ -1,10 +1,13 @@
 // The keep-alive's acts (step-keep-alive.ts, tender-wait-step.ts) and the push's (step-push.ts) on a fake
 // door: no folder, no process. The decision is keep-alive.test.mjs's, whole ticks of it
 // dispatch-keep-alive.test.mjs's.
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import { KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { actOnInbox, actOnKept, inboxReport } from "./step-keep-alive.ts";
+import { actOnInbox, actOnKept, inboxProgram, inboxReport } from "./step-keep-alive.ts";
 import { pushOne } from "./step-push.ts";
 import { actOnWait, tenderWait } from "./tender-wait-step.ts";
 
@@ -59,6 +62,21 @@ describe("the keep-alive's act", () => {
 });
 
 describe("the inbox that can't open", () => {
+  it("is judged on the program its setting's model runs on, the default one's when none can be told (RISA-5427)", () => {
+    const file = join(testTempDir("inbox-program-"), "machine.json");
+    const on = (/** @type {string} */ text) => {
+      writeFileSync(file, text);
+      /** @type {string[]} */ const lines = [];
+      const cli = inboxProgram({ ...process.env, RISA_MACHINE_CONFIG: file }, (l) => lines.push(l));
+      return [cli, lines.length];
+    };
+    const set = (/** @type {string} */ inboxModel) => JSON.stringify({ repos: [], sessions: { inboxModel } });
+    expect(on(set("gpt-test"))).toEqual(["codex", 0]);
+    expect(on(set("sonnet"))).toEqual(["claude", 0]);
+    expect(on(set("warble-3"))).toEqual([undefined, 1]);
+    expect(on("not json")).toEqual([undefined, 1]);
+  });
+
   it("is reported once, and again after a trusted spell", () => {
     expect(inboxReport("untrusted", false)).toBe("report");
     expect(inboxReport("untrusted", true)).toBe("none");

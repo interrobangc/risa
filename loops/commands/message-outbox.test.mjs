@@ -197,7 +197,8 @@ describe("send with messages in the marker", () => {
     expect(r.status).toBe(0);
     // The hub write runs in the sending Node: no hub-ops child (RISA-4461).
     expect(nodes.count()).toBe(1);
-    expect(r.stdout).toContain("sent to faraway over the hub (lead: none yet)");
+    // To its backlog session: no word of a reader, as only a machine where one is live takes it (RISA-5461).
+    expect(r.stdout).toMatch(/^sent to faraway over the hub \(it waits there .*backlog session is live/);
     expect(s.head()).toBe(before);
     // Stamped synced (never sent): the hub's row is the record without it.
     const [{ syncedAt, ...entry }] = entries({ dir: s.outbox });

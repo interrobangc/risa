@@ -45,5 +45,24 @@ export const accountDrain = <D, P>(
 ): D | P | undefined =>
   (kind === "prd" || kind === "plan" ? facts.pinDrains?.[kind] : undefined) ?? facts.drain;
 
+/**
+ * The program with an account of its own that a start of KIND for TOPIC is judged by, or null for one on the
+ * machine's accounts: S's, a session opened again (it stays on its program); the topic's, where a setting names
+ * its orchestrator's model (RISA-5425); else the kind's role's. A hotfix is an interactive role, on the default
+ * program. Pure.
+ */
+export const ownProgram = (
+  facts: { ownKinds?: Record<string, string>; ownTopics?: Record<string, string | null> },
+  kind: string,
+  topic?: string | null,
+  s?: { own?: string | null },
+): string | null => {
+  if (kind === "hotfix") return null;
+  if (s?.own !== undefined) return s.own;
+  const topics = facts.ownTopics ?? {};
+  if (kind === "prd" && topic && Object.hasOwn(topics, topic)) return topics[topic] ?? null;
+  return facts.ownKinds?.[kind] ?? null;
+};
+
 /** Whether anything may run a claude to probe the limit (`claude -p`): never while limited. Pure. */
 export const probeAllowed = (d: Drain) => d.state !== "limited";

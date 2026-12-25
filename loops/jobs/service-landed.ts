@@ -367,7 +367,8 @@ export async function wait({
       return finish(true);
     }
     try {
-      restart(svc, { env, host: h, root });
+      const { warning } = await restart(svc, { env, host: h, root });
+      if (warning) say(warning);
     } catch (e) {
       const why = whyOf(e);
       if (e instanceof LoadError) {
@@ -393,7 +394,8 @@ export async function wait({
     }
     h.unload(svc.label);
     try {
-      restart(svc, { env, host: h, root });
+      const { warning } = await restart(svc, { env, host: h, root, unloaded: true });
+      if (warning) say(warning);
     } catch (e) {
       const why = whyOf(e);
       say(`${svc.name}: restart failed again: ${why}`);

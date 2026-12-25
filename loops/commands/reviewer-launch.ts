@@ -62,8 +62,8 @@ export type Reviewed = { kind?: string; topic?: string | null };
  * The programs of the sessions whose work is checked. A code review's authors are the sessions that
  * built the tip, not whoever runs the review: the topic's slice sessions when it has any (an
  * orchestrator or the lander's woken agent reviews what slices wrote), else the caller (a builder
- * reviews its own work). Every other kind's is the calling session; a run from no session counts as
- * the default program's.
+ * reviews its own work). Every other kind's is the calling session, a one-shot agent job's by the
+ * program its run wrote in its record (RISA-5426); a run from no session counts as the default program's.
  */
 export function authorsOf({ kind, topic }: Reviewed, env: NodeJS.ProcessEnv, cwd = process.cwd()): string[] {
   const main = mainOf(cwd);
@@ -77,7 +77,8 @@ export function authorsOf({ kind, topic }: Reviewed, env: NodeJS.ProcessEnv, cwd
     if (slices.length) return [...new Set(slices.map(({ record }) => programOf(record)))];
   }
   const caller = callerSession(main, env, cwd);
-  return [programOf(records.find(({ name }) => name === caller)?.record ?? null)];
+  const record = records.find(({ name }) => name === caller)?.record;
+  return [programOf(record?.program ? { cli: record.program } : (record ?? null))];
 }
 
 /**
