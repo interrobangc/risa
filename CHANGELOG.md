@@ -6,6 +6,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
+- **Landing hooks get a worktree of the landing's own:** `check-and-land` works at the commit it was started on in a worktree of its own, so a builder goes on editing and committing meanwhile. Start it with `risa job start`, which reads that commit before it prints the job's id. `landPrepare` and `landCheck` get that worktree: packages installed, no stack, no `.env.loop`, nothing uncommitted. A project whose hook reads the builder's stack or env file changes the hook; a database it makes for the worktree is dropped through its `testDb` hook (RISA-4996, RISA-5166, RISA-5168)
+
+## v0.52.0
+
+### Changes a project may need to act on
+
 - **`risa home` is gone, `risa lead` replaces it (breaking):** no machine is a project's home any more; every working machine claims a topic on the hub and then starts it into its own free lanes, and one machine holds the project's lead lease on the hub for what must happen once (release chores, the standing sessions, a lone hotfix). Use `risa lead` to see who leads and `risa lead take <project>` to move it; drop `risa home` from scripts and notes. `homes.json` is kept in step with the leases for older releases and deletes itself once every name in it has a lease (RISA-1333)
 - **Every machine of a project upgrades together (breaking):** an older dispatcher still running once `homes.json` is gone sees no home and does the release chores and reopens standing sessions beside the lead. Stop or upgrade every machine's dispatcher, for every project, before the last name in `homes.json` takes its lease, and don't run `risa lead take <project>` from this release for a project whose other machines are still on an older one (RISA-1333, RISA-5452)
 - **The first machine to tick takes a free lease:** whatever `homes.json` names. A project whose home is another machine has that machine upgrade first, or take the lead with `risa lead take <project>` (RISA-1333)
@@ -18,7 +24,6 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A sync keeps a branch's change to a released changelog section:** `risa sync` now carries it over instead of dropping it; where the trunk changed the same lines, the trunk's text stands and the lost lines are printed. A project adds again any printed line that still holds, else does nothing (RISA-5457)
 - **An inbox on another program is kept open:** whether its folder is trusted is read from the program `sessions.inboxModel` runs on, not always Claude Code; a project does nothing (RISA-5427)
 - **A fixes wave takes what fits one landing:** the orchestrator's prompt says urgent first, about 100 changed files, not every waiting item; a project does nothing (RISA-3606)
-- **Landing hooks get a worktree of the landing's own:** `check-and-land` works at the commit it was started on in a worktree of its own, so a builder goes on editing and committing meanwhile. Start it with `risa job start`, which reads that commit before it prints the job's id. `landPrepare` and `landCheck` get that worktree: packages installed, no stack, no `.env.loop`, nothing uncommitted. A project whose hook reads the builder's stack or env file changes the hook; a database it makes for the worktree is dropped through its `testDb` hook (RISA-4996, RISA-5166, RISA-5168)
 
 ### Other changes
 
