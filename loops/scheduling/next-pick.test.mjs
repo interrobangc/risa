@@ -63,5 +63,28 @@ describe("the choice between picks", () => {
     expect(next({ rows: [START] }).behindLoad).toBeNull();
     expect(next({ rows: [START], busy: true }, { homeBlocked: BLOCKED }).behindLoad).toBeNull();
     expect(next({ rows: [LANE, START], ...DIED, busy: true }, { resume: RESUME }).behindLoad).toBeNull();
+    expect(next({ rows: [START], busy: true }).behindLock).toBeNull();
+  });
+
+  it("under a fleet lock on an account this machine doesn't list, keeps the start for the home to offer (RISA-2660)", () => {
+    const why = "the fleet is locked to the account pantry, which this machine doesn't list";
+    const drain = { state: "draining", why, allow: null, unlisted: why };
+    const held = next({ rows: [START], drain });
+    expect(held.choice.action).toBe("none");
+    expect([held.behindLoad?.action, held.behindLoad?.topic, held.behindLock]).toEqual([
+      "start",
+      "bread",
+      why,
+    ]);
+    // Busy too: still the one start, the lock its reason.
+    const busy = next({ rows: [START], drain, busy: true });
+    expect([busy.behindLoad?.topic, busy.behindLock]).toEqual(["bread", why]);
+    // Only a start is kept: a dead lane's reopen is held here and offered to nobody.
+    const reopen = next({ rows: [LANE], ...DIED, drain });
+    expect([reopen.choice.action, reopen.behindLoad, reopen.behindLock]).toEqual(["none", null, null]);
+    // Away from the home nothing is kept; a drain of the account's own keeps nothing either.
+    expect(next({ rows: [START], drain }, { homeBlocked: BLOCKED }).behindLoad).toBeNull();
+    const own = next({ rows: [START], drain: { state: "draining", why: "near its limit", allow: null } });
+    expect([own.behindLoad, own.behindLock]).toEqual([null, null]);
   });
 });

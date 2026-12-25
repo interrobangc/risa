@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { isMain } from "../shared/is-main.mjs";
 import { processTable } from "../shared/processes.ts";
 import type { ProcTable } from "../shared/processes.ts";
-import { accountChoice } from "./accounts.ts";
+import { launchChoice } from "./accounts.ts";
 import { claudeBin, claudeEnv } from "./claude/home.ts";
 import { ownJob } from "./processes.ts";
 import { adapterFor } from "./registry.ts";
@@ -33,7 +33,7 @@ function above(pid: number, from: number, table: ProcTable): boolean {
 function answers(main: string): number {
   let env: NodeJS.ProcessEnv;
   try {
-    env = claudeEnv(process.env, accountChoice({ main })) as NodeJS.ProcessEnv;
+    env = claudeEnv(process.env, launchChoice({ main })) as NodeJS.ProcessEnv;
   } catch (e) {
     console.error(`providers: ${e instanceof Error ? e.message : String(e)}`);
     return 2;

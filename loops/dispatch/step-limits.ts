@@ -47,7 +47,13 @@ function readOwnDrains(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, acct: Acco
  * nothing opens a claude), into G's `facts.drain`, and the account swap: a managed session still on the
  * old account holds the pick as draining (no start, plan or reopen; no allowance past it).
  */
-export function limitsOf(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, say: Say) {
+export function limitsOf(
+  p: Paths,
+  g: Gathered,
+  env: NodeJS.ProcessEnv,
+  say: Say,
+  fleet: FleetDigest | null = null,
+) {
   const facts = g.facts;
   // With the machine config's `accounts`, judged by the current account (the one new sessions open on).
   const acct = accountsNow(env);
@@ -59,12 +65,18 @@ export function limitsOf(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, say: Say
   // The automatic swap (autoSwapDecision): a usable backup makes the stop line drain.
   let auto: ReturnType<typeof autoSwapOf> = null;
   try {
-    auto = autoSwapOf(p, g, env, acct);
+    auto = autoSwapOf(p, g, env, acct, fleet);
   } catch (e) {
     say(`account swap: ${wordsOf(e)}`);
   }
   const drain = drainOf(p, g, env, acct.account, auto?.backup.has(acct.account) ?? false);
   facts.drain = { state: drain.state, why: drain.why, allow: drain.allow ?? null };
+  // The fleet locked to an account this machine doesn't list (RISA-2660): nothing opens here, as near a limit.
+  // The pick keeps its start for the home to offer to a machine that lists it (nextPick's behindLock).
+  if (acct.lock && !acct.lock.listed && drain.state === "normal") {
+    const why = `the fleet is locked to the account ${acct.lock.name}, which this machine doesn't list`;
+    facts.drain = { state: "draining", why, allow: null, unlisted: why };
+  }
   readOwnDrains(p, g, env, acct, say);
   let swap: ReturnType<typeof swapOf> = null;
   let swapError: string | null = null;
@@ -86,24 +98,32 @@ export function limitsOf(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, say: Say
   return { acct, auto, drain, swap, swapError, limited, resumeDrain };
 }
 
-export const limitsStep: Step<object, ReturnType<typeof limitsOf>> = {
+export const limitsStep: Step<{ fleet?: FleetDigest | null }, ReturnType<typeof limitsOf>> = {
   name: "usage",
   runs: () => true,
   fails: "throws",
-  step: ({ p, g, env }, _earlier, say) => limitsOf(p, g, env, say),
+  step: ({ p, g, env }, { fleet }, say) => limitsOf(p, g, env, say, fleet ?? null),
 };
 
 type Picked = ReturnType<typeof startAccountOf>;
+/** A pick that names an account: never the answer that none has room. */
+export type Opened = Extract<NonNullable<Picked>, { account: unknown }>;
+/** PICKED when it names an account. */
+export const openedOf = (picked: Picked | undefined): Opened | null =>
+  picked && "account" in picked ? picked : null;
+
 /** The account a start opens on, picked once a tick, when it is first asked for: for the claim and for the record. */
 export type StartAccount = {
-  /** The account TOPIC's start opens on; null: none, or none could be picked (said once). */
+  /** The account TOPIC's start opens on; `{ none }`: accounts are in use and none has room; null: none is chosen here, or the pick failed (said once). */
   of: (topic: string) => Picked;
-  /** Its name, else the current account's. */
-  nameOf: (topic: string) => string;
+  /** Its name; null when no account has room; where accounts aren't chosen, the current account's. */
+  nameOf: (topic: string) => string | null;
+  /** Whether TOPIC's start has an account with room here, and why not. */
+  room: (topic: string) => { ok: boolean; why: string | null };
   /** The one picked so far, none asked for now. */
   picked: () => Picked | undefined;
-  /** The pick itself, read anew and thrown on: what the login's question asks. */
-  other: () => Picked;
+  /** The pick itself, read anew and thrown on: what the login's question asks. Null with none usable. */
+  other: () => Opened | null;
 };
 
 /** Picks nothing itself. Its failure's line is said when an account is first asked for. */
@@ -113,11 +133,15 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
   fails: "throws",
   step({ p, g, env }, { fleet, acct }, say) {
     let opensOn: Picked | undefined;
-    const other = () => startAccountOf(p, { fleet, env, now: g.facts.now, acct });
+    const read = () => startAccountOf(p, { fleet, env, now: g.facts.now, acct });
+    // An orchestrator on a program with an account of its own (the pick's ownKinds) isn't held by these
+    // accounts: with none of them usable, none is chosen and its start goes on, judged by its own drain.
+    const own = Boolean(g.facts.ownKinds?.prd);
     const of = (topic: string) => {
       if (opensOn !== undefined) return opensOn;
       try {
-        opensOn = other();
+        opensOn = read();
+        if (own && opensOn && "none" in opensOn) opensOn = null;
       } catch (e) {
         opensOn = null;
         say(`  prd-${topic}: no account picked (${wordsOf(e)})`);
@@ -126,9 +150,17 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
     };
     return {
       of,
-      nameOf: (topic) => of(topic)?.account.name ?? accountNameOf(acct.account, env),
+      nameOf(topic) {
+        const on = of(topic);
+        if (on && "none" in on) return null;
+        return openedOf(on)?.account.name ?? accountNameOf(acct.account, env);
+      },
+      room(topic) {
+        const on = of(topic);
+        return on && "none" in on ? { ok: false, why: on.none } : { ok: true, why: null };
+      },
       picked: () => opensOn,
-      other,
+      other: () => openedOf(read()),
     };
   },
 };

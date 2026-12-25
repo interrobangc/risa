@@ -86,6 +86,7 @@ describe("scheduling's page", () => {
     const atOnce = Array.from(loadedModules(DOOR), (f) => f.slice(ROOT.length + 1));
     expect(atOnce.filter((f) => contextOf(map, f) === "scheduling").sort()).toEqual([
       "loops/scheduling/account-choice.ts",
+      "loops/scheduling/account-mode.ts",
       "loops/scheduling/caps.ts",
       "loops/scheduling/claim-rules.ts",
       "loops/scheduling/door.ts",

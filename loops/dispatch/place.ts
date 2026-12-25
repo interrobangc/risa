@@ -6,6 +6,7 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { publishedPlan as publishedText } from "../planning/door.ts";
 import { dispatcherHere } from "./dispatcher-here.ts";
 import { run } from "./run.ts";
+import type { Claims } from "../scheduling/door.ts";
 import type { FleetDigest } from "./project-load.ts";
 import type { pathsOf } from "./state.ts";
 
@@ -20,6 +21,40 @@ export function publishedPlan(main: string, topic: string, env: NodeJS.ProcessEn
 }
 
 const ok = { ok: true, why: null };
+
+/**
+ * Why OURS, a claim this machine just wrote, must not start (RISA-1782): the claims read once more, its
+ * account is over its budget across the fleet and OURS is among the newest over it (scheduling's
+ * overBudget). Null: it fits, the account has no budget, or the fleet's door lacks the parts. The claims are
+ * read only when some budget exists. Throws what the reads throw.
+ */
+export function overFleetBudget(
+  fleet: Pick<FleetDigest, "budgetsNow" | "claimsNow" | "overBudget">,
+  store: NonNullable<ReturnType<FleetDigest["targetOf"]>>["store"],
+  ours: Claims["claims"][number],
+  env: NodeJS.ProcessEnv,
+): string | null {
+  if (!fleet.budgetsNow || !fleet.claimsNow || !fleet.overBudget || !ours.account) return null;
+  const budgets = fleet.budgetsNow({ store, env });
+  if (!budgets?.budgets.some((b) => b.account === ours.account)) return null;
+  return fleet.overBudget(fleet.claimsNow({ store, env }), ours, budgets)
+    ? `${ours.account} is at its budget across the fleet`
+    : null;
+}
+
+/**
+ * ACCOUNT's lanes across the fleet, for the claim's own write to hold it to (claimTopic's `budget`); null with
+ * no account, no budget for it or no budgets read here. Throws what the read throws.
+ */
+export function budgetLanes(
+  fleet: Pick<FleetDigest, "budgetsNow">,
+  store: NonNullable<ReturnType<FleetDigest["targetOf"]>>["store"],
+  account: string | null,
+  env: NodeJS.ProcessEnv,
+): number | null {
+  if (!account || !fleet.budgetsNow) return null;
+  return fleet.budgetsNow({ store, env })?.budgets.find((b) => b.account === account)?.lanes ?? null;
+}
 
 /** The checks on MAIN's checkout before a start is placed: clean and on TRUNK, then fast-forwarded to origin's. */
 function checkoutChecks(main: string, trunk: string) {
@@ -47,10 +82,11 @@ function checkoutChecks(main: string, trunk: string) {
 /**
  * The tick's placement (scheduling's placeTick) on a machine away from the project's home:
  * the store's queue (last fetched copy) and this machine's facts on it (hereOf; this project's
- * plan by publishedPlan, its dispatcher this one), the claim through claimIn on ACCOUNT's
+ * plan by publishedPlan, its dispatcher this one, ROOM whether an account here has room), the claim through claimIn on ACCOUNT's
  * account, the trunk checks on the main checkout (clean, on the trunk branch), the trunk
  * fast-forwarded to origin's (`git merge --ff-only`), readinessOf without a fetch, START
- * making the topic the tick's start, and dropIn on a failure after the claim. Its lines go
+ * making the topic the tick's start, and dropIn on a failure after the claim (the first: its account over
+ * its budget across the fleet, overFleetBudget). Its lines go
  * to OUT; the topic placed, else null. A dry run claims, fast-forwards and drops nothing: it
  * prints `fleet: would place …` and starts nothing.
  */
@@ -65,6 +101,7 @@ export function placeStep(
     now,
     dryRun,
     account,
+    room,
     start,
     out,
   }: {
@@ -76,6 +113,7 @@ export function placeStep(
     now: number;
     dryRun: boolean;
     account: (topic: string) => string | null;
+    room?: (topic: string) => { ok: boolean; why: string | null };
     start: (topic: string, why: string) => void;
     out: (l: string) => void;
   },
@@ -93,6 +131,7 @@ export function placeStep(
     gate,
     self: { project, published: (topic) => publishedPlan(p.main, topic, env) !== null },
     dispatcherOf: dispatcherHere,
+    ...(room ? { account: room } : {}),
   });
   const trunk = branchKinds(loadConfig({ env }).config).trunk;
   const trip = { project, queue, here, now };
@@ -112,11 +151,20 @@ export function placeStep(
       );
     return null;
   }
+  let written: Claims["claims"][number] | null = null;
   const r = fleet.placeTick({
     ...trip,
     claim: (e, { at }) => {
-      const got = fleet.claimIn(store, { project, topic: e.topic, machine, account: account(e.topic), at });
-      return { ok: got.holder?.machine === machine, holder: got.holder?.machine ?? null };
+      const on = account(e.topic);
+      const budget = budgetLanes(fleet, store, on, env);
+      const got = fleet.claimIn(store, { project, topic: e.topic, machine, account: on, at, budget });
+      written = got.holder?.machine === machine ? got.holder : null;
+      const mine = got.holder?.machine === machine;
+      return { ok: mine, holder: got.holder?.machine ?? null, ...(got.over ? { over: got.over } : {}) };
+    },
+    budget: () => {
+      const over = written ? overFleetBudget(fleet, store, written, env) : null;
+      return over ? { ok: false, why: over } : ok;
     },
     ...checkoutChecks(p.main, trunk),
     ready: () => {

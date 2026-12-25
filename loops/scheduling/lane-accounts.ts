@@ -36,7 +36,7 @@ export function clearLaneAccounts(dir: string | null, account: string, at: strin
     if (!f.endsWith(".json") || f.startsWith(".")) continue;
     const name = f.slice(0, -5);
     if (!unpinned(recordIn(name), account, swapAt)) continue;
-    writeRecord(dir, name, { account: undefined, accountAt: undefined });
+    writeRecord(dir, name, { account: undefined, accountAt: undefined, accountLock: undefined });
     cleared.push(name);
   }
   return cleared;

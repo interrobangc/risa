@@ -27,7 +27,7 @@ export function outagePick(open: Open | null, lanes: string[], homeBlocked: stri
     open && (!homeBlocked || laneCare)
       ? { action: "resume", session: open.session, worktree: open.worktree, why: open.why, reasons: [] }
       : { action: "none", why: "the hub is out", reasons: [] };
-  return { choice, pickReasons: [], laneCare, behindLoad: null };
+  return { choice, pickReasons: [], laneCare, behindLoad: null, behindLock: null };
 }
 
 /** READ: the pick's facts, by the ranks, the budget and the claims. LANES: the topics this machine claims. */

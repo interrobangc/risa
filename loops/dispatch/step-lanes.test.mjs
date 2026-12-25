@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import "../test-support/config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { unpinFolders } from "../commands/account-front.ts";
 import { laneAccountStep } from "../scheduling/account-choice.ts";
 import { handOffLine } from "../sessions/handoff-line.ts";
@@ -122,6 +122,24 @@ describe("laneAccountStep", () => {
     ]);
   });
 
+  it("a step's own moves don't make an idle account look busy to the same step (RISA-5157)", () => {
+    // The item's run: harbor at 99%, lantern at 90%, quarry idle and unread, the drain line 95.
+    const r = step({
+      lanes: ["dawn", "noon", "dusk"].map((t) => ({ name: `prd-${t}`, account: "harbor" })),
+      readings: { harbor: reading(99), lantern: reading(90), quarry: reading(null) },
+      drains: { harbor: 95, lantern: 95, quarry: 95 },
+    });
+    expect(r.changes.map((c) => c.account)).toEqual(["quarry", "quarry", "quarry"]);
+    // Lanes that were on it before the step still make an unread account unsure.
+    const busy = step({
+      lanes: [{ name: "prd-dawn", account: "harbor" }],
+      lanesByAccount: { harbor: 1, quarry: 2 },
+      readings: { harbor: reading(99), lantern: reading(90), quarry: reading(null) },
+      drains: { harbor: 95, lantern: 95, quarry: 95 },
+    });
+    expect(busy.changes.map((c) => c.account)).toEqual(["lantern"]);
+  });
+
   it("reads another machine's newer record for the lane's own account", () => {
     const fleet = {
       ridge: {
@@ -212,6 +230,27 @@ describe("swapNotice with a record's account", () => {
     expect(two.message).toContain("moved from harbor to lantern");
   });
 
+  it("tells a pinned repo's lane only when the fleet's lock moved it (RISA-2660)", () => {
+    // The repo pins harbor; the lock moved this lane to quarry, where its next launch opens.
+    const pinned = join(root, "pinned.json");
+    const repos = [{ path: join(root, "repo"), claudeConfigDir: "/acct/harbor" }];
+    writeFileSync(pinned, JSON.stringify({ repos, accounts: ACCOUNTS }));
+    const at = "2026-03-04T11:00:00.000Z";
+    const fields = { kind: "prd", topic: "dawn", managed: true, account: "quarry", accountAt: at };
+    const told = (/** @type {any} */ rec) =>
+      swapNotice(rec, "prd-dawn", sessions, {
+        ...env,
+        RISA_MACHINE_CONFIG: pinned,
+        CLAUDE_CONFIG_DIR: "/acct/harbor",
+      });
+    expect(told(record("prd-dawn", { ...fields, accountLock: true }))).toEqual({
+      at,
+      line: handOffLine("prd", "dawn", "harbor", "quarry", { lane: true }),
+    });
+    // With no lock's move the pin chooses the folder: never a swap.
+    expect(told(record("prd-dawn", fields))).toBeNull();
+  });
+
   it("tells a session with no record account as today", () => {
     const rec = record("prd-noon", { kind: "prd", topic: "noon", managed: true });
     expect(notice("prd-noon", rec, "/acct/lantern")).toEqual({
@@ -285,6 +324,54 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
     expect(recordOf("prd-dawn")).toMatchObject({ account: "lantern", topic: "dawn" });
     expect(Date.parse(recordOf("prd-dawn").accountAt)).toBeGreaterThan(0);
     expect(recordOf("prd-dusk").account).toBe("lantern");
+  });
+
+  it("a lane moved this tick has its claim renewed onto the new account in the same tick (RISA-1782)", async () => {
+    const { laneAccountsTick, laneTick } = await import("./step-calls-fixture.ts");
+    const { laneStep } = await import("../scheduling/claim-steps.ts");
+    writeFileSync(
+      join(p.sessions, "prd-dawn.json"),
+      JSON.stringify({ ...recordOf("prd-dawn"), account: "harbor" }),
+    );
+    const loops = join(root, "loops");
+    for (const t of ["dawn", "dusk"]) mkdirSync(join(loops, t), { recursive: true });
+    const now = Date.now();
+    const at = new Date(now - 60_000).toISOString();
+    const claim = (/** @type {string} */ topic, /** @type {string} */ account) => ({ project: "fixture", topic, machine: "mac-a", account, at, renewedAt: at, state: "running" }); // prettier-ignore
+    const claims = /** @type {any} */ ({ v: 1, claims: [claim("dawn", "harbor"), claim("dusk", "lantern")] });
+    /** @type {any[]} */
+    const renewed = [];
+    const none = () => ({ holder: null, written: null });
+    const fleet = /** @type {any} */ ({
+      laneStep,
+      renewIn: (/** @type {unknown} */ _store, /** @type {any} */ args) => (renewed.push(args), none()),
+      landIn: none,
+      dropIn: none,
+    });
+    const tickEnv = { ...env, RISA_CONFIG: FIXTURE_CONFIG };
+    const paths = /** @type {any} */ ({ ...p, loops, main: root });
+    const acct = /** @type {any} */ ({ account: "/acct/harbor" });
+    // The tick's order: the lanes' accounts, then their claims.
+    laneAccountsTick(paths, { fleet: null, env: tickEnv, now, acct, dryRun: false });
+    expect(recordOf("prd-dawn").account).toBe("lantern");
+    const lines = laneTick(paths, {
+      fleet,
+      target: { project: "fixture", store: {} },
+      claims,
+      machine: "mac-a",
+      home: false,
+      rows: [],
+      claimed: null,
+      env: tickEnv,
+      now,
+      dryRun: false,
+    });
+    // Dusk's claim is neither due nor on another account: left alone.
+    expect(renewed).toMatchObject([
+      { project: "fixture", topic: "dawn", machine: "mac-a", account: "lantern" },
+    ]);
+    expect(renewed).toHaveLength(1);
+    expect(lines).toHaveLength(1);
   });
 });
 

@@ -1,5 +1,6 @@
 // The verbs of `risa fleet` that keep a record: `rank`, `ranks`, `prefer`, `prefs` (the backlog's ranks
-// and scheduling's ledger) and `budget` (scheduling's account budgets), each write one store write.
+// and scheduling's ledger) and `budget` (scheduling's account budgets), each write one store write; and
+// `account-mode` (the fleet's account mode, providers' row on the hub), one hub write.
 import {
   RANKS_FILE,
   checkRank,
@@ -11,9 +12,14 @@ import {
   setRank,
 } from "../../backlog/door.ts";
 import { toolCmd } from "../config/config.ts";
+import { accountModeOf, accountsOf as machineAccounts, loadMachineConfig } from "../config/machine.ts";
+import { machinesNow } from "../fleet/door.ts";
+import { fleetModeNow, setFleetMode } from "../providers/door.ts";
+import type { FleetMode, FleetModeName } from "../providers/door.ts";
 import { checkFable, getRecord, namedSkepticDir } from "../review/door.ts";
 import type { SkepticRecord } from "../review/door.ts";
 import {
+  ACCOUNT_MODES,
   BUDGET_FILE,
   LEDGER_FILE,
   RecordError,
@@ -26,6 +32,8 @@ import {
   closedIn,
   dropBudgetIn,
   dropPref,
+  modeInForce,
+  modeText,
   parseBudgets,
   parseLedger,
   renderLedger,
@@ -34,6 +42,7 @@ import {
 } from "../scheduling/door.ts";
 import type { Ledger } from "../scheduling/door.ts";
 import { byText } from "../shared/written-by.ts";
+import { hubConfigured } from "../store/hub-outage.ts";
 import { UsageError, count, digestsFor, options, recordWrite, recorded, recordsStore } from "./fleet-args.ts";
 import type { Ctx, Env } from "./fleet-args.ts";
 import { rankLine, settingsOf } from "./fleet-text.ts";
@@ -322,4 +331,81 @@ export function budget({ main, args, env }: Ctx) {
   console.log(
     `${got.replaced ? "replaced" : "set"} ${b.id} ${b.account}: ${b.lanes} lane${b.lanes === 1 ? "" : "s"} (${b.source}, ${byText(by)}): ${b.why}`,
   );
+}
+
+/** The fleet's row in a line. */
+const fleetModeLine = (row: FleetMode) =>
+  `${row.mode}${row.account ? ` to ${row.account}` : ""}: ${row.why}  (${byText(row.by as any)}, ${row.at})`;
+
+/**
+ * `account-mode [--json]`: the fleet's row and the mode in force on this machine. `account-mode <mode>
+ * [<account>] --why <text>`: sets the fleet's row, one hub write. `fleet-locked` names an account that this
+ * machine or some machine's record lists; the other modes take none. Refused with no hub configured: the
+ * row has no other home.
+ */
+export function accountMode({ main, args, env }: Ctx) {
+  const { opts, rest } = options("fleet account-mode", args, { "--why": "value", "--json": "flag" });
+  const machine = loadMachineConfig({ env });
+  const inForce = () => modeInForce({ fleet: fleetModeNow(env), machine: accountModeOf(machine) });
+  if (!rest.length) {
+    if (opts["--why"]) throw new UsageError("fleet account-mode: --why goes with a <mode>");
+    const fleet = fleetModeNow(env);
+    const here = inForce();
+    if (opts["--json"]) {
+      console.log(JSON.stringify({ fleet: fleet === "unread" ? null : fleet, here }, null, 2));
+      return;
+    }
+    console.log(
+      fleet === "unread"
+        ? "fleet: couldn't be read (the hub can't serve)"
+        : fleet
+          ? `fleet: ${fleetModeLine(fleet)}`
+          : `fleet: no mode set${hubConfigured(env) ? "" : " (no hub configured)"}`,
+    );
+    console.log(`this machine: ${modeText(here)}`);
+    return;
+  }
+  if (opts["--json"]) throw new UsageError("fleet account-mode: --json goes with the view alone");
+  const mode = rest[0] as FleetModeName;
+  if (!ACCOUNT_MODES.includes(mode))
+    throw new UsageError(`fleet account-mode: ${rest[0]} isn't a mode (${ACCOUNT_MODES.join(", ")})`);
+  const why = (opts["--why"] ?? "").trim();
+  if (!why) throw new UsageError('fleet account-mode needs --why "<text>"');
+  const locked = mode === "fleet-locked";
+  if (locked && rest.length !== 2)
+    throw new UsageError("fleet account-mode fleet-locked needs one <account>");
+  if (!locked && rest.length !== 1)
+    throw new UsageError(`fleet account-mode ${mode} takes no account (only fleet-locked names one)`);
+  if (!hubConfigured(env))
+    throw new FleetError("not recorded: the fleet's account mode is kept on the hub, and none is configured");
+  let by: unknown = { machine: null };
+  const known = new Set(machineAccounts(machine).map((a) => a.name));
+  try {
+    const got = recordsStore(main, env);
+    by = got.by;
+    if (locked)
+      for (const r of Object.values(machinesNow({ store: got.store, now: Date.now(), env })))
+        for (const a of r.accounts ?? []) if (typeof a?.name === "string") known.add(a.name);
+  } catch (e) {
+    // A machine with no inbox store knows its own accounts alone.
+    if (!(e instanceof FleetError)) throw e;
+  }
+  if (locked && !known.has(rest[1]))
+    throw new FleetError(
+      `not recorded: no machine lists an account named ${rest[1]}${known.size ? ` (${[...known].sort().join(", ")})` : ""}`,
+    );
+  const row: FleetMode = {
+    mode,
+    ...(locked ? { account: rest[1] } : {}),
+    why,
+    by,
+    at: new Date().toISOString(),
+  };
+  setFleetMode(row, { env });
+  console.log(`set the fleet's account mode: ${fleetModeLine(row)}`);
+  console.log(`this machine: ${modeText(inForce())}`);
+  if (locked)
+    console.log(
+      `every machine opens new sessions on ${rest[1]} alone from its next start; when it runs out or is logged out nothing starts anywhere until it resets or the mode is set again`,
+    );
 }

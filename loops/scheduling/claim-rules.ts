@@ -35,7 +35,8 @@ export type Claim = {
   state: "running" | "landed";
 };
 export type Claims = { v: 1; claims: Claim[] };
-export type Edit = { claims: Claims; holder: Claim | null };
+/** OVER: a claim refused because its account, named, is at its budget (claimTopic); nothing written, no holder. */
+export type Edit = { claims: Claims; holder: Claim | null; over?: string };
 
 /**
  * The claims file's value; an absent file (null) is the empty one. Throws a ClaimsError
@@ -80,7 +81,10 @@ const swap = (claims: Claims, old: Claim | null, next: Claim): Claims => ({
 /**
  * MACHINE claims PROJECT/TOPIC: written when the topic has no claim or a landed one (the
  * landed one replaced); a running claim refuses it, CLAIMS as given and the holder its.
- * Pure.
+ * With BUDGET (ACCOUNT's lanes across the fleet, RISA-1782) it is refused too, `over` naming the account,
+ * when the running claims on ACCOUNT already number BUDGET: those in CLAIMS and ELSEWHERE, the count of
+ * those CLAIMS doesn't hold (the hub's, whose edit sees one project). Decided in the write itself, so two
+ * machines claiming at once can't both pass. Pure.
  */
 export function claimTopic(
   claims: Claims,
@@ -90,10 +94,24 @@ export function claimTopic(
     machine,
     account = null,
     at,
-  }: { project: string; topic: string; machine: string; account?: string | null; at?: string },
+    budget = null,
+    elsewhere = 0,
+  }: {
+    project: string;
+    topic: string;
+    machine: string;
+    account?: string | null;
+    at?: string;
+    budget?: number | null;
+    elsewhere?: number;
+  },
 ): Edit {
   const old = claimOf(claims, { project, topic });
   if (old && old.state === "running") return { claims, holder: old };
+  if (account && typeof budget === "number") {
+    const running = claims.claims.filter((c) => c.state === "running" && c.account === account).length;
+    if (running + elsewhere >= budget) return { claims, holder: null, over: account };
+  }
   const when = isoNow(at);
   const claim: Claim = { project, topic, machine, account, at: when, renewedAt: when, state: "running" };
   return { claims: swap(claims, old, claim), holder: claim };
@@ -110,11 +128,15 @@ function byHolder(claims: Claims, args: HolderArgs, change: (c: Claim) => Claim)
 }
 
 /**
- * The holder renews its running claim (`renewedAt`); anyone else's renew changes nothing.
- * Pure.
+ * The holder renews its running claim (`renewedAt`); with ACCOUNT, the account its lane runs on now is
+ * written too (RISA-1782: a lane that changed account). Anyone else's renew changes nothing. Pure.
  */
-export const renew = (claims: Claims, args: HolderArgs): Edit =>
-  byHolder(claims, args, (c) => ({ ...c, renewedAt: isoNow(args.at) }));
+export const renew = (claims: Claims, args: HolderArgs & { account?: string | null }): Edit =>
+  byHolder(claims, args, (c) => ({
+    ...c,
+    ...(typeof args.account === "string" && args.account ? { account: args.account } : {}),
+    renewedAt: isoNow(args.at),
+  }));
 
 /**
  * The holder marks its running claim landed; anyone else's land changes nothing. Pure.

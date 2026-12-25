@@ -7,7 +7,10 @@
 //   lock, loads PROJECT's rows as a Claims value, runs the pure edit EDIT names (claim,
 //   renew, land, drop: claimTopic, renew, land, drop) on it with ARGS, and writes what
 //   changed: a new row, or one whose machine changed, takes a new fence from claims_fence;
-//   any other changed row keeps its fence; a removed claim is deleted. Returns
+//   any other changed row keeps its fence; a removed claim is deleted. A claim with a `budget`
+//   (its account's lanes across the fleet) also takes the account's lock and is given `elsewhere`, the
+//   running claims on that account in the other projects, so the rule refuses one too many (`over`)
+//   in the same transaction, whichever machine writes first. Returns
 //   { holder, written } as the store wrappers do: holder with its fence, written the
 //   number of rows changed, null when none.
 // - claims.import(claims): replaces every row with a Claims value (the git file's, at the
@@ -116,6 +119,8 @@ import { factOps } from "../fleet/door.ts";
 
 // pg_advisory_xact_lock's first key for claims.edit; the second is the project's hash.
 const CLAIMS_LOCK = 1325;
+// The same for an account's budget: the second key is the account's hash.
+const ACCOUNT_LOCK = 1326;
 
 const EDITS: Record<string, (claims: Claims, args: any) => Edit> = { claim: claimTopic, renew, land, drop };
 
@@ -167,7 +172,7 @@ async function edit(db: Db, a: any) {
   return db.tx(async (t) => {
     await t.query("select pg_advisory_xact_lock($1, hashtext($2))", [CLAIMS_LOCK, project]);
     const before = await list(t, { project });
-    const r = fn(before, { ...args, project });
+    const r = fn(before, { ...args, project, ...(await budgetFacts(t, kind, project, args)) });
     let holder: (Claim & { fence?: number }) | null = r.holder;
     let written = 0;
     if (r.claims !== before) {
@@ -186,8 +191,23 @@ async function edit(db: Db, a: any) {
         if (c === holder) holder = { ...c, fence };
       }
     }
-    return { holder, written: written || null };
+    return r.over ? { holder, written: written || null, over: r.over } : { holder, written: written || null };
   });
+}
+
+/**
+ * For a claim with a budget: the running claims on its account in the other projects, read under the
+ * account's lock (taken after the project's, always in that order), which the transaction holds to its end.
+ */
+async function budgetFacts(t: Tx, kind: string, project: string, args: any) {
+  const { account, budget } = args ?? {};
+  if (kind !== "claim" || typeof budget !== "number" || typeof account !== "string" || !account) return {};
+  await t.query("select pg_advisory_xact_lock($1, hashtext($2))", [ACCOUNT_LOCK, account]);
+  const [r] = await t.query(
+    "select count(*) as n from claims where account = $1 and state = 'running' and project <> $2",
+    [account, project],
+  );
+  return { elsewhere: Number(r.n) };
 }
 
 /** A whole Claims value, checked as the git file's reader checks it. */
@@ -274,6 +294,7 @@ export const RECORD_KINDS = [
   "lander",
   "dispatch-pause",
   "fleet-brief",
+  "account-mode",
 ];
 
 /** NAME's kind, the hub checked to hold the records table first. */

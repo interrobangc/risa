@@ -9,6 +9,7 @@
 import { createRequire } from "node:module";
 export {
   autoSwapDecision,
+  swapDue,
   autoSwapState,
   sliceAccount,
   swapPercent,
@@ -17,6 +18,8 @@ export {
   usableTarget,
 } from "./account-choice.ts";
 export type { AccountDrain, AccountReading } from "./account-choice.ts";
+export { ACCOUNT_MODES, modeInForce, modeText } from "./account-mode.ts";
+export type { AccountModeName, MachineMode, ModeInForce } from "./account-mode.ts";
 export {
   BUDGET_FILE,
   DEFAULT_CAPS,
@@ -91,6 +94,7 @@ const lanesModule = (): typeof import("./lanes.ts") => require("./lanes.ts");
 export const accountNameOf = onCall(lanesModule, "accountNameOf");
 export const laneAccounts = onCall(lanesModule, "laneAccounts");
 export const startAccountOf = onCall(lanesModule, "startAccountOf");
+export const fleetLanesOf = onCall(lanesModule, "fleetLanesOf");
 
 const swapRulesModule = (): typeof import("./swap-rules.ts") => require("./swap-rules.ts");
 export const swapVerdict = onCall(swapRulesModule, "swapVerdict");
@@ -147,6 +151,7 @@ export const setBudgetIn = onCall(budgetsModule, "setBudgetIn");
 export const dropBudgetIn = onCall(budgetsModule, "dropBudgetIn");
 export const applyBudget = onCall(budgetsModule, "applyBudget");
 export const budgetsNow = onCall(budgetsModule, "budgetsNow");
+export const overBudget = onCall(budgetsModule, "overBudget");
 
 const offersModule = (): typeof import("./offers.ts") => require("./offers.ts");
 export const awayFacts = onCall(offersModule, "awayFacts");

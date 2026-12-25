@@ -4,10 +4,10 @@
 //   its landed claim on a non-standing row as a done row; this machine's own are left to its own records.
 // - homeStep, the home dispatcher's start: a start it can run claims first (a topic it offered starts only on
 //   a claim it holds; one it never offered starts unclaimed when the store can't be reached); a start it can't
-//   run (the load gate busy, or the machine's set lane cap full) becomes the offer when its plan file is on
+//   run (the load gate busy, the machine's set lane cap full, or no account with room) becomes the offer when its plan file is on
 //   origin's trunk. The offer's `at` is kept while the topic stays the same and while the store gives no
 //   answer, so its age doesn't restart on an outage.
-// - laneStep renews each live lane's claim due for it, marks a gone lane's claim landed when its prd/ branch is
+// - laneStep renews each live lane's claim due for it or left on an account its lane has moved off, marks a gone lane's claim landed when its prd/ branch is
 //   merged into origin's trunk and drops it otherwise, and drops a landed claim once the home's own row reads
 //   done.
 import { branchKinds } from "../config/config.ts";
@@ -64,7 +64,8 @@ export const needsOf = (planText: string) => (/\bStack:\s*yes\b/i.test(planText 
  * gate), or a lone urgent item's hotfix (RISA-1743): the gate and the lane cap hold it as a
  * start, but it is never offered (it waits for a lane here) and claims nothing (the topic's
  * claim is its orchestrator's); anything else is no start and no offer. OFFERED: the last tick's offer. GATE: the
- * load gate (`busy`). LANEROOM: the machine's lane cap (null: none) and its running lanes.
+ * load gate (`busy`). LANEROOM: the machine's lane cap (null: none) and its running lanes. ACCOUNT: whether
+ * an account signed in here has room for a start (RISA-1782; unset or null: not judged), never asked of a hotfix.
  * PUBLISHED: a topic's plan text on origin's trunk, or null. CLAIM: claims the topic in the
  * store, returning the holder after the write; it throws when the store can't be reached.
  * Pure, but for CLAIM.
@@ -76,6 +77,7 @@ export function homeStep({
   offered,
   gate,
   laneRoom,
+  account,
   published,
   claim,
   now,
@@ -86,8 +88,9 @@ export function homeStep({
   offered?: Offer | null;
   gate?: { busy?: boolean } | null;
   laneRoom?: { cap: number | null; running: number } | null;
+  account?: { ok: boolean; why: string | null } | null;
   published: (topic: string) => string | null;
-  claim: (topic: string) => { holder: Claim | null };
+  claim: (topic: string) => { holder: Claim | null; over?: string };
   now: number;
 }): { start: boolean; offer: Offer | null; why: string | null; lines: string[] } {
   const hotfix = choice?.action === "hotfix";
@@ -96,17 +99,18 @@ export function homeStep({
   const topic = choice.topic;
   const name = claimName({ project, topic });
   const full = laneRoom && laneRoom.cap !== null && laneRoom.running >= laneRoom.cap;
-  const cant = gate?.busy
+  const noLane = gate?.busy
     ? "the machine is busy"
     : full
       ? `the machine's lane cap is full (${laneRoom?.running} of ${laneRoom?.cap})`
       : null;
   if (hotfix)
-    return cant
-      ? { start: false, offer: null, why: `${cant}: its hotfix waits for a lane here`, lines: [] }
+    return noLane
+      ? { start: false, offer: null, why: `${noLane}: its hotfix waits for a lane here`, lines: [] }
       : { start: true, offer: null, why: null, lines: [] };
+  const cant = noLane ?? (account && !account.ok ? `no account here has room (${account.why})` : null);
   const was = offered?.topic === topic ? offered : null;
-  if (cant) {
+  const offerFor = (cant: string) => {
     const plan = published(topic);
     if (plan === null)
       return {
@@ -122,10 +126,14 @@ export function homeStep({
       why: `${cant}: offered to the fleet`,
       lines: was ? [] : [`fleet: offered ${name} (${cant})`],
     };
-  }
+  };
+  if (cant) return offerFor(cant);
   let holder: Claim | null;
   try {
-    holder = claim(topic).holder;
+    const got = claim(topic);
+    // Refused in the write itself: its account is at its budget across the fleet (claimTopic).
+    if (got.over) return offerFor(`no account here has room (${got.over} is at its budget across the fleet)`);
+    holder = got.holder;
   } catch (e) {
     const err = e instanceof Error ? e.message : String(e);
     if (was)
@@ -185,7 +193,9 @@ export function runningHere({
 
 /**
  * The lane step: over PROJECT's claims, MACHINE's running claim on a topic in LANES (its
- * worktree is here) is renewed once RENEW_MS has passed since its last renewal; one whose
+ * worktree is here) is renewed once RENEW_MS has passed since its last renewal, or at once when ACCOUNTOF
+ * (the account the topic's lane runs on now, null: not known) names another account than the claim's, and
+ * RENEW is handed that account (RISA-1782: the fleet's count follows the lane); one whose
  * topic isn't in LANES (the worktree went) is landed when MERGED says its prd/ branch is in
  * origin's trunk, else dropped. A landed claim (any machine's) on a topic in DONE (the
  * home's own rows that read done; pass none away from home) is dropped. Each topic in
@@ -207,12 +217,13 @@ export function laneStep({
   now,
   unclaimed = [],
   claim,
+  accountOf,
 }: {
   project: string;
   machine: string;
   lanes: string[];
   claims: Claims | null | undefined;
-  renew: (c: Claim) => unknown;
+  renew: (c: Claim, account: string | null) => unknown;
   land: (c: Claim) => unknown;
   drop: (c: Claim) => unknown;
   merged: (topic: string) => boolean;
@@ -220,6 +231,7 @@ export function laneStep({
   now: number;
   unclaimed?: string[];
   claim?: (topic: string) => true | { holder: Claim | null };
+  accountOf?: (topic: string) => string | null;
 }): { lines: string[] } {
   const lines: string[] = [];
   const act = (what: string, f: () => unknown) => {
@@ -238,7 +250,11 @@ export function laneStep({
     if (c.state === "running" && c.machine === machine) {
       if (lanes.includes(c.topic)) {
         const last = Date.parse(c.renewedAt ?? c.at ?? "");
-        if (!Number.isFinite(last) || now - last >= RENEW_MS) act(`renewed ${name}`, () => renew(c));
+        const account = accountOf?.(c.topic) ?? null;
+        if (account !== null && account !== c.account)
+          act(`renewed ${name}: its lane is on ${account} now`, () => renew(c, account));
+        else if (!Number.isFinite(last) || now - last >= RENEW_MS)
+          act(`renewed ${name}`, () => renew(c, account));
       } else if (merged(c.topic))
         act(`landed ${name}: its lane is gone and its branch merged`, () => land(c));
       else act(`dropped ${name}: its lane is gone and its branch isn't merged`, () => drop(c));

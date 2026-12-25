@@ -149,6 +149,15 @@ describe("machineRecordOf", () => {
       sevenDay: null,
       last: { windows: [{ percent: 80, resetsAt: iso }], limitedUntil: iso },
     });
+    // When its limit was met and when a figure last changed (RISA-5158): usage's times, as ISO; none says null.
+    expect(accounts[0].last).toMatchObject({ limitedAt: null, changedAt: null });
+    const timed = { ...last, limitedAt: NOW - 3_600_000, changedAt: NOW - 7_200_000 };
+    const said = machineRecordOf(facts({ accounts: [{ name: "spare", usage: null, last: timed }] }))
+      .accounts[0];
+    expect(said.last).toMatchObject({
+      limitedAt: new Date(NOW - 3_600_000).toISOString(),
+      changedAt: new Date(NOW - 7_200_000).toISOString(),
+    });
     const file = "mac-a.machine.json";
     const store = { names: () => [file], read: (/** @type {string} */ f) => (f === file ? JSON.stringify(machineRecordOf(facts())) : null) }; // prettier-ignore
     const at = (/** @type {number} */ hours, lastFigures = true) =>

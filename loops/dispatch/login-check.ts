@@ -18,6 +18,8 @@ import {
   accountKey,
   accountsProgram,
   adapters,
+  followsCurrent,
+  recordFirst,
   loginCheckOff,
   refusalOf,
 } from "../providers/door.ts";
@@ -37,10 +39,12 @@ export type Login = {
 };
 /**
  * The account a session of one kind opens on when its record names none (a repo may pin each
- * role's): its name, whether it is logged out, and whether a record's own account counts over
- * it (no folder is pinned).
+ * role's): its name, whether it is logged out, whether it follows the machine's current account (`follows`:
+ * a swap moves it, and a start may take another account instead), and whether a record's own account counts
+ * over it (`record`: no folder is pinned; under the fleet's lock too, where nothing follows the current one).
  */
-export type Opens = { name: string; out: boolean; follows: boolean };
+export type Opens = { name: string; out: boolean; follows: boolean; record: boolean };
+type Opened = Pick<Opens, "name" | "follows" | "record">;
 /** A tick's logins. loggedOut: the machine's accounts, by name; of: a session kind's account. */
 export type Logins = {
   all: Login[];
@@ -70,13 +74,13 @@ export function loginsOf(
   if (loginCheckOff(env)) return null;
   const machine = loadMachineConfig({ env });
   const accounts: { name: string; dir: string | null }[] = [...accountsOf(machine)];
-  const opens = new Map<string, { name: string; follows: boolean }>();
+  const opens = new Map<string, Opened>();
   for (const kind of KINDS) {
     const choice = accountChoice({ main, pin: countsAs(kind).login, env });
     const key = choice ? choice.dir : envAccount(env);
     let own = accounts.find((a) => accountKey(a.dir, env) === key);
     if (!own) accounts.push((own = { name: key ?? "default", dir: key }));
-    opens.set(kind, { name: own.name, follows: choice?.from.startsWith("the current account") ?? false });
+    opens.set(kind, { name: own.name, follows: followsCurrent(choice), record: recordFirst(choice) });
   }
   const { id, account } = accountsProgram();
   const all = accounts.map((a): Login => {
@@ -99,7 +103,7 @@ export function loginsOf(
     all,
     loggedOut,
     of: (kind) => {
-      const o = (opens.get(kind) ?? opens.get("prd")) as { name: string; follows: boolean };
+      const o = (opens.get(kind) ?? opens.get("prd")) as Opened;
       return { ...o, out: loggedOut.has(o.name) };
     },
   };
@@ -117,17 +121,18 @@ export function startHeld(
   account: unknown = null,
 ): string | null {
   if (!logins) return null;
-  const { name: opens, follows } = logins.of(kind);
-  const own = follows ? logins.all.find((l) => !l.own && l.name === account) : undefined;
+  const { name: opens, follows, record } = logins.of(kind);
+  const own = record ? logins.all.find((l) => !l.own && l.name === account) : undefined;
   const name = own?.name ?? opens;
   if (!logins.loggedOut.has(name) || (follows && other())) return null;
   const l = logins.all.find((x) => x.name === name);
   return `the ${accountsProgram().label} account ${name} ${l ? outWords(l) : "is logged out"} (${l?.line})`;
 }
 
-/** ENV for the push helper: on a logged-in account when its own isn't. */
+/** ENV for the push helper: on a logged-in account when its own isn't; never under the fleet's lock, where nothing opens on another account. */
 export function loggedInEnv(env: NodeJS.ProcessEnv, logins: Logins | null | undefined): NodeJS.ProcessEnv {
-  if (!logins?.of("helper").out || env[CONFIG_DIR_VAR]) return env;
+  const helper = logins?.of("helper");
+  if (!logins || !helper?.out || env[CONFIG_DIR_VAR] || (helper.record && !helper.follows)) return env;
   const other = logins.all.find((l) => !l.own && l.loggedIn === true);
   return other ? { ...env, [CONFIG_DIR_VAR]: other.dir ?? "~/.claude" } : env;
 }

@@ -242,13 +242,35 @@ two `{ "name", "dir" }`, each `dir` a Claude Code config folder (absolute or `~/
 `~/.claude` is Claude Code's default), the first the main one. Sessions open on the current
 account's folder unless `RISA_CLAUDE_CONFIG_DIR` or the repo's own `claudeConfigDir` names
 another; `~/.risa/account.json` keeps which is current (missing: the first).
-`risa account` (`status`, `--json`) shows each account, the current one, its plan and
-usage, and the repos pinned to a folder. With no `accounts`, nothing changes.
+`risa account` (`status`, `--json`) shows the account mode in force and whose setting it is, each
+account, the current one, its plan and usage, its running lanes across the fleet (this machine's and the
+other machines' claims; unread while the hub can't serve), and the repos pinned to a folder. With no
+`accounts`, nothing changes.
 
-The optional `accountMode` is `"balanced"` (unset means this: orchestrators open on the
-account with the most headroom; an idle one counts at its last reading on any machine until that resets,
-then as unused) or `"machine-locked"`: every start opens on the current
-account, and `risa account use <name>` moves new starts there; live sessions stay.
+The account mode says how a start's account is chosen. `risa fleet account-mode <mode> --why "<text>"`
+sets it for the whole fleet (one row on the hub; every machine follows it from its next start), and the
+machine config's optional `accountMode` sets it for one machine, which wins over the fleet's unless the
+fleet is locked. With neither, it is `balanced`. `risa fleet account-mode` shows both.
+
+- `balanced`: orchestrators open on the account with the most headroom; an idle one counts at its last
+  reading on any machine until that resets, then as unused.
+- `round-robin`: orchestrators alternate, each opening on the account with the fewest running lanes across
+  the fleet (a tie: the one started on longest ago). Planners and hotfixes keep the usual account.
+- `machine-locked`: every start opens on the machine's current account, and `risa account use <name>`
+  moves new starts there; live sessions stay.
+- `fleet-locked <account>` (the fleet's alone, refused in `accountMode`): every session on every machine,
+  planners and hotfixes included, opens on that one account, whatever a repo's `claudeConfigDir` or the
+  current account says; only `RISA_CLAUDE_CONFIG_DIR` and a running session's own account come first. Lanes
+  already running elsewhere stay until they end, and one whose account runs out moves only onto the locked
+  account. A machine that doesn't list the account starts nothing. When the locked account runs out or is
+  logged out, nothing starts on any machine until it resets or the mode is set again: the lock never lifts
+  itself. A machine on an older release ignores it.
+
+In every mode an account that is logged out, stalled, at its drain line or at its budget's lanes is passed
+over, and a start with no usable account is held (at the project's home, offered to the other machines)
+rather than opened anyway; a `machine-locked` machine's start is held so too. An account's budget
+(`risa fleet budget`) counts its lanes on every machine, from the claims. While the hub can't be read, no
+lane changes account and no orchestrator starts.
 
 The dispatcher reads every account's login (`claude auth status`, and `codex login status` when
 a role runs on Codex) at most every five minutes. Nothing starts on a logged-out one, its

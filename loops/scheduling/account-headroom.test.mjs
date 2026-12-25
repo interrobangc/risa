@@ -232,8 +232,87 @@ describe("headroomAccount", () => {
     expect(pick(lastThere([{ ...week, resetsAt: past }]))).toBe("lantern");
     expect(pick(lastThere([]))).toBe("lantern");
     expect(pick(lastThere([], ahead))).toBe("harbor");
-    // An older release's record doesn't say its last figure: the account is no first choice.
-    expect(pick({})).toBe("harbor");
+    // An older release's record doesn't say its last figure: this machine's own stands (RISA-5156).
+    expect(pick({})).toBe("lantern");
+  });
+
+  it("a silent record sorts an account last only while fresh, and with no last figure here (RISA-5156)", () => {
+    /** The busy account at 62%, the idle one named by a record AGO old that says nothing of it. */
+    const pick = (/** @type {number} */ ago, lasts = {}) =>
+      headroomAccount({
+        accounts: ACCOUNTS,
+        readings: { harbor: reading(62), lantern: reading(null) },
+        lasts,
+        fleet: { "mill-b": record("mill-b", ago, [{ name: "lantern" }]) },
+        recordStaleMs: HOUR,
+        now: NOW,
+      })?.account.name;
+    // The item's trace: a last figure of 10% here, the record fresh, then 100 hours old.
+    expect(pick(0, { lantern: last(10) })).toBe("lantern");
+    expect(pick(100 * HOUR, { lantern: last(10) })).toBe("lantern");
+    // No figure here and a fresh silent record: how used it is isn't known, so it is no first choice.
+    expect(pick(0)).toBe("harbor");
+    // A stale record's silence says nothing.
+    expect(pick(100 * HOUR)).toBe("lantern");
+    // A last figure here whose window has reset is none.
+    expect(pick(0, { lantern: last(10, NOW - 1) })).toBe("harbor");
+  });
+
+  it("a limit one machine recorded ends once the account's figure changes later on any machine (RISA-5158)", () => {
+    const iso = (/** @type {number} */ t) => new Date(t).toISOString();
+    /** Mill-a left lantern at a limit two hours ago, two days from its reset; its figures last changed before that. */
+    const limited = (/** @type {Record<string, unknown>} */ times = {}) =>
+      record("mill-a", 0, [
+        {
+          name: "lantern",
+          last: {
+            windows: [],
+            limitedUntil: iso(NOW + 48 * HOUR),
+            limitedAt: iso(NOW - 2 * HOUR),
+            changedAt: iso(NOW - 3 * HOUR),
+            ...times,
+          },
+        },
+      ]);
+    /** Mill-b's reading has gone stale: its record says the last figure, and when it changed. */
+    const answered = (/** @type {number | null} */ changedAt) =>
+      record("mill-b", 0, [
+        {
+          name: "lantern",
+          last: {
+            windows: [{ percent: 20, resetsAt: iso(NOW + HOUR) }],
+            limitedUntil: null,
+            ...(changedAt === null ? {} : { changedAt: iso(changedAt) }),
+          },
+        },
+      ]);
+    const pick = (/** @type {Record<string, any>} */ fleet, lasts = {}) =>
+      headroomAccount({
+        accounts: ACCOUNTS,
+        readings: { harbor: reading(62), lantern: reading(null) },
+        lasts,
+        fleet,
+        now: NOW,
+      })?.account.name;
+    // The account answered on mill-b after the limit was met: usable.
+    expect(pick({ "mill-a": limited(), "mill-b": answered(NOW - HOUR) })).toBe("lantern");
+    // A change before the limit was met ends nothing.
+    expect(pick({ "mill-a": limited(), "mill-b": answered(NOW - 2.5 * HOUR) })).toBe("harbor");
+    // No change time anywhere (older releases): passed over as before.
+    const older = limited({ limitedAt: undefined, changedAt: undefined });
+    expect(pick({ "mill-a": older, "mill-b": answered(null) })).toBe("harbor");
+    expect(pick({ "mill-a": older, "mill-b": answered(NOW - HOUR) })).toBe("harbor");
+    expect(pick({ "mill-a": limited(), "mill-b": answered(null) })).toBe("harbor");
+    // A record that doesn't say when the limit was met is judged by its own last change.
+    const unsaid = limited({ limitedAt: undefined });
+    expect(pick({ "mill-a": unsaid, "mill-b": answered(NOW - 2.5 * HOUR) })).toBe("lantern");
+    // This machine's own later change ends it too.
+    expect(pick({ "mill-a": limited() }, { lantern: { ...last(20), changedAt: NOW - HOUR } })).toBe(
+      "lantern",
+    );
+    expect(pick({ "mill-a": limited() }, { lantern: { ...last(20), changedAt: NOW - 4 * HOUR } })).toBe(
+      "harbor",
+    );
   });
 
   it("takes no account with lanes on it for unused when its reading fails", () => {

@@ -129,9 +129,12 @@ describe("accountReading", () => {
     read("/acct/ember", 70, NOW - 5 * MIN);
     markStalled(dir, session, { account: "/acct/quiet", error: "swap", now: NOW - 4 * MIN });
     expect(last("/acct/ember")).toMatchObject({ windows: [{ percent: 70 }], limitedUntil: null });
+    // When its figure last changed, and no limit met (RISA-5158).
+    expect(last("/acct/ember")).toMatchObject({ changedAt: NOW - 5 * MIN, limitedAt: null });
     markStalled(dir, session, { account: "/acct/ember", resetsAt: NOW + HOUR, now: NOW - 3 * MIN });
     read("codex:/acct/codex", 5, NOW - 2 * MIN);
     expect(last("/acct/ember")).toMatchObject({ windows: [{ percent: 70 }], limitedUntil: NOW + HOUR });
+    expect(last("/acct/ember")).toMatchObject({ changedAt: NOW - 5 * MIN, limitedAt: NOW - 3 * MIN });
     expect(readReadings(dir)).toHaveLength(1);
   });
 

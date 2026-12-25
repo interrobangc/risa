@@ -25,6 +25,10 @@ export type LastUse = {
   windows: { percent: number; resetsAt: number }[];
   /** When a rate limit met by a session that has since left it ends (one with no reset: five hours on); null with none, or once a figure of the account has changed since. */
   limitedUntil: number | null;
+  /** When that limit was met (the newest of them); null with none, or when it isn't known. */
+  limitedAt?: number | null;
+  /** When a figure of the account last changed, in any reading of it here; null when none says. */
+  changedAt?: number | null;
 };
 
 /** An account's merged reading; beside it, so never in a stored fact by accident, its two times and its last use. */
@@ -75,6 +79,13 @@ export function accountReading(
   // A figure that changed after the limit came with an answered call: the account works again.
   const changedAt =
     most(all.flatMap((r) => Object.values(r?.windows ?? {}).map((w) => timeOf(w?.changedAt)))) ?? 0;
+  // The limits met by sessions that have since left the account, and that still hold.
+  const held = left.flatMap(({ stalled: s }) => {
+    const at = timeOf(s?.at);
+    return stallHolds(s, now) && changedAt <= (at ?? Infinity)
+      ? [{ at, until: timeOf(s?.resetsAt) ?? (at === null ? null : at + STALL_NO_RESET_MS) }]
+      : [];
+  });
   return {
     usage,
     readAt: most(mine.map(newestOf)),
@@ -85,14 +96,9 @@ export function accountReading(
       windows: [ever.fiveHour, ever.sevenDay].flatMap((w) =>
         w && w.resetsAt !== null ? [{ percent: w.percent, resetsAt: w.resetsAt }] : [],
       ),
-      limitedUntil: most(
-        left.flatMap(({ stalled: s }) => {
-          const at = timeOf(s?.at);
-          return stallHolds(s, now) && changedAt <= (at ?? Infinity)
-            ? [timeOf(s?.resetsAt) ?? (at === null ? null : at + STALL_NO_RESET_MS)]
-            : [];
-        }),
-      ),
+      limitedUntil: most(held.map((h) => h.until)),
+      limitedAt: most(held.map((h) => h.at)),
+      changedAt: changedAt || null,
     },
   };
 }

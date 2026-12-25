@@ -29,6 +29,7 @@ export type FleetDigest = Pick<
       | "runningHere"
       | "applyBudget"
       | "budgetsNow"
+      | "overBudget"
       | "awayFacts"
       | "placeTick"
       | "queueNow"
@@ -112,6 +113,7 @@ async function loadFleet(door: typeof import("../fleet/door.ts")) {
     ranksNow: scheduling.ranksNow,
     applyBudget: scheduling.applyBudget,
     budgetsNow: scheduling.budgetsNow,
+    overBudget: scheduling.overBudget,
     machineStep: door.machineStep,
     machineRecordOf: door.machineRecordOf,
     machinesNow: door.machinesNow,

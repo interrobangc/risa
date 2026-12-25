@@ -20,10 +20,14 @@ import {
   accountChoice,
   claudeConfigDir,
   currentAccount,
+  followsCurrent,
+  launchChoice,
+  lockRefusal,
   readAccountState,
   startEnv,
   writeAccountState,
 } from "./accounts.ts";
+import { keepFleetMode } from "./fleet-mode.ts";
 import {
   accountKey,
   claudeAccount,
@@ -194,6 +198,130 @@ describe("accountChoice with a session's account", () => {
     expect(at("free", "prd-noon")).toEqual(current);
     expect(at("free", "prd-gone")).toEqual(current);
     expect(at("free", undefined)).toEqual(current);
+  });
+});
+
+describe("the account choice under a fleet lock (RISA-2660)", () => {
+  /** @type {string} */
+  let root;
+  /** @type {Record<string, string | undefined>} */
+  let env;
+  const locked = (/** @type {string} */ account) =>
+    /** @type {const} */ ({ mode: "fleet-locked", account, why: "drain it", at: "2026-12-01T09:00:00Z" });
+  beforeAll(() => {
+    root = tempDir("accounts-lock-");
+    const sessions = join(root, "sessions");
+    for (const d of [join(root, "home"), sessions, join(root, "pinned"), join(root, "free")])
+      mkdirSync(d, { recursive: true });
+    const machine = join(root, "machine.json");
+    const state = join(root, "account.json");
+    writeFileSync(
+      machine,
+      JSON.stringify({
+        repos: [
+          { path: join(root, "pinned"), claudeConfigDir: "/acct/pinned" },
+          { path: join(root, "free") },
+        ],
+        accounts: [
+          { name: "personal", dir: "/acct/personal" },
+          { name: "work", dir: "/acct/work" },
+        ],
+      }),
+    );
+    writeFileSync(state, JSON.stringify({ account: "work" }));
+    writeFileSync(join(sessions, "prd-dawn.json"), JSON.stringify({ kind: "prd", account: "work" }));
+    writeFileSync(join(sessions, "prd-noon.json"), JSON.stringify({ kind: "prd" }));
+    env = childEnv({
+      PATH: process.env.PATH,
+      HOME: join(root, "home"),
+      RISA_MACHINE_CONFIG: machine,
+      RISA_ACCOUNT_STATE: state,
+      RISA_CONFIG: FIXTURE_CONFIG,
+      RISA_SESSIONS_DIR: sessions,
+    });
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  const at = (
+    /** @type {string} */ repo,
+    /** @type {string | undefined} */ session,
+    /** @type {any} */ lock,
+    extra = {},
+  ) => {
+    const main = join(root, repo);
+    const e = { ...env, ...extra };
+    return accountChoice({
+      main,
+      pin: "orchestrator",
+      account: recordedAccount(main, session, e),
+      env: e,
+      lock,
+    });
+  };
+
+  it("opens on the locked account whatever the pin and the current account say", () => {
+    const lock = { dir: "/acct/personal", from: "the fleet's lock (personal)" };
+    expect(at("pinned", "prd-noon", "personal")).toEqual(lock);
+    expect(at("free", undefined, "personal")).toEqual(lock);
+    expect(followsCurrent(at("free", undefined, "personal"))).toBe(false);
+    // A session stays on its record's account, and the variable still wins.
+    expect(at("pinned", "prd-dawn", "personal")).toEqual({
+      dir: "/acct/work",
+      from: "the session's account (work)",
+    });
+    expect(at("free", "prd-noon", "personal", { [CONFIG_DIR_VAR]: "/acct/forced" })?.dir).toBe(
+      "/acct/forced",
+    );
+  });
+
+  it("with no lock keeps today's order: the pin before the record's account, then the current one", () => {
+    expect(at("pinned", "prd-dawn", null)?.dir).toBe("/acct/pinned");
+    const current = at("free", "prd-noon", null);
+    expect(current).toEqual({ dir: "/acct/work", from: "the current account (work)" });
+    expect(followsCurrent(current)).toBe(true);
+    expect(followsCurrent(null)).toBe(false);
+  });
+
+  it("reads the fleet's row when no lock is handed in, and none at all for a hook", () => {
+    const hub = { ...env, RISA_HUB_URL: "postgres://fictional.invalid/accounts-lock" };
+    keepFleetMode(/** @type {any} */ (hub), locked("personal"));
+    const main = join(root, "free");
+    expect(accountChoice({ main, env: hub })?.dir).toBe("/acct/personal");
+    expect(accountChoice({ main, env: hub, lock: false })?.dir).toBe("/acct/work");
+    expect(startEnv(hub, { main }).CLAUDE_CONFIG_DIR).toBe("/acct/personal");
+  });
+
+  it("an unread lock chooses as with none, and says so once", () => {
+    const hub = { ...env, RISA_HUB_URL: "postgres://fictional.invalid/accounts-unread" };
+    keepFleetMode(/** @type {any} */ (hub), "unread");
+    /** @type {string[]} */
+    const said = [];
+    const error = console.error;
+    console.error = (/** @type {string} */ l) => void said.push(l);
+    try {
+      const main = join(root, "free");
+      expect(accountChoice({ main, env: hub })?.dir).toBe("/acct/work");
+      expect(launchChoice({ main, env: hub })?.dir).toBe("/acct/work");
+    } finally {
+      console.error = error;
+    }
+    expect(said.filter((l) => l.includes("account mode couldn't be read")).length).toBeLessThanOrEqual(1);
+  });
+
+  it("refuses a launch on a machine that doesn't list the locked account, naming how to lift it", () => {
+    const main = join(root, "free");
+    expect(() => launchChoice({ main, env, lock: "pantry" })).toThrow(
+      /pantry.*risa fleet account-mode balanced/,
+    );
+    expect(() => startEnv(/** @type {any} */ (env), { main, lock: "pantry" })).toThrow(/pantry/);
+    // What only reads the choice never refuses, and neither does the variable or a session on a listed account.
+    expect(accountChoice({ main, env, lock: "pantry" })?.dir).toBe("/acct/work");
+    const forced = { ...env, [CONFIG_DIR_VAR]: "/acct/forced" };
+    expect(launchChoice({ main, env: forced, lock: "pantry" })?.dir).toBe("/acct/forced");
+    expect(launchChoice({ main, env, lock: "pantry", account: "work" })?.dir).toBe("/acct/work");
+    expect(launchChoice({ main, env, lock: "personal" })?.dir).toBe("/acct/personal");
+    expect(lockRefusal(null, "pantry")).toContain("pantry");
+    expect(lockRefusal(null, null)).toBeNull();
   });
 });
 

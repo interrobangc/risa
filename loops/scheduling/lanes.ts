@@ -1,16 +1,26 @@
 // Which account a start or a lane of this machine opens on (moved from the dispatcher's lanes, RISA-5075): the
 // facts the choice reads, gathered from the machine config, the readings and the session records, and the
-// choice itself (account-choice.ts). It writes nothing: a lane's change is the caller's to record.
+// choice itself (account-choice.ts), by the account mode in force (account-mode.ts): balanced, round robin
+// (account-turn.ts), or a lock on one account, the machine's or the fleet's. It writes nothing: a lane's
+// change is the caller's to record.
 import { accountModeOf, accountsOf, loadMachineConfig } from "../config/machine.ts";
-import type { MachineAccount } from "../config/machine.ts";
+import type { Machine, MachineAccount } from "../config/machine.ts";
 import { loadConfig } from "../config/config.ts";
-import { CONFIG_DIR_VAR, accountKey } from "../providers/door.ts";
+import { MACHINE_STALE_MS } from "../fleet/door.ts";
+import { CONFIG_DIR_VAR, accountKey, fleetModeNow } from "../providers/door.ts";
+import type { FleetModeRead } from "../providers/door.ts";
 import { readRecords, recordLive, sessionsDirOf } from "../sessions/door.ts";
 import { readAccounts, staleMsOf, usageFolders } from "../usage/door.ts";
 import type { LastUse } from "../usage/door.ts";
-import { headroomAccount, laneAccountStep, swapPercent } from "./account-choice.ts";
-import type { LaneChange } from "./account-choice.ts";
+import { thisMachine } from "../store/live-backend.ts";
+import { headroomAccount, laneAccountStep, swapPercent, usableAccounts } from "./account-choice.ts";
+import type { HeadroomFacts, LaneChange } from "./account-choice.ts";
+import { modeInForce } from "./account-mode.ts";
+import type { ModeInForce } from "./account-mode.ts";
+import { turnAccount } from "./account-turn.ts";
 import type { budgetsNow } from "./budgets.ts";
+import type { Claims } from "./claim-rules.ts";
+import type { claimsNow } from "./claims.ts";
 import { drainSettings, planOf } from "./drain-facts.ts";
 
 /** This project's readings and its session records. */
@@ -20,16 +30,83 @@ type Facts = {
   /** What the inbox store holds of the other machines and the budgets; null: a project with none. */
   fleet:
     | (Pick<FleetDoor, "targetOf"> &
-        Partial<Pick<FleetDoor, "machinesNow">> & { budgetsNow?: typeof budgetsNow })
+        Partial<Pick<FleetDoor, "machinesNow">> & {
+          budgetsNow?: typeof budgetsNow;
+          claimsNow?: typeof claimsNow;
+        })
     | null;
   env: NodeJS.ProcessEnv;
   now: number;
   /** The current account, and which accounts are logged out, where that was read. */
   acct: {
     account: string | null;
-    logins?: { loggedOut: ReadonlySet<string>; of: (kind: string) => { follows: boolean } } | null;
+    logins?: {
+      loggedOut: ReadonlySet<string>;
+      of: (kind: string) => { follows: boolean; record?: boolean };
+    } | null;
   };
+  /** The fleet's account mode, handed in; unset: read now (providers' fleetModeNow, kept a while). */
+  fleetMode?: FleetModeRead;
+  /** This machine's name in the claims; unset: the machine's own. */
+  machine?: string;
 };
+
+/** Accounts aren't chosen here at all: placement is off, or one folder is forced on every claude. */
+const off = (env: NodeJS.ProcessEnv) => env.RISA_FLEET_PLACEMENT === "off" || Boolean(env[CONFIG_DIR_VAR]);
+
+const UNREAD = "the fleet's account mode couldn't be read (the hub can't serve)";
+
+/** The mode in force here: the fleet's row (a read that fails counts as unread, and says so) and M's own. */
+function modeOf(m: Machine | null, { env, fleetMode }: Facts): ModeInForce {
+  let fleet = fleetMode;
+  if (fleet === undefined)
+    try {
+      fleet = fleetModeNow(env);
+    } catch (e) {
+      console.error(`lanes: ${(e as Error).message}`);
+      fleet = "unread";
+    }
+  return modeInForce({ fleet, machine: accountModeOf(m) });
+}
+
+/** The claims of every machine, or null: no store, or they can't be read (said). */
+function claimsOf({ fleet, env }: Facts): Claims | null {
+  if (!fleet?.claimsNow) return null;
+  try {
+    const target = fleet.targetOf(loadConfig({ env }).config, env);
+    return target ? fleet.claimsNow({ store: target.store, env }) : null;
+  } catch (e) {
+    console.error(`lanes: the claims couldn't be read: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+/**
+ * LOCAL (this machine's live lanes by account) with the other machines' running claims added, each on its
+ * `account` (RISA-1782): a stale claim counts, since a cut-off machine may still run its lane; one with no
+ * account counts on none. This machine's own claims are left out: its records are fresher.
+ */
+export function withFleetLanes(
+  local: Record<string, number>,
+  claims: Claims | null,
+  machine: string,
+): Record<string, number> {
+  const out = { ...local };
+  for (const c of claims?.claims ?? [])
+    if (c.state === "running" && c.machine !== machine && typeof c.account === "string" && c.account)
+      out[c.account] = (out[c.account] ?? 0) + 1;
+  return out;
+}
+
+/** Each account's newest start, by name (ms): the claims' `at`, and STARTS, this machine's own records'. */
+function newestStarts(claims: Claims | null, starts: Record<string, number>): Record<string, number> {
+  const out = { ...starts };
+  for (const c of claims?.claims ?? []) {
+    const at = typeof c.account === "string" ? Date.parse(c.at) : NaN;
+    if (Number.isFinite(at)) out[c.account as string] = Math.max(out[c.account as string] ?? 0, at);
+  }
+  return out;
+}
 
 /**
  * The name of the account new sessions open on (the machine config's account whose key is
@@ -46,18 +123,14 @@ export function accountNameOf(key: string | null, env: NodeJS.ProcessEnv) {
 }
 
 /**
- * The account facts placement reads (RISA-1194): the machine config's accounts, each one's
+ * The account facts placement reads (RISA-1194): M's accounts, each one's
  * merged reading over every configured repo's usage folder and its last use, its plan's drain line, the live
  * managed lanes on each (a record's `account`, else the current one's) over every configured
- * repo, this repo's own live managed lanes, and from the inbox store's last fetched copy the
- * machine records and the account budgets. Null with RISA_FLEET_PLACEMENT=off, no accounts,
- * or RISA_CLAUDE_CONFIG_DIR set (every claude opens on it).
+ * repo, this repo's own live managed lanes, each account's newest start here, and from the inbox store's
+ * last fetched copy the machine records and the account budgets.
  */
-function accountFactsOf(p: Paths, { fleet, env, now, acct }: Facts) {
-  if (env.RISA_FLEET_PLACEMENT === "off" || env[CONFIG_DIR_VAR]) return null;
-  const m = loadMachineConfig({ env });
-  const accounts = accountsOf(m);
-  if (!accounts.length) return null;
+function accountFactsOf(p: Paths, m: Machine | null, accounts: MachineAccount[], opts: Facts) {
+  const { fleet, env, now, acct } = opts;
   const byAccount = readAccounts({
     folders: usageFolders(p.usage, m?.repos),
     accounts: accounts.map((a) => accountKey(a.dir, env)),
@@ -76,22 +149,28 @@ function accountFactsOf(p: Paths, { fleet, env, now, acct }: Facts) {
   }
   const current = accounts.find((a) => accountKey(a.dir, env) === acct.account)?.name ?? accounts[0].name;
   const lanesByAccount: Record<string, number> = {};
+  const starts: Record<string, number> = {};
   const lanes: { name: string; account: string }[] = [];
   const sessionDirs = [...new Set([p.sessions, ...(m?.repos ?? []).map((r) => sessionsDirOf(r.path))])];
   for (const dir of sessionDirs)
-    for (const { name, record } of readRecords(dir))
-      if (record?.managed === true && record.kind === "prd" && recordLive(record, { now })) {
-        const own = typeof record.account === "string" ? record.account : null;
-        lanesByAccount[own ?? current] = (lanesByAccount[own ?? current] ?? 0) + 1;
-        if (own && dir === p.sessions) lanes.push({ name, account: own });
-      }
+    for (const { name, record } of readRecords(dir)) {
+      if (record?.managed !== true || record.kind !== "prd") continue;
+      const own = typeof record.account === "string" ? record.account : null;
+      const at = own && typeof record.accountAt === "string" ? Date.parse(record.accountAt) : NaN;
+      if (own && Number.isFinite(at)) starts[own] = Math.max(starts[own] ?? 0, at);
+      if (!recordLive(record, { now })) continue;
+      lanesByAccount[own ?? current] = (lanesByAccount[own ?? current] ?? 0) + 1;
+      if (own && dir === p.sessions) lanes.push({ name, account: own });
+    }
   // A logged-out account's orchestrators and planners (RISA-4269), dead ones too and those with
   // no account of their own: their next open leaves it.
   const loggedOut = acct.logins?.loggedOut;
   if (loggedOut?.size)
     for (const { name, record } of readRecords(p.sessions)) {
       if (record?.managed !== true || (record.kind !== "prd" && record.kind !== "plan")) continue;
-      if (!acct.logins?.of(record.kind).follows) continue;
+      // Those whose record's account counts: the ones following the current account, and all under a fleet lock.
+      const opens = acct.logins?.of(record.kind);
+      if (!(opens?.record ?? opens?.follows)) continue;
       const account = typeof record.account === "string" ? record.account : current;
       if (loggedOut.has(account) && !lanes.some((l) => l.name === name)) lanes.push({ name, account });
     }
@@ -107,45 +186,119 @@ function accountFactsOf(p: Paths, { fleet, env, now, acct }: Facts) {
     lasts,
     drains,
     lanesByAccount,
+    starts,
     lanes,
     fleet: fleetRecords,
+    recordStaleMs: MACHINE_STALE_MS,
     budgets,
     loggedOut,
-    mode: accountModeOf(m),
     current,
   };
 }
 
+/** A start's account: the one it opens on and why; `none`: accounts are in use here and none has room. */
+export type StartPick = { account: MachineAccount; why: string } | { none: string };
+
+/** The pick among ONLY under LABEL (a lock's one account), or none with what passed it over. */
+function among(facts: HeadroomFacts, only: MachineAccount[], label: string): StartPick {
+  const got = headroomAccount({ ...facts, accounts: only });
+  if (got) return { account: got.account, why: `${label} (${got.why})` };
+  return { none: `${label}: ${usableAccounts({ ...facts, accounts: only }).passed.join(", ")}` };
+}
+
 /**
- * The account a start opens on (headroomAccount, RISA-1194), from the account
- * facts (accountFactsOf). Null with none, or no usable account (a logged-out one isn't).
+ * The account a start opens on, by the mode in force (modeInForce), from the account facts. Every mode's
+ * pick passes the one usable test (usableAccounts): `balanced` takes the most headroom (headroomAccount),
+ * `round-robin` the fewest lanes across the fleet (turnAccount), `machine-locked` the machine's current
+ * account alone, `fleet-locked` the fleet's named one alone. `{ none }`: accounts are in use and none has
+ * room, the fleet is locked to an account this machine doesn't list, or the fleet's mode couldn't be read;
+ * the start is held. Null where accounts aren't chosen: RISA_FLEET_PLACEMENT=off, RISA_CLAUDE_CONFIG_DIR
+ * set (every claude opens on it), or no accounts and no fleet lock.
  */
-export function startAccountOf(p: Paths, opts: Facts): { account: MachineAccount; why: string } | null {
-  const f = accountFactsOf(p, opts);
-  if (!f) return null;
-  const { lanes: _lanes, mode, current, ...facts } = f;
-  if (mode === "machine-locked") {
-    const account = f.accounts.find((a) => a.name === current);
-    return account && !f.loggedOut?.has(account.name)
-      ? { account, why: "machine-locked: the machine's default account" }
-      : null;
+export function startAccountOf(p: Paths, opts: Facts): StartPick | null {
+  if (off(opts.env)) return null;
+  const m = loadMachineConfig({ env: opts.env });
+  const accounts = accountsOf(m);
+  const mode = modeOf(m, opts);
+  const unlisted = `the fleet is locked to ${mode.account}, which this machine doesn't list`;
+  if (!accounts.length) return mode.mode === "fleet-locked" ? { none: unlisted } : null;
+  if (mode.unread) return { none: UNREAD };
+  const { lanes: _lanes, current, starts, ...local } = accountFactsOf(p, m, accounts, opts);
+  // The claims are read only where they count: an account with a budget, or the turn.
+  const counted = Boolean(local.budgets?.budgets?.length) || mode.mode === "round-robin";
+  const claims = counted ? claimsOf(opts) : null;
+  const me = opts.machine ?? thisMachine(opts.env);
+  const facts = {
+    ...local,
+    lanesByAccount: withFleetLanes(local.lanesByAccount, claims, me),
+    now: opts.now,
+  };
+  if (mode.mode === "fleet-locked") {
+    const locked = accounts.find((a) => a.name === mode.account);
+    return locked ? among(facts, [locked], `fleet-locked to ${locked.name}`) : { none: unlisted };
   }
-  return headroomAccount({ ...facts, now: opts.now });
+  if (mode.mode === "machine-locked") {
+    const own = accounts.filter((a) => a.name === current);
+    return among(facts, own, "machine-locked: the machine's default account");
+  }
+  const got =
+    mode.mode === "round-robin"
+      ? turnAccount({ ...facts, startedAt: newestStarts(claims, starts) })
+      : headroomAccount(facts);
+  return got ?? { none: usableAccounts(facts).passed.join(", ") };
+}
+
+/**
+ * The lanes on each account across the fleet, by name, as the pick counts them: this machine's live lanes
+ * and the other machines' running claims. Null where accounts aren't chosen (startAccountOf).
+ */
+export function fleetLanesOf(p: Paths, opts: Facts): Record<string, number> | null {
+  if (off(opts.env)) return null;
+  const m = loadMachineConfig({ env: opts.env });
+  const accounts = accountsOf(m);
+  if (!accounts.length) return null;
+  const { lanesByAccount } = accountFactsOf(p, m, accounts, opts);
+  return withFleetLanes(lanesByAccount, claimsOf(opts), opts.machine ?? thisMachine(opts.env));
 }
 
 /**
  * The lanes' accounts (laneAccountStep, RISA-1194): each of this repo's live managed lanes whose record
  * account is at the swap line, stalled or logged out moves to the best other account. The changes, for the
- * caller to write to the records (`account`, `accountAt`), and a line for each.
+ * caller to write to the records (`account`, `accountAt`), and a line for each. Under a lock a lane moves
+ * only onto the locked account (the machine's current one, or the fleet's named one); with the fleet's mode
+ * unread none moves, and one line says why. A move the fleet's lock made says so (`accountLock`, written to
+ * the record too): its next open takes that account over a repo's pin, which the context hook can't ask the hub.
  */
-export function laneAccounts(p: Paths, opts: Facts): { changes: LaneChange[]; lines: string[] } {
-  const f = accountFactsOf(p, opts);
-  if (!f || !f.lanes.length) return { changes: [], lines: [] };
-  const { mode, current, ...facts } = f;
-  return laneAccountStep({
-    ...facts,
-    ...(mode === "machine-locked" ? { onto: current } : {}),
+export function laneAccounts(
+  p: Paths,
+  opts: Facts,
+): { changes: (LaneChange & { accountLock?: true })[]; lines: string[] } {
+  const none = { changes: [], lines: [] };
+  if (off(opts.env)) return none;
+  const m = loadMachineConfig({ env: opts.env });
+  const accounts = accountsOf(m);
+  if (!accounts.length) return none;
+  const { current, starts: _starts, ...local } = accountFactsOf(p, m, accounts, opts);
+  if (!local.lanes.length) return none;
+  const mode = modeOf(m, opts);
+  const onto =
+    mode.mode === "fleet-locked"
+      ? (mode.account ?? "")
+      : mode.mode === "machine-locked"
+        ? current
+        : undefined;
+  const claims = !mode.unread && local.budgets?.budgets?.length ? claimsOf(opts) : null;
+  const me = opts.machine ?? thisMachine(opts.env);
+  const step = laneAccountStep({
+    ...local,
+    lanesByAccount: withFleetLanes(local.lanesByAccount, claims, me),
+    ...(onto === undefined ? {} : { onto }),
     swapLine: swapPercent(opts.env),
     now: opts.now,
   });
+  if (mode.unread && step.changes.length)
+    return { changes: [], lines: [`lanes: ${UNREAD}: no lane changes account`] };
+  if (mode.mode === "fleet-locked")
+    return { ...step, changes: step.changes.map((c) => ({ ...c, accountLock: true as const })) };
+  return step;
 }

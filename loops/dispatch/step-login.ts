@@ -182,7 +182,7 @@ export const sessionsOn = (l: Login, records: Gathered["records"], logins: Login
       if (!live || onOwnAccount(r.cli)?.id !== l.own) return false;
       if (l.own) return true;
       const opens = logins.of(r.kind ?? name.replace(/-.*$/, ""));
-      return ((opens.follows && r.account) || opens.name) === l.name;
+      return ((opens.record && r.account) || opens.name) === l.name;
     })
     .map((r) => r.name);
 

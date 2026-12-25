@@ -13,8 +13,10 @@
 // `lanes.cap` is machine.json's `lanes` (null: no machine-wide cap); `running`, the lanes
 // running now, counted by the caller. Each account's numbers are its merged usage reading (usage's
 // accountReading); `stalled`, whether a stall holds; `last` ({ windows: [{ percent, resetsAt }],
-// limitedUntil }), what was last known of it, however old, while it can still hold (left out by a release
-// before RISA-4771, which then says nothing of an idle account). `projects`, ready.ts readyAll's
+// limitedUntil, limitedAt, changedAt }), what was last known of it, however old, while it can still hold
+// (left out by a release before RISA-4771, which then says nothing of an idle account), with when its limit
+// was met and when a figure of it last changed here (usage's own times; RISA-5158: a later change on any
+// machine ends a limit another recorded). `projects`, ready.ts readyAll's
 // readings from the last fetched copy.
 //
 // machineStep writes it when one is due (machineDue, pure, the digest's rules without the
@@ -83,7 +85,13 @@ export type MachineRecord = {
     sevenDay: number | null;
     resetsAt: string | null;
     stalled: boolean;
-    last?: { windows: { percent: number; resetsAt: string | null }[]; limitedUntil: string | null };
+    last?: {
+      windows: { percent: number; resetsAt: string | null }[];
+      limitedUntil: string | null;
+      /** When that limit was met, and when a figure of the account last changed on this machine (RISA-5158); a release before them says neither. */
+      limitedAt?: string | null;
+      changedAt?: string | null;
+    };
   }[];
   tags: string[];
   projects: { project: string; ready: boolean; why: string[] }[];
@@ -110,7 +118,12 @@ export function machineRecordOf({
   accounts: {
     name: string;
     usage: Record<string, any> | null;
-    last?: { windows: { percent: number; resetsAt: number }[]; limitedUntil: number | null };
+    last?: {
+      windows: { percent: number; resetsAt: number }[];
+      limitedUntil: number | null;
+      limitedAt?: number | null;
+      changedAt?: number | null;
+    };
   }[];
   tags: string[];
   projects: { project: string; ready: boolean; why: string[] }[];
@@ -135,6 +148,8 @@ export function machineRecordOf({
         last: {
           windows: last.windows.map((w) => ({ percent: w.percent, resetsAt: iso(w.resetsAt) })),
           limitedUntil: iso(last.limitedUntil),
+          limitedAt: iso(last.limitedAt),
+          changedAt: iso(last.changedAt),
         },
       }),
     })),

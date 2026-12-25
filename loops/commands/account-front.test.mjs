@@ -3,9 +3,12 @@
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import "../test-support/config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { accountStatus, statusText, useState, useText } from "./account-front.ts";
 import { toolCmd } from "../config/config.ts";
+import { loadMachineConfig } from "../config/machine.ts";
+import { fleetLanesOf } from "../scheduling/door.ts";
+import { processOf } from "../shared/processes.ts";
 import { readAccountState, writeAccountState } from "../providers/door.ts";
 import { drainSettings } from "../scheduling/drain-facts.ts";
 import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -269,6 +272,88 @@ describe("risa account status", () => {
     expect([s.accounts[0].drainLine, shown(s)]).toEqual([85, "Pro, RISA_USAGE_STOP: drain line 85%"]);
     s = status({}, null);
     expect([s.accounts[0].drainLine, shown(s)]).toEqual([98, "plan unknown, drain line 98%"]);
+  });
+
+  it("carries the mode in force with its source, and each account's lanes across the fleet (RISA-1782)", () => {
+    const root = testTempDir("account-status-fleet-");
+    const sessions = join(root, "sessions");
+    const usage = join(root, "usage");
+    for (const d of [sessions, usage]) mkdirSync(d, { recursive: true });
+    const file = join(root, "machine.json");
+    const accounts = [
+      { name: "personal", dir: "/acct/personal" },
+      { name: "work", dir: "/acct/work" },
+    ];
+    writeFileSync(file, JSON.stringify({ repos: [], accounts, accountMode: "round-robin" }));
+    const env = {
+      HOME: root,
+      RISA_MACHINE_CONFIG: file,
+      RISA_ACCOUNT_STATE: "",
+      RISA_CONFIG: FIXTURE_CONFIG,
+    };
+    const machine = loadMachineConfig({ env });
+    // One live lane here on work, and running claims on two machines: this one's own isn't counted twice.
+    const now = Date.now();
+    const started = new Date(/** @type {any} */ (processOf(process.pid, now)).startedMs).toISOString();
+    writeFileSync(
+      join(sessions, "prd-oven-timer.json"),
+      JSON.stringify({
+        pid: process.pid,
+        started,
+        kind: "prd",
+        managed: true,
+        topic: "oven-timer",
+        account: "work",
+      }),
+    );
+    const at = new Date(now - 60_000).toISOString();
+    const claim = (/** @type {string} */ topic, /** @type {string} */ on, /** @type {string} */ account) => ({ project: "bakery", topic, machine: on, account, at, renewedAt: at, state: "running" }); // prettier-ignore
+    const claims = [
+      claim("oven-timer", "mac-a", "work"),
+      claim("bread-log", "mac-b", "work"),
+      claim("pie-rack", "mac-b", "personal"),
+      claim("flour-scale", "mac-c", "personal"),
+    ];
+    const fleet = /** @type {any} */ ({
+      targetOf: () => ({ store: {}, project: "bakery" }),
+      claimsNow: () => ({ v: 1, claims }),
+    });
+    const lanes = fleetLanesOf(
+      { usage, sessions },
+      { fleet, env, now, acct: /** @type {any} */ ({ account: null }), machine: "mac-a", fleetMode: null },
+    );
+    const status = (/** @type {any} */ fleetMode) =>
+      accountStatus({
+        machine,
+        env,
+        usage: () => null,
+        planOf: () => null,
+        drainSettings,
+        fleetMode,
+        fleetLanes: lanes,
+      });
+    const lanesOf = (/** @type {ReturnType<typeof status>} */ s) =>
+      s.accounts.map((a) => [a.name, a.fleetLanes]);
+    // The machine's own setting, with no fleet row; then the fleet's lock over it.
+    let s = status(null);
+    expect(s.mode).toEqual({ mode: "round-robin", account: null, from: "machine", unread: false });
+    expect(lanesOf(s)).toEqual([
+      ["personal", 2],
+      ["work", 2],
+    ]);
+    s = status({ mode: "fleet-locked", account: "personal", why: "drain it", by: {}, at });
+    expect(s.mode).toEqual({ mode: "fleet-locked", account: "personal", from: "fleet", unread: false });
+    // The hub unreadable: the machine's setting marked unread, and no lanes.
+    s = status("unread");
+    expect(s.mode).toMatchObject({ mode: "round-robin", from: "machine", unread: true });
+    expect(lanesOf(s)).toEqual([
+      ["personal", null],
+      ["work", null],
+    ]);
+    // With none handed in (accounts not chosen here), none is shown.
+    const bare = accountStatus({ machine, env, usage: () => null, planOf: () => null, drainSettings });
+    expect(bare.accounts.map((a) => a.fleetLanes)).toEqual([null, null]);
+    expect(bare.mode.unread).toBe(false);
   });
 
   it("is routed from risa account, with a usage line", () => {

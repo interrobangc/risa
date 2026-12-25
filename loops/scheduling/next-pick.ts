@@ -18,7 +18,10 @@ export type NextHow = {
 /**
  * What the tick does next. pickReasons: the pick's own reasons, before a resume or the home gate rewrites
  * them; laneCare: it is a claimed lane's, which another machine's home doesn't hold; behindLoad: the pick the
- * load gate alone holds at the project's home, for the fleet to offer (RISA-5122), else null.
+ * load gate alone holds at the project's home, for the fleet to offer (RISA-5122), else null. behindLock: why
+ * no account here can run it, when the fleet is locked to an account this machine doesn't list (the drain's
+ * `unlisted`, RISA-2660): behindLoad is then the start the pick would make but for that, and only a start,
+ * so the home offers it to a machine that lists the account; else null.
  */
 export function nextPick(facts: PickFacts, { resume, lanes, homeBlocked, away }: NextHow) {
   let choice: Pick = pick(facts);
@@ -71,7 +74,12 @@ export function nextPick(facts: PickFacts, { resume, lanes, homeBlocked, away }:
       ],
     };
 
-  const behindLoad =
-    facts.busy && !homeBlocked && choice.action === "none" ? pick({ ...facts, busy: false }) : null;
-  return { choice, pickReasons, laneCare, behindLoad };
+  const unlisted = facts.drain?.unlisted ?? null;
+  const held = (facts.busy || unlisted !== null) && !homeBlocked && choice.action === "none";
+  const open =
+    unlisted !== null && facts.drain ? { drain: { ...facts.drain, state: "normal" as const } } : {};
+  const behind = held ? pick({ ...facts, busy: false, ...open }) : null;
+  if (unlisted === null) return { choice, pickReasons, laneCare, behindLoad: behind, behindLock: null };
+  const behindLoad = behind?.action === "start" ? behind : null;
+  return { choice, pickReasons, laneCare, behindLoad, behindLock: behindLoad ? unlisted : null };
 }
