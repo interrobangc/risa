@@ -62,4 +62,24 @@ describe("stack up and down", () => {
   });
 
   const down = { name: "shelf", hook: true, ifUp: false, leased: unread, proj: unread };
+
+  it("with no stackDown hook gives a lease back and says there is no stack, quietly with --if-up", () => {
+    expect(rules.downFirst({ ...down, hook: false })).toEqual({
+      does: "release",
+      said: "shelf has no stack",
+    });
+    expect(rules.downFirst({ ...down, hook: false, ifUp: true })).toEqual({ does: "release", said: "" });
+  });
+
+  it("takes a stack down without asking who leases it", () => {
+    expect(rules.downFirst(down)).toEqual({ does: "down" });
+  });
+
+  it("with --if-up does nothing when the worktree holds no lease and the hook knows no stack", () => {
+    const quiet = { ...down, ifUp: true, leased: () => false, proj: () => "" };
+    expect(rules.downFirst(quiet)).toEqual({ does: "nothing" });
+    expect(rules.downFirst({ ...quiet, proj: () => "sample-loop3" })).toEqual({ does: "down" });
+    // A lease alone takes it down: the status hook isn't asked.
+    expect(rules.downFirst({ ...quiet, leased: () => true, proj: unread })).toEqual({ does: "down" });
+  });
 });

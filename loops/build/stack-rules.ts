@@ -38,3 +38,21 @@ export const upChoice = (f: { name: string; proj: string }): { said: Line; lease
   f.proj
     ? { said: `${f.name} already has a stack (${f.proj}); starting it`, lease: false }
     : { said: "", lease: true };
+
+/**
+ * `stack down` before its hook. With no stackDown hook there is no stack: a lease is still given back, and it
+ * says so. With --if-up, no lease and no stack the status hook knows is a quiet end.
+ * @param f.hook whether the config sets stackDown
+ * @param f.proj the status hook's project, read only with --if-up and no lease
+ */
+export function downFirst(f: {
+  name: string;
+  hook: boolean;
+  ifUp: boolean;
+  leased: () => boolean;
+  proj: () => string;
+}): { does: "release"; said: Line } | { does: "nothing" } | { does: "down" } {
+  if (!f.hook) return { does: "release", said: f.ifUp ? "" : `${f.name} has no stack` };
+  if (f.ifUp && !f.leased() && !f.proj()) return { does: "nothing" };
+  return { does: "down" };
+}
