@@ -57,6 +57,38 @@ describe("the workshop's scripts, by an older release's command lines", () => {
     expect(existsSync(tree("shelf"))).toBe(false);
   });
 
+  it("new.sh plan <topic> (commands/start-arms.ts), hotfix <name> (commands/hotfix-arm.ts), review <name> as a program (commands/prototype.ts), and slice <topic> <n> --restart as the lander's `risa slice` hands it on (build/lander-handlers.ts)", () => {
+    for (const [kind, name, folder] of [
+      ["plan", "mill", "plan-mill"],
+      ["hotfix", "leak", "hotfix-leak"],
+    ]) {
+      const made = run("bash", [script("new.sh"), kind, name]);
+      expect(made.status, made.said).toBe(0);
+      expect(git(tree(folder), "branch", "--show-current")).toBe(`${kind}/${name}`);
+    }
+    const review = run(script("new.sh"), ["review", "kit"]);
+    expect(review.status, review.said).toBe(0);
+    expect(git(tree("review-kit"), "branch", "--show-current")).toBe("review/kit");
+    // A slice the lander starts again: its worktree and branch stay.
+    mkdirSync(join(repo, "plans"), { recursive: true });
+    writeFileSync(
+      join(repo, "plans/lathe-plan.md"),
+      "# Plan: Lathe\n\n## Slice 1: First\n\nStack: no · Reads: none · Tests: unit\n",
+    );
+    git(repo, "add", "plans");
+    git(repo, "commit", "-q", "-m", "docs: plan lathe");
+    git(repo, "branch", "prd/lathe", "dev");
+    const first = run("bash", [script("new.sh"), "slice", "lathe", "1"]);
+    expect(first.status, first.said).toBe(0);
+    const head = git(tree("lathe-1"), "rev-parse", "HEAD");
+    const again = run("bash", [script("new.sh"), "slice", "lathe", "1", "--restart"]);
+    // The words are taken and the slice's own start is reached: this fixture has no prompt to build, which ends it.
+    expect(again.said).toMatch(/prompt\.sh slice lathe 1 exited 1/);
+    expect(again.said).not.toMatch(/slice takes|already exists|Preparing worktree/);
+    expect(git(tree("lathe-1"), "rev-parse", "HEAD")).toBe(head);
+    expect(git(tree("lathe-1"), "branch", "--show-current")).toBe("slice/lathe/1");
+  });
+
   it("rm.sh <name> --no-registry --force (dispatch/launch-left.ts), after a refusal without it", () => {
     expect(run("bash", [script("new.sh"), "prd", "mill"]).status).toBe(0);
     writeFileSync(join(tree("mill"), "wip.txt"), "uncommitted\n");

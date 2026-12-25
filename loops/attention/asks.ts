@@ -22,6 +22,7 @@ import type { Ask, AskInput, StandingReport } from "./ask-record.ts";
 import { clock } from "./ask-text.ts";
 import { storeFor } from "./asks-store.ts";
 import type { Stored } from "./asks-store.ts";
+import { coordinatorsOwn } from "./reach.ts";
 
 /** A write's options: when (ms) and how long to wait for the ask's lock. */
 type WriteOpts = { now?: number; lockWaitMs?: number };
@@ -33,8 +34,8 @@ type WriteOpts = { now?: number; lockWaitMs?: number };
  * push: "dispatcher" for a headless session's question (the dispatcher pushes it), "go-between"
  * for one a live go-between relays.
  * blocks: how blocking a question is (BLOCKS; default "now"); a report has none.
- * for: "tender" for a stall question held for a live tender, "coordinator" for one the tender
- * handed on (heldFor; handToCoordinator sets it with `handedAt`).
+ * for: "tender" for a stall question held for a live tender, "coordinator" for one held for a live
+ * coordinator (heldFor): filed so (filedReach), or handed on (handToCoordinator, with `handedAt`).
  * notice: a report that is pushed, then dismissed (openNotice).
  * card: the question is its topic's card (`ask --card`); unwaited: a card no plan waits on
  * (`--no-wait`, a `no-card-wait` row). Each stored only when set.
@@ -143,12 +144,20 @@ const relayStep = (id: string, by: string | null | undefined) => {
 /**
  * Answer a question by an option's number (1-based) or by text; returns the ask. BY: the
  * caller's role ("coordinator", "backlog"), which names the way on in a --settled refusal.
+ * COORDINATED: the caller is a live coordinator, or the backlog session while one is live: it settles
+ * the coordinator's own questions (coordinatorsOwn), marked or not.
  */
 export function answerAsk(
   dir: string,
   id: string,
   reply: string,
-  { now, lockWaitMs, settled, by }: WriteOpts & { settled?: boolean; by?: string | null } = {},
+  {
+    now,
+    lockWaitMs,
+    settled,
+    by,
+    coordinated = false,
+  }: WriteOpts & { settled?: boolean; by?: string | null; coordinated?: boolean } = {},
 ): Ask {
   const text = String(reply ?? "").trim();
   return storeFor(dir).change(
@@ -171,7 +180,8 @@ export function answerAsk(
         /^\d+$/.test(text) && ask.options[Number(text) - 1] != null ? ask.options[Number(text) - 1] : text;
       // A card and a question that won't default are always the user's: one filed before the
       // mark existed may carry none.
-      if (settled && (needsUser(ask) || ask.card === true || ask.defaults === false))
+      const users = needsUser(ask) || ask.card === true || ask.defaults === false;
+      if (settled && users && !(coordinated && coordinatorsOwn(ask)))
         throw new AskError(
           `${id} ${needsUser(ask) ? "is marked as needing the user" : ask.card === true ? "is a card" : "waits for the user"}: it can't be settled; ${relayStep(id, by)}`,
         );

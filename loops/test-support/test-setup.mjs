@@ -22,10 +22,12 @@
 // that rises during the run would hold later files to the start's limits. Vitest resets
 // vi.setConfig after each file; a file's own vi.setConfig, after this, still wins. The runner
 // (test-runner.ts) then raises a case's limit from these as the case starts (RISA-4623).
+// A hub connect's wait is stretched the same way (RISA_HUB_CONNECT_SECS, test-load.ts
+// stretchConnect, RISA-4997), for the file and the commands it starts.
 import { fileURLToPath } from "node:url";
 import { inject, vi } from "vitest";
 import { hermeticEnv } from "./test-env.mjs";
-import { followLoad, START_LIMITS } from "./test-load.ts";
+import { followLoad, START_LIMITS, stretchConnect } from "./test-load.ts";
 import { tempDir } from "./test-temp.mjs";
 
 const home = tempDir("test-home-");
@@ -45,3 +47,4 @@ Object.assign(process.env, env);
 );
 const provided = /** @type {(key: string) => any} */ (inject)(START_LIMITS);
 followLoad(provided, (limits) => vi.setConfig(limits));
+stretchConnect(process.env);

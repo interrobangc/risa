@@ -45,8 +45,8 @@ import { dirname, join } from "node:path";
 import { recordOf, rmRules } from "../build/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { backlogConfig } from "./backlog-config.ts";
-import { captured, firstFacts, siblingsOf } from "./rm-first.ts";
-import { type Asked, Ended, Refused, git, merged, message, refuse } from "./rm-read.ts";
+import { firstFacts, siblingsOf } from "./rm-first.ts";
+import { type Asked, Ended, Refused, captured, git, merged, message, refuse } from "./rm-read.ts";
 import { registryStep } from "./rm-registry-step.ts";
 
 const HERE = import.meta.dirname;

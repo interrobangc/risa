@@ -79,10 +79,13 @@ const WORKSHOP = [
   ...[
     "down-marks",
     "inventory",
+    "new-rules",
+    "new-start",
     "recover-rules",
     "rm-registry",
     "rm-rules",
     "slice-merged",
+    "slot-wait",
     "slots",
     "tidy",
     "tidy-facts",
@@ -92,6 +95,7 @@ const WORKSHOP = [
     "tidy-work",
   ].map((f) => `loops/build/${f}.ts`),
   ...["inventory-facts", "recover-lib", "slot-front"].map((f) => `loops/commands/${f}.ts`),
+  ...["first", "front", "wait"].map((f) => `loops/commands/new-${f}.ts`),
   ...["checks", "fate", "first", "read", "registry-step", "steps"].map((f) => `loops/commands/rm-${f}.ts`),
   ...["tidy-acts", "tidy-cli", "tidy-read", "tidy-sources"].map((f) => `loops/commands/${f}.ts`),
   ...["machine", "rows", "work"].map((f) => `loops/commands/tidy-sources-${f}.ts`),
@@ -122,14 +126,14 @@ describe("build's page", () => {
     }
   });
 
-  it("loads three modules of its own at once, the rest on a call, and never the one that serves the hub", () => {
+  it("loads one module of its own at once, the rest on a call, and never the one that serves the hub", () => {
     const atOnce = Array.from(loadedModules(DOOR), (f) => f.slice(ROOT.length + 1));
     expect(atOnce.filter((f) => contextOf(map, f) === "build").sort()).toEqual([
       "loops/build/door.ts",
-      "loops/build/handoff.ts",
       "loops/build/slice-merged.ts",
-      "loops/build/slice-name.ts",
     ]);
+    // Roles' names come with a hand-off or a slice's name, never with the door alone: a front that asks a rule starts without them.
+    expect(atOnce.filter((f) => contextOf(map, f) === "roles")).toEqual([]);
     const loads = read(seal.door).matchAll(/(?:\(require|await import)\("(\.[^"]+)"\)/g);
     const onCall = [...loads].map((m) => resolve(HERE, m[1]));
     expect(onCall).not.toEqual([]);
@@ -204,6 +208,12 @@ describe("build's page", () => {
         f,
       ).toEqual([]);
     }
+  });
+
+  it("leaves the slice queue's folder to scheduling: no module of the workshop, and no new.sh, spells it", () => {
+    const spelled = /\.slice-queue\b/;
+    expect(spelled.test("$loops/.slice-queue")).toBe(true);
+    expect([...WORKSHOP, "loops/commands/new.sh"].filter((f) => spelled.test(codeIn(read(f))))).toEqual([]);
   });
 
   it("alone builds a slot's path and a down mark's, one module each, but the listed", () => {

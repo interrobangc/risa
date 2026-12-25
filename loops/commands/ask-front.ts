@@ -121,7 +121,9 @@
 //                                     gap before this one started) is printed at once (RISA-1787)
 //   answer <id> <option number or text…> [--settled]   (refused on a defaulted ask); --settled:
 //                                     a triager settles it (`settled: true`, listed as decided for
-//                                     you), refused on a question marked as needing the user
+//                                     you), refused on a question marked as needing the user, save
+//                                     the dispatcher's stuck and context ones, which the coordinator
+//                                     settles (and the backlog session while a coordinator is live)
 //
 // The directory is RISA_ASKS_DIR (prd.sh sets the main checkout's
 // .loops/.asks). `ask` takes --session <name> (default RISA_SESSION, else
@@ -150,7 +152,12 @@
 // and prints "The backlog session relays it to the user: send no PushNotification." in
 // place of the push line or the headless one; a headless or ended asker's question the
 // go-between doesn't relay in RISA_ASK_RELAY_MIN minutes, or whose go-between has gone,
-// the dispatcher's tick pushes (attention's fallbackPushes). While a tender is live (coordinator-live.ts
+// the dispatcher's tick pushes (attention's fallbackPushes). While a coordinator is live, a
+// question filed with --session dispatch-stuck or dispatch-context (RISA-5231; never one about the
+// coordinator itself) gets `for: "coordinator"`, is filed `push: "go-between"`, prints "The coordinator
+// takes it: send no PushNotification.", shows no notification and goes to its mailbox: held for it
+// RISA_COORDINATOR_MIN (15) minutes from its filing, then the user's as any other, at once when it dies.
+// With none, while a tender is live (coordinator-live.ts
 // tenderLiveIn) a question filed with --session dispatch-stuck (the dispatcher's stall
 // session) gets `for: "tender"`, is filed `push: "go-between"` whether or not a go-between
 // is live, and prints "The tender takes it: send no PushNotification." in place of the push
@@ -158,7 +165,7 @@
 // neither relayed nor pushed, unless the tender hands it over (asks --to-user) or dies first.
 // The tender may hand it on to a live coordinator (asks --to-coordinator): held for it
 // RISA_COORDINATOR_MIN (15) minutes from the hand-over, then the user's as above.
-// Either kind also shows a desktop notification
+// Either kind, save one filed for the coordinator, also shows a desktop notification
 // (the host layer, host.ts, when osascript or notify-send is on the PATH), and runs `$RISA_ASK_NOTIFY <id> <kind>
 // <topic> <text>` when that is set (a command line, run by sh), each bounded by
 // RISA_ASK_NOTIFY_TIMEOUT seconds (default 10); either one failing is only
@@ -176,7 +183,7 @@ import { toolCmd } from "../config/config.ts";
 import { kindOfName } from "../roles/door.ts";
 import { COORDINATOR } from "../sessions/door.ts";
 import { dirOf, fail, nowOf } from "./ask-args.ts";
-import { askerHeadless, pushLabel, windowsOf } from "./ask-facts.ts";
+import { askerHeadless, pushLabel, whoIsLiveIn, windowsOf } from "./ask-facts.ts";
 import { fileAsk } from "./ask-filing.ts";
 import { asks } from "./asks-front.ts";
 import { askWaitCommand } from "./card-facts.ts";
@@ -203,15 +210,19 @@ const callerRole = (name: string | undefined) =>
 
 /**
  * `answer <id> <option…> [--settled]`: --settled is a triager's settle (attention's answerAsk,
- * `settled`), refused on a question marked as needing the user.
+ * `settled`), refused on a question marked as needing the user, save the dispatcher's stuck and context
+ * ones from the coordinator, or from the backlog session while a coordinator is live.
  */
 function answer(argv: string[]) {
   const settled = argv.includes("--settled");
   const [id, ...words] = argv.filter((w) => w !== "--settled");
   if (!id || !words.length) fail(`usage: ${toolCmd.prd} answer <id> <option number or text> [--settled]`);
-  const a = answerAsk(dirOf(), id, words.join(" "), {
+  const dir = dirOf();
+  const by = callerRole(process.env.RISA_SESSION_NAME);
+  const coordinated = settled && (by === "coordinator" || (by === "backlog" && whoIsLiveIn(dir).coordinator));
+  const a = answerAsk(dir, id, words.join(" "), {
     now: nowOf(),
-    ...(settled ? { settled, by: callerRole(process.env.RISA_SESSION_NAME) } : {}),
+    ...(settled ? { settled, by, coordinated } : {}),
   });
   console.log(`${a.id} ${settled ? "settled" : "answered"}: ${a.answer}`);
 }

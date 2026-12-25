@@ -130,6 +130,13 @@ describe("tendPlan", () => {
     expect(items[0].line).toBe("risa asks --to-coordinator a3");
     expect(tendPlan(f, marked(KEY, "nudged", NUDGE_MIN - 1), NOW)).toEqual([]);
     expect(tendPlan(f, markState(marked(KEY, "nudged", 30), KEY, "handed", NOW), NOW)).toEqual([]);
+    // Filed for it, it has it already (RISA-5231): still nudged, never handed on.
+    const filed = { ...f, asks: f.asks.map((a) => ({ ...a, for: "coordinator" })) };
+    expect(tendPlan(filed, {}, NOW)).toEqual([expect.objectContaining({ step: "nudge" })]);
+    expect(tendPlan(filed, marked(KEY, "nudged", NUDGE_MIN), NOW)).toEqual([]);
+    expect(tendPlan({ ...filed, coordinator: false }, marked(KEY, "nudged", NUDGE_MIN), NOW)).toEqual([
+      expect.objectContaining({ step: "to-user" }),
+    ]);
     // None live: today's to-user item.
     const none = tendPlan({ ...f, coordinator: false }, marked(KEY, "nudged", NUDGE_MIN), NOW);
     expect(none).toEqual([expect.objectContaining({ step: "to-user", line: "risa asks --to-user a3" })]);

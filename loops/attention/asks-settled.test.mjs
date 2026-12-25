@@ -55,6 +55,23 @@ describe("settling", () => {
     expect("settled" in after).toBe(false);
   });
 
+  it("a live coordinator settles the dispatcher's stuck and context questions, marked or not, and no other marked one (RISA-5231)", () => {
+    const dir = testTempDir("settled-");
+    const settle = (/** @type {any} */ extra, coordinated = true) => {
+      const a = q(dir, { defaults: false, recommended: null, ...extra });
+      expect(getAsk(dir, a.id).needsUser).toBe(true);
+      return () => answerAsk(dir, a.id, "1", { now: T0, settled: true, by: "coordinator", coordinated });
+    };
+    for (const session of ["dispatch-stuck", "dispatch-context"]) {
+      expect(settle({ session })()).toMatchObject({ answer: "left", settled: true });
+      expect(settle({ session }, false)).toThrow(/can't be settled/);
+      expect(settle({ session, topic: "coordinator" })).toThrow(/can't be settled/);
+      expect(settle({ session, card: true })).toThrow(/can't be settled/);
+    }
+    for (const session of ["dispatch", "dispatch-login", "prd-demo", null])
+      expect(settle({ session }), String(session)).toThrow(/can't be settled/);
+  });
+
   it("names the coordinator's step in a refusal to the coordinator (RISA-3106)", () => {
     const dir = testTempDir("settled-");
     const a = q(dir);
