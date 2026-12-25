@@ -5,10 +5,8 @@
 import type { Drain } from "../scheduling/door.ts";
 import {
   MAX_QUICK_DEATHS,
-  drainHeld,
   hubConfigured,
   keepAliveDecision,
-  keepOff,
   keepOpenStale,
   keptKinds,
 } from "./keep-alive.ts";
@@ -122,8 +120,8 @@ function readKept({ p, g, env, mode }: StepFacts, earlier: Earlier): Parameters<
     keep: readState(p.state).keepAlive ?? {},
     // Draining or limited holds it: a kept session is a reopen. A pause doesn't: it stops new
     // topic work, not the standing sessions (RISA-2867).
-    held: drainHeld(drain),
-    off: keepOff(env) !== null,
+    held: drain.state === "normal" ? null : `usage is ${drain.state}: ${drain.why}`,
+    off: env.RISA_KEEP_SESSIONS === "off",
     now: g.facts.now,
     work: g.facts.work,
   };

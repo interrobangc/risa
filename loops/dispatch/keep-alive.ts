@@ -74,14 +74,6 @@ export const START_GRACE_MS = 2 * 60_000;
 export const workOffWhy = (work: { on: boolean; why: string } | null | undefined) =>
   work && !work.on ? `the work switch is off (${work.why}; ${WORK_VAR}=1 turns it on for one process)` : null;
 
-/** Why nothing kept opens under DRAIN, or null. */
-export const drainHeld = ({ state, why }: { state: string; why: string }) =>
-  state === "normal" ? null : `usage is ${state}: ${why}`;
-
-/** Why ENV keeps no session open, or null. */
-export const keepOff = (env: Record<string, string | undefined>) =>
-  env.RISA_KEEP_SESSIONS === "off" ? "RISA_KEEP_SESSIONS is off" : null;
-
 export type KeepEntry = {
   deaths?: number;
   openedAt?: number;

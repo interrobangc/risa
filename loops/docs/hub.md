@@ -51,7 +51,7 @@ One queue per project: `asks` rows by project and filing machine once moved (`.o
 - **Messages** are hub only (`risa db clear messages`: leftover `*.messages.json`).
 - **The landing check:** with `claims` listed, `risa land` of a `prd/` branch refuses while another machine's claim holds it or the hub's down (`--force --by-user` skips).
 - **The re-claim:** each tick re-claims its topics: stop a lane before `fleet claims drop`.
-- **The lead:** table `leads`, one machine per project and `inbox`, renewed each tick, free after 10 min (`risa lead [take]`), given up by one that can't open its sessions while another can.
+- **The lead:** table `leads`, one machine per project and `inbox`, renewed each tick, free after 10 min (`risa lead [take]`).
 - **`digests`, `machines`, `answers`**: one-way; need `claims` listed, every project on `FIRST_RECORDS_RELEASE`; each imports the store's files (kept till `db clear`).
 - **`risa db clear <kind> [--dry-run]`**: one store commit removes a listed kind's imported files; refused if the kind isn't listed or a project is below its first release. `db status` counts leftovers.
 
