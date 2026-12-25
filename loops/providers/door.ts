@@ -60,6 +60,7 @@ export { linkProblems, setUpAccount } from "./claude/links.ts";
 export { isOwnAccount, loginCheckOff } from "./login.ts";
 export type { AccountFacts, Login, LoginCache, LoginRun } from "./login.ts";
 export { REFUSALS, noteLogin, refusalOf } from "./login-refusals.ts";
+export { clearOutage, noteOutage } from "./outages.ts";
 export { hookInput } from "./hook-input.ts";
 export type { InputWindow } from "./hook-input.ts";
 export {

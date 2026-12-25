@@ -79,9 +79,12 @@ async function main([topic, ...argv]: string[]): Promise<void> {
         ],
         records,
       ),
-    record: (round, { verdict, why, answer }) =>
+    record: (round, { verdict, why, answer, model }) =>
       skeptic(
-        ["record", "--kind", "code", ...at(round), "--verdict", verdict, "--why", why, "--findings", answer],
+        [
+          ...["record", "--kind", "code", ...at(round), "--verdict", verdict, "--why", why],
+          ...["--findings", answer, "--model", model],
+        ],
         records,
       ).split("\n")[0]!,
   });

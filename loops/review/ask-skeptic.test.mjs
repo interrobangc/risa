@@ -1,12 +1,21 @@
 // `risa ask --evidence` and `--reworded` (ask-skeptic.ts): the question filed past a skeptic the
 // command runs itself, a stand-in `claude` whose answer each test sets.
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { describe as roleGets } from "../roles/door.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { listMessages, ownMailbox } from "../messaging/door.ts";
 import { recordVerdict } from "./records.ts";
 
 const ASK = fileURLToPath(new URL("../commands/ask-front.ts", import.meta.url));
@@ -52,6 +61,7 @@ beforeAll(() => {
 const fs = require("node:fs");
 const argv = process.argv.slice(2);
 fs.writeFileSync(process.env.FAKE_ARGV, JSON.stringify(argv));
+if (process.env.FAKE_CODEX_SAYS) { console.error(process.env.FAKE_CODEX_SAYS); process.exit(1); }
 fs.writeFileSync(argv[argv.indexOf("--output-last-message") + 1], process.env.FAKE_ANSWER);
 `,
   );
@@ -75,6 +85,7 @@ beforeEach(() => {
     RISA_ASKS_DIR: asks,
     RISA_SKEPTIC_DIR: skeptics,
     RISA_SESSIONS_DIR: join(dir, "sessions"),
+    RISA_ACCOUNT_STATE: join(dir, "account.json"),
     FAKE_ARGV: join(dir, "argv.json"),
   };
   for (const k of ["RISA_SESSION", "RISA_SESSION_NAME", "RISA_ASK_NOTIFY"]) delete env[k];
@@ -124,6 +135,34 @@ describe("ask --evidence", () => {
     expect(argv[0]).toBe("exec");
     expect(argv[argv.indexOf("-m") + 1]).toBe(roleGets("skeptic", { when: "job" }).reviewers[0].model);
     expect(argv[argv.indexOf("--sandbox") + 1]).toBe("read-only");
+  });
+
+  it("with that program out, asks the next reviewer and files the question; the user and the coordinator hear once an outage", () => {
+    const plain = { RISA_MACHINE_CONFIG: join(root, "machine-plain.json") };
+    const out = { ...plain, FAKE_CODEX_SAYS: "Error: Not logged in. Run `codex login`." };
+    const all = () =>
+      readdirSync(asks)
+        .filter((f) => /^a\d+\.json$/.test(f))
+        .map((f) => JSON.parse(readFileSync(join(asks, f), "utf8")));
+    const of = (/** @type {string} */ kind) => all().filter((a) => a.kind === kind);
+    const mail = () => listMessages(ownMailbox(repo, env)).filter((m) => m.text.includes("logged out"));
+    const before = mail().length;
+    const { model } = roleGets("skeptic", { when: "job" }).reviewers[1];
+    for (const n of [1, 2]) {
+      const r = withEvidence("ask\nIt costs money.\n", undefined, out);
+      expect(r.status, r.stderr).toBe(0);
+      expect(recorded(`s${n}`)).toMatchObject({ verdict: "ask", model });
+      expect(of("question")).toHaveLength(n);
+      expect(of("report")).toHaveLength(1);
+      expect(mail()).toHaveLength(before + 1);
+    }
+    expect(of("report")[0].text).toContain(model);
+    // It answers again: the checks are back on it, and the next outage is news.
+    expect(withEvidence("ask\nIt costs money.\n", undefined, plain).status).toBe(0);
+    expect(recorded("s3").model).toBe(roleGets("skeptic", { when: "job" }).reviewers[0].model);
+    expect(of("report")).toHaveLength(1);
+    expect(withEvidence("ask\nIt costs money.\n", undefined, out).status).toBe(0);
+    expect(of("report")).toHaveLength(2);
   });
 
   it("files it as decided on decide, with the option offered whatever its case", () => {

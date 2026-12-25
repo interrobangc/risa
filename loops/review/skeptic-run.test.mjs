@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
@@ -20,6 +20,10 @@ const fs = require("node:fs");
 const argv = process.argv.slice(2);
 fs.writeFileSync(process.env.FAKE_ARGV, JSON.stringify(argv));
 fs.writeFileSync(process.env.FAKE_ARGV + ".env", JSON.stringify(process.env));
+if (process.env.FAKE_CODEX_SAYS && argv[0] === "exec") {
+  console.error(process.env.FAKE_CODEX_SAYS);
+  process.exit(1);
+}
 if (process.env.FAKE_EXIT) {
   console.error("model overloaded");
   process.exit(Number(process.env.FAKE_EXIT));
@@ -128,6 +132,36 @@ describe("risa skeptic run", () => {
     expect(failed.stderr).toContain("model overloaded");
     // The last program started is still the failed one's: no second try on the default program.
     expect(argv()[0]).toBe("exec");
+  });
+
+  it.each(["ask", "land", "plan", "stall", "hard", "code"])(
+    "a %s run whose program is out answers from the next reviewer, and says so (RISA-5438)",
+    (kind) => {
+      const { dir, run, argv, after } = setup();
+      const out = join(dir, "answer.md");
+      const says = "ERROR: You\u2019ve hit your usage limit. Try again at 9:40 AM.";
+      const r = run(["--kind", kind, "--out", out], { FAKE_CODEX_SAYS: says });
+      expect(r.status, r.stderr).toBe(0);
+      expect(argv()[0]).toBe("-p");
+      expect(after("--model")).toBe(SECOND.model);
+      expect(readFileSync(out, "utf8")).toBe("decide: keep");
+      expect(r.stderr).toContain("hit your usage limit");
+      expect(r.stderr).toContain(`--model ${SECOND.model}`);
+    },
+  );
+
+  it("a program that isn't installed is out; one that then fails on the next reviewer is no answer", () => {
+    const { dir, run } = setup();
+    rmSync(join(dir, "codex"));
+    // Only the stand-ins' folder and the system's: no codex of the machine's own.
+    const PATH = `${dir}${delimiter}/usr/bin${delimiter}/bin`;
+    const r = run([], { PATH });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.trim()).toBe("decide: keep");
+    const failed = run([], { PATH, FAKE_EXIT: "3" });
+    expect(failed.status).toBe(1);
+    expect(failed.stdout).toBe("");
+    expect(failed.stderr).toContain("model overloaded");
   });
 
   it("holds each kind's run to its agent definition: the plan's, the code review's, any other's", () => {
