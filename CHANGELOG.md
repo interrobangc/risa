@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.49.1
+
 ### Changes a project may need to act on
 
 - **Dispatcher questions go to a live coordinator first:** while a coordinator is live, a dispatch-stuck or dispatch-context question is filed in its mailbox with no push, relay, notification or needs-you mark, and it (or the backlog session) settles it with `--settled`, even if already marked; after 15 minutes, or with the coordinator gone, it goes to the user as before, and questions about the coordinator's own session and other marked questions are unchanged. A project does nothing. (RISA-5231)
