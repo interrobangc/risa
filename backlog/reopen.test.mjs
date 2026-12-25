@@ -1,6 +1,6 @@
 // `backlog reopen`, `done` by hand and a wait's refusal end to end, against a throwaway repo with a backlog and an archive.
 import { execFileSync } from "node:child_process";
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, runShort, tempDir } from "../loops/test-support/test-temp.mjs";
 import { createAsk } from "../loops/attention/asks.ts";
@@ -157,16 +157,23 @@ describe("backlog reopen", () => {
     const asks = join(root, "asks");
     const report = createAsk(asks, { kind: "report", topic: "x", text: "Landed." }).id;
     const question = createAsk(asks, { kind: "question", topic: "x", text: "Red or blue?" }).id;
-    const set = (waits) =>
+    const set = (waits, dir = asks) =>
       runShort("node", [FRONT, "set", id, `waits=${waits}`], {
         cwd: repo,
         encoding: "utf8",
-        env: { ...env, RISA_ASKS_DIR: asks },
+        env: { ...env, RISA_ASKS_DIR: dir },
       });
     const refused = set(report);
     expect(refused.status).toBe(1);
     expect(refused.stderr).toContain("is a report");
     expect(itemBlock(id)).not.toContain("waits:");
+    // Asks that can't be read refuse it too, saying so: it might be a report.
+    const broken = join(root, "asks-broken");
+    mkdirSync(broken);
+    writeFileSync(join(broken, "a1.json"), "{");
+    const unread = set("a1", broken);
+    expect(unread.status).toBe(1);
+    expect(unread.stderr).toContain("can't be read");
     expect(set("a99").status).toBe(0);
     expect(set(question).status).toBe(0);
     expect(itemBlock(id)).toContain(`waits: ${question}`);

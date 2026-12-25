@@ -209,7 +209,7 @@ async function memory({ config, main, pos, opts }: WordRun): Promise<void> {
   for (const line of r.lines) console.log(line);
 }
 
-/** Why nothing can wait on WAITS: an ask that is a report is never answered (RISA-3215). One that can't be read refuses nothing. */
+/** Why nothing can wait on WAITS: an ask that is a report is never answered (RISA-3215), or the asks can't be read to tell. */
 function waitRefusal(main: string, waits: string): string | null {
   if (!/^a\d+$/i.test(waits)) return null;
   // The door inside this one check: every `risa backlog` call loads this file.
@@ -218,9 +218,9 @@ function waitRefusal(main: string, waits: string): string | null {
     return getAsk(asksDirOf(main), waits.toLowerCase())?.kind === "report"
       ? "it is a report, which is never answered: file the call as a question and wait on that"
       : null;
-  } catch {
-    // fallback: the asks can't be read now; the wait is taken, as one on an ask not filed yet is
-    return null;
+  } catch (e) {
+    const why = (e instanceof Error ? e.message : String(e)).split("\n")[0];
+    return `the asks can't be read to see whether it is a question (${why}): run this again once they can`;
   }
 }
 
