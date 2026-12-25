@@ -93,7 +93,7 @@ describe("planBudget", () => {
     expect(plain).not.toBe(over);
     expect(planBudget(budgetPlan(plain)).warnings).toEqual(planBudget(budgetPlan(over)).warnings);
     const none = budgetPlan(over.replace(/\*\*Build[^*]*\*\*/, "It changes"));
-    expect(planBudget(none).warnings).toEqual([{ slice: 1, text: expect.stringContaining("no **Build:**") }]);
+    expect(planRules(none)).toContainEqual({ slice: 1, text: expect.stringContaining("no **Build:**") });
   });
 
   it("gives a plan within budget no warning", () => {

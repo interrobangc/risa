@@ -271,7 +271,7 @@ function openSlices(planText: string, merged: Set<number>) {
 
 /**
  * The rules beside the budget a draft plan is checked by before its review: an
- * open slice with no `Blocked by` field, and one whose Build names a file under a
+ * open slice with no `Blocked by` field or no Build paragraph (RISA-4278), and one whose Build names a file under a
  * running topic's hot files as work (workFiles: not in a sentence keeping out of it) (`running`: the caller's, without the plan's own topic and one its row is After, which is done
  * before the plan starts; the line names that After fix, RISA-1376, but for a `standing`
  * topic, which never closes, the wave rule instead, RISA-1737). Each open slice
@@ -296,6 +296,11 @@ export function planRules(
     const f: SliceFields = sliceFields(planText, n);
     if (kind === "slice" && !f.given.includes("blocked by"))
       out.push({ slice: n, text: "no Blocked by field (`Blocked by: none` when it waits for nothing)" });
+    if (kind === "slice" && !buildText(body))
+      out.push({
+        slice: n,
+        text: "no **Build:** paragraph, so its files can't be counted or checked against hot files",
+      });
     const mark = kind === "slice" && opusMark(f);
     if (mark) out.push({ slice: n, text: mark });
     const update = vitestUpdateMark(body);
@@ -424,11 +429,6 @@ export function planBudget(
     const creates =
       tracked && !f.repo ? [...new Set([...files.filter((x) => !tracked.has(x)), ...f.checkNew])] : [];
     slices.push({ n, blockedBy: f.blockedBy, given: f.given, check: f.check, creates });
-    if (!buildText(body))
-      warnings.push({
-        slice: n,
-        text: "no **Build:** paragraph, so its files can't be counted or checked against hot files",
-      });
     if (files.length > BUILD_FILES)
       warnings.push({
         slice: n,
