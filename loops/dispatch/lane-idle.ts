@@ -27,7 +27,8 @@
 //               while the park window lasts.
 //       nudge   once per session: idle for the window with nothing it waits on (no open
 //               question, no declared wait of its topic): the step messages it to carry on
-//               or to declare what blocks it. A bare declared wait is the stuck alarm's
+//               or to declare what blocks it. Still idle a window after it, with nothing it
+//               waits on: the tell and the park above (it comes back at once, fresh). A bare declared wait is the stuck alarm's
 //               (RISA-5239), never nudged here.
 //     State: one entry per topic, { pid, nudgedAt?, toldAt?, why?, hour?, triedAt?,
 //     failed?, refusedAt? }; another pid (a fresh session) or a session gone drops it.
@@ -84,6 +85,8 @@ export type LaneIdleEntry = {
   triedAt?: number;
   failed?: string;
   refusedAt?: number;
+  /** told because it stayed idle a window after its nudge: parked unless it declares a wait */
+  afterNudge?: boolean;
 };
 export type LaneIdleState = Record<string, LaneIdleEntry>;
 export type LaneIdleAction = {
@@ -100,7 +103,13 @@ export type LaneIdleAction = {
 const MIN = 60_000;
 
 /** Why LANE is parked now, and what brings it back; null: it isn't. */
-function parkWhy(lane: IdleLane, idleMs: number, windowMs: number, builderMs: number) {
+function parkWhy(
+  lane: IdleLane,
+  idleMs: number,
+  windowMs: number,
+  builderMs: number,
+  sinceNudgeMs: number | null,
+) {
   if (lane.question && idleMs >= windowMs)
     return {
       why: `it waits on ${lane.question}`,
@@ -115,6 +124,14 @@ function parkWhy(lane: IdleLane, idleMs: number, windowMs: number, builderMs: nu
           hour: true,
         }
       : { why: "a builder idle with nothing it waits on", back: "at once, in a fresh session", hour: true };
+  // Nudged, and a window on still idle with nothing it waits on: it gives up its place too.
+  if (!lane.question && !lane.wait && sinceNudgeMs !== null && sinceNudgeMs >= windowMs && idleMs >= windowMs)
+    return {
+      why: "still idle after its nudge, with nothing it waits on",
+      back: "at once, in a fresh session",
+      hour: false,
+      nudged: true,
+    };
   return null;
 }
 
@@ -134,7 +151,16 @@ export function laneIdleDecide(
     let entry: LaneIdleEntry | null = prev && prev.pid === lane.pid ? { ...prev } : null;
     // A tell whose park window is over: the session went back to work, or its park kept failing.
     if (entry?.toldAt && now - entry.toldAt > PARK_WINDOW_MIN * MIN) {
-      const { toldAt: _t, why: _w, hour: _h, triedAt: _a, failed: _f, refusedAt: _r, ...rest } = entry;
+      const {
+        toldAt: _t,
+        why: _w,
+        hour: _h,
+        afterNudge: _n,
+        triedAt: _a,
+        failed: _f,
+        refusedAt: _r,
+        ...rest
+      } = entry;
       entry = rest;
     }
     if (entry) next[lane.topic] = entry;
@@ -150,7 +176,7 @@ export function laneIdleDecide(
     const minutes = Math.floor(lane.idleMs / MIN);
     if (entry?.toldAt) {
       // Still what it was told for: the question open, or a builder's hour.
-      if (!lane.question && !entry.hour) continue;
+      if (!lane.question && !entry.hour && !(entry.afterNudge && !lane.wait)) continue;
       if (lane.idleMs < graceMs || now - entry.toldAt < graceMs) continue;
       if (entry.triedAt && now - entry.triedAt < windowMs) continue;
       actions.push({ type: "park", ...base, minutes, why: entry.why ?? "it sat idle" });
@@ -158,7 +184,8 @@ export function laneIdleDecide(
       next[lane.topic] = { ...rest, triedAt: now };
       continue;
     }
-    const park = parkWhy(lane, lane.idleMs, windowMs, builderMs);
+    const sinceNudge = entry?.nudgedAt ? now - entry.nudgedAt : null;
+    const park = parkWhy(lane, lane.idleMs, windowMs, builderMs, sinceNudge);
     if (park) {
       actions.push({ type: "tell", ...base, minutes, why: park.why, back: park.back });
       next[lane.topic] = {
@@ -166,6 +193,7 @@ export function laneIdleDecide(
         toldAt: now,
         why: park.why,
         ...(park.hour ? { hour: true } : {}),
+        ...("nudged" in park ? { afterNudge: true } : {}),
       };
       continue;
     }

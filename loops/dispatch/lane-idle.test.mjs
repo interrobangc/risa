@@ -25,7 +25,20 @@ describe("a lane idle with nothing it waits on", () => {
     const first = decide(lane());
     expect(types(first)).toEqual(["nudge"]);
     expect(first.state).toEqual({ x: { pid: 7, nudgedAt: NOW } });
-    expect(types(decide(lane({ idleMs: 40 * MIN }), first.state))).toEqual([]);
+    expect(types(decide(lane({ idleMs: 25 * MIN }), first.state, {}, NOW + 5 * MIN))).toEqual([]);
+  });
+
+  it("still idle a window after its nudge, is told and then parked; a wait declared since keeps it", () => {
+    const nudged = { x: { pid: 7, nudgedAt: NOW - 15 * MIN } };
+    const told = decide(lane({ idleMs: 35 * MIN }), nudged);
+    expect(types(told)).toEqual(["tell"]);
+    expect(told.state.x).toMatchObject({ toldAt: NOW, afterNudge: true });
+    const later = NOW + 6 * MIN;
+    expect(types(decide(lane({ idleMs: 41 * MIN }), told.state, {}, later))).toEqual(["park"]);
+    const waits = lane({ idleMs: 41 * MIN, wait: { id: "w1", named: true } });
+    expect(types(decide(waits, told.state, {}, later))).toEqual([]);
+    // Back at work since the nudge: its idle time is under the window, so nothing.
+    expect(types(decide(lane({ idleMs: 3 * MIN }), nudged))).toEqual([]);
   });
 
   it("is nudged again as a fresh session, the old entry dropped", () => {
