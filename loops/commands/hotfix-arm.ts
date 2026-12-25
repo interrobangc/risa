@@ -21,12 +21,12 @@ import {
   filedItem,
   isDir,
   lastMatch,
-  followModel,
   readItem,
   release,
   stillQueued,
 } from "./hotfix-item.ts";
 import type { Reservation } from "./hotfix-item.ts";
+import { followModel } from "./hotfix-follow.ts";
 import { Exit, defaultStarter, die, hotfixOptions } from "./hotfix-options.ts";
 import { MachineConfigError, loadMachineConfig, permissionModeOf } from "../config/machine.ts";
 import type { SessionRecord } from "../sessions/door.ts";
@@ -77,13 +77,13 @@ const hotfix: Command = (_word, args, h, start) => {
 };
 
 function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservation): number {
-  const usage = `${configText(h, "tool.prd")} hotfix <name> [--open] [--model <m>] [--by <who>] [--item <id>] ["<the fix>"]`;
+  const usage = `${configText(h, "tool.prd")} hotfix <name> [--open] [--model <m>] [--by <who>] [--item <id>] [--follows <topic>] ["<the fix>"]`;
   const name = args[0] ?? "";
   // `${1:?…}`: bash's own line, naming the script and the line it sat on.
   if (name === "") die(`${join(LOOPS_DIR, "prd.sh")}: line 62: 1: usage: ${usage}`);
   const { open, modelGiven, ...given } = hotfixOptions(name, args.slice(1));
   let { model } = given;
-  let { by, item, fix } = given;
+  let { by, item, fix, follows } = given;
   const session = `hotfix-${name}`;
   const dir = `${h.loops}/${session}`;
   const backlogCmd = configText(h, "tool.backlog");
@@ -122,12 +122,13 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     const line = [
       ...[configText(h, "tool.prd"), "hotfix", name, "--open", "--by coordinator"],
       ...(known ? [`--item ${shellWord(known)}`] : []),
-      // One not named is left out: the open reads its item's topic for it (followModel).
-      ...(modelGiven ? [`--model ${shellWord(model)}`] : []),
+      // A follow-up's is read at the open, from its topic's row (hotfix-follow.ts).
+      ...(follows && !modelGiven ? [] : [`--model ${shellWord(model)}`]),
+      ...(follows ? [`--follows ${shellWord(follows)}`] : []),
       // In plain quotes, for the coordinator to read: shellWord escapes every space.
       ...(fix ? [`'${fix.replaceAll("'", `'\\''`)}'`] : []),
     ].join(" ");
-    const on = modelGiven || !known ? `on ${model}` : `on its topic's builder model, else ${model}`;
+    const on = follows && !modelGiven ? `on ${follows}'s builder model` : `on ${model}`;
     const text = `Open a hotfix, ${name}${known ? `, for ${known}` : ""}, ${on}, unless one is open on the same fault. Run: ${line}`;
     const handed = sessions.handOver({
       main: h.main,
@@ -164,6 +165,9 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // any exit lets it go, so a failed open claims nothing and leaves the item free.
   let claimed = false;
   let itemId = "";
+  // A small follow-up of a topic runs on that topic's builder model (RISA-5242), a rerun's too.
+  follows ||= field("follows");
+  if (follows && !modelGiven) model = followModel(follows, backlog, env);
   // With no --item, a rerun restores the item its record names, and that runs the same
   // reservation and checks as --item (RISA-2187).
   const restored = item ? "" : field("item");
@@ -175,8 +179,6 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   if (item || restored) {
     const read = readItem(item || restored, name, h, env, res, backlog);
     ({ itemId, claimed } = read);
-    // A small follow-up runs on its topic's builder model, never a fixed one (RISA-5242).
-    if (!modelGiven) model = followModel(read.prd, backlog) || model;
     item ||= restored;
     if (restored) {
       if (fix !== "" && !fix.startsWith(`${itemId}: `)) fix = `${itemId}: ${fix}`;
@@ -250,6 +252,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
       if (fix) fix = `${itemId}: ${fix}`;
     }
   }
+  if (follows && !record([`follows=${follows}`])) die(`hotfix: couldn't record the topic ${session} follows`);
   if (item && !record([`item=${itemId}`, "filing="]))
     die(`hotfix: couldn't record ${session}'s item ${itemId}`);
   // claim_item: the item in progress, with a note naming this hotfix and its starter, once its

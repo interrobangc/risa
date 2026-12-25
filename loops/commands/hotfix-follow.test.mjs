@@ -1,41 +1,49 @@
-// A small follow-up's model (hotfix-item.ts followModel, RISA-5242): the one its topic's row puts
-// its builder on, read from a stand-in registry; never a fixed one. Every topic is made up.
+// A small follow-up's model (hotfix-follow.ts, RISA-5242): the one its topic's builder runs on, read
+// from a stand-in registry; any other hotfix keeps its own. Every topic is made up.
 import { describe, expect, it } from "vitest";
 import { describe as role } from "../roles/door.ts";
-import { followModel } from "./hotfix-item.ts";
-import { Exit } from "./hotfix-options.ts";
+import { followModel } from "./hotfix-follow.ts";
+import { Exit, hotfixOptions } from "./hotfix-options.ts";
 
 const rows = [
   { topic: "garden", flags: ["standing", "builder", "builder-fable"] },
   { topic: "orchard", flags: ["builder"] },
 ];
-/** A backlog whose `prd list --json` prints ROWS; its calls are kept. */
-const registry = (out = JSON.stringify(rows), status = 0) => {
-  /** @type {string[][]} */ const calls = [];
-  const backlog = (/** @type {string[]} */ words) => (calls.push(words), { status, out });
-  return { backlog, calls };
-};
+/** A backlog whose `prd list --json` prints OUT. */
+const registry =
+  (out = JSON.stringify(rows), status = 0) =>
+  () => ({ status, out });
+const env = { ...process.env, RISA_MACHINE_CONFIG: "/nonexistent/machine.json" };
 
 describe("followModel", () => {
-  it("is the model the topic's row puts its builder on", () => {
-    const { backlog, calls } = registry();
-    const named = role("prd", { when: "open", flags: rows[0].flags }).model.claude;
-    expect(followModel("garden", backlog)).toBe(named);
-    expect(named).not.toBe(role("prd", { when: "open" }).model.claude);
-    expect(calls).toEqual([["prd", "list", "--json"]]);
+  it("is the model the topic's builder runs on: its row's flag, else the usual builder's", () => {
+    const flagged = role("prd", { when: "open", flags: rows[0].flags }).model.claude;
+    const usual = role("prd", { when: "open" }).model.claude;
+    expect(flagged).not.toBe(usual);
+    expect(followModel("garden", registry(), env)).toBe(flagged);
+    expect(followModel("orchard", registry(), env)).toBe(usual);
   });
 
-  it("is none for a row that names no model, an unknown topic, or no topic: the hotfix keeps its own", () => {
-    const { backlog, calls } = registry();
-    expect(followModel("orchard", backlog)).toBe("");
-    expect(followModel("meadow", backlog)).toBe("");
-    expect(followModel("", backlog)).toBe("");
-    // No topic: the registry isn't read.
-    expect(calls).toHaveLength(2);
+  it("refuses when the registry can't be read or doesn't name the topic", () => {
+    expect(() => followModel("garden", registry("", 1), env)).toThrow(Exit);
+    expect(() => followModel("garden", registry("not json"), env)).toThrow(Exit);
+    expect(() => followModel("meadow", registry(), env)).toThrow(Exit);
   });
+});
 
-  it("refuses when the registry can't be read, never the hotfix's own model unsaid", () => {
-    expect(() => followModel("garden", registry("", 1).backlog)).toThrow(Exit);
-    expect(() => followModel("garden", registry("not json").backlog)).toThrow(Exit);
+describe("--follows", () => {
+  it("names the topic; without it a hotfix with an item follows none", () => {
+    expect(hotfixOptions("x", ["--item", "B-1", "--follows", "garden"])).toMatchObject({
+      item: "B-1",
+      follows: "garden",
+      modelGiven: false,
+    });
+    expect(hotfixOptions("x", ["--follows=garden", "--model", "opus"])).toMatchObject({
+      follows: "garden",
+      model: "opus",
+      modelGiven: true,
+    });
+    expect(hotfixOptions("x", ["--item", "B-1"]).follows).toBe("");
+    expect(() => hotfixOptions("x", ["--follows", "--open"])).toThrow(Exit);
   });
 });
