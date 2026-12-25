@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.49.3
+
 ### Changes a project may need to act on
 
 - **Declared waits need both names:** a declared wait quiets the stuck alarm only with both the blocked step and the other work, and the words telling a session to keep one name both; a bare wait is told so and named in the question, with the bare-wait line only for an orchestrator's wait and none on a planner's stall. A project declares a wait with both `--blocked` and `--meanwhile`. (RISA-5239, RISA-5126, RISA-5225)
