@@ -66,6 +66,8 @@ export type DispatchState = PauseState & {
   lastPickup?: number;
   /** Since when this checkout takes no new work (fleet's checkoutFit), and whether that was reported (step-notice.ts). */
   checkoutNotice?: { since: number; told: boolean };
+  /** Since when the store's marker can't be read here, so the lead is unknown, and whether that was reported (step-notice.ts). */
+  leadNotice?: { since: number; told: boolean };
   /** The topic branches origin refused as not a fast-forward, by branch: the local tip refused, reported (step-branch-push.ts). */
   pushNotice?: Record<string, { tip: string; told: boolean }>;
   moveNotice?: { kind: string; key: string; report?: { id: string; at: number; hub?: boolean } };

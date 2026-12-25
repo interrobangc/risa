@@ -18,7 +18,8 @@ import type { Opens } from "./lead-offer.ts";
 import type { FleetDigest, homeModule } from "./project-load.ts";
 import { readState } from "./state.ts";
 import type { HubCall } from "./step-early.ts";
-import { stepDoor } from "./step-door.ts";
+import { reportDoor, stepDoor } from "./step-door.ts";
+import { tellLead } from "./step-notice.ts";
 import type { Step } from "./step.ts";
 
 /** What the lead step read, for the steps after it. */
@@ -135,6 +136,12 @@ export const leadStep: Step<Given, LeadNow> = {
       let offeredAt = offering(left, at) ? left : undefined;
       let offered = offeredAt === undefined ? null : "another machine";
       let answer = ask(name, offered ? "renew" : "take");
+      // A marker nobody can read lasts until it is mended: told once. A hub that is out has its own notice.
+      if (!mode.dryRun && !mode.hubDown) {
+        const unread = answer && "mend" in answer && answer.mend ? { ...answer, mend: answer.mend } : null;
+        const { leadNotice } = readState(p.state);
+        tellLead(unread, { now: at, machine: me, project: name }, reportDoor(p, env, hub), leadNotice, say);
+      }
       // Why a session of the project that is down can't open here.
       const cannot = work.on ? cannotOpen(facts, { drain, logins }) : null;
       if (cannot && !mode.dryRun && answer && "since" in answer) {

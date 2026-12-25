@@ -45,8 +45,8 @@ const HOMES_FILE = "homes.json";
 type Env = Record<string, string | undefined>;
 type Store = {
   read: (file: string, opts?: ReadOpts) => string | null;
-  /** Every file name in the store's copy; none: a copy never fetched here, or an empty store. */
-  names?: (opts?: { fetch?: boolean }) => string[];
+  /** Whether the store was ever fetched here, an empty one too; false: there is no copy to read. */
+  fetched?: () => boolean;
   writeFiles: ReturnType<typeof storeFor>["writeFiles"];
 };
 type Hub = (op: string, args?: any) => any;
@@ -59,15 +59,35 @@ export type LeadRow = Lead & { lapsed: boolean };
  * One tick's answer: null (the project's claims aren't on the hub: no lease in use),
  * `holds: true` (this machine leads), `holds: false` (another does, or nobody: `machine` null),
  * or `unknown` (the hub can't say, or the store's marker can't be read: this machine holds nothing).
+ * `mend` is there for the marker's: what the user can do, as that lasts until it is done.
  */
 export type LeadAnswer =
   | null
   | { holds: true; since: string; took: boolean }
   | { holds: false; machine: string | null }
-  | { unknown: string };
+  | { unknown: string; mend?: string };
 
 /** How long the one fetch of a store never read here may take. */
 const FIRST_FETCH_MS = 10_000;
+
+/** The store's marker can't be read; `mend`: what puts it right. */
+class MarkerUnread extends StoreError {
+  readonly mend: string;
+  constructor(message: string, mend: string) {
+    super(message);
+    this.mend = mend;
+  }
+}
+
+/** READ's answer; its StoreError is thrown on as a MarkerUnread, put right by MEND. */
+function orMend<T>(read: () => T, mend: string): T {
+  try {
+    return read();
+  } catch (e) {
+    if (!(e instanceof StoreError)) throw e;
+    throw new MarkerUnread(e.message, mend);
+  }
+}
 
 /**
  * Whether STORE's marker puts the claims on the hub, so a lease is in use. Throws a StoreError when that
@@ -78,14 +98,25 @@ function leaseInUse(store: Store): boolean {
   if (typeof store?.read !== "function") return false;
   // Whether there is a copy is asked before the marker is read: one another process fetches in between is
   // then read by the fetching read, never missed.
-  const copied = store.names?.({ fetch: false }).length !== 0;
+  const copied = store.fetched?.() !== false;
   const text =
-    store.read(MARKER_FILE, { fetch: false, strict: true }) ??
-    (copied ? null : store.read(MARKER_FILE, { fetch: true, strict: true, fetchMs: FIRST_FETCH_MS }));
+    orMend(
+      () => store.read(MARKER_FILE, { fetch: false, strict: true }),
+      "remove that clone's folder: the next read makes it again",
+    ) ??
+    (copied
+      ? null
+      : orMend(
+          () => store.read(MARKER_FILE, { fetch: true, strict: true, fetchMs: FIRST_FETCH_MS }),
+          "see that this machine can fetch the inbox store (its network, its git login)",
+        ));
   try {
     return parseMarker(text).kinds.includes("claims");
   } catch (e) {
-    throw new StoreError(`${MARKER_FILE} can't be read: ${e instanceof Error ? e.message : e}`);
+    throw new MarkerUnread(
+      `${MARKER_FILE} can't be read: ${e instanceof Error ? e.message : e}`,
+      `correct ${MARKER_FILE} in the inbox store and push it, or update Risa here if a newer release wrote it`,
+    );
   }
 }
 
@@ -200,7 +231,7 @@ export function leadTick({
     if (!leaseInUse(store)) return null;
   } catch (e) {
     if (!(e instanceof StoreError)) throw e;
-    return { unknown: e.message };
+    return { unknown: e.message, ...(e instanceof MarkerUnread ? { mend: e.mend } : {}) };
   }
   const r = call("leads.edit", { project, edit: work ? edit : "give", machine }, opts);
   if ("why" in r) return { unknown: r.why as string };
