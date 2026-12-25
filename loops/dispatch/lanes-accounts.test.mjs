@@ -293,6 +293,7 @@ describe("the usage limits (limitsOf)", () => {
       const rows = [
         { topic: "crust", state: "planned", flags: ["lander"] },
         { topic: "crumb", state: "planned" },
+        { topic: "rind", state: "planned", lander: true },
       ];
       const facts = /** @type {any} */ ({ now: NOW, ownDrains: {}, ownKinds: {}, pinDrains: {}, rows });
       const records = landerBack ? [{ name: "prd-crust", record: { landerBack: 2 } }] : [];
@@ -302,10 +303,10 @@ describe("the usage limits (limitsOf)", () => {
     };
     const gpt = { sessions: { landerModel: "gpt-lander" } };
     const agents = { orchestrator: { cli: "codex", model: "gpt-test" } };
-    expect(topicsOn(gpt)).toEqual({ crust: "codex" });
-    expect(topicsOn({ sessions: { landerModel: "opus" }, agents })).toEqual({ crust: null });
+    expect(topicsOn(gpt)).toEqual({ crust: "codex", rind: "codex" });
+    expect(topicsOn({ sessions: { landerModel: "opus" }, agents })).toEqual({ crust: null, rind: null });
     expect(topicsOn({ sessions: { landerModel: "warble-3" } })).toBeUndefined();
-    expect(topicsOn(gpt, true)).toBeUndefined();
+    expect(topicsOn(gpt, true)).toEqual({ rind: "codex" });
   });
 
   /** The drain of W's tick, and what it said. */
@@ -413,9 +414,9 @@ describe("the tick's start account (startAccountStep)", () => {
   it("holds a start with no usable account, but never an orchestrator on a program's own account", () => {
     const w = world(TWO);
     const out = { account: null, logins: { loggedOut: new Set(["personal", "work"]), of: () => ({ follows: true }) } }; // prettier-ignore
-    const account = (/** @type {Record<string, string>} */ ownKinds) =>
+    const account = (/** @type {Record<string, string>} */ ownKinds, ownDrains = {}) =>
       startAccountStep.step(
-        /** @type {any} */ ({ p: w.p, env: w.env, g: { facts: { now: NOW, ownKinds } } }),
+        /** @type {any} */ ({ p: w.p, env: w.env, g: { facts: { now: NOW, ownKinds, ownDrains } } }),
         /** @type {any} */ ({ fleet: null, acct: out }),
         () => {},
       );
@@ -425,6 +426,12 @@ describe("the tick's start account (startAccountStep)", () => {
     // Its orchestrator runs on another program, with an account of its own: these accounts don't hold it.
     const own = account({ prd: "codex" });
     expect([own.room("first"), own.of("first")]).toEqual([{ ok: true, why: null }, null]);
+    // That program's own limit does, an offer placed here included (RISA-5425).
+    const spent = { codex: { state: "limited", why: "weekly 97%", allow: null } };
+    expect(account({ prd: "codex" }, spent).room("first")).toMatchObject({
+      ok: false,
+      why: expect.stringContaining("Codex usage is limited"),
+    });
   });
 
   /** The step's answers in W, both accounts' use PUT before; FACTS and MORE over its own. */
