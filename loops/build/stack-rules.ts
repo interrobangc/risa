@@ -148,3 +148,53 @@ export function stackAsk(f: StackFacts): StackDoes {
   }
   return { does: "usage" };
 }
+
+/**
+ * A number as the shell's arithmetic read it (a slot, a count of seconds): digits, one with a zero first as octal ("010" is 8).
+ * null: not a number it could read ("08", a word, nothing).
+ */
+export function shellNumber(text: string): number | null {
+  if (!/^[0-9]+$/.test(text)) return null;
+  if (!text.startsWith("0")) return Number(text);
+  return /^[0-7]+$/.test(text) ? Number.parseInt(text, 8) : null;
+}
+
+/** The slots there are. */
+export const SLOTS = 19;
+
+/** What a free slot is found by: each read made only for a slot it gets to. */
+export type SlotFacts = {
+  /** the slot asked for, "" for the lowest free one */
+  want: string;
+  prdCmd: string;
+  /** whether a slot's folder is there */
+  leased: (slot: string) => boolean;
+  /** whether the config sets a stackStatus hook */
+  hooked: boolean;
+  /** the status hook's `in_use` for a slot, "" when it says none or fails */
+  inUse: (slot: string) => string;
+  /** leases the slot; false when another took it first */
+  take: (slot: string) => boolean;
+};
+
+/**
+ * Whether a slot is taken: leased, or the stack hook says a worktree or a listening port has it. With no
+ * stackStatus hook only a lease counts; a hook that doesn't say `in_use=no` (a failed one too) is a slot in use.
+ */
+export const slotBusy = (f: Pick<SlotFacts, "leased" | "hooked" | "inUse">, slot: string): boolean =>
+  f.leased(slot) || (f.hooked && f.inUse(slot) !== "no");
+
+/** The slot asked for, or the lowest free one, leased; or why none is. */
+export function freeSlot(f: SlotFacts): { slot: string } | { refuse: Line } {
+  if (f.want) {
+    const n = shellNumber(f.want);
+    if (n === null || n < 1 || n > SLOTS) return { refuse: `slot must be 1-${SLOTS}` };
+    if (slotBusy(f, f.want)) return { refuse: `slot ${f.want} is taken (${f.prdCmd} status)` };
+    return f.take(f.want) ? { slot: f.want } : { refuse: `slot ${f.want} was just taken` };
+  }
+  for (let i = 1; i <= SLOTS; i++) {
+    const slot = String(i);
+    if (!slotBusy(f, slot) && f.take(slot)) return { slot };
+  }
+  return { refuse: `all ${SLOTS} slots are taken` };
+}

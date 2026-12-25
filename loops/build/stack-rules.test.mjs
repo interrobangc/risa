@@ -214,3 +214,90 @@ describe("a stack word on a named worktree", () => {
       expect(rules.stackAsk({ ...facts, cmd })).toEqual({ does: "usage" });
   });
 });
+
+describe("a free slot", () => {
+  /** Slots LEASED, those the hook says are IN USE, and the leases TAKEN. @param {{ leased?: string[], used?: string[], lost?: string[], want?: string, hooked?: boolean }} [of] */
+  const slots = ({ leased = [], used = [], lost = [], want = "", hooked = true } = {}) => {
+    /** @type {string[]} */ const asked = [];
+    /** @type {string[]} */ const taken = [];
+    return {
+      asked,
+      taken,
+      facts: {
+        want,
+        prdCmd: "risa",
+        hooked,
+        leased: (/** @type {string} */ n) => leased.includes(n),
+        inUse: (/** @type {string} */ n) => (asked.push(n), used.includes(n) ? "yes" : "no"),
+        take: (/** @type {string} */ n) => !lost.includes(n) && (taken.push(n), true),
+      },
+    };
+  };
+
+  it("reads a number as the shell's arithmetic did", () => {
+    expect(["1", "19", "40", "0"].map(rules.shellNumber)).toEqual([1, 19, 40, 0]);
+    expect(["010", "07", "00"].map(rules.shellNumber)).toEqual([8, 7, 0]);
+    expect(["08", "019", "", "x", "-1", "1.5", " 1", "0x1"].map(rules.shellNumber)).toEqual(
+      Array(8).fill(null),
+    );
+  });
+
+  it("leases the lowest slot neither leased nor in use, asking the hook of none past it", () => {
+    const s = slots({ leased: ["1"], used: ["2", "3"] });
+    expect(rules.freeSlot(s.facts)).toEqual({ slot: "4" });
+    // A leased slot's hook is never asked: the lease alone says it is taken.
+    expect([s.asked, s.taken]).toEqual([["2", "3", "4"], ["4"]]);
+  });
+
+  it("goes on to the next slot when another start takes one first", () => {
+    const s = slots({ lost: ["1", "2"] });
+    expect(rules.freeSlot(s.facts)).toEqual({ slot: "3" });
+  });
+
+  it("counts only leases with no stackStatus hook", () => {
+    const s = slots({ leased: ["1", "2"], used: ["3"], hooked: false });
+    expect(rules.freeSlot(s.facts)).toEqual({ slot: "3" });
+    expect(s.asked).toEqual([]);
+  });
+
+  it("reads a hook that says anything but no, nothing too, as a slot in use", () => {
+    const s = slots();
+    const facts = {
+      ...s.facts,
+      inUse: (/** @type {string} */ n) => (n === "1" ? "" : n === "2" ? "maybe" : "no"),
+    };
+    expect(rules.freeSlot(facts)).toEqual({ slot: "3" });
+    expect(rules.slotBusy(facts, "1")).toBe(true);
+  });
+
+  it("refuses when all nineteen are taken", () => {
+    const all = Array.from({ length: 19 }, (_, i) => String(i + 1));
+    expect(rules.freeSlot(slots({ leased: all }).facts)).toEqual({ refuse: "all 19 slots are taken" });
+    expect(rules.freeSlot(slots({ lost: all }).facts)).toEqual({ refuse: "all 19 slots are taken" });
+  });
+
+  it("leases the slot asked for, as it was written", () => {
+    const s = slots({ want: "7", leased: ["1"] });
+    expect(rules.freeSlot(s.facts)).toEqual({ slot: "7" });
+    expect([s.asked, s.taken]).toEqual([["7"], ["7"]]);
+    // The shell read a zero first as octal: 010 is slot 8 to its check, and leased under the name given.
+    expect(rules.freeSlot(slots({ want: "010" }).facts)).toEqual({ slot: "010" });
+  });
+
+  it("refuses a slot asked for that is no number from 1 to 19", () => {
+    for (const want of ["0", "20", "40", "x", "-1", "1.5", "08", "030"])
+      expect(rules.freeSlot(slots({ want }).facts), want).toEqual({ refuse: "slot must be 1-19" });
+  });
+
+  it("refuses a slot asked for that is leased or in use, and one taken meanwhile", () => {
+    expect(rules.freeSlot(slots({ want: "7", leased: ["7"] }).facts)).toEqual({
+      refuse: "slot 7 is taken (risa status)",
+    });
+    expect(rules.freeSlot(slots({ want: "7", used: ["7"] }).facts)).toEqual({
+      refuse: "slot 7 is taken (risa status)",
+    });
+    expect(rules.freeSlot(slots({ want: "7", lost: ["7"] }).facts)).toEqual({
+      refuse: "slot 7 was just taken",
+    });
+  });
+});
