@@ -107,6 +107,15 @@ describe("readLanes", () => {
     expect(read([record("garden", 11)], { asks: asks.slice(0, 1) })[0].question).toBe(null);
   });
 
+  it("takes the named wait that holds its topic from the waits' one reader, none past its time", () => {
+    beat("prd-garden", 11, 20);
+    const line = "its wait w1 holds it";
+    const wait = (/** @type {object} */ hold) =>
+      read([record("garden", 11)], { waitHolds: { garden: hold } })[0].wait;
+    expect(wait({ line })).toBe(line);
+    expect(wait({ line, over: true })).toBeNull();
+  });
+
   it("reads a slice worktree, a landing under way and a held row", () => {
     beat("prd-garden", 11, 20);
     const one = [record("garden", 11)];

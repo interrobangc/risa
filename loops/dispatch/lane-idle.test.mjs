@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { laneIdleDecide } from "./lane-idle.ts";
 
 const MIN = 60_000;
+/** A named wait's line, as live-work.ts waitHolds says it. */
+const WAIT = "its wait w1 holds it";
 const NOW = Date.parse("2027-01-15T03:00:00Z");
 /** @param {object} [more] */
 const lane = (more = {}) => ({
@@ -35,7 +37,7 @@ describe("a lane idle with nothing it waits on", () => {
     expect(told.state.x).toMatchObject({ toldAt: NOW, afterNudge: true });
     const later = NOW + 6 * MIN;
     expect(types(decide(lane({ idleMs: 41 * MIN }), told.state, {}, later))).toEqual(["park"]);
-    const waits = lane({ idleMs: 41 * MIN, wait: { id: "w1", named: true } });
+    const waits = lane({ idleMs: 41 * MIN, wait: WAIT });
     expect(types(decide(waits, told.state, {}, later))).toEqual([]);
     // Back at work since the nudge: its idle time is under the window, so nothing.
     expect(types(decide(lane({ idleMs: 3 * MIN }), nudged))).toEqual([]);
@@ -47,9 +49,8 @@ describe("a lane idle with nothing it waits on", () => {
     expect(again.state.x.pid).toBe(8);
   });
 
-  it("is left alone on a declared wait, bare or named: the stuck alarm's", () => {
-    expect(types(decide(lane({ wait: { id: "w1", named: false } })))).toEqual([]);
-    expect(types(decide(lane({ wait: { id: "w1", named: true } })))).toEqual([]);
+  it("is left alone on a named wait", () => {
+    expect(types(decide(lane({ wait: WAIT })))).toEqual([]);
   });
 });
 
@@ -110,14 +111,14 @@ describe("a lane waiting on a question", () => {
 
 describe("a builder idle an hour", () => {
   it("is left under the hour on a named wait, then told and parked whatever it waits on", () => {
-    const wait = { id: "w1", named: true };
+    const wait = WAIT;
     expect(types(decide(lane({ builder: true, wait, idleMs: 59 * MIN })))).toEqual([]);
     const told = decide(lane({ builder: true, wait, idleMs: 60 * MIN }));
     expect(told.actions).toEqual([
       expect.objectContaining({
         type: "tell",
-        back: "once wait w1 ends",
-        why: expect.stringContaining("w1"),
+        back: "once that wait ends",
+        why: expect.stringContaining(WAIT),
       }),
     ]);
     expect(told.state.x.hour).toBe(true);
@@ -135,24 +136,20 @@ describe("a builder idle an hour", () => {
   });
 
   it("an orchestrator idle an hour on a named wait is left", () => {
-    expect(types(decide(lane({ wait: { id: "w1", named: true }, idleMs: 120 * MIN })))).toEqual([]);
+    expect(types(decide(lane({ wait: WAIT, idleMs: 120 * MIN })))).toEqual([]);
   });
 
   it("honours the windows it is handed", () => {
-    const r = decide(
-      lane({ builder: true, idleMs: 31 * MIN, wait: { id: "w", named: true } }),
-      {},
-      { builderMin: 30 },
-    );
+    const r = decide(lane({ builder: true, idleMs: 31 * MIN, wait: WAIT }), {}, { builderMin: 30 });
     expect(types(r)).toEqual(["tell"]);
     expect(types(decide(lane({ idleMs: 6 * MIN }), {}, { idleMin: 5 }))).toEqual(["nudge"]);
   });
 });
 
 describe("work resumed after a message", () => {
-  const wait = { id: "w1", named: true };
+  const wait = WAIT;
   const hour = { x: { pid: 7, toldAt: NOW, why: "w", hour: true } };
-  const builder = (/** @type {object} */ more) => lane({ builder: true, wait, waits: ["w1"], ...more });
+  const builder = (/** @type {object} */ more) => lane({ builder: true, wait, ...more });
 
   it("clears a builder's hour: it needs a new full hour", () => {
     // Its last event came 12 minutes after the tell; idle for the grace since.
@@ -179,9 +176,9 @@ describe("work resumed after a message", () => {
 describe("a park", () => {
   it("carries the session's last event and what the topic waits on", () => {
     const state = { x: { pid: 7, toldAt: NOW - 7 * MIN, why: "it waits on a9" } };
-    const r = decide(lane({ question: "a9", waits: ["w1", "w2"], idleMs: 6 * MIN }), state);
+    const r = decide(lane({ question: "a9", wait: WAIT, idleMs: 6 * MIN }), state);
     expect(r.actions).toEqual([
-      expect.objectContaining({ type: "park", since: NOW - 6 * MIN, question: "a9", waits: ["w1", "w2"] }),
+      expect.objectContaining({ type: "park", since: NOW - 6 * MIN, question: "a9", wait: WAIT }),
     ]);
   });
 

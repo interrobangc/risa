@@ -9,7 +9,7 @@ import { foregroundWait, keepsOneWait, startAgent } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { jobWatch } from "./job-watch.ts";
 
-const USAGE = `usage: risa job ${JOB_USAGE} | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"`;
+const USAGE = `usage: risa job ${JOB_USAGE} | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [--blocked "<step>" --meanwhile "<work>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"`;
 
 function main(argv: string[]): number {
   const [env, cwd] = [process.env, process.cwd()];

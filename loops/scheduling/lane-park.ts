@@ -1,11 +1,11 @@
 // A topic the dispatcher parked for sitting idle (RISA-5240, RISA-5242; dispatch's lane-idle step): what it
 // was parked on, and when the pick may start it again. Pure: the dispatcher keeps the memory.
 //
-// It comes back on what it waited for: its question no longer open, or one of its waits over. Whatever it
+// It comes back on what it waited for: its question no longer open, or its wait over. Whatever it
 // waited on, also on work that wasn't there when it was parked (a new waiting item), or a wave go given since.
 // Parked with nothing it waited on, only on those two: never at once, or it would start, sit idle and be
 // parked again for as long as nobody looks.
-import type { PickRow } from "./pick-facts.ts";
+import type { PickFacts, PickRow } from "./pick-facts.ts";
 import type { WaveGo } from "./wave-min.ts";
 
 /** What a parked topic waits on, as its lane was read when it was parked. */
@@ -16,8 +16,8 @@ export type LanePark = {
   items: string[];
   /** the open question that held it */
   question?: string;
-  /** its live declared waits */
-  waits?: string[];
+  /** the named wait that held it, as the waits' reader says it (PickFacts.waitHolds) */
+  wait?: string;
 };
 
 export type ParkFacts = {
@@ -26,15 +26,16 @@ export type ParkFacts = {
   worktrees: Set<string>;
   /** the open questions' ids, null when unread */
   questions: Set<string> | null;
-  /** the live declared waits' ids, null when unread */
-  waits: Set<string> | null;
+  /** the topics a named wait holds, null when unread: the one reading of a topic's wait */
+  waitHolds: PickFacts["waitHolds"] | null;
   waveGo?: Record<string, WaveGo>;
 };
 
 /** Whether TOPIC's PARK is over: it has what it waited for, or work it didn't have. What is unread ends nothing. */
 function over(topic: string, park: LanePark, f: ParkFacts): boolean {
   if (park.question && f.questions && !f.questions.has(park.question)) return true;
-  if (f.waits && park.waits?.some((id) => !f.waits?.has(id))) return true;
+  const held = f.waitHolds?.[topic];
+  if (park.wait && f.waitHolds && (!held || held.over)) return true;
   const go = f.waveGo?.[topic];
   if (go && Date.parse(go.at) > park.at) return true;
   const had = new Set(park.items);
@@ -53,12 +54,9 @@ export function lanePark(parks: Record<string, LanePark> = {}, f: ParkFacts): Re
 
 /** Why a parked topic isn't started, and what starts it. PRD: the project's command. */
 export function laneParkedWhy(topic: string, park: LanePark, prd: string): string {
-  const on = [
-    ...(park.question ? [park.question] : []),
-    ...(park.waits?.length ? [`wait ${park.waits.join(", ")}`] : []),
-  ];
+  const on = [...(park.question ? [park.question] : []), ...(park.wait ? [park.wait] : [])];
   const back = `a new item or \`${prd} dispatch --wave-go ${topic}\` starts it`;
   return on.length
-    ? `parked idle on ${on.join(" and ")}: its end, ${back}`
+    ? `parked idle (${on.join("; ")}): its end, ${back}`
     : `parked idle with nothing it waited on: ${back}`;
 }

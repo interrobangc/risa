@@ -16,7 +16,7 @@ const stays = (park, facts = {}) =>
   "garden" in
   lanePark(
     { garden: { ...PARK, ...park } },
-    { rows: [row("garden")], worktrees: new Set(), questions: new Set(), waits: new Set(), ...facts },
+    { rows: [row("garden")], worktrees: new Set(), questions: new Set(), waitHolds: {}, ...facts },
   );
 
 describe("lanePark", () => {
@@ -30,15 +30,17 @@ describe("lanePark", () => {
     expect(stays({}, go(NOW - 1000))).toBe(true);
   });
 
-  it("keeps one parked on a question until it is no longer open, and on waits until one is over", () => {
+  it("keeps one parked on a question until it is no longer open, and on a named wait until it is over", () => {
     expect(stays({ question: "a9" }, { questions: new Set(["a9"]) })).toBe(true);
     expect(stays({ question: "a9" })).toBe(false);
-    expect(stays({ waits: ["w1", "w2"] }, { waits: new Set(["w1", "w2"]) })).toBe(true);
-    expect(stays({ waits: ["w1", "w2"] }, { waits: new Set(["w2"]) })).toBe(false);
+    const held = { garden: { line: "its wait w1 holds it" } };
+    expect(stays({ wait: "w" }, { waitHolds: held })).toBe(true);
+    expect(stays({ wait: "w" }, { waitHolds: { garden: { line: "it ran out", over: true } } })).toBe(false);
+    expect(stays({ wait: "w" })).toBe(false);
   });
 
   it("ends nothing on what couldn't be read", () => {
-    expect(stays({ question: "a9", waits: ["w1"] }, { questions: null, waits: null })).toBe(true);
+    expect(stays({ question: "a9", wait: "w" }, { questions: null, waitHolds: null })).toBe(true);
   });
 
   it("forgets one that was started again or left the registry", () => {
@@ -65,7 +67,7 @@ describe("the pick, with a topic parked idle", () => {
       row("garden", { flags: ["standing"], waiting: ids.length, waitingIds: ids });
     const run = { garden: { items: ["B-1"], by: [] } };
     const same = { now: NOW, rows: [standing(["B-1"])], worktrees: [], caps: { fixesMin: 1 } };
-    const at = { worktrees: new Set(), questions: new Set(), waits: new Set() };
+    const at = { worktrees: new Set(), questions: new Set(), waitHolds: {} };
     expect(standingMemory(run, same).parked).toHaveProperty("garden");
     const parks = lanePark({ garden: PARK }, { ...at, rows: same.rows });
     expect(pick({ ...same, laneParks: parks }).action).not.toBe("start");

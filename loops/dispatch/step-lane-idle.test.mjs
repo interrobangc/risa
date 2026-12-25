@@ -33,7 +33,7 @@ describe("the idle lane's act", () => {
 
   it("parks through the door with the reason, reports it and drops the entry", () => {
     const parked = act(
-      { type: "park", since: 77, question: "a9", waits: ["w1"] },
+      { type: "park", since: 77, question: "a9", wait: "its wait w1 holds it" },
       { answers: { outcome: { ok: true, said: "Parking prd-x" } } },
     );
     expect(parked.calls).toEqual([
@@ -42,8 +42,10 @@ describe("the idle lane's act", () => {
     ]);
     expect(parked.state).toEqual({});
     // What the pick starts it again by.
-    expect(parked.parks).toEqual({ x: { at: 900, items: ["B-1"], question: "a9", waits: ["w1"] } });
-    expect(parked.calls[1][1].text).toContain("once a9 is answered, or wait w1 ends, or it gets a new item");
+    expect(parked.parks).toEqual({
+      x: { at: 900, items: ["B-1"], question: "a9", wait: "its wait w1 holds it" },
+    });
+    expect(parked.calls[1][1].text).toContain("once a9 is answered, or its wait ends, or it gets a new item");
   });
 
   it("notes a refused park in the entry and reports nothing yet", () => {

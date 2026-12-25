@@ -91,8 +91,7 @@ export function readLanes(
     // One that can't be read may hold a call: its idle time is unknown.
     const known = beats.length && !calls.length && beatsReadable(heartbeatDirOf(p.sessions), s.name);
     const idle = known ? idleOf(beats, now, 0).ago : null;
-    const waits = jobs.filter((j) => j.watch && j.topic === topic);
-    const wait = waits[0];
+    const wait = g.facts.waitHolds?.[topic];
     const lane: IdleLane = {
       topic,
       session: s.name,
@@ -102,9 +101,8 @@ export function readLanes(
       idleMs: idle,
       held: flags.includes("hold"),
       gone: !existsSync(join(p.loops, topic)),
-      waits: waits.map((w) => w.id),
       question: (asks.find((a: any) => a.topic === topic) as any)?.id ?? null,
-      wait: wait ? { id: wait.id, named: (wait.watch as { named?: boolean }).named === true } : null,
+      wait: wait && !wait.over ? wait.line : null,
     };
     // Under the shortest window nothing acts: the rest (the journal, the backlog) isn't read.
     if (idle === null || idle < idleMs || lane.held) return lane;
@@ -133,7 +131,7 @@ const tellText = (a: LaneIdleAction) =>
 
 /** What an idle session with nothing it waits on is told. */
 const nudgeText = (a: LaneIdleAction) =>
-  `The dispatcher: ${a.session} has run nothing for ${a.minutes} min and waits on nothing it declared. Carry on with the plan's next part. If a step is blocked, declare it (\`${toolCmd.prd} job watch\`, naming the blocked step and the work you do meanwhile) and do that work; a wait that stops the whole lane is the stuck alarm's.`;
+  `The dispatcher: ${a.session} has run nothing for ${a.minutes} min and waits on nothing it declared. Carry on with the plan's next part. If a step is blocked, declare it (\`${toolCmd.prd} job watch\` with --blocked and --meanwhile; one without both counts as none) and do that work; a wait that stops the whole lane is the stuck alarm's.`;
 
 const WOULD = {
   nudge: "nudge",
@@ -166,22 +164,19 @@ function tellOne(a: LaneIdleAction, { prev, next }: Facts, door: StepDoor, say: 
 
 /** What starts A's parked topic again, for the report. */
 const backOf = (a: LaneIdleAction) => {
-  const on = [
-    ...(a.question ? [`${a.question} is answered`] : []),
-    ...(a.waits?.length ? [`wait ${a.waits.join(" or ")} ends`] : []),
-  ];
+  const on = [...(a.question ? [`${a.question} is answered`] : []), ...(a.wait ? ["its wait ends"] : [])];
   const work = `it gets a new item, or on \`${toolCmd.prd} dispatch --wave-go ${a.topic}\``;
   return `once ${[...on, work].join(", or ")}`;
 };
 
 /** Keeps what A's topic was parked on (scheduling/lane-park.ts): the pick starts it again by that. */
 function remember(a: LaneIdleAction, { now, itemsOf }: Facts, door: StepDoor) {
-  const { question, waits } = a;
+  const { question, wait } = a;
   const park = {
     at: now,
     items: itemsOf(a.topic),
     ...(question ? { question } : {}),
-    ...(waits ? { waits } : {}),
+    ...(wait ? { wait } : {}),
   };
   door.update((s) => void ((s.laneParks ??= {})[a.topic] = park));
 }

@@ -120,7 +120,7 @@ export const liveJobs = (
   label?: string;
   topic?: string;
   state: string;
-  watch?: { condition: string; tell: string };
+  watch?: { condition: string; tell: string; named: boolean };
 }[] =>
   records
     .filter((r) => !r.watch?.stopAsked)
@@ -133,9 +133,69 @@ export const liveJobs = (
         label: r.label,
         topic: typeof topic === "string" ? topic : undefined,
         state: r.watch && live(r, state) ? "running" : state,
-        ...(r.watch ? { watch: { condition: r.watch.condition, tell: toldOf(r).tell ?? "" } } : {}),
+        ...(r.watch
+          ? { watch: { condition: r.watch.condition, tell: toldOf(r).tell ?? "", named: !!namedOf(r) } }
+          : {}),
       };
     });
+
+/**
+ * The two names of a wait by order (RISA-5239), as `job watch` keeps them in RECORD's data: the
+ * blocked step and the other work under way. Null without both, an older record's included.
+ */
+export function namedOf(record: JobRecord): { blocked: string; meanwhile: string } | null {
+  const n = record.data?.named as { blocked?: unknown; meanwhile?: unknown } | undefined;
+  const [blocked, meanwhile] = [n?.blocked, n?.meanwhile].map((t) => (typeof t === "string" ? t.trim() : ""));
+  return blocked && meanwhile ? { blocked, meanwhile } : null;
+}
+
+/** How long a wait with no time of its own holds a dead session's reopen, from its declaration. */
+export const WAIT_HOLD_MS = 24 * 60 * 60_000;
+
+/**
+ * Each topic with a live named wait, for the pick's reopen (RISA-5225), with the line naming the
+ * wait: it holds a dead session's reopen while it is inside its own time, a `time:` wait's time, any
+ * other WAIT_HOLD_MS from its declaration (a commit that never comes holds no topic for ever). Past
+ * that it is `over`: the reopen goes ahead and says the hold ran out (a record with no readable start
+ * is over at once). The pick holds only a session that ended itself. A bare wait is left out. Pure.
+ */
+export function waitHolds(records: JobRecord[], now: number, alive?: (record: JobRecord) => boolean) {
+  const out: Record<string, { line: string; over?: boolean }> = {};
+  for (const r of records) {
+    const named = namedOf(r);
+    const topic = r.data?.topic;
+    if (!named || typeof topic !== "string" || !r.watch || r.watch.stopAsked) continue;
+    if (!live(r, jobState(r, alive?.(r)))) continue;
+    const condition = String(r.watch.condition ?? "");
+    const at = condition.startsWith("time:") ? Date.parse(condition.slice(5)) : Number.NaN;
+    const until = Number.isNaN(at) ? Date.parse(String(r.started ?? "")) + WAIT_HOLD_MS : at;
+    const held = now < until;
+    if (out[topic] && (!out[topic].over || !held)) continue;
+    out[topic] = held
+      ? {
+          line: `its wait ${r.id} (${condition}) holds it: blocked on ${named.blocked}, with ${named.meanwhile} under way`,
+        }
+      : { line: `the hold of its wait ${r.id} (${condition}) ran out`, over: true };
+  }
+  return out;
+}
+
+/** Whether TOPIC has a live wait by order: one with its two names (RISA-5239). Pure. */
+export const namedWait = (topic: string, jobs: ReturnType<typeof liveJobs>) =>
+  jobs.some((j) => j.state === "running" && !!j.watch?.named && j.topic === topic);
+
+/**
+ * A live wait of orchestrator S's topic that lacks the two names, as the stall's question says it
+ * (RISA-5126), or "": it quiets nothing, and whoever reads the question learns why. A planner's
+ * stall gets none: the wait is its topic's orchestrator's. Pure.
+ */
+export const bareWait = (s: { kind?: string; topic?: string }, jobs: ReturnType<typeof liveJobs>) => {
+  const topic = s.kind === "plan" ? "" : (s.topic ?? "");
+  const j = jobs.find((x) => x.state === "running" && x.watch && !x.watch.named && x.topic === topic);
+  return j
+    ? `; its wait ${j.id} (${j.watch?.condition}) names no blocked step and other work, so it quiets nothing (declare it again with --blocked and --meanwhile)`
+    : "";
+};
 
 const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -144,7 +204,8 @@ const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * (the session's name, which its slice agents share), its id (named after the topic's
  * worktree, `<topic>[-<n>]-<yyyymmdd>-<hhmmss>-<hex>`) or its label (the topic as a
  * whole word) names it. A wait (one with `watch`) counts by its `topic` alone, whoever
- * declared it: a planner's or the backlog's wait quiets no orchestrator (RISA-1708). Pure.
+ * declared it: a planner's or the backlog's wait quiets no orchestrator (RISA-1708); and only
+ * with its two names (namedOf, RISA-5239): a bare wait is no reason to be quiet. Pure.
  */
 export function topicJob(s: { name: string; topic?: string }, jobs: ReturnType<typeof liveJobs>) {
   const topic = s.topic ?? "";
@@ -156,18 +217,20 @@ export function topicJob(s: { name: string; topic?: string }, jobs: ReturnType<t
     jobs.find(
       (j) =>
         j.state === "running" &&
-        (j.topic === topic ||
-          (!j.watch && (j.owner === s.name || id.test(j.id) || label.test(String(j.label ?? ""))))),
+        (j.watch
+          ? j.topic === topic && j.watch.named
+          : j.topic === topic || j.owner === s.name || id.test(j.id) || label.test(String(j.label ?? ""))),
     ) ?? null
   );
 }
 
 /**
  * A `running` job of one of TOPIC's slices (RISA-1496), or null: its id is named after
- * the slice's worktree (`<topic>-<n>-<yyyymmdd>-<hhmmss>-<hex>`). Pure.
+ * the slice's worktree (`<topic>-<n>-<yyyymmdd>-<hhmmss>-<hex>`). A wait counts only with its two
+ * names (RISA-5239). Pure.
  */
 export function sliceJob(topic: string, jobs: ReturnType<typeof liveJobs>) {
   if (!topic) return null;
   const id = new RegExp(`^${escapeRe(topic)}-\\d+-\\d{8}-\\d{6}-[0-9a-f]+$`);
-  return jobs.find((j) => j.state === "running" && id.test(j.id)) ?? null;
+  return jobs.find((j) => j.state === "running" && id.test(j.id) && (!j.watch || j.watch.named)) ?? null;
 }

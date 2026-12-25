@@ -27,10 +27,10 @@
 //               while the park window lasts.
 //       end     a park that was cut off once the worktree was gone: its session, still live, is
 //               ended and that is reported.
-//       nudge   idle for the window with nothing it waits on (no open question, no declared wait
+//       nudge   idle for the window with nothing it waits on (no open question, no named wait
 //               of its topic): the step messages it to carry on or to declare what blocks it.
 //               Still idle a window after it, with nothing it waits on: the tell and the park above.
-//               A bare declared wait is the stuck alarm's (RISA-5239), never nudged here.
+//               Only a wait with its two names is one (RISA-5239); a bare one is nudged like none.
 //     Work resumed (an event, a call or something busy more than the grace after the message it
 //     answers) clears the nudge and the tell: the session is watched afresh, a builder's hour whole.
 //     A parked topic comes back by scheduling's lane-park.ts: on its question's answer or its
@@ -68,10 +68,8 @@ export type IdleLane = {
   standingIdle?: boolean;
   /** the open question that holds its topic */
   question?: string | null;
-  /** a live declared wait of its topic; `named`: it names the blocked step and the work meanwhile */
-  wait?: { id: string; named: boolean } | null;
-  /** every live declared wait of its topic, by id: what its park remembers */
-  waits?: string[];
+  /** the named wait that holds its topic, as the waits' reader says it (live-work.ts waitHolds); a bare one, or one past its time, is none */
+  wait?: string | null;
   /** its worktree is no longer there */
   gone?: boolean;
 };
@@ -110,7 +108,7 @@ export type LaneIdleAction = {
   /** a park's: the session's last event, epoch ms (anything later stops it), and what the topic waits on */
   since?: number;
   question?: string;
-  waits?: string[];
+  wait?: string;
 };
 
 const MIN = 60_000;
@@ -120,7 +118,7 @@ const NEW_WORK = "when it has work it doesn't have now";
 /** What LANE's topic waits on, for its park's memory. */
 const onWhat = (lane: IdleLane) => ({
   ...(lane.question ? { question: lane.question } : {}),
-  ...(lane.waits?.length ? { waits: lane.waits } : {}),
+  ...(lane.wait ? { wait: lane.wait } : {}),
 });
 
 /** Why LANE is parked now, and what brings it back; null: it isn't. */
@@ -140,8 +138,8 @@ function parkWhy(
   if (lane.builder && idleMs >= builderMs)
     return lane.wait
       ? {
-          why: `a builder idle on its declared wait ${lane.wait.id}`,
-          back: `once wait ${lane.wait.id} ends`,
+          why: `a builder idle, and ${lane.wait}`,
+          back: "once that wait ends",
           hour: true,
         }
       : { why: "a builder idle with nothing it waits on", back: NEW_WORK, hour: true };

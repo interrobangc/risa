@@ -52,6 +52,7 @@ import { endSession } from "./end-session.ts";
 import { recordsNow, sessionFacts } from "./facts-sessions.ts";
 import type { Handed } from "./handed.ts";
 import { nowOf } from "./cadence.ts";
+import { waitHolds } from "./live-work.ts";
 import { worktreesOf } from "./worktrees.ts";
 import type { Drain, UrgentItem } from "../scheduling/door.ts";
 
@@ -431,12 +432,18 @@ export function gather(
   const worktrees = worktreesOf(p.main);
   const standing = state.standing ?? {};
   const asksNow = asks ? listAsks(p.asks, { owed: isLateCard }) : [];
-  const { waited, ids: waits } = waitsOf(p.main, env);
+  const { waited, waitHolds: holds, read: waitsRead } = waitsOf(p.main, env, nowOf(env));
   const waveGo = readGoes(p.waveGo);
   // With no backlog read, the parks stay as the state holds them, as the standing memory does.
   const parks = state.laneParks ?? {};
   const laneParks = readBacklog
-    ? parksNow(parks, { rows, worktrees, waits, asks: asks ? asksNow : null, waveGo })
+    ? parksNow(parks, {
+        rows,
+        worktrees,
+        waitHolds: waitsRead ? holds : null,
+        asks: asks ? asksNow : null,
+        waveGo,
+      })
     : parks;
   // A topic parked idle comes back by its park alone: remembered as a close with nothing runnable
   // too, it would stay down once its question is answered.
@@ -483,6 +490,7 @@ export function gather(
       // The work switch (machine.ts): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
       waited,
+      waitHolds: holds,
       // The drain in force (limitsOf fills it each tick, the swap's hold included): none read yet.
       drain: undefined as (Pick<Drain, "state" | "why"> & { allow: string | null }) | undefined,
       // The drain of each program with an account of its own (limitsOf), by its id, and the one of those
@@ -499,11 +507,12 @@ export function gather(
 }
 
 /**
- * The live declared waits in MAIN's jobs (RISA-1972): `waited`, the items they name (scheduling's
- * waitedItems): a standing topic whose waiting items are all among them doesn't start. Ids keyed as the
- * backlog names them (a former B-772 as RISA-772). `ids`, theirs. Unreadable jobs: none, and no ids known.
+ * `waited`: the items the live declared waits in MAIN's jobs name (RISA-1972, scheduling/pick-standing.ts
+ * waitedItems): a standing topic whose waiting items are all among them doesn't start.
+ * Ids keyed as the backlog names them (a former B-772 as RISA-772). `waitHolds`: the topics a
+ * named wait holds a reopen for (live-work.ts waitHolds, RISA-5225). Unreadable jobs: none, `read` false.
  */
-function waitsOf(main: string, env: NodeJS.ProcessEnv) {
+function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
   try {
     const waits = readJobRecords({ env, main }).filter((r) => liveWait(r, jobState(r)));
     let normalize: ((id: string) => string) | undefined;
@@ -513,17 +522,17 @@ function waitsOf(main: string, env: NodeJS.ProcessEnv) {
       console.error(`warning: facts: loading the config failed: ${(e as Error).message}`);
       normalize = undefined;
     }
-    return { waited: waitedItems(waits, normalize), ids: new Set(waits.map((w) => String(w.id))) };
+    return { waited: waitedItems(waits, normalize), waitHolds: waitHolds(waits, now), read: true };
   } catch {
     // fallback: no waits read; the job tick reports a broken jobs folder
-    return { waited: {}, ids: null };
+    return { waited: {}, waitHolds: {}, read: false };
   }
 }
 
 /** The topics parked for sitting idle that may not start yet (scheduling/lane-park.ts), on what this gather read. */
 const parksNow = (
   parks: NonNullable<DispatchState["laneParks"]>,
-  read: { rows: BacklogRead["rows"]; worktrees: Tree[]; waits: Set<string> | null } & {
+  read: { rows: BacklogRead["rows"]; worktrees: Tree[]; waitHolds: ReturnType<typeof waitHolds> | null } & {
     asks: ReturnType<typeof listAsks> | null;
     waveGo: ReturnType<typeof readGoes>;
   },
@@ -532,7 +541,7 @@ const parksNow = (
     rows: read.rows,
     worktrees: new Set(read.worktrees.flatMap((w) => topicOn(w) ?? [])),
     questions: read.asks && new Set(openQuestions(read.asks).map((a) => String(a.id))),
-    waits: read.waits,
+    waitHolds: read.waitHolds,
     waveGo: read.waveGo,
   });
 

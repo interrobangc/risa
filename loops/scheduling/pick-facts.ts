@@ -107,7 +107,8 @@ export type PickAsk = {
  * urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.ts);
  * unlanded: the fix topics one builder builds whose branch holds code not landed (RISA-4689);
  * waited: item id → the live declared wait that names it (waitedItems, RISA-1972);
- * laneParks: each topic parked for sitting idle, not to start yet (lane-park.ts, RISA-5242)
+ * laneParks: each topic parked for sitting idle, not to start yet (lane-park.ts, RISA-5242);
+ * waitHolds: topic → its live named wait's line, `over` once the wait's hold on a reopen ran out (RISA-5225)
  */
 export type PickFacts = {
   rows: PickRow[];
@@ -140,6 +141,7 @@ export type PickFacts = {
   urgentItems?: UrgentItem[];
   waited?: Record<string, string>;
   laneParks?: Record<string, LanePark>;
+  waitHolds?: Record<string, { line: string; over?: boolean }>;
 };
 
 /**
