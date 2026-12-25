@@ -74,6 +74,13 @@ export type FirstFound =
 
 const no = (...refuse: string[]) => ({ refuse });
 
+/** A slice's folder, branch and base, which kindNames alone spells (a slice is never refused there). */
+const sliceNamed = (
+  f: { topic: string; base: string; trunk: string; prefixes: Prefixes },
+  n: string,
+  stack = "",
+): Named => kindNames({ ...f, kind: "slice", n, stack }) as Named;
+
 /** A slice's first refusals, and what it does about a worktree that is there. */
 function sliceFirst(f: FirstFacts): FirstFound {
   const [n, ...rest] = f.rest;
@@ -85,7 +92,7 @@ function sliceFirst(f: FirstFacts): FirstFound {
   if ("missing" in words) return words;
   const redo = redoRefusal(words);
   if (redo) return no(redo);
-  const dir = `${f.loops}/${f.topic}-${n}`;
+  const dir = `${f.loops}/${sliceNamed(f, n).name}`;
   const choice = restartChoice({ ...f, ...words, dir, exists: f.exists(dir) });
   if ("refuse" in choice) return no(choice.refuse);
   return { does: choice.does === "go" ? "slice" : choice.does, n, ...words };
@@ -213,7 +220,7 @@ function planOf(f: SliceFacts): { refuse: string[] } | ReturnType<typeof planSou
     const unread = planFileRefusal(f.planFile, f.readable());
     return unread ? no(unread) : { ref: f.planFile, text: f.fileText(), fromStore: false };
   }
-  const planAt = f.base || `${f.prefixes.prd}${f.topic}`;
+  const planAt = sliceNamed(f, f.n).base;
   const repoText = f.repoText(`${planAt}:${f.planName}`);
   return planSource({ planAt, planName: f.planName, repoText, storeText: f.storeText() });
 }
@@ -225,7 +232,7 @@ function planOf(f: SliceFacts): { refuse: string[] } | ReturnType<typeof planSou
  */
 export function newSlice(f: SliceFacts): SliceFound {
   const { topic, n } = f;
-  const branch = `${f.prefixes.slice}${topic}/${n}`;
+  const { branch } = sliceNamed(f, n);
   const branchExists = () => f.branchThere(branch);
   if (replanAsked({ redo: f.redo, branchExists, rows: f.rows })) {
     const flagged = replanRefusal({ topic, ...f.replan() });
@@ -254,8 +261,7 @@ export function newSlice(f: SliceFacts): SliceFound {
   if (rerun) return no(rerun);
   const { line, stack } = sliceStack({ n, planned: fields.stack, stack: f.stack });
   f.say(line);
-  const named = kindNames({ ...f, kind: "slice", stack });
-  if ("refuse" in named) return no(named.refuse);
+  const named = sliceNamed(f, n, stack);
   const last = newLast(f, named, { n, redo: f.redo, cliFailed: probe.cliFailed, drain: probe.drain });
   if ("refuse" in last) return last;
   return {
