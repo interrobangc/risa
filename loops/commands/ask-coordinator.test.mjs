@@ -149,7 +149,8 @@ describe("asks --to-coordinator", () => {
     expect(m.to).toBe(moved.project);
     // Again: not handed, no second message.
     const again = prd(["asks", "--to-coordinator", "a1"]);
-    expect(again.stdout).toMatch(/^a1 not handed: it is the coordinator's already/);
+    expect(again.status).toBe(1);
+    expect(again.stderr).toMatch(/a1 not handed: it is the coordinator's already/);
     expect(await listHere(box)).toHaveLength(1);
   });
 

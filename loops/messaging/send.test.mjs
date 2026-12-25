@@ -159,6 +159,19 @@ describe("a send's address", () => {
     expect(s.sent().map((m) => m.session ?? null)).toEqual(["backlog", null, null]);
   });
 
+  it("of a topic's session that isn't live is sent to, with a warning naming the live one (RISA-3289)", () => {
+    const facts = (/** @type {object} */ given) =>
+      addressed({ live: new Set(["plan-rye"]), topics: () => new Set(["rye"]), ...given });
+    const args = { project: "mill", text: TEXT, to: "prd-rye", resolve: true };
+    const s = sender();
+    const { warning } = sendResult({ ...args, ...s.opts }, facts({}));
+    for (const part of ["prd-rye", "nothing reads", "plan-rye"]) expect(warning).toContain(part);
+    expect(s.sent()).toHaveLength(1);
+    const away = facts({ elsewhere: () => true });
+    expect(sendResult({ ...args, ...sender().opts }, away).warning).toBeNull();
+    expect(sendResult({ ...args, to: "plan-rye", ...sender().opts }, facts({})).warning).toBeNull();
+  });
+
   it("of an idle session is sent to, with a warning naming since when and what restarts it", () => {
     const s = sender();
     const idle = { since: "2026-12-01T09:00:00Z", restart: "risa slice rye 2 --restart" };

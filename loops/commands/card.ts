@@ -14,7 +14,8 @@
 //   card <topic> --answered "<words>" --text-file <file>
 //                             a card the user answered in a tab (RISA-2183): file FILE's text as
 //                             the topic's card answered WORDS (which must be a go), then attach it
-// Save --answered's own card, it writes nothing to any ask. An answered card's "Later, if you want it" parts are filed
+//   … --row <topic>           file the later parts in that row, not the one the card names (RISA-3280)
+// Save --answered's own card, it writes nothing to any ask. An attached card's "Later, if you want it" parts are filed
 // as items in its held follow-on row once it is attached (planning's fileLater, RISA-2333), one
 // line each; a part it couldn't file exits 1 naming it (the card stays attached; run it
 // again once fixed: what is filed already is left).
@@ -23,7 +24,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { unfiledEntries } from "../../backlog/door.ts";
 import { answerAsk, createAsk, getAsk } from "../attention/door.ts";
-import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
+import { backlogIds, checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import "../config/config-or-exit.ts";
 import {
   NO_CARD_WAIT,
@@ -63,7 +64,7 @@ const queuedArgv = (repo: string, warn: (s: string) => void): string[][] => {
 };
 
 const USAGE =
-  'usage: risa card <topic> [--ask <id> | --show | --answered "<the user\'s words>" --text-file <file>]';
+  'usage: risa card <topic> [--ask <id> | --show | --answered "<the user\'s words>" --text-file <file>] [--row <topic>]';
 
 /** A refusal: the command's exit 1 with its reason. */
 class Refusal extends Error {}
@@ -174,11 +175,13 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
   let show = false;
   let words: string | null = null;
   let textFile: string | null = null;
+  let row: string | null = null;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--show") show = true;
     else if (a === "--answered" && args[i + 1] !== undefined) words = args[++i];
     else if (a === "--text-file" && args[i + 1] !== undefined) textFile = args[++i];
+    else if (a === "--row" && /^[a-z0-9][a-z0-9-]*$/.test(args[i + 1] ?? "")) row = args[++i];
     else if (a === "--ask" && args[i + 1] && !args[i + 1].startsWith("-")) id = args[++i];
     else if (!a.startsWith("-") && topic === null) topic = a;
     else {
@@ -186,7 +189,7 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
       return 2;
     }
   }
-  if (!topic || (show && id)) {
+  if (!topic || (show && (id || row))) {
     err(USAGE);
     return 2;
   }
@@ -237,8 +240,11 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
       : chooseCard(askPort(asksDir(env, cwd)), topic, id, rows);
     writeFileSync(file, withCard(prd, cardSection(ask, { unwaited })));
     out(`${topic}: card ${ask.id} attached to ${shown} (${unwaited ? "not waited" : "answered"})`);
-    const later = laterOf(ask.text);
-    if (unwaited || !later.parts.length) return 0;
+    // An unwaited card's parts too (RISA-3000): the row is held, so they wait for the user's pick all the same.
+    const ids = backlogIds(config).lookupPattern;
+    const later = laterOf(ask.text, ids);
+    if (row) later.row = row;
+    if (!later.parts.length) return 0;
     const run =
       opts.backlog ??
       ((a: string[]) => {
@@ -249,18 +255,23 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
         return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? r.error?.message ?? "" };
       });
     const queued = opts.queued ?? (() => queuedArgv(root, err));
-    const { row, lines, failed } = fileLater({
+    const {
+      row: filed,
+      lines,
+      failed,
+    } = fileLater({
       topic,
       askId: ask.id,
       later,
       rows: rows(),
       run,
       queued: queued(),
+      id: ids,
     });
     for (const l of lines) out(`  later: ${l}`);
     if (!failed.length) return 0;
     err(
-      `${topic}: card ${ask.id}'s later parts not all filed in ${row}:\n${failed.map((f) => `  ${f}`).join("\n")}\nfile them by hand, or fix the cause and run \`${toolCmd.prd} card ${topic}${id || answered ? ` --ask ${ask.id}` : ""}\` again`,
+      `${topic}: card ${ask.id}'s later parts not all filed in ${filed}:\n${failed.map((f) => `  ${f}`).join("\n")}\nfile them by hand, or fix the cause (another row: --row <topic>) and run \`${toolCmd.prd} card ${topic}${id || answered ? ` --ask ${ask.id}` : ""}${row ? ` --row ${row}` : ""}\` again`,
     );
     return 1;
   } catch (e) {

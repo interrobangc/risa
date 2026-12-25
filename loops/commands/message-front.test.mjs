@@ -1136,7 +1136,8 @@ describe("message --to (direct-messaging)", () => {
   it("orchestrator:<topic> and a bare registry topic reach prd-<topic>; an unknown name is refused (RISA-2662, RISA-2667)", () => {
     for (const to of ["orchestrator:t1", "t1"]) {
       const r = run(["message", "sample", `asked via ${to}`, "--to", to]);
-      expect(unnoticed(r.stderr)).toBe("");
+      // Sent, and said to wait: no prd-t1 is live (RISA-3289).
+      expect(unnoticed(r.stderr)).toContain("no session prd-t1 is live here");
       expect(r.status).toBe(0);
     }
     for (const to of ["orchestrator:t1", "t1"])

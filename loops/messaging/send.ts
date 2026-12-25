@@ -4,7 +4,7 @@
 // mailboxes are on the hub.
 import { dirname } from "node:path";
 import { hereHub } from "../store/live-backend.ts";
-import { EndedSliceError, checkTo, orchestratorIn, resolveTo } from "./address.ts";
+import { EndedSliceError, checkTo, notLiveWarning, orchestratorIn, resolveTo } from "./address.ts";
 import type { AddressFacts, Naming } from "./address.ts";
 import { machineKey, signEnvelope } from "./envelope.ts";
 import {
@@ -140,6 +140,7 @@ function sendWork(
       throw keptFor(e, deliverLocal(dir, message, { ...hubOpts, env }));
     }
     const quiet = address.idle(to);
+    warning = notLiveWarning(to, address, facts);
     if (quiet)
       warning = `${to} is idle since ${quiet.since}: nothing reads its mailbox until it is woken. SendMessage to it, or ${quiet.restart}`;
   }
