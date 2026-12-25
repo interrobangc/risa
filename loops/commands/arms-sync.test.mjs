@@ -12,7 +12,6 @@
 // plan in the worktree and in the store, the changelog). No output is compared as text.
 // Tests ./arms.ts and ./arms-checkout.ts through bin/risa and ./cli.ts.
 import {
-  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -24,17 +23,14 @@ import {
 import { createHash } from "node:crypto";
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BRANCH as STORE_BRANCH } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { ROOT, copyBacklog, reachable, underDir } from "../test-support/test-backlog-files.mjs";
-import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { installTool } from "../test-support/sync-tool.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-const BIN_RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const POOL = Math.max(2, Math.min(availableParallelism(), 12));
 const NODE = process.execPath;
@@ -68,41 +64,6 @@ const nvmNode = (/** @type {string} */ version) => `#!/bin/bash
 case \${1:-} in -v | --version) echo v${version}; exit 0 ;; esac
 exec ${JSON.stringify(NODE)} "$@"
 `;
-
-/**
- * The tool in DIR: loops/ (the front door, lib.sh, unsynced.sh and what sync runs), backlog's plan files
- * module, the ci/ modules the check plan imports, bin/risa.
- */
-function installTool(/** @type {string} */ dir) {
-  copyLoops(dir, {
-    roots: [
-      "loops/commands/cli.ts",
-      "loops/commands/launch.ts",
-      "loops/config/machine.ts",
-      "loops/config/config.ts",
-      "loops/config/host.ts",
-      "loops/landing/dev-brought.ts",
-      "loops/landing/sync-changelog.ts",
-      "loops/config/types-link.ts",
-    ],
-    extra: ["shared/lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
-  });
-  copyBacklog(dir, { cli: false, roots: ["loops/planning/plan-sync.ts"] });
-  // What the check plan imports from ci/ (what dev brought reads the plan's rules).
-  for (const rel of underDir(reachable(["loops/landing/dev-brought.ts"]), join(ROOT, "ci"))) {
-    mkdirSync(dirname(join(dir, "ci", rel)), { recursive: true });
-    copyFileSync(join(ROOT, "ci", rel), join(dir, "ci", rel));
-  }
-  mkdirSync(join(dir, "bin"), { recursive: true });
-  copyFileSync(BIN_RISA, join(dir, "bin/risa"));
-  chmodSync(join(dir, "bin/risa"), 0o755);
-  // The notice board runs in the front door: silenced, and no part of a block.
-  mkdirSync(join(dir, "loops/attention"), { recursive: true });
-  writeFileSync(
-    join(dir, "loops/attention/notice-gate.ts"),
-    'export const gateText = () => "";\nexport const statusText = gateText;\n',
-  );
-}
 
 /**
  * @typedef {object} Project

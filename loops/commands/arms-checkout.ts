@@ -32,6 +32,7 @@ import { CI_LIST_KEYS, DRIFT_SKIP_KEYS, getValue } from "../config/config.ts";
 import { onPath } from "../config/host.ts";
 import { configText, folder, handedOn, isFile, put, refuse, startNode, useNode } from "./arms-base.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { landingOfRef, landingRef } from "../landing/landing-ref.ts";
 import { DEFAULT_MIGRATIONS, isMigration } from "../landing/land-migrations.ts";
 import { GitFailed, staleImports } from "./sync-renamed.ts";
 import { PLAN_KINDS, planFile } from "../planning/door.ts";
@@ -39,6 +40,7 @@ import { PLAN_KINDS, planFile } from "../planning/door.ts";
 const require = createRequire(import.meta.url);
 const trunkDriftModule = (): typeof import("../landing/trunk-drift.ts") =>
   require("../landing/trunk-drift.ts");
+const landingTree = (): typeof import("../landing/landing-tree.ts") => require("../landing/landing-tree.ts");
 
 /**
  * The library runner's options: the file of landing/ the function sits in (else lib.sh), and whether the
@@ -562,13 +564,17 @@ function syncIn(args: string[], h: Here, env: Env): number {
     run("node", [...TS_HOOK_ARGS, file, ...nodeArgs], h.dir, env, io);
   const lib = (from: LandingFile, fn: string, libArgs: string[], io: Io = {}) =>
     libChild(fn, libArgs, h.dir, env, { from, read: true }, io);
-  const branch = read(git(["branch", "--show-current"]));
+  // In a landing's own worktree the branch checked out is `landing/<branch>`: `ref`, what git is given.
+  const ref = read(git(["branch", "--show-current"]));
+  const landing = landingOfRef(ref) !== null;
+  const branch = landingOfRef(ref) ?? ref;
   const prefix = (kind: string) => String(getValue(h.config, `branches.prefixes.${kind}`).value ?? "");
   const [prd, plan, hotfix] = [prefix("prd"), prefix("plan"), prefix("hotfix")];
   if (![prd, plan, hotfix].some((p) => branch.startsWith(p)))
     return refuse(`${branch} isn't a ${prd}, ${plan} or ${hotfix} branch`);
   must(libChild("unsynced_clear", [dir], h.dir, env, { from: "unsynced" }, shown).status);
   const before = read(git(["rev-parse", "HEAD"]));
+  const say = (text: string) => put(1, `${text}\n`);
   let force = false;
   if (args[0] === "--force") force = true;
   else if (args[0])
@@ -576,8 +582,9 @@ function syncIn(args: string[], h: Here, env: Env): number {
   const topic = branch.slice(branch.indexOf("/") + 1);
   const trunk = env.TRUNK || configText(h, "branches.trunk");
   const stored = git(["rev-parse", "--path-format=absolute", "--git-path", `risa-plans/${topic}.base`]);
-  if (isFile(stored.out)) node(PLAN_SYNC, ["retry", topic, dir]);
-  const unquarantined = read(lib("landing-lib", "trunk_unquarantined", [branch]));
+  // A landing's worktree holds no plan copy: they are the builder's.
+  if (!landing && isFile(stored.out)) node(PLAN_SYNC, ["retry", topic, dir]);
+  const unquarantined = read(lib("landing-lib", "trunk_unquarantined", [ref]));
   const files = (keys: readonly string[]) =>
     keys.flatMap((key) => {
       const v = getValue(h.config, key).value;
@@ -588,9 +595,43 @@ function syncIn(args: string[], h: Here, env: Env): number {
     const r = run("git", ["-C", h.main, ...gitArgs], h.dir, env);
     return r.status === 0 ? r.out : null;
   };
+  /** What a landing of this branch added and couldn't hand back, merged in first, and its branch gone. */
+  function landed(): void {
+    const from = landingRef(branch);
+    const at = inMain("rev-parse", "--verify", "--quiet", `refs/heads/${from}`);
+    if (!at) return;
+    const { dropLandingRef, landingLive } = landingTree();
+    const live = landingLive(h.main, dir);
+    if (live) {
+      say(`A landing of ${branch} runs (pid ${live.pid}): what it adds comes in when it ends`);
+      return;
+    }
+    if (inMain("merge-base", "--is-ancestor", at, ref) === null) {
+      const message = `chore(${topic}): merge what a landing of ${branch} added`;
+      const level = inMain("merge-base", "--is-ancestor", ref, at) !== null;
+      const how = level ? ["--ff-only"] : ["--no-ff", "--no-commit", "-m", message];
+      const out = merged(["-C", dir, "merge", ...how, at], h.dir, env);
+      const begun = git(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).status === 0;
+      if (!begun && inMain("merge-base", "--is-ancestor", at, ref) === null) {
+        say(out);
+        die(`the merge of ${from} into ${branch} didn't start`);
+      }
+      if (begun) {
+        if (isFile(join(dir, "CHANGELOG.md")))
+          must(node(join(LOOPS_DIR, "landing/sync-changelog.ts"), ["apply", dir]).status);
+        if (git(["diff", "--name-only", "--diff-filter=U"]).out) {
+          say(out);
+          die(`the merge of ${from} into ${branch} stopped on conflicts: resolve them and commit`);
+        }
+        must(git(["commit", "-q", "--no-edit"], shown).status);
+      }
+      say(`Merged what a landing of ${branch} added (${from})`);
+    }
+    dropLandingRef(h.main, branch, trunk);
+  }
   const { listTaken, listsToSync, trunkDrift } = trunkDriftModule();
-  const lists = listsToSync(inMain, branch, trunk, ciLists).join("\n");
-  const say = (text: string) => put(1, `${text}\n`);
+  if (!landing) landed();
+  const lists = listsToSync(inMain, ref, trunk, ciLists).join("\n");
   const planSync = (verb: string) => must(node(PLAN_SYNC, [verb, topic, dir]).status);
 
   /** sync_merge: the trunk merged into the branch; a CI list taken earlier takes the trunk's side. */
@@ -605,9 +646,9 @@ function syncIn(args: string[], h: Here, env: Env): number {
       must(git(["rm", "-q", "--cached", "--ignore-unmatch", "--", ...words(moved)], shown).status);
       planSync("restore");
     }
-    const base = inMain("merge-base", branch, trunk);
+    const base = inMain("merge-base", ref, trunk);
     for (const f of ciLists)
-      if (base !== null && listTaken(inMain, branch, f, trunk, base))
+      if (base !== null && listTaken(inMain, ref, f, trunk, base))
         must(git(["checkout", trunk, "--", f], shown).status);
     if (isFile(join(dir, "CHANGELOG.md")))
       must(node(join(LOOPS_DIR, "landing/sync-changelog.ts"), ["apply", dir]).status);
@@ -620,6 +661,7 @@ function syncIn(args: string[], h: Here, env: Env): number {
 
   /** sync_aside: the plan files the trunk moved to the store and the branch still tracks, set aside. */
   const aside = (): string => {
+    if (landing) return "";
     const plans = need(h, "paths.plans");
     const files = PLAN_KINDS.map((kind) => planFile({ paths: { plans } }, topic, kind));
     if (!git(["diff", "--name-only", "--diff-filter=D", `HEAD...${trunk}`, "--", ...files]).out) return "";
@@ -629,19 +671,15 @@ function syncIn(args: string[], h: Here, env: Env): number {
   const relink = (): number =>
     libChild("relink_types", [dir, before], h.dir, env, { from: "landing-lib" }, shown).status;
   // A read git refuses has its words on stderr and counts as no drift.
-  const drift = trunkDrift((...a) => inMain(...a) ?? "", branch, trunk, files(DRIFT_SKIP_KEYS)).join("\n");
+  const drift = trunkDrift((...a) => inMain(...a) ?? "", ref, trunk, files(DRIFT_SKIP_KEYS)).join("\n");
   if (!drift && !lists) {
     say(`${branch} is up to date with ${trunk} (only backlog commits are newer, if any)`);
   } else if (!drift) {
     merge(`chore(${topic}): merge ${trunk} into ${branch} (CI lists)`);
     say(`Merged ${trunk}'s CI lists into ${branch} (nothing else but backlog commits). No recheck needed`);
-  } else if (
-    !force &&
-    !unquarantined &&
-    lib("unsynced", "unsynced_safe", [branch, trunk], shown).status === 0
-  ) {
+  } else if (!force && !unquarantined && lib("unsynced", "unsynced_safe", [ref, trunk], shown).status === 0) {
     // A branch whose own commits have all landed is fast-forwarded level (RISA-1592).
-    if (git(["merge-base", "--is-ancestor", branch, trunk]).status === 0) {
+    if (git(["merge-base", "--is-ancestor", ref, trunk]).status === 0) {
       const moved = aside();
       if (git(["merge", "-q", "--ff-only", trunk], shown).status !== 0) {
         if (moved) planSync("drop");
