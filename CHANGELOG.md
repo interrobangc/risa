@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.49.5
+
 ### Changes a project may need to act on
 
 - **Empty hand-over exits 1:** A hand-over that hands nothing over now exits 1. A project does nothing. (RISA-4822)
