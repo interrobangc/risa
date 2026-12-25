@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EFFORTS, machineProblems } from "../config/machine.ts";
+import { EFFORTS, machineProblems } from "./machine.ts";
 
 const CODEX = { cli: "codex", model: "gpt-test" };
 

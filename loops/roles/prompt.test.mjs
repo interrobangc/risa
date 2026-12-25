@@ -33,7 +33,6 @@ const COMMON = {
   roleDocs: { config: {}, root: "/srv/bakery" },
   prefsInStore: false,
   noAgentTool: false,
-  skepticRuns: false,
 };
 const BACKLOG = { brief: null, peers: [], fleetLine: "", memoryLine: "", waits: [], persona: null };
 const HOTFIX = { name: "trim", by: null, item: null, fix: null, persona: null };
@@ -55,7 +54,6 @@ const LED = {
   backlogSession: "bakery",
   waves: /** @type {const} */ ("itself"),
   standing: false,
-  reviewModel: "quick",
 };
 const PLANNED = {
   topic: "loaf",
@@ -64,7 +62,6 @@ const PLANNED = {
   fixes: false,
   auto: false,
   items: [],
-  reviewModel: "quick",
   checkPlan: "/srv/check-plan",
   checklist: null,
   waits: [],
@@ -143,16 +140,16 @@ describe("every kind", () => {
     });
   });
 
-  it.each(Object.keys(LEAST))(
-    "%s: leaves no mark unfilled, and chooses by the program and the skeptic",
-    (kind) => {
-      const { text, sections } = LEAST[kind]();
-      expect(text.replaceAll("/dev/null", "")).not.toMatch(/\{\{|undefined|\bnull\b/);
-      expect(text.endsWith("\n")).toBe(true);
-      const both = LEAST[kind]({ noAgentTool: true, skepticRuns: true });
-      expect(both.sections).toEqual(["skeptic-run", "no-agent-tool", ...sections]);
-    },
-  );
+  it.each(Object.keys(LEAST))("%s: leaves no mark unfilled, and chooses by the program", (kind) => {
+    const { text, sections } = LEAST[kind]();
+    expect(text.replaceAll("/dev/null", "")).not.toMatch(/\{\{|undefined|\bnull\b/);
+    expect(text.endsWith("\n")).toBe(true);
+    const other = LEAST[kind]({ noAgentTool: true });
+    expect(other.sections).toEqual(["no-agent-tool", ...sections]);
+    // A skeptic is a run of its own on every program: no prompt names an agent type for one.
+    for (const said of [text, other.text])
+      expect(said).not.toMatch(/subagent_type|risa-(plan-|code-)?skeptic\b/);
+  });
 
   it("names the report command wherever a kind reports, the inbox's on the main checkout", () => {
     for (const kind of ["orchestrator", "builder", "plan", "slice", "hotfix", "recover", "tidy", "tender"])
@@ -380,7 +377,10 @@ describe("the orchestrator", () => {
   });
 
   it("names the review's model, its plan files, and the fix topic's own rules for one alone", () => {
-    expect(orchestrator().text).toContain('model: "quick"');
+    // Each skeptic is a run of the command, which picks its model: the prompt names none.
+    expect(orchestrator().text).toContain("`bake skeptic run --kind code`");
+    expect(plan().text).toContain("`bake skeptic run --kind plan --topic loaf ");
+    expect(builder().text).toContain("`bake skeptic run --kind ask --topic loaf ");
     expect(orchestrator().text).toContain("work/plans/loaf-prd.md");
     expect(orchestrator({ fixes: true }).sections).toContain("fixes-topic");
     expect(orchestrator().sections).not.toContain("fixes-topic");
@@ -443,7 +443,7 @@ describe("the planner", () => {
       "store-topic",
       "bye",
     ]);
-    for (const said of ["SAM-1 SAM-2", "- {{raw}} checks", "/srv/check-plan", 'model: "quick"'])
+    for (const said of ["SAM-1 SAM-2", "- {{raw}} checks", "/srv/check-plan"])
       expect(all.text).toContain(said);
   });
 

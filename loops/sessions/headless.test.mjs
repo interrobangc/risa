@@ -21,7 +21,6 @@ import { sessionPidFor } from "./heartbeat.ts";
 import { processOf } from "../shared/processes.ts";
 import { isLive } from "./liveness.ts";
 import { writeRecord } from "./record.ts";
-import { skepticAgents } from "../review/skeptic-agents.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -196,9 +195,9 @@ describe("session.sh --headless", () => {
     const settingsFile = at("--settings");
     expect(bg.args[0]).toBe("--bg");
     expect(at("--model")).toBe("opus");
-    expect(bg.args.at(-3)).toBe("a prompt");
-    // Risa's skeptic agents after the prompt (RISA-2324).
-    expect(JSON.parse(at("--agents"))).toEqual(skepticAgents());
+    expect(bg.args.at(-1)).toBe("a prompt");
+    // No agent definitions of Risa's: a skeptic is a run of its own.
+    expect(bg.args).not.toContain("--agents");
     const settings = JSON.parse(readFileSync(settingsFile, "utf8"));
     expect(settings.statusLine).toBeTruthy();
     expect(settings.env).toMatchObject({

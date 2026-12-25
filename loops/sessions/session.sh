@@ -8,8 +8,7 @@
 # --plain: the args after -- are the whole command, run as given. The start claim, the record
 # (with plain true, which `end` reads: record-target.ts endTarget), the trace, the temp folder and
 # the exec as the recorded pid are the same; it adds no flag, reads none of the command's
-# args (no model, conversation id or Remote Control name), asks no version, permission mode or
-# skeptic agents, and skips the host's claude-session (so the account and settings are left as
+# args (no model, conversation id or Remote Control name), asks no version or permission mode, and skips the host's claude-session (so the account and settings are left as
 # inherited) and the memory sync, which needs that account's folder. The command gets
 # RISA_SESSION_NAME, never RISA_CONTEXT_HOOK. Not with --headless, which is claude's own launch.
 #
@@ -72,11 +71,10 @@
 #
 # claude is always given --permission-mode (RISA-1391): the args' own, else the
 # machine config's sessions.permissionMode (machine.ts permission-mode, default
-# auto); --headless --resume adds none (its saved options keep the mode). And it is
-# given --agents, Risa's skeptic agents (review/skeptic-agents.ts, RISA-2324), unless the args
-# carry their own, once the real claude is new enough for them
-# (a stand-in, RISA_CLAUDE_BIN, isn't asked, the trace saying so);
-# --headless --resume adds none: its saved options keep the launch's (claude 2.1.340).
+# auto); --headless --resume adds none (its saved options keep the mode). It is given no
+# agent definitions of Risa's: a skeptic is a run of its own (`risa skeptic run`), never a
+# session's agent. The real claude is asked whether it is new enough
+# (a stand-in, RISA_CLAUDE_BIN, isn't asked, the trace saying so).
 #
 # --cli <program> (codex-adapter-later): it runs that agent program in place of the default one, through its
 # adapter (loops/providers/): the args are the words the program takes, it is given a permission mode only when
@@ -372,7 +370,7 @@ answers=$(mktemp -d "${TMPDIR:-/tmp}/risa-answers.XXXXXX") || die "session.sh: c
 how=terminal
 if $plain; then how=plain; elif $resume; then how=resume; elif $headless; then how=background; fi
 # The words the session is opened with go too: what they say and don't (the permission mode, always
-# explicit, RISA-1391; the skeptic agents, RISA-2324; a hotfix's conversation id) is settled there, and a
+# explicit, RISA-1391; a hotfix's conversation id) is settled there, and a
 # terminal's command line and environment come back whole. The program is asked whether it is new enough for what
 # it is given; a stand-in (RISA_CLAUDE_BIN: tests, a wrapper) isn't, the trace saying so. A background session's own launch is headless.ts's, below.
 ask=(--out "$answers" --claim "$name" $$ --begun "$start_t0" ${alone:+--alone "$alone"} --release "$bin/../package.json"

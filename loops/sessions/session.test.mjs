@@ -20,7 +20,6 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { personaFor } from "../roles/persona.ts";
-import { skepticAgents } from "../review/skeptic-agents.ts";
 import { MIN_CLAUDE } from "../providers/claude/version.ts";
 import { processOf } from "../shared/processes.ts";
 import { writeRecord } from "./record.ts";
@@ -691,13 +690,12 @@ describe("session.sh's skeptic agents and Claude Code version (RISA-2324)", () =
       env: e,
     });
 
-  it("gives claude --agents after the prompt, parsing to Risa's definitions; a caller's own is kept, never doubled", () => {
+  it("gives claude no agent definitions of Risa's: a skeptic is a run of its own; a caller's own is kept, never doubled", () => {
     const r = start(["--model", "opus", "a prompt"]);
     expect(r.status).toBe(0);
     const given = args();
-    expect(given.slice(-3, -2)).toEqual(["a prompt"]);
-    expect(given.filter((a) => a === "--agents")).toHaveLength(1);
-    expect(JSON.parse(given[given.indexOf("--agents") + 1])).toEqual(skepticAgents());
+    expect(given.at(-1)).toBe("a prompt");
+    expect(given).not.toContain("--agents");
     for (const own of [["--agents", '{"mine":{}}'], ['--agents={"mine":{}}']]) {
       expect(start([...own, "a prompt"]).status).toBe(0);
       expect(args().slice(-3)).toEqual(["a prompt", "--agents", '{"mine":{}}']);
@@ -725,7 +723,7 @@ describe("session.sh's skeptic agents and Claude Code version (RISA-2324)", () =
     expect(log()).toMatch(/start: version failed \(exit 1\)/);
     expect(log()).toMatch(/start: stopped \(exit 1\) before claude$/m);
     expect(real(MIN_CLAUDE).status).toBe(0);
-    expect(args()).toContain("--agents");
+    expect(args()).toContain("a prompt");
     expect(log()).toMatch(/start: version \d+ms$/m);
   });
 });
@@ -763,7 +761,7 @@ describe("session.sh's node starts (RISA-3588)", () => {
     // After its settings (the inbox keys, offload-last-hop-4).
     expect(given.slice(0, 1)).toEqual(["--settings"]);
     expect(given[given.indexOf("--session-id") + 1]).toBe(rec.session);
-    expect(given).toEqual(expect.arrayContaining(["--permission-mode", "auto", "--agents"]));
+    expect(given).toEqual(expect.arrayContaining(["--permission-mode", "auto"]));
     expect(given).toContain(`Lcdr ${personaFor("hotfix", name)?.name} · ${name} (project)`);
     // The claim went with the record's write.
     expect(existsSync(join(sessions, `${name}.pending`))).toBe(false);

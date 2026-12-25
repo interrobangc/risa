@@ -70,8 +70,6 @@ export type CommonFacts = {
   prefsInStore: boolean;
   /** The session's program has no Agent tool and no background tasks. */
   noAgentTool: boolean;
-  /** Skeptics run through the skeptic command, not as a subagent. */
-  skepticRuns: boolean;
 };
 
 /** Who the session is, for the line that ends a prompt the user talks to; null: none. */
@@ -122,7 +120,6 @@ export class Composer {
       plan_prefix: prefixes.plan,
       hotfix_prefix: prefixes.hotfix,
     });
-    if (facts.skepticRuns) this.choose("skeptic-run");
     if (facts.noAgentTool) this.choose("no-agent-tool");
     this.choose(kind);
   }

@@ -3,6 +3,7 @@ import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { adapterFor } from "../providers/door.ts";
+import { describe as roleGets } from "../roles/door.ts";
 import { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE } from "../sessions/agent-cli.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -49,11 +50,15 @@ function setup(agents) {
     ...env,
   });
   const run = (more = [], env = {}) =>
-    runShort(process.execPath, [SKEPTIC, "run", "--brief", brief, ...more], {
-      cwd: dir,
-      encoding: "utf8",
-      env: envOf(env),
-    });
+    runShort(
+      process.execPath,
+      [SKEPTIC, "run", ...(more.includes("--kind") ? [] : ["--kind", "ask"]), "--brief", brief, ...more],
+      {
+        cwd: dir,
+        encoding: "utf8",
+        env: envOf(env),
+      },
+    );
   run.start = (file) => spawnGroup(process.execPath, [file], { cwd: dir, env: envOf({}), stdio: "ignore" });
   const argv = () => JSON.parse(readFileSync(argvFile, "utf8"));
   const after = (flag) => argv()[argv().indexOf(flag) + 1];
@@ -62,10 +67,14 @@ function setup(agents) {
 }
 
 const CODEX = { skeptic: { cli: "codex", model: "gpt-test" } };
+/** A machine whose skeptic entry names the default program: its reviewer there, whoever the author is. */
+const CLAUDE = { skeptic: { cli: "claude" } };
+/** The role's reviewers, read from the role table: the first is another program's than the default one. */
+const [FIRST, SECOND] = roleGets("skeptic", { when: "job" }).reviewers;
 
 /** The programs a skeptic runs on, each with the machine's `agents` that choose it. */
 const PROGRAMS = [
-  ["Claude", undefined],
+  ["Claude", CLAUDE],
   ["Codex", CODEX],
 ];
 
@@ -99,14 +108,68 @@ describe("risa skeptic run", () => {
     expect(existsSync(out)).toBe(false);
   });
 
-  it("runs claude -p on opus when the machine has no agents key", () => {
+  it("with nothing set, runs work of the default program on the other program's reviewer, at its effort, and says which", () => {
     const { run, argv, after } = setup();
     const r = run();
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout.trim()).toBe("decide: keep");
+    expect(argv()[0]).toBe("exec");
+    expect(after("-m")).toBe(FIRST.model);
+    expect(argv().join(" ")).toContain(FIRST.effort);
+    expect(r.stderr).toContain(FIRST.model);
+  });
+
+  it("a run the other program fails says its program and model, and starts no other program", () => {
+    const { run, argv } = setup();
+    const failed = run([], { FAKE_EXIT: "3" });
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain("Codex");
+    expect(failed.stderr).toContain(FIRST.model);
+    expect(failed.stderr).toContain("model overloaded");
+    // The last program started is still the failed one's: no second try on the default program.
+    expect(argv()[0]).toBe("exec");
+  });
+
+  it("holds each kind's run to its agent definition: the plan's, the code review's, any other's", () => {
+    const { run, after } = setup(CLAUDE);
+    for (const [kind, agent] of [
+      ["plan", "risa-plan-skeptic"],
+      ["code", "risa-code-skeptic"],
+      ["stall", "risa-skeptic"],
+    ]) {
+      const r = run(["--kind", kind]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(after("--agent")).toBe(agent);
+      expect(after("--model")).toBe(SECOND.model);
+    }
+  });
+
+  it("runs on the model asked for, whatever the author and the machine say", () => {
+    const { run, argv, after } = setup(CODEX);
+    const r = run(["--kind", "hard", "--model", "fable"]);
+    expect(r.status, r.stderr).toBe(0);
     expect(argv()[0]).toBe("-p");
-    expect(after("--model")).toBe("opus");
-    expect(argv()).not.toContain("--agent");
+    expect(after("--model")).toBe("fable");
+  });
+
+  it("ends a run past its limit with no answer, exit 1", () => {
+    const { dir, run } = setup(CLAUDE);
+    writeFileSync(join(dir, "claude"), "#!/bin/sh\nsleep 300\n");
+    const r = run(["--minutes", "0.01"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("no answer in");
+  });
+
+  it("refuses an unknown kind, and a run with none, as a usage error", () => {
+    const { run } = setup();
+    for (const kind of [["--kind", "design"], ["--kind"]]) {
+      const r = runShort(process.execPath, [SKEPTIC, "run", ...kind, "--brief", "x.md"], {
+        encoding: "utf8",
+      });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("--kind");
+    }
+    expect(run).toBeTruthy();
   });
 
   it.each(PROGRAMS)(
@@ -166,7 +229,7 @@ describe("runSkeptic given an agent", () => {
   });
 
   it("ends what an answered skeptic left running, its output held open, and keeps the answer", async () => {
-    const { dir, run } = setup();
+    const { dir, run } = setup(CLAUDE);
     const [left, out] = [join(dir, "left"), join(dir, "out.md")];
     writeFileSync(join(dir, "claude"), `#!/bin/sh\nsleep 300 &\necho $! > ${left}\necho "decide: keep"\n`);
     writeFileSync(
@@ -182,7 +245,7 @@ await runSkeptic({ brief: ${JSON.stringify(join(dir, "brief.md"))}, out: ${JSON.
   });
 
   it("leaves no skeptic process when the runner is interrupted", async () => {
-    const { dir, run } = setup();
+    const { dir, run } = setup(CLAUDE);
     const pids = join(dir, "pids");
     writeFileSync(
       join(dir, "claude"),

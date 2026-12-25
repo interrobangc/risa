@@ -33,7 +33,6 @@
     "loops/build/door.ts",
     "loops/fleet/door.ts",
     "loops/landing/run-log.ts",
-    "loops/review/skeptic-agents.ts",
     "loops/store/hub-db.ts",
     "loops/store/hub-requests.ts",
     "loops/store/live-backend.ts",

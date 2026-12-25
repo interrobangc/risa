@@ -5,7 +5,6 @@
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { skepticAgents } from "../review/skeptic-agents.ts";
 import { loadConfig } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { adapterFor, launchChoice, startEnv } from "../providers/door.ts";
@@ -169,10 +168,15 @@ export function launchOf(ask: LaunchAsk): Launch {
     files: join(sessions, ".headless"),
     prompt: words.prompt,
     model: words.model,
-    effort: programFor({ role: countsAs(kind).machine, machine: loadMachineConfig({ env: ask.env }) }).effort,
+    // The choice's, for the program the caller chose: the role's entry counts only where it is that program's.
+    effort: programFor({
+      role: countsAs(kind).machine,
+      recorded: { cli: program.id },
+      machine: loadMachineConfig({ env: ask.env }),
+    }).effort,
     permissionMode: words.permissionMode,
     tools: { allowed: errand ? undefined : (tools?.allowed ?? []), only: words.only },
-    agents: words.agents ?? (errand ? undefined : skepticAgents()),
+    agents: words.agents,
     // Risa's own skills (RISA-4683), so a session lists and opens them with no file in the project's repo.
     plugin: errand ? undefined : join(LOOPS, "plugin"),
     drops: gets.drops,

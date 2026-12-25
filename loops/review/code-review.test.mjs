@@ -62,9 +62,11 @@ const review = (script, more = {}) => {
       lists: [],
       timeLimit: 60_000,
     },
-    model: () => "opus",
+    flags: () => [],
+    // The code is another program's, so with nothing set the reviewer is the default program's.
     launch: () => ({
-      cli: "claude",
+      authors: ["codex"],
+      machine: null,
       turnLine: "",
       hook: "/h",
       hookLink: "/l",
@@ -128,13 +130,13 @@ describe("a review that comes to a verdict", () => {
 
 describe("a review with nothing to run", () => {
   const stored = { result: "failed", findings: [BLOCKER], others: [FOLLOW_UP], goals: null, files: [] };
-  const model = vi.fn(() => "opus");
+  const flags = vi.fn(() => []);
   /** The value, no reviewer having run and nothing more recorded. */
   const unasked = async () => {
     const before = kept();
-    const said = await review(says("go\nnever asked\n"), { model });
+    const said = await review(says("go\nnever asked\n"), { flags });
     expect([ran(), kept()]).toEqual([false, before]);
-    expect(model).not.toHaveBeenCalled();
+    expect(flags).not.toHaveBeenCalled();
     return said;
   };
 

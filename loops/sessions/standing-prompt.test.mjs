@@ -158,14 +158,9 @@ describe("the peers", () => {
 });
 
 describe("the config and the session's program", () => {
-  it("read the trunk, the program and the skeptic's program", async () => {
+  it("read the trunk and the program", async () => {
     expect((await ask("recover", [], { TRUNK: "other" })).text).toContain("other");
     expect((await ask("tidy", [], { RISA_AGENT_CLI: "codex" })).sections).toContain("no-agent-tool");
-    const skeptic = file(
-      "sk.json",
-      JSON.stringify({ repos: [], agents: { skeptic: { cli: "codex", model: "m" } } }),
-    );
-    expect((await ask("tidy", [], { RISA_MACHINE_CONFIG: skeptic })).sections).toContain("skeptic-run");
   });
 
   it("run the inbox's commands on the main checkout, a pnpm script through -C", async () => {

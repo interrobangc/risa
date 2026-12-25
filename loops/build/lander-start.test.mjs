@@ -44,7 +44,8 @@ function gitOk(/** @type {string[]} */ args) {
  * a machine config with headless slice and side, a live dispatcher and fake `risa` commands.
  * @param {{ headless?: string[], auto?: boolean, row?: { status: number, flags?: string[] },
  *   dispatcher?: boolean, hubUrl?: string, hubDown?: boolean, final?: number[], note?: number,
- *   logged?: boolean, agents?: Record<string, unknown>, putFails?: boolean, record?: Record<string, unknown> }} [o]
+ *   logged?: boolean, agents?: Record<string, unknown>, putFails?: boolean, record?: Record<string, unknown>,
+ *   badMachine?: boolean }} [o]
  */
 function fixture(o = {}) {
   const root = testTempDir("lander-start-");
@@ -55,7 +56,8 @@ function fixture(o = {}) {
   writeFileSync(
     machineFile,
     JSON.stringify({
-      repos: [],
+      // A config that doesn't load: its repos are no list.
+      repos: o.badMachine ? "none" : [],
       headless: o.headless ?? ["prd", "slice", "side"],
       ...(o.agents ? { agents: o.agents } : {}),
     }),
@@ -148,6 +150,7 @@ describe("risa lander start's refusals", () => {
     ["no dispatcher running here", { dispatcher: false }, /dispatcher/],
     ["no hub configured", { hubUrl: "" }, /no hub/],
     ["a down hub", { hubDown: true }, /hub is down/],
+    ["a machine config that doesn't load", { badMachine: true }, /machine config can't be read/],
     ["a slice with neither a live headless session nor a final hand-off", { final: [1] }, /slice 2 /],
     [
       "a wave running here",

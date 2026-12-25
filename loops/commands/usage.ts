@@ -418,8 +418,12 @@ export function usage(n: Names): string {
     skeptic move              once on each machine, when the project's records are on the hub: bring this machine's
                               old .loops/.skeptic over (an id another machine took gets a new one, printed), then
                               rename it .skeptic.moved; until then a read of the records refuses, naming this
-    skeptic run --brief <file> [--out <file>]   run a saved brief as the skeptic role's one-shot and print its
-                              answer (for a machine whose skeptic role isn't Claude)
+    skeptic run --kind <ask|land|plan|stall|hard|code> --brief <file> [--topic <t>] [--model <m>] [--out <file>]
+        [--minutes <n>]       run a saved brief as a skeptic of its own and print its answer: every skeptic is
+                              this run, never a session's agent. Its model is another program's than the
+                              author's, unless --model, the machine's agents entry or the row's flag (--topic)
+                              sets one; the choice is said on stderr. It ends with no answer after --minutes
+                              ($RISA_SKEPTIC_MIN, else 30), exit 1
 
   Notices (one-way lines for other sessions, in the main checkout's .loops/.notices; nothing waits on them)
     notice "<text>" [--for <min>] [--topic <t>]   post one line (400 characters at most); prints its id;

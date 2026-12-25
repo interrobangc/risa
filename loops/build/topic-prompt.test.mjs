@@ -116,15 +116,16 @@ describe("the orchestrator", () => {
     );
   });
 
-  it("reviews by its row: a standing one's pull request, another's code, on the model it names", async () => {
+  it("reviews by its row: a standing one's pull request, another's code, by a skeptic's run that picks its own model", async () => {
     expect((await session("steady")).sections).toContain("standing");
     expect((await session("steady")).sections).not.toContain("code-review");
-    for (const topic of ["T", "draft"]) {
-      expect((await session(topic)).sections).toContain("code-review");
-      expect((await session(topic)).text).not.toContain('model: "fable"');
+    for (const topic of ["T", "draft", "fast", "code", "both"]) {
+      const { sections, text } = await session(topic);
+      expect(sections).toContain("code-review");
+      // Whatever the row's flags, the prompt names no model: the run reads the row itself.
+      expect(text).toContain("skeptic run --kind code");
+      expect(text).not.toMatch(/model: "|subagent_type/);
     }
-    for (const topic of ["fast", "code", "both"])
-      expect((await session(topic)).text).toContain('model: "fable"');
   });
 
   it("leaves its waves to the lander by its row, or holds them by this machine's marker alone", async () => {
@@ -188,10 +189,12 @@ describe("the planner", () => {
     expect(said).toEqual([expect.stringMatching(/^prompt: the plan's checklist is left out: \S/)]);
   });
 
-  it("names the model its review runs on by its row (RISA-2207, RISA-2677)", async () => {
-    for (const topic of ["T", "code"]) expect((await plan(topic)).text).not.toContain('model: "fable"');
-    for (const topic of ["fast", "draft", "both"])
-      expect((await plan(topic)).text).toContain('model: "fable"');
+  it("runs its review through the command with its topic, whose row names the model, never in the prompt", async () => {
+    for (const topic of ["T", "code", "fast", "draft", "both"]) {
+      const { text } = await plan(topic);
+      expect(text).toContain(`skeptic run --kind plan --topic ${topic} `);
+      expect(text).not.toMatch(/subagent_type|risa-plan-skeptic/);
+    }
   });
 
   it("cites only headings the planner's handbook has (RISA-1435)", async () => {

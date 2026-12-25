@@ -6,7 +6,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 
 **Its door** (the only thing other code or projects may use):
 
-- **A program's adapter,** by its id (a record that names none is the default program's), and **what it can do:** remote control, live input, attach, skills, a sandbox, usage it reports, whether a service of its own runs its background sessions (and may move or drop one), a companion, whether it runs on any of the accounts the machine lists or on one of its own, agents a session starts itself, a permission mode, a socket for posts (and the hook events that show where it is), being woken by what it left in the background, and where a one-off's last message is. A program this release doesn't know can do nothing.
+- **A program's adapter,** by its id (a record that names none is the default program's); **the program that runs a model** (`programOfModel`: each adapter says which model names are its own, and a name none or two claim is refused), **why a start of a given shape can't run, before any launch** (`adapter.refusal`: the same rule its launch refuses by), and **what it can do:** remote control, live input, attach, skills, a sandbox, usage it reports, whether a service of its own runs its background sessions (and may move or drop one), a companion, whether it runs on any of the accounts the machine lists or on one of its own, agents a session starts itself, a permission mode, a socket for posts (and the hook events that show where it is), being woken by what it left in the background, and where a one-off's last message is. A program this release doesn't know can do nothing.
 - **The words it is opened with,** read by the program that takes them, and made by it for a start (`startWords`, all but the prompt); the remote-control name on a process's line (`remoteName`); the command its record names; whether the one installed is new enough.
 - **Launch, resume, stop, remove, attach, send.** A launch has one shape for every program: names, folder, prompt, model, effort, permission mode, tools, drops, agent definitions, plugin folder, hooks, environment, extra writable folders, account, and what taking posted mail needs. It takes no kind and no role. An adapter turns it into its own arguments, or refuses what it can't run. In a terminal the caller runs what the adapter answers: a command line and an environment.
 - **Alive:** whether a session runs, and under which process now; which processes are ours, and which of ours another runs under; whose conversation a process holds, and an environment free of the session it was started from; the background job a shell runs in, and its stop; the finding of a launch whose caller died.
@@ -65,7 +65,7 @@ A session outlives a release: the next one still finds, stops and resumes it, on
 - A plan's label and its drain line: dispatch's.
 - A session's record, and whether a record is live: sessions'. Providers answers for the program.
 - A process that is nobody's in particular (the table, a start time, ending a tree): the base's.
-- Which program runs a role: the machine's setting, read by the caller.
+- Which model a role wants: agent roles'; the caller asks which program runs it.
 - Prices, a topic's share, the ledgers and the stored readings: usage's.
 - Codex as the reviewer of a pull request: review's.
 

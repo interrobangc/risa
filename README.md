@@ -82,9 +82,9 @@ failure only warns, so each must be safe to repeat). Set `hub`, `sessions` or `i
 only once every project on the machine pins a release that reads it: an older one refuses
 the key.
 
-`agents` runs a role on another agent CLI: `{ "skeptic": { "cli": "codex", "model": "<model>", "effort": "high" } }`,
-for the roles `skeptic`, `review`, `planner`, `slice`, `orchestrator` and `topic-planner`, each `cli` `claude` or `codex` (a `codex`
-entry names its model, and may name its reasoning `effort`: `low`, `medium` (the default), `high`, `xhigh`, `max` or `ultra`); a role left out runs on Claude as before. Install Codex and log in
+`agents` runs a role on a model of your choice: `{ "skeptic": { "model": "<model>", "effort": "high" } }`,
+for the roles `skeptic`, `review`, `planner`, `slice`, `orchestrator` and `topic-planner`. The program follows the model: `cli` (`claude` or `codex`) is optional, and an entry needs a `model` or a `cli` (a `codex`
+entry names its model, and may name its reasoning `effort`: `low`, `medium` (the default), `high`, `xhigh`, `max` or `ultra`); the machine check (`loops/machine.mjs check`) names a model no program runs. A `--model` at a start wins over an entry, and picks its program too. An entry with no `cli` needs every project on the machine at this release or later (an older pinned release refuses the whole machine config over it): keep `cli` until then. A role left out runs on Claude as before, but the skeptics: a skeptic or a code review with nothing set runs on another program's model than its author's. Install Codex and log in
 to it by hand. A Codex skeptic runs read-only; a
 review job also writes the main checkout's `.loops/.lander`, and a `planner` job its `.loops`
 and `.git`: a Codex planner job is refused in a worktree, so start it from the main checkout. The `slice` role builds a topic's slices on Codex, in the background, with the machine's model:

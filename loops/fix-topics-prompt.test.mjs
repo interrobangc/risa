@@ -149,8 +149,8 @@ describe("the prd list a planner, a slice cutter or a skeptic decides on", () =>
   it("fetches the store first", () => {
     const root = realpathSync(testTempDir("fix-topics-machine-"));
     const machine = join(root, "machine.json");
-    // A Codex skeptic chooses the skeptic-run section, whose evidence file pastes the table.
-    writeFileSync(machine, JSON.stringify({ repos: [], agents: { skeptic: { cli: "codex", model: "m" } } }));
+    // A skeptic's evidence file pastes the table, on any machine.
+    writeFileSync(machine, JSON.stringify({ repos: [] }));
     const prompt = project({ own: false, env: { RISA_MACHINE_CONFIG: machine } });
     const outs = {
       plan: prompt("plan", "T"),

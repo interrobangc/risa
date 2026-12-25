@@ -41,9 +41,15 @@
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
 //   brief … --parts                                        the brief's parts as JSON (briefParts: each
 //                                                          part's name and what it chose, no text)
-//   run --brief <file> [--out <file>]                      run the brief as the skeptic role's
-//                                                          one-shot (skeptic-run.ts) and print
-//                                                          its answer
+//   run --kind <ask|land|plan|stall|hard|code> --brief <file> [--topic <t>] [--model <m>]
+//       [--out <file>] [--minutes <n>]                     run the brief as a skeptic of its own
+//                                                          (skeptic-run.ts): the kind picks its role
+//                                                          and agent definition, the topic its row's
+//                                                          flags; its model is another program's than
+//                                                          the author's unless one is set
+//                                                          (skeptic-model.ts), said on stderr; its
+//                                                          answer on stdout. It ends with no answer
+//                                                          after --minutes (RISA_SKEPTIC_MIN, else 30)
 //   move                                                   once per machine, on a hub-backed project:
 //                                                          this machine's old folder to the hub
 //                                                          (skeptic-move.ts), each renumbered id and
@@ -90,7 +96,7 @@ import {
   recordsDir,
   repoHere,
 } from "./review-facts.ts";
-import { reviewerLaunch } from "./reviewer-launch.ts";
+import { reviewFlags, reviewerLaunch } from "./reviewer-launch.ts";
 
 const fail: (msg: string) => never = ((msg: string) => {
   console.error(`${toolCmd.prd}: ${msg}`);
@@ -117,7 +123,9 @@ type Valued =
   | "brief"
   | "out"
   | "evidence"
-  | "earlier";
+  | "earlier"
+  | "model"
+  | "minutes";
 type Flag = "defaults" | "waits" | "json" | "parts" | "builder";
 type Opts = { offer: string[] } & Partial<Record<Valued, string>> & Partial<Record<Flag, boolean>>;
 
@@ -203,14 +211,43 @@ function list(argv: string[]) {
   console.log(opts.json ? JSON.stringify(records, null, 2) : formatRecords(records));
 }
 
+/** The kinds of review a run may be, each with the agent definition its run is held to. */
+const RUN_AGENTS = {
+  ask: "risa-skeptic",
+  land: "risa-skeptic",
+  stall: "risa-skeptic",
+  hard: "risa-skeptic",
+  plan: "risa-plan-skeptic",
+  code: "risa-code-skeptic",
+} as const;
+
+/** How long a run may take with no `--minutes`, in minutes; RISA_SKEPTIC_MIN sets another. */
+const RUN_LIMIT_MIN = 30;
+
+/**
+ * One skeptic as a run of its own: the kind picks its role (`code`: the code review's; the rest: the
+ * skeptic's) and the agent definition it is held to, the topic gives its row's flags, and review chooses
+ * its model: another program's than the author's unless one is set. The choice goes to stderr before the
+ * run, the answer to stdout.
+ */
 async function run(argv: string[]) {
-  const { opts, rest } = parse(argv, ["brief", "out"]);
-  if (rest.length || !opts.brief) fail(`usage: ${toolCmd.prd} skeptic run --brief <file> [--out <file>]`);
+  const { opts, rest } = parse(argv, ["kind", "brief", "out", "topic", "model", "minutes"]);
+  const usage = `usage: ${toolCmd.prd} skeptic run --kind <${Object.keys(RUN_AGENTS).join("|")}> --brief <file> [--topic <t>] [--model <m>] [--out <file>] [--minutes <n>]`;
+  const kind = opts.kind as keyof typeof RUN_AGENTS | undefined;
+  if (rest.length || !opts.brief || !kind || !Object.hasOwn(RUN_AGENTS, kind)) fail(usage);
+  const minutes = Number(opts.minutes ?? process.env.RISA_SKEPTIC_MIN ?? RUN_LIMIT_MIN);
+  if (!(minutes > 0)) fail(`skeptic run: --minutes takes a number above 0, not ${opts.minutes}; ${usage}`);
   const answer = await runSkeptic({
     brief: opts.brief,
     out: opts.out,
     cwd: process.cwd(),
-    launch: reviewerLaunch,
+    agent: RUN_AGENTS[kind as keyof typeof RUN_AGENTS],
+    role: kind === "code" ? "review" : "skeptic",
+    flags: reviewFlags(opts.topic),
+    model: opts.model,
+    timeLimit: minutes * 60_000,
+    launch: () => reviewerLaunch({ kind, topic: opts.topic }),
+    say: (line) => console.error(line),
   });
   process.stdout.write(`${answer.trimEnd()}\n`);
 }
