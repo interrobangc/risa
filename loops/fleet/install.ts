@@ -462,7 +462,11 @@ async function installed(argv: string[], tool: string, opts: InstallOpts): Promi
       })
     : null;
   console.log(`link=${linked ? linked.line : `ln -sf ${folder}/bin/risa ~/.local/bin/risa`}`);
-  if (!linked) return 0;
+  if (!linked) {
+    // RISA_BIN_LINK is empty: no link to make, and the exit still names the links.
+    if (badLinks) refuse(linksLine, 3);
+    return 0;
+  }
   if (linked.relinked) {
     // Relinked: the autostart job follows (RISA-1672); then each machine repo's managed
     // tender and coordinator on an older release is named; its dispatcher cycles it, pause
