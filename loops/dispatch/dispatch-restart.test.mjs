@@ -15,7 +15,7 @@ import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import "../test-support/config-fixture.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // The tool's command: \`pnpm prd dispatch …\` runs the copied dispatcher.
 const PNPM = `#!/usr/bin/env bash
@@ -199,7 +199,7 @@ afterEach(() => endOurs(), scaledWait(25_000));
 
 describe("dispatch --restart (RISA-1009)", () => {
   it("waits for a dispatcher that frees its lock late, as long as it is given (RISA-5049)", async () => {
-    const child = spawn("node", ["-e", 'process.on("SIGTERM", () => setTimeout(() => process.exit(0), 700)); setInterval(() => {}, 1000); console.log("up")'], { stdio: ["ignore", "pipe", "ignore"] }); // prettier-ignore
+    const child = spawnGroup("node", ["-e", 'process.on("SIGTERM", () => setTimeout(() => process.exit(0), 700)); setInterval(() => {}, 1000); console.log("up")'], { stdio: ["ignore", "pipe", "ignore"] }); // prettier-ignore
     await new Promise((up) => child.stdout.once("data", up));
     const at = { lock: join(root, "late.lock"), state: join(root, "late.json") };
     writeFileSync(at.lock, `${child.pid}\n`);
