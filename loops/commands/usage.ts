@@ -430,7 +430,7 @@ export function usage(n: Names): string {
     report file <message id> | "<what>" [--evidence "<text>"] [--workaround "<text>"] --prd <fix topic>
                               [--on <item id> | --new] [--risa]
                               file a report (or your own fault) in the backlog and mark its message done: a note on
-                              the open item it surely matches (same title or signal tag), a finished one reopened,
+                              the open item it surely matches (same title or signal tag), a finished one reopened in --prd,
                               else a new triaged bug in --prd; 3: only look-alikes, nothing filed: name one with
                               --on, or --new; --risa: forward it to Risa's own backlog instead
 
