@@ -11,7 +11,7 @@ import { jobsIn, tickNow } from "../test-support/job-record.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { waitRecord } from "../test-support/wait-record.ts";
-import { declare, parseCondition, sameWatch } from "./job-watch.ts";
+import { BARE, declare, parseCondition, sameWatch } from "./job-watch.ts";
 
 const NOW = new Date("2026-06-01T10:00:00Z");
 const MAIN = "/tmp/sample-main";
@@ -233,6 +233,19 @@ describe("risa job watch", () => {
     const box = mailbox();
     expect(box).toHaveLength(1);
     expect(box[0].text).toContain("then land");
+  });
+
+  it("tells a topic's wait without its two names so, a slice's too, and no other wait (RISA-5295)", () => {
+    const says = (/** @type {string} */ tell, /** @type {string[]} */ names = []) => {
+      const r = cli(["watch", "--for", "time:+60m", "--tell", tell, "--note", tell, ...names]);
+      expect(r.status, r.err).toBe(0);
+      return r.err.includes(BARE);
+    };
+    expect(says("orchestrator:sample")).toBe(true);
+    expect(says("orchestrator:sample", ["--blocked", "the landing", "--meanwhile", "wave 2"])).toBe(false);
+    expect(says("backlog")).toBe(false);
+    git(["checkout", "-q", "-b", "slice/sample/3"]);
+    expect(says("backlog")).toBe(true);
   });
 
   it("attaches a second declaration to the first, also once its runner is lost", () => {
