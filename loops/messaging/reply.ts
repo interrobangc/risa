@@ -80,8 +80,12 @@ export async function findForReply(
   return found[0];
 }
 
-/** The senders that read no mail: programs, whose notices a reply would only wait on until it is dropped (RISA-3484). Its test holds it to dispatch's own name: importing that here would load another module in the hub's child. */
-const NO_READER = new Set(["dispatch", "ship"]);
+/**
+ * Whether SESSION is a program that reads no mail, whose notice a reply would only wait on until it is
+ * dropped (RISA-3484). Dispatch's name is loaded on the call: the hub's child loads this module too.
+ */
+const readsNoMail = async (session: unknown) =>
+  session === "ship" || session === (await import("../shared/dispatch-names.ts")).DISPATCH_SESSION;
 
 /** The folders `--reply --box` names: the project mailbox, or the session's own folder. */
 const BOXES = ["project", "own"];
@@ -106,7 +110,7 @@ export async function reply(
   const { dir, message: m } = await findForReply(id, caller, box);
   if (m.from?.session === RISA_SENDER)
     throw new MessageError(`not sent: ${id} is a notice from Risa itself, and it takes no reply`);
-  if (m.via !== "console" && NO_READER.has(m.from?.session))
+  if (m.via !== "console" && (await readsNoMail(m.from?.session)))
     throw new MessageError(
       `not sent: ${id} is a notice from ${m.from.project}'s ${m.from.session}, a program that reads no replies: mark it done (\`${toolCmd.prd} messages --done ${id}\`), or write to the project's session with \`${toolCmd.prd} message ${m.from.project} "<text>"\``,
     );
