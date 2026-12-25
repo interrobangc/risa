@@ -20,7 +20,7 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { adapterFor } from "../providers/door.ts";
 import { nameOf } from "../roles/door.ts";
-import { agentFor, readRecord, rotatingNow, startHeadless, startHolder } from "../sessions/door.ts";
+import { programFor, readRecord, rotatingNow, startHeadless, startHolder } from "../sessions/door.ts";
 import type { AccountBeside } from "../sessions/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { handoffPath } from "./handoff.ts";
@@ -56,14 +56,19 @@ export function headlessPrompt({
 /** Another session holds the slice: nothing started, and no agent to spawn. */
 class Held extends Error {}
 
-/** The CLI and model the machine config's `agents.slice` names; Claude with none, or a config that doesn't load. */
+/**
+ * The program and model a slice runs on (sessions' programFor): the machine config's `agents.slice`
+ * names them, the default program with none, or with a config that doesn't load. An entry the choice
+ * refuses (a model no program runs) fails the start with its reason.
+ */
 function sliceAgent() {
+  let machine = null;
   try {
-    return agentFor("slice", loadMachineConfig());
+    machine = loadMachineConfig();
   } catch {
-    // fallback: a machine config that doesn't load names no agent: the slice runs on Claude
-    return agentFor("slice", null);
+    // fallback: a machine config that doesn't load names no agent: the slice runs on the default program
   }
+  return programFor({ role: "slice", machine });
 }
 
 export type StartOptions = {

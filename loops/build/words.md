@@ -109,7 +109,7 @@ Codex's review of the wave has findings. Fix them on the topic branch and commit
 {{/fragment}}
 
 {{fragment exception-land-refused}}
-The wave's landing was refused (the cause and its line are in the state). Fix what it names and retry, or ask the user; a code-review refusal (Codex out of credits): run the review its line names on a fresh agent (on a machine whose skeptic role is not Claude: `risa skeptic run --brief <brief file> --out <answer file>`, run in the background, its `--out` file the verdict), record its verdict, then retry; with no job run, the refusal comes from the plan, not from `land`: record the verdict, and the next wake starts the landing. {{> exception-end}}
+The wave's landing was refused (the cause and its line are in the state). Fix what it names and retry, or ask the user; a code-review refusal (Codex out of credits): run the review its line names as a skeptic's run, never an agent of your own (`risa skeptic run --kind code --topic <topic> --brief <brief file> --out <answer file>`, in the background, its `--out` file the answer), record its verdict, then retry; with no job run, the refusal comes from the plan, not from `land`: record the verdict, and the next wake starts the landing. {{> exception-end}}
 {{/fragment}}
 
 {{fragment exception-unrecognised}}

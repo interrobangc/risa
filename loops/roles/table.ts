@@ -2,7 +2,7 @@
 // from it; nothing here reads or decides. Where today's programs disagree, each answer stands
 // under its occasion, and PAGE.md lists the pairs (RISA-4812 settles them).
 import { namesOf } from "../config/names.ts";
-import type { AgentCli } from "../config/machine.ts";
+import type { AgentCli, Effort } from "../config/machine.ts";
 
 /** When a role's facts are asked for: started afresh, started again, handed on, asked for by another session, or run once as a job. */
 export type Occasion = "open" | "reopen" | "rotate" | "request" | "job";
@@ -79,7 +79,16 @@ export type Role = {
   handsOff: HandOff | null;
   /** The model wanted of each provider, by occasion; an occasion not named is `otherwise`. */
   models: Readonly<Record<AgentCli, Readonly<Partial<Record<Occasion | "otherwise", ModelRule>>>>>;
+  /**
+   * The models a review of this role runs on with nothing set, in order of choice: the first that
+   * another program than the work's author runs is taken (review's skepticModel). No program is
+   * named: whoever runs the model is asked of the providers.
+   */
+  reviewers?: readonly Reviewer[];
 };
+
+/** A model a review runs on, and the reasoning effort it is given there. */
+export type Reviewer = { model: string; effort?: Effort };
 
 const OPUS = "opus";
 const SONNET = "sonnet";
@@ -92,8 +101,14 @@ const CODE_REVIEW_FLAGS = { "code-skeptic-fable": FABLE, "skeptic-fable": FABLE,
 /** The flag that puts a topic's own session (its builder, `prd-<topic>`) on another model (RISA-5141). */
 const BUILDER_FLAGS = { "builder-fable": FABLE };
 
-/** A one-shot job: the machine's own model for the role, else the one asked for, else MODEL (RISA-2116). */
-const job = (model: string, flags?: ModelRule["flags"]): ModelRule => ({
+/**
+ * The reviewers of a plan, a question and code: the other provider's model first, so with nothing set
+ * the reviewer is never of the author's provider (the user, 2026-12-24, card a3733).
+ */
+const REVIEWERS: readonly Reviewer[] = [{ model: "gpt-6.3-astra", effort: "high" }, { model: OPUS }];
+
+/** A one-shot job: the machine's own model for the role, else the one asked for, else MODEL (none: no usual one; RISA-2116). */
+const job = (model: string | null, flags?: ModelRule["flags"]): ModelRule => ({
   usual: model,
   from: ["machine", "asked", "flags"],
   ...(flags ? { flags } : {}),
@@ -280,8 +295,13 @@ export const ROLES = {
   }),
   // The one-shot jobs. The lander asks for a slice's review itself, on Sonnet.
   planner: role("planner", { models: { job: job(OPUS) } }),
-  skeptic: role("skeptic", { models: { job: job(OPUS, PLAN_REVIEW_FLAGS) } }),
-  review: role("review", { models: { job: job(OPUS, CODE_REVIEW_FLAGS), request: { usual: SONNET } } }),
+  // A review names no usual model: it runs on the first of its reviewers another program than the author's
+  // runs, unless one is set (the machine's, the one asked for, a row's flag).
+  skeptic: role("skeptic", { models: { job: job(null, PLAN_REVIEW_FLAGS) }, reviewers: REVIEWERS }),
+  review: role("review", {
+    models: { job: job(null, CODE_REVIEW_FLAGS), request: { usual: SONNET } },
+    reviewers: REVIEWERS,
+  }),
   /** The agent the lander wakes for what it can't settle. */
   wake: role("wake", { models: { job: job(OPUS) } }),
   /** It goes as the tender's, whose print run it is; on the backlog's account. */

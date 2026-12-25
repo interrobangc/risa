@@ -96,6 +96,9 @@ const SESSION_VARS: readonly string[] = [
   ].map((name) => `CLAUDE_CODE_${name}`),
 ];
 
+/** Its models' names: an alias or a full `claude-…` id, each with an optional bracketed suffix (`opus[1m]`). */
+const MODEL = /^(opus|sonnet|haiku|fable|claude-[A-Za-z0-9][A-Za-z0-9._-]*)(\[[A-Za-z0-9]+\])?$/;
+
 /** The settings file a background session NAME is launched with, among its FILES. */
 const settingsFileOf = (files: string, name: string) => join(files, `${name}.settings.json`);
 
@@ -434,6 +437,9 @@ export const adapter: Adapter = {
     background: true,
     lastMessage: false,
   },
+  models: { runs: (name) => MODEL.test(name), named: ["opus", "sonnet", "haiku", "fable"] },
+  // It runs a start of any shape.
+  refusal: () => null,
   words: launchWords,
   startWords,
   remoteName,

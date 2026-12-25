@@ -7,13 +7,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { PARROT } from "../test-support/parrot-fixture.ts";
 import { removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
-import { adapterFor } from "./door.ts";
+import { adapterFor, programOfModel } from "./door.ts";
 
 /** One session of it from launch to resume, by another module's hand: each answer, as JSON. */
 const LIFE = (/** @type {string} */ door) => `
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Refusal, adapterFor, adapters, can, findLaunch, isOwnAccount, onOwnAccount, oursAbove, ownJob, sessionPids, withoutSession } from ${JSON.stringify(door)};
+import { Refusal, adapterFor, adapters, can, programOfModel, findLaunch, isOwnAccount, onOwnAccount, oursAbove, ownJob, sessionPids, withoutSession } from ${JSON.stringify(door)};
 const [files] = process.argv.slice(1);
 const parrot = adapterFor({ cli: "parrot" });
 const said = { can: parrot.can, oneShot: parrot.oneShot({ prompt: "hi" }) };
@@ -23,6 +23,13 @@ try {
 } catch (e) {
   said.refused = [e instanceof Refusal, e.message];
 }
+said.models = ["squawk", "opus", "claude-opus-4-8[1m]", "gpt-9-test"].map((m) => programOfModel(m));
+try {
+  programOfModel("warble-3");
+} catch (e) {
+  said.noProgram = [e instanceof Refusal, e.message];
+}
+said.shapes = [parrot.refusal({ conversation: true }), parrot.refusal({ terminal: true })];
 said.terminal = parrot.terminal({ prompt: "hi", env: {} }).args;
 said.nested = [parrot.conversationOf("", { PARROT_NEST: "n1" }), withoutSession({ PARROT_NEST: "n1", CLAUDECODE: "1", KEPT: "1" })];
 said.live = parrot.state(record).state;
@@ -82,6 +89,15 @@ describe("a third agent program", () => {
     expect(said.heard[0]).toBe("one");
   });
 
+  it("is the program of the model its one file names, beside the others', and an unknown model is refused by name", () => {
+    expect(said.models).toEqual(["parrot", "claude", "claude", "codex"]);
+    expect(said.noProgram[0]).toBe(true);
+    expect(said.noProgram[1]).toContain('"warble-3"');
+    expect(said.noProgram[1]).toContain("squawk");
+    expect(said.shapes[0]).toBeTruthy();
+    expect(said.shapes[1]).toBeNull();
+  });
+
   it("opens in a terminal, and nothing started from one of its sessions takes itself for part of it", () => {
     expect(said.terminal).toEqual(["parrot", "hi"]);
     expect(said.nested).toEqual(["n1", { KEPT: "1" }]);
@@ -126,5 +142,32 @@ describe("adapterFor", () => {
       expect(adapterFor(of).id).toBe("claude");
     expect(() => adapterFor("parrot")).toThrow('"parrot"');
     expect(() => adapterFor("../registry")).toThrow('"../registry"');
+  });
+});
+
+describe("a start's shape, asked before any launch", () => {
+  const codex = adapterFor("codex");
+  const launch = { name: "s", launchId: "l", cwd: "/", files: "/", env: {}, kept: {}, display: "" };
+
+  it("is refused on Codex in a terminal, with a tool list and with a conversation, and a launch of that shape for the same reason", () => {
+    const shapes = [
+      [{ terminal: true }, () => codex.terminal({ ...launch, prompt: "p" })],
+      [{ tools: true }, () => codex.launch({ ...launch, prompt: "p", tools: { only: ["Read"] } })],
+      [{ conversation: true }, () => codex.launch({ ...launch, prompt: "p", conversation: { last: true } })],
+    ];
+    for (const [shape, start] of shapes) {
+      const why = codex.refusal({ ...shape, prompt: true });
+      expect(why).toBeTruthy();
+      expect(start).toThrow(/** @type {string} */ (why));
+    }
+  });
+
+  it("is none for a background start with a model and a prompt, and none on the default program", () => {
+    expect(codex.refusal({ terminal: false, prompt: true })).toBeNull();
+    expect(adapterFor(null).refusal({ terminal: true, tools: true, conversation: true })).toBeNull();
+  });
+
+  it("without the copy, no program runs the parrot's model", () => {
+    expect(() => programOfModel("squawk")).toThrow('"squawk"');
   });
 });

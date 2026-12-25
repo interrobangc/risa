@@ -322,6 +322,26 @@ const CASES = [
     args: ["hotfix", "x", "--by", "user", "--open"],
     setup: worktree("hotfix-x"),
   },
+  // The program follows the model: another program's runs in the background, named on its line; a
+  // model no program runs is refused where it is named, before anything is made.
+  {
+    name: "--model of another program's model, --open: started in the background on that program",
+    want: {
+      code: 0,
+      launch: [["session", "gpt-test", [...KIND, "--headless", "--cli", "codex", "--alone", "start"]]],
+      prompt: P("Fix it"),
+      // Its program's own words: a model, and no permission mode.
+      perm: "",
+      made: true,
+      sessions: BY_USER,
+    },
+    args: ["hotfix", "x", "--by", "user", "--model", "gpt-test", "--open", "Fix it"],
+  },
+  {
+    name: "--model of a name no program runs",
+    want: { code: 1, names: ["warble-3"] },
+    args: ["hotfix", "x", "--by", "user", "--model", "warble-3", "--open", "Fix it"],
+  },
   // One session per hotfix (RISA-4135): an open while its session is live, or still starting,
   // starts, makes, files and claims nothing.
   {

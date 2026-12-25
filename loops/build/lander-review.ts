@@ -24,7 +24,9 @@ import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "../config/config.ts";
 import { skepticDir } from "../review/door.ts";
 import { codeGo } from "../landing/door.ts";
+import { loadMachineConfig } from "../config/machine.ts";
 import { describe } from "../roles/door.ts";
+import { programFor } from "../sessions/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { LINES_KEPT } from "./lander-plan.ts";
@@ -173,6 +175,25 @@ export async function agentEnv(env: NodeJS.ProcessEnv, bin: string = BIN, accoun
 }
 
 /**
+ * The model a slice's review is asked to run on: the machine's `agents` entry for the review role
+ * when it names one (so the review runs on that entry's program, as before a job's `--model` won
+ * over an entry), else the role's own for the program that runs it. A machine config that doesn't
+ * load names no entry, said in the log.
+ */
+export function reviewModel(deps: any): string {
+  let machine = null;
+  try {
+    machine = loadMachineConfig({ env: deps.env });
+  } catch (e) {
+    deps.log?.(
+      `lander-review: the machine config doesn't load (${(e as Error).message.split("\n")[0]}): the review runs on the role's own model`,
+    );
+  }
+  const choice = programFor({ role: "review", machine });
+  return choice.model ?? describe("review", { when: "request" }).model[choice.cli] ?? "";
+}
+
+/**
  * The command that starts a review agent: this release's `bin/risa job agent`. Pure.
  */
 export function agentCommand(a: { label: string; model: string; prompt: string }): [string, string[]] {
@@ -234,7 +255,7 @@ export const steps = {
     const dir = deps.sliceDir(topic, slice.n);
     const agent = await startAgent(deps, {
       label: `review-${topic}-${slice.n}`,
-      model: describe("review", { when: "request" }).model.claude ?? "",
+      model: reviewModel(deps),
       prompt,
       cwd: existsSync(dir) ? dir : deps.topicDir(topic),
       env: await agentEnv(deps.env),

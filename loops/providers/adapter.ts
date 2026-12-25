@@ -275,12 +275,47 @@ export type OneShot = {
   env?: NodeJS.ProcessEnv;
 };
 
+/**
+ * What a caller knows of a start before any launch: where it runs, and what it would be given.
+ * What isn't said isn't judged.
+ */
+export type StartShape = {
+  /** It opens in the caller's terminal, not in the background. */
+  terminal?: boolean;
+  /** It has a fixed list of tools (`Launch.tools.only`). */
+  tools?: boolean;
+  /** It goes on with a conversation. */
+  conversation?: boolean;
+  /** It is given a remote-control name. */
+  remote?: boolean;
+  permissionMode?: boolean;
+  /** Further words a person gave. */
+  words?: readonly string[];
+  /** Whether it has a prompt; unsaid: one is to come. */
+  prompt?: boolean;
+};
+
+/** The models a program runs, by their names as a person writes them. */
+export type Models = {
+  /** Whether it runs a model of NAME. */
+  runs(name: string): boolean;
+  /** A few names it runs, for a refusal's text. */
+  readonly named: readonly string[];
+};
+
 export interface Adapter {
   /** The program's id: its file's name, and a record's `cli`. */
   readonly id: string;
   /** What a person calls it. */
   readonly label: string;
   readonly can: Capabilities;
+  /** Which models it runs: the program of a model is the one that says so (registry.ts `programOfModel`). */
+  readonly models: Models;
+  /**
+   * Why it can't run a start of SHAPE, or null; nothing is launched. A launch of that shape is
+   * refused for the same reason: both read one rule.
+   */
+  refusal(shape: StartShape): string | null;
   /** The hook events, for a program with `can.posts`, at which a session's socket can be noted: those `Launch.posts`' hook runs on. */
   readonly postEvents?: readonly string[];
   /** What it wrote of its sessions, and where (transcripts.ts). */

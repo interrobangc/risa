@@ -22,7 +22,7 @@ import {
   readCard,
   topicFlags,
 } from "../planning/door.ts";
-import { describe, prompt } from "../roles/door.ts";
+import { prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import "../config/config-or-exit.ts";
 import { commonFacts, gathering, PromptRefusal, waitsFor } from "../sessions/door.ts";
@@ -68,10 +68,6 @@ function storeTopic(g: Gathering, here: string, topic: string): boolean | null {
     return null;
   }
 }
-
-/** The model a one-shot run of ROLE takes for the topic row's FLAGS. */
-const reviewModel = (role: "review" | "skeptic", flags: string[]) =>
-  describe(role, { when: "job", flags }).model.claude ?? "";
 
 /** The card in PRD, word for word. */
 function builderCard(prd: string | null, topic: string): PromptFacts["builder"]["card"] {
@@ -149,7 +145,6 @@ async function topicSession(
     waves: flags.includes("lander") ? "lander" : marked ? "held" : "itself",
     // A row that can't be read counts as no fix topic's, as land's code gate takes it.
     standing: flags.includes("standing"),
-    reviewModel: reviewModel("review", flags),
   });
 }
 
@@ -182,7 +177,7 @@ async function planner(
     return [ids.normalize(a)];
   });
   const { env, main } = g;
-  const { flags, builder } = topicFlags(topic, main, { env });
+  const { builder } = topicFlags(topic, main, { env });
   return prompt("plan", {
     ...commonFacts(g),
     topic,
@@ -191,7 +186,6 @@ async function planner(
     builder,
     fixes: isFixTopic(topic),
     items,
-    reviewModel: reviewModel("skeptic", flags),
     checkPlan: await planChecker(),
     checklist: checklist(g, builder),
     waits: waitsFor(`plan-${topic}`, g),

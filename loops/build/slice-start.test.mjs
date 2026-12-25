@@ -242,7 +242,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     const [bg] = bgCalls();
     expect(bg.configDir).toBe(claudeHome);
     expect(bg.args[bg.args.indexOf("--model") + 1]).toBe("sonnet");
-    const prompt = bg.args.at(-3);
+    const prompt = bg.args.at(-1);
     expect(prompt.startsWith("PROMPT slice t 2\n")).toBe(true);
     expect(prompt).toContain("`Hand-off: slice 2`");
     expect(record("slice-t-2")).toMatchObject({
@@ -271,7 +271,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     const bgAt = after.findIndex((c) => c.args[0] === "--bg");
     expect(stopAt).toBeGreaterThanOrEqual(0);
     expect(bgAt).toBeGreaterThan(stopAt);
-    expect(after[bgAt].args.at(-3).startsWith("PROMPT slice t 2 --continue\n")).toBe(true);
+    expect(after[bgAt].args.at(-1).startsWith("PROMPT slice t 2 --continue\n")).toBe(true);
     expect(existsSync(handoff)).toBe(true);
     expect(launcher(["live", "t", "2"]).status).toBe(0);
   });
@@ -289,7 +289,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     expect(r.status, r.out).toBe(0);
     expect(r.stdout).toContain("started headless: slice-t-2");
     expect(existsSync(handoff)).toBe(false);
-    expect(bgCalls().at(-1).args.at(-3).startsWith("PROMPT slice t 2\n")).toBe(true);
+    expect(bgCalls().at(-1).args.at(-1).startsWith("PROMPT slice t 2\n")).toBe(true);
     // A start while it is live starts nothing, and commands/new.sh's says so too (RISA-3511).
     const held = `nothing started: slice-t-2 is already live (session ${record("slice-t-2").bgId}`;
     for (const again of [
@@ -458,7 +458,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       expect(r.status, r.out).toBe(0);
       expect(r.stdout).toContain("started headless: slice-t-3");
       expect(r.out).not.toMatch(/slice slot/);
-      expect(bgCalls().at(-1).args.at(-3)).toContain("t-3");
+      expect(bgCalls().at(-1).args.at(-1)).toContain("t-3");
     });
 
     it("run alone with no claim, the slice prompt still waits, and its wait line reaches stderr", () => {
@@ -583,7 +583,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       expect(readFileSync(log, "utf8"), r.out).toBe("fetch\n");
       // What each read was for: the store's plan in the worktree, and the topic's item in the prompt.
       expect(readFileSync(join(loops, "s-1/plans/s-plan.md"), "utf8")).toBe(seed["sample/s-plan.md"]);
-      expect(bgCalls().at(-1).args.at(-3)).toContain("B-7");
+      expect(bgCalls().at(-1).args.at(-1)).toContain("B-7");
       // A rerun with no worktree of the slice or the topic goes by the store's plan (RISA-4925).
       const redo = run(
         "node",

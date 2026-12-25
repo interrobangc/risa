@@ -6,7 +6,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 
 **Its door** (the only thing other code or projects may use):
 
-- **Describe a role,** given the facts it depends on: the occasion (opened, reopened, rotated, requested, run as a job), the row's flags, the model already recorded, the project's and the machine's settings. It answers the model wanted per provider, the context limits, the tools allowed and refused, what is dropped, the agent definitions, whether a person attends it, how it hands off, which role the kind counts as on each occasion, and the prefix of its name; and, from a name, its kind.
+- **Describe a role,** given the facts it depends on: the occasion (opened, reopened, rotated, requested, run as a job), the row's flags, the model already recorded, the project's and the machine's settings. It answers the model wanted per provider, the reviewer models of a role that reviews (in order, each with its effort; such a role has no usual model as a job: review picks one by who wrote the work), the context limits, the tools allowed and refused, what is dropped, the agent definitions, whether a person attends it, how it hands off, which role the kind counts as on each occasion, and the prefix of its name; and, from a name, its kind.
 - **A kind's prompt,** given that kind's facts: the whole text, or a fault and nothing, never half a prompt.
 - **A role's or a skill's doc,** whole or one section, with a project's additions, and the check of a project's own role docs.
 - **Persona and label,** given the names already worn.
@@ -50,7 +50,7 @@ Kept as they are, each answer in the table under the occasion that tells them ap
 - **A recorded model:** wins for an orchestrator, a backlog session and a hotfix opened again; a tender's, a coordinator's and an inbox's never count. An orchestrator's row flag `builder-fable` wins over its recorded one, started afresh or rotated; a resumed conversation keeps its model (RISA-5141).
 - **A planner's recorded model:** wins when it is rotated; opened again, its row's model wins.
 - **A backlog session with no recorded model:** Opus when opened again; the account's default when rotated. A recovery session's is the account's default too.
-- **A machine's `agents` entry for Claude:** its model counts for a one-shot job; a session opened, rotated or started by the dispatcher ignores it. A Codex entry's counts for both.
+- **A machine's `agents` entry for Claude:** its model counts for a one-shot job; a session opened, rotated or started by the dispatcher ignores it. A Codex entry's counts for both. A model named at a start (`--model`) wins over the entry for a job, and its program is the model's.
 - **The tender and the coordinator:** roles of their own for limits and drops; the backlog's for the login and for the account a start opens on. A running one whose account is looked up, or a closed one opened again, counts as its own role.
 - **A side session's settings:** headless, it gets the orchestrator's settings file, permissions included; in a tab, only that file's hooks and status line.
 - **A slice's, the tender's and the coordinator's settings:** a slice gets the settings file headless and none in a tab; the tender and the coordinator get it in a tab and none headless.
@@ -65,7 +65,7 @@ Kept as they are, each answer in the table under the occasion that tells them ap
 - The short texts code fills for one job (the lander's review, a version bump): they are orders for a job, and belong to the area that owns it.
 - Which kinds are kept alive, watched or counted: dispatch's, sessions' and cost's. That is a session's life, not what a role is.
 - Session names and start reading: sessions'. The slice's brief and fields: build's.
-- Which CLI runs a role: the machine's setting, read by the caller.
+- Which program runs a model: providers'. Agent roles says which model a role wants; the caller asks which program runs it.
 - Writing settings files and start commands: providers'.
 
 ## Modules

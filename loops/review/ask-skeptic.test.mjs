@@ -4,6 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFile
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { describe as roleGets } from "../roles/door.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { recordVerdict } from "./records.ts";
@@ -37,7 +38,24 @@ beforeAll(() => {
     writeFileSync(join(root, "bin", name), text);
     chmodSync(join(root, "bin", name), 0o755);
   }
-  writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [] }));
+  // The skeptic on the default program, by the machine's entry: these cases are the filing's. One below
+  // names nothing, and gets the other program's reviewer.
+  writeFileSync(
+    join(root, "machine.json"),
+    JSON.stringify({ repos: [], agents: { skeptic: { cli: "claude" } } }),
+  );
+  writeFileSync(join(root, "machine-plain.json"), JSON.stringify({ repos: [] }));
+  // A stand-in for the other program: its arguments kept, its answer in the last-message file.
+  writeFileSync(
+    join(root, "bin", "codex"),
+    `#!${process.execPath}
+const fs = require("node:fs");
+const argv = process.argv.slice(2);
+fs.writeFileSync(process.env.FAKE_ARGV, JSON.stringify(argv));
+fs.writeFileSync(argv[argv.indexOf("--output-last-message") + 1], process.env.FAKE_ANSWER);
+`,
+  );
+  chmodSync(join(root, "bin", "codex"), 0o755);
   writeFileSync(join(root, "evidence.md"), "The gate (SAM-1) sticks in rain; so may SAM-99.\n");
 });
 afterAll(() => removeTemp(root));
@@ -95,6 +113,17 @@ describe("ask --evidence", () => {
     for (const text of ["Fix the gate?", "- Swap it", "sticks in rain", "The gate sticks"])
       expect(brief).toContain(text);
     expect(brief).toMatch(/## The item SAM-99\n\nIt couldn't be read/);
+  });
+
+  it("with nothing set, asks the other program's reviewer, as the skeptic role with the topic's flags", () => {
+    const r = withEvidence("ask\nIt costs money.\n", [], {
+      RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
+    });
+    expect(r.status, r.stderr).toBe(0);
+    const argv = JSON.parse(readFileSync(env.FAKE_ARGV, "utf8"));
+    expect(argv[0]).toBe("exec");
+    expect(argv[argv.indexOf("-m") + 1]).toBe(roleGets("skeptic", { when: "job" }).reviewers[0].model);
+    expect(argv[argv.indexOf("--sandbox") + 1]).toBe("read-only");
   });
 
   it("files it as decided on decide, with the option offered whatever its case", () => {

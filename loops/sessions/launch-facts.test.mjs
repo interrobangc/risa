@@ -2,7 +2,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { skepticAgents } from "../review/skeptic-agents.ts";
 import { adapterFor } from "../providers/door.ts";
 import { keepFleetMode } from "../providers/fleet-mode.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -166,13 +165,16 @@ describe("a session's launch", () => {
     expect(gather("prd", { name: "quay", env: unlisted }).account?.dir).toBe("/acct/lantern");
   });
 
-  it("one of the machine's errands gets no skills, agents, tools or trust of a session's", () => {
+  it("one of the machine's errands gets no skills, tools or trust of a session's, and no start gets agent definitions", () => {
     expect(gather("helper", { background: true })).toMatchObject({
       agents: undefined,
       plugin: undefined,
       tools: { allowed: undefined },
       trusted: false,
     });
-    expect(gather("plan", { background: true })).toMatchObject({ agents: skepticAgents(), trusted: true });
+    const session = gather("plan", { background: true });
+    expect(session).toMatchObject({ trusted: true });
+    // A skeptic is a run of its own (review's), so a session is handed no definitions of one.
+    expect(session.agents).toBeUndefined();
   });
 });

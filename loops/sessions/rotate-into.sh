@@ -79,8 +79,8 @@
 # the record is the dispatcher's, on the record's model (none: its row's)
 # and Remote Control name: always fresh, never --continue. --brief leads the prompt
 # under "Brief from the session before".
-# A Codex orchestrator or planner (its record's cli codex, codex-adapter-later-2) rotates
-# Codex's way: step 2 is `headless.ts stop` (its run's process tree), step 3
+# A session whose record names another program (cli codex; an orchestrator, a planner or a backlog
+# session, codex-adapter-4) rotates that program's way: step 2 is `headless.ts stop` (its run's process tree), step 3
 # `session.sh <name> --headless --cli codex` with the role's model (rotate-facts.ts model:
 # the machine's `agents` entry, else the record's; neither, no --model: Codex's default,
 # RISA-4044), no Remote Control name (Codex has none) and the prompt rendered with
@@ -365,6 +365,9 @@ start_args() {
     args+=("$word")
   done
 }
+# Another program's prompt carries its section (sessions/prompt-facts.ts reads RISA_AGENT_CLI).
+agent_env=()
+[[ -z $agent_cli ]] || agent_env=(RISA_AGENT_CLI="$agent_cli")
 if [[ $kind == backlog ]]; then
   remote=$rec_remote
   if [[ $name == backlog ]]; then
@@ -383,22 +386,19 @@ if [[ $kind == backlog ]]; then
   pkind=(backlog)
   [[ $role != researcher ]] || pkind=(researcher "${name#backlog-}") no_brief=""
   if [[ -n $brief ]]; then
-    if prompt=$("$bin/prompt.sh" "${pkind[@]}" --brief "$brief"); then
+    if prompt=$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" "${pkind[@]}" --brief "$brief"); then
       kept_brief=$brief
     else
       echo "rotate-into: couldn't read the brief $brief: starting without it" >&2
       prompt=""
     fi
   fi
-  [[ -n $prompt ]] || prompt=$("$bin/prompt.sh" "${pkind[@]}" ${no_brief:+--no-brief})
+  [[ -n $prompt ]] || prompt=$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" "${pkind[@]}" ${no_brief:+--no-brief})
   unset RISA_CAPTAIN
   start_args "${remote:-$name}"
   args+=("$prompt")
-  start_fresh "$name" --kind backlog ${role:+--role "$role"} ${managed:+--managed} --headless -- "${args[@]}"
+  start_fresh "$name" --kind backlog ${role:+--role "$role"} ${managed:+--managed} --headless ${agent_cli:+--cli "$agent_cli"} -- "${args[@]}"
 fi
-# Another program's prompt carries its section (sessions/prompt-facts.ts reads RISA_AGENT_CLI).
-agent_env=()
-[[ -z $agent_cli ]] || agent_env=(RISA_AGENT_CLI="$agent_cli")
 if [[ $kind == plan ]]; then
   # prd plan <topic> --open's session: the planning prompt, fresh; the brief, if any, on top.
   prompt=$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" plan "$topic" ${auto:+--auto})
