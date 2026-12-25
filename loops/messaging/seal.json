@@ -15,6 +15,7 @@
     "MAX_TEXT",
     "MessageError",
     "OUTBOX",
+    "RISA_SENDER",
     "TOPIC_NAME",
     "WAIT_ENDED_EXIT",
     "WATCHER_ARGS",

@@ -1,6 +1,7 @@
 // The trunk, watched while `risa check-and-land`'s checks run side by side (check-side.ts, RISA-5195):
 // another topic that lands meanwhile, into a conflict with the branch, makes `land` refuse the tip
-// whatever the checks say, so the checks are ended as soon as that is known, not after their round.
+// whatever the checks say. The builder is messaged as soon as that is known, not after the round, and resolves it
+// in their own worktree while the checks finish: what they find belongs to the next tip too (RISA-5451).
 //
 // About once a minute (RISA_LAND_TRUNK_POLL_MS) it asks the remote for the trunk's commit
 // (`ls-remote`: nothing fetched while it hasn't moved). A commit the tip lacks is fetched with no ref
@@ -9,6 +10,8 @@
 // A trunk that moved with none changes nothing here: `land` judges that drift. A remote that can't
 // be read, or a git that can't say, is no evidence: the checks run on.
 import { readFileSync } from "node:fs";
+import { machineName } from "../config/machine-name.ts";
+import { RISA_SENDER, deliverLocal, sessionMailbox } from "../messaging/door.ts";
 import type { Attempt } from "./check-groups.ts";
 import { ciListPaths } from "./ci-paths.ts";
 import { gitIn } from "./phase-run.ts";
@@ -69,13 +72,44 @@ export async function trunkClash(
   return { commit, files: conflictedFiles(a.dir, commit, a.tip, lists, { settles: true }) };
 }
 
-/** What a clash's check says: the commit, the files, and the way on. */
-export const clashNote = (a: Pick<Attempt, "config" | "home" | "tip">, { commit, files }: Clash): string =>
+type Noted = Pick<Attempt, "config" | "home" | "tip">;
+
+/** What moved: the trunk's commit, and the files the tip conflicts in. */
+const movedLine = (a: Noted, { commit, files }: Clash): string =>
+  `${a.config.branches.trunk} moved to ${commit.slice(0, 9)} while the checks ran, and ${a.tip.slice(0, 7)} no longer merges with it: a conflict in ${files.join(", ") || "its files"}.`;
+
+/** What a clash's check says: the commit, the files, and the way on. TOLD: the builder was, and the checks ran on. */
+export const clashNote = (a: Noted, clash: Clash, told: boolean): string =>
   [
-    `${a.config.branches.trunk} moved to ${commit.slice(0, 9)} while the checks ran, and ${a.tip.slice(0, 7)} no longer merges with it: a conflict in ${files.join(", ") || "its files"}.`,
-    "The checks were ended: `land` would refuse this tip whatever they said.",
-    `Run \`risa sync --force\` in ${a.home}, resolve the conflict, commit, then run the same command again.`,
+    movedLine(a, clash),
+    told
+      ? "The checks ran on: what they found holds for the next tip too, so fix it all in one go."
+      : "The checks were ended: `land` would refuse this tip whatever they said.",
+    `Run \`risa sync --force\` in ${a.home}, unless you did when it was told, resolve the conflict, commit, then run the same command again.`,
   ].join("\n");
+
+/** Messages the builder's session of CLASH, the checks still running: whether it was told, which one queued for a hub that is down isn't. */
+export function tellClash(a: Attempt, clash: Clash): boolean {
+  const session = a.env.RISA_SESSION_NAME;
+  if (!session) return false;
+  const project = a.config.name;
+  const text = [
+    `The landing of ${a.branch} can't land this tip: ${movedLine(a, clash)}`,
+    `Run \`risa sync --force\` in ${a.home} now, resolve the conflict and commit. While the landing's job still runs, its checks go on, and it ends with all they found: fix that too, then make the same call again. To start over without waiting for them, end that job with \`risa job stop <id>\`.`,
+  ].join("\n");
+  try {
+    const from = { project, machine: machineName(a.env), session: RISA_SENDER };
+    const box = sessionMailbox(a.main, session, a.env);
+    const sent = deliverLocal(box, { from, to: project, text }, { env: a.env });
+    if (!sent?.queued) return true;
+    a.out(`check-and-land: the hub is down, so the message to ${session} only waits`);
+    return false;
+  } catch (e) {
+    // fallback: a builder who can't be told hears of it by the call's end, which then comes at once
+    a.out(`check-and-land: ${session} couldn't be told: ${e instanceof Error ? e.message : String(e)}`);
+    return false;
+  }
+}
 
 /**
  * Watches the trunk for attempt A until the returned function is called: FOUND hears of a clash,

@@ -29,6 +29,7 @@ You are the builder for "{{topic}}": one session builds the whole topic, from it
 {{> prefs-line}}
 {{/prefs-line}}
 - **At your start** run `{{prd}} anchors {{topic}}` (fix what it flags in the plan) and `{{prd}} job list --mine`{{^fixes-builder}}, then claim the topic's items (`{{backlog}} claim`){{/fixes-builder}}.
+{{> claim-handed}}
 - **Commit as each part is done**, its tests passing, and keep the plan's _Status_ current as you go, _From the user_ first (each directive quoted and dated): a fresh session must be able to carry on from it at any moment. Every part of a landing reads `done` before its landing call. Commit subjects are Conventional Commits.
 {{> one-wait}}
 - **Long work runs as a job:** a command likely past two minutes runs as `{{prd}} job start --label <what> -- <command>`.
