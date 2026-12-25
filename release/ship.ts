@@ -1277,8 +1277,9 @@ export async function installFloor(dir: string) {
  * installed at DIR, so machines taking it don't fall into degraded mode. With no hub URL
  * here (machine.ts hubUrlOf), it says it skipped. Else it runs the install's
  * `bin/risa db migrate`, printing its output, reads the hub's schema and refuses when the
- * hub can't be reached or the schema is below the install's floor; a migrate that fails
- * with the schema at or above it (a refused contract step) is a line and a pass.
+ * hub can't be reached or the schema is below the install's floor. A migrate that refused a contract
+ * step, the schema at or above the floor, is a line and a pass; any other failure (a time limit, a file
+ * that failed) refuses, as later migrations are left unapplied (RISA-5410).
  * DIR is the install.
  */
 export async function migrateHub(
@@ -1337,7 +1338,11 @@ export async function migrateHub(
     );
   }
   const pending = migrationFiles().filter((f: { n: number }) => f.n > before).length;
-  const r = run(join(dir, "bin", "risa"), ["db", "migrate"], { env, timeout: migrateMs(env, pending) });
+  const timeout = migrateMs(env, pending);
+  out(
+    `migrate: ${pending} pending; no more is said until it ends, ${Math.ceil(timeout / 60_000)} min at most`,
+  );
+  const r = run(join(dir, "bin", "risa"), ["db", "migrate"], { env, timeout });
   for (const l of `${r.stdout ?? ""}\n${r.stderr ?? ""}`.split("\n").filter(Boolean)) out(`migrate: ${l}`);
   const lowest = deps.lowest ?? (await installFloor(dir));
   let schema;
@@ -1352,6 +1357,12 @@ export async function migrateHub(
   if (schema! < lowest)
     refuse(
       `the hub at ${shown} is at schema ${schema}, below the ${lowest} ${tag} needs${r.status === 0 ? "" : ` (risa db migrate: ${exit})`}: fix it and run ${tag}'s risa db migrate, then risa ship ${version}`,
+    );
+  // The one failure that leaves nothing undone: db-cli's own words for a contract step held back.
+  const held = r.status === 1 && /^db migrate: refused .* its contract needs /m.test(r.stderr ?? "");
+  if (r.status !== 0 && !held)
+    refuse(
+      `${tag}'s risa db migrate failed (${exit}) with the hub at schema ${schema}, so a later migration may be unapplied: run ${tag}'s risa db migrate until it passes, then risa ship ${version}`,
     );
   if (r.status !== 0)
     out(

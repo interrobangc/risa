@@ -187,6 +187,18 @@ describe("the ship's migrate step", () => {
     expect(lines.at(-1)).toMatch(/failed \(exit 1\), but the hub's schema 3 meets its 3: passing/);
   });
 
+  it("refuses a migrate cut at a time limit or failed on a file, the schema at the floor (RISA-5410)", async () => {
+    const readSchema = async () => 3;
+    const cut = () => ({ status: null, signal: "SIGTERM", error: new Error("spawnSync risa ETIMEDOUT") });
+    const failed = fakeRun(1, "", "db migrate: migration 004-berths.sql failed: statement timeout").run;
+    for (const run of [cut, failed]) {
+      const { lines, error } = await step({ hub: "pglite:/tmp/galley-hub", run, readSchema, lowest: 3 });
+      expect(error).toBeInstanceOf(Refusal);
+      expect(error?.message).toContain("a later migration may be unapplied");
+      expect(lines[0]).toMatch(/min at most/);
+    }
+  });
+
   it("refuses when migrate exits 1 with the schema below the floor", async () => {
     const { run } = fakeRun(1, "", "db migrate: migration 003-messages.sql failed: boom");
     const { lines, error } = await step({
