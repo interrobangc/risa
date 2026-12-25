@@ -132,6 +132,8 @@ export function runtimeDeps(pkg: Package): Failure[] {
   ];
 }
 
+/** What an import of a name without its extension may be. */
+const IMPORT_EXTS = ["", ".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs"];
 const TEST_FILE = /\.test\.(mjs|ts|js)$/;
 // A `./name` path (not the tail of `../name`, nor a folder on the way to a deeper file),
 // or a quoted `name.ext`.
@@ -141,9 +143,11 @@ const NAMED = [/(?<![.\w])\.\/([\w.-]+)(?![\w./-])/g, /["'`]([\w.-]+\.\w+)["'`]/
 const namesSibling = (text: string, dir: string, self: string): boolean =>
   NAMED.some((pattern) =>
     [...text.matchAll(pattern)].some(([, name]) => {
-      if (name === undefined || name === self) return false;
-      const path = join(dir, name);
-      return existsSync(path) && statSync(path).isFile();
+      if (name === undefined) return false;
+      return IMPORT_EXTS.map((ext) => name + ext).some((file) => {
+        const path = join(dir, file);
+        return file !== self && existsSync(path) && statSync(path).isFile();
+      });
     }),
   );
 
@@ -481,12 +485,8 @@ const runProject = async (): Promise<number> => {
 /** The checks on the current checkout, Risa's exceptions skipped (tests-beside's only). */
 const runCheck = (): number => {
   const repo = process.cwd();
-  const tracked = execFileSync("git", ["-C", repo, "ls-files", "-z"], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  // A tracked file deleted in the working tree is no test any more.
-  const present = tracked.split("\0").filter((file: string) => file && existsSync(join(repo, file)));
+  // Untracked files too: a new test is judged before its commit (RISA-4488).
+  const present = projectFiles(repo);
   const files = present.filter((file: string) => !RISA_EXCEPTIONS.includes(file));
   const raw = rawChild(repo, present);
   if (raw.skipped) console.log("raw-child: skipped: no origin/main or main to compare HEAD with");
