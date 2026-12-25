@@ -54,15 +54,28 @@ export const since = (at: number) => ({
   seconds: Math.round((Date.now() - at) / 1000),
 });
 
+/** What hears of the groups: one that started or ended, `land`'s told apart, and that an interrupt ended them all. */
+export type GroupWatcher = {
+  started(pid: number, land: boolean): void;
+  ended(pid: number, land: boolean): void;
+  stopped(): Promise<void>;
+};
+
 /** The process groups the command has running. */
 export class Groups {
   readonly #graceMs: number;
   readonly #live = new Set<number>();
   #land: number | null = null;
   #stopped = false;
+  #watcher: GroupWatcher | null = null;
 
   constructor(graceMs: number) {
     this.#graceMs = graceMs;
+  }
+
+  /** WATCHER hears of each group from now on, in the place of any before it; null: nobody. */
+  watch(watcher: GroupWatcher | null): void {
+    this.#watcher = watcher;
   }
 
   /**
@@ -97,11 +110,13 @@ export class Groups {
       if (pid) {
         if (o.land) this.#land = pid;
         else this.#live.add(pid);
+        this.#watcher?.started(pid, o.land === true);
         o.onStart?.(pid);
       }
       const ended = (code: number) => {
         if (pid && o.land) this.#land = null;
         else if (pid) this.#live.delete(pid);
+        if (pid) this.#watcher?.ended(pid, o.land === true);
         if (!this.#stopped || o.land) resolve(code);
       };
       child.on("error", () => ended(127));
@@ -119,9 +134,11 @@ export class Groups {
       const onStart = (pid: number) => {
         own = pid;
         this.#live.add(pid);
+        this.#watcher?.started(pid, false);
       };
       start(onStart).then((value) => {
         this.#live.delete(own);
+        if (own) this.#watcher?.ended(own, false);
         if (!this.#stopped) resolve(value);
       }, reject);
     });
@@ -132,12 +149,13 @@ export class Groups {
     return endGroups(pids, this.#graceMs);
   }
 
-  /** On SIGNAL: passed to a running `land`, which ends as it does; else every group ended, then EXIT. */
+  /** On SIGNAL: passed to a running `land`, which ends as it does; else every group ended, what watches them told, then EXIT. */
   async interrupt(signal: NodeJS.Signals, exit: (code: number) => void): Promise<void> {
     if (this.#land !== null) return signalGroup(this.#land, signal);
     if (this.#stopped) return;
     this.#stopped = true;
     await this.end([...this.#live]);
+    await this.#watcher?.stopped();
     exit(128 + constants.signals[signal]);
   }
 }
