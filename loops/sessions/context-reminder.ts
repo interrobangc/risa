@@ -80,10 +80,14 @@ function sessionHandOff(inbox: string) {
   return `run \`${toolCmd.prd} rotate --self --brief-path\` for where to write a brief, write what's in hand, what was decided and what's next (at most about 40 lines), tell the user in one line that a fresh backlog session takes over, then run \`${toolCmd.prd} rotate --self --brief <that file>\``;
 }
 
+/** What a session does about its size when no dialog may be opened: it says so in text, and no other session waits on it. */
+const AWAY =
+  "say the size once in plain text, keep going, and answer the sessions that wait on you before anything else";
+
 /** What a backlog or inbox session does past urgent: ask on every step if talking with the user, else hand off unasked. */
 function urgentSteps(inbox: string) {
   const steps = sessionHandOff(inbox);
-  return `If you are talking with the user: from now on ask them with AskUserQuestion on every step, before you take it, whether to hand off now or keep going, until they allow the reset; on their word, hand off: ${steps}. If no one is talking with you: hand off without asking at the next pause, never in the middle of a question: ${steps}. But with only a wait left (no work in hand, just an answer or mail to come), keep waiting and hand off when it brings work: a fresh session would pay its whole start just to go on waiting.`;
+  return `If you are talking with the user: from now on ask them with AskUserQuestion on every step, before you take it, whether to hand off now or keep going, until they allow the reset; on their word, hand off: ${steps}. If they said to open no question dialog, or they are away (a night shift), open none, as it blocks this session until they are back: ${AWAY}. If no one is talking with you: hand off without asking at the next pause, never in the middle of a question: ${steps}. But with only a wait left (no work in hand, just an answer or mail to come), keep waiting and hand off when it brings work: a fresh session would pay its whole start just to go on waiting.`;
 }
 
 /** A backlog or inbox session (`inbox`: its rotate command) past soft: tell the user and let them choose. */
