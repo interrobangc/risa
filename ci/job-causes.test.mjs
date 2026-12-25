@@ -1,7 +1,7 @@
 // Why a verdict's unnamed jobs failed, read from a fake gh (RISA-1624).
 import { describe, expect, it } from "vitest";
 
-import { jobCauses, parseUnhandled } from "./job-causes.mjs";
+import { hungInSetup, jobCauses, parseUnhandled, readInfra } from "./job-causes.mjs";
 
 const STAMP = "2026-11-22T10:04:31.1234567Z ";
 const PREFIX = `components (2)\tRun tests\t${STAMP}`;
@@ -55,6 +55,50 @@ const step = (/** @type {string} */ name, conclusion = "success", number = 1) =>
   name,
   conclusion,
   number,
+});
+
+describe("hungInSetup", () => {
+  const cut = (/** @type {any[]} */ steps) => ({
+    databaseId: 51,
+    name: "components (5)",
+    conclusion: "cancelled",
+    steps,
+  });
+  const inSetup = cut([step("Set up job"), step("Run actions/setup-node@abc", "cancelled", 2)]);
+  const passed = { databaseId: 50, name: "test (1)", conclusion: "success", steps: [step("Run tests")] };
+  const LIMIT = '[{"message":"The job has exceeded the maximum execution time of 20m0s"}]';
+  /** The run's jobs, and what GitHub says of a cut one. */
+  const at = (/** @type {any[]} */ jobs, said = LIMIT) => {
+    const { io } = ghWith(jobs);
+    const gh = io.gh;
+    io.gh = (/** @type {string[]} */ args) => (args[0] === "api" ? { ok: true, out: said } : gh(args));
+    return hungInSetup(io, 9);
+  };
+
+  it("names a job cut at its time limit in a setup action (RISA-4589)", () => {
+    expect(at([passed, inSetup])).toEqual(["components (5) (in Run actions/setup-node@abc)"]);
+  });
+
+  it("is null for a person's cancel, a job cut in its tests, and an unreadable run", () => {
+    expect(at([passed, inSetup], '[{"message":"The operation was canceled."}]')).toBeNull();
+    const inTests = cut([step("Set up job"), step("Run tests", "cancelled", 2)]);
+    expect(at([inSetup, { ...inTests, databaseId: 52 }])).toBeNull();
+    expect(at([passed])).toBeNull();
+    expect(hungInSetup(ghWith(null).io, 9)).toBeNull();
+  });
+});
+
+describe("readInfra", () => {
+  it("reads a run whose only failure is a shard's artifact upload as infra (RISA-2836)", () => {
+    const upload = step("Run actions/upload-artifact@abc", "failure", 3);
+    const { io } = ghWith([
+      { databaseId: 8, name: "test (8)", conclusion: "failure", steps: [step("Run tests"), upload] },
+    ]);
+    const verdict = { kind: "file", failed: { tests: [], files: [], jobs: ["test"] } };
+    const read = readInfra(io, verdict, 9);
+    expect(read.kind).toBe("infra");
+    expect(read.infra.jobs).toEqual(["test (8) (in Run actions/upload-artifact@abc)"]);
+  });
 });
 
 describe("jobCauses", () => {

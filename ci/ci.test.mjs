@@ -861,6 +861,54 @@ describe("a run whose only failed jobs died in setup (RISA-4199)", () => {
   });
 });
 
+describe("a run cut at its time limit in setup (RISA-4589)", () => {
+  /** A world whose attempts each end cut there, but for the last, green when GREENS. */
+  function hungWorld(greens = true) {
+    const w = world();
+    const gh = w.io.gh;
+    let attempt = 1;
+    const jobs = [
+      {
+        databaseId: 71,
+        name: "components (5)",
+        conclusion: "cancelled",
+        steps: [{ name: "Run actions/setup-node@abc", conclusion: "cancelled", number: 1 }],
+      },
+    ];
+    w.io.gh = (args) => {
+      const cut = attempt === 1 || !greens;
+      if (args[0] === "api")
+        return { ok: true, out: "The job has exceeded the maximum execution time of 20m0s" };
+      if (args[1] === "rerun") {
+        w.calls.push(`gh ${args.join(" ")}`);
+        attempt++;
+        return { ok: true, out: "" };
+      }
+      if (args.at(-1) === "jobs") return { ok: true, out: JSON.stringify({ jobs }) };
+      if (args[1] === "view") {
+        const conclusion = cut ? "cancelled" : "success";
+        return { ok: true, out: JSON.stringify({ status: "completed", conclusion, attempt }) };
+      }
+      return cut && args[1] === "download" ? { ok: false, out: "" } : gh(args);
+    };
+    return w;
+  }
+  const reruns = (/** @type {any} */ w) =>
+    w.calls.filter((/** @type {string} */ c) => c.startsWith("gh run rerun"));
+
+  it("is rerun once, and the rerun's verdict counts", async () => {
+    const w = hungWorld();
+    expect(await request(w)).toBe(EXIT.green);
+    expect(reruns(w)).toHaveLength(1);
+  });
+
+  it("is infra, never unknown, when its rerun is cut there too", async () => {
+    const w = hungWorld(false);
+    expect(await request(w)).toBe(EXIT.infra);
+    expect(reruns(w)).toHaveLength(1);
+  });
+});
+
 describe("a followed run cancelled by a newer run of the same commit (RISA-2017)", () => {
   /** A world where run 7 completes cancelled with no verdict and AFTER also lists on the ref. */
   function cancelWorld(/** @type {any[]} */ after) {
