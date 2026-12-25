@@ -8,6 +8,8 @@ import { about } from "./changes.ts";
 import { by } from "./run.ts";
 import { containment, hotfixNamed, refreshStatuses } from "./statuses.ts";
 import { current, onHubNow } from "./storage/homes.ts";
+import { refuseFiling } from "./topic-facts.ts";
+import { followRedirect } from "./topic-rows.ts";
 import { write } from "./storage/write.ts";
 import type { Opts } from "./arguments.ts";
 import type { BacklogRun } from "./run.ts";
@@ -133,17 +135,26 @@ export function archive(run: BacklogRun, pos: string[]): void {
   );
 }
 
-/** `reopen B-n --why <text>`: a finished item (archived too: moved back) to triaged. The lines it prints. */
+/**
+ * `reopen B-n --why <text> [--prd P]`: a finished item (archived too: moved back) to triaged, in topic
+ * P when given, which must be one that takes waiting items. The lines it prints.
+ */
 export function reopen(run: BacklogRun, pos: string[], opts: Opts): string[] {
-  const usage = `usage: reopen ${run.form.ids.prefix}n --why <text>`;
+  const usage = `usage: reopen ${run.form.ids.prefix}n --why <text> [--prd <topic>]`;
   const why = opts.why;
+  const prd = opts.prd as string | undefined;
   if (pos.length !== 1 || typeof why !== "string" || !why.trim()) throw new fmt.BacklogError(usage);
   const [id = ""] = ids(run, pos);
+  let topic = "";
   write(run, "reopen", about([id], "reopen"), (b, c) => {
     if (b.archived?.includes(id)) fmt.unarchive(run.form, b, c.archive(), id);
-    fmt.reopen(run.form, b, id, { why, ...by(run) });
+    const it = fmt.reopen(run.form, b, id, { why, prd, ...by(run) });
+    if (prd === undefined) return;
+    followRedirect(run.config, it);
+    refuseFiling(run, b.preamble, [it], c.copy);
+    topic = it.prd;
   });
-  return [`reopened ${id}`];
+  return [`reopened ${id}${topic ? ` in ${topic}` : ""}`];
 }
 
 /** `hotfix-landed <branch> <tip>` (RISA-1744): a landed hotfix's named in-progress items, whatever topic owns them. */

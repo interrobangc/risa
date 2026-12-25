@@ -22,7 +22,7 @@ export interface Report {
   marker?: string;
   /** The item it is, or "new": it is none. Not given: the backlog looks. */
   item?: string;
-  /** The topic a new item goes to. */
+  /** The topic a new item goes to, and a finished one it reopens. */
   topic?: string;
   /** A project that hears when it is fixed. */
   notify?: string;
@@ -96,7 +96,12 @@ function file(run: BacklogRun, report: Report): Filed {
     on = rows.find((r) => r.id === id) ?? null;
     if (!on) return { end: "no-item", item: id };
   } else if (copy && item !== "new") {
-    const matches = lookAlikes(run, copy, title);
+    const matches: Match[] = lookAlikes(run, copy, title);
+    // An item the title names is one it may be, however else it is worded (RISA-4757). By this project's
+    // own prefix only: a former one's id is another project's item in a report forwarded from there.
+    const ids = new Set(title.match(new RegExp(`\\b${run.form.ids.pattern}\\b`, "g")));
+    for (const m of matches) ids.delete(m.id);
+    if (ids.size) matches.push(...listedItems(run, { all: true }, copy).filter((r) => ids.has(r.id)));
     on = sureMatch(matches);
     if (!on && matches.length) return { end: "alike", matches };
   }
@@ -112,7 +117,7 @@ function file(run: BacklogRun, report: Report): Filed {
   }
   if (isFinished(on) && reached(on.commit)) {
     if (toNotify.length) six("set", on.id, ...toNotify, ...archived(on));
-    return { end: "reopened", lines: reopen(run, [on.id], { why: note }) };
+    return { end: "reopened", lines: reopen(run, [on.id], { why: note, prd: topic }) };
   }
   const text = isFinished(on) ? `${note}${unreached}` : note;
   // One write for the note and the project to tell, so a crash leaves both or neither.

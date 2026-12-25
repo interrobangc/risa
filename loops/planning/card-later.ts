@@ -34,8 +34,10 @@ import { backlogDoor } from "./on-call.ts";
 
 const FIELD =
   /^\s*(?:[-*]\s+)?(?:\*\*|_)?Later, if you want it(?:\*\*|_)?\s*(?:\(([^)]*)\))?\s*:\s*(?:\*\*|_)?\s*(.*)$/i;
-const ID = /\b(?:RISA|B)-\d+\b/g;
-const ONLY_IDS = /\(\s*((?:(?:RISA|B)-\d+)(?:\s*,\s*(?:RISA|B)-\d+)*)\s*\)/g;
+/** An id's pattern where the caller gives none: Risa's, its former one too. */
+const RISA_ID = "(?:RISA|B)-\\d+";
+/** Parentheses holding only ids, a comment after a ";" aside (RISA-3596). */
+const onlyIds = (id: string) => new RegExp(`\\(\\s*(${id}(?:\\s*,\\s*${id})*)\\s*(?:;[^()]*)?\\)`, "g");
 const TOPIC = /^[a-z0-9][a-z0-9-]*$/;
 /** A body opening with the row's parentheses and a colon: the group, then the parts. */
 const PREFIX = /^\s*(?:\*\*|_)?\s*\(([^)]*)\)\s*(?:\*\*|_)?\s*:\s*(?:\*\*|_)?\s*(.*)$/;
@@ -47,7 +49,7 @@ export type Later = { row: string | null; parts: Part[]; words?: string[] };
 export type Run = (args: string[]) => { status: number | null; stdout: string; stderr: string };
 
 /** One part read: its words and the items it names whole. */
-function partOf(raw: string): Part | null {
+function partOf(raw: string, id: string): Part | null {
   const text = raw
     .replace(/^\s*(?:[-*]|\d+\.)\s+/, "")
     .replace(/\s+/g, " ")
@@ -55,7 +57,7 @@ function partOf(raw: string): Part | null {
     .replace(/[.;]$/, "")
     .trim();
   if (!text || /^none\b/i.test(text)) return null;
-  const ids = [...text.matchAll(ONLY_IDS)].flatMap((m) => m[1].match(ID) ?? []);
+  const ids = [...text.matchAll(onlyIds(id))].flatMap((m) => m[1].match(new RegExp(id, "g")) ?? []);
   return { text, ids: [...new Set(ids)] };
 }
 
@@ -83,8 +85,8 @@ function firstSentence(text: string) {
   return text;
 }
 
-/** The "Later, if you want it" field of a card's TEXT. */
-export function laterOf(text: string): Later {
+/** The "Later, if you want it" field of a card's TEXT. ID: the pattern of the project's ids. */
+export function laterOf(text: string, id = RISA_ID): Later {
   const lines = text.split("\n");
   const at = lines.findIndex((l) => FIELD.test(l));
   if (at < 0) return { row: null, parts: [], words: [] };
@@ -107,7 +109,7 @@ export function laterOf(text: string): Later {
   }
   const bullets = body.slice(1).filter((l) => /^\s*(?:[-*]|\d+\.)\s+/.test(l));
   const raws = bullets.length ? [body[0], ...bullets] : splitOutside(firstSentence(body.join(" ")));
-  const parts = raws.map(partOf).filter(Boolean) as Part[];
+  const parts = raws.map((r) => partOf(r, id)).filter(Boolean) as Part[];
   return { row: named, parts, words };
 }
 
@@ -121,12 +123,12 @@ export function followOnRow(topic: string) {
  * The look-alikes a refused add printed (backlog's lookAlikeLine: `  <id>  <status>  <topic>  <title>`,
  * or `  unfiled inbox line  <title>`), each { id, topic }; an inbox line's id is null.
  */
-function lookAlikes(out: string) {
+function lookAlikes(out: string, id: string) {
   return out
     .split("\n")
     .filter((l) => /^\s+\S/.test(l) && !/^\s*(?:Note|backlog:)/.test(l))
     .map((l) => {
-      const m = /^\s+((?:RISA|B)-\d+)\s+\S+(?: \(archived\))?\s+(\S+)/.exec(l);
+      const m = new RegExp(`^\\s+(${id})\\s+\\S+(?: \\(archived\\))?\\s+(\\S+)`).exec(l);
       return m ? { id: m[1], topic: m[2] } : { id: null, topic: "" };
     });
 }
@@ -145,6 +147,7 @@ export function fileLater({
   rows,
   run,
   queued = [],
+  id: idPattern = RISA_ID,
 }: {
   topic: string;
   askId: string;
@@ -152,6 +155,8 @@ export function fileLater({
   rows: { topic: string; flags?: string[] }[];
   run: Run;
   queued?: string[][];
+  /** The pattern of the project's ids. */
+  id?: string;
 }): { row: string | null; lines: string[]; failed: string[] } {
   if (!later.parts.length) return { row: null, lines: [], failed: [] };
   const { checkpointWhy, isFinished } = backlogDoor();
@@ -183,7 +188,14 @@ export function fileLater({
     // Without the row's items a rerun would file its parts twice.
     return { row, lines, failed: [`couldn't list ${row}'s items: ${e instanceof Error ? e.message : e}`] };
   }
-  const note = ["--note", `A later part of ${topic}'s card ${askId}`];
+  const marker = `A later part of ${topic}'s card`;
+  const note = ["--note", `${marker} ${askId}`];
+  /** Whether item ID was filed as a later part of this topic's card, wherever it was moved since (RISA-3348). Throws when it can't be read: added anyway, it could be there twice. */
+  const filedBefore = (id: string) => {
+    const s = run(["show", id]);
+    if (s.status !== 0) throw new Error(`couldn't read ${id}, which looks like it: ${err(s)}`);
+    return s.stdout.includes(marker);
+  };
   const flag = (a: string[], f: string) => (a.includes(f) ? a[a.indexOf(f) + 1] : null);
   const addQueued = (text: string) =>
     queued.some((a) => a[0] === "add" && a.includes(text) && flag(a, "--prd") === row);
@@ -228,17 +240,26 @@ export function fileLater({
     }
     const add = ["add", "feature", part.text, "--prd", row, "--status", "triaged", ...note];
     let r = run(add);
-    // An item of the topic being carded is no look-alike for its own later part (RISA-3154).
-    const alike = r.status === 3 ? lookAlikes(`${r.stderr}\n${r.stdout}`) : [];
-    if (alike.length && alike.every((a) => a.id && a.topic === topic)) r = run([...add, "--anyway"]);
-    const f = r.status === 0 ? queuedAs(r) : null;
-    const id = /\b(?:RISA|B)-\d+\b/.exec(r.stdout)?.[0];
-    // Filed by hand (retitled) before a rerun: the row already holds it (RISA-2619).
-    const inRow = r.status === 3 ? lookAlikes(`${r.stderr}\n${r.stdout}`) : [];
-    if (inRow.length && inRow.every((a) => a.id && a.topic === row)) {
-      lines.push(`"${part.text}" already in ${row} as ${inRow.map((a) => a.id).join(", ")} (a look-alike)`);
+    const alike = r.status === 3 ? lookAlikes(`${r.stderr}\n${r.stdout}`, idPattern) : [];
+    // Filed by hand (retitled) or by an earlier run: the row holds it (RISA-2619), or the topic it was
+    // moved to, the carded one too (RISA-3348).
+    let found: typeof alike;
+    try {
+      found = alike.filter((a) => a.id && (a.topic === row || filedBefore(a.id)));
+    } catch (e) {
+      failed.push(`"${part.text}": not filed (${e instanceof Error ? e.message : e})`);
       continue;
     }
+    const others = alike.filter((a) => !found.includes(a) && a.topic !== topic);
+    if (found.length && !others.length) {
+      const where = found.map((a) => `${a.id}${a.topic === row ? "" : ` in ${a.topic}`}`).join(", ");
+      lines.push(`"${part.text}" already filed for ${row}: ${where} (a look-alike)`);
+      continue;
+    }
+    // An item of the topic being carded is no look-alike for its own later part (RISA-3154).
+    if (alike.length && !found.length && !others.length) r = run([...add, "--anyway"]);
+    const f = r.status === 0 ? queuedAs(r) : null;
+    const id = new RegExp(`\\b${idPattern}\\b`).exec(r.stdout)?.[0];
     if (f) lines.push(`"${part.text}" queued (${f}) for ${row}: filed when the backlog files its queue`);
     else if (r.status === 0) lines.push(`${id ?? "an item"} filed in ${row}: ${part.text}`);
     else

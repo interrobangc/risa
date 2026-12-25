@@ -264,7 +264,6 @@
     "loops/commands/messages-wait-own.test.mjs": 7.7,
     "loops/commands/messages-wait-slice.test.mjs": 1.7,
     "loops/commands/new-fronts.test.mjs": 8.1,
-    "loops/commands/new-old-new.test.mjs": 52.5,
     "loops/commands/new-side.test.mjs": 29.3,
     "loops/commands/new-slice-progress.test.mjs": 5,
     "loops/commands/new.test.mjs": 112.3,

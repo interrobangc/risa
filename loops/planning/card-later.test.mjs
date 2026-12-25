@@ -130,7 +130,7 @@ function fake(items, { alike = [], failAdd = false, queue = false } = {}) {
     if (args[0] === "show") {
       const i = items[args[1]];
       return i
-        ? ok(`${args[1]} · feature · ${i.title}\n  status: ${i.status}\n  prd: ${i.prd}\n`)
+        ? ok(`${args[1]} · feature · ${i.title}\n  status: ${i.status}\n  prd: ${i.prd}\n\n${i.notes ?? ""}`)
         : { status: 1, stdout: "", stderr: `no item ${args[1]}` };
     }
     if (queue && (args[0] === "add" || args[0] === "set"))
@@ -337,6 +337,56 @@ describe("fileLater", () => {
       run: fake(ITEMS(), { alike: ["RISA-28"] }).run,
     });
     expect(elsewhere.failed[0]).toMatch(/a look-alike exists/);
+  });
+
+  it("leaves a part an earlier run filed and someone moved, or one like items of the topic and the row alike (RISA-3348)", () => {
+    const later = { row: "lamp-rules-3", parts: [{ text: "a lamp timer", ids: [] }] };
+    const rows = [{ topic: "lamp-rules-3", flags: ["hold"] }];
+    const item = (prd, notes = "") => ({ status: "triaged", prd, title: "lamp timers", notes });
+    const from = (topic) => `- 2026-11-20 (t): A later part of ${topic}'s card a9`;
+    const file = (items) => {
+      const f = fake(items, { alike: Object.keys(items) });
+      return {
+        ...fileLater({ topic: "lamp-rules-2", askId: "a16", later, rows, run: f.run }),
+        calls: f.calls,
+      };
+    };
+    for (const items of [
+      { "RISA-40": item("lamps-later", from("lamp-rules-2")) },
+      { "RISA-40": item("lamp-rules-2", from("lamp-rules-2")) },
+      { "RISA-40": item("lamp-rules-2"), "RISA-41": item("lamp-rules-3") },
+    ]) {
+      const r = file(items);
+      expect(r.failed).toEqual([]);
+      expect(r.lines).toHaveLength(1);
+      expect(r.calls.filter((c) => c.includes("--anyway"))).toEqual([]);
+    }
+    expect(file({ "RISA-40": item("lamps-later", from("lamp-rules")) }).failed).toHaveLength(1);
+  });
+
+  it("files nothing for a part whose look-alike can't be read, saying so (RISA-3348)", () => {
+    const later = { row: "lamp-rules-3", parts: [{ text: "a lamp timer", ids: [] }] };
+    const rows = [{ topic: "lamp-rules-3", flags: ["hold"] }];
+    const f = fake(ITEMS(), { alike: ["RISA-29"] });
+    const run = (args) =>
+      args[0] === "show" ? { status: 1, stdout: "", stderr: "the hub is down" } : f.run(args);
+    const r = fileLater({ topic: "lamp-rules-2", askId: "a16", later, rows, run });
+    expect(r.failed).toEqual([expect.stringMatching(/couldn't read RISA-29.*the hub is down/)]);
+    expect(f.calls.filter((c) => c.includes("--anyway"))).toEqual([]);
+  });
+
+  it("moves an item named by the project's own prefix, or with a comment after it (RISA-3596)", () => {
+    const text =
+      "Later, if you want it (pond-2, held for your pick): (POND-93); reeds (POND-7; cut last year)";
+    const later = laterOf(text, "POND-\\d+");
+    expect(later.parts.map((p) => p.ids)).toEqual([["POND-93"], ["POND-7"]]);
+    const f = fake({
+      "POND-93": { status: "triaged", prd: "pond-later", title: "frogs" },
+      "POND-7": { status: "triaged", prd: "", title: "reeds" },
+    });
+    const rows = [{ topic: "pond-2", flags: ["hold"] }];
+    fileLater({ topic: "pond", askId: "a16", later, rows, run: f.run, id: "POND-\\d+" });
+    expect(Object.values(f.items).map((i) => i.prd)).toEqual(["pond-2", "pond-2"]);
   });
 
   it("does nothing for a card with no later parts", () => {

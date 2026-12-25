@@ -50,6 +50,9 @@ describe("a redraft retires the card it replaces", () => {
     const id = card();
     dismissAsk(dir, id, { now: T + 2000 });
     expect(retireCard(dir, id, { id: "a9" })).toBe(`${id} was already dismissed: a9 takes its place`);
+    expect(retireCard(dir, id, { id: "a9" }, "hold it")).toBe(
+      `${id} keeps its answer, "hold it": a9 takes its place`,
+    );
     expect(stored(id).doneAt).toBe(at(2));
   });
 

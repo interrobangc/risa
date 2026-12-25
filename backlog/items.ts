@@ -363,21 +363,22 @@ export const OPEN = ["inbox", "triaged", "in-progress"];
 
 /**
  * Reopen a finished item (a recurring defect): status `triaged`, commit and owner
- * cleared, topic kept, and a note `Reopened (<date>, <by>): <why>`.
+ * cleared, topic kept unless `prd` names another, and a note `Reopened (<date>, <by>): <why>`.
  */
 export function reopen(
   form: Form,
   b: Backlog,
   id: string,
-  a: { why: string; date: string; by: string },
+  a: { why: string; date: string; by: string; prd?: string },
 ): Item {
   if (!a.why?.trim()) throw new BacklogError("reopen needs a reason (--why)");
   const it = find(form, b, id);
   if (OPEN.includes(it.status))
     throw new BacklogError(`${it.id} is ${it.status}, still open; nothing reopened`);
-  it.status = "triaged";
+  setField(form, it, "status", "triaged");
   it.commit = "";
   it.owner = "";
+  if (a.prd) it.prd = a.prd;
   it.notes = [it.notes, `- Reopened (${a.date}, ${a.by}): ${a.why.trim()}`].filter(Boolean).join("\n");
   return it;
 }

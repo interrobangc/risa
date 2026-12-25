@@ -13,7 +13,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **The filing queue:** its unfiled entries, whether one is still queued (`stillQueued`), and its folder (`queueFolder`).
 - **Unblock:** what the blocked items wait for, and their flips, given those states, each met, dropped, parked (over, with no go for the work), open or unknown; and the state a wait on an item has by its status (`waitOnItem`).
 - **A change with a file of the caller's on the trunk,** which the caller judges: CI's filing.
-- **A report's filing** (`fileReport`), given what the report says, what names it, where a new item goes and whether a finished item's fix has reached the reporter: noted, reopened or added in one act, or nothing filed and what looks like it given back. A rerun finds what an earlier one filed.
+- **A report's filing** (`fileReport`), given what the report says, what names it, where a new item goes and whether a finished item's fix has reached the reporter: noted, reopened or added in one act, or nothing filed and what looks like it, or is named in its title, given back. A rerun finds what an earlier one filed.
 - **Notices** a caller must send, given with every read made in its process and by the command, each with the ids it tells of; what of one is still to tell (`telling`), asked just before the send; and the word that it was told (`told`). One never said to be told comes back with a later run, under the same id, so sending it twice makes one message.
 - **Questions of a row, an item or a path:** is it finished, is it held and why, is it a checkpoint, its flags, the ids in a commit's subject, whether a path is one of the backlog's, which home a project is on.
 - **The reads a caller makes in its own process,** as the command would, with no process started but git: the dispatcher tick's (`tickRead`), a slice start's (`sliceRead`), the topics' rows (`prdRows`), and a close-out's with its sweep (`closeOut`).
@@ -35,7 +35,7 @@ Each rule prevents a mistake already made once.
 
 ## How to abstract here
 
-A fact of another area is a value the caller hands in: the states of what is waited for, the topics that have a plan, the area map, who claims a topic, which release a machine runs. A command that needs one and wasn't given it refuses; it never guesses: `backlog.mjs` run by itself gives no topic's state where the plans are in the store, nor the hot paths of a topic that claims an area where the repo has a map. When a builder feels the urge to read another area, that's the signal to add a value to hand in instead.
+A fact of another area is a value the caller hands in: the states of what is waited for, the topics that have a plan, the area map, who claims a topic, which release a machine runs, why nothing can wait on an id of another's (`waitRefusal`; not handed in, any well-formed wait is taken). A command that needs one and wasn't given it refuses; it never guesses: `backlog.mjs` run by itself gives no topic's state where the plans are in the store, nor the hot paths of a topic that claims an area where the repo has a map. When a builder feels the urge to read another area, that's the signal to add a value to hand in instead.
 
 ## Three homes, one write path
 

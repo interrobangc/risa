@@ -234,6 +234,25 @@ describe("recordPhase", () => {
       `sample v1.0.0 carries ${P}2 (Warm the oven), ${P}9, which you wait on or reported`,
     );
   });
+
+  it("noticeText keeps a long release within the limit: titles cut, then none, then ids counted (RISA-5229)", () => {
+    const items = Array.from({ length: 60 }, (_, i) => ({
+      id: `${P}${i + 1}`,
+      title: "Warm the oven ".repeat(9),
+    }));
+    const ids = (/** @type {string} */ text) => text.match(new RegExp(`${P}\\d+`, "g"))?.length;
+    for (const [limit, named] of [
+      [4000, 60],
+      [900, 60],
+      [300, undefined],
+    ]) {
+      const text = noticeText("sample", "1.0.0", items, limit);
+      expect(text.length).toBeLessThanOrEqual(limit);
+      expect(text).toMatch(/^sample v1\.0\.0 carries /);
+      if (named) expect(ids(text)).toBe(named);
+      else expect(Number(ids(text)) + Number(/ and (\d+) more/.exec(text)?.[1])).toBe(60);
+    }
+  });
 });
 
 describe("the notify field", () => {
