@@ -178,14 +178,14 @@ export async function agentEnv(env: NodeJS.ProcessEnv, bin: string = BIN, accoun
  * The model a slice's review is asked to run on: the machine's `agents` entry for the review role
  * when it names one (so the review runs on that entry's program, as before a job's `--model` won
  * over an entry), else the role's own for the program that runs it. A machine config that doesn't
- * load names no entry, said in the log.
+ * load names no entry, said in the log, or on stderr with none handed in.
  */
 export function reviewModel(deps: any): string {
   let machine = null;
   try {
     machine = loadMachineConfig({ env: deps.env });
   } catch (e) {
-    deps.log?.(
+    (deps.log ?? console.error)(
       `lander-review: the machine config doesn't load (${(e as Error).message.split("\n")[0]}): the review runs on the role's own model`,
     );
   }

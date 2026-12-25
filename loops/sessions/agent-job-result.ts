@@ -31,7 +31,7 @@ import { jobFolder, readRecord } from "../jobs/door.ts";
 import type { Jobs } from "../jobs/door.ts";
 import { mainCheckout } from "../shared/checkout.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { readRecord as readSession } from "./record.ts";
+import { readRecord as readSession, writeRecord as writeSession } from "./record.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -208,6 +208,12 @@ async function oneShotRun(id: string, env: Env = process.env): Promise<number> {
     // The job's chosen model: the one asked for, else its role's entry's.
     const { cli, model, effort } = programFor({ role: job.role ?? null, asked: job.asked, machine });
     const program = adapterFor(cli);
+    // session.sh's plain start names no program: whoever asks whose work this is reads it here (RISA-5426).
+    try {
+      if (env.RISA_SESSIONS_DIR) writeSession(env.RISA_SESSIONS_DIR, job.session, { program: cli });
+    } catch (e) {
+      console.error(`job: its record doesn't say it runs on ${cli}: ${e instanceof Error ? e.message : e}`);
+    }
     const [cmd, ...args] = program.oneShot({
       model,
       effort,
