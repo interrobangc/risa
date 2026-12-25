@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.53.1
+
 ### Other changes
 
 - **Trunk conflicts reach the builder sooner:** a trunk conflict is told to the builder at once and the checks finish; a queued message tells nobody of the conflict, and the conflict stops the filing of late findings, including one already under way (RISA-5451)
