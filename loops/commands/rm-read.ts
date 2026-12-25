@@ -20,6 +20,9 @@ export class Ended extends Error {
   }
 }
 
+/** What the shell's `$(…)` keeps of an answer: all but the newlines at its end. */
+export const captured = (text: string) => text.replace(/\n+$/, "");
+
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** git's output in DIR, trimmed, or null when it fails (an unknown ref, "not an ancestor"). */
