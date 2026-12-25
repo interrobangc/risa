@@ -4,7 +4,8 @@
 // That refusal is reported once and the branch left alone until its local tip moves; the mark is `pushNotice`
 // in the state. A push that fails any other way (origin out of reach) is one line, tried again next tick.
 // A branch with a landing's own beside it (`landing/<branch>`) is the landing's to push: the pull request is the
-// commit it was started on, not what the builder commits meanwhile, until the branch holds what the landing added.
+// commit it was started on, not what the builder commits meanwhile. It goes as the landing ends, or, once the branch
+// holds what one added, at the next sync or landing (one that was killed left it).
 // No slice merge or builder commit has a function to hook a push on (they are raw git in the role docs),
 // which is why this is a step. step-push.ts is the phone push's, not this.
 import { spawnSync } from "node:child_process";

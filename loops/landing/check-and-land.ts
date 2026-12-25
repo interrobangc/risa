@@ -297,6 +297,8 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
       config,
       apart: tree.apart,
       rejoin: tree.rejoin,
+      reset: tree.reset,
+      adopt: tree.adopt,
       branch,
       ref: landingRef(branch),
       topic,
@@ -338,7 +340,7 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
     const left =
       inTree("status", "--porcelain") || (inTree("rev-parse", "HEAD") === tip ? "" : "commits of its own");
     if (left) d.out(`left out of this landing, what a check changed in its worktree:\n${left}`);
-    a.rejoin(tip);
+    a.reset(tip);
     // Kept for the report of the call that lands: this one may hold yet, or stop at ready (RISA-5169).
     for (const filed of lateOf(checks))
       if (!appendEvent(runLog, "land-late", { topic, branch, ...filed }))
@@ -371,15 +373,13 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
       d.out(`ready: ${branch} at ${tip.slice(0, 7)}. The same command ${how}, lands it.`);
       return 0;
     }
-    // `land` refuses a plan copy with unsaved edits, which the plan's _Status_ gets while the checks run. The
-    // copy is no part of the tip they passed.
+    // The plan's _Status_ is edited while the checks run: saved where it can be. The plan the landing was called
+    // with is saved already, so an edit since (half made, or the store out of reach) stops nothing.
     const unsaved = !hotfix && planStatus().status !== 0 ? savePlan() : "";
-    if (unsaved) {
+    if (unsaved)
       d.out(
-        `nothing landed: the checks passed ${tip.slice(0, 7)}, and the plan edited since couldn't be saved: ${unsaved}\nSave it (risa backlog plans save ${topic}), then run the same command again.`,
+        `${topic}'s plan, edited since the landing was called, couldn't be saved: ${unsaved}\nIt lands by the plan saved before it. Save yours when it is whole (risa backlog plans save ${topic}).`,
       );
-      return 1;
-    }
     const noCredits = checks.some((c) => c.codexState === "out-of-credits");
     // A hotfix's land takes the user's word only beside --no-review.
     const noReview = hotfix && (noCredits || onTheirWord);

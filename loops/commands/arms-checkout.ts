@@ -564,7 +564,7 @@ function syncIn(args: string[], h: Here, env: Env): number {
   const lib = (from: LandingFile, fn: string, libArgs: string[], io: Io = {}) =>
     libChild(fn, libArgs, h.dir, env, { from, read: true }, io);
   // In a landing's own worktree the branch checked out is `landing/<branch>`: `ref`, what git is given.
-  const { dropHeldRef, landedLine, landingLive, landingOfRef, landingRef } = landingDoor();
+  const { dropHeldRef, landedLine, landingLeft, landingLive, landingOfRef, landingRef } = landingDoor();
   const ref = read(git(["branch", "--show-current"]));
   const landing = landingOfRef(ref) !== null;
   const branch = landingOfRef(ref) ?? ref;
@@ -600,14 +600,15 @@ function syncIn(args: string[], h: Here, env: Env): number {
   /** What a landing of this branch added and couldn't hand back, merged in first, and its branch gone. */
   function landed(): void {
     const theirs = landingRef(branch);
-    const at = inMain("rev-parse", "--verify", "--quiet", `refs/heads/${theirs}`);
-    if (!at) return;
+    if (!inMain("rev-parse", "--verify", "--quiet", `refs/heads/${theirs}`)) return;
     const live = landingLive(h.main, dir);
     if (live) {
       say(`A landing of ${branch} runs (pid ${live.pid}): what it adds comes in when it ends`);
       return;
     }
-    if (inMain("merge-base", "--is-ancestor", at, ref) === null) {
+    const { commit: at, withdrawn } = landingLeft(h.main, branch, ref);
+    if (withdrawn) die(`sync: ${withdrawn}`);
+    if (at && inMain("merge-base", "--is-ancestor", at, ref) === null) {
       const message = `chore(${topic}): merge what a landing of ${branch} added`;
       const level = inMain("merge-base", "--is-ancestor", ref, at) !== null;
       const how = level
@@ -637,14 +638,18 @@ function syncIn(args: string[], h: Here, env: Env): number {
   const lists = listsToSync(inMain, ref, from, ciLists).join("\n");
   const planSync = (verb: string) => must(node(PLAN_SYNC, [verb, topic, dir]).status);
 
-  /** sync_merge: the trunk merged into the branch; a CI list taken earlier takes the trunk's side. */
-  const merge = (message: string, moved = ""): void => {
-    // A landing's commits that landed come in with the trunk, while it still runs say: named, as landed() does.
+  /** What names a landing whose commits landed and come in with the trunk while it still runs, as landed() does. */
+  const besideWords = (): string[] => {
     const own = landing
       ? null
       : inMain("rev-parse", "--verify", "--quiet", `refs/heads/${landingRef(branch)}`);
     const has = (into: string) => inMain("merge-base", "--is-ancestor", own ?? "", into) !== null;
-    const beside = own && !has(ref) && has(from) ? ["-m", landedLine(branch, own)] : [];
+    return own && !has(ref) && has(from) ? ["-m", landedLine(branch, own)] : [];
+  };
+  const beside = besideWords();
+
+  /** sync_merge: the trunk merged into the branch; a CI list taken earlier takes the trunk's side. */
+  const merge = (message: string, moved = ""): void => {
     const how = ["--no-ff", "--no-commit", "-m", message, ...beside];
     const out = merged(["-C", dir, "merge", ...how, from], h.dir, env);
     if (git(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).status !== 0) {
@@ -687,7 +692,13 @@ function syncIn(args: string[], h: Here, env: Env): number {
   } else if (!drift) {
     merge(`chore(${topic}): merge ${trunk} into ${branch} (CI lists)`);
     say(`Merged ${trunk}'s CI lists into ${branch} (nothing else but backlog commits). No recheck needed`);
-  } else if (!force && !unquarantined && lib("unsynced", "unsynced_safe", [ref, from], shown).status === 0) {
+  } else if (
+    // A landing named on a merge is still found as the branch's: a fast-forward has nowhere to name it.
+    !beside.length &&
+    !force &&
+    !unquarantined &&
+    lib("unsynced", "unsynced_safe", [ref, from], shown).status === 0
+  ) {
     // A branch whose own commits have all landed is fast-forwarded level (RISA-1592).
     if (git(["merge-base", "--is-ancestor", ref, from]).status === 0) {
       const moved = aside();

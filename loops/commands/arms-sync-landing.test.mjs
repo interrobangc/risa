@@ -204,3 +204,38 @@ exec ${real} "$@"
   forgetLocalBranches(main);
   expect(landingsOf(main, BRANCH, TRUNK).map((l) => l.tip)).toEqual([made]);
 });
+
+it("an idle builder's sync beside a landing that landed keeps the landing the branch's too", () => {
+  const made = landingAdds("web/made.ts", "// made\n");
+  mkdirSync(join(main, ".loops/.landing-trees"));
+  nameWriter(join(main, `.loops/.landing-trees/t.${process.pid}`));
+  git(main, "merge", "-q", "--no-ff", "-m", "feat(t): landed", made);
+  const r = sync(home);
+  expect(r, r.said).toMatchObject({ code: 0 });
+  git(main, "worktree", "remove", "--force", tree);
+  git(main, "branch", "-D", LANDING);
+  forgetLocalBranches(main);
+  expect(landingsOf(main, BRANCH, TRUNK).map((l) => l.tip)).toEqual([made]);
+});
+
+it("a landing over since that added nothing brings back no commit the builder took back", () => {
+  const start = at(`refs/heads/${BRANCH}`);
+  git(main, "update-ref", `refs/heads/${LANDING}`, start);
+  git(main, "update-ref", `refs/risa/landing-start/${BRANCH}`, start);
+  git(home, "commit", "-q", "--amend", "-m", "another");
+  const r = sync(home);
+  expect(r, r.said).toMatchObject({ code: 0 });
+  expect([holds(BRANCH, start), at(`refs/heads/${LANDING}`)]).toEqual([false, ""]);
+});
+
+it("one that added commits to it stops the sync, saying how to keep or drop both", () => {
+  const start = at(`refs/heads/${BRANCH}`);
+  const made = landingAdds("web/made.ts", "// made\n");
+  git(main, "worktree", "remove", "--force", tree);
+  git(main, "update-ref", `refs/risa/landing-start/${BRANCH}`, start);
+  git(home, "commit", "-q", "--amend", "-m", "another");
+  const r = sync(home);
+  expect(r.code).toBe(1);
+  expect(r.said).toContain(`git branch -D ${LANDING}`);
+  expect([holds(BRANCH, start), at(`refs/heads/${LANDING}`)]).toEqual([false, made]);
+});

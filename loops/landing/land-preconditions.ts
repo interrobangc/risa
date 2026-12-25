@@ -108,7 +108,9 @@ export function firstPreconditions(l: Landing, f: FirstFacts): PhaseResult {
 
   const plan = l.kind === "plan";
   const saved = () => (l.hasWorktree ? f.planSaved() : "");
-  // Unsaved edits refuse, so the topic is never judged done on a store plan that is behind.
+  // Unsaved edits refuse, so the topic is never judged done on a store plan that is behind. A landing with a
+  // worktree of its own began with the plan saved and stops at no edit since: its last step judges none done
+  // beside one (land-after-acts.ts topicDone).
   const unsaved = (status: string) =>
     refuse(
       "precondition",
@@ -137,7 +139,7 @@ export function firstPreconditions(l: Landing, f: FirstFacts): PhaseResult {
   if (f.midMerge()) return refuse("precondition", "the main checkout is in the middle of a merge");
   if (f.storePlans && l.kind !== "hotfix") {
     const status = saved();
-    if (isUnsaved(status)) return unsaved(status);
+    if (isUnsaved(status) && (l.home ?? l.worktree) === l.worktree) return unsaved(status);
     if (status === "saved" && plan && f.commits() === 0) {
       const done = finish({ branch: true, check: false });
       if (refused(done)) return done;

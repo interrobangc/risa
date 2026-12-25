@@ -6,7 +6,7 @@ import { closeSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import type { loadConfig } from "../config/config.ts";
 import { type HookResult, startHook } from "../config/hooks.ts";
-import { endGroups, signalGroup } from "../shared/run-group.ts";
+import { endGroups, groupAlive, signalGroup } from "../shared/run-group.ts";
 import { type CheckAnswer, failed } from "./check-answer.ts";
 import type { CheckRun } from "./landing-report.ts";
 
@@ -31,7 +31,9 @@ export type Attempt = {
   config: ReturnType<typeof loadConfig>["config"];
   /** off the landing's branch for a project's own command, and back on it (landing-tree.ts Tree) */
   apart(): void;
-  rejoin(tip?: string): void;
+  rejoin(): void;
+  reset(tip: string): void;
+  adopt(): void;
   /** the branch that lands, by name: git reads the landing's own, `ref` */
   branch: string;
   ref: string;
@@ -102,6 +104,8 @@ export class Groups {
       log?: string;
       out?: string;
       land?: boolean;
+      /** what the command leaves running is ended before the command counts as over */
+      alone?: boolean;
       onStart?: (pid: number) => void;
     },
   ): Promise<number> {
@@ -140,9 +144,11 @@ export class Groups {
         if (!this.#stopped || o.land) resolve(code);
       };
       child.on("error", () => ended(127));
-      child.on("exit", (code: number | null, signal: NodeJS.Signals | null) =>
-        ended(code ?? 128 + (signal ? constants.signals[signal] : 0)),
-      );
+      child.on("exit", (code: number | null, signal: NodeJS.Signals | null) => {
+        const own = code ?? 128 + (signal ? constants.signals[signal] : 0);
+        if (o.alone && pid && groupAlive(pid)) void this.end([pid]).then(() => ended(own));
+        else ended(own);
+      });
     });
   }
 
@@ -204,17 +210,21 @@ export async function runHook(
 ): Promise<CheckAnswer | null> {
   const limitMs = a.waitMin * 60_000;
   const args = [a.dir, a.config.branches.trunk];
+  let group = 0;
   const r: HookResult = await a.groups.follow((started) =>
     startHook(name, args, {
       env: a.env,
       limitMs,
       from: a.dir,
       onStart: (pid) => {
+        group = pid;
         started(pid);
         onStart?.(pid);
       },
     }),
   );
+  // What it left running could write or commit after it.
+  if (group && groupAlive(group)) await a.groups.end([group]);
   const log = a.file(`${name}.log`);
   writeFileSync(log, `${[r.out, r.err].filter(Boolean).join("\n")}\n`);
   if (r.ok) return null;

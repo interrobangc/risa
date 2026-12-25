@@ -76,6 +76,7 @@ export async function sideBySide(
 ): Promise<{ checks: CheckRun[]; onTheirWord: boolean }> {
   const { tip, groups, trunk, topic } = a;
   // Until the caller puts it back (check-and-land.ts): what a check commits is then on no branch.
+  a.reset(tip);
   a.apart();
   /** One side-by-side check: started at once, its group ended when it answers or at the limit. */
   const ends: ((why: string) => void)[] = [];

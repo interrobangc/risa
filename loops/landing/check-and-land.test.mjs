@@ -135,7 +135,7 @@ const tree = () => join(main, ".loops/.land-t");
 /** Nothing of the landing's own worktree is left: no folder, no branch, no mark. */
 const gone = () => {
   expect(existsSync(tree())).toBe(false);
-  expect(git(main, "for-each-ref", "refs/heads/landing")).toBe("");
+  expect(git(main, "for-each-ref", "refs/heads/landing", "refs/risa")).toBe("");
   expect(readdirSync(join(main, ".loops/.landing-trees"))).toEqual([]);
 };
 /** The case's script for `risa <command>`, or its answer for a check. */
@@ -600,7 +600,7 @@ n=$(git -C "$repo" show "$head:guide.md" | wc -c)
     expect(calls()).not.toContain("lease");
   });
 
-  it("the plan edited while the checks ran is saved, then it lands; one that can't be saved is named (RISA-4948)", async () => {
+  it("the plan edited while the checks ran is saved, then it lands; one that can't be saved is named, and it lands too (RISA-4948, RISA-4996)", async () => {
     on("review", `touch "$CASE/edited"; ${CLEAN}`);
     on(
       "backlog",
@@ -608,14 +608,40 @@ n=$(git -C "$repo" show "$head:guide.md" | wc -c)
     );
     writeFileSync(join(kase, "stuck"), "");
     const kept = await land();
-    expect(kept.code).toBe(1);
+    expect(kept.code, kept.text).toBe(0);
     expect(kept.text).toContain("couldn't be saved");
-    expect(calls()).not.toContain("land");
+    expect(calls().at(-1)).toBe("land");
     for (const file of ["stuck", "edited"]) rmSync(join(kase, file));
     const r = await land();
     expect(r.code, r.text).toBe(0);
     expect(r.text).toContain("saved t's plan");
     expect(calls().at(-1)).toBe("land");
+  });
+
+  it("landPrepare's own commit is part of that one, which says whose it is", async () => {
+    hooks({
+      landPrepare:
+        'cd "$1"; echo made > made.txt; git add made.txt; git commit -qm own; echo more > more.txt',
+    });
+    on("land", `git log --format='%s|%b' dev.. > "$CASE/landed"; ls >> "$CASE/landed"`);
+    const r = await land();
+    expect(r.code, r.text).toBe(0);
+    const landed = readFileSync(join(kase, "landed"), "utf8");
+    expect(landed.match(/what hooks.landPrepare changed\|.*: t/g)).toHaveLength(1);
+    expect(landed).toMatch(/made\.txt\nmore\.txt/);
+    expect(landed).not.toContain("own");
+  });
+
+  it("what a static check leaves running is ended with it, so it commits nothing later", async () => {
+    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    env.RISA_CONFIG = join(at, "risa.json");
+    writeFileSync(env.RISA_CONFIG, JSON.stringify({ ...raw, hooks: {} }));
+    on("lease", '(sleep 1; git commit -q --allow-empty -m stray; touch "$CASE/strayed") > /dev/null 2>&1 &');
+    on("pr", 'sleep 2; git log -1 --format=%s > "$CASE/pushed"; touch "$CASE/pr-open"');
+    const r = await land(["--stop-at-ready"]);
+    expect(r.code, r.text).toBe(0);
+    expect(existsSync(join(kase, "strayed"))).toBe(false);
+    expect(readFileSync(join(kase, "pushed"), "utf8")).toBe("change src/two.txt\n");
   });
 
   it("landPrepare changing nothing makes no commit", async () => {
@@ -1194,6 +1220,23 @@ it("killed outright, it leaves its worktree and its checks; the next call ends a
   expect(alive(kid)).toBe(false);
   expect(calls()).toContain("land");
   gone();
+});
+
+it("a commit the builder took back while a landing that added nothing ran is in no later one", async () => {
+  const secret = commit(wt, "src/secret.txt", "secret\n");
+  // Before the pull request holds it.
+  on("lease", "exit 1");
+  const begun = () => {
+    git(wt, "reset", "-q", "--hard", "HEAD~1");
+    commit(wt, "src/three.txt", "three\n");
+  };
+  expect((await land([], { begun })).code).toBe(1);
+  gone();
+  on("lease", "true");
+  on("land", `git rev-list HEAD > "$CASE/landed"`);
+  const r = await land();
+  expect(r.code, r.text).toBe(0);
+  expect(readFileSync(join(kase, "landed"), "utf8")).not.toContain(secret);
 });
 
 it("killed while landCheck runs, what the hook had committed is in no later landing", async () => {

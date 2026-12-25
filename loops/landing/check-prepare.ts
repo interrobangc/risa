@@ -38,9 +38,9 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
     if (answer) throw new Returned(a.record({ check, ...answer, ...since(at) }));
   };
   /** CMD as a prepare step: its log NAME, its last lines the finding when it fails. */
-  const command = async (name: string, cmd: string, args: string[], env = a.env) => {
+  const command = async (name: string, cmd: string, args: string[], env = a.env, alone = false) => {
     const log = a.file(`${name}.log`);
-    const code = await groups.run(cmd, args, { cwd: a.dir, env, log });
+    const code = await groups.run(cmd, args, { cwd: a.dir, env, log, alone });
     if (code === 0) return null;
     return failed(`exit ${code}: the end of ${log}\n${tail(log)}`);
   };
@@ -91,6 +91,7 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
     });
     if (a.git("diff", "--name-only", before, "HEAD", "--", ...PACKAGES))
       await step("install", async () => {
+        a.apart();
         const why = await installIn(a.dir, {
           config: a.config,
           env: a.env,
@@ -98,13 +99,17 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
           log: a.file("install.log"),
           tail,
         });
+        if (!why) a.rejoin();
         return why ? failed(why) : null;
       });
     if (a.config.hooks?.landPrepare)
       await step("landPrepare", async () => {
+        const own = a.git("rev-parse", "HEAD");
         a.apart();
         const answer = await runHook(a, "landPrepare");
         if (answer) return leaving("landPrepare", answer);
+        // What it committed itself is its change too: all of it is the one commit that says so.
+        a.git("reset", "--soft", own);
         if (!dirty()) {
           a.rejoin();
           return moved();
@@ -121,7 +126,7 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
               "landPrepare",
               failed(`what hooks.landPrepare changed couldn't be committed: the end of ${log}\n${tail(log)}`),
             );
-        a.rejoin();
+        a.adopt();
         return moved();
       });
     if (a.config.hooks?.docBudget)
@@ -162,7 +167,7 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
       };
       a.apart();
       const lease = ["--no-pin", "lease", "run", "--label", "static check", "--", "bash", "-c", cmd];
-      return command("static", a.risa, lease, env);
+      return command("static", a.risa, lease, env, true);
     };
     if (!passedStatic) await step("static check", staticCheck);
     await step("worktree", async () => {

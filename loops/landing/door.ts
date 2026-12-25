@@ -108,6 +108,7 @@ export const dropHeldRef = onCall(tree, "dropHeldRef");
 export const dropLandingRef = onCall(tree, "dropLandingRef");
 export const holdTree = onCall(tree, "holdTree");
 export const landingAhead = onCall(tree, "landingAhead");
+export const landingLeft = onCall(tree, "landingLeft");
 export const landingLive = onCall(tree, "landingLive");
 export const releaseTree = onCall(tree, "releaseTree");
 export const treeOf = onCall(tree, "treeOf");

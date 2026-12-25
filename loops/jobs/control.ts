@@ -70,7 +70,7 @@ export type NewJob = {
 const REFUSAL_LINES = 30;
 
 /** Returns once job ID's command has said it began, or ended well without; throws where it ended otherwise. */
-function untilBegun(dir: string, id: string, env: Place["env"]): void {
+function untilBegun(dir: string, id: string, { env, cwd }: Place): void {
   const began = () => existsSync(begunPath(dir, id));
   for (const poll = Math.min(pollMs(env), 200); !began(); sleep(poll)) {
     const record = readRecord(dir, id);
@@ -78,6 +78,8 @@ function untilBegun(dir: string, id: string, env: Place["env"]): void {
     if (state === "done") return;
     // A last look: it may have begun, or its end been written, as its runner went.
     if (LIVE_STATES.includes(state) || began()) continue;
+    // Its command outlives a lost runner: ended, so that what was refused doesn't go on unseen.
+    if (state === "lost") stopJob(id, { env, cwd, out: () => {} });
     const said = tailLines(logPath(dir, id), REFUSAL_LINES).join("\n");
     throw new JobRefusal(`job ${id}: ${state} before it began${said ? `:\n${said}` : ""}`);
   }
@@ -103,7 +105,8 @@ export function startJob(job: NewJob, { env, cwd }: Place): { id: string; attach
       .filter((r: JobRecord) => isTwin(r, { owner, checkout, cwd, cmd, then, head }))
       .find((r: JobRecord) => jobState(r) === "running");
     if (twin) {
-      if (begins) untilBegun(dir, twin.id, env);
+      // One an older release started has no folder to say so in.
+      if (begins && existsSync(jobFolder(dir, twin.id))) untilBegun(dir, twin.id, { env, cwd });
       return { id: twin.id, attached: true };
     }
   }
@@ -137,7 +140,7 @@ export function startJob(job: NewJob, { env, cwd }: Place): { id: string; attach
   spawnRunner(dir, id, begins ? { ...env, [JOB_BEGUN]: begunPath(dir, id) } : env, cwd);
   if (begins) {
     onBegin?.(id);
-    untilBegun(dir, id, env);
+    untilBegun(dir, id, { env, cwd });
   }
   return { id, attached: false };
 }

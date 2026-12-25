@@ -103,6 +103,12 @@ describe("before the drift is judged", () => {
       expect(f[later]).not.toHaveBeenCalled();
   });
 
+  it("a landing with a worktree of its own stops at no edit made to the builder's plan since it began", () => {
+    const facts = { storePlans: true, planSaved: () => "unsaved: x-plan.md" };
+    expect(first({ worktree: "/tree", home: "/home" }, facts).outcome).toBe("go");
+    expect(first({ worktree: "/home", home: "/home" }, facts).cause).toBe("precondition");
+  });
+
   it("a store topic with no plan branch ends with its plan finished, unless its copy is unsaved", () => {
     const facts = { storePlans: true, hasBranch: () => false };
     const f = firstFacts(facts);

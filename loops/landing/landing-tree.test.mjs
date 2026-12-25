@@ -242,6 +242,18 @@ await groups.run("touch", [${JSON.stringify(ran)}], { cwd: ${JSON.stringify(at)}
     expect(existsSync(ran)).toBe(false);
   });
 
+  it("what an install commits is dropped, and what it left running is ended", async () => {
+    const strays = "git commit -q --allow-empty -m stray";
+    hooks({}, `${strays}; (sleep 1; ${strays}) > /dev/null 2>&1 & git commit -q --allow-empty -m stray`);
+    const t = await open();
+    await new Promise((r) => setTimeout(r, 1500));
+    expect([git(t.dir, "rev-parse", "HEAD"), git(t.dir, "branch", "--show-current")]).toEqual([
+      head(),
+      LANDING,
+    ]);
+    await t.close();
+  });
+
   it("a failed install refuses with its last lines, and leaves no tree", async () => {
     hooks({}, "echo 'no such package' >&2; exit 3");
     expect(await refusal()).toContain("no such package");
@@ -380,6 +392,30 @@ describe("a landing begun", () => {
     expect(branchAt()).toBe(later);
     await t.close();
     expect(branchAt()).toBe("");
+  });
+
+  it("killed there, then its commit taken back by the builder: the next one is the builder's own alone", async () => {
+    const module = JSON.stringify(join(import.meta.dirname, "landing-tree.ts"));
+    const code = `import(${module}).then((m) => { m.holdLanding(${JSON.stringify({ main, home, branch: BRANCH })}); process.kill(process.pid, "SIGKILL"); })`;
+    const first = head();
+    runGroup(process.execPath, ["-e", code], { env });
+    git(home, "commit", "-q", "--amend", "-m", "another two");
+    const t = await open();
+    expect(run(t.dir, "merge-base", "--is-ancestor", first, "HEAD").status).not.toBe(0);
+    await t.close();
+    expect(git(main, "for-each-ref", "refs/risa")).toBe("");
+  });
+
+  it("refuses over commits a landing added to one the builder took back, and says how to keep or drop both", async () => {
+    const t = await open();
+    const added = commit(t.dir, "made.txt", "made\n");
+    git(home, "commit", "-q", "--amend", "-m", "another two");
+    await t.close();
+    expect(branchAt()).toBe(added);
+    expect(await refusal()).toContain(`git branch -D ${LANDING}`);
+    git(main, "branch", "-q", "-D", LANDING);
+    await (await open()).close();
+    expect(run(home, "merge-base", "--is-ancestor", added, "HEAD").status).not.toBe(0);
   });
 
   it("leaves what an earlier landing left as it is, let go of too", () => {

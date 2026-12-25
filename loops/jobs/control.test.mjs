@@ -92,10 +92,17 @@ describe("a command that says itself when it has begun (begins)", () => {
     expect(readRecord(dir, begins("true").id).state).toBe("done");
   });
 
-  it("whose runner is killed first is a start refused", () => {
+  it("whose runner is killed first is a start refused, the command ended with it", () => {
     // The command kills the runner, its parent's parent, as a crash would.
-    const line = `kill -9 $(ps -o ppid= -p $PPID); sleep 60`;
+    const line = `echo $$ > "${join(dir, "pid")}"; kill -9 $(ps -o ppid= -p $PPID); sleep 60`;
     expect(() => begins(line)).toThrow("lost before it began");
+    expect(live(Number(readFileSync(join(dir, "pid"), "utf8")))).toBe(false);
+  });
+
+  it("whose twin was started with no word of its beginning is attached at once", () => {
+    const cmd = ["sleep", "60"];
+    const { id } = startJob({ cmd }, { env, cwd: dir });
+    expect(startJob({ cmd, begins: true }, { env, cwd: dir })).toEqual({ id, attached: true });
   });
 
   it("set for a later time is started at once", () => {
