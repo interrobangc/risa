@@ -211,6 +211,9 @@ describe("report file", () => {
     expect(items()["SAM-12"]).toMatch(/A heron[\s\S]*- status: inbox\n- prd: *\n/);
     expect(items()["SAM-13"]).toMatch(/The kettle[\s\S]*- status: inbox/);
     expect(undone()).toEqual([]);
+    // A finished one it surely is reopens in its own topic.
+    expect(file(report("The lamp flickers at dusk"), "--prd", "fixes-bug").status).toBe(0);
+    expect(items()["SAM-2"]).toMatch(/- status: triaged\n- prd: gate/);
     git("reset", "-q", "--hard", start);
     topics(["fixes-ui", "standing"]);
     const r = file(report("A heron eats every fish"), "--prd", "fixes-bug");
@@ -220,7 +223,7 @@ describe("report file", () => {
   });
 
   it("a reopen its topic refuses leaves the project to tell unwritten (RISA-5308)", () => {
-    topics(["gate", "—"], ["fixes-old", "done"]);
+    topics(["gate", "—"], ["fixes-old", "done"], ["fixes-ui", "standing"]);
     const id = report("The lamp flickers at dusk", { project: "pond" });
     expect(file(id, "--prd", "fixes-old").status).toBe(1);
     expect(items()["SAM-2"]).not.toContain("pond");
