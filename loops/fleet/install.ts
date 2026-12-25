@@ -270,7 +270,8 @@ const runStep: StepRunner = (cmd, args, { cwd, env }) =>
     env: env as NodeJS.ProcessEnv,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
-    timeout: 120_000,
+    // `dispatch --restart` waits up to 180 s for a tick to end (RISA-5394).
+    timeout: 300_000,
   });
 
 /**
@@ -447,13 +448,11 @@ async function installed(argv: string[], tool: string, opts: InstallOpts): Promi
   });
   // Only the machine's account links (ACCOUNT_LINKS_EXIT): its own exit, which a smoke
   // tells from a release's fault (RISA-1521).
-  if (check.status === 3) {
-    refuse(
-      `risa install: ${tag} is at ${folder} but this machine's account links have problems (above): risa account setup <name>`,
-      3,
-    );
-  }
-  if (check.status !== 0) refuse(`risa install: ${tag} is at ${folder} but its machine check failed (above)`);
+  const badLinks = check.status === 3;
+  const linksLine = `risa install: ${tag} is at ${folder} but this machine's account links have problems (above): risa account setup <name>`;
+  if (badLinks && noLink) refuse(linksLine, 3);
+  if (check.status !== 0 && !badLinks)
+    refuse(`risa install: ${tag} is at ${folder} but its machine check failed (above)`);
   console.log(`${verb}=${folder}`);
   const { binLink, relink } = await import("./link-check.ts");
   const link = noLink ? null : binLink(env);
@@ -473,7 +472,10 @@ async function installed(argv: string[], tool: string, opts: InstallOpts): Promi
   }
   // Last, whether it relinked, left the link or waits: the install steps (RISA-1801).
   await runProjectSteps(tag.slice(1), env, opts.hookTimeoutMs);
-  return linked.waits ? BUSY_EXIT : 0;
+  if (linked.waits) return BUSY_EXIT;
+  // The links are the machine's own: the release is linked all the same, and the exit names them (RISA-3270).
+  if (badLinks) refuse(linksLine, 3);
+  return 0;
 }
 
 /**
