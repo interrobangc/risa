@@ -4,6 +4,17 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.51.1
+
+### Changes a project may need to act on
+
+- **Failed or cut-short migrations during ship:** A project does nothing: a migration cut short now stops the ship and the wait is said, a phase's lines are printed as they come, and every failed migrate says what may be unapplied (RISA-5410)
+
+### Other changes
+
+- **Test hub migration failures:** A test hub whose migration fails now drops its database instead of leaving it until `risa tidy`, and a migration that times out part-way is tried again (RISA-5417)
+- **v0.50.0 changelog entry:** The entry for listed accounts, dropped by the sync, is back, and v0.50.0 now says how starts and swaps behave on those accounts (RISA-5410)
+
 ## v0.51.0
 
 ### Changes a project may need to act on
@@ -39,6 +50,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **Fleet account mode:** `risa fleet account-mode <mode> [<account>] --why` sets the mode on the hub, and the mode in force is a fleet lock, else the machine's `accountMode`, else the fleet's, else `balanced`; `accountMode` also takes `round-robin` and refuses `fleet-locked`, naming the command to use. A project sets the fleet's mode with `risa fleet account-mode`, or a machine's with `accountMode` (RISA-2660)
+- **Starts and swaps on listed accounts:** on a machine that lists `accounts`, with no account mode set too, a start with no usable account is now held rather than opened on the current one; while the hub's account mode can't be read, no orchestrator starts and no lane changes account; and a backup account last read over its line is no swap target until its reset is seen, so a lane at its limit stops rather than moves to it. A project does nothing (RISA-1782, RISA-2660, RISA-5155, RISA-5156, RISA-5157, RISA-5158)
 - **Account status:** `risa account status` shows the mode in force and each account's lanes across the fleet. A project does nothing (RISA-1782, RISA-2660, RISA-5155, RISA-5156, RISA-5157, RISA-5158)
 - **Hook stdin in stack and reclaim:** a status or leftovers hook run from Node now gets end of file on stdin instead of the script's own stdin. A project with such a hook that reads stdin changes the hook (RISA-5140)
 - **Slot number refusal:** `--slot 08` or `09` now prints only "slot must be 1-19", without bash's "value too great for base". A project does nothing (RISA-5140)
