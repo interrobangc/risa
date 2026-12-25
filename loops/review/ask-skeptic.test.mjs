@@ -18,7 +18,7 @@ import { describe as roleGets } from "../roles/door.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { listMessages, ownMailbox } from "../messaging/door.ts";
-import { noteOutage } from "../providers/door.ts";
+import { clearOutage, noteOutage, outageTold } from "../providers/door.ts";
 import { recordVerdict } from "./records.ts";
 
 const ASK = fileURLToPath(new URL("../commands/ask-front.ts", import.meta.url));
@@ -180,33 +180,42 @@ describe("ask --evidence", () => {
     // The notes' folder is a file here, so none can be written.
     const notes = join(dirname(env.RISA_ACCOUNT_STATE), "program-outages");
     writeFileSync(notes, "");
-    // One report, whatever session runs it and whatever reset time Codex's line names.
+    // One report, whatever session runs it, whatever Codex's line says and wherever the note went.
     const says = [
       "Error: Not logged in. Run `codex login`.",
       "Error: You've hit your usage limit. Try at 9:40.",
     ];
-    for (const [i, FAKE_CODEX_SAYS] of says.entries()) {
-      const run = { ...out, FAKE_CODEX_SAYS, RISA_SESSION_NAME: `prd-crust-${i}` };
-      expect(withEvidence("ask\nIt costs money.\n", undefined, run).status).toBe(0);
-      expect(reports()).toBe(1);
-    }
+    const again = (/** @type {Record<string, string>} */ more) => {
+      expect(withEvidence("ask\nIt costs money.\n", undefined, { ...out, ...more }).status).toBe(0);
+      return reports();
+    };
+    for (const [i, FAKE_CODEX_SAYS] of says.entries())
+      expect(again({ FAKE_CODEX_SAYS, RISA_SESSION_NAME: `prd-crust-${i}` })).toBe(1);
+    expect(again({ RISA_ACCOUNT_STATE: "" })).toBe(1);
     rmSync(notes);
-    noteOutage({ ...env }, "codex", "Codex is logged out", Date.now());
+    expect(again({})).toBe(1);
+    // It answers, so the next outage is news; its first teller died before it told.
+    expect(again({ FAKE_CODEX_SAYS: "" })).toBe(1);
+    noteOutage({ ...env }, "codex", "Codex is logged out", { beside: join(root, "beside") });
     const note = join(notes, readdirSync(notes)[0]);
     const old = new Date(Date.now() - 600_000);
     utimesSync(note, old, old);
-    for (const _ of [1, 2]) {
-      expect(withEvidence("ask\nIt costs money.\n", undefined, out).status).toBe(0);
-      expect(reports()).toBe(2);
-    }
-    // Told, but that was never marked: the run that takes the note over finds the report and marks it.
-    const { told, ...untold } = JSON.parse(readFileSync(note, "utf8"));
-    expect(told).toBe(true);
-    writeFileSync(note, JSON.stringify(untold));
-    utimesSync(note, old, old);
-    expect(withEvidence("ask\nIt costs money.\n", undefined, out).status).toBe(0);
-    expect(reports()).toBe(2);
-    expect(JSON.parse(readFileSync(note, "utf8")).told).toBe(true);
+    expect([again({}), again({})]).toEqual([2, 2]);
+  });
+
+  it("an outage told is told, though its note can't be marked: its lock is held (RISA-5454)", () => {
+    const beside = join(root, "beside-told");
+    const own = { ...env, RISA_ACCOUNT_STATE: "" };
+    const news = (/** @type {number} */ now) =>
+      noteOutage(own, "codex", "Codex is logged out", { beside, now });
+    expect(news(Date.now())).toBe(true);
+    const lock = join(beside, `${readdirSync(beside)[0]}.lock`);
+    mkdirSync(lock);
+    outageTold(own, "codex", beside);
+    rmSync(lock, { recursive: true });
+    expect(news(Date.now() + 600_000)).toBe(false);
+    clearOutage(own, "codex", beside);
+    expect(readdirSync(beside)).toEqual([]);
   });
 
   it("files it as decided on decide, with the option offered whatever its case", () => {
