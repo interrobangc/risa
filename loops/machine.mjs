@@ -4,6 +4,8 @@
 // ship's smoke), so this path, what it prints and its exits stay:
 //   node loops/machine.mjs check   the git floor and the machine config, then each backup account's
 //       links (missing links and skips are problems, unknown entries notes); prints each problem;
+//       then the models it names (an `agents` entry's, the sessions' two): one no program runs, or
+//       one that isn't its entry's `cli`'s, is a config problem;
 //       exit 2 on a git or config problem, 3 on link problems only (ACCOUNT_LINKS_EXIT: the
 //       machine's account folders, which a release's smoke only notes).
 import { ACCOUNT_LINKS_EXIT, accountsOf, loadMachineConfig, main } from "./config/machine.ts";
@@ -15,6 +17,11 @@ if (isMain(import.meta.url)) {
   main(argv);
   if (argv[0] === "check") {
     const machine = loadMachineConfig();
+    const { modelProblems } = await import("./sessions/door.ts");
+    const models = modelProblems(machine);
+    for (const n of models.notes) console.log(`note: ${n}`);
+    for (const p of models.problems) console.error(`machine config: ${p}`);
+    if (models.problems.length) process.exit(2);
     if (accountsOf(machine).length) {
       const { linkProblems } = await import("./providers/door.ts");
       const { problems, notes } = linkProblems(machine);

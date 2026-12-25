@@ -28,7 +28,7 @@ const ran = (model) => ({ provider: "claude", model });
 describe("a role's model", () => {
   it("keeps each pair of answers today's programs give", () => {
     // A review as a job, and the lander's.
-    expect([claude("review", "job"), claude("review", "request")]).toEqual(["opus", "sonnet"]);
+    expect([claude("review", "job"), claude("review", "request")]).toEqual([undefined, "sonnet"]);
     // No role and no recorded model: a job, a session opened again.
     expect([claude("side", "job"), claude("backlog", "reopen")]).toEqual(["sonnet", "opus"]);
     // A role with no job model of its own is a plain job.
@@ -60,6 +60,18 @@ describe("a role's model", () => {
     expect(claude("prd", "rotate", { recorded: { provider: "codex", model: "gpt-test" } })).toBe("opus");
   });
 
+  it("names a review's reviewers in order, and none for a role that reviews nothing", () => {
+    for (const role of ["skeptic", "review"]) {
+      const { reviewers, model } = describeRole(role, { when: "job" });
+      expect(model).toEqual({});
+      expect(reviewers.length).toBeGreaterThan(1);
+      expect(new Set(reviewers.map((r) => r.model)).size).toBe(reviewers.length);
+      expect(reviewers[0].effort).toBeTruthy();
+    }
+    for (const role of ["planner", "prd", "side"])
+      expect(describeRole(role, { when: "job" }).reviewers).toEqual([]);
+  });
+
   it("takes the row's flags: each review its own, the planner's behind its recorded model on a rotation", () => {
     const by = (/** @type {string} */ flag) => ({ flags: ["builder", flag] });
     const all = (/** @type {string} */ flag) => [
@@ -69,9 +81,10 @@ describe("a role's model", () => {
     ];
     expect(all("design-fable")).toEqual(["fable", "fable", "fable"]);
     expect(all("skeptic-fable")).toEqual(["opus", "fable", "fable"]);
-    expect(all("plan-skeptic-fable")).toEqual(["opus", "fable", "opus"]);
-    expect(all("code-skeptic-fable")).toEqual(["opus", "opus", "fable"]);
-    expect(all("design")).toEqual(["opus", "opus", "opus"]);
+    // A review with no flag of its own names no model: review chooses by the author (its reviewers).
+    expect(all("plan-skeptic-fable")).toEqual(["opus", "fable", undefined]);
+    expect(all("code-skeptic-fable")).toEqual(["opus", undefined, "fable"]);
+    expect(all("design")).toEqual(["opus", undefined, undefined]);
     expect(claude("plan", "rotate", by("design-fable"))).toBe("fable");
     expect(claude("plan", "rotate", { ...by("design-fable"), recorded: ran("sonnet") })).toBe("sonnet");
     expect(["design-fable", "code-skeptic-fable", "standing"].map((f) => flagsChangeModel([f]))).toEqual([

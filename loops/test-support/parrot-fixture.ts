@@ -74,6 +74,8 @@ export const adapter: Adapter = {
   wrote,
   account,
   can: { remoteControl: false, liveInput: true, attach: false, skills: false, sandbox: false, ownUsage: true, hosted: false, companion: false, accounts: false, agents: false, permissionMode: false, posts: false, background: false, lastMessage: false },
+  models: { runs: (name) => name === "squawk", named: ["squawk"] },
+  refusal: ({ conversation }) => (conversation ? "the parrot starts every talk afresh" : null),
   words: (words) => ({ prompt: words.join(" "), others: [] }),
   command: () => "parrot",
   version: () => ({ skipped: "it has none" }),

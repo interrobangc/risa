@@ -43,6 +43,7 @@
     "oursIn",
     "ownJob",
     "programOf",
+    "programOfModel",
     "readAccountState",
     "readFleetMode",
     "recordFirst",

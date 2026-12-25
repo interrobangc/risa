@@ -107,9 +107,11 @@ export async function askSkeptic(
     fixRules: FixRules;
     itemsNamed: (text: string) => ItemText[];
     launch: () => ReviewerLaunch;
+    /** the topic row's flags, which may name the skeptic's model */
+    flags?: readonly string[];
   },
 ): Promise<AskAnswer & { id: string; note: string | null }> {
-  const { file, skepticDir, session, fixRules, itemsNamed, launch, ...q } = asked;
+  const { file, skepticDir, session, fixRules, itemsNamed, launch, flags, ...q } = asked;
   let evidence;
   try {
     evidence = readFileSync(file, "utf8").trim();
@@ -141,6 +143,8 @@ export async function askSkeptic(
       cwd: process.cwd(),
       launch,
       agent: "risa-skeptic",
+      role: "skeptic",
+      flags,
       timeLimit: limitMs(),
     });
     read = readAnswer(answer, q.options);

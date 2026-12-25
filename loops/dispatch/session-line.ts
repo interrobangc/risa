@@ -15,7 +15,7 @@ import { recordHelper } from "./push-helpers.ts";
 /**
  * The command a new managed, run-through session's tab runs; HEADLESS: the tick runs it (--headless).
  * MODEL: the planner's (planning/planner-model.ts) or the orchestrator's (build/lander-model.ts), else its kind's own (roles/table.ts).
- * AGENT: the role's CLI and model (sessions/agent-cli.ts agentFor). On another program than the
+ * AGENT: the start's program and model (sessions/program-choice.ts programFor). On another program than the
  * default one the line is always headless, `--cli <program>` with the role's model, the prompt rendered with
  * RISA_AGENT_CLI (its section), and `--remote-control` only where the program has it.
  */

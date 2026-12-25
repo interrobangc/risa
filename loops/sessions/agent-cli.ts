@@ -1,25 +1,12 @@
-// Which program, model and effort a role runs on: the machine config's `agents` key
-// (config/machine.ts); a role it doesn't name runs on the default one. And what a caller hands every
-// program it starts: the hook script, Risa's own folders, and what ending a turn means. The
-// programs themselves are behind loops/providers/door.ts.
-//
-// CLI: node agent-cli.ts cli <role>   prints the role's CLI (its id), for
-//                                     the prompt scripts; exit 2 on a bad role or file
+// What a caller hands every program it starts: the hook script, Risa's own folders, and what
+// ending a turn means. Which program a start runs on is program-choice.ts's; the programs
+// themselves are behind loops/providers/door.ts.
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../shared/is-main.mjs";
 import { OUTBOX } from "../messaging/door.ts";
-import {
-  MACHINE_DIR,
-  MachineConfigError,
-  headlessKinds,
-  loadMachineConfig,
-  type AgentCli,
-  type Effort,
-  type Machine,
-} from "../config/machine.ts";
-import { DEFAULT_PROGRAM, namesOf } from "../config/names.ts";
+import { MACHINE_DIR, headlessKinds, type Machine } from "../config/machine.ts";
+import { namesOf } from "../config/names.ts";
 
 /** The roles the machine config's `agents` may name (loops/roles/names.json). */
 export const AGENT_ROLES = namesOf("agents");
@@ -29,20 +16,6 @@ export const DEFAULT_HOOK = join(dirname(fileURLToPath(import.meta.url)), "conte
 
 /** The shell script a Codex run's hooks run through (context-link.sh), as Claude's settings name it. */
 export const CONTEXT_LINK = fileURLToPath(new URL("./context-link.sh", import.meta.url));
-
-/** The program, model and reasoning effort ROLE runs on: the default program, with neither, when MACHINE names none. */
-export function agentFor(
-  role: string,
-  machine: Machine | null | undefined,
-): { cli: AgentCli; model?: string; effort?: Effort } {
-  const entry = machine?.agents?.[role];
-  if (!entry) return { cli: DEFAULT_PROGRAM };
-  return {
-    cli: entry.cli,
-    ...(entry.model ? { model: entry.model } : {}),
-    ...(entry.effort ? { effort: entry.effort } : {}),
-  };
-}
 
 /** The session kinds that run headless on MACHINE: every kind (the `headless` list is ignored). */
 export function headlessHere(machine: Machine | null | undefined): string[] {
@@ -81,18 +54,3 @@ export const homeFolders = (env: Record<string, string | undefined> = process.en
 
 /** The variable that tells prompt.sh whose prompt it renders: its session's program, when not the default one. */
 export const AGENT_CLI_VAR = "RISA_AGENT_CLI";
-
-if (isMain(import.meta.url)) {
-  const [verb, role] = process.argv.slice(2);
-  if (verb !== "cli" || !AGENT_ROLES.includes(role ?? "")) {
-    console.error(`usage: agent-cli.ts cli <${AGENT_ROLES.join("|")}>`);
-    process.exit(2);
-  }
-  try {
-    console.log(agentFor(role!, loadMachineConfig()).cli);
-  } catch (e) {
-    if (!(e instanceof MachineConfigError)) throw e;
-    console.error(`machine config: ${e.problems.join("; ")}`);
-    process.exit(2);
-  }
-}

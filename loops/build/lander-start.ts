@@ -15,14 +15,7 @@
 // `env`, `now`, `log`, `mainDir`, `project`, `machine`, and `dispatcher(deps)` ({ running, why }),
 // which the lander's front hands in (no default here); tests may also pass
 // `sliceSession(topic, n)` ({ live, headless }) and `markSession(fields)`.
-import {
-  headlessHere,
-  isHeadless,
-  readRecord,
-  recordLive,
-  sessionsDirFor,
-  writeRecord,
-} from "../sessions/door.ts";
+import { isHeadless, readRecord, recordLive, sessionsDirFor, writeRecord } from "../sessions/door.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { newWave } from "./lander-plan.ts";
 import {
@@ -63,7 +56,8 @@ export type StartFacts = {
   session: { auto?: boolean } | null;
   dispatcher: { running: boolean; why: string };
   hub: { ok: boolean; why?: string };
-  machine: { headless: string[] } | { error: string };
+  /** The machine config's fault; null: it loads. */
+  machine: { error: string } | null;
   slices: SliceFact[];
   current: Record<string, any> | null;
   here: string;
@@ -85,8 +79,7 @@ export function startProblems(f: StartFacts): string[] {
     out.push(`prd-${t} isn't run-through (auto: ${f.session.auto ?? "unset"}): start it run-through`);
   if (!f.dispatcher.running) out.push(`${f.dispatcher.why}: start the dispatcher here (\`risa dispatch\`)`);
   if (!f.hub.ok) out.push(`${f.hub.why}: the lander needs the hub`);
-  const m = f.machine;
-  if ("error" in m) out.push(`the machine config can't be read (${m.error})`);
+  if (f.machine) out.push(`the machine config can't be read (${f.machine.error})`);
   const idle = f.slices.filter((s) => !s.live && !s.final).map((s) => s.n);
   if (idle.length)
     out.push(
@@ -167,10 +160,11 @@ function sliceSession(deps: any, topic: string, n: number) {
 const finalHandoff = (deps: any, topic: string, n: number) =>
   readHandoff(deps.mainDir, topic, n)?.final === true;
 
-/** The machine config's headless kinds, or its error. */
-function machineFact(deps: any) {
+/** The machine config's fault, null when it loads (RISA-4114: which kinds run in the background isn't the start's to ask). */
+function machineFact(deps: any): { error: string } | null {
   try {
-    return { headless: headlessHere(loadMachineConfig({ env: deps.env })) };
+    loadMachineConfig({ env: deps.env });
+    return null;
   } catch (e) {
     return { error: e instanceof Error ? e.message.split("\n")[0] : String(e) };
   }

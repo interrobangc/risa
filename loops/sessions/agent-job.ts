@@ -9,10 +9,11 @@
 //       starts the job (session side-<id>, model: --model, else the
 //       role's as a job (roles/table.ts; --planner implies planner)) and prints its id. The machine
 //       config's `headless` has no say: every kind is a background session. `--role` (one of
-//       loops/roles/names.json's `agents`; `--planner` implies `planner`) is kept with the job: the
-//       machine config's `agents` entry for it picks the CLI and model (agent-cli.ts
-//       agentFor), the entry's model winning over --model; with no entry, or no role,
-//       the job runs on Claude as described here.
+//       loops/roles/names.json's `agents`; `--planner` implies `planner`) is kept with the job. The
+//       program follows the model (program-choice.ts programFor): --model's, with or without a
+//       role, which wins over the machine config's `agents` entry for the role; else the entry's;
+//       else the default program, as described here. A model no program runs is refused before
+//       the job is written.
 //   node agent-job.ts run <id>
 //       the job's command (runAgent): opens the session, prints its result (so it is in the job's
 //       log), ends the session, and exits 0, or 1 for a failed result or none
@@ -55,8 +56,8 @@ import { isMain } from "../shared/is-main.mjs";
 import { processLive } from "../shared/live.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { unknownOption } from "../shared/unknown-option.ts";
-import { adapterFor } from "../providers/door.ts";
-import { agentFor } from "./agent-cli.ts";
+import { Refusal, adapterFor, programOf, programOfModel } from "../providers/door.ts";
+import { programFor } from "./program-choice.ts";
 import { agentPrompt } from "./agent-job-prompt.ts";
 import {
   AGENT,
@@ -86,9 +87,16 @@ export const AGENT_USAGE =
   'usage: risa job agent [--label L] [--model M] [--planner card|prd] [--role <role>] [--then "<cmd>"] -- "<prompt>"';
 /** The `--planner` kinds (RISA-1825). */
 const PLANNERS: readonly string[] = ["card", "prd"];
-/** The Claude model ROLE's job runs on (none: a plain side job), ASKED the --model and MACHINE the role's `agents` entry. */
-const jobModel = (role: string | undefined, facts: Pick<RoleFacts, "asked" | "machine">) =>
-  describe(role ?? "side", { when: "job", ...facts }).model.claude ?? "";
+/**
+ * The model ROLE's job runs on with nothing else named (none: a plain side job), ASKED the --model: the
+ * role's own on the default program, and for a role that reviews, with no usual model of its own, the
+ * first of its reviewers that program runs.
+ */
+function jobModel(role: string | undefined, facts: Pick<RoleFacts, "asked">): string {
+  const gets = describe(role ?? "side", { when: "job", ...facts });
+  const own = programOf(null);
+  return gets.model[own] ?? gets.reviewers.find((r) => programOfModel(r.model) === own)?.model ?? "";
+}
 
 // ---- pure ----------------------------------------------------------------------
 
@@ -113,10 +121,10 @@ export function outsideName(label: string | undefined, session: string) {
  * cwd) and the variables the job's environment adds. On Claude it is session.sh's `--headless`
  * start (a Claude Code background session with Remote Control, named by its label to the outside:
  * outsideName; session.sh's name stays SESSION) given PROMPT; the caller's RISA_MACHINE_CONFIG
- * goes along when it is set, an empty one too (machineConfig undefined: unset, left out). ROLE's
- * `agents` entry in MACHINE gives the CLI and model (agentFor): on Claude its model, when it
- * names one, else MODEL; on another CLI it is session.sh's plain mode on `one-shot`, which reads
- * the rest from the record. Pure.
+ * goes along when it is set, an empty one too (machineConfig undefined: unset, left out). The
+ * program is the choice's (programFor): ASKED's, the --model, else ROLE's `agents` entry's in
+ * MACHINE, else the default one; the model the choice's, else MODEL. On a program nothing attaches
+ * to it is session.sh's plain mode on `one-shot`, which makes the same choice from the job. Pure.
  */
 export function sessionStart({
   loops,
@@ -124,6 +132,7 @@ export function sessionStart({
   session,
   label,
   model,
+  asked,
   sessions,
   configDir,
   machineConfig,
@@ -136,6 +145,7 @@ export function sessionStart({
   session: string;
   label?: string;
   model: string;
+  asked?: string;
   sessions: string;
   configDir: string;
   machineConfig?: string;
@@ -150,8 +160,8 @@ export function sessionStart({
   };
   if (machineConfig !== undefined) vars.RISA_MACHINE_CONFIG = machineConfig;
   const start = [join(loops, "sessions", "session.sh"), session, "--kind", "side"];
-  const agent = role ? agentFor(role, machine) : null;
-  if (agent && !adapterFor(agent.cli).can.attach)
+  const agent = programFor({ role: role ?? null, asked, machine });
+  if (!adapterFor(agent.cli).can.attach)
     return {
       args: [
         ...[...start, "--plain", "--", "node", ...TS_HOOK_ARGS],
@@ -164,8 +174,8 @@ export function sessionStart({
       ...start,
       "--headless",
       "--",
-      ...adapterFor(agent?.cli).startWords({
-        model: jobModel(role, { asked: model, machine: agent }),
+      ...adapterFor(agent.cli).startWords({
+        model: agent.model ?? model,
         remote: outsideName(label, session),
       }),
       prompt,
@@ -231,6 +241,8 @@ export function stopLost(job: AgentJob, jobs: Jobs, env: Env): { stopped: string
 export function parseAgentArgs(args: string[]): {
   label: string;
   model: string;
+  /** The --model as given, when one was. */
+  asked?: string;
   role?: string;
   then: string;
   prompt: string;
@@ -265,6 +277,7 @@ export function parseAgentArgs(args: string[]): {
   return {
     label,
     model: jobModel(theRole, { asked: model }),
+    ...(model ? { asked: model } : {}),
     role: theRole,
     then,
     prompt,
@@ -273,7 +286,7 @@ export function parseAgentArgs(args: string[]): {
 
 /** `agent`: starts the job; returns its id. */
 export function startAgent(args: string[], env: Env, cwd: string): string {
-  const { label, model, role, then, prompt } = parseAgentArgs(args);
+  const { label, model, asked, role, then, prompt } = parseAgentArgs(args);
   // A machine config that doesn't load refuses; its `headless` has no say here (RISA-1926).
   let machine;
   try {
@@ -283,7 +296,15 @@ export function startAgent(args: string[], env: Env, cwd: string): string {
   }
   // Sandboxed, a planner can't write a worktree's own files under the main checkout's
   // `.git`, so it could neither commit nor land its plan (RISA-3754).
-  if (role === "planner" && adapterFor(agentFor(role, machine).cli).can.sandbox) {
+  // The choice is made before the job is written: a model no program runs is refused here.
+  let agent: ReturnType<typeof programFor>;
+  try {
+    agent = programFor({ role: role ?? null, asked, machine });
+  } catch (e) {
+    if (!(e instanceof Refusal)) throw e;
+    throw new JobRefusal(e.message);
+  }
+  if (role === "planner" && adapterFor(agent.cli).can.sandbox) {
     const main = mainCheckout(cwd);
     if (main && checkoutOf(cwd) !== realpathSync(main))
       throw new JobRefusal(
@@ -295,6 +316,7 @@ export function startAgent(args: string[], env: Env, cwd: string): string {
     session: sessionOf(id),
     prompt,
     model,
+    ...(asked ? { asked } : {}),
     ...(role ? { role } : {}),
     configDir: env.CLAUDE_CONFIG_DIR || null,
   });
@@ -378,6 +400,7 @@ function runAgent(id: string, env: Env): void {
       session,
       label: job.label,
       model: job.model,
+      asked: job.asked,
       sessions,
       configDir: job.configDir || join(env.HOME || homedir(), ".claude"),
       machineConfig: env.RISA_MACHINE_CONFIG,

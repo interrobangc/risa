@@ -27,6 +27,7 @@ import { liveState, recordLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { adapterFor } from "../providers/door.ts";
+import { programFor } from "./program-choice.ts";
 import { countsAs, describe, nameOf, readName } from "../roles/door.ts";
 
 /** The most a brief may be: it travels as one argument, and a failed start would come after the old session ended. */
@@ -199,9 +200,12 @@ export async function rotateInto(
   };
 }
 
-/** The program RECORD's session of KIND goes on with: an orchestrator or a planner keeps its own. */
+/**
+ * The program RECORD's session goes on with: its own, whatever its kind (program-choice.ts). The inbox
+ * alone follows its setting's model at each start (the inbox arm), so its record's program isn't kept.
+ */
 const programKept = (record: Record<string, unknown> | null, kind: string): string =>
-  ((kind === "prd" || kind === "plan") && fieldText(record, "cli")) || DEFAULT_PROGRAM;
+  kind === "inbox" ? DEFAULT_PROGRAM : programFor({ role: null, recorded: record ?? {} }).cli;
 
 /** The model RECORD's session of KIND goes on with, or "": its CLI's own default, or a kind whose start picks its own. */
 async function modelText(
@@ -224,9 +228,13 @@ async function modelText(
     }
   if (named)
     try {
-      const { agentFor } = await import("./agent-cli.ts");
       const { loadMachineConfig } = await import("../config/machine.ts");
-      machine = agentFor(countsAs(kind).machine, loadMachineConfig());
+      // The role's entry counts only where it is this program's: a session never goes on under another's model.
+      machine = programFor({
+        role: countsAs(kind).machine,
+        recorded: { cli: provider },
+        machine: loadMachineConfig(),
+      });
     } catch (e) {
       console.error(
         `rotate: the ${provider} model didn't read: ${e instanceof Error ? e.message : String(e)}`,

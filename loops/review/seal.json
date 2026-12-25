@@ -60,7 +60,6 @@
   "leaving": {},
   "entering": {
     "loops/review/hub-skeptics.ts": "for good: the hub's list of operations, which every hub call loads",
-    "loops/review/skeptic-agents.ts": "for good: a session's launch, which loads no more than it needs",
     "loops/review/skeptic-dir.ts": "for good: the front door and its route table, on every command"
   }
 }

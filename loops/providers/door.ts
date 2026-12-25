@@ -20,6 +20,7 @@ export type {
   RunnerRecord,
   RunnerState,
   StartAsk,
+  StartShape,
   StateOpts,
   Stopped,
   TerminalLaunch,
@@ -68,6 +69,7 @@ export {
   can,
   onOwnAccount,
   programOf,
+  programOfModel,
   unknownProgram,
   withoutSession,
 } from "./registry.ts";

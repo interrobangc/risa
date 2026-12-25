@@ -120,6 +120,17 @@ describe("the store", () => {
     expect(readRequests(dir)).toEqual([]);
   });
 
+  it("stores a request on another program's model, and refuses one no program runs, storing nothing", () => {
+    expect(
+      createRequest(dir, { name: "tides", role: "researcher", model: "gpt-test", now: NOW }),
+    ).toMatchObject({
+      role: "researcher",
+      model: "gpt-test",
+    });
+    expect(() => createRequest(dir, { name: "ebb", model: "warble-3" })).toThrow('"warble-3"');
+    expect(readRequests(dir).map((r) => r.name)).toEqual(["tides"]);
+  });
+
   it("refuses a bad name or model", () => {
     expect(() => createRequest(dir, { name: "Bad Name" })).toThrow(/lowercase/);
     expect(() => createRequest(dir, { name: "ok", model: "a b" })).toThrow(/not a model/);
@@ -363,6 +374,13 @@ describe("the open line", () => {
     expect(line({ role: "researcher", brief: "/b.md" })).toContain(
       `prompt="$('/t/loops/prompt.sh' researcher 'tides' --brief '/b.md' || '/t/loops/prompt.sh' researcher 'tides')"`,
     );
+  });
+
+  it("names the program of another program's model, renders its prompt for it, and gives no Remote Control name", () => {
+    const opened = line({ role: "researcher", model: "gpt-test" });
+    expect(opened).toContain("--managed --headless --cli codex -- --model 'gpt-test' \"$prompt\"");
+    expect(opened).toContain("RISA_AGENT_CLI=codex '/t/loops/prompt.sh' researcher 'tides'");
+    expect(opened).not.toContain("--remote-control");
   });
 
   it("renders a task's prompt from its brief alone: no brief-less fallback", () => {

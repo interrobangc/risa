@@ -378,7 +378,7 @@ describe("a Claude headless launch", () => {
       .filter(Boolean)
       .map((l) => JSON.parse(l))
       .find((a) => a[0] === "--bg");
-    for (const f of ["--permission-mode", "--agents", "--settings"]) expect(bg).toContain(f);
+    for (const f of ["--permission-mode", "--settings"]) expect(bg).toContain(f);
     const rec = record();
     expect(rec).toMatchObject({
       headless: "true",

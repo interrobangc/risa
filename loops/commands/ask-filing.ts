@@ -45,7 +45,7 @@ import {
 } from "./ask-facts.ts";
 import { askPort, askWaitCommand, prdRows } from "./card-facts.ts";
 import { itemsNamed } from "./item-texts.ts";
-import { reviewerLaunch } from "./reviewer-launch.ts";
+import { reviewFlags, reviewerLaunch } from "./reviewer-launch.ts";
 
 /** What `ask` prints under a queued ask's id (asks-queue.ts). */
 const QUEUED_LINE =
@@ -177,7 +177,8 @@ export async function fileAsk(
       session,
       fixRules,
       itemsNamed,
-      launch: reviewerLaunch,
+      launch: () => reviewerLaunch({ kind: "ask", topic: input.topic }),
+      flags: reviewFlags(input.topic),
     });
     if (got.wording) {
       console.log(

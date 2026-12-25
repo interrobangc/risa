@@ -22,7 +22,6 @@ import { keptPersona, machineHeld, machinePersona, wornBy } from "./captain.ts";
 import { label, personaFor, poolOf, shortLabel } from "../roles/persona.ts";
 import { backlogRemoteOf } from "./request-decision.ts";
 import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.ts";
-import { skepticAgents } from "../review/skeptic-agents.ts";
 import { recordVerdict } from "../review/door.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -114,7 +113,7 @@ describe("session.sh names the session for the outside", () => {
     const r = wrap("backlog", ["--remote-control", "Janeway", "a prompt"]);
     expect(after(r.args, "--remote-control")).toBe(shown);
     expect(after(r.args, "--name")).toBe(shown);
-    expect(r.args.at(-3)).toBe("a prompt");
+    expect(r.args.at(-1)).toBe("a prompt");
     expect(record("backlog")).toMatchObject({ kind: "backlog", remote: "Janeway" });
   });
 
@@ -198,8 +197,6 @@ describe("session.sh names the session for the outside", () => {
       "--name",
       `hotfix-trim (${PROJECT})`,
       "x",
-      "--agents",
-      JSON.stringify(skepticAgents()),
     ]);
     expect(
       displayName({ name: "backlog", kind: "backlog", remote: `backlog (${PROJECT})`, project: PROJECT }),
@@ -217,7 +214,7 @@ describe("session.sh names the session for the outside", () => {
 
   it("no --remote-control: neither name is added", () => {
     const r = wrap("prd-t", ["--model", "sonnet", "x"]);
-    expect(r.args.slice(-5, -2)).toEqual(["--model", "sonnet", "x"]);
+    expect(r.args.slice(-3)).toEqual(["--model", "sonnet", "x"]);
     expect(r.args).not.toContain("--name");
     expect(record("prd-t").remote).toBeUndefined();
   });

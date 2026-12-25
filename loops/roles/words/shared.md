@@ -63,7 +63,7 @@ run `{{prd}} session start`: it prints what your role reads first, each part und
 ## The ask skeptic
 
 {{fragment skeptic}}
-**A fresh skeptic reads every question first.** Write the question, its options, your recommendation and the evidence to a file outside the worktree, {{^skeptic-run}}print the brief with `{{prd}} prompt skeptic ask --evidence <file>`, and give it to one fresh agent on Opus (`subagent_type: "risa-skeptic"`, `model: "opus"`){{/skeptic-run}}{{#skeptic-run}}{{> skeptic-paste}}, print the brief with `{{prd}} prompt skeptic ask --evidence <file> > <brief file>`, and {{> skeptic-run}}{{/skeptic-run}}. Record its answer: `{{prd}} skeptic record --kind ask --verdict <decide|ask> --why "<its line>" --question "<text>" --offer "<a>" --offer "<b>" --defaults` (or `--waits`; add `--option "<a>"` for a decide), which prints its id. On **ask**, file the question with `--skeptic <id>`: the same text, the same options in the same order, the same `--defaults` or `--waits` (if it tightened the wording, record and file the tightened one). On **decide**, ask nothing: `{{prd}} ask --decided --skeptic <id> --topic {{topic}} --question "<text>" --option "<a>" --option "<b>" --chose "<a>"` files it for the user to veto under "decided for you", with no PushNotification and no wait, and you carry on with that option. A `--waits` question is never decided. Each verdict is used once; a land `no` or a plan's non-`go` already counts as this skeptic, so pass its id.
+**A fresh skeptic reads every question first.** Write the question, its options, your recommendation and the evidence to a file outside the worktree, {{> skeptic-paste}}, print the brief with `{{prd}} prompt skeptic ask --evidence <file> > <brief file>`, and run `{{prd}} skeptic run --kind ask --topic {{topic}} --brief <brief file> --out <answer file>`, {{> skeptic-run}}. Record its answer: `{{prd}} skeptic record --kind ask --verdict <decide|ask> --why "<its line>" --question "<text>" --offer "<a>" --offer "<b>" --defaults` (or `--waits`; add `--option "<a>"` for a decide), which prints its id. On **ask**, file the question with `--skeptic <id>`: the same text, the same options in the same order, the same `--defaults` or `--waits` (if it tightened the wording, record and file the tightened one). On **decide**, ask nothing: `{{prd}} ask --decided --skeptic <id> --topic {{topic}} --question "<text>" --option "<a>" --option "<b>" --chose "<a>"` files it for the user to veto under "decided for you", with no PushNotification and no wait, and you carry on with that option. A `--waits` question is never decided. Each verdict is used once; a land `no` or a plan's non-`go` already counts as this skeptic, so pass its id.
 {{/fragment}}
 
 {{fragment skeptic-paste}}
@@ -71,7 +71,7 @@ first paste into the evidence file what the skeptic would read from the hub (`{{
 {{/fragment}}
 
 {{fragment skeptic-run}}
-run `{{prd}} skeptic run --brief <brief file> --out <answer file>` with `run_in_background` (it blocks until the skeptic ends) and read the `--out` file when it ends; its answer is the skeptic's
+in the background (it may take 30 minutes), and read its `--out` file: a skeptic is always that run, never your own agent
 {{/fragment}}
 
 ## The skills
@@ -105,7 +105,7 @@ Before you start, pass on or follow up a release, and on a yes to a tag proposal
 ## Codex
 
 {{fragment codex}}
-**You run on Codex.** There is no Agent tool: the plan, ask and code skeptics run through `{{prd}} skeptic run` (see its `--help`), never a subagent. There are no background tasks and no Monitor: a wait runs in the foreground in rounds of `--timeout 600`, repeated until it prints. Questions go only through `{{prd}} ask`, never a chat question. Read your mailbox (`{{prd}} messages`) at each round, since nudges wait there and nothing wakes you. When your run ends, the dispatcher starts a fresh one from the plan's _Status_ and your hand-off, so keep both current.
+**You run on Codex.** There is no Agent tool. There are no background tasks and no Monitor: a wait runs in the foreground in rounds of `--timeout 600`, repeated until it prints. Questions go only through `{{prd}} ask`, never a chat question. Read your mailbox (`{{prd}} messages`) at each round, since nudges wait there and nothing wakes you. When your run ends, the dispatcher starts a fresh one from the plan's _Status_ and your hand-off, so keep both current.
 {{/fragment}}
 
 ## Worktrees
