@@ -136,6 +136,8 @@ export function planOf(
         .find((p) => p.startsWith("waits="))
         ?.slice("waits=".length)
         .trim();
+      const refused = waits && run.once(`wait on ${waits}`, () => run.waitRefusal?.(run.mainCheckout, waits));
+      if (refused) throw new fmt.BacklogError(`waits=${waits}: ${refused}`);
       const otherStatus = pairs.find((p) => p.startsWith("status=") && p !== "status=blocked");
       if (waits && otherStatus)
         throw new fmt.BacklogError(`waits=${waits} blocks the item: it can't go with ${otherStatus}`);

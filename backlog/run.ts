@@ -29,6 +29,9 @@ export type Planned = (config: Config, opts: { fetch: boolean }) => Iterable<str
 /** The areas of the repo at MAIN (topic-rows.ts), or null where it has no map. */
 export type ReadAreas = (main: string) => Areas | null;
 
+/** Why an item of the project at MAIN can't wait on WAITS, another area's id, or null: it may, or can't be told. */
+export type WaitRefusal = (main: string, waits: string) => string | null;
+
 /** What a read or the command is handed of other areas: which topics have a plan, and the repo's areas. */
 export interface Handed {
   planned: Planned;
@@ -48,6 +51,8 @@ export interface BacklogRun {
   planned: Planned | null;
   /** Reads the repo's areas; null: not handed in, and a claim of one refuses where there is a map. */
   areas: ReadAreas | null;
+  /** Says what can't be waited on; null: not handed in, and any well-formed wait is taken. */
+  waitRefusal: WaitRefusal | null;
   config: Config;
   /** The environment its caller runs in: it finds the store's clones and the hub, and says who writes. */
   env: Record<string, string | undefined>;
@@ -149,6 +154,7 @@ export interface RunOpts extends Partial<Handed> {
   env: Record<string, string | undefined>;
   /** The folder it runs in: the project's main checkout is found from there, and a write's branch. */
   here: string;
+  waitRefusal?: WaitRefusal;
   checkDrift?: boolean;
   hub?: BacklogRun["hub"];
   warn?: (line: string) => void;
@@ -157,7 +163,16 @@ export interface RunOpts extends Partial<Handed> {
 /** A run on CONFIG: two git reads (the worktrees, the git folders). */
 export function newRun(
   { config, path: configFile }: LoadedConfig,
-  { env, here, checkDrift = false, planned, areas, hub, warn = (line) => console.error(line) }: RunOpts,
+  {
+    env,
+    here,
+    checkDrift = false,
+    planned,
+    areas,
+    waitRefusal,
+    hub,
+    warn = (line) => console.error(line),
+  }: RunOpts,
 ): BacklogRun {
   const REL: string = config.paths.backlog;
   const INBOX_REL: string = config.paths.inbox;
@@ -190,6 +205,7 @@ export function newRun(
   const run: BacklogRun = {
     planned: planned ?? null,
     areas: areas ?? null,
+    waitRefusal: waitRefusal ?? null,
     config,
     env,
     form: formOf(config),

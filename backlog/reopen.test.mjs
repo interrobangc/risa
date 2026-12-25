@@ -1,11 +1,13 @@
-// `backlog reopen`, and `done` by hand, end to end, against a throwaway repo with a backlog and an archive.
+// `backlog reopen`, `done` by hand and a wait's refusal end to end, against a throwaway repo with a backlog and an archive.
 import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
+import { removeTemp, runShort, tempDir } from "../loops/test-support/test-temp.mjs";
+import { createAsk } from "../loops/attention/asks.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
+const FRONT = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8" }).trim();
 const env = {
   ...process.env,
@@ -148,5 +150,25 @@ describe("backlog reopen", () => {
     expect(run(repo, "done", held, "--no-commit", "by hand").err).toContain(`${held} has commit`);
     expect(run(repo, "done", "B-3", "--no-commit", "x", "--commit", "HEAD").code).toBe(2);
     expect(head()).toBe(before);
+  });
+
+  it("set waits= refuses a report, and takes a question or an ask it can't find (RISA-3215)", () => {
+    const id = added("Choose the lamp's colour");
+    const asks = join(root, "asks");
+    const report = createAsk(asks, { kind: "report", topic: "x", text: "Landed." }).id;
+    const question = createAsk(asks, { kind: "question", topic: "x", text: "Red or blue?" }).id;
+    const set = (waits) =>
+      runShort("node", [FRONT, "set", id, `waits=${waits}`], {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...env, RISA_ASKS_DIR: asks },
+      });
+    const refused = set(report);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("is a report");
+    expect(itemBlock(id)).not.toContain("waits:");
+    expect(set("a99").status).toBe(0);
+    expect(set(question).status).toBe(0);
+    expect(itemBlock(id)).toContain(`waits: ${question}`);
   });
 });

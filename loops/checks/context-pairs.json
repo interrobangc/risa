@@ -36,7 +36,7 @@
     "checks -> store": 1,
     "checks -> test-support": 5,
     "checks -> testing": 3,
-    "commands -> attention": 25,
+    "commands -> attention": 26,
     "commands -> backlog": 24,
     "commands -> build": 25,
     "commands -> checks": 5,
