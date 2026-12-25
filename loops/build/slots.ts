@@ -1,7 +1,7 @@
 // The stack slots of a checkout: `<n>/name` under .loops/.slots/, one folder a slot, its `name` the worktree
 // that holds it. The folder's own exclusive mkdir is the lock, and an older release's shell takes the same
 // one, so neither changes. A slice's slot (scheduling's budget) is another thing.
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Slot SLOT, its folder DIR and the worktree it names: "" with an empty `name` file, null with none it can read. */
@@ -46,6 +46,9 @@ export const slotNames = (loops: string, unread?: (slot: string, e: unknown) => 
 /** The folder of the slot the worktree NAME holds, or null. */
 export const slotOf = (loops: string, name: string): string | null =>
   slotLeases(loops).findLast((l) => l.name === name)?.dir ?? null;
+
+/** Whether slot N's folder is there at all, a stray file by its name too: the name is the lock, whatever holds it. */
+export const slotTaken = (loops: string, n: string): boolean => existsSync(join(slotFolder(loops), n));
 
 /** Lease slot N for NAME; false when it is held. */
 export function leaseSlot(loops: string, n: string, name: string): boolean {

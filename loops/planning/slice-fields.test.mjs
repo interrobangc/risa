@@ -187,6 +187,13 @@ describe("sliceFields", () => {
     expect(sliceFields(plan, 22)).toMatchObject({ tests: [], warnings: [] });
   });
 
+  it("takes a Blocks field with no warning (RISA-4607)", () => {
+    const line = "Stack: no · Reads: a.md · Tests: unit · Blocked by: none · Blocks: 2, 3 · Model: opus";
+    const f = sliceFields(`## Slice 1: A\n\n${line}\n`, 1);
+    expect(f.warnings).toEqual([]);
+    expect(f.reads).toEqual(["a.md"]);
+  });
+
   it("knows Blocked by, parses its value and still warns on an unknown field", () => {
     const f = sliceFields(plan, 6);
     expect(f).toMatchObject({ stack: false, tests: ["unit"], blockedBy: [3, 4], missing: [], warnings: [] });

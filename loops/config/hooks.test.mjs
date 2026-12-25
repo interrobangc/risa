@@ -64,6 +64,18 @@ describe("runHook", () => {
     expect(factList("arg", r.out)).toEqual(["a b", "c"]);
   });
 
+  it("passes a hook's stderr on to its caller's own when asked, keeping none of it", () => {
+    const config = withHooks("loud", { stackStatus: "echo said >&2; echo slot=3; exit 4" }).RISA_CONFIG;
+    const code = `const { runHook } = await import(${JSON.stringify(join(HERE, "hooks.ts"))});
+console.log(JSON.stringify(runHook("stackStatus", [], { stderr: "inherit" })));`;
+    const r = runGroup(process.execPath, ["--input-type=module", "-e", code], {
+      encoding: "utf8",
+      env: { ...process.env, RISA_CONFIG: config },
+    });
+    expect(r.stderr).toBe("said\n");
+    expect(JSON.parse(r.stdout)).toEqual({ status: 4, ok: false, out: "slot=3", err: "" });
+  });
+
   // B-846: the tool lives outside the project, so a stack hook runs from the top of
   // the project's main checkout (of the repo its config is in), never the tool's,
   // and never a worktree's, even when the config is the worktree's own (RISA-972).

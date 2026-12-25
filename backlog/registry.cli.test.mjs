@@ -234,6 +234,28 @@ describe("backlog prd", () => {
     }
   });
 
+  it("adds a generic fix topic standing, a numbered one or given flags as said (RISA-2701)", () => {
+    const head = git(main, "rev-parse", "HEAD");
+    const flags = (topic) => JSON.parse(cli(prd, "prd", "show", topic, "--json")).flags;
+    try {
+      for (const [topic, ...pairs] of [
+        ["fixes-perf"],
+        ["fixes-ui", "flags+=hold"],
+        ["fixes-nit", "flags=hold"],
+        ["fixes-bug-10"],
+      ])
+        cli(prd, "prd", "add", topic, ...pairs);
+      expect(["fixes-perf", "fixes-ui", "fixes-nit", "fixes-bug-10"].map(flags)).toEqual([
+        ["standing"],
+        ["standing", "hold"],
+        ["hold"],
+        [],
+      ]);
+    } finally {
+      git(main, "reset", "-q", "--hard", head);
+    }
+  });
+
   it("moves in all four forms", () => {
     cli(prd, "prd", "move", "delta", "--first");
     expect(order()).toEqual(["delta", "alpha", "beta", "epsilon", "gamma", "fixes-x"]);

@@ -132,6 +132,14 @@ describe("slicesLeft", () => {
     expect(slicesLeft(table("| 1: One | 1 | merged | a |\n| 2: Two | 2 | merged | b |"))).toEqual([]);
   });
 
+  it("reads a slice cell with its number and a full stop, as a landing counts them (RISA-4663)", () => {
+    expect(slicesLeft(table("| 6. Six | 2 | landed | a |\n| 7. Seven | 3 | planned | |"))).toEqual(["7"]);
+  });
+
+  it("finishes a slice folded into another (RISA-4312)", () => {
+    expect(slicesLeft(table("| 2 | 1 | merged | a |\n| 9 | 2 | folded into slice 2 | |"))).toEqual([]);
+  });
+
   it("counts a stopped slice as finished, an open one as left (RISA-1819)", () => {
     expect(slicesLeft(table("| 1 | 1 | stopped | |\n| 2 | 1 | open | |"))).toEqual(["2"]);
   });

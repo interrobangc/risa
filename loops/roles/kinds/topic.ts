@@ -43,6 +43,8 @@ export type BuilderFacts = BuildingFacts & {
 export type PlanFacts = TopicFacts & {
   /** Its plan has parts, built by one session, not slices. */
   builder: boolean;
+  /** A fix topic: its plan is the whole spec, with no PRD and no card. */
+  fixes: boolean;
   /** The backlog ids it was opened for. */
   items: readonly string[];
   /** The model the plan's review runs on. */
@@ -115,6 +117,7 @@ export function plan(c: Composer, facts: PlanFacts): Prompt {
   if (facts.paths.preferences && facts.prefsInStore) c.switch("preferences-saved");
   if (facts.auto) c.choose("run-through");
   if (facts.builder) c.choose("builder");
+  if (facts.fixes) c.choose("fix-plan");
   if (checklist) {
     c.choose("checklist");
     c.fill({ plan_checklist: checklist });

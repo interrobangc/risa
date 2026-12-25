@@ -9,34 +9,6 @@
 # shellcheck source=../shared/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../shared/lib.sh"
 
-# slot_busy N → true when slot N is leased, or the stack hook says a worktree or
-# a listening port has it. With no stackStatus hook only a lease counts: the
-# hook's empty answer isn't "in use" (RISA-985).
-slot_busy() {
-  [[ -e $leases/$1 ]] && return 0
-  has_hook stackStatus || return 1
-  [[ $(fact in_use "$(stack_hook stackStatus --slot "$1" --probe)") != no ]]
-}
-
-# lease_free_slot NAME [SLOT] → lease SLOT (or the lowest free one) for NAME and
-# set $slot; dies when none is free.
-lease_free_slot() {
-  local want=${2:-} i
-  slot=""
-  if [[ -n $want ]]; then
-    [[ $want =~ ^[0-9]+$ ]] && ((want >= 1 && want <= 19)) || die "slot must be 1-19"
-    slot_busy "$want" && die "slot $want is taken (${prd_cmd} status)"
-    lease_slot "$want" "$1" || die "slot $want was just taken"
-    slot=$want
-  else
-    for i in $(seq 1 19); do
-      slot_busy "$i" && continue
-      lease_slot "$i" "$1" && { slot=$i; break; }
-    done
-    [[ -n $slot ]] || die "all 19 slots are taken"
-  fi
-}
-
 # wt_load → reads the worktrees once for a run (RISA-4457: status started ~300 gits on
 # a machine of 16 worktrees): `git worktree list --porcelain` from the main checkout gives
 # each one's branch and HEAD (wt_branch, wt_head), and each slice branch's parent its
@@ -159,25 +131,6 @@ slice_merged() {
   [[ -n $tip ]] || return 1
   seconds=$(merges_of "$parent" "$1") || return 1
   [[ $'\n'"$seconds"$'\n' == *$'\n'"$tip"$'\n'* ]]
-}
-
-# slice_held DIR → for a merged slice its wave still needs, prints why and returns
-# true: its tip hasn't reached the trunk, a requested run of its topic has no
-# verdict, or GitHub can't say. A slice stays until its wave's verdict is green.
-slice_held() {
-  local branch topic out rc=0
-  branch=$(wt_branch "$1") || return 1
-  topic=${branch#"$slice_prefix"}; topic=${topic%%/*}
-  if ! git -C "$1" merge-base --is-ancestor HEAD "$trunk" 2>/dev/null; then
-    echo "its wave hasn't landed"
-    return 0
-  fi
-  out=$(node "$loops_lib_dir/../ci/outstanding.mjs" "$topic" "$1" 2>/dev/null) || rc=$?
-  case $rc in
-    0) return 1 ;;
-    10) echo "its topic's run has no verdict: ${out//$'\n'/, }" ;;
-    *) echo "GitHub can't be read, so its wave's run is unknown" ;;
-  esac
 }
 
 # slice_state DIR GOING → a slice's place in its wave. GOING is 1 while its

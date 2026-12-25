@@ -4,6 +4,24 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.49.7
+
+### Changes a project may need to act on
+
+- **Backlog fields, reports and fix topics:** a repeated field is now refused, a report's ids and notify hold, and fix topics take what is filed. A project gives each field only once. (RISA-5306, RISA-5307, RISA-5308, RISA-2701, RISA-2680, RISA-3180, RISA-3351)
+- **Tidy and launch jobs:** `tidy` keeps a release that any project's launch job names, a job file gone since the listing no longer hides those after it, and a systemd path is read as it is escaped. A project does nothing. (RISA-5316, RISA-5317, RISA-4137, RISA-5274)
+- **Slices with no Build paragraph:** only a draft plan is now flagged for one. A project does nothing. (RISA-4278)
+- **The tests-beside check:** it now reads an import with no extension and a test not yet tracked. A project does nothing. (RISA-3477, RISA-4488)
+
+### Other changes
+
+- **Reports on finished or closed work:** a finished item's report reopens it in its own topic when no fix topic is open, while a report never reopens an item in a closed topic, which the inbox takes instead. (RISA-3180, RISA-3351)
+- **Waits:** a wait can now tell the coordinator. (RISA-4622)
+- **Plan reading:** a plan's Blocks field, plain Build label, folded slice and numbered rows are now read. (RISA-4607, RISA-4278, RISA-4312, RISA-4663)
+- **Fix topic planning:** a fix topic's planner and its plan's review no longer ask for a PRD or a card. (RISA-4326)
+
+## v0.49.6
+
 - `loops/docs/builder.md`: new heading _An idle lane_ (RISA-5240, RISA-5242).
 - **An idle lane gives up its place:** the dispatcher nudges a run-through topic's session idle 15 minutes, and ends it when it stays idle, waits on a question, or is a builder idle an hour. The worktree and branch stay as they are; the lane is free, and the topic comes back in its worktree on the answer, the wait's end, a message from a session or the user, or new work. A lane whose last turn failed is never ended. `risa status` lists it as down. `RISA_LANE_IDLE=off` turns it off (RISA-5240, RISA-5242).
 - **`risa hotfix --follows <topic>`** opens a small follow-up on the model that topic's builder runs on (RISA-5242).

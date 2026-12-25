@@ -40,32 +40,54 @@ if_up="" args=()
 for arg in "$@"; do
   if [[ $arg == --if-up ]]; then if_up=1; else args+=("$arg"); fi
 done
-# reset takes no name: only the calling worktree's own stack (RISA-1385).
-if [[ $cmd == reset ]]; then
-  ((${#args[@]} == 0)) || die "stack reset: it takes no name; run it inside the worktree whose stack it resets"
-  [[ -n $(here_name) ]] || die "stack reset: run it inside a .loops worktree; the main checkout's stack is never reset"
-fi
-name=${args[0]:-$(here_name)}
-[[ -n $name ]] || die "stack $cmd: give a worktree name, or run it inside a .loops worktree"
-dir=$loops/$name
-[[ -d $dir ]] || die "no worktree at $dir"
-branch=$(git -C "$dir" branch --show-current)
+# The rules are build's (build/stack-rules.ts), asked through one front (commands/stack-front.ts, which says
+# what each word answers): this file sequences, and runs the hooks that change anything. ask WORD ARG… runs a
+# word and takes its `key=value` answer from fd 3; the lines for the user pass as they come. Any ending but 0
+# is the front's own, said by it, and ends this with it; an answer cut short is no answer.
+front=$loops_lib_dir/commands/stack-front.ts
+ask() {
+  local rc=0 line
+  answered=()
+  { answer=$(node "$front" "$@" 3>&1 >&4 4>&- </dev/null); } 4>&1 || rc=$?
+  ((rc == 0)) || exit "$rc"
+  while IFS= read -r line; do answered+=("$line"); done <<<"$answer"
+}
+# told KEY → the answer's value for KEY (its last), nothing when it has none.
+told() {
+  local line value=""
+  for line in ${answered[@]+"${answered[@]}"}; do [[ $line != "$1="* ]] || value=${line#*=}; done
+  printf '%s' "$value"
+}
+# whole WORD → dies unless the answer came whole.
+whole() { [[ $(told checked) == 1 ]] || die "stack: stack-front.ts $1 ended without its whole answer; nothing was done"; }
+# give_back → the slot lease of a stack that didn't come up (commands/slot-front.ts).
+give_back() {
+  ts_node "$loops_lib_dir/commands/slot-front.ts" release "$loops" "$name" </dev/null ||
+    die "slot-front.ts release $name: failed (exit $?)"
+}
+hooks=""
+for h in stackDown stackReset stackStatus stackReady; do
+  ! has_hook "$h" || hooks+="${hooks:+ }$h"
+done
+
+# Which worktree, and what the word does to its stack: every refusal, before any hook that changes anything.
+ask first --loops "$loops" --here "$(here_name)" --hooks "$hooks" ${if_up:+--if-up 1} -- "$cmd" ${args[@]+"${args[@]}"}
+whole first
+name=$(told name) dir=$(told dir) branch=$(told branch)
 prd=$(tool_command prd)
 
-case $cmd in
+case $(told do) in
+  done) ;;
   up)
     require_disk "a stack for $name"
-    args=()
-    proj=$(fact project "$(stack_hook stackStatus "$dir" 2>/dev/null || true)")
-    if [[ -n $proj ]]; then
-      echo "$name already has a stack ($proj); starting it"
-    else
-      lease_free_slot "$name"
-      args=(--slot "$slot")
-    fi
+    # A stack that is there is started again; else a free slot is leased.
+    ask up --loops "$loops" --name "$name" --dir "$dir" --prd-cmd "$prd" --hooks "$hooks"
+    whole up
+    slot=$(told slot) args=()
+    [[ -z $slot ]] || args=(--slot "$slot")
     # The hook undoes a half-made stack itself; the slot lease is ours to give back.
     if ! facts=$(stack_hook stackUp "$dir" ${args[@]+"${args[@]}"} --base "$(parent_of "$branch")"); then
-      [[ -n $proj ]] || release_slot "$name"
+      [[ -z $slot ]] || give_back
       die "stack up failed for $name"
     fi
     echo
@@ -76,49 +98,14 @@ case $cmd in
     echo "  done with it $prd stack down $name"
     ;;
   down)
-    # No stackDown hook: there's no stack to take down; a lease is still ours (RISA-991).
-    if ! has_hook stackDown; then
-      release_slot "$name"
-      [[ -n $if_up ]] || echo "$name has no stack"
-      exit 0
-    fi
-    # --if-up: no lease and no stack the status hook knows is a quiet no-op.
-    if [[ -n $if_up ]] && ! leased_by "$name" && [[ -z $(fact project "$(stack_hook stackStatus "$dir" 2>/dev/null || true)") ]]; then
-      exit 0
-    fi
     facts=$(stack_hook stackDown "$dir" --base "$(parent_of "$branch")") || die "stack down failed for $name"
-    release_slot "$name"
-    proj=$(fact project "$facts")
-    [[ -n $proj ]] || { [[ -n $if_up ]] || echo "$name has no stack"; exit 0; }
-    echo "Stack down for $name: $proj removed, slot released ($prd stack up $name brings it back)"
+    # The lease given back, then what went down.
+    ask downed --loops "$loops" --name "$name" --prd-cmd "$prd" --proj "$(fact project "$facts")" ${if_up:+--if-up 1}
     ;;
   reset)
-    # Every check before any hook that changes anything: a refusal runs nothing.
-    facts=$(stack_hook stackStatus "$dir" 2>/dev/null || true)
-    proj=$(fact project "$facts")
-    [[ -n $proj ]] || die "stack reset: $name has no stack"
-    leased_by "$name" || die "stack reset: $name holds no slot lease, so the stack isn't its own"
-    # The slot the stack's facts name must be the one this worktree leases, not
-    # another lane's (a worktree with a lease of its own could name another's slot).
-    st_slot=$(fact slot "$facts")
-    if [[ -n $st_slot && $(cat "$leases/$st_slot/name" 2>/dev/null) != "$name" ]]; then
-      die "stack reset: $name's stack names slot $st_slot, whose lease isn't $name's"
-    fi
-    host=$(fact host "$facts")
-    case ${host:-localhost} in
-      localhost | 127.0.0.1 | ::1) ;;
-      *) die "stack reset: $name's stack is on $host, not this machine" ;;
-    esac
-    # No reset hook: down and up would delete its data silently, so neither runs.
-    has_hook stackReset || die "stack reset: no stackReset hook in the config"
     stack_hook stackReset "$dir" --base "$(parent_of "$branch")" >/dev/null || die "stack reset failed for $name"
-    echo "Stack reset for $name ($proj)"
+    echo "Stack reset for $name ($(told proj))"
     ;;
-  status | ready)
-    hook=stackStatus
-    [[ $cmd == status ]] || hook=stackReady
-    has_hook "$hook" || { echo "$name: no stack hooks in the config" >&2; exit 0; }
-    stack_hook "$hook" "$dir"
-    ;;
+  hook) stack_hook "$(told hook)" "$dir" ;;
   *) stack_usage >&2; exit 1 ;;
 esac
