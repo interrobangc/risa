@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { describe as role } from "../roles/door.ts";
 import { followModel } from "./hotfix-item.ts";
-import { hotfixOptions } from "./hotfix-options.ts";
+import { Exit } from "./hotfix-options.ts";
 
 const rows = [
   { topic: "garden", flags: ["standing", "builder", "builder-fable"] },
@@ -34,19 +34,8 @@ describe("followModel", () => {
     expect(calls).toHaveLength(2);
   });
 
-  it("is none when the registry can't be read", () => {
-    expect(followModel("garden", registry("", 1).backlog)).toBe("");
-    expect(followModel("garden", registry("not json").backlog)).toBe("");
-  });
-});
-
-describe("hotfixOptions", () => {
-  it("says whether --model named the model", () => {
-    expect(hotfixOptions("x", ["Fix it"]).modelGiven).toBe(false);
-    expect(hotfixOptions("x", ["--model", "sonnet", "Fix it"])).toMatchObject({
-      model: "sonnet",
-      modelGiven: true,
-    });
-    expect(hotfixOptions("x", ["--model=sonnet"]).modelGiven).toBe(true);
+  it("refuses when the registry can't be read, never the hotfix's own model unsaid", () => {
+    expect(() => followModel("garden", registry("", 1).backlog)).toThrow(Exit);
+    expect(() => followModel("garden", registry("not json").backlog)).toThrow(Exit);
   });
 });

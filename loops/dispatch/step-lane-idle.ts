@@ -32,14 +32,17 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** The sessions' own asks: a stuck or context question is the coordinator's, never what a lane waits on. */
 const OWN = new Set([DISPATCH_SESSION, STUCK_SESSION, LANE_IDLE_SESSION]);
 
-/** Whether a landing of BRANCH is under way in the journal; one that can't be read counts. */
-function landing(branch: string, { p, env }: StepFacts) {
+/** Whether a landing of BRANCH is under way in the journal; one that can't be read counts, and is said. */
+function landing(branch: string, { p, env }: StepFacts, say: Say) {
   try {
     return journalOf({ env, root: p.loops })
       .list()
       .some((r) => r.branch === branch);
   } catch (e) {
-    if (e instanceof JournalDown) return true;
+    if (e instanceof JournalDown) {
+      say(`lane-idle: ${branch} is left alone, the landing journal can't be read: ${messageOf(e)}`);
+      return true;
+    }
     throw e;
   }
 }
@@ -52,7 +55,7 @@ export function readLanes(
   facts: StepFacts,
   idleMs: number,
   say: Say,
-  lands: (branch: string) => boolean = (branch) => landing(branch, facts),
+  lands: (branch: string) => boolean = (branch) => landing(branch, facts, say),
 ): IdleLane[] {
   const { p, g } = facts;
   const now = g.facts.now;

@@ -141,6 +141,24 @@ Intro.
     scaledWait(60_000),
   );
 
+  it(
+    "refuses a topic whose plan names another repo: its side worktrees would go unread",
+    async () => {
+      const { s, pid } = await setUp();
+      const p = join(pkDir(), "plans/pk-plan.md");
+      writeFileSync(p, readFileSync(p, "utf8").replace("Tests: unit\n", "Tests: unit · Repo: side\n"));
+      git(pkDir(), "commit", "-q", "-am", "chore: a side");
+      const r = run("commands/cli.ts", ["rotate", "pk", "--park"]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("pk also works in side");
+      expect(existsSync(pkDir())).toBe(true);
+      expect(() => process.kill(pid, 0)).not.toThrow();
+      process.kill(pid, "SIGTERM");
+      await s.done;
+    },
+    scaledWait(60_000),
+  );
+
   it("takes no --mid-wave and no --self", async () => {
     expect(run("sessions/rotate.sh", ["pk", "--park", "--mid-wave"]).status).not.toBe(0);
     expect(run("sessions/rotate.sh", ["--self", "--park"]).status).not.toBe(0);

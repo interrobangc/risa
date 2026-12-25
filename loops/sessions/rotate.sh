@@ -46,7 +46,8 @@
 # --park (RISA-5240, RISA-5242; the dispatcher's lane-idle step, dispatch/lane-idle.ts):
 # the topic gives up its lane and keeps its work. After the refusals above (an uncommitted
 # or unsaved plan, a slice worktree, no session: --mid-wave is refused with it), it
-# refuses while the worktree has any uncommitted or untracked file, then pushes
+# refuses while the worktree has any uncommitted or untracked file, or the plan names another
+# repo (its side worktrees would go with rm's --force, their work unread), then pushes
 # prd/<topic> to origin when it has commits past the trunk and an origin (a failed push
 # refuses), removes the worktree with commands/rm.sh --force --keep-branch --keep-waits (the branch
 # stays, the row is never marked done, its declared waits keep running) and ends the session. Each refusal removes
@@ -505,6 +506,12 @@ if [[ -n $park ]]; then
     refuse "rotate --park: $dir's status can't be read; nothing was removed"
   [[ -z $left ]] ||
     refuse "rotate --park: $topic's worktree has $(wc -l <<<"$left" | tr -d ' ') uncommitted or untracked file(s): commit them first; nothing was removed"
+  # rm --force removes a cross-repo topic's sides whatever they hold, and only the home is read here.
+  [[ -f $dir/$plan ]] || refuse "rotate --park: $topic has no plan at $dir/$plan to read its other repos from; nothing was removed"
+  sides=$(node "$bin/landing/cross.ts" repos <"$dir/$plan") ||
+    refuse "rotate --park: $topic's other repos can't be read from its plan (above); nothing was removed"
+  [[ -z $sides ]] ||
+    refuse "rotate --park: $topic also works in ${sides//$'\n'/, }, whose worktrees a park doesn't keep; nothing was removed"
   if [[ -n $(git -C "$dir" rev-list -n 1 "$trunk..HEAD" 2>/dev/null) ]] &&
     git -C "$dir" remote get-url origin >/dev/null 2>&1; then
     said=$(git -C "$dir" push -q origin "$prd_prefix$topic" 2>&1) ||

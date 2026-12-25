@@ -286,18 +286,20 @@ export function readItem(
 /**
  * The model a small follow-up to TOPIC opens on (RISA-5242): the one a flag of its row puts its
  * builder on (`builder-fable`, roles/table.ts), read from the registry now, else "": a topic
- * whose row names none, or no topic, keeps the hotfix's own. Never a fixed model here.
+ * whose row names none, or no topic, keeps the hotfix's own. Never a fixed model here. A registry
+ * that can't be read refuses, naming --model: the wrong model is never opened unsaid.
  */
 export function followModel(topic: string, backlog: Backlog): string {
   if (!topic) return "";
   const r = backlog(["prd", "list", "--json"]);
-  if (r.status !== 0) return "";
+  const unread = `hotfix: the registry can't be read, so the model ${topic} puts its builder on isn't known: run this again, or name one with --model <m>`;
+  if (r.status !== 0) return die(unread);
   let rows: { topic?: string; flags?: string[] }[];
   try {
     rows = JSON.parse(lastLine(r.out));
   } catch {
-    // fallback: a registry that can't be read names no model, so the hotfix keeps its own
-    return "";
+    // fallback: an answer that isn't the registry's is refused, as a failed read is
+    return die(unread);
   }
   const flags = rows.find((row) => row.topic === topic)?.flags ?? [];
   const usual = describe("prd", { when: "open" }).model.claude ?? "";
