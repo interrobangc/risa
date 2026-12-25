@@ -4,6 +4,59 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.50.0
+
+### Changes a project may need to act on
+
+- **Fleet account mode:** `risa fleet account-mode <mode> [<account>] --why` sets the mode on the hub, and the mode in force is a fleet lock, else the machine's `accountMode`, else the fleet's, else `balanced`; `accountMode` also takes `round-robin` and refuses `fleet-locked`, naming the command to use. A project sets the fleet's mode with `risa fleet account-mode`, or a machine's with `accountMode` (RISA-2660)
+- **Account status:** `risa account status` shows the mode in force and each account's lanes across the fleet. A project does nothing (RISA-1782, RISA-2660, RISA-5155, RISA-5156, RISA-5157, RISA-5158)
+- **Hook stdin in stack and reclaim:** a status or leftovers hook run from Node now gets end of file on stdin instead of the script's own stdin. A project with such a hook that reads stdin changes the hook (RISA-5140)
+- **Slot number refusal:** `--slot 08` or `09` now prints only "slot must be 1-19", without bash's "value too great for base". A project does nothing (RISA-5140)
+- **Slot failure wording:** a failing `slot-front.ts` now names the word `free` where it named `lease <n>`. A project does nothing (RISA-5140)
+- **Reclaim's cache order:** Vite caches two folders down are listed in byte order instead of the locale's order. A project does nothing (RISA-5140)
+- **Login expiry warning:** a question now comes days before a Claude login runs out. A project does nothing (RISA-5320)
+- **Account link problems at install:** a machine's account link problem no longer stops the relink, the restart gets its time, and link problems keep their exit where no link is made. A project does nothing (RISA-3270, RISA-5394)
+- **Failed job's last line:** a failed job's exit is now the last line its wait says. A project does nothing (RISA-4736)
+- **Bare wait in a slice:** a slice's bare wait is now told so too. A project does nothing (RISA-5295)
+- **Unlisted account lock notice:** a lock on an unlisted account is said in every drain state, and its mark goes when the lock lifts, including a planner's and a dead lane's. A project does nothing (RISA-5374, RISA-5375, RISA-5376)
+- **Outage lines:** unread machine records are said once per outage, as one line whatever its words, and each outage of the records at a due swap is said. A project does nothing (RISA-5379, RISA-5368, RISA-5049, RISA-5392)
+- **Reopened reports:** a report reopened in the inbox says why, including when no topic is named. A project does nothing (RISA-5345, RISA-5346)
+- **Idle time in usage:** an open lane counts no idle time while its topic had no worktree. A project does nothing (RISA-5285)
+- **Anchors and bare names:** `anchors` takes a bare name that the code quotes as a run-time file. A project does nothing (RISA-4270)
+- **Lease wait queue:** a lease wait says the queue again inside its estimate. A project does nothing (RISA-4039)
+- **Relay line:** it now says a wait may still ask for a push. A project does nothing (RISA-3301)
+
+### Other changes
+
+- **Account modes for starts and launches:** they follow the account mode, a fleet lock holds every launch to one account, and a start with no usable account is held and offered at the home instead of opening on the current account (RISA-2660, RISA-1782)
+- **Lane budgets and offers across the fleet:** budgets hold across the fleet, a claim over budget is dropped unstarted, and a machine with no usable account leaves an offered topic for another (RISA-1782, RISA-2660, RISA-5155, RISA-5156, RISA-5157, RISA-5158)
+- **Fleet lock follow-ups:** the home offers a start under a lock on an account it doesn't list, budgets are enforced in the claim's own write, and a lane the lock moves is marked so a pinned repo's lane is told to hand off (RISA-1782, RISA-2660)
+- **Account swaps:** a due swap reads the fleet's figures before ruling out a target (RISA-5155)
+- **Accounts judged for a start:** a start is judged on the account it opens on, an allowed topic up to the stop line, and a role with a pinned account by that account's drain; no pin never means the default folder's account, and the stored allowance counts (RISA-5363, RISA-5366, RISA-5392, RISA-5403)
+- **Refused and logged-out logins:** no session starts on an account whose login was refused, and the machine leaves a logged-out account by itself (RISA-4672, RISA-4277, RISA-5107)
+- **Unlisted lock and the tick:** a fleet lock on an unlisted account no longer stops the tick (RISA-5369)
+- **Reading waits as the shell does:** pipes, `&`, groups, substitutions, quoting, comments and nested text are read more accurately, so lanes at work are not taken for idle and waiting lanes are not taken for working (RISA-5333, RISA-5334, RISA-5335, RISA-5359, RISA-5360, RISA-5361, RISA-5362, RISA-5390, RISA-5391, RISA-5398, RISA-5399, RISA-5400)
+- **Long `timeout` commands:** a `timeout` with many bare flags is now read at once (RISA-5414)
+- **Restarts and hand-offs:** a restart outwaits a tick, a hand-off outwaits a slow end, and replacing a slow state tender leaves a start behind (RISA-5049, RISA-4939, RISA-5047)
+- **Console messages to idle-ended sessions:** the message is filed and brings its topic back (RISA-5336)
+- **Migration time limits:** migrations have their own longer deadline, a ship's migration uses the migrate's limits, and each pending migration and an autostart restart get their own time, including when the hub can't be read first (RISA-4408, RISA-5383, RISA-5404, RISA-5394)
+- **Strict store reads:** they now throw on lost objects across many files and on a clone git can't read (RISA-4669)
+- **PRDs not pulled:** a prompt reads them from the store, and a store that can't be read never reads as no PRD (RISA-4700)
+- **Slice commits and user stories:** a slice commits under the item its user story names, and a topic with no item takes none from a user story (RISA-5204)
+- **Reading plans and cards:** a slice's Build is read past a `#` line in a fenced block, and a card's bold labels ending in a full stop are read (RISA-5348, RISA-5179)
+- **Unedited fixes plans:** an unedited skeleton no longer counts as unsaved work (RISA-4636)
+- **Releases under any HOME:** a release is recognized as one, so a test's own never reaches the live project (RISA-5343)
+- **CI jobs cut in setup:** a job cut at its time limit in a setup step, including a project's own setup action, is treated as infra and rerun once (RISA-4589, RISA-2836)
+- **CI gate and branches:** the gate waits for a run of the tip already going, and a branch only origin has is fetched and run (RISA-4697, RISA-4238)
+- **Candidates and test commits:** a candidate takes a test commit as it takes a fix (RISA-4450)
+- **Moved tests:** checks better recognize a test that was only moved, keep a moved quarantined test skipped, and run one that reads its own place through `import.meta.url` (RISA-3206, RISA-5382, RISA-5368)
+- **Start guard:** it skips comments inside a call and reads a `join()` that holds other calls (RISA-3810)
+- **CI tier:** a `package.json` description no longer asks for one (RISA-3974)
+- **Faster commands:** mail and asks listings load less, the state scan reads only live sessions, and `pnpm format` runs in shards with the check's cache (RISA-5323, RISA-5297, RISA-5282)
+- **Stack, gc and reclaim internals:** `stack.sh`, `gc.sh` and `reclaim.sh` now ask TypeScript rules and only sequence the steps (RISA-5140)
+- **Test hub reliability:** connects wait according to load, and set-up and migration are retried (RISA-5250, RISA-4997, RISA-5251)
+- **Working docs:** commits name their files, `AGENTS.md` lists its pages one per line, the Markdown rule names the tests that read role docs, and a backlog topic's row is held before removal (RISA-2864, RISA-4942, RISA-4667, RISA-4132)
+
 ## v0.49.7
 
 ### Changes a project may need to act on
