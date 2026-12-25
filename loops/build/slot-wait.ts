@@ -35,6 +35,10 @@ const claim = (args: string[], env: Env) =>
 /** What waits: SLICE, its name in the lines; the WORKTREE the slot is for; the MAIN checkout it counts in; LOOPS, the project's own .loops. */
 export type Waiting = { slice: string; worktree: string; main: string; loops: string };
 
+/** The longest wait for a slice slot, in seconds: RISA_SLICE_WAIT, 1800 when it isn't a number. A start's and a slice picked up again's alike. */
+const longestWait = (env: Env): number =>
+  /^[0-9]+$/.test(env.RISA_SLICE_WAIT ?? "") ? Number(env.RISA_SLICE_WAIT) : 1800;
+
 /** Takes a slot for the slice, or waits for one. One that can't be asked for refuses. */
 export async function waitForSlot({ slice, worktree, main, loops }: Waiting, env: Env): Promise<void> {
   if (!existsSync(BUDGET))
@@ -42,7 +46,7 @@ export async function waitForSlot({ slice, worktree, main, loops }: Waiting, env
       `slice ${slice}: --continue can't take a slice slot: ${BUDGET} is missing (reinstall Risa)`,
     );
   const queue = sliceQueue(env as NodeJS.ProcessEnv, loops);
-  const max = /^\d+$/.test(env.RISA_SLICE_WAIT ?? "") ? Number(env.RISA_SLICE_WAIT) : 1800;
+  const max = longestWait(env);
   const poll = (/^\d+(\.\d+)?$/.test(env.RISA_LOAD_POLL ?? "") ? Number(env.RISA_LOAD_POLL) : 15) * 1000;
   const start = Date.now();
   const waited = () => Math.floor((Date.now() - start) / 1000);
@@ -78,7 +82,7 @@ export async function waitForSlot({ slice, worktree, main, loops }: Waiting, env
  * the variable isn't a number, and the pause between two readings as given (15 when unset or empty).
  */
 export const startLimits = (env: Env): { max: number; every: number; poll: string } => ({
-  max: /^[0-9]+$/.test(env.RISA_SLICE_WAIT ?? "") ? Number(env.RISA_SLICE_WAIT) : 1800,
+  max: longestWait(env),
   every: /^[1-9][0-9]*$/.test(env.RISA_SLICE_WAIT_EVERY ?? "") ? Number(env.RISA_SLICE_WAIT_EVERY) : 60,
   poll: env.RISA_LOAD_POLL || "15",
 });
