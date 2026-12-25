@@ -147,7 +147,8 @@ describe("slice builders on Codex", () => {
       writeFileSync(f, JSON.stringify({ repos: [{ path: main }], ...extra }));
       return f;
     };
-    machines.codex = config({ agents: { slice: { cli: "codex", model: "gpt-test" } } });
+    // A model alone: the slice starts on the program that runs it.
+    machines.codex = config({ agents: { slice: { model: "gpt-test" } } });
     machines.headless = config({ headless: ["slice"] });
     env = {
       ...process.env,
@@ -285,7 +286,7 @@ describe("slice builders on Codex", () => {
       .map((l) => JSON.parse(l))
       .find((a) => a[0] === "--bg");
     expect(bg[bg.indexOf("--model") + 1]).toBe("sonnet");
-    expect(bg.at(-3)).toContain("HEADLESS=1");
+    expect(bg.at(-1)).toContain("HEADLESS=1");
     expect(record().cli).toBeUndefined();
   });
 });

@@ -14,11 +14,11 @@ The only thing other code may use; `seal.json` lists its names.
 - **Marks:** a plan's start stamp and the verdict that counts since it (`markPlanStart`, `planVerdict`), a topic's landed mark (`markLanded`, `lastLanded`).
 - **Goals and answers:** a card's goals (`cardGoals`), the answers to them (`parseGoals`), the last whole answer of a reviewer that gave two (`lastAnswer`).
 - **Briefs:** a brief from what it is handed (`briefParts`, `joinParts`, `skepticBrief`), a code brief's own part (`codePart`: whether its round may run, the commit it starts from, `codeBriefStart`, and the diff's stat), the parts (`codeParts`) or slices (`codeSlices`) of a plan it shows, the plan checklist (`planChecklist`), the rules a reviewer judges by (`readRules`), whether a topic is a fix topic (`isFixTopic`).
-- **Runs:** a reviewer run once on a brief (`runSkeptic`), a question's skeptic (`askSkeptic`), a topic's diff reviewed (`codeReview`), which says how it went and leaves the landing's answer to its caller. How a reviewer is started on this machine is handed in.
+- **Runs:** a reviewer run once on a brief (`runSkeptic`), a question's skeptic (`askSkeptic`), a topic's diff reviewed (`codeReview`), which says how it went and leaves the landing's answer to its caller. How a reviewer is started on this machine is handed in, with whose work it reads. **A skeptic is always a run of its own,** never an agent of the session that asks: its model (`skeptic-model.ts`) is the one asked for, else the machine's `agents` entry, else the row's flag, else the first of the role's reviewer models on another program than the author's; with none left it refuses, and a failed run says its program and model and tries no other. The three agent definitions (`skeptic-agents.ts`) are a run's alone.
 - **The folder:** where the records are (`skepticDir`), and the folder the front door named (`namedSkepticDir`).
 - **The move** of a machine's folder to the hub (`moveSkeptics`, `formatMove`), and the project whose records are there (`hubProject`).
 
-**Taken by path**, never through the door (`entering` in `seal.json`): `skeptic-dir.ts` by the front door and its route table, on every command; `skeptic-agents.ts` by a session's launch; `hub-skeptics.ts`, the nine operations the hub serves, by the store's list of them. Each loads for every caller, and may load no more than it needs.
+**Taken by path**, never through the door (`entering` in `seal.json`): `skeptic-dir.ts` by the front door and its route table, on every command; `hub-skeptics.ts`, the nine operations the hub serves, by the store's list of them. Each loads for every caller, and may load no more than it needs.
 
 **Run by path** (`entries` in `seal.json`): `skeptic-agents.ts json`. The commands are fronts: `loops/commands/skeptic-front.ts` (`risa skeptic`, `risa prompt skeptic`), with `review-facts.ts` for what it tells of a topic, and `loops/commands/code-review-front.ts`, the landing's; how a reviewer is started is `reviewer-launch.ts`'s, an item's text `item-texts.ts`'s.
 
@@ -47,7 +47,7 @@ Review knows texts and verdicts, never work. What is reviewed arrives as text an
 - `verdict-values.ts`: the kinds, the error, a record's shape, the rounds' refusals. `findings.ts`: a finding's line, parsed and counted.
 - `record-store.ts`: the folder and the hub behind one store. `records.ts`: a verdict validated and recorded. `record-answer.ts`: a reviewer's answer recorded. `spending.ts`, `marks.ts`, `rounds.ts`.
 - `review-rules.ts`: the rules a reviewer judges by. `skeptic-briefs.ts` with `words.md`: the briefs. `code-brief.ts`, `card-goals.ts`, `last-answer.ts`, `code-diff.ts`.
-- `skeptic-run.ts`: a reviewer's process. `ask-skeptic.ts`: a question's. `code-review.ts`: a diff's.
+- `skeptic-run.ts`: a reviewer's process. `skeptic-model.ts`: the model it runs on. `ask-skeptic.ts`: a question's. `code-review.ts`: a diff's.
 - `skeptic-move.ts`, `hub-skeptics.ts`: the move to the hub, and what the hub serves.
 
 ## Not here yet

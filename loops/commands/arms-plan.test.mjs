@@ -93,9 +93,13 @@ ${body}
 `;
 
 /** The captain: a fictional name; STUB_CAPTAIN=fail fails. */
-const CAPTAIN = NODE_STUB(`if (env.STUB_CAPTAIN === "fail") process.exit(1);
+const CAPTAIN_RUN = NODE_STUB(`if (env.STUB_CAPTAIN === "fail") process.exit(1);
 console.log("captain-orla");
 `);
+/** Sessions' door imports captain.ts too (a start asks it which program runs): the stub speaks only when it is the file started. */
+const CAPTAIN = CAPTAIN_RUN.replace("\n", '\nif (process.argv[1]?.endsWith("/captain.ts")) {\n').concat(
+  `}\nexport const ${["CAPTAINS", "CAPTAIN_SESSION", "keptPersona", "machineFlavor", "machineHeld", "machinePersona", "nextCaptain", "pickCaptain", "wornBy", "wornNow"].map((n) => `${n} = undefined`).join(", ")};\n`,
+);
 
 /** The planner's model: STUB_PLANNER (default fable); fail fails. */
 const PLANNER_RUN = NODE_STUB(`if (env.STUB_PLANNER === "fail") process.exit(1);
@@ -275,6 +279,23 @@ const PLAN = [
     want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "sonnet"], ran: [RAN_NEW] },
     args: ["plan", "--model=sonnet", "p"],
   },
+  {
+    name: "--model of another program's: started on it in the background, though it would open here",
+    want: {
+      code: 0,
+      launch: ["session", PLAN_P, "plan-p", "gpt-test"],
+      flags: ["--kind", "plan", "--topic", "p", "--headless", "--cli", "codex"],
+      ran: [RAN_NEW, ["prompt.sh", PLAN_P]],
+      env: { RISA_OPEN_HERE: "1" },
+    },
+    args: ["plan", "p", "--open", "--model", "gpt-test"],
+    env: () => ({ RISA_OPEN_HERE: "1" }),
+  },
+  {
+    name: "--model nobody runs: refused, no folder made",
+    want: { code: 1 },
+    args: ["plan", "p", "--model", "warble-3"],
+  },
   { name: "--model with no name", want: { code: 1 }, args: ["plan", "p", "--model"] },
   { name: "--model followed by a flag", want: { code: 1 }, args: ["plan", "p", "--model", "--open"] },
   { name: "--model= empty", want: { code: 1 }, args: ["plan", "p", "--model="] },
@@ -445,6 +466,20 @@ const INBOX = [
     args: ["inbox"],
     setup: kept,
     env: (f) => ({ ...keptEnv(f), ...machine((g) => [{ path: g.repo }], { inboxModel: "haiku" })(f) }),
+  },
+  {
+    name: "the machine config's inbox model, another program's",
+    want: { code: 0, launch: ["session", "inbox", "inbox", "gpt-test"], ran: [RAN_INBOX_PROMPT] },
+    args: ["inbox"],
+    setup: kept,
+    env: (f) => ({ ...keptEnv(f), ...machine((g) => [{ path: g.repo }], { inboxModel: "gpt-test" })(f) }),
+  },
+  {
+    name: "the machine config's inbox model, one nobody runs",
+    want: { code: 1 },
+    args: ["inbox"],
+    setup: kept,
+    env: (f) => ({ ...keptEnv(f), ...machine((g) => [{ path: g.repo }], { inboxModel: "warble-3" })(f) }),
   },
   {
     name: "an inbox group, no machine config",

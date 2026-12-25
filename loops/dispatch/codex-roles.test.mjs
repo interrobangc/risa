@@ -18,7 +18,8 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sessionLine } from "./session-line.ts";
 import { machineProblems } from "../config/machine.ts";
 import { countsAs } from "../roles/door.ts";
-import { agentFor, headlessHere } from "../sessions/agent-cli.ts";
+import { headlessHere } from "../sessions/agent-cli.ts";
+import { programFor } from "../sessions/program-choice.ts";
 import { HEADLESS_KINDS } from "../sessions/headless.ts";
 import {
   HERE,
@@ -72,7 +73,7 @@ describe("sessionLine on Codex", () => {
   const s = /** @type {const} */ ({ topic: "t", dir: "/l/t", wrapper: "/b/session.sh", model: "opus" });
 
   it("a prd start: headless, --cli codex, the role's model, the Codex prompt env, no Remote Control", () => {
-    const agent = agentFor("orchestrator", machine(CODEX_ORCH));
+    const agent = programFor({ role: "orchestrator", machine: machine(CODEX_ORCH) });
     const line = sessionLine({ ...s, kind: "prd", agent });
     expect(line).toContain(" prd-t --auto --managed --headless --cli codex -- ");
     expect(line).toContain("--model gpt-test ");
@@ -81,9 +82,21 @@ describe("sessionLine on Codex", () => {
     expect(line).not.toContain("--remote-control");
   });
 
+  it("an entry of a model alone starts the role on the model's program; one naming the default program's model starts it there", () => {
+    const of = (/** @type {string} */ model) =>
+      sessionLine({
+        ...s,
+        kind: "prd",
+        agent: programFor({ role: "orchestrator", machine: machine({ orchestrator: { model } }) }),
+      });
+    expect(of("gpt-test")).toContain("--headless --cli codex -- --model gpt-test ");
+    expect(of("sonnet")).not.toContain("--cli");
+    expect(of("sonnet")).toContain("--remote-control prd-t ");
+  });
+
   it("with no agents entry, the line is as without an agent, for both kinds", () => {
     for (const kind of /** @type {const} */ (["prd", "plan"])) {
-      const agent = agentFor(countsAs(kind).machine, machine(undefined));
+      const agent = programFor({ role: countsAs(kind).machine, machine: machine(undefined) });
       for (const headless of [false, true]) {
         const line = sessionLine({ ...s, kind, headless, agent });
         expect(line).toBe(sessionLine({ ...s, kind, headless }));
@@ -164,6 +177,29 @@ describe("the tick starts a Codex orchestrator headless", () => {
     expect(run.argv.slice(0, 2)).toEqual(["--dangerously-bypass-hook-trust", "app-server"]);
     expect(run.model).toBe("gpt-test");
     expect(run.text).toContain("the prompt on codex");
+    expect(openCalls()).toEqual([]);
+  });
+
+  const landerMachine = (/** @type {string} */ landerModel) => {
+    const file = join(root, "machine-lander.json");
+    writeFileSync(file, JSON.stringify({ repos: [], sessions: { landerModel } }));
+    return { ...codexMachine(), RISA_MACHINE_CONFIG: file };
+  };
+
+  it("a lander topic whose setting names another program's model starts on that program", () => {
+    setRows([{ topic: "a", state: "planned", flags: ["lander"] }]);
+    const out = ok(["--once"], landerMachine("gpt-lander"));
+    expect(out).toContain("  prd-a: started headless");
+    expect(JSON.parse(readFileSync(join(sessions, "prd-a.json"), "utf8"))).toMatchObject({ cli: "codex" });
+    expect(codexRuns()[0].model).toBe("gpt-lander");
+  });
+
+  it("a lander topic whose setting names a model nobody runs is refused with the model named, and nothing starts", () => {
+    setRows([{ topic: "a", state: "planned", flags: ["lander"] }]);
+    const out = ok(["--once"], landerMachine("warble-3"));
+    expect(out).toContain('"warble-3"');
+    expect(out).not.toContain("started headless");
+    expect(codexRuns()).toEqual([]);
     expect(openCalls()).toEqual([]);
   });
 
@@ -256,7 +292,7 @@ import { pick } from "${from}/scheduling/pick.ts";
 import { pathsOf } from "${from}/dispatch/state.ts";
 import { limitsOf } from "${from}/dispatch/step-limits.ts";
 import { loadMachineConfig } from "${from}/config/machine.ts";
-import { agentFor } from "${from}/sessions/agent-cli.ts";
+import { programFor } from "${from}/sessions/program-choice.ts";
 const [main] = process.argv.slice(1);
 const facts = (env) => {
   const f = { now: Date.now(), ownDrains: {}, ownKinds: {}, pinDrains: {}, rows: [{ topic: "t", state: "planned" }] };
@@ -264,7 +300,7 @@ const facts = (env) => {
   const { action, why } = pick(f);
   return { drain: f.ownDrains.parrot, kinds: f.ownKinds, usage: f.drain.state, login: acct.logins.all.find((l) => l.own), action, why };
 };
-const agent = agentFor("orchestrator", loadMachineConfig());
+const agent = programFor({ role: "orchestrator", machine: loadMachineConfig() });
 const { PARROT_HOME: _home, ...flown } = process.env;
 console.log(JSON.stringify({
   line: sessionLine({ kind: "prd", topic: "t", dir: main, wrapper: "/b/session.sh", agent }),

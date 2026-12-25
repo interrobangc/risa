@@ -168,13 +168,11 @@ describe("the briefs that reach another session", async () => {
   });
 });
 
-// The planner's skeptic passes (RISA-3037): each spawn of the plan skeptic names its agent type.
-it("every plan-skeptic spawn in the planner brief names risa-plan-skeptic", () => {
+// The planner's skeptic pass is a run of its own (`skeptic run --kind plan`), never an agent of the planner's.
+it("the planner brief runs its plan skeptic through the command, and names no agent type", () => {
   for (const args of PLANS) {
     const text = rendered[["plan", ...args].join(" ")] ?? "";
-    const spawns = text.match(/(?:prompt skeptic plan|--earlier)[^\n]*?one fresh agent/g) ?? [];
-    const names = text.match(/subagent_type: "risa-plan-skeptic"/g) ?? [];
-    expect(spawns.length).toBeGreaterThanOrEqual(2);
-    expect(names).toHaveLength(spawns.length);
+    expect(text).toContain("skeptic run --kind plan");
+    expect(text).not.toMatch(/subagent_type|risa-plan-skeptic/);
   }
 });

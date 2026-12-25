@@ -560,6 +560,14 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect(c.log(id)).not.toMatch(/killed/);
   });
 
+  it("refuses a --model no program runs, naming it, and writes no job", async ({ onTestFinished }) => {
+    const c = setup(onTestFinished);
+    const r = await c.cli(["agent", "--model", "warble-3", "--", "Count the fixtures."]);
+    expect(r.status).not.toBe(0);
+    expect(r.err).toContain('"warble-3"');
+    expect(existsSync(c.jobs) ? readdirSync(c.jobs) : []).toEqual([]);
+  });
+
   it("fails the job (exit 1) when the session ends with no result", async ({ onTestFinished }) => {
     const c = setup(onTestFinished);
     const id = await c.startAgent();

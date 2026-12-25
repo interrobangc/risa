@@ -43,6 +43,8 @@ export type AgentData = {
   session: string;
   prompt: string;
   model: string;
+  /** The --model as given, when one was: the program follows it (program-choice.ts). */
+  asked?: string;
   role?: string;
   /** The caller's CLAUDE_CONFIG_DIR, null for the default. */
   configDir: string | null;
@@ -190,8 +192,8 @@ async function oneShotRun(id: string, env: Env = process.env): Promise<number> {
     // Only here: the Stop hook and the context watch load this module for its words alone, and the
     // prompt's module imports it.
     const { agentPrompt } = await import("./agent-job-prompt.ts");
-    const { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, agentFor, homeFolders } =
-      await import("./agent-cli.ts");
+    const { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, homeFolders } = await import("./agent-cli.ts");
+    const { programFor } = await import("./program-choice.ts");
     const { loadMachineConfig, permissionModeOf } = await import("../config/machine.ts");
     const { adapterFor } = await import("../providers/door.ts");
     const machine = loadMachineConfig({ env });
@@ -203,7 +205,8 @@ async function oneShotRun(id: string, env: Env = process.env): Promise<number> {
     // Nor the main checkout's folders, as a backlog queue no add has made yet.
     const writable = writableFor(job);
     for (const dir of writable) mkdirSync(dir, { recursive: true });
-    const { cli, model, effort } = agentFor(job.role ?? "", machine);
+    // The job's chosen model: the one asked for, else its role's entry's.
+    const { cli, model, effort } = programFor({ role: job.role ?? null, asked: job.asked, machine });
     const program = adapterFor(cli);
     const [cmd, ...args] = program.oneShot({
       model,

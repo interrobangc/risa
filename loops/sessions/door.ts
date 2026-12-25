@@ -41,14 +41,9 @@ export { callerSession } from "./caller-session.ts";
 export { SESSION_STATE, factsPaths, sessionsDirFor } from "./facts-paths.ts";
 export { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "./captain.ts";
 export { fromOrchestrator, sessionLabel, userFacing } from "./session-names.ts";
-export {
-  AGENT_CLI_VAR,
-  CONTEXT_LINK,
-  DEFAULT_HOOK,
-  ONE_SHOT_TURN_LINE,
-  agentFor,
-  headlessHere,
-} from "./agent-cli.ts";
+export { AGENT_CLI_VAR, CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, headlessHere } from "./agent-cli.ts";
+export { modelProblems, programFor, startRefusal } from "./program-choice.ts";
+export type { ProgramChoice } from "./program-choice.ts";
 export { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 export { NO_HAND_OVER, handOver, ownCall } from "./hand-over.ts";
 export { hookSession } from "./hook-session.ts";

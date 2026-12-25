@@ -14,25 +14,10 @@ import { join } from "node:path";
 import { type CodeReviewed, SkepticError, codeReview, skepticDir } from "../review/door.ts";
 import { loadConfigOrExit } from "../config/config.ts";
 import { type CheckAnswer, ciListPaths, writeAnswer } from "../landing/door.ts";
-import { rowFlags } from "../planning/door.ts";
-import { describe } from "../roles/door.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { reviewerLaunch } from "./reviewer-launch.ts";
+import { reviewFlags, reviewerLaunch } from "./reviewer-launch.ts";
 
 const SKEPTIC = join(import.meta.dirname, "skeptic-front.ts");
-
-/** The reviewer's model for TOPIC, by its row's flags in MAIN's registry (roles/table.ts). */
-function modelOf(topic: string, main: string): string {
-  let flags: string[] = [];
-  try {
-    flags = rowFlags(topic, main, process.env);
-  } catch (e) {
-    console.error(
-      `code-review: ${topic}'s row can't be read (${e instanceof Error ? e.message : e}), so the review runs on its usual model`,
-    );
-  }
-  return describe("review", { when: "job", flags }).model.claude ?? "";
-}
 
 /** The skeptic's command on ARGS, its records in RECORDS: its stdout, or a SkepticError with its stderr. */
 function skeptic(args: string[], records: string): string {
@@ -84,8 +69,8 @@ async function main([topic, ...argv]: string[]): Promise<void> {
     trunk: config.branches.trunk,
     lists: ciListPaths(config),
     timeLimit: Number(need("--minutes")) * 60_000,
-    model: () => modelOf(of, checkout),
-    launch: reviewerLaunch,
+    flags: () => reviewFlags(of, checkout),
+    launch: () => reviewerLaunch({ kind: "code", topic: of }),
     brief: (round, { evidence, earlier }) =>
       skeptic(
         [

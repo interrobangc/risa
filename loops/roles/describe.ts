@@ -12,6 +12,7 @@ import type {
   ModelRule,
   Naming,
   Occasion,
+  Reviewer,
   Role,
   RoleName,
   SettingsName,
@@ -19,7 +20,7 @@ import type {
   Tools,
 } from "./table.ts";
 
-export type { AgentName, Limits, Occasion, RoleName, SettingsName };
+export type { AgentName, Limits, Occasion, Reviewer, RoleName, SettingsName };
 
 export type RoleFacts = {
   when: Occasion;
@@ -59,6 +60,8 @@ export type RoleGets = {
   settings: Role["settings"];
   attended: boolean;
   handsOff: HandOff | null;
+  /** The models a review of this role runs on with nothing set, in order of choice; none for a role that reviews nothing. */
+  reviewers: readonly Reviewer[];
 };
 
 const roleOf = (name: string): Role => {
@@ -132,6 +135,7 @@ export function describe(role: string, facts: RoleFacts): RoleGets {
     settings,
     attended: attended === "starter" ? !facts.by || facts.by === "user" : attended,
     handsOff,
+    reviewers: entry.reviewers ?? [],
   };
 }
 

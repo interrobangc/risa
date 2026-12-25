@@ -26,7 +26,8 @@ describe.each([
       expect(r.text, at).toMatch(/^===== .* \(exit 0\)\n/);
       expect(r.sections.includes("no-agent-tool"), at).toBe(codex);
       expect(r.text.includes("You run on Codex"), at).toBe(codex);
-      expect(r.text.includes("skeptic run"), at).toBe(codex);
+      // A skeptic is a run of the command on every program.
+      expect(r.text.includes("skeptic run"), at).toBe(true);
     }
   });
 });

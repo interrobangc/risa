@@ -3,25 +3,32 @@
 // back as the landing reads it. What a review comes to is review/code-review.test.mjs's.
 // The records are the repo's own folder store: nothing reads the live registry or the hub.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { FIX_FIRST, NO_ROUND_4, listRecords, recordVerdict } from "../review/door.ts";
 import { readAnswer } from "../landing/check-answer.ts";
+import { describe as roleGets } from "../roles/door.ts";
 
 // A case is up to three reviews, each several node starts.
 vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 const REVIEW = join(import.meta.dirname, "code-review-front.ts");
+const SKEPTIC = join(import.meta.dirname, "skeptic-front.ts");
 
-// The reviewer: its arguments kept, its answer $FAKE_ANSWER; with $FAKE_HANG it never ends.
+// The reviewer, as either program: its arguments kept, its answer $FAKE_ANSWER (in the last-message file
+// when it is given one, else on stdout); with $FAKE_HANG it never ends.
 const FAKE = `#!${process.execPath}
-require("node:fs").writeFileSync(process.env.FAKE_ARGV, JSON.stringify(process.argv.slice(2)));
+const fs = require("node:fs");
+const argv = process.argv.slice(2);
+fs.writeFileSync(process.env.FAKE_ARGV, JSON.stringify(argv));
 if (process.env.FAKE_EXIT) process.exit(Number(process.env.FAKE_EXIT));
+const at = argv.indexOf("--output-last-message");
 if (process.env.FAKE_HANG) setInterval(() => {}, 1000);
-else process.stdout.write(process.env.FAKE_ANSWER);
+else if (at < 0) process.stdout.write(process.env.FAKE_ANSWER);
+else fs.writeFileSync(argv[at + 1], process.env.FAKE_ANSWER);
 `;
 const BLOCKED =
   "blockers\nthe total is wrong\nblocker src/total.txt:1 it adds twice\nfollow-up src/total.txt:2 a long name\n";
@@ -63,8 +70,10 @@ beforeAll(() => {
   writeFileSync(join(r, "src/total.test.mjs"), "test\n");
   git(r, "add", ".");
   git(r, "commit", "-q", "-m", "the total");
-  writeFileSync(join(template, "claude"), FAKE);
-  chmodSync(join(template, "claude"), 0o755);
+  for (const program of ["claude", "codex"]) {
+    writeFileSync(join(template, program), FAKE);
+    chmodSync(join(template, program), 0o755);
+  }
 });
 beforeEach(() => {
   at = copyFixture(template, "code-review-", ["repo"]);
@@ -113,6 +122,7 @@ function review(answer, { minutes = "2", env = {}, topic = "t" } = {}) {
         RISA_HUB_URL: "",
         RISA_SKEPTIC_DIR: store(),
         RISA_CLAUDE_BIN: join(at, "claude"),
+        PATH: `${at}${delimiter}${process.env.PATH}`,
         BACKLOG_BY: "",
         FAKE_ARGV: argvFile(),
         FAKE_ANSWER: answer ?? "",
@@ -130,7 +140,7 @@ const KEYS = ["result", "note", "findings", "others", "round", "goals", "files"]
 const records = (topic = "t") => listRecords(store(), { topic });
 
 describe("a first review", () => {
-  it("records a go for the tip with every finding, on the read-only reviewer and Opus", () => {
+  it("records a go for the tip with every finding, on the read-only reviewer of another program than the author's", () => {
     const a = review(
       "go\nholds up\nfollow-up src/total.txt:1 a long name\ntest-pruning src/total.test.mjs:1 cut it\n",
     );
@@ -138,9 +148,11 @@ describe("a first review", () => {
     expect(a.others.map((f) => f.level)).toEqual(["follow-up", "test-pruning"]);
     expect(records()).toMatchObject([{ verdict: "go", why: "holds up", tip: tip(), round: 1 }]);
     expect(records()[0].findings).toHaveLength(2);
+    // No session built it: the work counts as the default program's, and the review role's first reviewer runs.
     const argv = reviewer();
-    expect(argv[argv.indexOf("--agent") + 1]).toBe("risa-code-skeptic");
-    expect(argv[argv.indexOf("--model") + 1]).toBe("opus");
+    expect(argv[0]).toBe("exec");
+    expect(argv[argv.indexOf("--sandbox") + 1]).toBe("read-only");
+    expect(argv[argv.indexOf("-m") + 1]).toBe(roleGets("review", { when: "job" }).reviewers[0].model);
     expect(given(".diff")).toContain("src/total.txt");
   });
 
@@ -154,11 +166,49 @@ describe("a first review", () => {
     expect(records()[0]).toMatchObject({ verdict: "blockers", tip: tip() });
   });
 
+  it("a skeptic's run by hand reads the same row: the plan's agent on Fable for a row flagged for its plan pass", () => {
+    const list = join(repo, "plans/backlog.md");
+    writeFileSync(list, readFileSync(list, "utf8").replace("| builder |", "| builder, plan-skeptic-fable |"));
+    writeFileSync(join(at, "brief.md"), "Judge the plan.\n");
+    writeFileSync(argvFile(), "null");
+    const inherited = { ...process.env };
+    delete inherited.RISA_SESSION;
+    const run = (/** @type {string} */ kind) =>
+      runGroup(
+        process.execPath,
+        [SKEPTIC, "run", "--kind", kind, "--topic", "t", "--brief", join(at, "brief.md")],
+        {
+          cwd: repo,
+          encoding: "utf8",
+          env: {
+            ...inherited,
+            ...{ RISA_CONFIG: FIXTURE_CONFIG, RISA_MACHINE_CONFIG: "", RISA_HUB_URL: "", BACKLOG_BY: "" },
+            ...{ RISA_SKEPTIC_DIR: store(), RISA_CLAUDE_BIN: join(at, "claude") },
+            ...{
+              PATH: `${at}${delimiter}${process.env.PATH}`,
+              FAKE_ARGV: argvFile(),
+              FAKE_ANSWER: "go\nfine\n",
+            },
+          },
+        },
+      );
+    const r = run("plan");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toBe("go\nfine\n");
+    const argv = reviewer();
+    expect(argv[argv.indexOf("--agent") + 1]).toBe("risa-plan-skeptic");
+    expect(argv[argv.indexOf("--model") + 1]).toBe("fable");
+    // The flag is the plan pass's alone: the same row's code review is another program's.
+    expect(run("code").status).toBe(0);
+    expect(reviewer()[0]).toBe("exec");
+  });
+
   it("runs on Fable for a row flagged so", () => {
     const list = join(repo, "plans/backlog.md");
     writeFileSync(list, readFileSync(list, "utf8").replace("| builder |", "| builder, code-skeptic-fable |"));
     review("go\nholds up\n");
     const argv = reviewer();
+    expect(argv[argv.indexOf("--agent") + 1]).toBe("risa-code-skeptic");
     expect(argv[argv.indexOf("--model") + 1]).toBe("fable");
   });
 });

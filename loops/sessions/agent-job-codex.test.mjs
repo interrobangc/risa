@@ -91,6 +91,15 @@ describe("sessionStart by role", () => {
     ).toEqual(plain);
   });
 
+  it("follows an asked model to its program, with no role and over the role's entry", () => {
+    const plain = ["--plain", "--", "node", "/t/loops/sessions/agent-job-result.ts", "one-shot", "j-1"];
+    expect(sessionStart({ ...o, asked: "gpt-asked" }).args.slice(-plain.length)).toEqual(plain);
+    const machine = { repos: [], agents: { review: CODEX } };
+    const { args } = sessionStart({ ...o, asked: "sonnet", role: "review", machine });
+    expect(args).toContain("--headless");
+    expect(args[args.indexOf("--model") + 1]).toBe("sonnet");
+  });
+
   it("takes the model the machine names for a role on Claude", () => {
     const machine = { repos: [], agents: { review: { cli: "claude", model: "fable" } } };
     const { args } = sessionStart({ ...o, role: "review", machine });
@@ -117,10 +126,15 @@ describe("one-shot", () => {
     const machine = join(root, "machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [], agents: { review: CODEX, planner: CODEX } }));
     const data = { session: "side-j-1", prompt: "Read the slice.", model: "sonnet", configDir: null };
-    const record = ({ role = "review", at = cwd } = {}) =>
+    const record = ({ role = /** @type {string | undefined} */ ("review"), at = cwd, asked = "" } = {}) =>
       writeFileSync(
         join(jobs, `${ID}.json`),
-        JSON.stringify({ id: ID, kind: "agent", cwd: at, data: { ...data, role } }),
+        JSON.stringify({
+          id: ID,
+          kind: "agent",
+          cwd: at,
+          data: { ...data, ...(role ? { role } : {}), ...(asked ? { asked } : {}) },
+        }),
       );
     record();
     const env = {
@@ -151,6 +165,17 @@ describe("one-shot", () => {
     expect(args[args.indexOf("-C") + 1]).toBe(s.cwd);
     expect(args.at(-1)).toContain("Read the slice.");
     expect(args.at(-1)).toContain(`Job result: ${ID}`);
+  });
+
+  it("runs the asked model, with no role and over the role's entry", () => {
+    const s = setup({ FAKE_LAST: `Job result: ${ID}` });
+    const model = () => s.args()[s.args().indexOf("-m") + 1];
+    s.record({ role: undefined, asked: "gpt-asked" });
+    expect(run(s).status).toBe(0);
+    expect(model()).toBe("gpt-asked");
+    s.record({ asked: "gpt-other" });
+    expect(run(s).status).toBe(0);
+    expect(model()).toBe("gpt-other");
   });
 
   it("takes what a program with no last-message file says on stdout as the result", () => {

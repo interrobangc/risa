@@ -11,7 +11,7 @@ import type { CommonFacts, PersonaFacts, Wait } from "../roles/door.ts";
 import { readRecords } from "../jobs/door.ts";
 import { told, toldOf } from "../messaging/door.ts";
 import { can } from "../providers/door.ts";
-import { AGENT_CLI_VAR, agentFor } from "./agent-cli.ts";
+import { AGENT_CLI_VAR } from "./agent-cli.ts";
 import { machinePersona } from "./captain.ts";
 
 export type Env = Record<string, string | undefined>;
@@ -77,7 +77,7 @@ export function gathering(env: Env): Gathering {
 }
 
 /** The facts every kind takes. */
-export function commonFacts({ env, project, main, machine }: Gathering): CommonFacts {
+export function commonFacts({ env, project, main }: Gathering): CommonFacts {
   const { config, root } = project;
   const { commands, paths, branches } = config;
   return {
@@ -105,7 +105,6 @@ export function commonFacts({ env, project, main, machine }: Gathering): CommonF
     roleDocs: { config, root },
     prefsInStore: config.inbox?.planning === true,
     noAgentTool: !can(env[AGENT_CLI_VAR], "agents"),
-    skepticRuns: !can(agentFor("skeptic", machine).cli, "agents"),
   };
 }
 

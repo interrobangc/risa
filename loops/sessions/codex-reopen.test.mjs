@@ -8,7 +8,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { carryOnPrompt, chooseCommand } from "./open-choice.ts";
+import { carryOnPrompt, chooseCommand, chooseMainCommand } from "./open-choice.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runShort } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
@@ -130,6 +130,33 @@ const INTERRUPTED = {
 
 // A rotation or a reopen here is seconds of process starts (4-8 s at a load of 10): the same
 // limit as rotate.test.mjs's rotations, past the 20 s default a loaded run outgrows (RISA-4314).
+describe("chooseMainCommand on a Codex record", () => {
+  it("opens a backlog session again on Codex, on its recorded model, with the Codex prompt and no Remote Control", () => {
+    const c = chooseMainCommand({
+      name: "backlog-tides",
+      main: "/m",
+      wrapper: WRAPPER,
+      record: { kind: "backlog", cli: "codex", model: "gpt-old", managed: true, remote: "backlog - tides" },
+    });
+    expect(c.command).toContain(
+      `${WRAPPER} backlog-tides --kind backlog --managed --headless --cli codex -- --model gpt-old "$(`,
+    );
+    expect(c.command).toContain("RISA_AGENT_CLI=codex /o/loops/prompt.sh");
+    expect(c.command).not.toContain("--remote-control");
+  });
+
+  it("leaves a record that names no program on the default one", () => {
+    const c = chooseMainCommand({
+      name: "backlog-tides",
+      main: "/m",
+      wrapper: WRAPPER,
+      record: { kind: "backlog", model: "opus", remote: "backlog - tides" },
+    });
+    expect(c.command).not.toContain("--cli");
+    expect(c.command).toContain("--model opus ");
+  });
+});
+
 describe("a Codex planner's rotation and reopen", { timeout: scaledWait(60_000) }, () => {
   useRotateRepo();
   /** @type {string} */ let planDir;

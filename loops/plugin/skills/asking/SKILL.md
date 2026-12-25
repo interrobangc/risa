@@ -29,7 +29,7 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 
    `risa ask --topic <t> --question "<text>" --option "<a>" --option "<b>" --recommend "<a>" --defaults --evidence <file>`
 
-   This is an ask's whole skeptic step: `risa skeptic run` is for the other skeptics. **On Codex**, with no background tasks, run it in the foreground with a tool timeout above 10 minutes.
+   This is an ask's whole skeptic step: `risa skeptic run --kind <land|plan|stall|hard|code>` is for the other skeptics. **On Codex**, with no background tasks, run it in the foreground with a tool timeout above 10 minutes.
 
 3. **Read what it says:**
    - **an id and a push or relay line:** the question is filed. Go on with _Once it is filed_.

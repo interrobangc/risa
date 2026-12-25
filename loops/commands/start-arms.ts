@@ -14,7 +14,7 @@ import type { Command, Start } from "./commands.ts";
 import { LOOPS_DIR, nodeSeen } from "./here.ts";
 import type { Env, Here } from "./here.ts";
 import { getValue } from "../config/config.ts";
-import { child, handedOn, nodeChild, put, refuse, startWords } from "./arms-base.ts";
+import { backgroundLine, child, handedOn, nodeChild, programStart, put, refuse } from "./arms-base.ts";
 import { codeOf, libChild } from "./arms-checkout.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import { describe } from "../roles/door.ts";
@@ -95,13 +95,23 @@ const plan: Command = (_word, args, h, start) => {
   let { model } = opt;
   const rest = opt.rest;
   const first = rest[0] ?? "";
-  if (model === "" && first !== "" && first !== "--open") {
+  const topicless = first === "" || first === "--open";
+  // The program follows the model named here, else the machine's entry for a topic's planner; a model no
+  // program runs is refused before anything is made.
+  const program = programStart("plan", {
+    kind: topicless ? "backlog" : "plan",
+    role: topicless ? null : "topic-planner",
+    asked: model,
+    env,
+  });
+  if ("refused" in program) return refuse(program.refused);
+  if (program.other) model = program.model ?? "";
+  else if (model === "" && !topicless) {
     const planner = nodeChild("planning/planner-model.ts", [first, h.main], h.dir, env, "ignore");
     model = planner.status === 0 ? planner.out : "";
   }
   // A row that can't be read has no flags; with no topic it is the backlog session's.
-  model ||=
-    describe(first === "" || first === "--open" ? "backlog" : "plan", { when: "open" }).model.claude ?? "";
+  if (!program.other) model ||= describe(topicless ? "backlog" : "plan", { when: "open" }).model.claude ?? "";
   if (first === "" || first === "--open") {
     if (rest.length > 1) return refuse("plan: give a topic before other arguments");
     // Its display name is a captain's (captain.ts), unlike the last; the record stays backlog.
@@ -113,11 +123,13 @@ const plan: Command = (_word, args, h, start) => {
     if (captain.status !== 0) return refuse("plan: couldn't pick the backlog session's captain");
     const prompt = child(join(LOOPS_DIR, "prompt.sh"), ["backlog"], h.main, {
       ...env,
+      ...program.promptEnv,
       PWD: h.main,
       RISA_CAPTAIN: captain.out,
     }).out;
-    const words = startWords({ model, remote: captain.out });
-    const sessionArgs = ["backlog", "--kind", "backlog", "--", ...words, prompt];
+    const words = program.words({ model, remote: captain.out });
+    if (program.other) put(2, backgroundLine("plan", "backlog", program));
+    const sessionArgs = ["backlog", "--kind", "backlog", ...program.flags, "--", ...words, prompt];
     return startIn(start, h.main, "sessions/session.sh", sessionArgs, env);
   }
   const off = libChild("work_switch", ["plan"], h.dir, env, {}, { stdout: "inherit" });
@@ -139,26 +151,33 @@ const plan: Command = (_word, args, h, start) => {
   }
   const session = join(LOOPS_DIR, "sessions", "session.sh");
   const promptSh = join(LOOPS_DIR, "prompt.sh");
-  const words = startWords({ model, remote: `plan-${topic}` });
+  const words = program.words({ model, remote: `plan-${topic}` });
   if (open) {
     // No terminal (a tool call, RISA-1421): claude here would run one turn inline and exit, so
     // the session starts in the background (--headless). RISA_OPEN_HERE=1 keeps it here anyway
     // (the tests' in-place path).
     const background = env.RISA_OPEN_HERE !== "1" && (!process.stdin.isTTY || !process.stdout.isTTY);
-    const prompt = child(promptSh, ["plan", topic, ...items], dir, { ...env, PWD: dir }).out;
+    if (program.other && !background) put(2, backgroundLine("plan", `plan-${topic}`, program));
+    const promptEnv = { ...env, ...program.promptEnv, PWD: dir };
+    const prompt = child(promptSh, ["plan", topic, ...items], dir, promptEnv).out;
     const sessionArgs = [
       `plan-${topic}`,
       "--kind",
       "plan",
       "--topic",
       topic,
-      ...(background ? ["--headless"] : []),
+      ...(program.other ? program.flags : background ? ["--headless"] : []),
       "--",
       ...words,
     ];
     return startIn(start, dir, "sessions/session.sh", [...sessionArgs, prompt], env);
   }
-  const cmdLine = `cd ${dir} && ${session} plan-${topic} -- ${words.map(shellWord).join(" ")} "$(${promptSh} plan ${topic} ${items.join(" ")})"`;
+  // On another program than the default one the line names it, and whose prompt it renders.
+  const flags = program.flags.map((f) => `${f} `).join("");
+  const promptVars = Object.entries(program.promptEnv)
+    .map(([k, v]) => `${k}=${v} `)
+    .join("");
+  const cmdLine = `cd ${dir} && ${session} plan-${topic} ${flags}-- ${words.map(shellWord).join(" ")} "$(${promptVars}${promptSh} plan ${topic} ${items.join(" ")})"`;
   put(1, `\nStart its planning session in a new terminal (or rerun with --open):\n  ${cmdLine}\n`);
   return 0;
 };
@@ -240,6 +259,7 @@ const inbox: Command = (_word, args, h, start) => {
     else
       return refuse(`inbox: unknown argument ${a} (--model <m>, --dir <d>, --managed, --headless, --check)`);
   }
+  let asked = model;
   if (model === "") {
     let machine;
     try {
@@ -250,7 +270,16 @@ const inbox: Command = (_word, args, h, start) => {
       return refuse("inbox: the machine config didn't load");
     }
     const configured = machine?.sessions?.inboxModel;
+    asked = configured ?? "";
     model = describe("inbox", { when: "open", configured }).model.claude ?? "";
+  }
+  // The program follows the model named here or by the machine's setting; one no program runs is refused
+  // before the folder is made.
+  const program = programStart("inbox", { kind: "inbox", role: null, asked, env });
+  if ("refused" in program) return refuse(program.refused);
+  if (program.other) {
+    model = program.model ?? "";
+    headless = [];
   }
   let fresh = false;
   const at = resolve(h.dir, dir);
@@ -293,11 +322,22 @@ const inbox: Command = (_word, args, h, start) => {
       `Made ${dir} for the inbox session. Its first open asks whether you trust this folder: choose Yes, once.\n`,
     );
   // prompt_text=$(prompt.sh inbox) under errexit: its failure ends the command with its code.
-  const prompted = child(join(LOOPS_DIR, "prompt.sh"), ["inbox"], h.dir, env);
+  const prompted = child(join(LOOPS_DIR, "prompt.sh"), ["inbox"], h.dir, { ...env, ...program.promptEnv });
   if (prompted.status !== 0) return prompted.status ?? 127;
   const prompt = prompted.out;
-  const words = startWords({ model, remote: "inbox" });
-  const sessionArgs = ["inbox", "--kind", "inbox", ...managed, ...headless, "--", ...words, prompt];
+  const words = program.words({ model, remote: "inbox" });
+  if (program.other) put(2, backgroundLine("inbox", "inbox", program));
+  const sessionArgs = [
+    "inbox",
+    "--kind",
+    "inbox",
+    ...managed,
+    ...headless,
+    ...program.flags,
+    "--",
+    ...words,
+    prompt,
+  ];
   return startIn(start, dir, "sessions/session.sh", sessionArgs, {
     ...env,
     RISA_MAIN: h.main,

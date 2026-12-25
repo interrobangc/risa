@@ -164,6 +164,25 @@ describe("a Codex planner's brief", () => {
     expect(existsSync(brief)).toBe(false);
   });
 
+  it("rotates a backlog session whose record is on Codex onto Codex again, on its recorded model", () => {
+    const words = ["--kind", "backlog", "--role", "researcher", "--headless", "--cli", "codex"];
+    const started = run(
+      "sessions/session.sh",
+      ["backlog-tides", ...words, "--", "--model", "gpt-old", "p"],
+      cxEnv,
+      main,
+    );
+    expect(started.status, started.stdout + started.stderr).toBe(0);
+    const old = record("backlog-tides").pid;
+    const before = new Set(readdirSync(fakeState));
+    const r = run("sessions/rotate-into.sh", ["backlog-tides", String(old)], cxEnv, main);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(record("backlog-tides")).toMatchObject({ cli: "codex", kind: "backlog" });
+    const fresh = runs().filter((f) => !before.has(f.file));
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0].model).toBe("gpt-old");
+  });
+
   // RISA-4044: a Codex rotation with no model handed Codex `--model opus`, a Claude model it
   // can't run. A Claude rotation with none still passes opus: rotate-into.sh's first case.
   describe("its model (RISA-4044)", () => {

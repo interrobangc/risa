@@ -1,7 +1,7 @@
 // A topic's code review as one call (landing-call-0): it picks the round, writes the diff, the
 // evidence and the brief, runs the reviewer, reads its answer, has it recorded and says how it went.
 // What a landing makes of it is the caller's (commands/code-review-front.ts), who hands in the trunk,
-// CI's lists, the reviewer's launch and model, and what words a brief and keeps an answer.
+// CI's lists, the reviewer's launch and its row's flags, and what words a brief and keeps an answer.
 //
 // Nothing is reviewed, and the stored findings come back, where no round is left (codeNextRound's 0
 // and 4) or the branch has no commit of its own since the blockers (unfixed): a rerun would spend
@@ -155,8 +155,8 @@ export type CodeReviewAsk = {
   lists: string[];
   /** milliseconds */
   timeLimit: number;
-  /** the reviewer's model, asked for only when one starts */
-  model: () => string;
+  /** the topic row's flags, which may name the reviewer's model; asked for only when one starts */
+  flags: () => readonly string[];
   launch: () => ReviewerLaunch;
   /** the brief of ROUND, given the files naming the evidence and, past blockers, the last round's */
   brief: (round: number, files: { evidence: string; earlier: string | null }) => string;
@@ -230,7 +230,8 @@ async function reviewed({ topic, tip, dir, cwd, records, ...ask }: CodeReviewAsk
       out: answerFile,
       cwd,
       agent: "risa-code-skeptic",
-      model: ask.model(),
+      role: "review",
+      flags: ask.flags(),
       launch: ask.launch,
       timeLimit: ask.timeLimit,
     });

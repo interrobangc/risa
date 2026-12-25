@@ -13,7 +13,7 @@ import { join } from "node:path";
 import type { Command, Start } from "./commands.ts";
 import { LOOPS_DIR } from "./here.ts";
 import type { Env, Here } from "./here.ts";
-import { configText, folder, handedOn, put, startWords } from "./arms-base.ts";
+import { backgroundLine, configText, folder, handedOn, programStart, put } from "./arms-base.ts";
 import { codeOf } from "./arms-checkout.ts";
 import {
   backlogRunner,
@@ -85,6 +85,13 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   let { model } = given;
   let { by, item, fix, follows } = given;
   const session = `hotfix-${name}`;
+  // The program follows the model named here: one no program runs is refused before anything is made,
+  // filed or handed to the coordinator.
+  const programOn = (asked: string) => {
+    const chosen = programStart("hotfix", { kind: "hotfix", role: null, asked, env });
+    return "refused" in chosen ? die(chosen.refused) : chosen;
+  };
+  let program = programOn(modelGiven ? model : "");
   const dir = `${h.loops}/${session}`;
   const backlogCmd = configText(h, "tool.backlog");
   const sessions = sessionsModule();
@@ -168,7 +175,11 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   let claimed = false;
   let itemId = "";
   // A small follow-up of a topic runs on that topic's builder model (RISA-5242).
-  if (follows && !modelGiven) model = followModel(follows, backlog, env);
+  // Its program follows that model too: a topic built on another program's model is followed there.
+  if (follows && !modelGiven) {
+    model = followModel(follows, backlog, env);
+    program = programOn(model);
+  }
   // With no --item, a rerun restores the item its record names, and that runs the same
   // reservation and checks as --item (RISA-2187).
   const restored = item ? "" : field("item");
@@ -278,13 +289,13 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   const prompt = (): string => {
     const r = spawnSync(promptSh, ["hotfix", name, ...fixArgs], {
       cwd: dir,
-      env: inDir,
+      env: { ...inDir, ...program.promptEnv },
       stdio: ["inherit", "pipe", "inherit"],
       encoding: "utf8",
     });
     return (r.stdout ?? "").replace(/\n+$/, "");
   };
-  const words = startWords({ model, permissionMode: pmode, remote: session });
+  const words = program.words({ model, permissionMode: pmode, remote: session });
   const sessionArgs = (headless: string[]): string[] => [
     session,
     "--kind",
@@ -300,11 +311,13 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   const q = shellWord;
   const leftAsItWas = item ? `; ${itemId} is left as it was` : "";
   if (open) {
-    if (env.RISA_OPEN_HERE !== "1") {
+    if (env.RISA_OPEN_HERE !== "1" || program.other) {
       // Every session kind starts in the background (RISA-4083): a Claude Code background session
       // reached from Remote Control, no tab opened. RISA_OPEN_HERE=1 keeps the session here anyway
       // (the tests' in-place path).
-      const started = merged(wrapper, [...sessionArgs(["--headless"]), prompt()], dir, inDir);
+      const background = program.other ? program.flags : ["--headless"];
+      if (program.other && env.RISA_OPEN_HERE === "1") put(2, backgroundLine("hotfix", session, program));
+      const started = merged(wrapper, [...sessionArgs(background), prompt()], dir, inDir);
       if (started.status !== 0) {
         const last =
           started.out
@@ -327,10 +340,15 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   }
   // No --open: the session that asked carries on in it, so the item is its now.
   claim();
-  const promptLine = `"$(${promptSh} hotfix ${name} ${q(fix || "<the fix>")})"`;
+  // On another program than the default one the line names it, and whose prompt it renders.
+  const promptVars = Object.entries(program.promptEnv)
+    .map(([k, v]) => `${k}=${v} `)
+    .join("");
+  const flags = program.flags.map((f) => `${f} `).join("");
+  const promptLine = `"$(${promptVars}${promptSh} hotfix ${name} ${q(fix || "<the fix>")})"`;
   put(
     1,
-    `\nStart its session in a new terminal (or rerun with --open; or carry on in the one that asked for it):\n  cd ${dir} && ${wrapper} ${session} -- ${words.map(q).join(" ")} ${promptLine}\n`,
+    `\nStart its session in a new terminal (or rerun with --open; or carry on in the one that asked for it):\n  cd ${dir} && ${wrapper} ${session} ${flags}-- ${words.map(q).join(" ")} ${promptLine}\n`,
   );
   return 0;
 }

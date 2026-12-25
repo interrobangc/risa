@@ -41,7 +41,7 @@ A topic wave's code is reviewed before its tests, once its slices are merged. No
 
 1. **The diff:** write `git diff <trunk>...prd/<topic>` to a file outside the worktree. On round 1, when the topic's newest code record in `risa skeptic list --topic <topic>` whose tip this tip descends from is a `go` not yet on the trunk, write `git diff <that go's tip>...prd/<topic>` instead: the code up to it has its go, and the brief names it.
 2. **The evidence file** names that diff file, with at most 10 `hint: <file:line> <why>` lines where you would look first.
-3. **The brief:** `risa prompt skeptic code --topic <topic> --tip <tip> --round <n> --evidence <file>`. Run it as _Running a skeptic_ says, on the `risa-code-skeptic` agent.
+3. **The brief:** `risa prompt skeptic code --topic <topic> --tip <tip> --round <n> --evidence <file>`. Run it as _Running a skeptic_ says, `--kind code`.
 4. **Record it:** `risa skeptic record --kind code --topic <topic> --tip <tip> --round <n> --verdict go|blockers --why "<its why line>" --findings <its answer file>`.
 
 **Rounds:** `--round 1` for the first review since the topic's last landing. `--round 2` for any later review of a tip descending from a reviewed one (a blocker fix, a red-CI fix, a fix for a Codex finding, the coordinator's one more fix). `--round 3` for a fix past round-2 blockers once two round-2 reviews found blockers (the brief refuses a third round 2). There is no round 4: past round-3 blockers, ask the user (land it with `--no-review` on their word, or close for a replan). `land`'s refusal names the round to run.
@@ -54,8 +54,11 @@ A topic wave's code is reviewed before its tests, once its slices are merged. No
 
 ### Running a skeptic
 
-- **On Claude:** give the printed brief to one fresh agent with the type and model its step names (`subagent_type: "risa-code-skeptic"` for code, on Opus unless your prompt names another model; `"risa-skeptic"` on Opus for a landing). Save its final message unchanged to a file outside the worktree: that is the answer file, and the agent writes none.
-- **Not on Claude, or when your prompt says skeptics run through `risa skeptic run`:** first paste into the evidence file what the skeptic would read from the hub (`risa backlog show` of the items, `risa research show`, `risa backlog prd list --fetch`), print the brief into a file, then `risa skeptic run --brief <brief file> --out <answer file>` in the background; it blocks until the skeptic ends, and the `--out` file is the answer file.
+A skeptic is always a run of its own, never an agent of yours:
+
+1. **Paste into the evidence file** what the skeptic would read from the hub (`risa backlog show` of the items, `risa research show`, `risa backlog prd list --fetch`), then print the brief into a file outside the worktree.
+2. **Run it in the background:** `risa skeptic run --kind <code|land> --topic <topic> --brief <brief file> --out <answer file>`. It blocks until the skeptic ends (at most 30 minutes; `--minutes` sets another), and the `--out` file is the answer file.
+3. **Its model is the run's pick,** said on its first line: another program's than the code's author, unless the machine's `agents` entry or the row's flag sets one. A run that fails says its program and model, and tries no other: run it again, or with `--model <m>` on the user's word.
 
 ## The wave's CI run
 
@@ -104,7 +107,7 @@ As soon as a wave is green (with a landing queue, once it is merged and reviewed
 
 - **What it checks on a topic's wave:** Codex's clean verdict, and the code review's `go` (or the coordinator's `override`) for the tip it lands, carried over a sync with the trunk or docs commits only. It refuses otherwise, naming the round to run.
 - **An unsynced landing:** when the trunk moved meanwhile only in files this branch doesn't touch and none of the risky ones, land typechecks the merge and lands the unsynced tip, and its report says so; the next wave syncs as usual.
-- **`--force`** needs an Opus land skeptic's `go` for this tip and action (`risa prompt skeptic land`; `--skeptic <id>`, in the landing report for a veto after; a `no` means fix it or ask) or the user's word (`--by-user`, which passes the code gate too: say so in the landing report). On a brake or an unsynced tip it needs `--by-user`. A project with no CI workflow needs no `--force` past CI (land says so).
+- **`--force`** needs a land skeptic's `go` for this tip and action (`risa prompt skeptic land`; `--skeptic <id>`, in the landing report for a veto after; a `no` means fix it or ask) or the user's word (`--by-user`, which passes the code gate too: say so in the landing report). On a brake or an unsynced tip it needs `--by-user`. A project with no CI workflow needs no `--force` past CI (land says so).
 - **`--no-review`** on a fix topic's wave needs the same land skeptic's `go` or the user's word, except when Codex is out of credits or off (_The PR_).
 - **The report:** copy the skeptic lines `land` prints (the code record's included) into your landing report. A topic with a card answers the card's "How we'll know it's solved", point by point: a builder copies the code review's answers and adds only what it saw itself.
 

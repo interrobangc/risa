@@ -36,21 +36,52 @@ import { codexWords, startWords } from "../codex/words.ts";
 import { wrote } from "../codex/wrote.ts";
 import { processOf, sleep, startOf, terminateTree } from "../../shared/processes.ts";
 import { Refusal, waitDeadline } from "../adapter.ts";
-import type { Adapter, Launch, LaunchFound, Launched, LeftLaunch, RunnerRecord } from "../adapter.ts";
+import type {
+  Adapter,
+  Launch,
+  LaunchFound,
+  Launched,
+  LeftLaunch,
+  RunnerRecord,
+  StartShape,
+} from "../adapter.ts";
 
-/** Refuses what LAUNCH asks that a Codex session can't be given: it takes a model and one prompt. */
-function refuseOthers({ name, prompt, permissionMode, remote, conversation, tools, words = [] }: Launch) {
+/** The `gpt-…` names: the models a Codex account runs. */
+const MODEL = /^gpt-[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * Why a start of SHAPE can't run on Codex, or null: it runs in the background only, and takes a
+ * model and one prompt. The one rule a launch, a terminal start and the early check read.
+ */
+function refusal({ terminal, tools, conversation, remote, permissionMode, words = [], prompt }: StartShape) {
+  if (terminal) return "a codex session runs in the background only";
   const odd = [
     ...(permissionMode ? ["a permission mode"] : []),
     ...(remote ? ["a remote-control name"] : []),
     ...(conversation ? ["a conversation to go on with"] : []),
-    ...(tools?.only ? ["a list of tools"] : []),
+    ...(tools ? ["a list of tools"] : []),
     ...words,
   ];
-  if (odd.length || !prompt)
-    throw new Refusal(
-      `${name}: a codex launch takes --model and one prompt, not ${odd.join(", ") || "none"}`,
-    );
+  return odd.length || prompt === false
+    ? `a codex launch takes --model and one prompt, not ${odd.join(", ") || "none"}`
+    : null;
+}
+
+/** LAUNCH's shape, as `refusal` reads it. */
+const shapeOf = (launch: Launch, terminal: boolean): StartShape => ({
+  terminal,
+  tools: !!launch.tools?.only,
+  conversation: !!launch.conversation,
+  remote: !!launch.remote,
+  permissionMode: !!launch.permissionMode,
+  words: launch.words ?? [],
+  prompt: !!launch.prompt,
+});
+
+/** Refuses what LAUNCH asks that a Codex session can't be given. */
+function refuseOthers(launch: Launch) {
+  const why = refusal(shapeOf(launch, false));
+  if (why) throw new Refusal(`${launch.name}: ${why}`);
 }
 
 /** The first line of OUT that says something. */
@@ -310,8 +341,10 @@ export const adapter: Adapter = {
   command: () => `${CODEX} exec`,
   // Any will do.
   version: () => ({}),
-  terminal({ name }) {
-    throw new Refusal(`${name}: a codex session runs in the background only`);
+  models: { runs: (name) => MODEL.test(name), named: ["gpt-6.3-astra"] },
+  refusal,
+  terminal(launch) {
+    throw new Refusal(`${launch.name}: ${refusal(shapeOf(launch, true))}`);
   },
   /**
    * The spec written, the driver started detached in its own process group (its output to the

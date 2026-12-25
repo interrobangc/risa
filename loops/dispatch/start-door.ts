@@ -6,11 +6,12 @@ import { join } from "node:path";
 import { topicFolder } from "../shared/topic-folder.ts";
 import { loadConfig } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
+import { Refusal, programOf } from "../providers/door.ts";
 import { countsAs, describe } from "../roles/door.ts";
-import { orchestratorModel } from "../build/door.ts";
+import { landerSetting, orchestratorModel } from "../build/door.ts";
 import { spendGo, writeGo } from "../scheduling/door.ts";
 import type { PickFacts } from "../scheduling/door.ts";
-import { agentFor, releaseCommand, releaseScript } from "../sessions/door.ts";
+import { programFor, releaseCommand, releaseScript } from "../sessions/door.ts";
 import type { LaunchFound, SessionRecord } from "../sessions/door.ts";
 import { SETUP_TIMEOUT_MS } from "./cadence.ts";
 import { launchBin } from "./launch-bin.ts";
@@ -33,7 +34,7 @@ export type Go = NonNullable<PickFacts["waveGo"]>[string];
 type Row = PickFacts["rows"][number];
 
 /** How a launch went: SAID its outcome, WHY it failed, CLI the program it ran on. */
-export type Launched = Outcome & { why: string; cli: ReturnType<typeof agentFor>["cli"] };
+export type Launched = Outcome & { why: string; cli: string };
 
 export interface StartDoor extends StepDoor {
   /** What is at the start's folder (shared/topic-folder.ts). */
@@ -133,8 +134,19 @@ export function startDoor(facts: DoorFacts, placed: PlacedClaim | null): StartDo
     keepGo: (topic, go) => writeGo(p.waveGo, topic, go),
     launch({ kind, topic, dir }, row, record) {
       const model = modelOf(kind, row, record, env);
-      // The role's CLI and model (the agent adapter); every kind launches in the background.
-      const agent = agentFor(countsAs(kind).machine, machineOrNull(env));
+      const machine = machineOrNull(env);
+      // The program follows the model a setting names for the start, else the machine's entry for the role;
+      // a model no program runs refuses the start, said and counted as any failed one. Every kind launches
+      // in the background.
+      const asked =
+        kind === "prd" ? landerSetting({ row, config: configOrNull(env), machine, record }) : undefined;
+      let agent: ReturnType<typeof programFor>;
+      try {
+        agent = programFor({ role: countsAs(kind).machine, asked, machine });
+      } catch (e) {
+        if (!(e instanceof Refusal)) throw e;
+        return { ok: false, said: e.message, why: e.message, cli: programOf(null) };
+      }
       const wrapper = releaseScript(bin, "session.sh");
       const line = sessionLine({ kind, topic, dir, wrapper, model, agent, headless: true });
       const r = run("bash", ["-c", line], { cwd: p.main });

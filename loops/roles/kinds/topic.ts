@@ -31,8 +31,6 @@ export type OrchestratorFacts = BuildingFacts & {
   waves: "lander" | "held" | "itself";
   /** Its waves are reviewed on their pull request alone, not by a code review first. */
   standing: boolean;
-  /** The model a wave's code review runs on. */
-  reviewModel: string;
 };
 
 export type BuilderFacts = BuildingFacts & {
@@ -47,18 +45,14 @@ export type PlanFacts = TopicFacts & {
   fixes: boolean;
   /** The backlog ids it was opened for. */
   items: readonly string[];
-  /** The model the plan's review runs on. */
-  reviewModel: string;
   /** The plan check, as a shell word. */
   checkPlan: string;
   /** What the plan's review judges by; null: it can't be read, and the prompt goes without. */
   checklist: string | null;
 };
 
-const capitalised = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
-
 export function orchestrator(c: Composer, facts: OrchestratorFacts): Prompt {
-  c.fill({ topic: facts.topic, session_base: facts.backlogSession, code_model: facts.reviewModel });
+  c.fill({ topic: facts.topic, session_base: facts.backlogSession });
   if (facts.hasPrd) c.switch("has-prd");
   if (facts.fixes) c.choose("fixes-topic");
   if (facts.paths.preferences) c.choose("prefs-line");
@@ -108,8 +102,6 @@ export function plan(c: Composer, facts: PlanFacts): Prompt {
   const { items, checklist } = facts;
   c.fill({
     topic: facts.topic,
-    plan_model: facts.reviewModel,
-    plan_model_name: capitalised(facts.reviewModel),
     check_plan: facts.checkPlan,
   });
   // Its checkout is detached at the trunk: a branch only for area docs.

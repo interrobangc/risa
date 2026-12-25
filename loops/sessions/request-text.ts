@@ -5,8 +5,10 @@
 import { join } from "node:path";
 import { MAX_TEXT, oneLine } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
-import { adapterFor } from "../providers/door.ts";
+import { adapterFor, programOf } from "../providers/door.ts";
+import { AGENT_CLI_VAR } from "./agent-cli.ts";
 import { COORDINATOR } from "./coordinator-live.ts";
+import { programFor } from "./program-choice.ts";
 import { scriptLoops } from "./release-script.ts";
 import { RequestsDown, readAllRequests, requestModel } from "./request-store.ts";
 import type { SessionRequest } from "./request-store.ts";
@@ -54,16 +56,21 @@ export function requestLine({
   sh: (s: string) => string;
 }) {
   // The prompt script in the wrapper's loops folder: the tool's own, which the project doesn't have.
-  const script = sh(join(scriptLoops(wrapper), "prompt.sh"));
+  // The program that runs the request's model: on another than the default one the line names it, renders
+  // its prompt for it, and leaves out what it doesn't take (a Remote Control name).
+  const program = adapterFor(programFor({ role: null, asked: r.model }).cli);
+  const other = program.id === programOf(null) ? null : program.id;
+  const script = `${other ? `${AGENT_CLI_VAR}=${other} ` : ""}${sh(join(scriptLoops(wrapper), "prompt.sh"))}`;
   const plain = r.role ? `${script} ${r.role} ${sh(r.name)}` : `${script} backlog`;
   const briefed = r.brief ? `${plain} --brief ${sh(r.brief)}` : plain;
   const prompt = r.brief && r.role !== "task" ? `${briefed} || ${plain}` : briefed;
   const role = r.role ? ` --role ${r.role}` : "";
-  const words = adapterFor(null).startWords({ model: r.model, remote: r.remote }).map(sh).join(" ");
+  const words = program.startWords({ model: r.model, remote: r.remote }).map(sh).join(" ");
+  const cli = other ? ` --cli ${other}` : "";
   // The prompt is rendered in a checked assignment first: as an argument, a failing
   // "$(…)" doesn't stop the wrapper, so a task with a bad brief would open with none.
   // The line execs the wrapper itself, which exits once the background session is listed.
-  return `cd ${sh(main)} && prompt="$(${prompt})" && exec ${sh(wrapper)} ${r.session} --kind backlog${role} --managed --headless -- ${words} "$prompt"`;
+  return `cd ${sh(main)} && prompt="$(${prompt})" && exec ${sh(wrapper)} ${r.session} --kind backlog${role} --managed --headless${cli} -- ${words} "$prompt"`;
 }
 
 /** `s` in at most `n` characters, its end cut to an ellipsis. */

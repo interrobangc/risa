@@ -31,28 +31,47 @@ function flagsOf(row: unknown): string[] {
   return r.lander === true ? ["lander", ...flags] : flags;
 }
 
-export function orchestratorModel({
-  when,
-  row,
-  config,
-  machine,
-  record,
-}: {
-  /** Whether it is started, or opened again. */
-  when: "open" | "reopen";
+type Setting = {
   row?: unknown;
   config?: unknown;
   machine?: import("../config/machine.ts").Machine | null;
   record?: { model?: string; landerBack?: number } | null;
-}): string {
+};
+
+/**
+ * What agent roles is told of a topic's row, record and the two keys: nothing once its wave was handed
+ * back; else the row's flags, the model a key names (the project's `lander.model`, else the machine's
+ * `sessions.landerModel`) and the recorded one.
+ */
+function settingFacts({ row, config, machine, record }: Setting): Omit<RoleFacts, "when"> {
+  if (record?.landerBack != null) return {};
   const lander = config && typeof config === "object" ? (config as any).lander : undefined;
-  const facts: Omit<RoleFacts, "when"> =
-    record?.landerBack != null
-      ? {}
-      : {
-          flags: flagsOf(row),
-          configured: nameOr(lander?.model) ?? nameOr(landerModelOf(machine)),
-          recorded: { provider: DEFAULT_PROGRAM, model: nameOr(record?.model) },
-        };
-  return describe("prd", { when, ...facts }).model.claude ?? "";
+  return {
+    flags: flagsOf(row),
+    configured: nameOr(lander?.model) ?? nameOr(landerModelOf(machine)),
+    recorded: { provider: DEFAULT_PROGRAM, model: nameOr(record?.model) },
+  };
+}
+
+/**
+ * The model a setting names for a topic's orchestrator when a start takes it, or undefined (no key is
+ * set, or the start runs on another model). Whether the setting counts is agent roles' answer, never
+ * decided here: the start's model is asked for, and the setting is the one when they are the same and
+ * the answer changes without it. A start asks which program runs it (sessions' programFor).
+ */
+export function landerSetting(a: Setting): string | undefined {
+  const { configured, ...rest } = settingFacts(a);
+  if (!configured) return undefined;
+  const model = (facts: Omit<RoleFacts, "when">) => describe("prd", { when: "open", ...facts }).model.claude;
+  return model({ ...rest, configured }) === configured && model(rest) !== configured ? configured : undefined;
+}
+
+export function orchestratorModel({
+  when,
+  ...setting
+}: Setting & {
+  /** Whether it is started, or opened again. */
+  when: "open" | "reopen";
+}): string {
+  return describe("prd", { when, ...settingFacts(setting) }).model.claude ?? "";
 }

@@ -216,6 +216,9 @@ export const namedJobs: typeof import("./lander-store.ts").namedJobs = (...args)
 export const hasMarker: typeof import("./lander-store.ts").hasMarker = (...args) =>
   landerStore().hasMarker(...args);
 
+/** The model a setting names for a lander topic's orchestrator, or undefined (lander-model.ts). */
+export const landerSetting: typeof import("./lander-model.ts").landerSetting = (...args) =>
+  (require("./lander-model.ts") as typeof import("./lander-model.ts")).landerSetting(...args);
 /** The model a topic's orchestrator runs on, by its row, its record and the two keys (lander-model.ts). */
 export const orchestratorModel: typeof import("./lander-model.ts").orchestratorModel = (...args) =>
   (require("./lander-model.ts") as typeof import("./lander-model.ts")).orchestratorModel(...args);
