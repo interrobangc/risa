@@ -72,6 +72,7 @@ export function reopenRule(facts: PickFacts, view: PickView) {
     // A landed planner's worktree is tidy's; the topic speaks for itself.
     if (finished && w.kind === "plan") continue;
     const landed = w.kind === "prd" ? landedWhy(w.topic) : null;
+    const waitHold = facts.waitHolds?.[w.topic];
     /** WHY, for an orchestrator that nothing here brings back: its topic is down once it is known gone. */
     const staysDown = (text: string): string => {
       if (w.kind === "prd" && !s?.live && !s?.unknown) down.add(w.topic);
@@ -126,6 +127,9 @@ export function reopenRule(facts: PickFacts, view: PickView) {
     else if (beingRotated(s)) why = `${what} is being rotated`;
     else if (holds(w.topic, w.kind === "plan" ? "plan" : "prd", s))
       why = `${what} died; not reopened while ${whyOfHeld(w.kind === "plan" ? "plan" : "prd", s)}`;
+    // Closed while it waits by order (RISA-5225): its named wait holds the reopen, at most to its own time.
+    else if (w.kind === "prd" && waitHold && !waitHold.over)
+      why = `${what} isn't live; not reopened while ${waitHold.line}`;
     else if (w.kind === "prd" && idleStanding(row))
       why = staysDown(
         `${what} died with nothing waiting: not reopened (${toolCmd.prd} rm ${w.name} frees its lane)`,
@@ -175,7 +179,7 @@ export function reopenRule(facts: PickFacts, view: PickView) {
         topic: w.topic,
         session: w.session,
         worktree: w.name,
-        why: `${w.session} died (reopen ${reopensOf(w) + 1} of ${MAX_REOPENS})`,
+        why: `${w.session} died (reopen ${reopensOf(w) + 1} of ${MAX_REOPENS})${waitHold?.over ? `; ${waitHold.line}` : ""}`,
         reasons: [],
       };
     }

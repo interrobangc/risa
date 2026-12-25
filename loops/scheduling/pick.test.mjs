@@ -192,6 +192,18 @@ describe("rule 2: dead sessions", () => {
     expect(whyOf(p, "b")).toBe("waits a tick: prd-a died (reopen 1 of 2)");
   });
 
+  // RISA-5225: a session that closed while it waits by order came back with nothing to do.
+  it("doesn't reopen a dead session while a named wait holds its topic, and reopens it once the hold ran out", () => {
+    const facts = { ...dead, sessions: [session("prd-a", { live: false })] };
+    const line = "its wait w-1 (commit:oven) holds it";
+    const held = go({ ...facts, waitHolds: { a: { line } } });
+    expect(held.action).not.toBe("reopen");
+    expect(whyOf(held, "a")).toContain(line);
+    const over = go({ ...facts, waitHolds: { a: { line: "the hold of its wait w-1 ran out", over: true } } });
+    expect(over).toMatchObject({ action: "reopen", topic: "a" });
+    expect(over.why).toContain("ran out");
+  });
+
   // RISA-5163: at a cap of 3 with 4 at work (one opened by hand), a dead session was reopened: 5 of 3.
   it("doesn't reopen a dead session while the lanes at work without it fill the cap; it comes back when one frees", () => {
     const others = ["b", "c", "d"];

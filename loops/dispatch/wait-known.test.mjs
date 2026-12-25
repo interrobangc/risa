@@ -1,9 +1,10 @@
 // A declared wait is a known wait (RISA-1708): the dispatcher's stall check and the
-// slice watch read a live wait (commands/job-watch.ts) as a reason to wait, by its topic alone.
+// slice watch read a live wait (commands/job-watch.ts) as a reason to wait, by its topic alone; the
+// stall check and the pick's reopen only one by order, with its two names (RISA-5239, RISA-5225).
 // Fictional records built by the wait's own declaration; no runner, no real session.
 import { describe, expect, it } from "vitest";
 import { stallOf } from "./dispatch-stuck.ts";
-import { liveJobs, sliceJob, topicJob } from "./live-work.ts";
+import { WAIT_HOLD_MS, liveJobs, sliceJob, topicJob, waitHolds } from "./live-work.ts";
 import { idNameOf, ownerOf } from "../shared/checkout.ts";
 import { waitRecord } from "../test-support/wait-record.ts";
 import { decide } from "../build/watch-decision.ts";
@@ -18,17 +19,30 @@ const M = 60_000;
 const at = (/** @type {number} */ min) => new Date(NOW.getTime() - min * M).toISOString();
 /** An id as jobs makes one. */
 const newId = (/** @type {string} */ name, /** @type {string} */ hex) => `${name}-20260601-100000-${hex}`;
-const CMD = ["--for", "cmd", "--tell"];
+// A wait by order's two names; BARE as a field gives a wait without them.
+const NAMES = ["--blocked", "the landing", "--meanwhile", "oven's wave 2"];
+const BARE = { data: null };
 
 /**
  * A wait as `job watch` writes it: declared from DIR (on BRANCH) by SESSION, with FIELDS over it.
- * @param {{ tell: string, dir?: string, branch?: string | null, session?: string, label?: string, hex: string }} o
- * @param {object} [fields]
+ * @param {{ tell: string, dir?: string, branch?: string | null, session?: string, label?: string, hex: string, cond?: string[] }} o
+ * @param {{ [field: string]: any }} [fields]
  */
-const wait = ({ tell, dir = MAIN, branch = null, session = "", label, hex }, fields = {}) => {
+const wait = (
+  { tell, dir = MAIN, branch = null, session = "", label, hex, cond },
+  { data, ...fields } = {},
+) => {
   const env = session ? { RISA_SESSION_NAME: session } : {};
+  const names = data === null ? [] : NAMES;
   return waitRecord(
-    [...CMD, tell, ...(label ? ["--label", label] : []), "--", "true"],
+    [
+      ...(cond ?? ["--for", "cmd"]),
+      "--tell",
+      tell,
+      ...names,
+      ...(label ? ["--label", label] : []),
+      ...(cond ? [] : ["--", "true"]),
+    ],
     {
       id: newId(idNameOf(env, dir, MAIN), hex),
       main: MAIN,
@@ -36,7 +50,7 @@ const wait = ({ tell, dir = MAIN, branch = null, session = "", label, hex }, fie
       branch,
       now: NOW,
     },
-    fields,
+    data ? { ...fields, data } : fields,
   );
 };
 
@@ -135,9 +149,13 @@ describe("stallOf: a quiet orchestrator with the wait running", () => {
     });
   };
 
-  it("gives no stall with the wait running, and the quiet stall without it", () => {
+  it("gives no stall with the named wait running, and the quiet stall without it or with a bare one", () => {
     expect(stall([forOrch()])).toBeNull();
     expect(stall([])).toMatchObject({ kind: "quiet" });
+    expect(stall([forOrch(BARE)])).toMatchObject({ kind: "quiet" });
+    // An older record keeps one name only: as bare.
+    const half = forOrch({ data: { ...forOrch().data, named: { blocked: "the landing" } } });
+    expect(stall([half])).toMatchObject({ kind: "quiet" });
     expect(stall([planners, orchForBacklog])).toMatchObject({ kind: "quiet" });
   });
 
@@ -160,6 +178,31 @@ describe("sliceJob: a wait a slice declared", () => {
     expect(sliceJob("sample", read([stamped]))).toBeNull();
     expect(topicJob(S, read([stamped]))).toBeNull();
     expect(sliceJob("sample", read([plainJob({ runner: GONE })]))).toBeNull();
+    expect(sliceJob("sample", read([sliceWait(BARE)]))).toBeNull();
+  });
+});
+
+describe("waitHolds: a named wait holds its topic's reopen inside its own time (RISA-5225)", () => {
+  const now = NOW.getTime();
+  const timed = wait({ tell: "orchestrator:sample", hex: "cc01", cond: ["--for", "time:+90m"] });
+  const commit = (/** @type {object} */ f = {}) =>
+    wait({ tell: "orchestrator:sample", hex: "cc02", cond: ["--for", "commit:oven"] }, f);
+
+  it("holds for a time wait and a commit wait, naming the wait and its two names; never a bare or ended one", () => {
+    expect(waitHolds([timed], now, () => true).sample.line).toContain(timed.id);
+    const held = waitHolds([commit()], now + WAIT_HOLD_MS - M, () => true).sample;
+    expect(held.over).toBeUndefined();
+    expect(held.line).toContain("the landing");
+    expect(held.line).toContain("oven's wave 2");
+    expect(waitHolds([commit(BARE)], now, () => true)).toEqual({});
+    expect(waitHolds([commit({ state: "done" })], now, () => true)).toEqual({});
+  });
+
+  it("is over once a wait with no time of its own is a day old, and a wait still holding wins", () => {
+    const late = now + WAIT_HOLD_MS + M;
+    expect(waitHolds([commit()], late, () => true).sample).toMatchObject({ over: true });
+    const fresh = commit({ id: "w-fresh", started: new Date(late).toISOString() });
+    expect(waitHolds([commit(), fresh], late, () => true).sample.line).toContain("w-fresh");
   });
 });
 
