@@ -25,6 +25,7 @@
     "loops/store/live-backend.ts"
   ],
   "exports": [
+    "ACCOUNT_MODES",
     "BUDGET_FILE",
     "CLAIMS_FILE",
     "ClaimsError",
@@ -101,6 +102,8 @@
     "liftPause",
     "limitActions",
     "loneUrgent",
+    "modeInForce",
+    "modeText",
     "modelBudgets",
     "nextPick",
     "openQuestions",

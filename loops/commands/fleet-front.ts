@@ -18,7 +18,7 @@ import { StoreError } from "../store/private-store-read.ts";
 import { UsageError } from "./fleet-args.ts";
 import type { Ctx } from "./fleet-args.ts";
 import { promptLinesVerb } from "./fleet-prompt-lines.ts";
-import { budget, prefer, prefs, rank, ranks } from "./fleet-record-verbs.ts";
+import { accountMode, budget, prefer, prefs, rank, ranks } from "./fleet-record-verbs.ts";
 import { formatFleet } from "./fleet-text.ts";
 import { answer, brief, claims, digest, machines, queue } from "./fleet-verbs.ts";
 import { FleetError, fleetOf, hubWhy, unserved } from "./fleet-view.ts";
@@ -68,6 +68,13 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 over a user's budget; --source fable takes --hard <id>, as for a rank
   fleet budget <account> --drop --source user|opus|fable
                                 drop an account's budget (a model can't drop a user's)
+  fleet account-mode [--json]   the fleet's account mode, and the mode in force on this machine
+  fleet account-mode <mode> [<account>] --why "<text>"
+                                set how every machine chooses the account a session opens on, followed
+                                from each one's next start: balanced (the most usage left), round-robin
+                                (lanes alternate), machine-locked (each machine on its own default) or
+                                fleet-locked <account> (everything on that one account, which no machine's
+                                own accountMode overrides; an account some machine lists); kept on the hub
   fleet ready [<project>] [--json] [--no-fetch]
                                 can each repo the machine config lists (or the one named) run a start
                                 on this machine (ready.ts): every reason when not; exit 1 when any can't
@@ -136,6 +143,7 @@ function view({ main, args, env }: Ctx) {
 
 /** The verbs after `fleet`, by name; the view takes any other first argument. */
 export const VERBS = {
+  "account-mode": accountMode,
   answer,
   brief,
   budget,

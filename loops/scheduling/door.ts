@@ -17,6 +17,8 @@ export {
   usableTarget,
 } from "./account-choice.ts";
 export type { AccountDrain, AccountReading } from "./account-choice.ts";
+export { ACCOUNT_MODES, modeInForce, modeText } from "./account-mode.ts";
+export type { AccountModeName, MachineMode, ModeInForce } from "./account-mode.ts";
 export {
   BUDGET_FILE,
   DEFAULT_CAPS,
