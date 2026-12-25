@@ -1,6 +1,9 @@
 // ./new.sh when its front fails (rewrite-workshop-20): a front's failure is never read as its answer. A word
 // that throws, or ends well without its whole answer, ends the script with nothing made: no worktree, no
 // branch, the slot and the slice's claim given back. The front is broken in the fixture's copy, a word at a time.
+// With them, the ends no front makes: a failed install, a stack that won't come up, a signal in the slot wait.
+// Of the held items, RISA-3164 is the dispatcher's (no run of new.sh meets it); RISA-3825 and RISA-4227 keep
+// today's answer and are named at their cases.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -8,7 +11,7 @@ import { readClaims } from "../scheduling/slice-claims.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(2 * BASE.testTimeout) });
 
@@ -48,6 +51,7 @@ describe("new.sh, its front failing", () => {
     existsSync(tree(".slots"))
       ? readdirSync(tree(".slots")).filter((n) => existsSync(tree(`.slots/${n}/name`)))
       : [];
+  const leased = () => slots().map((n) => readFileSync(tree(`.slots/${n}/name`), "utf8").trim());
   const claims = () => readClaims(join(root, "queue")).map((c) => c.path);
   const tmpLeft = () => readdirSync(join(root, "tmp")).filter((f) => /^risa-(slice-start|side-plan)/.test(f));
 
@@ -159,5 +163,105 @@ describe("new.sh, its front failing", () => {
     expect(existsSync(tree("rowed"))).toBe(true);
     expect(r.out).not.toMatch(/ERR_MODULE/);
     expect(r.status, r.out).toBe(0);
+  });
+
+  /** A pnpm that fails, first on the PATH. */
+  const failingInstall = () => {
+    const bin = join(root, "failbin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "pnpm"), "#!/usr/bin/env bash\nexit 1\n", { mode: 0o755 });
+    return { PATH: `${bin}:${env.PATH}` };
+  };
+
+  // Held, today's answer kept (RISA-3825): a failed install leaves the worktree and its branch, which a later
+  // start takes for a ready one. No slot is left leased to it.
+  it("a failed install ends the start with 1, the worktree and its branch left, no slot its own (RISA-3825)", () => {
+    const r = newSh(["prd", "broke"], { ...failingInstall(), RISA_MAX_PRDS: "40" });
+    expect(r.status, r.out).toBe(1);
+    expect(r.stdout).not.toMatch(/Worktree .* ready/);
+    expect(leased()).not.toContain("broke");
+    expect(existsSync(tree("broke"))).toBe(true);
+    expect(branches().split("\n")).toContain("prd/broke");
+  });
+
+  // Held, today's answer kept (RISA-4227): a stack that won't come up ends the start with 1, the slot given
+  // back, the bare worktree left and no session started.
+  it("a stack that won't come up ends the start with 1, its slot given back, the worktree left (RISA-4227)", () => {
+    const r = newSh(["--stack", "slice", "t", "3"], { SAMPLE_STACK_FAIL: "up:t-3" });
+    expect(r.status, r.out).toBe(1);
+    expect(r.stdout).not.toMatch(/Worktree .* ready/);
+    expect(leased()).not.toContain("t-3");
+    expect(claims()).toEqual([]);
+    expect(existsSync(tree("t-3"))).toBe(true);
+    expect(existsSync(join(tree("t-3"), ".sample-stack"))).toBe(false);
+  });
+
+  // The signal goes once new.sh itself has said it waits (never on the queue file alone, which stands a
+  // moment before the script's trap does: RISA-5284's race).
+  it("TERM, then INT, in the wait for a slice slot ends the start: no claim taken, no process left, its queue file dropped by the next to wait", async () => {
+    const held = {
+      RISA_LOAD_GATE: "",
+      RISA_LOAD_BUSY: "100000",
+      RISA_MAX_SLICES: "1",
+      RISA_SLICE_WAIT: "600",
+      RISA_SLICE_WAIT_EVERY: "600",
+      RISA_LOAD_POLL: "1",
+    };
+    const queue = join(root, "queue");
+    const other = join(repo, ".loops/other-1");
+    const budget = join(repo, "loops/scheduling/slice-budget.ts");
+    const claim = (/** @type {string[]} */ ...flags) =>
+      expect(
+        runGroup("node", [budget, ...flags, other, "--state", queue], {
+          cwd: repo,
+          env: { ...env, ...held },
+          encoding: "utf8",
+        }).status,
+      ).toBe(0);
+    const waiters = () => readdirSync(queue).filter((f) => /^\d{12}-\d+$/.test(f));
+    claim("--main", repo, "--claim");
+    let before = "";
+    for (const [sig, n] of [
+      ["TERM", "2"],
+      ["INT", "1"],
+    ]) {
+      const child = spawnGroup("bash", [join(repo, "loops/commands/new.sh"), "slice", "t", n], {
+        cwd: repo,
+        env: { ...env, ...held },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let said = "";
+      const waits = new Promise((done) => {
+        for (const stream of [child.stdout, child.stderr])
+          stream?.on("data", (d) => {
+            said += d;
+            if (/waiting up to 600s for a slot/.test(said)) done(true);
+          });
+      });
+      const ended = new Promise((done) => child.on("close", (code, signal) => done(code ?? signal)));
+      await waits;
+      // Today's answer, the shell's before the cut too: a start ended in its wait leaves its queue file, which
+      // the next start to wait drops as a waiter that is gone.
+      expect(waiters()).toHaveLength(1);
+      const [file] = waiters();
+      expect(file).not.toBe(before);
+      before = file;
+      // INT as a terminal sends it, to the whole group; TERM to the script alone, the pid its queue file names.
+      const pid = Number(file.split("-")[1]);
+      process.kill(sig === "INT" ? -(/** @type {number} */ (child.pid)) : pid, `SIG${sig}`);
+      expect(await ended).not.toBe(0);
+      expect(claims()).toEqual([other]);
+      expect(existsSync(tree(`t-${n}`))).toBe(false);
+      expect(branches().split("\n")).not.toContain(`slice/t/${n}`);
+      await vi.waitFor(
+        () => {
+          const ps = runGroup("ps", ["-axo", "command"], { encoding: "utf8" }).stdout;
+          expect(ps.split("\n").filter((l) => l.includes(`${repo}/loops`))).toEqual([]);
+        },
+        { timeout: scaledWait(10_000) },
+      );
+      expect(waiters()).toEqual([file]);
+    }
+    claim("--release");
   });
 });
