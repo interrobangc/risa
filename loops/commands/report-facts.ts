@@ -12,8 +12,14 @@ export const reportPorts: FilePorts = {
   send,
   log: { read: readRunLog, append: appendEvent },
   notices: (list) => sendNotices(list, () => {}),
-  released: (commit, version, repo) =>
-    spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", commit, `v${version}`]).status === 0,
+  released(commit, version, repo) {
+    const args = ["-C", repo, "merge-base", "--is-ancestor", commit, `v${version}`];
+    const { status, stderr, error } = spawnSync("git", args, { encoding: "utf8" });
+    if (status === 0 || status === 1) return status === 0;
+    const why = error?.message ?? ((stderr ?? "").trim().split("\n")[0] || `exit ${status ?? "none"}`);
+    console.error(`report: whether v${version} has ${commit} can't be told: ${why}`);
+    return null;
+  },
 };
 
 /** Attention's signal with its ports: what reports a fault the machinery sees itself. Never throws. */

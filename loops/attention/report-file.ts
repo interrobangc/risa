@@ -5,9 +5,9 @@
 //     [--on <item id> | --new] [--risa]
 //
 // A sure match (`backlog similar --json`'s `exact`: the same title or signal tag, never the
-// score) that is open gets a note; a finished one is reopened, though on a report tagged
-// `[signal <key>]` only when its commit is in the release the evidence names (`Risa <version>`),
-// else the fix hasn't reached that machine and it gets a note. Look-alikes alone, a dropped
+// score) that is open gets a note; a finished one is reopened, unless its commit isn't in the release
+// the evidence names (`Risa <version>`, or the only version in it): the fix hasn't reached the reporter,
+// and it gets a note. When that can't be told, a report tagged `[signal <key>]` gets a note, any other reopens. Look-alikes alone, a dropped
 // match or several finished ones file nothing and are listed (exit 3): --on names the item,
 // --new says there is none. No match adds a triaged bug to --prd. With --risa, outside Risa's own
 // repository, the report is forwarded to Risa's backlog and nothing is filed here.
@@ -27,6 +27,7 @@ import {
   reportPlace,
   reporter,
   runReport,
+  versionIn,
 } from "./report.ts";
 import { ReportError } from "./report-error.ts";
 import type { ReportPorts } from "./report.ts";
@@ -72,13 +73,9 @@ function parseArgs(argv: string[]) {
 export type FilePorts = ReportPorts & {
   /** The backlog's notices, sent. */
   notices(list: Notice[]): void;
-  /** Whether COMMIT is in the release VERSION of Risa's repository REPO; false when that can't be told. */
-  released(commit: string, version: string, repo: string): boolean;
+  /** Whether COMMIT is in the release VERSION of Risa's repository REPO; null when that can't be told. */
+  released(commit: string, version: string, repo: string): boolean | null;
 };
-
-/** The release EVIDENCE names, or null. */
-const versionIn = (evidence: string): string | null =>
-  /\bRisa (\d+\.\d+\.\d+[\w.-]*)/.exec(evidence)?.[1]?.replace(/[.-]+$/, "") ?? null;
 
 const lineOf = (m: Match) =>
   `  ${m.id}  ${m.status}${m.archived ? " (archived)" : ""}${m.exact ? `, the same ${m.exact}` : ""}  ${m.title}`;
@@ -121,18 +118,20 @@ export async function runReportFile(
   if (args.risa && !inRisa) {
     const { kind, what, evidence, workaround, session } = fault;
     const said = ["--kind", kind, "--evidence", evidence, "--workaround", workaround, "--session", session];
-    return finish(...runReport([what, ...said, "--main", main, "--risa"], { ports, env: runEnv, cwd }));
+    return finish(
+      ...runReport([what, ...said, "--main", main, "--risa"], { ports, env: runEnv, cwd, own: !args.id }),
+    );
   }
 
   const head = `Report ${args.id ? `${args.id} ` : ""}(${fault.kind}) from ${fault.session} in ${from}`;
   const said = `${head}: ${fault.what}. Evidence: ${fault.evidence || "none given"}. Workaround: ${fault.workaround || "none"}.`;
-  /** The fix of a signal's item has reached this reporter only when its release has it; any other report reopens. */
+  /** Whether the item's fix has reached this reporter: its release has it. Not known: no for a signal, which comes by itself; yes for any other. */
   const reached = (commit: string): boolean => {
-    if (!SIGNAL_TAG.test(fault.what)) return true;
     const risa = machineRepos(runEnv).find((r) => r.config?.tool?.self === true)?.path ?? null;
     const repo = inRisa ? main : risa;
     const version = versionIn(fault.evidence);
-    return Boolean(commit && version && repo && ports.released(commit, version, repo));
+    const has = commit && version && repo ? ports.released(commit, version, repo) : null;
+    return has ?? !SIGNAL_TAG.test(fault.what);
   };
   let ended: ReturnType<typeof fileReport>;
   try {

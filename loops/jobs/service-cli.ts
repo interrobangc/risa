@@ -142,14 +142,18 @@ const stateText = (svc: any, state: any, now: number) =>
 /**
  * Restart the main checkout's service SVC on its current code; PROBLEMS go to err.
  */
-function restartMain(
+async function restartMain(
   svc: ReturnType<typeof servicesHere>["services"][number],
   problems: string[],
   env: NodeJS.ProcessEnv,
 ) {
   try {
-    const { file } = restart(svc, { env });
-    return { out: [`restarted ${svc.name} (${file})`], err: problems, code: 0 };
+    const { file, warning } = await restart(svc, { env });
+    return {
+      out: [`restarted ${svc.name} (${file})`],
+      err: warning ? [...problems, warning] : problems,
+      code: 0,
+    };
   } catch (e) {
     throw new ServiceCliError(`risa service: ${e instanceof Error ? e.message : e}`, 1);
   }
@@ -312,8 +316,9 @@ async function inWorktree(
         },
       });
       const copy = copyOf(svc, { worktree, port });
-      const { file } = restart(copy, { env });
-      return { out: [`restarted ${copy.name} on port ${port} (${file})`], err: problems, code: 0 };
+      const { file, warning } = await restart(copy, { env });
+      const out = [`restarted ${copy.name} on port ${port} (${file})`];
+      return { out, err: warning ? [...problems, warning] : problems, code: 0 };
     } catch (e) {
       throw new ServiceCliError(`risa service: ${e instanceof Error ? e.message : e}`, 1);
     }

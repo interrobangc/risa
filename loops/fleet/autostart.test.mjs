@@ -2,7 +2,7 @@
 // timer) and otherRelease. The CLI against a stub launchctl or systemctl is in
 // autostart-launchd.test.mjs and autostart-systemd.test.mjs. Nothing here touches the real
 // ~/Library/LaunchAgents, launchd, systemd or its units.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -136,6 +136,24 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     expect(otherReleaseLine(r, "risa")).toBe(
       `watchdog: the autostart job runs another release's watchdog (/old/risa-v0.5.0/loops/prd.sh), its log ends "hub: unknown key tool.self", so recovery may have stopped: risa autostart install`,
     );
+  });
+
+  it("says nothing of a newer installed release's job: this process is the old one (RISA-5458)", () => {
+    const home = join(root, "home");
+    const loopsOf = (v) => join(home, ".risa/releases", v, "loops");
+    const dir = join(root, "agents-newer");
+    mkdirSync(dir, { recursive: true });
+    for (const v of ["v1.9.0", "v1.10.0", "v1.11.0"]) mkdirSync(loopsOf(v), { recursive: true });
+    writeFileSync(join(loopsOf("v1.10.0"), "prd.sh"), "");
+    writeFileSync(join(dir, `${jobLabel()}.plist`), oldPlist(loopsOf("v1.10.0")));
+    const env = { ...launchdEnv(dir), HOME: home };
+    expect(otherRelease({ env, tool: loopsOf("v1.9.0") })).toBeNull();
+    // The releases folder a link: the process sees its own real path.
+    renameSync(join(home, ".risa/releases"), join(root, "kept"));
+    symlinkSync(join(root, "kept"), join(home, ".risa/releases"));
+    expect(otherRelease({ env, tool: join(root, "kept/v1.9.0/loops") })).toBeNull();
+    expect(otherRelease({ env, tool: loopsOf("v1.11.0") })?.runs).toContain("v1.10.0");
+    expect(otherRelease({ env })?.runs).toContain("v1.10.0"); // a checkout's code has no release to compare
   });
 
   it("names another checkout's prd.sh on systemd, and nothing for this release's", () => {

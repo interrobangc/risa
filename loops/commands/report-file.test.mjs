@@ -33,8 +33,10 @@ beforeAll(() => {
   git("commit", "-qam", "chore: self");
   first = git("rev-parse", "HEAD");
   git("tag", "v1.0.0");
+  git("tag", "v1.0.0+b1-");
   git("commit", "-q", "--allow-empty", "-m", "fix: a later one");
   later = git("rev-parse", "HEAD");
+  git("tag", "v1.0.0+b2");
   writeFileSync(
     join(repo, "work/backlog.md"),
     [
@@ -150,6 +152,26 @@ describe("report file", () => {
     expect(file(report("A job died [signal job-failed:slow]", { evidence, project: "pond" })).status).toBe(0);
     expect(items()["SAM-5"]).toMatch(/- status: live[\s\S]*- notify: pond[\s\S]*not a reopen/);
     expect(undone()).toEqual([]);
+  });
+
+  it("notes any report from a release that lacks the fix; one whose release isn't told reopens (RISA-5462)", () => {
+    const lacks = { evidence: "seen on it all day, Risa 1.0.0", project: "pond" };
+    expect(file(report("The slow check died", lacks)).status).toBe(0);
+    expect(items()["SAM-5"]).toMatch(/- status: live[\s\S]*not a reopen/);
+    // The only release its words name is the reporter's; two could be either.
+    expect(file(report("The slow check died", { evidence: "on v1.0.0." })).status).toBe(0);
+    expect(items()["SAM-5"]).toContain("- status: live");
+    // A build's tag is its own, read whole: the first lacks the fix, as only its own tag says.
+    expect(file(report("The slow check died", { evidence: "Risa 1.0.0+b1-." })).status).toBe(0);
+    expect(items()["SAM-5"]).toContain("- status: live");
+    // The second has it, and what is no release's version names none.
+    for (const evidence of ["Risa 1.0.0+b2", "Risa 1.0.0rc1"]) {
+      expect(file(report("The slow check died", { evidence })).status).toBe(0);
+      expect(items()["SAM-5"], evidence).toContain("- status: triaged");
+      git("reset", "-q", "--hard", start);
+    }
+    expect(file(report("The slow check died", { evidence: "v1.0.0, then v9.9.9" })).status).toBe(0);
+    expect(items()["SAM-5"]).toContain("- status: triaged");
   });
 
   it("notes a match that is built but not landed, keeping its commit", () => {

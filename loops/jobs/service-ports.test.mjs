@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { copies, portFor, portsFile, release } from "./service-ports.ts";
+import { copies, isListening, portFor, portsFile, release } from "./service-ports.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 /** A temp main checkout and a worktree maker under it. */
@@ -67,6 +67,16 @@ describe("portFor", () => {
   it("refuses a record with no range", async () => {
     const { main, tree } = setup();
     await expect(portFor(main, { name: "web" }, tree("a"), none)).rejects.toThrow(/worktreePorts/);
+  });
+
+  it("refuses, recording nothing, when a port can't be checked (RISA-4671)", async () => {
+    const { main, tree } = setup();
+    const failing = async () => ({ failed: "EMFILE" });
+    const listening = (/** @type {number} */ p) => isListening(p, /** @type {any} */ (failing));
+    await expect(portFor(main, web, tree("a"), { listening })).rejects.toThrow(
+      /5300 couldn't be checked: EMFILE/,
+    );
+    expect(copies(main)).toEqual([]);
   });
 
   it("reaps a recorded worktree that is gone, stopping it, and reuses its port", async () => {

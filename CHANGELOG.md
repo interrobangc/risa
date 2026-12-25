@@ -8,6 +8,21 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 - **Landing hooks get a worktree of the landing's own:** `check-and-land` works at the commit it was started on in a worktree of its own, so a builder goes on editing and committing meanwhile. Start it with `risa job start`, which prints the job's id once the landing holds that commit, and is refused where the landing is. `landPrepare` and `landCheck` get that worktree, on no branch: packages installed, no stack, no `.env.loop`, nothing uncommitted. A project whose hook reads the builder's stack or env file changes the hook; a database it makes for the worktree is dropped through its `testDb` hook (RISA-4996, RISA-5166, RISA-5168)
 
+## v0.52.1
+
+### Changes a project may need to act on
+
+- **Release named in attention reports:** a report names its own reporter's release, a release the reporter names stands, the version (build tags included) is read whole, and a failed look is said; a report from a release that lacks the fix notes the finished item, tagged or not. Pass `--risa` to add the running release (RISA-5462)
+- **Whole-suite warning in `anchors`:** `anchors` now warns when a slice's point asks for the whole tooling suite, reading every kind of list item. Run `anchors` to see the warning (RISA-3802)
+- **Service restarts wait for the port:** a restart now waits for the service's port to be free and says what it couldn't check; an unchecked port is never recorded, and a refused load keeps the port's warning. A project does nothing (RISA-4671)
+- **Sends that have to wait:** a send of mail for a backlog or coordinator that no machine takes now says it waits, and a queued send names its reader. A project does nothing (RISA-5461)
+
+### Other changes
+
+- **Lander program limits and logins:** a lander topic is held by the drain and login of the program its setting names, and that program's limit holds an offer placed here; a handed-back wave's recorded program has its login read, and programs in use are read by the pick's own worktree names (RISA-5425)
+- **Lander setting with the usual model:** a lander setting that names the role's usual model now counts too (RISA-5433)
+- **Watchdog job across releases:** an older process no longer treats a newer release's watchdog job as a fault, and the job's release is told by the installed folder's real path (RISA-5458)
+
 ## v0.52.0
 
 ### Changes a project may need to act on

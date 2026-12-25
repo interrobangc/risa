@@ -13,7 +13,7 @@ import { laneAccounts, startAccountOf } from "../scheduling/door.ts";
 import { pick } from "../scheduling/pick.ts";
 import { accountsNow } from "./drain-reading.ts";
 import { machineTick } from "./step-calls-fixture.ts";
-import { limitsOf, startAccountStep } from "./step-limits.ts";
+import { limitsOf, programsInUse, startAccountStep } from "./step-limits.ts";
 import { inboxTrustStep } from "./step-keep-alive.ts";
 import { keepFleetMode } from "../providers/fleet-mode.ts";
 
@@ -287,6 +287,47 @@ describe("a start's account by the mode in force (RISA-2660)", () => {
 });
 
 describe("the usage limits (limitsOf)", () => {
+  it("name the program of a lander topic whose setting names its model, as its start chooses it (RISA-5425)", () => {
+    const topicsOn = (/** @type {Record<string, unknown>} */ config, landerBack = false) => {
+      const w = world([], config);
+      const rows = [
+        { topic: "crust", state: "planned", flags: ["lander"] },
+        { topic: "crumb", state: "planned" },
+        { topic: "rind", state: "planned", lander: true },
+      ];
+      const facts = /** @type {any} */ ({ now: NOW, ownDrains: {}, ownKinds: {}, pinDrains: {}, rows });
+      const records = landerBack ? [{ name: "prd-crust", record: { landerBack: 2 } }] : [];
+      const env = /** @type {any} */ ({ ...w.env, RISA_LOGIN_CHECK: "off" });
+      limitsOf(w.p, /** @type {any} */ ({ facts, records }), env, () => {});
+      return facts.ownTopics;
+    };
+    const gpt = { sessions: { landerModel: "gpt-lander" } };
+    const agents = { orchestrator: { cli: "codex", model: "gpt-test" } };
+    expect(topicsOn(gpt)).toEqual({ crust: "codex", rind: "codex" });
+    expect(topicsOn({ sessions: { landerModel: "opus" }, agents })).toEqual({ crust: null, rind: null });
+    expect(topicsOn({ sessions: { landerModel: "warble-3" } })).toBeUndefined();
+    expect(topicsOn(gpt, true)).toEqual({ rind: "codex" });
+  });
+
+  it("read the login of a program only a worktree's session is recorded on: a handed-back wave's (RISA-5425)", () => {
+    const facts = /** @type {any} */ ({
+      ownKinds: {},
+      ownTopics: {},
+      worktrees: [
+        { name: "crust", branch: "prd/crust", dir: "/w/crust" },
+        { name: "draft", branch: "plan/rind", dir: "/w/draft" },
+        { name: "plan-crumb", branch: "", detached: true, dir: "/w/plan-crumb" },
+      ],
+      sessions: [
+        { name: "prd-crust", own: "codex" },
+        { name: "plan-rind", own: "codex" },
+        { name: "plan-crumb", own: null },
+        { name: "prd-gone", own: "other" },
+      ],
+    });
+    expect(programsInUse(facts)).toEqual(["codex", "codex", null]);
+  });
+
   /** The drain of W's tick, and what it said. */
   const limits = (/** @type {ReturnType<typeof world>} */ w, /** @type {any} */ fleet = null) => {
     const facts = /** @type {any} */ ({ now: NOW, ownDrains: {}, ownKinds: {}, pinDrains: {}, rows: [] });

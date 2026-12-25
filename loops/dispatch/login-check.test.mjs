@@ -78,11 +78,12 @@ function world(/** @type {Record<string, any>} */ config = {}) {
   );
   const logins = /** @type {Record<string, boolean>} */ ({ "/acct/harbor": true, "/acct/lantern": true });
   const codex = { out: "Logged in using ChatGPT", status: 0 };
-  const read = (/** @type {number} */ now = NOW) => {
+  const read = (/** @type {number} */ now = NOW, /** @type {string[]} */ used = []) => {
     forgetLogins();
     const r = loginsOf(main, {
       env,
       now,
+      used,
       runs: {
         claude: ({ env: e }) => ({
           status: 0,
@@ -122,6 +123,10 @@ describe("the logins of a tick", () => {
     const c = world({ agents: { orchestrator: { cli: "codex", model: "gpt-test" } } });
     Object.assign(c.codex, { out: "Not logged in", status: 1 });
     expect([ownOut(c.read()), c.read().of("prd").out]).toEqual([true, false]);
+    // One only a lander's setting names, by its model (RISA-5425).
+    const l = world();
+    Object.assign(l.codex, { out: "Not logged in", status: 1 });
+    expect([ownOut(l.read(NOW, ["codex"])), ownOut(l.read())]).toEqual([true, false]);
   });
 
   it("checks the default account of a machine that names none, and nothing when off", () => {

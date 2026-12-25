@@ -103,6 +103,7 @@ beforeEach(() => {
     RISA_SERVICES_DIR: join(root, "services"),
     RISA_HOST_AUTOSTART: "launchd",
     RISA_NODE_BIN: process.execPath,
+    RISA_SERVICE_PORT_WAIT_MS: "0",
   };
 });
 
