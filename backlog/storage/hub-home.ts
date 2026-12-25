@@ -73,20 +73,33 @@ export function hubOf(config: Config, env: Env, hub?: Hub, run: typeof hubCall =
   return (op, args) => run(op, args, { env: withUrl, timeoutMs: HUB_LIMIT_MS });
 }
 
-/** One hub read of PROJECT's rows, for the filing queue QUEUE when given; a project the hub holds none of is refused. */
-function hubRead(call: Hub, project: string, archived: boolean, queue?: string) {
-  const r = call("backlog.read", { project, archived, ...(queue ? { queue } : {}) });
+/**
+ * One hub read of PROJECT's rows, for the filing queue QUEUE when given, without its items when TOPICSONLY; a
+ * project the hub holds none of is refused.
+ */
+function hubRead(
+  call: Hub,
+  project: string,
+  archived: boolean,
+  { queue, topicsOnly = false }: { queue?: string; topicsOnly?: boolean } = {},
+) {
+  const r = call("backlog.read", {
+    project,
+    archived,
+    ...(queue ? { queue } : {}),
+    ...(topicsOnly ? { items: false } : {}),
+  });
   if (!r)
     throw new BacklogError(`the hub holds no backlog for ${project}, though its switch file says it moved`);
   return r;
 }
 
-/** The project's texts from one hub read, one state; the archive's null unless ARCHIVED asked for it. */
+/** The project's texts from one hub read, one state; the archive's null unless ARCHIVED asked for it; with TOPICSONLY they hold no items. */
 export function hubTexts(
   config: Config,
-  { env, hub, archived }: { env: Env; hub?: Hub; archived: boolean },
+  { env, hub, archived, topicsOnly }: { env: Env; hub?: Hub; archived: boolean; topicsOnly?: boolean },
 ): Texts {
-  const read = hubRead(hubOf(config, env, hub), storeNameOf(config), archived);
+  const read = hubRead(hubOf(config, env, hub), storeNameOf(config), archived, { topicsOnly });
   return toTexts(formOf(config), rowsOf(read));
 }
 
@@ -142,7 +155,7 @@ export function writeHub(
   };
   let inboxAfter: string | null | undefined;
   for (let tries = 1; ;) {
-    const read = hubRead(call, project, true, queue?.key);
+    const read = hubRead(call, project, true, { queue: queue?.key });
     // A replay the hub applied before (its answer lost): not run again, so a change since
     // (the claim reassigned, the item archived) can't refuse what was filed.
     if (queue && Number.isSafeInteger(read.applied) && read.applied >= queue.n) {

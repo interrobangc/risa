@@ -28,7 +28,11 @@ export type Topic = Row;
 export type ReadOpts = {
   fetch?: boolean;
   env?: Env;
+  /** The hub call, for a caller that holds a connection; one of its own by default. */
+  hub?: (op: string, args?: any) => any;
   archived?: boolean | "if-readable";
+  /** Only the topics are wanted: a home that keeps rows (the hub) reads no items, and `items` gives none of them. */
+  topicsOnly?: boolean;
   warn?: (line: string) => void;
 };
 
@@ -47,8 +51,8 @@ export type BacklogRead = {
 
 /** MAIN's backlog, by CONFIG. A home that can't be read throws its own error (StoreError, HubDown, NoHub). */
 export function readBacklog(config: Config, main: string, opts: ReadOpts = {}): BacklogRead {
-  const { archived = false, warn, env = process.env, fetch } = opts;
-  const read = { env, fetch };
+  const { archived = false, warn, env = process.env, fetch, hub, topicsOnly } = opts;
+  const read = { env, fetch, hub, topicsOnly };
   const texts =
     archived === "if-readable"
       ? home.backlogTextsOrNoArchive(config, main, { ...read, ...(warn ? { warn } : {}) })
@@ -80,9 +84,9 @@ export function readBacklog(config: Config, main: string, opts: ReadOpts = {}): 
 export function openTopics(
   config: Config,
   main: string,
-  opts: Omit<ReadOpts, "archived"> = {},
+  opts: Omit<ReadOpts, "archived" | "topicsOnly"> = {},
 ): { topic: string; after: string[] }[] {
-  const read = readBacklog(config, main, { ...opts, archived: "if-readable" });
+  const read = readBacklog(config, main, { ...opts, archived: "if-readable", topicsOnly: true });
   const rows = read.topics();
   if (!rows.length) return [];
   let archived: string[] = [];

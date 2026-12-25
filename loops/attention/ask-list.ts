@@ -90,9 +90,14 @@ export function rankAsks(
 
 /**
  * The asks of DIR, oldest first: the listed ones (isListed, by OWED), or with ALL every one, the archive's too.
+ * HUB: the hub call, the store's own by default.
  */
-export function listAsks(dir: string, which: { all: true } | { owed: Owed }): Ask[] {
-  const asks = storeFor(dir)
+export function listAsks(
+  dir: string,
+  which: { all: true } | { owed: Owed },
+  { hub }: { hub?: (op: string, args?: any) => any } = {},
+): Ask[] {
+  const asks = storeFor(dir, { hub })
     .list({ archived: "all" in which })
     .map(asRead);
   return "all" in which ? asks : asks.filter((a) => isListed(a, which.owed));
