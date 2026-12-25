@@ -26,6 +26,9 @@ export type HeartbeatEvent = {
 /** The most unfinished calls a record keeps (an end the hook missed must not pile up). */
 const MAX_RUNNING = 20;
 const COMMAND_CHARS = 200;
+/** A command that waits is kept whole: only its end says whether something is chained after the wait (RISA-5333). */
+const WAITS = /\s--wait\b|\bwait\s+any\b/;
+const cut = (command: string): string => (WAITS.test(command) ? command : command.slice(0, COMMAND_CHARS));
 
 /** A prompt no person typed: a task notification (a background job's or command's
  * wake-up), another session's or an agent's message, or another system tag. */
@@ -152,12 +155,13 @@ export function heartbeatEvent(input: any, loops: string): HeartbeatEvent | null
   const command =
     c.tool === "Bash" && typeof toolInput?.command === "string"
       ? // A line's end stays: what follows it is another command (RISA-5240).
-        toolInput.command
-          .replace(/\\\n/g, " ")
-          .replace(/[^\S\n]+/g, " ")
-          .replace(/ ?\n\s*/g, "\n")
-          .trim()
-          .slice(0, COMMAND_CHARS)
+        cut(
+          toolInput.command
+            .replace(/\\\n/g, " ")
+            .replace(/[^\S\n]+/g, " ")
+            .replace(/ ?\n\s*/g, "\n")
+            .trim(),
+        )
       : null;
   return {
     type,

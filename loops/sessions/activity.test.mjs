@@ -50,6 +50,9 @@ describe("activityOf", () => {
     );
     expect(r).toMatchObject({ state: "waiting-on-user", since: at(7) });
     expect(r.commands).toEqual([{ text: "pnpm install", startedAt: at(8), background: false }]);
+    // A wait is recorded whole, and shown by its start.
+    const long = { t1: { tool: "Bash", at: at(8), command: `risa ask "${"x".repeat(300)}" --wait` } };
+    expect(activityOf({ busyAt: at(8), running: long }, { now: NOW }).commands[0].text).toHaveLength(200);
   });
 
   it("gives working since busyAt when it is later than stoppedAt", () => {
