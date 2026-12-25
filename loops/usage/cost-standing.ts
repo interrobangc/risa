@@ -217,7 +217,7 @@ const standingRow = (r: any, kind: string, subagent: boolean, line: string | und
 
 /** The rows of MAIN's tagged transcripts written at or after SINCE (ms; none: every one), by kind (ONLY's alone with it), and how many files they are in. */
 function taggedRows(main: string, log: string, since: number | null, only?: string) {
-  const events = readEvents(log).filter((e) => !only || e.sessionKind === only);
+  const events = readEvents(log).filter((e: { sessionKind?: string }) => !only || e.sessionKind === only);
   /** Each projects folder's answer, read once. */
   const topical = new Map<string, boolean>();
   const skip = (t: string) => {
