@@ -82,4 +82,14 @@ describe("stack up and down", () => {
     // A lease alone takes it down: the status hook isn't asked.
     expect(rules.downFirst({ ...quiet, leased: () => true, proj: unread })).toEqual({ does: "down" });
   });
+
+  it("says what went down, or that there was no stack, the last never with --if-up", () => {
+    const said = { name: "shelf", proj: "sample-loop3", ifUp: false, prdCmd: "risa" };
+    const line =
+      "Stack down for shelf: sample-loop3 removed, slot released (risa stack up shelf brings it back)";
+    expect(rules.downSaid(said)).toBe(line);
+    expect(rules.downSaid({ ...said, ifUp: true })).toBe(line);
+    expect(rules.downSaid({ ...said, proj: "" })).toBe("shelf has no stack");
+    expect(rules.downSaid({ ...said, proj: "", ifUp: true })).toBe("");
+  });
 });

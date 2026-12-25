@@ -56,3 +56,11 @@ export function downFirst(f: {
   if (f.ifUp && !f.leased() && !f.proj()) return { does: "nothing" };
   return { does: "down" };
 }
+
+/** What `stack down` says once its hook ran and the lease is given back; "" with --if-up and no stack. */
+export const downSaid = (f: { name: string; proj: string; ifUp: boolean; prdCmd: string }): Line =>
+  f.proj
+    ? `Stack down for ${f.name}: ${f.proj} removed, slot released (${f.prdCmd} stack up ${f.name} brings it back)`
+    : f.ifUp
+      ? ""
+      : `${f.name} has no stack`;
