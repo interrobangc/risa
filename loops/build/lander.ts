@@ -15,7 +15,7 @@
 //
 // The seams: loops/build/lander-{state,wake,review,land,start}.ts each export `steps` (handlers run
 // in the tick, by step kind), `jobSteps` (kinds run as a job: a list of `{ name, run }` parts)
-// and `commands` (`node lander.ts <name> …`). A step with no handler is left as it is, with one
+// and `commands` (`risa lander <name> …`). A step with no handler is left as it is, with one
 // step line saying so (`unrecognised`).
 //
 // By subject: lander-deps.ts (the effects and their defaults), lander-facts.ts (gatherFacts),
@@ -26,10 +26,10 @@
 // this module is in), never `risa` from the path; `job` starts, lists and stops jobs; `agent`
 // starts a side session; `hub` is the store's hub options; `now()`; `env`; `log(line)`.
 //
-//   node lander.ts step <topic>
-//   node lander.ts do <topic> <kind>          exit 75 when a part can't get the lock
-//   node lander.ts tick [--drain <state>] [--dry-run]
-//   node lander.ts <seam command> …
+//   risa lander step <topic>
+//   risa lander do <topic> <kind>          exit 75 when a part can't get the lock
+//   risa lander tick [--drain <state>] [--dry-run]
+//   risa lander <seam command> …
 import { HubDown } from "../store/hub-db.ts";
 import { JOB_KINDS } from "./lander-plan.ts";
 import { defaultDeps, RowUnread } from "./lander-deps.ts";

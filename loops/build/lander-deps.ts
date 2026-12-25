@@ -73,6 +73,8 @@ export type Deps = {
 
 // ---- the defaults ------------------------------------------------------------------
 
+/** The project's config (loops/config/config.ts loadConfig: RISA_CONFIG, `.risa/config.json` or
+ * risa.json, from the main checkout), read once per deps; DEPS.config when given. */
 const configs = new WeakMap();
 export function configOf(deps: Deps) {
   if (deps.config) return deps.config;

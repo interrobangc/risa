@@ -22,8 +22,6 @@ const alive = (pid: number) => {
   }
 };
 
-/** The project's config (loops/config/config.ts loadConfig: RISA_CONFIG, `.risa/config.json` or
- * risa.json, from the main checkout), read once per deps; DEPS.config when given. */
 export const out = (r: RunOut) => (r.status === 0 ? r.stdout.trim() : null);
 
 /** The topic's row, `{ ...row, lander }`, or null when `risa backlog prd show` exits non-zero. */
