@@ -10,7 +10,8 @@ import {
   stuckSettings,
 } from "./dispatch-stuck.ts";
 import { busyUnder } from "../test-support/dispatch-calls.ts";
-import { busyCommand, liveBackground, onlyWaits } from "./live-work.ts";
+import { busyCommand, liveBackground } from "./live-work.ts";
+import { onlyWaits } from "./only-waits.ts";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./names.ts";
 
 describe("the stuck decision", () => {
@@ -271,6 +272,54 @@ describe("the stuck decision", () => {
       `risa ask x --question ${'"$('.repeat(3000)} --wait`,
     ])
       expect(onlyWaits(work), work).toBe(false);
+  });
+
+  it("reads work before a wait, beside it and in a process substitution as work (RISA-5335)", () => {
+    for (const work of [
+      ...[";", " &", " &&", " ||", " |", "\n"].map((then) => `pnpm test${then} risa wait any`),
+      "cd /a && pnpm test; risa wait any",
+      "(pnpm test &); risa wait any",
+      "bash -c 'pnpm test; risa wait any'",
+      "pnpm test; bash -c 'risa wait any'",
+      "bash run.sh & risa wait any",
+      "A=$(pnpm test); risa wait any",
+      "{ risa wait any; } 2>&1 & pnpm test",
+      "{ risa wait any; } > out | pnpm test",
+      "risa wait any < <(pnpm test)",
+      "{ risa wait any; } > >(pnpm test)",
+      // RISA-5400: a printed word's too.
+      "risa wait any; echo x > >(pnpm test)",
+      "risa wait any & echo x > >(pnpm test); wait",
+      // A reader by its whole name, and a filter whose program runs a command.
+      "risa wait any | tail.sh",
+      "risa wait any | sed 's/a/b/e'",
+      `risa wait any | awk '{ print | "pnpm test" }'`,
+      "risa wait any | awk -f run.awk",
+      "tail -f log & risa wait any",
+      "tail -n 5 --follow log; risa wait any",
+      "git commit -m x; risa wait any",
+    ])
+      expect(onlyWaits(work), work).toBe(false);
+    for (const wait of [
+      "cd /a/b && risa wait any",
+      "export A=1; B=2 risa wait any",
+      "A=$(cat f); risa ask --wait $A",
+      "mkdir -p d; cat > d/q <<'EOF'\npnpm test; x\nEOF\nrisa ask x --wait",
+      "risa messages; risa wait any",
+      "timeout 60 risa wait any",
+      "cd /a && sleep 5; risa wait any",
+      "tail -6 a/out-f; head -c 700 b; git fetch -q; risa wait any",
+      "bash -c cd /a && risa wait any",
+      // RISA-5398: a plain filter.
+      "risa wait any | sed -n 5p",
+      "risa wait any 2>&1 | sed -n '1,20p' > f",
+      "risa wait any | sed 's/a/b/g' | awk '{print $1}'",
+      "risa wait any | awk -F: '{print $2}' 2>&1",
+      // RISA-5399: a printed word's redirect.
+      "risa wait any & echo started >&2; wait",
+      "risa wait any & pid=$!; wait $pid",
+    ])
+      expect(onlyWaits(wait), wait).toBe(true);
   });
 
   it("asks about one whose slice agent is hung: an old unfinished call is no recent heartbeat", () => {

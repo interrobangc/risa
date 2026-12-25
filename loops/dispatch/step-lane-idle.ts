@@ -34,7 +34,8 @@ import {
   laneIdleSettings,
 } from "./lane-idle.ts";
 import type { IdleLane, LaneIdleAction, LaneIdleState } from "./lane-idle.ts";
-import { onlyWaits, sliceJob, topicJob, turnOpen } from "./live-work.ts";
+import { sliceJob, topicJob, turnOpen } from "./live-work.ts";
+import { onlyWaits } from "./only-waits.ts";
 import { DISPATCH_SESSION, STUCK_SESSION } from "./names.ts";
 import { readState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
