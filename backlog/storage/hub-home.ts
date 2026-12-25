@@ -7,6 +7,7 @@
 import { storeNameOf } from "../../loops/config/config.ts";
 import { HUB_VAR } from "../../loops/config/machine.ts";
 import { hubCall } from "../../loops/store/hub.ts";
+import { withRetry } from "../../loops/store/hub-db.ts";
 import { hubEnv } from "../../loops/store/live-backend.ts";
 import { StoreError, TRIES, backoffMs, sleepSync } from "../../loops/store/private-store-read.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
@@ -26,6 +27,9 @@ export type { Hub };
 
 /** Each hub call from the backlog's home may take this long. */
 export const HUB_LIMIT_MS = 10_000;
+
+/** The wait before a read's one retry, in seconds. */
+const READ_RETRY = [1];
 
 /** A moved project on a machine with no hub URL: not an outage, and nothing queues. */
 export class NoHub extends Error {
@@ -83,7 +87,10 @@ function hubRead(
   archived: boolean,
   { queue, topicsOnly = false }: { queue?: string; topicsOnly?: boolean } = {},
 ) {
-  const r = call("backlog.read", {
+  // A read changes nothing, so one that didn't get through is asked once more (RISA-3898).
+  // Quietly: a hub still down is said once, by the error.
+  const ask = withRetry(call, { delays: READ_RETRY, log: () => {} });
+  const r = ask("backlog.read", {
     project,
     archived,
     ...(queue ? { queue } : {}),

@@ -56,6 +56,7 @@ import { AskError } from "./ask-record.ts";
 import { DRAIN_CALL_MS, QueueFull, drain, find, hasUnfiled, newKey, put } from "./asks-queue.ts";
 import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { hubCall } from "../store/hub.ts";
+import { withRetry } from "../store/hub-db.ts";
 import { defaultHub, hereHub, hubEnv, thisMachine } from "../store/live-backend.ts";
 
 const ID_FILE = /^a(\d+)\.json$/;
@@ -623,7 +624,9 @@ function hubStore(
   const store: AsksStore = {
     form: "hub",
     list({ archived = false } = {}) {
-      return hub("asks.list", { project, archived }).map(stored);
+      // A read changes nothing, so one that didn't get through is asked once more (RISA-3898).
+      const ask = withRetry(hub, { delays: [1], log: () => {} });
+      return ask("asks.list", { project, archived }).map(stored);
     },
     read(id) {
       if (/^q\d+$/.test(id)) {
