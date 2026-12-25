@@ -45,7 +45,7 @@
     "commands -> dispatch": 16,
     "commands -> fleet": 17,
     "commands -> jobs": 10,
-    "commands -> landing": 26,
+    "commands -> landing": 27,
     "commands -> messaging": 15,
     "commands -> planning": 22,
     "commands -> providers": 11,

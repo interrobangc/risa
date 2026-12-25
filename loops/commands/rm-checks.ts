@@ -29,7 +29,7 @@
 // set goes with the worktree; config_said=<line> what looking for it said), cost=ok|none,
 // side=<name>\t<main>\t<topic>\t<worktree>\t<config> (one a side), done=<topic>, flags=<its flags>,
 // tail=<kind>, tail_n=<commits>, replan_tail=<kind>, parked=<topic>, held_free=<topic>,
-// landing_tree=1 (a killed landing left its worktree), clear_hot=<topic>, backlog_config=<path> (the config the backlog's later writes take, so rm.sh
+// landing_tree=1 (a landing may start from it, or a killed one left its worktree), clear_hot=<topic>, backlog_config=<path> (the config the backlog's later writes take, so rm.sh
 // need not look it up again), and checked=1 last: rm.sh removes nothing on an answer without it.
 //
 // The backlog's modules run here on the config `risa backlog` takes (backlog-config.ts) from the
@@ -41,7 +41,7 @@
 //     [--force 1] [--keep 1] [--registry 1] [--replan 1] [--planning 1]
 //   node rm-checks.ts side-dirs <project> <home topic> <side topic> <side main>
 //     a cross-repo side's slice folders to remove, one name a line (build's sideDirs)
-//   node rm-checks.ts landing-tree <main> <worktree> <branch>
+//   node rm-checks.ts landing-tree <main> <worktree> <branch> <rm's pid>
 //     the worktree a killed landing left, removed (landing's dropLeftover)
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
@@ -228,7 +228,7 @@ async function repointOf(env: NodeJS.ProcessEnv, main: string, realDir: string):
   return "set" in to ? [`config=${to.set}`] : [...(said ? [`config_said=${said}`] : []), "config_unset=1"];
 }
 
-/** What a landing of BRANCH left or still runs from DIR: refused, or its fact line. */
+/** What a landing of BRANCH left or still runs from DIR, or may start: refused, or its fact line. */
 async function landingOfBranch(a: Asked, branch: string, gone: boolean): Promise<string[]> {
   const { main = "", dir = "", name = "", trunk = "" } = a;
   const { landingAhead, landingLive, treeOf } = await import("../landing/door.ts");
@@ -238,7 +238,9 @@ async function landingOfBranch(a: Asked, branch: string, gone: boolean): Promise
     ahead: () => (branch ? landingAhead(main, branch, trunk) : ""),
   });
   if (line) refuse(line);
-  return existsSync(treeOf(main, dir)) ? ["landing_tree=1"] : [];
+  const [prd = "", , , hotfix = ""] = (a.prefixes ?? "").split(" ");
+  const lands = !gone && [prd, hotfix].some((p) => p && branch.startsWith(p));
+  return lands || existsSync(treeOf(main, dir)) ? ["landing_tree=1"] : [];
 }
 
 /** A refusal before which what a cut-off removal left is released: rm.sh's to do, then to say. */
@@ -339,18 +341,20 @@ if (isMain(import.meta.url)) {
   try {
     if (word === "side-dirs") for (const d of await sideDirsOf(rest)) console.log(d);
     else if (word === "landing-tree") {
-      const [main = "", home = "", branch = ""] = rest;
-      const { dropLeftover } = await import("../landing/door.ts");
-      await dropLeftover(
-        { main, home, branch },
-        { env: process.env, say: (line) => console.error(`rm: ${line}`) },
-      );
+      const [main = "", home = "", branch = "", rm = ""] = rest;
+      const { holdTree } = await import("../landing/door.ts");
+      await holdTree({ main, home, branch }, Number(rm), {
+        env: process.env,
+        say: (line: string) => console.error(`rm: ${line}`),
+      });
     } else
       writeSync(3, (await runChecks(parseAsked([word ?? "", ...rest]), here)).map((l) => `${l}\n`).join(""));
   } catch (e) {
     if (e instanceof Left) writeSync(3, `left=${e.message}\n`);
     else if (word === "landing-tree")
-      console.error(`rm: the worktree a landing left couldn't be removed: ${message(e)}`);
+      console.error(
+        `rm: the landings' worktree couldn't be held, and what one left there removed: ${message(e)}`,
+      );
     else if (word === "side-dirs" && !(e instanceof Ended))
       // Asked a side at its turn: an earlier side may be gone by now.
       console.error(

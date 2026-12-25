@@ -9,6 +9,7 @@
 //   node rm-fate.ts --main <main> --name <name> --branch <b> --parent <its parent> [--gone 1]
 //     [--detached-plan <topic>] [--keep 1] [--row-left 1] [--parked <topic>] [--drop-tail empty|plan]
 //     [--tail-n <commits>] [--mark-done <topic>] [--flags <its flags>] [--ends-record <record>]
+//     [--hold <pid> --dir <worktree>]   the landings' tree rm held until now, let go
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { rmRules } from "../build/door.ts";
@@ -105,7 +106,13 @@ export function parseFate(args: string[]): FateAsked {
 
 if (isMain(import.meta.url)) {
   try {
-    process.exitCode = runFate(parseFate(process.argv.slice(2)));
+    const asked = parseFate(process.argv.slice(2));
+    try {
+      process.exitCode = runFate(asked);
+    } finally {
+      const { main = "", dir = "", hold } = asked;
+      if (hold) landing().releaseTree(main, dir, Number(hold));
+    }
   } catch (e) {
     console.error(fateFailed(e));
     process.exitCode = 1;

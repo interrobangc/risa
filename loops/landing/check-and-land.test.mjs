@@ -485,6 +485,18 @@ describe("the commit it was started on", () => {
     expect(tip()).toBe(own);
   });
 
+  it("is the one its call named: work committed or left uncommitted since, and a config half written, stop nothing", async () => {
+    const started = tip();
+    commit(wt, "src/three.txt", "three\n");
+    write(wt, "src/two.txt", "edited\n");
+    write(wt, "risa.json", "{");
+    on("land", `git rev-parse HEAD > "$CASE/landed"`);
+    const r = await land(["--at", started]);
+    expect(r.code, r.text).toBe(0);
+    expect(readFileSync(join(kase, "landed"), "utf8").trim()).toBe(started);
+    expect((await land(["--at", "HEAD"])).code).toBe(1);
+  });
+
   it("is what the real pr.sh pushes, the sync's merge and landPrepare's commit in it, and no commit made meanwhile", async () => {
     env.RISA_CONFIG = sampleFoldersConfig(join(at, "config"));
     const raw = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8"));
@@ -647,23 +659,54 @@ n=$(git -C "$repo" show "$head:guide.md" | wc -c)
     expect(readFileSync(join(kase, "landed"), "utf8")).toBe("two\n");
   });
 
-  it("a code review beside landCheck opens the commit's own files, whatever the hook writes", async () => {
-    hooks({ landCheck: 'echo edited > "$1/src/two.txt"; touch "$CASE/wrote"' });
+  it("a code review beside landCheck is given the commit's own files and config, brief and all, whatever the hook writes", async () => {
+    hooks({
+      landCheck: 'echo edited > "$1/src/two.txt"; git -C "$1" commit -qam stray; touch "$CASE/wrote"',
+    });
     const reviewFile = join(at, "reads.mjs");
+    const facts = JSON.stringify(join(import.meta.dirname, "../commands/review-facts.ts"));
     writeFileSync(
       reviewFile,
       `import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-const arg = (n) => process.argv[process.argv.indexOf(n) + 1];
-while (!existsSync(join(process.env.CASE, "wrote"))) await new Promise((r) => setTimeout(r, 20));
-const note = readFileSync(join(arg("--read"), "src/two.txt"), "utf8").trim();
-writeFileSync(arg("--answer"), JSON.stringify({ result: "passed", note: "read " + note, findings: [], others: [] }));
+import { repoHere } from ${facts};
+const end = Date.now() + ${scaledWait(20_000)};
+while (!existsSync(join(process.env.CASE, "wrote"))) {
+  if (Date.now() > end) throw new Error("landCheck never wrote");
+  await new Promise((r) => setTimeout(r, 20));
+}
+const note = "read " + readFileSync(join(repoHere(), "src/two.txt"), "utf8").trim();
+writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify({ result: "passed", note, findings: [], others: [] }));
 `,
     );
+    on("land", `git log -1 --format=%s > "$CASE/landed"`);
     const r = await land([], { reviewFile });
     expect(r.code, r.text).toBe(0);
     expect(r.text).toContain("read two");
+    expect(readFileSync(join(kase, "landed"), "utf8")).toBe("change src/two.txt\n");
     expect(readdirSync(join(main, ".loops")).filter((f) => f.startsWith(".land-"))).toEqual([]);
+  });
+
+  it("what a check commits is the builder's in no case, a failed attempt's neither", async () => {
+    hooks({ landCheck: 'git -C "$1" commit -q --allow-empty -m stray' });
+    answers("tests", FAILED("src/two.test.mjs", "expected 2"));
+    const before = tip();
+    expect((await land()).code).toBe(1);
+    expect(tip()).toBe(before);
+    gone();
+  });
+
+  it("a hook the trunk brought in is asked of the synced commit", async () => {
+    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    const text = (hooks) => JSON.stringify({ ...raw, hooks });
+    commit(main, "risa.json", text({}));
+    git(wt, "merge", "-q", "--no-edit", "dev");
+    commit(main, "risa.json", text({ landCheck: `touch ${join(kase, "asked")}` }));
+    env.RISA_CONFIG = env.RISA_CONFIG_FOUND = join(wt, "risa.json");
+    on("sync", "git merge -q --no-edit dev");
+    const r = await land(["--stop-at-ready"]);
+    expect(r.code, r.text).toBe(0);
+    expect(existsSync(join(kase, "asked"))).toBe(true);
   });
 
   it("a doc over its budget in a commit made meanwhile refuses nothing; one in the landing's own does", async () => {
@@ -731,8 +774,8 @@ describe("run again", () => {
       "plans/t-plan.md",
       "# Plan\n\n| Part | Title | Wave | State | Merge |\n| - | - | - | - | - |\n| 1 | A | 1 | done | |\n\n## Part 1: A\n",
     );
-    expect(goalsIn(wt, env)("t", tip())).toEqual(["it glows", "it is quiet"]);
-    const goals = (_topic, at) => goalsIn(wt, env)("no-such", at);
+    expect(goalsIn("t", tip(), { cwd: wt, env })).toEqual(["it glows", "it is quiet"]);
+    const goals = (_topic, ...of) => goalsIn("no-such", ...of);
     const r = await land([], { goals });
     expect(r.code).not.toBe(0);
     expect(r.text).toMatch(/no-such's goals can't be read: .*plan at/);
@@ -941,6 +984,11 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1],
   JSON.stringify({ result: "passed", note, findings: [], others: [] }));
 `,
     );
+    expect((await fix(["--stop-at-ready"], { reviewFile })).text).toContain("a hotfix: true");
+    // In the copy it reads beside a landCheck too, which is on no branch.
+    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    env.RISA_CONFIG = join(at, "hooked.json");
+    writeFileSync(env.RISA_CONFIG, JSON.stringify({ ...raw, hooks: { landCheck: "true" } }));
     expect((await fix(["--stop-at-ready"], { reviewFile })).text).toContain("a hotfix: true");
   });
 

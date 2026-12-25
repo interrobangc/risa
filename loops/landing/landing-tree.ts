@@ -6,7 +6,8 @@
 //               makes it at the commit and installs the project's packages there
 //   closeTree   gives the builder's branch what the landing added (handBack), then removes the tree
 //   landingLive whether a landing of a builder's worktree runs
-//   dropLeftover what a killed landing left, removed with the builder's worktree (`risa rm`)
+//   holdTree    what a killed landing left, removed as the builder's worktree goes (`risa rm`), which keeps the
+//               tree from any landing until releaseTree
 //
 // `risa pr`, `review` and `land` are told of the tree by LANDING_TREE (landing-ref.ts), which goes no
 // further: a project's own command may start a landing of its own (this repo's tests do).
@@ -18,14 +19,14 @@
 import { mkdirSync, existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { basename, join } from "node:path";
-import type { loadConfig } from "../config/config.ts";
+import { ConfigError, configPath, loadConfig } from "../config/config.ts";
 import { hasHook, runHook } from "../config/hooks.ts";
 import { fsNow, withLock } from "../shared/lock.ts";
 import { nameWriter, processProbe, writerOf } from "../shared/processes.ts";
 import { endGroups, groupAlive } from "../shared/run-group.ts";
 import type { Groups } from "./check-groups.ts";
 import { gitIn } from "./phase-run.ts";
-import { LANDED_TRAILER, landingRef, treeName } from "./landing-ref.ts";
+import { landedLine, landingRef, treeName } from "./landing-ref.ts";
 import { lib } from "./shell-lib.ts";
 
 type Env = NodeJS.ProcessEnv;
@@ -83,8 +84,8 @@ export function landingLive(main: string, home: string): { pid: number; land: bo
   return land ? { pid: land.pid, land: true } : null;
 }
 
-/** HOME's tree taken for this process, or refused: a landing of it runs. */
-function take({ main, home, branch }: Home): void {
+/** HOME's tree taken for the process PID, or refused: a landing of it runs. */
+function take({ main, home, branch }: Home, pid = process.pid): void {
   const dir = marksDir(main);
   const name = basename(home);
   mkdirSync(dir, { recursive: true });
@@ -95,10 +96,10 @@ function take({ main, home, branch }: Home): void {
       throw new TreeRefused(
         live.land
           ? `a \`risa land\` of ${branch} still runs (pid ${live.pid}), left by a landing that was killed: wait for it to end, then run the same command again`
-          : `a landing of ${branch} runs already (pid ${live.pid}): one at a time; wait for it to end`,
+          : `a landing of ${branch} runs already, or its removal does (pid ${live.pid}): one at a time; wait for it to end`,
       );
     for (const m of marksOf(main, name)) rmSync(m.file, { force: true });
-    nameWriter(join(dir, `${name}.${process.pid}`));
+    nameWriter(join(dir, `${name}.${pid}`), undefined, pid);
   });
 }
 
@@ -116,32 +117,61 @@ async function endChecks(main: string, home: string): Promise<void> {
   for (const m of marks) rmSync(m.file, { force: true });
 }
 
+/** The hold of the process PID on HOME's tree let go. */
+export function releaseTree(main: string, home: string, pid = process.pid): void {
+  rmSync(join(marksDir(main), `${basename(home)}.${pid}`), { force: true });
+}
+
 /** This process's hold on HOME's tree, and every mark of its groups, let go. */
 function letGo(main: string, home: string): void {
   const name = basename(home);
   for (const kind of [GROUP, LAND])
     for (const m of marksOf(main, name + kind)) rmSync(m.file, { force: true });
-  rmSync(join(marksDir(main), `${name}.${process.pid}`), { force: true });
+  releaseTree(main, home);
 }
 
 // ---- making and removing one ------------------------------------------------
+
+/**
+ * ENV for work in DIR: a config found in a checkout (not one named by the user) is then DIR's own, so that
+ * an edit of the builder's to its copy meanwhile is no part of the landing.
+ */
+export function envIn(env: Env, dir: string): Env {
+  if (env.RISA_CONFIG && env.RISA_CONFIG !== env.RISA_CONFIG_FOUND) return env;
+  const own = configPath(env, dir);
+  return { ...env, RISA_CONFIG: own, RISA_CONFIG_FOUND: own };
+}
+
+/** The config of the checkout DIR as it is now, a landing's own: read again once a step has moved its commit. */
+export function configOf(env: Env, dir: string): Config {
+  try {
+    return loadConfig({ path: configPath(envIn(env, dir), dir) }).config;
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+    throw new TreeRefused(`the config of the commit that lands doesn't load: ${e.message}`);
+  }
+}
 
 /** What removing a tree is told: a hook's environment, and where a line goes. */
 type Say = { env: Env; say: (line: string) => void };
 
 /**
  * HOME's tree removed, whatever it holds, whoever asks: first the databases a landing check made for it
- * (the testDb hook, by the folder's name), as `risa rm` drops a worktree's. None there: nothing.
+ * (the testDb hook, by the folder's name), as `risa rm` drops a worktree's. The hook is the tree's own config's:
+ * the builder may be editing theirs. None there: nothing.
  */
 export function removeTree(main: string, home: string, { env, say }: Say): void {
   const tree = treeOf(main, home);
   const git = gitIn(main, "ignore");
-  if (existsSync(tree) && hasHook("testDb", env)) {
-    const dropped = runHook("testDb", ["drop", basename(tree)], { env });
-    if (!dropped.ok)
-      say(
-        `couldn't drop the test databases of ${tree} (exit ${dropped.status}): ${dropped.err || dropped.out}`,
-      );
+  const left = (why: string) => say(`couldn't drop the test databases of ${tree} (${why}`);
+  try {
+    if (existsSync(tree) && hasHook("testDb", env, tree)) {
+      const dropped = runHook("testDb", ["drop", basename(tree)], { env, from: tree });
+      if (!dropped.ok) left(`exit ${dropped.status}): ${dropped.err || dropped.out}`);
+    }
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+    left(`its config doesn't load): ${e.message}`);
   }
   for (const dir of [copyOf(main, home), tree])
     if (existsSync(dir) && git("worktree", "remove", "--force", "--force", dir) === null)
@@ -159,19 +189,20 @@ export function readCopy(main: string, home: string, at: string): string {
 }
 
 /**
- * What a killed landing of HOME left, gone for good as HOME goes: its checks still running ended, then the
- * tree and the marks. It holds the tree meanwhile, as a landing does. Throws TreeRefused, the tree left,
- * beside a landing that runs, or where a check's state can't be read.
+ * HOME about to go: its tree held for the process PID, the removal's, so that no landing starts meanwhile, and
+ * what a killed landing left gone for good, its checks still running ended first. The hold ends with that
+ * process, or by releaseTree. Throws TreeRefused, the tree left and not held, beside a landing that runs, or
+ * where a check's state can't be read.
  */
-export async function dropLeftover(at: Home, o: Say): Promise<void> {
+export async function holdTree(at: Home, pid: number, o: Say): Promise<void> {
   const { main, home } = at;
-  take(at);
+  take(at, pid);
   try {
     await endChecks(main, home);
     removeTree(main, home, o);
-    letGo(main, home);
-  } finally {
-    rmSync(join(marksDir(main), `${basename(home)}.${process.pid}`), { force: true });
+  } catch (e) {
+    releaseTree(main, home, pid);
+    throw e;
   }
 }
 
@@ -226,7 +257,6 @@ export function dropHeldRef({ main, home, branch }: Home): void {
 export type Opening = Home & {
   /** the commit that lands: HOME's own when the landing was started */
   at: string;
-  config: Config;
   env: Env;
   groups: Groups;
   /** the install's log */
@@ -236,11 +266,17 @@ export type Opening = Home & {
   say: (line: string) => void;
 };
 
-/** An open tree: its folder, and how it is closed, once however often it is asked. */
-export type Tree = { dir: string; close: () => Promise<void> };
+/**
+ * An open tree: its folder, how it is closed, once however often it is asked, and `keep`, told the commit that is
+ * the landing's own: what a check commits past it is dropped at the close. Null while a step may move it.
+ */
+export type Tree = { dir: string; close: () => Promise<void>; keep: (tip: string | null) => void };
 
 /** The project's packages installed in DIR: null, or its last lines on a failure. */
-export async function installIn(dir: string, o: Pick<Opening, "config" | "env" | "groups" | "log" | "tail">) {
+export async function installIn(
+  dir: string,
+  o: Pick<Opening, "env" | "groups" | "log" | "tail"> & { config: Config },
+) {
   const code = await o.groups.run("bash", ["-c", o.config.commands.install], {
     cwd: dir,
     env: o.env,
@@ -251,18 +287,19 @@ export async function installIn(dir: string, o: Pick<Opening, "config" | "env" |
 
 /** The landing's worktree at o.at, ready to work in. Throws TreeRefused, no tree left behind. */
 export async function openTree(o: Opening): Promise<Tree> {
-  const { main, home, branch, at, groups, say } = o;
+  const { main, home, branch, at, env, groups, say } = o;
   const dir = treeOf(main, home);
   take(o);
   const marks = marksDir(main);
   const mark = (pid: number, land: boolean) => join(marks, `${basename(home)}${land ? LAND : GROUP}.${pid}`);
   let closing: Promise<void> | null = null;
-  const close = () => (closing ??= closeTree(o));
+  let own: string | null = null;
+  const close = () => (closing ??= closeTree(o, own));
   try {
     await endChecks(main, home);
   } catch (e) {
     // The marks stay, and the tree a check may still run in.
-    rmSync(join(marks, `${basename(home)}.${process.pid}`), { force: true });
+    releaseTree(main, home);
     throw e;
   }
   try {
@@ -284,7 +321,7 @@ export async function openTree(o: Opening): Promise<Tree> {
     if (kept && !holds(main, at, kept)) {
       const topic = branch.slice(branch.indexOf("/") + 1);
       const subject = `chore(${topic}): merge what an earlier landing added`;
-      const words = ["-m", subject, "-m", `${LANDED_TRAILER}: ${branch}`];
+      const words = ["-m", subject, "-m", landedLine(branch, kept)];
       // --no-verify: a project's hook may need the packages, which come next; every check reads the result.
       const merged = git(dir, "merge", "--quiet", "--no-ff", "--no-verify", ...words, kept);
       if (!merged.ok)
@@ -295,12 +332,12 @@ export async function openTree(o: Opening): Promise<Tree> {
     }
     const on = git(dir, "checkout", "--quiet", "-B", landingRef(branch));
     if (!on.ok) throw new TreeRefused(`${landingRef(branch)} couldn't be made in ${dir}: ${on.said}`);
-    const failed = await installIn(dir, o);
+    const failed = await installIn(dir, { ...o, config: configOf(env, dir) });
     if (failed)
       throw new TreeRefused(
         `the project's packages couldn't be installed in the landing's worktree\n${failed}`,
       );
-    return { dir, close };
+    return { dir, close, keep: (tip) => (own = tip) };
   } catch (e) {
     groups.watch(null);
     try {
@@ -310,7 +347,7 @@ export async function openTree(o: Opening): Promise<Tree> {
       dropOwn(main, branch);
       letGo(main, home);
     } finally {
-      rmSync(join(marks, `${basename(home)}.${process.pid}`), { force: true });
+      releaseTree(main, home);
     }
     throw e;
   }
@@ -346,21 +383,23 @@ export function handBack({ main, home, branch, at, env }: Home & { at: string; e
 }
 
 /**
- * The landing over: its groups ended, its commits handed back, the tree and its hold gone. What goes wrong
+ * The landing over: its groups ended, its commits handed back, up to OWN where a check made more, the tree and its hold gone. What goes wrong
  * here is said and changes nothing of how the landing ended; the next one clears what is left.
  */
-async function closeTree(o: Opening): Promise<void> {
+async function closeTree(o: Opening, own: string | null): Promise<void> {
   const { main, home, branch, groups, say } = o;
   groups.watch(null);
   try {
     await endChecks(main, home);
+    const ref = `refs/heads/${landingRef(branch)}`;
+    if (own && commitOf(main, ref) && commitOf(main, ref) !== own) gitIn(main)("update-ref", ref, own);
     const line = handBack(o);
     if (line) say(line);
     removeTree(main, home, o);
     dropOwn(main, branch);
     letGo(main, home);
   } catch (e) {
-    rmSync(join(marksDir(main), `${basename(home)}.${process.pid}`), { force: true });
+    releaseTree(main, home);
     say(
       `the landing's worktree ${treeOf(main, home)} is left, for the next landing to clear: ${e instanceof Error ? e.message : String(e)}`,
     );

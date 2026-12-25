@@ -169,9 +169,12 @@ describe.concurrent("land in a landing's own worktree", LANDING, () => {
     expect([landed.includes("work"), landed.includes("a newer commit")]).toEqual([true, false]);
   });
 
-  it("refuses a folder that isn't on the landing's branch", async ({ expect, ...context }) => {
+  it("refuses a folder that isn't on the landing's branch, one named like it either", async ({
+    expect,
+    ...context
+  }) => {
     const c = twoTrees(/** @type {any} */ (context));
-    c.git("-C", c.tree, "checkout", "-q", "--detach");
+    c.git("-C", c.tree, "checkout", "-q", "-b", "scratch/prd/throwaway-x");
     const before = c.git("rev-parse", "dev");
     const r = await c.land("--local", "--by-user");
     expect(r.status).toBe(1);

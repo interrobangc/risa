@@ -5,10 +5,8 @@
 //
 //   node code-review-front.ts <topic> --tip <40-hex sha> --dir <folder> --main <main checkout>
 //        --answer <file> --minutes <n>
-//        [--read <a copy of the commit>]
 //
 // Run in the topic's worktree, with RISA_SKEPTIC_DIR set as `risa prompt skeptic` has it. The review's
-// reviewer opens files in the copy --read names, where a check may write to the worktree meanwhile. Its
 // files go in the folder, its answer (landing/check-answer.ts) in --answer. Exit 0 once it has
 // answered, whatever the answer. A config that doesn't load is one line, and exit 2.
 import { spawnSync } from "node:child_process";
@@ -66,7 +64,7 @@ async function main([topic, ...argv]: string[]): Promise<void> {
     topic: of,
     tip,
     dir: need("--dir"),
-    cwd: opts.get("--read") || process.cwd(),
+    cwd: process.cwd(),
     records,
     trunk: config.branches.trunk,
     lists: ciListPaths(config),

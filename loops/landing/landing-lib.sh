@@ -256,9 +256,10 @@ land_dir() {
 landing_ref() {
   local ref
   [[ -n ${RISA_LANDING_TREE:-} ]] || { echo "$1"; return 0; }
-  # Its prefix is landing-ref.ts's alone: here it is the name in one folder more.
-  ref=$(git -C "$RISA_LANDING_TREE" branch --show-current 2>/dev/null) || ref=""
-  [[ $ref != "$1" && ${ref#*/} == "$1" ]] || {
+  # The name is landing-ref.ts's to give.
+  ref=$(ts_node -e 'import(process.argv[1]).then((m) => console.log(m.landingRef(process.argv[2])))' \
+    "$loops_lib_dir/landing/landing-ref.ts" "$1") || return 1
+  [[ -d $RISA_LANDING_TREE && $(git -C "$RISA_LANDING_TREE" branch --show-current 2>/dev/null) == "$ref" ]] || {
     echo "RISA_LANDING_TREE names $RISA_LANDING_TREE, which isn't the worktree of a landing of $1: nothing landed" >&2
     return 1
   }

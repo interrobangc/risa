@@ -51,13 +51,13 @@ import { callerSession } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { type Attempt, Groups, tail } from "./check-groups.ts";
 import { prepare } from "./check-prepare.ts";
-import { TIMED_OUT, TRUNK_CHECK, sideBySide } from "./check-side.ts";
+import { type Place, TIMED_OUT, TRUNK_CHECK, sideBySide } from "./check-side.ts";
 import { lateLines, lateOf } from "./codex-late.ts";
 import { type OpenFinding, fileFindings, openFindings } from "./file-findings.ts";
 import { journalOf } from "./journal-store.ts";
 import { hotfixRecord, landTarget } from "./land-target.ts";
 import { LANDING_TREE, landingRef } from "./landing-ref.ts";
-import { type Tree, TreeRefused, openTree } from "./landing-tree.ts";
+import { type Tree, TreeRefused, configOf, envIn, openTree } from "./landing-tree.ts";
 import {
   type CheckRun,
   type CheckTime,
@@ -72,11 +72,12 @@ import {
 
 const LOOPS = join(import.meta.dirname, "..");
 const USAGE =
-  'usage: check-and-land <topic>|<hotfix branch> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr (a hotfix only)] [--fixed <id>[,<id>…]] [--by-user (past round-3 blockers)]';
+  'usage: check-and-land <topic>|<hotfix branch> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr (a hotfix only)] [--fixed <id>[,<id>…]] [--by-user (past round-3 blockers)] [--at <commit> (risa job gives it: the one it was called at)]';
 /** With the steps before them, the checks end within the hour a prompt cache lives (RISA-4720). */
 const WAIT_MIN = 45;
 
 type Env = NodeJS.ProcessEnv;
+type Config = ReturnType<typeof loadConfig>["config"];
 
 /** What the command starts and asks: the real ones, or a test's stand-ins. */
 export type Deps = {
@@ -95,9 +96,9 @@ export type Deps = {
   /** whether TOPIC's row takes a waiting item: it has one, not done */
   rowOpen(topic: string): boolean;
   /** the goals of TOPIC's card a code review of TIP answers (commands/skeptic-front.ts goals) */
-  goals(topic: string, tip: string): string[];
+  goals(topic: string, tip: string, at: Place): string[];
   /** whether a landing of BRANCH was cut off midway */
-  cutOff(branch: string): boolean;
+  cutOff(branch: string, config: Config): boolean;
   out(line: string): void;
   /** milliseconds from a group's TERM to its KILL */
   graceMs: number;
@@ -111,6 +112,8 @@ type Options = {
   pr: boolean;
   byUser: boolean;
   fixed: string[];
+  /** the commit that lands; "" for the one the worktree is at */
+  at: string;
 };
 
 /** A refusal before any work: its line, and exit 1. */
@@ -125,6 +128,7 @@ function optionsOf(argv: string[]): Options {
     pr: false,
     byUser: false,
     fixed: [],
+    at: "",
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -133,7 +137,10 @@ function optionsOf(argv: string[]): Options {
     else if (a === "--stop-at-ready") o.stopAtReady = true;
     else if (a === "--pr") o.pr = true;
     else if (a === "--by-user") o.byUser = true;
-    else if (a === "--fixed") {
+    else if (a === "--at") {
+      o.at = argv[++i] ?? "";
+      if (!/^[0-9a-f]{40,64}$/.test(o.at)) throw new Refused(USAGE);
+    } else if (a === "--fixed") {
       const ids = (argv[++i] ?? "").split(",").filter(Boolean);
       if (!ids.length) throw new Refused(USAGE);
       o.fixed.push(...ids);
@@ -152,44 +159,44 @@ function gitIn(dir: string, args: string[]): string {
   return text.trim();
 }
 
-/**
- * ENV for work in DIR: a config found in a checkout (not one named by the user) is then DIR's own, so that
- * an edit of the builder's to its copy meanwhile is no part of the landing.
- */
-function envIn(env: Env, dir: string): Env {
-  if (env.RISA_CONFIG && env.RISA_CONFIG !== env.RISA_CONFIG_FOUND) return env;
-  const own = configPath(env, dir);
-  return { ...env, RISA_CONFIG: own, RISA_CONFIG_FOUND: own };
-}
-
 /** The command: its exit code. Throws Refused before any work. */
 async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
-  const { config } = loadConfig({ env: d.env });
+  const { config } = loadConfig({ path: configPath(d.env, d.dir) });
   const { branch, topic, name, hotfix } = landTarget(o.given, config);
   if (o.pr && !hotfix) throw new Refused("--pr is a hotfix's: a topic lands through its PR anyway");
   const git = (...args: string[]) => gitIn(d.dir, args);
 
   if (d.dir !== join(d.main, ".loops", topic) || git("branch", "--show-current") !== branch)
     throw new Refused(`run check-and-land ${name} in its own worktree, ${join(d.main, ".loops", topic)}`);
-  // Read first: what the builder commits or edits from here on is no part of this landing.
-  const at = git("rev-parse", "HEAD");
-  const uncommitted = git("status", "--porcelain");
+  // What the builder commits or edits from the call on is no part of this landing: `risa job` read the
+  // commit, and that nothing was uncommitted, before it gave the job's id (landing-at.ts).
+  const at = git("rev-parse", "--verify", `${o.at || "HEAD"}^{commit}`);
+  const uncommitted = !o.at && git("status", "--porcelain");
   if (!hotfix && !d.isBuilder(topic))
     throw new Refused(`${topic} isn't a builder's topic: land it by the landing skill's steps`);
   if (uncommitted) throw new Refused(`commit your work first: ${d.dir} has uncommitted changes`);
+  // On the commit's config once there is a worktree for it: the builder may be editing theirs.
+  let backlogEnv = d.env;
   const backlog = (args: string[]) =>
-    spawnSync(d.risa, ["--no-pin", "backlog", ...args], { cwd: d.dir, env: d.env, encoding: "utf8" });
+    spawnSync(d.risa, ["--no-pin", "backlog", ...args], { cwd: d.dir, env: backlogEnv, encoding: "utf8" });
   const planStatus = () => backlog(["plans", "status", topic]);
+  /** The plan, edited since the landing was called, saved: "" or why it couldn't be. */
+  const savePlan = (): string => {
+    const saved = backlog(["plans", "save", topic, "-m", `docs(${topic}): the plan as its landing starts`]);
+    if (saved.status !== 0) return (saved.stderr || saved.stdout || "it gave no reason").trim();
+    d.out(`saved ${topic}'s plan, edited since the landing was called`);
+    return "";
+  };
   if (!hotfix) {
     const plan = planStatus();
-    if (plan.status !== 0)
-      throw new Refused(
-        `save the plan first (risa backlog plans save ${topic}): ${(plan.stdout || plan.stderr || "").trim()}`,
-      );
+    // With --at the edit may be one made since the call, which stops nothing.
+    const why =
+      plan.status === 0 ? "" : o.at ? savePlan() : (plan.stdout || plan.stderr || "").trim() || "unsaved";
+    if (why) throw new Refused(`save the plan first (risa backlog plans save ${topic}): ${why}`);
   }
   let cutOff;
   try {
-    cutOff = d.cutOff(branch);
+    cutOff = d.cutOff(branch, config);
   } catch (e) {
     throw new Refused(
       `${branch}'s landing journal can't be read: ${e instanceof Error ? e.message : String(e)}`,
@@ -241,7 +248,7 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     d.out(`check-and-land: a worktree of its own for ${branch} at ${at.slice(0, 7)}: go on working in yours`);
     const home = { main: d.main, home: d.dir, branch };
     const log = file("install.log");
-    tree = await openTree({ ...home, at, config, env, groups, log, tail, say: d.out });
+    tree = await openTree({ ...home, at, env, groups, log, tail, say: d.out });
   } catch (e) {
     if (!(e instanceof TreeRefused)) throw e;
     throw new Refused(`nothing landed: ${e.message}`);
@@ -258,7 +265,8 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     const inTree = (...args: string[]) => gitIn(dir, args);
     const treeEnv = envIn(env, dir);
     // The commit's own config, as every command started there reads it.
-    const { config } = loadConfig({ path: configPath(treeEnv, dir) });
+    const config = configOf(env, dir);
+    backlogEnv = { ...treeEnv, RISA_CONFIG_FOUND: "" };
     const times: CheckTime[] = [...before.times];
     const a: Attempt = {
       dir,
@@ -268,6 +276,7 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
       landEnv: { ...treeEnv, [LANDING_TREE]: dir },
       risa: d.risa,
       config,
+      keep: tree.keep,
       branch,
       ref: landingRef(branch),
       topic,
@@ -305,6 +314,15 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     const { reviewFile, ciFile, goals } = d;
     const side = { reviewFile, ciFile, goals, records, byUser: o.byUser };
     const { checks, onTheirWord } = await sideBySide(a, side);
+    // What a check wrote in the worktree, or committed there, is no part of the commit they were given.
+    const left = inTree("status", "--porcelain");
+    if (left || inTree("rev-parse", "HEAD") !== tip || inTree("branch", "--show-current") !== a.ref) {
+      inTree("checkout", "--quiet", "--force", "-B", a.ref, tip);
+      inTree("clean", "--quiet", "-fd");
+      d.out(
+        `left out of this landing, what a check changed in its worktree:\n${left || "commits of its own"}`,
+      );
+    }
     // Kept for the report of the call that lands: this one may hold yet, or stop at ready (RISA-5169).
     for (const filed of lateOf(checks))
       if (!appendEvent(runLog, "land-late", { topic, branch, ...filed }))
@@ -325,15 +343,6 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     if (checks.some((c) => c.result === "out")) return TIMED_OUT;
     if (checks.some((c) => c.result !== "passed")) return 1;
 
-    // What a check wrote in the worktree is no part of the commit they passed, which is what lands.
-    const left = inTree("status", "--porcelain");
-    if (left || inTree("rev-parse", "HEAD") !== tip) {
-      inTree("reset", "--quiet", "--hard", tip);
-      inTree("clean", "--quiet", "-fd");
-      d.out(
-        `left out of this landing, what a check changed in its worktree:\n${left || "commits of its own"}`,
-      );
-    }
     // The user chooses how a hotfix they started lands: --pr is their word for it.
     const word = hotfix && !o.pr && d.usersHotfix(topic);
     if (o.stopAtReady || word) {
@@ -348,16 +357,12 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     }
     // `land` refuses a plan copy with unsaved edits, which the plan's _Status_ gets while the checks run. The
     // copy is no part of the tip they passed.
-    if (!hotfix && planStatus().status !== 0) {
-      const message = `docs(${topic}): the plan as its landing starts`;
-      const saved = backlog(["plans", "save", topic, "-m", message]);
-      if (saved.status !== 0) {
-        d.out(
-          `nothing landed: the checks passed ${tip.slice(0, 7)}, and the plan edited since couldn't be saved: ${(saved.stderr || saved.stdout || "").trim()}\nSave it (risa backlog plans save ${topic}), then run the same command again.`,
-        );
-        return 1;
-      }
-      d.out(`saved ${topic}'s plan, edited since the checks started`);
+    const unsaved = !hotfix && planStatus().status !== 0 ? savePlan() : "";
+    if (unsaved) {
+      d.out(
+        `nothing landed: the checks passed ${tip.slice(0, 7)}, and the plan edited since couldn't be saved: ${unsaved}\nSave it (risa backlog plans save ${topic}), then run the same command again.`,
+      );
+      return 1;
     }
     const noCredits = checks.some((c) => c.codexState === "out-of-credits");
     // A hotfix's land takes the user's word only beside --no-review.
@@ -374,6 +379,8 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     const landings = () => landingsOf(readRunLog(runLog), branch);
     const earlier = landings();
     const late = lateFiled(readRunLog(runLog), branch);
+    // Its sync moves the branch, which is then the landing's own.
+    tree.keep(null);
     const code = await groups.run(d.risa, land, {
       cwd: dir,
       env: a.landEnv,
@@ -396,7 +403,7 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
       // stopped short hasn't yet, and an item under the topic would keep its resume from doing it.
       const stopped = () => {
         try {
-          return d.cutOff(branch);
+          return d.cutOff(branch, a.config);
         } catch (e) {
           d.out(`${branch}'s landing journal can't be read: ${e instanceof Error ? e.message : String(e)}`);
           return true;
@@ -429,16 +436,14 @@ export async function runAsProcess(argv: string[], d: Deps): Promise<void> {
   process.exit(await checkAndLand(argv, d, groups));
 }
 
-/** The goals of a topic's card a code review of a tip answers, asked in worktree CWD: a failed read throws, never none. */
-export const goalsIn =
-  (cwd: string, env: NodeJS.ProcessEnv): Deps["goals"] =>
-  (topic, tip) => {
-    const args = [join(LOOPS, "commands", "skeptic-front.ts"), "goals", "--topic", topic, "--tip", tip];
-    const r = spawnSync(process.execPath, args, { cwd, env, encoding: "utf8" });
-    if (r.status !== 0)
-      throw new Error(`${topic}'s goals can't be read: ${(r.stderr || `exit ${r.status}`).trim()}`);
-    return JSON.parse(r.stdout) as string[];
-  };
+/** The goals of a topic's card a code review of a tip answers, asked at a place: a failed read throws, never none. */
+export const goalsIn: Deps["goals"] = (topic, tip, { cwd, env }) => {
+  const args = [join(LOOPS, "commands", "skeptic-front.ts"), "goals", "--topic", topic, "--tip", tip];
+  const r = spawnSync(process.execPath, args, { cwd, env, encoding: "utf8" });
+  if (r.status !== 0)
+    throw new Error(`${topic}'s goals can't be read: ${(r.stderr || `exit ${r.status}`).trim()}`);
+  return JSON.parse(r.stdout) as string[];
+};
 
 if (isMain(import.meta.url)) {
   const env = process.env;
@@ -454,7 +459,7 @@ if (isMain(import.meta.url)) {
     reviewFile: join(LOOPS, "commands", "code-review-front.ts"),
     ciFile: join(import.meta.dirname, "ci-check.ts"),
     isBuilder: (topic) => builderTopic(topic, main, { env }),
-    goals: goalsIn(top, env),
+    goals: goalsIn,
     usersHotfix: (topic) => hotfixRecord(topic, main, env).users,
     rowOpen: (topic) => {
       try {
@@ -467,8 +472,7 @@ if (isMain(import.meta.url)) {
         return false;
       }
     },
-    cutOff: (branch) =>
-      journalOf({ config: loadConfig({ env }).config, env, root: join(main, ".loops") }).get(branch) !== null,
+    cutOff: (branch, config) => journalOf({ config, env, root: join(main, ".loops") }).get(branch) !== null,
     out: (line) => console.log(line),
     graceMs: 5000,
   });

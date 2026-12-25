@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { PREPARE_TRAILER, gitOut } from "../review/door.ts";
 import { type CheckAnswer, failed } from "./check-answer.ts";
 import { type Attempt, runHook, since, tail } from "./check-groups.ts";
-import { installIn } from "./landing-tree.ts";
+import { TreeRefused, configOf, installIn } from "./landing-tree.ts";
 import { DEFAULT_MIGRATIONS, checkBranch } from "./land-migrations.ts";
 import type { CheckRun } from "./landing-report.ts";
 import { appendEvent, readRunLog } from "./run-log.ts";
@@ -28,7 +28,7 @@ class Returned extends Error {
 
 /** The steps of attempt A, its tip then the commit the checks are of: null, or the step that failed. */
 export async function prepare(a: Attempt): Promise<CheckRun | null> {
-  const { branch, ref, topic, config, groups, runLog, trunk } = a;
+  const { branch, ref, topic, groups, runLog, trunk } = a;
   const dirty = () => a.git("status", "--porcelain");
   /** A prepare step: DO gives null when it passed, else what it failed on. Returned on a failure. */
   const step = async (check: string, run: () => Promise<CheckAnswer | null> | CheckAnswer | null) => {
@@ -71,9 +71,20 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
 
   try {
     const before = a.git("rev-parse", "HEAD");
+    /** The commit as a step left it is the landing's own, and so is its config. */
+    const moved = (): CheckAnswer | null => {
+      a.keep(a.git("rev-parse", "HEAD"));
+      try {
+        a.config = configOf(a.env, a.dir);
+        return null;
+      } catch (e) {
+        if (!(e instanceof TreeRefused)) throw e;
+        return failed(e.message);
+      }
+    };
     await step("sync", async () => {
       const answer = await risa("sync");
-      if (!answer) return null;
+      if (!answer) return moved();
       return {
         ...answer,
         note: `${answer.note}\na conflict: run \`risa sync --force\` in ${a.home} and resolve it there`,
@@ -81,14 +92,20 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
     });
     if (a.git("diff", "--name-only", before, "HEAD", "--", ...PACKAGES))
       await step("install", async () => {
-        const why = await installIn(a.dir, { config, env: a.env, groups, log: a.file("install.log"), tail });
+        const why = await installIn(a.dir, {
+          config: a.config,
+          env: a.env,
+          groups,
+          log: a.file("install.log"),
+          tail,
+        });
         return why ? failed(why) : null;
       });
-    if (config.hooks?.landPrepare)
+    if (a.config.hooks?.landPrepare)
       await step("landPrepare", async () => {
         const answer = await runHook(a, "landPrepare");
         if (answer) return leaving("landPrepare", answer);
-        if (!dirty()) return null;
+        if (!dirty()) return moved();
         const log = a.file("landPrepare-commit.log");
         const subject = `chore(${topic}): what hooks.landPrepare changed`;
         const trailer = `${PREPARE_TRAILER}: ${topic}`;
@@ -101,9 +118,9 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
               "landPrepare",
               failed(`what hooks.landPrepare changed couldn't be committed: the end of ${log}\n${tail(log)}`),
             );
-        return null;
+        return moved();
       });
-    if (config.hooks?.docBudget)
+    if (a.config.hooks?.docBudget)
       await step("doc budget", () => {
         const r = lib(
           'branch=$1 main=$2; pr_seam "$1" && doc_budget_note "$1" --refuse --merge "$drift_ref"',
@@ -114,12 +131,12 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
         return failed(`a doc is over its budget: trim it and commit\n${(r.stdout + r.stderr).trim()}`);
       });
     await step("migrations", () => {
-      const folder = config.paths?.migrations || DEFAULT_MIGRATIONS;
+      const folder = a.config.paths?.migrations || DEFAULT_MIGRATIONS;
       const clash = checkBranch({ repo: a.dir, base: trunk, branch: "HEAD", dir: folder });
       if (clash.code === 0) return null;
       return failed(clash.lines.join("\n"));
     });
-    const cmd: string = config.commands.staticCheck ?? config.commands.typecheck;
+    const cmd: string = a.config.commands.staticCheck ?? a.config.commands.typecheck;
     const base = a.git("merge-base", trunk, "HEAD");
     const checked = { branch, tip: a.git("rev-parse", "HEAD"), base, cmd };
     const same = Object.entries(checked);
@@ -144,7 +161,7 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
     };
     if (!passedStatic) await step("static check", staticCheck);
     await step("worktree", async () => {
-      const left = dirty();
+      const left = dirty() || (a.git("rev-parse", "HEAD") === checked.tip ? "" : "commits of its own");
       if (!left) return null;
       return leaving(
         "static",

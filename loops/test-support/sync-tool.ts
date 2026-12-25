@@ -1,8 +1,9 @@
 // The tool as `risa sync` needs it, copied into a throwaway project: Risa's code run from a checkout of its
 // own acts on that checkout's project, whatever the folder it is run in.
-import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { silenceNotices } from "./arms-logic-record.ts";
 import { ROOT, copyBacklog, reachable, underDir } from "./test-backlog-files.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 
@@ -36,10 +37,5 @@ export function installTool(dir: string): void {
   mkdirSync(join(dir, "bin"), { recursive: true });
   copyFileSync(BIN_RISA, join(dir, "bin/risa"));
   chmodSync(join(dir, "bin/risa"), 0o755);
-  // The notice board runs in the front door: silenced, and no part of a block.
-  mkdirSync(join(dir, "loops/attention"), { recursive: true });
-  writeFileSync(
-    join(dir, "loops/attention/notice-gate.ts"),
-    'export const gateText = () => "";\nexport const statusText = gateText;\n',
-  );
+  silenceNotices(dir);
 }

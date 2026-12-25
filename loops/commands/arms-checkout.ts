@@ -564,7 +564,7 @@ function syncIn(args: string[], h: Here, env: Env): number {
   const lib = (from: LandingFile, fn: string, libArgs: string[], io: Io = {}) =>
     libChild(fn, libArgs, h.dir, env, { from, read: true }, io);
   // In a landing's own worktree the branch checked out is `landing/<branch>`: `ref`, what git is given.
-  const { LANDED_TRAILER, dropHeldRef, landingLive, landingOfRef, landingRef } = landingDoor();
+  const { dropHeldRef, landedLine, landingLive, landingOfRef, landingRef } = landingDoor();
   const ref = read(git(["branch", "--show-current"]));
   const landing = landingOfRef(ref) !== null;
   const branch = landingOfRef(ref) ?? ref;
@@ -610,7 +610,7 @@ function syncIn(args: string[], h: Here, env: Env): number {
       const level = inMain("merge-base", "--is-ancestor", ref, at) !== null;
       const how = level
         ? ["--ff-only"]
-        : ["--no-ff", "--no-commit", "-m", message, "-m", `${LANDED_TRAILER}: ${branch}`];
+        : ["--no-ff", "--no-commit", "-m", message, "-m", landedLine(branch, at)];
       const out = merged(["-C", dir, "merge", ...how, at], h.dir, env);
       const begun = git(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).status === 0;
       if (!begun && inMain("merge-base", "--is-ancestor", at, ref) === null) {
@@ -637,7 +637,14 @@ function syncIn(args: string[], h: Here, env: Env): number {
 
   /** sync_merge: the trunk merged into the branch; a CI list taken earlier takes the trunk's side. */
   const merge = (message: string, moved = ""): void => {
-    const out = merged(["-C", dir, "merge", "--no-ff", "--no-commit", "-m", message, trunk], h.dir, env);
+    // A landing's commits that landed come in with the trunk, while it still runs say: named, as landed() does.
+    const own = landing
+      ? null
+      : inMain("rev-parse", "--verify", "--quiet", `refs/heads/${landingRef(branch)}`);
+    const has = (into: string) => inMain("merge-base", "--is-ancestor", own ?? "", into) !== null;
+    const beside = own && !has(ref) && has(trunk) ? ["-m", landedLine(branch, own)] : [];
+    const how = ["--no-ff", "--no-commit", "-m", message, ...beside];
+    const out = merged(["-C", dir, "merge", ...how, trunk], h.dir, env);
     if (git(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).status !== 0) {
       say(out);
       if (moved) planSync("drop");

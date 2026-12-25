@@ -6,7 +6,7 @@ import { copyFileSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileS
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { landingsOf } from "../landing/door.ts";
+import { forgetLocalBranches, landingsOf } from "../landing/door.ts";
 import { nameWriter } from "../shared/processes.ts";
 import { installTool } from "../test-support/sync-tool.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -137,4 +137,20 @@ it("what a landing added comes in after it landed too, and the landing is the br
   expect(r, r.said).toMatchObject({ code: 0 });
   expect([holds(BRANCH, made), holds(BRANCH, own), at(`refs/heads/${LANDING}`)]).toEqual([true, true, ""]);
   expect(landed()).toEqual([{ sha: merge, tip: made }]);
+});
+
+it("a landing that landed but still runs comes in with the trunk, and stays the branch's when its own branch goes", () => {
+  const made = landingAdds("web/made.ts", "// made\n");
+  mkdirSync(join(main, ".loops/.landing-trees"));
+  nameWriter(join(main, `.loops/.landing-trees/t.${process.pid}`));
+  commit(home, "web/later.ts", "// later\n");
+  git(main, "merge", "-q", "--no-ff", "-m", "feat(t): landed", made);
+  const merge = git(main, "rev-parse", "HEAD");
+  const r = sync(home, "--force");
+  expect(r, r.said).toMatchObject({ code: 0 });
+  expect(holds(BRANCH, made)).toBe(true);
+  git(main, "worktree", "remove", "--force", tree);
+  git(main, "branch", "-D", LANDING);
+  forgetLocalBranches(main);
+  expect(landingsOf(main, BRANCH, TRUNK)).toEqual([{ sha: merge, tip: made }]);
 });

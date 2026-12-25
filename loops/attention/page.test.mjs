@@ -201,7 +201,6 @@ describe("attention's page", () => {
       "loops/landing/land-after-acts.ts: notice",
       "loops/test-support/arms-logic-record.ts: notice-gate",
       "loops/test-support/arms-record.ts: notice-gate",
-      "loops/test-support/sync-tool.ts: notice-gate",
     ]);
   });
 });

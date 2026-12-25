@@ -6,8 +6,13 @@ export const LANDING_TREE = "RISA_LANDING_TREE";
 const PREFIX = "landing/";
 const FOLDER = ".land-";
 
-/** On a merge of what a landing added into its branch: the branch. Its second parent is that branch's own line (trunk-facts.ts). */
+/** On a merge into a branch that brings what a landing beside it added: the branch, and the landing's commit (trunk-facts.ts ownLine). */
 export const LANDED_TRAILER = "Risa-Landing";
+/** LANDED_TRAILER's line for a merge that brings the commit AT of a landing of BRANCH. */
+export const landedLine = (branch: string, at: string): string => `${LANDED_TRAILER}: ${branch} ${at}`;
+
+/** The name, for a review in a detached copy of a landing's commit, of the variable that says which branch it is of. */
+export const LANDING_BRANCH = "RISA_LANDING_BRANCH";
 
 /** The folder, in `.loops/`, of the worktree of a landing started in the builder's folder NAME. */
 export const treeName = (name: string): string => `${FOLDER}${name}`;

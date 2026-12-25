@@ -55,7 +55,8 @@ function projectTop(root: string): string {
 }
 
 /** Whether the config sets the hook NAME: a hook that is set and exits 127 has failed. */
-export const hasHook = (name: string, env: Env = process.env): boolean => hookCommand(name, env) !== null;
+export const hasHook = (name: string, env: Env = process.env, from?: string): boolean =>
+  hookCommand(name, env, from) !== null;
 
 /** Hook NAME's command and the folder it runs in, or null when the config sets none; a found config is the checkout's FROM is in. */
 function hookCommand(name: string, env: Env, from?: string): { cmd: string; cwd: string } | null {
@@ -75,9 +76,13 @@ const noHook = (name: string): HookResult => ({
 export function runHook(
   name: string,
   args: string[] = [],
-  { env = process.env, stderr = "pipe" }: { env?: Env; stderr?: "pipe" | "inherit" } = {},
+  {
+    env = process.env,
+    stderr = "pipe",
+    from,
+  }: { env?: Env; stderr?: "pipe" | "inherit"; from?: string } = {},
 ): HookResult {
-  const hook = hookCommand(name, env);
+  const hook = hookCommand(name, env, from);
   if (!hook) return noHook(name);
   const r = spawnSync("bash", ["-c", `${hook.cmd} "$@"`, name, ...args], {
     cwd: hook.cwd,

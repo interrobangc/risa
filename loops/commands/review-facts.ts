@@ -20,7 +20,7 @@ import {
 } from "../review/door.ts";
 import { mergedSlices } from "../shared/slice-subjects.ts";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
-import { hotfixOf, hotfixRecord, landingOfRef } from "../landing/door.ts";
+import { hotfixOf, hotfixRecord, LANDING_BRANCH, landingOfRef } from "../landing/door.ts";
 import { planFile, planText, readCard } from "../planning/door.ts";
 import { DocError, roleDoc } from "../roles/door.ts";
 import { runningTopics } from "./card-facts.ts";
@@ -73,8 +73,9 @@ export function prdOf(topic: string, config: Config): string | null {
 /** Whether TOPIC is the hotfix whose branch is checked out here: its review has no plan. */
 export const isHotfix = (topic: string, config: Config): boolean => {
   const here = gitOut(repoHere(), "branch", "--show-current")?.trim() ?? "";
-  // A landing's own worktree is on a branch of its own, named for the hotfix's.
-  return hotfixOf(landingOfRef(here) ?? here, config)?.topic === topic;
+  // A landing's own worktree is on a branch of its own, named for the hotfix's; a copy of it is on none.
+  const branch = here ? (landingOfRef(here) ?? here) : process.env[LANDING_BRANCH];
+  return hotfixOf(branch, config)?.topic === topic;
 };
 
 /** Whether TOPIC is a builder's: builder-topic.ts, a child, so `gate` and the rest load no backlog module. */

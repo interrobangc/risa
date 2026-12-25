@@ -68,7 +68,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     const r = await g.land(g.on(g.verdict("flake", { flaky })), [], { CI_FILE_FAIL: "1" });
     expect(r.status).toBe(5);
     expect(g.merged()).toBe(true);
-    expect(r.stderr).toContain("pnpm prd ci file prd/throwaway-x --sha");
+    expect(r.stderr).toMatch(/pnpm prd ci file prd\/throwaway-x --sha \w+ --base \w+ --run 11/);
   });
 
   it("a local landing pushes the trunk and files its flakes with a push", async ({

@@ -3,8 +3,9 @@
 // `agent`. What jobs can't know is added here: the usage of them all, the session's one wait, a lost
 // landing's way on, a foreground wait's mark on what the session has heard, who hears of a lost job at a tick, and the record of a project's own tooling tests.
 import { wrapTooling } from "../checks/tooling-job.ts";
+import { atCommit } from "../landing/door.ts";
 import { lostNext } from "./lost-next.ts";
-import { JOB_USAGE, jobCommand, jobOver, readRecord, runToExit } from "../jobs/door.ts";
+import { JOB_USAGE, JobRefusal, jobCommand, jobOver, readRecord, runToExit } from "../jobs/door.ts";
 import { foregroundWait, keepsOneWait, startAgent } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { jobWatch } from "./job-watch.ts";
@@ -27,7 +28,16 @@ function main(argv: string[]): number {
   const code = jobCommand(argv, env, cwd, {
     usage: USAGE,
     lostWords: lostNext,
-    wrap: (cmd) => wrapTooling(cmd, env, cwd),
+    // A landing is of the commit it is called at, whatever is committed while its job starts.
+    wrap: (cmd) => {
+      const tooling = wrapTooling(cmd, env, cwd);
+      if (tooling) return tooling;
+      try {
+        return atCommit(cmd, cwd);
+      } catch (e) {
+        throw new JobRefusal(e instanceof Error ? e.message : String(e));
+      }
+    },
     // A wait in a session's foreground: the job's end it prints isn't told again by the one wait.
     waiting: (waits ? foregroundWait(env, cwd, over) : null) ?? undefined,
   });

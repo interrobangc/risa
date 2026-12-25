@@ -6,7 +6,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Landing hooks get a worktree of the landing's own:** `check-and-land` works at the commit it was started on in a worktree of its own, so a builder goes on editing and committing meanwhile. `landPrepare` and `landCheck` get that worktree: packages installed, no stack, no `.env.loop`, nothing uncommitted. A project whose hook reads the builder's stack or env file changes the hook; a database it makes for the worktree is dropped through its `testDb` hook (RISA-4996, RISA-5166, RISA-5168)
+- **Landing hooks get a worktree of the landing's own:** `check-and-land` works at the commit it was started on in a worktree of its own, so a builder goes on editing and committing meanwhile. Start it with `risa job start`, which reads that commit before it prints the job's id. `landPrepare` and `landCheck` get that worktree: packages installed, no stack, no `.env.loop`, nothing uncommitted. A project whose hook reads the builder's stack or env file changes the hook; a database it makes for the worktree is dropped through its `testDb` hook (RISA-4996, RISA-5166, RISA-5168)
 
 ## v0.51.1
 

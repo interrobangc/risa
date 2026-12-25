@@ -41,7 +41,13 @@ export const tryGit = (repo: string, args: string[]): string | null => {
 export const lines = (s: string | null): string[] => (s ? s.split("\n").filter(Boolean) : []);
 
 /** The trunk's first-parent commits, its merges (each `<merge> <parents…>`, split) and their subjects. */
-export type TrunkFacts = { firstParent: Set<string>; merges: string[][]; subjects: string[] };
+export type TrunkFacts = {
+  firstParent: Set<string>;
+  merges: string[][];
+  subjects: string[];
+  /** every local branch and its sha (localBranches), where the caller has read them */
+  heads?: Map<string, string>;
+};
 
 /** The trunk's history the landing search reads, once for many branches. */
 export function trunkFacts(repo: string, trunk: string): TrunkFacts {
@@ -93,30 +99,28 @@ function readBranches(repo: string): Map<string, string> {
  */
 export function trunkFactsAt(repo: string, trunk: string, heads: Map<string, string>): TrunkFacts {
   const sha = heads.get(trunk);
-  if (!sha) return trunkFacts(repo, trunk);
-  return tickRead(`trunk-facts\0${repo}\0${sha}`, () => trunkFacts(repo, sha));
+  if (!sha) return { ...trunkFacts(repo, trunk), heads };
+  return { ...tickRead(`trunk-facts\0${repo}\0${sha}`, () => trunkFacts(repo, sha)), heads };
 }
 
 /**
  * The branch's own first-parent line: its commits, not the trunk's; and the line of each landing that
  * worked beside it (landing-tree.ts), whose tip the trunk merged: the landing's branch while the builder's
- * lacks it, then the second parent of the merge that brought it in (LANDED_TRAILER).
+ * lacks it, then the commit named on the merge that brought it in (LANDED_TRAILER).
  */
 export function ownLine(repo: string, branch: string, t: TrunkFacts): Set<string> {
   const own = new Set<string>();
-  const beside = localBranches(repo).get(landingRef(branch));
+  const beside = (t.heads ?? localBranches(repo)).get(landingRef(branch));
   const starts = [branch, ...(beside ? [beside] : [])];
+  // A commit, then `<branch> <commit>` for each landing its message names.
+  const format = `--format=%H %(trailers:key=${LANDED_TRAILER},valueonly,separator=%x20)`;
   for (let i = 0; i < starts.length; i++) {
-    const start = starts[i] as string;
-    const line = lines(tryGit(repo, ["rev-list", "--first-parent", start, "--"]));
-    const fork = line.find((c) => t.firstParent.has(c) || own.has(c));
-    const fresh = fork ? line.slice(0, line.indexOf(fork)) : line;
-    if (!fresh.length) continue;
-    for (const c of fresh) own.add(c);
-    const merges = ["log", "--first-parent", "--merges", "--format=%P", `--grep=^${LANDED_TRAILER}: `];
-    for (const parents of lines(tryGit(repo, [...merges, start, ...(fork ? [`^${fork}`] : []), "--"]))) {
-      const landed = parents.split(" ")[1];
-      if (landed) starts.push(landed);
+    const words = ["rev-list", "--first-parent", "--no-commit-header", format, starts[i] as string, "--"];
+    for (const line of lines(tryGit(repo, words))) {
+      const [commit = "", ...named] = line.trim().split(" ");
+      if (t.firstParent.has(commit) || own.has(commit)) break;
+      own.add(commit);
+      starts.push(...named.filter((w) => /^[0-9a-f]{40,64}$/.test(w)));
     }
   }
   return own;

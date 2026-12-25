@@ -222,6 +222,14 @@ registry_set() {
     backlog_run prd set "$1" "$2" >/dev/null)
 }
 
+# From here to its end no landing starts from the worktree: this rm holds the landings' tree (landing/landing-tree.ts)
+# by its pid, and what a killed one left there, its databases too, goes first. One that started since the checks
+# refuses the removal.
+if [[ -n $landing_tree ]]; then
+  (cd "$main" && node "$loops_lib_dir/commands/rm-checks.ts" landing-tree "$main" "$dir" "$branch" "$$") ||
+    die "rm: nothing was removed"
+fi
+
 # --replan's tail (a topic not marked done): landed now, before any teardown (RISA-1167), with the
 # local merge a finished topic's docs tail gets, so the branch is merged and goes. A merge that
 # fails (the check above passed, but the trunk or the main checkout moved since) is aborted and
@@ -309,11 +317,6 @@ fi
 if [[ -z $gone ]] && has_hook testDb; then
   stack_hook testDb drop "$name" || echo "couldn't drop $name's test database ($(tool_command prd) test-db list)" >&2
 fi
-# The worktree a killed landing left (landing/landing-tree.ts), its databases with it, before the worktree it is named for.
-if [[ -n $landing_tree ]]; then
-  (cd "$main" && node "$loops_lib_dir/commands/rm-checks.ts" landing-tree "$main" "$dir" "$branch") ||
-    die "rm: $name stays, with the worktree a landing of it left"
-fi
 # A config read from inside this worktree (its own, either form, found or pinned)
 # goes with it: the steps after the removal (run log, backlog tool) load the
 # main checkout's instead, or none when it has none (the checks' answer: build's configRepoint).
@@ -348,6 +351,7 @@ fi
 fate=(--main "$main" --name "$name" --parent "$(parent_of "$branch")")
 [[ -z $branch ]] || fate+=(--branch "$branch")
 [[ -z $gone ]] || fate+=(--gone 1)
+[[ -z $landing_tree ]] || fate+=(--dir "$dir" --hold "$$")
 [[ -z $detached_plan ]] || fate+=(--detached-plan "$detached_plan")
 [[ -z $keep ]] || fate+=(--keep 1)
 [[ -z $parked ]] || fate+=(--parked "$topic")

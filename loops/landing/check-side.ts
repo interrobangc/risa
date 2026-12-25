@@ -9,7 +9,8 @@ import { type Attempt, lastWord, runHook, since } from "./check-groups.ts";
 import { fileLate, hasLate } from "./codex-late.ts";
 import { codeGo } from "./land-skeptic.ts";
 import type { CheckRun } from "./landing-report.ts";
-import { readCopy } from "./landing-tree.ts";
+import { LANDING_BRANCH } from "./landing-ref.ts";
+import { envIn, readCopy } from "./landing-tree.ts";
 import { type Clash, clashNote, watchTrunk } from "./trunk-watch.ts";
 
 /** The check a trunk moved into a conflict is reported as. */
@@ -49,6 +50,9 @@ function codexAnswer(code: number, json: string, log: string): CheckAnswer | Out
   });
 }
 
+/** Where a command runs, and its environment. */
+export type Place = { cwd: string; env: NodeJS.ProcessEnv };
+
 /** What the checks of an attempt take beside it. */
 export type SideFacts = {
   /** the two checks that are files of this release */
@@ -59,7 +63,7 @@ export type SideFacts = {
   /** the user's word passes a code review past round-3 blockers */
   byUser: boolean;
   /** the goals of TOPIC's card a code review of TIP answers */
-  goals(topic: string, tip: string): string[];
+  goals(topic: string, tip: string, at: Place): string[];
 };
 
 /**
@@ -109,21 +113,28 @@ export async function sideBySide(
     a.out(`check-and-land: ${check}: ${run_.result} after ${Math.round(run_.seconds / 60)} min${left}`);
     return run_;
   };
+  const here: Place = { cwd: a.dir, env: a.env };
   const minutes = String(Math.ceil(a.waitMin));
-  /** A check that is a file of this release, answering in a file. */
-  const child = (name: string, script: string, args: string[]) => async (onStart: (pid: number) => void) => {
-    const answer = a.file(`${name}.json`);
-    const log = a.file(`${name}.log`);
-    const code = await groups.run(
-      process.execPath,
-      [script, ...args, "--tip", tip, "--main", a.main, "--answer", answer, "--minutes", minutes],
-      { cwd: a.dir, env: a.env, log, onStart },
-    );
-    return readAnswer(answer) ?? notRun(`it gave no answer (exit ${code}): ${lastWord(log) || log}`);
-  };
+  /** A check that is a file of this release, answering in a file; AT, where it runs, is the landing's worktree. */
+  const child =
+    (name: string, script: string, args: string[], at: Place = here) =>
+    async (onStart: (pid: number) => void) => {
+      const answer = a.file(`${name}.json`);
+      const log = a.file(`${name}.log`);
+      const code = await groups.run(
+        process.execPath,
+        [script, ...args, "--tip", tip, "--main", a.main, "--answer", answer, "--minutes", minutes],
+        { ...at, log, onStart },
+      );
+      return readAnswer(answer) ?? notRun(`it gave no answer (exit ${code}): ${lastWord(log) || log}`);
+    };
 
-  /** The files a reviewer opens are the commit's own: a copy of it where `hooks.landCheck` may write to the worktree. */
-  const reads = () => (a.config.hooks?.landCheck ? ["--read", readCopy(a.main, a.home, tip)] : []);
+  /** Where the code is reviewed, brief and all: a copy of the commit where `hooks.landCheck` may write to the worktree. */
+  const reviewed = (): Place => {
+    if (!a.config.hooks?.landCheck) return here;
+    const cwd = readCopy(a.main, a.home, tip);
+    return { cwd, env: { ...envIn(a.env, cwd), [LANDING_BRANCH]: a.branch } };
+  };
 
   /** The code review passed on the user's word alone, which `land` is then told. */
   let onTheirWord = false;
@@ -135,10 +146,12 @@ export async function sideBySide(
       ? passed(go.line, { ...(goals ? { goals } : {}), ...(round ? { round } : {}) })
       : onTheirWord
         ? passed("no review is left to run past round-3 blockers: on the user's word (--by-user)")
-        : await child("code-review", f.reviewFile, [topic, "--dir", a.logs, ...reads()])(onStart);
+        : await child("code-review", f.reviewFile, [topic, "--dir", a.logs], reviewed())(onStart);
     // A verdict with no goals answered (an override, an older record) names those it leaves open.
     if (a.hotfix || answer.goals || answer.result === "not-run") return answer;
-    const open = f.goals(topic, tip).map((goal, i) => ({ n: i + 1, goal, state: "unanswered" as const }));
+    const open = f
+      .goals(topic, tip, here)
+      .map((goal, i) => ({ n: i + 1, goal, state: "unanswered" as const }));
     return { ...answer, goals: open };
   };
   let lateCalls = 0;

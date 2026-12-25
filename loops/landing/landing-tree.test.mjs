@@ -3,12 +3,19 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { loadConfig } from "../config/config.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { Groups } from "./check-groups.ts";
-import { TreeRefused, dropHeldRef, dropLeftover, landingLive, openTree, treeOf } from "./landing-tree.ts";
+import {
+  TreeRefused,
+  dropHeldRef,
+  holdTree,
+  landingLive,
+  openTree,
+  releaseTree,
+  treeOf,
+} from "./landing-tree.ts";
 
 const BRANCH = "prd/t";
 const REF = "refs/heads/landing/prd/t";
@@ -16,7 +23,6 @@ const REF = "refs/heads/landing/prd/t";
 /** @type {string} */ let main;
 /** @type {string} */ let home;
 /** @type {NodeJS.ProcessEnv} */ let env;
-/** @type {any} */ let config;
 /** @type {string[]} */ let said;
 
 const run = (/** @type {string} */ dir, /** @type {string[]} */ ...a) =>
@@ -41,7 +47,7 @@ const branchAt = () => run(main, "rev-parse", "--verify", "--quiet", REF).stdout
 
 const open = (more = {}) =>
   openTree({
-    ...{ main, home, branch: BRANCH, at: head(), config, env, groups: new Groups(500) },
+    ...{ main, home, branch: BRANCH, at: head(), env, groups: new Groups(500) },
     ...{ log: join(at, "install.log"), tail: (/** @type {string} */ f) => readFileSync(f, "utf8") },
     ...{ say: (/** @type {string} */ l) => void said.push(l) },
     ...more,
@@ -70,16 +76,16 @@ beforeEach(() => {
   env = { ...process.env, RISA_CONFIG: join(at, "risa.json"), RISA_MAIN: main };
   env.RISA_LEASE_ROOT = join(at, "leases");
   hooks({});
-  const loaded = loadConfig({ env }).config;
-  config = { ...loaded, commands: { ...loaded.commands, install: "true" } };
   said = [];
 });
 
-/** The fixture's config with HOOKS alone. */
-const hooks = (/** @type {Record<string, string>} */ named) => {
+/** The fixture's config with HOOKS alone, its packages installed by INSTALL. */
+const configText = (/** @type {Record<string, string>} */ named, install = "true") => {
   const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-  writeFileSync(join(at, "risa.json"), JSON.stringify({ ...raw, hooks: named }));
+  return JSON.stringify({ ...raw, hooks: named, commands: { ...raw.commands, install } });
 };
+const hooks = (/** @type {Record<string, string>} */ named, install = "true") =>
+  writeFileSync(join(at, "risa.json"), configText(named, install));
 const testDb = (/** @type {string} */ text) => {
   const file = join(at, "test-db.sh");
   writeFileSync(file, text);
@@ -110,7 +116,7 @@ const tree = await openTree({ ...o, env: process.env, groups, tail: (f) => readF
 void groups.run("sleep", ["600"], { cwd: tree.dir, env: process.env, land, onStart: (pid) => writeFileSync(pidFile, String(pid)) });
 `,
   );
-  const o = { main, home, branch: BRANCH, at: head(), config, log: join(at, "install.log") };
+  const o = { main, home, branch: BRANCH, at: head(), log: join(at, "install.log") };
   const pidFile = join(at, "kid");
   const args = [driver, JSON.stringify(o), land ? "land" : "check", pidFile];
   const child = spawnGroup(process.execPath, args, { env, stdio: "inherit" });
@@ -172,7 +178,8 @@ describe("opening", () => {
   it("with the owner killed: what it left goes with the home too, its check ended first", async () => {
     const pid = await killed(false);
     expect([alive(pid), existsSync(tree())]).toEqual([true, true]);
-    await dropLeftover({ main, home, branch: BRANCH }, { env, say: (l) => void said.push(l) });
+    await holdTree({ main, home, branch: BRANCH }, process.pid, { env, say: (l) => void said.push(l) });
+    releaseTree(main, home);
     expect([alive(pid), existsSync(tree()), readdirSync(marks())]).toEqual([false, false, []]);
   });
 
@@ -209,8 +216,8 @@ describe("opening", () => {
 
   it("a failed install's own children are ended before the tree goes", async () => {
     const kid = join(at, "kid");
-    const install = `sleep 600 & echo $! > ${kid}; exit 3`;
-    await refusal({ config: { ...config, commands: { ...config.commands, install } } });
+    hooks({}, `sleep 600 & echo $! > ${kid}; exit 3`);
+    await refusal();
     expect(alive(Number(readFileSync(kid, "utf8")))).toBe(false);
     expect(existsSync(tree())).toBe(false);
   });
@@ -231,7 +238,7 @@ await groups.run("touch", [${JSON.stringify(ran)}], { cwd: ${JSON.stringify(at)}
   });
 
   it("a failed install refuses with its last lines, and leaves no tree", async () => {
-    config.commands.install = "echo 'no such package' >&2; exit 3";
+    hooks({}, "echo 'no such package' >&2; exit 3");
     expect(await refusal()).toContain("no such package");
     expect([existsSync(tree()), branchAt(), readdirSync(marks())]).toEqual([false, "", []]);
   });
@@ -306,7 +313,54 @@ describe("the databases a landing check made", () => {
   });
 });
 
+describe("a config found in the checkouts", () => {
+  /** The config committed in the tree's commit, as the shell that started the landing found it in HOME. */
+  const found = (/** @type {string} */ text) => {
+    commit(home, "risa.json", text);
+    env.RISA_CONFIG = env.RISA_CONFIG_FOUND = join(home, "risa.json");
+  };
+
+  it("is the commit's for the install and the databases' drop, though the builder's is half written", async () => {
+    const [installed, dropped] = [join(at, "installed"), join(at, "dropped")];
+    found(configText({ testDb: `touch ${dropped}; true` }, `touch ${installed}`));
+    const from = head();
+    write(home, "risa.json", "{");
+    const t = await open({ at: from });
+    expect(existsSync(installed)).toBe(true);
+    await t.close();
+    expect([existsSync(dropped), existsSync(t.dir)]).toEqual([true, false]);
+  });
+
+  it("that a check broke in the tree is said, and the tree still goes", async () => {
+    found(configText({ testDb: "true" }));
+    const t = await open();
+    write(t.dir, "risa.json", "{");
+    await t.close();
+    expect(said.join("\n")).toContain("its config doesn't load");
+    expect(existsSync(t.dir)).toBe(false);
+  });
+});
+
 describe("the landing's branch, once the landing is over", () => {
+  it("holds no commit a check made past the landing's own", async () => {
+    const t = await open();
+    const own = commit(t.dir, "made.txt", "made\n");
+    t.keep(own);
+    commit(t.dir, "stray.txt", "stray\n");
+    await t.close();
+    expect([head(), branchAt()]).toEqual([own, ""]);
+  });
+
+  it("can't be a new landing's while a removal holds the tree, and can once it is let go", async () => {
+    const owner = spawnGroup("sleep", ["600"], { stdio: "ignore" });
+    const pid = Number(owner.pid);
+    await holdTree({ main, home, branch: BRANCH }, pid, { env, say: () => {} });
+    expect(await refusal()).toContain(String(pid));
+    releaseTree(main, home, pid);
+    owner.kill("SIGKILL");
+    await (await open()).close();
+  });
+
   it("stays while the builder's lacks its commits, though the trunk holds them, and goes with the next landing", async () => {
     const t = await open();
     const made = commit(t.dir, "made.txt", "made\n");
@@ -323,9 +377,9 @@ describe("the landing's branch, once the landing is over", () => {
     const t = await open();
     dropHeldRef({ main, home, branch: BRANCH });
     expect(branchAt()).toBe(head());
-    await expect(dropLeftover({ main, home, branch: BRANCH }, { env, say: () => {} })).rejects.toThrow(
-      TreeRefused,
-    );
+    await expect(
+      holdTree({ main, home, branch: BRANCH }, process.pid, { env, say: () => {} }),
+    ).rejects.toThrow(TreeRefused);
     expect([existsSync(t.dir), landingLive(main, home)?.pid]).toEqual([true, process.pid]);
     await t.close();
   });

@@ -1,7 +1,7 @@
 // `rm` and a landing's own worktree (landing/landing-tree.ts): one that runs refuses the removal, one a
 // killed landing left goes with the builder's, and commits only its branch holds are never lost.
 // Tests ./rm.sh
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { nameWriter } from "../shared/processes.ts";
@@ -35,6 +35,24 @@ describe("rm of a worktree a landing was started from", () => {
     expect([existsSync(t.home), existsSync(t.tree)]).toEqual([false, false]);
     expect([at(t.branch), at(`landing/${t.branch}`)]).toEqual(["", ""]);
     expect(git(main, "worktree", "list")).not.toContain(".land-");
+    expect(readdirSync(join(loops, ".landing-trees")).filter((f) => f.startsWith(t.name))).toEqual([]);
+  });
+
+  it("holds the landings' tree from before its first act on, though none was left", () => {
+    const [home, name] = [join(loops, "hotfix-four"), "hotfix-four"];
+    git(main, "worktree", "add", "-q", "-b", "hotfix/four", home, "dev");
+    // Asked while the worktree goes: git runs the main checkout's hooks at a branch's deletion.
+    const seen = join(loops, "seen");
+    const hook = join(main, ".git/hooks/reference-transaction");
+    mkdirSync(join(main, ".git/hooks"), { recursive: true });
+    writeFileSync(hook, `#!/bin/sh\nls "${loops}/.landing-trees" >> "${seen}" 2>/dev/null || true\n`, {
+      mode: 0o755,
+    });
+    const r = run("commands/rm.sh", [name]);
+    rmSync(hook);
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(seen, "utf8")).toMatch(/^hotfix-four\.\d+$/m);
+    expect(readdirSync(join(loops, ".landing-trees")).filter((f) => f.startsWith(name))).toEqual([]);
   });
 
   it("refuses beside a landing that runs, forced too, and removes nothing", () => {
