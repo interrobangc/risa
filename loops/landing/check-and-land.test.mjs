@@ -459,7 +459,6 @@ describe("side by side", () => {
       lands("src/two.txt", "another two\n");
       // The tests answer only once the builder has the message.
       answers("tests", { meets: "builder told" });
-      answers("review", FAILED("src/two.txt:1", "adds twice"));
       const r = await landWith(() => {
         if (mail().length) writeFileSync(join(kase, "calls"), "builder told\n", { flag: "a" });
       });
@@ -467,29 +466,30 @@ describe("side by side", () => {
       expect(mail()).toHaveLength(1);
       expect(mail()[0]).toMatch(/a conflict in src\/two\.txt[^]*risa sync --force/);
       expect(r.text).toMatch(/a conflict in src\/two\.txt/);
-      expect(r.text).toContain("adds twice");
       expect(r.text).toContain("GitHub tests: passed");
+      expect(r.text).toContain("code review: passed");
+      // Every other check passed: the conflict alone keeps Codex's findings from being filed.
+      for (const n of [1, 2])
+        expect(r.text).toMatch(new RegExp(`P2 case ${n} .*NOT FILED: a conflict with the trunk came first`));
       expect(adds()).toEqual([]);
       expect(calls()).not.toContain("land");
     });
 
-    it("coming while a late Codex finding is filed: the next isn't, and no thread is resolved", async () => {
-      on(
-        "backlog",
-        `[[ $2 == add ]] || exit 0; touch "$CASE/adding"; while [[ ! -e $CASE/told ]]; do sleep 0.05; done; echo "added RISA-77"`,
-      );
+    it("coming while a late Codex finding is filed ends that filing, and the next never starts", async () => {
+      on("backlog", `[[ $2 == add ]] || exit 0; echo $$ > "$CASE/adding"; exec sleep 600`);
       let moved = false;
       const r = await landWith(() => {
         if (!moved && existsSync(join(kase, "adding"))) {
           moved = true;
           lands("src/two.txt", "another two\n");
         }
-        if (mail().length) writeFileSync(join(kase, "told"), "");
       });
       expect(r.code, r.text).toBe(1);
       expect(adds()).toHaveLength(1);
-      expect(r.text).toContain("filed as RISA-77, but its thread isn't resolved");
-      expect(r.text).toMatch(/P2 case 2 \(below P1 on pass 3, but NOT FILED/);
+      expect(alive(Number(readFileSync(join(kase, "adding"), "utf8")))).toBe(false);
+      expect(mail()).toHaveLength(1);
+      expect(r.text).toMatch(/P2 case 1 .*NOT FILED: a conflict with the trunk came during its filing/);
+      expect(r.text).toMatch(/P2 case 2 .*NOT FILED: a conflict with the trunk came first/);
       expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("--reply");
     });
 

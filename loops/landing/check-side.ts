@@ -215,16 +215,22 @@ export async function sideBySide(
     (await runHook(a, "landCheck", onStart)) ?? passed("exit 0");
 
   a.out(`check-and-land: the checks, side by side on ${tip.slice(0, 7)}, for up to ${a.waitMin} min`);
-  /** Ends what is still out, each saying WHY, and the late filing's commands at once. */
+  /** Ends the late filing's commands at once: fileLate then says what it filed and what it didn't. */
+  const endFiling = () => {
+    filingEnded = groups.end(filing.filter(groupAlive));
+  };
+  /** Ends what is still out, each saying WHY, and the late filing's commands. */
   const endAll = (why: string) => {
     over = true;
     ends.forEach((end) => end(why));
-    filingEnded = groups.end(filing.filter(groupAlive));
+    endFiling();
   };
   const began = Date.now();
   const limit = setTimeout(() => endAll(`no answer within ${a.waitMin} min`), a.waitMin * 60_000);
   const unwatch = watchTrunk(a, (found) => {
     clash = found;
+    // First: a tip that won't land files nothing more, told or not.
+    endFiling();
     const moved = `${a.config.branches.trunk} moved into a conflict with the tip`;
     told = tellClash(a, found);
     if (told) a.out(`check-and-land: ${moved}, so it won't land: the builder is told, and the checks finish`);
