@@ -1,5 +1,6 @@
 // The main backlog session's name (captain.ts): the pack's admirals, the pure pick, the record it reads, the CLI.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
@@ -225,7 +226,9 @@ describe("names held on the machine (RISA-1063)", () => {
     const dir = sessionsOf(repoB);
     writeRecord(dir, "plan-lamp", { kind: "plan", persona: "Lamplighter", ...live });
     const { ino, mtimeMs, size } = statSync(join(dir, "plan-lamp.json"));
-    writeFileSync(join(dir, ".ended-index"), JSON.stringify({ "plan-lamp": `${ino}:${mtimeMs}:${size}` }));
+    const wrong = JSON.stringify({ "plan-lamp": `${ino}:${mtimeMs}:${size}` });
+    const sum = createHash("sha256").update(wrong).digest("hex");
+    writeFileSync(join(dir, ".ended-index"), `${sum}\n${wrong}`);
     expect(readUnended(dir).map((r) => r.name)).not.toContain("plan-lamp");
     // A name no other case's record wears.
     expect(machineHeld({ machine })).toContain("Lamplighter");

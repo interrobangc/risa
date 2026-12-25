@@ -2,6 +2,7 @@
 // session.sh; its fields, its folder, and every read and write of it. Another area sets its own fields
 // here too, by name (writeRecord). A record stays after its session exits and goes with its worktree
 // (dropRecord), so whether one runs is liveness.ts's to say.
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -169,13 +170,16 @@ const stampOf = (f: string): { stamp: string; settled: boolean } => {
 
 const isGone = (e: unknown) => (e as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 
+/** The index's first line, over the rest: a change to any of it, and none of it is trusted. */
+const sumOf = (text: string) => createHash("sha256").update(text).digest("hex");
+
 function readEndedIndex(dir: string): Record<string, string> {
   try {
-    const kept: unknown = JSON.parse(readFileSync(join(dir, ENDED_INDEX), "utf8"));
-    const stamps = kept && typeof kept === "object" && !Array.isArray(kept) ? Object.values(kept) : [null];
-    // One wrong entry, and none is trusted.
-    if (!stamps.every((s) => typeof s === "string")) throw new Error("it holds no index");
-    return kept as Record<string, string>;
+    const text = readFileSync(join(dir, ENDED_INDEX), "utf8");
+    const cut = text.indexOf("\n");
+    const kept = text.slice(cut + 1);
+    if (cut < 0 || text.slice(0, cut) !== sumOf(kept)) throw new Error("it isn't as it was written");
+    return JSON.parse(kept);
   } catch (e) {
     // fallback: every record is read, and the index made anew; none yet is no fault
     if (!isGone(e))
@@ -231,7 +235,8 @@ function keepEndedIndex(dir: string, ended: Record<string, string>): void {
   const f = join(dir, ENDED_INDEX);
   const tmp = `${f}.${process.pid}.tmp`;
   try {
-    writeFileSync(tmp, JSON.stringify(ended));
+    const text = JSON.stringify(ended);
+    writeFileSync(tmp, `${sumOf(text)}\n${text}`);
     renameSync(tmp, f);
   } catch (e) {
     console.error(`sessions: the index of ended records wasn't kept: ${(e as Error).message}`);

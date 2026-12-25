@@ -255,7 +255,9 @@ describe("the un-ended records (RISA-5323)", () => {
       whole.slice(0, -4),
       "null",
       "[]",
+      whole.slice(whole.indexOf("\n") + 1),
       whole.replace("{", '{"prd-oven":true,'),
+      whole.replace("{", '{"prd-oven":"",'),
     ]) {
       rmSync(join(dir, INDEX), { force: true });
       if (text !== null) writeFileSync(join(dir, INDEX), text);
