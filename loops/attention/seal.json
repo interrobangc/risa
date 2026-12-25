@@ -9,6 +9,7 @@
     "loops/store/hub.ts",
     "loops/store/live-backend.ts",
     "loops/store/private-store-read.ts",
+    "loops/store/tick-hub.ts",
     "messaging"
   ],
   "exports": [

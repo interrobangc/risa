@@ -1,0 +1,32 @@
+// The hub calls of a dispatcher's tick, all on one connection (RISA-5272): withHeldHub holds a hub
+// (hub-worker.ts) while FN runs, and a call made through here meanwhile goes over it in place of a Node
+// of its own (hub.ts hubCall). Outside a tick a call is hubCall's. The thread keeps one connection for the
+// whole process, so nobody but the tick may drop it while the tick runs: what holds a hub for a
+// command of its own takes heldOrOwn().
+import { heldHub } from "./hub-worker.ts";
+import { hubCall } from "./hub.ts";
+
+type Held = ReturnType<typeof heldHub>;
+
+/** The tick's hub, while one is open. */
+let open: Held | null = null;
+
+/** Runs FN with one hub held for every call made in it, dropped as FN ends or throws; inside an open one, FN shares that. */
+export function withHeldHub<T>(fn: () => T): T {
+  if (open) return fn();
+  const held = heldHub();
+  open = held;
+  try {
+    return fn();
+  } finally {
+    open = null;
+    held.drop();
+  }
+}
+
+/** hubCall over the hub held now, else in a child of its own: chosen at each call, not when the caller was made. */
+export const hubCallNow: typeof hubCall = (op, args, opts) =>
+  open ? open.call(op, args, opts) : hubCall(op, args, opts);
+
+/** The hub held now, whose drop is the tick's to make and so does nothing here; else a new one of the caller's. */
+export const heldOrOwn = (): Held => (open ? { call: open.call, drop: () => {} } : heldHub());

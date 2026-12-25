@@ -1,0 +1,101 @@
+// The tick's one hub connection (tick-hub.ts, RISA-5272), against the server's own list of connections: needs
+// the test Postgres (RISA_TEST_PG_URL), as a `pglite:` hub's is never kept. Names are fictional.
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { closeBackends, hubBackends } from "../test-support/hub-backends.ts";
+import { freshHub } from "../test-support/test-hub.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { connect } from "./hub-db.ts";
+import { heldOrOwn, hubCallNow, withHeldHub } from "./tick-hub.ts";
+
+const SERVER = process.env.RISA_TEST_PG_URL ?? "";
+
+describe.skipIf(!SERVER)("a tick's hub calls", { timeout: scaledWait(60_000) }, () => {
+  /** @type {string} */ let root;
+  /** @type {{ url: string, drop: () => Promise<void> }} */ let hub;
+  beforeAll(async () => {
+    root = tempDir("tick-hub-");
+    hub = await freshHub(join(root, "hub"));
+  }, scaledWait(120_000));
+  afterAll(async () => {
+    await hub?.drop();
+    removeTemp(root);
+  });
+
+  const pids = () => hubBackends(hub.url);
+  const call = (/** @type {{ timeoutMs?: number }} */ opts = {}) =>
+    hubCallNow(
+      "backlog.state",
+      { project: "orchard" },
+      { env: { ...process.env, RISA_HUB_URL: hub.url }, ...opts },
+    );
+  const NONE = { rows: false, live: false, rev: null };
+
+  it("share one connection, closed as the tick ends or throws", () => {
+    /** @type {unknown[][]} */ const seen = [];
+    withHeldHub(() => {
+      expect(call()).toEqual(NONE);
+      seen.push(pids());
+      withHeldHub(() => expect(call()).toEqual(NONE));
+      // What holds a hub for itself holds the tick's, its drop left to the tick.
+      heldOrOwn().drop();
+      seen.push(pids());
+    });
+    expect(seen[0]).toHaveLength(1);
+    expect(seen[1]).toEqual(seen[0]);
+    expect(pids()).toEqual([]);
+    expect(() =>
+      withHeldHub(() => {
+        call();
+        throw new Error("the tick failed");
+      }),
+    ).toThrow("the tick failed");
+    expect(pids()).toEqual([]);
+    // Outside one, a child of its own answers and leaves none.
+    expect(call()).toEqual(NONE);
+    expect(pids()).toEqual([]);
+  });
+
+  it("one the server closed between two calls isn't the hub down: the next call answers", () => {
+    withHeldHub(() => {
+      call();
+      const [pid] = pids();
+      closeBackends(hub.url);
+      expect(call()).toEqual(NONE);
+      expect(pids()).not.toContain(pid);
+      expect(pids()).toHaveLength(1);
+    });
+  });
+
+  it("each call keeps its own time limit, and the one after it answers", async () => {
+    const holder = await connect(hub.url);
+    /** @type {() => void} */ let release = () => {};
+    const released = new Promise((done) => (release = () => done(undefined)));
+    /** @type {Promise<void> | undefined} */ let tx;
+    await new Promise((locked) => {
+      tx = holder.tx(async (t) => {
+        await t.exec("lock table claims in access exclusive mode");
+        locked(undefined);
+        await released;
+      });
+    });
+    try {
+      withHeldHub(() => {
+        call();
+        const env = { ...process.env, RISA_HUB_URL: hub.url };
+        const from = Date.now();
+        expect(() => hubCallNow("claims.export", null, { env, timeoutMs: 300 })).toThrow(
+          expect.objectContaining({ name: "HubDown" }),
+        );
+        // Well under hubCall's own 30 s: the call's limit held.
+        expect(Date.now() - from).toBeLessThan(20_000);
+        expect(call()).toEqual(NONE);
+      });
+    } finally {
+      release();
+      await tx;
+      await holder.end();
+    }
+  });
+});

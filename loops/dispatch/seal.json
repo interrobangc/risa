@@ -22,6 +22,7 @@
     "loops/store/hub-outage.ts",
     "loops/store/hub.ts",
     "loops/store/live-backend.ts",
+    "loops/store/tick-hub.ts",
     "messaging",
     "planning",
     "providers",

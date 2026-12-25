@@ -8,7 +8,8 @@
     "loops/store/hub.ts",
     "loops/store/live-backend.ts",
     "loops/store/private-store-read.ts",
-    "loops/store/private-store-write.ts"
+    "loops/store/private-store-write.ts",
+    "loops/store/tick-hub.ts"
   ],
   "exports": [
     "BacklogError",

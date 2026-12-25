@@ -22,8 +22,8 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HubDown, HubOld } from "./hub-db.ts";
-import { hubCall } from "./hub.ts";
 import { cacheDir, hubEnv } from "./live-backend.ts";
+import { hubCallNow } from "./tick-hub.ts";
 
 /** The state file and the marks folder, in the cache folder. */
 export const OUTAGE_FILE = "hub-outage.json";
@@ -98,7 +98,7 @@ const ageOf = (state: ReturnType<typeof readState>, now: number) => {
 
 /** The default probe: one read-only hub call, made directly, with the probe's limit. */
 const defaultProbe = (env: NodeJS.ProcessEnv) => () =>
-  hubCall("claims.list", { project: PROBE_PROJECT }, { env: hubEnv(env), timeoutMs: PROBE_TIMEOUT_MS });
+  hubCallNow("claims.list", { project: PROBE_PROJECT }, { env: hubEnv(env), timeoutMs: PROBE_TIMEOUT_MS });
 
 /** Whether E is a failure to reach the hub. */
 const isDown = (e: unknown) => e instanceof HubDown || (e as any)?.name === "HubDown";

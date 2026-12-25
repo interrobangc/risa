@@ -6,7 +6,7 @@
 // this machine NoHub. Each call has HUB_LIMIT_MS.
 import { storeNameOf } from "../../loops/config/config.ts";
 import { HUB_VAR } from "../../loops/config/machine.ts";
-import { hubCall } from "../../loops/store/hub.ts";
+import { hubCallNow } from "../../loops/store/tick-hub.ts";
 import { withRetry } from "../../loops/store/hub-db.ts";
 import { hubEnv } from "../../loops/store/live-backend.ts";
 import { StoreError, TRIES, backoffMs, sleepSync } from "../../loops/store/private-store-read.ts";
@@ -68,9 +68,9 @@ export function checkHub(config: Config, env: Env): void {
 
 /**
  * The hub call for ENV, or HUB injected. No hub URL: NoHub, before any call. RUN makes the
- * call (default: hubCall's child; the backlog command's and the tick's: hub-worker.ts heldHub's).
+ * call (default: hubCall's child, or in a tick its held hub; the backlog command's: hub-worker.ts heldHub's).
  */
-export function hubOf(config: Config, env: Env, hub?: Hub, run: typeof hubCall = hubCall): Hub {
+export function hubOf(config: Config, env: Env, hub?: Hub, run: typeof hubCallNow = hubCallNow): Hub {
   if (hub) return hub;
   const withUrl = hubEnv(env as NodeJS.ProcessEnv);
   if (!withUrl[HUB_VAR]) throw new NoHub(storeNameOf(config));
