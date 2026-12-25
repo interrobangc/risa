@@ -39,8 +39,28 @@ describe("skepticModel", () => {
       });
   });
 
-  it("is a SkepticError when every reviewer's program is an author's, naming no fallback", () => {
-    expect(() => skepticModel({ role: "review", authors: ["claude", "codex"] })).toThrow(SkepticError);
+  it("gives work of every reviewer's program the first reviewer: no other program is left to read it (RISA-5440)", () => {
+    expect(skepticModel({ role: "review", authors: ["claude", "codex"] })).toMatchObject({
+      cli: "codex",
+      model: first.model,
+      effort: first.effort,
+    });
+  });
+
+  it("passes over a program that is out, whoever named it, for the next reviewer (RISA-5438)", () => {
+    const next = { cli: "claude", model: second.model };
+    const out = ["codex"];
+    for (const role of /** @type {const} */ (["skeptic", "review"])) {
+      expect(skepticModel({ role, authors: ["claude"], out })).toMatchObject(next);
+      expect(skepticModel({ role, authors: ["claude"], out, asked: "gpt-test" })).toMatchObject(next);
+      const machine = { cli: "codex", model: "gpt-test" };
+      expect(skepticModel({ role, authors: ["claude"], out, machine })).toMatchObject(next);
+      // What is set on a program that isn't out still wins.
+      expect(skepticModel({ role, authors: ["claude"], out, flags: ["skeptic-fable"] }).model).toBe(FABLE);
+    }
+    expect(() => skepticModel({ role: "skeptic", authors: ["claude"], out: ["codex", "claude"] })).toThrow(
+      SkepticError,
+    );
   });
 
   it("takes the asked model over all else, and refuses one no program runs", () => {

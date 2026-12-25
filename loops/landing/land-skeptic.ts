@@ -261,7 +261,7 @@ export function codeDecision(
       ? NO_ROUND_4
       : round === 0
         ? FIX_FIRST
-        : `Review it: \`${toolCmd.prd} prompt skeptic code --topic ${topic} --tip ${tip} --round ${round} --evidence <diff file>\`, then record the verdict`;
+        : `Review it: \`${toolCmd.prd} prompt skeptic code --topic ${topic} --tip ${tip} --round ${round} --evidence <diff file>\` prints the brief, \`${toolCmd.prd} skeptic run --kind code --topic ${topic} --brief <file> --out <file>\` runs it; then record the verdict`;
   return {
     ok: false,
     record: found,

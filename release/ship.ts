@@ -120,7 +120,7 @@ import { ciClient } from "../loops/testing/door.ts";
 import type { CiRun } from "../loops/testing/door.ts";
 import { ConfigError, configIn, loadConfig, storeNameOf } from "../loops/config/config.ts";
 import { isMain } from "../loops/shared/is-main.mjs";
-import { maskUrl, storePins } from "../loops/store/db-cli.ts";
+import { contractHeld, maskUrl, storePins } from "../loops/store/db-cli.ts";
 import {
   connect,
   migrate,
@@ -1277,8 +1277,9 @@ export async function installFloor(dir: string) {
  * installed at DIR, so machines taking it don't fall into degraded mode. With no hub URL
  * here (machine.ts hubUrlOf), it says it skipped. Else it runs the install's
  * `bin/risa db migrate`, printing its output, reads the hub's schema and refuses when the
- * hub can't be reached or the schema is below the install's floor; a migrate that fails
- * with the schema at or above it (a refused contract step) is a line and a pass.
+ * hub can't be reached or the schema is below the install's floor. A migrate that refused a contract
+ * step, the schema at or above the floor, is a line and a pass; any other failure (a time limit, a file
+ * that failed) refuses, as later migrations are left unapplied (RISA-5410).
  * DIR is the install.
  */
 export async function migrateHub(
@@ -1328,7 +1329,7 @@ export async function migrateHub(
       }));
   const read = deps.readSchema ?? readHubSchema;
   // A hub that can't be read now may answer the migrate: every migration may be pending then.
-  let before = 0;
+  let before: number | null = null;
   try {
     before = await read(url);
   } catch (e) {
@@ -1336,22 +1337,33 @@ export async function migrateHub(
       `migrate: the hub's schema couldn't be read first (${maskUrl(e instanceof Error ? e.message : String(e))}): time for every migration`,
     );
   }
-  const pending = migrationFiles().filter((f: { n: number }) => f.n > before).length;
-  const r = run(join(dir, "bin", "risa"), ["db", "migrate"], { env, timeout: migrateMs(env, pending) });
+  const pending = migrationFiles().filter((f: { n: number }) => f.n > (before ?? 0)).length;
+  const timeout = migrateMs(env, pending);
+  out(
+    `migrate: ${before === null ? "" : `${pending} pending; `}no more is said until it ends, ${Math.ceil(timeout / 60_000)} min at most`,
+  );
+  const r = run(join(dir, "bin", "risa"), ["db", "migrate"], { env, timeout });
   for (const l of `${r.stdout ?? ""}\n${r.stderr ?? ""}`.split("\n").filter(Boolean)) out(`migrate: ${l}`);
   const lowest = deps.lowest ?? (await installFloor(dir));
+  const exit = r.error ? r.error.message : `exit ${r.status ?? r.signal}`;
+  // A contract step held back leaves nothing undone; any other failure may.
+  const undone = r.status !== 0 && !(r.status === 1 && contractHeld(r.stderr ?? ""));
+  const failed = `${tag}'s risa db migrate failed (${exit}), so a later migration may be unapplied`;
   let schema;
   try {
     schema = await read(url);
   } catch (e) {
     refuse(
-      `the hub at ${shown} can't be reached (${maskUrl(e instanceof Error ? e.message : String(e))}): once it answers, run ${tag}'s risa db migrate, then risa ship ${version}`,
+      `the hub at ${shown} can't be reached (${maskUrl(e instanceof Error ? e.message : String(e))})${undone ? `, and ${failed}` : ""}: once it answers, run ${tag}'s risa db migrate, then risa ship ${version}`,
     );
   }
-  const exit = r.error ? r.error.message : `exit ${r.status ?? r.signal}`;
   if (schema! < lowest)
     refuse(
-      `the hub at ${shown} is at schema ${schema}, below the ${lowest} ${tag} needs${r.status === 0 ? "" : ` (risa db migrate: ${exit})`}: fix it and run ${tag}'s risa db migrate, then risa ship ${version}`,
+      `the hub at ${shown} is at schema ${schema}, below the ${lowest} ${tag} needs${undone ? `, and ${failed}` : r.status === 0 ? "" : ` (risa db migrate: ${exit})`}: fix it and run ${tag}'s risa db migrate, then risa ship ${version}`,
+    );
+  if (undone)
+    refuse(
+      `${failed}, the hub at schema ${schema}: run ${tag}'s risa db migrate until it passes, then risa ship ${version}`,
     );
   if (r.status !== 0)
     out(

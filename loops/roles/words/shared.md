@@ -71,7 +71,7 @@ first paste into the evidence file what the skeptic would read from the hub (`{{
 {{/fragment}}
 
 {{fragment skeptic-run}}
-in the background (it may take 30 minutes), and read its `--out` file: a skeptic is always that run, never your own agent
+in the background (it may take 30 minutes), and read its `--out` file: always that run, never your own agent; record the `--model` it names
 {{/fragment}}
 
 ## The skills

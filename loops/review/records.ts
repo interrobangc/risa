@@ -178,6 +178,8 @@ export function recordVerdict(
     slices?: number[] | null;
     repo?: string | null;
     wording?: string | null;
+    /** the model that gave it */
+    model?: string | null;
     now?: number;
   },
 ): SkepticRecord {
@@ -201,6 +203,7 @@ export function recordVerdict(
     slices = null,
     repo = null,
     wording = null,
+    model = null,
     now,
   } = input;
   const pass = kind === "plan" ? (input.pass ?? 1) : (input.pass ?? null);
@@ -272,6 +275,7 @@ export function recordVerdict(
     ...(findings != null ? { findings } : {}),
     ...(goals.length ? { goals } : {}),
     ...(wording != null ? { wording } : {}),
+    ...(model ? { model } : {}),
     at: new Date(now ?? Date.now()).toISOString(),
   };
   return storeOf(dir).record(base);
@@ -293,8 +297,9 @@ export function formatRecords(records: SkepticRecord[]): string {
                 ? `${r.round ? ` round ${r.round}` : ""} @${(r.tip as string).slice(0, 7)}${r.findings ? ` (${findingCounts(r.findings)})` : ""}`
                 : "";
       const chose = r.option ? ` "${r.option}"` : "";
+      const by = r.model ? ` by ${r.model}` : "";
       const used = r.usedAt ? " (used)" : "";
-      return `${r.id}  ${r.at}  ${r.topic}  ${r.kind}${bound}: ${r.verdict}${chose}${used}: ${r.why}`;
+      return `${r.id}  ${r.at}  ${r.topic}  ${r.kind}${bound}: ${r.verdict}${chose}${by}${used}: ${r.why}`;
     })
     .join("\n");
 }

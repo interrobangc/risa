@@ -1,9 +1,10 @@
 // One reviewer as its own process, read-only and one-shot, on the model skeptic-model.ts chooses from
 // what its caller's launch gives: another program's than the author's, unless one is set (`risa skeptic
-// run`, a question's skeptic, the code review). A run that fails is said, naming the program and model:
-// no second try is made on another program.
+// run`, a question's skeptic, the code review). A run that fails is said, naming the program and model,
+// and is tried on no other program, but for one: where its program itself is out (`Adapter.outage`: logged
+// out, its allowance used up, not installed), the next reviewer runs the same brief (RISA-5438).
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Effort } from "../config/machine.ts";
@@ -24,7 +25,14 @@ export type ReviewerLaunch = Pick<OneShot, "permissionMode" | "hook" | "hookLink
   machine: { cli: string; model?: string; effort?: Effort } | null;
   /** its whole environment */
   env: NodeJS.ProcessEnv;
+  /** told of a PROGRAM found out, WHY and the model that runs instead, on every such run */
+  onOutage?: (program: string, why: string, model: string) => void;
+  /** told of a program that answered */
+  onAnswer?: (program: string) => void;
 };
+
+/** A reviewer's answer, the model that gave it, and NOTE: why that isn't the model first chosen, or null. */
+export type SkepticAnswer = { answer: string; model: string; note: string | null };
 
 /** How long a stopped skeptic's process group has after SIGTERM before SIGKILL. */
 const GRACE_MS = 2_000;
@@ -112,16 +120,19 @@ const runChild = (
 const waited = (ms: number) =>
   ms % 60_000 === 0 ? `${ms / 60_000} minute${ms === 60_000 ? "" : "s"}` : `${ms / 1000} seconds`;
 
+/** A run whose program is out, for WHY: another reviewer may still give the answer. */
+class ProgramOut extends Error {}
+
 /**
  * Run the BRIEF file's text as the skeptic in CWD and return its answer, writing it to OUT
- * when given. A failed run or an empty answer is a SkepticError.
+ * when given. A failed run or an empty answer is a SkepticError; a program that is out is passed over.
  * @param launch how it is started, asked before anything is read; what it throws is the caller's
  * @param agent the skeptic agent (skeptic-agents.ts) a run is, whose tools it is held to where its program takes one
  * @param role the role it reviews as: `review` for code, else `skeptic`
  * @param flags the topic row's flags
  * @param model the model a person asked for, which wins over all else
  * @param say takes the one line that tells which model was chosen and why, before the run
- * @param timeLimit ms: past it the skeptic's whole process group ends, and so does this, with a
+ * @param timeLimit ms, over every program tried: past it the skeptic's whole process group ends, and so does this, with a
  *   SkepticError. With an agent or a time limit, interrupting this process ends that group too.
  */
 export async function runSkeptic({
@@ -146,55 +157,87 @@ export async function runSkeptic({
   model?: string;
   timeLimit?: number;
   say?: (line: string) => void;
-}): Promise<string> {
-  const { authors, machine, env, ...how } = launch();
+}): Promise<SkepticAnswer> {
+  const { authors, machine, env, onOutage, onAnswer, ...how } = launch();
   const own = agent != null || timeLimit != null;
-  let text;
+  let text: string;
   try {
     text = readFileSync(brief, "utf8");
   } catch {
     throw new SkepticError(`can't read the brief file ${brief}`);
   }
-  const { cli, model, effort, why } = skepticModel({ role, authors, asked, machine, flags });
-  const program = adapterFor(cli);
-  // What a failure names: the program and the model, so a logged-out account's line reads as that program's.
-  const on = `${program.label} skeptic (${model})`;
-  say?.(`skeptic: ${model}${effort ? ` at ${effort}` : ""} on ${program.label}: ${why}`);
-  const dir = mkdtempSync(join(tmpdir(), "risa-skeptic-"));
-  try {
-    const lastMessage = join(dir, "last-message");
-    const [bin, ...args] = program.oneShot({
-      ...how,
-      model,
-      effort,
-      agents: skepticAgents(),
-      agent,
-      prompt: `${text.trimEnd()}\n\n${NO_HUB}\n`,
-      cwd,
-      sandbox: "read-only",
-      lastMessage,
-    });
-    const r = await runChild(bin!, args, { cwd, env, own, timeLimit });
-    if (r.timedOut) throw new SkepticError(`the ${on} gave no answer in ${waited(timeLimit!)}: it was ended`);
-    if (r.error || r.status !== 0) {
-      const ended = r.error?.message ?? (r.signal ? `killed (${r.signal})` : `exit ${r.status}`);
-      const said = (r.stderr || r.stdout || "").trim().split("\n").slice(-5).join("\n");
-      throw new SkepticError(
-        `the ${on} run failed: ${ended}${said ? `\n${said}` : ""}\nNo other program was tried: a skeptic never falls back to the author's provider.`,
-      );
+  const until = timeLimit == null ? null : Date.now() + timeLimit;
+  const passed: string[] = [];
+  const notes: string[] = [];
+  const choose = () => skepticModel({ role, authors, asked, machine, flags, out: passed });
+  let choice = choose();
+  for (;;) {
+    const { cli, model, effort, why } = choice;
+    const program = adapterFor(cli);
+    // What a failure names: the program and the model, so a logged-out account's line reads as that program's.
+    const on = `${program.label} skeptic (${model})`;
+    say?.(`skeptic: ${model}${effort ? ` at ${effort}` : ""} on ${program.label}: ${why}`);
+    try {
+      const answer = await runOn(on, { program, model, effort });
+      onAnswer?.(cli);
+      if (out) writeFileSync(out, answer);
+      return { answer, model, note: notes.length ? `${notes.join("; ")}: ran on ${model} instead` : null };
+    } catch (e) {
+      if (!(e instanceof ProgramOut)) throw e;
+      passed.push(cli);
+      notes.push(e.message);
+      choice = choose();
+      say?.(`skeptic: ${e.message}: running on ${choice.model} instead`);
+      onOutage?.(cli, e.message, choice.model);
     }
-    let answer = r.stdout;
-    if (program.can.lastMessage) {
-      try {
-        answer = readFileSync(lastMessage, "utf8");
-      } catch {
-        throw new SkepticError(`the ${on} run left no last message: no answer`);
+  }
+
+  /** One run on PROGRAM, named ON in a failure: its answer, or a ProgramOut where the program itself is out. */
+  async function runOn(
+    on: string,
+    { program, model, effort }: { program: ReturnType<typeof adapterFor>; model: string; effort?: Effort },
+  ): Promise<string> {
+    const dir = mkdtempSync(join(tmpdir(), "risa-skeptic-"));
+    try {
+      const lastMessage = join(dir, "last-message");
+      const [bin, ...args] = program.oneShot({
+        ...how,
+        model,
+        effort,
+        agents: skepticAgents(),
+        agent,
+        prompt: `${text.trimEnd()}\n\n${NO_HUB}\n`,
+        cwd,
+        sandbox: "read-only",
+        lastMessage,
+      });
+      const left = until == null ? undefined : Math.max(1, until - Date.now());
+      const r = await runChild(bin!, args, { cwd, env, own, timeLimit: left });
+      if (r.timedOut)
+        throw new SkepticError(`the ${on} gave no answer in ${waited(timeLimit!)}: it was ended`);
+      if (r.error || r.status !== 0) {
+        // A folder that is gone fails a start with the same code as a command that isn't there.
+        const missing = (r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT" && existsSync(cwd);
+        const why = program.outage({ said: r.stderr, missing });
+        if (why) throw new ProgramOut(why);
+        const ended = r.error?.message ?? (r.signal ? `killed (${r.signal})` : `exit ${r.status}`);
+        const said = (r.stderr || r.stdout || "").trim().split("\n").slice(-5).join("\n");
+        throw new SkepticError(
+          `the ${on} run failed: ${ended}${said ? `\n${said}` : ""}\nNo other program was tried: only a program that is logged out, has used up its allowance or isn't installed is passed over.`,
+        );
       }
+      let answer = r.stdout;
+      if (program.can.lastMessage) {
+        try {
+          answer = readFileSync(lastMessage, "utf8");
+        } catch {
+          throw new SkepticError(`the ${on} run left no last message: no answer`);
+        }
+      }
+      if (!answer.trim()) throw new SkepticError(`the ${on} run gave an empty answer`);
+      return answer;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
-    if (!answer.trim()) throw new SkepticError(`the ${on} run gave an empty answer`);
-    if (out) writeFileSync(out, answer);
-    return answer;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
 }
