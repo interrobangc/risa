@@ -62,7 +62,7 @@ Before landing, `{{prd}} prompt skeptic plan --evidence <file> --topic <topic>` 
 
 **After a card**, the PRD's _Decisions_ table cites the card's ask id and the answer, and its `## Card` section carries both; the card's **Won't do** is the PRD's **Out of scope** word for word. Building past the card (a part it doesn't name, an added part not kept) is a finding.
 
-Record: `{{prd}} skeptic record --kind plan --verdict go|findings|redesign [--pass 2] --why "…"`.
+Record: `{{prd}} skeptic record --kind plan --verdict go|findings|redesign [--pass 2] --why "…" --model <the model its run says answered>`.
 
 - **Go:** land.
 - **Findings:** apply the `fix before build` ones, note any you declined and why under the table, then land.

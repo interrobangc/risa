@@ -414,6 +414,7 @@ export function usage(n: Names): string {
                               code: go, blockers, override: only after a round-2 blockers for the tip, its why
                               naming the urgent item's backlog id);
                               --kind design refuses, naming the plan pass (the design review is retired);
+                              --model <m>: the model its run says gave it, kept on the record;
                               prints the id; counts for $RISA_SKEPTIC_MAX_MIN (60) min
     skeptic [list] [--topic <t>] [--json]   the verdicts, oldest first
     skeptic move              once on each machine, when the project's records are on the hub: bring this machine's
@@ -423,7 +424,9 @@ export function usage(n: Names): string {
         [--minutes <n>]       run a saved brief as a skeptic of its own and print its answer: every skeptic is
                               this run, never a session's agent. Its model is another program's than the
                               author's, unless --model, the machine's agents entry or the row's flag (--topic)
-                              sets one; the choice is said on stderr. It ends with no answer after --minutes
+                              sets one; where that program is logged out, has used up its allowance or isn't
+                              installed, the next reviewer's (the user is told once an outage). The choice, and
+                              the model that answered, are said on stderr. It ends with no answer after --minutes
                               ($RISA_SKEPTIC_MIN, else 30), exit 1
 
   Notices (one-way lines for other sessions, in the main checkout's .loops/.notices; nothing waits on them)
@@ -582,7 +585,7 @@ export function usage(n: Names): string {
                               this landing fixes; --force (skip the gate) and --no-review (skip the verdict)
                               need a land skeptic's go for this tip or --by-user; Codex out of credits,
                               --no-review needs no land skeptic and no --by-user, only the code skeptic's go
-                              for the tip (prompt skeptic code, then skeptic record --kind code);
+                              for the tip (prompt skeptic code, skeptic run, then skeptic record --kind code);
                               --local: a local merge, the fallback, on their word)
     land ${n.hotfixPrefix}<name> --pr|--local [-m subject]   a hotfix: the user chooses only for one they started
                               (ask "PR or local?"); any other's session chooses itself

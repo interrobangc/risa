@@ -1,6 +1,6 @@
 // Which model a skeptic runs on, and so which program (PAGE.md): with nothing set, the first of its
-// role's reviewer models that another program than the work's author runs, so a reviewer is never of
-// the author's provider. It reads nothing and launches nothing: the authors and the machine's choice
+// role's reviewer models that another program than the work's author runs, so a reviewer is of the
+// author's provider only where no other is left: the others are out, or wrote part of the work. It reads nothing and launches nothing: the authors and the machine's choice
 // are handed in.
 import type { Effort } from "../config/machine.ts";
 import { Refusal, adapterFor, programOfModel } from "../providers/door.ts";
@@ -23,10 +23,12 @@ export type SkepticAsk = {
   machine?: { cli: string; model?: string; effort?: Effort } | null;
   /** The topic row's flags. */
   flags?: readonly string[];
+  /** The programs a run just found out (`Adapter.outage`): none of them is chosen, whoever named it. */
+  out?: readonly string[];
 };
 
 /** MODEL's program; a model no program runs is a SkepticError that says where it was named. */
-function programOf(model: string, where: string): string {
+export function programOf(model: string, where: string): string {
   try {
     return programOfModel(model);
   } catch (e) {
@@ -39,14 +41,24 @@ const labels = (programs: readonly string[]) => programs.map((p) => adapterFor(p
 
 /**
  * The model a skeptic of ROLE runs on. In order: the one ASKED for; the MACHINE's choice for the role;
- * a row's flag; else the first of the role's reviewers on another program than every author's. With
- * no such reviewer it is a SkepticError: a review never falls back to the author's provider.
+ * a row's flag; else the first of the role's reviewers on another program than every author's, and with
+ * none, the first there is (RISA-5440: work of every program has no other reader). A choice whose program
+ * is OUT is passed over (the user, 2026-12-25: the checks run on the next reviewer until it is back).
  */
-export function skepticModel({ role, authors, asked, machine, flags = [] }: SkepticAsk): SkepticChoice {
+export function skepticModel({
+  role,
+  authors,
+  asked,
+  machine,
+  flags = [],
+  out = [],
+}: SkepticAsk): SkepticChoice {
   const { reviewers, model: flagged } = describe(role, { when: "job", flags });
   const by = `the work is ${labels(authors) || "no session"}'s`;
-  if (asked) return { cli: programOf(asked, "the model asked for"), model: asked, why: `asked for (${by})` };
-  if (machine) {
+  const askedOn = asked ? programOf(asked, "the model asked for") : null;
+  if (asked && askedOn && !out.includes(askedOn))
+    return { cli: askedOn, model: asked, why: `asked for (${by})` };
+  if (machine && !out.includes(machine.cli)) {
     // An entry that names a program alone takes the first reviewer that program runs.
     const own = reviewers.find((r) => programOf(r.model, `the ${role} role's reviewers`) === machine.cli);
     const model = machine.model ?? own?.model;
@@ -63,18 +75,21 @@ export function skepticModel({ role, authors, asked, machine, flags = [] }: Skep
     };
   }
   const flag = Object.values(flagged)[0];
-  if (flag) return { cli: programOf(flag, "the row's flag"), model: flag, why: `the row's flag (${by})` };
-  for (const { model, effort } of reviewers) {
-    const cli = programOf(model, `the ${role} role's reviewers`);
-    if (authors.includes(cli)) continue;
-    return {
-      cli,
-      model,
-      ...(effort ? { effort } : {}),
-      why: `the first reviewer on another program than the author's (${by})`,
-    };
-  }
-  throw new SkepticError(
-    `no reviewer for ${role} runs on another program than the author's (${by}; its reviewers: ${reviewers.map((r) => r.model).join(", ") || "none"}): name one with --model`,
-  );
+  const flagOn = flag ? programOf(flag, "the row's flag") : null;
+  if (flag && flagOn && !out.includes(flagOn))
+    return { cli: flagOn, model: flag, why: `the row's flag (${by})` };
+  const left = reviewers
+    .map((r) => ({ ...r, cli: programOf(r.model, `the ${role} role's reviewers`) }))
+    .filter((r) => !out.includes(r.cli));
+  const other = left.find((r) => !authors.includes(r.cli));
+  const chosen = other ?? left[0];
+  if (!chosen)
+    throw new SkepticError(
+      `no reviewer for ${role} is left (${by}; its reviewers: ${reviewers.map((r) => r.model).join(", ") || "none"}${out.length ? `; out: ${labels(out)}` : ""}): name one with --model`,
+    );
+  const { cli, model, effort } = chosen;
+  const first = other
+    ? "the first reviewer on another program than the author's"
+    : "the first reviewer left, none being on another program than the author's";
+  return { cli, model, ...(effort ? { effort } : {}), why: `${first} (${by})` };
 }
