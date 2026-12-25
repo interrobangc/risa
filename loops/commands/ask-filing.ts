@@ -161,7 +161,7 @@ export async function fileAsk(
   // Everything that can refuse the question comes first: using the record spends it.
   let { chose, recommended } = validateAsk(input as Parameters<typeof validateAsk>[0]);
   if (input.card) refuseCard(dir, input.topic, opts.skeptic, opts.replaces);
-  // The answer the asker has read, when it replaces an answered card (RISA-5253).
+  // The old card's answer, when it has one already (RISA-5253).
   const replacedAnswer = opts.replaces == null ? null : answerOf(dir, opts.replaces);
   const session = opts.session || process.env.RISA_SESSION || opts["here-session"] || null;
   if (opts.evidence != null) {
@@ -293,10 +293,10 @@ async function tellFiled(dir: string, record: Ask) {
   }
 }
 
-/** When the card ID was answered, or null: not yet, or the asks can't be read now. */
+/** The card ID's answer, or null: not yet, or the asks can't be read now. */
 function answerOf(dir: string, id: string): string | null {
   try {
-    return getAsk(dir, id)?.answeredAt ?? null;
+    return getAsk(dir, id)?.answer ?? null;
   } catch (e) {
     if (!hubOut(e)) throw e;
     // fallback: with the hub out the card is queued, and what to do with the old one is said then
@@ -306,7 +306,7 @@ function answerOf(dir: string, id: string): string | null {
 
 /**
  * Dismisses the card ID, which RECORD's takes the place of (RISA-5113), unless the user answered it
- * meanwhile; what it did, in a line. ANSWERED: when it was answered, for one replaced after its answer.
+ * meanwhile; what it did, in a line. ANSWERED: its answer, for one replaced after it: said, so none is passed over unread.
  */
 export function retireCard(
   dir: string,
@@ -314,7 +314,7 @@ export function retireCard(
   record: { id: string; queued?: unknown },
   answered: string | null = null,
 ): string {
-  if (answered) return `${id} keeps its answer: ${record.id} takes its place`;
+  if (answered) return `${id} keeps its answer, "${answered}": ${record.id} takes its place`;
   const byHand = `dismiss it with ${toolCmd.prd} asks --done ${id}`;
   if (record.queued) return `${id} still waits, the hub out of reach: once it is back, ${byHand}`;
   try {
