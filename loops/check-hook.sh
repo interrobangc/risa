@@ -303,6 +303,8 @@ refresh_plan() {
     echo "The slice's Check field names a file that isn't there, and $topic's plan couldn't be pulled again: ${out##*$'\n'}" >&2
     return 0
   fi
+  # The pulled copy is the store's text, formatted again as the first one was.
+  format_plans
   read_slice_field
   [[ $check_field == "$old" ]] || echo "$topic's plan was amended since this copy: its Check field is now $check_field (RISA-4465)." >&2
 }
@@ -414,9 +416,13 @@ fi
 # The store's plan copies, formatted where Prettier would fail them: git excludes them
 # (info/exclude) and Prettier doesn't, so a project's own `prettier --check .` would
 # check them (check-plan-format.ts, RISA-1343). A fault there fails nothing.
-if ((!plan_steps && !plan_files && !plan_budget)) && plans=$(config_get paths.plans 2>/dev/null); then
-  node "$here/check-plan-format.ts" "$top" "$plans" || true
-fi
+format_plans() {
+  local plans
+  if ((!plan_steps && !plan_files && !plan_budget)) && plans=$(config_get paths.plans 2>/dev/null); then
+    node "$here/check-plan-format.ts" "$top" "$plans" || true
+  fi
+}
+format_plans
 # After the format, which may rewrite the plan, and before the field's first reader;
 # --budget reads none.
 ((plan_budget)) || { read_slice_field; refresh_plan; }
