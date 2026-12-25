@@ -65,7 +65,9 @@ describe("risa job", () => {
   it("run --timeout on a quick command exits with its code", () => {
     const r = cli(["run", "--timeout", seconds(5), "--", "bash", "-c", "echo hi; exit 3"]);
     expect(r.status).toBe(3);
-    expect(r.out).toBe(`${r.err}\nhi\n`);
+    const [first, last] = r.err.split("\n");
+    expect(r.out).toBe(`${first}\nhi\n`);
+    expect(last).toBe(`${first}: failed, exit 3`);
   });
 
   it("run prints its id first on stdout, before the command's output, as well as on stderr (RISA-1629)", () => {
@@ -73,7 +75,9 @@ describe("risa job", () => {
     expect(r.status).toBe(5);
     const [id] = readRecords(jobsIn(dir)).map((j) => j.id);
     expect(r.out.split("\n")).toEqual([`job ${id}`, "one", "two", ""]);
-    expect(r.err).toBe(`job ${id}`);
+    // A failure is the last line said: a pipe after the command hides its exit (RISA-4736).
+    expect(r.err).toBe(`job ${id}\njob ${id}: failed, exit 5`);
+    expect(cli(["run", "--", "true"]).err).not.toContain("exit");
     expect(cli(["wait", id]).status).toBe(5);
   });
 

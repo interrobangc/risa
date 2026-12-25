@@ -21,7 +21,7 @@ Every check runs through Risa, never by the bare command: `risa check` and `risa
 
 1. **Format the files you changed** and commit what it changes: a format failure is the commonest miss. Formatting is never a reason to stop.
 2. **Commit first:** a check needs a clean tree. Files the check fixed: commit, check again.
-3. **Run it as a job:** `risa job run --label "<what>" -- risa check …`.
+3. **Run it as a job:** `risa job run --label "<what>" -- risa check …`, never piped (`| tail`): a pipe's exit hides a failure.
    - **A background agent** (a subagent: a turn that ends while a check runs stops you with no hand-off): in the foreground, `--timeout 170` and a Bash timeout of 200000 ms. On exit 75, `risa job wait <id> --timeout 170` the same way, again on each 75.
    - **A session of your own:** a slice check the same way first, then on 75 `risa job wait <id>` once, in the background (`run_in_background`). Any other check goes to the background at once, with `risa job start` in place of `job run`: your one wait (`risa wait any`) ends with it.
 4. **That is its one wait:** never `job list`, `tail`, `pgrep -f` (it matches its own shell), `sleep` or a loop of status calls. An orchestrator's wait on a check it did not start as a job is `risa wait check` or `risa wait browser`.
