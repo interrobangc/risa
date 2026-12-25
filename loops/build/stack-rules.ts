@@ -64,3 +64,29 @@ export const downSaid = (f: { name: string; proj: string; ifUp: boolean; prdCmd:
     : f.ifUp
       ? ""
       : `${f.name} has no stack`;
+
+/**
+ * Why `stack reset` runs nothing, or "": every check before any hook that changes anything.
+ * @param f.proj the status hook's project, f.slot its slot and f.host its host ("" for none said)
+ * @param f.owner the worktree a slot's lease names, "" when it has none that can be read
+ * @param f.hook whether the config sets stackReset
+ */
+export function resetRefusal(f: {
+  name: string;
+  proj: string;
+  slot: string;
+  host: string;
+  leased: () => boolean;
+  owner: (slot: string) => string;
+  hook: boolean;
+}): Line {
+  if (!f.proj) return `stack reset: ${f.name} has no stack`;
+  if (!f.leased()) return `stack reset: ${f.name} holds no slot lease, so the stack isn't its own`;
+  // The slot the stack's facts name must be the one this worktree leases, not another lane's.
+  if (f.slot && f.owner(f.slot) !== f.name)
+    return `stack reset: ${f.name}'s stack names slot ${f.slot}, whose lease isn't ${f.name}'s`;
+  if (!["localhost", "127.0.0.1", "::1"].includes(f.host || "localhost"))
+    return `stack reset: ${f.name}'s stack is on ${f.host}, not this machine`;
+  // No reset hook: down and up would delete its data silently, so neither runs.
+  return f.hook ? "" : "stack reset: no stackReset hook in the config";
+}

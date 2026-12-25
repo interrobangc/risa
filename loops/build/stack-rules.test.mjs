@@ -93,3 +93,50 @@ describe("stack up and down", () => {
     expect(rules.downSaid({ ...said, proj: "", ifUp: true })).toBe("");
   });
 });
+
+describe("stack reset's guards", () => {
+  const own = {
+    name: "shelf",
+    proj: "sample-loop3",
+    slot: "3",
+    host: "",
+    leased: () => true,
+    owner: () => "shelf",
+    hook: true,
+  };
+
+  it("lets through a stack that is the worktree's own, on this machine, with a reset hook", () => {
+    expect(rules.resetRefusal(own)).toBe("");
+    for (const host of ["localhost", "127.0.0.1", "::1"])
+      expect(rules.resetRefusal({ ...own, host })).toBe("");
+    // A stack whose facts name no slot is judged by the lease alone.
+    expect(rules.resetRefusal({ ...own, slot: "", owner: unread })).toBe("");
+  });
+
+  it("refuses with no stack, before it reads a lease", () => {
+    expect(rules.resetRefusal({ ...own, proj: "", leased: unread })).toBe("stack reset: shelf has no stack");
+  });
+
+  it("refuses a worktree that holds no lease", () => {
+    expect(rules.resetRefusal({ ...own, leased: () => false, owner: unread })).toBe(
+      "stack reset: shelf holds no slot lease, so the stack isn't its own",
+    );
+  });
+
+  it("refuses a stack whose slot another worktree leases, or nobody it can read", () => {
+    const line = "stack reset: shelf's stack names slot 3, whose lease isn't shelf's";
+    expect(rules.resetRefusal({ ...own, owner: () => "other" })).toBe(line);
+    expect(rules.resetRefusal({ ...own, owner: () => "" })).toBe(line);
+  });
+
+  it("refuses a stack on another machine", () => {
+    expect(rules.resetRefusal({ ...own, host: "db.example.test" })).toBe(
+      "stack reset: shelf's stack is on db.example.test, not this machine",
+    );
+  });
+
+  it("refuses with no reset hook, last", () => {
+    expect(rules.resetRefusal({ ...own, hook: false })).toBe("stack reset: no stackReset hook in the config");
+    expect(rules.resetRefusal({ ...own, hook: false, host: "far" })).toContain("is on far");
+  });
+});
