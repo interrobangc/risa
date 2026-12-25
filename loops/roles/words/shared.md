@@ -43,7 +43,7 @@ Clean, it ends this session: say nothing after it. Otherwise ask the user about 
 ## An item handed over
 
 {{fragment claim-handed}}
-- **An item handed over later** (in a message, a list or a hand-off) is claimed before it is built (`{{backlog}} claim <id>`). A refusal names whose it is: leave it with them and say so to who handed it over.
+- **An item handed to you later** is claimed before it is built (`{{backlog}} claim <id>`). Refused, leave it with the owner it names and tell who handed it over.
 {{/fragment}}
 
 ## The session's footing
