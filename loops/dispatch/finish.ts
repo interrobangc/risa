@@ -51,6 +51,9 @@ export type Heartbeat = {
   lastStart?: string | null;
   lastEnd?: string | null;
   stoppedAt?: string | null;
+  /** the start of its current turn, and its last typed prompt: a turn with no call yet */
+  busyAt?: string | null;
+  promptAt?: string | null;
   agent?: string | null;
 };
 export type FinishFacts = {
@@ -142,7 +145,9 @@ const lastEvent = (hb: Heartbeat[]) =>
   Math.max(
     0,
     ...hb.flatMap((r) =>
-      [r.firstAt, r.lastStart, r.lastEnd, r.stoppedAt].map((t) => Date.parse(t ?? "") || 0),
+      [r.firstAt, r.lastStart, r.lastEnd, r.stoppedAt, r.busyAt, r.promptAt].map(
+        (t) => Date.parse(t ?? "") || 0,
+      ),
     ),
   );
 

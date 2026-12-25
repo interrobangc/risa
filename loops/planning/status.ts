@@ -96,7 +96,8 @@ export function statusRows(planText: string | null | undefined): StatusRow[] | n
 }
 
 /** A State that means the slice has nothing left to run. */
-const FINISHED = /^(merged|landed|done|dropped|moved|split out|cut|skipped|stopped|no-op|no op|noop)\b/i;
+const FINISHED =
+  /^(merged|landed|done|dropped|moved|folded|split out|cut|skipped|stopped|no-op|no op|noop)\b/i;
 
 /**
  * The slices still to run, or null when the plan's _Status_ has no slice table: the rows

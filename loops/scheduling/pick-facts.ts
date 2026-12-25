@@ -1,6 +1,7 @@
 // What the pick (pick.ts) reads and answers (RISA-5075): its facts, its answer and its few numbers. Nothing
 // here loads a module: the door takes the constants at once.
 
+import type { IdleEnd } from "../sessions/door.ts";
 import type { DEFAULT_CAPS } from "./caps.ts";
 import type { UrgentItem } from "./urgent-hotfix.ts";
 import type { WaveGo } from "./wave-min.ts";
@@ -57,6 +58,7 @@ export type PickWorktree = { name: string; branch: string; detached?: boolean };
  * lander: the lander's mark (fix-lander): `running`, `open` or `opened`;
  * selfEnded: it ended itself (end-session.sh) since its last start (RISA-3188): the mark's time;
  * selfEndItems: its topic's waiting ids at that end, as the end recorded them (RISA-3324);
+ * idleEnd: the dispatcher ended it for sitting idle, and what it waited on (sessions' idle-end.ts, RISA-5240);
  * bye: when it signed off with `risa bye` (its record's `bye`; session.sh clears it on each start), so its end is no death (RISA-2902);
  * resuming: the resume after a limit has claimed it (dispatch/resume-decision.ts); stalled: its stall mark's
  * reset is still ahead (scheduling's stalledSessions); unknown: ps failed, so `live` is no reading
@@ -74,6 +76,7 @@ export type PickSession = {
   lander?: string;
   selfEnded?: string | boolean;
   selfEndItems?: string[];
+  idleEnd?: IdleEnd | null;
   bye?: number | string | null;
   /** Why its reopen can't open on Claude, judged on its own account (null: it can); unset: its kind's loginHeld. */
   loginHeld?: string | null;
@@ -106,7 +109,9 @@ export type PickAsk = {
  * urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.ts);
  * unlanded: the fix topics one builder builds whose branch holds code not landed (RISA-4689);
  * waited: item id → the live declared wait that names it (waitedItems, RISA-1972);
- * waitHolds: topic → its live named wait's line, `over` once the wait's hold on a reopen ran out (RISA-5225)
+ * waitHolds: topic → its live named wait's line, `over` once the wait's hold on a reopen ran out (RISA-5225);
+ * laneWaits: every live declared wait of a topic; absent: they couldn't be read (RISA-5240);
+ * words: topic → a message a session or the user sent it since its session was ended idle (RISA-5240)
  */
 export type PickFacts = {
   rows: PickRow[];
@@ -145,6 +150,8 @@ export type PickFacts = {
   urgentItems?: UrgentItem[];
   waited?: Record<string, string>;
   waitHolds?: Record<string, { line: string; over?: boolean }>;
+  laneWaits?: { id: string; topic: string; over?: boolean; timed?: boolean }[];
+  words?: Record<string, string>;
 };
 
 /**
@@ -179,6 +186,8 @@ export type Pick = {
   item?: string;
   name?: string;
   counted?: false;
+  /** a reopen of a topic whose session was ended idle: no death, so not counted (RISA-5240) */
+  comeback?: true;
   reasons: Reason[];
 };
 

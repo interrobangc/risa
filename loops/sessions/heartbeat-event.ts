@@ -151,7 +151,13 @@ export function heartbeatEvent(input: any, loops: string): HeartbeatEvent | null
   const toolInput: any = c.toolInput;
   const command =
     c.tool === "Bash" && typeof toolInput?.command === "string"
-      ? toolInput.command.replace(/\s+/g, " ").trim().slice(0, COMMAND_CHARS)
+      ? // A line's end stays: what follows it is another command (RISA-5240).
+        toolInput.command
+          .replace(/\\\n/g, " ")
+          .replace(/[^\S\n]+/g, " ")
+          .replace(/ ?\n\s*/g, "\n")
+          .trim()
+          .slice(0, COMMAND_CHARS)
       : null;
   return {
     type,

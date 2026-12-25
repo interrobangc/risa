@@ -61,6 +61,7 @@ const PLANNED = {
   topic: "loaf",
   storeTopic: false,
   builder: false,
+  fixes: false,
   auto: false,
   items: [],
   reviewModel: "quick",
@@ -444,6 +445,13 @@ describe("the planner", () => {
     ]);
     for (const said of ["SAM-1 SAM-2", "- {{raw}} checks", "/srv/check-plan", 'model: "quick"'])
       expect(all.text).toContain(said);
+  });
+
+  it("asks a fix topic's planner for no PRD (RISA-4326)", () => {
+    expect(plan().text).toContain("work/plans/loaf-prd.md, opening");
+    const fixes = plan({ fixes: true });
+    expect(fixes.sections).toContain("fix-plan");
+    expect(fixes.text).not.toContain("work/plans/loaf-prd.md, opening");
   });
 });
 

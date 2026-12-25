@@ -7,6 +7,7 @@ import { thisMachine } from "../store/live-backend.ts";
 import { jobState, readRecords as readJobRecords, liveWait } from "../jobs/door.ts";
 import {
   heartbeatDirOf,
+  idleEndOf,
   isHeadless,
   liveState,
   readHeartbeats,
@@ -16,6 +17,7 @@ import {
 } from "../sessions/door.ts";
 import { workSwitch } from "../config/machine.ts";
 import { idleOf } from "./finish.ts";
+import { wordsSince } from "../messaging/door.ts";
 import {
   blockedOf,
   holdsCode,
@@ -50,7 +52,7 @@ import { endSession } from "./end-session.ts";
 import { recordsNow, sessionFacts } from "./facts-sessions.ts";
 import type { Handed } from "./handed.ts";
 import { nowOf } from "./cadence.ts";
-import { waitHolds } from "./live-work.ts";
+import { laneWaits, waitHolds } from "./live-work.ts";
 import { worktreesOf } from "./worktrees.ts";
 import type { Drain, UrgentItem } from "../scheduling/door.ts";
 
@@ -469,6 +471,7 @@ export function gather(
       // The work switch (machine.ts): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
       ...waitsOf(p.main, env, nowOf(env)),
+      words: readBacklog ? wordsOf(p.main, records, env) : {},
       // The drain in force (limitsOf fills it each tick, the swap's hold included): none read yet.
       drain: undefined as
         (Pick<Drain, "state" | "why"> & { allow: string | null; unlisted?: string }) | undefined,
@@ -489,7 +492,8 @@ export function gather(
  * `waited`: the items the live declared waits in MAIN's jobs name (RISA-1972, scheduling/pick-standing.ts
  * waitedItems): a standing topic whose waiting items are all among them doesn't start.
  * Ids keyed as the backlog names them (a former B-772 as RISA-772). `waitHolds`: the topics a
- * named wait holds a reopen for (live-work.ts waitHolds, RISA-5225). Unreadable jobs: none.
+ * named wait holds a reopen for (live-work.ts waitHolds, RISA-5225). `laneWaits`: every live
+ * wait of a topic, bare or named (RISA-5240). Unreadable jobs: none, and `laneWaits` undefined.
  */
 function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
   try {
@@ -501,11 +505,40 @@ function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
       console.error(`warning: facts: loading the config failed: ${(e as Error).message}`);
       normalize = undefined;
     }
-    return { waited: waitedItems(waits, normalize), waitHolds: waitHolds(waits, now) };
+    return {
+      waited: waitedItems(waits, normalize),
+      waitHolds: waitHolds(waits, now),
+      laneWaits: laneWaits(waits, now),
+    };
   } catch {
     // fallback: no waits read; the job tick reports a broken jobs folder
-    return { waited: {}, waitHolds: {} };
+    return { waited: {}, waitHolds: {}, laneWaits: undefined };
   }
+}
+
+/**
+ * Each topic whose session was ended idle, with the first message a session or the user sent it since
+ * (RISA-5240). One sent before the end brings nothing back, so one left undone can't open it twice. A mailbox
+ * that can't be read is said, and read again next tick.
+ */
+export function wordsOf(
+  main: string,
+  records: ReturnType<typeof recordsNow>,
+  env: NodeJS.ProcessEnv,
+  read: typeof wordsSince = wordsSince,
+): Record<string, string> {
+  const words: Record<string, string> = {};
+  for (const { name, record, live } of records) {
+    const end = record.kind === "prd" && !live ? idleEndOf(record) : null;
+    if (!end || typeof record.topic !== "string") continue;
+    try {
+      const [first] = read(main, name, Date.parse(end.at), env);
+      if (first) words[record.topic] = first;
+    } catch (e) {
+      console.error(`warning: facts: reading ${name}'s mailbox failed: ${(e as Error).message}`);
+    }
+  }
+  return words;
 }
 
 /** This machine's name, as home.ts machineName has it (home.ts is not loaded here). */

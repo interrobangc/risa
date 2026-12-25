@@ -19,7 +19,7 @@
 //
 // A subagent slice (RISA-1352: one the orchestrator runs with its Agent tool) has no
 // Stop hook of its own: its end is the orchestrator's SubagentStop, which the
-// orchestrator's context hook takes by `handoff-hook.ts` (runSubagentHandoff). A background agent's
+// orchestrator's context hook takes through `door.ts` (runSubagentHandoff). A background agent's
 // SubagentStop also fires on each interim stop (a turn ended to wait on its own
 // background work), and the stops of every other subagent: a stall skeptic's or a
 // helper's brief names the slice's worktree too. The agent's slice comes from its

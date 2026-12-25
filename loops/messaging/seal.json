@@ -80,7 +80,8 @@
     "waitMessage",
     "watch",
     "watchLockOf",
-    "watchedInbox"
+    "watchedInbox",
+    "wordsSince"
   ],
   "temporary": {}
 }

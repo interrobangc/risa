@@ -9,6 +9,7 @@ import {
   NONE,
   WAITING,
   canReopen,
+  isFixTopic,
   parseRegistry,
   renderTable,
   rowsOf,
@@ -85,36 +86,36 @@ export const openRowsOf = (rows: Row[], archived: Iterable<string>): { topic: st
 
 // ---- checks ----------------------------------------------------------------------
 
+/** The fix topics that take items: with a row, not done. */
+export const openFixTopics = (rows: Row[]): string[] =>
+  rows.filter((r) => isFixTopic(r.topic) && !r.flags.includes("done")).map((r) => r.topic);
+
 /**
  * Why filing a waiting item into `topic` is refused, or null when it may be filed (RISA-1623):
  * a topic with no row (none, or removed) is one nothing picks up, and a `done` one (archived
  * too: how a retired topic is closed) must not take new work, or a standing one's row starts
- * again with it (rule 5). Each names the topic and where the fix topics are; an archived
+ * again with it (rule 5). Each names the topic and where the fix topics are, a fix topic's also
+ * this project's open ones, so the item is refiled into one of them, not a guess (RISA-2362); an archived
  * standing topic's also names `prd add`, which brings it back (RISA-3593).
  * ARCHIVED: the archive's rows.
  */
 export function filingRefusal(form: Form, rows: Row[], archived: Row[], topic: string): string | null {
   const where = `file into another topic (the fix topics: ${form.tool.prd} doc backlog)`;
+  const fixes = openFixTopics(rows);
+  const own = !isFixTopic(topic)
+    ? ""
+    : fixes.length
+      ? `; this project's fix topics: ${fixes.join(", ")}`
+      : "; this project has no fix topic: with no topic the item goes to the inbox, for triage";
   const row = rows.find((r) => r.topic === topic);
   if (row?.flags.includes("done") || (!row && archived.some((r) => r.topic === topic)))
-    return `${topic} is done or retired: ${where}${
+    return `${topic} is done or retired: ${where}${own}${
       !row && canReopen(archived, topic)
         ? `, or bring it back first (${form.tool.backlog} prd add ${topic})`
         : ""
     }`;
-  if (!row) {
-    // A fix topic this project has no row for names the project's own live fix topics, so
-    // the item is refiled into one of them, not a guess (RISA-2362).
-    const fixes = rows
-      .filter((r) => r.topic.startsWith("fixes-") && !r.flags.includes("done"))
-      .map((r) => r.topic);
-    const own = !topic.startsWith("fixes-")
-      ? ""
-      : fixes.length
-        ? `; this project's fix topics: ${fixes.join(", ")}`
-        : "; this project has no fix topic";
+  if (!row)
     return `${topic} has no PRD row, so nothing would pick the item up: ${where}${own}, or add its row first (${form.tool.backlog} prd add ${topic})`;
-  }
   return null;
 }
 

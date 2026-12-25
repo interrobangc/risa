@@ -29,6 +29,7 @@ import type { HomeNow } from "./step-home.ts";
 import { inboxReportStep, inboxTrustStep, keepAliveStep } from "./step-keep-alive.ts";
 import type { InboxTrust, Kept } from "./step-keep-alive.ts";
 import { landIdleStep } from "./step-land-idle.ts";
+import { laneIdleStep } from "./step-lane-idle.ts";
 import { laneAccountsStep, laneClaimsStep } from "./step-lanes.ts";
 import { accountStateStep, limitsStep, stalledStep, startAccountStep } from "./step-limits.ts";
 import type { StartAccount, limitsOf } from "./step-limits.ts";
@@ -391,6 +392,8 @@ const BESIDE: Line<Taken, Results>[] = [
   // After the finish had its ticks (RISA-4392).
   { name: "dead lanes", step: deadLaneStep, takes: (t) => ({ reasons: need(t, "next").pickReasons }) },
   { name: "land-idle", step: landIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },
+  // After land-idle: a standing topic with nothing runnable is its to close (RISA-5240).
+  { name: "lane-idle", step: laneIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },
   { name: "inbox trust", step: inboxTrustStep, takes: (t) => (keepsInbox(t) ? {} : null), as: "trust" },
   {
     name: "inbox report",

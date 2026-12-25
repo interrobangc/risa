@@ -419,8 +419,14 @@ export function setRow(form: Form, row: Row, pairs: string[], opts: { today?: st
   return r;
 }
 
+/** Whether TOPIC is a fix topic, by its name. */
+export const isFixTopic = (topic: string): boolean => topic.startsWith("fixes-");
+/** The fix topics every project may have (`risa prompt backlog --guide`): each stands. A numbered one is planned. */
+const STANDING_FIXES = /^fixes-(?:bug|perf|ui|tooling|nit)$/;
+
 /**
- * A new row. A topic in `opts.archived` (the archive's rows) is taken too.
+ * A new row. A topic in `opts.archived` (the archive's rows) is taken too. A generic fix topic's
+ * starts `standing`, as its plan's skeleton says it is (RISA-2701); `flags=` in PAIRS replaces that.
  */
 export function addRow(
   form: Form,
@@ -439,7 +445,12 @@ export function addRow(
   return insert(
     form,
     rows,
-    setRow(form, { topic, flags: [], after: [], hot: [], notes: "" }, pairs, opts),
+    setRow(
+      form,
+      { topic, flags: STANDING_FIXES.test(topic) ? ["standing"] : [], after: [], hot: [], notes: "" },
+      pairs,
+      opts,
+    ),
     pos,
   );
 }

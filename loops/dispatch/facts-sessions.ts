@@ -1,7 +1,14 @@
 // The session records as the tick's facts have them (cut from facts.ts, RISA-5129): what each says of its
 // session's life, and what the pick is told of it.
 import type { PickSession } from "../scheduling/door.ts";
-import { liveState, pendingPid, readRecords, recordChangedAt, startingNames } from "../sessions/door.ts";
+import {
+  idleEndOf,
+  liveState,
+  pendingPid,
+  readRecords,
+  recordChangedAt,
+  startingNames,
+} from "../sessions/door.ts";
 
 /** Every session record of the folder DIR, with whether its session is live, starting or unknown. */
 export function recordsNow(dir: string) {
@@ -57,6 +64,7 @@ export const sessionFacts = (
       ...(selfEndedOf(r.record)
         ? { selfEnded: String(r.record.selfEnded), ...selfEndItemsOf(r.record) }
         : {}),
+      ...(idleEndOf(r.record) ? { idleEnd: idleEndOf(r.record) } : {}),
       ...(psFailed || r.unknown ? { unknown: true } : {}),
     })),
     // A name whose first session.sh is still starting: a start claim, no record yet (RISA-1961).

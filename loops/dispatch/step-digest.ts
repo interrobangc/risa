@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { backlogIds, loadConfig } from "../config/config.ts";
 import { runningRelease } from "../fleet/door.ts";
-import { accountNameOf } from "../scheduling/door.ts";
+import { accountNameOf, downTopics } from "../scheduling/door.ts";
 import type { Offer, Pick as DispatchPick } from "../scheduling/door.ts";
 import { readUsage } from "../usage/door.ts";
 import { readBacklogOf } from "./facts.ts";
@@ -81,6 +81,7 @@ function digestNow({ p, g, env, handed }: Facts, earlier: Earlier, project: stri
     charter: fleet.charterOf(p.main, config),
     offer,
     prefix: idPrefixOf(config),
+    down: [...downTopics(g.facts)],
   });
 }
 

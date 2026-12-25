@@ -22,7 +22,8 @@ import type { Ranks } from "../../backlog/door.ts";
 import type { By } from "../shared/written-by.ts";
 import type { PickFacts } from "./pick-facts.ts";
 import type { Claim, Claims } from "./claim-rules.ts";
-import { BUDGET_FILE, DEFAULT_CAPS, MAX_ROW_LANES, worktreeKind } from "./caps.ts";
+import { BUDGET_FILE, DEFAULT_CAPS, MAX_ROW_LANES } from "./caps.ts";
+import { downTopics, runningTopics } from "./pick-holds.ts";
 import { FleetError, RECORDS_V, SOURCES } from "./ledger.ts";
 
 export type Budget = {
@@ -281,14 +282,9 @@ export function applyBudget<F extends PickFacts>(
     const share = typeof row?.lanes === "number" ? row.lanes : 0;
     reserved += Math.max((d.lanes?.running ?? []).length, share);
   }
-  // Running here as the pick counts it: a prd/ worktree or a running row.
-  const running = new Set([
-    ...(facts.worktrees ?? []).flatMap((w) => {
-      const k = worktreeKind(w.branch);
-      return k?.kind === "prd" ? [k.topic] : [];
-    }),
-    ...(facts.rows ?? []).filter((r) => r.state === "running").map((r) => r.topic),
-  ]).size;
+  // Running here as the pick counts it: a prd/ worktree or a running row, less a topic down idle.
+  const down = downTopics(facts);
+  const running = [...runningTopics(facts)].filter((t) => !down.has(t)).length;
   const own = facts.caps?.prds ?? DEFAULT_CAPS.prds;
   const cap = Math.max(running, Math.min(own, budget.lanes - reserved));
   if (cap >= own) return { facts, notes };

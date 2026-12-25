@@ -1,7 +1,16 @@
 // `risa tidy` and old releases (RISA-2112): the pure release rule, then tidy-cli.ts
 // against a throwaway repo with a temp releases folder, link, machine config and
 // watchdog job (a stub lsof and launchctl; no session, stack or GitHub is touched).
-import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { RELEASE_KEEP } from "../build/tidy-facts.ts";
@@ -9,6 +18,7 @@ import { tidy } from "../build/tidy.ts";
 import { removeRelease } from "./tidy-acts.ts";
 import { processOf } from "../shared/processes.ts";
 import { jobLabel, plist } from "../fleet/autostart.ts";
+import { execWord } from "../fleet/unit-words.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { IDLE_LSOF } from "../test-support/idle-lsof.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -180,6 +190,7 @@ describe("tidy-cli.ts and old releases", () => {
       RISA_MACHINE_CONFIG: join(root, "machine.json"),
       RISA_HOST_AUTOSTART: "launchd",
       RISA_LAUNCH_AGENTS_DIR: agents,
+      RISA_SERVICES_DIR: join(root, "services"),
       RISA_LAUNCHCTL: join(bin, "launchctl"),
       SAMPLE_STACK_STATE: join(root, "stack-state"),
       SAMPLE_STACK_LOG: join(root, "stack.log"),
@@ -244,6 +255,38 @@ describe("tidy-cli.ts and old releases", () => {
     expect(worktrees).toContain(join(releases, v(3)));
   });
 
+  it("keeps a release any project's job names, a service's too (RISA-5316, RISA-5274)", () => {
+    const job = (/** @type {string} */ dir, /** @type {string} */ label, /** @type {string} */ program) => {
+      mkdirSync(join(root, dir), { recursive: true });
+      writeFileSync(join(root, dir, `${label}.plist`), `<array>\n  <string>${program}</string>\n</array>\n`);
+    };
+    // A job file gone since the listing hides none after it.
+    symlinkSync(join(root, "gone.plist"), join(root, "agents", "com.aaa.plist"));
+    job("agents", "com.pond.dispatcher", join(releases, v(1), "bin", "risa"));
+    job("services", "com.pond.service-web", join(releases, v(2), "loops", "service-run.sh"));
+    const out = run(["--yes"]);
+    expect(out).not.toMatch(/^removed release/m);
+    expect([there(1), there(2)]).toEqual([true, true]);
+  });
+
+  it("reads a systemd unit's command, its path escaped as systemd wants (RISA-5316)", () => {
+    const odd = join(root, "50% $of");
+    mkdirSync(odd);
+    renameSync(releases, join(odd, "releases"));
+    gitIn(main, ["worktree", "repair", ...[1, 3].map((n) => join(odd, "releases", v(n)))]);
+    const units = join(root, "units");
+    mkdirSync(units);
+    const entry = execWord(join(odd, "releases", v(1), "bin", "risa"));
+    writeFileSync(join(units, "com.pond.dispatcher.service"), `[Service]\nExecStart=${entry} dispatch\n`);
+    Object.assign(env, {
+      RISA_RELEASES_DIR: join(odd, "releases"),
+      RISA_HOST_AUTOSTART: "systemd",
+      RISA_SYSTEMD_USER_DIR: units,
+      RISA_SYSTEMCTL: join(root, "bin", "launchctl"),
+    });
+    expect(listed("kept").join("\n")).toMatch(/^v0\.1\.0: in use: the job /m);
+  });
+
   it.each([
     ["a broken machine config", () => writeFileSync(join(root, "machine.json"), "{")],
     [
@@ -257,6 +300,10 @@ describe("tidy-cli.ts and old releases", () => {
         rmSync(job);
         mkdirSync(job);
       },
+    ],
+    [
+      "another project's unreadable job file",
+      () => mkdirSync(join(root, "agents", "com.pond.dispatcher.plist")),
     ],
     [
       "a live session record with no release",

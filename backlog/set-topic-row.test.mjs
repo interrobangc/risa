@@ -70,6 +70,15 @@ describe("set prd=<topic>", () => {
     expect(item(dir, "B-2")).not.toContain("- prd: fixes-perf");
   });
 
+  it("to a done fixes topic names the live ones too (RISA-3351), and a field given twice is refused (RISA-5306)", () => {
+    const dir = repo();
+    expect(set(dir, "B-2", "prd=fixes-old", "status=triaged").stderr).toMatch(/retired.*fixes-bug, fixes-ui/);
+    const r = set(dir, "B-2", "waits=B-1", "waits=a7");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("waits= is given twice");
+    expect(item(dir, "B-2")).toContain("- status: inbox");
+  });
+
   // RISA-2362: the refusal names this project's live fix topics, so the item isn't refiled by guess.
   it("to a fixes topic with no row names the project's live fix topics", () => {
     const dir = repo();

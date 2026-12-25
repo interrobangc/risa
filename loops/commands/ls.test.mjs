@@ -67,7 +67,12 @@ const repoAt = (/** @type {string} */ dir) => {
   // RISA-4483) with what they import, not the modules the scripts run (shell: false). The env
   // names the test's own folders, so the machine's sessions and workers never reach the output.
   copyLoops(dir, {
-    roots: ["loops/fleet/pin.ts", "loops/commands/status-extra.ts", "loops/commands/backlog-front.ts"],
+    roots: [
+      "loops/fleet/pin.ts",
+      "loops/commands/status-extra.ts",
+      "loops/commands/backlog-front.ts",
+      "loops/sessions/sessions.ts",
+    ],
     extra: [
       ...readdirSync(HERE).filter((f) => f.endsWith(".sh")),
       ...readdirSync(join(HERE, "commands"))
@@ -202,6 +207,40 @@ describe("prd status: the pinned risa against the release running (RISA-1050)", 
       expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
       expect(r.stdout).not.toContain("risa version:");
     }
+  });
+});
+
+describe("prd status: a topic down idle (RISA-5240)", () => {
+  it("counts no lane for it, and says it is down and what brings it back, in both forms", () => {
+    git(main, "worktree", "add", "-q", join(main, ".loops", "garden"), "-b", "prd/garden");
+    const record = (/** @type {object} */ more) => {
+      mkdirSync(join(root, "sessions"), { recursive: true });
+      const fields = { kind: "prd", topic: "garden", pid: 999_999, started: "2027-01-15T01:00:00Z", ...more };
+      writeFileSync(join(root, "sessions", "prd-garden.json"), JSON.stringify(fields));
+    };
+    record({});
+    expect(status(main).stdout).toContain("PRD worktrees: 1 of 4");
+    record({ idleEnd: { at: "2027-01-15T03:00:00Z", items: [], question: "a9" } });
+    const short = runGroup("bash", [join(main, "loops", "commands", "ls.sh"), "--short"], {
+      cwd: main,
+      encoding: "utf8",
+      env,
+    });
+    for (const out of [status(main).stdout, short.stdout]) {
+      expect(out).toContain("PRD worktrees: 0 of 4");
+      expect(out).toMatch(/^down: garden, its session ended idle .*back once a9 is answered/m);
+    }
+    // A read that fails is said, never shown as no topic down.
+    const cli = join(main, "loops", "sessions", "sessions.ts");
+    const code = readFileSync(cli, "utf8");
+    writeFileSync(cli, 'console.error("boom"); process.exit(3);\n');
+    const failed = status(main);
+    writeFileSync(cli, code);
+    expect(failed.stdout).toContain("PRD worktrees: 1 of 4");
+    expect(failed.stdout).toMatch(/^down: .*can't be read \(exit 3\)/m);
+    expect(failed.stderr).toContain("boom");
+    rmSync(join(root, "sessions", "prd-garden.json"));
+    git(main, "worktree", "remove", join(main, ".loops", "garden"));
   });
 });
 
