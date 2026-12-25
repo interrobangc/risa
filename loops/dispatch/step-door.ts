@@ -31,7 +31,7 @@ import {
   writeRecord,
 } from "../sessions/door.ts";
 import type { LiveState, watchDecision } from "../sessions/door.ts";
-import { writeAccountState } from "../providers/door.ts";
+import { Refusal, writeAccountState } from "../providers/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { lastLine as lastWords } from "../shared/last-line.ts";
 import { sh } from "../shared/shell-word.ts";
@@ -382,7 +382,16 @@ function requestDoor({
     stampRequest: (id, now) => void stampRequest(p.requests, id, now),
     openerOf(request) {
       const wrapper = releaseScript(launchBin({ main: p.main, env }), "session.sh");
-      const line = requestLine({ request, main: p.main, wrapper, sh });
+      let line: string;
+      try {
+        line = requestLine({ request, main: p.main, wrapper, sh });
+      } catch (e) {
+        // A model no program here runs, stored by another release: that request is refused, or it would
+        // stay first in the queue and hold every later one (RISA-5439).
+        if (!(e instanceof Refusal)) throw e;
+        const { message } = e;
+        return () => message;
+      }
       return () => {
         // The line is the session's background launch (session.sh --headless): it exits once the
         // session is listed, and its refusal (no start) refuses the request.

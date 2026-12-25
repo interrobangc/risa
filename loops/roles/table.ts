@@ -103,7 +103,8 @@ const BUILDER_FLAGS = { "builder-fable": FABLE };
 
 /**
  * The reviewers of a plan, a question and code: the other provider's model first, so with nothing set
- * the reviewer is never of the author's provider (the user, 2026-12-24, card a3733).
+ * the reviewer is not of the author's provider (the user, 2026-12-24, card a3733); the next one runs
+ * while that provider is out (the user, 2026-12-25).
  */
 const REVIEWERS: readonly Reviewer[] = [{ model: "gpt-6.3-astra", effort: "high" }, { model: OPUS }];
 

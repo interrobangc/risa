@@ -367,6 +367,12 @@ export interface Adapter {
   stopJob(id: string, env: NodeJS.ProcessEnv): Stopped;
   /** The shell line that attaches a terminal, or null with nothing to attach to. */
   attachLine(record: RunnerRecord): string | null;
+  /**
+   * Why the program itself is out, by a one-off run that failed: logged out, its allowance or credits used
+   * up, or not installed. SAID is the run's stderr; MISSING: its command wasn't found. Null: the run failed
+   * for another reason, which another run may not.
+   */
+  outage(failed: { said: string; missing: boolean }): string | null;
   /** The command line of a one-off run. */
   oneShot(run: OneShot): string[];
 }

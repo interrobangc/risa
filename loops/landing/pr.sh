@@ -204,7 +204,7 @@ fi
 # Which PR types ask Codex is the config's `codexReview`, every type by default
 # (codex-type.sh, RISA-4567); land's gate reads the same.
 if ! codex_asked; then
-  echo "no Codex review: turned off by $codex_why; the code review gates it (\`${prd_cmd} prompt skeptic code\`)"
+  echo "no Codex review: turned off by $codex_why; the code review gates it (\`${prd_cmd} prompt skeptic code\`, then \`${prd_cmd} skeptic run --kind code\`)"
   exit 0
 fi
 # A verdict that is clean on the head (landing/codex-review.ts's carried: over plain dev

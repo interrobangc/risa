@@ -7,6 +7,7 @@ import type { SkepticDir } from "./record-store.ts";
 import { recordVerdict } from "./records.ts";
 import { codeRoundRefusal } from "./rounds.ts";
 import type { codeSlices } from "./skeptic-briefs.ts";
+import { programOf } from "./skeptic-model.ts";
 import { DESIGN_RETIRED, type Finding, SkepticError, type SkepticRecord } from "./verdict-values.ts";
 
 /** The slices a code brief listed (codeSlices); none for a plan in parts, whose one builder fixes every blocker. */
@@ -29,6 +30,8 @@ export type GivenVerdict = {
   trigger: string | null;
   round: string | null;
   pass: string | null;
+  /** the model its run named */
+  model: string | null;
   /** the reviewer's whole answer, a code verdict's */
   answer: (() => string) | null;
 };
@@ -55,6 +58,8 @@ export function recordAnswer(
     throw new SkepticError(why);
   };
   const code = kind === "code";
+  // Refused here, before anything is stored: a name no program runs is a slip.
+  if (given.model != null) programOf(given.model, "--model");
   if (kind === "design") refuse(`${DESIGN_RETIRED()}; nothing recorded`);
   if (round != null && !code) refuse("--round is a code verdict's");
   if (pass != null && kind !== "plan") refuse("--pass is a plan verdict's");
@@ -94,6 +99,7 @@ export function recordAnswer(
     findings,
     goals,
     slices: listed.length ? listed.map((sl) => sl.n) : null,
+    model: given.model,
     repo: code && verdict === "override" ? facts.repo() : null,
   });
   const lines =
