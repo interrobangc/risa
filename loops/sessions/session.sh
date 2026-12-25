@@ -608,6 +608,20 @@ fi
 # Node's compile cache moves with it (RISA-3915): a default inherited from whoever started
 # this one (bin/risa's, under the inherited TMPDIR, the user's cache folder or any session's
 # temp folder), or none, becomes this session's own; a folder set on purpose is kept.
+# Node never removes an entry, so one past RISA_COMPILE_CACHE_MAX files (20000) is dropped at a start and
+# filled again (RISA-5234): moved aside at once, deleted behind the session.
+drop_full_cache() {
+  local cache=$1/node-compile-cache max=${RISA_COMPILE_CACHE_MAX:-20000} held old
+  if [[ -d $cache ]]; then
+    held=$({ find "$cache" -type f 2> /dev/null || true; } | head -n "$((max + 1))" | wc -l) || held=0
+    ((held <= max)) || mv "$cache" "$cache.old-$$" 2> /dev/null || true
+  fi
+  # One a deletion cut short left is taken up again.
+  for old in "$cache".old-*; do
+    [[ -d $old ]] || continue
+    (nohup nice -n 19 rm -rf "$old" < /dev/null > /dev/null 2>&1 &)
+  done
+}
 session_tmp=${RISA_TMP_ROOT:-$HOME/.risa/tmp}/$name
 if mkdir -p "$session_tmp" 2> /dev/null && chmod 700 "$session_tmp" 2> /dev/null; then
   export RISA_SESSION_TMP=$session_tmp
@@ -618,6 +632,7 @@ if mkdir -p "$session_tmp" 2> /dev/null && chmod 700 "$session_tmp" 2> /dev/null
     [[ $cache_of != "$NODE_COMPILE_CACHE" && ${cache_of%/*} == "${session_tmp%/*}" ]]; then
     export NODE_COMPILE_CACHE=$session_tmp/node-compile-cache
   fi
+  drop_full_cache "$session_tmp"
 else
   unset RISA_SESSION_TMP
   echo "session.sh: couldn't make $session_tmp; $name keeps the inherited temp folder" >&2
