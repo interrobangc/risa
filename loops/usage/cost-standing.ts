@@ -53,6 +53,7 @@ import { putCostRows } from "./hub-cost.ts";
 import type { HubFn } from "./hub-cost.ts";
 import { hubConfigured } from "./ledger.ts";
 import { rowsOf } from "./rows.ts";
+import type { Row } from "./rows.ts";
 
 /** A lock older than this is a dead run's. */
 export const STALE_LOCK_MS = 10 * 60 * 1000;
@@ -214,6 +215,45 @@ const standingRow = (r: any, kind: string, subagent: boolean, line: string | und
   subagent,
 });
 
+/** The rows of MAIN's tagged transcripts written at or after SINCE (ms; none: every one), by kind (ONLY's alone with it), and how many files they are in. */
+function taggedRows(main: string, log: string, since: number | null, only?: string) {
+  const events = readEvents(log).filter((e: { sessionKind?: string }) => !only || e.sessionKind === only);
+  /** Each projects folder's answer, read once. */
+  const topical = new Map<string, boolean>();
+  const skip = (t: string) => {
+    const folder = dirname(t);
+    if (!topical.has(folder)) topical.set(folder, folderTopic(main, { cli: program().id, folder }) !== null);
+    return topical.get(folder) as boolean;
+  };
+  const read = standingTranscripts(events, { since, ...filesOf(events), skip });
+  const byKind = new Map<string, Map<string, any>>();
+  for (const { path, kind, subagent, line } of read) {
+    let used;
+    try {
+      used = program().wrote.usage(path);
+    } catch (e) {
+      // Gone since it was listed; any other is one log's fault, and the sweep goes on.
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        console.error(`cost: reading ${path} failed: ${(e as Error).message}`);
+      continue;
+    }
+    if (!byKind.has(kind)) byKind.set(kind, new Map());
+    const rows = byKind.get(kind) as Map<string, any>;
+    for (const r of rowsOf(used, { file: path })) rows.set(r.id, standingRow(r, kind, subagent, line));
+  }
+  return { files: read.length, byKind };
+}
+
+/**
+ * The hotfix rows of MAIN's transcripts the last sweep hasn't put on the hub, nor any older than
+ * FROM (ms): read only, nothing is put or stamped (the lanes' report, RISA-5241).
+ */
+export function unsweptHotfixRows(main: string, log: string, from: number): (Row & { topic: string })[] {
+  const since = Math.max(from, readStamp(sweepPaths(main, log).stamp) ?? 0);
+  const rows = taggedRows(main, log, since, "hotfix").byKind.get("hotfix")?.values() ?? [];
+  return [...rows].map((r) => ({ ...r, topic: "hotfix" }));
+}
+
 /**
  * Sweeps the checkout MAIN's tagged standing transcripts onto the hub as PROJECT's rows.
  * Throws HubDown or HubOld from a put, the stamp left as it was.
@@ -243,32 +283,8 @@ export function sweepStanding({
     // kernel's coarse clock, which can lag now() by a tick, so a write after now() could
     // carry an mtime below it; one after the lock was made carries the lock's or later.
     const start = Math.min(taken, Math.floor(lockTime(lock) ?? taken));
-    const events = readEvents(log);
-    /** Each projects folder's answer, read once. */
-    const topical = new Map<string, boolean>();
-    const skip = (t: string) => {
-      const folder = dirname(t);
-      if (!topical.has(folder))
-        topical.set(folder, folderTopic(main, { cli: program().id, folder }) !== null);
-      return topical.get(folder) as boolean;
-    };
-    const read = standingTranscripts(events, { since: readStamp(stamp), ...filesOf(events), skip });
-    if (!read.length) return { status: "nothing" };
-    const byKind = new Map<string, Map<string, any>>();
-    for (const { path, kind, subagent, line } of read) {
-      let used;
-      try {
-        used = program().wrote.usage(path);
-      } catch (e) {
-        // Gone since it was listed; any other is one log's fault, and the sweep goes on.
-        if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-          console.error(`cost: reading ${path} failed: ${(e as Error).message}`);
-        continue;
-      }
-      if (!byKind.has(kind)) byKind.set(kind, new Map());
-      const rows = byKind.get(kind) as Map<string, any>;
-      for (const r of rowsOf(used, { file: path })) rows.set(r.id, standingRow(r, kind, subagent, line));
-    }
+    const { files, byKind } = taggedRows(main, log, readStamp(stamp));
+    if (!files) return { status: "nothing" };
     let n = 0;
     for (const [kind, rows] of [...byKind].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
       putCostRows(project, kind, [...rows.values()], { env: hubEnv(env), hub });
@@ -276,7 +292,7 @@ export function sweepStanding({
     }
     mkdirSync(dirname(stamp), { recursive: true });
     writeFileSync(stamp, `${JSON.stringify({ since: new Date(start).toISOString() })}\n`);
-    return { status: "put", rows: n, files: read.length };
+    return { status: "put", rows: n, files };
   } finally {
     rmSync(lock, { recursive: true, force: true });
   }

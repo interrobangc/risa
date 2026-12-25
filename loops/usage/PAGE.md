@@ -11,9 +11,9 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 - **Prices:** a model's token prices, a row's weighted tokens, and the model ids with no price.
 - **Collect:** a topic's token rows from what providers reads, given by the caller whether a name is a topic and the role a first prompt opens with.
 - **The ledger:** its hub operations (for the store to serve), the put of rows, the reads by topic and project, the standing sweep given the run log's path and writer.
-- **Reports:** the figures and lines of `risa usage` and `risa cost`. The words, their flags and exits are two fronts' (`loops/commands/usage-front.ts`, `cost-front.ts`), which hand in the landings, the backlog's items, topic kinds, the churn and which line is a hotfix's.
+- **Reports:** the figures and lines of `risa usage` and `risa cost`. The lanes' report (`risa cost --lanes`) is handed the lanes that are open and each lane's commits not landed: it knows no worktree and no session. The words, their flags and exits are two fronts' (`loops/commands/usage-front.ts`, `cost-front.ts`), which hand in the landings, the backlog's items, topic kinds, the churn and which line is a hotfix's.
 
-**Its modules:** `limits.ts` and `limits-text.ts` (a reading, and its words), `accounts.ts` (the readings by account), `usage-notice.ts`, `token-price.ts`, `lane-hours.ts` (working hours, for the items' report), `rows.ts` and `collect.ts` (token rows), `hub-cost.ts` and `ledger.ts` (the ledger), `cost-standing.ts` (the standing sweep), `cost-items.ts` and `cost-report.ts` (the reports).
+**Its modules:** `limits.ts` and `limits-text.ts` (a reading, and its words), `accounts.ts` (the readings by account), `usage-notice.ts`, `token-price.ts`, `lane-hours.ts` (working hours, for the items' report), `lane-report.ts` (what each lane built and its idle time), `rows.ts` and `collect.ts` (token rows), `hub-cost.ts` and `ledger.ts` (the ledger), `cost-standing.ts` (the standing sweep), `cost-items.ts` and `cost-report.ts` (the reports).
 
 **Run by path:** `token-price.ts`, a one-off reading (seal's `entries`). `loops/cost/usage.mjs` (`statusline`, `stop-failure`, `status`) is a thin entry that starts a front: launched sessions' settings name that path, so it stays.
 
