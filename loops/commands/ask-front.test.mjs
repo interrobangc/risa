@@ -947,7 +947,8 @@ describe("a skeptic before every ask", () => {
 });
 
 describe("the go-between (asks-relay)", () => {
-  const RELAY_LINE = "The backlog session relays it to the user: send no PushNotification.";
+  const RELAY_LINE =
+    "The backlog session relays it to the user: send no PushNotification unless a wait on it prints one.";
   const PUSH = /^Now send a PushNotification: (.* · )?demo: Land wave 1 now\?$/;
   let loopsDir, sessionsDir;
   // A gone process's pid, real on every OS: macOS's ps refuses one past its pid limit (99999),
@@ -1376,7 +1377,7 @@ require("node:module").syncBuiltinESMExports();
     const second = fileCard("u");
     expect(second.r.status, second.r.stderr).toBe(0);
     expect(second.r.stdout.split("\n")[1]).toBe(
-      "The backlog session relays it to the user: send no PushNotification.",
+      "The backlog session relays it to the user: send no PushNotification unless a wait on it prints one.",
     );
     expect(second.claude).toBe(1);
     expect(second.ops).toEqual(["asks.list", "asks.create"]);
