@@ -66,7 +66,8 @@ function branchMerged(
 }
 
 /**
- * TARGET: the project on its store. HOME: this machine holds it. CLAIMED: the topic this tick starts. ACCOUNT:
+ * TARGET: the project on its store. LEAD: this machine leads it (or no lease is in use). CLAIMED: the topic this
+ * tick starts or plans. ACCOUNT:
  * what a topic claimed again runs on.
  */
 type Earlier = {
@@ -74,7 +75,7 @@ type Earlier = {
   target: NonNullable<ReturnType<FleetDigest["targetOf"]>>;
   claims: Claims;
   machine: string;
-  home: boolean;
+  lead: boolean;
   rows: { topic: string; state: string }[];
   claimed: string | null;
   worktrees?: { name: string; branch: string; dir: string }[];
@@ -83,7 +84,8 @@ type Earlier = {
 
 /**
  * This machine's claims on the project's topics (scheduling's laneStep), a lane live while its worktree is here
- * (or CLAIMED, this tick's start); at HOME, a landed claim goes once its row reads done. With `claims` on the
+ * or its plan worktree is (a planner's claim), or it is CLAIMED, this tick's start; on the LEAD, a landed claim
+ * goes once its row reads done. With `claims` on the
  * hub (the re-claim, fleet-state-2-3), a topic this machine runs (runningHere over WORKTREES, the tick's list)
  * with no claim row for the project is claimed again as a start claims; in git mode none is. No store write on
  * a dry run. A lane's claim follows its record's account (RISA-1782): one the lane accounts' step moved this
@@ -94,7 +96,7 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
   runs: () => true,
   fails: "said",
   step({ p, g, env, mode: { dryRun } }, earlier, say) {
-    const { fleet, target, claims, machine, home, rows, claimed, worktrees = [], account } = earlier;
+    const { fleet, target, claims, machine, lead, rows, claimed, worktrees = [], account } = earlier;
     if (!fleet?.laneStep || !fleet.renewIn || !fleet.landIn || !fleet.dropIn) return;
     const { renewIn, landIn, dropIn, claimIn, runningHere, liveBackend } = fleet;
     const now = g.facts.now;
@@ -105,15 +107,18 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
     const lanes = claims.claims
       .filter((c) => c.project === project && c.machine === machine)
       .map((c) => c.topic)
-      .filter((t) => t === claimed || existsSync(join(p.loops, t)));
+      .filter((t) => t === claimed || existsSync(join(p.loops, t)) || existsSync(join(p.loops, `plan-${t}`)));
     const at = new Date(now).toISOString();
     const onHub = Boolean(claimIn && runningHere && liveBackend?.(target.store, "claims") === "hub");
     const held = new Set(claims.claims.filter((c) => c.project === project).map((c) => c.topic));
     const unclaimed =
       onHub && runningHere
-        ? runningHere({ worktrees, rows, prdBranch: (t) => kinds.branch("prd", t) }).filter(
-            (t) => !held.has(t),
-          )
+        ? runningHere({
+            worktrees,
+            rows,
+            prdBranch: (t) => kinds.branch("prd", t),
+            planBranch: (t) => kinds.branch("plan", t),
+          }).filter((t) => !held.has(t))
         : [];
     /** The account TOPIC's lane runs on by its record; null: none written, or it can't be read (said). */
     const accountOf = (topic: string) => {
@@ -137,7 +142,7 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
       land: (c) => dryRun || landIn(target.store, { project, topic: c.topic, machine, at }),
       drop: (c) => dryRun || dropIn(target.store, { project, topic: c.topic, by: machine }),
       merged: (t) => branchMerged(p.main, t, { config, done: done.includes(t) }),
-      done: home ? done : [],
+      done: lead ? done : [],
       now,
       unclaimed,
       claim: (topic) =>

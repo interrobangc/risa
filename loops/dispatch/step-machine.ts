@@ -1,7 +1,10 @@
-// This machine's record as a step of the tick (RISA-5075), by the inbox keeper's dispatcher alone, the home held
-// or not: fleet's door says when one is due and writes it; here is what it is built from.
+// This machine's own as steps of the tick (RISA-5075), whoever leads the project: its move to the newest release,
+// and its record, by the inbox keeper's dispatcher alone: fleet's door says when one is due and writes it; here is
+// what it is built from.
 import { accountsOf, laneCapOf, loadMachineConfig, tagsOf } from "../config/machine.ts";
 import { loadConfig } from "../config/config.ts";
+import type { Release } from "../landing/door.ts";
+import { moveStep } from "../landing/machine-move.ts";
 import { accountKey } from "../providers/door.ts";
 import { accountNameOf } from "../scheduling/door.ts";
 import { runningLanes } from "../sessions/door.ts";
@@ -10,6 +13,20 @@ import { accountsNow } from "./drain-reading.ts";
 import type { FleetDigest } from "./project-load.ts";
 import { updateState } from "./state.ts";
 import type { Mode, Step, StepFacts } from "./step.ts";
+
+type Releases = (opts: { env: NodeJS.ProcessEnv }) => Release[];
+
+/**
+ * The machine move (self-healing-3): the `risa` link follows the hub's newest release (LIST), whatever the work
+ * switch says and whoever leads (the link is the machine's).
+ */
+export const machineMoveStep: Step<{ list: Releases }, void> = {
+  name: "move",
+  runs: ({ dryRun, hubDown }) => !dryRun && !hubDown,
+  fails: "throws",
+  step: ({ p, g, env, handed }, { list }, say) =>
+    void moveStep(p, { env, out: say, list, now: g.facts.now, signal: handed.signalReport }),
+};
 
 type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: Pick<Mode, "dryRun" | "hubDown"> };
 type Earlier = { fleet: FleetDigest; machine: string };

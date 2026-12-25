@@ -48,7 +48,7 @@ function stillTold(prev: Entry | null, now: number, door: ReportDoor, say: Say) 
   }
 }
 
-/** The notice NOTE calls for, said and filed. AWAY: the project's home is another machine. */
+/** The notice NOTE calls for, said and filed. AWAY: another machine leads the project. */
 export function tellMove(
   notice: ReturnType<typeof noticeOf>,
   { prev, now, away }: { prev: Entry | null; now: number; away: boolean },
@@ -76,8 +76,8 @@ export function tellMove(
  * files, or a moved one holding ask files nobody sends (strays). Each condition's line is said
  * once (`moveNotice` in the state: its kind, its key, the report filed) and filed as a report
  * (topic `dispatch`) through the store; one done (expired or dismissed) while the condition
- * holds is filed again, at most once per REPORT_DAYS. Away from home an unmarked folder's files
- * reach nobody: its report goes to the hub directly (HUB, the store's own by default), once home has
+ * holds is filed again, at most once per REPORT_DAYS. On a machine that isn't the lead an unmarked folder's files
+ * reach nobody: its report goes to the hub directly (HUB, the store's own by default), once the lead has
  * moved (`asks.state`), under this machine's name; before that, or with the hub down, nothing
  * is filed and the next tick tries again. A dry run prints the line and records nothing. It
  * moves nothing.
@@ -117,11 +117,11 @@ export function moveNoticeStep(
   tellMove(notice, { prev, now, away }, door, out);
 }
 
-/** AWAY: the project's home is another machine. HUB: a test's. */
-export const noticeStep: Step<{ away: boolean; hub: HubCall | null }, void> = {
+/** NOTLEAD: another machine leads the project. HUB: a test's. */
+export const noticeStep: Step<{ notLead: boolean; hub: HubCall | null }, void> = {
   name: "asks",
   runs: ({ hubDown }) => !hubDown,
   fails: "throws",
-  step: ({ p, g, env, mode }, { away, hub }, say) =>
-    moveNoticeStep(p, { dryRun: mode.dryRun, env, now: g.facts.now, away, hub, out: say }),
+  step: ({ p, g, env, mode }, { notLead, hub }, say) =>
+    moveNoticeStep(p, { dryRun: mode.dryRun, env, now: g.facts.now, away: notLead, hub, out: say }),
 };

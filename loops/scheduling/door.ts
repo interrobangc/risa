@@ -31,7 +31,6 @@ export {
 export type { Budgets } from "./budgets.ts";
 export { CLAIMS_FILE, ClaimsError, claimName, parseClaims, renderClaims, stale } from "./claim-rules.ts";
 export type { Claims } from "./claim-rules.ts";
-export type { Offer } from "./claim-steps.ts";
 export type { LimitAction, SwapState, SwapStep } from "./drain-rules.ts";
 export {
   END_WAIT_MS,
@@ -43,7 +42,8 @@ export {
   probeAllowed,
 } from "./drain-state.ts";
 export type { Drain } from "./drain-state.ts";
-export type { DispatcherFacts } from "./offers.ts";
+export type { QueueRow } from "./offers.ts";
+export type { StartHere } from "./start-here.ts";
 export type { HubOpts as PauseHubOpts, PauseHere, PauseState } from "./pause.ts";
 export type { PausedDispatcher } from "./pause-command.ts";
 export {
@@ -128,7 +128,7 @@ export const dropIn = onCall(claimsModule, "dropIn");
 
 const claimStepsModule = (): typeof import("./claim-steps.ts") => require("./claim-steps.ts");
 export const applyClaims = onCall(claimStepsModule, "applyClaims");
-export const homeStep = onCall(claimStepsModule, "homeStep");
+export const claimStep = onCall(claimStepsModule, "claimStep");
 export const laneStep = onCall(claimStepsModule, "laneStep");
 export const runningHere = onCall(claimStepsModule, "runningHere");
 
@@ -153,12 +153,12 @@ export const applyBudget = onCall(budgetsModule, "applyBudget");
 export const budgetsNow = onCall(budgetsModule, "budgetsNow");
 export const overBudget = onCall(budgetsModule, "overBudget");
 
+const startHereModule = (): typeof import("./start-here.ts") => require("./start-here.ts");
+export const mayStartHere = onCall(startHereModule, "mayStartHere");
+export const needsOf = onCall(startHereModule, "needsOf");
+
 const offersModule = (): typeof import("./offers.ts") => require("./offers.ts");
-export const awayFacts = onCall(offersModule, "awayFacts");
-export const placeTick = onCall(offersModule, "placeTick");
 export const queueNow = onCall(offersModule, "queueNow");
-export const hereOf = onCall(offersModule, "hereOf");
-export const verdictsHere = onCall(offersModule, "verdictsHere");
 export const formatQueue = onCall(offersModule, "formatQueue");
 
 const slotReadingModule = (): typeof import("./slot-reading.ts") => require("./slot-reading.ts");

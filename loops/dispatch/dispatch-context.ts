@@ -32,6 +32,7 @@
 // question's matching (session "dispatch") never sees them.
 import { awaitsAnswer } from "../attention/door.ts";
 import { kilo } from "../sessions/door.ts";
+import { COORDINATOR_KIND, TENDER_KIND } from "../shared/dispatch-names.ts";
 import type { Handed } from "./handed.ts";
 
 /** The `session` of the context questions: not DISPATCH_SESSION, so a reopen never reads one. */
@@ -72,27 +73,25 @@ export type ContextAction =
   | { type: "rotate-inbox"; session: string; pid: number; topic: string };
 
 /**
- * What stops the automatic rotations here (RISA-1084): `project`, the project's home is
- * another machine's (or unreadable); `inbox`, the inbox session's own gate (home.ts's
- * `inboxWhy`); `lanes`, the topics this machine holds a running claim for in this project
- * away from its home (fleet-placement-2): their sessions pass `project`. Null or absent: none.
+ * What stops the automatic rotations here (RISA-1084): `project`, another machine leads the
+ * project (or nobody says who does), which holds its standing sessions' rotations; `inbox`, the
+ * inbox session's own gate (the lead step's `inboxWhy`). Null or absent: none.
  */
-export type RotationGates = { project?: string | null; inbox?: string | null; lanes?: string[] };
+export type RotationGates = { project?: string | null; inbox?: string | null };
 
 /**
  * Why a session of KIND (and TOPIC) isn't rotated into a fresh one here, or null. The inbox
- * session reads its own gate; a claimed lane's session is never held by `project`.
+ * session reads its own gate; a topic's session is its own machine's, never held by `project`.
  */
 export const rotationGate = (
   kind: string | undefined,
   gates: RotationGates = {},
   topic: string | null | undefined = null,
 ) =>
-  kind === "inbox"
-    ? gates.inbox || null
-    : topic && gates.lanes?.includes(topic)
-      ? null
-      : gates.project || null;
+  kind === "inbox" ? gates.inbox || null : topic || !STANDING.has(kind ?? "") ? null : gates.project || null;
+
+/** The kinds the lead alone keeps: one per project, never a topic's own. */
+const STANDING = new Set(["backlog", COORDINATOR_KIND, TENDER_KIND]);
 
 /** What a context question's answer means; anything unclear leaves the session alone. */
 export function contextAnswer(answer: string | null | undefined) {

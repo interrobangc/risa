@@ -77,13 +77,14 @@ type Earlier = {
 /** What the keep-alive did: the kinds it opens this tick, for the session requests. */
 export type Kept = { acted: boolean; opening: string[] };
 
-/** Each kept kind that isn't opened here, by why: another machine's home, the inbox's own, a login. */
-function unreadyOf(kinds: string[], homeBlocked: string | null, { logins, inboxHeld }: Earlier) {
+/** Each kept kind that isn't opened here, by why: another machine leads, the inbox's own lease, a login. */
+function unreadyOf(kinds: string[], notLead: string | null, { logins, inboxHeld }: Earlier) {
   const unready: Record<string, string> = {};
-  // The inbox kind reads the inbox home alone, the backlog kind the project's (RISA-1079).
+  // The inbox kind reads the inbox lease alone, the backlog kind the project's (RISA-1079). A session this
+  // machine keeps is left running when the lease moves away: it only stops being reopened here.
   // The tender tends this project's lanes, so it waits with the backlog kind (queue-tender),
   // and the coordinator reads this project's mailbox, so it waits too (agent-roles).
-  if (homeBlocked) unready.backlog = unready[TENDER_KIND] = unready[COORDINATOR_KIND] = homeBlocked;
+  if (notLead) unready.backlog = unready[TENDER_KIND] = unready[COORDINATOR_KIND] = notLead;
   if (inboxHeld) unready.inbox = inboxHeld;
   for (const kind of kinds) {
     const why = startHeld(logins, kind);
@@ -98,7 +99,7 @@ function readKept({ p, g, env, mode }: StepFacts, earlier: Earlier): Parameters<
   const kinds = keptKinds(env, { hub: hubConfigured(env) });
   return {
     kinds,
-    unready: unreadyOf(kinds, mode.homeBlocked, earlier),
+    unready: unreadyOf(kinds, mode.notLead, earlier),
     sessions: g.facts.sessions,
     keep: readState(p.state).keepAlive ?? {},
     // Draining or limited holds it: a kept session is a reopen. A pause doesn't: it stops new

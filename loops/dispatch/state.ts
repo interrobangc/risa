@@ -5,8 +5,8 @@ import { spawnSync } from "node:child_process";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { landingDirOf } from "../landing/door.ts";
 import { waveFiles } from "../scheduling/door.ts";
-import type { Offer, PauseState, SelfEnd, StandingRun, SwapEnded } from "../scheduling/door.ts";
-import type { DigestState, HomeState, MachineState } from "../fleet/door.ts";
+import type { PauseState, SelfEnd, StandingRun, SwapEnded } from "../scheduling/door.ts";
+import type { DigestState, MachineState } from "../fleet/door.ts";
 import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "./dispatch-stuck.ts";
 import type { KeepState } from "./keep-alive.ts";
@@ -80,10 +80,9 @@ export type DispatchState = PauseState & {
   inboxReported?: boolean;
   // The live tender's waitingAt last reported (tender-wait-step.ts, RISA-2530).
   tenderWaitReported?: string;
-  home?: HomeState;
+  /** The last lead step's answer: who said it, whether this machine led (null: no lease in use), and what it said. */
+  lead?: LeadState;
   fleet?: DigestState;
-  // Whether the last home step held the project's home: the digest is built there alone (RISA-3734).
-  homeHeld?: boolean;
   machine?: MachineState;
   resume?: { claimed?: Record<string, Claim> };
   finish?: { reported?: string[] };
@@ -107,8 +106,10 @@ export type DispatchState = PauseState & {
   // Each topic whose worktree has no orchestrator and none coming → since when (RISA-4392, dead-lane.ts).
   deadLanes?: Record<string, string>;
   hubDown?: boolean;
-  offer?: Offer | null;
 };
+
+/** What the lead step keeps between ticks (step-lead.ts): the digest's prebuild and its lines read it. */
+export type LeadState = { pid?: number; holds?: boolean | null; said?: string };
 
 export const readState = (file: string): DispatchState => readStateFile<DispatchState>(file);
 

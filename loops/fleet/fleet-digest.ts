@@ -7,7 +7,7 @@
 // digestOf (pure) builds the digest from the facts the tick already gathered:
 //
 //   { v: 1, project, machine, account, release, running, at, dispatcher: { paused, drain, cap },
-//     usage, lanes: { running, cap }, next, offer, rows, asks, items, charter, cut }
+//     usage, lanes: { running, cap }, next, rows, asks, items, charter, cut }
 //
 // `items` (RISA-1268): `{ prefix, max, counts, list }`, `prefix` the project's id prefix
 // (`SAMPLE`, no dash; null when unknown) and `max` the highest id number among the items
@@ -22,8 +22,8 @@
 // An ask's `answer` is `{ text, at, defaulted, settled }` or null: `defaulted` when it took
 // its default, `settled` when a triager settled it (RISA-3095); a user's answer has neither.
 //
-// `offer` (RISA-1194): the start the home's pick chose but couldn't run (the load gate
-// busy, or the machine's lane cap full), `{ topic, at, needs }`, or null; an urgent part.
+// A digest written before fleet-reconciler also carried `offer`, a start its machine couldn't run; nothing
+// is offered any more, and a reader ignores the key.
 //
 // with the caps (an ask's text 300 characters, an item's title 100, the charter 4,000)
 // and then the 64 KB cut: item titles go first (the counts stay), then ask texts by worth
@@ -35,7 +35,7 @@
 // `cut` names each part the cut shortened.
 //
 // digestStep writes it when one is due (digestDue, pure): the urgent parts (asks, each
-// row's state and flags, lanes, the drain state, paused, the offer) differ from the last written
+// row's state and flags, lanes, the drain state, paused) differ from the last written
 // digest and a minute has passed ("urgent"); anything but `at` differs and 5 minutes have
 // passed ("changed"); or 30 minutes have passed ("heartbeat"). The last write's hashes
 // and time are the dispatcher's own state (its `fleet`). A dry run prints
@@ -134,7 +134,6 @@ export type Digest = {
   usage: { fiveHour: number | null; sevenDay: number | null; resetsAt: string | null } | null;
   lanes: { running: string[]; cap: number | null };
   next: { action: string; topic: string | null; why: string | null } | null;
-  offer: { topic: string; at: string; needs: string[] } | null;
   rows: Record<string, any>[];
   asks: Record<string, any>[];
   items: {
@@ -151,7 +150,7 @@ export type Digest = {
  * The digest from the tick's facts. Pure.
  *   facts: the pick's facts (rows, asks, paused, drain, caps); choice: the pick; usage: the
  *   merged reading (usage's accountReading); items: `backlog list --json`'s rows; charter:
- *   charter.md's text; offer: the home's offer (homeStep); prefix: the id prefix, no dash;
+ *   charter.md's text; prefix: the id prefix, no dash;
  *   all: every item, archived included (`list --all --json`), for `max` (else ITEMS)
  */
 export function digestOf({
@@ -166,7 +165,6 @@ export function digestOf({
   usage,
   items,
   charter,
-  offer,
   prefix = null,
   all = null,
   down = [],
@@ -182,7 +180,6 @@ export function digestOf({
   usage?: Record<string, any> | null;
   items?: Record<string, any>[] | null;
   charter?: string | null;
-  offer?: { topic: string; at: string; needs?: string[] } | null;
   prefix?: string | null;
   /** the topics whose session was ended idle: running rows that hold no lane */
   down?: string[];
@@ -248,7 +245,6 @@ export function digestOf({
       cap: prds,
     },
     next: choice ? { action: choice.action, topic: choice.topic ?? null, why } : null,
-    offer: offer ? { topic: offer.topic, at: offer.at, needs: offer.needs ?? [] } : null,
     rows,
     asks,
     items: {
@@ -409,8 +405,6 @@ export function digestHashes(d: Digest) {
       lanes: d.lanes,
       drain: d.dispatcher.drain,
       paused: d.dispatcher.paused,
-      // Only when there is one: a digest with none hashes as before the offer.
-      ...(d.offer ? { offer: d.offer } : {}),
     }),
     all: hash(rest),
   };

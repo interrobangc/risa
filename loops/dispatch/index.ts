@@ -52,7 +52,7 @@ export { processLines } from "./step-requests.ts";
 export { accountsNow } from "./drain-reading.ts";
 export { DRAIN_SESSION } from "./step-end.ts";
 export { realWatcher, stopWatcher, watcherAction } from "./watcher.ts";
-export { placeStep, publishedPlan } from "./place.ts";
+export { publishedPlan } from "./step-place.ts";
 export { startAccountOf } from "../scheduling/door.ts";
 export { BACKLOG_HUB_DOWN_LINE, HUB_DOWN_LINE, HUB_OLD_LINE, backlogOutageLine } from "./gather-tick.ts";
 export { moveNoticeStep } from "./step-notice.ts";

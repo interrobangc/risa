@@ -139,10 +139,10 @@ export const watchStep: Step = {
   runs: (mode) => !mode.hubDown,
   fails: "said",
   step(facts, _earlier, say) {
-    const { limited, homeBlocked, paused, dryRun } = facts.mode;
+    const { limited, workOff, paused, dryRun } = facts.mode;
     const read = readWatch(facts);
     // A due retry is a reopen: it waits behind a limit, a pause (RISA-2574) and another machine's home.
-    const plan = watchPlan(read, { retry: !limited && !homeBlocked && !paused });
+    const plan = watchPlan(read, { retry: !limited && !workOff && !paused });
     return actOnWatch(plan, { ...read, dryRun }, stepDoor(facts), say);
   },
 };

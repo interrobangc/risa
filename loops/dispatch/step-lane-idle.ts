@@ -377,8 +377,7 @@ export const laneIdleStep: Step<{ drain: Drain; gates: RotationGates }> = {
     const { p, g, env, mode } = facts;
     const settings = laneIdleSettings(env);
     const shortest = Math.min(settings.idleMin, settings.builderMin, GRACE_MIN) * 60_000;
-    // Away from the project's home nothing is ended (above).
-    const home: RotationGates = { ...gates, lanes: [] };
+    const home: RotationGates = gates;
     if (!mode.dryRun) keepMarks(facts, stepDoor(facts), say);
     const lanes = readLanes(facts, shortest, say);
     const prev = readState(p.state).laneIdle ?? {};
