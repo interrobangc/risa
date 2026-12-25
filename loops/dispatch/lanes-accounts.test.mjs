@@ -13,7 +13,7 @@ import { laneAccounts, startAccountOf } from "../scheduling/door.ts";
 import { pick } from "../scheduling/pick.ts";
 import { accountsNow } from "./drain-reading.ts";
 import { machineTick } from "./step-calls-fixture.ts";
-import { limitsOf, startAccountStep } from "./step-limits.ts";
+import { limitsOf, programsInUse, startAccountStep } from "./step-limits.ts";
 import { inboxTrustStep } from "./step-keep-alive.ts";
 import { keepFleetMode } from "../providers/fleet-mode.ts";
 
@@ -307,6 +307,19 @@ describe("the usage limits (limitsOf)", () => {
     expect(topicsOn({ sessions: { landerModel: "opus" }, agents })).toEqual({ crust: null, rind: null });
     expect(topicsOn({ sessions: { landerModel: "warble-3" } })).toBeUndefined();
     expect(topicsOn(gpt, true)).toEqual({ rind: "codex" });
+  });
+
+  it("read the login of a program only a worktree's session is recorded on: a handed-back wave's (RISA-5425)", () => {
+    const facts = /** @type {any} */ ({
+      ownKinds: {},
+      ownTopics: {},
+      worktrees: [{ name: "crust", branch: "prd/crust", dir: "/w/crust" }],
+      sessions: [
+        { name: "prd-crust", own: "codex" },
+        { name: "prd-gone", own: "other" },
+      ],
+    });
+    expect(programsInUse(facts)).toEqual(["codex"]);
   });
 
   /** The drain of W's tick, and what it said. */

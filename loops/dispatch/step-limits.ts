@@ -2,7 +2,7 @@
 // account swap (scheduling's rules, on drain-reading.ts's facts), the account a start takes, and the dead sessions
 // that wait for the resume.
 import { landerSetting } from "../build/door.ts";
-import { loadConfig } from "../config/config.ts";
+import { branchKinds, loadConfig } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import {
   CONFIG_DIR_VAR,
@@ -73,6 +73,22 @@ function readPrograms(g: Gathered, env: NodeJS.ProcessEnv, say: Say) {
   }
 }
 
+/**
+ * The programs whose login a start or a reopen here may need, by FACTS: the kinds', the topics' whose setting
+ * names one, and those recorded for the sessions of a worktree here, which stay on theirs when opened again.
+ */
+export function programsInUse(
+  facts: Pick<Gathered["facts"], "ownKinds" | "ownTopics" | "worktrees" | "sessions">,
+): (string | null)[] {
+  // An orchestrator's by its branch; a planner's checkout has its session's name.
+  const nameOf = (branch: string) => branchKinds().nameOf(branch, "prd");
+  const here = new Set(
+    (facts.worktrees ?? []).map((w) => (nameOf(w.branch) ? `prd-${nameOf(w.branch)}` : w.name)),
+  );
+  const recorded = (facts.sessions ?? []).filter((s) => here.has(s.name)).map((s) => s.own ?? null);
+  return [...Object.values(facts.ownKinds), ...Object.values(facts.ownTopics ?? {}), ...recorded];
+}
+
 /** Into FACTS the drain of each program with an account of its own. */
 function readOwnDrains(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, acct: AccountsNow) {
   const { facts } = g;
@@ -123,8 +139,7 @@ export function limitsOf(
   const acct = accountsNow(env);
   readPrograms(g, env, say);
   try {
-    const used = [...Object.values(facts.ownKinds), ...Object.values(facts.ownTopics ?? {})];
-    acct.logins = loginsOf(p.main, { env, now: facts.now, used });
+    acct.logins = loginsOf(p.main, { env, now: facts.now, used: programsInUse(facts) });
   } catch (e) {
     say(`login: ${wordsOf(e)}`);
   }
