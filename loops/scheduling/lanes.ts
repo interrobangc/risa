@@ -150,7 +150,7 @@ function accountFactsOf(p: Paths, m: Machine | null, accounts: MachineAccount[],
   const current = accounts.find((a) => accountKey(a.dir, env) === acct.account)?.name ?? accounts[0].name;
   const lanesByAccount: Record<string, number> = {};
   const starts: Record<string, number> = {};
-  const lanes: { name: string; account: string }[] = [];
+  const lanes: { name: string; account: string; accountLock?: boolean }[] = [];
   const sessionDirs = [...new Set([p.sessions, ...(m?.repos ?? []).map((r) => sessionsDirOf(r.path))])];
   for (const dir of sessionDirs)
     for (const { name, record } of readRecords(dir)) {
@@ -160,7 +160,8 @@ function accountFactsOf(p: Paths, m: Machine | null, accounts: MachineAccount[],
       if (own && Number.isFinite(at)) starts[own] = Math.max(starts[own] ?? 0, at);
       if (!recordLive(record, { now })) continue;
       lanesByAccount[own ?? current] = (lanesByAccount[own ?? current] ?? 0) + 1;
-      if (own && dir === p.sessions) lanes.push({ name, account: own });
+      if (own && dir === p.sessions)
+        lanes.push({ name, account: own, accountLock: record.accountLock === true });
     }
   // A logged-out account's orchestrators and planners (RISA-4269), dead ones too and those with
   // no account of their own: their next open leaves it.
@@ -268,12 +269,13 @@ export function fleetLanesOf(p: Paths, opts: Facts): Record<string, number> | nu
  * only onto the locked account (the machine's current one, or the fleet's named one); with the fleet's mode
  * unread none moves, and one line says why. A move the fleet's lock made says so (`accountLock`, written to
  * the record too): its next open takes that account over a repo's pin, which the context hook can't ask the hub.
+ * `unlocked`: the lanes still marked so once the lock is known to be lifted, their mark to be dropped (RISA-5376).
  */
 export function laneAccounts(
   p: Paths,
   opts: Facts,
-): { changes: (LaneChange & { accountLock?: true })[]; lines: string[] } {
-  const none = { changes: [], lines: [] };
+): { changes: (LaneChange & { accountLock?: true })[]; unlocked: string[]; lines: string[] } {
+  const none = { changes: [], unlocked: [], lines: [] };
   if (off(opts.env)) return none;
   const m = loadMachineConfig({ env: opts.env });
   const accounts = accountsOf(m);
@@ -297,8 +299,13 @@ export function laneAccounts(
     now: opts.now,
   });
   if (mode.unread && step.changes.length)
-    return { changes: [], lines: [`lanes: ${UNREAD}: no lane changes account`] };
+    return { ...none, lines: [`lanes: ${UNREAD}: no lane changes account`] };
   if (mode.mode === "fleet-locked")
-    return { ...step, changes: step.changes.map((c) => ({ ...c, accountLock: true as const })) };
-  return step;
+    return {
+      ...step,
+      unlocked: [],
+      changes: step.changes.map((c) => ({ ...c, accountLock: true as const })),
+    };
+  const marked = mode.unread ? [] : local.lanes.filter((l) => l.accountLock).map((l) => l.name);
+  return { ...step, unlocked: marked };
 }

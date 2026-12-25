@@ -71,11 +71,15 @@ export function limitsOf(
   }
   const drain = drainOf(p, g, env, acct.account, auto?.backup.has(acct.account) ?? false);
   facts.drain = { state: drain.state, why: drain.why, allow: drain.allow ?? null };
-  // The fleet locked to an account this machine doesn't list (RISA-2660): nothing opens here, as near a limit.
+  // The fleet locked to an account this machine doesn't list (RISA-2660): nothing opens here, as near a limit,
+  // whatever this machine's own account reads (RISA-5374).
   // The pick keeps its start for the home to offer to a machine that lists it (nextPick's behindLock).
-  if (acct.lock && !acct.lock.listed && drain.state === "normal") {
+  if (acct.lock && !acct.lock.listed) {
     const why = `the fleet is locked to the account ${acct.lock.name}, which this machine doesn't list`;
-    facts.drain = { state: "draining", why, allow: null, unlisted: why };
+    facts.drain =
+      drain.state === "normal"
+        ? { state: "draining", why, allow: null, unlisted: why }
+        : { ...facts.drain, why: `${drain.why}; ${why}`, unlisted: why };
   }
   readOwnDrains(p, g, env, acct, say);
   let swap: ReturnType<typeof swapOf> = null;
@@ -89,6 +93,7 @@ export function limitsOf(
   const holding = Boolean(swap?.step.holding) && !limited;
   if (swap && holding)
     facts.drain = {
+      ...facts.drain,
       state: "draining",
       why: drain.state === "normal" ? swap.step.why : `${drain.why}; ${swap.step.why}`,
       allow: null,
