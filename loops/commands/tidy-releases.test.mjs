@@ -180,6 +180,7 @@ describe("tidy-cli.ts and old releases", () => {
       RISA_MACHINE_CONFIG: join(root, "machine.json"),
       RISA_HOST_AUTOSTART: "launchd",
       RISA_LAUNCH_AGENTS_DIR: agents,
+      RISA_SERVICES_DIR: join(root, "services"),
       RISA_LAUNCHCTL: join(bin, "launchctl"),
       SAMPLE_STACK_STATE: join(root, "stack-state"),
       SAMPLE_STACK_LOG: join(root, "stack.log"),
@@ -244,6 +245,18 @@ describe("tidy-cli.ts and old releases", () => {
     expect(worktrees).toContain(join(releases, v(3)));
   });
 
+  it("keeps a release any project's job names, a service's too (RISA-5316, RISA-5274)", () => {
+    const job = (/** @type {string} */ dir, /** @type {string} */ label, /** @type {string} */ program) => {
+      mkdirSync(join(root, dir), { recursive: true });
+      writeFileSync(join(root, dir, `${label}.plist`), `<array>\n  <string>${program}</string>\n</array>\n`);
+    };
+    job("agents", "com.pond.dispatcher", join(releases, v(1), "bin", "risa"));
+    job("services", "com.pond.service-web", join(releases, v(2), "loops", "service-run.sh"));
+    const out = run(["--yes"]);
+    expect(out).not.toMatch(/^removed release/m);
+    expect([there(1), there(2)]).toEqual([true, true]);
+  });
+
   it.each([
     ["a broken machine config", () => writeFileSync(join(root, "machine.json"), "{")],
     [
@@ -257,6 +270,10 @@ describe("tidy-cli.ts and old releases", () => {
         rmSync(job);
         mkdirSync(job);
       },
+    ],
+    [
+      "another project's unreadable job file",
+      () => mkdirSync(join(root, "agents", "com.pond.dispatcher.plist")),
     ],
     [
       "a live session record with no release",

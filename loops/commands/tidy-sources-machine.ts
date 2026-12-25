@@ -12,7 +12,8 @@ import {
 } from "../build/door.ts";
 import { factList, runHook } from "../config/hooks.ts";
 import { configIn } from "../config/config.ts";
-import { binLink, jobLabel, jobToolOf, releasesDir, where } from "../fleet/door.ts";
+import { autostartHost, serviceHost } from "../config/host.ts";
+import { binLink, releasesDir, unitText, xml } from "../fleet/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { pinIn } from "../config/project-pin.ts";
 import { git, lines, ageSecs, messageOf, lexists, mtimeOf, type Probe } from "./tidy-read.ts";
@@ -59,6 +60,15 @@ type Uses = {
   add: (name: string | null, why: string) => void;
 };
 
+/** Reads the releases a text names, each by a path under one of PREFIXES. */
+function releaseNames(prefixes: string[]): (text: string) => string[] {
+  const escaped = (d: string) => d.replace(/[.*+?^$|()[\]{}\\]/g, "\\$&");
+  const res = [...new Set(prefixes)].map(
+    (d) => new RegExp(`${escaped(d)}/(v\\d+\\.\\d+\\.\\d+)(?=[/\\s<"']|$)`, "g"),
+  );
+  return (text) => res.flatMap((re) => [...text.matchAll(re)].map((m) => m[1]!));
+}
+
 /** The risa link: a dangling one still names where it points. */
 function linkUses({ env, inDir, add }: Uses): string | undefined {
   const link = binLink(env as NodeJS.ProcessEnv);
@@ -79,34 +89,46 @@ function linkUses({ env, inDir, add }: Uses): string | undefined {
   return undefined;
 }
 
-/**
- * The installed watchdog job: no host or no job file is no job. A config that doesn't load is neither:
- * read as no job, the release it runs would go.
- */
-function jobUses({ env, inDir, add }: Uses): string | undefined {
+/** The launchd plists and systemd services of DIR; none when it isn't there. */
+function jobFiles(dir: string): string[] {
   try {
-    jobLabel();
+    return readdirSync(dir)
+      .filter((f: string) => /\.(?:plist|service)$/.test(f))
+      .map((f: string) => join(dir, f));
   } catch (e) {
-    return `the watchdog job's name can't be read (${messageOf(e)})`;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw e;
   }
-  const job = (() => {
+}
+
+/**
+ * The host's jobs: every project's watchdog, dispatcher and services, by the releases their files
+ * name (RISA-5316: only this project's watchdog was read, so another's lost its launcher). A host that
+ * runs no jobs has none. A file that can't be read leaves the keep set unknown.
+ */
+function jobUses({ env, prefixes, add }: Uses): string | undefined {
+  const dirs = (() => {
     try {
-      return where(env as NodeJS.ProcessEnv);
+      const services = serviceHost(env as NodeJS.ProcessEnv);
+      return [autostartHost(env as NodeJS.ProcessEnv).dir, dirname(services.fileOf("any"))];
     } catch {
-      // fallback: a host that runs no watchdog has no job
-      return null;
+      // fallback: a host that runs no jobs
+      return [];
     }
   })();
-  if (job) {
-    let text = null;
+  const named = releaseNames([...prefixes, ...prefixes.map(xml), ...prefixes.map(unitText)]);
+  for (const dir of new Set(dirs)) {
+    let at = dir;
     try {
-      text = readFileSync(job.file, "utf8");
+      for (const file of jobFiles(dir)) {
+        at = file;
+        for (const name of named(readFileSync(file, "utf8"))) add(name, `the job ${file} runs it`);
+      }
     } catch (e) {
+      // Gone since the listing: no job any more.
       if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-        return `the watchdog job ${job.file} can't be read (${messageOf(e)})`;
+        return `the job ${at} can't be read (${messageOf(e)})`;
     }
-    const tool = text ? jobToolOf(job.kind, text) : null;
-    if (tool) add(inDir(tool), `the watchdog job runs it`);
   }
   return undefined;
 }
@@ -162,10 +184,8 @@ function processUses({ cwds, procs, prefixes, inDir, add }: Uses): string | unde
   if (!cwds) return "the processes' working folders can't be read (lsof failed or left a claude out)";
   for (const c of cwds) add(inDir(c.cwd), `pid ${c.pid} works in it`);
   if (!procs) return "the process list can't be read (ps failed)";
-  const escaped = (d: string) => d.replace(/[.*+?^$|()[\]{}\\]/g, "\\$&");
-  const named = prefixes.map((d) => new RegExp(`${escaped(d)}/(v\\d+\\.\\d+\\.\\d+)(?=/|\\s|$)`, "g"));
-  for (const [pid, p] of procs)
-    for (const re of named) for (const m of p.args.matchAll(re)) add(m[1], `pid ${pid} runs it`);
+  const named = releaseNames(prefixes);
+  for (const [pid, p] of procs) for (const name of named(p.args)) add(name, `pid ${pid} runs it`);
   return undefined;
 }
 
