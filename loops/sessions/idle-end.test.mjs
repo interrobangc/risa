@@ -28,8 +28,8 @@ describe("the mark", () => {
   });
 
   it("says what brings the topic back", () => {
-    expect(idleBack(idleEnd)).toBe("a9 is answered, or its wait w1 ends, or it gets work it didn't have");
-    expect(idleBack({})).toBe("it gets work it didn't have");
+    expect(idleBack(idleEnd)).toMatch(/^a9 is answered, or its wait w1 ends, or .*message/);
+    expect(idleBack({})).toMatch(/^it gets work .*message/);
   });
 });
 

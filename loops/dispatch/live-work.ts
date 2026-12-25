@@ -11,15 +11,20 @@ const WAIT_CALL =
   /(?:\bprd(?:\.sh)?|\brisa|\bcli\.ts)\s+(?:(?:watch|ask|messages)\b[^;&|]*\s--wait\b|wait\s+any\b)/;
 const WAIT = new RegExp(`${WAIT_CALL.source}(?![^'"]*(?:&&|\\|\\||;|\\n)\\s*[^\\s'"])`);
 
-/** The first command chained after a wait, when it only prints or sets the exit code (`; echo "exit $?"`, `|| true`). */
+/**
+ * The first command chained after a wait, when it only prints or sets the exit code (`; echo "exit $?"`, `|| true`).
+ * Its words are matched whole (the lookahead and its \2), never cut back to a quote inside them.
+ */
 const TRIVIAL =
-  /^((?:[<>]&|&>|[^'"&;|\n])*)(?:&&|\|\||;|\n)\s*(?:true|:|exit|echo)(?![\w-])(?:"[^"]*"|'[^']*'|[^'"&;|\n])*(?=$|&&|\|\||;|\n|['"])/;
+  /^((?:[<>]&|&>|[^'"&;|\n])*)(?:&&|\|\||;|\n)\s*(?:true|:|exit|echo)(?![\w-])(?=((?:"[^"]*"|'[^']*'|[<>]&|[^'"&;|\n])*))\2(?=$|&&|\|\||;|\n|['"])/;
 
 /** COMMAND without the trivial commands chained after its wait; one with a command substitution there stays whole. */
 function withoutTrivial(command: string): string {
   const at = command.search(WAIT_CALL);
-  if (at < 0 || /\$\(|`/.test(command.slice(at))) return command;
-  let tail = command.slice(at);
+  if (at < 0) return command;
+  // A redirect's quoted file is no end of the command.
+  let tail = command.slice(at).replace(/([<>]\s*)(?:"[^"]*"|'[^']*')/g, "$1file");
+  if (/\$\(|`/.test(tail)) return command.slice(0, at) + tail;
   while (TRIVIAL.test(tail)) tail = tail.replace(TRIVIAL, "$1");
   return command.slice(0, at) + tail;
 }
@@ -66,13 +71,13 @@ const unquoted = (t: string) =>
     .replace(/["'\\]/g, "")
     .replace(/\s+/g, " ")
     .trim();
-/** A background command's match key: its first line, unquoted, its first 60 characters. */
-const bare = (t: string) => unquoted(String(t ?? "").split("\n")[0]).slice(0, 60);
+/** A background command's match key: unquoted, on one line, its first 60 characters. */
+const bare = (t: string) => unquoted(t).slice(0, 60);
 
 /**
  * Whether a background command of session PID's heartbeats BEATS (its own or an agent's;
  * other pids' are stale) still runs (RISA-1641, RISA-2261, RISA-2603): a `background`
- * entry that isn't only a wait (onlyWaits) whose first line (quotes and backslashes
+ * entry that isn't only a wait (onlyWaits) whose text (on one line, quotes and backslashes
  * stripped, its first 60 characters) a process under PID's args contain. One whose
  * process is gone doesn't count, its notification come or not. Pure.
  */

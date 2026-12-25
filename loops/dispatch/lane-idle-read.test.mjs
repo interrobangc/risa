@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HANDED } from "../test-support/dispatch-calls.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { heartbeatEvent } from "../sessions/heartbeat-event.ts";
 import { laneWaits } from "./live-work.ts";
 import { readLanes } from "./step-lane-idle.ts";
 
@@ -33,7 +34,10 @@ describe("readLanes", () => {
     mkdirSync(folder, { recursive: true });
     writeFileSync(
       join(folder, `${file}.json`),
-      JSON.stringify({ session: name, pid, running, firstAt: ago(200), lastEnd: ago(min), ...more }),
+      JSON.stringify({
+        ...{ session: name, pid, running, firstAt: ago(200), lastEnd: ago(min), stoppedAt: ago(min) },
+        ...more,
+      }),
     );
   };
   const record = (/** @type {string} */ topic, /** @type {number} */ pid, more = {}) => ({
@@ -147,8 +151,46 @@ describe("readLanes", () => {
     expect(wait([bare(day), bare(60, "w2")]).wait).toContain("w2");
   });
 
-  it("counts a prompt or a wake with no call yet as activity", () => {
-    beat("prd-vane", 41, 30, {}, { busyAt: ago(2) });
+  it("knows no idle time for a lane whose last turn never ended: four of them in a refused login's 81 minutes", () => {
+    // Each turn began (a wake, or a call after a stop) and died with no Stop.
+    beat("prd-apple", 71, 82, {}, { busyAt: ago(81) });
+    beat("prd-pear", 72, 82, {}, { busyAt: ago(74), stoppedAt: ago(82) });
+    beat("prd-plum", 73, 79, {}, { busyAt: ago(80), lastStart: ago(80), stoppedAt: null });
+    beat("prd-fig", 74, 73, {}, { busyAt: undefined, stoppedAt: undefined });
+    const four = [record("apple", 71), record("pear", 72), record("plum", 73), record("fig", 74)];
+    expect(read(four).map((l) => l.idleMs)).toEqual([null, null, null, null]);
+    // One that did end its turn is idle beside them, and after the login is back so is another, from its clean stop.
+    beat("prd-quince", 75, 81, {}, { busyAt: ago(90) });
+    beat("prd-apple", 71, 82, {}, { busyAt: ago(12), stoppedAt: ago(9) });
+    const lanes = read([record("quince", 75), four[0], four[1]]);
+    expect(lanes.map((l) => l.idleMs)).toEqual([81 * MIN, 9 * MIN, null]);
+  });
+
+  it("knows none for a session stalled on its own usage limit, the machine not limited: that hook stamps no stop", () => {
+    const failed = { hook_event_name: "StopFailure", session_id: "s1", error: "rate_limit" };
+    expect(heartbeatEvent(failed, dir)).toBeNull();
+    beat("prd-nettle", 76, 40, {}, { busyAt: ago(39) });
+    expect(read([record("nettle", 76)])[0].idleMs).toBeNull();
+  });
+
+  it("is busy on a background helper agent that says nothing", () => {
+    const helper = { label: "read the logs", at: ago(50), background: true, taskId: "h7" };
+    beat("prd-fern", 77, 40, {}, { subagents: { toolu_1: helper } });
+    expect(read([record("fern", 77)])[0].busy).toBe("a helper agent");
+  });
+
+  it("knows none while a command chained on a wait's next line runs", () => {
+    const input = {
+      ...{ hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Bash", tool_use_id: "t1" },
+      tool_input: { command: "risa  wait any\n  pnpm test" },
+    };
+    const event = /** @type {any} */ (heartbeatEvent(input, dir));
+    beat("prd-moss", 78, 40, { t1: { tool: "Bash", command: event.command, at: ago(40) } });
+    expect(read([record("moss", 78)])[0].idleMs).toBeNull();
+  });
+
+  it("counts a prompt or a wake as activity", () => {
+    beat("prd-vane", 41, 30, {}, { busyAt: ago(2), stoppedAt: ago(2) });
     beat("prd-reed", 42, 30, {}, { promptAt: ago(3) });
     const lanes = read([record("vane", 41), record("reed", 42)]);
     expect(lanes.map((l) => l.idleMs)).toEqual([2 * MIN, 3 * MIN]);

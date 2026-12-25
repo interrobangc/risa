@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { LANE_IDLE_SESSION } from "./lane-idle.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { actOnLaneIdle, keepMarks, lookAgain } from "./step-lane-idle.ts";
+import { actOnLaneIdle, keepMarks, laneIdleStep, lookAgain } from "./step-lane-idle.ts";
 
 const on = { topic: "x", session: "prd-x", minutes: 17, why: "it waits on a9" };
 const ENTRY = { pid: 7, toldAt: 5, why: on.why };
@@ -22,6 +22,8 @@ describe("the idle lane's act", () => {
     const told = act({ type: "tell", back: "once a9 is answered" });
     expect(told.calls).toEqual([["mail", expect.stringContaining("once a9 is answered"), "prd-x"]]);
     expect(told.calls[0][1]).toContain("17 min");
+    // A session that signs off is never brought back: it is told not to.
+    expect(told.calls[0][1]).toMatch(/without `\S+(?: \S+)? bye`/);
     expect(told.state).toEqual({ x: ENTRY });
     const nudged = act(
       { type: "nudge", why: "nothing it waits on" },
@@ -88,13 +90,32 @@ describe("the idle lane's act", () => {
   });
 });
 
+describe("the step", () => {
+  it("does nothing while the work switch is off: a topic ended then couldn't come back", () => {
+    const run = (/** @type {boolean} */ on) => {
+      const facts = {
+        env: {},
+        mode: {},
+        g: { facts: { work: { on, why: "" } } },
+        get p() {
+          throw new Error("the lanes are read");
+        },
+      };
+      const handed = { drain: { state: "normal", why: "" }, gates: {} };
+      return laneIdleStep.step(/** @type {any} */ (facts), /** @type {any} */ (handed), () => {});
+    };
+    expect(run(false)).toBe(false);
+    expect(() => run(true)).toThrow("the lanes are read");
+  });
+});
+
 describe("the last look", () => {
   const at = 1_000_000;
-  /** @param {object} lane @param {() => string | null} [plan] */
-  const look = (lane, plan = () => null) => {
+  /** @param {object} lane @param {() => string | null} [plan] @param {() => string[]} [words] */
+  const look = (lane, plan = () => null, words = () => []) => {
     const facts = /** @type {any} */ ({ g: { processes: { stale: () => {} }, facts: { now: at } } });
     const lanes = () => [/** @type {any} */ ({ topic: "x", busy: null, idleMs: 400, ...lane })];
-    return lookAgain({ topic: "x", since: at - 400 }, facts, () => {}, { lanes, plan });
+    return lookAgain({ topic: "x", since: at - 400 }, facts, () => {}, { lanes, plan, words });
   };
 
   it("passes a session with no event since the decision, nothing running and its plan saved", () => {
@@ -103,13 +124,21 @@ describe("the last look", () => {
 
   it("stops at a later event, a call, work under it, unsaved edits, and a plan status it can't read", () => {
     expect(look({ idleMs: 399 })).toEqual({ works: "at work again" });
-    expect(look({ idleMs: null })).toEqual({ works: "a call under way" });
+    expect(look({ idleMs: null })).toEqual({ works: "a turn or a call under way" });
     expect(look({ busy: "a job of its topic" })).toEqual({ works: "a job of its topic" });
     expect(look({}, () => "unsaved: plan")).toEqual({ unsaved: "unsaved: plan" });
     const unread = look({}, () => {
       throw new Error("the store is out");
     });
     expect(unread).toEqual({ works: expect.stringContaining("the store is out") });
+  });
+
+  it("stops at a message it hasn't had its turn on, and at a mailbox it can't read", () => {
+    expect(look({}, undefined, () => ["m4"])).toEqual({ works: "it was sent m4" });
+    const unread = look({}, undefined, () => {
+      throw new Error("the hub is out");
+    });
+    expect(unread).toEqual({ works: expect.stringContaining("the hub is out") });
   });
 });
 

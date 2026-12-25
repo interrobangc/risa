@@ -7,6 +7,7 @@ import { thisMachine } from "../store/live-backend.ts";
 import { jobState, readRecords as readJobRecords, liveWait } from "../jobs/door.ts";
 import {
   heartbeatDirOf,
+  idleEndOf,
   isHeadless,
   liveState,
   readHeartbeats,
@@ -16,6 +17,7 @@ import {
 } from "../sessions/door.ts";
 import { workSwitch } from "../config/machine.ts";
 import { idleOf } from "./finish.ts";
+import { wordsSince } from "../messaging/door.ts";
 import {
   blockedOf,
   holdsCode,
@@ -469,6 +471,7 @@ export function gather(
       // The work switch (machine.ts): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
       ...waitsOf(p.main, env, nowOf(env)),
+      words: readBacklog ? wordsOf(p.main, records, env) : {},
       // The drain in force (limitsOf fills it each tick, the swap's hold included): none read yet.
       drain: undefined as (Pick<Drain, "state" | "why"> & { allow: string | null }) | undefined,
       // The drain of each program with an account of its own (limitsOf), by its id, and the one of those
@@ -510,6 +513,31 @@ function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
     // fallback: no waits read; the job tick reports a broken jobs folder
     return { waited: {}, waitHolds: {}, laneWaits: undefined };
   }
+}
+
+/**
+ * Each topic whose session was ended idle, with the first message a session or the user sent it since
+ * (RISA-5240). One sent before the end brings nothing back, so one left undone can't open it twice. A mailbox
+ * that can't be read is said, and read again next tick.
+ */
+export function wordsOf(
+  main: string,
+  records: ReturnType<typeof recordsNow>,
+  env: NodeJS.ProcessEnv,
+  read: typeof wordsSince = wordsSince,
+): Record<string, string> {
+  const words: Record<string, string> = {};
+  for (const { name, record, live } of records) {
+    const end = record.kind === "prd" && !live ? idleEndOf(record) : null;
+    if (!end || typeof record.topic !== "string") continue;
+    try {
+      const [first] = read(main, name, Date.parse(end.at), env);
+      if (first) words[record.topic] = first;
+    } catch (e) {
+      console.error(`warning: facts: reading ${name}'s mailbox failed: ${(e as Error).message}`);
+    }
+  }
+  return words;
 }
 
 /** This machine's name, as home.ts machineName has it (home.ts is not loaded here). */

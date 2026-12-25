@@ -131,7 +131,7 @@ describe("a builder idle an hour", () => {
     expect(types(nudged)).toEqual(["nudge"]);
     const told = decide(lane({ builder: true, idleMs: 61 * MIN }), nudged.state);
     expect(told.actions).toEqual([
-      expect.objectContaining({ type: "tell", back: "when it has work it doesn't have now" }),
+      expect.objectContaining({ type: "tell", back: expect.stringContaining("work it doesn't have now") }),
     ]);
   });
 

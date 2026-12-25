@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { LANE_IDLE_SESSION } from "./lane-idle.ts";
+import { createMessage, sessionMailbox } from "../messaging/messages.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup } from "../test-support/test-temp.mjs";
 import {
@@ -43,7 +44,15 @@ const beat = (/** @type {number} */ secs) => {
   const dir = join(loops, ".heartbeat", "prd-x");
   mkdirSync(dir, { recursive: true });
   const at = iso(secs);
-  const fields = { session: "prd-x", pid: child.pid, agent: null, lastStart: at, lastEnd: at, running: {} };
+  const fields = {
+    session: "prd-x",
+    pid: child.pid,
+    agent: null,
+    lastStart: at,
+    lastEnd: at,
+    stoppedAt: at,
+    running: {},
+  };
   writeFileSync(join(dir, "session.json"), JSON.stringify(fields));
 };
 const reports = () =>
@@ -140,6 +149,45 @@ describe("a lane idle on a question", () => {
       ok();
       expect(openCalls()).toEqual([["x"]]);
       expect(dstate().reopens ?? {}).toEqual({});
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "comes back on a word sent to it since its end, once; a program's notice and an older word bring nothing back",
+    () => {
+      worktree("x", "prd/x");
+      child = null;
+      mkdirSync(sessions, { recursive: true });
+      const down = (/** @type {number} */ at) => {
+        const idleEnd = { at: iso(at), items: [] };
+        const fields = { pid: 999_999, kind: "prd", topic: "x", managed: true, auto: true, idleEnd };
+        writeFileSync(recordFile(), JSON.stringify({ ...fields, started: iso(at - 60 * MIN) }));
+      };
+      const mail = (/** @type {string} */ session, /** @type {number} */ at) =>
+        createMessage(sessionMailbox(join(loops, ".."), "prd-x", {}), {
+          from: { project: "sample", machine: "laptop", session },
+          to: "sample",
+          session: "prd-x",
+          text: "land",
+          sentAt: iso(at),
+          now: at * 1000,
+        });
+      setRows([{ topic: "x", state: "running" }]);
+      down(T0 - 30 * MIN);
+      mail("coordinator", T0 - 31 * MIN);
+      mail("dispatch", T0 - 5 * MIN);
+      ok();
+      expect(openCalls()).toEqual([]);
+      mail("coordinator", T0 - 4 * MIN);
+      setClock(T0 + MIN);
+      ok();
+      expect(openCalls()).toEqual([["x"]]);
+      // Ended again with that word still undone: it stays down.
+      down(T0 + 2 * MIN);
+      setClock(T0 + 3 * MIN);
+      ok();
+      expect(openCalls()).toEqual([["x"]]);
     },
     scaledWait(60_000),
   );

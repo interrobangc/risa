@@ -110,7 +110,8 @@ export type PickAsk = {
  * unlanded: the fix topics one builder builds whose branch holds code not landed (RISA-4689);
  * waited: item id → the live declared wait that names it (waitedItems, RISA-1972);
  * waitHolds: topic → its live named wait's line, `over` once the wait's hold on a reopen ran out (RISA-5225);
- * laneWaits: every live declared wait of a topic; absent: they couldn't be read (RISA-5240)
+ * laneWaits: every live declared wait of a topic; absent: they couldn't be read (RISA-5240);
+ * words: topic → a message a session or the user sent it since its session was ended idle (RISA-5240)
  */
 export type PickFacts = {
   rows: PickRow[];
@@ -144,6 +145,7 @@ export type PickFacts = {
   waited?: Record<string, string>;
   waitHolds?: Record<string, { line: string; over?: boolean }>;
   laneWaits?: { id: string; topic: string; over?: boolean; timed?: boolean }[];
+  words?: Record<string, string>;
 };
 
 /**

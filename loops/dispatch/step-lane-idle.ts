@@ -2,13 +2,14 @@
 // live, managed, run-through prd session's idle time, what it has running and what it waits on, and
 // acts through the step's door: a message to the session, its end, a report. An end removes nothing: the
 // worktree and the branch stay, and the mark on the session's record frees the lane (sessions' idle-end.ts).
-// What can't be read (a heartbeat, the jobs, the journal, the plan's status) counts as work. It files no
-// question. Not while limited: a topic that comes back opens a claude. At the project's home alone: a lane
+// What can't be read (a heartbeat, the jobs, the journal, the plan's status, its mail) counts as work, and so
+// does a turn that never ended (turnOpen). It files no question. Not while limited: a topic that comes back opens a claude. At the project's home alone: a lane
 // claimed away from it holds its place there by its claim, which no end here gives back.
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { branchKinds, configPath, loadConfig, toolCmd } from "../config/config.ts";
 import { JournalDown, journalOf } from "../landing/door.ts";
+import { wordsSince } from "../messaging/door.ts";
 import { copyStatus } from "../planning/door.ts";
 import { openQuestions } from "../scheduling/door.ts";
 import type { Drain } from "../scheduling/door.ts";
@@ -61,6 +62,16 @@ function beatsReadable(folder: string, session: string, say: Say): boolean {
     return false;
   }
 }
+
+/**
+ * Whether the last turn of the session whose own heartbeats OWN are began and never ended cleanly. Claude Code
+ * fires no Stop for a turn that died on a refused login, a limit or the network, so its lane would read idle
+ * while it can do nothing about it (2026-12-24: four lanes for 81 minutes): the stuck check's to report. No stop
+ * known is an open turn. One inside a call that only waits is alive, and sits idle there.
+ */
+const turnOpen = (own: any[]) =>
+  !own.some((h) => Object.keys(h.running ?? {}).length) &&
+  own.some((h) => !h.stoppedAt || Date.parse(h.busyAt ?? "") > Date.parse(h.stoppedAt));
 
 /** Whether a landing of BRANCH is under way in the journal; one that can't be read counts, and is said. */
 function landing(branch: string, { p, env }: StepFacts, say: Say) {
@@ -126,7 +137,8 @@ export function readLanes(
       .flatMap((h: any) => Object.values<any>(h.running ?? {}))
       .filter((c) => !onlyWaits(c?.command));
     // One that can't be read may hold a call: its idle time is unknown.
-    const known = beats.length && !calls.length && beatsReadable(heartbeatDirOf(p.sessions), s.name, say);
+    const over = !calls.length && !turnOpen(beats.filter((h: any) => !h.agent));
+    const known = beats.length && over && beatsReadable(heartbeatDirOf(p.sessions), s.name, say);
     const idle = known ? idleOf(beats, now, 0).ago : null;
     const waits = (g.facts.laneWaits ?? []).filter((w) => w.topic === topic);
     // One whose own time passed has ended: nothing waits on it.
@@ -155,13 +167,15 @@ export function readLanes(
           ? "a command under it"
           : work.background.has(s.name)
             ? "a background command"
-            : topicJob(s, own) || sliceJob(topic, own)
-              ? "a job of its topic"
-              : slices
-                ? "a slice worktree"
-                : lands(kinds.branch("prd", topic))
-                  ? "a landing under way"
-                  : null;
+            : beats.some((h: any) => !h.agent && Object.keys(h.subagents ?? {}).length)
+              ? "a helper agent"
+              : topicJob(s, own) || sliceJob(topic, own)
+                ? "a job of its topic"
+                : slices
+                  ? "a slice worktree"
+                  : lands(kinds.branch("prd", topic))
+                    ? "a landing under way"
+                    : null;
     if (!lane.busy && flags.includes("standing"))
       lane.standingIdle = standingIdleWhy(g.facts, topic, { main: p.main }) !== null;
     return lane;
@@ -173,17 +187,28 @@ export function readLanes(
  * whose edits aren't saved (UNSAVED). Null: nothing does.
  */
 export function lookAgain(
-  a: Pick<LaneIdleAction, "topic" | "since">,
+  a: Pick<LaneIdleAction, "topic" | "session" | "since">,
   facts: StepFacts,
   say: Say,
-  { lanes = () => readLanes(facts, 0, say), plan = () => planEdits(a.topic, facts) } = {},
+  {
+    lanes = () => readLanes(facts, 0, say),
+    plan = () => planEdits(a.topic, facts),
+    words = () => wordsSince(facts.p.main, a.session, a.since ?? 0, facts.env),
+  } = {},
 ): { works: string } | { unsaved: string } | null {
   facts.g.processes.stale();
   const lane = lanes().find((l) => l.topic === a.topic);
   if (!lane) return { works: "its session changed" };
-  if (lane.idleMs === null) return { works: "a call under way" };
+  if (lane.idleMs === null) return { works: "a turn or a call under way" };
   if (facts.g.facts.now - lane.idleMs > (a.since ?? 0)) return { works: "at work again" };
   if (lane.busy) return { works: lane.busy };
+  // Sent since its last event: it hasn't had its turn on it yet, and sent before the end it would bring nothing back.
+  try {
+    const [word] = words();
+    if (word) return { works: `it was sent ${word}` };
+  } catch (e) {
+    return { works: `its mailbox can't be read (${messageOf(e)})` };
+  }
   try {
     const unsaved = plan();
     return unsaved ? { unsaved } : null;
@@ -201,7 +226,7 @@ function planEdits(topic: string, { p, env }: StepFacts): string | null {
 
 /** What the session is told before its end. */
 const tellText = (a: LaneIdleAction) =>
-  `The dispatcher: ${a.session} has sat idle ${a.minutes} min (${a.why}), so its lane is given up in ${GRACE_MIN} minutes. Now: bring the plan's _Status_ up to date and save it (\`${toolCmd.backlog} plans save ${a.topic}\`, or commit it), commit your work, and stop. The dispatcher then ends this session; the worktree, the branch and everything in them stay as they are, and a fresh session goes on with ${a.topic} ${a.back ?? "when its wait ends"}. Work you can do meanwhile keeps the lane: just carry on.`;
+  `The dispatcher: ${a.session} has sat idle ${a.minutes} min (${a.why}), so its lane is given up in ${GRACE_MIN} minutes. Now: bring the plan's _Status_ up to date and save it (\`${toolCmd.backlog} plans save ${a.topic}\`, or commit it), commit your work, and stop, without \`${toolCmd.prd} bye\`: a session that signs off isn't brought back. The dispatcher then ends this session; the worktree, the branch and everything in them stay as they are, and a fresh session goes on with ${a.topic} ${a.back ?? "when its wait ends"}. Work you can do meanwhile keeps the lane: just carry on.`;
 
 /** What an idle session with nothing it waits on is told. */
 const nudgeText = (a: LaneIdleAction) =>
@@ -286,7 +311,7 @@ function refusedOne(a: LaneIdleAction, { next }: Facts, door: StepDoor, say: Say
   }
   try {
     door.mail(
-      `The dispatcher: ${a.session} couldn't be ended: ${a.line ?? "no output"}. Save the plan if it has edits, then stop.`,
+      `The dispatcher: ${a.session} couldn't be ended: ${a.line ?? "no output"}. Save the plan if it has edits, then stop, without \`${toolCmd.prd} bye\`.`,
       a.session,
     );
   } catch (e) {
@@ -329,13 +354,15 @@ export function keepMarks({ g }: Pick<StepFacts, "g">, door: StepDoor, say: Say)
       );
 }
 
-/** Returns whether it acted. Not while paused, draining or limited. `gates`: what stops a rotation on this machine. */
+/** Returns whether it acted. Not while paused, draining or limited, or with the work switch off. `gates`: what stops a rotation on this machine. */
 export const laneIdleStep: Step<{ drain: Drain; gates: RotationGates }> = {
   name: "lane-idle",
   runs: (mode) => !mode.paused && !mode.hubDown && !mode.limited,
   fails: "said",
   step(facts, { drain, gates }, say) {
     if (drain.state !== "normal" || facts.env.RISA_LANE_IDLE === "off") return false;
+    // The work switch off: a topic ended now has no way back until it is on (the pick's comebackWaits).
+    if (facts.g.facts.work?.on === false) return false;
     const { p, g, env, mode } = facts;
     const settings = laneIdleSettings(env);
     const shortest = Math.min(settings.idleMin, settings.builderMin, GRACE_MIN) * 60_000;

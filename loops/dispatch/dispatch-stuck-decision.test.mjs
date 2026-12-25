@@ -59,6 +59,11 @@ describe("the stuck decision", () => {
     expect(onlyWaits("pnpm prd watch x --json")).toBe(false);
   });
 
+  it("asks about one whose last turn never ended: the idle lane leaves it to this check (RISA-5240)", () => {
+    const failed = own({ busyAt: ago(41), stoppedAt: ago(50), lastStart: ago(51), lastEnd: ago(51) });
+    expect(asks({ heartbeats: [failed] })).toHaveLength(1);
+  });
+
   it("reads a wait in every spelling, and a background command by its live process (RISA-2643)", () => {
     for (const w of [
       "risa watch x --wait",
@@ -82,6 +87,16 @@ describe("the stuck decision", () => {
     ])
       expect(onlyWaits(`risa ask x --wait${then}`)).toBe(false);
     expect(onlyWaits("bash -c 'risa wait any; echo $?' < /dev/null && pwd")).toBe(true);
+    // A quoted word, a redirect or a pipe hides nothing that follows it (s101137.1).
+    expect(onlyWaits('risa ask x --wait; echo "x" >&2')).toBe(true);
+    expect(onlyWaits('risa wait any > "$f" 2>&1')).toBe(true);
+    for (const then of [
+      '; echo "x" >&2; pnpm test',
+      '; echo "x" | tee f; pnpm test',
+      '; echo "x" & pnpm test',
+    ])
+      expect(onlyWaits(`risa wait any${then}`)).toBe(false);
+    expect(onlyWaits('risa wait any > "$f"; pnpm test')).toBe(false);
     expect(onlyWaits("bash -c 'risa wait any;'")).toBe(true);
     expect(onlyWaits("bash -c 'risa wait any; pnpm test'")).toBe(false);
     expect(onlyWaits("zsh -c eval 'risa wait any' < /dev/null && pwd")).toBe(true);

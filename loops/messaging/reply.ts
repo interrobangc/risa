@@ -80,12 +80,8 @@ export async function findForReply(
   return found[0];
 }
 
-/**
- * Whether SESSION is a program that reads no mail, whose notice a reply would only wait on until it is
- * dropped (RISA-3484). Dispatch's name is loaded on the call: the hub's child loads this module too.
- */
-const readsNoMail = async (session: unknown) =>
-  session === "ship" || session === (await import("../shared/dispatch-names.ts")).DISPATCH_SESSION;
+/** topic-mail.ts's rule, loaded on the call: the hub's child loads this module too. */
+const readsNoMail = async (session: unknown) => (await import("./topic-mail.ts")).readsNoMail(session);
 
 /** The folders `--reply --box` names: the project mailbox, or the session's own folder. */
 const BOXES = ["project", "own"];

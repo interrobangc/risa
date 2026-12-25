@@ -42,7 +42,7 @@ export function idleBack(end: Pick<IdleEnd, "question" | "waits">): string {
   return [
     ...(end.question ? [`${end.question} is answered`] : []),
     ...(waits.length ? [`its wait ${waits.join(" or ")} ends`] : []),
-    "it gets work it didn't have",
+    "it gets work it didn't have or a message",
   ].join(", or ");
 }
 

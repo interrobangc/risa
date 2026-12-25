@@ -8,7 +8,7 @@ import type { PickView } from "./pick-view.ts";
 
 /**
  * Why TOPIC, ended as END says, comes back now, or null. Its question's answer and its wait's end bring it back
- * whatever it has waiting; a wait past its hold that never ended doesn't, nor does one that can't be read. A new
+ * whatever it has waiting, and so does a message sent to it since; a wait past its hold that never ended doesn't, nor does one that can't be read. A new
  * item does, one the topic can start: under the wave minimum only with claimed or unlanded work beside it.
  */
 export function comeback(
@@ -24,6 +24,8 @@ export function comeback(
     return facts.laneWaits && (!wait || wait.timed);
   });
   if (ended) return `its wait ${ended} ended`;
+  const word = entryOf(facts.words, topic);
+  if (word) return `it was sent ${word}`;
   const go = entryOf(facts.waveGo, topic);
   if (go && Date.parse(go.at) > Date.parse(end.at)) return "a wave go since";
   const row = byTopic.get(topic);

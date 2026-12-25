@@ -8,7 +8,7 @@
 //     is a live, managed, run-through prd session (the step passes only those). Nothing for
 //     one that is busy (`busy`: a command or a background command under it, a job of its topic
 //     or of a slice that isn't a wait, a helper agent, a slice worktree, a landing under way),
-//     one whose idle time is unknown (`idleMs` null), a held row, land-idle's own
+//     one whose idle time is unknown (`idleMs` null: a call or a turn that never ended, too), a held row, land-idle's own
 //     (`standingIdle`), or one this machine may not rotate (facts.gate); and nothing at all
 //     while paused or draining (the state is kept as it is). Idle is the time since its last
 //     heartbeat event with no call running.
@@ -32,7 +32,7 @@
 //     Work resumed (an event, a call or something busy more than the grace after the message it
 //     answers) clears the nudge and the tell: the session is watched afresh, a builder's hour whole.
 //     A topic ended idle comes back by scheduling's pick-comeback.ts: on its question's answer or its
-//     wait's end, or on work it didn't have; never at once.
+//     wait's end, on a message sent to it since, or on work it didn't have; never at once.
 //     State: one entry per topic, { pid, nudgedAt?, toldAt?, why?, hour?, triedAt?,
 //     failed?, refusedAt? }; another pid (a fresh session) or a session gone drops it.
 // Env: RISA_LANE_IDLE_MIN (15), RISA_BUILDER_IDLE_MIN (60).
@@ -58,7 +58,7 @@ export type IdleLane = {
   builder: boolean;
   /** what it has running, or null */
   busy: string | null;
-  /** ms since its last event with no call running; null: a call runs, or no heartbeat */
+  /** ms since its last event with no call running; null: a call runs, its last turn never ended, or no heartbeat */
   idleMs: number | null;
   /** its row is held */
   held?: boolean;
@@ -113,7 +113,7 @@ export type LaneIdleAction = {
 
 const MIN = 60_000;
 /** What starts a topic again that was ended with nothing it waited on. */
-const NEW_WORK = "when it has work it doesn't have now";
+const NEW_WORK = "when it has work it doesn't have now or is sent a message";
 
 /** What LANE's topic waits on, for its mark. */
 const onWhat = (lane: IdleLane) => ({
