@@ -207,7 +207,7 @@ export function pick(facts: PickFacts): Pick {
     else if (workOff && (r.state === "planned" || planning(r.state))) why = workOff;
     else if (r.state === "planned") {
       why = startBlock(r);
-      if (!why && holds(r.topic, startKind(r))) why = `no start while ${whyOfHeld(startKind(r))}`;
+      if (!why && holds(r.topic, startKind(r))) why = `no start while ${whyOfHeld(startKind(r), r.topic)}`;
       if (!why && short(r))
         why = `${cuttable(r)} waiting${startable(r) < (r.waiting ?? 0) ? ` (${(r.waiting ?? 0) - startable(r)} more on a declared wait)` : ""}${cuttable(r) < startable(r) ? ` (${startable(r) - cuttable(r)} more a feature)` : ""}, under the wave minimum of ${caps.fixesMin} (a go: ${toolCmd.prd} dispatch --wave-go ${r.topic})${hotKeepersNote(facts, r.topic)}`;
       if (!why && facts.busy) why = "the machine is busy";

@@ -1,5 +1,6 @@
 // The session records as the tick's facts have them (cut from facts.ts, RISA-5129): what each says of its
 // session's life, and what the pick is told of it.
+import { onOwnAccount } from "../providers/door.ts";
 import type { PickSession } from "../scheduling/door.ts";
 import {
   idleEndOf,
@@ -58,6 +59,7 @@ export const sessionFacts = (
       managed: r.record.managed === true,
       rotating: r.record.rotating === true,
       rotatingAt: r.rotatingAt,
+      own: onOwnAccount(r.record.cli)?.id ?? null,
       ...(r.record.bye ? { bye: r.record.bye } : {}),
       ...(r.record.removing ? { removing: r.record.removing } : {}),
       ...(r.record.lander ? { lander: String(r.record.lander) } : {}),
