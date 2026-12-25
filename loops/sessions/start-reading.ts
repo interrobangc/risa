@@ -5,7 +5,7 @@
 // Claude Code cuts a command's output at 30,000 characters, so past MAX_BYTES a section that
 // doesn't fit is written to a file under $TMPDIR and its place names the file. A read that fails
 // prints its error in its place, the rest still print, and the exit code is 1; a session of any
-// other kind, or none, is refused (2). An orchestrator has its own, dispatch/start-digest.ts.
+// other kind, or none, is refused (2). An orchestrator has its own, build/start-digest.ts.
 //
 //   readsOf({ session, record, prefs, items })   the reads, or why there are none (pure)
 //   startReading(reads, run, spill)              their text and whether one failed

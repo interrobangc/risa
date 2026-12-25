@@ -25,7 +25,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 
 The reading, the prompts, the start, the hand-off's writer, the stack, the slots, the marks, rm's rules and the lander load on their first call, since the dispatcher's tick and the slot count load the door on every pass; all but the writer, the stack, the slots, the marks, rm's rules and the lander's four answers answer with a promise.
 
-**Run by path,** the seal's `entries`: `redo-log.ts` (`new.sh` and review's front ask a slice's rerun model), `check-failures.ts` (a slice's check, before and after it), `step-up.ts` (`risa step-up`), `handoff-hook.ts` (a slice's Stop hook), and `loops/sessions/slice-context.ts` (a slice's context hook, at the path `RISA_CONTEXT_HOOK` names). **Build starts by path:** `loops/store/brief-home.ts`, `loops/prompt.sh`, `loops/commands/stack.sh`, `loops/commands/backlog-front.ts`, `loops/scheduling/slice-budget.ts`.
+**Run by path,** the seal's `entries`: `redo-log.ts` (`new.sh` and review's front ask a slice's rerun model), `check-failures.ts` (a slice's check, before and after it), `step-up.ts` (`risa step-up`), `handoff-hook.ts` (a slice's Stop hook), `start-digest.ts` (`risa orchestrator start`: what an orchestrator reads first of its topic, its plan and its jobs), and `loops/sessions/slice-context.ts` (a slice's context hook, at the path `RISA_CONTEXT_HOOK` names). **Build starts by path:** `loops/store/brief-home.ts`, `loops/prompt.sh`, `loops/commands/stack.sh`, `loops/commands/backlog-front.ts`, `loops/scheduling/slice-budget.ts`.
 
 ## The workshop
 
@@ -77,7 +77,7 @@ Each stays where it is, takes the door, and waits:
 
 ## Imports
 
-The base (config, shared), and the doors of sessions, planning, roles, providers, messaging, attention, testing, usage, review and landing; the lander takes the store's hub modules it keeps its waves through (`hub-db.ts`, `hub-kinds.ts`, `live-backend.ts`). What the seal's `leaving` names goes with its area's round.
+The base (config, shared), and the doors of sessions, planning, roles, providers, messaging, attention, testing, usage, review, landing and jobs; the lander takes the store's hub modules it keeps its waves through (`hub-db.ts`, `hub-kinds.ts`, `live-backend.ts`). What the seal's `leaving` names goes with its area's round.
 
 ## Receiving from agent roles
 

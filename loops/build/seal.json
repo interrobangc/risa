@@ -4,12 +4,14 @@
     "loops/build/check-failures.ts",
     "loops/build/handoff-hook.ts",
     "loops/build/redo-log.ts",
+    "loops/build/start-digest.ts",
     "loops/build/step-up.ts",
     "loops/sessions/slice-context.ts"
   ],
   "imports": [
     "attention",
     "config",
+    "loops/jobs/door.ts",
     "loops/landing/door.ts",
     "loops/store/hub-db.ts",
     "loops/store/hub-kinds.ts",

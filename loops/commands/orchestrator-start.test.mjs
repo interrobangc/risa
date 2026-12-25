@@ -26,7 +26,7 @@ describe("orchestrator start (RISA-2214)", () => {
     mkdirSync(join(repo, "bin"), { recursive: true });
     mkdirSync(join(repo, plans), { recursive: true });
     copyLoops(repo, {
-      roots: ["loops/commands/cli.ts", "loops/commands/launch.ts", "loops/dispatch/start-digest.ts"],
+      roots: ["loops/commands/cli.ts", "loops/commands/launch.ts", "loops/build/start-digest.ts"],
       extra: ["shared/lib.sh"],
     });
     copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));

@@ -392,7 +392,7 @@
     "loops/dispatch/resume-decision.test.mjs": 0.5,
     "loops/dispatch/resume-journal.test.mjs": 0.1,
     "loops/dispatch/settings.test.mjs": 0.2,
-    "loops/dispatch/start-digest.test.mjs": 0.3,
+    "loops/build/start-digest.test.mjs": 0.3,
     "loops/dispatch/step-context.test.mjs": 0,
     "loops/dispatch/step-drain.test.mjs": 0,
     "loops/dispatch/step-end.test.mjs": 0,

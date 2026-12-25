@@ -136,12 +136,7 @@ const anchors = topical("anchors", (topic, rest, h, env, start) => {
 const orchestratorStart = topical("orchestrator start", (topic, rest, h, env, start) => {
   const trunk = h.env.TRUNK || configText(h, "branches.trunk");
   const plans = configText(h, "paths.plans");
-  return startNode(
-    start,
-    "dispatch/start-digest.ts",
-    [topic, "--base", trunk, "--plans", plans, ...rest],
-    env,
-  );
+  return startNode(start, "build/start-digest.ts", [topic, "--base", trunk, "--plans", plans, ...rest], env);
 });
 
 /** orchestrator start <topic>: the wave's start digest (RISA-2214); any other first word, the usage. */
