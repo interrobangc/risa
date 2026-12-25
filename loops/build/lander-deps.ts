@@ -9,7 +9,7 @@ import { frontDoor } from "../shared/front-door.ts";
 import { SEAMS } from "./lander.ts";
 import { namedJobsFile } from "./lander-store.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { gitCommonDir } from "../shared/checkout.ts";
+import { mainOrHere } from "../shared/checkout.ts";
 import { sliceWorktree } from "./slice-name.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -84,12 +84,6 @@ export function configOf(deps: Deps) {
   return c;
 }
 
-/** The main checkout of CWD (its git common dir's parent). */
-function mainOf(cwd: string) {
-  const common = gitCommonDir(cwd) ?? "";
-  return common && basename(common) === ".git" ? dirname(common) : cwd;
-}
-
 // The output a spawn may give: `risa job list --all --json` passed spawnSync's 1 MiB default
 // on a machine with a few thousand jobs, and its run failed with ENOBUFS (RISA-2153).
 const maxBuffer = 256 * 1024 * 1024;
@@ -151,7 +145,7 @@ export function jobFact(rec: any) {
 export function defaultDeps(over: Partial<Deps> & { cwd?: string } = {}): Deps {
   const env = over.env ?? process.env;
   const cwd = over.cwd ?? process.cwd();
-  const mainDir = over.mainDir ?? mainOf(cwd);
+  const mainDir = over.mainDir ?? mainOrHere(cwd);
   const d: any = {
     env,
     now: () => Date.now(),

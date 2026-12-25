@@ -54,32 +54,7 @@ describe("the command", () => {
 });
 
 describe("dispatcherRunning", () => {
-  it("is false with its why for no lock, a dead pid, stopped and stuck; true otherwise, paused too", () => {
-    const loopsDir = testTempDir("lander-dispatch-");
-    const now = Date.now();
-    // The lock as the dispatcher writes it: its bare pid (m1021: read as the tender's JSON, a
-    // live dispatcher's lock named a dead pid).
-    const lock = (/** @type {number} */ pid) => writeFileSync(join(loopsDir, ".dispatch.lock"), `${pid}\n`);
-    const state = (/** @type {any} */ s) =>
-      writeFileSync(join(loopsDir, ".dispatch.json"), JSON.stringify(s));
-    const at = () => dispatcherRunning({}, now, { loopsDir });
-    expect(at()).toMatchObject({ running: false, why: expect.stringMatching(/no lock/) });
-    const dead = runGroup("true", []).pid;
-    lock(/** @type {number} */ (dead));
-    expect(at()).toMatchObject({ running: false, why: expect.stringMatching(/dead pid/) });
-    lock(process.pid);
-    state({ lastTickAt: now, stopped: { pid: process.pid, why: "by hand" } });
-    expect(at()).toMatchObject({ running: false, why: expect.stringMatching(/stopped/) });
-    state({ lastTickAt: now, paused: { at: iso(now), why: "the user's break" } });
-    // A paused dispatcher still steps waves (RISA-2305).
-    expect(at()).toMatchObject({ running: true });
-    state({ lastTickAt: now - 3_600_000 });
-    expect(at()).toMatchObject({ running: false, why: expect.stringMatching(/not ticking/) });
-    state({ lastTickAt: now });
-    expect(at()).toMatchObject({ running: true });
-  });
-
-  it("reads the folder beside RISA_SESSIONS_DIR, outside any .loops, as the lander's deps hand it", () => {
+  it("reads the folder beside RISA_SESSIONS_DIR, outside any .loops: no lock, running, stopped, paused, not ticking, a dead pid", () => {
     const root = testTempDir("lander-dispatch-sessions-");
     const now = Date.parse("2026-12-24T15:00:00.000Z");
     const deps = { env: { RISA_SESSIONS_DIR: join(root, "sessions") }, now: () => now };
@@ -95,6 +70,17 @@ describe("dispatcherRunning", () => {
       running: false,
       why: expect.stringMatching(/^the dispatcher is stopped/),
     });
+    // A paused dispatcher still steps waves (RISA-2305); one that stopped ticking doesn't.
+    const state = (/** @type {any} */ s) =>
+      writeFileSync(join(root, ".dispatch.json"), `${JSON.stringify(s, null, 2)}\n`);
+    state({ lastTickAt: now, paused: { at: iso(now), why: "the user's break" } });
+    expect(dispatcher(deps)).toMatchObject({ running: true });
+    state({ lastTickAt: now - 3_600_000 });
+    expect(dispatcher(deps)).toMatchObject({ running: false, why: expect.stringMatching(/not ticking/) });
+    // The lock as the dispatcher writes it, its bare pid (m1021), of a process that has ended.
+    state({ lastTickAt: now });
+    writeFileSync(join(root, ".dispatch.lock"), `${runGroup("true", []).pid}\n`);
+    expect(dispatcher(deps)).toMatchObject({ running: false, why: expect.stringMatching(/dead pid/) });
   });
 
   it("reads a state file that is missing or can't be read as empty: a live lock still runs", () => {
