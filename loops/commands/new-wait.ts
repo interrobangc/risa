@@ -7,19 +7,17 @@
 // where it stands, claiming no more, and what it left (the claim, the file) is the script's and the other
 // starts' to clear, as when the script itself was ended in its wait.
 import { spawn } from "node:child_process";
-import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { StartWait } from "../build/door.ts";
 import { slotWait } from "../build/door.ts";
-import { say } from "./new-first.ts";
-import type { Asked } from "./rm-read.ts";
+import { isFile, say } from "./new-first.ts";
+import { type Asked, captured } from "./rm-read.ts";
 
 const BUDGET = fileURLToPath(new URL("../scheduling/slice-budget.ts", import.meta.url));
 const UNREAD = "couldn't read whether ";
-
-const captured = (text: string) => text.replace(/\n+$/, "");
 
 /** Whether PID is a live process this user may signal, as the shell's `kill -0` answered. */
 export function alive(pid: string): boolean {
@@ -78,7 +76,6 @@ export function queueFile(queue: string, pid: string, slice: string) {
       return !!file;
     },
     place() {
-      const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
       if (!file || !isFile(file)) return 0;
       const names = readdirSync(queue).filter((name: string) => isFile(join(queue, name)));
       const { place, gone } = slotWait().queuePlace(names, file.slice(queue.length + 1), alive);

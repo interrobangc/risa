@@ -20,7 +20,7 @@ import type {
   SliceFacts,
 } from "../build/door.ts";
 import { newRules } from "../build/door.ts";
-import { type Asked, Ended } from "./rm-read.ts";
+import { type Asked, Ended, captured } from "./rm-read.ts";
 
 // The programs a start runs, each by a path written out: the fixtures' walk of what a script reaches reads them here.
 const SLICE_FRONT = fileURLToPath(new URL("./slice-front.ts", import.meta.url));
@@ -37,9 +37,6 @@ const planFile = (plans: string, topic: string, kind: "plan" | "prd") =>
     topic,
     kind,
   );
-
-/** What the shell's `$(…)` keeps of an answer: all but the newlines at its end. */
-export const captured = (text: string) => text.replace(/\n+$/, "");
 
 /** A line on stdout, written at once: what a child says after it comes after it. */
 export const say = (line: string) => void writeSync(1, `${line}\n`);
@@ -182,7 +179,7 @@ export function firstFacts(a: Asked, rest: string[], env: NodeJS.ProcessEnv): Ne
   };
 }
 
-const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+export const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
 
 const canRead = (path: string) => {
   try {
