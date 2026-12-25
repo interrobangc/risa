@@ -86,6 +86,18 @@ describe("the homes file kept in step for older releases", () => {
     expect(store.files).toEqual({});
   });
 
+  it("leaves a file that isn't an object of names as it is, and says so", () => {
+    for (const text of ["{ not json", "[]"]) {
+      const store = storeOf({ [HOMES]: text });
+      /** @type {string[]} */
+      const said = [];
+      expect(mirrorHomes(store, { ...took, leased: ["bakery"] }, { log: (l) => said.push(l) })).toBeNull();
+      expect(store.files[HOMES]).toBe(text);
+      expect(said).toHaveLength(1);
+      expect(said[0]).toContain(HOMES);
+    }
+  });
+
   it("brings the file in step when a tick takes the lease", () => {
     const store = storeOf({ ...onHub, [HOMES]: homes({ bakery: "pantry", cellar: "pantry" }) });
     const lead = { project: "bakery", machine: "galley", since: took.since, renewedAt: took.since };

@@ -172,8 +172,20 @@ function stepOn(
 describe("the claim-then-start step and the account a start opens on (RISA-1782)", () => {
   /** The step on a free machine with a fake fleet, the pick a start of oven-timer; ROOM: the account's verdict. */
   const tick = (/** @type {{ ok: boolean, why: string | null }} */ room, /** @type {any} */ given = {}) => {
-    const { next, ...more } = given;
+    const { next, plan, ...more } = given;
     const main = realpathSync(tempDir("dispatch-claim-start-"));
+    if (plan) {
+      // The plan as every machine reads it: on origin's trunk as last fetched (no remote: the checkout is fit as it stands).
+      mkdirSync(join(main, "plans"));
+      writeFileSync(join(main, "plans", "oven-timer-plan.md"), plan);
+      for (const args of [
+        ["init", "-q", "-b", "dev"],
+        ["add", "-A"],
+        ["commit", "-q", "-m", "the plan"],
+        ["update-ref", "refs/remotes/origin/dev", "HEAD"],
+      ])
+        expect(git(main, args).status).toBe(0);
+    }
     /** @type {any[]} */
     const claimed = [];
     const fleet = {
@@ -269,6 +281,61 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
     const r = tick({ ok: true, why: null });
     expect(r.claimed).toMatchObject([{ project: "bakery", topic: "oven-timer", account: "work" }]);
     expect(r.started).toMatchObject({ start: true, choice: { action: "start" } });
+  });
+
+  it("leaves a topic whose tag this machine lacks to another working machine that has it, and starts it with none", () => {
+    const plan = "# Plan: oven-timer\n\n## Slice 1: the bell\n\nStack: yes\n";
+    const record = (/** @type {object} */ more) => ({
+      machine: "pantry",
+      tags: ["stack"],
+      projects: [{ project: "bakery", ready: true }],
+      ...more,
+    });
+    const withRecords = (/** @type {object} */ records) =>
+      tick({ ok: true, why: null }, { plan, machinesNow: () => records });
+    const held = withRecords({ pantry: record({}) });
+    expect(held.claimed).toEqual([]);
+    expect(held.started).toMatchObject({ start: false, choice: { action: "none" } });
+    expect(held.started?.choice.why).toContain("pantry");
+    expect(held.started?.choice.why).toContain("stack");
+    // Nobody else has the tag, the one that has it doesn't work on this project, or it is this machine's own record.
+    for (const records of [
+      {},
+      { pantry: record({ tags: [] }) },
+      { pantry: record({ projects: [{ project: "bakery", ready: false }] }) },
+      { pantry: record({ projects: [{ project: "mill", ready: true }] }) },
+      { galley: record({ machine: "galley" }) },
+    ]) {
+      const r = withRecords(records);
+      expect(r.claimed).toMatchObject([{ topic: "oven-timer" }]);
+      expect(r.started).toMatchObject({ start: true });
+    }
+    // A plan with no such need never reads the records.
+    const plain = tick(
+      { ok: true, why: null },
+      {
+        plan: "# Plan: oven-timer\n",
+        machinesNow: () => {
+          throw new Error("never read");
+        },
+      },
+    );
+    expect(plain.started).toMatchObject({ start: true });
+    expect(plain.lines.some((l) => l.includes("never read"))).toBe(false);
+  });
+
+  it("starts a topic that needs a tag here, saying so, when the machines' records can't be read", () => {
+    const r = tick(
+      { ok: true, why: null },
+      {
+        plan: "Stack: yes\n",
+        machinesNow: () => {
+          throw new Error("the hub is out");
+        },
+      },
+    );
+    expect(r.started).toMatchObject({ start: true });
+    expect(r.lines.some((l) => l.includes("the hub is out") && l.includes("stack"))).toBe(true);
   });
 
   it("claims a plan as it claims a start, and writes no claim for a lone hotfix that still starts", () => {

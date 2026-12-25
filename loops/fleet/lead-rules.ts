@@ -11,6 +11,9 @@ export const INBOX_LEAD = "inbox";
 /** A lease unrenewed this long has lapsed: another machine may take it. */
 export const LAPSE_MS = 10 * 60_000;
 
+/** The holder writes its renewal only once the last one is this old, so a tick is mostly a read. */
+export const RENEW_MS = 60_000;
+
 /** A lease: the name it is for (a project, or `inbox`), its machine, since when, its last renewal. */
 export type Lead = { project: string; machine: string; since: string; renewedAt: string };
 /** An edit's answer: the row after it (null: none) and whether the edit changed it. */
@@ -40,9 +43,13 @@ export function takeLead(
   return { row: { project, machine, since: iso(now), renewedAt: iso(now) }, changed: true };
 }
 
-/** The holder renews its lease; any other machine's renew changes nothing. */
+/**
+ * The holder renews its lease once its last renewal is RENEW_MS old (one that can't be read: now); a
+ * fresher one, or any other machine's renew, changes nothing.
+ */
 export function renewLead(row: Lead | null, machine: string, now: number): LeadEdit {
   if (!row || row.machine !== machine) return { row, changed: false };
+  if (now - Date.parse(row.renewedAt) < RENEW_MS) return { row, changed: false };
   return { row: { ...row, renewedAt: iso(now) }, changed: true };
 }
 

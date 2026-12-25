@@ -92,28 +92,32 @@ export function notStarted(choice: DispatchPick, topic: string, why: string): Di
 }
 
 /**
- * Another machine, working on PROJECT by its record, that has TAG; null: none, or the records can't be read
- * (then the start is this machine's, as on a project with one machine).
+ * Another machine, working on PROJECT by its record, that has TAG; null: none. Records that can't be read name
+ * none either, said on SAY: the start is then this machine's, as on a project with one machine.
  */
 function otherWith(
   fleet: FleetDigest | null,
   target: Target | null,
   { tag, machine, now }: { tag: string; machine: string; now: number },
+  say: (line: string) => void,
 ): string | null {
   if (!fleet?.machinesNow || !target) return null;
+  let records: ReturnType<NonNullable<FleetDigest["machinesNow"]>>;
   try {
-    const records = fleet.machinesNow({ store: target.store, now });
-    const other = Object.values(records).find(
-      (r) =>
-        r.machine !== machine &&
-        r.tags.includes(tag) &&
-        r.projects.some((p) => p.project === target.project && p.ready),
+    records = fleet.machinesNow({ store: target.store, now });
+  } catch (e) {
+    say(
+      `fleet: the machines' records couldn't be read (${wordsOf(e)}), so nobody is known to have ${tag}: a topic that needs it starts here`,
     );
-    return other?.machine ?? null;
-  } catch {
-    // fallback: records that don't read name no other machine, so the topic starts here
     return null;
   }
+  const other = Object.values(records).find(
+    (r) =>
+      r.machine !== machine &&
+      r.tags.includes(tag) &&
+      r.projects.some((p) => p.project === target.project && p.ready),
+  );
+  return other?.machine ?? null;
 }
 
 /**
@@ -181,7 +185,7 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
               running: runningLanes(m, { now }),
               needs: action === "start" ? needsOf(publishedPlan(p.main, topic, env) ?? "") : [],
               has: tagsOf(m),
-              othersHave: (tag) => otherWith(fleet, target, { tag, machine, now }),
+              othersHave: (tag) => otherWith(fleet, target, { tag, machine, now }, say),
               account: action === "start" ? room(topic) : null,
             });
       started = claimStep({ project, machine, choice: candidate, may, claim });

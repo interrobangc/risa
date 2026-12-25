@@ -77,20 +77,24 @@ export function mirrorHomes(
 ): "removed" | "written" | null {
   if (store.read(HOMES_FILE, { fetch: true }) === null) return null;
   let did: "removed" | "written" | null = null;
+  let unread = false;
   store.writeFiles(
     [HOMES_FILE],
     (texts): Record<string, string | typeof REMOVE> => {
       did = null;
+      unread = false;
       const text = texts[HOMES_FILE] ?? null;
       if (text === null) return {};
-      let homes: Record<string, { machine?: string; since?: string }>;
+      let homes: Record<string, { machine?: string; since?: string }> | null = null;
       try {
         homes = JSON.parse(text);
       } catch {
-        // fallback: a homes file no release can read is left as it is; the user's to mend
+        // fallback: a homes file no release can read is left as it is and said below; the user's to mend
+      }
+      if (typeof homes !== "object" || homes === null || Array.isArray(homes)) {
+        unread = true;
         return {};
       }
-      if (typeof homes !== "object" || homes === null || Array.isArray(homes)) return {};
       if (Object.keys(homes).every((n) => n === name || leased.includes(n))) {
         did = "removed";
         return { [HOMES_FILE]: REMOVE };
@@ -105,6 +109,10 @@ export function mirrorHomes(
       did === "removed" ? "lead: every name has a lease; the homes file goes" : `lead: ${name} on ${machine}`,
     { log },
   );
+  if (unread)
+    log(
+      `lead: the homes file (${HOMES_FILE}) isn't an object of names: left as it is, so an older release doesn't read ${name}'s lead from it`,
+    );
   return did;
 }
 
@@ -121,7 +129,7 @@ function mirrorAfter(store: Store, name: string, machine: string, since: string,
     if (store.read(HOMES_FILE, { fetch: false }) === null) return;
     const all = leases(opts);
     if ("why" in all) return;
-    const did = mirrorHomes(store, { name, machine, since, leased: all.rows.map((l) => l.project) });
+    const did = mirrorHomes(store, { name, machine, since, leased: all.rows.map((l) => l.project) }, { log });
     if (did === "removed") log("lead: every name in the homes file has a lease: the file is removed");
     else if (did === "written")
       log(`lead: wrote ${name} on ${machine} in the homes file, for older releases`);

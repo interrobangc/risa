@@ -1,7 +1,7 @@
 // The lead lease's rules (lead-rules.ts): who may take, renew and give a lease, with values.
 // The machines (galley, pantry) and the project (bakery) are fictional.
 import { describe, expect, it } from "vitest";
-import { LAPSE_MS, giveLead, lapsed, renewLead, takeLead } from "./lead-rules.ts";
+import { LAPSE_MS, RENEW_MS, giveLead, lapsed, renewLead, takeLead } from "./lead-rules.ts";
 
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
 const who = (/** @type {string} */ machine) => ({ project: "bakery", machine });
@@ -32,6 +32,14 @@ describe("the lead lease's rules", () => {
       changed: true,
       row: { machine: "pantry" },
     });
+  });
+
+  it("writes the holder's renewal only once the last one is a minute old", () => {
+    const { row } = takeLead(null, who("galley"), T0);
+    expect(renewLead(row, "galley", T0 + RENEW_MS - 1)).toEqual({ row, changed: false });
+    const renewed = renewLead(row, "galley", T0 + RENEW_MS);
+    expect(renewed.changed).toBe(true);
+    expect(renewed.row?.renewedAt).toBe(new Date(T0 + RENEW_MS).toISOString());
   });
 
   it("changes nothing on a renew or a give by a machine that lost the lease", () => {

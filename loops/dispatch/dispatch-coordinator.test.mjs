@@ -148,14 +148,15 @@ describe("the coordinator's keep-alive tick", () => {
     expect(out).toMatch(/session request \S+: would open backlog-notes \(1 of 2 backlog sessions live\)/);
   });
 
-  it("waits with the backlog session while another machine leads the project", async () => {
+  it("waits with the backlog session while another machine leads the project, and opens once its lease has lapsed", async () => {
     const AWAY = "galileo leads fixture, not";
     // Fleet's door as the lead step reads it: a lease held by the fictional machine galileo.
+    let lapsed = false;
     const home = {
       INBOX_LEAD: "inbox",
       targetOf: () => ({ store: {}, project: "fixture" }),
       inboxKeeper: () => null,
-      leadsNow: () => ({ fixture: { project: "fixture", machine: "galileo", lapsed: false } }),
+      leadsNow: () => ({ fixture: { project: "fixture", machine: "galileo", lapsed } }),
     };
     const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
     const e = { ...env, ...hub() };
@@ -168,6 +169,11 @@ describe("the coordinator's keep-alive tick", () => {
       expect(out).toContain(`keep-alive backlog: ${AWAY}`);
       expect(out).toContain(`keep-alive coordinator: ${AWAY}`);
       expect(out).not.toContain(WOULD);
+      // galileo's lease lapsed: this machine's next tick takes it, and the standing sessions open here.
+      lapsed = true;
+      const taken = tick(pathsOf(main, e), { dryRun: true, env: e, say: () => {}, home }).lines.join("\n");
+      expect(taken).toContain(WOULD);
+      expect(taken).not.toContain(AWAY);
     } finally {
       process.chdir(cwd);
       for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
