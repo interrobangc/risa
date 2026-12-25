@@ -171,7 +171,7 @@ export function planOf(
             const touches = pairs.some((p) => /^(status|commit)=/.test(p));
             if (touches && fmt.DERIVED.includes(it.status) && !it.commit)
               throw new fmt.BacklogError(
-                `${id}: status ${it.status} follows from a commit; use ${run.form.tool.backlog} done ${id}, or set commit= too, or leave it triaged`,
+                `${id}: status ${it.status} follows from a commit; use ${run.form.tool.backlog} done ${id}, or set commit= too, or leave it triaged; finished by hand with no commit: ${run.form.tool.backlog} done ${id} --no-commit "<what was done>"`,
               );
             if (note !== undefined) fmt.addNote(it, { text: note, ...ctx() });
             changed.push(it);
