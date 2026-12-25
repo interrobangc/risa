@@ -30,7 +30,7 @@ describe("a send", () => {
     const facts = addressed({ live: new Set(["prd-rye"]) });
     const args = { project: "mill", text: TEXT, session: "coordinator", to: "prd-rye", resolve: true };
     const r = sendResult({ ...args, inReplyTo: "p1", ...s.opts }, facts);
-    expect(r).toMatchObject({ route: "outbox", home: "alpha", queued: false, warning: null });
+    expect(r).toMatchObject({ route: "outbox", reader: { lead: "alpha" }, queued: false, warning: null });
     expect(r.line).toContain("over the hub");
     const [m, ...more] = s.sent();
     expect(more).toEqual([]);
@@ -46,7 +46,7 @@ describe("a send", () => {
   it("waits in the outbox while the hub is down, and is sent by the next drain", () => {
     const s = sender("down");
     const r = sendResult({ project: "faraway", text: TEXT, ...s.opts }, factsOf());
-    expect(r).toMatchObject({ home: "beta", queued: true });
+    expect(r).toMatchObject({ reader: { lead: "alpha" }, queued: true });
     expect(r.line).toContain("queued to faraway");
     expect(s.waiting()).toMatchObject([{ to: "faraway", text: TEXT }]);
   });
@@ -116,10 +116,48 @@ describe("a send's address", () => {
     ["orchestrator:rye", "prd-rye"],
     ["rye", "rye"],
     ["slice-rye-9", "slice-rye-9"],
-  ])("in a project homed elsewhere is sent unchecked: %s as %s", (to, session) => {
+  ])("in a project known to the store alone is sent unchecked: %s as %s", (to, session) => {
     const s = sender();
     send({ project: "faraway", text: TEXT, to, resolve: true, ...s.opts }, factsOf());
     expect(s.sent()).toMatchObject([{ session }]);
+  });
+
+  it.each(["alpha", "beta"])(
+    "of a bare topic, sent from %s with the project's checkout, is its orchestrator's session",
+    (machine) => {
+      const s = sender();
+      const facts = {
+        ...addressed({ topics: () => new Set(["rye"]), elsewhere: () => true }),
+        routes: () => ({ ...ROUTES, machine }),
+      };
+      const r = sendResult({ project: "mill", text: TEXT, to: "rye", resolve: true, ...s.opts }, facts);
+      expect(r.warning).toBeNull();
+      expect(s.sent()).toMatchObject([{ to: "mill", session: "prd-rye", from: { machine } }]);
+    },
+  );
+
+  it("names in its line the machine holding the topic, else the lead, or that none leads yet", () => {
+    const s = sender();
+    const args = { project: "mill", text: TEXT, to: "prd-rye", ...s.opts };
+    /** @type {[string | null, string | null][]} */
+    const asked = [];
+    const holder = sendResult(
+      args,
+      factsOf({
+        reader: (project, session) => {
+          asked.push([project, session]);
+          return { holder: "beta" };
+        },
+      }),
+    );
+    expect(asked).toEqual([["mill", "prd-rye"]]);
+    expect(holder.reader).toEqual({ holder: "beta" });
+    expect(holder.line).toContain("(holder: beta)");
+    expect(holder.line).not.toContain("lead");
+    const lead = sendResult(args, factsOf({ reader: () => ({ lead: "alpha" }) }));
+    expect(lead.line).toContain("(lead: alpha)");
+    expect(lead.line).not.toContain("holder");
+    expect(sendResult(args, factsOf({ reader: () => ({ lead: null }) })).line).toContain("(lead: none yet)");
   });
 
   it("a program gives is checked in form alone, and sent with no warning", () => {

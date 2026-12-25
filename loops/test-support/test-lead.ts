@@ -34,7 +34,7 @@ export const leadsHere: LeadAnswer = { holds: true, since: "2026-12-01T09:00:00.
 
 /**
  * DOOR (fleet's) with the lead fixed: ANSWERS by lease name (a project, or `inbox`), any other name with no
- * lease in use (null). The dry run's read (leadsNow) says the same.
+ * lease in use (null). The dry run's read (leadsNow) says the same, for a tick whose work switch is on.
  */
 export function leadDoor<D extends object>(
   door: D,
@@ -45,12 +45,13 @@ export function leadDoor<D extends object>(
   return {
     ...door,
     leadTick: ({ project }: { project: string }) => of(project),
+    // A lease this machine holds is left out of the read: the dry run takes a free lease for its own, whatever
+    // name the tick gives this machine.
     leadsNow: () => {
       const rows: Record<string, unknown> = {};
       for (const [project, a] of Object.entries(answers)) {
-        if (a === null || "unknown" in a) continue;
-        const machine = "machine" in a ? a.machine : me;
-        if (machine) rows[project] = { project, machine, since: "", renewedAt: "", lapsed: false };
+        if (a === null || !("machine" in a) || !a.machine) continue;
+        rows[project] = { project, machine: a.machine, since: "", renewedAt: "", lapsed: false };
       }
       return rows;
     },

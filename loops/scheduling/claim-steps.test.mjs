@@ -1,6 +1,6 @@
 // Another machine's claims on the facts of the pick (claim-steps.ts applyClaims, RISA-1194), from values, and
 // the home's start with no account that has room (RISA-1782); the rest of the home's start and the lane step
-// are in loops/fleet/fleet-home.test.mjs and reclaim.test.mjs. All
+// are in lane-claims.test.mjs and reclaim.test.mjs. All
 // projects, machines and topics are fictional.
 import { describe, expect, it } from "vitest";
 import { claimTopic, land, parseClaims } from "./claim-rules.ts";

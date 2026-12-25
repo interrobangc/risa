@@ -15,6 +15,7 @@ import { applyRanks, ranksNow } from "./rank-overlay.ts";
 import { RANKS_FILE } from "../../backlog/door.ts";
 import { nowOf } from "../dispatch/watchdog-facts.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { ledBy, leadDoor, leadsHere } from "../test-support/test-lead.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import {
   env as fixtureEnv,
@@ -365,19 +366,17 @@ describe("the account budget", () => {
 describe("the tick's overlay", () => {
   useDispatchRepo();
 
-  /** A stand-in home.ts: AWAY names the project's home elsewhere. */
-  const homeOf = ({ away = false } = {}) => ({
-    homeTick: () => ({
-      name: "fictional",
-      me: "mac-a",
-      away: away ? { fictional: "mac-b" } : {},
-      unknown: [],
-      lines: [],
-      blocked: away ? "fictional's home isn't here" : null,
-      inboxWhy: null,
-      state: {},
-    }),
-  });
+  /** A stand-in for fleet's door: this machine leads the project, or (AWAY) another does. */
+  const homeOf = ({ away = false } = {}) =>
+    leadDoor(
+      {
+        INBOX_LEAD: "inbox",
+        targetOf: () => ({ store: { read: () => null, write: () => null }, project: "fictional" }),
+        inboxKeeper: () => null,
+      },
+      { fictional: away ? ledBy("mac-b") : leadsHere },
+      "mac-a",
+    );
 
   /** A stand-in fleet module whose store holds TEXT as the ranks file; the real overlay. */
   const fleetOf = (/** @type {string | null} */ text) => {
@@ -425,11 +424,11 @@ describe("the tick's overlay", () => {
 
   const dryTick = async (/** @type {Record<string, any>} */ opts) => {
     const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
-    const p = pathsOf(fixtureMain, fixtureEnv);
-    return tick(p, { env: fixtureEnv, say: () => {}, dryRun: true, ...opts }).lines;
+    const env = { ...fixtureEnv, RISA_MACHINE_NAME: "mac-a" };
+    return tick(pathsOf(fixtureMain, env), { env, say: () => {}, dryRun: true, ...opts }).lines;
   };
 
-  it("with the home held and a hold rank, a dry run prints the fleet: note and picks the next row", async () => {
+  it("on the lead, with a hold rank, a dry run prints the fleet: note and picks the next row", async () => {
     const f = fleetOf(holdRank);
     const lines = await dryTick({ home: homeOf(), fleet: f });
     expect(lines[0]).toBe("start beta: planned, and nothing stops it");
@@ -497,10 +496,12 @@ describe("the tick's overlay", () => {
     ]);
   });
 
-  it("with the home away, the pick is the table's own", async () => {
-    const lines = await dryTick({ home: homeOf({ away: true }), fleet: fleetOf(holdRank) });
-    expect(lines.join("\n")).not.toContain("fleet: rank");
-    expect(lines).toContain("  alpha: waits: fictional's home isn't here");
+  it("on a machine that isn't the lead the rank holds too, and no digest is written there", async () => {
+    const f = fleetOf(holdRank);
+    const lines = await dryTick({ home: homeOf({ away: true }), fleet: f });
+    expect(lines[0]).toBe("start beta: planned, and nothing stops it");
+    expect(lines).toContain("fleet: rank r4 (opus) holds alpha: waits on the oven");
+    expect(f.digests).toEqual([]);
   });
 
   it("with an unreadable file, the pick is the table's own and one line says so", async () => {

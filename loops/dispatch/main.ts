@@ -75,8 +75,8 @@
 // or coordinator whose recorded release is below the target's (cycle-facts.ts cycleTarget: the linked release
 // for an unpinned repo, else launchBin's), and whose role's prompt renders differently there, is
 // ended and reopened in the background, its keep-alive entry given the start grace (a
-// coordinator under a landing is left, its line saying why). Not while paused, draining, away or
-// with the work switch off, and none is ended where no terminal backend can reopen it.
+// coordinator under a landing is left, its line saying why). Not while paused, draining, where another
+// machine leads the project or with the work switch off, and none is ended where no terminal backend can reopen it.
 //
 // Each tick also follows up on managed orchestrators, backlog and inbox sessions that
 // stay over the context limit (dispatch-context.ts): a nudge, a defaulting
@@ -140,9 +140,8 @@
 // (open-session.sh --carry-on), one per tick, taking the tick's action, never counted
 // toward the reopen limit. Never while paused, draining or limited, during a prd
 // command or with a landing marker; a hand-opened session's mark is only reported.
-// It runs after the home step and the claims read: away from the home with placement on,
-// it takes only this machine's claimed lanes' marks, claims and sessions (prd-<topic> and
-// plan-<topic>), leaving every other mark and claim as it was for their home (RISA-1220).
+// It runs after the lead step and the claims read, on every machine: with the work switch off it
+// takes only this machine's claimed lanes' sessions (prd-<topic> and plan-<topic>).
 //
 // After the pick, the finish of a landed topic (finish.ts, step-finish.ts): a non-standing
 // topic landed in the trunk (landedTopics or landedWithCode) with a worktree, a slot or a
@@ -164,9 +163,8 @@
 // gets one report (session `land-idle`); idle for twice that, the dispatcher runs
 // `rotate.sh <topic>` from the main checkout and reports its first line; a failed rotate is
 // reported once. State: .dispatch.json `landIdle`, one entry per topic keyed by the landing.
-// While the project's home is another machine's the reports still go, but nothing rotates:
-// `land-idle: <session> isn't rotated here: <why>`, once per reason, as the context and
-// stuck watchers say it. Never while paused or draining; --dry-run prints `land-idle: would …`.
+// A topic's session is its own machine's: it rotates here whoever leads the project.
+// Never while paused or draining; --dry-run prints `land-idle: would …`.
 //
 // Between ticks (never mid-tick) it compares the hash of its code (codeHash: the
 // non-test .mjs files of loops/ and backlog/, hashed at its start) with its target's
@@ -207,12 +205,10 @@
 // starts none either, and logs it as held for that one.
 //
 // The message watcher (messaging's watch): for a project with `inbox`, each tick
-// of the long-running loop, after the home step and paused or not, starts one detached
-// when none is live (.loops/.messages-watch.lock's pid; watcherAction): in home mode
-// when this machine holds the home, and in away mode (`--away`: only messages for this
-// machine's own live sessions; console-direct) when the home is away or unknown. A home
-// that couldn't be read stops a live one. Its start records the inbox store it watches
-// and its mode (.loops/.messages-watch.json): a live one whose store or mode changed
+// of the long-running loop, after the lead step and paused or not, starts one detached
+// when none is live (.loops/.messages-watch.lock's pid; watcherAction), on every machine,
+// whoever leads. Its start records the inbox store it watches
+// (.loops/.messages-watch.json): a live one whose store changed
 // since is restarted, and one whose project lost its `inbox` is stopped (RISA-1107),
 // since the watcher reads its config once. --once,
 // --dry-run (it prints what it would do) and RISA_MESSAGES_WATCH=off start none. The
@@ -225,8 +221,8 @@
 // state: paused and why, reopen counts, the open reopen asks, the last tidy and pickup,
 // keepAlive: each kept kind's quick deaths, last open, open ask and stop; inboxReported:
 // the untrusted inbox's report filed; stopped: the last end's pid, time and why;
-// home: for a project with `inbox`, this run's claims, the homes file's last fetch
-// and the reports filed, home.ts),
+// lead: for a project with `inbox`, whether this machine leads it and what the lead step last said,
+// step-lead.ts; checkoutNotice: since when the checkout takes no new work, and whether that was reported),
 // .dispatch.log (each acting tick, and each idle one whose lines changed, and one
 // line for every way it ends: a signal, an uncaught error, a lost lock, a re-exec;
 // a gone pid with no stop mark crashed or was SIGKILLed, RISA-1037).
@@ -238,32 +234,35 @@
 // RISA_CLAUDE_BIN (the helper's claude; its config folder: host.ts); RISA_CLOCK_FILE (tests: epoch
 // seconds standing in for the clock).
 //
-// Home machines (home.ts, loaded only for a project with `inbox`; the config file is
-// stat'd between ticks and read again when it changed, so a move to an inbox store
-// gates from the next tick, RISA-1083): each
-// tick asks it whose home the project is. Another machine's (or unknown yet) makes the
-// tick start, plan, reopen, resume, keep alive and open requested sessions for nothing,
-// with a line each tick and one report; the inbox kind stays closed unless this repo
-// keeps it and the `inbox` home is this machine's. A project without `inbox` is untouched.
+// The lead (step-lead.ts on fleet's leadTick, loaded only for a project with `inbox`; the config
+// file is stat'd between ticks and read again when it changed, so a move to an inbox store is seen
+// from the next tick, RISA-1083): a lease on the hub, named by no config. Each tick a machine with
+// the work switch on takes the project's lease when it is free or lapsed and renews its own.
+// Another machine's lead stops here only what is done once per project (the tag proposal, the pin
+// bump, the release cycle, the unblock pass, the digest, other machines' answers) and the standing
+// sessions' keep-alive and requested sessions; topics start, plan, reopen, resume and rotate on
+// every machine with work on. Who leads is said when it changes, not each tick. The inbox kind
+// stays closed unless this repo keeps it and the `inbox` lease is this machine's. A project
+// without `inbox`, or whose claims aren't on the hub, has no lease: all of it runs here.
 //
-// The digest (fleet-digest.ts, loaded with home.ts): while this machine holds the
-// project's home, each tick after the pick writes the project's digest to the inbox store
-// when one is due (`fleet:` lines after the home lines; `fleet` in .dispatch.json keeps
+// The digest (fleet-digest.ts, loaded with fleet's door): while this machine leads the
+// project, each tick after the pick writes the project's digest to the inbox store
+// when one is due (`fleet:` lines; `fleet` in .dispatch.json keeps
 // the last write's hashes and time).
 //
-// The answers (attention's answersStep): while this machine holds the home, each
+// The answers (attention's answersStep): while this machine leads, each
 // tick before the pick applies the answers given on other machines (`fleet answer`)
-// to this project's asks and marks them in the store (`fleet:` lines with the home lines);
+// to this project's asks and marks them in the store (`fleet:` lines);
 // the pick then sees the answered asks.
 //
-// The ranks (scheduling/rank-overlay.ts, loaded with it): while this machine holds the home, the
+// The ranks (scheduling/rank-overlay.ts, loaded with it): on every machine, the
 // project's ranks in the store's last fetched copy apply to the pick's facts (order,
 // holds, a lower lane cap); a dry run prints each effect as a `fleet:` line, an unreadable
 // ranks file is one line and nothing applied, RISA_FLEET_RANKS=off applies nothing.
 //
 // The machine record (fleet-machine.ts, loaded with it): the inbox keeper's dispatcher
-// (home.ts inboxKeeper) writes this machine's record to its inbox store when one is due,
-// each tick after the digest, home held or not (`fleet:` lines; `machine` in .dispatch.json).
+// (fleet's inboxKeeper) writes this machine's record to its inbox store when one is due,
+// each tick after the digest, lead or not (`fleet:` lines; `machine` in .dispatch.json).
 //
 // The lane's account (laneAccountStep, RISA-1194): each tick, this repo's live
 // managed lanes whose record names an account at the swap line or stalled move to the best
@@ -277,27 +276,19 @@
 // its lanes move as above; with no other, starts, plans, reopens and the keep-alive wait. One
 // pushed question a machine asks for the login and closes itself. RISA_LOGIN_CHECK=off: none.
 //
-// The claims and the offer (scheduling's, RISA-1194): at home, the store's claims (last
-// fetched copy) apply to the pick's facts after the budget (applyClaims: another machine's
-// running claim is a running row, its landed claim a done one); the pick's start claims
-// first (homeStep: a refused claim skips it, naming the holder), and one the machine can't
-// run (the load gate busy, or machine.json's `lanes` full) is the digest's `offer` while its
-// plan is on origin's trunk (`offer` in .dispatch.json keeps its `at`). Each tick, home or
-// not, laneStep renews this machine's live lanes' claims and lands or drops a gone lane's.
-// Away from the home (the homes file names another machine), this machine's running claims
-// are its lanes here: the rotations pass them (RotationGates `lanes`), and the pick over them
-// alone (scheduling's awayFacts) takes its reopen, or its ask after the last reopen, past
-// the home gate, as does the resume of a lane's session; anything else stays held (the
-// tick's `laneCare` says it took one). RISA_FLEET_PLACEMENT=off: none of it.
-//
-// The placement (scheduling's placeTick, fleet-placement-2): away from the home, not
-// paused, draining or limited, and on a tick that took no claimed lane's reopen, ask or
-// resume, the first offer in the store's queue this machine can run (runnableHere), when it
-// is this project's, is claimed (claimIn, on the start's account), the main checkout checked
-// clean on the trunk, the trunk fast-forwarded to origin's, its readiness read (no fetch), and
-// it becomes this tick's start past the home gate (the worktree, the record, the session); a
-// failure after the claim, the start case's included, drops it (dropIn). A dry run prints
-// `fleet: would place …` and writes no claim. RISA_FLEET_PLACEMENT=off: none.
+// The claims and the claim before a start (scheduling's; step-claims.ts, step-place.ts; RISA-1194,
+// RISA-1333): on every machine, the store's claims apply to the pick's facts after the budget
+// (applyClaims: another machine's running claim is a running row, its landed claim a done one). The
+// pick's start, plan or hotfix is first asked of the checkout (fleet's checkoutFit: the trunk
+// fetched and fast-forwarded to origin's; a checkout that is dirty, off the trunk, ahead or
+// diverged takes no new work, `checkout: <why>: no new work here`, reported once after ten
+// minutes, nothing repaired), then of this machine (mayStartHere: the load gate for a hotfix,
+// machine.json's `lanes`, a tag another working machine has, an account with room), then claimed
+// on the store (claimStep): only a claim this machine holds starts, a refused one names its
+// holder, and one over its account's budget across the fleet is dropped unstarted. Nobody places
+// a start on another machine: one refused here is left for the next tick or another machine.
+// Each tick laneStep renews this machine's live lanes' claims and lands or drops a gone lane's.
+// A dry run prints `fleet: would claim …` and writes no claim. RISA_FLEET_PLACEMENT=off: no claims.
 import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";

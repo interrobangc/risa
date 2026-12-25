@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { checkoutFit, readinessOf, readyAll, readyCli } from "./ready.ts";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 describe("ready.ts, a project's readiness here", () => {
   /** @type {string} */ let t;
@@ -187,7 +187,7 @@ describe("ready.ts, a project's readiness here", () => {
     /** Another clone pushes N commits to origin's trunk. */
     const originMoves = (n = 1) => {
       const other = join(t, "other");
-      execFileSync("git", ["clone", "-q", join(t, "origin.git"), other], { env });
+      runGroup("git", ["clone", "-q", join(t, "origin.git"), other], { env });
       run(other, ["config", "core.hooksPath", "/dev/null"]);
       for (let i = 0; i < n; i++) {
         writeFileSync(join(other, `there-${i}.txt`), String(i));
@@ -244,7 +244,7 @@ describe("ready.ts, a project's readiness here", () => {
       commitHere("a.txt", "side");
       run(main, ["checkout", "-q", "dev"]);
       commitHere("a.txt", "trunk");
-      spawnSync("git", ["-C", main, "merge", "side"], { env, stdio: "ignore" });
+      runGroup("git", ["-C", main, "merge", "side"], { env, stdio: "ignore" });
       refused(/merge/);
     });
 

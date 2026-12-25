@@ -1,7 +1,7 @@
 // Asks through the store (answers.ts, RISA-1159): the answers file's codec and its
 // refusals as unit cases; `risa fleet answer` run as its CLI on one fictional machine
 // (mac-b) and the home's step on another (mac-a), against a temp bare repo standing in
-// for the inbox store and a temp asks folder; and the tick's call with a stand-in home and
+// for the inbox store and a temp asks folder; and the tick's call with a stand-in lead and
 // a stand-in fleet module, in this process (as fleet-digest.test.mjs runs one). Temp
 // machine configs and clone folders per machine; never ~/.risa. All projects, machines and
 // asks are fictional.
@@ -32,6 +32,7 @@ import {
 } from "../dispatch/dispatch-fixture.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir, testTempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { ledBy, leadDoor, leadsHere } from "../test-support/test-lead.ts";
 import { isLateCard } from "../planning/door.ts";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
@@ -413,19 +414,17 @@ describe("an answer through the store, from mac-b to mac-a", () => {
 describe("the tick's answers step", () => {
   useDispatchRepo();
 
-  /** A stand-in home.ts: AWAY names the project's home elsewhere. */
-  const homeOf = ({ away = false } = {}) => ({
-    homeTick: () => ({
-      name: "fictional",
-      me: "mac-a",
-      away: away ? { fictional: "mac-b" } : {},
-      unknown: [],
-      lines: [],
-      blocked: away ? "fictional's home isn't here" : null,
-      inboxWhy: null,
-      state: {},
-    }),
-  });
+  /** A stand-in for fleet's door: this machine leads the project, or (AWAY) another does. */
+  const homeOf = ({ away = false } = {}) =>
+    leadDoor(
+      {
+        INBOX_LEAD: "inbox",
+        targetOf: () => ({ store: { read: () => null, write: () => null }, project: "fictional" }),
+        inboxKeeper: () => null,
+      },
+      { fictional: away ? ledBy("mac-b") : leadsHere },
+      "mac-a",
+    );
 
   /** A stand-in fleet module: records each answers step's call; the digest step does nothing. */
   const fleetOf = () => {
@@ -466,7 +465,7 @@ describe("the tick's answers step", () => {
     return { p, lines: tick(p, { env: fixtureEnv, say: () => {}, ...opts }).lines };
   };
 
-  it("with the home held, calls the step once with the asks folder and prints its lines", async () => {
+  it("where this machine leads, calls the step once with the asks folder and prints its lines", async () => {
     const f = fleetOf();
     const { p, lines } = await tickWith({ home: homeOf(), fleet: f });
     expect(f.calls).toHaveLength(1);
@@ -474,7 +473,7 @@ describe("the tick's answers step", () => {
     expect(lines).toContain("fleet: answer of a1 from mac-b: a1 answered: rye");
   });
 
-  it("with the home away, isn't called", async () => {
+  it("where another machine leads, isn't called", async () => {
     const f = fleetOf();
     await tickWith({ home: homeOf({ away: true }), fleet: f });
     expect(f.calls).toHaveLength(0);

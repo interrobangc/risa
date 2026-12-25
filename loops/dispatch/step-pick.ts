@@ -1,5 +1,5 @@
 // The pick as steps of the tick (RISA-5075): the choice (scheduling's nextPick), a hold's words, and the lines that
-// say it, which the resume's and the home's follow. What the home or the placing makes of it is step-place.ts's.
+// say it, which the resume's follow. The claim before its start is step-place.ts's.
 import { heldText } from "../../backlog/door.ts";
 import { formatPick, nextPick } from "../scheduling/door.ts";
 import type { Pick as DispatchPick } from "../scheduling/door.ts";
@@ -11,9 +11,8 @@ import type { Resumed } from "./step-resume.ts";
 import type { Step, StepFacts } from "./step.ts";
 
 /**
- * What the tick does next. PICKREASONS: the pick's own reasons, before a resume or the home gate rewrites them;
- * LANECARE: it is a claimed lane's reopen, ask or resume, which another machine's home doesn't hold, and which
- * placement waits on.
+ * What the tick does next. PICKREASONS: the pick's own reasons, before a resume rewrites them;
+ * LANECARE: it is a claimed lane's reopen, ask or resume, which runs with the work switch off too.
  */
 export type Next = ReturnType<typeof nextPick>;
 type Open = Extract<ResumeAct, { type: "open" }>;

@@ -398,10 +398,12 @@ describe("the stuck decision", () => {
       { type: "answered", session: "prd-x", answer: "close", askId: "a1" },
       { type: "close", session: "prd-x", pid: 100, topic: "x" },
     ]);
-    expect(decide({ entries: entry, asks: q, gates: { project: "home is elsewhere" } })[1]).toEqual({
-      type: "gated",
+    // Another machine's lead holds no topic's session: its close is this machine's.
+    expect(decide({ entries: entry, asks: q, gates: { project: "tower leads the project" } })[1]).toEqual({
+      type: "close",
       session: "prd-x",
-      why: "home is elsewhere",
+      pid: 100,
+      topic: "x",
     });
   });
 

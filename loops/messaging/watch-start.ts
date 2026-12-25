@@ -1,7 +1,7 @@
 // A session's hook starts the message watcher when none runs (offload-last-hop-4): the waits'
 // own pickups kept mail moving with the dispatcher stopped until now, and a drained dispatcher
 // starts no watcher. startWatch starts `message-pickup.ts watch --main <main> --auto` detached
-// (it works out home or away as a reader's pass does, and with no inbox store only sweeps),
+// (with no inbox store it only sweeps),
 // without RISA_MESSAGES_DIR (the mailbox is the main checkout's own) or the session's own name
 // and socket, when no live pid holds the watcher's lock: at most once a minute for a checkout
 // (the stamp `.loops/.messages-watch-start`, its time), and never with RISA_MESSAGES_WATCH=off or
@@ -53,14 +53,14 @@ export const WATCHER_ARGS = /message-pickup\.(?:mjs|ts) watch(\s|$)/;
 
 /**
  * The one start of a message watcher, the dispatcher's and a hook's: `message-pickup.ts watch --main MAIN` detached by path under watcherEnv(ENV), with
- * `--away` (AWAY) or `--auto` (AUTO); its pid. A start that fails is said on stderr, naming MAIN.
+ * `--auto` (AUTO: it records its own inbox store); its pid. A start that fails is said on stderr, naming MAIN.
  */
 export function spawnWatcher(
   main: string,
   env: NodeJS.ProcessEnv,
-  { away = false, auto = false }: { away?: boolean; auto?: boolean } = {},
+  { auto = false }: { auto?: boolean } = {},
 ): number | undefined {
-  const args = [PICKUP, "watch", "--main", main, ...(away ? ["--away"] : []), ...(auto ? ["--auto"] : [])];
+  const args = [PICKUP, "watch", "--main", main, ...(auto ? ["--auto"] : [])];
   const child = spawn(process.execPath, args, {
     cwd: main,
     detached: true,

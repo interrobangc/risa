@@ -188,7 +188,7 @@ export function checkoutFit(main: string, trunk: string): Fit {
   const no = (why: string): Fit => ({ fit: false, why });
   if (!gitSaid(main, ["remote", "get-url", "origin"]).ok) return { fit: true, forwarded: false };
   const head = gitSaid(main, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
-  const on = head.ok ? head.out : "";
+  const on = "out" in head ? head.out : "";
   if (on !== trunk)
     return no(`the main checkout isn't on ${trunk} (${on ? `on ${on}` : "no branch checked out"})`);
   for (const [mark, what] of [
@@ -197,29 +197,29 @@ export function checkoutFit(main: string, trunk: string): Fit {
     ["rebase-apply", "a rebase"],
   ]) {
     const at = gitSaid(main, ["rev-parse", "--git-path", mark]);
-    if (at.ok && existsSync(isAbsolute(at.out) ? at.out : join(main, at.out)))
+    if ("out" in at && existsSync(isAbsolute(at.out) ? at.out : join(main, at.out)))
       return no(`the main checkout is in the middle of ${what}`);
   }
   const dirty = gitSaid(main, ["status", "--porcelain", "--untracked-files=no"]);
-  if (!dirty.ok) return no(`git status failed (${dirty.err})`);
+  if ("err" in dirty) return no(`git status failed (${dirty.err})`);
   if (dirty.out)
     return no(`the main checkout has uncommitted changes (${dirty.out.split("\n").length} file(s))`);
   const fetched = gitSaid(main, ["fetch", "--quiet", "origin", trunk], 60000);
-  if (!fetched.ok) return no(`origin's ${trunk} couldn't be fetched (${fetched.err})`);
+  if ("err" in fetched) return no(`origin's ${trunk} couldn't be fetched (${fetched.err})`);
   const counts = gitSaid(main, [
     "rev-list",
     "--left-right",
     "--count",
     `refs/heads/${trunk}...refs/remotes/origin/${trunk}`,
   ]);
-  if (!counts.ok) return no(`no origin/${trunk} to compare ${trunk} with`);
+  if ("err" in counts) return no(`no origin/${trunk} to compare ${trunk} with`);
   const [ahead, behind] = counts.out.split(/\s+/).map(Number);
   if (ahead && behind)
     return no(`${trunk} has diverged from origin/${trunk} (${ahead} commit(s) here, ${behind} there)`);
   if (ahead) return no(`${trunk} is ${ahead} commit(s) ahead of origin/${trunk}`);
   if (!behind) return { fit: true, forwarded: false };
   const ff = gitSaid(main, ["merge", "--ff-only", "--quiet", `origin/${trunk}`], 60000);
-  return ff.ok ? { fit: true, forwarded: true } : no(`${trunk} couldn't be fast-forwarded (${ff.err})`);
+  return "err" in ff ? no(`${trunk} couldn't be fast-forwarded (${ff.err})`) : { fit: true, forwarded: true };
 }
 
 /**

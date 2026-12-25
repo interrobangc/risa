@@ -106,10 +106,10 @@ const PLANNER = PLANNER_RUN.replace("\n", '\nif (process.argv[1]?.endsWith("/pla
   "}\nexport const plannerFlags = undefined, plannerModelFor = undefined;\n",
 );
 
-/** The stubs over TOOL's loops/, with home.ts, the inbox store and what they import. */
+/** The stubs over TOOL's loops/, with the inbox keeper, the inbox store and what they import. */
 function stubTool(/** @type {string} */ tool) {
-  copyLoops(tool, { roots: ["loops/fleet/home.ts", "loops/commands/commands.ts"], extra: [] });
-  copyBacklog(tool, { roots: ["loops/fleet/home.ts"], cli: false });
+  copyLoops(tool, { roots: ["loops/fleet/inbox-keeper.ts", "loops/commands/commands.ts"], extra: [] });
+  copyBacklog(tool, { roots: ["loops/fleet/inbox-keeper.ts"], cli: false });
   const put = (/** @type {string} */ rel, /** @type {string} */ text) => {
     mkdirSync(join(tool, "loops", rel, ".."), { recursive: true });
     writeFileSync(join(tool, "loops", rel), text, { mode: 0o755 });

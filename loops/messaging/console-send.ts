@@ -7,7 +7,6 @@ import {
   MAX_TEXT,
   MessageError,
   backlogMailbox,
-  lineOf,
   localId,
   newStoreId,
   ownMailbox,
@@ -27,10 +26,8 @@ export type ConsoleFacts = Naming & {
   claimed: (topic: string) => boolean;
   /** Whether E, thrown by `claimed`, says the claims can't be read. */
   claimsUnread: (e: unknown) => boolean;
-  /** This project's home, named in the line of a queued message. */
-  home: () => string | null;
-  /** The other machine that is this project's home, or null; throws when that can't be read. */
-  homeElsewhere: () => string | null;
+  /** The machine that leads this project (fleet's lease), or null: nobody, or no lease in use. Never throws. */
+  lead: () => string | null;
 };
 
 const ISO_8601 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
@@ -114,7 +111,8 @@ export function fileConsole(
 
 /**
  * Files or queues a console message (stdin's RAW) for the session its `to` names (consoleTarget);
- * the backlog's and the coordinator's go to the project's home. Returns the one line saying where it
+ * the backlog's and the coordinator's are filed here where that session is live or this machine leads, else
+ * sent over the hub for the machine where it is live (deliver-here.ts). Returns the one line saying where it
  * went. Throws a MessageError when refused.
  */
 export function consoleTo(
@@ -127,8 +125,8 @@ export function consoleTo(
   if (target.kind === "refused") throw new MessageError(`not filed: ${target.why}`);
   const now = hubOpts.now ?? Date.now();
   const { project, machine } = facts.self();
-  /** A hub send to this project's session, under ID; HOME is only named in the line. */
-  const overHub = (id: string, home: string | null): string => {
+  /** A hub send to this project's session, under ID; WHERE is only named in the line. */
+  const overHub = (id: string, where: string | null): string => {
     const message = {
       id,
       from: { project, machine, session: "console" },
@@ -139,18 +137,19 @@ export function consoleTo(
       via: "console",
       console: signed,
     };
-    return settled(sendViaHub(message, home, { ...hubOpts, now, env }), "consoleTo").line;
+    return settled(sendViaHub(message, where, { ...hubOpts, now, env }), "consoleTo").line;
   };
   // Its session runs on another machine, or nowhere yet: filed by whichever machine's pickup runs it.
   if (target.kind === "queue")
-    return `queued console message ${signed.id} for ${signed.to}, for whichever machine runs it: ${overHub(newStoreId(machine, now), facts.home())}`;
+    return `queued console message ${signed.id} for ${signed.to}, for whichever machine runs it: ${overHub(newStoreId(machine, now), null)}`;
   const file = (dir: string, session: string | null = null) =>
     `${fileConsole(dir, raw, { project, machine, now: hubOpts.now, session }, { ...hubOpts, env })} for ${signed.to}`;
   if (target.kind === "session") return file(sessionMailbox(facts.main, signed.to, env), signed.to);
-  const home = roleHome(signed.to, project, facts);
-  // The row's id is made from the console's, so the same message again is the same row.
-  if (home)
-    return `console message ${signed.id} for ${signed.to}, at the project's home: ${overHub(localId({ project, machine }, signed.id), home)}`;
+  // A standing session not live here, on a machine that doesn't lead: over the hub, for the machine where it
+  // is live. The row's id is made from the console's, so the same message again is the same row.
+  const lead = facts.records().get(signed.to)?.live ? null : facts.lead();
+  if (lead && lead !== machine)
+    return `console message ${signed.id} for ${signed.to}, for the machine where it is live: ${overHub(localId({ project, machine }, signed.id), `lead: ${lead}`)}`;
   return file(target.kind === "backlog" ? backlogMailbox(facts.main) : ownMailbox(facts.main, env));
 }
 
@@ -164,17 +163,6 @@ function targetOf(to: string, facts: ConsoleFacts): ConsoleTarget {
     const why = records.has(to) ? "has ended on this machine" : "has no record on this machine";
     throw new MessageError(
       `not filed: ${to} ${why}, and the fleet claims can't be read to look for it on another: ${(e as Error).message}`,
-    );
-  }
-}
-
-/** The other machine that is PROJECT's home, or null; a home that can't be read refuses the message to its TO. */
-function roleHome(to: string, project: string, { homeElsewhere }: ConsoleFacts): string | null {
-  try {
-    return homeElsewhere();
-  } catch (e) {
-    throw new MessageError(
-      `not filed: ${project}'s home can't be read, so which machine runs its ${to} is unknown: ${lineOf(e)}`,
     );
   }
 }

@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { ledBy, leadDoor, leadsHere } from "../test-support/test-lead.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import {
   ASK_TEXT_CAP,
@@ -603,19 +604,17 @@ describe("charterOf", () => {
 describe("the tick's digest step", () => {
   useDispatchRepo();
 
-  /** A stand-in home.ts: AWAY names the project's home elsewhere. */
-  const homeOf = ({ away = false } = {}) => ({
-    homeTick: () => ({
-      name: "fictional",
-      me: "mac-a",
-      away: away ? { fictional: "mac-b" } : {},
-      unknown: [],
-      lines: [],
-      blocked: away ? "fictional's home isn't here" : null,
-      inboxWhy: null,
-      state: {},
-    }),
-  });
+  /** A stand-in for fleet's door: this machine leads the project, or (AWAY) another does. */
+  const homeOf = ({ away = false } = {}) =>
+    leadDoor(
+      {
+        INBOX_LEAD: "inbox",
+        targetOf: () => ({ store: { read: () => null, write: () => null }, project: "fictional" }),
+        inboxKeeper: () => null,
+      },
+      { fictional: away ? ledBy("mac-b") : leadsHere },
+      "mac-a",
+    );
 
   /** A stand-in fleet-digest.ts: records each step call and runs its build. */
   const fleetOf = () => {
@@ -651,13 +650,13 @@ describe("the tick's digest step", () => {
 
   const tickWith = async (/** @type {Record<string, any>} */ opts, extra = {}) => {
     const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
-    const e = { ...fixtureEnv, ...extra };
+    const e = { ...fixtureEnv, RISA_MACHINE_NAME: "mac-a", ...extra };
     // The backlog helper runs with the process's own env.
     Object.assign(process.env, extra);
     return tick(pathsOf(main, e), { env: e, say: () => {}, ...opts }).lines;
   };
 
-  it("calls the step once with a build that returns the fixture's rows when the home is held", async () => {
+  it("calls the step once with a build that returns the fixture's rows on the project's lead", async () => {
     setRows([{ topic: "flavor-3", state: "running" }]);
     const itemsFile = join(rowsFile, "..", "items.json");
     writeFileSync(itemsFile, JSON.stringify(items.slice(0, 1)));
@@ -677,7 +676,7 @@ describe("the tick's digest step", () => {
     expect(lines).toContain("fleet: wrote fictional.status.json (urgent, 1 bytes)");
   });
 
-  it("isn't called with the home away", async () => {
+  it("isn't called on a machine that isn't the lead", async () => {
     const fleet = fleetOf();
     await tickWith({ home: homeOf({ away: true }), fleet });
     expect(fleet.calls).toHaveLength(0);

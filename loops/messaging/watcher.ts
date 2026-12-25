@@ -10,10 +10,10 @@
 // pickup, and at every turn on files, it tells each live session the mail it reads
 // (PickupFacts.sweep).
 //
-// Every machine with the project's inbox runs it (the dispatcher starts it): the
-// home's as pickup.ts says, any other's with `--away` (awayTake): it picks up only entries for this
-// machine's live sessions, never a backlog-addressed one, drops none (stale ones are the
-// home's) and never drains the outbox (but a moved checkout's).
+// Every machine with the project's inbox runs it (the dispatcher starts it), all in one mode: each
+// pickup takes the rows that are this machine's (deliver-here.ts, asked anew each time through
+// PickupFacts.where: the lead moves, and so do claims) and drains this machine's outbox. Where
+// that can't be read, a pickup takes only its live sessions' rows and drops none.
 //
 // Its lock is watch-lock.ts's (a live holder makes it exit 0), its log
 // `.loops/.messages-watch.log`. It stays up while the
@@ -22,19 +22,19 @@
 // the dispatcher is gone), so a drained dispatcher cuts off no session's mail; with neither it
 // exits, and on TERM; RISA_MESSAGES_WATCH=off makes it exit at once. With no inbox store it
 // neither picks up nor connects: it only sweeps. `--auto` (a watcher no dispatcher started)
-// works out home or away as pickupPass does, and records its inbox store and mode beside the
+// records its inbox store beside the
 // lock (watch-record.ts recordWatchedInbox), so a dispatcher that starts later leaves it.
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { storeIdOf } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "../config/config.ts";
-import { machineName } from "../config/machine-name.ts";
 import { HUB_VAR } from "../config/machine.ts";
 import { connect as connectHub } from "../store/hub-db.ts";
 import { MARKER_FILE, defaultHub, hubEnv, parseMarker } from "../store/live-backend.ts";
 import { mailboxDir, movedBox } from "./messages.ts";
 import { drain } from "./outbox.ts";
+import type { Where } from "./deliver-here.ts";
 import { PICKUP_SEC, pickup, storeName } from "./pickup.ts";
 import type { Backoff } from "./inbox-sweep.ts";
 import type { PickupFacts } from "./pickup.ts";
@@ -168,10 +168,8 @@ const markerKinds = (store: {
  * exits the process). CONNECT (default: hub-db.ts connect) opens the hub
  * the watcher listens on, given the URL hubEnv resolves; HUB (default: hubCall with that
  * URL) is the hub call its pickup and drain make. Both are injectable so a test runs them
- * on one in-process database. AWAY (a machine that isn't the project's home): its pickups
- * take only this machine's live sessions' entries (awayTake) and it drains the outbox only in a
- * moved checkout. AUTO works AWAY out as pickupPass does (a home that can't be read: away) and
- * records the inbox store and mode beside the lock, as the dispatcher's start does.
+ * on one in-process database. AUTO records the inbox store beside the lock, as the dispatcher's
+ * start does.
  */
 export async function watch({
   main,
@@ -179,7 +177,6 @@ export async function watch({
   env = process.env,
   connect = connectHub,
   hub,
-  away: awayOpt = false,
   auto = false,
   sessionsSec = SESSIONS_SEC,
 }: {
@@ -188,7 +185,6 @@ export async function watch({
   env?: Env;
   connect?: (url: string) => Promise<any>;
   hub?: HubCall;
-  away?: boolean;
   auto?: boolean;
   sessionsSec?: number;
 }): Promise<void> {
@@ -246,20 +242,25 @@ export async function watch({
   const project = storeName(config);
   const store = storeFor(where.repo, { env });
   const storeId = storeIdOf(where.repo);
-  let away = awayOpt;
-  if (auto) {
+  if (auto) recordWatchedInbox({ loops }, inboxKey(where));
+  /** Whether the last read of where the mail goes failed, so its line is said once an outage. */
+  let whereFailed = false;
+  /** Which rows are this machine's now; unread: only its live sessions', and nothing dropped. */
+  const whereNow = (): Where => {
     try {
-      away = facts.home(store, project) !== machineName(procEnv);
+      const w = facts.where(store, project, env);
+      whereFailed = false;
+      return w;
     } catch (e) {
-      away = true;
-      log(`the home can't be read (${e instanceof Error ? e.message : String(e)}): away mode`);
+      if (!whereFailed)
+        log(
+          `the lead and the claims can't be read (${e instanceof Error ? e.message : String(e)}): taking this machine's live sessions' mail only`,
+        );
+      whereFailed = true;
+      return { lead: false, holderOf: () => null };
     }
-    recordWatchedInbox({ loops }, inboxKey(where, away));
-  }
-  const home = !away;
-  log(
-    `watching ${project}'s messages in ${where.repo} every ${every}s${away ? ", away: this machine's sessions only" : ""}, pid ${process.pid}`,
-  );
+  };
+  log(`watching ${project}'s messages in ${where.repo} every ${every}s, pid ${process.pid}`);
 
   // The listening connection, on the hub.
   type Listener = { db: any; stop: (() => any) | null };
@@ -386,12 +387,20 @@ export async function watch({
       }
       if (step.pickup) {
         try {
-          await pickup({ main, project, out: log, env, hub: call, liveSessions: facts.liveSessions, home });
+          await pickup({
+            main,
+            project,
+            out: log,
+            env,
+            hub: call,
+            liveSessions: facts.liveSessions,
+            where: whereNow(),
+          });
         } catch (e) {
           log(`the pickup from the hub failed: ${e instanceof Error ? e.message : String(e)}`);
         }
         try {
-          if (home || movedBox(mailboxDir(main))) await drain({ hub: call, log, env: procEnv });
+          await drain({ hub: call, log, env: procEnv });
         } catch (e) {
           log(`the outbox's drain failed: ${e instanceof Error ? e.message : String(e)}`);
         }

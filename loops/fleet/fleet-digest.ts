@@ -1,7 +1,7 @@
 // The digest (RISA-794): what a project's home dispatcher writes to the inbox store so
 // any machine can see the project's state. One file a project, `<project>.status.json`
 // (`<project>` config.ts storeNameOf), written only by the machine that holds
-// the project's home (home.ts). The store module (loops/store/private-store-read.ts and private-store-write.ts) does every
+// the project's lead (lead.ts). The store module (loops/store/private-store-read.ts and private-store-write.ts) does every
 // git step.
 //
 // digestOf (pure) builds the digest from the facts the tick already gathered:

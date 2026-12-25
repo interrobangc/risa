@@ -1,8 +1,15 @@
 // The last release's dispatch code beside this one's, ./index.ts's names first (RISA-5075): a dispatcher, a
 // watchdog and a tender of two releases meet on every machine, and older releases import loops/dispatch.mjs.
 // What each says is compared, never a stored copy (last-release.ts).
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { besideRelease } from "../test-support/last-release.ts";
+import { tempDir } from "../test-support/test-temp.mjs";
+import { readState } from "./state.ts";
+import { leadStep } from "./step-lead.ts";
+import { takeStep } from "./step.ts";
 
 const OLD = "v0.45.0";
 /** Ended: no release's code took one from there. */
@@ -11,6 +18,7 @@ const ENDED = [
   "laneAccountsTick", // a step, called another way (step-lanes.ts laneAccountsStep)
   "laneTick", // the same (laneClaimsStep)
   "optionalImport", // went with the offers behind scheduling's door (RISA-5063)
+  "placeStep", // went with the placing: every machine claims for itself (step-place.ts claimStartStep, RISA-1333)
   "unblockStep", // a step, called another way (step-unblock.ts)
 ];
 
@@ -378,5 +386,42 @@ describe(`beside ${OLD}`, () => {
     const [before, now] = both(UNITS);
     expect(before).toHaveLength(5);
     expect(now).toEqual(before);
+  });
+});
+
+// A machine that upgrades keeps its dispatcher's state file: the home model's keys in it (RISA-1333).
+describe("a state file an older release's home gate wrote", () => {
+  it("loads, and the lead step drops the home's keys and keeps the rest", () => {
+    const dir = tempDir("dispatch-old-state-");
+    const state = join(dir, ".dispatch.json");
+    const old = {
+      lastTickAt: 1767261600000,
+      home: { pid: 4242, holds: true, machine: "galley", at: 1767261600000 },
+      homeHeld: { since: 1767261000000, reported: true },
+      offer: { topic: "oven-timer", at: "2026-01-01T09:00:00.000Z", needs: [] },
+      finish: { reported: ["pie\tcode\t1"] },
+    };
+    writeFileSync(state, JSON.stringify(old));
+    expect(readState(state)).toMatchObject({ lastTickAt: old.lastTickAt, finish: old.finish });
+
+    const env = { RISA_CONFIG: FIXTURE_CONFIG, RISA_MACHINE_CONFIG: join(dir, "machine.json"), HOME: dir };
+    const home = {
+      INBOX_LEAD: "inbox",
+      targetOf: () => ({ store: {}, project: "bakery" }),
+      inboxKeeper: () => null,
+      leadTick: () => ({ holds: true, since: "2026-01-01T09:00:00.000Z", took: true }),
+    };
+    const facts = {
+      p: { main: dir, state },
+      g: { state: readState(state), facts: {} },
+      env,
+      mode: { dryRun: false },
+      handed: {},
+    };
+    const took = takeStep(leadStep, /** @type {any} */ (facts), /** @type {any} */ ({ home, hub: null }));
+    expect(took.result).toMatchObject({ holds: true });
+    const now = JSON.parse(readFileSync(state, "utf8"));
+    expect(Object.keys(now).filter((k) => ["home", "homeHeld", "offer"].includes(k))).toEqual([]);
+    expect(now).toMatchObject({ lastTickAt: old.lastTickAt, finish: old.finish, lead: { holds: true } });
   });
 });

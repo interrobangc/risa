@@ -1,7 +1,7 @@
 // The dispatcher's entry module: by name, exactly the names loops/dispatch.mjs (the door)
 // exports, from the file of the folder each lives in, and the types its importers name.
 // The other files' exports are for their neighbours only.
-export { HELPER_SESSION, HOLD_SESSION, HOME_SESSION } from "./names.ts";
+export { HELPER_SESSION, HOLD_SESSION } from "./names.ts";
 export {
   PICKUP_EVERY_S,
   PICKUP_TIMEOUT_MS,

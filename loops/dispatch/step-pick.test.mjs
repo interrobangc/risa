@@ -1,4 +1,4 @@
-// The pick's words and what the home, a hold or an outage makes of the choice (step-pick.ts, step-place.ts), and
+// The pick's words and what a claim, a hold or an outage makes of the choice (step-pick.ts, step-place.ts), and
 // what a tick forgets of its counts and answers (step-memory.ts, step-asks.ts): the pure parts.
 import { describe, expect, it } from "vitest";
 import { forgetAsked, holdTopic, settledWords } from "./step-asks.ts";
@@ -11,7 +11,7 @@ import { takeStep } from "./step.ts";
 const open = /** @type {any} */ ({ type: "open", session: "prd-ebb", worktree: "/loops/ebb", why: "reset" });
 const choice = (/** @type {any} */ more) => ({ action: "none", reasons: [], ...more });
 
-it("with the hub down picks the resume alone, another machine's home passing a claimed lane's", () => {
+it("with the hub down picks the resume alone, and with work off only a claimed lane's", () => {
   expect(outagePick(null, [], null)).toMatchObject({
     choice: { action: "none", why: "the hub is out" },
     laneCare: false,
@@ -20,11 +20,17 @@ it("with the hub down picks the resume alone, another machine's home passing a c
     choice: { action: "resume", session: "prd-ebb" },
     laneCare: false,
   });
-  expect(outagePick(open, ["ebb"], "Ada has it")).toMatchObject({
+  expect(outagePick(open, ["ebb"], "work is off here")).toMatchObject({
     choice: { action: "resume" },
     laneCare: true,
   });
-  expect(outagePick(open, ["flow"], "Ada has it").choice.action).toBe("none");
+  expect(outagePick(open, ["flow"], "work is off here").choice.action).toBe("none");
+  // A planner's session is its topic's lane too.
+  const plan = { ...open, session: "plan-flow" };
+  expect(outagePick(plan, ["flow"], "work is off here")).toMatchObject({
+    choice: { action: "resume", session: "plan-flow" },
+    laneCare: true,
+  });
 });
 
 it("names a hold's date beside it, and leaves a bare hold as it was", () => {
@@ -43,7 +49,7 @@ describe("the pick's words", () => {
     const rows = [{ topic: "ebb" }];
     const items = [{ id: "TIDE-9", status: "triaged", prd: "gone" }];
     const g = { gate, items, facts: { rows, drain: { state: "normal" } } };
-    const mode = { dryRun, hubDown, paused: false, limited: false, homeBlocked: null };
+    const mode = { dryRun, hubDown, paused: false, limited: false, notLead: null, workOff: null };
     const read = { caps: { prds: 4 } };
     return takeStep(
       pickWordsStep,
@@ -77,11 +83,16 @@ describe("the pick's words", () => {
   });
 });
 
-it("offers the start the load gate held, and says why a start the home refused waits", () => {
+it("claims for a start, a plan or a hotfix with a topic alone, and says why a start a claim refused waits", () => {
   const start = choice({ action: "start", topic: "ebb" });
-  expect(candidateOf({ choice: start, behindLoad: null })).toBe(start);
-  expect(candidateOf({ choice: choice({}), behindLoad: start })).toBe(start);
-  expect(candidateOf({ choice: choice({}), behindLoad: null })).toBeNull();
+  expect(candidateOf({ choice: start })).toBe(start);
+  for (const action of ["plan", "hotfix"]) {
+    const c = choice({ action, topic: "ebb" });
+    expect(candidateOf({ choice: c })).toBe(c);
+  }
+  expect(candidateOf({ choice: choice({}) })).toBeNull();
+  expect(candidateOf({ choice: choice({ action: "resume", topic: "ebb" }) })).toBeNull();
+  expect(candidateOf({ choice: choice({ action: "start" }) })).toBeNull();
   const reasons = [
     { topic: "ebb", why: "old" },
     { topic: "flow", why: "waits" },
@@ -91,8 +102,8 @@ it("offers the start the load gate held, and says why a start the home refused w
     why: "ebb: claimed elsewhere",
     reasons: [{ topic: "ebb", why: "claimed elsewhere" }, reasons[1]],
   });
-  expect(notStarted(choice({ why: "the machine is busy" }), "ebb", "offered").why).toBe(
-    "the machine is busy",
+  expect(notStarted(choice({ why: "the lanes are full" }), "ebb", "the machine is busy").why).toBe(
+    "ebb: the machine is busy",
   );
 });
 

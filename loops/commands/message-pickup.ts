@@ -3,7 +3,7 @@
 // of the sessions, the home and the dispatcher come from pickup-facts.ts. Messaging starts the
 // watcher by this file's path, and knows a running one by its name (any release's, any folder's).
 //
-//   node message-pickup.ts watch --main <main> [--away | --auto]
+//   node message-pickup.ts watch --main <main> [--auto]
 //   node message-pickup.ts pass --main <main>
 //   node message-pickup.ts drop-mailbox --main <main> <name>
 import "../config/config-or-exit.ts";
@@ -34,15 +34,14 @@ if (isMain(import.meta.url)) {
     await pickupPass({ main: at, facts: pickupFacts });
     process.exit(0);
   }
-  const away = rest.includes("--away");
   const auto = rest.includes("--auto");
-  const args = rest.filter((a: string) => a !== "--away" && a !== "--auto");
+  const args = rest.filter((a: string) => a !== "--auto");
   const at = args.indexOf("--main");
   const main = at >= 0 ? args[at + 1] : undefined;
-  if (verb !== "watch" || !main || args.length !== 2 || (away && auto)) {
-    console.error("usage: message-pickup.mjs watch --main <main> [--away | --auto]");
+  if (verb !== "watch" || !main || args.length !== 2) {
+    console.error("usage: message-pickup.mjs watch --main <main> [--auto]");
     process.exit(2);
   }
-  await watch({ main, facts: pickupFacts, away, auto });
+  await watch({ main, facts: pickupFacts, auto });
   process.exit(0);
 }

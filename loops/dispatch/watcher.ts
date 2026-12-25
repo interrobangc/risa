@@ -31,9 +31,9 @@ export function watchHolder(p: ReturnType<typeof pathsOf>): { pid: number; watch
 
 /**
  * What the dispatcher does with the message watcher: start one when it may run here (HOLDS:
- * the home read, the watch on) and none is live, stop the live one only when the watch is
+ * a store here, the watch on) and none is live, stop the live one only when the watch is
  * switched OFF (offload-last-hop-4: a watcher stays up while any session is live, whatever the
- * home or the inbox), restart the live one when its inbox store or mode changed since its start
+ * lead or the inbox), restart the live one when its inbox store changed since its start
  * (RISA-1107) and it may run here, else nothing.
  */
 export const watcherAction = ({
@@ -115,7 +115,6 @@ export const watcherStep: Step<Earlier, void, Facts> = {
     const a = watcherAction({ holds: home && !off, alive: live !== null, changed, off });
     const why = "RISA_MESSAGES_WATCH is off";
     const moved = "its inbox store changed";
-    const mode = "";
     /** Starts one and records its inbox store; its pid. */
     const start = () => {
       const pid = watcher?.spawn(p.main, env);
@@ -128,15 +127,14 @@ export const watcherStep: Step<Earlier, void, Facts> = {
       return !lockHolder(lockFile);
     };
     try {
-      if (a !== "none" && dryRun)
-        say(`messages: would ${a} the watcher${a === "stop" ? "" : mode}${live ? ` (pid ${live})` : ""}`);
+      if (a !== "none" && dryRun) say(`messages: would ${a} the watcher${live ? ` (pid ${live})` : ""}`);
       else if (a === "start" && watcher && holder && !freed())
         say(
           `messages: no watcher started: pid ${holder.pid} holds its lock and isn't one (a reader's pickup pass, or a mailbox move); the next tick starts one`,
         );
       else if (a === "start" && watcher) {
         const pid = start();
-        say(`messages: started the watcher${mode}${pid ? ` (pid ${pid})` : ""}`);
+        say(`messages: started the watcher${pid ? ` (pid ${pid})` : ""}`);
       } else if (a === "stop" && watcher && live) {
         watcher.kill(live);
         recordWatchedInbox(p, null);
@@ -148,7 +146,7 @@ export const watcherStep: Step<Earlier, void, Facts> = {
         if (!freed()) say(`messages: stopped the watcher (pid ${live}): ${moved}; the next tick starts one`);
         else {
           const pid = start();
-          say(`messages: restarted the watcher${mode} (pid ${live} -> ${pid ?? "?"}): ${moved}`);
+          say(`messages: restarted the watcher (pid ${live} -> ${pid ?? "?"}): ${moved}`);
         }
       }
     } catch (e) {

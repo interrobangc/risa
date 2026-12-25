@@ -1,5 +1,5 @@
 // The message watcher's record beside its lock (`.loops/.messages-watch.json`): the inbox store
-// and mode it was started on. The dispatcher writes it at a start, and a watcher started
+// it was started on. The dispatcher writes it at a start, and a watcher started
 // with `--auto` (watcher.ts watch) writes its own, so a dispatcher that starts later sees no change
 // and leaves it.
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
@@ -9,12 +9,12 @@ import { join } from "node:path";
 export const WATCH_INBOX = ".messages-watch.json";
 
 /**
- * An inbox store as the record keeps it: `{ repo, file }`, with `away: true` for a watcher
- * in away mode; or null.
+ * An inbox store as the record keeps it: `{ repo, file }`, or null. An older release's record of a watcher
+ * in away mode (`away: true`) reads as another key, so that watcher is replaced.
  */
-export const inboxKey = (s: any, away: boolean = Boolean(s?.away)) =>
+export const inboxKey = (s: any) =>
   s
-    ? JSON.stringify(away ? { repo: s.repo, file: s.file, away: true } : { repo: s.repo, file: s.file })
+    ? JSON.stringify(s.away ? { repo: s.repo, file: s.file, away: true } : { repo: s.repo, file: s.file })
     : null;
 
 /** The inbox store the live watcher's record names (inboxKey), or null: none recorded or unreadable. */

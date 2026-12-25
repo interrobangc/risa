@@ -140,7 +140,7 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
     // A dry run fetches and forwards nothing: it reads the claim as it would be made.
     if (!dryRun) {
       const fit = checkoutFit(p.main, branchKinds(loadConfig({ env }).config).trunk);
-      const why = fit.fit ? null : fit.why;
+      const why = "why" in fit ? fit.why : null;
       const door = reportDoor(p, env, hub);
       tellCheckout(why, { now, machine, main: p.main }, door, readState(p.state).checkoutNotice, say);
       if (why !== null) {

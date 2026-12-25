@@ -235,6 +235,23 @@ Each session reads its role's doc: `risa doc <role> [section]` prints it (the ro
 They live in `loops/docs/`; a project extends one with its config's
 `roles.<role>.additions`. `risa doc project-config` covers the config itself.
 
+## More than one machine
+
+No machine is a project's home. With the claims on the hub, each project has one **lead**: the machine
+holding its lease on the hub, renewed on every dispatcher tick and free for another machine to take ten
+minutes after its holder stops (`risa lead` lists them; `risa lead take [<project>|inbox]` moves one here).
+The lead does what happens once per project (the release cycle, pin bumps, tag proposals, the digest, old
+mail) and keeps the backlog, coordinator and tender sessions; the `inbox` lease does the same for the inbox
+session. A machine with a project's work switched off never leads it.
+
+Every machine with the work switch on takes topics: its dispatcher fetches origin's trunk (a checkout that
+is behind is fast-forwarded; one that is dirty, ahead, diverged or off the trunk takes no new work and says
+so, and nothing is repaired for you), writes the topic's claim on the hub, and only then starts it, cut from
+origin's trunk. Two machines picking one topic: one claim wins, the other picks again. A topic that needs
+a tag (`needs`) waits for a machine with it only while one such machine is ready. Mail for a topic goes to
+the machine that holds its claim; mail for the backlog or coordinator waits on the hub for the machine
+where that session is live. A project whose claims aren't on the hub has no lease: keep it on one machine.
+
 ## Accounts
 
 The machine config's `accounts` names the Claude accounts sessions may open on: at least
@@ -267,7 +284,7 @@ fleet is locked. With neither, it is `balanced`. `risa fleet account-mode` shows
   itself. A machine on an older release ignores it.
 
 In every mode an account that is logged out, stalled, at its drain line or at its budget's lanes is passed
-over, and a start with no usable account is held (at the project's home, offered to the other machines)
+over, and a start with no usable account is held on that machine (unclaimed, so another machine may take it)
 rather than opened anyway; a `machine-locked` machine's start is held so too. An account's budget
 (`risa fleet budget`) counts its lanes on every machine, from the claims. While the hub can't be read, no
 lane changes account and no orchestrator starts.

@@ -20,7 +20,6 @@ import { cloneName } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { CLAIMS_FILE } from "../scheduling/claim-rules.ts";
-import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { namelessTest } from "./message-facts.ts";
 import {
@@ -184,13 +183,8 @@ describe("the CLI", () => {
       ...compileCache(root),
     };
     const store = storeFor(remote, { env });
-    // faraway's home is another machine's.
-    store.write(
-      HOMES_FILE,
-      () => JSON.stringify({ faraway: { machine: "mac-b", since: "2026-11-28T10:00:00Z" } }) + "\n",
-      "home: faraway on mac-b",
-      { log: () => {} },
-    );
+    // faraway has no checkout here: the store's file names it.
+    store.write("faraway.md", () => "# faraway\n", "fixture faraway", { log: () => {} });
     store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -331,23 +325,23 @@ describe("the CLI", () => {
     expect(existsSync(join(root, "sender-box"))).toBe(false);
   });
 
-  it("a send to a project homed elsewhere is one envelope for it, the line naming its home", () => {
+  it("a send to a project with no checkout here is one envelope for it, the line naming no lead with no lease in use", () => {
     const r = run(sender, ["message", "faraway", "tell me when the fix ships"]);
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("queued to faraway");
-    expect(r.stdout).toContain("(home: mac-b)");
+    expect(r.stdout).toContain("(lead: none yet)");
     expect(queuedWith("tell me when the fix ships")).toMatchObject([
       { to: "faraway", from: { project: "sender", machine: "mac-a" } },
     ]);
   });
 
-  it("a peer with a checkout here but no backlog session here gets an envelope, no home yet", () => {
+  it("a peer with a checkout here but no backlog session here gets an envelope, no lead yet", () => {
     const r = run(sender, ["message", "idle", "is this read anywhere"]);
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("queued to idle");
-    expect(r.stdout).toContain("(home: no home yet)");
+    expect(r.stdout).toContain("(lead: none yet)");
     expect(queuedWith("is this read anywhere")).toMatchObject([{ to: "idle" }]);
   });
 
@@ -527,12 +521,8 @@ describe("a multi-part message to another project (RISA-1670)", () => {
       ...compileCache(root),
     };
     const store = storeFor(remote, { env });
-    store.write(
-      HOMES_FILE,
-      () => JSON.stringify({ faraway: { machine: "mac-b", since: "2026-11-28T10:00:00Z" } }) + "\n",
-      "home: faraway on mac-b",
-      { log: () => {} },
-    );
+    // faraway has no checkout here: the store's file names it.
+    store.write("faraway.md", () => "# faraway\n", "fixture faraway", { log: () => {} });
     store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -976,7 +966,7 @@ describe("message --console to a session (console-direct)", () => {
       const { r, calls, children } = counted(s, "a fictional note through the hub");
       expect(r.status).toBe(0);
       expect(s.outbox()).toMatchObject([{ to: "studio", text: "a fictional note through the hub" }]);
-      // Before: a fetch and ten reads (the homes, the files, the marker, peersOf's again).
+      // Before: a fetch and ten reads (the files, the marker, peersOf's again).
       expect(fetches(calls)).toBe(0);
       expect(calls.length).toBeLessThanOrEqual(3);
       // The drain asked the (dead) hub in the send's own Node: no hub-ops child (RISA-4461).
@@ -998,7 +988,8 @@ describe("message --console to a session (console-direct)", () => {
       const later = counted(s, "a fictional note after the cutover");
       expect(later.r.status).toBe(0);
       expect(s.outbox()).toMatchObject([{ to: "studio", text: "a fictional note after the cutover" }]);
-      // The drain asked the hub, in the send's own Node (RISA-4461).
+      // The drain asked the hub, in the send's own Node (RISA-4461), and so did the read of who leads, for
+      // the send's line: no child.
       expect(later.r.stdout).toContain("the hub isn't answering");
       expect(later.children).toEqual([]);
     });
@@ -1048,7 +1039,7 @@ describe("message --to (direct-messaging)", () => {
         "",
       ].join("\n"),
     );
-    // Its backlog runs here: a backlog session record (ended), no homes entry.
+    // Its backlog runs here: a backlog session record (ended).
     writeFileSync(
       join(sample, ".loops", ".sessions", "backlog.json"),
       JSON.stringify({ pid: 1, kind: "backlog", ended: "2026-11-28T09:00:00Z", exit: 0 }),
@@ -1073,13 +1064,8 @@ describe("message --to (direct-messaging)", () => {
       ...compileCache(root),
     };
     const store = storeFor(remote, { env });
-    // other's home is beta.
-    store.write(
-      HOMES_FILE,
-      () => JSON.stringify({ other: { machine: "beta", since: "2026-11-28T10:00:00Z" } }) + "\n",
-      "home: other on beta",
-      { log: () => {} },
-    );
+    // other has no checkout here: the store's file names it.
+    store.write("other.md", () => "# other\n", "fixture other", { log: () => {} });
     store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));

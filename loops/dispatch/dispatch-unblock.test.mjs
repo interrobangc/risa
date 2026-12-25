@@ -1,11 +1,11 @@
 // The dispatcher's unblock pass (RISA-1268): `backlog unblock --tell --json` at most once
-// every 10 minutes, only where the tick writes the digest (the home held here, or a project
-// with no inbox); a failure is one line. And the digest's `max` counts archived items
+// every 10 minutes, only on the project's lead (or a project with no lease in use); a failure is one line. And the digest's `max` counts archived items
 // (RISA-1763). In-process ticks on dispatch-fixture.mjs's repo, its backlog a stub.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { digestOf } from "../fleet/fleet-digest.ts";
+import { leadDoor, leadsHere, ledBy } from "../test-support/test-lead.ts";
 import {
   calls,
   env as fixtureEnv,
@@ -19,22 +19,17 @@ import {
 
 useDispatchRepo();
 
-/** A stand-in home.ts: the home held here, AWAY elsewhere, NONE no inbox (homeTick's null). */
-const homeOf = ({ away = false, none = false } = {}) => ({
-  homeTick: () =>
-    none
-      ? null
-      : {
-          name: "fictional",
-          me: "mac-a",
-          away: away ? { fictional: "mac-b" } : {},
-          unknown: [],
-          lines: [],
-          blocked: away ? "fictional's home isn't here" : null,
-          inboxWhy: null,
-          state: {},
-        },
-});
+/** A stand-in for fleet's door: this machine leads, with AWAY another does, with NONE no lease is in use. */
+const homeOf = ({ away = false, none = false } = {}) =>
+  leadDoor(
+    {
+      INBOX_LEAD: "inbox",
+      targetOf: () => ({ project: "fictional", store: {} }),
+      inboxKeeper: () => null,
+    },
+    none ? {} : { fictional: away ? ledBy("mac-b") : leadsHere },
+    "mac-a",
+  );
 
 /** @type {NodeJS.ProcessEnv} */
 let saved;
@@ -146,12 +141,12 @@ describe("the unblock pass", () => {
     expect(calls("unblock")).toHaveLength(2);
   });
 
-  it("runs no pass where the project's home is another machine's", async () => {
+  it("runs no pass where another machine leads the project", async () => {
     await tickAt(0, { home: homeOf({ away: true }) });
     expect(calls("unblock")).toEqual([]);
   });
 
-  it("runs for a project with no inbox", async () => {
+  it("runs for a project with no lease in use", async () => {
     await tickAt(0, { home: homeOf({ none: true }) });
     expect(calls("unblock")).toEqual(["--tell --json"]);
   });

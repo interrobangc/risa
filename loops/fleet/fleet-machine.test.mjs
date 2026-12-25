@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { leadDoor } from "../test-support/test-lead.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import {
   CHANGED_MS,
@@ -329,20 +330,17 @@ describe("machineStep and machinesNow against a temp bare store", () => {
 describe("the tick's machine step", () => {
   useDispatchRepo();
 
-  /** A stand-in home.ts: KEEPS says this repo is the inbox keeper. */
-  const homeOf = (/** @type {boolean} */ keeps) => ({
-    homeTick: () => ({
-      name: "fictional",
-      me: "mac-a",
-      away: {},
-      unknown: [],
-      lines: [],
-      blocked: null,
-      inboxWhy: null,
-      keepsInbox: keeps,
-      state: {},
-    }),
-  });
+  /** A stand-in for fleet's door, no lease in use: KEEPS says this repo is the machine's inbox keeper. */
+  const homeOf = (/** @type {boolean} */ keeps) =>
+    leadDoor(
+      {
+        INBOX_LEAD: "inbox",
+        targetOf: () => ({ store: { read: () => null, write: () => null }, project: "fictional" }),
+        inboxKeeper: () => ({ main: keeps ? fixtureMain : "/fictional/git/pantry" }),
+      },
+      {},
+      "mac-a",
+    );
 
   /** A stand-in fleet module recording each machine record built; the real builder. */
   const fleetOf = () => {
@@ -382,8 +380,8 @@ describe("the tick's machine step", () => {
 
   const dryTick = async (/** @type {Record<string, any>} */ opts) => {
     const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
-    const p = pathsOf(fixtureMain, fixtureEnv);
-    return tick(p, { env: fixtureEnv, say: () => {}, dryRun: true, ...opts }).lines;
+    const env = { ...fixtureEnv, RISA_MACHINE_NAME: "mac-a" };
+    return tick(pathsOf(fixtureMain, env), { env, say: () => {}, dryRun: true, ...opts }).lines;
   };
 
   it("the inbox keeper's dispatcher builds and steps the record", async () => {

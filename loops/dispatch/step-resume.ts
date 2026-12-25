@@ -21,7 +21,7 @@ import type { Mode, Say, Step } from "./step.ts";
 export type ResumeFacts = DoorFacts & { mode: Pick<Mode, "dryRun"> };
 /**
  * DRAIN: what holds a resume. LANES: a test's: the claimed lanes whose sessions alone
- * are taken; every other mark and claim is left as it was, for the home. JOURNAL: the landing journals.
+ * are taken; every other mark and claim is left as it was. JOURNAL: the landing journals.
  */
 type Earlier = { drain: Drain; lanes?: string[]; journal?: Pick<Journal, "list"> };
 /** What the resume decided, and the sessions the pick leaves to it. */
@@ -220,7 +220,7 @@ export const resumingStep: Step<{ resume: Resumed | null }, Resumed, ResumeFacts
 };
 
 /**
- * Which of ACTS run here. On another machine's home (HOMEBLOCKED) only a claimed lane's wake: OPENS, the
+ * Which of ACTS run here. With the work switch off (WORKOFF) only a claimed lane's wake: OPENS, the
  * session of the tick's resume when it is one, null else. Pure.
  */
 export const actsHere = (acts: ResumeAct[], workOff: string | null, opens: string | null) =>

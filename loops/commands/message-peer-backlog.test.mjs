@@ -9,7 +9,6 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { HOMES_FILE } from "../fleet/home.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -60,10 +59,6 @@ function fleet() {
     RISA_MACHINE_KEY: join(dir, "alpha.key"),
   };
   const store = storeFor(remote, { env });
-  const home = { machine: "alpha", since: "2026-11-28T10:00:00Z" };
-  store.write(HOMES_FILE, () => `${JSON.stringify({ sample: home, peer: home })}\n`, "homes", {
-    log: () => {},
-  });
   store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
   const cli = (/** @type {string[]} */ args) => {
     const r = runGroup(process.execPath, [CLI, "message", ...args, "--main", sample], {

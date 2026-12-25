@@ -34,6 +34,7 @@ import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import "../test-support/config-fixture.mjs";
 import { bgClaudeStub, bgLaunches } from "../test-support/bg-claude-stub.ts";
+import { leadDoor, leadsHere, ledBy } from "../test-support/test-lead.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
 
@@ -280,9 +281,9 @@ describe("a managed inbox session", () => {
   });
 });
 
-describe("a machine that lost the home (RISA-1084)", () => {
-  const AWAY = "the home is the fictional machine Galileo";
-  const INBOX_AWAY = "the inbox home is Galileo";
+describe("a machine that isn't the lead (RISA-1084, fleet-reconciler)", () => {
+  const AWAY = "Galileo leads fictional, not Enterprise";
+  const INBOX_AWAY = "Galileo leads inbox, not Enterprise";
   const yes = (topic) => ({ a1: question({ topic, answeredAt: ago(1), answer: CONTEXT_OPTIONS[0] }) });
   const answered = (name, kind, topic) => ({
     sessions: [session({ name, kind, topic })],
@@ -294,18 +295,21 @@ describe("a machine that lost the home (RISA-1084)", () => {
   const backlog = answered("backlog", "backlog", "");
   const inbox = answered("inbox", "inbox", "");
 
-  it("doesn't rotate a session past the hard limit while the project's home is away, and says why", () => {
+  it("doesn't rotate the backlog session past the hard limit while another machine leads, and says why", () => {
     const gates = { project: AWAY, inbox: null };
-    expect(decide({ ...prd, gates })).toEqual([
-      { type: "answered", session: "prd-x", pid: 100, answer: "rotate", askId: "a1" },
-      { type: "gated", session: "prd-x", why: AWAY },
+    expect(decide({ ...backlog, gates })).toEqual([
+      { type: "answered", session: "backlog", pid: 100, answer: "rotate", askId: "a1" },
+      { type: "gated", session: "backlog", why: AWAY },
     ]);
-    expect(types(decide({ ...backlog, gates }))).toEqual(["answered", "gated"]);
+    // A topic's session is its own machine's: it rotates whoever leads.
+    expect(types(decide({ ...prd, gates }))).toEqual(["answered", "rotate"]);
+    expect(rotationGate("prd", gates, "x")).toBeNull();
+    expect(rotationGate("backlog", gates)).toBe(AWAY);
     // The inbox session reads its own gate: open, it still rotates.
     expect(types(decide({ ...inbox, gates }))).toEqual(["answered", "rotate-inbox"]);
   });
 
-  it("rotates as before with the home here", () => {
+  it("rotates every kind on the lead", () => {
     const gates = { project: null, inbox: null };
     expect(types(decide({ ...prd, gates }))).toEqual(["answered", "rotate"]);
     expect(types(decide({ ...backlog, gates }))).toEqual(["answered", "rotate-backlog"]);
@@ -517,14 +521,20 @@ const readyToAsk = (pid) =>
     nudgeAt: iso(T0 - 1800),
     nudgeDeliveredAt: iso(T0 - 900),
   });
-/** A stand-in home: BLOCKED is the project's gate. */
-const homeOf = (/** @type {string | null} */ blocked) => ({
-  homeTick: () => ({ lines: [], blocked, inboxWhy: null, state: {} }),
-});
+/** A stand-in for fleet's door: this machine leads the project, or the machine LEADER does. */
+const homeOf = (/** @type {string | null} */ leader) =>
+  leadDoor(
+    {
+      INBOX_LEAD: "inbox",
+      targetOf: () => ({ project: "fictional", store: {} }),
+      inboxKeeper: () => null,
+    },
+    { fictional: leader ? ledBy(leader) : leadsHere },
+  );
 /** The temp repo's dispatcher, imported once (beforeAll): a tick in this process. */
 let dispatcher;
 /**
- * One tick in this process, with HOME standing in for home.ts; its lines. A child
+ * One tick in this process, with HOME standing in for fleet's door; its lines. A child
  * tick costs seconds (RISA-3644), past the test's limit under load in a few.
  */
 const tickHere = (/** @type {any} */ home = homeOf(null)) => {
@@ -790,6 +800,21 @@ describe("the tick", () => {
       expect(callsOf("rotate-into")).toEqual([]);
     });
 
+    it("isn't rotated on a machine that isn't the lead, says why once, and rotates once it leads (RISA-1084)", async () => {
+      liveBacklog();
+      askAndAnswer();
+      const first = tickHere(homeOf("Galileo"));
+      expect(first).toMatch(/context: backlog isn't rotated here: Galileo leads fictional/);
+      // Not every tick: the line comes back only with another reason.
+      expect(tickHere(homeOf("Galileo"))).not.toContain("isn't rotated here");
+      expect(callsOf("rotate-into")).toEqual([]);
+      expect(contextState().backlog).toMatchObject({ answer: "rotate" });
+      expect(contextState().backlog.gated).toContain("Galileo leads fictional");
+      tickHere();
+      expect(await rotateIntoCalls()).toHaveLength(1);
+      expect(contextState().backlog?.gated).toBeUndefined();
+    });
+
     it("files one report when the rotation can't start: its script missing", () => {
       liveBacklog();
       // In process: three child ticks and an answer took the case past its limit under load (RISA-2263).
@@ -840,21 +865,12 @@ describe("the tick", () => {
     expect(callsOf("rotate")).toEqual([]);
   });
 
-  it("doesn't rotate on a machine that lost the home, says why once, and rotates once it's back (RISA-1084)", () => {
+  it("rotates a topic's session on a machine that isn't the lead (fleet-reconciler)", () => {
     readyToAsk(liveSession());
     tick();
     answer(listAsks(asksDir, { owed: isLateCard })[0].id, CONTEXT_OPTIONS[0]);
-    const AWAY = "the home is the fictional machine Galileo";
-    const first = tickHere(homeOf(AWAY));
-    expect(first).toContain(`context: prd-x isn't rotated here: ${AWAY}`);
-    expect(callsOf("rotate")).toEqual([]);
-    // Not every tick: the line comes back only with another reason.
-    expect(tickHere(homeOf(AWAY))).not.toContain("isn't rotated here");
-    expect(callsOf("rotate")).toEqual([]);
-    expect(contextState()["prd-x"]).toMatchObject({ answer: "rotate", gated: AWAY });
-    tickHere();
+    expect(tickHere(homeOf("Galileo"))).not.toContain("isn't rotated here");
     expect(callsOf("rotate")).toEqual(["x --mid-wave --reason context"]);
-    expect(contextState()["prd-x"].gated).toBeUndefined();
   });
 
   it("writes nothing on a dry run", () => {

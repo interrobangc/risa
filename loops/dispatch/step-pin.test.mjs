@@ -2,7 +2,7 @@
 // it are fleet/pin-bump.test.mjs's.
 import { describe, expect, it } from "vitest";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { openPinBump, pinHeldWhy } from "./step-pin.ts";
+import { openPinBump, pinHeldWhy, pinStep } from "./step-pin.ts";
 
 const free = /** @type {any} */ ({ paused: false, work: { on: true }, drain: null, busy: false });
 const bump = { version: "0.2.0", pin: "0.1.0", told: ["pin:pin-v0-2-0"], now: 0 };
@@ -21,6 +21,22 @@ describe("the pin bump", () => {
     expect(pinHeldWhy({ ...free, paused: true })).toContain("paused");
     expect(pinHeldWhy({ ...free, busy: true })).toContain("busy");
     expect(pinHeldWhy({ ...free, drain: { state: "drain", why: "90%" } })).toContain("90%");
+  });
+
+  it("is the lead's alone: one bump a project, never in a dry run or with the hub down", () => {
+    const mode = {
+      dryRun: false,
+      paused: false,
+      limited: false,
+      notLead: null,
+      workOff: null,
+      hubDown: false,
+    };
+    expect(pinStep.runs(mode)).toBe(true);
+    for (const not of [{ notLead: "galileo leads bakery" }, { dryRun: true }, { hubDown: true }])
+      expect(pinStep.runs({ ...mode, ...not })).toBe(false);
+    // Work off alone doesn't stop the step: with a lease in use it reads as not the lead (step-lead.ts).
+    expect(pinStep.runs({ ...mode, workOff: "work is off here" })).toBe(true);
   });
 
   it("opens its hotfix, forgets what it told of a failed one, then marks the version", () => {

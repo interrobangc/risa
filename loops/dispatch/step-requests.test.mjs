@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeDoor } from "./step-door-fixture.ts";
 import { actOnRequest, requestsStep } from "./step-requests.ts";
+import { takeStep } from "./step.ts";
 
 const NOW = 1767261600000;
 const request = { id: "r1", kind: "backlog", name: "loaf", session: "backlog-loaf", from: "backlog" };
@@ -73,6 +74,18 @@ describe("a session request", () => {
     const { calls, said } = act({ fault: { act: "notice", error: new Error("the board is full") } });
     expect(calls.at(-1)?.[2]).toMatchObject({ state: "opened", noticeFailed: "the board is full" });
     expect(said.at(-1)).toBe("  its notice failed: the board is full");
+  });
+
+  it("opens nothing where another machine leads, saying so in a dry run alone", () => {
+    const notLead = "galileo leads bakery";
+    const taken = (/** @type {boolean} */ dryRun) =>
+      takeStep(
+        requestsStep,
+        /** @type {any} */ ({ mode: { dryRun, notLead, limited: false, hubDown: false } }),
+        { opening: [] },
+      );
+    expect(taken(true)).toEqual({ lines: [`session request: waits (${notLead})`], result: false });
+    expect(taken(false)).toEqual({ lines: [], result: false });
   });
 
   it("isn't taken while limited or with the hub down", () => {

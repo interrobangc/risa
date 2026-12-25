@@ -1,6 +1,6 @@
 // The dispatcher keeps the message watcher alive: the pure action, and a tick in this
-// process with a stand-in home and a fake watcher (nothing real is started). All
-// projects and machines are fictional.
+// process with a stand-in for fleet's door (who leads) and a fake watcher (nothing real is
+// started). All projects and machines are fictional.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -9,13 +9,13 @@ import { realWatcher, watcherAction } from "../dispatch.mjs";
 import { watchLockOf } from "../messaging/watch-lock.ts";
 import { WATCH_INBOX } from "../messaging/watch-record.ts";
 import { startWatch } from "../messaging/watch-start.ts";
-import { SESSION_KEEP_MS, awayTake } from "../messaging/pickup.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { leadDoor, leadsHere, ledBy } from "../test-support/test-lead.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { env, loops, main, root, scripts, useDispatchRepo } from "./dispatch-fixture.mjs";
 
 describe("watcherAction", () => {
-  it("starts one when the home is held and none is live, stops a live one only when the watch is off", () => {
+  it("starts one where it may run and none is live, stops a live one only when the watch is off", () => {
     expect(watcherAction({ holds: true, alive: false })).toBe("start");
     expect(watcherAction({ holds: true, alive: true })).toBe("none");
     expect(watcherAction({ holds: false, alive: true })).toBe("none");
@@ -47,19 +47,20 @@ describe("realWatcher", () => {
 describe("the tick keeps the watcher alive", () => {
   useDispatchRepo();
 
-  /** A stand-in home.ts: AWAY names the project's home elsewhere, UNKNOWN leaves it unknown. */
-  const homeOf = ({ away = false, unknown = false } = {}) => ({
-    homeTick: () => ({
-      name: "fictional",
-      me: "mac-a",
-      away: away ? { fictional: "mac-b" } : {},
-      unknown: unknown ? ["fictional"] : [],
-      lines: [],
-      blocked: away || unknown ? "fictional's home isn't here" : null,
-      inboxWhy: null,
-      state: {},
-    }),
-  });
+  /**
+   * A stand-in for fleet's door: this machine leads the project, or with AWAY another machine does, or with
+   * UNKNOWN the hub gave no answer.
+   */
+  const homeOf = ({ away = false, unknown = false } = {}) =>
+    leadDoor(
+      {
+        INBOX_LEAD: "inbox",
+        targetOf: () => ({ project: "fictional", store: {} }),
+        inboxKeeper: () => null,
+      },
+      { fictional: unknown ? { unknown: "the hub gave no answer" } : away ? ledBy("mac-b") : leadsHere },
+      "mac-a",
+    );
 
   /** The project's config: the fixture's with INBOX as its `inbox` group (null: none); its path. */
   const configWith = (/** @type {Record<string, string> | null} */ inbox) => {
@@ -72,8 +73,8 @@ describe("the tick keeps the watcher alive", () => {
   };
   const STORE = { repo: "git@example.test:fictional/inbox.git", file: "fictional.md" };
 
-  /** @type {{ spawned: string[], modes: string[], killed: number[],
-   *   spawn: (m: string, e: NodeJS.ProcessEnv, o?: { away?: boolean }) => number, kill: (pid: number) => void }} */
+  /** @type {{ spawned: string[], killed: number[],
+   *   spawn: (m: string, e: NodeJS.ProcessEnv) => number, kill: (pid: number) => void }} */
   let watcher;
   /** @type {import("node:child_process").ChildProcess | null} */
   let child = null;
@@ -85,9 +86,8 @@ describe("the tick keeps the watcher alive", () => {
   beforeEach(() => {
     watcher = {
       spawned: [],
-      modes: [],
       killed: [],
-      spawn: (m, _e, o) => (watcher.spawned.push(m), watcher.modes.push(o?.away ? "away" : "home"), 4242),
+      spawn: (m) => (watcher.spawned.push(m), 4242),
       kill: (pid) => void watcher.killed.push(pid),
     };
     rmSync(watchLockOf(main), { force: true });
@@ -122,10 +122,9 @@ describe("the tick keeps the watcher alive", () => {
     return tick(pathsOf(main, e), { env: e, say: () => {}, ...opts }).lines.join("\n");
   };
 
-  it("starts one when the home is held and none is live", async () => {
+  it("starts one on the lead when none is live", async () => {
     const out = await tickWith({ home: homeOf(), watcher });
     expect(watcher.spawned).toEqual([main]);
-    expect(watcher.modes).toEqual(["home"]);
     expect(out).toContain("messages: started the watcher (pid 4242)");
     expect(JSON.parse(readFileSync(join(loops, WATCH_INBOX), "utf8"))).toEqual(STORE);
   });
@@ -189,66 +188,36 @@ describe("the tick keeps the watcher alive", () => {
     }
   });
 
-  describe("a machine that isn't the home (console-direct)", () => {
+  describe("a machine that isn't the lead", () => {
     for (const [where, opts] of /** @type {const} */ ([
-      ["away", { away: true }],
+      ["another machine's", { away: true }],
       ["unknown", { unknown: true }],
     ]))
-      it(`starts one with --away when the home is ${where}`, async () => {
+      it(`starts one as the lead does when the lead is ${where}: one mode`, async () => {
         const out = await tickWith({ home: homeOf(opts), watcher });
         expect(watcher.spawned).toEqual([main]);
-        expect(watcher.modes).toEqual(["away"]);
-        expect(out).toContain("messages: started the watcher in away mode (pid 4242)");
-        expect(JSON.parse(readFileSync(join(loops, WATCH_INBOX), "utf8"))).toEqual({ ...STORE, away: true });
+        expect(out).toContain("messages: started the watcher (pid 4242)");
+        expect(JSON.parse(readFileSync(join(loops, WATCH_INBOX), "utf8"))).toEqual(STORE);
       });
 
     it("starts none with no inbox", async () => {
       process.env.RISA_CONFIG = configWith(null);
-      // No inbox: no home module, wherever the home is.
+      // No inbox: fleet's door isn't loaded, whoever leads.
       const out = await tickWith({ home: null, watcher });
       expect(watcher.spawned).toEqual([]);
       expect(out).not.toContain("messages:");
     });
 
-    it("leaves a live away one alone while the home stays away", async () => {
-      await tickWith({ home: homeOf({ away: true }), watcher });
+    it("leaves a live one alone when the lead moves away, and when it comes back", async () => {
+      await tickWith({ home: homeOf(), watcher });
       watcher.spawned = [];
       liveWatcher();
-      const out = await tickWith({ home: homeOf({ away: true }), watcher });
+      for (const opts of [{ away: true }, { unknown: true }, {}]) {
+        const out = await tickWith({ home: homeOf(opts), watcher });
+        expect(out).not.toContain("messages:");
+      }
       expect(watcher.spawned).toEqual([]);
       expect(watcher.killed).toEqual([]);
-      expect(out).not.toContain("messages:");
-    });
-
-    it("restarts a live one in the other mode when the home moves", async () => {
-      await tickWith({ home: homeOf(), watcher });
-      const pid = liveWatcher();
-      watcher.kill = (k) => {
-        watcher.killed.push(k);
-        rmSync(watchLockOf(main), { force: true });
-      };
-      const out = await tickWith({ home: homeOf({ away: true }), watcher });
-      expect(watcher.killed).toEqual([pid]);
-      expect(watcher.modes).toEqual(["home", "away"]);
-      expect(out).toContain(
-        `messages: restarted the watcher in away mode (pid ${pid} -> 4242): it moves to away mode`,
-      );
-    });
-
-    it("the away take keeps a live session's entry, and no backlog-addressed or stale one", () => {
-      const now = Date.parse("2026-11-30T12:00:00Z");
-      const at = (/** @type {number} */ ago) => new Date(now - ago).toISOString();
-      const from = { project: "fictional", machine: "mac-b" };
-      const entries = [
-        { id: "a", from, text: "go on", sentAt: at(60_000), session: "prd-widgets", via: "console" },
-        { id: "b", from, text: "for the backlog", sentAt: at(60_000) },
-        { id: "c", from, text: "for the backlog too", sentAt: at(60_000), session: "backlog" },
-        { id: "d", from, text: "old", sentAt: at(SESSION_KEEP_MS + 60_000), session: "plan-gadgets" },
-        { id: "e", from, text: "elsewhere", sentAt: at(60_000), session: "slice-gizmos-2" },
-      ];
-      const live = new Set(["prd-widgets"]);
-      expect(awayTake(entries, { live, now }).map((m) => m.id)).toEqual(["a"]);
-      expect(awayTake(entries, { live: new Set(), now })).toEqual([]);
     });
   });
 

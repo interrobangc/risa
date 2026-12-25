@@ -1,9 +1,12 @@
-// The facts a message pickup and the watcher need that aren't messaging's (PickupFacts): the project's
-// home, the sessions live here, whether the dispatcher runs, and how a session is told of its mail.
+// The facts a message pickup and the watcher need that aren't messaging's (PickupFacts): where the
+// project's mail goes (its lead and its claims' holders), the sessions live here, whether the dispatcher runs, and how a session is told of its mail.
 import { dispatcherHere } from "../dispatch/door.ts";
-import { homeOf } from "../fleet/door.ts";
+import { machineName } from "../config/machine-name.ts";
+import { leadsNow } from "../fleet/door.ts";
 import { sweepInboxes } from "../messaging/door.ts";
-import type { PickupFacts } from "../messaging/door.ts";
+import type { PickupFacts, Where } from "../messaging/door.ts";
+import { topicOfName } from "../roles/door.ts";
+import { claimsNow } from "../scheduling/door.ts";
 import {
   coordinatorLiveIn,
   inboxTargets,
@@ -64,8 +67,37 @@ export const sweep = ({
     held: (list) => heldHere(list, args.main, args.env, now),
   });
 
+/**
+ * Where PROJECT's mail goes, as this machine reads it now (messaging's Where): it leads when the lease
+ * names it, or no lease is in use (one machine: all of it is here); a session's holder is the machine whose
+ * running claim holds its topic, an orchestrator's or a planner's, the claims read once, when first asked.
+ * Throws when the leads or the claims can't be read.
+ */
+export function whereOf(
+  store: Parameters<PickupFacts["where"]>[0],
+  project: string,
+  env: Record<string, string | undefined>,
+  hub?: (op: string, args?: any) => any,
+): Where {
+  const machine = machineName(env as NodeJS.ProcessEnv);
+  const leads = leadsNow({ store, env, hub });
+  let claims: { project: string; topic: string; machine: string; state: string }[] | null = null;
+  return {
+    lead: leads === null || leads[project]?.machine === machine,
+    holderOf: (session) => {
+      const topic = topicOfName(session, "prd") ?? topicOfName(session, "plan");
+      if (!topic) return null;
+      claims ??= claimsNow({ store, env: env as NodeJS.ProcessEnv, machine, hub }).claims;
+      return (
+        claims.find((c) => c.project === project && c.topic === topic && c.state === "running")?.machine ??
+        null
+      );
+    },
+  };
+}
+
 export const pickupFacts: PickupFacts = {
-  home: (store, project) => homeOf(store, project),
+  where: (store, project, env) => whereOf(store, project, env),
   liveSessions,
   // Its own check: a zombie and another user's process both count as running.
   dispatcherLive: (main) => dispatcherHere(main, { alive: processLive }).alive,

@@ -1,15 +1,14 @@
 // The facts a send is handed (message-facts.ts), against what is on disk in a throwaway checkout: its
-// sessions' records and heartbeats, a job's owner, the backlog's topics, the store's homes and claims.
+// sessions' records and heartbeats, a job's owner, the backlog's topics, the store's projects and claims.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { CLAIMS_FILE } from "../scheduling/claim-rules.ts";
-import { HOMES_FILE } from "../fleet/home.ts";
 import { processOf } from "../shared/processes.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { addressFacts, callerOf, cliTo, consoleFacts, sendFacts } from "./message-facts.ts";
+import { addressFacts, callerOf, cliTo, consoleFacts, holderOf, sendFacts } from "./message-facts.ts";
 
 const AT = "2026-12-01T09:00:00.000Z";
 /** @type {string} */ let main;
@@ -29,7 +28,7 @@ const slice = (/** @type {string} */ name, extra = {}) =>
   session(name, { kind: "slice", topic: "rye", headless: "true", ...extra });
 const inStore = (/** @type {string} */ file, /** @type {unknown} */ value) =>
   store.write(file, () => `${JSON.stringify(value)}\n`, `fixture ${file}`, { log: () => {} });
-const claimOn = (/** @type {string} */ machine, renewedAt = new Date().toISOString()) =>
+const claimOn = (/** @type {string} */ machine, renewedAt = new Date().toISOString(), state = "running") =>
   inStore(CLAIMS_FILE, {
     v: 1,
     claims: [
@@ -40,7 +39,7 @@ const claimOn = (/** @type {string} */ machine, renewedAt = new Date().toISOStri
         account: null,
         at: renewedAt,
         renewedAt,
-        state: "running",
+        state,
       },
     ],
   });
@@ -84,9 +83,17 @@ beforeEach(() => {
 });
 
 describe("a send's routes", () => {
-  it("are this project by both its names, the homes but the inbox's, and the store's projects", () => {
-    const home = (/** @type {string} */ machine) => ({ machine, since: AT });
-    inStore(HOMES_FILE, { faraway: home("beta"), inbox: home("alpha") });
+  /** A project's file in the store, written through the clones folder CLONES (the checkout's own). */
+  const projectFile = (/** @type {string} */ name, clones = env.RISA_INBOX_STORE) =>
+    storeFor(join(dirname(main), "store.git"), { env: { ...env, RISA_INBOX_STORE: clones } }).write(
+      `${name}.md`,
+      () => `# ${name}\n`,
+      `fixture ${name}`,
+      { log: () => {} },
+    );
+
+  it("are this project by both its names, and the store's projects by their files", () => {
+    projectFile("faraway");
     const facts = sendFacts(main, { env });
     expect(facts.routes()).toMatchObject({
       self: "bakery",
@@ -95,22 +102,15 @@ describe("a send's routes", () => {
       own: { main, backlog: false },
       storeProjects: ["faraway"],
     });
-    expect(Object.keys(facts.routes().homes)).toEqual(["faraway"]);
   });
 
   it("know a project new in the store only after a fetch", () => {
-    inStore(HOMES_FILE, {});
+    projectFile("faraway");
     const facts = sendFacts(main, { env });
-    expect(facts.routes().storeProjects).toEqual([]);
-    const theirs = { ...env, RISA_INBOX_STORE: join(dirname(main), "other-clones") };
-    storeFor(join(dirname(main), "store.git"), { env: theirs }).write(
-      HOMES_FILE,
-      () => JSON.stringify({ dairy: { machine: "beta", since: AT } }),
-      "a new home",
-      { log: () => {} },
-    );
-    expect(facts.routes().storeProjects).toEqual([]);
-    expect(facts.refetched().storeProjects).toEqual(["dairy"]);
+    expect(facts.routes().storeProjects).toEqual(["faraway"]);
+    projectFile("dairy", join(dirname(main), "other-clones"));
+    expect(facts.routes().storeProjects).toEqual(["faraway"]);
+    expect(facts.refetched().storeProjects.toSorted()).toEqual(["dairy", "faraway"]);
   });
 });
 
@@ -143,14 +143,14 @@ describe("a send's address", () => {
     for (const n of [2, 3, 4]) expect(idle(`slice-rye-${n}`)).toBeNull();
   });
 
-  it("reads another machine's fresh claim on a name's topic, never this one's or a stale one", () => {
+  it("reads another machine's running claim on a name's topic, a stale one too, never this machine's", () => {
     claimOn("beta");
     expect(address().elsewhere("slice-oats-3")).toBe(true);
     for (const name of ["slice-rye-3", "hotfix-oats"]) expect(address().elsewhere(name)).toBe(false);
     claimOn("alpha");
     expect(address().elsewhere("prd-oats")).toBe(false);
     claimOn("beta", AT);
-    expect(address().elsewhere("prd-oats")).toBe(false);
+    expect(address().elsewhere("prd-oats")).toBe(true);
   });
 
   it("throws where the claims or the topics can't be read", () => {
@@ -159,6 +159,30 @@ describe("a send's address", () => {
     env.RISA_CONFIG = join(main, "risa.json");
     writeFileSync(join(main, "risa.json"), "not json");
     expect(() => addressFacts(main, true, env).topics()).toThrow();
+  });
+});
+
+describe("a topic's holder", () => {
+  const holder = (topic = "oats") =>
+    holderOf(topic, "bakery", { store: () => store, machine: "alpha" }, { env });
+
+  it("is the machine of the running claim, one renewed long ago too", () => {
+    claimOn("beta");
+    expect(holder()).toBe("beta");
+    claimOn("beta", AT);
+    expect(holder()).toBe("beta");
+    claimOn("alpha", AT);
+    expect(holder()).toBe("alpha");
+  });
+
+  it("is nobody with no claim on the topic, a landed one, or no store", () => {
+    expect(holder()).toBeNull();
+    claimOn("beta");
+    expect(holder("rye")).toBeNull();
+    claimOn("beta", undefined, "landed");
+    expect(holder()).toBeNull();
+    claimOn("beta");
+    expect(holderOf("oats", "bakery", { store: () => null, machine: "alpha" }, { env })).toBeNull();
   });
 });
 
@@ -200,22 +224,15 @@ describe("the command's --to", () => {
 });
 
 describe("a console's facts", () => {
-  it("are each session's topic by its record and whether it is live, and the home when it is elsewhere", () => {
+  it("are each session's topic by its record and whether it is live, and nobody leading with no lease in use", () => {
     session("prd-rye", { kind: "prd", topic: "rye" });
     session("plan-oats", { kind: "plan", ended: AT });
-    inStore(HOMES_FILE, { bakery: { machine: "beta", since: AT } });
     const facts = consoleFacts(main, { env });
     expect(Object.fromEntries(facts.records())).toEqual({
       "prd-rye": { topic: "rye", live: true },
       "plan-oats": { topic: null, live: false },
     });
-    expect([facts.self(), facts.home(), facts.homeElsewhere()]).toEqual([
-      { project: "bakery", machine: "alpha" },
-      "beta",
-      "beta",
-    ]);
-    inStore(HOMES_FILE, { bakery: { machine: "alpha", since: AT } });
-    expect(facts.homeElsewhere()).toBeNull();
+    expect([facts.self(), facts.lead()]).toEqual([{ project: "bakery", machine: "alpha" }, null]);
   });
 
   it("say of an error whether it is the claims' own", () => {

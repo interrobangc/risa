@@ -9,12 +9,10 @@
 // the state view, the state tender, the installs, the pin, the upgrade, the
 // autostart job and the workspace move.
 import { createRequire } from "node:module";
-export { HOMES_FILE, INBOX_HOME, homeOf, homeTick, homesOf } from "./home.ts";
 export { INBOX_LEAD, LAPSE_MS as LEAD_LAPSE_MS } from "./lead-rules.ts";
 export type { Lead } from "./lead-rules.ts";
 export { leadOps, leadsSchema } from "./lead-hub.ts";
 export type { LeadAnswer, LeadRow } from "./lead.ts";
-export type { HomeState, Homes } from "./home.ts";
 export {
   STALE_MS as MACHINE_STALE_MS,
   MACHINE_SUFFIX,
