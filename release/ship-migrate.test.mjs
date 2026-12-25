@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { HubDown, LOWEST_SCHEMA, migrationFiles } from "../loops/store/hub-db.ts";
+import { HubDown, LOWEST_SCHEMA, MIGRATE_SECONDS, migrationFiles } from "../loops/store/hub-db.ts";
 import { maskUrl } from "../loops/store/db-cli.ts";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
@@ -55,11 +55,18 @@ async function step(
 const fakeRun = (/** @type {number} */ status, /** @type {string} */ stdout = "", stderr = "") => {
   /** @type {[string, string[]][]} */
   const calls = [];
-  const run = (/** @type {string} */ cmd, /** @type {string[]} */ args) => {
+  /** @type {number[]} */
+  const timeouts = [];
+  const run = (
+    /** @type {string} */ cmd,
+    /** @type {string[]} */ args,
+    /** @type {{ timeout: number }} */ { timeout },
+  ) => {
     calls.push([cmd, args]);
+    timeouts.push(timeout);
     return { status, stdout, stderr };
   };
-  return { run, calls };
+  return { run, calls, timeouts };
 };
 
 describe("the ship's migrate step", () => {
@@ -115,6 +122,13 @@ describe("the ship's migrate step", () => {
       `migrate: the hub at ${maskUrl(url)} is at schema ${TOP} (v${VERSION} needs ${LOWEST_SCHEMA})`,
     );
     expect(await readHubSchema(url)).toBe(TOP);
+  });
+
+  it("lets the migrate run past its own deadline, never cut at a step's (RISA-5383)", async () => {
+    const { run, timeouts } = fakeRun(0);
+    await step({ hub: DEAD, run, readSchema: async () => 2, lowest: 2 });
+    expect(timeouts).toHaveLength(1);
+    expect(timeouts[0]).toBeGreaterThan(MIGRATE_SECONDS * 1000);
   });
 
   it("refuses an unreachable hub, naming it and risa db migrate", async () => {

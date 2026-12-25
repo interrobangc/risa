@@ -121,7 +121,14 @@ import type { CiRun } from "../loops/testing/door.ts";
 import { ConfigError, configIn, loadConfig, storeNameOf } from "../loops/config/config.ts";
 import { isMain } from "../loops/shared/is-main.mjs";
 import { maskUrl, storePins } from "../loops/store/db-cli.ts";
-import { connect, migrate, migrationFiles, schemaOf } from "../loops/store/hub-db.ts";
+import {
+  MIGRATE_SECONDS,
+  connect,
+  migrate,
+  migrateEnv,
+  migrationFiles,
+  schemaOf,
+} from "../loops/store/hub-db.ts";
 import {
   QueueDown,
   QueueRefused,
@@ -844,7 +851,7 @@ export async function migrateForQueue(
   let db: Awaited<ReturnType<typeof connect>> | null = null;
   try {
     const pins = storePins(q.cwd, q.env, { log: () => {} });
-    db = await connect(url);
+    db = await connect(url, { env: migrateEnv(q.env) });
     const { applied, refused } = await migrate(db, { dir: folder, pins });
     for (const a of applied) out(`migrate: applied ${String(a.n).padStart(3, "0")}-${a.name}`);
     if (refused) out(`migrate: ${refused.n}-${refused.name} waits for ${refused.below.join(", ")}`);
@@ -1200,6 +1207,8 @@ const noteAccountLinks = (tag: string, name: string, r: { stderr?: string | null
 
 /** How long one smoke step may take. */
 const STEP_MS = 120_000;
+/** How long the install's `risa db migrate` may take: its own deadline and a minute over, so its line says why (RISA-5383). */
+export const MIGRATE_MS = (MIGRATE_SECONDS + 60) * 1000;
 
 /**
  * The new release's own install, run on its folder DIR (RISA-1347): its
@@ -1275,7 +1284,7 @@ export async function migrateHub(
     run?: (
       cmd: string,
       args: string[],
-      opts: { env: Record<string, string | undefined> },
+      opts: { env: Record<string, string | undefined>; timeout: number },
     ) => {
       status: number | null;
       stdout?: string | null;
@@ -1309,10 +1318,9 @@ export async function migrateHub(
       spawnSync(cmd, args, {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
-        timeout: STEP_MS,
         ...opts,
       }));
-  const r = run(join(dir, "bin", "risa"), ["db", "migrate"], { env });
+  const r = run(join(dir, "bin", "risa"), ["db", "migrate"], { env, timeout: MIGRATE_MS });
   for (const l of `${r.stdout ?? ""}\n${r.stderr ?? ""}`.split("\n").filter(Boolean)) out(`migrate: ${l}`);
   const lowest = deps.lowest ?? (await installFloor(dir));
   let schema;

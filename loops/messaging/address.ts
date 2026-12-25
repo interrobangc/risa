@@ -149,13 +149,17 @@ export type ConsoleTarget =
 export const topicInName = (name: string, { topicOf }: Pick<Naming, "topicOf">): string | null =>
   topicOf(name, "prd") ?? topicOf(name, "plan") ?? topicOf(name, "slice");
 
-/** A session of this machine as an address needs it: the topic its record names, and whether it is live. */
-export type SessionSeen = { topic: string | null; live: boolean };
+/**
+ * A session of this machine as an address needs it: the topic its record names, whether it is live, and
+ * whether it was ended idle with its topic down, which a message brings back (RISA-5336).
+ */
+export type SessionSeen = { topic: string | null; live: boolean; idle?: boolean };
 
 /**
  * Where a console message to the session TO goes. Pure over this machine's sessions
  * (RECORDS, by name) and CLAIMED (whether another machine
- * runs a topic, asked only for an ended record's or a recordless name's).
+ * runs a topic, asked only for an ended record's or a recordless name's). One ended idle here
+ * is filed in its mailbox: the dispatcher brings its topic back on it.
  */
 export function consoleTarget(
   to: string,
@@ -169,6 +173,7 @@ export function consoleTarget(
   if (here) {
     const topic = here.topic || topicInName(to, naming);
     if (topic && claimed(topic)) return { kind: "queue" };
+    if (here.idle) return { kind: "session" };
     return { kind: "refused", why: `${to} has ended on this machine, and no other machine runs it` };
   }
   const slice = naming.topicOf(to, "slice");

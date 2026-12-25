@@ -350,6 +350,13 @@ describe("the usage limits (limitsOf)", () => {
     down = true;
     limits(w, fleet);
     expect(lines()).toBe(2);
+    // No swap due, so nothing is read; the next outage at a due swap is another one (RISA-5392).
+    w.put(0, "s1", 20, "/acct/personal");
+    limits(w, fleet);
+    expect(lines()).toBe(2);
+    w.put(0, "s1", 99.5, "/acct/personal");
+    limits(w, fleet);
+    expect(lines()).toBe(3);
   });
 });
 
@@ -369,6 +376,92 @@ describe("the tick's start account (startAccountStep)", () => {
     // Its orchestrator runs on another program, with an account of its own: these accounts don't hold it.
     const own = account({ prd: "codex" });
     expect([own.room("first"), own.of("first")]).toEqual([{ ok: true, why: null }, null]);
+  });
+
+  /** The step's answers in W, both accounts' use PUT before; FACTS and MORE over its own. */
+  const stepIn = (
+    /** @type {ReturnType<typeof world>} */ w,
+    /** @type {Record<string, unknown>} */ facts = {},
+    /** @type {Record<string, string>} */ more = {},
+  ) =>
+    startAccountStep.step(
+      /** @type {any} */ ({ p: w.p, env: { ...w.env, ...more }, g: { facts: { now: NOW, ...facts } } }),
+      /** @type {any} */ ({ fleet: null, acct: { account: null } }),
+      () => {},
+    );
+
+  it("lets the topic allowed past the drain line start until the stop line, and no other (RISA-5366)", () => {
+    const w = world(TWO);
+    const lines = { RISA_USAGE_DRAIN: "95", RISA_USAGE_STOP: "98" };
+    // The stored allowance alone: the facts' own is null while the current account is under its line.
+    w.p.allow = join(w.env.HOME, "allow");
+    writeFileSync(w.p.allow, "first\n");
+    w.put(0, "prd-a", 96, "/acct/personal");
+    w.put(0, "prd-b", 99, "/acct/work");
+    const opens = stepIn(w, { drain: { state: "normal", why: "", allow: null } }, lines);
+    expect(opens.room("second")).toMatchObject({ ok: false, why: expect.stringContaining("drain line 95%") });
+    expect(opens.room("first")).toEqual({ ok: true, why: null });
+    expect(opens.of("first")).toMatchObject({
+      account: { name: "personal" },
+      why: expect.stringContaining("work at 99%, at or over its stop line 98%"),
+    });
+    w.put(0, "prd-a", 98, "/acct/personal");
+    const past = stepIn(w, { drain: { state: "normal", why: "", allow: null } }, lines);
+    expect(past.room("first")).toMatchObject({ ok: false });
+  });
+
+  it("takes an account in Claude Code's default folder for no pin, and a pin to it for one (RISA-5363)", () => {
+    const at = (/** @type {{ name: string, dir: string }[]} */ accounts, /** @type {unknown} */ pin) => {
+      const w = world(accounts);
+      const file = /** @type {string} */ (w.env.RISA_MACHINE_CONFIG);
+      const config = JSON.parse(readFileSync(file, "utf8"));
+      if (pin) config.repos[0].claudeConfigDir = pin === "default" ? join(w.env.HOME, ".claude") : pin;
+      writeFileSync(file, JSON.stringify(config));
+      return w;
+    };
+    const usual = { name: "usual", dir: "~/.claude" };
+    const role = "orchestrator";
+    const w = at([usual, TWO[0]], null);
+    w.put(0, "prd-a", 50);
+    w.put(0, "prd-b", 10, TWO[0].dir);
+    expect(w.start({ role })).toMatchObject({ account: { name: TWO[0].name } });
+    const locked = { mode: "fleet-locked", account: TWO[0].name };
+    expect(w.start({ role, fleetMode: locked })).toMatchObject({ account: { name: TWO[0].name } });
+    // Pinned to it by name, or by folders named for other roles alone (accountChoice): it is what opens.
+    for (const pin of ["default", { planner: "/acct/pantry" }]) {
+      expect(at([usual, TWO[0]], pin).start({ role })).toMatchObject({ account: { name: "usual" } });
+      expect(at(TWO, pin).start({ role })).toMatchObject({ unlisted: expect.any(String) });
+    }
+    // A lock wins over a pin.
+    expect(at([usual, TWO[0]], "default").start({ role, fleetMode: locked })).toMatchObject({
+      account: { name: TWO[0].name },
+    });
+  });
+
+  it("judges a repo's pinned account alone, and is held by none when it isn't listed (RISA-5363)", () => {
+    const pinnedTo = (/** @type {unknown} */ claudeConfigDir) => {
+      const w = world(TWO);
+      const file = /** @type {string} */ (w.env.RISA_MACHINE_CONFIG);
+      const config = JSON.parse(readFileSync(file, "utf8"));
+      config.repos[0].claudeConfigDir = claudeConfigDir;
+      writeFileSync(file, JSON.stringify(config));
+      w.put(0, "prd-a", 99, "/acct/personal");
+      return w;
+    };
+    const elsewhere = pinnedTo("/acct/pantry");
+    elsewhere.put(0, "prd-b", 99, "/acct/work");
+    const opens = stepIn(elsewhere);
+    expect([opens.room("first"), opens.nameOf("first")]).toEqual([{ ok: true, why: null }, null]);
+    // A listed one: its own use counts, whatever room the other has.
+    expect(stepIn(pinnedTo("/acct/personal")).room("first")).toMatchObject({
+      ok: false,
+      why: expect.stringContaining("pinned account personal"),
+    });
+    expect(stepIn(pinnedTo("/acct/work")).nameOf("first")).toBe("work");
+    // A planner's start reads its own role's pin.
+    const orchestrators = stepIn(pinnedTo({ orchestrator: "/acct/pantry", planner: "/acct/work" }));
+    expect(orchestrators.of("first")).toEqual({ unlisted: "/acct/pantry" });
+    expect(orchestrators.of("first", "plan")).toMatchObject({ account: { name: "work" } });
   });
 });
 
