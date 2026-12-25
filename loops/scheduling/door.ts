@@ -40,6 +40,7 @@ export {
   accountDrain,
   allowableTopic,
   drainHolds,
+  ownProgram,
   probeAllowed,
 } from "./drain-state.ts";
 export type { Drain } from "./drain-state.ts";

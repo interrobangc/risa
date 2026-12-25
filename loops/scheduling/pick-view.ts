@@ -8,7 +8,7 @@ import { isLateCard } from "../planning/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { usageWord } from "../usage/door.ts";
 import { DEFAULT_CAPS, URGENT_TOPIC } from "./caps.ts";
-import { accountDrain, drainHolds } from "./drain-state.ts";
+import { accountDrain, drainHolds, ownProgram } from "./drain-state.ts";
 import { entryOf } from "./pick-facts.ts";
 import { downTopics, openQuestions, worktreeOf } from "./pick-holds.ts";
 import { outsideWaits } from "./pick-standing.ts";
@@ -50,21 +50,20 @@ export function pickView(facts: PickFacts) {
   };
   // Near or past a usage limit: nothing new opens (scheduling's drain).
   // A start or reopen (`prd`) or a plan (`plan`) is judged by the drain of the program its role runs on:
-  // its own account's (none read: unknown, never holds) for a kind in ownKinds, else the accounts' (the repo's pinned one's, where it pins one). A lone
+  // its own account's (none read: unknown, never holds) where ownProgram names one, else the accounts' (the repo's pinned one's, where it pins one). A lone
   // urgent item's hotfix (`hotfix`) is an interactive role, on the default program: always the accounts'.
-  const ownOf = (kind: DrainKind) => (kind === "hotfix" ? undefined : facts.ownKinds?.[kind]);
-  const heldOf = (kind: DrainKind, s?: PickSession) => {
-    const own = ownOf(kind);
+  const heldOf = (kind: DrainKind, topic?: string, s?: PickSession) => {
+    const own = ownProgram(facts, kind, topic, s);
     const d = own ? facts.ownDrains?.[own] : accountDrain(facts, kind);
     const login = own ? undefined : s?.loginHeld !== undefined ? s.loginHeld : facts.loginHeld?.[kind];
     if (login && d?.state !== "limited")
       return { state: "draining" as const, why: login, allow: null, login: true };
     return d && d.state !== "normal" ? { ...d, login: false } : null;
   };
-  const whyOfHeld = (kind: DrainKind, s?: PickSession) => {
-    const h = heldOf(kind, s);
+  const whyOfHeld = (kind: DrainKind, topic?: string, s?: PickSession) => {
+    const h = heldOf(kind, topic, s);
     if (h?.login) return h.why;
-    return h ? `${usageWord(ownOf(kind))} is ${h.state}: ${h.why}` : "";
+    return h ? `${usageWord(ownProgram(facts, kind, topic, s) ?? undefined)} is ${h.state}: ${h.why}` : "";
   };
   // The drain named when nothing is picked: a hotfix's only while a lone urgent item waits for one.
   const heldKind =
@@ -73,7 +72,7 @@ export function pickView(facts: PickFacts) {
   const planHeldWhy = whyOfHeld("plan");
   // Whether the drain, or a logged-out account, holds TOPIC's KIND.
   const holds = (topic: string, kind: DrainKind = "prd", s?: PickSession): boolean => {
-    const h = heldOf(kind, s);
+    const h = heldOf(kind, topic, s);
     return !!h && drainHolds(h, topic);
   };
   // The work switch (rule 9): off, nothing new starts or is planned in this repo.

@@ -1,7 +1,9 @@
 // The usage limits as steps of the tick (RISA-5075), before the pick: the drain each session is judged by and the
 // account swap (scheduling's rules, on drain-reading.ts's facts), the account a start takes, and the dead sessions
 // that wait for the resume.
-import { loadMachineConfig } from "../config/machine.ts";
+import { landerSetting } from "../build/door.ts";
+import { loadConfig } from "../config/config.ts";
+import { type Machine, loadMachineConfig } from "../config/machine.ts";
 import {
   CONFIG_DIR_VAR,
   Refusal,
@@ -14,6 +16,7 @@ import { countsAs } from "../roles/door.ts";
 import {
   accountNameOf,
   drainSettings,
+  ownProgram,
   readAllowance,
   stalledSessions,
   startAccountOf,
@@ -57,6 +60,35 @@ function readOwnDrains(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, acct: Acco
       // An entry the choice refuses (a model no program runs): the kind's start says so; its drain is the default program's.
       if (!(e instanceof Refusal)) throw e;
       say(`drain: ${kind}: ${(e as Error).message}`);
+    }
+  }
+  readOwnTopics(g, env, machine, say);
+}
+
+/**
+ * Into FACTS the program of each lander topic's start whose model a setting names, as its launch chooses it
+ * (start-door.ts, RISA-5425): judged by that program's drain and login, not its kind's.
+ */
+function readOwnTopics(g: Gathered, env: NodeJS.ProcessEnv, machine: Machine | null, say: Say) {
+  const landers = (g.facts.rows ?? []).filter((r) => r.flags?.includes("lander"));
+  if (!landers.length) return;
+  let config = null;
+  try {
+    config = loadConfig({ env }).config;
+  } catch (e) {
+    say(`drain: loading the project config failed: ${wordsOf(e)}`);
+  }
+  for (const row of landers) {
+    const record = g.records.find((r) => r.name === `prd-${row.topic}`)?.record ?? null;
+    const asked = landerSetting({ row, config, machine, record });
+    if (!asked) continue;
+    try {
+      const { cli } = programFor({ role: countsAs("prd").machine, asked, machine });
+      g.facts.ownTopics = { ...g.facts.ownTopics, [row.topic]: onOwnAccount(cli)?.id ?? null };
+    } catch (e) {
+      // A model no program runs: the start says so; until then its kind's drain judges it.
+      if (!(e instanceof Refusal)) throw e;
+      say(`drain: ${row.topic}: ${e.message}`);
     }
   }
 }
@@ -183,14 +215,14 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
     const picks = new Map<string, Picked>();
     const read = (ask: { role?: string; allowed?: boolean } = {}) =>
       startAccountOf(p, { fleet, env, now: g.facts.now, acct, ...ask });
-    // An orchestrator on a program with an account of its own (the pick's ownKinds) isn't held by these
-    // accounts: with none of them usable, none is chosen and its start goes on, judged by its own drain.
-    const own = Boolean(g.facts.ownKinds?.prd);
     const of = (topic: string, kind: "prd" | "plan" = "prd") => {
       // The topic the user let past the drain line (`dispatch --allow`): a wave's alone. The stored one, as
       // the facts' says nothing while the current account, not always the one judged here, is under its line.
       const allowed = kind === "prd" && readAllowance(p.allow) === topic;
-      const key = `${kind}:${allowed}`;
+      // An orchestrator on a program with an account of its own (ownProgram) isn't held by these accounts:
+      // with none of them usable, none is chosen and its start goes on, judged by its own drain.
+      const own = ownProgram(g.facts, "prd", topic) !== null;
+      const key = `${kind}:${allowed}:${own}`;
       const before = picks.get(key);
       if (before !== undefined) return (opensOn = before);
       let picked: Picked;
