@@ -35,6 +35,21 @@ export function waitedItems(
 }
 
 /**
+ * The topics whose orchestrator a live declared wait tells (RISA-5242): topic →
+ * `wait <job id> (<condition>)`, the first wait of each. WAITS: the live waits only. A topic
+ * parked with its waits kept (rotate.sh --park) has no worktree, and the pick starts it again
+ * only once none is left here: the wait's end is what it was parked on.
+ */
+export function sessionWaits(waits: JobRecord[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const w of waits) {
+    const topic = /^orchestrator:(.+)$/.exec(toldOf(w).tell ?? "")?.[1];
+    if (topic) out[topic] ??= `wait ${w.id} (${w.watch?.condition ?? ""})`;
+  }
+  return out;
+}
+
+/**
  * ROW's waiting items that wait outside it (RISA-1972): those a live declared wait names
  * (WAITED, waitedItems), each `<id> on <wait>`. Its blocked items are in no count already.
  */

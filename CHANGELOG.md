@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- `loops/docs/builder.md`: new heading _An idle lane_ (RISA-5240, RISA-5242).
+
 ## v0.49.2
 
 ### Changes a project may need to act on

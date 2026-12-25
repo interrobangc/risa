@@ -43,11 +43,22 @@
 # topic done instead (every slice landed, every item done), done wins: the
 # close says the replan is dropped. A failed rm leaves the session running.
 #
+# --park (RISA-5240, RISA-5242; the dispatcher's lane-idle step, dispatch/lane-idle.ts):
+# the topic gives up its lane and keeps its work. After the refusals above (an uncommitted
+# or unsaved plan, a slice worktree, no session: --mid-wave is refused with it), it
+# refuses while the worktree has any uncommitted or untracked file, or the plan names another
+# repo (its side worktrees would go with rm's --force, their work unread), then pushes
+# prd/<topic> to origin when it has commits past the trunk and an origin (a failed push
+# refuses), removes the worktree with commands/rm.sh --force --keep-branch --keep-waits (the branch
+# stays, the row is never marked done, its declared waits keep running) and ends the session. Each refusal removes
+# nothing and ends nothing. The dispatcher starts the topic again on its kept branch
+# once nothing holds it (an open question, a hold, a declared wait: the pick's rules).
+#
 # Every run, once it knows the topic (with --self, the session), appends one
 # rotate event to the run log (landing/run-log.ts): topic, name, outcome (opened, once
 # the hand-off is confirmed: rotate-into.sh started, and with --self the hand-off
 # seen to start; failed, with its line, when rotate-into doesn't start or --self's
-# wait sees no start (RISA-1168); closed; replan; refused, with its
+# wait sees no start (RISA-1168); closed; parked; replan; refused, with its
 # line), midWave and the reason when given (RISA-1040: a landing with no
 # rotation after it shows; dispatch/land-idle.ts counts neither failed nor refused).
 #
@@ -228,16 +239,17 @@ slice_caller() {
   (cd "$main" && node "$bin/commands/slice-front.ts" live "$t" "$n") >/dev/null 2>&1
 }
 
-topic="" mid_wave="" reason="" self="" brief="" brief_path=""
+topic="" mid_wave="" reason="" self="" brief="" brief_path="" park=""
 while (($#)); do
   case $1 in
     --mid-wave) mid_wave=1 ;;
     --reason) reason=${2:?--reason <text>}; shift ;;
     --self) self=1 ;;
+    --park) park=1 ;;
     --brief) brief=${2:?--brief <file>}; shift ;;
     --brief-path) brief_path=1 ;;
     -h | --help) sed -n '2,80p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    -*) die "rotate: unknown option $1 (--mid-wave, --reason <text>, --self, --brief <file>, --brief-path)" ;;
+    -*) die "rotate: unknown option $1 (--mid-wave, --park, --reason <text>, --self, --brief <file>, --brief-path)" ;;
     *) [[ -z $topic ]] || die "rotate: one topic at a time"; topic=$1 ;;
   esac
   shift
@@ -245,6 +257,7 @@ done
 
 [[ -n $self || (-z $brief && -z $brief_path) ]] || die "rotate: --brief and --brief-path go with --self"
 [[ -z $brief || -z $brief_path ]] || die "rotate: --brief or --brief-path, not both"
+[[ -z $park || (-z $self && -z $mid_wave) ]] || die "rotate: --park takes a topic and --reason only"
 if [[ -n $self ]]; then
   [[ -z $topic ]] || die "rotate --self: takes no topic (it rotates the calling session)"
   branch=$(git branch --show-current 2>/dev/null) || branch=""
@@ -482,6 +495,36 @@ elif [[ $here_topic == "$topic" ]]; then
   refuse "rotate: no session to end: no live record $name, and this shell isn't under a claude process"
 else
   refuse "rotate: no session to end: no live record $name (without one, run it from $topic's own session)"
+fi
+
+# --park: the lane is given up, the work kept (the header's rule). Nothing is removed before
+# every test has passed, and rm's own refusal leaves the session running.
+if [[ -n $park ]]; then
+  [[ -z $headless && -z $kept ]] ||
+    refuse "rotate --park: slice worktrees of $topic still exist ($headless$kept); nothing was removed"
+  left=$(git -C "$dir" status --porcelain 2>/dev/null) ||
+    refuse "rotate --park: $dir's status can't be read; nothing was removed"
+  [[ -z $left ]] ||
+    refuse "rotate --park: $topic's worktree has $(wc -l <<<"$left" | tr -d ' ') uncommitted or untracked file(s): commit them first; nothing was removed"
+  # rm --force removes a cross-repo topic's sides whatever they hold, and only the home is read here.
+  [[ -f $dir/$plan ]] || refuse "rotate --park: $topic has no plan at $dir/$plan to read its other repos from; nothing was removed"
+  sides=$(node "$bin/landing/cross.ts" repos <"$dir/$plan") ||
+    refuse "rotate --park: $topic's other repos can't be read from its plan (above); nothing was removed"
+  [[ -z $sides ]] ||
+    refuse "rotate --park: $topic also works in ${sides//$'\n'/, }, whose worktrees a park doesn't keep; nothing was removed"
+  if [[ -n $(git -C "$dir" rev-list -n 1 "$trunk..HEAD" 2>/dev/null) ]] &&
+    git -C "$dir" remote get-url origin >/dev/null 2>&1; then
+    said=$(git -C "$dir" push -q origin "$prd_prefix$topic" 2>&1) ||
+      refuse "rotate --park: pushing $prd_prefix$topic failed (${said##*$'\n'}); nothing was removed"
+  fi
+  echo "Parking $name: ${reason:-it sat idle}. Its branch $prd_prefix$topic is kept; the dispatcher starts $topic again once nothing holds it."
+  (cd "$main" && "$bin/commands/rm.sh" "$topic" --force --keep-branch --keep-waits) ||
+    refuse "rotate --park: removing $topic's worktree failed (above); $name was left running"
+  echo "Ending $name (pid $pid): its worktree is gone."
+  # Logged before the end: ending the caller's own session may take this script with it.
+  rotate_log parked
+  end_session "$pid" "$name"
+  exit 0
 fi
 
 # A standing topic with no slice in flight and nothing runnable waiting closes instead (RISA-952):

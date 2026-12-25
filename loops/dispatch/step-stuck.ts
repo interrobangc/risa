@@ -72,9 +72,9 @@ function watchesOf(watched: StuckSession[], { p, g, env }: StepFacts) {
 }
 
 /** The work under WATCHED: a busy command, a background one, and the jobs. What can't be read is said. */
-function workOf(
-  watched: StuckSession[],
-  { sessions, heartbeats }: { sessions: StuckSession[]; heartbeats: any[] },
+export function workOf(
+  watched: Pick<StuckSession, "name" | "pid" | "topic">[],
+  { sessions, heartbeats }: { sessions: Pick<StuckSession, "name" | "pid" | "live">[]; heartbeats: any[] },
   { p, g, env, handed }: StepFacts,
   say: Say,
 ) {

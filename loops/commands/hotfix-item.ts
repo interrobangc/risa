@@ -11,6 +11,7 @@ import { backlogConfig } from "./backlog-config.ts";
 import { configText } from "./arms-base.ts";
 import { LOOPS_DIR } from "./here.ts";
 import type { Env, Here } from "./here.ts";
+import { describe } from "../roles/door.ts";
 import { die } from "./hotfix-options.ts";
 
 // The filing queue's readers load only on a rerun with a recorded filing: no other start, nor
@@ -230,7 +231,7 @@ export function readItem(
   env: Env,
   res: Reservation,
   backlog: Backlog,
-): { itemId: string; title: string; notes: string; claimed: boolean } {
+): { itemId: string; title: string; notes: string; claimed: boolean; prd: string } {
   const backlogCmd = configText(h, "tool.backlog");
   const item = asked;
   let itemId: string;
@@ -255,6 +256,7 @@ export function readItem(
       return m ? [m[1] ?? ""] : [];
     })
     .join("\n");
+  const prd = lines.flatMap((l: string) => /^ {2}prd: (\S+)/.exec(l)?.[1] ?? [])[0] ?? "";
   const blank = lines.indexOf("");
   const notes =
     blank < 0
@@ -278,7 +280,31 @@ export function readItem(
           `hotfix: ${itemId} is claimed by hotfix-${other}, whose worktree (${h.loops}/hotfix-${other}) still lives`,
         );
     }
-  return { itemId, title, notes, claimed };
+  return { itemId, title, notes, claimed, prd };
+}
+
+/**
+ * The model a small follow-up to TOPIC opens on (RISA-5242): the one a flag of its row puts its
+ * builder on (`builder-fable`, roles/table.ts), read from the registry now, else "": a topic
+ * whose row names none, or no topic, keeps the hotfix's own. Never a fixed model here. A registry
+ * that can't be read refuses, naming --model: the wrong model is never opened unsaid.
+ */
+export function followModel(topic: string, backlog: Backlog): string {
+  if (!topic) return "";
+  const r = backlog(["prd", "list", "--json"]);
+  const unread = `hotfix: the registry can't be read, so the model ${topic} puts its builder on isn't known: run this again, or name one with --model <m>`;
+  if (r.status !== 0) return die(unread);
+  let rows: { topic?: string; flags?: string[] }[];
+  try {
+    rows = JSON.parse(lastLine(r.out));
+  } catch {
+    // fallback: an answer that isn't the registry's is refused, as a failed read is
+    return die(unread);
+  }
+  const flags = rows.find((row) => row.topic === topic)?.flags ?? [];
+  const usual = describe("prd", { when: "open" }).model.claude ?? "";
+  const named = describe("prd", { when: "open", flags }).model.claude ?? "";
+  return named !== usual ? named : "";
 }
 
 /** Files SESSION's urgent item, started by WHO, titled by FIX's first line: what the backlog said, and whether it has no topic. */

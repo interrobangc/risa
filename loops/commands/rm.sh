@@ -96,7 +96,11 @@
 # Several names (RISA-4360) are removed one after another, each by its own run with the
 # same flags, past any one's refusal: non-zero when any was refused.
 #
-#   loops/commands/rm.sh <name>… [--force] [--keep-branch] [--no-registry] [--replan]
+# --keep-waits (rotate.sh --park, RISA-5242): the live waits that would tell the topic's session
+# are left running: the dispatcher starts a parked topic again only once they end
+# (scheduling's sessionWaits), and the fresh session reads what they told in its mailbox.
+#
+#   loops/commands/rm.sh <name>… [--force] [--keep-branch] [--keep-waits] [--no-registry] [--replan]
 set -euo pipefail
 names=() opts=()
 for a in "$@"; do if [[ $a == -* ]]; then opts+=("$a"); else names+=("$a"); fi; done
@@ -111,12 +115,13 @@ source "$(dirname "$0")/stack-lib.sh"
 source "$(dirname "$0")/../sessions/end-own.sh"
 
 name=${1:?name}; shift
-force="" keep="" registry=1 replan=""
+force="" keep="" registry=1 replan="" keep_waits=""
 for a in "$@"; do
   case $a in
     --force) force=1 ;;
     --replan) replan=1 ;;
     --keep-branch) keep=1 ;;
+    --keep-waits) keep_waits=1 ;;
     --no-registry) registry="" ;;
     *) echo "unknown option $a" >&2; exit 1 ;;
   esac
@@ -360,7 +365,7 @@ fate+=(--tail-n "$tail_n")
 # headless one through claude stop; rm-steps exits 10 for it). A dead one's end is only
 # recorded (RISA-3500: the daemon drops an idle session's process before the rm).
 steps=(--main "$main" --dir "$dir" --name "$name" ${slot[@]+"${slot[@]}"})
-case $record in prd-* | plan-*) steps+=(--stop-for "$record") ;; esac
+[[ -n $keep_waits ]] || case $record in prd-* | plan-*) steps+=(--stop-for "$record") ;; esac
 fated=""
 if [[ $branch == "$slice_prefix"* ]]; then
   steps+=(--stop-from "${real_dir:-$dir}" --slice-end "$branch" --merged "$slice_merged")
