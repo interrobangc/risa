@@ -56,7 +56,8 @@ function waitOf(command: string): string {
     .replace(/&&\s*pwd\b/, "&& true")
     .replace(/>\|/g, ">");
   const tail = inner ? `risa wait any${after}` : plain.slice(own);
-  return SUBSTITUTES.test(tail) ? "" : withoutTrivial(tail);
+  // A group's closing `}` is no command.
+  return SUBSTITUTES.test(tail) ? "" : withoutTrivial(tail.replace(/[;\n]\s*\}(?=\s*(?:$|[;&|<>\n]))/g, ""));
 }
 
 /**

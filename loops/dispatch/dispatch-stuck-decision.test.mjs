@@ -188,6 +188,11 @@ describe("the stuck decision", () => {
       // RISA-5360: arithmetic runs nothing.
       "risa wait any --timeout $((60*60))",
       'risa wait any --timeout "$(( (n + 5) * 60 ))"',
+      "risa wait any --timeout $((600 / 60))",
+      'risa wait any --timeout "$(( MS / 1000 ))"',
+      "risa wait any --timeout $(( $(cat f) / 2 ))",
+      "risa wait any --timeout $((n & 3 || (a && b)))",
+      "risa wait any --timeout $((\n60*60\n))",
       // RISA-5361: a quoted path inside the quoted word.
       'risa ask --wait "$(cat "$T/id")"',
       'risa ask --wait $(cat "$T/my id")',
@@ -196,6 +201,8 @@ describe("the stuck decision", () => {
       `bash -c "risa ask x --question \\"a; b\\" --wait"`,
       `bash -c 'risa ask x --question '\\''a; b'\\'' --wait; echo $?' < /dev/null`,
       `bash -c 'risa ask --wait "$(cat "$T/id")"'`,
+      "{ bash -c 'risa wait any'; }",
+      "{ risa wait any; echo $?; }",
     ];
     for (const w of waits) {
       expect(onlyWaits(w), w).toBe(true);
@@ -207,6 +214,9 @@ describe("the stuck decision", () => {
       'risa ask x --question "$(cat f\npnpm test)" --wait',
       "risa wait any --timeout $(($(pnpm test) * 60))",
       "risa wait any --timeout $((pnpm test); (pnpm check))",
+      "risa wait any --timeout $((pnpm test) && (pnpm check))",
+      "risa wait any --timeout $((pnpm test))",
+      "{ risa wait any; pnpm test; }",
       'risa ask --wait "$(cat "$(pnpm test)")"',
       `bash -c 'risa ask x --question "a; b" --wait; pnpm test'`,
       `bash -c 'risa ask x --question "$(pnpm test)" --wait'`,

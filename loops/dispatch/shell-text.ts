@@ -50,10 +50,10 @@ const isComment = (piece: string) => piece.startsWith("#") && piece.length > 1;
 
 /** Whether PIECE, a whole substitution, is over at once: shell arithmetic, or a file, the date or a temp name read. */
 function atOnce(piece: string): boolean {
-  if (/^\$\(\([\s\S]*\)\)$/.test(piece)) {
-    // `$((a); (b))` and two words side by side are commands in a subshell, no arithmetic.
-    const sum = piece.slice(3, -2);
-    return !/[;&|\n]|\w\s+[\w"'$./]/.test(sum) && !expands(sum);
+  // A sum's two brackets close together: `$((a); (b))` is commands. So are two words side by side, which zsh runs.
+  if (piece.startsWith("$((") && closeOf(piece, 2) === piece.length - 1) {
+    const sum = plainWords(piece.slice(3, -2));
+    return !/;|\w\s+[\w$.]/.test(sum) && !SUBSTITUTES.test(sum);
   }
   if (!piece.startsWith("$(")) return false;
   return /^(?:<|(?:cat|date|mktemp)\b)[^;&|()`\n]*$/.test(plainWords(piece.slice(2, -1)).trim());
