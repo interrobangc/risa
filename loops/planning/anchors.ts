@@ -514,7 +514,7 @@ export function checkAnchors({
           text: `its Check field names \`${f}\`, which isn't there: name a test file that is, or mark it (new)`,
         });
     // Run on the slice's machine it takes an hour, where its check takes minutes (RISA-3802).
-    const asked = body.split("\n").filter((l) => /^\s*[-*] /.test(l));
+    const asked = body.split("\n").filter((l) => /^\s*(?:[-*+]|\d+[.)])\s/.test(l));
     for (const cmd of whole)
       if (asked.some((l) => codeSpans(l).some(({ text }) => text.trim() === cmd)))
         warnings.push({

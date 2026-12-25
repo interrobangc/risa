@@ -236,7 +236,8 @@ describe("checkAnchors", () => {
       checkAnchors({ planText: `# T\n\n## Slice 1: s\n\n${line}\n`, whole: ["pnpm test:tooling"], base })
         .warnings.map((w) => w.text)
         .filter((t) => t.includes("the whole suite"));
-    expect(said("- [ ] `pnpm test:tooling` passes")).toHaveLength(1);
+    for (const point of ["- [ ]", "1.", "+"])
+      expect(said(`${point} \`pnpm test:tooling\` passes`)).toHaveLength(1);
     expect(said("- [ ] `pnpm test:tooling loops/x.test.mjs` passes")).toEqual([]);
     expect(said("It changes what `pnpm test:tooling` runs.")).toEqual([]);
   });
