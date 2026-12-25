@@ -22,7 +22,8 @@
 //   node_modules loads this module and every module importing it. A client that can't be
 //   loaded (HubDown names `risa install <this release's version>`, then shared/optional-peers.ts's npm
 //   command for it, the one `risa install` runs; RISA-1678), or a
-//   server that doesn't answer within CONNECT_SECONDS, rejects with HubDown.
+//   server that doesn't answer within CONNECT_SECONDS (RISA_HUB_CONNECT_SECS in ENV overrides:
+//   the tests' setup stretches it with the load, RISA-4997), rejects with HubDown.
 //   connect(url, { open, env }): OPEN (tests' seam) opens a `postgres:` URL, the client by
 //   default. A `postgres:` URL refused for its password (SQLSTATE 28P01) tries the staged URL
 //   (hub-rotate.ts, read with ENV) when it differs and names the same server; on success it
@@ -74,7 +75,7 @@ import { promote, sameServer, stagedUrl } from "./hub-rotate.ts";
 export const MIGRATIONS_DIR = fileURLToPath(new URL("../../db/migrations/", import.meta.url));
 /** The lowest schema (migration number) this release needs. */
 export const LOWEST_SCHEMA = 3;
-/** Seconds a `postgres:` connect waits for the server. */
+/** Seconds a `postgres:` connect waits for the server (RISA_HUB_CONNECT_SECS overrides). */
 export const CONNECT_SECONDS = 5;
 /** Seconds a `postgres:` query, exec or transaction may take (RISA_HUB_QUERY_SECS overrides). */
 export const QUERY_SECONDS = 60;
@@ -302,11 +303,17 @@ const LOST =
 /** Whether E, the driver's error, says the connection was lost mid-call (never a SQL error). */
 export const lostConnection = (e: unknown) => LOST.test(String((e as any)?.code ?? ""));
 
-/** The query deadline in seconds: ENV's RISA_HUB_QUERY_SECS when a positive number, else QUERY_SECONDS. */
-export const querySeconds = (env: Env = process.env) => {
-  const n = Number(env.RISA_HUB_QUERY_SECS);
-  return Number.isFinite(n) && n > 0 ? n : QUERY_SECONDS;
+const positive = (text: string | undefined, or: number) => {
+  const n = Number(text);
+  return Number.isFinite(n) && n > 0 ? n : or;
 };
+
+/** The query deadline in seconds: ENV's RISA_HUB_QUERY_SECS when a positive number, else QUERY_SECONDS. */
+export const querySeconds = (env: Env = process.env) => positive(env.RISA_HUB_QUERY_SECS, QUERY_SECONDS);
+
+/** The connect's wait in seconds: ENV's RISA_HUB_CONNECT_SECS when a positive number, else CONNECT_SECONDS. */
+export const connectSeconds = (env: Env = process.env) =>
+  positive(env.RISA_HUB_CONNECT_SECS, CONNECT_SECONDS);
 
 /**
  * CALL's answer; the driver's lost connection or query timeout as HubDown (the driver's error its
@@ -335,7 +342,7 @@ async function openPostgres(url: string, env: Env = process.env): Promise<Db> {
   const secs = querySeconds(env);
   const sql = postgres(url, {
     max: 1,
-    connect_timeout: CONNECT_SECONDS,
+    connect_timeout: connectSeconds(env),
     query_timeout: secs,
     onnotice: false,
     idle_timeout: 0,

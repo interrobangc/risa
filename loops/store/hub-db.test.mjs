@@ -1,11 +1,14 @@
 // The hub's database module and migrator (loops/store/hub-db.ts), on PGlite; a dropped or hung
 // query on the test Postgres (RISA_TEST_PG_URL).
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  CONNECT_SECONDS,
   HubDown,
   connectFailure,
+  connectSeconds,
   withRetry,
   LOWEST_SCHEMA,
   MIGRATIONS_DIR,
@@ -329,6 +332,33 @@ describe("connect's PGlite cache (RISA-4398)", () => {
       expect(existsSync(lock)).toBe(false);
     },
   );
+});
+
+describe("a postgres hub's connect wait (RISA-4997)", () => {
+  it("is CONNECT_SECONDS unless RISA_HUB_CONNECT_SECS is a positive number", () => {
+    expect(connectSeconds({})).toBe(CONNECT_SECONDS);
+    expect(connectSeconds({ RISA_HUB_CONNECT_SECS: "25" })).toBe(25);
+    for (const bad of ["", "0", "-3", "soon"])
+      expect(connectSeconds({ RISA_HUB_CONNECT_SECS: bad })).toBe(CONNECT_SECONDS);
+  });
+
+  it("a server that takes the connection and never answers is HubDown after the given wait", async () => {
+    const server = createServer(() => {});
+    await new Promise((done) => server.listen(0, "127.0.0.1", () => done(undefined)));
+    try {
+      const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
+      const failed = await connect(`postgres://baker@127.0.0.1:${port}/loaves`, {
+        env: { ...process.env, RISA_HUB_CONNECT_SECS: "1" },
+        staged: false,
+      }).catch((e) => e);
+      expect(failed).toBeInstanceOf(HubDown);
+      expect(connectFailure(failed)).toBe(true);
+      expect(failed.message).toContain("CONNECT_TIMEOUT");
+    } finally {
+      server.closeAllConnections?.();
+      server.close();
+    }
+  });
 });
 
 describe.skipIf(!SERVER)("a postgres hub's dropped or hung query (RISA-4349)", () => {

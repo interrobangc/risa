@@ -57,6 +57,8 @@ import { testCores, testLoad, testScale, testSpeed } from "./test-load.ts";
 // The limits, the load and the speed live in the leaf test-load.ts, which the setup step imports.
 export {
   BASE,
+  CONNECT_BASE,
+  connectSecs,
   fileLimits,
   FOLLOWS,
   followLoad,
@@ -65,6 +67,7 @@ export {
   SPEED_KEPT_MS,
   START_LIMITS,
   STEEP,
+  stretchConnect,
   testCores,
   testLimits,
   testLoad,

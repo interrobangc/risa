@@ -5,19 +5,25 @@
 // pid of the process that made it: `risa tidy` drops it once that process is gone, never
 // while it is alive.
 import { cpSync, rmSync } from "node:fs";
-import { connect, migrate } from "../store/hub-db.ts";
+import { connect, connectFailure, migrate } from "../store/hub-db.ts";
 import { hubDbName } from "./test-db.mjs";
 
 /**
  * A migrated hub (empty with `{ migrate: false }`): its URL, and `drop`, which removes its database (nothing for a PGlite
  * FOLDER, which goes with the test's temp folder). SERVER: the test Postgres's URL. TEMPLATE: an earlier hub's URL
  * (on the same SERVER, closed), copied as it stands instead of migrated: `create database … template` on the server,
- * its folder copied to FOLDER (replacing it) for PGlite.
+ * its folder copied to FOLDER (replacing it) for PGlite. A `drop` the server doesn't answer (a connect or the
+ * query timing out under load) says so through LOG and returns: `risa tidy` drops the database later. OPEN (tests' seam) is the drop's connect.
  */
 export async function freshHub(
   folder: string,
   server: string = process.env.RISA_TEST_PG_URL ?? "",
-  { migrate: doMigrate = true, template = "" }: { migrate?: boolean; template?: string } = {},
+  {
+    migrate: doMigrate = true,
+    template = "",
+    log = (line) => console.error(line),
+    open = connect,
+  }: { migrate?: boolean; template?: string; log?: (line: string) => void; open?: typeof connect } = {},
 ): Promise<{ url: string; drop: () => Promise<void> }> {
   let url = `pglite:${folder}`;
   let drop = async () => {};
@@ -31,11 +37,18 @@ export async function freshHub(
       await admin.end();
     }
     drop = async () => {
-      const db = await connect(server);
       try {
-        await db.query(`drop database if exists ${name} with (force)`);
-      } finally {
-        await db.end();
+        const db = await open(server);
+        try {
+          await db.query(`drop database if exists ${name} with (force)`);
+        } finally {
+          await db.end();
+        }
+      } catch (e) {
+        // fallback: a clean-up the loaded server didn't answer fails no test whose assertions
+        // passed (RISA-4997); the database carries this process's pid, and `risa tidy` drops it.
+        if (!connectFailure(e)) throw e;
+        log(`${name} is left for risa tidy: ${(e as Error).message}`);
       }
     };
     const u = new URL(server);
