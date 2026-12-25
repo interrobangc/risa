@@ -1,5 +1,5 @@
-// The choice between the picks (RISA-5075): the project's (pick.ts), a resume that is due, and on a machine away
-// from the project's home the pick over its claimed lanes alone. Pure: the tick hands in what it read.
+// The choice between the picks (RISA-5075): the project's (pick.ts) and a resume that is due. Pure: the tick
+// hands in what it read. Every machine with work on picks for itself; nothing here knows of another machine.
 import { pick } from "./pick.ts";
 import type { Pick, PickFacts } from "./pick-facts.ts";
 
@@ -7,25 +7,21 @@ import type { Pick, PickFacts } from "./pick-facts.ts";
 export type NextHow = {
   /** The dead session a resume opens this tick, or null. */
   resume: { session: string; worktree: string; why: string } | null;
-  /** The topics this machine claims. */
+  /** The topics this machine holds a running claim for. */
   lanes: string[];
-  /** Why the project's own picks wait here: another machine is its home; else empty. */
-  homeBlocked: string | null | undefined;
-  /** The facts over the claimed lanes alone (awayFacts). */
-  away?: (facts: PickFacts, o: { lanes: string[] }) => PickFacts;
+  /** Why nothing starts here: this machine's work switch is off; else empty. */
+  workOff: string | null | undefined;
 };
 
 /**
- * What the tick does next. pickReasons: the pick's own reasons, before a resume or the home gate rewrites
- * them; laneCare: it is a claimed lane's, which another machine's home doesn't hold; behindLoad: the pick the
- * load gate alone holds at the project's home, for the fleet to offer (RISA-5122), else null. behindLock: why
- * no account here can run it, when the fleet is locked to an account this machine doesn't list (the drain's
- * `unlisted`, RISA-2660): behindLoad is then the start the pick would make but for that, and only a start,
- * so the home offers it to a machine that lists the account; else null.
+ * What the tick does next. pickReasons: the pick's own reasons, before a resume or the work switch rewrites
+ * them; laneCare: with work off, it is the resume of a lane this machine claims, which the switch doesn't hold.
+ * A start the load gate or a fleet lock on an unlisted account holds is simply not chosen here: another machine
+ * with work on picks it for itself.
  */
-export function nextPick(facts: PickFacts, { resume, lanes, homeBlocked, away }: NextHow) {
+export function nextPick(facts: PickFacts, { resume, lanes, workOff }: NextHow) {
   let choice: Pick = pick(facts);
-  // The pick's own reasons, before the home gate rewrites them: the dead lanes' (dead-lane.ts).
+  // The pick's own reasons, before the work switch rewrites them: the dead lanes' (dead-lane.ts).
   const pickReasons = choice.reasons;
   // A resume takes the tick's action: the pick's waits a tick.
   if (resume)
@@ -41,45 +37,19 @@ export function nextPick(facts: PickFacts, { resume, lanes, homeBlocked, away }:
         ...choice.reasons,
       ],
     };
-  // Away from the home with claimed lanes (fleet-placement-2): the pick over those lanes alone
-  // (awayFacts); its reopen or reopen ask of a claimed topic passes the home gate, as does the
-  // resume of a claimed lane's session. laneCare: the tick takes one (placement waits on it).
-  let laneCare = false;
+  // Work off here: nothing starts, plans, reopens or asks. Only the resume of a session whose topic this
+  // machine holds a running claim for passes (laneCare): the lane is this machine's, whatever the switch says.
   const laneSession = (s: string | undefined) => lanes.some((t) => s === `prd-${t}` || s === `plan-${t}`);
-  if (homeBlocked && lanes.length) {
-    if (choice.action === "resume" && laneSession(choice.session)) laneCare = true;
-    else if (away) {
-      const lane = pick(away(facts, { lanes }));
-      if ((lane.action === "reopen" || lane.action === "ask") && lane.topic && lanes.includes(lane.topic)) {
-        laneCare = true;
-        const held = choice.action !== "none" && choice.topic && choice.topic !== lane.topic;
-        choice = {
-          ...lane,
-          reasons: [
-            ...lane.reasons,
-            ...(held ? [{ topic: choice.topic, why: `waits: ${homeBlocked}` }] : []),
-          ],
-        };
-      }
-    }
-  }
-  // Another machine's home: the pick's start, plan, reopen, ask or resume waits.
-  if (homeBlocked && !laneCare && choice.action !== "none")
+  const laneCare = Boolean(workOff) && choice.action === "resume" && laneSession(choice.session);
+  if (workOff && !laneCare && choice.action !== "none")
     choice = {
       action: "none",
-      why: homeBlocked,
+      why: workOff,
       reasons: [
-        ...(choice.topic ? [{ topic: choice.topic, why: `waits: ${homeBlocked}` }] : []),
+        ...(choice.topic ? [{ topic: choice.topic, why: `waits: ${workOff}` }] : []),
         ...choice.reasons,
       ],
     };
 
-  const unlisted = facts.drain?.unlisted ?? null;
-  const held = (facts.busy || unlisted !== null) && !homeBlocked && choice.action === "none";
-  const open =
-    unlisted !== null && facts.drain ? { drain: { ...facts.drain, state: "normal" as const } } : {};
-  const behind = held ? pick({ ...facts, busy: false, ...open }) : null;
-  if (unlisted === null) return { choice, pickReasons, laneCare, behindLoad: behind, behindLock: null };
-  const behindLoad = behind?.action === "start" ? behind : null;
-  return { choice, pickReasons, laneCare, behindLoad, behindLock: behindLoad ? unlisted : null };
+  return { choice, pickReasons, laneCare };
 }

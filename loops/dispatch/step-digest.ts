@@ -1,12 +1,12 @@
-// The project's digest as a step of the tick (RISA-5075), after the pick, only while this machine holds the
-// home: fleet's door says when one is due and writes it; here is what it is built from.
+// The project's digest as a step of the tick (RISA-5075), after the pick, only while this machine leads the
+// project: fleet's door says when one is due and writes it; here is what it is built from.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { backlogIds, loadConfig } from "../config/config.ts";
 import { runningRelease } from "../fleet/door.ts";
 import { accountNameOf, downTopics } from "../scheduling/door.ts";
-import type { Offer, Pick as DispatchPick } from "../scheduling/door.ts";
+import type { Pick as DispatchPick } from "../scheduling/door.ts";
 import { readUsage } from "../usage/door.ts";
 import { readBacklogOf } from "./facts.ts";
 import type { FleetDigest } from "./project-load.ts";
@@ -24,7 +24,6 @@ type Earlier = {
   machine: string;
   choice: DispatchPick;
   account: string | null;
-  offer: Offer | null;
   toolRoot: string;
   caps?: StepFacts["g"]["facts"]["caps"];
 };
@@ -56,11 +55,11 @@ const idPrefixOf = (config: Record<string, any>) => {
 
 /** The digest as it is now: the account, the release, the usage reading, the open items and the charter. */
 function digestNow({ p, g, env, handed }: Facts, earlier: Earlier, project: string) {
-  const { fleet, machine, choice, account, offer, toolRoot, caps } = earlier;
+  const { fleet, machine, choice, account, toolRoot, caps } = earlier;
   const now = g.facts.now;
   const config = loadConfig({ env }).config;
   // The gather's one backlog read has the digest's items when it knew the step would build
-  // (RISA-3734); read here only when it didn't (the home just taken by this machine).
+  // (RISA-3734); read here only when it didn't (the lead just taken by this machine).
   const read = g.closed ? g : readBacklogOf(p.main, { digest: true, sendNotices: handed.sendNotices });
   const items = read.items ?? [];
   return fleet.digestOf({
@@ -79,7 +78,6 @@ function digestNow({ p, g, env, handed }: Facts, earlier: Earlier, project: stri
     // The closed ids too (RISA-1763): the highest id may be an archived one.
     all: [...items, ...(read.closed ?? []).map((id) => ({ id }))],
     charter: fleet.charterOf(p.main, config),
-    offer,
     prefix: idPrefixOf(config),
     down: [...downTopics(g.facts)],
   });

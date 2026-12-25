@@ -22,12 +22,11 @@ export const never = (what: string) => (): never => {
   throw new Error(`${what} was asked for`);
 };
 
-/** The routes from bakery: its backlog and mill's here, faraway's on beta. */
+/** The routes from bakery: its checkout and mill's here, faraway known to the store alone. */
 export const ROUTES: RouteFacts = {
   self: "bakery",
   configName: "bakery-app",
   machine: "alpha",
-  homes: { bakery: { machine: "alpha" }, mill: { machine: "alpha" }, faraway: { machine: "beta" } },
   peers: [{ name: "mill", configName: "mill-app", main: "/repos/mill", inbox: true, backlog: true }],
   own: { main: "/repos/bakery", backlog: true },
   storeProjects: ["bakery", "mill", "faraway"],
@@ -49,6 +48,7 @@ export const factsOf = (given: Partial<SendFacts> = {}): SendFacts => ({
   refetched: never("a fetch"),
   address: never("an address"),
   defaultTo: () => null,
+  reader: () => ({ lead: "alpha" }),
   ...given,
 });
 

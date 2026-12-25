@@ -164,7 +164,7 @@ export function openPinBump(
  */
 export const pinStep: Step<Earlier> = {
   name: "pin bump",
-  runs: (mode) => !mode.dryRun && !mode.homeBlocked && !mode.hubDown,
+  runs: (mode) => !mode.dryRun && !mode.notLead && !mode.hubDown,
   fails: "throws",
   step(facts, earlier, say) {
     const { p, g, env } = facts;

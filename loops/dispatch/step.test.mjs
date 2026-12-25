@@ -5,7 +5,7 @@ import { contextStep } from "./step-context.ts";
 import { stuckStep } from "./step-stuck.ts";
 import { watchStep } from "./step-watch.ts";
 
-const MODE = { dryRun: false, paused: false, limited: false, homeBlocked: null, hubDown: false };
+const MODE = { dryRun: false, paused: false, limited: false, notLead: null, workOff: null, hubDown: false };
 const facts = /** @type {any} */ ({ mode: MODE });
 
 describe("a step taken in a tick", () => {
@@ -43,8 +43,11 @@ it("the follow-ups wait behind a usage limit, the start watch doesn't; none runs
   const runs = (/** @type {object} */ mode) =>
     [contextStep, stuckStep, watchStep].map((s) => s.runs({ ...MODE, ...mode }));
   expect(runs({})).toEqual([true, true, true]);
-  // Their pure decisions read a pause themselves; a dry run is the act's.
-  expect(runs({ dryRun: true, paused: true, homeBlocked: "it is Galileo's" })).toEqual([true, true, true]);
+  // Their pure decisions read a pause themselves; a dry run is the act's. A topic's session is its own machine's,
+  // whoever leads the project.
+  expect(
+    runs({ dryRun: true, paused: true, notLead: "galileo leads it", workOff: "work is off here" }),
+  ).toEqual([true, true, true]);
   expect(runs({ limited: true })).toEqual([false, false, true]);
   expect(runs({ hubDown: true })).toEqual([false, false, false]);
 });

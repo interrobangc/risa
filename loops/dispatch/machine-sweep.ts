@@ -11,6 +11,9 @@
 // see their own leader (the first working repo on *their* release), so two watchdogs may
 // sweep one machine. A sweep installs only a missing or gone job, so the two only both
 // install when their ticks overlap, and a second install rewrites the same job.
+//
+// Before the jobs, a configured project with no checkout is cloned (sweep-clone.ts, RISA-4170); the
+// sweep then installs its job as any other's, and its dispatcher gets its first start.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -20,6 +23,7 @@ import { autostartHost } from "../config/host.ts";
 import { loadMachineConfig, type Machine } from "../config/machine.ts";
 import { HERE } from "./dispatcher-service.ts";
 import { launcherGone, risaBin, runsRelease } from "../fleet/door.ts";
+import { cloneMissing, startCloned } from "./sweep-clone.ts";
 
 export type SweepLine = { repo: string; job: "ok" | "installed" | "failed"; line: string };
 export type Run = (
@@ -90,7 +94,8 @@ export function leads(
 /**
  * For each `work: true` repo but MAIN: ok when its job files are all there and its
  * launcher isn't gone, else install it with RUN. One result per repo; an install or a
- * failure is one line on OUT (an ok repo is quiet). Never throws.
+ * failure is one line on OUT (an ok repo is quiet). First, one with a URL and no folder is
+ * cloned (CLONE: a test's), and once its job is in, its dispatcher is started. Never throws.
  */
 export function sweep({
   main,
@@ -99,6 +104,8 @@ export function sweep({
   out = () => {},
   machine,
   tool = HERE,
+  now = Date.now(),
+  clone,
 }: {
   main: string;
   env?: NodeJS.ProcessEnv;
@@ -106,6 +113,8 @@ export function sweep({
   out?: (line: string) => void;
   machine?: Machine | null;
   tool?: string;
+  now?: number;
+  clone?: Parameters<typeof cloneMissing>[0]["clone"];
 }): SweepLine[] {
   let repos: Machine["repos"];
   try {
@@ -115,12 +124,20 @@ export function sweep({
     out(line);
     return [{ repo: main, job: "failed", line }];
   }
+  let cloned: string[] = [];
+  try {
+    cloned = cloneMissing({ main, repos, env, run, out, now, ...(clone ? { clone } : {}) });
+  } catch (e) {
+    out(`sweep: no project cloned this tick (${message(e)})`);
+  }
   const results: SweepLine[] = [];
   for (const r of repos) {
     if (resolve(r.path) === resolve(main)) continue;
     const res = one(r.path, env, run, tool);
     if (res.job !== "ok") out(res.line);
     results.push(res);
+    if (cloned.includes(resolve(r.path)) && res.job !== "failed")
+      out(startCloned(r.path, { env, run, tool }));
   }
   return results;
 }

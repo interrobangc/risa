@@ -10,13 +10,13 @@
 //
 // A session-addressed row (console-direct: `session` names a record other than `backlog`)
 // goes to that session's own mailbox (messages.ts sessionMailbox), and only when that session
-// lives on this machine (PickupFacts); otherwise it stays untaken for whichever machine
-// runs the session. The home drops one sent more than SESSION_KEEP_MS ago, with one line,
-// with no copy. A `backlog` row is always the home's, filed in the backlog session's own
-// folder by sessionMailbox (RISA-2695). Every copy keeps `via`, `console` and `session`.
-// The decision for each row, copy, leave or drop, is pure (entryStep); with `home` false
-// (a machine that isn't the project's home) only a live session's rows are copied and
-// none is dropped.
+// lives on this machine (PickupFacts) or this machine's running claim holds its topic; otherwise
+// it stays untaken for whichever machine runs the session. The project's lead drops one sent more
+// than SESSION_KEEP_MS ago, with one line, with no copy. A `backlog` or `coordinator` row is taken
+// where that session is live, filed in its own folder by sessionMailbox (RISA-2695), and waits on
+// the hub while none is; a row with no session is the lead's. Every copy keeps `via`, `console`
+// and `session`. The decision for each row, copy, leave or drop, is pure and deliver-here.ts's
+// (entryStep): no machine is a project's home.
 //
 // Each row is checked first: an imported one (the cutover's copy
 // from git) is taken unsigned; any other must verify (envelope.ts verifyEnvelope) under
@@ -26,7 +26,7 @@
 // with its reason (`messages.drop`) and a line, filed nowhere. A row with no key dated ahead of
 // this machine's clock counts its wait from this machine's first sight of it, kept in the
 // cache folder (FIRST_SEEN; RISA-2477: RISA-2454 dropped it at once). A row's `session`
-// addresses it: `backlog` and `coordinator` are always the home's, filed by sessionMailbox; any
+// addresses it: `backlog` and `coordinator` are filed by sessionMailbox where one is live; any
 // other name as above. The filed message keeps `hubId`, `from`, `inReplyTo` and `verified`. After each pickup
 // the done marks of hub-borne mail in this checkout's mailboxes not yet sent (unsentReads) go up
 // as `messages.read`, each then stamped `readSent`.
@@ -40,7 +40,7 @@
 //
 // A row marked `keep` (a same-machine kind: a console message, a wait's wake-up, Risa's own
 // notices) is for a mailbox of the machine that sent it: that machine files it whether or not
-// its session is live or it is the home; any other leaves it, the home dropping it after 24 h.
+// its session is live or it leads; any other leaves it, the lead dropping it after 24 h.
 //
 // A moved checkout (direct-messaging-3; messages.ts movedBox) has its mailboxes on the hub: the
 // rows to copy are filed there by one `mailbox.file`, which stamps them taken in the same
@@ -48,7 +48,7 @@
 // move's, mailbox-move.ts, or one an older process left) onto the hub (sweepFiles). After each pickup there the note is written from
 // `mailbox.summary` (messages.ts writeNote; only here, so under the watcher's lock); with the
 // hub down the old note's boxes get a new time, as this pickup is what retries. Its outbox
-// drains with every pickup, the away watcher's and a pass's too, so what an outage queued waits
+// drains with every pickup, a watcher's and a pass's, so what an outage queued waits
 // for no later send.
 //
 // Ended sessions' mailbox folders go once empty (RISA-2726): the hub pickup's read marks sweep
@@ -61,8 +61,8 @@
 // A reader's pass (pickupPass, RISA-2567): with the dispatcher stopped (a drain) no watcher
 // runs, so `risa messages` and its `--wait` run one pickup themselves while no
 // watcher is live: the pass takes the watcher's lock for its pickup and lets it go after, so
-// it and a watcher never pick up at once. It picks up as the watcher's mode would (home when
-// the project's home is this machine, else away) and drains the outbox first in a moved checkout,
+// it and a watcher never pick up at once. It picks up as the watcher would (the rows that are
+// this machine's by deliver-here.ts) and drains the outbox first in a moved checkout,
 // never in another. A store it can't
 // reach, or a hub that can't serve (the pickup's `hubDown`), is a line on stderr. Its hub calls
 // try a failed connect again twice, 2 and 5 s later (store/hub-db.ts withRetry, RISA-3446), so one
@@ -98,6 +98,8 @@ import {
   writeNote,
 } from "./messages.ts";
 import type { Backoff } from "./inbox-sweep.ts";
+import { ALONE, SESSION_KEEP_MS, deliverSteps, forSession } from "./deliver-here.ts";
+import type { Where } from "./deliver-here.ts";
 import { OUTBOX, drain, queueSigned } from "./outbox.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf, watcherLive } from "./watch-lock.ts";
 
@@ -113,8 +115,11 @@ export type LiveSessions = (main: string, now?: number) => Set<string>;
 
 /** What a pickup and the watcher need to know that isn't messaging's, handed in by who runs them. */
 export type PickupFacts = {
-  /** The machine PROJECT's home is on, by STORE; null when none is. Throws when it can't be read. */
-  home: (store: ReturnType<typeof storeFor>, project: string) => string | null;
+  /**
+   * Where PROJECT's mail goes, by STORE (deliver-here.ts Where): whether this machine leads it, and the
+   * machine whose running claim holds a session's topic. Throws when the claims can't be read.
+   */
+  where: (store: ReturnType<typeof storeFor>, project: string, env: Env) => Where;
   liveSessions: LiveSessions;
   /** Whether MAIN's dispatcher runs. */
   dispatcherLive: (main: string) => boolean;
@@ -140,14 +145,11 @@ export const PICKUP_DOWN_SEC = 15;
  */
 export const nextPassSec = (result: { hubDown?: boolean } | null | undefined) =>
   result?.hubDown ? PICKUP_DOWN_SEC : PICKUP_SEC;
-/** How long the home keeps a session-addressed entry no machine has taken. */
-export const SESSION_KEEP_MS = 24 * 60 * 60_000;
+export { SESSION_KEEP_MS, forSession };
 /** On the hub: how long a row whose machine has published no key waits for it (RISA-2435). */
 export const KEY_WAIT_MS = 24 * 60 * 60_000;
 /** On the hub: the cache folder's file of when this machine first saw each untaken row dated ahead of its clock (RISA-2477). */
 export const FIRST_SEEN = "pickup-first-seen.json";
-/** The sessions every project has: their mail is always the home's to file. */
-const ALWAYS = new Set(["backlog", "coordinator"]);
 
 /** A project's store name: its inbox file's stem, else its config's name. */
 export const storeName = (config: Record<string, any>): string =>
@@ -156,7 +158,7 @@ export const storeName = (config: Record<string, any>): string =>
 /**
  * One pickup of PROJECT's mail from the hub (pickupFromHub, its only route): no store is read
  * or written. A dry run reads and prints, writing neither side. FACTS says which sessions live on
- * this machine (asked only when a row names a session, or an empty session folder is found), NOW the time in ms, HOME whether this is the project's home (entryStep). HUB is the hub call
+ * this machine (asked only when a row names a session, or an empty session folder is found), NOW the time in ms, WHERE which rows are this machine's (deliver-here.ts; default: one machine alone). HUB is the hub call
  * (default: hubCall with this machine's hub URL), STATEDIR viaHub's state folder (default
  * ~/.risa). A hub call that returns a promise makes the result one.
  */
@@ -170,7 +172,7 @@ export function pickup({
   stateDir,
   liveSessions,
   now,
-  home = true,
+  where = ALONE,
 }: {
   main: string;
   project: string;
@@ -181,9 +183,9 @@ export function pickup({
   stateDir?: string;
   liveSessions: LiveSessions;
   now?: number;
-  home?: boolean;
+  where?: Where;
 }): PickupResult | Promise<PickupResult> {
-  return pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, liveSessions, now, home });
+  return pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, liveSessions, now, where });
 }
 
 /**
@@ -199,10 +201,6 @@ export type PickupResult = {
   commit: string | null;
   hubDown?: boolean;
 };
-
-/** Whether M is addressed to a recorded session other than the backlog. */
-export const forSession = (m: any): boolean =>
-  typeof m?.session === "string" && m.session !== "" && m.session !== "backlog";
 
 /**
  * Acts on entryStep's decisions for ENTRIES (the hub's rows, checked): creates the mailbox file
@@ -220,7 +218,7 @@ function sortEntries(
     env,
     liveSessions,
     now = Date.now(),
-    home,
+    where,
     machine,
     moved,
     dryRun,
@@ -231,7 +229,7 @@ function sortEntries(
     env: Env;
     liveSessions: LiveSessions;
     now?: number;
-    home: boolean;
+    where: Where;
     machine: string;
     moved: boolean;
     dryRun: boolean;
@@ -239,8 +237,9 @@ function sortEntries(
     verified: Map<string, boolean>;
   },
 ) {
-  const here = entries.some(forSession) ? liveSessions(main, now) : new Set<string>();
-  const steps = entryStep(entries, { live: here, now, home, machine });
+  // The backlog's rows too: they are taken where a backlog session is live.
+  const here = entries.some((m) => m?.session) ? liveSessions(main, now) : new Set<string>();
+  const steps = entryStep(entries, { live: here, now, where, machine });
   const delivered: object[] = [];
   const boxed: { id: string; box: string; verified: boolean }[] = [];
   const already: string[] = [];
@@ -452,7 +451,7 @@ export function pickupFromHub({
   stateDir,
   liveSessions,
   now,
-  home = true,
+  where = ALONE,
 }: {
   main: string;
   project: string;
@@ -463,14 +462,14 @@ export function pickupFromHub({
   stateDir?: string;
   liveSessions: LiveSessions;
   now?: number;
-  home?: boolean;
+  where?: Where;
 }): PickupResult | Promise<PickupResult> {
   const call = hub ?? defaultHub(env as NodeJS.ProcessEnv);
   const dir = stateDir ?? cacheDir(env as NodeJS.ProcessEnv);
   const via: Via = (op, args) => viaHub(() => call(op, args), { log: out, dir, kind: "messages" });
   const moved = movedBox(mailboxDir(main));
   const pick = () =>
-    pickRows({ main, project, dryRun, out, env, call, dir, via, liveSessions, now, home, moved });
+    pickRows({ main, project, dryRun, out, env, call, dir, via, liveSessions, now, where, moved });
   if (!moved || dryRun) return pick();
   return chain(
     sweepFiles({ main, via, out, liveSessions }),
@@ -656,7 +655,7 @@ function pickRows({
   via,
   liveSessions,
   now,
-  home,
+  where,
   moved,
 }: {
   main: string;
@@ -669,7 +668,7 @@ function pickRows({
   via: Via;
   liveSessions: LiveSessions;
   now?: number;
-  home: boolean;
+  where: Where;
   moved: ReturnType<typeof movedBox>;
 }): PickupResult | Promise<PickupResult> {
   const at = now ?? Date.now();
@@ -711,7 +710,7 @@ function pickRows({
         env,
         liveSessions,
         now,
-        home,
+        where,
         machine,
         moved: !!moved,
         dryRun,
@@ -931,43 +930,11 @@ export function pushReads({
 // ---- the pickup's decisions (pure) --------------------------------------------
 
 /**
- * The pickup's decision for each of ENTRIES (the hub's rows), in order: "copy" (into its
- * mailbox, then stamped taken), "leave" (untaken) or "drop" (dropped on the hub, uncopied). An entry for a session (forSession) is copied when LIVE (this machine's
- * live session names) holds its session; else the home drops it once sent more than
- * SESSION_KEEP_MS before NOW, and leaves it before that. Any other entry (no session, or
- * `backlog` or `coordinator`: always present) is the home's: it copies it, any other machine
- * (HOME false) leaves it. But an entry marked `keep` is for a mailbox of its sender's machine:
- * copied when that is MACHINE (this one), live or not, home or not; else left, and dropped by
- * the home past SESSION_KEEP_MS, the project's and `backlog`'s too.
+ * The pickup's decision for each of ENTRIES (the hub's rows), in order: "copy" (into its mailbox, then stamped
+ * taken), "leave" (untaken) or "drop" (dropped on the hub, uncopied). The rule is deliver-here.ts's
+ * (deliverSteps): LIVE this machine's live session names, WHERE whether it leads and who holds a topic.
  */
-export function entryStep(
-  entries: any[],
-  { live, now, home = true, machine }: { live: Set<string>; now: number; home?: boolean; machine?: string },
-): ("copy" | "leave" | "drop")[] {
-  return entries.map((m) => {
-    if (m.keep === true) {
-      if (m.from.machine === machine) return "copy";
-    } else {
-      if (!forSession(m) || ALWAYS.has(m.session)) return home ? "copy" : "leave";
-      if (live.has(m.session)) return "copy";
-    }
-    const sent = Date.parse(m.sentAt ?? "");
-    return home && !Number.isNaN(sent) && now - sent > SESSION_KEEP_MS ? "drop" : "leave";
-  });
-}
-
-/**
- * The away watcher's take of ENTRIES (a machine that isn't the project's home): only those
- * for a session live here (LIVE), and those MACHINE (this one) sent itself to keep (entryStep); a
- * backlog-addressed entry and a stale one are not its own.
- */
-export function awayTake(
-  entries: any[],
-  { live, now, machine }: { live: Set<string>; now: number; machine?: string },
-): any[] {
-  const steps = entryStep(entries, { live, now, home: false, machine });
-  return entries.filter((_, i) => steps[i] === "copy");
-}
+export const entryStep = deliverSteps;
 
 // ---- a reader's pass -----------------------------------------------------------
 
@@ -980,7 +947,7 @@ const saidFailed = new Set<string>();
  * One pickup pass for MAIN's project, run by a reader while no watcher is live (RISA-2567):
  * null, running none, when a watcher (or another pass) holds the watcher's lock, the project
  * has no config or no inbox store, or RISA_MESSAGES_WATCH is off. FACTS: PickupFacts. It holds the lock for the pickup, reads
- * the home (this machine's: the home's pickup; else away's), and picks up into the main
+ * where its mail goes (PickupFacts.where: the lead and the claims' holders), and picks up into the main
  * checkout's mailboxes as the watcher does (never RISA_MESSAGES_DIR's), a moved checkout's
  * outbox drained first, so one pass sends what an outage queued and files it. Its lines go to ERR:
  * a hub that can't serve (`hubDown`) and a failure (a store it can't reach) each say so there,
@@ -1029,7 +996,7 @@ export async function pickupPass({
   };
   try {
     const store = storeFor(where.repo, { env: penv });
-    const home = facts.home(store, project) === machineName(penv as NodeJS.ProcessEnv);
+    const mine = facts.where(store, project, penv);
     const call = withRetry(hub ?? defaultHub(penv as NodeJS.ProcessEnv), {
       delays: [2, 5],
       budgetMs: 15_000,
@@ -1045,7 +1012,16 @@ export async function pickupPass({
         err(`messages: the outbox's drain failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     const { liveSessions } = facts;
-    const r = await pickup({ main, project, out: err, env: penv, hub: call, stateDir, liveSessions, home });
+    const r = await pickup({
+      main,
+      project,
+      out: err,
+      env: penv,
+      hub: call,
+      stateDir,
+      liveSessions,
+      where: mine,
+    });
     await facts.sweep({ main, env: penv, out: err, hub: call, stateDir, backoff: passBackoff });
     if (!r.hubDown) saidFailed.delete(main);
     else

@@ -1,5 +1,6 @@
 // rm-fate.ts: what becomes of a branch once commands/rm.sh has removed its worktree (build's branchFate and
-// originFate, build/rm-rules.ts): kept, with why, or deleted, origin's leftover too when its tip is merged. Then
+// originFate, build/rm-rules.ts): kept, with why, or deleted, origin's leftover too when its tip is merged or the
+// same commit. Then
 // a finished topic's row rm couldn't mark done ends rm non-zero (rowLeftRefusal).
 //
 // It reads git when a rule asks, deletes what the rule says, and prints rm's last lines. Exits 0; 1 for a row
@@ -19,10 +20,17 @@ import { git, merged, message } from "./rm-read.ts";
 export type FateAsked = Record<string, string | undefined>;
 
 /** origin's leftover of a merged branch: gone when its tip is merged too. */
-function originOf(main: string, branch: string, parent: string) {
+function originOf(main: string, branch: string, parent: string, was: string) {
   const tip =
     (git(main, "ls-remote", "--heads", "origin", `refs/heads/${branch}`) ?? "").split("\t")[0] ?? "";
-  const fate = rmRules().originFate({ branch, parent, tip, tipMerged: () => merged(main, tip, parent) });
+  const fate = rmRules().originFate({
+    branch,
+    parent,
+    tip,
+    // Within the removed tip: its commit or an earlier one of it (a commit origin alone has isn't an ancestor).
+    same: !!tip && !!was && (tip === was || merged(main, tip, was)),
+    tipMerged: () => merged(main, tip, parent),
+  });
   if (!fate) return;
   if (fate.act === "keep") return console.log(fate.says);
   const pushed = spawnSync("git", ["-C", main, "push", "--quiet", "origin", "--delete", branch], {
@@ -51,6 +59,11 @@ export function runFate(a: FateAsked): number {
     planName: `plans/${a["mark-done"] ?? ""}-plan.md`,
     merged: () => merged(main, branch, parent),
   });
+  // The local tip, read before the branch goes: origin's copy at the same commit goes with it.
+  const was =
+    fate.act === "delete"
+      ? (git(main, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`) ?? "")
+      : "";
   if (fate.act === "delete") {
     const gone = spawnSync("git", ["-C", main, "branch", "-D", branch], {
       stdio: ["ignore", "ignore", "inherit"],
@@ -58,7 +71,7 @@ export function runFate(a: FateAsked): number {
     if (gone.status !== 0) return gone.status ?? 1;
   }
   console.log(fate.says);
-  if (fate.act === "delete" && fate.origin) originOf(main, branch, parent);
+  if (fate.act === "delete" && fate.origin) originOf(main, branch, parent, was);
   // The tool's names are read only for a row left, as the script read them in its two lines: a config that
   // won't load is then no failure of a fate already carried out.
   if (!a["row-left"]) return 0;

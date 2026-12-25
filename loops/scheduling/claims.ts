@@ -4,7 +4,7 @@
 //
 // The switch (fleet-state, RISA-1325): each asks live-backend.ts liveBackend(store, "claims"). On "git" they
 // do as above; on "hub" the wrappers run claims.edit and claimsNow claims.list (the list saved to the cache)
-// through viaHub. With the hub down or old, a wrapper writes nothing and says so (no holder: homeStep starts
+// through viaHub. With the hub down or old, a wrapper writes nothing and says so (no holder: claimStep starts
 // nothing), and claimsNow returns this machine's own claims from the cache. OPTS inject the hub call, the
 // logger, the cache folder, the clock, this machine's name and the env; callers pass none.
 import {

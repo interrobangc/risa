@@ -2,9 +2,9 @@
 // (`risa asks --move`). Nothing else starts a move.
 //
 // moveAsks(dir) refuses, storing nothing and leaving the folder unmarked: no hub configured;
-// the hub down; the hub without the asks table (naming `risa db migrate`); the store's home
-// claims unreadable; this machine not the project's home while home has not moved (the
-// operation's `{ wait: "home" }`, naming the home machine). Else it takes the folder lock
+// the hub down; the hub without the asks table (naming `risa db migrate`); this machine not
+// the project's lead (fleet's lease) while the lead has not moved its asks (the
+// operation's `{ wait: "home" }`, naming the lead). Else it takes the folder lock
 // (asks-store.ts IMPORTING), then each unarchived ask's lock as it reads it, and sends the
 // asks with the folder's highest number (archive included) in one `asks.import`; then writes
 // the marker (`{ v: 1, project, at, renumbered, sent }`), lists the folder once more and
@@ -50,9 +50,9 @@ import {
   withSent,
 } from "./asks-store.ts";
 import { factsPaths, liveState, passProbe, readRecords } from "../sessions/door.ts";
-import { homeOf, otherRelease } from "../fleet/door.ts";
+import { leadOf, otherRelease } from "../fleet/door.ts";
 import { inboxStore, storeNameOf, toolCmd } from "../config/config.ts";
-import { defaultHub, hubEnv, thisMachine } from "../store/live-backend.ts";
+import { MARKER_FILE, defaultHub, hubEnv, thisMachine } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
 import { processTable } from "../shared/processes.ts";
 
@@ -86,18 +86,23 @@ function hubRefusal(e: unknown) {
 }
 
 /**
- * Whether this machine is PROJECT's home: true when the config has no store or the store has
- * no claim for it (the operation then lets only the first move keep clashing ids). Throws a
- * StoreError when the claims can't be read.
+ * Whether this machine leads PROJECT (fleet's lease): true when the config has no store, no lease is in
+ * use or nobody holds it (the operation then lets only the first move keep clashing ids). The first move
+ * of a project's asks is its lead's.
  */
 function homeHere(
   config: Record<string, any>,
   project: string,
   env: NodeJS.ProcessEnv,
+  hub?: Hub,
 ): { home: boolean; machine: string | null } {
   const store = inboxStore(config);
   if (!store) return { home: true, machine: null };
-  const holder = homeOf(inboxStoreFor(store.repo, { env }), project);
+  const st = inboxStoreFor(store.repo, { env });
+  // A fetch first (strict: a store that can't be reached refuses the move): whether a lease is in use is the
+  // store's marker, and a user's one command reads it fresh.
+  st.readMany([MARKER_FILE], { fetch: true, strict: true });
+  const holder = leadOf(project, { store: st, env, hub });
   return { home: !holder || holder === thisMachine(env), machine: holder };
 }
 
@@ -247,7 +252,7 @@ export function restartList(
 
 /**
  * Move the asks folder DIR to the hub, or send a marked folder's strays. Synchronous.
- * home: whether this machine is the project's home (default: homeOf names it, or no claim);
+ * home: whether this machine leads the project (default: leadOf names it, or nobody leads);
  * now: the marker's `at` (default: when it is written); table, jobRelease: restartList's;
  * hooks: test hooks after the folder lock, the first import and the second listing.
  */
@@ -283,10 +288,10 @@ export function moveAsks(
     let homeMachine: string | null = null;
     if (home === undefined) {
       try {
-        ({ home, machine: homeMachine } = homeHere(config, project, env));
+        ({ home, machine: homeMachine } = homeHere(config, project, env, hub));
       } catch (e) {
         if (!(e instanceof StoreError)) throw e;
-        return { refused: `the store's home claims can't be read (${e.message})` };
+        return { refused: `the store can't be read for the project's lead (${e.message})` };
       }
     }
     return moveFolder(dir, {
@@ -356,7 +361,7 @@ function moveFolder(
     const first = call("asks.import", { project, machine, home, asks, highest: highestNumber(dir) });
     if (first?.wait)
       return {
-        refused: `this machine is not ${project}'s home: move the asks on ${homeMachine ?? "its home machine"} first`,
+        refused: `this machine is not ${project}'s lead: move the asks on ${homeMachine ?? "the machine that leads it"} first`,
       };
     hooks.afterFirstImport?.();
     const renumbered: Renumbered[] = [...(first.renumbered ?? [])];

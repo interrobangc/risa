@@ -7,7 +7,7 @@
 // RISA-4546); the pickup pass and `messages --wait` keep their own hub children. A stub hub call
 // (op, args) stands in where a case needs one the hub can't be (a crash mid-pickup, no keys).
 // Cases on the file mailbox itself are marked `file form`. A temp bare repo stands in for the
-// inbox store where one is read (the pickup pass's homes file, a leftover queue file, the
+// inbox store where one is read (a leftover queue file, the
 // store's head).
 // The projects (pier-*, other) and machines (mac-a, mac-b) are fictional.
 import { spawnSync } from "node:child_process";
@@ -22,7 +22,6 @@ import { BRANCH } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.ts";
-import { HOMES_FILE } from "../fleet/home.ts";
 import { sweep as sweepOf } from "../commands/pickup-facts.ts";
 import { BACKOFF_FIRST_MS, claimsDirOf } from "./inbox-sweep.ts";
 import { heldOf, readerOf, readerTest } from "../commands/message-facts.ts";
@@ -134,7 +133,7 @@ function send(text, extra = {}, ago = 0) {
   pending.push(message);
   return message;
 }
-/** One pickup at this machine (the home, unless HOME is false), on the hub. */
+/** One pickup at this machine (alone, so it leads, unless WHERE says otherwise), on the hub. */
 const take = async (/** @type {any} */ opts = {}) => {
   await flush();
   return pickup({
@@ -178,9 +177,6 @@ describe("the pickup reads only the hub", () => {
     const leftover = `${JSON.stringify([{ id: "git-1", from: { project: "other", machine: "mac-b" }, to: PROJECT, text: "through git", sentAt: new Date().toISOString() }])}\n`;
     const s = store("seed");
     s.write(`${PROJECT}.messages.json`, () => leftover, "a leftover queue", { log: quiet });
-    s.write(HOMES_FILE, () => `${JSON.stringify({ [PROJECT]: { machine: "mac-a" } })}\n`, "homes", {
-      log: quiet,
-    });
     const before = commits();
     const a = send("on the hub");
     await flush();
@@ -376,6 +372,7 @@ describe("the pickup of session-addressed rows", () => {
 
   it("files a row for a live session in its own mailbox, keeping console, and the backlog's in its own; stamps both taken", async () => {
     liveRecord("prd-alpha");
+    liveRecord("backlog");
     const a = forSession("prd-alpha", "for alpha");
     const b = send("for the backlog", { session: "backlog" });
     const r = await take();
@@ -411,16 +408,29 @@ describe("the pickup of session-addressed rows", () => {
     expect(await listHere(sessionMailbox(main, "prd-beta"))).toEqual([]);
   });
 
-  it("away from the home: files only a live session's row, leaving the backlog's and a stale one untaken", async () => {
+  it("on a machine that isn't the lead: files a live session's row and a topic's it holds the claim of, leaving the backlog's and a stale one untaken", async () => {
     liveRecord("prd-alpha");
     const a = forSession("prd-alpha", "for alpha");
     const b = send("for the backlog", { session: "backlog" });
     const old = forSession("prd-beta", "too old", SESSION_KEEP_MS + 60_000);
-    const r = await take({ home: false });
-    expect(r.removed).toEqual([a.id]);
+    const held = forSession("prd-gamma", "for the topic this machine claims");
+    const elsewhere = forSession("prd-delta", "for a topic another machine claims");
+    const holders = { "prd-gamma": "mac-a", "prd-delta": "mac-b" };
+    const where = { lead: false, holderOf: (/** @type {string} */ s) => holders[s] ?? null };
+    const r = await take({ where, env: { ...env(), RISA_MACHINE_NAME: "mac-a" } });
+    expect(r.removed.sort()).toEqual([a.id, held.id].sort());
     expect(r.dropped).toEqual([]);
-    expect(await untaken()).toEqual([b.id, old.id].sort());
+    expect(await untaken()).toEqual([b.id, old.id, elsewhere.id].sort());
     expect(await listHere(sessionMailbox(main, "backlog"))).toEqual([]);
+    expect((await listHere(sessionMailbox(main, "prd-gamma"))).map((m) => m.hubId)).toEqual([held.id]);
+  });
+
+  it("leaves the backlog's row on the hub while no backlog session is live, however old, and files it once one is", async () => {
+    const b = send("for the backlog", { session: "backlog" }, SESSION_KEEP_MS + 3_600_000);
+    expect(await take()).toMatchObject({ removed: [], dropped: [] });
+    expect(await untaken()).toEqual([b.id]);
+    liveRecord("backlog");
+    expect((await take()).removed).toEqual([b.id]);
   });
 
   /** An unknown-key row R from mac-c; HUB stubbed: rows R, no keys, each call in CALLS, DROP's answer. */
@@ -569,12 +579,12 @@ describe("entryStep", () => {
   ];
   const live = new Set(["prd-alpha"]);
 
-  it("at the home: copies the backlog's and a live session's, drops a dead session's past 24 hours, leaves the rest", () => {
-    expect(entryStep(entries, { live, now })).toEqual(["copy", "copy", "copy", "copy", "leave", "drop"]);
+  it("on the lead: copies the unaddressed and a live session's, drops a dead session's past 24 hours, leaves the backlog's with none live", () => {
+    expect(entryStep(entries, { live, now })).toEqual(["copy", "leave", "copy", "copy", "leave", "drop"]);
   });
 
   it("on another machine: copies only a live session's entries and drops none", () => {
-    expect(entryStep(entries, { live, now, home: false })).toEqual([
+    expect(entryStep(entries, { live, now, where: { lead: false, holderOf: () => null } })).toEqual([
       "leave",
       "leave",
       "copy",
@@ -614,8 +624,8 @@ describe("a pass by the facts it is handed", () => {
     sentAt: new Date().toISOString(),
     ...more,
   });
-  /** One pass with the project's home on HOME and prd-tarts alone live; what it took and told. */
-  const pass = async (/** @type {string} */ home, down = false) => {
+  /** One pass on a machine that leads (LEAD) or doesn't, prd-tarts alone live; what it took and told. */
+  const pass = async (/** @type {boolean} */ lead, down = false) => {
     const rows = [row("tide"), row("tart", { session: "prd-tarts" }), row("bun", { session: "prd-buns" })];
     /** @type {string[]} */ const told = [];
     const r = await pickupPass({
@@ -630,7 +640,7 @@ describe("a pass by the facts it is handed", () => {
         return { taken: args.ids?.length ?? 0 };
       },
       facts: {
-        home: () => home,
+        where: () => ({ lead, holderOf: () => null }),
         dispatcherLive: () => false,
         liveSessions: () => new Set(["prd-tarts"]),
         sweep: async (a) => void told.push(a.main),
@@ -639,16 +649,16 @@ describe("a pass by the facts it is handed", () => {
     return { removed: r?.removed, down: !!r?.hubDown, told };
   };
 
-  it("at the home files the project's mail and a live session's, and tells the sessions", async () => {
-    expect(await pass("mac-a")).toEqual({ removed: ["tide", "tart"], down: false, told: [main] });
+  it("on the lead files the project's mail and a live session's, and tells the sessions", async () => {
+    expect(await pass(true)).toEqual({ removed: ["tide", "tart"], down: false, told: [main] });
     expect(listMessages(sessionMailbox(main, "prd-tarts")).map((m) => m.text)).toEqual(["the tart"]);
   });
 
-  it("away from it files a live session's alone", async () => {
-    expect(await pass("mac-b")).toEqual({ removed: ["tart"], down: false, told: [main] });
+  it("on another machine files a live session's alone", async () => {
+    expect(await pass(false)).toEqual({ removed: ["tart"], down: false, told: [main] });
   });
 
   it("with the hub down files nothing, says so, and still tells the sessions what is here", async () => {
-    expect(await pass("mac-a", true)).toEqual({ removed: [], down: true, told: [main] });
+    expect(await pass(true, true)).toEqual({ removed: [], down: true, told: [main] });
   });
 });

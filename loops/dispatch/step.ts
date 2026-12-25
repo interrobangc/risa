@@ -13,8 +13,13 @@ export interface Mode {
   paused: boolean;
   /** Usage is at its limit: nothing that opens a claude runs. */
   limited: boolean;
-  /** Why the project's home isn't this machine, or null: it is. */
-  homeBlocked: string | null;
+  /**
+   * Why what is done once per project, and the standing sessions' keep-alive, isn't this machine's (another
+   * machine leads, nobody says who does, or work is off here), or null: this machine leads, or no lease is in use.
+   */
+  notLead: string | null;
+  /** Why this machine's work switch is off for the project, or null: nothing starts, plans or reopens here then. */
+  workOff: string | null;
   /** The facts were gathered without the hub: running work is tended, nothing starts, plans, reopens or asks. */
   hubDown: boolean;
 }

@@ -72,7 +72,7 @@ describe("messaging's page", () => {
   it("refuses an import of another area or an unlisted store module, and one past the door", () => {
     for (const [to, context] of [
       ["loops/sessions/sessions.ts", "sessions"],
-      ["loops/fleet/home.ts", "fleet"],
+      ["loops/fleet/peers.ts", "fleet"],
       ["loops/landing/link-check.ts", "landing"],
       ["loops/review/door.ts", "review"],
       ["loops/store/hub-ops.ts", "store"],
@@ -89,7 +89,7 @@ describe("messaging's page", () => {
 
   it("finds another area's module, a heartbeat and the homes file, and not the plain words", () => {
     expect(neverWords('from "../sessions/heartbeat.ts"')).toEqual(["heartbeat", "sessions/heartbeat.ts"]);
-    expect(neverWords("fleet/home.ts reads homes.json")).toEqual(["fleet/home.ts", "homes.json"]);
+    expect(neverWords("fleet/peers.ts reads homes.json")).toEqual(["fleet/peers.ts", "homes.json"]);
     expect(neverWords("whether it is a report")).toEqual(["report"]);
     expect(neverWords("a session's folder, its project's home, who asks, reports()")).toEqual([]);
   });

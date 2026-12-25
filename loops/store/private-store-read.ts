@@ -19,7 +19,7 @@
 // at LOCAL_TIMEOUT_MS. A remote with no branch (emptied, or replaced by an empty repo)
 // clears the ref: nothing to read, and the next write starts the branch.
 //
-// A store file is a root name (`<project>.md`, `homes.json`) or one folder and a name
+// A store file is a root name (`<project>.md`, `fleet-live.json`) or one folder and a name
 // (`<folder>/<name>.md`). `files` lists the root only; `notes` lists a folder.
 //
 // The wake-up's modules (loops/store/hub.ts, loops/store/live-backend.ts) load at their first

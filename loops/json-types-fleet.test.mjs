@@ -64,7 +64,6 @@ const digest = (/** @type {Record<string, any>} */ over = {}) =>
       { id: "SAMPLE-2", type: "bug", title: "The basil wilts", status: "blocked", prd: "", waits: "OTHER-4" },
     ],
     charter: "Ship the pantry before the holidays.",
-    offer: { topic: "garnish", at: "2026-11-29T11:59:00Z", needs: ["lane"] },
     prefix: "SAMPLE",
     ...over,
   });
@@ -72,15 +71,7 @@ const digest = (/** @type {Record<string, any>} */ over = {}) =>
 describe("FleetDigest", () => {
   it("declares the fields of a digest digestOf builds, requiring only the core", () => {
     const d = digest();
-    for (const part of [
-      d.usage,
-      d.next,
-      d.offer,
-      d.charter,
-      d.rows[1].held,
-      d.asks[0].answer,
-      d.items.list[1].waits,
-    ])
+    for (const part of [d.usage, d.next, d.charter, d.rows[1].held, d.asks[0].answer, d.items.list[1].waits])
       expect(part).toBeTruthy();
     expect(fieldDrift("FleetDigest", types.FleetDigest, d)).toEqual([]);
     expect(required(types.FleetDigest)).toEqual(["v", "project", "machine", "at"]);

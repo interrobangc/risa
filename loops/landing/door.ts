@@ -22,6 +22,7 @@ export { writeAnswer, type CheckAnswer } from "./check-answer.ts";
 export { QueueDown, QueueRefused, commit, defaultCall, enter, leave, place, queueLive } from "./land-line.ts";
 export { running, startHold, stopHold, turn } from "./line-hold.ts";
 export { doneFlags } from "./landed.ts";
+export { pushBranch, type Pushed } from "./push-branch.ts";
 export {
   blockedOf,
   inProgressOf,

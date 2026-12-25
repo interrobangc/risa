@@ -236,7 +236,7 @@ Start by reconciling _Status_ with git (above), then summarise it and the backlo
 ## A peer
 
 {{fragment peer}}
-**{{peer_name}}** ({{#peer-home}}home: {{peer_home}}{{/peer-home}}{{#peer-no-home}}no home yet{{/peer-no-home}}{{#peer-here}}home: this machine{{/peer-here}}{{#peer-checkout}}, main checkout `{{peer_main}}`{{/peer-checkout}}{{^peer-checkout}}, no checkout here{{/peer-checkout}})
+**{{peer_name}}** ({{#peer-lead}}lead: {{peer_lead}}{{/peer-lead}}{{#peer-no-lead}}no lead yet{{/peer-no-lead}}{{#peer-here}}on this machine{{/peer-here}}{{#peer-checkout}}, main checkout `{{peer_main}}`{{/peer-checkout}}{{^peer-checkout}}, no checkout here{{/peer-checkout}})
 {{/fragment}}
 
 {{fragment peer-fall}}

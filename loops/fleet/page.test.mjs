@@ -104,7 +104,7 @@ describe("fleet's page", () => {
 
   it("has a door that never reaches the hub's operations, the exiting config or the dispatcher", () => {
     const all = [...reached(join(ROOT, seal.door))].map((f) => f.slice(ROOT.length + 1));
-    expect(all).toContain("loops/fleet/home.ts");
+    expect(all).toContain("loops/fleet/lead.ts");
     // Loaded on a call, and what it imports in turn.
     expect(all).toEqual(expect.arrayContaining(["loops/fleet/upgrade.ts", "loops/config/project-pin.ts"]));
     for (const never of [
@@ -176,13 +176,13 @@ describe("fleet's page", () => {
       const gone = leavingWords(f);
       return neverWords(textOf(f)).flatMap((w) => (gone.has(w) ? [] : [`${f}: ${w}`]));
     });
-    expect(modules).toContain("loops/fleet/home.ts");
+    expect(modules).toContain("loops/fleet/lead.ts");
     expect(found).toEqual([]);
   });
 
   it("has a folder with no other area's module", () => {
     const here = code.filter((f) => f.startsWith("loops/fleet/"));
-    expect(here).toContain("loops/fleet/home.ts");
+    expect(here).toContain("loops/fleet/lead.ts");
     expect(here.filter((f) => !modules.includes(f))).toEqual([]);
   });
 
@@ -201,6 +201,6 @@ describe("fleet's page", () => {
     const words = (/** @type {string} */ f) => textOf(f).replace(/^\s*(?:\/\/|\/?\*).*$/gm, "");
     const built = code.filter((f) => contextOf(map, f) !== "test-support" && FILE_NAME.test(words(f)));
     expect(built.filter((f) => !modules.includes(f))).toEqual([]);
-    expect(built).toContain("loops/fleet/home.ts");
+    expect(built).toContain("loops/fleet/lead.ts");
   });
 });

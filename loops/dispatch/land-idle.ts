@@ -22,10 +22,6 @@
 //                       and guards decide
 //       report-refused  once, when that rotate failed (the step writes the
 //                       failure's line into the entry)
-//       gated           in place of the rotate, while the project's home is
-//                       another machine's (facts.gates, dispatch-context.ts
-//                       rotationGate): no rotate here; the reason goes into the
-//                       entry, and the rotate comes once the home is back
 //     A standing (not replan) topic whose session has landed nothing since it
 //     started is watched from that start instead (RISA-1193: a lane opened for
 //     one item, or reopened, sat idle with no landing to key on), the same steps
@@ -34,7 +30,7 @@
 //     Nothing for a hand-opened session, a busy or ended one, a non-standing
 //     unflagged topic, or while paused or draining (the state is kept as it is).
 //     State: one entry per topic, { landedAt, since?, nudgedAt?, rotatedAt?, failed?,
-//     refusedAt?, gated? }, keyed by the landing's (or the start's) time: a new
+//     refusedAt? }, keyed by the landing's (or the start's) time: a new
 //     landing or session starts a new entry; a later rotate, a session started
 //     after the landing, or the session's end drops it.
 //   - gatherLandIdle(opts): the facts, from the run log (landing's readRunLog;
@@ -44,7 +40,6 @@
 //     every other test (it asks the backlog for its claimed items).
 // Env: RISA_LAND_IDLE_MIN (10): the window.
 import { branchKinds } from "../config/config.ts";
-import { rotationGate } from "./dispatch-context.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 import { claimedItems, openQuestions, standingClose } from "../scheduling/door.ts";
 import type { PickFacts } from "../scheduling/door.ts";
@@ -103,7 +98,7 @@ export type LandIdleEntry = {
 };
 export type LandIdleState = Record<string, LandIdleEntry>;
 export type LandIdleAction = {
-  type: "nudge" | "rotate" | "report-refused" | "gated";
+  type: "nudge" | "rotate" | "report-refused";
   topic: string;
   session: string;
   landedAt: string;
@@ -167,13 +162,8 @@ export function landIdleDecide(
       actions.push({ type: "nudge", ...base, minutes: r.minutes, why });
       next[t.topic] = { landedAt: anchor.at, ...(since === "start" ? { since } : {}), nudgedAt: now };
     } else if (r.ago >= 2 * windowMs) {
-      // The home is another machine's: no fresh orchestrator here (RISA-1084).
-      const gated = rotationGate("prd", facts.gates, t.topic);
-      if (gated) {
-        actions.push({ type: "gated", ...base, minutes: r.minutes, why: gated });
-        next[t.topic] = { ...entry, gated };
-        continue;
-      }
+      // A topic's session rotates on the machine that runs it, whoever leads (fleet-reconciler). An older
+      // release's `gated` mark in the entry goes with the rotate.
       actions.push({ type: "rotate", ...base, minutes: r.minutes, why });
       const { gated: _held, ...rest } = entry;
       next[t.topic] = { ...rest, rotatedAt: now };

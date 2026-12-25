@@ -67,8 +67,9 @@ function onFacts(
 ) {
   const facts = (): StepFacts => {
     const limited = results.limits?.limited === true;
-    const homeBlocked = results.home?.homeBlocked ?? null;
-    return { ...on, g, mode: { dryRun, paused: g.facts.paused, limited, homeBlocked, hubDown } };
+    const notLead = results.lead?.notLead ?? null;
+    const workOff = results.lead?.workOff ?? null;
+    return { ...on, g, mode: { dryRun, paused: g.facts.paused, limited, notLead, workOff, hubDown } };
   };
   const taken = (acted: Set<string>) => ({ given, g, env: on.env, results, acted });
   return takeList(LIST, { facts, taken, keep, say });
@@ -130,10 +131,10 @@ function tickOnce(
   if (dryRun) keepFleetMode(env, null);
   const early: EarlyFacts = { p, env, mode: { dryRun } };
   if (takeList(EARLY, { facts: () => early, taken: () => ({ given }), keep, say: out }).ended) return ended();
-  // The digest's items come with the one backlog read when its step will build: due, and the
-  // home held here at the last tick (RISA-3734). A guess this tick proves wrong costs one read.
+  // The digest's items come with the one backlog read when its step will build: due, and this
+  // machine the lead at the last tick (RISA-3734). A guess this tick proves wrong costs one read.
   const digest = (state: DispatchState, at: number) =>
-    Boolean(fleet && home && state.homeHeld !== false && fleet.digestBuilds?.(state.fleet, at));
+    Boolean(fleet && home && state.lead?.holds !== false && fleet.digestBuilds?.(state.fleet, at));
   const read = gatherTick(p, { dryRun, env, digest, backlogHub, sendNotices: handed.sendNotices }, out);
   if (read === null) return ended();
   const did = onFacts({ p, env, every, handed, tell, dryRun }, read, { given, results, keep, say: out });

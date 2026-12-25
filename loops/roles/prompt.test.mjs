@@ -201,11 +201,11 @@ describe("the backlog", () => {
   });
 
   it("lists each peer by where its session is, and what to run in a checkout here", () => {
-    const peer = { name: "far", main: null, backlog: null, home: null, store: true };
+    const peer = { name: "far", main: null, backlog: null, lead: null, store: true };
     const one = backlog({ peers: [peer] });
     expect(one.sections).toContain("peers");
     expect(one.text).toContain("far");
-    const near = { name: "near", main: "/srv/near", backlog: "near list", home: "boxone", store: true };
+    const near = { name: "near", main: "/srv/near", backlog: "near list", lead: "boxone", store: true };
     const { text } = backlog({ peers: [peer, near] });
     for (const said of ["/srv/near", "near list", "boxone"]) {
       expect(text).toContain(said);

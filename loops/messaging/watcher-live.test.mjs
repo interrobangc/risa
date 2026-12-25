@@ -152,7 +152,7 @@ describe("the dispatcher's watcher step leaves a live watcher", () => {
     return { child, pid: Number(readFileSync(lock, "utf8").trim()) };
   }
   /** One watcher step on MAIN; the fake watcher's calls and its lines. */
-  function step(main, { holds, homeRead = true, off = false }) {
+  function step(main, { home, off = false }) {
     const calls = { spawned: 0, killed: /** @type {number[]} */ ([]) };
     const watcher = {
       spawn: () => (calls.spawned++, 4242),
@@ -162,9 +162,7 @@ describe("the dispatcher's watcher step leaves a live watcher", () => {
     const homeLines = /** @type {string[]} */ ([]);
     const p = { main, loops: join(main, ".loops") };
     watcherStep(/** @type {any} */ (p), {
-      home: /** @type {any} */ ({}),
-      holds,
-      homeRead,
+      home,
       watcher,
       dryRun: false,
       env,
@@ -173,18 +171,14 @@ describe("the dispatcher's watcher step leaves a live watcher", () => {
     return { ...calls, lines: homeLines.join("\n") };
   }
 
-  it("started with --auto in the same store and mode: no restart; unreadable home: left; the watch off: stopped", async () => {
+  it("started with --auto on the same store: no restart; the watch off: stopped", async () => {
     const main = checkout(STORE);
     const { child, pid } = await autoWatcher(main);
     try {
-      // The store can't be read here, so the watcher took away mode: the same as the dispatcher's.
-      expect(JSON.parse(readFileSync(join(main, ".loops", WATCH_INBOX), "utf8"))).toEqual({
-        ...STORE,
-        away: true,
-      });
-      expect(step(main, { holds: false })).toEqual({ spawned: 0, killed: [], lines: "" });
-      expect(step(main, { holds: false, homeRead: false })).toEqual({ spawned: 0, killed: [], lines: "" });
-      const off = step(main, { holds: false, off: true });
+      // The watcher's own record names the store the dispatcher reads from the config: no change.
+      expect(JSON.parse(readFileSync(join(main, ".loops", WATCH_INBOX), "utf8"))).toEqual(STORE);
+      expect(step(main, { home: true })).toEqual({ spawned: 0, killed: [], lines: "" });
+      const off = step(main, { home: true, off: true });
       expect(off.killed).toEqual([pid]);
       expect(off.spawned).toBe(0);
     } finally {
@@ -196,8 +190,8 @@ describe("the dispatcher's watcher step leaves a live watcher", () => {
     const main = checkout(null);
     const { child, pid } = await autoWatcher(main);
     try {
-      expect(step(main, { holds: null })).toEqual({ spawned: 0, killed: [], lines: "" });
-      expect(step(main, { holds: null, off: true }).killed).toEqual([pid]);
+      expect(step(main, { home: false })).toEqual({ spawned: 0, killed: [], lines: "" });
+      expect(step(main, { home: false, off: true }).killed).toEqual([pid]);
     } finally {
       child.stopGroup?.();
     }
