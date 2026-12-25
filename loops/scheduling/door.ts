@@ -40,6 +40,7 @@ export {
   accountDrain,
   allowableTopic,
   drainHolds,
+  ownProgram,
   probeAllowed,
 } from "./drain-state.ts";
 export type { Drain } from "./drain-state.ts";
@@ -210,6 +211,7 @@ const pickHoldsModule = (): typeof import("./pick-holds.ts") => require("./pick-
 export const downTopics = onCall(pickHoldsModule, "downTopics");
 export const openQuestions = onCall(pickHoldsModule, "openQuestions");
 export const planRestartsKept = onCall(pickHoldsModule, "planRestartsKept");
+export const worktreeOf = onCall(pickHoldsModule, "worktreeOf");
 
 const pickStandingModule = (): typeof import("./pick-standing.ts") => require("./pick-standing.ts");
 export const coordinatorOrdered = onCall(pickStandingModule, "coordinatorOrdered");

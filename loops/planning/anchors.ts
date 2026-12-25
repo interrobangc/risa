@@ -108,6 +108,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
+import { configIn, loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import {
   FILE_EXT,
@@ -393,6 +394,7 @@ export type Foreign = { slice: number; path: string; why: string };
  *   base: { files: string[], read(path) → text | null, ignored(path) → boolean,
  *           grep?(word) → boolean (the word anywhere in the tree; without it, no loose check) }
  *   subjects, topic: the base's commit subjects and the plan's topic (mergedSlices)
+ *   whole: the commands that run a whole suite, which no slice's point may ask for
  * → { checked: number[], misses: [{ slice, kind: "path" | "symbol", path, symbol? }],
  *     warnings: [{ slice, text }], ignored: [{ slice, path }] (not checked, RISA-2730),
  *     otherRepo: [{ slice, path, why }] (another repo's or fictional, not checked) }
@@ -404,12 +406,15 @@ export function checkAnchors({
   historyText = "",
   subjects = "",
   topic = "",
+  whole = [],
   base,
 }: {
   planText: string;
   historyText?: string;
   subjects?: string;
   topic?: string;
+  /** The project's commands that run a whole suite. */
+  whole?: string[];
   base: AnchorsBase;
 }) {
   const files = new Set(base.files);
@@ -507,6 +512,14 @@ export function checkAnchors({
         warnings.push({
           slice: n,
           text: `its Check field names \`${f}\`, which isn't there: name a test file that is, or mark it (new)`,
+        });
+    // Run on the slice's machine it takes an hour, where its check takes minutes (RISA-3802).
+    const asked = body.split("\n").filter((l) => /^\s*(?:[-*+]|\d+[.)])\s/.test(l));
+    for (const cmd of whole)
+      if (asked.some((l) => codeSpans(l).some(({ text }) => text.trim() === cmd)))
+        warnings.push({
+          slice: n,
+          text: `a point asks for \`${cmd}\`, the whole suite: name the test files it needs (CI runs the rest)`,
         });
     for (const r of unpinned)
       warnings.push({
@@ -827,6 +840,21 @@ function main(argv: string[]) {
   return run.errors.length ? 1 : 0;
 }
 
+/** REPO's command that runs every tooling test (commands.toolingTests), if any; none, said, when its config doesn't load. */
+function wholeSuites(repo: string): string[] {
+  const path = configIn(repo);
+  if (!path) return [];
+  try {
+    const { commands } = loadConfig({ path }).config;
+    return commands?.toolingTests ? [commands.toolingTests] : [];
+  } catch (e) {
+    console.error(
+      `anchors: ${path} didn't load, so no whole-suite command is looked for: ${e instanceof Error ? e.message : e}`,
+    );
+    return [];
+  }
+}
+
 /** A base ref the anchors run can't find. */
 export class AnchorsRefError extends Error {}
 
@@ -859,7 +887,7 @@ export function anchorsRun({
   const historyText = existsSync(historyFile) ? readFileSync(historyFile, "utf8") : "";
   const subjects = gitSubjects(repo, ref);
   const base = gitBase(repo, ref, { exclude: inRepo(plans) });
-  const r = checkAnchors({ planText, historyText, subjects, topic, base });
+  const r = checkAnchors({ planText, historyText, subjects, topic, whole: wholeSuites(repo), base });
   const merged = mergedSlices([planText, historyText], { subjects, topic });
   const budget = planBudget(planText, { merged, tracked: new Set(base.files) });
   const kind = planKind(planText);

@@ -230,6 +230,18 @@ describe("checkAnchors", () => {
     expect(texts("pnpm docs:budget")).toEqual([]);
   });
 
+  it("warns of a point asking for a whole-suite command, not of prose or one test file (RISA-3802)", () => {
+    const base = { files: [], read: () => "", ignored: () => false };
+    const said = (/** @type {string} */ line) =>
+      checkAnchors({ planText: `# T\n\n## Slice 1: s\n\n${line}\n`, whole: ["pnpm test:tooling"], base })
+        .warnings.map((w) => w.text)
+        .filter((t) => t.includes("the whole suite"));
+    for (const point of ["- [ ]", "1.", "+"])
+      expect(said(`${point} \`pnpm test:tooling\` passes`)).toHaveLength(1);
+    expect(said("- [ ] `pnpm test:tooling loops/x.test.mjs` passes")).toEqual([]);
+    expect(said("It changes what `pnpm test:tooling` runs.")).toEqual([]);
+  });
+
   it("passes a slice's own Check file the base lacks, but not another slice's (RISA-1387)", () => {
     const fields = (/** @type {string} */ check) =>
       `Stack: no · Reads: x.md · Tests: unit · Blocked by: none · Check: ${check}\n\n`;

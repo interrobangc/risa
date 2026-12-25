@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ConfigError, loadConfig } from "../config/config.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { orchestratorModel } from "./lander-model.ts";
+import { landerSetting, orchestratorModel } from "./lander-model.ts";
 import { MachineConfigError, landerModelOf, loadMachineConfig } from "../config/machine.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -110,6 +110,18 @@ describe("orchestratorModel", () => {
         record: { model: "fable" },
       }),
     ).toBe("opus");
+  });
+});
+
+describe("landerSetting", () => {
+  it("is the setting's model on a lander's row, the role's usual one too, and none where it doesn't count", () => {
+    for (const model of ["sonnet", "opus"]) {
+      const set = { config: project(model), machine: null };
+      expect(landerSetting({ ...set, row: FLAGGED, record: null })).toBe(model);
+      expect(landerSetting({ ...set, row: PLAIN, record: null })).toBeUndefined();
+      expect(landerSetting({ ...set, row: FLAGGED, record: { landerBack: 2 } })).toBeUndefined();
+    }
+    expect(landerSetting({ row: FLAGGED, config: {}, machine: null, record: null })).toBeUndefined();
   });
 });
 

@@ -57,30 +57,42 @@ function write(main: string, data: Record<string, Record<string, number>>): void
   renameSync(tmp, file);
 }
 
-/** Whether something accepts a TCP connect on 127.0.0.1:PORT within PROBE_MS. */
-export function isListening(port: number): Promise<boolean> {
+/** The errors that say nothing listens at an address, or that this machine has no such address. */
+const NOBODY = new Set(["ECONNREFUSED", "EADDRNOTAVAIL", "EAFNOSUPPORT", "ENETUNREACH", "EHOSTUNREACH"]);
+
+/** Whether HOST:PORT accepts a TCP connect within PROBE_MS, or why that can't be told. */
+export function probePort(port: number, host: string): Promise<"taken" | "free" | { failed: string }> {
   return new Promise((resolve) => {
-    const socket = connect({ host: "127.0.0.1", port });
-    const done = (yes: boolean) => {
+    const socket = connect({ host, port });
+    const done = (answer: "taken" | "free" | { failed: string }) => {
       socket.destroy();
-      resolve(yes);
+      resolve(answer);
     };
-    socket.setTimeout(PROBE_MS, () => done(false));
-    socket.once("connect", () => done(true));
-    socket.once("error", () => done(false));
+    socket.setTimeout(PROBE_MS, () => done({ failed: `no answer in ${PROBE_MS} ms` }));
+    socket.once("connect", () => done("taken"));
+    socket.once("error", (e: NodeJS.ErrnoException) =>
+      done(NOBODY.has(e.code ?? "") ? "free" : { failed: e.message }),
+    );
   });
+}
+
+/** Whether something accepts a TCP connect on 127.0.0.1:PORT; throws when that can't be told. */
+export async function isListening(port: number, probe: typeof probePort = probePort): Promise<boolean> {
+  const look = await probe(port, "127.0.0.1");
+  if (typeof look === "object") throw new Error(`port ${port} couldn't be checked: ${look.failed}`);
+  return look === "taken";
 }
 
 /**
  * The port of service SVC's copy in WORKTREE: the recorded one, else the lowest free in
- * its range, recorded.
+ * its range, recorded. Rejects, recording no port, when one can't be checked.
  */
 export async function portFor(
   main: string,
   svc: { name: string; range?: [number, number] | null; worktreePorts?: [number, number] | null },
   worktree: string,
   {
-    listening = isListening,
+    listening = (port) => isListening(port),
     stop = () => {},
   }: {
     listening?: (port: number) => boolean | Promise<boolean>;
