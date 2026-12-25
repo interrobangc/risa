@@ -16,10 +16,11 @@ const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify
 
 /**
  * Until this tick ends, each command it waits on is a heartbeat (RISA-4618): the state's `busy`
- * names it and its limit while it runs, and its end moves `lastTickAt` on. Set only once the
- * facts are gathered, so a gather that keeps failing still reads as stuck.
+ * names it and its limit while it runs, and its end moves `lastTickAt` on. Set once the facts are
+ * gathered, and for the cut-off starts' removals before them (launch-left.ts), never while they
+ * are: a gather that keeps failing still reads as stuck.
  */
-const beatRuns = ({ p, env }: Pick<StepFacts, "p" | "env">) =>
+export const beatRuns = ({ p, env }: Pick<StepFacts, "p" | "env">) =>
   setOnRun((busy) =>
     updateState(p.state, (s) => {
       const at = nowOf(env);
