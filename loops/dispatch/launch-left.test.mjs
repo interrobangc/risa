@@ -188,7 +188,7 @@ exit 1
     expect(existsSync(join(sessions, "plan-a.json"))).toBe(false);
   });
 
-  it("is a heartbeat while a later tick finishes it, before that tick's facts are read (RISA-4750)", () => {
+  it("is waited on as busy while a later tick finishes it, before that tick's facts are read (RISA-4750)", () => {
     cutOff();
     toWrite("a");
     ok(undefined, FAILS);

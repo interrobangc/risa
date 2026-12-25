@@ -20,7 +20,7 @@ import { resultOf, run, setOnRun } from "./run.ts";
 import { runLimit } from "./worktrees.ts";
 import { updateState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
-import { beatRuns } from "./step-memory.ts";
+import { pauseRuns } from "./step-memory.ts";
 import type { EarlyFacts, Say, Step } from "./step.ts";
 
 /** How long after a removal began a cut-off one is tried again: past any try still running. */
@@ -195,7 +195,7 @@ export const settleLeftStep: Step<object, Set<string>, EarlyFacts> = {
     const door = leftDoor(p, env);
     const unsettled = new Set<string>();
     // A removal may take minutes, and this runs before the tick's own heartbeat is set (RISA-4750).
-    beatRuns({ p, env });
+    pauseRuns({ p, env });
     try {
       for (const left of readLeft(p.sessions))
         try {
@@ -206,7 +206,6 @@ export const settleLeftStep: Step<object, Set<string>, EarlyFacts> = {
           );
         }
     } finally {
-      // Off for the gather: one that keeps failing must still read as stuck.
       setOnRun(null);
     }
     return unsettled;

@@ -16,11 +16,10 @@ const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify
 
 /**
  * Until this tick ends, each command it waits on is a heartbeat (RISA-4618): the state's `busy`
- * names it and its limit while it runs, and its end moves `lastTickAt` on. Set once the facts are
- * gathered, and for the cut-off starts' removals before them (launch-left.ts), never while they
- * are: a gather that keeps failing still reads as stuck.
+ * names it and its limit while it runs, and its end moves `lastTickAt` on. Set only once the
+ * facts are gathered, so a gather that keeps failing still reads as stuck.
  */
-export const beatRuns = ({ p, env }: Pick<StepFacts, "p" | "env">) =>
+const beatRuns = ({ p, env }: Pick<StepFacts, "p" | "env">) =>
   setOnRun((busy) =>
     updateState(p.state, (s) => {
       const at = nowOf(env);
@@ -31,6 +30,27 @@ export const beatRuns = ({ p, env }: Pick<StepFacts, "p" | "env">) =>
       }
     }),
   );
+
+/**
+ * The same for a command waited on before the facts are gathered (RISA-4750): `busy` while it runs, and its end
+ * moves `lastTickAt` by the time it took, no further. Its minutes never read as a stuck tick, and a gather that
+ * fails tick after tick still does.
+ */
+export const pauseRuns = ({ p, env }: Pick<StepFacts, "p" | "env">) => {
+  let from = 0;
+  setOnRun((busy) =>
+    updateState(p.state, (s) => {
+      const at = nowOf(env);
+      if (busy) {
+        from = at;
+        s.busy = { what: busy.what, at, until: at + busy.limitMs };
+        return;
+      }
+      delete s.busy;
+      if (typeof s.lastTickAt === "number") s.lastTickAt += at - from;
+    }),
+  );
+};
 
 /** Keeps in the state what G recomputed: the stray folders still there, the standing memory, the self-ends. */
 export function remember({ state, standing, selfEnds }: Gathered, door: Update, there = existsSync) {
