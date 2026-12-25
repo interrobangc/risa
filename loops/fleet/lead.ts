@@ -11,6 +11,10 @@
 //   node lead.ts                       the leases, one a line: name, machine, since
 //   node lead.ts take [<project|inbox>] moves that lease (default: this project's) to this machine
 //
+// Whether a lease is in use is the store's marker, read strictly: one that can't be read is an
+// unknown lead (leadTick `unknown`, leadsNow a StoreError), never "no lease in use", which would
+// make every machine that can't read it the lead (RISA-5486).
+//
 // The homes file (`homes.json` in the inbox store) is what releases before this one read for
 // the same answer. Nothing here reads it as the truth; mirrorHomes keeps it in step after a take
 // while it exists, so a project still pinned to an older release follows the lead, and removes
@@ -18,8 +22,17 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { REMOVE, StoreError } from "../store/private-store-read.ts";
+import type { ReadOpts } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjectList } from "../store/private-store-write.ts";
-import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "../store/live-backend.ts";
+import {
+  MARKER_FILE,
+  cacheDir,
+  defaultHub,
+  defaultLog,
+  liveBackend,
+  parseMarker,
+  viaHub,
+} from "../store/live-backend.ts";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { MachineConfigError } from "../config/machine.ts";
@@ -31,7 +44,9 @@ const HOMES_FILE = "homes.json";
 
 type Env = Record<string, string | undefined>;
 type Store = {
-  read: (file: string, opts?: { fetch?: boolean }) => string | null;
+  read: (file: string, opts?: ReadOpts) => string | null;
+  /** Every file name in the store's copy; none: a copy never fetched here, or an empty store. */
+  names?: (opts?: { fetch?: boolean }) => string[];
   writeFiles: ReturnType<typeof storeFor>["writeFiles"];
 };
 type Hub = (op: string, args?: any) => any;
@@ -43,13 +58,36 @@ export type LeadRow = Lead & { lapsed: boolean };
 /**
  * One tick's answer: null (the project's claims aren't on the hub: no lease in use),
  * `holds: true` (this machine leads), `holds: false` (another does, or nobody: `machine` null),
- * or `unknown` (the hub can't say: this machine holds nothing).
+ * or `unknown` (the hub can't say, or the store's marker can't be read: this machine holds nothing).
  */
 export type LeadAnswer =
   | null
   | { holds: true; since: string; took: boolean }
   | { holds: false; machine: string | null }
   | { unknown: string };
+
+/** How long the one fetch of a store never read here may take. */
+const FIRST_FETCH_MS = 10_000;
+
+/**
+ * Whether STORE's marker puts the claims on the hub, so a lease is in use. Throws a StoreError when that
+ * can't be told: a clone git can't read, a marker that doesn't parse, or a store with no copy here yet (fetched
+ * first) that can't be fetched.
+ */
+function leaseInUse(store: Store): boolean {
+  if (typeof store?.read !== "function") return false;
+  // Whether there is a copy is asked before the marker is read: one another process fetches in between is
+  // then read by the fetching read, never missed.
+  const copied = store.names?.({ fetch: false }).length !== 0;
+  const text =
+    store.read(MARKER_FILE, { fetch: false, strict: true }) ??
+    (copied ? null : store.read(MARKER_FILE, { fetch: true, strict: true, fetchMs: FIRST_FETCH_MS }));
+  try {
+    return parseMarker(text).kinds.includes("claims");
+  } catch (e) {
+    throw new StoreError(`${MARKER_FILE} can't be read: ${e instanceof Error ? e.message : e}`);
+  }
+}
 
 /** A hub call through viaHub: its result, or the reason it has none. */
 function call(op: string, args: unknown, { hub, env = process.env, log, dir, now }: HubOpts) {
@@ -150,7 +188,12 @@ export function leadTick({
   store,
   ...opts
 }: { project: string; machine: string; work: boolean; store: Store } & HubOpts): LeadAnswer {
-  if (liveBackend(store, "claims") !== "hub") return null;
+  try {
+    if (!leaseInUse(store)) return null;
+  } catch (e) {
+    if (!(e instanceof StoreError)) throw e;
+    return { unknown: e.message };
+  }
   const r = call("leads.edit", { project, edit: work ? "take" : "give", machine }, opts);
   if ("why" in r) return { unknown: r.why as string };
   const lead = r.result.lead as Lead | null;
@@ -162,10 +205,10 @@ export function leadTick({
 
 /**
  * Every lease now, by name; null when the claims aren't on the hub (no lease in use). Throws a
- * StoreError when the hub can't say.
+ * StoreError when the hub can't say, or the store's marker can't be read.
  */
 export function leadsNow({ store, ...opts }: { store: Store } & HubOpts): Record<string, LeadRow> | null {
-  if (liveBackend(store, "claims") !== "hub") return null;
+  if (!leaseInUse(store)) return null;
   const all = leases(opts);
   if ("why" in all) throw new StoreError(`the leads can't be read: ${all.why}`);
   return Object.fromEntries(all.rows.map((l) => [l.project, l]));
@@ -189,7 +232,7 @@ export function take(
   project: string,
   { store, machine, ...opts }: { store: Store; machine: string } & HubOpts,
 ): { lead: Lead; moved: boolean } {
-  if (liveBackend(store, "claims") !== "hub")
+  if (!leaseInUse(store))
     throw new StoreError(
       "the claims aren't on the hub, so there is no lease: every step runs on this machine",
     );
