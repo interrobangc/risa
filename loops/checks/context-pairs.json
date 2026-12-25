@@ -40,7 +40,7 @@
     "commands -> backlog": 24,
     "commands -> build": 28,
     "commands -> checks": 5,
-    "commands -> config": 116,
+    "commands -> config": 117,
     "commands -> cost": 4,
     "commands -> dispatch": 16,
     "commands -> fleet": 15,
