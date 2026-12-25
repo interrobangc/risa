@@ -235,7 +235,8 @@ export function factsOf({
         session: a.session,
         agent: a.agent,
         tool: c.tool ?? null,
-        command: c.command ?? null,
+        // On one line, for whoever prints it.
+        command: c.command?.replace(/\s+/g, " ") ?? null,
         since: c.at ?? null,
       })),
     );

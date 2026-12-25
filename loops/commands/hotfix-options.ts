@@ -41,6 +41,10 @@ export type HotfixOptions = {
   /** The fix's text, "" for none. */
   fix: string;
   model: string;
+  /** Whether --model named it: it wins over the followed topic's. */
+  modelGiven: boolean;
+  /** The topic this is a small follow-up of, "" for none: its builder's model (hotfix-follow.ts, RISA-5242). */
+  follows: string;
   /** Who started it, "" when not said. */
   by: string;
   /** The item given, "" for none. */
@@ -52,8 +56,10 @@ export function hotfixOptions(name: string, rest: string[]): HotfixOptions {
   let open = false;
   let fix = "";
   let model = describe("hotfix", { when: "open" }).model.claude ?? "";
+  let modelGiven = false;
   let by = "";
   let item = "";
+  let follows = "";
   const modelNeeds = "hotfix: --model needs a model name (e.g. opus)";
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i] ?? "";
@@ -70,15 +76,24 @@ export function hotfixOptions(name: string, rest: string[]): HotfixOptions {
       item = next;
       i++;
     } else if (a.startsWith("--item=")) item = a.slice("--item=".length);
-    else if (a === "--model") {
+    else if (a === "--follows") {
+      if (next === "" || next.startsWith("-")) die("hotfix: --follows needs a topic");
+      follows = next;
+      i++;
+    } else if (a.startsWith("--follows=")) {
+      follows = a.slice("--follows=".length);
+      if (follows === "") die("hotfix: --follows needs a topic");
+    } else if (a === "--model") {
       if (next === "" || next.startsWith("-")) die(modelNeeds);
       model = next;
+      modelGiven = true;
       i++;
     } else if (a.startsWith("--model=")) {
       model = a.slice("--model=".length);
       if (model === "") die(modelNeeds);
+      modelGiven = true;
     } else if (a.startsWith("-"))
-      die(`hotfix: unknown option ${a} (--open, --model <m>, --by <who>, --item <id>)`);
+      die(`hotfix: unknown option ${a} (--open, --model <m>, --by <who>, --item <id>, --follows <topic>)`);
     else {
       if (fix !== "") die("hotfix: give the fix as one quoted argument");
       fix = a;
@@ -90,5 +105,5 @@ export function hotfixOptions(name: string, rest: string[]): HotfixOptions {
   if (badName) die(badName);
   if (!["user", "coordinator", "tender", "orchestrator", "agent", ""].includes(by))
     die(`hotfix: --by user, coordinator, tender, orchestrator or agent, not '${by}'`);
-  return { open, fix, model, by, item };
+  return { open, fix, model, modelGiven, follows, by, item };
 }

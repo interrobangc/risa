@@ -24,6 +24,7 @@ export function startRule(facts: PickFacts, view: PickView) {
     questionOf,
     planWorktrees,
     running,
+    lanes,
     runningRows,
     standing,
     urgent,
@@ -33,14 +34,16 @@ export function startRule(facts: PickFacts, view: PickView) {
     short,
   } = view;
 
-  const aloneRunning = runningRows.find((r) => flags(r).includes("alone"));
+  // Those that hold a lane: every running row holds its hot files, a topic down idle no lane (RISA-5240).
+  const laneRows = runningRows.filter((r) => lanes.has(r.topic));
+  const aloneRunning = laneRows.find((r) => flags(r).includes("alone"));
   // Each live hotfix-urgent-* worktree is a running urgent session: a lane, and in the share.
   const urgentHotfixNames = hotfixLanes(facts);
   const urgentHotfixes = urgentHotfixNames.length;
-  const lanesHeld = running.size + urgentHotfixes;
+  const lanesHeld = lanes.size + urgentHotfixes;
   const slotFree = lanesHeld < caps.prds;
   const share = fixesShare(caps.prds);
-  const fixesHeld = runningRows.filter(standing).length + urgentHotfixes;
+  const fixesHeld = laneRows.filter(standing).length + urgentHotfixes;
   // An `After` topic is met once done, or once landed with its row left planned (RISA-4334: its
   // close-out never marked it, and its dependents waited on a topic that would never run again).
   const unmet = (r: PickRow): string[] =>
@@ -126,7 +129,7 @@ export function startRule(facts: PickFacts, view: PickView) {
       return `${SHARE_WHY} ${fixesHeld} of the ${share} lane${share === 1 ? "" : "s"} they may (lane cap ${caps.prds}${caps.prds > 1 ? " - 1" : ""})`;
     if (aloneRunning) return `${aloneRunning.topic} runs alone`;
     // A live urgent hotfix is a running session too (RISA-1741).
-    const others = [...runningRows.map((x) => x.topic), ...urgentHotfixNames];
+    const others = [...laneRows.map((x) => x.topic), ...urgentHotfixNames];
     if (flags(r).includes("alone") && others.length)
       return `runs alone, and ${others.join(", ")} ${others.length > 1 ? "are" : "is"} running`;
     const hot = hotHold(r, runningRows);

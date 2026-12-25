@@ -4,7 +4,7 @@
 // Fictional records built by the wait's own declaration; no runner, no real session.
 import { describe, expect, it } from "vitest";
 import { stallOf } from "./dispatch-stuck.ts";
-import { WAIT_HOLD_MS, liveJobs, sliceJob, topicJob, waitHolds } from "./live-work.ts";
+import { WAIT_HOLD_MS, laneWaits, liveJobs, sliceJob, topicJob, waitHolds } from "./live-work.ts";
 import { idNameOf, ownerOf } from "../shared/checkout.ts";
 import { waitRecord } from "../test-support/wait-record.ts";
 import { decide } from "../build/watch-decision.ts";
@@ -206,6 +206,25 @@ describe("waitHolds: a named wait holds its topic's reopen inside its own time (
     expect(waitHolds([commit()], late, () => true).sample).toMatchObject({ over: true });
     const fresh = commit({ id: "w-fresh", started: new Date(late).toISOString() });
     expect(waitHolds([commit(), fresh], late, () => true).sample.line).toContain("w-fresh");
+  });
+});
+
+describe("laneWaits: to an idle lane every declared wait is one (RISA-5240)", () => {
+  const now = NOW.getTime();
+  const bare = (/** @type {string[]} */ cond, hex = "dd01") =>
+    wait({ tell: "orchestrator:sample", hex, cond }, BARE);
+
+  it("reads a bare wait, over past its day; a time wait is over at its own time, and none once it ended", () => {
+    const commit = bare(["--for", "commit:oven"]);
+    expect(laneWaits([commit], now, () => true)).toEqual([
+      { id: commit.id, topic: "sample", line: expect.stringContaining("commit:oven") },
+    ]);
+    expect(laneWaits([commit], now + WAIT_HOLD_MS + M, () => true)[0]).toMatchObject({ over: true });
+    expect(laneWaits([commit], now + WAIT_HOLD_MS + M, () => true)[0]).not.toHaveProperty("timed");
+    const timed = bare(["--for", "time:+90m"], "dd02");
+    expect(laneWaits([timed], now + 89 * M, () => true)[0]).not.toHaveProperty("over");
+    expect(laneWaits([timed], now + 91 * M, () => true)[0]).toMatchObject({ over: true, timed: true });
+    expect(laneWaits([{ ...commit, state: "done" }], now, () => true)).toEqual([]);
   });
 });
 

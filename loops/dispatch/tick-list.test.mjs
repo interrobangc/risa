@@ -42,9 +42,9 @@ const HUB_DOWN = [
   ...["lane accounts", "lane claims", "pickup", "drain", "jobs", "resume acts"],
 ];
 /** Not while paused: each would start something, or end what a paused dispatcher leaves as it is. */
-const NOT_PAUSED = ["placing", "finish", "dead lanes", "land-idle", "release cycle", "tidy"];
+const NOT_PAUSED = ["placing", "finish", "dead lanes", "land-idle", "lane-idle", "release cycle", "tidy"];
 /** Not at the usage limit: each would have a session take a turn, or open one. */
-const NOT_LIMITED = ["context", "stuck", "push", "session requests"];
+const NOT_LIMITED = ["context", "stuck", "push", "session requests", "lane-idle"];
 /** Not away from the project's home: the home does it, once. */
 const HOME_ONLY = ["tag proposal", "home start", "release cycle", "pin bump"];
 
