@@ -324,4 +324,15 @@ describe("the risa command a process line runs", () => {
     expect(commandLineArgs(`node /h/loops/asks/message.ts ${args}`)).toBe(args);
     expect(commandLineArgs(`node /h/.risa/releases/v0.22.1/loops/asks/message.mjs ${args}`)).toBe(args);
   });
+
+  it("reads an older release's lander, started by its old path, as the lander's command", () => {
+    const now = commandLineArgs("node /h/loops/commands/lander-front.ts tick --drain /d");
+    expect(now).toBe("lander tick --drain /d");
+    expect(commandLineArgs("node /h/.risa/releases/v0.48.1/loops/dispatch/lander.ts tick --drain /d")).toBe(
+      now,
+    );
+    expect(commandLineArgs("node /h/.risa/releases/v0.40.0/loops/dispatch/lander.mjs step crust")).toBe(
+      "lander step crust",
+    );
+  });
 });

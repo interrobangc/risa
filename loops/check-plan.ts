@@ -865,7 +865,7 @@ const PIN_DIRS = ["loops", "ci", "bin", "backlog"];
  * The tests pinning a changed file by its path (RISA-3241, RISA-3553), which neither the
  * cap nor the importer bound may drop: for each live changed non-test file under loops/,
  * ci/, bin/ or backlog/, a test reading its source (readsScript: routes.test.mjs reads
- * bin/risa) or copying it (copiesFile: a test copying dispatch/lander.ts);
+ * bin/risa) or copying it (copiesFile: a test copying build/lander.ts);
  * for each one no longer in the checkout (deleted or moved away), a test still running it
  * (runsScript, RISA-3330: new.test.mjs spawning a moved loops/rm.sh), which fails for sure.
  * A changed test is left out: it runs anyway.
@@ -898,7 +898,7 @@ const COPY_CALL = /cop(y|ies)|^cp/i;
 
 /**
  * Whether TEST copies FILE into a fixture (RISA-3553): a string literal ending in its path
- * less its top folder (`dispatch/lander.ts` for loops/dispatch/lander.ts;
+ * less its top folder (`build/lander.ts` for loops/build/lander.ts;
  * a bin/ file's whole path, `bin/risa`) passed to a copy call, itself or through the
  * `join` or `resolve` building its path, or listed in a fixture's file list (argumentRuns' list rule). Another folder's file of the same name isn't it.
  */

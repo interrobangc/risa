@@ -13,6 +13,6 @@ export const promptSources: SliceSources & TopicSources = {
     return { main: side.main, config: side.config, names: sideNames(home, topic, side.config) };
   },
   landerHolds: async (topic, { env, cwd }) =>
-    (await import("../dispatch/lander-store.ts")).hasMarker(topic, { env: env as NodeJS.ProcessEnv, cwd }),
+    (await import("../build/door.ts")).hasMarker(topic, { env: env as NodeJS.ProcessEnv, cwd }),
   planChecker: async () => sh(fileURLToPath(new URL("../check-plan.mjs", import.meta.url))),
 };

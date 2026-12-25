@@ -11,14 +11,11 @@ import { basename, join } from "node:path";
 import type { FirstFacts, Prefixes } from "../build/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { parentOf } from "./inventory-facts.ts";
-import { type Asked, Ended, git, merged } from "./rm-read.ts";
+import { type Asked, Ended, captured, git, merged } from "./rm-read.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
-
-/** What the shell's `$(…)` keeps of an answer: all but the newlines at its end. */
-export const captured = (text: string) => text.replace(/\n+$/, "");
 
 /** git's answer in DIR, as bytes; a failure ends the checks with git's words and exit. */
 function mustGit(dir: string, args: string[], input?: Uint8Array): Uint8Array {

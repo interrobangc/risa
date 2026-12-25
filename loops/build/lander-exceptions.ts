@@ -1,13 +1,13 @@
 // The lander's exception list (fix-lander, PRD _The exception list_): every case that calls a
 // model, as one data table. No other file names a case's policy; changing the list is an edit
-// to this table, its brief in loops/dispatch/words.md, and its test
-// (loops/dispatch/lander-plan.test.mjs).
+// to this table, its brief in loops/build/words.md, and its test
+// (loops/build/lander-plan.test.mjs).
 //
 //   EXCEPTIONS                      { [name]: { name, raised, before, again? } }
 //   exceptionBrief(name)            the case's brief, `unrecognised`'s for an unknown name
 //   landRefusal({ cause, exit, tries })   "again" (run the landing once more, no model) or "wake"
 //
-// The limits the steps (loops/dispatch/lander-plan.ts) count against are here too.
+// The limits the steps (loops/build/lander-plan.ts) count against are here too.
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 
 /** A wake's tries per exception: a third asks for a hand-back. */

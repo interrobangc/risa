@@ -19,7 +19,7 @@ import { PARROT } from "../test-support/parrot-fixture.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import * as reviewSeam from "../dispatch/lander-review.ts";
+import * as reviewSeam from "../build/lander-review.ts";
 import { parseAgentArgs, sessionStart } from "./agent-job.ts";
 import { isFailedResult, isResult, resultPath } from "./agent-job-result.ts";
 

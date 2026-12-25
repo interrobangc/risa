@@ -68,6 +68,8 @@ const BUILT_ELSEWHERE = {
 const PATH_TAKERS = {
   "loops/attention/report.ts": "reads and writes it by the ports landing's front hands it",
   "loops/attention/signal.ts": "the same",
+  "loops/commands/new-front.ts":
+    "a slice's start, in the log of the checkout new.sh runs for, whatever sessions folder is set",
   "loops/commands/rm-steps.ts": "a slice's end, in the main checkout's log whatever sessions folder is set",
   "loops/commands/status-extra.ts": "the usual times, which metrics.ts reads from the file",
   "loops/commands/watch-sources.ts": "the usual times, which metrics.ts reads from the file",

@@ -79,10 +79,13 @@ const WORKSHOP = [
   ...[
     "down-marks",
     "inventory",
+    "new-rules",
+    "new-start",
     "recover-rules",
     "rm-registry",
     "rm-rules",
     "slice-merged",
+    "slot-wait",
     "slots",
     "tidy",
     "tidy-facts",
@@ -92,6 +95,7 @@ const WORKSHOP = [
     "tidy-work",
   ].map((f) => `loops/build/${f}.ts`),
   ...["inventory-facts", "recover-lib", "slot-front"].map((f) => `loops/commands/${f}.ts`),
+  ...["first", "front", "wait"].map((f) => `loops/commands/new-${f}.ts`),
   ...["checks", "fate", "first", "read", "registry-step", "steps"].map((f) => `loops/commands/rm-${f}.ts`),
   ...["tidy-acts", "tidy-cli", "tidy-read", "tidy-sources"].map((f) => `loops/commands/${f}.ts`),
   ...["machine", "rows", "work"].map((f) => `loops/commands/tidy-sources-${f}.ts`),
@@ -122,14 +126,14 @@ describe("build's page", () => {
     }
   });
 
-  it("loads three modules of its own at once, the rest on a call, and never the one that serves the hub", () => {
+  it("loads one module of its own at once, the rest on a call, and never the one that serves the hub", () => {
     const atOnce = Array.from(loadedModules(DOOR), (f) => f.slice(ROOT.length + 1));
     expect(atOnce.filter((f) => contextOf(map, f) === "build").sort()).toEqual([
       "loops/build/door.ts",
-      "loops/build/handoff.ts",
       "loops/build/slice-merged.ts",
-      "loops/build/slice-name.ts",
     ]);
+    // Roles' names come with a hand-off or a slice's name, never with the door alone: a front that asks a rule starts without them.
+    expect(atOnce.filter((f) => contextOf(map, f) === "roles")).toEqual([]);
     const loads = read(seal.door).matchAll(/(?:\(require|await import)\("(\.[^"]+)"\)/g);
     const onCall = [...loads].map((m) => resolve(HERE, m[1]));
     expect(onCall).not.toEqual([]);
@@ -173,11 +177,14 @@ describe("build's page", () => {
       ["loops/dispatch/state.ts", "dispatch"],
       ["loops/commands/workers.ts", "commands"],
       ["loops/cost/metrics.ts", "cost"],
-      ["loops/landing/door.ts", "landing"],
+      ["loops/landing/carry.ts", "landing"],
       ["loops/store/hub-ops.ts", "store"],
     ])
       expect(importing(inside, "build", to, context), to).toHaveLength(1);
     expect(importing(inside, "build", "loops/roles/door.ts", "roles")).toEqual([]);
+    // The lander asks landing what a landing did, and keeps its waves through the store's hub modules.
+    expect(importing(inside, "build", "loops/landing/door.ts", "landing")).toEqual([]);
+    expect(importing(inside, "build", "loops/store/hub-kinds.ts", "store")).toEqual([]);
     expect(importing("loops/dispatch/x.ts", "dispatch", inside, "build")).toHaveLength(1);
     expect(importing("loops/dispatch/x.ts", "dispatch", seal.door, "build")).toEqual([]);
   });
@@ -203,6 +210,12 @@ describe("build's page", () => {
     }
   });
 
+  it("leaves the slice queue's folder to scheduling: no module of the workshop, and no new.sh, spells it", () => {
+    const spelled = /\.slice-queue\b/;
+    expect(spelled.test("$loops/.slice-queue")).toBe(true);
+    expect([...WORKSHOP, "loops/commands/new.sh"].filter((f) => spelled.test(codeIn(read(f))))).toEqual([]);
+  });
+
   it("alone builds a slot's path and a down mark's, one module each, but the listed", () => {
     const building = (/** @type {string[]} */ some) => some.filter((f) => MARKS.test(codeIn(read(f)))).sort();
     expect(building(outside)).toEqual(Object.keys(MARKS_ELSEWHERE));
@@ -215,11 +228,25 @@ describe("build's page", () => {
     expect(spelling(/["'`]slice-\$\{(?!process)/)).toEqual([]);
     // A session's record is sessions' to read: build hands it on whole, and asks its facts (sessionFacts, hookSession).
     const fields = /(?<![-\w])record\??\.\w|\bRISA_SESSION_(?:NAME|ID|PID)\b/;
-    expect(spelling(fields)).toEqual([]);
+    // The lander, as it arrived from dispatch (rewrite-lander-19, a move): its mark and model in a session's
+    // record (`lander`, `landerBack`, `model`: existing data); lander-start.ts names the wave's record so, and
+    // lander-wake.ts reads who resolves from RISA_SESSION_NAME.
+    expect(spelling(fields)).toEqual([
+      "loops/build/lander-model.ts",
+      "loops/build/lander-start.ts",
+      "loops/build/lander-store.ts",
+      "loops/build/lander-wake.ts",
+    ]);
     // A session's program, folder and launch are sessions' to know, the drain and the dispatcher's files dispatch's.
-    expect(spelling(/["'`]--(?:model|bg|name|headless|alone|cli)\b|CLAUDE_CONFIG_DIR|configDir\b/)).toEqual(
-      [],
-    );
+    // But git's --name-only (case-clash.ts, lander-facts.ts, lander-handlers.ts) and the --model of `risa job agent`,
+    // a command's own flag (lander-review.ts, lander-wake.ts).
+    expect(spelling(/["'`]--(?:model|bg|name|headless|alone|cli)\b|CLAUDE_CONFIG_DIR|configDir\b/)).toEqual([
+      "loops/build/case-clash.ts",
+      "loops/build/lander-facts.ts",
+      "loops/build/lander-handlers.ts",
+      "loops/build/lander-review.ts",
+      "loops/build/lander-wake.ts",
+    ]);
     expect(spelling(/["'`/](?:session\.sh|headless\.ts|\.drain|\.dispatch)\b/)).toEqual([]);
     // A check's log and a verdict's folder are their own areas'; one module names a first attempt's model.
     expect(spelling(/\.check-times|RISA_CHECK_LOG|["'`/]\.skeptic\b/)).toEqual([]);

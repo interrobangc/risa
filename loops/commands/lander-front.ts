@@ -11,11 +11,11 @@
 //
 //   node lander-front.ts step <topic> | do <topic> <kind> | tick [--drain <state>] [--dry-run] | <seam command> …
 import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { reading } from "../build/door.ts";
 import { isStuck, lockHolder, staleLimitS, stopText, tickAgeS } from "../dispatch/door.ts";
-import { main, type Deps } from "../dispatch/lander.ts";
-import { gitCommonDir } from "../shared/checkout.ts";
+import { landerMain as main, type LanderDeps as Deps } from "../build/door.ts";
+import { mainOrHere } from "../shared/checkout.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 /** The watch's action per slice number, from its reading (none: {}). */
@@ -44,12 +44,6 @@ const readJson = (file: string) => {
   }
 };
 
-/** The main checkout of CWD (its git common dir's parent). */
-function mainOf(cwd: string) {
-  const common = gitCommonDir(cwd) ?? "";
-  return common && basename(common) === ".git" ? dirname(common) : cwd;
-}
-
 /**
  * Whether a dispatcher runs on this machine: a live pid in .loops/.dispatch.lock, .dispatch.json
  * not stopped, its ticks not stuck. A paused one still steps waves (RISA-2305). The folder is
@@ -62,7 +56,7 @@ export function dispatcherRunning(
 ): { running: boolean; why: string } {
   const loops =
     loopsDir ??
-    (env.RISA_SESSIONS_DIR ? dirname(env.RISA_SESSIONS_DIR) : join(mainOf(process.cwd()), ".loops"));
+    (env.RISA_SESSIONS_DIR ? dirname(env.RISA_SESSIONS_DIR) : join(mainOrHere(process.cwd()), ".loops"));
   const lockFile = join(loops, ".dispatch.lock");
   if (!existsSync(lockFile)) return { running: false, why: "no dispatcher is running here (no lock)" };
   // The dispatcher writes its bare pid (dispatch/state.ts), not the tender's JSON (m1021).
