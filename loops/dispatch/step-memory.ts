@@ -32,7 +32,11 @@ const beatRuns = ({ p, env }: Pick<StepFacts, "p" | "env">) =>
   );
 
 /** Keeps in the state what G recomputed: the stray folders still there, the standing memory, the self-ends. */
-export function remember({ state, standing, selfEnds }: Gathered, door: Update, there = existsSync) {
+export function remember(
+  { state, standing, selfEnds, laneParks }: Gathered,
+  door: Update,
+  there = existsSync,
+) {
   // A stray folder's logged refusal (RISA-2232) is forgotten once the folder is gone.
   if ((state.strayFolders ?? []).some((d) => !there(d)))
     door.update((s) => {
@@ -43,6 +47,8 @@ export function remember({ state, standing, selfEnds }: Gathered, door: Update, 
   if (differs(standing, state.standing ?? {})) door.update((s) => void (s.standing = standing));
   // The self-ended orchestrators' snapshots (RISA-3188).
   if (differs(selfEnds, state.selfEnds ?? {})) door.update((s) => void (s.selfEnds = selfEnds));
+  // The topics parked for sitting idle (RISA-5242), one that may start again forgotten.
+  if (differs(laneParks, state.laneParks ?? {})) door.update((s) => void (s.laneParks = laneParks));
 }
 
 /**

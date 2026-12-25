@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { landingDirOf } from "../landing/door.ts";
 import { waveFiles } from "../scheduling/door.ts";
-import type { Offer, PauseState, SelfEnd, StandingRun, SwapEnded } from "../scheduling/door.ts";
+import type { LanePark, Offer, PauseState, SelfEnd, StandingRun, SwapEnded } from "../scheduling/door.ts";
 import type { DigestState, HomeState, MachineState } from "../fleet/door.ts";
 import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "./dispatch-stuck.ts";
@@ -89,6 +89,8 @@ export type DispatchState = PauseState & {
   finish?: { reported?: string[] };
   landIdle?: LandIdleState;
   laneIdle?: LaneIdleState;
+  // Each topic parked for sitting idle, until it may start again (RISA-5242, scheduling/lane-park.ts).
+  laneParks?: Record<string, LanePark>;
   code?: { hash: string | null; pid: number; at: string; root?: string; follows?: boolean; every?: number };
   /** The last end's mark: BY is the stop request's (--stop, --restart), absent for a stray signal or a crash. */
   stopped?: { pid: number; stoppedAt: string; why: string; by?: string } | null;

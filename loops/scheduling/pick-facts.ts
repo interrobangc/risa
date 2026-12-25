@@ -2,6 +2,7 @@
 // here loads a module: the door takes the constants at once.
 
 import type { DEFAULT_CAPS } from "./caps.ts";
+import type { LanePark } from "./lane-park.ts";
 import type { UrgentItem } from "./urgent-hotfix.ts";
 import type { WaveGo } from "./wave-min.ts";
 
@@ -106,8 +107,7 @@ export type PickAsk = {
  * urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.ts);
  * unlanded: the fix topics one builder builds whose branch holds code not landed (RISA-4689);
  * waited: item id → the live declared wait that names it (waitedItems, RISA-1972);
- * sessionWaits: topic → the live declared wait that tells its orchestrator (sessionWaits, RISA-5242):
- *   a topic with no worktree (parked, rotate.sh --park) isn't started while one runs
+ * laneParks: each topic parked for sitting idle, not to start yet (lane-park.ts, RISA-5242)
  */
 export type PickFacts = {
   rows: PickRow[];
@@ -139,7 +139,7 @@ export type PickFacts = {
   waveGo?: Record<string, WaveGo>;
   urgentItems?: UrgentItem[];
   waited?: Record<string, string>;
-  sessionWaits?: Record<string, string>;
+  laneParks?: Record<string, LanePark>;
 };
 
 /**

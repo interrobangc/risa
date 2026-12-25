@@ -91,6 +91,12 @@ describe("readLanes", () => {
     expect([none.idleMs, call.idleMs, waits.idleMs]).toEqual([null, null, 30 * MIN]);
   });
 
+  it("knows no idle time for a session with a heartbeat it can't read: it may hold a call", () => {
+    beat("prd-barn", 31, 30);
+    writeFileSync(join(dir, ".heartbeat", "prd-barn", "32.json"), "{ cut");
+    expect(read([record("barn", 31)])[0].idleMs).toBeNull();
+  });
+
   it("names the open question that holds its topic, never the dispatcher's own stuck question", () => {
     beat("prd-garden", 11, 20);
     const asks = [

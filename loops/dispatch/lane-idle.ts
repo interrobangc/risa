@@ -19,17 +19,22 @@
 //               step messages it to bring _Status_ up to date and commit.
 //       park    after the tell, idle again for the grace (5 min): the step runs
 //               `rotate <topic> --park`, whose own guards decide (uncommitted or untracked work,
-//               a failed push: nothing is removed). Only inside the park window (30 min from
-//               the tell): a session that went back to work is watched afresh. A question
-//               answered since the tell parks nothing, a builder's hour aside.
+//               a failed push, a session at work again: nothing is removed). Only inside the park
+//               window (30 min from the tell). A question answered since the tell parks nothing, a
+//               builder's hour aside.
 //       refused once per failed park (the step writes the failure's line into the entry): a
 //               report and a message to the session; the park is tried again after the window
 //               while the park window lasts.
-//       nudge   once per session: idle for the window with nothing it waits on (no open
-//               question, no declared wait of its topic): the step messages it to carry on
-//               or to declare what blocks it. Still idle a window after it, with nothing it
-//               waits on: the tell and the park above (it comes back at once, fresh). A bare declared wait is the stuck alarm's
-//               (RISA-5239), never nudged here.
+//       end     a park that was cut off once the worktree was gone: its session, still live, is
+//               ended and that is reported.
+//       nudge   idle for the window with nothing it waits on (no open question, no declared wait
+//               of its topic): the step messages it to carry on or to declare what blocks it.
+//               Still idle a window after it, with nothing it waits on: the tell and the park above.
+//               A bare declared wait is the stuck alarm's (RISA-5239), never nudged here.
+//     Work resumed (an event, a call or something busy more than the grace after the message it
+//     answers) clears the nudge and the tell: the session is watched afresh, a builder's hour whole.
+//     A parked topic comes back by scheduling's lane-park.ts: on its question's answer or its
+//     wait's end, or on work it didn't have; never at once.
 //     State: one entry per topic, { pid, nudgedAt?, toldAt?, why?, hour?, triedAt?,
 //     failed?, refusedAt? }; another pid (a fresh session) or a session gone drops it.
 // Env: RISA_LANE_IDLE_MIN (15), RISA_BUILDER_IDLE_MIN (60).
@@ -65,6 +70,10 @@ export type IdleLane = {
   question?: string | null;
   /** a live declared wait of its topic; `named`: it names the blocked step and the work meanwhile */
   wait?: { id: string; named: boolean } | null;
+  /** every live declared wait of its topic, by id: what its park remembers */
+  waits?: string[];
+  /** its worktree is no longer there */
+  gone?: boolean;
 };
 export type LaneIdleFacts = {
   lanes: IdleLane[];
@@ -90,7 +99,7 @@ export type LaneIdleEntry = {
 };
 export type LaneIdleState = Record<string, LaneIdleEntry>;
 export type LaneIdleAction = {
-  type: "nudge" | "tell" | "park" | "refused";
+  type: "nudge" | "tell" | "park" | "refused" | "end";
   topic: string;
   session: string;
   minutes: number;
@@ -98,9 +107,21 @@ export type LaneIdleAction = {
   /** what starts the topic again, for the tell */
   back?: string;
   line?: string;
+  /** a park's: the session's last event, epoch ms (anything later stops it), and what the topic waits on */
+  since?: number;
+  question?: string;
+  waits?: string[];
 };
 
 const MIN = 60_000;
+/** What starts a topic again that was parked with nothing it waited on. */
+const NEW_WORK = "when it has work it doesn't have now";
+
+/** What LANE's topic waits on, for its park's memory. */
+const onWhat = (lane: IdleLane) => ({
+  ...(lane.question ? { question: lane.question } : {}),
+  ...(lane.waits?.length ? { waits: lane.waits } : {}),
+});
 
 /** Why LANE is parked now, and what brings it back; null: it isn't. */
 function parkWhy(
@@ -123,16 +144,28 @@ function parkWhy(
           back: `once wait ${lane.wait.id} ends`,
           hour: true,
         }
-      : { why: "a builder idle with nothing it waits on", back: "at once, in a fresh session", hour: true };
+      : { why: "a builder idle with nothing it waits on", back: NEW_WORK, hour: true };
   // Nudged, and a window on still idle with nothing it waits on: it gives up its place too.
   if (!lane.question && !lane.wait && sinceNudgeMs !== null && sinceNudgeMs >= windowMs && idleMs >= windowMs)
     return {
       why: "still idle after its nudge, with nothing it waits on",
-      back: "at once, in a fresh session",
+      back: NEW_WORK,
       hour: false,
       nudged: true,
     };
   return null;
+}
+
+/**
+ * ENTRY without the messages LANE's session has worked on from: a call, something busy or an event more than
+ * the grace after the last message is work resumed, not the message being answered.
+ */
+function watchedAfresh(entry: LaneIdleEntry, lane: IdleLane, now: number): LaneIdleEntry {
+  const last = Math.max(entry.nudgedAt ?? 0, entry.toldAt ?? 0, entry.refusedAt ?? 0);
+  const at = lane.busy || lane.idleMs === null ? now : now - lane.idleMs;
+  // A failed park not reported yet is, first.
+  if (!last || at <= last + GRACE_MIN * MIN || (entry.failed && !entry.refusedAt)) return entry;
+  return { pid: entry.pid };
 }
 
 export function laneIdleDecide(
@@ -163,8 +196,14 @@ export function laneIdleDecide(
       } = entry;
       entry = rest;
     }
-    if (entry) next[lane.topic] = entry;
     const base = { topic: lane.topic, session: lane.session };
+    // Our own park, cut off past the worktree: the session has nowhere left to work.
+    if (entry?.triedAt && lane.gone) {
+      actions.push({ type: "end", ...base, minutes: 0, why: entry.why ?? "it sat idle", ...onWhat(lane) });
+      next[lane.topic] = entry;
+      continue;
+    }
+    if (entry) entry = next[lane.topic] = watchedAfresh(entry, lane, now);
     // A park of ours that failed: said once, whatever the session does now.
     if (entry?.failed && !entry.refusedAt) {
       actions.push({ type: "refused", ...base, minutes: 0, why: entry.why ?? "", line: entry.failed });
@@ -179,7 +218,15 @@ export function laneIdleDecide(
       if (!lane.question && !entry.hour && !(entry.afterNudge && !lane.wait)) continue;
       if (lane.idleMs < graceMs || now - entry.toldAt < graceMs) continue;
       if (entry.triedAt && now - entry.triedAt < windowMs) continue;
-      actions.push({ type: "park", ...base, minutes, why: entry.why ?? "it sat idle" });
+      const since = now - lane.idleMs;
+      actions.push({
+        type: "park",
+        ...base,
+        minutes,
+        why: entry.why ?? "it sat idle",
+        since,
+        ...onWhat(lane),
+      });
       const { failed: _f, refusedAt: _r, ...rest } = entry;
       next[lane.topic] = { ...rest, triedAt: now };
       continue;

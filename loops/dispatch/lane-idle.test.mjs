@@ -102,7 +102,7 @@ describe("a lane waiting on a question", () => {
     const state = { x: { pid: 7, nudgedAt: 1, toldAt: NOW - 10 * MIN, why: "it waits on a9" } };
     expect(types(decide(lane({ question: "a9", busy: "a job of its topic" }), state))).toEqual([]);
     const late = decide(lane({ question: "a9", idleMs: 1 * MIN }), state, {}, NOW + 25 * MIN);
-    expect(late.state).toEqual({ x: { pid: 7, nudgedAt: 1 } });
+    expect(late.state).toEqual({ x: { pid: 7 } });
     // Idle for the window again: told again.
     expect(types(decide(lane({ question: "a9" }), late.state, {}, NOW + 45 * MIN))).toEqual(["tell"]);
   });
@@ -130,7 +130,7 @@ describe("a builder idle an hour", () => {
     expect(types(nudged)).toEqual(["nudge"]);
     const told = decide(lane({ builder: true, idleMs: 61 * MIN }), nudged.state);
     expect(told.actions).toEqual([
-      expect.objectContaining({ type: "tell", back: "at once, in a fresh session" }),
+      expect.objectContaining({ type: "tell", back: "when it has work it doesn't have now" }),
     ]);
   });
 
@@ -146,6 +146,51 @@ describe("a builder idle an hour", () => {
     );
     expect(types(r)).toEqual(["tell"]);
     expect(types(decide(lane({ idleMs: 6 * MIN }), {}, { idleMin: 5 }))).toEqual(["nudge"]);
+  });
+});
+
+describe("work resumed after a message", () => {
+  const wait = { id: "w1", named: true };
+  const hour = { x: { pid: 7, toldAt: NOW, why: "w", hour: true } };
+  const builder = (/** @type {object} */ more) => lane({ builder: true, wait, waits: ["w1"], ...more });
+
+  it("clears a builder's hour: it needs a new full hour", () => {
+    // Its last event came 12 minutes after the tell; idle for the grace since.
+    const back = decide(builder({ idleMs: 6 * MIN }), hour, {}, NOW + 18 * MIN);
+    expect([types(back), back.state.x]).toEqual([[], { pid: 7 }]);
+    expect(types(decide(builder({ idleMs: 59 * MIN }), back.state, {}, NOW + 71 * MIN))).toEqual([]);
+    expect(types(decide(builder({ idleMs: 60 * MIN }), back.state, {}, NOW + 72 * MIN))).toEqual(["tell"]);
+  });
+
+  it("clears it on a call or something busy past the grace, not on the message being answered", () => {
+    const at = NOW + 8 * MIN;
+    expect(decide(builder({ idleMs: null }), hour, {}, at).state.x).toEqual({ pid: 7 });
+    expect(decide(builder({ busy: "a job of its topic" }), hour, {}, at).state.x).toEqual({ pid: 7 });
+    expect(decide(builder({ idleMs: null }), hour, {}, NOW + 2 * MIN).state.x).toEqual(hour.x);
+    expect(types(decide(builder({ idleMs: 6 * MIN }), hour, {}, NOW + 9 * MIN))).toEqual(["park"]);
+  });
+
+  it("clears the nudge too: idle again, it is nudged again and not told", () => {
+    const nudged = { x: { pid: 7, nudgedAt: NOW - 60 * MIN } };
+    expect(types(decide(lane({ idleMs: 16 * MIN }), nudged))).toEqual(["nudge"]);
+  });
+});
+
+describe("a park", () => {
+  it("carries the session's last event and what the topic waits on", () => {
+    const state = { x: { pid: 7, toldAt: NOW - 7 * MIN, why: "it waits on a9" } };
+    const r = decide(lane({ question: "a9", waits: ["w1", "w2"], idleMs: 6 * MIN }), state);
+    expect(r.actions).toEqual([
+      expect.objectContaining({ type: "park", since: NOW - 6 * MIN, question: "a9", waits: ["w1", "w2"] }),
+    ]);
+  });
+
+  it("cut off past the worktree, ends the session whatever it does; a worktree gone any other way is left", () => {
+    const tried = { x: { pid: 7, toldAt: NOW - 7 * MIN, triedAt: NOW - 1 * MIN, failed: "timed out" } };
+    expect(types(decide(lane({ gone: true, idleMs: null }), tried))).toEqual(["end"]);
+    expect(
+      types(decide(lane({ gone: true, idleMs: 6 * MIN }), { x: { pid: 7, nudgedAt: NOW - 7 * MIN } })),
+    ).toEqual([]);
   });
 });
 

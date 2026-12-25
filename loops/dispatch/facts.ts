@@ -32,7 +32,8 @@ import {
   claimedBy,
   readGoes,
   selfEndMemory,
-  sessionWaits,
+  lanePark,
+  openQuestions,
   standingMemory,
   waitedItems,
   waveMinOf,
@@ -429,7 +430,18 @@ export function gather(
   const gate = readLoadGate(env);
   const worktrees = worktreesOf(p.main);
   const standing = state.standing ?? {};
-  const memory = readBacklog ? standingMemory(standing, { rows, worktrees }) : memoryKept(standing);
+  const asksNow = asks ? listAsks(p.asks, { owed: isLateCard }) : [];
+  const { waited, ids: waits } = waitsOf(p.main, env);
+  const waveGo = readGoes(p.waveGo);
+  // With no backlog read, the parks stay as the state holds them, as the standing memory does.
+  const parks = state.laneParks ?? {};
+  const laneParks = readBacklog
+    ? parksNow(parks, { rows, worktrees, waits, asks: asks ? asksNow : null, waveGo })
+    : parks;
+  // A topic parked idle comes back by its park alone: remembered as a close with nothing runnable
+  // too, it would stay down once its question is answered.
+  const runs = Object.fromEntries(Object.entries(standing).filter(([t]) => !parks[t]));
+  const memory = readBacklog ? standingMemory(runs, { rows, worktrees }) : memoryKept(standing);
   const gathered = {
     state,
     records,
@@ -442,8 +454,10 @@ export function gather(
     // The closed items' ids, in a read that was the digest's too (RISA-3734); else undefined.
     closed: read.closed,
     standing: memory.runs,
+    laneParks,
     facts: {
       parked: memory.parked,
+      laneParks,
       rows,
       worktrees,
       unlanded: unlandedOf(p.main, rows, worktrees),
@@ -451,7 +465,7 @@ export function gather(
         ? withItemsLanded(p.main, landedTopics(p.main, landable(rows, worktrees), undefined, { rows }))
         : {},
       sessions: sessionFacts(p.sessions, records, psFailed),
-      asks: asks ? listAsks(p.asks, { owed: isLateCard }) : [],
+      asks: asksNow,
       machine: thisMachine(env),
       reopens: state.reopens ?? {},
       planRestarts: state.planRestarts ?? {},
@@ -463,12 +477,12 @@ export function gather(
         planners: positive(env.RISA_MAX_PLANNERS, 1),
         fixesMin: waveMinOf(p.waveMin, env).min,
       },
-      waveGo: readGoes(p.waveGo),
+      waveGo,
       urgentItems: urgentItemsOf(rows, items),
       now: nowOf(env),
       // The work switch (machine.ts): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
-      ...waitsOf(p.main, env),
+      waited,
       // The drain in force (limitsOf fills it each tick, the swap's hold included): none read yet.
       drain: undefined as (Pick<Drain, "state" | "why"> & { allow: string | null }) | undefined,
       // The drain of each program with an account of its own (limitsOf), by its id, and the one of those
@@ -485,11 +499,9 @@ export function gather(
 }
 
 /**
- * What the live declared waits in MAIN's jobs hold: `waited`, the items they name (RISA-1972,
- * scheduling/pick-standing.ts waitedItems): a standing topic whose waiting items are all among
- * them doesn't start. Ids keyed as the backlog names them (a former B-772 as RISA-772). And
- * `sessionWaits`, the topics whose orchestrator one tells (RISA-5242): a parked topic isn't
- * started while its wait runs. Unreadable jobs: none of either.
+ * The live declared waits in MAIN's jobs (RISA-1972): `waited`, the items they name (scheduling's
+ * waitedItems): a standing topic whose waiting items are all among them doesn't start. Ids keyed as the
+ * backlog names them (a former B-772 as RISA-772). `ids`, theirs. Unreadable jobs: none, and no ids known.
  */
 function waitsOf(main: string, env: NodeJS.ProcessEnv) {
   try {
@@ -501,12 +513,28 @@ function waitsOf(main: string, env: NodeJS.ProcessEnv) {
       console.error(`warning: facts: loading the config failed: ${(e as Error).message}`);
       normalize = undefined;
     }
-    return { waited: waitedItems(waits, normalize), sessionWaits: sessionWaits(waits) };
+    return { waited: waitedItems(waits, normalize), ids: new Set(waits.map((w) => String(w.id))) };
   } catch {
     // fallback: no waits read; the job tick reports a broken jobs folder
-    return { waited: {}, sessionWaits: {} };
+    return { waited: {}, ids: null };
   }
 }
+
+/** The topics parked for sitting idle that may not start yet (scheduling/lane-park.ts), on what this gather read. */
+const parksNow = (
+  parks: NonNullable<DispatchState["laneParks"]>,
+  read: { rows: BacklogRead["rows"]; worktrees: Tree[]; waits: Set<string> | null } & {
+    asks: ReturnType<typeof listAsks> | null;
+    waveGo: ReturnType<typeof readGoes>;
+  },
+) =>
+  lanePark(parks, {
+    rows: read.rows,
+    worktrees: new Set(read.worktrees.flatMap((w) => topicOn(w) ?? [])),
+    questions: read.asks && new Set(openQuestions(read.asks).map((a) => String(a.id))),
+    waits: read.waits,
+    waveGo: read.waveGo,
+  });
 
 /** This machine's name, as home.ts machineName has it (home.ts is not loaded here). */
 export const machineOf = (env: NodeJS.ProcessEnv) =>

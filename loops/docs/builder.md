@@ -32,7 +32,7 @@ A standing fix topic whose row has the flag `builder` (its fresh run sets it) is
 
 ## An idle lane
 
-The dispatcher frees a lane that sits idle. Idle 15 minutes with nothing you wait on: one message to carry on. Idle 15 minutes on a question that holds the topic, or an hour whatever you wait on: you are told, then the topic is parked (`risa rotate <topic> --park`), its branch pushed and kept, and it starts again in a fresh session when the wait ends. Uncommitted or untracked files stop the parking.
+The dispatcher frees a lane that sits idle. Idle 15 minutes with nothing you wait on: one message to carry on. Still idle 15 minutes later, idle 15 minutes on a question that holds the topic, or idle an hour whatever you wait on: you are told, then the topic is parked (`risa rotate <topic> --park`), its branch pushed and kept. It starts again in a fresh session when the question is answered or the wait ends, or when it gets work it didn't have. Nothing is forced: uncommitted, untracked or unpushed work, or you at work again, stops the parking.
 
 ## Recovery
 
