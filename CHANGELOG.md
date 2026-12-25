@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.52.0
+
 ### Changes a project may need to act on
 
 - **`risa home` is gone, `risa lead` replaces it (breaking):** no machine is a project's home any more; every working machine claims a topic on the hub and then starts it into its own free lanes, and one machine holds the project's lead lease on the hub for what must happen once (release chores, the standing sessions, a lone hotfix). Use `risa lead` to see who leads and `risa lead take <project>` to move it; drop `risa home` from scripts and notes. `homes.json` is kept in step with the leases for older releases and deletes itself once every name in it has a lease (RISA-1333)
