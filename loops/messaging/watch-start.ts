@@ -14,9 +14,12 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { pinIn, pinnedConfig } from "../config/project-pin.ts";
 import { liveHolder, watchLockOf } from "./watch-lock.ts";
+
+// Loaded on the call: the hub's child imports this module and stays light (scheduling/page.test.mjs).
+const require = createRequire(import.meta.url);
 
 /** How often a checkout's hooks may start a watcher. */
 export const START_EVERY_MS = 60_000;
@@ -39,20 +42,28 @@ const PICKUP = fileURLToPath(new URL("../commands/message-pickup.ts", import.met
 /**
  * The watcher MAIN's own pinned release runs, when that release is installed here, else this code's: a
  * session on another release starts no watcher of that one (RISA-5318). The session's own RISA_CONFIG
- * may be another checkout's, so it isn't read.
+ * may be another checkout's, so it isn't read. A pin that can't be read or isn't installed is said on stderr.
  */
 export function pinnedPickup(main: string, env: NodeJS.ProcessEnv): string {
+  const { pinIn, pinnedConfig } =
+    require("../config/project-pin.ts") as typeof import("../config/project-pin.ts");
   let pin: string | null = null;
+  const own = (why: string) => {
+    console.error(
+      `watch-start: ${main}'s ${why}: its message watcher starts from the release this session runs`,
+    );
+    return PICKUP;
+  };
   try {
     const file = pinnedConfig({ ...env, RISA_CONFIG: undefined }, main);
     pin = file ? pinIn(file) : null;
-  } catch {
-    // fallback: no pin readable (no config, one that doesn't parse): this code's own
+  } catch (e) {
+    return own(`pin can't be read (${e instanceof Error ? e.message : String(e)})`);
   }
   if (!pin) return PICKUP;
   const release = join(env.HOME || homedir(), ".risa", "releases", `v${pin}`);
   const pinned = join(release, "loops", "commands", "message-pickup.ts");
-  return existsSync(pinned) ? pinned : PICKUP;
+  return existsSync(pinned) ? pinned : own(`pinned v${pin} has no message watcher here`);
 }
 
 /** The env a started watcher runs under: ENV less the mailbox folder and the starting session's own. Pure. */

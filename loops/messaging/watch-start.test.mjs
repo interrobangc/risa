@@ -109,11 +109,18 @@ describe("the watcher a hook starts", () => {
     expect(own).not.toContain(HOME);
     const config = JSON.parse(readFileSync(join(main, "risa.json"), "utf8"));
     writeFileSync(join(main, "risa.json"), JSON.stringify({ ...config, risaVersion: "9.9.2" }));
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => said.mockRestore());
     expect(pinnedPickup(main, env)).toBe(own);
+    expect(said).toHaveBeenLastCalledWith(expect.stringContaining("pinned v9.9.2 has no message watcher"));
     const commands = join(HOME, ".risa/releases/v9.9.2/loops/commands");
     mkdirSync(commands, { recursive: true });
     writeFileSync(join(commands, "message-pickup.ts"), "");
     expect(pinnedPickup(main, env)).toBe(join(commands, "message-pickup.ts"));
+    expect(said).toHaveBeenCalledTimes(1);
+    writeFileSync(join(main, "risa.json"), "<<<<<<< a conflict\n");
+    expect(pinnedPickup(main, env)).toBe(own);
+    expect(said).toHaveBeenLastCalledWith(expect.stringContaining("pin can't be read"));
   });
 });
 
