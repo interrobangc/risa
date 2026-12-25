@@ -309,7 +309,7 @@ export class LoadError extends Error {}
 
 /**
  * Start SVC on the current code, or restart it: its needs first, then its unit.
- * A failed load throws LoadError; any earlier failure (a need, the unit's write)
+ * A failed load throws LoadError, the port's warning in its words; any earlier failure (a need, the unit's write)
  * throws a plain Error and leaves the running unit alone.
  */
 export async function restart(
@@ -333,7 +333,7 @@ export async function restart(
   if (other !== file) rmSync(other, { force: true });
   const warning = stopped || unloaded ? await portWarning(svc, env) : null;
   const r = h.load(svc.label, atLogin);
-  if (!r.ok) throw new LoadError(`service ${svc.name}: ${r.out}`);
+  if (!r.ok) throw new LoadError([`service ${svc.name}: ${r.out}`, warning].filter(Boolean).join("; "));
   return { file, warning };
 }
 

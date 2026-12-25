@@ -12,8 +12,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
-import { Worker } from "node:worker_threads";
 import { beforeEach, describe, expect, it } from "vitest";
 import { serviceHost } from "../config/host.ts";
 import { copyOf } from "./service-config.ts";
@@ -288,27 +288,22 @@ describe("restart and stop on launchd", () => {
   });
 
   it("waits for the port what it stopped still holds, and says when it stays taken (RISA-4671)", async () => {
-    // Held on ::1 alone, as a dev server's `localhost` may be, by a thread that lets go after LIFE ms: the restart blocks this one.
-    const holder = async (/** @type {number} */ life) => {
-      const code = `const s = require("node:net").createServer().listen(0, "::1", () => require("node:worker_threads").parentPort.postMessage(s.address().port)); setTimeout(() => process.exit(), ${life});`;
-      const thread = new Worker(code, { eval: true });
-      const port = await new Promise((resolve, reject) => {
-        thread.once("message", resolve);
-        thread.once("error", reject);
-      });
-      return { port, thread };
-    };
-    const kept = await holder(60_000);
-    try {
-      await restart(svc({ port: kept.port }), { env });
-      expect((await restart(svc({ port: kept.port }), { env })).warning).toContain("still taken");
-    } finally {
-      await kept.thread.terminate();
-    }
-    const brief = await holder(700);
+    // Held on ::1 alone, as a dev server's `localhost` may be.
+    const holder = createServer();
+    await new Promise((resolve) => holder.listen(0, "::1", () => resolve(null)));
+    const held = svc({ port: /** @type {any} */ (holder.address()).port });
+    await restart(held, { env });
+    expect((await restart(held, { env })).warning).toContain("still taken");
+    // The load refused too: its error says both.
+    const refusing = /** @type {any} */ ({
+      ...serviceHost(env),
+      load: () => ({ ok: false, out: "error 5" }),
+    });
+    await expect(restart(held, { env, host: refusing })).rejects.toThrow(/error 5; .*still taken/);
+    await restart(held, { env });
+    setTimeout(() => holder.close(), 500);
     const patient = { ...env, RISA_SERVICE_PORT_WAIT_MS: "10000" };
-    await restart(svc({ port: brief.port }), { env: patient });
-    expect((await restart(svc({ port: brief.port }), { env: patient })).warning).toBeNull();
+    expect((await restart(held, { env: patient })).warning).toBeNull();
   });
 
   it("clears starts and backoffUntil from the state file, keeping its other fields", async () => {
