@@ -178,12 +178,16 @@ export const FILE_USAGE = `usage: ${toolCmd.prd} report file <message id> | "<wh
 /** Both commands' usage. */
 export const reportUsage = (): string => `${USAGE}\n${FILE_USAGE}`;
 
-/** The release EVIDENCE names as the reporter's, `Risa <version>`, or null. */
-export const namedRelease = (evidence: string): string | null =>
-  plainVersion(/\bRisa v?(\d+\.\d+\.\d+[\w.+-]*)/.exec(evidence)?.[1]);
+/** A release's version in prose (isReleaseVersion's shape), less the sentence's own full stop, which no git tag ends with. */
+const VERSION = String.raw`(\d+\.\d+\.\d+(?:[-+][\w.-]*[\w-])?)`;
 
-/** A version found in prose, less the sentence's own end. */
-export const plainVersion = (v: string | undefined): string | null => v?.replace(/[.+-]+$/, "") ?? null;
+/** The release EVIDENCE names as its reporter's: `Risa <version>`, else the only `v<version>` in it, or null. */
+export function versionIn(evidence: string): string | null {
+  const named = new RegExp(String.raw`\bRisa v?${VERSION}`).exec(evidence)?.[1];
+  if (named) return named;
+  const all = new Set([...evidence.matchAll(new RegExp(String.raw`\bv${VERSION}`, "g"))].map((m) => m[1]));
+  return all.size === 1 ? ([...all][0] ?? null) : null;
+}
 
 /** The fields of a report's text as reportMessage writes it, or null when it isn't one. */
 export function parseReport(text: string) {
@@ -323,9 +327,10 @@ export function runReport(
     return [
       `already reported ${age(dup.time, now)} ago (to ${dup.target}, by ${dup.session}): nothing sent; it holds 24 hours`,
     ];
-  // Risa's backlog tells by it whether a fix had reached the reporter (report-file.ts; RISA-5462).
+  // Risa's backlog tells by it whether a fix had reached the reporter (report-file.ts; RISA-5462); a release the
+  // reporter names itself stands.
   const toRisa = target.risa || config.tool?.self === true;
-  const running = own && toRisa && !namedRelease(args.evidence ?? "") ? releaseOf() : null;
+  const running = own && toRisa && !versionIn(args.evidence ?? "") ? releaseOf() : null;
   const evidence = [args.evidence, running && `Risa ${running}`].filter(Boolean).join("; ");
   const text = reportMessage({ ...args, evidence, session, project: storeNameOf(config) });
   const out: string[] = [];

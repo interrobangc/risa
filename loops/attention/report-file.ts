@@ -23,12 +23,11 @@ import {
   KINDS,
   SIGNAL_TAG,
   machineRepos,
-  namedRelease,
   parseReport,
-  plainVersion,
   reportPlace,
   reporter,
   runReport,
+  versionIn,
 } from "./report.ts";
 import { ReportError } from "./report-error.ts";
 import type { ReportPorts } from "./report.ts";
@@ -77,15 +76,6 @@ export type FilePorts = ReportPorts & {
   /** Whether COMMIT is in the release VERSION of Risa's repository REPO; null when that can't be told. */
   released(commit: string, version: string, repo: string): boolean | null;
 };
-
-/** The release EVIDENCE names: `Risa <version>`, else the only `v<version>` in it, or null. */
-function versionIn(evidence: string): string | null {
-  const named = namedRelease(evidence);
-  if (named) return named;
-  const found = [...evidence.matchAll(/\bv(\d+\.\d+\.\d+[\w.+-]*)/g)].map((m) => plainVersion(m[1]));
-  const all = new Set(found);
-  return all.size === 1 ? (found[0] ?? null) : null;
-}
 
 const lineOf = (m: Match) =>
   `  ${m.id}  ${m.status}${m.archived ? " (archived)" : ""}${m.exact ? `, the same ${m.exact}` : ""}  ${m.title}`;

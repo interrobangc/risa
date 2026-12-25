@@ -296,6 +296,9 @@ describe("the CLI", () => {
     const self = run(toolsmith, ["the check lease leaks", "--risa", "--evidence", "Risa 1 leaks"]);
     expect(self.status).toBe(0);
     expect(sent("toolsmith").at(-1)?.text).toMatch(/Evidence: Risa 1 leaks; Risa \d+\.\d+\.\d+/);
+    // A release its reporter names stands.
+    expect(run(toolsmith, ["the check lease drips", "--evidence", "on v0.34.0"]).status).toBe(0);
+    expect(sent("toolsmith").at(-1)?.text).toContain("Evidence: on v0.34.0\n");
     expect(sent("toolsmith").map((e) => e.from.project)).toContain("toolsmith");
   });
 
