@@ -27,8 +27,10 @@ export type { SessionFacts } from "./collect.ts";
 export { backfillNamed, sweepStanding } from "./cost-standing.ts";
 export { itemTopics, landedByDay, topicKinds } from "./cost-items.ts";
 export type { Churn } from "./cost-items.ts";
-export { itemsBody, reportBody, unpricedLine } from "./cost-report.ts";
+export { itemsBody, lanesBody, reportBody, unpricedLine } from "./cost-report.ts";
 export type { ItemsFacts } from "./cost-report.ts";
+export { landedBetween } from "./lane-report.ts";
+export type { LanesFacts } from "./lane-report.ts";
 export { costOps, costProjects, costRows, putCostRows } from "./hub-cost.ts";
 export type { HubFn } from "./hub-cost.ts";
 export {
