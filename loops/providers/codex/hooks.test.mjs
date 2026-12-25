@@ -80,7 +80,7 @@ function skeptic(agents) {
   const brief = join(dir, "brief.md");
   writeFileSync(brief, "Judge this question.\n");
   const seen = join(dir, "seen.json");
-  const r = runShort(process.execPath, [SKEPTIC, "run", "--brief", brief], {
+  const r = runShort(process.execPath, [SKEPTIC, "run", "--kind", "ask", "--brief", brief], {
     cwd: dir,
     encoding: "utf8",
     env: {
@@ -119,9 +119,11 @@ describe("a one-shot run's hooks", () => {
     expect(readdirSync(jobs)).toEqual([]);
   });
 
-  it("with no `agents` entry, a skeptic runs Claude's line as before: no hooks args", () => {
-    const { argv } = skeptic(null);
-    expect(argv.slice(0, -1)).toEqual(["-p", "--model", "opus", "--permission-mode", "acceptEdits"]);
+  it("a skeptic the machine puts on Claude runs Claude's line as before: no hooks args", () => {
+    const { argv } = skeptic({ skeptic: { cli: "claude" } });
+    expect(argv.slice(0, 3)).toEqual(["-p", "--model", "opus"]);
+    expect(argv[argv.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
+    expect(argv).not.toContain("--settings");
     expect(argv.at(-1)).toContain("Judge this question.");
   });
 

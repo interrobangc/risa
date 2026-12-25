@@ -71,7 +71,7 @@ first paste into the evidence file what the skeptic would read from the hub (`{{
 {{/fragment}}
 
 {{fragment skeptic-run}}
-in the background (`run_in_background`: it blocks until the skeptic ends, up to its limit of 30 minutes), and read the `--out` file when it ends: its answer is the skeptic's. A skeptic is always that run, on a model the run picks (another program's than yours), never an agent of your own
+in the background (it may take 30 minutes), and read its `--out` file: a skeptic is always that run, never your own agent
 {{/fragment}}
 
 ## The skills

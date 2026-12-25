@@ -12,6 +12,7 @@ import { BIN, commands, sliceCriteria } from "./lander-review.ts";
 import { askBack, writeWave } from "./lander-store.ts";
 import { gatherFacts, stepWave } from "./lander.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const open = (/** @type {any} */ w) => w.exceptions.filter((/** @type {any} */ e) => e.state === "open");
 
@@ -305,6 +306,21 @@ describe("the prompt's parts", () => {
 });
 
 describe("the review agent's command", () => {
+  it("asks for the machine's review entry's model, so the review still runs on that entry's program; with none, the role's own", () => {
+    const dir = testTempDir("lander-review-machine-");
+    const at = (/** @type {object} */ machine) => {
+      const file = join(dir, "machine.json");
+      writeFileSync(file, JSON.stringify({ repos: [], ...machine }));
+      return reviewSeam.reviewModel({ env: { ...process.env, RISA_MACHINE_CONFIG: file }, log: () => {} });
+    };
+    const usual = at({});
+    expect(usual).toBeTruthy();
+    expect(at({ agents: { review: { cli: "codex", model: "gpt-test" } } })).toBe("gpt-test");
+    expect(at({ agents: { review: { model: "gpt-test" } } })).toBe("gpt-test");
+    // An entry for another role is not the review's.
+    expect(at({ agents: { skeptic: { cli: "codex", model: "gpt-test" } } })).toBe(usual);
+  });
+
   it("starts this release's bin/risa job agent, never prd.sh, which refuses front commands (RISA-1984)", () => {
     const [cmd, args] = reviewSeam.agentCommand({ label: "review-crust-1", model: "sonnet", prompt: "read" });
     expect(cmd).toBe(join(BIN, "risa"));

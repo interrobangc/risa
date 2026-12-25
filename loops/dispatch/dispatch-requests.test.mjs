@@ -155,8 +155,8 @@ describe("the session-request tick", () => {
     const [args] = launched;
     expect(args[args.indexOf("--model") + 1]).toBe("sonnet");
     expect(args[args.indexOf("--remote-control") + 1]).toBe(`backlog - reminders (${projectName()})`);
-    // The prompt comes before the skeptics' --agents.
-    const prompt = args[args.indexOf("--agents") - 1];
+    // The prompt is the last word.
+    const prompt = args.at(-1);
     expect(prompt).toMatch(/## Brief from the session before[\s\S]*Fictional task: sort the reminders/);
     expect(prompt.indexOf("Fictional task")).toBeLessThan(prompt.indexOf("You are the new backlog"));
     expect(record("backlog-reminders")).toMatchObject({

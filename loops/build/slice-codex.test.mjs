@@ -286,7 +286,7 @@ describe("slice builders on Codex", () => {
       .map((l) => JSON.parse(l))
       .find((a) => a[0] === "--bg");
     expect(bg[bg.indexOf("--model") + 1]).toBe("sonnet");
-    expect(bg.at(-3)).toContain("HEADLESS=1");
+    expect(bg.at(-1)).toContain("HEADLESS=1");
     expect(record().cli).toBeUndefined();
   });
 });

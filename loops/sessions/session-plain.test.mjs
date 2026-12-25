@@ -98,14 +98,12 @@ describe("session.sh --plain", () => {
     expect(seen).not.toMatch(/^RISA_CONTEXT_HOOK=/m);
   });
 
-  it("without it, claude still gets its permission mode and agents, and a plain record's mark goes", () => {
+  it("without it, claude still gets its permission mode, and a plain record's mark goes", () => {
     expect(run(["--plain", "--", fake]).status).toBe(0);
     expect(record().plain).toBe(true);
     const r = run(["--", "a prompt"]);
     expect(r.status).toBe(0);
-    expect(argsOf("claude-stub")).toEqual(
-      expect.arrayContaining(["--permission-mode", "--agents", "a prompt"]),
-    );
+    expect(argsOf("claude-stub")).toEqual(expect.arrayContaining(["--permission-mode", "a prompt"]));
     expect(record().plain).toBeUndefined();
   });
 

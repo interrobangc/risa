@@ -50,8 +50,12 @@ export function programStart(
   let machine = null;
   try {
     machine = loadMachineConfig({ env });
-  } catch {
-    // fallback: a machine config that doesn't load names no agent; the callers that need it say so themselves
+  } catch (e) {
+    // fallback: a machine config that doesn't load names no agent for the start, and the line says so
+    put(
+      2,
+      `${word}: the machine config doesn't load (${String(e instanceof Error ? e.message : e).split("\n")[0]}), so its agents entry doesn't count\n`,
+    );
   }
   let choice;
   try {

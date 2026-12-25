@@ -2,7 +2,14 @@
 // account swap (scheduling's rules, on drain-reading.ts's facts), the account a start takes, and the dead sessions
 // that wait for the resume.
 import { loadMachineConfig } from "../config/machine.ts";
-import { CONFIG_DIR_VAR, accountChoice, adapters, onOwnAccount, recordFirst } from "../providers/door.ts";
+import {
+  CONFIG_DIR_VAR,
+  Refusal,
+  accountChoice,
+  adapters,
+  onOwnAccount,
+  recordFirst,
+} from "../providers/door.ts";
 import { countsAs } from "../roles/door.ts";
 import {
   accountNameOf,
@@ -43,8 +50,14 @@ function readOwnDrains(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, acct: Acco
     say(`drain: loading the machine config failed: ${wordsOf(e)}`);
   }
   for (const kind of ["prd", "plan"]) {
-    const own = onOwnAccount(programFor({ role: countsAs(kind).machine, machine }).cli);
-    if (own) facts.ownKinds[kind] = own.id;
+    try {
+      const own = onOwnAccount(programFor({ role: countsAs(kind).machine, machine }).cli);
+      if (own) facts.ownKinds[kind] = own.id;
+    } catch (e) {
+      // An entry the choice refuses (a model no program runs): the kind's start says so; its drain is the default program's.
+      if (!(e instanceof Refusal)) throw e;
+      say(`drain: ${kind}: ${(e as Error).message}`);
+    }
   }
 }
 

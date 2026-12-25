@@ -235,8 +235,9 @@ async function run(argv: string[]) {
   const usage = `usage: ${toolCmd.prd} skeptic run --kind <${Object.keys(RUN_AGENTS).join("|")}> --brief <file> [--topic <t>] [--model <m>] [--out <file>] [--minutes <n>]`;
   const kind = opts.kind as keyof typeof RUN_AGENTS | undefined;
   if (rest.length || !opts.brief || !kind || !Object.hasOwn(RUN_AGENTS, kind)) fail(usage);
-  const minutes = Number(opts.minutes ?? process.env.RISA_SKEPTIC_MIN ?? RUN_LIMIT_MIN);
-  if (!(minutes > 0)) fail(`skeptic run: --minutes takes a number above 0, not ${opts.minutes}; ${usage}`);
+  const asked = opts.minutes ?? (process.env.RISA_SKEPTIC_MIN || undefined);
+  const minutes = Number(asked ?? RUN_LIMIT_MIN);
+  if (!(minutes > 0)) fail(`skeptic run: its limit is minutes above 0, not ${asked}; ${usage}`);
   const answer = await runSkeptic({
     brief: opts.brief,
     out: opts.out,

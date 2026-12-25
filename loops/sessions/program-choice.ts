@@ -102,7 +102,7 @@ export function modelProblems(machine: Machine): { problems: string[]; notes: st
       problems.push(at ? `${at}: ${e.message}` : e.message);
     }
   };
-  for (const [role, entry] of Object.entries(machine.agents ?? {})) {
+  for (const [role, entry] of Object.entries(machine?.agents ?? {})) {
     tried("", () => programFor({ role, machine }));
     if (entry && !entry.cli)
       notes.push(
@@ -110,7 +110,7 @@ export function modelProblems(machine: Machine): { problems: string[]; notes: st
       );
   }
   for (const key of ["inboxModel", "landerModel"] as const) {
-    const model = machine.sessions?.[key];
+    const model = machine?.sessions?.[key];
     if (model) tried(`sessions.${key}`, () => programOfModel(model));
   }
   return { problems, notes };

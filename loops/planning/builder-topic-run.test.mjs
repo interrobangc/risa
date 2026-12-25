@@ -243,9 +243,13 @@ it("lands through one check-and-land, its review, CI and Codex read for real, th
   const reviewer = join(root, "bin/reviewer");
   writeFileSync(reviewer, "#!/bin/sh\nprintf 'go\\nholds up\\n'\n");
   chmodSync(reviewer, 0o755);
+  // The reviewer stands in for the default program, which this machine's entry names for the review.
+  const machine = join(root, "machine-reviewer.json");
+  writeFileSync(machine, JSON.stringify({ repos: [], agents: { skeptic: { cli: "claude" } } }));
   const at = {
     ...landEnv(branch, git(wt, "rev-parse", "HEAD")),
     RISA_CLAUDE_BIN: reviewer,
+    RISA_MACHINE_CONFIG: machine,
     RISA_RUN_LOG: join(root, "run-log.jsonl"),
   };
   const args = [CALL_TOPIC, "-m", `feat(${CALL_TOPIC}): a lamp with a shade`];

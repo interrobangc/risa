@@ -161,7 +161,6 @@ describe("risa skeptic run", () => {
   });
 
   it("refuses an unknown kind, and a run with none, as a usage error", () => {
-    const { run } = setup();
     for (const kind of [["--kind", "design"], ["--kind"]]) {
       const r = runShort(process.execPath, [SKEPTIC, "run", ...kind, "--brief", "x.md"], {
         encoding: "utf8",
@@ -169,7 +168,6 @@ describe("risa skeptic run", () => {
       expect(r.status).not.toBe(0);
       expect(r.stderr).toContain("--kind");
     }
-    expect(run).toBeTruthy();
   });
 
   it.each(PROGRAMS)(
