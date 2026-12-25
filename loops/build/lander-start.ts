@@ -213,22 +213,17 @@ function titles(deps: any, topic: string) {
   return by;
 }
 
-/**
- * `risa lander start <topic> --wave <n> --slices <n[:id],…> [-m <subject>]`: exit 0 started,
- * 1 refused, 2 usage, 75 the lock busy.
- */
-async function start(argv: string[], deps: any) {
-  const a = parseStart(argv);
-  if ("error" in a) {
-    deps.log(`lander start: ${a.error}`);
-    return 2;
-  }
+/** A start's arguments, read. */
+type StartArgs = Exclude<ReturnType<typeof parseStart>, { error: string }>;
+
+/** What refuses a start, from the row, the sessions, the dispatcher, the hub and the machine: none when it may start. */
+function gatherProblems(a: StartArgs, deps: any): string[] {
   const { topic, wave: n } = a;
   const dir = sessionsDir(deps);
   const name = nameOf("prd", topic);
   const here = deps.machine;
   const { hub, current } = hubFact(deps, topic);
-  const problems = startProblems({
+  return startProblems({
     topic,
     wave: n,
     row: readRow(deps, topic),
@@ -243,25 +238,17 @@ async function start(argv: string[], deps: any) {
     current,
     here,
   });
-  if (problems.length) {
-    for (const p of problems) deps.log(`lander start: refused: ${p}`);
-    return 1;
-  }
-  const byId = titles(deps, topic);
-  const now = deps.now();
-  const record = newWave({
-    project: deps.project,
-    topic,
-    wave: n,
-    slices: a.slices.map((s) => ({
-      n: s.n,
-      id: s.id ?? undefined,
-      title: (s.id && byId[s.id]) || undefined,
-    })),
-    subject: a.subject ?? undefined,
-    machine: here,
-    now,
-  });
+}
+
+/**
+ * The wave written under the topic's lock, with its marker and the session's mark: null written, a
+ * refusal's words (nothing changed), or 75 with the lock busy.
+ */
+function writeStart(a: StartArgs, record: Record<string, any>, now: number, deps: any): string | null | 75 {
+  const { topic, wave: n } = a;
+  const dir = sessionsDir(deps);
+  const name = nameOf("prd", topic);
+  const here = deps.machine;
   const at = { env: deps.env, cwd: deps.mainDir };
   const mark = (fields: Record<string, unknown>) =>
     deps.markSession ? deps.markSession(fields) : writeRecord(dir, name, fields);
@@ -310,6 +297,44 @@ async function start(argv: string[], deps: any) {
     }
     throw e;
   }
+  return refused;
+}
+
+/**
+ * `risa lander start <topic> --wave <n> --slices <n[:id],…> [-m <subject>]`: exit 0 started,
+ * 1 refused, 2 usage, 75 the lock busy.
+ */
+async function start(argv: string[], deps: any) {
+  const a = parseStart(argv);
+  if ("error" in a) {
+    deps.log(`lander start: ${a.error}`);
+    return 2;
+  }
+  const { topic, wave: n } = a;
+  const name = nameOf("prd", topic);
+  const here = deps.machine;
+  const problems = gatherProblems(a, deps);
+  if (problems.length) {
+    for (const p of problems) deps.log(`lander start: refused: ${p}`);
+    return 1;
+  }
+  const byId = titles(deps, topic);
+  const now = deps.now();
+  const record = newWave({
+    project: deps.project,
+    topic,
+    wave: n,
+    slices: a.slices.map((s) => ({
+      n: s.n,
+      id: s.id ?? undefined,
+      title: (s.id && byId[s.id]) || undefined,
+    })),
+    subject: a.subject ?? undefined,
+    machine: here,
+    now,
+  });
+  const refused = writeStart(a, record, now, deps);
+  if (refused === 75) return 75;
   if (refused) {
     deps.log(`lander start: refused: ${refused}`);
     return 1;

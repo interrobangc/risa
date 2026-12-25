@@ -16,7 +16,7 @@ import { configPath, loadConfig } from "../config/config.ts";
 import { fromUserLines, planFile } from "../planning/door.ts";
 import { statusWord } from "./lander-plan.ts";
 import { readBack, readWave } from "./lander-store.ts";
-import { gatherFacts } from "./lander.ts";
+import { gatherFacts } from "./lander-facts.ts";
 import { dispatcherOf } from "./lander-start.ts";
 
 /** The most lines the state prints. */

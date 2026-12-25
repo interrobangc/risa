@@ -228,13 +228,14 @@ describe("build's page", () => {
       "loops/build/lander-wake.ts",
     ]);
     // A session's program, folder and launch are sessions' to know, the drain and the dispatcher's files dispatch's.
-    // But git's --name-only (case-clash.ts, lander.ts) and the --model of `risa job agent`, a command's own flag
-    // (lander-review.ts, lander-wake.ts).
+    // But git's --name-only (case-clash.ts, lander-facts.ts, lander-handlers.ts) and the --model of `risa job agent`,
+    // a command's own flag (lander-review.ts, lander-wake.ts).
     expect(spelling(/["'`]--(?:model|bg|name|headless|alone|cli)\b|CLAUDE_CONFIG_DIR|configDir\b/)).toEqual([
       "loops/build/case-clash.ts",
+      "loops/build/lander-facts.ts",
+      "loops/build/lander-handlers.ts",
       "loops/build/lander-review.ts",
       "loops/build/lander-wake.ts",
-      "loops/build/lander.ts",
     ]);
     expect(spelling(/["'`/](?:session\.sh|headless\.ts|\.drain|\.dispatch)\b/)).toEqual([]);
     // A check's log and a verdict's folder are their own areas'; one module names a first attempt's model.
