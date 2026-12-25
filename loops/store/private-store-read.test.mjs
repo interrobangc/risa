@@ -64,7 +64,8 @@ describe("a strict read of a clone git can't read (RISA-4669)", () => {
     });
     s.writeFiles([FILE], () => ({ [FILE]: add("one")(null) }), "seed", fast);
     const clone = join(root, "clones-bad", readdirSync(join(root, "clones-bad"))[0]);
-    return { clone, read: (file, strict) => s.read(file, { fetch: false, strict }) };
+    const many = (strict) => s.readMany([FILE], { fetch: false, strict });
+    return { clone, many, read: (file, strict) => s.read(file, { fetch: false, strict }) };
   };
 
   it.each([
@@ -72,10 +73,11 @@ describe("a strict read of a clone git can't read (RISA-4669)", () => {
     ["with a garbled HEAD", (clone) => writeFileSync(join(clone, "HEAD"), "crumbs")],
     ["with its objects gone", (clone) => emptied(clone)],
   ])("%s throws, where a plain one sees no file", (_what, damage) => {
-    const { clone, read } = seeded();
+    const { clone, many, read } = seeded();
     damage(clone);
     expect(read(FILE, false)).toBeNull();
     expect(() => read(FILE, true)).toThrow(/couldn't read the store's clone/);
+    expect(() => many(true)).toThrow(/couldn't read the store's clone/);
   });
 
   it("still finds no file where there is none: a path the tip lacks, a branch never fetched, no clone", () => {

@@ -249,7 +249,8 @@ export interface Clone {
   tip: (strict?: boolean) => string | null;
   /** The file at a commit, null for none; one git can't read is null too, or thrown with STRICT. */
   show: (rev: string | null, file: string, strict?: boolean) => string | null;
-  showMany: (rev: string | null, files: string[]) => Record<string, string | null>;
+  /** `show` for many files. */
+  showMany: (rev: string | null, files: string[], strict?: boolean) => Record<string, string | null>;
 }
 
 /** Input files this process has written (cloneOf's git): one count for every clone, as they share the temp folder. */
@@ -448,7 +449,12 @@ export function cloneOf(
    * FILES at a commit in one `git cat-file --batch`: `{ [file]: text | null }`, null
    * for a file that isn't there (or isn't a file).
    */
-  const showMany = (rev: string | null, files: string[]): Record<string, string | null> => {
+  const showMany = (rev: string | null, files: string[], strict = false): Record<string, string | null> => {
+    const texts = batchOf(rev, files);
+    if (rev && files.some((f) => texts[f] === null)) absent(rev, strict);
+    return texts;
+  };
+  const batchOf = (rev: string | null, files: string[]): Record<string, string | null> => {
     const texts: Record<string, string | null> = Object.fromEntries(files.map((f) => [f, null]));
     if (!rev) return texts;
     // Files read before at this commit come from BLOBS; the rest from one cat-file.
@@ -554,7 +560,7 @@ export function readsOf(clone: Clone) {
       files.forEach(checkFile);
       if (!present(doFetch, strict)) return showMany(null, files);
       refresh(doFetch, strict);
-      return showMany(tip(strict), files);
+      return showMany(tip(strict), files, strict);
     },
     /**
      * `readMany` and `files` from one fetch (as `read`'s) and one tip, in three git calls
