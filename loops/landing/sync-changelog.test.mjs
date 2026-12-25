@@ -68,6 +68,24 @@ describe("rebuildChangelog", () => {
       expect(kept).toContain("- Main's late line (T-8).");
       expect(kept).not.toContain("(T-9)");
       expect(said.mock.calls.join("\n")).toContain("- A late line (T-9).");
+      // A line another release holds too is still lost from this one.
+      said.mockClear();
+      const twice = BRANCH.replace(V1, late("- Main's early line (T-2)."));
+      const released = MAIN.replace("## v1.1.0", "## v1.1.0\n\n- Main's early line (T-2).").replace(
+        V1,
+        late("- Another."),
+      );
+      rebuildChangelog({ branch: twice, trunk: released, base: BASE });
+      expect(said.mock.calls.join("\n")).toContain("- Main's early line (T-2).");
+      // The branch's first release, where the merge base had none.
+      const none = BASE.replace(V1, "");
+      const first =
+        rebuildChangelog({
+          branch: BRANCH,
+          trunk: `${none.trimEnd()}\n- Main's next (T-7).\n`,
+          base: none,
+        }) ?? "";
+      expect(first).toContain(V1.trimEnd());
     } finally {
       said.mockRestore();
     }

@@ -87,17 +87,30 @@ const lineSet = (text: string) =>
       .filter((l) => l.trim()),
   );
 
+/** The lines of each released section of TEXT, by its heading. */
+const releases = (text: string) =>
+  new Map(
+    text
+      .split(/^(?=## )/m)
+      .filter((s) => s.trim())
+      .map((s) => [s.split("\n", 1)[0]?.trimEnd() ?? "", lineSet(s)]),
+  );
+
 /**
  * The released sections a sync's merge should leave: TRUNK's, with what BRANCH changed in them since BASE (none:
  * no merge base to tell its changes by). Where both changed the same lines TRUNK's stand, and the lines
  * BRANCH loses are said.
  */
 function releasedOf(branch: string, base: string | undefined, trunk: string): string {
-  if (!base || branch === base) return trunk;
+  if (base === undefined || branch === base) return trunk;
   const merged = mergeText(branch, base, trunk);
   if (merged !== null) return merged;
-  const kept = new Set([...lineSet(base), ...lineSet(trunk)]);
-  const lost = [...lineSet(branch)].filter((l) => !kept.has(l));
+  // By release: the same line under another one keeps nothing of this one's.
+  const [was, theirs] = [releases(base), releases(trunk)];
+  const lost = [...releases(branch)].flatMap(([title, lines]) => {
+    const own = [...lines].filter((l) => !was.get(title)?.has(l) && !theirs.get(title)?.has(l));
+    return own.length ? [title, ...own.filter((l) => l !== title)] : [];
+  });
   console.error(
     `sync-changelog: the branch's change to a released section conflicts with the trunk's, whose text stands${lost.length ? `; add again what still holds:\n${lost.join("\n")}` : ""}`,
   );
