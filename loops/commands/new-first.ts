@@ -57,6 +57,13 @@ function git(dir: string, args: string[], err: Quiet = "inherit") {
   return { ok: r.status === 0, out: captured(r.stdout ?? ""), code: codeOf(r) };
 }
 
+/** Whether all of REF is in BASE already. Git answers 0 or 1; anything else ends the front with git's words. */
+function leftover(dir: string, ref: string, base: string): boolean {
+  const r = git(dir, ["merge-base", "--is-ancestor", ref, base]);
+  if (r.code !== 0 && r.code !== 1) throw new Ended(r.code);
+  return r.code === 0;
+}
+
 /** git's answer in DIR; a failure ends the front with git's words and exit. */
 function mustGit(dir: string, args: string[]): string {
   const r = git(dir, args);
@@ -311,7 +318,7 @@ export function addFacts(a: Asked): AddFacts {
       git(main, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}^{commit}`], "ignore")
         .ok &&
       // A finished topic's leftover (all of it in the base already) is no work to go on from: cut from the base.
-      !git(main, ["merge-base", "--is-ancestor", `refs/remotes/origin/${branch}`, base], "ignore").ok,
+      !leftover(main, `refs/remotes/origin/${branch}`, base),
     ahead: () => count(mustGit(main, ["rev-list", "--count", `${base}..${branch}`])),
     behind: () => count(mustGit(main, ["rev-list", "--count", `${branch}..${base}`])),
     moveBranch: () =>

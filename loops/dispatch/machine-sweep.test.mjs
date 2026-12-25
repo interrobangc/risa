@@ -301,6 +301,16 @@ describe("the sweep's clone of a configured project with no checkout (RISA-4170)
     expect(s.calls.filter((c) => c.args[0] === "dispatch")).toHaveLength(1);
   });
 
+  it("starts the dispatcher of a clone made though the record of failed clones can't be read or kept", () => {
+    const s = scene();
+    // A folder where the record's file belongs: unreadable, and not removable as a file.
+    mkdirSync(join(s.m.env.HOME, ".risa", "clone-tries.json", "kept"), { recursive: true });
+    s.go(T0);
+    expect(s.cloned).toHaveLength(1);
+    expect(s.calls.filter((c) => c.args[0] === "dispatch")).toHaveLength(1);
+    expect(s.lines.filter((l) => l.includes("clone-tries.json")).length).toBeGreaterThan(0);
+  });
+
   it("leaves alone one with work off, and one the user's file gives no URL", () => {
     for (const given of [{ work: false }, { url: false }]) {
       const s = scene(given);

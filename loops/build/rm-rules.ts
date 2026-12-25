@@ -350,16 +350,16 @@ export function branchFate(f: FateFacts): Fate {
 }
 
 /**
- * A deleted branch's leftover on origin: deleted when origin's tip is in the parent too, or is the very tip the
- * local branch was deleted at (SAME: the dispatcher's push of it, a dropped tail's too); any other tip is a
- * later push that would be lost, and is kept. Nothing with no tip read (offline, no origin, no such branch).
+ * A deleted branch's leftover on origin: deleted when origin's tip is in the parent too, or is within the tip the
+ * local branch was deleted at (SAME: the dispatcher's push of it or of an earlier commit of it, a dropped tail's
+ * too); any other tip has work the removed branch lacked, which would be lost, and is kept. Nothing with no tip read (offline, no origin, no such branch).
  */
 export function originFate(f: {
   branch: string;
   parent: string;
   /** origin's tip of the branch, "" for none */
   tip: string;
-  /** whether that tip is the one the local branch was deleted at */
+  /** whether that tip is the one the local branch was deleted at, or an ancestor of it */
   same?: boolean;
   tipMerged: () => boolean;
 }): { act: "delete"; said: string; failed: string } | { act: "keep"; says: string } | null {
@@ -367,7 +367,7 @@ export function originFate(f: {
   if (f.same)
     return {
       act: "delete",
-      said: `Deleted origin/${f.branch} (the same commit as the branch removed here)`,
+      said: `Deleted origin/${f.branch} (nothing past the branch removed here)`,
       failed: `couldn't delete origin/${f.branch} (git push origin --delete ${f.branch})`,
     };
   if (!f.tipMerged())

@@ -27,7 +27,8 @@ function originOf(main: string, branch: string, parent: string, was: string) {
     branch,
     parent,
     tip,
-    same: !!tip && tip === was,
+    // Within the removed tip: its commit or an earlier one of it (a commit origin alone has isn't an ancestor).
+    same: !!tip && !!was && (tip === was || merged(main, tip, was)),
     tipMerged: () => merged(main, tip, parent),
   });
   if (!fate) return;

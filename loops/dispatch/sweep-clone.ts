@@ -108,7 +108,16 @@ export function cloneMissing({
       );
     }
   }
-  if (unread || JSON.stringify(tries) !== JSON.stringify(before)) writeCloneTries(tries, env);
+  if (JSON.stringify(tries) !== JSON.stringify(before) || unread) {
+    try {
+      writeCloneTries(tries, env);
+    } catch (e) {
+      // Said, never thrown: the clones made above are still handed back for their first start.
+      out(
+        `sweep: the record of failed clones couldn't be kept (${e instanceof Error ? e.message : String(e)})`,
+      );
+    }
+  }
   return cloned;
 }
 
