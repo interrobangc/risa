@@ -117,11 +117,11 @@ export async function asks(argv: string[]) {
   }
   if (opts["to-user"] != null) {
     const { handed, ask: a } = handToUser(dir, opts["to-user"]);
-    console.log(
-      handed
-        ? `${a.id} handed to the user: the next relay or fallback takes it`
-        : `${a.id} not handed: ${awaitsAnswer(a) ? "it isn't held for the tender or the coordinator" : "it awaits no answer"}`,
-    );
+    if (!handed)
+      fail(
+        `${a.id} not handed: ${awaitsAnswer(a) ? "it isn't held for the tender or the coordinator" : "it awaits no answer"}`,
+      );
+    console.log(`${a.id} handed to the user: the next relay or fallback takes it`);
     return;
   }
   if (opts["to-coordinator"] != null) return toCoordinator(dir, opts["to-coordinator"]);
@@ -237,7 +237,7 @@ async function watch(dir: string) {
  * `asks --to-coordinator <id>`: with a coordinator live (coordinatorLiveIn on the sessions
  * folder), hands the question on (attention's handToCoordinator) and, when handed, puts one
  * message opening "The tender: " in the project's own mailbox, from the project and machine
- * names `message`'s send uses. One line either way; with none live, exit 1 naming
+ * names `message`'s send uses. One line; not handed, exit 1 with why; with none live, naming
  * `asks --to-user`, nothing changed.
  */
 async function toCoordinator(dir: string, id: string) {
@@ -256,8 +256,7 @@ async function toCoordinator(dir: string, id: string) {
         : a.for === "tender"
           ? "it isn't the coordinator's to settle"
           : "it isn't held for the tender";
-    console.log(`${a.id} not handed: ${why}`);
-    return;
+    fail(`${a.id} not handed: ${why}`);
   }
   // Loaded here alone: a list needs none of it.
   const { mailCoordinator } = await import("./coordinator-mail.ts");

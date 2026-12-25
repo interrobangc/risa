@@ -123,7 +123,9 @@ describe("asks --to-user", () => {
     expect(
       relayPlan(listAsks(dir, { owed: isLateCard }), withLive(facts), Date.now()).questions.map((a) => a.id),
     ).toEqual(["a1"]);
-    expect(prd(["asks", "--to-user", "a1"]).stdout).toMatch(/^a1 not handed: it isn't held/);
+    const again = prd(["asks", "--to-user", "a1"]);
+    expect(again.status).toBe(1);
+    expect(again.stderr).toMatch(/a1 not handed: it isn't held/);
   });
 });
 
