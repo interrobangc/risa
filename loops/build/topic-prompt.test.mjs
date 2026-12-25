@@ -251,6 +251,18 @@ describe("a topic whose plan is kept in the store", () => {
     expect(said).toContainEqual(expect.stringContaining("backlog plans pull afar"));
   });
 
+  it("never says a builder has no card while the store can't be read (RISA-4700)", async () => {
+    const gone = repo.configured("planning-unread", (c) => {
+      c.inbox = { ...c.inbox, repo: join(repo.root, "nowhere.git"), planning: true };
+    });
+    const { config } = loadConfig({ path: gone.RISA_CONFIG, env: { ...repo.env, ...store.on, ...gone } });
+    expect(planningStore(config)).not.toBeNull();
+    const { sections, text } = await session("afar", { ...store.on, ...gone });
+    expect(sections).not.toContain("no-card");
+    expect(text).not.toContain("there's no plans/afar-prd.md");
+    expect(said).toContainEqual(expect.stringContaining("where afar's plan is kept can't be read"));
+  });
+
   const saves = (/** @type {string} */ topic) => `backlog plans save ${topic} -m`;
 
   it("is saved there, by its planner in a detached checkout, its copy saved, edited or not begun", async () => {

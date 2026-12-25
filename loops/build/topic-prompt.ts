@@ -55,9 +55,9 @@ export const planningConfig = ({ env, main }: Gathering) =>
 
 /**
  * Whether TOPIC's plan files in HERE are the store's copies, a new topic's with none written yet too
- * (RISA-3821). One that can't be told is said on stderr, and reads as the repo's.
+ * (RISA-3821). One that can't be told is null, said on stderr.
  */
-function storeTopic(g: Gathering, here: string, topic: string): boolean {
+function storeTopic(g: Gathering, here: string, topic: string): boolean | null {
   if (planningStore(g.project.config) === null) return false;
   try {
     return (
@@ -65,7 +65,7 @@ function storeTopic(g: Gathering, here: string, topic: string): boolean {
     );
   } catch (e) {
     console.error(`prompt: where ${topic}'s plan is kept can't be read: ${said(e)}`);
-    return false;
+    return null;
   }
 }
 
@@ -94,9 +94,10 @@ export type TopicSources = {
  * TOPIC's PRD, or null with none: the copy in HERE, else, for a topic kept in the store, the store's own
  * (RISA-4700), stderr saying it isn't pulled. "unread": the store couldn't say, which is never "there is none".
  */
-function prdOf(g: Gathering, here: string, topic: string, inStore: boolean): string | null | "unread" {
+function prdOf(g: Gathering, here: string, topic: string, inStore: boolean | null): string | null | "unread" {
   const copy = prdAt(g, here, topic);
-  if (copy !== null || !inStore || isFixTopic(topic)) return copy;
+  if (copy !== null || inStore === false || isFixTopic(topic)) return copy;
+  if (inStore === null) return "unread";
   try {
     const prd = planText(planningConfig(g), g.main, topic, "prd", { env: g.env });
     if (prd !== null)
@@ -128,7 +129,7 @@ async function topicSession(
     ...commonFacts(g),
     topic,
     hasPrd: read !== null,
-    storeTopic: inStore,
+    storeTopic: inStore === true,
     fixes: isFixTopic(topic),
     auto: args.includes("--auto"),
     resume: args.includes("--resume"),
@@ -185,7 +186,7 @@ async function planner(
   return prompt("plan", {
     ...commonFacts(g),
     topic,
-    storeTopic: storeTopic(g, checkoutHere(main), topic),
+    storeTopic: storeTopic(g, checkoutHere(main), topic) === true,
     auto: args.includes("--auto"),
     builder,
     fixes: isFixTopic(topic),
