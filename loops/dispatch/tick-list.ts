@@ -185,7 +185,10 @@ const BEFORE: Line<Taken, Results>[] = [
   {
     name: "lead",
     step: leadStep,
-    takes: ({ given: { home, hub } }) => ({ home, hub }),
+    takes: (t) => {
+      const { drain, acct } = need(t, "limits");
+      return { home: t.given.home, hub: t.given.hub, fleet: t.given.fleet, drain, logins: acct.logins };
+    },
     as: "lead",
     held: "lead",
   },

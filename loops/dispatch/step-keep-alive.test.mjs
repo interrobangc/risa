@@ -1,14 +1,19 @@
 // The keep-alive's acts (step-keep-alive.ts, tender-wait-step.ts) and the push's (step-push.ts) on a fake
 // door: no folder, no process. The decision is keep-alive.test.mjs's, whole ticks of it
 // dispatch-keep-alive.test.mjs's.
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
 import { actOnInbox, actOnKept, inboxProgram, inboxReport } from "./step-keep-alive.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { giveLead, renewLead, takeLead } from "../fleet/lead-rules.ts";
+import { KEEP_MS, OFFER_MS, machineWithRoom } from "./lead-offer.ts";
 import { pushOne } from "./step-push.ts";
+import { leadStep } from "./step-lead.ts";
+import { takeStep } from "./step.ts";
 import { actOnWait, tenderWait } from "./tender-wait-step.ts";
 
 const NOW = Date.parse("2027-01-15T12:00:00Z");
@@ -125,5 +130,155 @@ describe("the push of a headless session's question", () => {
     expect(pushOne(ask, "line", NOW, failed.door, (l) => lines.push(l))).toBe(false);
     expect(names(failed.calls)).toEqual(["push"]);
     expect(lines.join()).toContain("no daemon");
+  });
+});
+
+describe("a lead that can't open its standing sessions (RISA-5481)", () => {
+  const LIMITED = { state: "limited", why: "the week is used up" };
+  const NORMAL = { state: "normal", why: "" };
+  const account = (/** @type {string} */ name, /** @type {number | null} */ sevenDay) => ({
+    name,
+    fiveHour: null,
+    sevenDay,
+    resetsAt: null,
+    stalled: false,
+  });
+  const record = (/** @type {string} */ machine, /** @type {any[]} */ accounts, ready = true) =>
+    /** @type {any} */ ({ machine, accounts, tags: [], projects: [{ project: "bakery", ready, why: [] }] });
+  /** Both machines' records: galley's account is full, pantry's own has room. */
+  const roomOnPantry = {
+    galley: record("galley", [account("work", 100)]),
+    pantry: record("pantry", [account("home", 10)]),
+  };
+
+  /** Two machines' lead steps on one lease, by the lease's own rules and one clock. */
+  const kitchen = (/** @type {() => any} */ records = () => roomOnPantry) => {
+    /** @type {any} */ let row = null;
+    let now = NOW;
+    const at = (/** @type {string} */ machine) => {
+      const dir = testTempDir("lead-offer-");
+      const state = join(dir, "state.json");
+      writeFileSync(state, "{}");
+      const env = { RISA_MACHINE_NAME: machine, RISA_CONFIG: FIXTURE_CONFIG, RISA_MACHINE_CONFIG: "" };
+      const home = {
+        INBOX_LEAD: "inbox",
+        targetOf: () => ({ project: "bakery", store: {} }),
+        inboxKeeper: () => null,
+        leadTick: (/** @type {any} */ { project, work }) => {
+          if (project !== "bakery") return null;
+          const edit = !work
+            ? giveLead(row, machine)
+            : row?.machine === machine
+              ? renewLead(row, machine, now)
+              : takeLead(row, { project, machine }, now);
+          row = edit.row;
+          return row?.machine === machine
+            ? { holds: true, since: row.since, took: edit.changed }
+            : { holds: false, machine: row?.machine ?? null };
+        },
+      };
+      return (drain = NORMAL, /** @type {string[]} */ live = [], more = {}) => {
+        const sessions = live.map((name) => ({ name, live: true }));
+        const facts = /** @type {any} */ ({
+          p: { main: dir, state },
+          g: { state: JSON.parse(readFileSync(state, "utf8")), facts: { now, sessions, work: { on: true } } },
+          env: { ...env, ...more },
+          mode: { dryRun: false },
+        });
+        const earlier = /** @type {any} */ ({
+          home,
+          hub: null,
+          fleet: { machinesNow: records },
+          drain,
+          logins: null,
+        });
+        const { result, lines } = takeStep(leadStep, facts, earlier);
+        return { leads: result?.holds, notLead: result?.notLead ?? "", lines: lines.join("\n") };
+      };
+    };
+    return {
+      galley: at("galley"),
+      pantry: at("pantry"),
+      wait: (/** @type {number} */ ms) => void (now += ms),
+      holder: () => row?.machine ?? null,
+    };
+  };
+
+  it("gives the lease up in the tick that finds it, and the machine with room leads from its next one", () => {
+    const k = kitchen();
+    expect(k.galley().leads).toBe(true);
+    k.wait(KEEP_MS);
+    const gave = k.galley(LIMITED);
+    expect([gave.leads, k.holder()]).toEqual([false, null]);
+    expect(gave.notLead).toContain("pantry");
+    expect(gave.notLead).toContain(LIMITED.why);
+    // The giver leaves it alone meanwhile, though it is free.
+    k.wait(60_000);
+    expect([k.galley(LIMITED).leads, k.holder()]).toEqual([false, null]);
+    expect(k.pantry().leads).toBe(true);
+    // With room again it is one machine among the others: the lease stays where it went.
+    k.wait(OFFER_MS);
+    expect([k.galley().leads, k.holder()]).toEqual([false, "pantry"]);
+  });
+
+  it("gives it up with its sessions turned off too", () => {
+    const k = kitchen();
+    k.galley();
+    k.wait(KEEP_MS);
+    expect(k.galley(NORMAL, [], { RISA_KEEP_SESSIONS: "off" }).leads).toBe(false);
+  });
+
+  it("takes it back when nobody wanted it, and keeps it a while before it offers it again", () => {
+    const k = kitchen();
+    k.galley();
+    k.wait(KEEP_MS);
+    k.galley(LIMITED);
+    k.wait(OFFER_MS);
+    expect(k.galley(LIMITED).leads).toBe(true);
+    k.wait(KEEP_MS - 1);
+    expect(k.galley(LIMITED).leads).toBe(true);
+    k.wait(1);
+    expect(k.galley(LIMITED).leads).toBe(false);
+  });
+
+  it("keeps it while its sessions are up, just after a take, and with no machine known to have room", () => {
+    const up = kitchen();
+    up.galley();
+    up.wait(KEEP_MS);
+    expect(up.galley(LIMITED, ["backlog", "tender", "coordinator"]).leads).toBe(true);
+    const fresh = kitchen();
+    fresh.galley();
+    fresh.wait(KEEP_MS - 1);
+    expect(fresh.galley(LIMITED).leads).toBe(true);
+    const alone = kitchen(() => ({ galley: roomOnPantry.galley }));
+    alone.galley();
+    alone.wait(KEEP_MS);
+    expect(alone.galley(LIMITED).leads).toBe(true);
+    const unread = kitchen(() => {
+      throw new Error("the hub is down");
+    });
+    unread.galley();
+    unread.wait(KEEP_MS);
+    const kept = unread.galley(LIMITED);
+    expect([kept.leads, kept.lines.includes("the hub is down")]).toEqual([true, true]);
+  });
+
+  it("knows a machine with room by its record, an account full on one machine being full on all", () => {
+    const at = { project: "bakery", machine: "galley", now: NOW, line: 90 };
+    const pantry = (/** @type {any} */ a, ready = true) => ({
+      galley: roomOnPantry.galley,
+      pantry: record("pantry", [a], ready),
+    });
+    const until = new Date(NOW + 60_000).toISOString();
+    const past = new Date(NOW - 60_000).toISOString();
+    const last = (/** @type {any} */ l) => ({ ...account("home", null), last: { windows: [], ...l } });
+    expect(machineWithRoom(roomOnPantry, at)).toBe("pantry");
+    expect(machineWithRoom(pantry(account("home", null)), at)).toBe("pantry");
+    expect(machineWithRoom(pantry(account("work", null)), at)).toBeNull();
+    expect(machineWithRoom(pantry(account("home", 90)), at)).toBeNull();
+    expect(machineWithRoom(pantry(last({ limitedUntil: until })), at)).toBeNull();
+    expect(machineWithRoom(pantry(last({ limitedUntil: past })), at)).toBe("pantry");
+    expect(machineWithRoom(pantry(last({ windows: [{ percent: 95, resetsAt: until }] })), at)).toBeNull();
+    expect(machineWithRoom(pantry(account("home", 10), false), at)).toBeNull();
   });
 });

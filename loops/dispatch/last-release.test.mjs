@@ -414,12 +414,16 @@ describe("a state file an older release's home gate wrote", () => {
     };
     const facts = {
       p: { main: dir, state },
-      g: { state: readState(state), facts: {} },
+      g: { state: readState(state), facts: { now: old.lastTickAt, sessions: [] } },
       env,
       mode: { dryRun: false },
       handed: {},
     };
-    const took = takeStep(leadStep, /** @type {any} */ (facts), /** @type {any} */ ({ home, hub: null }));
+    const took = takeStep(
+      leadStep,
+      /** @type {any} */ (facts),
+      /** @type {any} */ ({ home, hub: null, drain: { state: "normal", why: "" } }),
+    );
     expect(took.result).toMatchObject({ holds: true });
     const now = JSON.parse(readFileSync(state, "utf8"));
     expect(Object.keys(now).filter((k) => ["home", "homeHeld", "offer"].includes(k))).toEqual([]);
