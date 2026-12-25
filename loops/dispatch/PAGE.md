@@ -58,7 +58,7 @@ The steps: before the pick, what a tick remembers (`step-memory.ts`), the asks (
 
 The front is a module a subject too: its flags (`args.ts`), the command line's cases (`main.ts`), its settings (`settings.ts`), a restart (`restart.ts`), its first lines (`start-lines.ts`) and the dispatcher as it runs, its re-exec included (`run-loop.ts`).
 
-Beside the steps, a module a subject: the state's type and its one writer (`state.ts`), its log (`log.ts`), the loop, its wake and a hub that is down (`loop.ts`), the periods and the clock (`cadence.ts`), what the project's config turns on (`project-load.ts`), a command run (`run.ts`: any but git's may have started or ended a session, so it drops the tick's kept read of them), a session's end (`end-session.ts`), its command line (`session-line.ts`) and the release it runs from (`launch-bin.ts`). The state and the facts reach no step.
+Beside the steps, a module a subject: the state's type and its one writer (`state.ts`), its log (`log.ts`), the loop, its wake and a hub that is down (`loop.ts`), the periods and the clock (`cadence.ts`), what the project's config turns on (`project-load.ts`), a command run (`run.ts`: any but git's or a `--dry-run` may have started or ended a session, so it drops the tick's kept read of them), a session's end (`end-session.ts`), its command line (`session-line.ts`) and the release it runs from (`launch-bin.ts`). The state and the facts reach no step.
 
 What is stored and what is printed for another program never changes with the code: the lock and the state are read by every release on the machine, the watchdog of one release stops and starts the dispatcher of another, and a dispatcher re-execs into a newer release mid-run (`last-release.test.mjs`).
 

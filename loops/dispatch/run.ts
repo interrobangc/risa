@@ -21,7 +21,7 @@ export const setOnRun = (fn: RunWatch | null) => {
 const shortName = (cmd: string, args: string[]) =>
   /[\w-]+\.(?:sh|ts|mjs)\b/.exec(args.join(" "))?.[0] ?? basename(cmd);
 
-/** CMD ARGS within a limit (opts.timeout, else runLimit), as shared/bounded-run.ts runs it, onRun told of it. Any but git may start or end a session. */
+/** CMD ARGS within a limit (opts.timeout, else runLimit), as shared/bounded-run.ts runs it, onRun told of it. Any but git or a --dry-run may start or end a session. */
 export const run = (cmd: string, args: string[], opts: Record<string, any> = {}) => {
   const timeout = opts.timeout ?? runLimit();
   onRun?.({ what: shortName(cmd, args), limitMs: timeout + RUN_GROUP_GRACE_MS });
@@ -29,7 +29,7 @@ export const run = (cmd: string, args: string[], opts: Record<string, any> = {})
     return boundedRun(cmd, args, { ...opts, timeout });
   } finally {
     onRun?.(null);
-    if (cmd !== "git") sessionsMayHaveChanged();
+    if (cmd !== "git" && !args.includes("--dry-run")) sessionsMayHaveChanged();
   }
 };
 

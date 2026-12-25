@@ -192,6 +192,7 @@ const got = withTickMemo(() => {
   return {
     nothing: after(() => {}),
     git: after(() => run("git", ["--version"]).ok),
+    dryRun: after(() => run("node", ["-e", "", "--", "--dry-run"]).ok),
     start: after(() => door.launch(plan, undefined, null).ok),
     reopen: after(() => door.reopen("prd-a").ok),
     rotation: after(() => door.rotate({ topic: "a", reason: "r" })),
@@ -219,6 +220,7 @@ console.log(JSON.stringify(got));
     expect(JSON.parse(r.stdout.trim().split("\n").pop())).toEqual({
       nothing: { reads: 0 },
       git: { reads: 0, did: true },
+      dryRun: { reads: 0, did: true },
       start: { reads: 1, did: true },
       reopen: { reads: 1, did: true },
       rotation: { reads: 1, did: null },
