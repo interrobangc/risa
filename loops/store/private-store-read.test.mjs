@@ -65,7 +65,7 @@ describe("a strict read of a clone git can't read (RISA-4669)", () => {
     s.writeFiles([FILE], () => ({ [FILE]: add("one")(null) }), "seed", fast);
     const clone = join(root, "clones-bad", readdirSync(join(root, "clones-bad"))[0]);
     const many = (strict) => s.readMany([FILE], { fetch: false, strict });
-    return { clone, many, read: (file, strict) => s.read(file, { fetch: false, strict }) };
+    return { s, clone, many, read: (file, strict) => s.read(file, { fetch: false, strict }) };
   };
 
   it.each([
@@ -78,6 +78,25 @@ describe("a strict read of a clone git can't read (RISA-4669)", () => {
     expect(read(FILE, false)).toBeNull();
     expect(() => read(FILE, true)).toThrow(/couldn't read the store's clone/);
     expect(() => many(true)).toThrow(/couldn't read the store's clone/);
+  });
+
+  it("throws for a file whose text or folder is lost, its commit whole (RISA-5409)", () => {
+    const { s, clone, many, read } = seeded();
+    const nested = "plans/sample-plan.md";
+    s.writeFiles([nested], () => ({ [nested]: "# Plan\n" }), "seed a folder", fast);
+    const git = (...args) => runGroup("git", ["-C", clone, ...args], { encoding: "utf8" }).stdout.trim();
+    const tip = "refs/remotes/origin/main";
+    const lose = (rev) => {
+      const id = git("rev-parse", rev);
+      rmSync(join(clone, "objects", id.slice(0, 2), id.slice(2)));
+    };
+    lose(`${tip}:${FILE}`);
+    expect(read(FILE, false)).toBeNull();
+    expect(() => read(FILE, true)).toThrow(/couldn't read the store's clone/);
+    expect(() => many(true)).toThrow(/couldn't read the store's clone/);
+    expect(read("other.md", true)).toBeNull();
+    lose(`${tip}:plans`);
+    expect(() => read(nested, true)).toThrow(/couldn't read the store's clone/);
   });
 
   it("still finds no file where there is none: a path the tip lacks, a branch never fetched, no clone", () => {

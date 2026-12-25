@@ -102,7 +102,7 @@ export function planHome(
 /**
  * The topic's KIND text: the store's copy for a store topic; else, with DIR, the file
  * under that folder's paths.plans; else the file at REF (default HEAD) in MAIN. Null
- * when missing.
+ * when missing; throws, as planHome does, on a store it can't read.
  */
 export function planText(
   config: Config,
@@ -121,6 +121,7 @@ export function planText(
     const planning = planningStore(config) as { repo: string };
     return storeFor(planning.repo, { env }).read(planPath(config, topic, kind) as string, {
       fetch: false,
+      strict: true,
     });
   }
   const rel = planFile(config, topic, kind);

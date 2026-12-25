@@ -11,10 +11,15 @@
 // Callers: the sessions' hooks on UserPromptSubmit and PostToolUse (startEvent), never failing the
 // hook; mailbox-move.ts moveMail after it frees the lock, past the stamp (FORCE).
 import { spawn } from "node:child_process";
-import { mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { liveHolder, watchLockOf } from "./watch-lock.ts";
+
+// Loaded on the call: the hub's child imports this module and stays light (scheduling/page.test.mjs).
+const require = createRequire(import.meta.url);
 
 /** How often a checkout's hooks may start a watcher. */
 export const START_EVERY_MS = 60_000;
@@ -33,6 +38,33 @@ export const startEvent = (input: any): boolean => {
 
 /** The command that runs a watcher: the one front messaging names, as it starts it by path. */
 const PICKUP = fileURLToPath(new URL("../commands/message-pickup.ts", import.meta.url));
+
+/**
+ * The watcher MAIN's own pinned release runs, when that release is installed here, else this code's: a
+ * session on another release starts no watcher of that one (RISA-5318). The session's own RISA_CONFIG
+ * may be another checkout's, so it isn't read. A pin that can't be read or isn't installed is said on stderr.
+ */
+export function pinnedPickup(main: string, env: NodeJS.ProcessEnv): string {
+  const { pinIn, pinnedConfig } =
+    require("../config/project-pin.ts") as typeof import("../config/project-pin.ts");
+  let pin: string | null;
+  const own = (why: string) => {
+    console.error(
+      `watch-start: ${main}'s ${why}: its message watcher starts from the release this session runs`,
+    );
+    return PICKUP;
+  };
+  try {
+    const file = pinnedConfig({ ...env, RISA_CONFIG: undefined }, main);
+    pin = file ? pinIn(file) : null;
+  } catch (e) {
+    return own(`pin can't be read (${e instanceof Error ? e.message : String(e)})`);
+  }
+  if (!pin) return PICKUP;
+  const release = join(env.HOME || homedir(), ".risa", "releases", `v${pin}`);
+  const pinned = join(release, "loops", "commands", "message-pickup.ts");
+  return existsSync(pinned) ? pinned : own(`pinned v${pin} has no message watcher here`);
+}
 
 /** The env a started watcher runs under: ENV less the mailbox folder and the starting session's own. Pure. */
 export function watcherEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -53,14 +85,14 @@ export const WATCHER_ARGS = /message-pickup\.(?:mjs|ts) watch(\s|$)/;
 
 /**
  * The one start of a message watcher, the dispatcher's and a hook's: `message-pickup.ts watch --main MAIN` detached by path under watcherEnv(ENV), with
- * `--away` (AWAY) or `--auto` (AUTO); its pid. A start that fails is said on stderr, naming MAIN.
+ * `--away` (AWAY) or `--auto` (AUTO), run from PICKUP; its pid. A start that fails is said on stderr, naming MAIN.
  */
 export function spawnWatcher(
   main: string,
   env: NodeJS.ProcessEnv,
-  { away = false, auto = false }: { away?: boolean; auto?: boolean } = {},
+  { away = false, auto = false, pickup = PICKUP }: { away?: boolean; auto?: boolean; pickup?: string } = {},
 ): number | undefined {
-  const args = [PICKUP, "watch", "--main", main, ...(away ? ["--away"] : []), ...(auto ? ["--auto"] : [])];
+  const args = [pickup, "watch", "--main", main, ...(away ? ["--away"] : []), ...(auto ? ["--auto"] : [])];
   const child = spawn(process.execPath, args, {
     cwd: main,
     detached: true,
@@ -77,7 +109,8 @@ export function spawnWatcher(
 /** Starts the watcher for MAIN detached under ENV: its pid (undefined: no spawn). */
 export type Launch = (main: string, env: NodeJS.ProcessEnv) => number | undefined;
 
-const launchWatcher: Launch = (main, env) => spawnWatcher(main, env, { auto: true });
+const launchWatcher: Launch = (main, env) =>
+  spawnWatcher(main, env, { auto: true, pickup: pinnedPickup(main, env) });
 
 /** Whether MAIN's stamp says a start was made less than START_EVERY_MS before NOW. */
 function startedLately(stamp: string, now: number): boolean {

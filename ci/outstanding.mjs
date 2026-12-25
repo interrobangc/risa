@@ -1,7 +1,7 @@
 // The requested CI runs with no verdict yet: what holds a topic's rotation and
 // its merged slice worktrees. A run is out while its ci/<tier>/<name> ref's commit
 // has a run going, or none yet. A finished run isn't out, cancelled included: there
-// is nothing left to wait for.
+// is nothing left to wait for. A commit with no workflow never gets a run, so it isn't out.
 //
 //   node outstanding.mjs <topic> [dir]   (dir: the repo to ask)
 //                                  one line per run; exit 0 none, 10 some (a crash's
@@ -17,6 +17,18 @@ import { ciTiers } from "./tier-data.mjs";
  * @typedef {{ git: (args: string[]) => Result, gh: (args: string[]) => Result }} OutstandingIo
  * @typedef {{ ref: string, name: string, sha: string, run: number | null, url: string | null }} Outstanding
  */
+
+/**
+ * Whether commit SHA holds no CI workflow (no .yml or .yaml in .github/workflows/), so a run asked of it
+ * never starts (RISA-3172). A tree git can't read here is no such answer: false.
+ */
+export const noWorkflow = (
+  /** @type {{ git: (args: string[]) => Result }} */ io,
+  /** @type {string} */ sha,
+) => {
+  const r = io.git(["ls-tree", "-r", "--full-tree", "--name-only", sha, "--", ".github/workflows/"]);
+  return r.ok && !/\.ya?ml$/m.test(r.out);
+};
 
 /**
  * Every outstanding run. A repo with no origin has none; null when GitHub can't
@@ -54,7 +66,7 @@ export function outstandingRuns(io) {
     }
     const ours = runs.filter((x) => x.headSha === sha && x.workflowName === "CI");
     const going = ours.find((x) => x.status !== "completed");
-    if (ours.length && !going) continue;
+    if (ours.length ? !going : noWorkflow(io, sha)) continue;
     out.push({ ref, name: parsed.name, sha, run: going?.databaseId ?? null, url: going?.url ?? null });
   }
   return out;
