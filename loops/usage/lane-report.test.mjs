@@ -6,6 +6,8 @@ import { landedBetween, laneReport } from "./lane-report.ts";
 
 const at = (/** @type {string} */ hm) => Date.parse(`2026-03-10T${hm}:00.000Z`);
 const MIN = 60e3;
+/** A worktree made before every span here. */
+const OLD = 0;
 /** @param {string} topic @param {string[]} times @param {object} [extra] */
 const rows = (topic, times, extra = {}) =>
   times.map((t) => ({ topic, line: "builder", at: new Date(at(t)).toISOString(), ...extra }));
@@ -17,7 +19,7 @@ const report = (facts) =>
     landed: [],
     itemTopic: {},
     unlanded: {},
-    open: [],
+    open: {},
     isHotfix,
     from: at("00:00"),
     to: at("08:00"),
@@ -28,7 +30,7 @@ const lane = (/** @type {ReturnType<typeof report>} */ r, /** @type {string} */ 
 
 describe("laneReport", () => {
   it("counts an open lane idle from its last message to the span's end", () => {
-    const r = report({ rows: rows("garden", ["01:00", "01:04", "01:08"]), open: ["garden"] });
+    const r = report({ rows: rows("garden", ["01:00", "01:04", "01:08"]), open: { garden: at("01:00") } });
     expect(lane(r, "garden")).toMatchObject({
       open: true,
       workedMs: 8 * MIN,
@@ -40,7 +42,7 @@ describe("laneReport", () => {
   it("starts an open lane's span at the span's start when it worked before it", () => {
     const r = report({
       rows: rows("garden", ["02:00", "02:05"]),
-      open: ["garden"],
+      open: { garden: OLD },
       from: at("03:00"),
     });
     expect(lane(r, "garden")).toMatchObject({ workedMs: 0, spanMs: 5 * 60 * MIN, idleMs: 5 * 60 * MIN });
@@ -49,7 +51,7 @@ describe("laneReport", () => {
   it("clips a run crossing the span's start", () => {
     const r = report({
       rows: rows("garden", ["02:56", "03:00", "03:04"]),
-      open: ["garden"],
+      open: { garden: OLD },
       from: at("03:00"),
     });
     expect(lane(r, "garden")).toMatchObject({ workedMs: 4 * MIN, idleMs: (5 * 60 - 4) * MIN });
@@ -65,8 +67,16 @@ describe("laneReport", () => {
     });
   });
 
+  it("starts an old lane that resumed in the span at the span's start, a new one at its worktree's making", () => {
+    const worked = rows("garden", ["07:00", "07:04"]);
+    const old = report({ rows: worked, open: { garden: OLD } });
+    expect(lane(old, "garden")).toMatchObject({ workedMs: 4 * MIN, idleMs: (8 * 60 - 4) * MIN });
+    const fresh = report({ rows: worked, open: { garden: at("06:50") } });
+    expect(lane(fresh, "garden")).toMatchObject({ workedMs: 4 * MIN, idleMs: 66 * MIN });
+  });
+
   it("counts an open lane with no message idle the whole span", () => {
-    const r = report({ open: ["meadow"] });
+    const r = report({ open: { meadow: OLD } });
     expect(lane(r, "meadow")).toMatchObject({ workedMs: 0, idleMs: 8 * 60 * MIN });
   });
 
@@ -98,7 +108,7 @@ describe("laneReport", () => {
   it("makes a hotfix's rows its line's lane", () => {
     const r = report({
       rows: rows("hotfix", ["01:00", "01:04"], { kind: "hotfix", line: "hotfix-leak" }),
-      open: ["hotfix-leak"],
+      open: { "hotfix-leak": OLD },
     });
     expect(lane(r, "hotfix-leak")).toMatchObject({ workedMs: 4 * MIN });
   });
@@ -106,7 +116,7 @@ describe("laneReport", () => {
   it("orders the lanes by idle time, longest first, and sums them", () => {
     const r = report({
       rows: [...rows("busy", ["00:00", "00:04"]), ...rows("idle", ["04:00"])],
-      open: ["busy", "idle", "never"],
+      open: { busy: OLD, idle: at("04:00"), never: OLD },
     });
     expect(r.lanes.map((l) => l.lane)).toEqual(["never", "busy", "idle"]);
     expect(r.total.idleMs).toBe(r.lanes.reduce((n, l) => n + l.idleMs, 0));

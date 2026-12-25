@@ -26,7 +26,7 @@ export type { Merged, PidOf, Reading, Window } from "./limits.ts";
 export { clock, report as limitsReport, statusLine, usageWord } from "./limits-text.ts";
 export { logRoots, topicFolders, transcriptRows } from "./collect.ts";
 export type { SessionFacts } from "./collect.ts";
-export { backfillNamed, sweepStanding } from "./cost-standing.ts";
+export { backfillNamed, sweepStanding, unsweptHotfixRows } from "./cost-standing.ts";
 export { itemTopics, landedByDay, topicKinds } from "./cost-items.ts";
 export type { Churn } from "./cost-items.ts";
 export { itemsBody, reportBody, unpricedLine } from "./cost-report.ts";

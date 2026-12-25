@@ -53,7 +53,7 @@
 // config as it loads: so the backlog, the churn and the run log are imported on a call, after that check.
 // The main checkout is RISA_MAIN, else the first worktree of this repo.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { backlogIds, branchKinds, configIn, loadConfig, loadConfigOrExit } from "../config/config.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
@@ -80,6 +80,7 @@ import {
   sweepStanding,
   topicKinds,
   unpricedLine,
+  unsweptHotfixRows,
   writeLedger,
 } from "../usage/door.ts";
 import type { HubFn, ItemsFacts, LanesFacts, Row } from "../usage/door.ts";
@@ -292,6 +293,9 @@ const gitOut = (dir: string, ...args: string[]) => {
   }
 };
 
+/** When WORKTREE was made (ms): git writes its .git file once, then; undefined when it is gone from disk. */
+const madeAt = (worktree: string) => statSync(join(worktree, ".git"), { throwIfNoEntry: false })?.mtimeMs;
+
 /**
  * What --lanes needs of MAINDIR between FROM and TO (ms): the items landed, the backlog's topics,
  * each lane's commits not on the trunk, and the lanes with a worktree. A lane is a prd branch's
@@ -312,10 +316,12 @@ async function lanesFacts(mainDir: string, from: number, to: number): Promise<La
     const hotfix = kinds.nameOf(branch, "hotfix");
     return hotfix ? `hotfix-${hotfix}` : null;
   };
-  const open = new Set<string>();
+  const open: Record<string, number> = {};
+  let worktree = "";
   for (const line of gitOut(mainDir, "worktree", "list", "--porcelain").split("\n")) {
+    if (line.startsWith("worktree ")) worktree = line.slice(9);
     const lane = line.startsWith("branch refs/heads/") ? laneOfBranch(line.slice(18)) : null;
-    if (lane) open.add(lane);
+    if (lane) open[lane] = madeAt(worktree) ?? from;
   }
   // A lane's branch here, else the remote's: its commits since FROM that the trunk lacks.
   const unlanded: Record<string, number> = {};
@@ -334,7 +340,7 @@ async function lanesFacts(mainDir: string, from: number, to: number): Promise<La
     landed: landedBetween(mainDir, kinds.trunk, { from, to, ids }),
     itemTopic: itemTopics([...read.items(), ...read.archivedItems()], ids),
     unlanded,
-    open: [...open],
+    open,
     isHotfix: (line) => kindOfName(line) === "hotfix",
   };
 }
@@ -365,6 +371,10 @@ async function printReport(
   const facts = await factsOf(mainDir);
   let reports!: { project: string; live: boolean; got: ReturnType<typeof projectRows>; wide?: Row[] }[];
   let missing!: string[];
+  // Before the hub is read, so a sweep meanwhile loses no row: one read twice counts once.
+  const unswept = f.lanes
+    ? unsweptHotfixRows(mainDir, (await import("../landing/door.ts")).runLogPath(env, mainDir), from)
+    : [];
   try {
     const projects = f.all ? costProjects({ env: hubEnv(env), hub }) : [f.project ?? current];
     reports = projects.map((project) => {
@@ -389,7 +399,7 @@ async function printReport(
   const lanes = f.lanes ? await lanesFacts(mainDir, from, now) : null;
   const bodyOf = ({ got, wide }: (typeof reports)[number]) =>
     lanes
-      ? lanesBody(got.rows, lanes, { from, to: now })
+      ? lanesBody([...got.rows, ...unswept], lanes, { from, to: now })
       : items
         ? itemsBody(got.rows, items, { ...range, wide })
         : reportBody(got, { topic, byDay: f.byDay, ci: f.ci });

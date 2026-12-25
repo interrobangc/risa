@@ -13,9 +13,10 @@
 //                 landing counts for its item's topic); an item with no topic is under "".
 //       unlanded  the caller's count.
 //       worked    lane-hours.ts's working runs (messages up to the gap apart), clipped to the span.
-//       span      from the lane's first message (the span's start when it has an earlier one,
-//                 or is open with no message at all) to the span's end when the lane is open,
-//                 else its last message. A lane closed in the span therefore counts no idle time
+//       span      from the lane's first message, or from its worktree's making when it is open
+//                 (OPEN's time) and that is earlier, never before the span's start: the rows
+//                 may not reach back to an old lane's last work. To the span's end when the
+//                 lane is open, else its last message. A lane closed in the span therefore counts no idle time
 //                 after its last message: nothing here knows when it closed.
 //       idle      span less worked.
 //     Lanes by idle time, longest first, then by name; and the totals.
@@ -45,7 +46,8 @@ export type LanesFacts = {
   landed: LandedAt[];
   itemTopic: Record<string, string>;
   unlanded: Record<string, number>;
-  open: string[];
+  /** each open lane → when its worktree was made (ms) */
+  open: Record<string, number>;
   isHotfix: IsHotfix;
 };
 
@@ -94,7 +96,7 @@ export function laneReport({
   to,
   gapMinutes = 5,
 }: LanesFacts & { rows: LaneRow[]; from: number; to: number; gapMinutes?: number }) {
-  const isOpen = new Set(open);
+  const isOpen = new Set(Object.keys(open));
   const runs = new Map<string, { start: number; end: number }[]>();
   for (const r of workingIntervals(rows, { isHotfix, gapMinutes }))
     runs.set(r.lane, [...(runs.get(r.lane) ?? []), r]);
@@ -115,7 +117,9 @@ export function laneReport({
     const first = list.length ? Math.min(...list.map((r) => r.start)) : null;
     const lastIn = inSpan.length ? Math.min(to, Math.max(...inSpan.map((r) => r.end))) : null;
     const nowOpen = isOpen.has(lane);
-    const start = first === null ? (nowOpen ? from : null) : Math.max(from, first);
+    // An open lane starts with its worktree, or its first message when that is earlier.
+    const began = nowOpen ? Math.min(open[lane] ?? from, first ?? Infinity) : first;
+    const start = began === null ? null : Math.max(from, began);
     const end = nowOpen ? to : lastIn;
     const spanMs = start === null || end === null ? 0 : Math.max(0, end - start);
     return {
