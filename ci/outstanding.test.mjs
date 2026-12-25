@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { noWorkflow } from "./ci-io.mjs";
-import { describeRun, isTopicRun, outstandingRuns } from "./outstanding.mjs";
+import { describeRun, isTopicRun, noWorkflow, outstandingRuns } from "./outstanding.mjs";
 
 const SHA = "a".repeat(40);
 const io = (/** @type {any} */ runs, { origin = true, listed = true, ghOk = true } = {}) => ({

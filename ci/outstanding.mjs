@@ -10,7 +10,6 @@ import { spawnSync } from "node:child_process";
 import { isMain } from "../loops/shared/is-main.mjs";
 import { branchKinds } from "../loops/config/config.ts";
 import { gh } from "../loops/config/host.ts";
-import { noWorkflow } from "./ci-io.mjs";
 import { ciTiers } from "./tier-data.mjs";
 
 /**
@@ -18,6 +17,18 @@ import { ciTiers } from "./tier-data.mjs";
  * @typedef {{ git: (args: string[]) => Result, gh: (args: string[]) => Result }} OutstandingIo
  * @typedef {{ ref: string, name: string, sha: string, run: number | null, url: string | null }} Outstanding
  */
+
+/**
+ * Whether commit SHA holds no CI workflow (no .yml or .yaml in .github/workflows/), so a run asked of it
+ * never starts (RISA-3172). A tree git can't read here is no such answer: false.
+ */
+export const noWorkflow = (
+  /** @type {{ git: (args: string[]) => Result }} */ io,
+  /** @type {string} */ sha,
+) => {
+  const r = io.git(["ls-tree", "-r", "--full-tree", "--name-only", sha, "--", ".github/workflows/"]);
+  return r.ok && !/\.ya?ml$/m.test(r.out);
+};
 
 /**
  * Every outstanding run. A repo with no origin has none; null when GitHub can't

@@ -94,7 +94,8 @@ import { blame, trunkBranch } from "./ci-blame.mjs";
 import { forcedFlakeCommit, narrowedCommit } from "./ci-commits.mjs";
 import { fileFlakes, fileSecondZone, fileTrunkFailures, fileZoneVerdict } from "./ci-file.mjs";
 import { gate } from "./ci-gate.mjs";
-import { EXIT, WORKFLOW_NAME, exitFor, noWorkflow, realIo } from "./ci-io.mjs";
+import { EXIT, WORKFLOW_NAME, exitFor, realIo } from "./ci-io.mjs";
+import { noWorkflow } from "./outstanding.mjs";
 import {
   cancelRuns,
   deleteRef,
