@@ -313,13 +313,19 @@ describe("the usage limits (limitsOf)", () => {
     const facts = /** @type {any} */ ({
       ownKinds: {},
       ownTopics: {},
-      worktrees: [{ name: "crust", branch: "prd/crust", dir: "/w/crust" }],
+      worktrees: [
+        { name: "crust", branch: "prd/crust", dir: "/w/crust" },
+        { name: "draft", branch: "plan/rind", dir: "/w/draft" },
+        { name: "plan-crumb", branch: "", detached: true, dir: "/w/plan-crumb" },
+      ],
       sessions: [
         { name: "prd-crust", own: "codex" },
+        { name: "plan-rind", own: "codex" },
+        { name: "plan-crumb", own: null },
         { name: "prd-gone", own: "other" },
       ],
     });
-    expect(programsInUse(facts)).toEqual(["codex"]);
+    expect(programsInUse(facts)).toEqual(["codex", "codex", null]);
   });
 
   /** The drain of W's tick, and what it said. */

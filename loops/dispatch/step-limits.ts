@@ -2,7 +2,7 @@
 // account swap (scheduling's rules, on drain-reading.ts's facts), the account a start takes, and the dead sessions
 // that wait for the resume.
 import { landerSetting } from "../build/door.ts";
-import { branchKinds, loadConfig } from "../config/config.ts";
+import { loadConfig } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import {
   CONFIG_DIR_VAR,
@@ -20,6 +20,7 @@ import {
   readAllowance,
   stalledSessions,
   startAccountOf,
+  worktreeOf,
 } from "../scheduling/door.ts";
 import { programFor } from "../sessions/door.ts";
 import { readReadings } from "../usage/door.ts";
@@ -80,10 +81,11 @@ function readPrograms(g: Gathered, env: NodeJS.ProcessEnv, say: Say) {
 export function programsInUse(
   facts: Pick<Gathered["facts"], "ownKinds" | "ownTopics" | "worktrees" | "sessions">,
 ): (string | null)[] {
-  // An orchestrator's by its branch; a planner's checkout has its session's name.
-  const nameOf = (branch: string) => branchKinds().nameOf(branch, "prd");
   const here = new Set(
-    (facts.worktrees ?? []).map((w) => (nameOf(w.branch) ? `prd-${nameOf(w.branch)}` : w.name)),
+    (facts.worktrees ?? []).map((w) => {
+      const its = worktreeOf(w);
+      return its && `${its.kind}-${its.topic}`;
+    }),
   );
   const recorded = (facts.sessions ?? []).filter((s) => here.has(s.name)).map((s) => s.own ?? null);
   return [...Object.values(facts.ownKinds), ...Object.values(facts.ownTopics ?? {}), ...recorded];

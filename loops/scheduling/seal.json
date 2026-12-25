@@ -80,6 +80,7 @@
     "accountDrain",
     "drainHolds",
     "ownProgram",
+    "worktreeOf",
     "drainLineFor",
     "drainSettings",
     "dropBudgetIn",
