@@ -27,7 +27,7 @@ import { describe, expect, it } from "vitest";
 import { BRANCH as STORE_BRANCH } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { installTool } from "../test-support/sync-tool.mjs";
+import { installTool } from "../test-support/sync-tool.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 

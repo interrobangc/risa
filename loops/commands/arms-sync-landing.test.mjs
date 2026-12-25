@@ -1,12 +1,13 @@
 // What `risa sync` does about a landing's own worktree (landing/landing-tree.ts): run in one, and run in
 // the builder's after a landing that couldn't hand back what it added. Each case is the front door
 // on a throwaway repo.
+// Tests ./arms-checkout.ts
 import { copyFileSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { nameWriter } from "../shared/processes.ts";
-import { installTool } from "../test-support/sync-tool.mjs";
+import { installTool } from "../test-support/sync-tool.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

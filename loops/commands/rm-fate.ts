@@ -10,10 +10,14 @@
 //     [--detached-plan <topic>] [--keep 1] [--row-left 1] [--parked <topic>] [--drop-tail empty|plan]
 //     [--tail-n <commits>] [--mark-done <topic>] [--flags <its flags>] [--ends-record <record>]
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { rmRules } from "../build/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { git, merged, message } from "./rm-read.ts";
+
+const require = createRequire(import.meta.url);
+const landing = (): typeof import("../landing/door.ts") => require("../landing/door.ts");
 
 /** The flags as given: each `--key value`. */
 export type FateAsked = Record<string, string | undefined>;
@@ -52,6 +56,12 @@ export function runFate(a: FateAsked): number {
     merged: () => merged(main, branch, parent),
   });
   if (fate.act === "delete") {
+    // First, while the branch still says what it holds: what only a landing's branch has is never dropped.
+    const { dropLandingRef, landingRef } = landing();
+    if (dropLandingRef(main, branch, parent))
+      console.log(
+        `Kept ${landingRef(branch)}: commits of a landing that neither ${branch} nor ${parent} holds`,
+      );
     const gone = spawnSync("git", ["-C", main, "branch", "-D", branch], {
       stdio: ["ignore", "ignore", "inherit"],
     });

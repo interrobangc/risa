@@ -165,7 +165,7 @@ planning=""
 [[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || planning=1
 gone="" branch="" record="" detached_plan="" slice_merged=false end_self="" real_dir="" cost_topic=""
 topic="" home_topic="" mark="" config_to="" config_unset="" config_said="" left="" checked="" slice_record=""
-sides=() mark_done="" flags="" held_free="" tail_kind="" tail_act="" tail_n=0 replan_tail="" parked="" clear_hot=""
+sides=() mark_done="" flags="" held_free="" tail_kind="" tail_act="" tail_n=0 replan_tail="" parked="" clear_hot="" landing_tree=""
 backlog_at="" hub=${RISA_RM_HUB:-}
 checks_rc=0
 { facts=$(node "$loops_lib_dir/commands/rm-checks.ts" --main "$main" --loops "$loops" --dir "$dir" --name "$name" \
@@ -192,6 +192,7 @@ while IFS= read -r fact; do
     config=*) config_to=${fact#*=} ;;
     config_unset=*) config_unset=1 ;;
     config_said=*) config_said=${fact#*=} ;;
+    landing_tree=*) landing_tree=1 ;;
     side=*) sides+=("${fact#*=}") ;;
     cost=*) hub=${fact#*=} ;;
     done=*) mark_done=${fact#*=} ;;
@@ -307,6 +308,11 @@ fi
 # Its test databases, worker copies too (the testDb hook; nothing when that server isn't running).
 if [[ -z $gone ]] && has_hook testDb; then
   stack_hook testDb drop "$name" || echo "couldn't drop $name's test database ($(tool_command prd) test-db list)" >&2
+fi
+# The worktree a killed landing left (landing/landing-tree.ts), its databases with it, before the worktree it is named for.
+if [[ -n $landing_tree ]]; then
+  (cd "$main" && node "$loops_lib_dir/commands/rm-checks.ts" landing-tree "$main" "$dir") ||
+    die "rm: $name stays, with the worktree a landing of it left"
 fi
 # A config read from inside this worktree (its own, either form, found or pinned)
 # goes with it: the steps after the removal (run log, backlog tool) load the

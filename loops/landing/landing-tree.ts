@@ -6,6 +6,7 @@
 //               makes it at the commit and installs the project's packages there
 //   closeTree   gives the builder's branch what the landing added (handBack), then removes the tree
 //   landingLive whether a landing of a builder's worktree runs
+//   dropLeftover what a killed landing left, removed with the builder's worktree (`risa rm`)
 //
 // `risa pr`, `review` and `land` are told of the tree by LANDING_TREE (landing-ref.ts), which goes no
 // further: a project's own command may start a landing of its own (this repo's tests do).
@@ -24,7 +25,7 @@ import { nameWriter, processProbe, writerOf } from "../shared/processes.ts";
 import { endGroups, groupAlive } from "../shared/run-group.ts";
 import type { Groups } from "./check-groups.ts";
 import { gitIn } from "./phase-run.ts";
-import { landingRef } from "./landing-ref.ts";
+import { landingRef, treeName } from "./landing-ref.ts";
 import { lib } from "./shell-lib.ts";
 
 type Env = NodeJS.ProcessEnv;
@@ -34,7 +35,7 @@ type Config = ReturnType<typeof loadConfig>["config"];
 const GRACE_MS = 5000;
 
 /** The landing's worktree for the builder's worktree HOME. */
-export const treeOf = (main: string, home: string): string => join(main, ".loops", `.land-${basename(home)}`);
+export const treeOf = (main: string, home: string): string => join(main, ".loops", treeName(basename(home)));
 
 /** A tree that can't be had: nothing was landed, and why. */
 export class TreeRefused extends Error {}
@@ -143,6 +144,18 @@ export function removeTree(main: string, home: string, { env, say }: Say): void 
       rmSync(tree, { recursive: true, force: true, maxRetries: 5 });
   }
   git("worktree", "prune");
+}
+
+/**
+ * What a killed landing of HOME left, gone for good as HOME goes: its checks still running ended, then the
+ * tree and the marks. The caller has asked landingLive. Throws TreeRefused, the tree left, where a check's
+ * state can't be read.
+ */
+export async function dropLeftover(main: string, home: string, o: Say): Promise<void> {
+  await endChecks(main, home);
+  removeTree(main, home, o);
+  for (const m of marksOf(main, basename(home))) rmSync(m.file, { force: true });
+  letGo(main, home);
 }
 
 const commitOf = (main: string, ref: string) =>

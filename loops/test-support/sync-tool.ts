@@ -12,7 +12,7 @@ const BIN_RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
  * The tool in DIR: loops/ (the front door, lib.sh, unsynced.sh and what sync runs), backlog's plan files
  * module, the ci/ modules the check plan imports, bin/risa.
  */
-export function installTool(/** @type {string} */ dir) {
+export function installTool(dir: string): void {
   copyLoops(dir, {
     roots: [
       "loops/commands/cli.ts",

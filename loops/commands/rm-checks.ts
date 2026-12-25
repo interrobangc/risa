@@ -5,6 +5,8 @@
 // 1. The first refusals (build's rmFirst, build/rm-rules.ts, on what rm-first.ts reads): where the
 //    name's work is, a removal cut off earlier, --replan's combinations, uncommitted changes, an
 //    unsaved plan copy, live slice worktrees, a caller standing inside the worktree.
+//    Then what a landing of the branch still has (landingRefusal, RISA-4996): one that runs, or
+//    commits on its own branch that no other holds.
 // 2. A cross-repo topic's sides (landing/cross.ts, RISA-820): each `Repo` of its plan, found on
 //    this machine, with its marker; an unmerged one refuses without --force.
 // 3. The cost hub (usage/ledger.ts checkHub), which takes the ledger before the worktree
@@ -27,7 +29,7 @@
 // set goes with the worktree; config_said=<line> what looking for it said), cost=ok|none,
 // side=<name>\t<main>\t<topic>\t<worktree>\t<config> (one a side), done=<topic>, flags=<its flags>,
 // tail=<kind>, tail_n=<commits>, replan_tail=<kind>, parked=<topic>, held_free=<topic>,
-// clear_hot=<topic>, backlog_config=<path> (the config the backlog's later writes take, so rm.sh
+// landing_tree=1 (a killed landing left its worktree), clear_hot=<topic>, backlog_config=<path> (the config the backlog's later writes take, so rm.sh
 // need not look it up again), and checked=1 last: rm.sh removes nothing on an answer without it.
 //
 // The backlog's modules run here on the config `risa backlog` takes (backlog-config.ts) from the
@@ -39,8 +41,10 @@
 //     [--force 1] [--keep 1] [--registry 1] [--replan 1] [--planning 1]
 //   node rm-checks.ts side-dirs <project> <home topic> <side topic> <side main>
 //     a cross-repo side's slice folders to remove, one name a line (build's sideDirs)
+//   node rm-checks.ts landing-tree <main> <worktree>
+//     the worktree a killed landing left, removed (landing's dropLeftover)
 import { spawnSync } from "node:child_process";
-import { readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { recordOf, rmRules } from "../build/door.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -49,6 +53,7 @@ import { firstFacts, siblingsOf } from "./rm-first.ts";
 import { type Asked, Ended, Refused, captured, git, merged, message, refuse } from "./rm-read.ts";
 import { registryStep } from "./rm-registry-step.ts";
 import { onHeldHub } from "./held-hub.ts";
+import { toolCmd } from "../config/config.ts";
 
 const HERE = import.meta.dirname;
 
@@ -223,6 +228,25 @@ async function repointOf(env: NodeJS.ProcessEnv, main: string, realDir: string):
   return "set" in to ? [`config=${to.set}`] : [...(said ? [`config_said=${said}`] : []), "config_unset=1"];
 }
 
+/** What a landing of BRANCH left or still runs from DIR: refused, or its fact line. */
+async function landingOfBranch(a: Asked, branch: string, gone: boolean): Promise<string[]> {
+  const { main = "", dir = "", name = "", trunk = "" } = a;
+  const { landingLive, landingRef, treeOf } = await import("../landing/door.ts");
+  const ref = landingRef(branch);
+  const held = (into: string) => merged(main, `refs/heads/${ref}`, into);
+  const line = rmRules().landingRefusal({
+    ...{ name, dir, branch, parent: trunk, gone, force: !!a.force, keep: !!a.keep, prdCmd: toolCmd.prd },
+    live: landingLive(main, dir)?.pid ?? null,
+    ahead: () => {
+      if (!branch || git(main, "rev-parse", "--verify", "--quiet", `refs/heads/${ref}`) === null) return "";
+      const by = [`refs/heads/${branch}`, `refs/heads/${trunk}`, `refs/remotes/origin/${trunk}`];
+      return by.some(held) ? "" : ref;
+    },
+  });
+  if (line) refuse(line);
+  return existsSync(treeOf(main, dir)) ? ["landing_tree=1"] : [];
+}
+
 /** A refusal before which what a cut-off removal left is released: rm.sh's to do, then to say. */
 class Left extends Error {}
 
@@ -259,6 +283,7 @@ export async function runChecks(a: Asked, here: string): Promise<string[]> {
   );
   if ("refuse" in first) throw first.left ? new Left(first.refuse) : new Refused(first.refuse);
   const { checks, branch, gone, record } = first;
+  facts.push(...(await landingOfBranch(a, branch, gone)));
   if (checks.says) console.log(checks.says);
   // What the checks below read of the worktree, as rm.sh handed it before.
   const b: Asked = { ...a, branch, topic: checks.topic, plan: checks.planAt, gone: gone ? "1" : undefined };
@@ -319,10 +344,16 @@ if (isMain(import.meta.url)) {
   const [word, ...rest] = process.argv.slice(2);
   try {
     if (word === "side-dirs") for (const d of await sideDirsOf(rest)) console.log(d);
-    else
+    else if (word === "landing-tree") {
+      const [main = "", dir = ""] = rest;
+      const { dropLeftover } = await import("../landing/door.ts");
+      await dropLeftover(main, dir, { env: process.env, say: (line) => console.error(`rm: ${line}`) });
+    } else
       writeSync(3, (await runChecks(parseAsked([word ?? "", ...rest]), here)).map((l) => `${l}\n`).join(""));
   } catch (e) {
     if (e instanceof Left) writeSync(3, `left=${e.message}\n`);
+    else if (word === "landing-tree")
+      console.error(`rm: the worktree a landing left couldn't be removed: ${message(e)}`);
     else if (word === "side-dirs" && !(e instanceof Ended))
       // Asked a side at its turn: an earlier side may be gone by now.
       console.error(

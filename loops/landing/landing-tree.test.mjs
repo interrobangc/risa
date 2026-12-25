@@ -7,7 +7,7 @@ import { loadConfig } from "../config/config.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { alive, runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { Groups } from "./check-groups.ts";
-import { TreeRefused, landingLive, openTree, treeOf } from "./landing-tree.ts";
+import { TreeRefused, dropLeftover, landingLive, openTree, treeOf } from "./landing-tree.ts";
 
 const BRANCH = "prd/t";
 const REF = "refs/heads/landing/prd/t";
@@ -157,6 +157,13 @@ describe("opening", () => {
     const t = await open();
     expect(alive(kid)).toBe(false);
     await t.close();
+  });
+
+  it("with the owner killed: what it left goes with the home too, its check ended first", async () => {
+    const pid = await killed(false);
+    expect([alive(pid), existsSync(tree())]).toEqual([true, true]);
+    await dropLeftover(main, home, { env, say: (l) => void said.push(l) });
+    expect([alive(pid), existsSync(tree()), readdirSync(marks())]).toEqual([false, false, []]);
   });
 
   it("with the owner killed: its `land` still running refuses, and is left running", async () => {

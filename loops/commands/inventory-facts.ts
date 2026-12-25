@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { formatInventory, inventory, minFreeGb, sliceMerged, slotLeases } from "../build/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import type { Facts, LockFacts } from "../build/door.ts";
-import { type Journal, JournalDown, journalOf } from "../landing/door.ts";
+import { type Journal, JournalDown, isTree, journalOf } from "../landing/door.ts";
 import { branchKinds, sharedNames, toolCmd } from "../config/config.ts";
 import { fact, runHook } from "../config/hooks.ts";
 import { LEASE_KINDS } from "../testing/door.ts";
@@ -142,6 +142,8 @@ function worktreeFacts(
 ): Facts["worktrees"] {
   const trunk = env.TRUNK || "dev";
   return dirs(loops).flatMap((name) => {
+    // A landing's own worktree is no topic's: it goes with the landing.
+    if (isTree(name)) return [];
     const dir = join(loops, name);
     // Looked at just before its own reads: a worktree an rm removes during the pass is skipped, never a fact.
     if (!existsSync(join(dir, ".git"))) return [];

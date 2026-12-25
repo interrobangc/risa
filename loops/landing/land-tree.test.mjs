@@ -2,6 +2,7 @@
 // is that worktree's branch, while the builder goes on in its own. Each case is a landing of land.sh end to
 // end on its own copy of land-fixture.mjs's throwaway repo, and the stubs work in the builder's worktree
 // while the landing runs them.
+// Tests ./land.sh
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
