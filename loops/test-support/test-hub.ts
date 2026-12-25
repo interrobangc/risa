@@ -8,12 +8,16 @@ import { cpSync, rmSync } from "node:fs";
 import { connect, migrate } from "../store/hub-db.ts";
 import { hubDbName } from "./test-db.mjs";
 
-/** Whether E is the hub's connect or query timing out (the driver's code, HubDown's cause), never a refused or dropped connection. */
-const unanswered = (e: unknown) =>
-  (e as Error)?.name === "HubDown" &&
-  ["CONNECT_TIMEOUT", "QUERY_TIMEOUT"].includes(
-    ((e as Error).cause as { code?: string } | undefined)?.code ?? "",
-  );
+/**
+ * Whether E is the hub's connect or query timing out (the driver's code, HubDown's cause), never a refused or
+ * dropped connection. A migration's failure wraps its HubDown (hub-db.ts applyOne): E's causes are read too (RISA-5417).
+ */
+const unanswered = (e: unknown): boolean => {
+  if (!(e instanceof Error)) return false;
+  if (e.name !== "HubDown") return unanswered(e.cause);
+  const code = (e.cause as { code?: string } | undefined)?.code ?? "";
+  return ["CONNECT_TIMEOUT", "QUERY_TIMEOUT"].includes(code);
+};
 
 /** How often a set-up step the server didn't answer is tried in all. */
 const TRIES = 3;
@@ -96,7 +100,13 @@ export async function freshHub(
       } finally {
         await db.end();
       }
-    }, log);
+    }, log).catch(async (e) => {
+      // The caller gets no `drop`, so the database made for it goes here; the migration's error is the one thrown.
+      await drop().catch((late) =>
+        log(`${new URL(url).pathname.slice(1)} is left for risa tidy: ${(late as Error).message}`),
+      );
+      throw e;
+    });
   }
   return { url, drop };
 }
