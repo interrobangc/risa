@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { liveHolder, watchLockOf } from "./watch-lock.ts";
-import { START_EVERY_MS, START_STAMP, startWatch, watcherEnv } from "./watch-start.ts";
+import { START_EVERY_MS, START_STAMP, pinnedPickup, startWatch, watcherEnv } from "./watch-start.ts";
 import { hookTurn } from "../sessions/context.ts";
 import { runInboxHook } from "../sessions/inbox-record.ts";
 import { runSliceHook } from "../build/slice-hook.ts";
@@ -96,6 +96,24 @@ describe("startWatch", () => {
     expect(startWatch(main, off, T, { launch, force: true })).toBeNull();
     expect(startWatch(main, { RISA_WATCH_START: "off" }, T, { launch })).toBeNull();
     expect(calls).toEqual([]);
+  });
+});
+
+describe("the watcher a hook starts", () => {
+  it("is the checkout's pinned release's when that is installed, else this code's (RISA-5318)", () => {
+    const main = checkout();
+    runGroup("git", ["init", "-q", main]);
+    const HOME = join(root, "home");
+    const env = { HOME, RISA_CONFIG: join(root, "another/risa.json") };
+    const own = pinnedPickup(main, env);
+    expect(own).not.toContain(HOME);
+    const config = JSON.parse(readFileSync(join(main, "risa.json"), "utf8"));
+    writeFileSync(join(main, "risa.json"), JSON.stringify({ ...config, risaVersion: "9.9.2" }));
+    expect(pinnedPickup(main, env)).toBe(own);
+    const commands = join(HOME, ".risa/releases/v9.9.2/loops/commands");
+    mkdirSync(commands, { recursive: true });
+    writeFileSync(join(commands, "message-pickup.ts"), "");
+    expect(pinnedPickup(main, env)).toBe(join(commands, "message-pickup.ts"));
   });
 });
 
