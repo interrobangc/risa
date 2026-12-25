@@ -18,7 +18,7 @@ generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the 
 - **`main` is the trunk and the only long-lived branch.** `prd/`, `slice/`, `plan/` and
   `hotfix/` branches land into `main` by PR; `release/` branches (`risa ship`) merge back into it. There is no `dev` and no `staging`.
 - **Checks:** `pnpm check` before handing off (a Markdown-only change but a prompt's: `pnpm format:check`, `pnpm docs:budget` and
-  `pnpm docs:headings`; for a role doc, `loops/docs/*.md`, its two tests too). Before your first check, and before adding a module, an import across contexts or a test file, open
+  `pnpm docs:headings`; for a role doc, `loops/docs/*.md`, its three tests too). Before your first check, and before adding a module, an import across contexts or a test file, open
   the skill `risa:check` (`risa doc check` where skills aren't listed): `docs/check.md` holds the rules.
 - **New modules are `.ts`:** a new non-test module under `loops/` is TypeScript; tests stay `.mjs`, and existing `.mjs` modules are left alone (`pnpm modules:check` refuses a new one, RISA-2459). A `.mjs` beside its `.ts` is a door (`DOORS`, `loops/checks/new-modules.ts`): edit the `.ts`, import the `.mjs` only from a `.mjs`.
 - **Commit subjects are Conventional Commits:** `<type>(<scope>)!: <description>`, backlog

@@ -5,7 +5,7 @@ Printed at the end of the check skill (`risa doc check`).
 ## Which command
 
 - `pnpm check` (every lint, budget and type check, then the tests) before handing off. GitHub Actions (`.github/workflows/ci.yml`) runs the same on pushes and PRs to `main` and on `risa ci run`'s `ci/` refs.
-- **A change to Markdown only** (a plan, a PRD, a doc; never a prompt's words, `loops/roles/words/*.md`, `loops/roles/persona.md` or a `words.md`, which runs `pnpm check`) runs just `pnpm format:check` (it fixes and names badly formatted files, which you then commit; in CI it only checks), `pnpm docs:budget` and `pnpm docs:headings`. A role doc (`loops/docs/*.md`) is read by two tests as well, so also run `pnpm exec vitest run loops/checks/duplicate-rules.test.mjs loops/roles/doc-sections.test.mjs` (RISA-4667).
+- **A change to Markdown only** (a plan, a PRD, a doc; never a prompt's words, `loops/roles/words/*.md`, `loops/roles/persona.md` or a `words.md`, which runs `pnpm check`) runs just `pnpm format:check` (it fixes and names badly formatted files, which you then commit; in CI it only checks), `pnpm docs:budget` and `pnpm docs:headings`. A role doc (`loops/docs/*.md`) is read by three tests as well, so also run `pnpm exec vitest run loops/checks/duplicate-rules.test.mjs loops/roles/doc-sections.test.mjs loops/roles/docs.test.mjs` (RISA-4667).
 - **Scratch tests** (`*.scratch.test.mjs`, never landed) run only in the `scratch` project: `RISA_SCRATCH=1 pnpm exec vitest run --project scratch <file>`.
 
 ## The context map and pairs
