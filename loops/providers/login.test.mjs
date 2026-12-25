@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LOGIN_TTL_MS } from "./login.ts";
 import { account as claudeAccounts, fingerprintOf } from "./claude/login.ts";
+import { noteLogin } from "./login-refusals.ts";
 import { account as codexAccounts, parseCodexLogin } from "./codex/login.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -67,6 +68,16 @@ describe("a refusal to start", () => {
       "CLAUDE_CONFIG_DIR=/acct/lantern claude auth login",
     );
     expect(codexAccounts.refusal(null, { env, run: () => OUT })).toContain("codex login");
+  });
+
+  it("refuses one whose login or billing was refused though it reads logged in, until that is cleared (RISA-4672)", () => {
+    const env = /** @type {any} */ ({ HOME: home, RISA_ACCOUNT_STATE: join(testTempDir("refused-"), "account.json") }); // prettier-ignore
+    const refusal = () => claudeAccounts.refusal("/acct/lantern", { env, run: claude(true) });
+    noteLogin(env, "/acct/lantern", { refusedAt: NOW, error: "authentication_failed" });
+    expect(refusal()).toContain("had its login refused");
+    expect(refusal()).toContain("CLAUDE_CONFIG_DIR=/acct/lantern claude auth login");
+    noteLogin(env, "/acct/lantern", { goodAt: NOW + 1 });
+    expect(refusal()).toBeNull();
   });
 
   it("lets a logged-in, an unknown and an unchecked one start", () => {

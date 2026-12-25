@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { LOGIN_LIMIT_MS, keptLogin, loginCheckOff } from "../login.ts";
 import type { AccountFacts, Login, LoginRun } from "../login.ts";
+import { refusalOf } from "../login-refusals.ts";
 import {
   accountKey,
   claudeAccount,
@@ -76,8 +77,15 @@ export const account: AccountFacts = {
     `${claudeEnvPrefix({ dir: accountKey(dir, env), from: "" })}claude auth login`,
   refusal(dir, ask = {}) {
     const { env = process.env } = ask;
-    if (loginCheckOff(env) || account.login(dir, ask).loggedIn !== false) return null;
-    return `the Claude account ${dir || "~/.claude"} is logged out, nothing started; log in: ${account.loginLine(dir, env)}`;
+    if (loginCheckOff(env)) return null;
+    const line = account.loginLine(dir, env);
+    const name = `the Claude account ${dir || "~/.claude"}`;
+    // Refused while the status still reads logged in: held until the user's answer, as the dispatcher holds it (RISA-4672).
+    const refused = refusalOf(env as NodeJS.ProcessEnv, accountKey(dir, env))?.error;
+    if (refused)
+      return `${name} had its ${refused === "billing_error" ? "billing" : "login"} refused, nothing started; log in: ${line}, then answer the question about it`;
+    if (account.login(dir, ask).loggedIn !== false) return null;
+    return `${name} is logged out, nothing started; log in: ${line}`;
   },
   plan: planOf,
 };
