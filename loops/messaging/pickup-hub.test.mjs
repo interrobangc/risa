@@ -27,6 +27,7 @@ import { OPS } from "../store/hub-ops.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { SESSION_KEEP_MS } from "./deliver-here.ts";
 import { KEY_WAIT_MS, PICKUP_SEC, pickup } from "./pickup.ts";
+import { CLAIM_MS } from "./hub-messages.ts";
 import { BACKOFF_MAX_SEC, HEAD_SEC, WATCH_SEC, hubWatchStep, watch } from "./watcher.ts";
 import { backlogMailbox, createMessage, listMessages, markDone, sessionMailbox } from "./messages.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -358,6 +359,64 @@ describe("pickup on the hub, two machines of one project", () => {
     expect(boxOf(other, "backlog")).toEqual([a.id]);
     expect([boxOf(lead, "backlog"), lead.files(), other.files()]).toEqual([[], [], []]);
     expect(await untaken()).toEqual([]);
+  });
+
+  it.each(["coordinator", "backlog"])(
+    "files a %s row once where the session is live on both machines, whoever comes first (RISA-5448)",
+    async (session) => {
+      const [old, lead] = [project("mac-a"), project("mac-c")];
+      const where = whereOn("mac-c");
+      old.live(session);
+      lead.live(session);
+      const a = rowFor(session);
+      await sync([a]);
+      // The lead's whole pickup runs after the old machine listed the row and before it claims it.
+      const late = async (/** @type {string} */ op, /** @type {any} */ args) => {
+        if (op === "messages.claim") await lead.run(hub, where["mac-c"]);
+        return hub(op, args);
+      };
+      const passed = await old.run(late, where["mac-a"]);
+      expect([passed.delivered, passed.removed]).toEqual([[], []]);
+      expect([boxOf(old, session), boxOf(lead, session)]).toEqual([[], [a.id]]);
+      expect(await untaken()).toEqual([]);
+    },
+  );
+
+  it("leaves a row another machine claimed and hasn't stamped yet, until that claim is old (RISA-5448)", async () => {
+    const [first, second] = [project("mac-a"), project("mac-c")];
+    const where = whereOn("mac-c");
+    first.live("coordinator");
+    second.live("coordinator");
+    const a = rowFor("coordinator");
+    await sync([a]);
+    // The first machine copies it and loses the hub before the stamp.
+    const lost = (/** @type {string} */ op, /** @type {any} */ args) =>
+      op === "messages.taken" ? Promise.reject(new HubDown("gone")) : hub(op, args);
+    await first.run(lost, where["mac-a"]);
+    expect([boxOf(first, "coordinator"), await untaken()]).toEqual([[a.id], [a.id]]);
+    await second.run(hub, where["mac-c"]);
+    expect([boxOf(second, "coordinator"), await untaken()]).toEqual([[], [a.id]]);
+    await db.query("update messages set claimed_at = now() - make_interval(secs => $1::float8)", [
+      CLAIM_MS / 1000 + 60,
+    ]);
+    // Its machine never came back: the mail isn't lost.
+    await second.run(hub, where["mac-c"]);
+    expect([boxOf(second, "coordinator"), await untaken()]).toEqual([[a.id], []]);
+  });
+
+  it("copies nothing when the claim can't be made, and as before on a hub with no claims yet", async () => {
+    const p = project("mac-a");
+    p.live("coordinator");
+    const a = rowFor("coordinator");
+    await sync([a]);
+    const on = (/** @type {() => any} */ claim) => (/** @type {string} */ op, /** @type {any} */ args) =>
+      op === "messages.claim" ? claim() : hub(op, args);
+    const r = await p.run(on(() => Promise.reject(new HubDown("gone"))));
+    expect([r.hubDown, boxOf(p, "coordinator"), await untaken()]).toEqual([true, [], [a.id]]);
+    const next = project("mac-a");
+    next.live("coordinator");
+    await next.run(on(() => ({ ready: false })));
+    expect([boxOf(next, "coordinator"), await untaken()]).toEqual([[a.id], []]);
   });
 
   it("keeps a backlog row nobody took in a day, while the lead alone drops a named session's", async () => {

@@ -6,7 +6,8 @@
 //   a `keep` row                          its sender's machine, live or not
 //   a topic's orchestrator or planner     the machine whose running claim holds the topic; with no claim,
 //                                         a machine where that session is live
-//   `backlog`, `coordinator`              a machine where that session is live; none: it stays on the hub
+//   `backlog`, `coordinator`              a machine where that session is live (two: the one that claims it
+//                                         first, pickup.ts); none: it stays on the hub
 //   any other session                     a machine where it is live
 //   no session                            the lead
 //

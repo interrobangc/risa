@@ -5,7 +5,7 @@ import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
-import { protocolSchema } from "./hub-messages.ts";
+import { claimsSchema, protocolSchema } from "./hub-messages.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -305,7 +305,7 @@ describe("a hub below the messages-protocol migration", () => {
         publicKey: "k",
       };
       for (const op of Object.keys(OPS).filter(
-        (o) => /^(?:messages|keys)\./.test(o) && !/\.(?:sync|untaken|taken)$/.test(o),
+        (o) => /^(?:messages|keys)\./.test(o) && !/\.(?:sync|untaken|claim|taken)$/.test(o),
       ))
         await expect(OPS[op](below, args), op).rejects.toThrow(HubOld);
       const later = { entries: [message("mill")], imported: true };
@@ -314,5 +314,19 @@ describe("a hub below the messages-protocol migration", () => {
     } finally {
       await below.end();
     }
+  });
+});
+
+describe("messages.claim on a hub below its migration (RISA-5448)", () => {
+  it("answers not ready, claiming nothing, never a hub too old to use", async () => {
+    const old = testTempDir("hub-messages-claims-");
+    for (const f of migrationFiles())
+      if (f.n < claimsSchema()) copyFileSync(join(MIGRATIONS_DIR, f.file), join(old, f.file));
+    const below = await connect("pglite:");
+    onTestFinished(() => below.end());
+    await migrate(below, { dir: old });
+    const m = message("pantry");
+    await sync(below, [m]);
+    expect(await OPS["messages.claim"](below, { ids: [m.id], machine: "galley" })).toEqual({ ready: false });
   });
 });

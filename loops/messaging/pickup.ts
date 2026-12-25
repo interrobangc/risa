@@ -18,6 +18,10 @@
 // and `session`. The decision for each row, copy, leave or drop, is pure and deliver-here.ts's
 // (entryStep): no machine is a project's home.
 //
+// A standing session (STANDING) can be live on two machines at once, the old one left running after the
+// project's lead moved, so its rows are claimed first (`messages.claim`, one statement on the hub) and
+// only the machine that got the claim copies them (RISA-5448); a claim the hub can't take copies nothing.
+//
 // Each row is checked first: an imported one (the cutover's copy
 // from git) is taken unsigned; any other must verify (envelope.ts verifyEnvelope) under
 // its sender machine's published key, the keys fetched once per pickup (`keys.get`). An
@@ -98,7 +102,7 @@ import {
   writeNote,
 } from "./messages.ts";
 import type { Backoff } from "./inbox-sweep.ts";
-import { ALONE, SESSION_KEEP_MS, deliverSteps, forSession } from "./deliver-here.ts";
+import { ALONE, SESSION_KEEP_MS, STANDING, deliverSteps, forSession } from "./deliver-here.ts";
 import type { Where } from "./deliver-here.ts";
 import { OUTBOX, drain, queueSigned } from "./outbox.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf, watcherLive } from "./watch-lock.ts";
@@ -203,7 +207,7 @@ export type PickupResult = {
 };
 
 /**
- * Acts on entryStep's decisions for ENTRIES (the hub's rows, checked): creates the mailbox file
+ * Acts on STEPS, entryStep's decisions for ENTRIES (the hub's rows, checked): creates the mailbox file
  * of each one copied (one with a `session` by sessionMailbox, `backlog` in its own folder; else
  * the project's), keeping `via`, `console` and `session`, and `hubId`, `inReplyTo` and
  * `verified` (VERIFIED maps each row's id to whether its signature checked); names each dropped
@@ -216,10 +220,7 @@ function sortEntries(
   {
     main,
     env,
-    liveSessions,
-    now = Date.now(),
-    where,
-    machine,
+    steps,
     moved,
     dryRun,
     out,
@@ -227,19 +228,13 @@ function sortEntries(
   }: {
     main: string;
     env: Env;
-    liveSessions: LiveSessions;
-    now?: number;
-    where: Where;
-    machine: string;
+    steps: Steps;
     moved: boolean;
     dryRun: boolean;
     out: Out;
     verified: Map<string, boolean>;
   },
 ) {
-  // The backlog's rows too: they are taken where a backlog session is live.
-  const here = entries.some((m) => m?.session) ? liveSessions(main, now) : new Set<string>();
-  const steps = entryStep(entries, { live: here, now, where, machine });
   const delivered: object[] = [];
   const boxed: { id: string; box: string; verified: boolean }[] = [];
   const already: string[] = [];
@@ -302,8 +297,8 @@ function sortEntries(
 }
 
 /** F applied to V, or to what V resolves to. */
-const after = <T, U>(v: T | Promise<T>, f: (t: T) => U): U | Promise<U> =>
-  typeof (v as any)?.then === "function" ? Promise.resolve(v).then(f) : f(v as T);
+const after = <T, U>(v: T | Promise<T>, f: (t: T) => U): U | Promise<Awaited<U>> =>
+  typeof (v as any)?.then === "function" ? (Promise.resolve(v).then(f) as Promise<Awaited<U>>) : f(v as T);
 
 /**
  * F's answer as { r }, or what it threw or rejected with as { e }; a promise when F gives one.
@@ -705,97 +700,147 @@ function pickRows({
           refused.push({ id: m.id, reason: checks[i] });
         }
       });
-      const s = sortEntries(good, {
-        main,
-        env,
-        liveSessions,
-        now,
-        where,
-        machine,
-        moved: !!moved,
-        dryRun,
-        out,
-        verified,
+      // The backlog's rows too: they are taken where a backlog session is live.
+      const live = good.some((m) => m?.session) ? liveSessions(main, at) : new Set<string>();
+      const decided = entryStep(good, { live, now: at, where, machine });
+      return after(claimStanding(good, decided, { machine, via, out, dryRun }), (steps) =>
+        steps ? fileRows({ records, good, refused, verified, steps }) : { ...NONE, hubDown: true },
+      );
+    });
+  });
+  /** Files GOOD as STEPS says; drops, each with its notice, the rows STEPS drops and those the check REFUSED. */
+  function fileRows({
+    records,
+    good,
+    refused,
+    verified,
+    steps,
+  }: {
+    records: any[];
+    good: any[];
+    refused: { id: string; reason: string }[];
+    verified: Map<string, boolean>;
+    steps: Steps;
+  }): PickupResult | Promise<PickupResult> {
+    const s = sortEntries(good, {
+      main,
+      env,
+      steps,
+      moved: !!moved,
+      dryRun,
+      out,
+      verified,
+    });
+    const result: PickupResult = { ...NONE, delivered: s.delivered, already: s.already };
+    if (dryRun) return result;
+    const byId = new Map<string, any>(good.map((m) => [m.id, m]));
+    /** Each drop: the row and its reason, the check's first, then entryStep's. */
+    const dropping = [
+      ...refused.map(({ id, reason }) => ({ m: records.find((x) => x.id === id), reason })),
+      ...s.dropped.map((id) => {
+        const m = byId.get(id);
+        const why =
+          m.keep === true
+            ? `it was for ${m.from.machine}'s own mailbox`
+            : `${m.session} is unknown or has ended`;
+        return { m, reason: `no machine took it within 24 hours: ${why}` };
+      }),
+    ];
+    const droppedIds: string[] = [];
+    // Each notice queued before any drop is made (RISA-2474): a failure between them loses
+    // none, and a repeat queues it again under its own id, which the hub keeps once.
+    const notices = dropping
+      .map(({ m, reason }) => dropNotice(m, reason, { project, machine, now: at, log: out }))
+      .filter(Boolean);
+    const drops = dropping.map(
+      ({ m, reason }) =>
+        () =>
+          after(via("messages.drop", { id: m.id, reason }), (d: any) => {
+            if (!d.down) droppedIds.push(m.id);
+          }),
+    );
+    const gone = s.copied;
+    let filed: string[] = [];
+    /** The rows for mailboxes on the hub, filed and stamped taken there. */
+    const file = () => {
+      if (!moved || !s.boxed.length) return undefined;
+      const { project: owner, machine: on } = moved;
+      return after(via("mailbox.file", { project: owner, machine: on, entries: s.boxed }), (f: any) => {
+        if (f.down) {
+          result.hubDown = true;
+          return;
+        }
+        const nums = new Map<string, unknown>(f.result.filed.map((x: any) => [x.id, x.num]));
+        filed = [...nums.keys()];
+        for (const { id, box, verified: checked } of s.boxed) {
+          const { from, to, text, sentAt, session } = byId.get(id);
+          const who = `${from.project} on ${from.machine}`;
+          if (nums.has(id)) {
+            const num = `m${nums.get(id)}`;
+            result.delivered.push({
+              id: num,
+              hubId: id,
+              box,
+              from,
+              to,
+              text,
+              sentAt,
+              verified: checked,
+              ...(session ? { session } : {}),
+            });
+            out(`pickup: ${id} from ${who} is ${num}${box ? ` of ${box}` : ""}`);
+          } else {
+            result.already.push(id);
+            out(`pickup: ${id} from ${who} was filed, read or dropped already`);
+          }
+        }
       });
-      const result: PickupResult = { ...NONE, delivered: s.delivered, already: s.already };
-      if (dryRun) return result;
-      const byId = new Map<string, any>(good.map((m) => [m.id, m]));
-      /** Each drop: the row and its reason, the check's first, then entryStep's. */
-      const dropping = [
-        ...refused.map(({ id, reason }) => ({ m: records.find((x) => x.id === id), reason })),
-        ...s.dropped.map((id) => {
-          const m = byId.get(id);
-          const why =
-            m.keep === true
-              ? `it was for ${m.from.machine}'s own mailbox`
-              : `${m.session} is unknown or has ended`;
-          return { m, reason: `no machine took it within 24 hours: ${why}` };
-        }),
-      ];
-      const droppedIds: string[] = [];
-      // Each notice queued before any drop is made (RISA-2474): a failure between them loses
-      // none, and a repeat queues it again under its own id, which the hub keeps once.
-      const notices = dropping
-        .map(({ m, reason }) => dropNotice(m, reason, { project, machine, now: at, log: out }))
-        .filter(Boolean);
-      const drops = dropping.map(
-        ({ m, reason }) =>
-          () =>
-            after(via("messages.drop", { id: m.id, reason }), (d: any) => {
-              if (!d.down) droppedIds.push(m.id);
-            }),
+    };
+    return chain(
+      queueNotices(notices, { env, call, out, stateDir: dir, now: at }),
+      ...drops,
+      file,
+      () => (gone.length || moved ? via("messages.taken", { ids: gone }) : { down: true }),
+      (t: any) => {
+        const taken = [...filed, ...(t.down ? [] : gone)];
+        return chain(
+          notices.length ? drainOutbox({ env, call, out, stateDir: dir, now: at }) : undefined,
+          () => pushReads({ main, env, via, liveSessions, now: at }),
+          () => ({ ...result, removed: taken, dropped: droppedIds }),
+        );
+      },
+    );
+  }
+}
+
+/**
+ * STEPS, the decisions for ROWS, with each standing session's row to copy claimed for MACHINE first
+ * (messages.claim), and left where another machine has it. Null: the hub can't serve, so nothing is copied.
+ * A hub with no claims yet (an older schema) leaves the steps as they were, said. A dry run claims nothing.
+ */
+function claimStanding(
+  rows: any[],
+  steps: Steps,
+  { machine, via, out, dryRun }: { machine: string; via: Via; out: Out; dryRun: boolean },
+): Steps | null | Promise<Steps | null> {
+  const standing = rows.map(
+    (m, i) => steps[i] === "copy" && m.keep !== true && STANDING.has(m.session ?? ""),
+  );
+  const ids = rows.filter((_, i) => standing[i]).map((m) => m.id);
+  if (dryRun || !ids.length) return steps;
+  return after(via("messages.claim", { ids, machine }), (c: any) => {
+    if (c.down) return null;
+    if (c.result.ready !== true) {
+      out(
+        "pickup: the hub has no message claims yet (risa db migrate): a second machine could copy these too",
       );
-      const gone = s.copied;
-      let filed: string[] = [];
-      /** The rows for mailboxes on the hub, filed and stamped taken there. */
-      const file = () => {
-        if (!moved || !s.boxed.length) return undefined;
-        const { project: owner, machine: on } = moved;
-        return after(via("mailbox.file", { project: owner, machine: on, entries: s.boxed }), (f: any) => {
-          if (f.down) {
-            result.hubDown = true;
-            return;
-          }
-          const nums = new Map<string, unknown>(f.result.filed.map((x: any) => [x.id, x.num]));
-          filed = [...nums.keys()];
-          for (const { id, box, verified: checked } of s.boxed) {
-            const { from, to, text, sentAt, session } = byId.get(id);
-            const who = `${from.project} on ${from.machine}`;
-            if (nums.has(id)) {
-              const num = `m${nums.get(id)}`;
-              result.delivered.push({
-                id: num,
-                hubId: id,
-                box,
-                from,
-                to,
-                text,
-                sentAt,
-                verified: checked,
-                ...(session ? { session } : {}),
-              });
-              out(`pickup: ${id} from ${who} is ${num}${box ? ` of ${box}` : ""}`);
-            } else {
-              result.already.push(id);
-              out(`pickup: ${id} from ${who} was filed, read or dropped already`);
-            }
-          }
-        });
-      };
-      return chain(
-        queueNotices(notices, { env, call, out, stateDir: dir, now: at }),
-        ...drops,
-        file,
-        () => (gone.length || moved ? via("messages.taken", { ids: gone }) : { down: true }),
-        (t: any) => {
-          const taken = [...filed, ...(t.down ? [] : gone)];
-          return chain(
-            notices.length ? drainOutbox({ env, call, out, stateDir: dir, now: at }) : undefined,
-            () => pushReads({ main, env, via, liveSessions, now: at }),
-            () => ({ ...result, removed: taken, dropped: droppedIds }),
-          );
-        },
-      );
+      return steps;
+    }
+    const mine = new Set<string>(c.result.claimed);
+    return steps.map((step, i) => {
+      if (!standing[i] || mine.has(rows[i].id)) return step;
+      out(`pickup: ${rows[i].id} for ${rows[i].session} is left: another machine has taken it`);
+      return "leave" as const;
     });
   });
 }
@@ -935,6 +980,7 @@ export function pushReads({
  * (deliverSteps): LIVE this machine's live session names, WHERE whether it leads and who holds a topic.
  */
 export const entryStep = deliverSteps;
+type Steps = ReturnType<typeof deliverSteps>;
 
 // ---- a reader's pass -----------------------------------------------------------
 
