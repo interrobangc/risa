@@ -397,8 +397,9 @@ function find({ name, cwd, files, homes, table, among }: LeftLaunch): LaunchFoun
   // Two begun at once in a shared folder, on whichever accounts: which is the launch's can't be told.
   if (found.length > 1)
     return { state: "unknown", cause: `${found.length} new claude sessions work in ${cwd}` };
-  if (found[0]) return found[0];
   const why = failed.length ? ` (${failed.join("; ")})` : "";
+  // One found while an account couldn't be read isn't surely the launch's: that account may hold it.
+  if (found[0] && !failed.length) return found[0];
   // The folder's other sessions are no sign of this launch; an account that couldn't be read may hold it.
   if (among)
     return failed.length ? { state: "unknown", cause: `claude agents failed${why}` } : { state: "none" };

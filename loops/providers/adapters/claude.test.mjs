@@ -151,6 +151,11 @@ describe("the Claude adapter", () => {
     );
     table.set(second.pid, { ppid: 1, args: "/opt/claude/versions/2.1.0" });
     expect(find(4000, [], dir, other).state).toBe("unknown");
+    // One found while another account can't be read (its row cut short): that one may hold the launch's.
+    const broken = configDir();
+    writeFileSync(join(state, `row-${Buffer.from(broken).toString("hex")}.json`), "{");
+    expect(find(4000, [], dir, broken).state).toBe("unknown");
+    expect(find(4000, [], dir).state).toBe("live");
     vi.stubEnv("STUB_AGENTS", "fail");
     expect(find(4000, [], configDir()).state).toBe("unknown");
   });
