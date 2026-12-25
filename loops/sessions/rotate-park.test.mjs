@@ -1,5 +1,5 @@
 // `risa rotate <topic> --park` (./rotate.sh; RISA-5240, RISA-5242): an idle lane gives up its place and keeps its
-// work, against test-support/rotate-park-fixture.mjs's topic. Its refusals are rotate-park-refused.test.mjs's.
+// work, against test-support/rotate-park-fixture.ts's topic. Its refusals are rotate-park-refused.test.mjs's.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -13,7 +13,7 @@ import {
   backlog,
   useRotateRepo,
 } from "../test-support/rotate-fixture.mjs";
-import { origin, pkDir, setUp, useParkTopic } from "../test-support/rotate-park-fixture.mjs";
+import { origin, pkDir, setUp, useParkTopic } from "../test-support/rotate-park-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });

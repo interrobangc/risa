@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { git, run, scripts, sessions, useRotateRepo } from "../test-support/rotate-fixture.mjs";
-import { origin, pkDir, setUp, useParkTopic } from "../test-support/rotate-park-fixture.mjs";
+import { origin, pkDir, setUp, useParkTopic } from "../test-support/rotate-park-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });

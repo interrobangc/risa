@@ -5,6 +5,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ## Unreleased
 
 - `loops/docs/builder.md`: new heading _An idle lane_ (RISA-5240, RISA-5242).
+- **An idle lane gives up its place:** the dispatcher nudges a run-through topic's session idle 15 minutes, and parks its topic when it stays idle, waits on a question, or is a builder idle an hour; nothing uncommitted or unpushed is ever removed. `RISA_LANE_IDLE=off` turns it off (RISA-5240, RISA-5242).
+- **`risa hotfix --follows <topic>`** opens a small follow-up on the model that topic's builder runs on (RISA-5242).
 
 ## v0.49.2
 
