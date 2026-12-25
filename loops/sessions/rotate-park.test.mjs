@@ -1,9 +1,9 @@
-// `risa rotate <topic> --park` (RISA-5240, RISA-5242): an idle lane gives up its place and keeps its
+// `risa rotate <topic> --park` (./rotate.sh; RISA-5240, RISA-5242): an idle lane gives up its place and keeps its
 // work, against test-support/rotate-fixture.mjs's throwaway repo and stub claude. Every topic is made up.
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import {
   git,
   plan,
@@ -19,7 +19,7 @@ import {
   start,
   until,
   useRotateRepo,
-} from "./test-support/rotate-fixture.mjs";
+} from "../test-support/rotate-fixture.mjs";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
