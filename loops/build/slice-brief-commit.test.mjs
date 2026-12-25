@@ -14,6 +14,41 @@ const NO_ID =
 const tail = (n, json, planText = NO_ID) => commitEnd(planText, n, { json });
 
 describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
+  it("takes the item the PRD gives the user story a slice names by number, over a title's shared words (RISA-5204)", () => {
+    const own = backlogIds({ backlog: { idPrefix: "RISA" } });
+    const items = {
+      json: JSON.stringify([
+        { id: "RISA-285", status: "in-progress", title: "The places tests wait for the lamp view" },
+        { id: "RISA-337", status: "in-progress", title: "A fixed delay" },
+      ]),
+    };
+    const prdText = `# PRD
+
+## User stories
+
+1. As a keeper, I want light. (RISA-285)
+2. As a keeper, I want quiet, as RISA-285 does. (RISA-9)
+3. As a keeper, I want the tests to wait. (RISA-337)
+
+## Decisions
+`;
+    const end = (/** @type {string} */ stories, prd = prdText) => {
+      const planText = `# P\n\n## Slice 2: the places tests wait for the lamp view\n\n${stories}\n\n**What to build**\n`;
+      return briefAndTail({ planText, prdText: prd, n: 2, topic: "P" }, items, own).commitTail;
+    };
+    expect(end("**User story:** 3.")).toBe(", ending `(slice 2, RISA-337)`");
+    expect(end("User stories: US 1 to 3")).toBe(", ending `(slice 2, RISA-285, RISA-337)`");
+    // No story, or one whose only item is another topic's: the choice by title, as before.
+    for (const line of ["**User story:** 2.", "**User story:** 9.", "Text."])
+      expect(end(line)).toMatch(/^, ending `\(slice 2, RISA-285\)`: the plan names no id/);
+    // A topic with no item takes none from a story; one whose items can't be read takes the story's.
+    const planText = "# P\n\n## Slice 2: B\n\n**User story:** 3.\n";
+    const of = (/** @type {any} */ read) =>
+      briefAndTail({ planText, prdText, n: 2, topic: "P" }, read, own).commitTail;
+    expect(of({ json: "[]" })).toMatch(/ask your orchestrator/);
+    expect(of({ failed: "the hub is down" })).toBe(", ending `(slice 2, RISA-337)`");
+  });
+
   const ids = backlogIds({ backlog: { idPrefix: "RISA" } });
 
   it("reads the Build lead's ids, not those its text cites", () => {

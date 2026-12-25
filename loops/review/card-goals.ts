@@ -4,8 +4,9 @@
 import { opensField, splitOutside } from "../planning/door.ts";
 import { SkepticError } from "./verdict-values.ts";
 
+/** The field's label: its colon, or, in bold, its full stop ("**How we'll know it's solved.** It glows", RISA-5179). */
 const FIELD =
-  /^\s*(?:[-*]\s+)?(?:\*\*|_)?How we['’]ll know(?: it['’]s solved)?(?:\*\*|_)?\s*:\s*(?:\*\*|_)?\s*(.*)$/i;
+  /^\s*(?:[-*]\s+)?(?:(?:\*\*|_)?How we['’]ll know(?: it['’]s solved)?(?:\*\*|_)?\s*:\s*(?:\*\*|_)?|\*\*How we['’]ll know(?: it['’]s solved)?\.\*\*)\s*(.*)$/i;
 const BULLET = /^\s*(?:[-*]|\d+\.)\s+/;
 
 /** What a reviewer says of a goal: `after` is one only use after the landing, or a later part, can show. */

@@ -3,7 +3,7 @@
 // here is what must be there for it to be taken at all. step-list.ts takes them; tick.ts reads the facts between
 // the two lists. With the hub down it is the same list: those that start, plan, reopen or ask don't run.
 import type { Release } from "../landing/door.ts";
-import { accountNameOf } from "../scheduling/door.ts";
+import { accountDrain, accountNameOf } from "../scheduling/door.ts";
 import type { Pick as DispatchPick } from "../scheduling/door.ts";
 import type { check as outageCheck } from "../store/hub-outage.ts";
 import { deadLaneStep } from "./dead-lane.ts";
@@ -311,7 +311,8 @@ const PICK: Line<Taken, Results>[] = [
 /** Fleet's door, when a start may be placed here: away from the home, nothing draining, no claimed lane cared for. */
 function placingFleet(t: Taken): PlacingFleet | null {
   const { fleet } = t.given;
-  const { drain, loginHeld } = t.g.facts;
+  const { loginHeld } = t.g.facts;
+  const drain = accountDrain(t.g.facts, "prd");
   if (!need(t, "home").away || need(t, "next").laneCare) return null;
   if ((drain?.state ?? "normal") !== "normal" || loginHeld?.prd) return null;
   const { placeTick, queueNow, hereOf, claimIn, dropIn, readinessOf } = fleet ?? {};

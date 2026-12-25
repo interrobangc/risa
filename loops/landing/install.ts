@@ -11,8 +11,9 @@
 //     then, relinked, autostart=reinstalled <dir> (or autostart=none, =current <dir>,
 //     =failed …), then release-cycle <kind> (<repo>): … for each session the dispatcher
 //     will cycle; then hook=<where> ok|failed (…)|skipped (…) for each install step
-//     exit 75 with link=waits: <why> on a busy machine; 2 with one line on a refusal; 3 when the machine check finds only account
-//     link problems (machine.ts's ACCOUNT_LINKS_EXIT: the machine's, not the release's)
+//     exit 75 with link=waits: <why> on a busy machine; 2 with one line on a refusal; 3, once all of that is done (with
+//     --no-link, at once), when the machine check finds only account link problems (machine.ts's ACCOUNT_LINKS_EXIT: the
+//     machine's, not the release's)
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";

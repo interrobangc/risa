@@ -231,6 +231,23 @@ describe("risa install's account links (RISA-1521)", () => {
     expect(r.err).toMatch(/risa install: v9\.9\.9 is at .* but this machine's account links have problems/);
     expect(r.out).not.toMatch(/install=/);
   });
+
+  it("relinks all the same, exiting 3 with the links named last (RISA-3270)", () => {
+    const home = newHome();
+    const old = join(home, ".risa", "releases", "v9.9.0");
+    mkdirSync(join(old, "bin"), { recursive: true });
+    writeFileSync(join(old, "bin", "risa"), "#!/bin/sh\n");
+    writeFileSync(join(old, "package.json"), JSON.stringify({ version: "9.9.0" }));
+    mkdirSync(join(home, ".local", "bin"), { recursive: true });
+    const link = join(home, ".local", "bin", "risa");
+    symlinkSync(join(old, "bin", "risa"), link);
+    const machine = accounts(home, { memory: true });
+    const r = risaWith(home, machine, "install", "9.9.9", "--from", `file://${src}`);
+    expect(r.status).toBe(3);
+    expect(r.err).toContain("this machine's account links have problems");
+    expect(r.out).toContain("link=relinked ~/.local/bin/risa: v9.9.0 → v9.9.9\n");
+    expect(readlinkSync(link)).toBe(join(home, ".risa", "releases", "v9.9.9", "bin", "risa"));
+  });
 });
 
 describe("risa install's relink (RISA-1456)", () => {

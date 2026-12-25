@@ -17,7 +17,13 @@ export const LOGIN_TTL_MS = 5 * 60_000;
 /** The time limit on one status command. */
 export const LOGIN_LIMIT_MS = 10_000;
 
-export type Login = { loggedIn: boolean | null; fingerprint: string | null; plan: string | null };
+export type Login = {
+  loggedIn: boolean | null;
+  fingerprint: string | null;
+  plan: string | null;
+  /** When the login runs out (ms), where the program's status says so (RISA-5320). */
+  expiresAt?: number;
+};
 /** A status command, run: its exit and what it said; a run that failed or was stopped has no status, or throws. */
 export type LoginRun = (opts: { env: Env; limitMs: number }) => { status: number | null; out: string };
 /** The answers a caller keeps, by account. */

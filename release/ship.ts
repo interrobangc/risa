@@ -122,11 +122,11 @@ import { ConfigError, configIn, loadConfig, storeNameOf } from "../loops/config/
 import { isMain } from "../loops/shared/is-main.mjs";
 import { maskUrl, storePins } from "../loops/store/db-cli.ts";
 import {
-  MIGRATE_SECONDS,
   connect,
   migrate,
   migrateEnv,
   migrationFiles,
+  querySeconds,
   schemaOf,
 } from "../loops/store/hub-db.ts";
 import {
@@ -1207,8 +1207,14 @@ const noteAccountLinks = (tag: string, name: string, r: { stderr?: string | null
 
 /** How long one smoke step may take. */
 const STEP_MS = 120_000;
-/** How long the install's `risa db migrate` may take: its own deadline and a minute over, so its line says why (RISA-5383). */
-export const MIGRATE_MS = (MIGRATE_SECONDS + 60) * 1000;
+/** How long an autostart install may take: its `dispatch --restart` waits up to 180 s for a tick to end (RISA-5394). */
+export const AUTOSTART_MS = 300_000;
+/**
+ * How long the install's `risa db migrate` may take with PENDING migrations: its own deadline in ENV, which each of
+ * them and the wait for the lock may use up, and a minute over, so its line says why (RISA-5383, RISA-5404).
+ */
+export const migrateMs = (env: NodeJS.ProcessEnv, pending: number) =>
+  Math.min((querySeconds(migrateEnv(env)) * (Math.max(pending, 0) + 1) + 60) * 1000, 2 ** 31 - 1);
 
 /**
  * The new release's own install, run on its folder DIR (RISA-1347): its
@@ -1320,12 +1326,23 @@ export async function migrateHub(
         stdio: ["ignore", "pipe", "pipe"],
         ...opts,
       }));
-  const r = run(join(dir, "bin", "risa"), ["db", "migrate"], { env, timeout: MIGRATE_MS });
+  const read = deps.readSchema ?? readHubSchema;
+  // A hub that can't be read now may answer the migrate: every migration may be pending then.
+  let before = 0;
+  try {
+    before = await read(url);
+  } catch (e) {
+    out(
+      `migrate: the hub's schema couldn't be read first (${maskUrl(e instanceof Error ? e.message : String(e))}): time for every migration`,
+    );
+  }
+  const pending = migrationFiles().filter((f: { n: number }) => f.n > before).length;
+  const r = run(join(dir, "bin", "risa"), ["db", "migrate"], { env, timeout: migrateMs(env, pending) });
   for (const l of `${r.stdout ?? ""}\n${r.stderr ?? ""}`.split("\n").filter(Boolean)) out(`migrate: ${l}`);
   const lowest = deps.lowest ?? (await installFloor(dir));
   let schema;
   try {
-    schema = await (deps.readSchema ?? readHubSchema)(url);
+    schema = await read(url);
   } catch (e) {
     refuse(
       `the hub at ${shown} can't be reached (${maskUrl(e instanceof Error ? e.message : String(e))}): once it answers, run ${tag}'s risa db migrate, then risa ship ${version}`,
@@ -1435,7 +1452,7 @@ async function autostartLine(version: string, dir: string): Promise<string | nul
     cwd: existsSync(main) ? main : undefined,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
-    timeout: STEP_MS,
+    timeout: AUTOSTART_MS,
   });
   return r.status === 0
     ? `step=autostart job now runs v${version}`

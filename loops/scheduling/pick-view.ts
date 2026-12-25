@@ -8,7 +8,7 @@ import { isLateCard } from "../planning/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { usageWord } from "../usage/door.ts";
 import { DEFAULT_CAPS, URGENT_TOPIC } from "./caps.ts";
-import { drainHolds } from "./drain-state.ts";
+import { accountDrain, drainHolds } from "./drain-state.ts";
 import { entryOf } from "./pick-facts.ts";
 import { downTopics, openQuestions, worktreeOf } from "./pick-holds.ts";
 import { outsideWaits } from "./pick-standing.ts";
@@ -50,12 +50,12 @@ export function pickView(facts: PickFacts) {
   };
   // Near or past a usage limit: nothing new opens (scheduling's drain).
   // A start or reopen (`prd`) or a plan (`plan`) is judged by the drain of the program its role runs on:
-  // its own account's (none read: unknown, never holds) for a kind in ownKinds, else the accounts'. A lone
+  // its own account's (none read: unknown, never holds) for a kind in ownKinds, else the accounts' (the repo's pinned one's, where it pins one). A lone
   // urgent item's hotfix (`hotfix`) is an interactive role, on the default program: always the accounts'.
   const ownOf = (kind: DrainKind) => (kind === "hotfix" ? undefined : facts.ownKinds?.[kind]);
   const heldOf = (kind: DrainKind, s?: PickSession) => {
     const own = ownOf(kind);
-    const d = own ? facts.ownDrains?.[own] : facts.drain;
+    const d = own ? facts.ownDrains?.[own] : accountDrain(facts, kind);
     const login = own ? undefined : s?.loginHeld !== undefined ? s.loginHeld : facts.loginHeld?.[kind];
     if (login && d?.state !== "limited")
       return { state: "draining" as const, why: login, allow: null, login: true };

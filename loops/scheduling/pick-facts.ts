@@ -139,6 +139,10 @@ export type PickFacts = {
     { state: "normal" | "draining" | "limited"; why: string; allow?: string | null }
   >;
   ownKinds?: Record<string, string>;
+  /** The drain of the account the repo pins for a kind's role, for a kind it pins one for: judged by it, not `drain`, the current account's (RISA-5403). */
+  pinDrains?: Partial<
+    Record<"prd" | "plan", { state: "normal" | "draining" | "limited"; why: string; allow?: string | null }>
+  >;
   /** Why a kind (`prd`, `plan`, `hotfix`) can't open on the machine's accounts: its account is logged out (login-check.ts). */
   loginHeld?: Record<string, string>;
   landed?: Record<string, { sha: string }>;

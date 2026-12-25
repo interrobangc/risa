@@ -36,6 +36,16 @@ describe("cardGoals", () => {
       ["it glows"],
     ],
     ["no field", "Problem: the lamp", []],
+    [
+      "bold labels that end in a full stop (RISA-5179)",
+      "**Problem.** Dark.\n\n**How we'll know it's solved.** It glows; it is quiet.\n\n**Who can use it.** All; any.",
+      ["It glows", "it is quiet"],
+    ],
+    [
+      "a goal in bold that opens with a field's word",
+      "**How we'll know it's solved.**\n- **Problem reports** stop. Soon.\n- b\n**Risky part.** x",
+      ["**Problem reports** stop. Soon", "b"],
+    ],
   ])("%s", (_, text, goals) => {
     expect(cardGoals(text)).toEqual(goals);
   });
