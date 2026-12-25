@@ -132,7 +132,8 @@ release_services() {
 # slot and its recorded dev server.
 release_left() {
   release_services
-  release_slot "$name"
+  node "$loops_lib_dir/commands/slot-front.ts" release "$loops" "$name" </dev/null ||
+    die "slot-front.ts release $name: failed (exit $?)"
   serve_stop_recorded "$name" || true
 }
 # session_record <word> …: sessions.ts on this checkout's records, the one reader and writer of them.
@@ -333,8 +334,8 @@ if [[ -z $gone ]]; then
   fi
   # The caller was inside it (its own session, above): keep a cwd that exists.
   [[ -z $end_self ]] || cd "$main"
-  # Its slot goes first of the steps below, in their Node; with none leased there is nothing to release.
-  ! any_slot || slot=(--slot-loops "$loops")
+  # Its slot goes first of the steps below, in their Node.
+  slot=(--slot-loops "$loops")
 fi
 # What becomes of the branch (commands/rm-fate.ts, build's branchFate), said last. A slice has nothing
 # between its steps and that, so the steps' Node goes on to it; any other's follows the registry's writes.

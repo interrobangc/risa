@@ -385,11 +385,25 @@ elif [[ $kind == prd ]]; then
     echo "Warning: the machine is busy (5-minute load $gload, over $gthr); starting $name anyway. Its checks will wait for the load."
 fi
 
+# The stack's slot (commands/slot-front.ts, build's freeSlot): slot_free leases $slot, or the lowest free one,
+# for $name and sets it; slot_back gives it back. 10 is the front's refusal, said by it; any other ending but 0
+# is its failure, never an answer.
+slots_bin=$loops_lib_dir/commands/slot-front.ts
+slot_free() {
+  local rc=0 told
+  { told=$(node "$slots_bin" free "$loops" "$name" "$prd_cmd" ${slot:+"$slot"} 3>&1 >&4 4>&- </dev/null); } 4>&1 || rc=$?
+  ((rc != 10)) || exit 1
+  ((rc == 0)) && [[ $told == slot=* ]] || die "slot-front.ts free $name: failed (exit $rc)"
+  slot=${told#slot=}
+}
+slot_back() {
+  node "$slots_bin" release "$loops" "$name" </dev/null || die "slot-front.ts release $name: failed (exit $?)"
+}
 if ((stack)); then
   require_disk "a new stack for $name"
-  lease_free_slot "$name" "$slot"
+  slot_free
   # Give the slot back if anything fails before the worktree exists.
-  trap '[[ -d $dir ]] || release_slot "$name"' ERR
+  trap '[[ -d $dir ]] || slot_back' ERR
 fi
 
 # A store topic's planner (RISA-1280): with inbox.planning on, a topic whose plans are
@@ -567,7 +581,7 @@ fi
 use_node
 progress "installing (the config's install command)"
 run_project install || {
-  ((stack)) && release_slot "$name"
+  ((stack)) && slot_back
   die "install failed for $name (it stays a worktree without a stack)"
 }
 
@@ -579,7 +593,7 @@ if ((stack)); then
   # slot lease is ours to give back when it fails.
   progress "bringing up the stack (slot $slot)"
   facts=$(stack_hook stackUp "$dir" --slot "$slot" --base "$base") || {
-    release_slot "$name"
+    slot_back
     die "stack up failed for $name (it stays a worktree without a stack; $prd stack up $name tries again)"
   }
   echo

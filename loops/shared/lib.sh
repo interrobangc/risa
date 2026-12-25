@@ -774,36 +774,6 @@ branch_name() {
 # specially escaped, so a name from the config matches only itself.
 re_escape() { printf '%s\n' "$1" | sed 's/[][\.*^$+?(){}|]/\\&/g'; }
 
-# slot_front WORD ARG… → the slot leases' one writer and reader (commands/slot-front.ts), its
-# answer: 0 yes, 1 no. Any other ending is a failure, never a no: it ends the script.
-slot_front() {
-  local rc=0 word=$1
-  shift
-  ts_node "$loops_lib_dir/commands/slot-front.ts" "$word" "$loops" "$@" </dev/null || rc=$?
-  case $rc in
-    0) return 0 ;;
-    10) return 1 ;;
-    *) die "slot-front.ts $word $*: failed (exit $rc)" ;;
-  esac
-}
-
-# lease_slot N NAME → atomically claim slot N for NAME; false when it is held.
-lease_slot() { slot_front lease "$1" "$2"; }
-
-# any_slot → true when some slot is leased: with none, there is no program to start for the two below.
-# The folder's name is taken as written, whatever characters a checkout's path has.
-any_slot() {
-  local d
-  for d in "$leases"/*; do [[ -e $d ]] && return 0; done
-  return 1
-}
-
-# release_slot NAME → drop every lease NAME holds.
-release_slot() { ! any_slot || slot_front release "$1"; }
-
-# leased_by NAME → true when NAME holds a slot lease.
-leased_by() { any_slot && slot_front held "$1"; }
-
 # prd_count → how many PRD integration worktrees exist.
 prd_count() {
   local d n=0
