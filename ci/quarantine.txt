@@ -7,3 +7,4 @@ loops/checks/line-limit-land.test.mjs	land's splits step files one split for eac
 loops/dispatch/dispatch-restart.test.mjs	dispatch --restart (RISA-1009) ends the running one and starts one new one detached, keeping its --every and keep-alive (no tab backend: none is needed)	RISA-5053
 loops/dispatch/codex-roles.test.mjs	the tick starts a Codex orchestrator headless a Codex start that keeps failing stops launching at the limit, asks with the failure line, and tells its orderer once	RISA-5102
 loops/commands/status-extra.test.mjs	the bound on each part (RISA-1031) ends at the whole bound with a part blocked, the rest untried	RISA-5291
+loops/dispatch/watchdog.test.mjs	pnpm prd watchdog (stub recover) tells no lock, a stale one, a live one and a zombie's apart	RISA-5321
