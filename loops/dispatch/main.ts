@@ -17,7 +17,7 @@
 //                                           project, by its digest on the hub; scheduling/pause-command.ts)
 //   dispatch --stop                end the running dispatcher (TERM; waits
 //                                           RISA_DISPATCH_STOP_SECS, 10, for it to go)
-//   dispatch --restart [--every <s>] stop it as --stop does, then start one through the tool's
+//   dispatch --restart [--every <s>] stop it as --stop does (waiting 180 s, a tick's length), then start one through the tool's
 //                                           command (its current release) as a detached process (no
 //                                           terminal; its output in .loops/.dispatch.log), keeping
 //                                           its --every and keep-alive state; none running: starts one.
