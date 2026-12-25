@@ -3,7 +3,7 @@
 // transcripts and heartbeats only, in the OS temp dir: no real session.
 import { describe, expect, it } from "vitest";
 import { stuckDecision, stuckSettings } from "./dispatch-stuck.ts";
-import { backgroundSessions, liveJobs, topicJob } from "./live-work.ts";
+import { backgroundSessions, bareWait, liveJobs, topicJob } from "./live-work.ts";
 import { STUCK_SESSION } from "./names.ts";
 import { applyHeartbeat, heartbeatEvent } from "../sessions/heartbeat-event.ts";
 
@@ -219,13 +219,22 @@ describe("a running job of the topic (RISA-1469)", () => {
     const reopened = sess({ notifiedAt: null, reopenedAt: msAgo(12) });
     expect(asks({ sessions: [reopened], heartbeats: [], jobs: read([record()]) })).toHaveLength(1);
   });
-  it("raises no notified stall while a wait its topic declared runs, whoever declared it (RISA-5126)", () => {
+  it("raises no notified stall while a named wait its topic declared runs, whoever declared it (RISA-5126, RISA-5239)", () => {
+    const named = { blocked: "the landing", meanwhile: "oven's wave 2" };
     const wait = (/** @type {object} */ extra = {}) =>
       record({ owner: "main", id: "w-1", label: "", watch: { condition: "commit:oven" }, ...extra });
-    expect(asks({ jobs: read([wait({ data: { topic: "x" } })]) })).toEqual([]);
+    expect(asks({ jobs: read([wait({ data: { topic: "x", named } })]) })).toEqual([]);
     // Another topic's wait and one that ended speak for nothing.
-    expect(asks({ jobs: read([wait({ data: { topic: "y" } })]) })).toHaveLength(1);
-    expect(asks({ jobs: read([wait({ data: { topic: "x" }, state: "done", exit: 0 })]) })).toHaveLength(1);
+    expect(asks({ jobs: read([wait({ data: { topic: "y", named } })]) })).toHaveLength(1);
+    const ended = wait({ data: { topic: "x", named }, state: "done", exit: 0 });
+    expect(asks({ jobs: read([ended]) })).toHaveLength(1);
+    expect(asks({ jobs: read([ended]) })[0].text).not.toContain("w-1");
+    // A bare wait quiets nothing, and the question names it.
+    const bare = asks({ jobs: read([wait({ data: { topic: "x" } })]) });
+    expect(bare).toHaveLength(1);
+    expect(bare[0].text).toContain("w-1");
+    // Never on a planner's stall of the same topic: the wait is the orchestrator's.
+    expect(bareWait({ kind: "plan", topic: "x" }, read([wait({ data: { topic: "x" } })]))).toBe("");
   });
 });
 
