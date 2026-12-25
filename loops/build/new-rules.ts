@@ -449,7 +449,7 @@ export type AddFacts = {
   /** --plan-file as given, "" for none: a side's slice, whose base is forwarded only here */
   planFile: string;
   branchExists: () => boolean;
-  /** whether origin has the branch, fetched now (false: no origin, none there, or it can't be reached) */
+  /** whether origin has the branch with work the base lacks, fetched now (false: no origin, none there, all of it in the base, or it can't be reached) */
   onOrigin: () => boolean;
   /** the branch's commits the base lacks */
   ahead: () => number;

@@ -133,15 +133,29 @@ export type CloneTries = Record<string, CloneTry>;
 
 const triesPath = (env: Env) => join(cacheDir(env), CLONE_TRIES_FILE);
 
-/** The failed clones kept on this machine; a missing or broken file is none. */
-export function readCloneTries(env: Env = process.env): CloneTries {
+/**
+ * The failed clones kept on this machine. A missing file is none; one that can't be read or isn't an object
+ * is none too, with a `problem` line for the caller to say (every clone is then due, the safe reading).
+ */
+export function readCloneTries(env: Env = process.env): { tries: CloneTries; problem: string | null } {
+  const file = triesPath(env);
+  let text: string;
   try {
-    const data = JSON.parse(readFileSync(triesPath(env), "utf8"));
-    return data && typeof data === "object" && !Array.isArray(data) ? data : {};
-  } catch {
-    // fallback: no record means every configured clone is due, which is the safe reading
-    return {};
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { tries: {}, problem: null };
+    return {
+      tries: {},
+      problem: `${file} can't be read (${message(e)}): every configured clone is tried now`,
+    };
   }
+  try {
+    const data = JSON.parse(text);
+    if (data && typeof data === "object" && !Array.isArray(data)) return { tries: data, problem: null };
+  } catch {
+    // fallback: said in the problem below, as a file that parses to something else is
+  }
+  return { tries: {}, problem: `${file} isn't a record of tries: every configured clone is tried now` };
 }
 
 /** Keep TRIES (an empty record removes the file). */

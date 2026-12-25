@@ -1080,33 +1080,60 @@ describe("commands/new.sh cuts new work from origin's trunk (fleet-reconciler)",
     expect(git(main, "branch", "--list", "prd/ash")).toBe("");
   });
 
-  it("starts a prd worktree whose branch is on origin only at origin's tip, following it (RISA-4171)", () => {
-    // Another machine's clone made prd/urn, committed on it and pushed it.
+  it("starts a prd and a slice worktree whose branch is on origin only at origin's tip, following it; a merged leftover is no start (RISA-4171)", () => {
+    // Another machine's clone made prd/urn with its plan, cut slice 1 from it, committed on each and pushed both.
     const other = join(root, "other-urn");
     runGroup("git", ["clone", "-q", origin, other]);
     git(other, "config", "core.hooksPath", "/dev/null");
+    const say = (/** @type {string} */ m) =>
+      git(
+        other,
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@example.com",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        m,
+      );
     git(other, "checkout", "-q", "-b", "prd/urn");
-    git(
-      other,
-      "-c",
-      "user.name=T",
-      "-c",
-      "user.email=t@example.com",
-      "commit",
-      "-q",
-      "--allow-empty",
-      "-m",
-      "urn",
+    mkdirSync(join(other, "plans"), { recursive: true });
+    writeFileSync(
+      join(other, "plans", "urn-plan.md"),
+      "# Plan\n\n## Slice 1: One\n\nStack: no · Reads: none · Tests: unit\n",
     );
-    git(other, "push", "-q", "origin", "prd/urn");
+    git(other, "add", "-A");
+    say("the plan");
     const tip = git(other, "rev-parse", "HEAD");
-    expect(git(main, "branch", "--list", "prd/urn")).toBe("");
-    const r = newSh("--no-stack", "prd", "urn");
+    git(other, "checkout", "-q", "-b", "slice/urn/1");
+    say("slice work");
+    const sliceTip = git(other, "rev-parse", "HEAD");
+    git(other, "push", "-q", "origin", "prd/urn", "slice/urn/1");
+    expect(git(main, "branch", "--list", "prd/urn", "slice/urn/1")).toBe("");
+
+    let r = newSh("--no-stack", "prd", "urn");
     expect(r.status, r.out).toBe(0);
     expect(git(join(loops, "urn"), "rev-parse", "HEAD")).toBe(tip);
     expect(git(main, "for-each-ref", "--format=%(upstream:short)", "refs/heads/prd/urn")).toBe(
       "origin/prd/urn",
     );
+    r = newSh("--no-stack", "slice", "urn", "1");
+    expect(r.status, r.out).toBe(0);
+    expect(git(join(loops, "urn-1"), "rev-parse", "HEAD")).toBe(sliceTip);
+
+    // A finished topic's leftover: origin's prd/kettle is all in origin's trunk, so the name starts from the trunk.
+    git(other, "checkout", "-q", "dev");
+    git(other, "pull", "-q", "origin", "dev");
+    say("kettle, landed");
+    git(other, "push", "-q", "origin", "dev", "dev:prd/kettle");
+    say("the trunk moves on");
+    git(other, "push", "-q", "origin", "dev");
+    r = newSh("--no-stack", "prd", "kettle");
+    expect(r.status, r.out).toBe(0);
+    expect(git(join(loops, "kettle"), "rev-parse", "HEAD")).toBe(git(other, "rev-parse", "dev"));
+    expect(git(main, "for-each-ref", "--format=%(upstream)", "refs/heads/prd/kettle")).toBe("");
   });
 
   it("cuts from the local trunk where the repository has no origin", () => {

@@ -67,7 +67,8 @@ export function cloneMissing({
   now?: number;
   clone?: typeof cloneConfigured;
 }): string[] {
-  const before = readCloneTries(env);
+  const { tries: before, problem: unread } = readCloneTries(env);
+  if (unread) out(`sweep: ${unread}`);
   const tries: CloneTries = { ...before };
   /** A failure under KEY: said, reported unless WHY was reported already, and kept. */
   const failed = (key: string, why: string, text: string) => {
@@ -107,7 +108,7 @@ export function cloneMissing({
       );
     }
   }
-  if (JSON.stringify(tries) !== JSON.stringify(before)) writeCloneTries(tries, env);
+  if (unread || JSON.stringify(tries) !== JSON.stringify(before)) writeCloneTries(tries, env);
   return cloned;
 }
 

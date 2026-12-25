@@ -308,7 +308,10 @@ export function addFacts(a: Asked): AddFacts {
         ["fetch", "--quiet", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`],
         "ignore",
       ).ok &&
-      git(main, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}^{commit}`], "ignore").ok,
+      git(main, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}^{commit}`], "ignore")
+        .ok &&
+      // A finished topic's leftover (all of it in the base already) is no work to go on from: cut from the base.
+      !git(main, ["merge-base", "--is-ancestor", `refs/remotes/origin/${branch}`, base], "ignore").ok,
     ahead: () => count(mustGit(main, ["rev-list", "--count", `${base}..${branch}`])),
     behind: () => count(mustGit(main, ["rev-list", "--count", `${branch}..${base}`])),
     moveBranch: () =>

@@ -339,7 +339,9 @@ export function branchFate(f: FateFacts): Fate {
     return {
       act: "delete",
       says: `${what} and its branch ${branch}, dropping its ${f.tailN} commit(s) past its last landing in ${parent} (${why})`,
-      origin: false,
+      // origin's copy of the dropped tail goes with it (originFate's `same`): left there, the topic's next
+      // worktree would be cut from it (RISA-4171).
+      origin: true,
     };
   }
   if (f.merged())
@@ -348,17 +350,26 @@ export function branchFate(f: FateFacts): Fate {
 }
 
 /**
- * A merged branch's leftover on origin: deleted only when origin's tip is in the parent too (a later push to it
- * would be lost). Nothing with no tip read (offline, no origin, no such branch).
+ * A deleted branch's leftover on origin: deleted when origin's tip is in the parent too, or is the very tip the
+ * local branch was deleted at (SAME: the dispatcher's push of it, a dropped tail's too); any other tip is a
+ * later push that would be lost, and is kept. Nothing with no tip read (offline, no origin, no such branch).
  */
 export function originFate(f: {
   branch: string;
   parent: string;
   /** origin's tip of the branch, "" for none */
   tip: string;
+  /** whether that tip is the one the local branch was deleted at */
+  same?: boolean;
   tipMerged: () => boolean;
 }): { act: "delete"; said: string; failed: string } | { act: "keep"; says: string } | null {
   if (!f.tip) return null;
+  if (f.same)
+    return {
+      act: "delete",
+      said: `Deleted origin/${f.branch} (the same commit as the branch removed here)`,
+      failed: `couldn't delete origin/${f.branch} (git push origin --delete ${f.branch})`,
+    };
   if (!f.tipMerged())
     return {
       act: "keep",

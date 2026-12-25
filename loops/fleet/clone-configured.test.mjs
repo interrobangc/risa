@@ -99,14 +99,19 @@ describe("a configured project's clone", () => {
 describe("the failed tries", () => {
   it("are kept on the machine, and a clone is due again an hour after it failed", () => {
     const { env } = home();
-    expect(readCloneTries(env)).toEqual({});
+    expect(readCloneTries(env)).toEqual({ tries: {}, problem: null });
     const tries = { "/fleet/acme": { at: 1000, why: "no route", told: true } };
     writeCloneTries(tries, env);
-    expect(readCloneTries(env)).toEqual(tries);
+    expect(readCloneTries(env)).toEqual({ tries, problem: null });
     expect(cloneDue(undefined, 0)).toBe(true);
     expect(cloneDue(tries["/fleet/acme"], 1000 + RETRY_MS - 1)).toBe(false);
     expect(cloneDue(tries["/fleet/acme"], 1000 + RETRY_MS)).toBe(true);
     writeCloneTries({}, env);
-    expect(readCloneTries(env)).toEqual({});
+    expect(readCloneTries(env)).toEqual({ tries: {}, problem: null });
+    // A broken record is no tries, and said.
+    writeFileSync(join(env.HOME ?? "", ".risa", "clone-tries.json"), "{ not json");
+    const broken = readCloneTries(env);
+    expect(broken.tries).toEqual({});
+    expect(broken.problem).toContain("clone-tries.json");
   });
 });

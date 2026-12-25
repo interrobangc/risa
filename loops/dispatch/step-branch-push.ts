@@ -6,7 +6,7 @@
 // No slice merge or builder commit has a function to hook a push on (they are raw git in the role docs),
 // which is why this is a step. step-push.ts is the phone push's, not this.
 import { spawnSync } from "node:child_process";
-import { loadConfig } from "../config/config.ts";
+import { branchKinds, loadConfig } from "../config/config.ts";
 import { pushBranch, type Pushed } from "../landing/door.ts";
 import { readState, type DispatchState } from "./state.ts";
 import type { Say, Step } from "./step.ts";
@@ -120,19 +120,6 @@ export function pushBranches(
   return pushed;
 }
 
-/** The project's branch prefixes, as its config names them. */
-function prefixesOf(env: NodeJS.ProcessEnv): Prefixes {
-  let named: Record<string, unknown> = {};
-  try {
-    named = loadConfig({ env }).config?.branches?.prefixes ?? {};
-  } catch {
-    // fallback: a config that can't be read names no prefix (its own check says so); the defaults stand
-  }
-  const of = (kind: "prd" | "slice") =>
-    typeof named[kind] === "string" ? (named[kind] as string) : `${kind}/`;
-  return { prd: of("prd"), slice: of("slice") };
-}
-
 /**
  * The tick's step: taken when paused and whoever leads, never in a dry run. Nothing where the repository has
  * no `origin`. HUB: a test's.
@@ -147,7 +134,7 @@ export const branchPushStep: Step<{ hub: HubCall | null }, string[]> = {
     const branches = unpushed(
       g.facts.worktrees.map((w) => w.branch),
       refs,
-      prefixesOf(env),
+      branchKinds(loadConfig({ env }).config).prefixes,
     );
     const prev = readState(p.state).pushNotice ?? {};
     if (!branches.length && !Object.keys(prev).length) return [];
