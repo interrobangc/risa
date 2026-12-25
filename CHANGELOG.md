@@ -4,6 +4,28 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **`risa home` is gone, `risa lead` replaces it (breaking):** no machine is a project's home any more; every working machine claims a topic on the hub and then starts it into its own free lanes, and one machine holds the project's lead lease on the hub for what must happen once (release chores, the standing sessions, a lone hotfix). Use `risa lead` to see who leads and `risa lead take <project>` to move it; drop `risa home` from scripts and notes. `homes.json` is kept in step with the leases for older releases and deletes itself once every name in it has a lease (RISA-1333)
+- **Every machine of a project upgrades together (breaking):** an older dispatcher still running once `homes.json` is gone sees no home and does the release chores and reopens standing sessions beside the lead. Stop or upgrade every machine's dispatcher, for every project, before the last name in `homes.json` takes its lease, and don't run `risa lead take <project>` from this release for a project whose other machines are still on an older one (RISA-1333, RISA-5452)
+- **The first machine to tick takes a free lease:** whatever `homes.json` names. A project whose home is another machine has that machine upgrade first, or take the lead with `risa lead take <project>` (RISA-1333)
+- **Backlog and coordinator mail:** it is taken by any machine on this release where that session is live, and waits on the hub while no such session is live there, so also when it is live only on a machine on an older release that isn't the home; a topic's mail goes to the machine that holds its claim. A project keeps its backlog and coordinator sessions on machines on this release (RISA-1333)
+- **The fleet digest has no `offer`:** a machine no longer offers a topic to another, since each claims for itself; a project that reads the digest's `offer` drops that read (RISA-1333)
+- **A project whose claims aren't on the hub has no lease:** it runs on one machine as before; a project does nothing, and moves its claims to the hub to work on more than one machine (RISA-1333)
+- **A checkout that can't be brought level takes no new work:** before a start the trunk is fetched and fast-forwarded and new work is cut from origin's trunk; a checkout that is off the trunk, dirty in tracked files, ahead of or diverged from origin starts nothing new, says why each tick and reports it once after ten minutes, while its running lanes go on. A project clears the checkout it names (RISA-1333)
+- **A configured project with no checkout is cloned:** a machine whose config names a project with work on and no folder clones it from the URL in `~/.risa/clone-urls.json` (`{ "<path>": "<git url>" }`), installs its job and starts its dispatcher; a failed clone is reported once and tried again no sooner than an hour on. A project adds its URL to that file on each machine that should clone it, or does nothing (RISA-4170)
+- **Topic branches reach origin by themselves:** each tick pushes a topic's and its slices' branches that moved, never with force, and a refused push is reported once; a topic's worktree whose folder is lost is made again from origin's branch at the next rotation, and removing a finished topic takes origin's copy of its branch with it when origin holds nothing past it. A project does nothing, and never force-pushes a topic branch (RISA-4171)
+
+### Other changes
+
+- **A topic that needs a tag:** it is left to another working machine that has the tag and started here when none has it; machine records that can't be read are said (RISA-1333)
+- **A lone hotfix starts on the lead only:** it takes no claim, so one machine starts it (RISA-1333)
+- **The tick that fast-forwards a checkout starts nothing:** its pick was made before; the next tick picks again (RISA-1333)
+- **Lease renewals:** a lease is renewed at most once a minute, and a `homes.json` that isn't an object of names is left as it is and said (RISA-1333)
+- **A finished topic's leftover on origin is no start:** a new worktree for a reused topic name is cut from the trunk when origin's branch is all in it, and a git that couldn't answer ends the start (RISA-4171)
+- **Clone bookkeeping:** an unreadable record of failed clones is said and never keeps a clone's dispatcher from starting (RISA-4170)
+- **Test durations table:** refreshed from the topic's CI run (RISA-1333)
+
 ## v0.51.1
 
 ### Changes a project may need to act on
