@@ -24,7 +24,8 @@
 //   restart(svc, opts)            run each `needs` (10 s each; the first failure
 //       throws, naming it, and writes nothing), write the unit (.tmp, then rename),
 //       unload it if loaded, clear the start history (`starts`, `backoffUntil`) from
-//       its state file, load it (a failed load throws LoadError). Returns { file }.
+//       its state file, wait for its port to be free of what it left running (PORT_WAIT_MS), load it
+//       (a failed load throws LoadError). Returns { file, held }: HELD, the port was still taken.
 //   stop(svc, opts)               unload it.
 //   remove(svc, opts)             unload it, delete its unit file (the login plist
 //       and the services folder's, or the systemd unit; a missing one is fine), then
@@ -267,11 +268,63 @@ const passes = (cmd: string, dir: string, env: NodeJS.ProcessEnv) =>
     killSignal: "SIGKILL",
   }).status === 0;
 
+/** How long a restart waits for the stopped service's port (RISA_SERVICE_PORT_WAIT_MS). */
+const PORT_WAIT_MS = 10_000;
+
+/** A Node program: ends 0 once nothing takes a connect to port ARGV1, on either loopback, 1 after ARGV2 ms. */
+const PORT_WATCH = `
+const { connect } = require("node:net");
+const [port, ms] = process.argv.slice(1).map(Number);
+const end = Date.now() + ms;
+const taken = (host) => new Promise((done) => {
+  const s = connect({ host, port });
+  const say = (yes) => { s.destroy(); done(yes); };
+  s.setTimeout(500, () => say(false));
+  s.once("connect", () => say(true));
+  s.once("error", () => say(false));
+});
+(async () => {
+  for (;;) {
+    const [four, six] = await Promise.all([taken("127.0.0.1"), taken("::1")]);
+    if (!four && !six) process.exit(0);
+    if (Date.now() >= end) process.exit(1);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+})();`;
+
+/**
+ * Whether PORT is still taken after the wait: a unit's end isn't its children's, and what the old one left
+ * would keep the new one off the port and answer its health check (RISA-4671). A watch that couldn't run
+ * holds nothing up: said, and read as free.
+ */
+function portHeld(port: number, env: NodeJS.ProcessEnv): boolean {
+  const asked = Number(env.RISA_SERVICE_PORT_WAIT_MS);
+  const ms = env.RISA_SERVICE_PORT_WAIT_MS && asked >= 0 ? asked : PORT_WAIT_MS;
+  const r = spawnSync(process.execPath, ["-e", PORT_WATCH, String(port), String(ms)], {
+    stdio: ["ignore", "ignore", "pipe"],
+    encoding: "utf8",
+    timeout: ms + 5_000,
+  });
+  if (r.status === 0 || r.status === 1) return r.status === 1;
+  console.error(
+    `service: port ${port} couldn't be watched: ${r.error?.message ?? (r.stderr.trim() || "no exit")}`,
+  );
+  return false;
+}
+
+/** What a restart says of SVC's port when it was HELD, or null. */
+export const heldLine = (svc: Pick<Service, "name" | "port">, held: boolean): string | null =>
+  held
+    ? `${svc.name}: port ${svc.port} was still taken after its stop, so the new start may fail until it is free, and what holds it may answer the health check`
+    : null;
+
 type Opts = {
   env?: NodeJS.ProcessEnv;
   platform?: typeof process.platform;
   root?: string;
   host?: ReturnType<typeof serviceHost>;
+  /** Its unit was unloaded just before, by the caller. */
+  unloaded?: boolean;
 };
 
 /** A restart that reached the host's load and failed there: the old unit is already unloaded. */
@@ -284,8 +337,8 @@ export class LoadError extends Error {}
  */
 export function restart(
   svc: Service,
-  { env = process.env, platform = process.platform, root = ROOT, host }: Opts = {},
-): { file: string } {
+  { env = process.env, platform = process.platform, root = ROOT, host, unloaded = false }: Opts = {},
+): { file: string; held: boolean } {
   for (const need of svc.needs ?? [])
     if (!passes(need, dirOf(svc), env))
       throw new Error(`service ${svc.name}: its need failed: ${need} (nothing restarted)`);
@@ -296,13 +349,15 @@ export function restart(
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(`${file}.tmp`, text);
   renameSync(`${file}.tmp`, file);
-  if (h.loaded(svc.label)) h.unload(svc.label);
+  const stopped = h.loaded(svc.label);
+  if (stopped) h.unload(svc.label);
   clearStarts(svc);
   const other = h.fileOf(svc.label, !atLogin);
   if (other !== file) rmSync(other, { force: true });
+  const held = (stopped || unloaded) && portHeld(svc.port, env);
   const r = h.load(svc.label, atLogin);
   if (!r.ok) throw new LoadError(`service ${svc.name}: ${r.out}`);
-  return { file };
+  return { file, held };
 }
 
 /**

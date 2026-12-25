@@ -2,7 +2,7 @@
 // launchctl or systemctl that logs each call, a temp HOME, LaunchAgents, services and
 // systemd folders, a stub Node 24 and stub tools, and a temp git repo as the main
 // checkout: nothing here touches the real ~/Library, ~/.risa, launchd or systemd.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -93,6 +93,7 @@ esac`,
     RISA_SYSTEMD_USER_DIR: join(root, "systemd"),
     RISA_SYSTEMCTL: join(root, "sbin/systemctl"),
     RISA_NODE_BIN: join(root, "node24/node"),
+    RISA_SERVICE_PORT_WAIT_MS: "0",
   };
 });
 const systemdEnv = () => ({ ...env, RISA_HOST_AUTOSTART: "systemd" });
@@ -283,6 +284,28 @@ describe("restart and stop on launchd", () => {
     stop(svc(), { env });
     expect(logged()).toEqual([`launchctl bootout ${domain}/${LABEL}`, `launchctl print ${domain}/${LABEL}`]);
     expect(serviceHost(env).pidOf(LABEL)).toBe(null);
+  });
+
+  it("waits for the port what it stopped still holds, and says when it stays taken (RISA-4671)", async () => {
+    // Another process holds it, on ::1 alone as a dev server's `localhost` may, and lets go after LIFE ms.
+    const holder = async (/** @type {number} */ life) => {
+      const code = `const s = require("node:net").createServer().listen(0, "::1", () => console.log(s.address().port)); setTimeout(() => process.exit(), ${life});`;
+      const child = spawn(process.execPath, ["-e", code], { stdio: ["ignore", "pipe", "inherit"] });
+      const port = await new Promise((r) =>
+        child.stdout.once("data", (/** @type {Buffer} */ d) => r(Number(d))),
+      );
+      return { port, child };
+    };
+    const kept = await holder(60_000);
+    try {
+      restart(svc({ port: kept.port }), { env });
+      expect(restart(svc({ port: kept.port }), { env }).held).toBe(true);
+    } finally {
+      kept.child.kill("SIGKILL");
+    }
+    const brief = await holder(700);
+    const patient = { ...env, RISA_SERVICE_PORT_WAIT_MS: "10000" };
+    expect(restart(svc({ port: brief.port }), { env: patient }).held).toBe(false);
   });
 
   it("clears starts and backoffUntil from the state file, keeping its other fields", () => {

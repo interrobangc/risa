@@ -69,7 +69,7 @@ import { copyOf } from "./service-config.ts";
 import { copies, portFor } from "./service-ports.ts";
 import { SERVE_UNKNOWN, serveCheck } from "./service-serve.ts";
 import { isFailing, serviceLine, stateOf } from "./service-state.ts";
-import { remove, restart, stop, unitDrift } from "./service.ts";
+import { heldLine, remove, restart, stop, unitDrift } from "./service.ts";
 import { ServiceCliError, servicesHere } from "./services-here.ts";
 
 export const USAGE = `usage: risa service restart <name>
@@ -148,8 +148,9 @@ function restartMain(
   env: NodeJS.ProcessEnv,
 ) {
   try {
-    const { file } = restart(svc, { env });
-    return { out: [`restarted ${svc.name} (${file})`], err: problems, code: 0 };
+    const { file, held } = restart(svc, { env });
+    const said = heldLine(svc, held);
+    return { out: [`restarted ${svc.name} (${file})`], err: said ? [...problems, said] : problems, code: 0 };
   } catch (e) {
     throw new ServiceCliError(`risa service: ${e instanceof Error ? e.message : e}`, 1);
   }
@@ -312,8 +313,10 @@ async function inWorktree(
         },
       });
       const copy = copyOf(svc, { worktree, port });
-      const { file } = restart(copy, { env });
-      return { out: [`restarted ${copy.name} on port ${port} (${file})`], err: problems, code: 0 };
+      const { file, held } = restart(copy, { env });
+      const said = heldLine(copy, held);
+      const out = [`restarted ${copy.name} on port ${port} (${file})`];
+      return { out, err: said ? [...problems, said] : problems, code: 0 };
     } catch (e) {
       throw new ServiceCliError(`risa service: ${e instanceof Error ? e.message : e}`, 1);
     }
