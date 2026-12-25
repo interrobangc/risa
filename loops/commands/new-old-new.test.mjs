@@ -224,6 +224,9 @@ const queue = join(process.cwd(), ".loops/.slice-queue");
 const { readClaims } = await import(join(here, "../scheduling/slice-claims.ts"));
 const waiters = () => (existsSync(queue) ? readdirSync(queue).filter((f) => /^\\d{12}-\\d+$/.test(f)) : []);
 const child = spawn("bash", [join(here, "new.sh"), ...args], { detached: true, stdio: ["ignore", "inherit", "inherit"] });
+// A watchdog in a group of its own: if this program is killed before it signals (a cancelled test), the
+// detached new.sh and all it started end with it, within a fifth of a second.
+spawn("sh", ["-c", 'cd /; while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; kill -KILL -- "-$2" 2>/dev/null', "risa-test-watchdog", String(process.pid), String(child.pid)], { detached: true, stdio: "ignore" }).unref();
 const ended = new Promise((done) => child.on("close", (code, signal) => done(code ?? signal)));
 while (!waiters().length) await sleep(50);
 // INT as a terminal sends it, to the whole group; TERM to the script alone.
