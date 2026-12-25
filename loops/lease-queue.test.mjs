@@ -306,7 +306,7 @@ describe("a long wait re-estimates itself (RISA-3508)", SLOW, () => {
     await Promise.all(all.map((h) => h.exit));
   };
 
-  it("estimates again once the holders pass their usual time, and only once while they're inside it", async () => {
+  it("estimates again once the holders pass their usual time, and while they're inside it too (RISA-4039)", async () => {
     // 5 s usual: the first estimate is the few seconds left, and once past it the holders count
     // at least a minute more each (RISA-1824), so the re-estimate comes after seconds, not a minute.
     const over = await waitBehind("reestimate-over", "5");
@@ -317,10 +317,8 @@ describe("a long wait re-estimates itself (RISA-3508)", SLOW, () => {
     await end([...over.held, over.waiter]);
 
     const inside = await waitBehind("reestimate-inside", "600");
-    await sleep(2500);
+    await until(() => count(inside.waiter.err, "Still waiting after") >= 2);
     expect(holdLine(inside.waiter)).toBeNull();
-    expect(count(inside.waiter.err, "Expected wait")).toBe(1);
-    expect(inside.waiter.err).not.toContain("Still waiting after");
     await end([...inside.held, inside.waiter]);
   });
 });
