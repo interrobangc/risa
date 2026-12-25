@@ -39,10 +39,12 @@ export function parseLogin(out: string): Login | null {
   }
   if (!j || typeof j !== "object" || typeof j.loggedIn !== "boolean") return null;
   const loggedIn = j.loggedIn;
+  const expiresAt = Date.parse(text(j.loginExpiresAt) ?? "");
   return {
     loggedIn,
     fingerprint: loggedIn ? fingerprintOf({ email: j.email, orgId: j.orgId }) : null,
     plan: loggedIn ? (text(j.subscriptionType) ?? text(j.planTier)) : null,
+    ...(loggedIn && Number.isFinite(expiresAt) ? { expiresAt } : {}),
   };
 }
 

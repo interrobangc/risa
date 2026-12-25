@@ -14,6 +14,7 @@ import { thisMachine } from "../store/live-backend.ts";
 import { HELPER_SESSION } from "./names.ts";
 import { forgetLogins, outWords, startHeld } from "./login-check.ts";
 import type { Login, Logins } from "./login-check.ts";
+import { expiryAsks } from "./login-expiry.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import type { Mode, Say, Step, StepFacts } from "./step.ts";
@@ -216,15 +217,14 @@ export const loginStep: Step<{ logins: Logins | null | undefined; other: () => u
     holdStarts(g, logins, other);
     if (!logins || mode.dryRun) return;
     const door = stepDoor(facts);
+    const now = g.facts.now;
+    const machine = thisMachine(env);
+    const file = (text: string, options: string[]) => fileLoginAsk(text, options, door, say);
+    const to = { asks: p.asks, env, now, machine, file, tell: door.mail, out: say };
     loginAsks(logins, {
-      asks: p.asks,
-      env,
-      now: g.facts.now,
-      machine: thisMachine(env),
+      ...to,
       sessions: (l) => sessionsOn(l, g.records, logins),
-      file: (text, options) => fileLoginAsk(text, options, door, say),
-      tell: door.mail,
-      out: say,
     });
+    expiryAsks(logins, to);
   },
 };
