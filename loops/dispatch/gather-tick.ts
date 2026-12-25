@@ -11,6 +11,7 @@ import { hubOut } from "./loop.ts";
 import { readState, updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 import type { Say, StepFacts } from "./step.ts";
+import { topicItemsNow } from "./topic-items.ts";
 
 type Paths = StepFacts["p"];
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -82,12 +83,13 @@ export function gatherTick(
   { dryRun, env, digest, backlogHub, sendNotices }: How,
   say: Say,
 ): TickFacts | null {
+  const narrow = topicItemsNow(p.main, sendNotices);
   const failed = (e: unknown) => {
     say(`nothing: couldn't gather the facts (${wordsOf(e)})`);
     return null;
   };
   try {
-    return { g: gather(p, env, { digest, sendNotices }), hubDown: false };
+    return { g: gather(p, env, { digest, narrow, sendNotices }), hubDown: false };
   } catch (e) {
     const out = hubOut(e);
     const asksHub = out && asksOnHub(p.asks);
@@ -103,7 +105,7 @@ export function gatherTick(
       outageBeat(p, env);
     }
     try {
-      return { g: gather(p, env, { asks: !asksHub, backlog: !moved, sendNotices }), hubDown: true };
+      return { g: gather(p, env, { asks: !asksHub, backlog: !moved, narrow, sendNotices }), hubDown: true };
     } catch (again) {
       return failed(again);
     }

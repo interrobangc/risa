@@ -13,6 +13,7 @@ import { readState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
+import { topicItemsNow } from "./topic-items.ts";
 
 type Row = { topic: string; flags: string[] };
 /** A landed topic: its branch's tip, its worktree's name and what is decided for it. */
@@ -39,7 +40,7 @@ export function leftTopics(rows: Row[], trees: Set<string>, slots: Set<string>):
 }
 
 /** The landed topics with something left, each with its decision. */
-function readFinish({ p, g, env }: StepFacts, reported: string[], say: Say): Candidate[] {
+function readFinish({ p, g, env, handed }: StepFacts, reported: string[], say: Say): Candidate[] {
   const kinds = branchKinds();
   const rows: Row[] = g.facts.rows;
   const trees = new Set(
@@ -53,7 +54,8 @@ function readFinish({ p, g, env }: StepFacts, reported: string[], say: Say): Can
   );
   const topics = leftTopics(rows, trees, slots);
   const trunk = env.TRUNK || kinds.trunk;
-  const plain = landedTopics(p.main, topics, trunk, { rows });
+  const items = topicItemsNow(p.main, handed.sendNotices);
+  const plain = landedTopics(p.main, topics, trunk, { rows, items });
   const rest = topics.filter((t) => !plain[t]);
   const code = landedWithCode(p.main, rest, trunk);
   const landed = topics.filter((t) => plain[t] || code[t]);
@@ -67,7 +69,7 @@ function readFinish({ p, g, env }: StepFacts, reported: string[], say: Say): Can
       say(`resume: the process list couldn't be read: ${messageOf(e)}`);
     }
   return landed.map((topic) => {
-    const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, table });
+    const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, items, table });
     const name = facts.worktree?.name ?? topic;
     return { topic, tip: facts.tip, name, decision: finishDecision(facts) };
   });

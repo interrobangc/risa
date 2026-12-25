@@ -10,6 +10,7 @@ import { readState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import type { Say, Step } from "./step.ts";
+import { claimedItemsOf, topicItemsNow } from "./topic-items.ts";
 
 /** One land-idle report's text. */
 function landIdleText(a: LandIdleAction, idleMin: number) {
@@ -81,7 +82,14 @@ export const landIdleStep: Step<{ drain: Drain; gates: RotationGates }> = {
     if (drain.state !== "normal") return false;
     const { p, g, env, mode } = facts;
     const { main, sessions } = p;
-    const read = gatherLandIdle({ main, env, sessionsDir: sessions, records: g.records, pickFacts: g.facts });
+    const read = gatherLandIdle({
+      main,
+      env,
+      sessionsDir: sessions,
+      records: g.records,
+      pickFacts: g.facts,
+      claimed: claimedItemsOf(topicItemsNow(main, facts.handed.sendNotices)),
+    });
     const prev = readState(p.state).landIdle ?? {};
     const { actions, state } = landIdleDecide({ ...read, gates }, prev, g.facts.now);
     const act = { prev, next: state, idleMin: read.idleMin ?? LAND_IDLE_MIN };

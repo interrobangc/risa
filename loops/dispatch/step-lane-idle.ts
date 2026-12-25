@@ -42,6 +42,7 @@ import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import { workOf } from "./step-stuck.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
+import { claimedItemsOf, topicItemsNow } from "./topic-items.ts";
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -140,6 +141,7 @@ export function readLanes(
   );
   const asks = openQuestions(g.facts.asks ?? []).filter((a: any) => !OWN.has(a.session ?? ""));
   const rows = g.facts.rows ?? [];
+  const claimed = claimedItemsOf(topicItemsNow(p.main, facts.handed.sendNotices));
   return watched.map((s) => {
     const topic = s.topic as string;
     const flags: string[] = rows.find((r: any) => r?.topic === topic)?.flags ?? [];
@@ -189,7 +191,7 @@ export function readLanes(
                     ? "a landing under way"
                     : null;
     if (!lane.busy && flags.includes("standing"))
-      lane.standingIdle = standingIdleWhy(g.facts, topic, { main: p.main }) !== null;
+      lane.standingIdle = standingIdleWhy(g.facts, topic, { main: p.main, claimed }) !== null;
     return lane;
   });
 }

@@ -36,6 +36,7 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 - Whether a landing may merge, what a ship or a tag proposal holds: landing answers. _Today: `machine-move.ts` by path: the fleet's round, landing's door later._
 - How an ask, a message, a job, a usage reading or a backlog row is stored: each area's door. _Today: `asks-import.ts` by path, which attention keeps off its door until every project is on the hub._
 - How a message is sent, a signal reported, a notice of the backlog's passed on or a command line read by the front door's names: commands gather those from every area, so their front hands them in (`handed.ts`), and they are passed on as arguments, from `runMain` and the tick into each step's facts. No module keeps them, so nothing here can run without them unnoticed. _Mistake: ten modules imported commands._
+- How a topic's items are read: a step asks `topic-items.ts`, which reads them in the tick's process and afresh each time, never by a child process.
 - How the hub stores a row: it is handed "the hub is down" as a value.
 
 ## Others must never

@@ -98,10 +98,10 @@ function finishCase(context) {
   const onFinished = (/** @type {() => void} */ fn) => stops.push(fn);
   const env = finishEnv(root, compileCache(root));
 
-  /** dispatch.mjs with ARGS, async, in a process group of its own. */
-  const dispatch = (args, extra = {}) =>
+  /** node with ARGS, async, in a process group of its own. */
+  const node = (args, extra = {}) =>
     new Promise((resolve, reject) => {
-      const child = spawnGroup(process.execPath, [join(main, "loops/dispatch.mjs"), ...args], {
+      const child = spawnGroup(process.execPath, args, {
         cwd: main,
         env: { ...env, ...extra },
         stdio: ["ignore", "pipe", "pipe"],
@@ -117,6 +117,7 @@ function finishCase(context) {
         resolve({ status, stdout, stderr });
       });
     });
+  const dispatch = (args, extra = {}) => node([join(main, "loops/dispatch.mjs"), ...args], extra);
   const filedFor = (topic) => filedIn(root, topic);
   const dstate = () => JSON.parse(readFileSync(join(loops, ".dispatch.json"), "utf8"));
   const landedTopic = (topic, tail) => landIn(root, topic, tail, String(TOPICS.indexOf(topic) + 1));
@@ -128,6 +129,7 @@ function finishCase(context) {
     main,
     loops,
     state: join(root, "state"),
+    node,
     dispatch,
     filedFor,
     dstate,
@@ -152,7 +154,68 @@ async function docLanded(context, { session = true } = {}) {
 // so they run concurrently (RISA-3567); a case gets twice the default, scaled for the load.
 const TICKS = { timeout: scaledWait(2 * BASE.testTimeout) };
 
+/** A node hook that writes each program a dispatcher starts, with its arguments, to $STARTED. */
+const STARTS = `import { appendFileSync } from "node:fs";
+import { createRequire, syncBuiltinESMExports } from "node:module";
+const cp = createRequire(import.meta.url)("node:child_process");
+for (const name of ["execFileSync", "spawnSync", "spawn", "execFile"]) {
+  const real = cp[name];
+  cp[name] = (file, args, ...rest) => {
+    appendFileSync(process.env.STARTED, [file, ...(Array.isArray(args) ? args : [])].join(" ") + "\\n");
+    return real(file, args, ...rest);
+  };
+}
+syncBuiltinESMExports();
+`;
+
 describe.concurrent("finishStep (dispatch.mjs)", () => {
+  it(
+    "a tick reads a landed and an idle standing topic's items with no backlog process, the facts from outside with one (RISA-5272)",
+    TICKS,
+    async (context) => {
+      const { expect } = context;
+      const c = await docLanded(context, { session: false });
+      git(c.main, "worktree", "add", "-q", "-b", "prd/fixes", join(c.loops, "fixes"), "dev");
+      await c.idleSession("fixes");
+      const record = join(c.loops, ".sessions/prd-fixes.json");
+      writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), managed: true }));
+      const file = join(c.main, "plans/backlog.md");
+      const text = readFileSync(file, "utf8").replace(
+        "| `code` | — |",
+        "| `fixes` | standing | — | — | small |\n| `code` | — |",
+      );
+      const item = (/** @type {string} */ topic, /** @type {string} */ status, owner = "") =>
+        `\n### B-${topic.length} · bug · In ${topic}\n\n- status: ${status}\n- prd: ${topic}\n- owner: ${owner}\n- commit:\n`;
+      const hook = join(c.root, "starts.mjs");
+      writeFileSync(hook, STARTS);
+      const started = join(c.root, "started");
+      const watched = { STARTED: started, NODE_OPTIONS: `--import=${hook}`, RISA_LANE_IDLE: "off" };
+      const tick = async () => {
+        const r = await c.dispatch(["--dry-run"], watched);
+        expect(r.status, r.stderr).toBe(0);
+        return r.stdout.split("\n").filter((l) => /^(finish|land-idle): would/.test(l));
+      };
+      const lists = () =>
+        readFileSync(started, "utf8")
+          .split("\n")
+          .filter((l) => /backlog-front\.ts/.test(l));
+
+      writeFileSync(file, text + item("doc", "landed") + item("fixes", "in-progress", "hotfix/lamp"));
+      expect((await tick()).sort()).toEqual([
+        expect.stringMatching(/^finish: would end no session, rm doc/),
+        expect.stringMatching(/^land-idle: would report fixes/),
+      ]);
+      // Work left in the one, a claim in the other: each stays.
+      writeFileSync(file, text + item("doc", "inbox") + item("fixes", "in-progress", "prd/fixes"));
+      expect(await tick()).toEqual([]);
+      expect(lists()).toEqual([]);
+
+      const outside = `const { gatherHere } = await import(${JSON.stringify(join(c.main, "loops/dispatch/door.ts"))}); gatherHere(${JSON.stringify(c.main)}, () => {});`;
+      await c.node(["--input-type=module", "-e", outside], watched);
+      expect(lists()).toEqual([expect.stringContaining("list --all --prd doc --json")]);
+    },
+  );
+
   it("--dry-run prints one `finish: would end …, rm …` line and changes nothing", TICKS, async (context) => {
     const { expect } = context;
     const { loops, state, dispatch, filedFor } = await docLanded(context);

@@ -6,6 +6,7 @@ import { branchKinds } from "../config/config.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { finishDecision, idleOf } from "./finish.ts";
+import { claimedItemsOf } from "./topic-items.ts";
 import { gatherLandIdle, landIdleDecide, landIdleMin, standingIdleWhy } from "./land-idle.ts";
 
 const NOW = Date.parse("2026-03-01T12:00:00Z");
@@ -402,6 +403,19 @@ describe("standingIdleWhy", () => {
       throw new Error("no backlog");
     };
     expect(standingIdleWhy(facts(), "fixes", { claimed: broken })).toBeNull();
+  });
+  it("reads a tick's items: one its branch claimed, or a list that can't be read, keeps the topic (RISA-5272)", () => {
+    const why = (/** @type {any[] | null} */ items) =>
+      standingIdleWhy(facts(), "fixes", { claimed: claimedItemsOf(() => items) });
+    const claimed = { id: "B-1", status: "in-progress", owner: branchKinds().branch("prd", "fixes") };
+    expect(why([claimed])).toBeNull();
+    expect(why(null)).toBeNull();
+    expect(
+      why([
+        { ...claimed, owner: "hotfix/lamp" },
+        { ...claimed, status: "landed" },
+      ]),
+    ).toBe("no waiting items");
   });
   it("is null for a builder's row while its branch holds code not landed, read from git; any other row as before (RISA-4689)", () => {
     const repo = testTempDir("land-idle-builder-");
