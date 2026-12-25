@@ -44,16 +44,15 @@ export const breakingSince = (messages: string[]) =>
 
 /**
  * The topics of DONE finished since the tag: an item of theirs landed as one of COMMITS (full ids), since a
- * landing's subject may name a module, not the topic. An item's commit may be short. Pure.
+ * landing's subject may name a module, not the topic. An item may name several, each maybe short. Pure.
  */
 export const closedSince = (
   done: string[],
   items: { prd?: string; commit?: string }[],
   commits: string[],
 ): string[] => {
-  const landed = new Set(
-    items.filter((i) => i.commit && commits.some((c) => c.startsWith(i.commit as string))).map((i) => i.prd),
-  );
+  const isIn = (id: string) => id !== "" && commits.some((c) => c.startsWith(id));
+  const landed = new Set(items.filter((i) => (i.commit ?? "").split(/[\s,]+/).some(isIn)).map((i) => i.prd));
   return done.filter((t) => landed.has(t));
 };
 

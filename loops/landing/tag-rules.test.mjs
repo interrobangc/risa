@@ -22,7 +22,7 @@ describe("a topic closed since the tag (RISA-5423)", () => {
   it("is a finished one with an item landed among the commits, not one finished before", () => {
     const commits = ["abc1234def", "0f0f0f0f0f"];
     const items = [
-      { prd: "clinic-hours", commit: "abc1234" },
+      { prd: "clinic-hours", commit: "7777777, abc1234" },
       { prd: "old-topic", commit: "9999999" },
       { prd: "still-open", commit: "0f0f0f0" },
       { prd: "no-commit", commit: "" },
