@@ -138,6 +138,20 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     );
   });
 
+  it("says nothing of a newer installed release's job: this process is the old one (RISA-5458)", () => {
+    const home = join(root, "home");
+    const loopsOf = (v) => join(home, ".risa/releases", v, "loops");
+    const dir = join(root, "agents-newer");
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(loopsOf("v1.10.0"), { recursive: true });
+    writeFileSync(join(loopsOf("v1.10.0"), "prd.sh"), "");
+    writeFileSync(join(dir, `${jobLabel()}.plist`), oldPlist(loopsOf("v1.10.0")));
+    const env = { ...launchdEnv(dir), HOME: home };
+    expect(otherRelease({ env, tool: loopsOf("v1.9.0") })).toBeNull();
+    expect(otherRelease({ env, tool: loopsOf("v1.11.0") })?.runs).toContain("v1.10.0");
+    expect(otherRelease({ env })?.runs).toContain("v1.10.0"); // a checkout's code has no release to compare
+  });
+
   it("names another checkout's prd.sh on systemd, and nothing for this release's", () => {
     const dir = join(root, "systemd");
     mkdirSync(dir, { recursive: true });

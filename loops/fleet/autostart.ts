@@ -47,6 +47,7 @@ import { pinIn, pinnedConfig } from "../config/project-pin.ts";
 import { sharedNames, toolCmd } from "../config/config.ts";
 import { autostartHost } from "../config/host.ts";
 import { TOOLS, jobPath, nodeBin, which } from "../config/unit-path.ts";
+import { compareVersions, versionParts } from "../shared/versions.ts";
 import { INTERVAL_SECS, PROCESS_TYPE, execWord, risaBin, unitText, unitWord, xml } from "./unit-words.ts";
 
 /** The tool's own loops/ (one up from this file's dispatch/), whose release's bin/risa the job runs. */
@@ -308,6 +309,17 @@ function unknownKeyTail(file: string | null): string | null {
   }
 }
 
+/** The version of the installed release PATH lies in (`…/risa-v1.2.3/…`), or null. */
+const releaseIn = (path: string): string | null =>
+  /\/\.risa\/releases\/[^/]*?v?(\d+\.\d+\.\d+[^/]*)(?=\/|$)/.exec(path)?.[1] ?? null;
+
+/** Whether ENTRY is a newer installed release's than TOOL, both told by their folders. */
+function newerRelease(entry: string, tool: string): boolean {
+  const [theirs, ours] = [releaseIn(entry), releaseIn(tool)];
+  if (!theirs || !ours || !versionParts(theirs) || !versionParts(ours)) return false;
+  return compareVersions(theirs, ours) > 0;
+}
+
 /**
  * The installed watchdog job when it runs another release's watchdog than TOOL's (this
  * release's by default; RISA-1436): such a job exits on each machine-config key its
@@ -315,6 +327,7 @@ function unknownKeyTail(file: string | null): string | null {
  * file, the entry it runs, and its log's last line when that is an unknown-key error.
  * A pin-following job (RISA-1785) on an installed release runs the pin, so it is named
  * only when its launcher is gone (GONE set); one on a checkout compares as the old forms. Null when none is installed, it runs this release's (or the pin),
+ * or a newer installed one's (this process is the old one),
  * or the host can't be told
  * (no autostart host; under a test, one not named). Reads files only: no launchctl or
  * systemctl.
@@ -343,6 +356,8 @@ export function otherRelease({
   }
   if (runsRelease(w.kind, text, tool, env.HOME || homedir())) return null;
   const job = jobOf(w.kind, text);
+  // A newer one's: this process outlived a ship, or is an older pin's, and the job is right (RISA-5458).
+  if (job && existsSync(job.entry) && newerRelease(job.entry, tool)) return null;
   return {
     file: w.file,
     runs: job?.entry ?? null,
