@@ -40,6 +40,12 @@ Clean, it ends this session: say nothing after it. Otherwise ask the user about 
 - **Stop what you started before your last step** (`rm`, `rotate`, `bye`): a simulator or an emulator you booted, a dev server, a browser. One left up on purpose is named in your hand-off with its stop command, and the session that takes it owns it.
 {{/fragment}}
 
+## An item handed over
+
+{{fragment claim-handed}}
+- **An item handed over later** (in a message, a list or a hand-off) is claimed before it is built (`{{backlog}} claim <id>`). A refusal names whose it is: leave it with them and say so to who handed it over.
+{{/fragment}}
+
 ## The session's footing
 
 {{fragment in-context}}
