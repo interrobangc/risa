@@ -7,7 +7,8 @@ import { clock, countdown, shorten } from "./ask-text.ts";
 import type { RelayPlan } from "./reach.ts";
 
 /** The line a filing prints in place of the push line while a go-between is live. */
-export const RELAY_LINE = "The backlog session relays it to the user: send no PushNotification.";
+export const RELAY_LINE =
+  "The backlog session relays it to the user: send no PushNotification unless a wait on it prints one.";
 
 /** The line a filing prints in place of the push line when the tender takes the question. */
 export const TENDER_LINE = "The tender takes it: send no PushNotification.";

@@ -10,6 +10,7 @@ import * as checks from "./topic-checks.ts";
 import * as listing from "./topic-rows.ts";
 import { MAP_PATH, storeNameOf } from "../loops/config/config.ts";
 import { claimsArea } from "../loops/shared/area-claim.ts";
+import { isFixTopic } from "../loops/shared/fix-topic.ts";
 import { containment } from "./statuses.ts";
 import { checkFrozen, current, onHubNow, projectStore } from "./storage/homes.ts";
 import { switchPath } from "./storage/store-home.ts";
@@ -101,7 +102,7 @@ export function topicRefusal(run: BacklogRun, preamble: string, topic: string, c
 /** Whether TOPIC is a fix topic that isn't open, in a project with no open one to name instead. */
 export function lacksFixTopic(run: BacklogRun, topic: string): boolean {
   const { preamble } = current(run).backlog();
-  if (!reg.isFixTopic(topic) || reg.parseRegistry(run.form, preamble).format !== "new") return false;
+  if (!isFixTopic(topic) || reg.parseRegistry(run.form, preamble).format !== "new") return false;
   return !checks.openFixTopics(reg.rowsOf(run.form, preamble)).length;
 }
 

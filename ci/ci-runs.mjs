@@ -15,7 +15,7 @@ import { VERDICT_VERSION, failsUnnamed, kindOf } from "./verdict-shape.mjs";
 if (import.meta.url.includes("/node_modules/")) await import("../loops/commands/ts-hook.mjs");
 const { EXIT, RUN_FIELDS, VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME, exitFor, forgetRuns } =
   await import("./ci-io.mjs");
-const { readInfra } = await import("./job-causes.mjs");
+const { hungInSetup, readInfra } = await import("./job-causes.mjs");
 const { ciTiers } = await import("./tier-data.mjs");
 const { branchKinds, sharedNames, toolCmd } = await import("../loops/config/config.ts");
 
@@ -336,7 +336,19 @@ async function awaitRun(
           // Cancelled after its verdict job finished (RISA-2025): a whole verdict still counts.
           if (!countsFor(state, verdict, sha)) {
             const next = followed.size <= MAX_FOLLOWS ? cancelledBy(io, run, ref, sha, followed) : undefined;
-            if (!next) return unknown(io, "the run was cancelled");
+            if (!next) {
+              const hung = hungInSetup(io, run.databaseId);
+              if (!hung) return unknown(io, "the run was cancelled");
+              io.log(`infra: cut at the time limit in setup: ${hung.join(", ")}`);
+              if (reran || !rerunFailed(io, run)) {
+                io.log(reran ? "still infra after its one rerun" : "infra: the rerun could not be started");
+                return EXIT.infra;
+              }
+              reran = true;
+              minAttempt = (state.attempt ?? 1) + 1;
+              await io.sleep(io.pollMs);
+              continue;
+            }
             io.log(
               `run ${run.databaseId} was cancelled by run ${next.databaseId} for the same commit; following it`,
             );

@@ -9,7 +9,6 @@ import {
   NONE,
   WAITING,
   canReopen,
-  isFixTopic,
   parseRegistry,
   renderTable,
   rowsOf,
@@ -17,6 +16,7 @@ import {
   type Row,
 } from "./topics.ts";
 import type { Form } from "./form.ts";
+import { isFixTopic } from "../loops/shared/fix-topic.ts";
 
 // ---- the archive's rows ---------------------------------------------------------
 

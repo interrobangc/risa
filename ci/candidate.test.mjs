@@ -280,6 +280,13 @@ describe("candidate fix", () => {
     expect(lines.at(-1)).toContain("already on");
   });
 
+  it("takes a test commit that unblocks a failing candidate (RISA-4450)", async () => {
+    const steadied = commit("test(area): a steadier wait", "t.txt", "t\n");
+    git(["push", "-q", "origin", "dev"]);
+    expect(await candidate("fix", steadied)).toBe(0);
+    expect(git(["log", "-1", "--format=%B", remoteTip(BRANCH)])).toContain(`commit ${steadied})`);
+  });
+
   it("takes a landing's merge commit with -m 1", async () => {
     git(["checkout", "-q", "-b", "topic"]);
     commit("test: part one", "f.txt", "f\n");
@@ -298,7 +305,7 @@ describe("candidate fix", () => {
     git(["push", "-q", "origin", "dev"]);
     const before = remoteTip(BRANCH);
     expect(await candidate("fix", feature)).toBe(REFUSED);
-    expect(lines.at(-1)).toContain("only fix commits");
+    expect(lines.at(-1)).toContain("only fix and test commits");
     expect(remoteTip(BRANCH)).toBe(before);
     git(["checkout", "-q", "-b", "side"]);
     const side = commit("fix: not landed", "i.txt", "i\n");

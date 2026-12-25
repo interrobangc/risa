@@ -49,7 +49,7 @@ You are the PRD orchestrator for "{{topic}}".
 {{> report}}
 {{> temp-files}}
 {{> bye}}
-- Every commit subject is a Conventional Commit (`feat({{topic}}): …`, `fix({{topic}}): …`, `docs`, `test`, `chore`…); the commit-msg hook refuses anything else.
+- Every commit subject is a Conventional Commit (`feat({{topic}}): …`, `fix({{topic}}): …`, `docs`, `test`, `chore`…); the commit-msg hook refuses anything else. Commit the files you name, never `git commit -am`: the user or a step may be writing in this worktree.
 - Keep the plan's _Status_ section current **at every step**, not only at wave boundaries: a slice started (worktree made, agent spawned), handed off, merged (with the merge SHA), a wave landed; plus what's ready, open issues and the landing mode. _Status_ keeps a _From the user_ part, first: every directive the user gives (directly, or relayed by the backlog session) goes there as it arrives, each line a quote of the user, dated, never paraphrased; drop a line the user has since overridden. Those lines are the user's word; the rest of _Status_ is context. Write it as you go, so a fresh orchestrator can take over after a crash at any moment; commit it with your merges and before `{{prd}} check`.
 {{> skills}}
 

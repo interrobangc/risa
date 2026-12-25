@@ -220,6 +220,8 @@ describe("report file", () => {
     const back = file(report("The lamp flickers at dusk"), "--prd", "fixes-old");
     expect(back.status, back.stderr).toBe(0);
     expect(back.stdout).toContain("inbox");
+    // It says which topic was refused too (RISA-5345).
+    expect(back.stdout).toContain("fixes-old isn't open here");
     expect(items()["SAM-2"]).toMatch(/- status: inbox\n- prd: *\n/);
     git("reset", "-q", "--hard", start);
     topics(["fixes-ui", "standing"]);
@@ -227,6 +229,14 @@ describe("report file", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("fix topics: fixes-ui");
     expect(items()["SAM-12"]).toBeUndefined();
+  });
+
+  it("with no topic given, a finished one whose own topic is done reopens in the inbox (RISA-5346)", () => {
+    topics(["gate", "done"]);
+    const r = file(report("The lamp flickers at dusk"));
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("inbox");
+    expect(items()["SAM-2"]).toMatch(/- status: inbox\n- prd: *\n/);
   });
 
   it("a reopen its topic refuses leaves the project to tell unwritten (RISA-5308)", () => {

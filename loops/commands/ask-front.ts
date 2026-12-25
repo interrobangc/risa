@@ -150,7 +150,7 @@
 // sessions folder of factsPaths) and, when its heartbeat is known, keeps its `asks --watch`
 // running in the background (goBetweenAttending: one without its watch counts as none,
 // RISA-2218), a tab session's question is filed `push: "go-between"`
-// and prints "The backlog session relays it to the user: send no PushNotification." in
+// and prints "The backlog session relays it to the user: send no PushNotification unless a wait on it prints one." in
 // place of the push line or the headless one; a headless or ended asker's question the
 // go-between doesn't relay in RISA_ASK_RELAY_MIN minutes, or whose go-between has gone,
 // the dispatcher's tick pushes (attention's fallbackPushes). While a coordinator is live, a

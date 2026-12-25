@@ -18,7 +18,7 @@ generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the 
 - **`main` is the trunk and the only long-lived branch.** `prd/`, `slice/`, `plan/` and
   `hotfix/` branches land into `main` by PR; `release/` branches (`risa ship`) merge back into it. There is no `dev` and no `staging`.
 - **Checks:** `pnpm check` before handing off (a Markdown-only change but a prompt's: `pnpm format:check`, `pnpm docs:budget` and
-  `pnpm docs:headings`). Before your first check, and before adding a module, an import across contexts or a test file, open
+  `pnpm docs:headings`; for a role doc, `loops/docs/*.md`, its three tests too). Before your first check, and before adding a module, an import across contexts or a test file, open
   the skill `risa:check` (`risa doc check` where skills aren't listed): `docs/check.md` holds the rules.
 - **New modules are `.ts`:** a new non-test module under `loops/` is TypeScript; tests stay `.mjs`, and existing `.mjs` modules are left alone (`pnpm modules:check` refuses a new one, RISA-2459). A `.mjs` beside its `.ts` is a door (`DOORS`, `loops/checks/new-modules.ts`): edit the `.ts`, import the `.mjs` only from a `.mjs`.
 - **Commit subjects are Conventional Commits:** `<type>(<scope>)!: <description>`, backlog
@@ -42,4 +42,21 @@ lookup reads either (`backlog.formerIdPrefix`). New ids start above Caretook's h
 
 `loops/` (orchestration, the front door `commands/cli.ts`, role docs in `loops/docs/`), `backlog/` (the backlog and
 PRD registry), `ci/` (CI parts a project's workflow calls), `bin/risa` (the command).
-How a project extends Risa: `docs/extension-patterns.md`. A rebuilt domain has its page beside its code, read before changing it: `loops/jobs/PAGE.md`, `loops/queueing/PAGE.md`, `loops/roles/PAGE.md`, `loops/providers/PAGE.md`, `loops/usage/PAGE.md`, `loops/planning/PAGE.md`, `loops/messaging/PAGE.md`, `loops/testing/PAGE.md`, `loops/fleet/PAGE.md`, `loops/attention/PAGE.md`, `loops/sessions/PAGE.md`, `loops/review/PAGE.md` (review), `loops/landing/PAGE.md`, `loops/build/PAGE.md`, `loops/dispatch/PAGE.md`, `backlog/PAGE.md`.
+How a project extends Risa: `docs/extension-patterns.md`. A rebuilt domain has its page beside its code, read before changing it (one a line, in order, so two topics' additions merge):
+
+- `backlog/PAGE.md`
+- `loops/attention/PAGE.md`
+- `loops/build/PAGE.md`
+- `loops/dispatch/PAGE.md`
+- `loops/fleet/PAGE.md`
+- `loops/jobs/PAGE.md`
+- `loops/landing/PAGE.md`
+- `loops/messaging/PAGE.md`
+- `loops/planning/PAGE.md`
+- `loops/providers/PAGE.md`
+- `loops/queueing/PAGE.md`
+- `loops/review/PAGE.md`
+- `loops/roles/PAGE.md`
+- `loops/sessions/PAGE.md`
+- `loops/testing/PAGE.md`
+- `loops/usage/PAGE.md`
