@@ -128,12 +128,15 @@ function file(run: BacklogRun, report: Report): Filed {
     const id = on.id;
     const again = (where: { prd?: string; "or-inbox"?: true }) =>
       reopen(run, [id], { why: note, notify, ...where });
+    // With no topic given, its own topic takes it only while that takes work, else the inbox (RISA-5346).
+    if (!topic) return { end: "reopened", lines: again({ "or-inbox": true }) };
     try {
       return { end: "reopened", lines: again({ prd: topic }) };
     } catch (e) {
       // With no open fix topic to name, it reopens in its own, or in the inbox when that takes no work.
-      if (!(e instanceof BacklogError) || !topic || !lacksFixTopic(run, topic)) throw e;
-      return { end: "reopened", lines: again({ "or-inbox": true }) };
+      if (!(e instanceof BacklogError) || !lacksFixTopic(run, topic)) throw e;
+      const why = `${topic} isn't open here and no other fix topic is`;
+      return { end: "reopened", lines: [...again({ "or-inbox": true }), why] };
     }
   }
   const text = isFinished(on) ? `${note}${unreached}` : note;
