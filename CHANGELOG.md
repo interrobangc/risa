@@ -4,6 +4,13 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **Trunk conflicts reach the builder sooner:** a trunk conflict is told to the builder at once and the checks finish; a queued message tells nobody of the conflict, and the conflict stops the filing of late findings, including one already under way (RISA-5451)
+- **Handed-over items are claimed first:** an item handed over is claimed before it is built, under a now shorter rule (RISA-5477)
+- **Safer reading of leads:** a store marker that can't be read is an unknown lead, never no lease in use; every read of the leads is strict, and a user's take is kept (RISA-5481, RISA-5486)
+- **Narrower fetching for store markers:** only a store with no local copy is fetched for its marker, not one with no inbox file (RISA-5486)
+
 ## v0.53.0
 
 ### Changes a project may need to act on
