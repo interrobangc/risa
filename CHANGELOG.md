@@ -4,6 +4,17 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.51.1
+
+### Changes a project may need to act on
+
+- **Failed or cut-short migrations during ship:** A project does nothing: a migration cut short now stops the ship and the wait is said, a phase's lines are printed as they come, and every failed migrate says what may be unapplied (RISA-5410)
+
+### Other changes
+
+- **Test hub migration failures:** A test hub whose migration fails now drops its database instead of leaving it until `risa tidy`, and a migration that times out part-way is tried again (RISA-5417)
+- **v0.50.0 changelog entry:** The entry for listed accounts, dropped by the sync, is back, and v0.50.0 now says how starts and swaps behave on those accounts (RISA-5410)
+
 ## v0.51.0
 
 ### Changes a project may need to act on
