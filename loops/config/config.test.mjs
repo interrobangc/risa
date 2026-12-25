@@ -268,12 +268,12 @@ describe("the loader", () => {
       mkdirSync(join(otherHome, ".risa"), { recursive: true });
       symlinkSync(join(home, ".risa/releases"), join(otherHome, ".risa/releases"));
       expect(configPath({ HOME: otherHome }, repo, release)).toBe(join(repo, CONFIG_NAME));
-      // A tool folder elsewhere, or a release under another HOME: unchanged, its own.
+      // A tool folder elsewhere: unchanged, its own. A release is one whatever HOME says (RISA-5343).
       const elsewhere = join(tmp, "elsewhere/v9.9.9");
       mkdirSync(elsewhere, { recursive: true });
       expect(configPath(at, repo, elsewhere)).toBe(join(elsewhere, CONFIG_NAME));
-      expect(configPath({ HOME: join(tmp, "nobody") }, repo, release)).toBe(join(release, CONFIG_NAME));
-      expect(configPath({}, repo, release)).toBe(join(release, CONFIG_NAME));
+      expect(configPath({ HOME: join(tmp, "nobody") }, repo, release)).toBe(join(repo, CONFIG_NAME));
+      expect(configPath({}, repo, release)).toBe(join(repo, CONFIG_NAME));
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
