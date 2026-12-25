@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.51.1
+
 ### Changes a project may need to act on
 
 - **Failed or cut-short migrations during ship:** A project does nothing: a migration cut short now stops the ship and the wait is said, a phase's lines are printed as they come, and every failed migrate says what may be unapplied (RISA-5410)
