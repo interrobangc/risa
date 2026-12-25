@@ -23,6 +23,7 @@ import {
 } from "../sessions/door.ts";
 import { rotationGate } from "./dispatch-context.ts";
 import type { RotationGates } from "./dispatch-context.ts";
+import { CONTEXT_SESSION } from "./dispatch-context.ts";
 import { idleOf } from "./finish.ts";
 import { standingIdleWhy } from "./land-idle.ts";
 import {
@@ -33,7 +34,7 @@ import {
   laneIdleSettings,
 } from "./lane-idle.ts";
 import type { IdleLane, LaneIdleAction, LaneIdleState } from "./lane-idle.ts";
-import { onlyWaits, sliceJob, topicJob } from "./live-work.ts";
+import { onlyWaits, sliceJob, topicJob, turnOpen } from "./live-work.ts";
 import { DISPATCH_SESSION, STUCK_SESSION } from "./names.ts";
 import { readState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
@@ -44,7 +45,7 @@ import type { Say, Step, StepFacts } from "./step.ts";
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** The sessions' own asks: a stuck or context question is the coordinator's, never what a lane waits on. */
-const OWN = new Set([DISPATCH_SESSION, STUCK_SESSION, LANE_IDLE_SESSION]);
+const OWN = new Set([DISPATCH_SESSION, STUCK_SESSION, LANE_IDLE_SESSION, CONTEXT_SESSION]);
 
 /** Whether every heartbeat of SESSION under FOLDER can be read, one that can't said; none there counts as read. */
 function beatsReadable(folder: string, session: string, say: Say): boolean {
@@ -63,15 +64,25 @@ function beatsReadable(folder: string, session: string, say: Say): boolean {
   }
 }
 
+/** A helper agent that shows no stop is at work until it has been silent this long: one that died shows none either. */
+const HELPER_SILENT_MS = 60 * 60_000;
+
 /**
- * Whether the last turn of the session whose own heartbeats OWN are began and never ended cleanly. Claude Code
- * fires no Stop for a turn that died on a refused login, a limit or the network, so its lane would read idle
- * while it can do nothing about it (2026-12-24: four lanes for 81 minutes): the stuck check's to report. No stop
- * known is an open turn. One inside a call that only waits is alive, and sits idle there.
+ * Whether a helper agent the session of BEATS launched still runs, by the helper's own heartbeat. Its entry on the
+ * session's record alone says nothing: it stays there when the end arrives inside a turn, or it was stopped.
  */
-const turnOpen = (own: any[]) =>
-  !own.some((h) => Object.keys(h.running ?? {}).length) &&
-  own.some((h) => !h.stoppedAt || Date.parse(h.busyAt ?? "") > Date.parse(h.stoppedAt));
+const helperAtWork = (beats: any[], now: number) =>
+  beats
+    .filter((h) => !h.agent)
+    .flatMap((h) => Object.values<any>(h.subagents ?? {}))
+    .some((entry) => {
+      const helper = beats.find((h) => h.agent && h.agent === entry.taskId);
+      if (helper?.stoppedAt) return false;
+      const last = Math.max(
+        ...[entry.at, helper?.lastStart, helper?.lastEnd].map((at) => Date.parse(at ?? "") || 0),
+      );
+      return now - last < HELPER_SILENT_MS;
+    });
 
 /** Whether a landing of BRANCH is under way in the journal; one that can't be read counts, and is said. */
 function landing(branch: string, { p, env }: StepFacts, say: Say) {
@@ -137,7 +148,7 @@ export function readLanes(
       .flatMap((h: any) => Object.values<any>(h.running ?? {}))
       .filter((c) => !onlyWaits(c?.command));
     // One that can't be read may hold a call: its idle time is unknown.
-    const over = !calls.length && !turnOpen(beats.filter((h: any) => !h.agent));
+    const over = !calls.length && !beats.some((h: any) => !h.agent && turnOpen(h));
     const known = beats.length && over && beatsReadable(heartbeatDirOf(p.sessions), s.name, say);
     const idle = known ? idleOf(beats, now, 0).ago : null;
     const waits = (g.facts.laneWaits ?? []).filter((w) => w.topic === topic);
@@ -167,7 +178,7 @@ export function readLanes(
           ? "a command under it"
           : work.background.has(s.name)
             ? "a background command"
-            : beats.some((h: any) => !h.agent && Object.keys(h.subagents ?? {}).length)
+            : helperAtWork(beats, now)
               ? "a helper agent"
               : topicJob(s, own) || sliceJob(topic, own)
                 ? "a job of its topic"

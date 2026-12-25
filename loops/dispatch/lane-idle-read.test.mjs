@@ -115,14 +115,15 @@ describe("readLanes", () => {
     expect(said).toEqual([expect.stringContaining("32.json")]);
   });
 
-  it("names the open question that holds its topic, never the dispatcher's own stuck question", () => {
+  it("names the open question that holds its topic, never the dispatcher's own stuck or context question", () => {
     beat("prd-garden", 11, 20);
     const asks = [
       { id: "a3", kind: "question", topic: "garden", session: "dispatch-stuck" },
+      { id: "a4", kind: "question", topic: "garden", session: "dispatch-context" },
       { id: "a9", kind: "question", topic: "garden", session: "prd-garden" },
     ];
     expect(read([record("garden", 11)], { asks })[0].question).toBe("a9");
-    expect(read([record("garden", 11)], { asks: asks.slice(0, 1) })[0].question).toBe(null);
+    expect(read([record("garden", 11)], { asks: asks.slice(0, 2) })[0].question).toBe(null);
   });
 
   it("takes a declared wait, bare or named, from the waits' own reader; one past its hold is told apart", () => {
@@ -176,7 +177,19 @@ describe("readLanes", () => {
   it("is busy on a background helper agent that says nothing", () => {
     const helper = { label: "read the logs", at: ago(50), background: true, taskId: "h7" };
     beat("prd-fern", 77, 40, {}, { subagents: { toolu_1: helper } });
-    expect(read([record("fern", 77)])[0].busy).toBe("a helper agent");
+    const busy = () => read([record("fern", 77)])[0].busy;
+    expect(busy()).toBe("a helper agent");
+    // Its own record says whether it still runs; the entry stays on the session's after its end.
+    const agent = (/** @type {number} */ min, /** @type {object} */ more) =>
+      beat("prd-fern", 77, min, {}, { agent: "h7", ...more }, "h7");
+    agent(45, { stoppedAt: null });
+    expect(busy()).toBe("a helper agent");
+    agent(45, {});
+    expect(busy()).toBeNull();
+    // No stop and silent past the hour: it died.
+    beat("prd-fern", 77, 70, {}, { subagents: { toolu_1: { ...helper, at: ago(90) } } });
+    agent(65, { stoppedAt: null });
+    expect(busy()).toBeNull();
   });
 
   it("knows none while a command chained on a wait's next line runs", () => {

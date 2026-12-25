@@ -62,6 +62,10 @@ describe("the stuck decision", () => {
   it("asks about one whose last turn never ended: the idle lane leaves it to this check (RISA-5240)", () => {
     const failed = own({ busyAt: ago(41), stoppedAt: ago(50), lastStart: ago(51), lastEnd: ago(51) });
     expect(asks({ heartbeats: [failed] })).toHaveLength(1);
+    // Its topic's open question explains a session that ended its turn, not this one.
+    const open = [{ id: "a9", kind: "question", topic: "x", state: "open" }];
+    expect(asks({ heartbeats: [failed], asks: open })).toHaveLength(1);
+    expect(asks({ heartbeats: [{ ...failed, stoppedAt: ago(41) }], asks: open })).toEqual([]);
   });
 
   it("reads a wait in every spelling, and a background command by its live process (RISA-2643)", () => {
@@ -97,6 +101,15 @@ describe("the stuck decision", () => {
     ])
       expect(onlyWaits(`risa wait any${then}`)).toBe(false);
     expect(onlyWaits('risa wait any > "$f"; pnpm test')).toBe(false);
+    // Its input and a comment are no command (s101143.4); what follows them is.
+    for (const mark of ["EOF", "'EOF'"]) {
+      const ask = `risa ask x --wait <<${mark}\nwhich one; or both?\nEOF`;
+      expect(onlyWaits(ask)).toBe(true);
+      expect(onlyWaits(`${ask}\npnpm test`)).toBe(false);
+      expect(onlyWaits(ask.replace("\n", "; pnpm test\n"))).toBe(false);
+    }
+    expect(onlyWaits("risa wait any\n# done")).toBe(true);
+    expect(onlyWaits("risa wait any\n# then\npnpm test")).toBe(false);
     expect(onlyWaits("bash -c 'risa wait any;'")).toBe(true);
     expect(onlyWaits("bash -c 'risa wait any; pnpm test'")).toBe(false);
     expect(onlyWaits("zsh -c eval 'risa wait any' < /dev/null && pwd")).toBe(true);

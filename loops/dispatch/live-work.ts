@@ -18,13 +18,22 @@ const WAIT = new RegExp(`${WAIT_CALL.source}(?![^'"]*(?:&&|\\|\\||;|\\n)\\s*[^\\
 const TRIVIAL =
   /^((?:[<>]&|&>|[^'"&;|\n])*)(?:&&|\|\||;|\n)\s*(?:true|:|exit|echo)(?![\w-])(?=((?:"[^"]*"|'[^']*'|[<>]&|[^'"&;|\n])*))\2(?=$|&&|\|\||;|\n|['"])/;
 
+/** A heredoc's text, QUOTED or not, with what follows its mark on the line kept: it is the wait's input, no command. */
+const heredoc = (quoted: boolean) =>
+  new RegExp(`<<-?[ ]*${quoted ? `(['"])` : "()"}(\\w+)\\1([^\\n]*)\\n(?:[^\\n]*\\n)*?\\s*\\2(?=\\n|$)`, "g");
+
 /** COMMAND without the trivial commands chained after its wait; one with a command substitution there stays whole. */
 function withoutTrivial(command: string): string {
   const at = command.search(WAIT_CALL);
   if (at < 0) return command;
   // A redirect's quoted file is no end of the command.
-  let tail = command.slice(at).replace(/([<>]\s*)(?:"[^"]*"|'[^']*')/g, "$1file");
+  let tail = command
+    .slice(at)
+    .replace(heredoc(true), "$3")
+    .replace(/([<>]\s*)(?:"[^"]*"|'[^']*')/g, "$1file");
   if (/\$\(|`/.test(tail)) return command.slice(0, at) + tail;
+  // A comment with a quote in it stays: the quote may close one that began before the wait.
+  tail = tail.replace(heredoc(false), "$3").replace(/\n\s*#[^\n'"]*(?=\n|$)/g, "");
   while (TRIVIAL.test(tail)) tail = tail.replace(TRIVIAL, "$1");
   return command.slice(0, at) + tail;
 }
@@ -34,6 +43,16 @@ function withoutTrivial(command: string): string {
  * chained after the wait but what only prints or sets the exit code.
  */
 export const onlyWaits = (command: string | null | undefined) => WAIT.test(withoutTrivial(command ?? ""));
+
+/**
+ * Whether the last turn of the session whose own heartbeat OWN is began and never ended cleanly. Claude Code fires
+ * no Stop for a turn that died on a refused login, a limit or the network, so its session would read idle while it
+ * can do nothing about it (2026-12-24: four lanes for 81 minutes): the stuck check's to report. No stop known is an
+ * open turn. One inside a call is alive.
+ */
+export const turnOpen = (own: any) =>
+  !Object.keys(own.running ?? {}).length &&
+  (!own.stoppedAt || Date.parse(own.busyAt ?? "") > Date.parse(own.stoppedAt));
 
 /** Whether a process command line is a tool or backlog command that isn't only a wait. */
 export const busyCommand = (args: string, commandLineArgs: CommandOf) =>
