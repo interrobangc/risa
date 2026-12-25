@@ -90,7 +90,7 @@
 import { awaitsAnswer, holdsTopic } from "../attention/door.ts";
 import { rotationGate } from "./dispatch-context.ts";
 import type { RotationGates } from "./dispatch-context.ts";
-import { bareWait, namedWait, onlyWaits, sliceJob, topicJob } from "./live-work.ts";
+import { bareWait, namedWait, onlyWaits, sliceJob, topicJob, turnOpen } from "./live-work.ts";
 import type { liveJobs } from "./live-work.ts";
 import { topicOfName } from "../roles/door.ts";
 import { STUCK_IDLE_OPTIONS } from "./names.ts";
@@ -339,7 +339,9 @@ export function stallOf(s: StuckSession, beats: any[], f: StallFacts): Stall | n
   const calls = Object.values<any>(own.running ?? {}).filter(
     (c) => !["Agent", "Task"].includes(c?.tool) && !onlyWaits(c?.command),
   );
-  if (f.busy || f.job || f.background || calls.length || f.openAsk) return null;
+  // An open question explains a session that ended its turn, never one whose turn died (RISA-5240).
+  const asks = f.openAsk && !turnOpen(own);
+  if (f.busy || f.job || f.background || calls.length || asks) return null;
   // Its newest turn stamp, `risa activity`'s source (RISA-4122); none of its own: unknown,
   // never the clock's reset, so no age is invented and nothing is filed on that alone.
   const ownLast = ownT(latest([own.lastStart, own.lastEnd, own.stoppedAt, own.busyAt]));

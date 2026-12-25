@@ -26,6 +26,7 @@ import {
   stillQueued,
 } from "./hotfix-item.ts";
 import type { Reservation } from "./hotfix-item.ts";
+import { followModel } from "./hotfix-follow.ts";
 import { Exit, defaultStarter, die, hotfixOptions } from "./hotfix-options.ts";
 import { MachineConfigError, loadMachineConfig, permissionModeOf } from "../config/machine.ts";
 import type { SessionRecord } from "../sessions/door.ts";
@@ -76,12 +77,13 @@ const hotfix: Command = (_word, args, h, start) => {
 };
 
 function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservation): number {
-  const usage = `${configText(h, "tool.prd")} hotfix <name> [--open] [--model <m>] [--by <who>] [--item <id>] ["<the fix>"]`;
+  const usage = `${configText(h, "tool.prd")} hotfix <name> [--open] [--model <m>] [--by <who>] [--item <id>] [--follows <topic>] ["<the fix>"]`;
   const name = args[0] ?? "";
   // `${1:?…}`: bash's own line, naming the script and the line it sat on.
   if (name === "") die(`${join(LOOPS_DIR, "prd.sh")}: line 62: 1: usage: ${usage}`);
-  const { open, model, ...given } = hotfixOptions(name, args.slice(1));
-  let { by, item, fix } = given;
+  const { open, modelGiven, ...given } = hotfixOptions(name, args.slice(1));
+  let { model } = given;
+  let { by, item, fix, follows } = given;
   const session = `hotfix-${name}`;
   const dir = `${h.loops}/${session}`;
   const backlogCmd = configText(h, "tool.backlog");
@@ -114,17 +116,22 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     const filing = field("filing");
     return filing && !stillQueued(filing, h.main) ? filedItem(filing, session, backlog) : "";
   };
+  // The topic a rerun's hotfix follows is its record's (RISA-5242), handed over or opened here.
+  follows ||= field("follows");
   // A backlog session's open is the live coordinator's: asked for, and nothing made here (RISA-4701).
   if (open) {
     const known = item || field("item") || filedSince();
     const line = [
       ...[configText(h, "tool.prd"), "hotfix", name, "--open", "--by coordinator"],
       ...(known ? [`--item ${shellWord(known)}`] : []),
-      `--model ${shellWord(model)}`,
+      // A follow-up's is read at the open, from its topic's row (hotfix-follow.ts).
+      ...(follows && !modelGiven ? [] : [`--model ${shellWord(model)}`]),
+      ...(follows ? [`--follows ${shellWord(follows)}`] : []),
       // In plain quotes, for the coordinator to read: shellWord escapes every space.
       ...(fix ? [`'${fix.replaceAll("'", `'\\''`)}'`] : []),
     ].join(" ");
-    const text = `Open a hotfix, ${name}${known ? `, for ${known}` : ""}, on ${model}, unless one is open on the same fault. Run: ${line}`;
+    const on = follows && !modelGiven ? `on ${follows}'s builder model` : `on ${model}`;
+    const text = `Open a hotfix, ${name}${known ? `, for ${known}` : ""}, ${on}, unless one is open on the same fault. Run: ${line}`;
     const handed = sessions.handOver({
       main: h.main,
       env: { ...env, RISA_SESSIONS_DIR: sessionsDir },
@@ -160,6 +167,8 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // any exit lets it go, so a failed open claims nothing and leaves the item free.
   let claimed = false;
   let itemId = "";
+  // A small follow-up of a topic runs on that topic's builder model (RISA-5242).
+  if (follows && !modelGiven) model = followModel(follows, backlog, env);
   // With no --item, a rerun restores the item its record names, and that runs the same
   // reservation and checks as --item (RISA-2187).
   const restored = item ? "" : field("item");
@@ -244,6 +253,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
       if (fix) fix = `${itemId}: ${fix}`;
     }
   }
+  if (follows && !record([`follows=${follows}`])) die(`hotfix: couldn't record the topic ${session} follows`);
   if (item && !record([`item=${itemId}`, "filing="]))
     die(`hotfix: couldn't record ${session}'s item ${itemId}`);
   // claim_item: the item in progress, with a note naming this hotfix and its starter, once its

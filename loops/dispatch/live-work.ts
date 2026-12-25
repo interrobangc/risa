@@ -7,11 +7,52 @@ import { jobState, liveWait as live } from "../jobs/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
 import { topicOfName } from "../roles/door.ts";
 
-const WAIT =
-  /(?:\bprd(?:\.sh)?|\brisa|\bcli\.ts)\s+(?:(?:watch|ask|messages)\b[^;&|]*\s--wait\b|wait\s+any\b(?![^'"]*(?:&&|;)\s*[^\s'"]))/;
+const WAIT_CALL =
+  /(?:\bprd(?:\.sh)?|\brisa|\bcli\.ts)\s+(?:(?:watch|ask|messages)\b[^;&|]*\s--wait\b|wait\s+any\b)/;
+const WAIT = new RegExp(`${WAIT_CALL.source}(?![^'"]*(?:&&|\\|\\||;|\\n)\\s*[^\\s'"])`);
 
-/** Whether a command only waits (`watch … --wait`, `ask … --wait`, `messages … --wait`, `wait any`). */
-export const onlyWaits = (command: string | null | undefined) => WAIT.test(command ?? "");
+/**
+ * The first command chained after a wait, when it only prints or sets the exit code (`; echo "exit $?"`, `|| true`).
+ * Its words are matched whole (the lookahead and its \2), never cut back to a quote inside them.
+ */
+const TRIVIAL =
+  /^((?:[<>]&|&>|[^'"&;|\n])*)(?:&&|\|\||;|\n)\s*(?:true|:|exit|echo)(?![\w-])(?=((?:"[^"]*"|'[^']*'|[<>]&|[^'"&;|\n])*))\2(?=$|&&|\|\||;|\n|['"])/;
+
+/** A heredoc's text, QUOTED or not, with what follows its mark on the line kept: it is the wait's input, no command. */
+const heredoc = (quoted: boolean) =>
+  new RegExp(`<<-?[ ]*${quoted ? `(['"])` : "()"}(\\w+)\\1([^\\n]*)\\n(?:[^\\n]*\\n)*?\\s*\\2(?=\\n|$)`, "g");
+
+/** COMMAND without the trivial commands chained after its wait; one with a command substitution there stays whole. */
+function withoutTrivial(command: string): string {
+  const at = command.search(WAIT_CALL);
+  if (at < 0) return command;
+  // A redirect's quoted file is no end of the command.
+  let tail = command
+    .slice(at)
+    .replace(heredoc(true), "$3")
+    .replace(/([<>]\s*)(?:"[^"]*"|'[^']*')/g, "$1file");
+  if (/\$\(|`/.test(tail)) return command.slice(0, at) + tail;
+  // A comment with a quote in it stays: the quote may close one that began before the wait.
+  tail = tail.replace(heredoc(false), "$3").replace(/\n\s*#[^\n'"]*(?=\n|$)/g, "");
+  while (TRIVIAL.test(tail)) tail = tail.replace(TRIVIAL, "$1");
+  return command.slice(0, at) + tail;
+}
+
+/**
+ * Whether a command only waits (`watch … --wait`, `ask … --wait`, `messages … --wait`, `wait any`), with nothing
+ * chained after the wait but what only prints or sets the exit code.
+ */
+export const onlyWaits = (command: string | null | undefined) => WAIT.test(withoutTrivial(command ?? ""));
+
+/**
+ * Whether the last turn of the session whose own heartbeat OWN is began and never ended cleanly. Claude Code fires
+ * no Stop for a turn that died on a refused login, a limit or the network, so its session would read idle while it
+ * can do nothing about it (2026-12-24: four lanes for 81 minutes): the stuck check's to report. No stop known is an
+ * open turn. One inside a call is alive.
+ */
+export const turnOpen = (own: any) =>
+  !Object.keys(own.running ?? {}).length &&
+  (!own.stoppedAt || Date.parse(own.busyAt ?? "") > Date.parse(own.stoppedAt));
 
 /** Whether a process command line is a tool or backlog command that isn't only a wait. */
 export const busyCommand = (args: string, commandLineArgs: CommandOf) =>
@@ -49,13 +90,13 @@ const unquoted = (t: string) =>
     .replace(/["'\\]/g, "")
     .replace(/\s+/g, " ")
     .trim();
-/** A background command's match key: its first line, unquoted, its first 60 characters. */
-const bare = (t: string) => unquoted(String(t ?? "").split("\n")[0]).slice(0, 60);
+/** A background command's match key: unquoted, on one line, its first 60 characters. */
+const bare = (t: string) => unquoted(t).slice(0, 60);
 
 /**
  * Whether a background command of session PID's heartbeats BEATS (its own or an agent's;
  * other pids' are stale) still runs (RISA-1641, RISA-2261, RISA-2603): a `background`
- * entry that isn't only a wait (onlyWaits) whose first line (quotes and backslashes
+ * entry that isn't only a wait (onlyWaits) whose text (on one line, quotes and backslashes
  * stripped, its first 60 characters) a process under PID's args contain. One whose
  * process is gone doesn't count, its notification come or not. Pure.
  */
@@ -178,6 +219,36 @@ export function waitHolds(records: JobRecord[], now: number, alive?: (record: Jo
       : { line: `the hold of its wait ${r.id} (${condition}) ran out`, over: true };
   }
   return out;
+}
+
+/** One live declared wait of a topic. `over`: past its hold; `timed`: its own time passed, so it has ended. */
+export type LaneWait = { id: string; topic: string; line: string; over?: boolean; timed?: boolean };
+
+/**
+ * Every live wait of a topic, a bare one too (RISA-5240): to an idle lane a declared wait is a wait, with its two
+ * names or without. Only the stuck alarm and a dead session's reopen ask for the names (waitHolds). Pure.
+ */
+export function laneWaits(
+  records: JobRecord[],
+  now: number,
+  alive?: (record: JobRecord) => boolean,
+): LaneWait[] {
+  return records.flatMap((r) => {
+    const topic = r.data?.topic;
+    if (typeof topic !== "string" || !r.watch || !live(r, jobState(r, alive?.(r)))) return [];
+    const condition = String(r.watch.condition ?? "");
+    const at = condition.startsWith("time:") ? Date.parse(condition.slice(5)) : Number.NaN;
+    const timed = !Number.isNaN(at);
+    const over = now >= (timed ? at : Date.parse(String(r.started ?? "")) + WAIT_HOLD_MS);
+    return [
+      {
+        id: String(r.id),
+        topic,
+        line: `its wait ${r.id} (${condition})`,
+        ...(over ? { over, ...(timed ? { timed } : {}) } : {}),
+      },
+    ];
+  });
 }
 
 /** Whether TOPIC has a live wait by order: one with its two names (RISA-5239). Pure. */

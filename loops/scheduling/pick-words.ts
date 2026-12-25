@@ -80,6 +80,8 @@ export function coordinatorTells(
     if (kind === "hotfix") return lone?.name === name;
     // A pin bump's failed opening, a dead lane: kept here, dropped by their own steps (step-pin.ts, dead-lane.ts).
     if (kind === "pin" || kind === "dead") return true;
+    // A wait past its hold that a topic ended idle still waits on (RISA-5240): until the wait is gone.
+    if (kind === "idle-wait") return !facts.laneWaits || facts.laneWaits.some((w) => w.id === name);
     return false;
   };
   const kept = Object.fromEntries(Object.entries(told).filter(([k]) => holds(k)));

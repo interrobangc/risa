@@ -59,6 +59,15 @@ describe("the stuck decision", () => {
     expect(onlyWaits("pnpm prd watch x --json")).toBe(false);
   });
 
+  it("asks about one whose last turn never ended: the idle lane leaves it to this check (RISA-5240)", () => {
+    const failed = own({ busyAt: ago(41), stoppedAt: ago(50), lastStart: ago(51), lastEnd: ago(51) });
+    expect(asks({ heartbeats: [failed] })).toHaveLength(1);
+    // Its topic's open question explains a session that ended its turn, not this one.
+    const open = [{ id: "a9", kind: "question", topic: "x", state: "open" }];
+    expect(asks({ heartbeats: [failed], asks: open })).toHaveLength(1);
+    expect(asks({ heartbeats: [{ ...failed, stoppedAt: ago(41) }], asks: open })).toEqual([]);
+  });
+
   it("reads a wait in every spelling, and a background command by its live process (RISA-2643)", () => {
     for (const w of [
       "risa watch x --wait",
@@ -70,6 +79,37 @@ describe("the stuck decision", () => {
     expect(onlyWaits("risa watch x --json")).toBe(false);
     expect(onlyWaits("risa slice x 3")).toBe(false);
     expect(onlyWaits("risa wait any && pnpm test")).toBe(false);
+    for (const then of ["; pnpm test", " && pnpm test", " || pnpm test", "\npnpm test"])
+      expect(onlyWaits(`risa watch x --wait${then}`)).toBe(false);
+    for (const then of ['; echo "exit $?"', " || true", "; echo done; exit 0", " 2>&1; echo $?"])
+      expect(onlyWaits(`risa ask x --wait${then}`)).toBe(true);
+    for (const then of [
+      '; echo "x"; pnpm test',
+      "; true && pnpm test",
+      '; echo "$(pnpm test)"',
+      "; pnpm test; true",
+    ])
+      expect(onlyWaits(`risa ask x --wait${then}`)).toBe(false);
+    expect(onlyWaits("bash -c 'risa wait any; echo $?' < /dev/null && pwd")).toBe(true);
+    // A quoted word, a redirect or a pipe hides nothing that follows it (s101137.1).
+    expect(onlyWaits('risa ask x --wait; echo "x" >&2')).toBe(true);
+    expect(onlyWaits('risa wait any > "$f" 2>&1')).toBe(true);
+    for (const then of [
+      '; echo "x" >&2; pnpm test',
+      '; echo "x" | tee f; pnpm test',
+      '; echo "x" & pnpm test',
+    ])
+      expect(onlyWaits(`risa wait any${then}`)).toBe(false);
+    expect(onlyWaits('risa wait any > "$f"; pnpm test')).toBe(false);
+    // Its input and a comment are no command (s101143.4); what follows them is.
+    for (const mark of ["EOF", "'EOF'"]) {
+      const ask = `risa ask x --wait <<${mark}\nwhich one; or both?\nEOF`;
+      expect(onlyWaits(ask)).toBe(true);
+      expect(onlyWaits(`${ask}\npnpm test`)).toBe(false);
+      expect(onlyWaits(ask.replace("\n", "; pnpm test\n"))).toBe(false);
+    }
+    expect(onlyWaits("risa wait any\n# done")).toBe(true);
+    expect(onlyWaits("risa wait any\n# then\npnpm test")).toBe(false);
     expect(onlyWaits("bash -c 'risa wait any;'")).toBe(true);
     expect(onlyWaits("bash -c 'risa wait any; pnpm test'")).toBe(false);
     expect(onlyWaits("zsh -c eval 'risa wait any' < /dev/null && pwd")).toBe(true);

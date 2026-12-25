@@ -237,6 +237,7 @@ export function chooseCommand({
     managed?: boolean;
     rotating?: boolean;
     lander?: string;
+    idleEnd?: unknown;
     model?: string;
     session?: string;
     headless?: unknown;
@@ -283,8 +284,8 @@ export function chooseCommand({
       : kind === "hotfix"
         ? `${ps} hotfix ${sh(topic)}`
         : `${ps} plan ${sh(topic)}${auto ? " --auto" : ""}`;
-  // A rotation cut short, or a lander mark: never the old conversation.
-  const freshOnly = !!record?.rotating || !!record?.lander;
+  // A rotation cut short, a lander mark or an idle end (RISA-5242): never the old conversation.
+  const freshOnly = !!record?.rotating || !!record?.lander || !!record?.idleEnd;
   const flags = `${auto ? " --auto" : ""}${managed ? " --managed" : ""}`;
   const cli = other ? ` --cli ${sh(program.id)}` : "";
   const asked = `${other ? `${AGENT_CLI_VAR}=${sh(program.id)} ` : ""}${prompt}`;

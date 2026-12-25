@@ -62,7 +62,8 @@ export function actOnReopen(
     return;
   }
   clearFailed(who, codexFailed, door);
-  countOpened(who, door);
+  // A topic ended idle comes back: no death, so nothing is counted (RISA-5240).
+  if (!choice.comeback) countOpened(who, door);
   say(`  ${session}: ${r.said}`);
 }
 

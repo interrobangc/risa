@@ -23,6 +23,12 @@ describe("a start's words", () => {
     expect(rules.sliceOnlyRefusal({ kind: "plan", restart: false, continuing: false })).toBe("");
   });
 
+  it("counts no lane for a topic whose session was ended idle", () => {
+    expect(rules.prdsHeld(4, [])).toBe(4);
+    expect(rules.prdsHeld(4, ["garden"])).toBe(3);
+    expect(rules.prdsHeld(0, ["garden"])).toBe(0);
+  });
+
   it("refuses a PRD worktree at the cap, saying what set it, and never one that is there already", () => {
     const at = { exists: false, count: 4, max: 4, from: "default", prdCmd: "risa" };
     expect(rules.prdCapRefusal(at)).toBe(
