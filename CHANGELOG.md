@@ -4,12 +4,41 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.51.0
+
+### Changes a project may need to act on
+
+- **Skeptics run on their own (breaking):** every skeptic is now a run of its own, on a model from another program than its author's, and sessions are no longer handed skeptic agent definitions; pass `--kind <ask|land|plan|stall|hard|code>` to `risa skeptic run`, which also takes `--topic`, `--model` and `--minutes` (RISA-4345, RISA-4114)
+- **One choice of program by model:** every start now chooses its program the same way, an adapter says which models it runs, a model no program runs is refused (including in a session request), and the role table names the skeptic and review models; a project does nothing (RISA-4345, RISA-4391, RISA-5439)
+- **Machine entry with a model alone:** a machine entry can now name just a model; a project does nothing (RISA-4345, RISA-4391)
+- **Machine config faults and the lander:** the lander's review follows the machine's entry, a machine config that doesn't load is reported on a start's line, and the drain read reports an entry the choice refuses; a project does nothing (RISA-4345)
+- **Reviewer outages:** while Codex is out, checks run on the next reviewer; a program that is out is passed over, work from every reviewer's program gets the first reviewer, and each outage is told once, including when a spend cap causes it; a project does nothing (RISA-5438, RISA-5440)
+- **Out-of-credits text:** it now names a skeptic's run, which passes over Codex; a project does nothing (RISA-5441)
+- **Closed topics and tag proposals:** a closed topic is recognised by its items' landings, including items naming several commits, and a tag proposal offers a minor when a topic closed since the last tag; a project does nothing (RISA-5423)
+- **Diffs with no CI tier:** the output now says no GitHub test ran and what `land` runs instead; a project does nothing (RISA-5290)
+- **Browser check helpers:** a helper beside the browser checks now proposes the tier that runs them; a project does nothing (RISA-4741)
+- **Plan checks and copies:** a missing Check file is warned of before a slice starts, and an older plan copy is pulled again and formatted as the first was; a project does nothing (RISA-4501, RISA-4465)
+- **Compile cache size:** a session's compile cache is started afresh once it is too big, and a full cache that can't be moved is reported; a project does nothing (RISA-5234)
+- **Watcher follows the pinned release:** a hook starts the watcher of the release its project pins, and reports a pin its watcher can't follow; a project does nothing (RISA-5318)
+
+### Other changes
+
+- **Waiting on jobs:** a wait can now be for another job's end (RISA-4333)
+- **Follow-up hotfixes:** they run on the program of the model they follow (RISA-4345)
+- **Session launches and adoption:** a launch gets five minutes, a requested session that comes up past its limit is adopted, new sessions are told apart across accounts, and a session found while another account can't be read isn't adopted (RISA-4787, RISA-5034)
+- **Cut-off start removals:** removals now count as heartbeats, while a failing gather still reads as stuck (RISA-4750)
+- **Dialogs for away users:** neither the soft limit's reminders nor anything past the urgent limit opens a dialog for a user who is away (RISA-4949)
+- **Planner checkouts:** a reopened planner's checkout moves to the trunk, and only a planner that isn't live is moved, to the newest trunk known locally (RISA-4752)
+- **Commits with no workflow:** they get no CI run, and a request for which no run started can be dropped (RISA-3172)
+- **Hub read retries:** a plain read that didn't get through is asked once more, but never a write's own read or one that timed out (RISA-3898)
+- **Lost file text:** a strict read of a file whose text is lost now throws (RISA-5409)
+- **Release detection:** `here.ts` now recognises a release under any `HOME` (RISA-5408)
+
 ## v0.50.0
 
 ### Changes a project may need to act on
 
 - **Fleet account mode:** `risa fleet account-mode <mode> [<account>] --why` sets the mode on the hub, and the mode in force is a fleet lock, else the machine's `accountMode`, else the fleet's, else `balanced`; `accountMode` also takes `round-robin` and refuses `fleet-locked`, naming the command to use. A project sets the fleet's mode with `risa fleet account-mode`, or a machine's with `accountMode` (RISA-2660)
-- **Starts and swaps on listed accounts:** on a machine that lists `accounts`, with no account mode set too, a start with no usable account is now held rather than opened on the current one; while the hub's account mode can't be read, no orchestrator starts and no lane changes account; and a backup account last read over its line is no swap target until its reset is seen, so a lane at its limit stops rather than moves to it. A project does nothing (RISA-1782, RISA-2660, RISA-5155, RISA-5156, RISA-5157, RISA-5158)
 - **Account status:** `risa account status` shows the mode in force and each account's lanes across the fleet. A project does nothing (RISA-1782, RISA-2660, RISA-5155, RISA-5156, RISA-5157, RISA-5158)
 - **Hook stdin in stack and reclaim:** a status or leftovers hook run from Node now gets end of file on stdin instead of the script's own stdin. A project with such a hook that reads stdin changes the hook (RISA-5140)
 - **Slot number refusal:** `--slot 08` or `09` now prints only "slot must be 1-19", without bash's "value too great for base". A project does nothing (RISA-5140)
@@ -63,9 +92,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **Backlog fields, reports and fix topics:** a repeated field is now refused, a report's ids and notify hold, and fix topics take what is filed. A project gives each field only once. (RISA-5306, RISA-5307, RISA-5308, RISA-2701, RISA-2680, RISA-3180, RISA-3351)
-- **Tidy and launch jobs:** `tidy` keeps a release that any project's launch job names, a job file gone since the listing no longer hides those after it, and a systemd path is read as it is escaped. A project does nothing (RISA-5316, RISA-5317, RISA-4137, RISA-5274)
-- **Slices with no Build paragraph:** only a draft plan is now flagged for one. A project does nothing (RISA-4278)
-- **The tests-beside check:** it now reads an import with no extension and a test not yet tracked. A project does nothing (RISA-3477, RISA-4488)
+- **Tidy and launch jobs:** `tidy` keeps a release that any project's launch job names, a job file gone since the listing no longer hides those after it, and a systemd path is read as it is escaped. A project does nothing. (RISA-5316, RISA-5317, RISA-4137, RISA-5274)
+- **Slices with no Build paragraph:** only a draft plan is now flagged for one. A project does nothing. (RISA-4278)
+- **The tests-beside check:** it now reads an import with no extension and a test not yet tracked. A project does nothing. (RISA-3477, RISA-4488)
 
 ### Other changes
 
@@ -84,10 +113,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Empty hand-over exits 1:** A hand-over that hands nothing over now exits 1. A project does nothing (RISA-4822)
-- **Replies to program notices refused:** A reply to a program's notice is now refused. A project does nothing (RISA-3484)
-- **Sends to a session that isn't live:** A send to a topic's session that isn't live now says so. A project does nothing (RISA-3289)
-- **Replaced card's answer:** A replaced card's answer is now said as the card is replaced. A project does nothing (RISA-5253)
+- **Empty hand-over exits 1:** A hand-over that hands nothing over now exits 1. A project does nothing. (RISA-4822)
+- **Replies to program notices refused:** A reply to a program's notice is now refused. A project does nothing. (RISA-3484)
+- **Sends to a session that isn't live:** A send to a topic's session that isn't live now says so. A project does nothing. (RISA-3289)
+- **Replaced card's answer:** A replaced card's answer is now said as the card is replaced. A project does nothing. (RISA-5253)
 
 ### Other changes
 
@@ -103,9 +132,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **Declared waits need both names:** a declared wait quiets the stuck alarm only with both the blocked step and the other work, and the words telling a session to keep one name both; a bare wait is told so and named in the question, with the bare-wait line only for an orchestrator's wait and none on a planner's stall. A project declares a wait with both `--blocked` and `--meanwhile`. (RISA-5239, RISA-5126, RISA-5225)
 - **Lanes report:** `risa cost --lanes` opens a night or morning report with each lane's landed items, unlanded commits, working time and idle time, longest idle first; an open lane starts at its worktree's making, unswept hotfix work is read, and a git failure shows git's line, never a guessed zero. A project runs `risa cost --lanes`. (RISA-5241)
 - **Closing and reopening items:** `done` and `reopen` clear a wait, `reopen` takes `--prd`, and the status refusal names `done --no-commit`. A project closes an item by hand with `done --no-commit`. (RISA-2925, RISA-2631, RISA-4795)
-- **Reports that name an item:** a report naming an item's id stops on it, its title names items by the project's own prefix alone, and `report file` reopens a finished item in the topic named. A project does nothing (RISA-4757, RISA-2631)
-- **Waits that are refused:** an item can't wait on a report, which is never answered, and a wait on an ask that can't be read is refused, saying so. A project does nothing (RISA-3215)
-- **Ship notices:** a ship's notice to a waiting project now fits a message. A project does nothing (RISA-5229)
+- **Reports that name an item:** a report naming an item's id stops on it, its title names items by the project's own prefix alone, and `report file` reopens a finished item in the topic named. A project does nothing. (RISA-4757, RISA-2631)
+- **Waits that are refused:** an item can't wait on a report, which is never answered, and a wait on an ask that can't be read is refused, saying so. A project does nothing. (RISA-3215)
+- **Ship notices:** a ship's notice to a waiting project now fits a message. A project does nothing. (RISA-5229)
 
 ### Other changes
 
@@ -130,8 +159,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Dispatcher questions go to a live coordinator first:** while a coordinator is live, a dispatch-stuck or dispatch-context question is filed in its mailbox with no push, relay, notification or needs-you mark, and it (or the backlog session) settles it with `--settled`, even if already marked; after 15 minutes, or with the coordinator gone, it goes to the user as before, and questions about the coordinator's own session and other marked questions are unchanged. A project does nothing (RISA-5231)
-- **`research show` and early-closing readers:** `research show` now ends quietly when its reader closes early. A project does nothing (RISA-4983)
+- **Dispatcher questions go to a live coordinator first:** while a coordinator is live, a dispatch-stuck or dispatch-context question is filed in its mailbox with no push, relay, notification or needs-you mark, and it (or the backlog session) settles it with `--settled`, even if already marked; after 15 minutes, or with the coordinator gone, it goes to the user as before, and questions about the coordinator's own session and other marked questions are unchanged. A project does nothing. (RISA-5231)
+- **`research show` and early-closing readers:** `research show` now ends quietly when its reader closes early. A project does nothing. (RISA-4983)
 
 ### Other changes
 
@@ -142,23 +171,23 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **`rm` behavior and messages:** `rm` now asks build's rules and reads all of a side's slice folders before removing the first. A worktree it can't enter says `rm: <dir> can't be entered`, and folders it can't list or read end its checks with the reason. It ends with 1 if git won't delete a slice's branch, or if deciding the branch's fate fails after the worktree is gone. A project does nothing (RISA-5140)
+- **`rm` behavior and messages:** `rm` now asks build's rules and reads all of a side's slice folders before removing the first. A worktree it can't enter says `rm: <dir> can't be entered`, and folders it can't list or read end its checks with the reason. It ends with 1 if git won't delete a slice's branch, or if deciding the branch's fate fails after the worktree is gone. A project does nothing. (RISA-5140)
 - **Redrafted cards:** the new `--replaces` flag puts a redrafted card in the waiting one's place, and the replaced card is dismissed under its lock, never once answered. To replace a waiting card, pass `--replaces`. (RISA-5113)
-- **`wait any` and foreground jobs:** `wait any` no longer reports a job the session watched end in its foreground, including one that exits 75, and a running wait gets the job back if its watcher goes without recording the end. A project does nothing (RISA-5185, RISA-5186, RISA-5195)
-- **Unreadable owner files and marks:** an unreadable owner file or mark is judged by its age, except that an owner file is treated as unknown where the kernel keeps process starts. `wait any` names once, with the cause, a job held back by a mark it can't stat. A project does nothing (RISA-5217)
-- **Old drop notices:** an old message's drop notice no longer ends a wait by itself, including at the wait's first look. A project does nothing (RISA-5136)
-- **Lock holders:** a lock is never taken while the process holding it runs, and a later process reusing its pid doesn't count as the holder. The give-up line names the holder's pid, and the store's final refusal says how long its tries took. A project does nothing (RISA-5185, RISA-5195)
-- **Holders `ps` can't read:** such a holder is now checked by signal, and the waiter says why. A project does nothing (RISA-5212)
-- **Checks stop on a new trunk conflict:** `check-and-land` watches the trunk while its checks run. A move that causes a conflict a sync doesn't settle ends the checks with exit 1, naming the commit, the files and the way on. The watch also says when a moved trunk still merges. A project does nothing (RISA-5185, RISA-5186, RISA-5195)
+- **`wait any` and foreground jobs:** `wait any` no longer reports a job the session watched end in its foreground, including one that exits 75, and a running wait gets the job back if its watcher goes without recording the end. A project does nothing. (RISA-5185, RISA-5186, RISA-5195)
+- **Unreadable owner files and marks:** an unreadable owner file or mark is judged by its age, except that an owner file is treated as unknown where the kernel keeps process starts. `wait any` names once, with the cause, a job held back by a mark it can't stat. A project does nothing. (RISA-5217)
+- **Old drop notices:** an old message's drop notice no longer ends a wait by itself, including at the wait's first look. A project does nothing. (RISA-5136)
+- **Lock holders:** a lock is never taken while the process holding it runs, and a later process reusing its pid doesn't count as the holder. The give-up line names the holder's pid, and the store's final refusal says how long its tries took. A project does nothing. (RISA-5185, RISA-5195)
+- **Holders `ps` can't read:** such a holder is now checked by signal, and the waiter says why. A project does nothing. (RISA-5212)
+- **Checks stop on a new trunk conflict:** `check-and-land` watches the trunk while its checks run. A move that causes a conflict a sync doesn't settle ends the checks with exit 1, naming the commit, the files and the way on. The watch also says when a moved trunk still merges. A project does nothing. (RISA-5185, RISA-5186, RISA-5195)
 - **Changes made while landing:** `check-and-land` leaves out and names an uncommitted file change made while its checks ran, lands the checked commit, and refuses a moved branch tip. `landCheck` fails on a worktree changed before or by it, so keep the `landCheck` hook from changing the worktree. (RISA-5064)
-- **Late Codex findings:** from a PR's third Codex pass, `check-and-land` files findings below P1, resolves their threads and lands. P0, P1, unprioritized findings, apparent duplicates of existing items, and findings it can't file or resolve still hold. A project does nothing (RISA-4980, RISA-5125)
-- **Late filing and the time limit:** late findings are filed only after every other check passes, and no filing command starts or keeps hanging past the time limit. Codex's answer and what it filed stand, and the report names earlier filings, limit-ended filings and findings the run log can't keep. Filed items say they were filed on the PR, not that it landed. A project does nothing (RISA-5064, RISA-5125, RISA-5167, RISA-5169, RISA-5170)
-- **Codex errors:** Codex's error comment is recognized by its real wording, asked once more, and then ends the wait. A project does nothing (RISA-5012)
-- **Conflict reports:** a conflict report names only the files that need resolving. A project does nothing (RISA-5209)
-- **Plans and doc budget in `check-and-land`:** it saves a plan edited while its checks ran, and reads the doc budget before the static check. A project does nothing (RISA-4740, RISA-4948)
-- **Suite timeouts:** a suite's `--timeout` no longer cuts a check below its own cap. A project does nothing (RISA-4951)
-- **`anchors`:** it looks for all of a plan's words in one grep and says when that grep fails. A project does nothing (RISA-4817)
-- **Dispatcher tidy:** tidy now runs beside the dispatcher's ticks, one at a time, and a tidy that can't start says why in its log. A project does nothing (RISA-4746)
+- **Late Codex findings:** from a PR's third Codex pass, `check-and-land` files findings below P1, resolves their threads and lands. P0, P1, unprioritized findings, apparent duplicates of existing items, and findings it can't file or resolve still hold. A project does nothing. (RISA-4980, RISA-5125)
+- **Late filing and the time limit:** late findings are filed only after every other check passes, and no filing command starts or keeps hanging past the time limit. Codex's answer and what it filed stand, and the report names earlier filings, limit-ended filings and findings the run log can't keep. Filed items say they were filed on the PR, not that it landed. A project does nothing. (RISA-5064, RISA-5125, RISA-5167, RISA-5169, RISA-5170)
+- **Codex errors:** Codex's error comment is recognized by its real wording, asked once more, and then ends the wait. A project does nothing. (RISA-5012)
+- **Conflict reports:** a conflict report names only the files that need resolving. A project does nothing. (RISA-5209)
+- **Plans and doc budget in `check-and-land`:** it saves a plan edited while its checks ran, and reads the doc budget before the static check. A project does nothing. (RISA-4740, RISA-4948)
+- **Suite timeouts:** a suite's `--timeout` no longer cuts a check below its own cap. A project does nothing. (RISA-4951)
+- **`anchors`:** it looks for all of a plan's words in one grep and says when that grep fails. A project does nothing. (RISA-4817)
+- **Dispatcher tidy:** tidy now runs beside the dispatcher's ticks, one at a time, and a tidy that can't start says why in its log. A project does nothing. (RISA-4746)
 
 ### Other changes
 
@@ -185,7 +214,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **A wave's go is logged once:** the dispatcher now logs a wave's go only once. A project does nothing (RISA-5075)
+- **A wave's go is logged once:** the dispatcher now logs a wave's go only once. A project does nothing. (RISA-5075)
 
 ### Other changes
 
@@ -197,7 +226,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Resume with an unreadable checkout or config:** a landing resume that can't read the checkout or the config now asks the user and keeps the journal. A project does nothing (RISA-5042)
+- **Resume with an unreadable checkout or config:** a landing resume that can't read the checkout or the config now asks the user and keeps the journal. A project does nothing. (RISA-5042)
 
 ### Other changes
 
@@ -309,7 +338,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Record listing order:** records list in their files' order again. A project does nothing (RISA-5020)
+- **Record listing order:** records list in their files' order again. A project does nothing. (RISA-5020)
 
 ### Other changes
 
@@ -339,8 +368,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Session records behind one door:** sessions now has a door that other areas use, with the record modules moved out of `sessions.ts`; the program gains `drop`, which `rm.sh` uses, `rm.sh` warns and goes on when a record can't be dropped, the inventory says so when records can't be read, and callers of the door no longer carry the dispatcher's state. A project does nothing (RISA-5020)
-- **Commands name themselves with a broken config:** the skeptic records' modules now load with a broken config, so each command names itself, and the records' module is cut into nine by what each holds. A project does nothing (RISA-5024)
+- **Session records behind one door:** sessions now has a door that other areas use, with the record modules moved out of `sessions.ts`; the program gains `drop`, which `rm.sh` uses, `rm.sh` warns and goes on when a record can't be dropped, the inventory says so when records can't be read, and callers of the door no longer carry the dispatcher's state. A project does nothing. (RISA-5020)
+- **Commands name themselves with a broken config:** the skeptic records' modules now load with a broken config, so each command names itself, and the records' module is cut into nine by what each holds. A project does nothing. (RISA-5024)
 
 ## v0.43.0
 
@@ -348,9 +377,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **A broken config and the autostart job:** a config that doesn't load is now its own error, never read as a machine with no autostart job. A project does nothing (RISA-4930)
-- **A broken config and the watchdog job:** in tidy, a config that doesn't load is never read as no watchdog job. A project does nothing (RISA-5009)
-- **`tend --watch` with a broken config:** it catches the error when reading the asks channel's project and falls back to polling. A project does nothing (RISA-4986)
+- **A broken config and the autostart job:** a config that doesn't load is now its own error, never read as a machine with no autostart job. A project does nothing. (RISA-4930)
+- **A broken config and the watchdog job:** in tidy, a config that doesn't load is never read as no watchdog job. A project does nothing. (RISA-5009)
+- **`tend --watch` with a broken config:** it catches the error when reading the asks channel's project and falls back to polling. A project does nothing. (RISA-4986)
 
 ### Other changes
 
@@ -373,9 +402,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **One line again on a broken config:** programs that send a message again print one line and exit 2 on a broken config, where nine had ended in a stack trace or run on. A project does nothing (RISA-4928)
-- **`--to orchestrator:` with no topic:** it is now refused with the forms an address takes, where it ended in a stack trace. A project does nothing (RISA-4928, RISA-4972, RISA-4974)
-- **Empty plans and unloadable config in planning:** an empty published plan now counts as no plan, and the trim and `risa rm` now say when a config doesn't load. A project does nothing (RISA-4925)
+- **One line again on a broken config:** programs that send a message again print one line and exit 2 on a broken config, where nine had ended in a stack trace or run on. A project does nothing. (RISA-4928)
+- **`--to orchestrator:` with no topic:** it is now refused with the forms an address takes, where it ended in a stack trace. A project does nothing. (RISA-4928, RISA-4972, RISA-4974)
+- **Empty plans and unloadable config in planning:** an empty published plan now counts as no plan, and the trim and `risa rm` now say when a config doesn't load. A project does nothing. (RISA-4925)
 
 ### Other changes
 
@@ -390,10 +419,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Plan paths follow `paths.plans`:** there is now one path to a plan and one read of it at a commit, using `paths.plans` everywhere; a trimmed CRLF plan comes out with LF alone, and the Status reader's two lost cases are back. A project does nothing (RISA-4925, RISA-4932, RISA-4946, RISA-4947)
-- **Unloadable config is reported for plan folders:** where a plan's folder falls back to `plans/`, a config that doesn't load is now said. A project does nothing (RISA-4925)
-- **Unreported check signals are visible:** a signal that couldn't be reported now shows on `check-run`'s stderr, and `check-signals` prints one line for the failure and still exits 0. A project does nothing (RISA-4929)
-- **Signal reporting is its own command:** reporting a check's signals becomes a separate command. A project does nothing (RISA-4929, RISA-4938)
+- **Plan paths follow `paths.plans`:** there is now one path to a plan and one read of it at a commit, using `paths.plans` everywhere; a trimmed CRLF plan comes out with LF alone, and the Status reader's two lost cases are back. A project does nothing. (RISA-4925, RISA-4932, RISA-4946, RISA-4947)
+- **Unloadable config is reported for plan folders:** where a plan's folder falls back to `plans/`, a config that doesn't load is now said. A project does nothing. (RISA-4925)
+- **Unreported check signals are visible:** a signal that couldn't be reported now shows on `check-run`'s stderr, and `check-signals` prints one line for the failure and still exits 0. A project does nothing. (RISA-4929)
+- **Signal reporting is its own command:** reporting a check's signals becomes a separate command. A project does nothing. (RISA-4929, RISA-4938)
 
 ### Other changes
 
@@ -433,9 +462,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **A session start's words and flags:** Flags that a start lifts out are now read as the program reads them, including no tools, several tools, a copy's id and a flag given twice. A start's words are read in any order, a resume or remote control works with no name, and a flag not known here stays beside what may be its value. A corrected record's turns are also read again. A project does nothing (RISA-4804)
-- **Push helper on older pinned releases:** The push helper now starts from an older pinned release too, and a person's own flags are kept as given. A project does nothing (RISA-4804)
-- **Records of an unknown program:** One such record no longer ends a reader's whole pass: its liveness reads unknown with the cause, its turns and size read none, and the pass goes on. `recover`'s wait for Claude now stops with the reason when no account can be told, instead of retrying in silence. A project does nothing (RISA-4804)
+- **A session start's words and flags:** Flags that a start lifts out are now read as the program reads them, including no tools, several tools, a copy's id and a flag given twice. A start's words are read in any order, a resume or remote control works with no name, and a flag not known here stays beside what may be its value. A corrected record's turns are also read again. A project does nothing. (RISA-4804)
+- **Push helper on older pinned releases:** The push helper now starts from an older pinned release too, and a person's own flags are kept as given. A project does nothing. (RISA-4804)
+- **Records of an unknown program:** One such record no longer ends a reader's whole pass: its liveness reads unknown with the cause, its turns and size read none, and the pass goes on. `recover`'s wait for Claude now stops with the reason when no account can be told, instead of retrying in silence. A project does nothing. (RISA-4804)
 
 ### Other changes
 
@@ -486,7 +515,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **One rule for Claude's folder:** an older record's session is now seen to resume, and an unreadable record is now reported; A project does nothing (RISA-4804, RISA-4876)
+- **One rule for Claude's folder:** an older record's session is now seen to resume, and an unreadable record is now reported; A project does nothing. (RISA-4804, RISA-4876)
 
 ### Other changes
 
@@ -496,7 +525,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **A failed read says why:** when a standing prompt's read fails, the reason now goes to stderr, including for the fleet's lines, the memory notice, a peer left out and an unreadable brief. A project does nothing (RISA-4803)
+- **A failed read says why:** when a standing prompt's read fails, the reason now goes to stderr, including for the fleet's lines, the memory notice, a peer left out and an unreadable brief. A project does nothing. (RISA-4803)
 
 ### Other changes
 
@@ -507,9 +536,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **Backlog runs behind one front:** `risa backlog` now runs a front that handles `plans`, `prefs` and `memory` and tells the backlog which topics have a plan. Plans, preferences, Claude's memory, landing reports and a slice start's read moved to their owners, and the topic check is now a single one. A project runs `risa backlog`, because the backlog's own command, run alone, refuses a topic's state where the plans are in the store. (RISA-4799, RISA-4838, RISA-4850)
-- **A ship and the landing line:** a ship now holds the landing line until it ends, so no landing rewrites its checkout. It lets a merged landing finish and syncs the checkout before it begins, waits for no landing queued behind it, and knows an old hub under any wrapper. An orphaned hook keeps its place. A project does nothing (RISA-4851)
-- **Releases and other projects:** a release no longer asks any other project to take it. A project does nothing (RISA-4221)
-- **Unlistable log folders are reported:** a log folder that can't be listed is now said, and both readers share one finite. A project does nothing (RISA-4804)
+- **A ship and the landing line:** a ship now holds the landing line until it ends, so no landing rewrites its checkout. It lets a merged landing finish and syncs the checkout before it begins, waits for no landing queued behind it, and knows an old hub under any wrapper. An orphaned hook keeps its place. A project does nothing. (RISA-4851)
+- **Releases and other projects:** a release no longer asks any other project to take it. A project does nothing. (RISA-4221)
+- **Unlistable log folders are reported:** a log folder that can't be listed is now said, and both readers share one finite. A project does nothing. (RISA-4804)
 
 ### Other changes
 
@@ -531,10 +560,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **`rm` on background sessions:** `rm` now ends a background session by its job's own stop, never a signal. A project does nothing (RISA-4804)
-- **`end-own.sh` folder:** `end-own.sh` finds its own folder, so its callers set none. A project does nothing (RISA-4804)
-- **Unread config is reported:** a session start whose project config doesn't load now says so before going on without the roles' `session.keep`, and an unread planner row is also said aloud. A project does nothing (RISA-4803)
-- **Thread due notice:** a driver that runs again without a word yet is told when the thread is due. A project does nothing (RISA-4804)
+- **`rm` on background sessions:** `rm` now ends a background session by its job's own stop, never a signal. A project does nothing. (RISA-4804)
+- **`end-own.sh` folder:** `end-own.sh` finds its own folder, so its callers set none. A project does nothing. (RISA-4804)
+- **Unread config is reported:** a session start whose project config doesn't load now says so before going on without the roles' `session.keep`, and an unread planner row is also said aloud. A project does nothing. (RISA-4803)
+- **Thread due notice:** a driver that runs again without a word yet is told when the thread is due. A project does nothing. (RISA-4804)
 
 ### Other changes
 
@@ -560,9 +589,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **A project's own backlog paths count in more places:** they now count in bye's unsaved files and in what a landing sets aside. A project does nothing (RISA-4799)
-- **Unparseable archive reported:** a backlog archive that can't be parsed is now said on stderr. A project does nothing (RISA-4799)
-- **`risa job` starts without `backlog/`:** it now starts where no `backlog/` is beside `loops/`. A project does nothing (RISA-4799)
+- **A project's own backlog paths count in more places:** they now count in bye's unsaved files and in what a landing sets aside. A project does nothing. (RISA-4799)
+- **Unparseable archive reported:** a backlog archive that can't be parsed is now said on stderr. A project does nothing. (RISA-4799)
+- **`risa job` starts without `backlog/`:** it now starts where no `backlog/` is beside `loops/`. A project does nothing. (RISA-4799)
 
 ### Other changes
 
@@ -658,8 +687,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **`list --json` and caller data:** `list --json` rows now carry `format: 1`, a caller's own data prints as fields, and that data can't stand in for a field of `watch` that jobs writes. A project does nothing (RISA-4773)
-- **Usage text for `list` and `show`:** the two commands now have one usage text. A project does nothing (RISA-4773)
+- **`list --json` and caller data:** `list --json` rows now carry `format: 1`, a caller's own data prints as fields, and that data can't stand in for a field of `watch` that jobs writes. A project does nothing. (RISA-4773)
+- **Usage text for `list` and `show`:** the two commands now have one usage text. A project does nothing. (RISA-4773)
 
 ### Other changes
 
@@ -677,9 +706,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **Hotfix landing:** `check-and-land` takes a hotfix and lands it through its PR, and the code review reads the hotfix against its item or its commits. To land a hotfix, a project uses `check-and-land`. (RISA-4705)
-- **Goals and small findings:** The code review answers each goal of the card and the report holds the answers, with unanswered goals always named. Small review findings left unfixed are filed once landed, even if the landing merged and ended non-zero, and findings of a landing that stopped short go to the inbox. A card field with a long annotation now ends the one before it. A project does nothing (RISA-4706, RISA-4707)
-- **`check-and-land` fixes:** It formats plan copies, skips a static check that passed, ends within the hour, names what is still out, and lands past round 3 on the user's word. A project does nothing (RISA-4716, RISA-4718, RISA-4719, RISA-4720, RISA-4727)
-- **Landings with no item:** The brief says when a builder's landing names no item. A project does nothing (RISA-4722)
+- **Goals and small findings:** The code review answers each goal of the card and the report holds the answers, with unanswered goals always named. Small review findings left unfixed are filed once landed, even if the landing merged and ended non-zero, and findings of a landing that stopped short go to the inbox. A card field with a long annotation now ends the one before it. A project does nothing. (RISA-4706, RISA-4707)
+- **`check-and-land` fixes:** It formats plan copies, skips a static check that passed, ends within the hour, names what is still out, and lands past round 3 on the user's word. A project does nothing. (RISA-4716, RISA-4718, RISA-4719, RISA-4720, RISA-4727)
+- **Landings with no item:** The brief says when a builder's landing names no item. A project does nothing. (RISA-4722)
 
 ### Other changes
 
@@ -697,7 +726,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
-- **One start command:** `risa session start` prints what the coordinator, a backlog session, a hotfix or a planner reads first, each part under its command. A project does nothing (RISA-4703)
+- **One start command:** `risa session start` prints what the coordinator, a backlog session, a hotfix or a planner reads first, each part under its command. A project does nothing. (RISA-4703)
 
 ## v0.31.0
 
@@ -708,7 +737,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
-- **New heading:** `builder.md` has the new section "A fix topic". A project does nothing (RISA-4689)
+- **New heading:** `builder.md` has the new section "A fix topic". A project does nothing. (RISA-4689)
 - **`risa cost` reads each session's own branch:** a topic named `<x>-<n>` and slice n of topic `<x>` no longer share numbers, and rows already stored on the wrong topic are left out of the report while the session's log is on disk. (RISA-4712)
 
 ## v0.30.0
@@ -718,7 +747,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **Four new skills:** every session Risa starts now also has `risa:asking`, `risa:filing`, `risa:sessions` and `risa:release`, which hold the steps the coordinator's, the backlog session's and the other prompts used to repeat; the prompts name each at its moment (`risa doc <name>` prints the same text). A project does nothing, or adds steps of its own with `roles.asking.additions` (also `filing`, `sessions`, `release`), set only once every project on the machine pins a release that has them. (RISA-4692)
 - **Two backlog guides are gone:** `risa prompt backlog --guide handoff` and `--guide session` are refused, naming `risa doc handoff` and `risa doc sessions`. A project whose docs or scripts name either changes the name. (RISA-4692)
 - **`tend`'s `file` line** is now `report file <id>` (it was `messages --done <id>`): filing the report marks its message done. A script that reads `tend`'s lines changes with it. (RISA-4693)
-- **A builder's landing is one command:** `risa check-and-land <topic> -m "<subject>"` syncs, makes the static checks, opens the PR, runs the code review, the GitHub tests and Codex side by side, gives one report of every failure, and lands through `risa land` once all pass. A project does nothing (RISA-4694)
+- **A builder's landing is one command:** `risa check-and-land <topic> -m "<subject>"` syncs, makes the static checks, opens the PR, runs the code review, the GitHub tests and Codex side by side, gives one report of every failure, and lands through `risa land` once all pass. A project does nothing. (RISA-4694)
 - **Two optional hooks for it:** `hooks.landPrepare` (after the sync; what it changes is committed) and `hooks.landCheck` (beside the checks; it changes nothing), each called with the worktree and the trunk, each able to stop the landing. Set one only once every machine's installed release knows the key. (RISA-4694)
 - **`risa check` in a builder's worktree:** the full suite is refused there, since it runs on GitHub at the landing; `--by-user "<their words>"` runs it. Other topics, `--quick` and a project with no CI workflow are as before. (RISA-4694)
 
@@ -734,7 +763,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 - **A builder topic:** a topic whose row has the new flag `builder` (`risa backlog prd set <topic> flags+=builder`, on the user's word only) is built whole by one session, from a plan in parts with no slices. A project does nothing: an unmarked topic runs as before. Mark one only where every machine's installed release knows the flag. (RISA-4686)
 - **`check-plan --plan` on an empty plan:** it exits 1, saying it checked nothing, on a plan with no slice and no part section; it passed before. A project script that runs it on a fix topic's plan skips one with no slices yet. (RISA-4686)
-- **New role doc and headings:** `builder.md` ("The Status table", "Waves", "Recovery", "Bye") is new, read with `risa doc builder` and taking `roles.builder.additions`; `planner.md` has the new section "A builder topic's plan". A project does nothing (RISA-4686)
+- **New role doc and headings:** `builder.md` ("The Status table", "Waves", "Recovery", "Bye") is new, read with `risa doc builder` and taking `roles.builder.additions`; `planner.md` has the new section "A builder topic's plan". A project does nothing. (RISA-4686)
 
 ## v0.28.0
 
@@ -753,9 +782,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **`status` during a hub failure:** `status` has one whole bound and skips its hub parts once the hub fails to answer. A project does nothing (RISA-4361)
-- **`tend --done` on a finished message:** `tend --done` now succeeds on a message already done, and the tender's box tells its own read failures. A project does nothing (RISA-4539, RISA-4524)
-- **Refused job starts:** a job start refused at its limit never runs its command later, a refused first start ends stopped and is never re-armed, and the lost job's rerun is returned as structured output. A project does nothing (RISA-4649, RISA-4525)
+- **`status` during a hub failure:** `status` has one whole bound and skips its hub parts once the hub fails to answer. A project does nothing. (RISA-4361)
+- **`tend --done` on a finished message:** `tend --done` now succeeds on a message already done, and the tender's box tells its own read failures. A project does nothing. (RISA-4539, RISA-4524)
+- **Refused job starts:** a job start refused at its limit never runs its command later, a refused first start ends stopped and is never re-armed, and the lost job's rerun is returned as structured output. A project does nothing. (RISA-4649, RISA-4525)
 
 ### Other changes
 
@@ -783,8 +812,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **`rm` finishes interrupted removals:** `rm` gives back the slot, service copies and dev server of a worktree already gone, and restores files its own cut-off removal had deleted, then goes on without `--force`; an edit or a new file still makes it refuse. A project does nothing (RISA-4610)
-- **`rm` checks hidden files:** `rm`'s checks now see files that git's config hides. A project does nothing (RISA-4610)
+- **`rm` finishes interrupted removals:** `rm` gives back the slot, service copies and dev server of a worktree already gone, and restores files its own cut-off removal had deleted, then goes on without `--force`; an edit or a new file still makes it refuse. A project does nothing. (RISA-4610)
+- **`rm` checks hidden files:** `rm`'s checks now see files that git's config hides. A project does nothing. (RISA-4610)
 
 ### Other changes
 
@@ -808,11 +837,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Fast start runs one Node on nvm's Node 24:** `bin/risa` now execs `launch.ts --exec` when the PATH's node is nvm's 24+, read from its folder with no process started. The launch runs the plan itself and the front door (`cli.ts`) in its own process, so a `risa` line boots one Node before its command where it booted two, with no temp files. Any other node keeps the plan-on-stdout path and its old-Node retry. A process line of the fast start now reads as its `risa` command, and the fast start hands its plan SIGPIPE at its default. A project does nothing (RISA-4449)
-- **`unblock` lifts more waiting items:** `unblock` now lifts an item waiting on an answered ask or a done message, and the store-to-asks pair counts `unblock`'s ask and message readers. A project does nothing (RISA-4348)
-- **`rotate --self` finds resumed sessions:** `rotate --self` finds a session claude resumed under a new pid by its sessionId. A project does nothing (RISA-4166, RISA-4220)
-- **`session.sh` and `rotate-into` launch handling:** `session.sh` drops a brief only after its launch succeeds, and `rotate-into` makes no `.rotating` copy. A project does nothing (RISA-4104, RISA-4103)
-- **The leader's watchdog sweeps every working project's job:** the sweep reads `configIn` and `launcherGone`, says why a repo can't lead, checks every job file, and runs after the recover. The dispatch -> config pair is raised for the sweep's imports. A project does nothing (RISA-4350)
+- **Fast start runs one Node on nvm's Node 24:** `bin/risa` now execs `launch.ts --exec` when the PATH's node is nvm's 24+, read from its folder with no process started. The launch runs the plan itself and the front door (`cli.ts`) in its own process, so a `risa` line boots one Node before its command where it booted two, with no temp files. Any other node keeps the plan-on-stdout path and its old-Node retry. A process line of the fast start now reads as its `risa` command, and the fast start hands its plan SIGPIPE at its default. A project does nothing. (RISA-4449)
+- **`unblock` lifts more waiting items:** `unblock` now lifts an item waiting on an answered ask or a done message, and the store-to-asks pair counts `unblock`'s ask and message readers. A project does nothing. (RISA-4348)
+- **`rotate --self` finds resumed sessions:** `rotate --self` finds a session claude resumed under a new pid by its sessionId. A project does nothing. (RISA-4166, RISA-4220)
+- **`session.sh` and `rotate-into` launch handling:** `session.sh` drops a brief only after its launch succeeds, and `rotate-into` makes no `.rotating` copy. A project does nothing. (RISA-4104, RISA-4103)
+- **The leader's watchdog sweeps every working project's job:** the sweep reads `configIn` and `launcherGone`, says why a repo can't lead, checks every job file, and runs after the recover. The dispatch -> config pair is raised for the sweep's imports. A project does nothing. (RISA-4350)
 
 ### Other changes
 
@@ -823,9 +852,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **rm keeps a parked topic's branch:** `rm` no longer deletes the `prd/` branch of a landed topic it parks with only triaged follow-ups or blocked items left. The dispatcher's landed guard reads the landing on that branch, so the row used to read as planned work and was started every tick. A project does nothing (RISA-4141)
-- **recover reopens the dispatcher whatever service failed:** `recover` now reopens the dispatcher regardless of which service failed. A project does nothing (RISA-4349)
-- **Recovery agent's hold reads one gate:** the recovery agent's hold reads a single gate, and its header names that gate. A project does nothing (RISA-4349)
+- **rm keeps a parked topic's branch:** `rm` no longer deletes the `prd/` branch of a landed topic it parks with only triaged follow-ups or blocked items left. The dispatcher's landed guard reads the landing on that branch, so the row used to read as planned work and was started every tick. A project does nothing. (RISA-4141)
+- **recover reopens the dispatcher whatever service failed:** `recover` now reopens the dispatcher regardless of which service failed. A project does nothing. (RISA-4349)
+- **Recovery agent's hold reads one gate:** the recovery agent's hold reads a single gate, and its header names that gate. A project does nothing. (RISA-4349)
 - **Hung or dropped hub queries are HubDown:** the postgres hub's query, exec and tx wrap a lost connection in HubDown "dropped the connection". A call running past `RISA_HUB_QUERY_SECS` (default 60, the driver's `query_timeout`) becomes HubDown "took over N s". `withRetry` retries both. A project sets `RISA_HUB_QUERY_SECS` to change the 60 s limit, or does nothing to keep the default. (RISA-4349)
 
 ### Other changes
@@ -886,7 +915,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Foreign `RISA_*_DIR` values give way to this project's:** any `RISA_*_DIR` of the form `<owner>/.loops/.<name>` whose owner is another configured project now takes this repo's `.loops/.<name>`, where before only `RISA_SESSIONS_DIR` was repointed. This fixes a caretook orchestrator started with tribble's `RISA_LANDING_DIR`, where `land` and `land --resume` read and wrote journals in tribble. A followed pin runs without each such variable, and the front door's notices folder reads the corrected env. A project does nothing (RISA-4213)
+- **Foreign `RISA_*_DIR` values give way to this project's:** any `RISA_*_DIR` of the form `<owner>/.loops/.<name>` whose owner is another configured project now takes this repo's `.loops/.<name>`, where before only `RISA_SESSIONS_DIR` was repointed. This fixes a caretook orchestrator started with tribble's `RISA_LANDING_DIR`, where `land` and `land --resume` read and wrote journals in tribble. A followed pin runs without each such variable, and the front door's notices folder reads the corrected env. A project does nothing. (RISA-4213)
 - **Fleet-acting commands refuse a real checkout under a test run:** under a test run (`VITEST` or `RISA_TEST_HOME`), `down`, `recover`, `dispatch` and the watchdog refuse a main checkout outside the run's temp folder (`RISA_TEST_TEMP`), so a stray test fails loudly. The check applies to `down.sh` and `recover.sh` (not `--dry-run`) through `refuse_live_under_test`, and to `dispatch` and the watchdog (not `--dry-run`) through `liveMainRefusal`. For `dispatch` the refusal is then narrowed to `stop`, `restart` and `start`, and it is kept for `--dry-run` beside `--stop` or `--restart`. A project does nothing outside a test run. (RISA-4205)
 
 ### Other changes
@@ -914,9 +943,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Codex runner launches and stops through the driver:** the headless Codex launch writes the driver's spec beside the session's log (`.headless/<name>.codex.spec.json`) and starts `codex-driver.ts` detached. The record's pid is now the driver's and its sessionId the thread's. Stop asks the driver on its socket and signals the process tree only past a grace or with no socket. `longRun` and `codexSessionId` go. A project does nothing (RISA-4084)
-- **Live context size and limits for Codex sessions:** the driver stores app-server's token usage as the session's size, which the context hooks now read for a Codex session in place of its log. It also writes rate-limit snapshots as the session's usage reading under `codex:<home>`. A project does nothing (RISA-4084)
-- **Reason shown when a Codex stop falls back to the signal:** a Codex stop that fell back to the signal now says why. A project does nothing (RISA-4084)
+- **Codex runner launches and stops through the driver:** the headless Codex launch writes the driver's spec beside the session's log (`.headless/<name>.codex.spec.json`) and starts `codex-driver.ts` detached. The record's pid is now the driver's and its sessionId the thread's. Stop asks the driver on its socket and signals the process tree only past a grace or with no socket. `longRun` and `codexSessionId` go. A project does nothing. (RISA-4084)
+- **Live context size and limits for Codex sessions:** the driver stores app-server's token usage as the session's size, which the context hooks now read for a Codex session in place of its log. It also writes rate-limit snapshots as the session's usage reading under `codex:<home>`. A project does nothing. (RISA-4084)
+- **Reason shown when a Codex stop falls back to the signal:** a Codex stop that fell back to the signal now says why. A project does nothing. (RISA-4084)
 
 ### Other changes
 
@@ -968,7 +997,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **`risa orchestrator start` output:** It now prints only the slices still to run. A project that reads this output should expect the shorter list. (RISA-4041)
 - **`risa tidy` list:** The list returns in seconds. The walk stops at the first young entry, skips folders a live session holds, and reads at most `TMP_WALK_ENTRIES` entries a list, so folders past the bound stay unchecked. A folder past its own bound (`TMP_FOLDER_ENTRIES`) is aged by its top-level entries, and `--yes` reads it whole before removing it. Temp-folder liveness shares the list's daemon read. A project that runs `risa tidy` should expect these results. (RISA-4038)
 - **Check-lease queue order and waiter line:** The queue goes shortest expected first up to a 600 s age bound, and the waiter's line names its place. An equal rank goes by the full queue keys, keeping arrival order within a second. A project that reads the waiter's line should expect the place. (RISA-4040)
-- **`risa job` help names `--codex-drain`:** The help now names tick's `--codex-drain`. A project does nothing (RISA-3989)
+- **`risa job` help names `--codex-drain`:** The help now names tick's `--codex-drain`. A project does nothing. (RISA-3989)
 - **`new.sh` refuses an unknown CLI:** `new.sh` refuses a slice whose CLI can't be known instead of judging it by Claude's drain. `job tick` now takes the tick's Codex drain, and unknown CLIs are said or refused. A project whose slice has no knowable CLI must set one. (RISA-3989)
 - **Inbox store modules:** The loops/ importers load the inbox store's read and write modules, the `inbox-store.mjs` door is deleted, and the store CLI runs from `inbox-store-write.ts`. A project that imports `inbox-store.mjs` or runs the store CLI from it should switch to the read and write modules or `inbox-store-write.ts`. (RISA-3918)
 
@@ -993,8 +1022,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **Orchestrator start digest:** `risa orchestrator start <topic>` now runs a start digest, and the orchestrator starts from it. The digest counts a job by `inCheckout` against `<main>/.loops/<topic>`, throws 'not in a git repo' outside a repo, and prints the miss and summary lines. The start bullet keeps the plan and PRD paths, and its preferences clause is gated. A project runs `risa orchestrator start <topic>` in place of its old start step. (RISA-2214, RISA-4021)
 - **Tender tool list from machine.json:** the tender's tool list now comes from `sessions.tenderTools` in machine.json. A project sets `sessions.tenderTools` in machine.json. The docs give the spike's measured saving and a recommended value. (RISA-2215, RISA-2214)
 - **Sonnet defaults for side agents and the fleet brief:** a side agent now defaults to Sonnet, while the planner, skeptic and review roles keep Opus. The fleet brief is written on Sonnet. The backlog prompt and recovery doc name the job agent's Sonnet default. A project passes `--model opus` to the job agent when it wants Opus. (RISA-2116, RISA-2115)
-- **Cost report and context watch cover Codex:** the cost report counts Codex runs and prices OpenAI's GPT models, with prices matching exactly. Codex rows take topicFolders' name and branch rule. The context watch sizes Codex runs by their logs. A project does nothing (RISA-3749, RISA-3750)
-- **Load wait is named:** a check whose load read under the limit as it started runs its tests without a load wait, and a wait names what it waited on. A project does nothing (RISA-2714)
+- **Cost report and context watch cover Codex:** the cost report counts Codex runs and prices OpenAI's GPT models, with prices matching exactly. Codex rows take topicFolders' name and branch rule. The context watch sizes Codex runs by their logs. A project does nothing. (RISA-3749, RISA-3750)
+- **Load wait is named:** a check whose load read under the limit as it started runs its tests without a load wait, and a wait names what it waited on. A project does nothing. (RISA-2714)
 
 ### Other changes
 
@@ -1012,15 +1041,15 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **`risa machine show` masks passwords:** it masks the hub password, including one holding spaces or URL punctuation, answers `show --help` and runs from the release asked; a session can't print `~/.risa/machine.json` whole, and the guard on that file is tightened. A project does nothing (RISA-3937)
-- **Lanes and budget follow the user's order:** the backlog prompt leaves an account's lanes and budget to the user's order, with sessions proposing, and the fleet budget line names the order's entry in `--why`. A project does nothing (RISA-2587)
-- **`rm` suggestion corrected:** run from a topic's own session, `rm` no longer suggests the `--force` it refuses. A project does nothing (RISA-2655)
-- **`risa card` reads more Later lines:** it reads a line's `(row, note):` prefix after the colon and a `;` inside parentheses, and a rerun after a part was filed by hand exits clean. A project does nothing (RISA-2619, RISA-2692)
-- **`message --sent` watcher blame:** it blames a stopped watcher only for a project whose home is this machine. A project does nothing (RISA-2595)
-- **Stuck tenders are reported:** the dispatcher reports a tender stuck on a permission prompt or dialog. A project does nothing (RISA-2530)
-- **Loaded slice checks keep changed tests:** a loaded slice check keeps every test file the slice changed, and says when those files alone pass the fit. A project does nothing (RISA-3932)
-- **`risa sync` names broken imports:** it names every import the merge left pointing at a file the trunk renamed or removed. A project does nothing (RISA-3944)
-- **Load gate logs more at a wait's end:** it logs the 1- and 5-minute loads and its rising polls, and `check-times` reads them. A project does nothing (RISA-3935)
+- **`risa machine show` masks passwords:** it masks the hub password, including one holding spaces or URL punctuation, answers `show --help` and runs from the release asked; a session can't print `~/.risa/machine.json` whole, and the guard on that file is tightened. A project does nothing. (RISA-3937)
+- **Lanes and budget follow the user's order:** the backlog prompt leaves an account's lanes and budget to the user's order, with sessions proposing, and the fleet budget line names the order's entry in `--why`. A project does nothing. (RISA-2587)
+- **`rm` suggestion corrected:** run from a topic's own session, `rm` no longer suggests the `--force` it refuses. A project does nothing. (RISA-2655)
+- **`risa card` reads more Later lines:** it reads a line's `(row, note):` prefix after the colon and a `;` inside parentheses, and a rerun after a part was filed by hand exits clean. A project does nothing. (RISA-2619, RISA-2692)
+- **`message --sent` watcher blame:** it blames a stopped watcher only for a project whose home is this machine. A project does nothing. (RISA-2595)
+- **Stuck tenders are reported:** the dispatcher reports a tender stuck on a permission prompt or dialog. A project does nothing. (RISA-2530)
+- **Loaded slice checks keep changed tests:** a loaded slice check keeps every test file the slice changed, and says when those files alone pass the fit. A project does nothing. (RISA-3932)
+- **`risa sync` names broken imports:** it names every import the merge left pointing at a file the trunk renamed or removed. A project does nothing. (RISA-3944)
+- **Load gate logs more at a wait's end:** it logs the 1- and 5-minute loads and its rising polls, and `check-times` reads them. A project does nothing. (RISA-3935)
 
 ### Other changes
 
@@ -1083,13 +1112,13 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Failed prompts stop cleanly:** A faulty shared rule no longer hangs the prompt command, a prompt missing a shared rule never reaches stdout, and a shared rule that fails inside a substitution makes the command exit 1. A project does nothing (RISA-2659)
-- **No partial prompts on a full disk:** A prompt cut short by a full disk now prints nothing and exits 1. A project does nothing (RISA-3563, RISA-3555, RISA-3559)
-- **Fragments mode removed:** The unused fragments mode is gone. A project does nothing (RISA-3563)
-- **Shorter backlog prompt:** The backlog prompt now writes each repeated line once. A project does nothing (RISA-2659)
-- **Signals during a wait:** The dispatcher never signals a reader's pickup pass, and a wait ended by a signal now says so and loses no mail. A project does nothing (RISA-3506)
-- **Unread hand-offs in `risa watch`:** `risa watch` keeps showing a merged slice's unread new hand-off. A project does nothing (RISA-3537)
-- **More forms read in slice briefs:** A slice brief now reads a User stories line with no colon and worded slice ranges. A project does nothing (RISA-2835)
+- **Failed prompts stop cleanly:** A faulty shared rule no longer hangs the prompt command, a prompt missing a shared rule never reaches stdout, and a shared rule that fails inside a substitution makes the command exit 1. A project does nothing. (RISA-2659)
+- **No partial prompts on a full disk:** A prompt cut short by a full disk now prints nothing and exits 1. A project does nothing. (RISA-3563, RISA-3555, RISA-3559)
+- **Fragments mode removed:** The unused fragments mode is gone. A project does nothing. (RISA-3563)
+- **Shorter backlog prompt:** The backlog prompt now writes each repeated line once. A project does nothing. (RISA-2659)
+- **Signals during a wait:** The dispatcher never signals a reader's pickup pass, and a wait ended by a signal now says so and loses no mail. A project does nothing. (RISA-3506)
+- **Unread hand-offs in `risa watch`:** `risa watch` keeps showing a merged slice's unread new hand-off. A project does nothing. (RISA-3537)
+- **More forms read in slice briefs:** A slice brief now reads a User stories line with no colon and worded slice ranges. A project does nothing. (RISA-2835)
 
 ### Other changes
 
@@ -1111,7 +1140,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **`rm` and `end` record a dropped session:** `rm` and `end` now record `ended` on a slice whose session the daemon already dropped. A project does nothing (RISA-3500)
+- **`rm` and `end` record a dropped session:** `rm` and `end` now record `ended` on a slice whose session the daemon already dropped. A project does nothing. (RISA-3500)
 
 ### Other changes
 
@@ -1124,7 +1153,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 - **Empty Check files now fail the slice check:** a Check file that holds no test fails the slice check, and the failure names the file. A project adds a test to any Check file that holds none. (RISA-3471)
 - **Empty held follow-on can be closed:** an empty held follow-on can be closed with flags=done. A project uses flags=done to close one. (RISA-3485)
-- **Swallowed failures are now reported or marked:** the dispatcher's tick says what it couldn't read. The hub drill, the setup, the nightly dump, the password rotation, the db commands and cutover report their swallowed failures. The outage notice, status trim and two small commands report or mark their catches. A project does nothing (RISA-3432)
+- **Swallowed failures are now reported or marked:** the dispatcher's tick says what it couldn't read. The hub drill, the setup, the nightly dump, the password rotation, the db commands and cutover report their swallowed failures. The outage notice, status trim and two small commands report or mark their catches. A project does nothing. (RISA-3432)
 
 ### Other changes
 
@@ -1134,15 +1163,15 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Every send goes through the hub:** `risa message` no longer files a same-machine send straight into a mailbox or queues one in the inbox store's git queue; each is a signed envelope through the outbox, its line now `sent to <project> over the hub (home: …)` (was `through the inbox store`). A console reply and `--sent` no longer refuse before a messages cutover. A project with no inbox store keeps sending, but its own pickup never reads the hub, so it receives nothing. A project does nothing (RISA-2397)
-- **New command `risa message --thread <id>`:** prints the whole conversation holding a mailbox id or a hub id, from the hub, oldest first (time, sender's project and session, recipient, reply-to, text), naming a first message no longer on the hub; the hub down exits non-zero. A project does nothing (RISA-2398)
+- **Every send goes through the hub:** `risa message` no longer files a same-machine send straight into a mailbox or queues one in the inbox store's git queue; each is a signed envelope through the outbox, its line now `sent to <project> over the hub (home: …)` (was `through the inbox store`). A console reply and `--sent` no longer refuse before a messages cutover. A project with no inbox store keeps sending, but its own pickup never reads the hub, so it receives nothing. A project does nothing. (RISA-2397)
+- **New command `risa message --thread <id>`:** prints the whole conversation holding a mailbox id or a hub id, from the hub, oldest first (time, sender's project and session, recipient, reply-to, text), naming a first message no longer on the hub; the hub down exits non-zero. A project does nothing. (RISA-2398)
 
 ## v0.20.4
 
 ### Changes a project may need to act on
 
-- **Hub mail kept 90 days:** the hub deletes a taken message 90 days after its taking, a dropped one 90 days after its drop and a console one 90 days after its sending (was 7); untaken mail stays of any age. Each client prunes at its own pickup, so the longer keep holds once every project on the hub pins this release. A project does nothing (RISA-2398)
-- **`risa db cutover messages` removed:** messages travel on the hub only, so `risa db cutover messages` and its `--back` exit 2 as an unknown kind, naming the kinds left (claims, digests, machines, answers); `risa db clear messages` still removes a store's leftover `*.messages.json` files. A project does nothing (RISA-2397)
+- **Hub mail kept 90 days:** the hub deletes a taken message 90 days after its taking, a dropped one 90 days after its drop and a console one 90 days after its sending (was 7); untaken mail stays of any age. Each client prunes at its own pickup, so the longer keep holds once every project on the hub pins this release. A project does nothing. (RISA-2398)
+- **`risa db cutover messages` removed:** messages travel on the hub only, so `risa db cutover messages` and its `--back` exit 2 as an unknown kind, naming the kinds left (claims, digests, machines, answers); `risa db clear messages` still removes a store's leftover `*.messages.json` files. A project does nothing. (RISA-2397)
 
 ## v0.20.3
 
@@ -1152,8 +1181,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **New machine key `install` (opt-in):** a list of commands in `~/.risa/machine.json` that `risa install` runs from the home folder after the projects' `hooks.install` steps, with the same env, lines and warn-only failures. A project does nothing; set it only once every project on the machine pins a release that reads it. (RISA-1801)
 - **New command `risa pin <version>`:** moves `risaVersion` to the release's tag, and with `pin.package` set points that `package.json` dependency at the tag's commit (`github:<owner>/<repo>#<sha>`) and runs `pnpm install`. It refuses (exit 2), putting the files back, when the tag is missing, git can't read the tags, or the lockfile changes beyond Risa's own entries. A project may use it for its next pin bump instead of editing the files by hand. (RISA-1673)
 - **New command `risa upgrade <version>`:** in a project, installs the release, pins it in a `hotfix/risa-pin-<version>` worktree (`risa pin`), runs the project's `hooks.postUpgrade` there (with no `RISA_*` or `CLAUDE*` in its env), commits `build(tooling): pin Risa to v<version>`, lands it with `risa land --local` and messages the peers. A failed step prints `upgrade=failed step=<name>` (exit 1); a dirty trunk, one behind origin, or an existing branch or folder refuses (exit 2). The pin-bump session's brief now runs it when the changelog names no change to make by hand. (RISA-1676, RISA-1675)
-- **A missing pinned release installs itself:** a `risa` command in a project whose pinned release isn't installed now runs `risa install <x> --no-link` and goes on in that release, instead of refusing; a failed install exits 2 with the `risa install <x>` line as before. Installs clone into a temporary folder renamed into place, so two at once leave one intact release. A project does nothing (RISA-1538)
-- **A failed `risa upgrade` rolls back:** a step failing before `land` removes the worktree and branch the run made, moves the `risa` link back to the release it ran before (through install's busy check: a busy machine is retried every minute for up to 30 minutes, then left with a `rollback=left` line) and reinstalls autostart from it, then files a `risa report` naming the step and exits 1. The dispatcher follows the link back itself. A failure after `land` (the peer message) rolls nothing back and only reports. A project does nothing (RISA-1677)
+- **A missing pinned release installs itself:** a `risa` command in a project whose pinned release isn't installed now runs `risa install <x> --no-link` and goes on in that release, instead of refusing; a failed install exits 2 with the `risa install <x>` line as before. Installs clone into a temporary folder renamed into place, so two at once leave one intact release. A project does nothing. (RISA-1538)
+- **A failed `risa upgrade` rolls back:** a step failing before `land` removes the worktree and branch the run made, moves the `risa` link back to the release it ran before (through install's busy check: a busy machine is retried every minute for up to 30 minutes, then left with a `rollback=left` line) and reinstalls autostart from it, then files a `risa report` naming the step and exits 1. The dispatcher follows the link back itself. A failure after `land` (the peer message) rolls nothing back and only reports. A project does nothing. (RISA-1677)
 
 ## v0.20.2
 
@@ -1161,15 +1190,15 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 - **Hot-file exclusions:** add-only shared lists (tsconfig.json, ci/test-times.json, the lint and silent-catch lists and the context pairs) are never hot, and a project adds its own with the `hot.never` config key. `prd list --json` and `prd set hot=` apply the project's `hot.never` too. A project sets `hot.never` to list any further files that should never count as hot. (RISA-3325)
 - **`risa land` without CI:** `risa land` needs no `--force` or skeptic when the project has no CI workflow. A project with no CI workflow stops passing `--force`. (RISA-3192)
-- **`risa land` retries:** `risa land` retries a transient GitHub failure at the PR merge. A project does nothing (RISA-2103, RISA-1821)
-- **`rm` and `serve --stop`:** both stop a worktree's recorded dev server. A project does nothing (RISA-3335)
-- **Headless status after a daemon restart:** a headless session read after a daemon restart reads as live while the daemon's row names a running pid. A failed read is unknown, not dead. This applies to `status`, `message --to`, `messages --wait` and headless resume. A project does nothing (RISA-3329)
-- **`messages --wait` after a daemon restart:** a live headless slice's `messages --wait` asks the daemon for its pid once the record's pid is gone, instead of stopping as if the session had ended. A record marked ended still stops with `WAIT_ENDED_EXIT`. A project does nothing (RISA-3321)
-- **`messages --wait` stamps:** a wait begun before its session's record exists keys its shown stamps on that record once it is read, so it wakes on mail another reader stamped. A project does nothing (RISA-3185)
-- **Hand-off reads:** a hand-off a `--wait` raised reads as handoff until `--handoff` reads it, so a redo's hand-off isn't swallowed. A project does nothing (RISA-3316)
-- **Self-ended orchestrators:** `risa end` from a session's own record marks it selfEnded, and the dispatcher neither reopens nor counts a self-ended standing orchestrator until its waiting ids, hot-file holders or waited items change. The snapshot is the end's recorded waiting ids and is keyed to that end, so a reopened orchestrator's next self-end takes its own. A project does nothing (RISA-3188, RISA-3174, RISA-3324)
-- **Unreadable selfEndItems:** an unreadable selfEndItems now warns instead of being silently caught. A project does nothing (RISA-3324)
-- **Dispatch hold messages:** dispatch names the hot file and topic holding a planned topic back, behind any other block, through one hot-file check. A project does nothing (RISA-3138)
+- **`risa land` retries:** `risa land` retries a transient GitHub failure at the PR merge. A project does nothing. (RISA-2103, RISA-1821)
+- **`rm` and `serve --stop`:** both stop a worktree's recorded dev server. A project does nothing. (RISA-3335)
+- **Headless status after a daemon restart:** a headless session read after a daemon restart reads as live while the daemon's row names a running pid. A failed read is unknown, not dead. This applies to `status`, `message --to`, `messages --wait` and headless resume. A project does nothing. (RISA-3329)
+- **`messages --wait` after a daemon restart:** a live headless slice's `messages --wait` asks the daemon for its pid once the record's pid is gone, instead of stopping as if the session had ended. A record marked ended still stops with `WAIT_ENDED_EXIT`. A project does nothing. (RISA-3321)
+- **`messages --wait` stamps:** a wait begun before its session's record exists keys its shown stamps on that record once it is read, so it wakes on mail another reader stamped. A project does nothing. (RISA-3185)
+- **Hand-off reads:** a hand-off a `--wait` raised reads as handoff until `--handoff` reads it, so a redo's hand-off isn't swallowed. A project does nothing. (RISA-3316)
+- **Self-ended orchestrators:** `risa end` from a session's own record marks it selfEnded, and the dispatcher neither reopens nor counts a self-ended standing orchestrator until its waiting ids, hot-file holders or waited items change. The snapshot is the end's recorded waiting ids and is keyed to that end, so a reopened orchestrator's next self-end takes its own. A project does nothing. (RISA-3188, RISA-3174, RISA-3324)
+- **Unreadable selfEndItems:** an unreadable selfEndItems now warns instead of being silently caught. A project does nothing. (RISA-3324)
+- **Dispatch hold messages:** dispatch names the hot file and topic holding a planned topic back, behind any other block, through one hot-file check. A project does nothing. (RISA-3138)
 
 ### Other changes
 
@@ -1182,14 +1211,14 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Service restart waits out launchd's bootout:** `launchctl bootout` returns before launchd lets the job go, and a bootstrap in that window failed with `5: Input/output error`, leaving the service down until someone reran the restart. launchd's unload now waits until `print` no longer finds the job (up to 10 s). Load retries a bootstrap that fails with error 5 (up to 10 s) before it fails loudly. Any other error fails at once, and a missing plist fails before `launchctl` runs. A project does nothing (RISA-3299, RISA-2018)
+- **Service restart waits out launchd's bootout:** `launchctl bootout` returns before launchd lets the job go, and a bootstrap in that window failed with `5: Input/output error`, leaving the service down until someone reran the restart. launchd's unload now waits until `print` no longer finds the job (up to 10 s). Load retries a bootstrap that fails with error 5 (up to 10 s) before it fails loudly. Any other error fails at once, and a missing plist fails before `launchctl` runs. A project does nothing. (RISA-3299, RISA-2018)
 
 ## v0.20.0
 
 ### Changes a project may need to act on
 
 - **Account lock:** the machine's `accountMode` setting is new. Locked starts open on the machine's default account, and locked lane moves go only to the default account. A project that wants account locking sets the `accountMode` setting. (RISA-3305)
-- **`risa bye` ignores the harness's git wrapper:** `risa bye` no longer counts the `sh -c` wrapper Claude Code runs around its own git calls as an open job, so it stops refusing in every project. A wrapper around anything else still counts. A project does nothing (RISA-3283, RISA-3245)
+- **`risa bye` ignores the harness's git wrapper:** `risa bye` no longer counts the `sh -c` wrapper Claude Code runs around its own git calls as an open job, so it stops refusing in every project. A wrapper around anything else still counts. A project does nothing. (RISA-3283, RISA-3245)
 - **`testDb` value:** `test-db.mjs` and its test moved into `loops/test-support/`. The `testDb` value ran it from either path for a while and now names only `loops/test-support/test-db.mjs`. A project that sets `testDb` points it at `loops/test-support/test-db.mjs`. (RISA-3249, RISA-3265)
 - **`prd.sh` removed:** `prd.sh` is gone, along with its test, its map entry and its doc mentions. A project that runs `prd.sh` directly stops doing so. (RISA-1940)
 - **Route table's bash kind and `RISA_FRONT_PID` removed:** a project that reads `RISA_FRONT_PID` or relies on the route table's bash kind stops. (RISA-1940)
@@ -1211,7 +1240,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## v0.19.1
 
-- **The console's needs-you view:** a new hub read view, `fleet_read.asks_needs_user` (open questions marked as needing the user), and `asks_needs_user()` in `types/hub-read`; it reaches the hub with the release that carries it. A project does nothing (RISA-2610)
+- **The console's needs-you view:** a new hub read view, `fleet_read.asks_needs_user` (open questions marked as needing the user), and `asks_needs_user()` in `types/hub-read`; it reaches the hub with the release that carries it. A project does nothing. (RISA-2610)
 
 ## v0.19.0
 
@@ -1244,11 +1273,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **Code review findings are required:** `skeptic record --kind code` now takes `--findings <answer file>`, required for `go` and `blockers`. Every finding is kept on the record, checked against the verdict and counted in `skeptic list`; unreadable or near-miss finding lines fail, and a bad verdict is named before a missing `--findings`. A project passes `--findings <answer file>` when recording a code `go` or `blockers`. (RISA-2751)
-- **Stricter, fuller code review brief:** a new breach of Global code rule 2 (duplicated logic) or rule 7 (swallowed failure) is now a blocker. The brief carries each plan slice's whole section, asks for a why line and goes to a fresh general-purpose agent. A project does nothing (RISA-2751)
+- **Stricter, fuller code review brief:** a new breach of Global code rule 2 (duplicated logic) or rule 7 (swallowed failure) is now a blocker. The brief carries each plan slice's whole section, asks for a why line and goes to a fresh general-purpose agent. A project does nothing. (RISA-2751)
 - **`land` checks the code review before CI:** `land` reads the code gate again on its synced tip and refuses a `go` that won't carry before requesting a CI run. `docs/context-map.json` now carries a review like docs do, and the carried lines name it. If `land` refuses, a project runs the review round it names. (RISA-2711, RISA-2707)
-- **Clearer CI list messages:** a config load failure now says so, and `land`'s carried `go` names the CI lists, whose keys now have one source in `config.mjs`. A project does nothing (RISA-2717, RISA-2708)
-- **Session context in published state:** the state tender now publishes each session's context use, label and last-user time, with a missing reading as null. A repo config that won't load is logged, and its context limits are published as null instead of defaults. A project does nothing (RISA-2599)
-- **Doc budget warning:** `status-trim` now warns of a doc over its budget on the tip. A project does nothing (RISA-2720, RISA-2706)
+- **Clearer CI list messages:** a config load failure now says so, and `land`'s carried `go` names the CI lists, whose keys now have one source in `config.mjs`. A project does nothing. (RISA-2717, RISA-2708)
+- **Session context in published state:** the state tender now publishes each session's context use, label and last-user time, with a missing reading as null. A repo config that won't load is logged, and its context limits are published as null instead of defaults. A project does nothing. (RISA-2599)
+- **Doc budget warning:** `status-trim` now warns of a doc over its budget on the tip. A project does nothing. (RISA-2720, RISA-2706)
 
 ### Other changes
 
@@ -1266,32 +1295,32 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **The `design` flag is retired; Fable per skeptic:** planners, plan passes and wave code reviews run on Opus by default. New row flags: `plan-skeptic-fable` (the plan pass on Fable), `code-skeptic-fable` (the code reviews on Fable) and `skeptic-fable` (both); `design-fable` stays all Fable (planner, plan pass, code reviews) and no longer adds `design`. A row still flagged `design` loses its Fable plan pass and is a `backlog doctor` finding: a project clears it with `risa backlog prd set <topic> flags-=design`, adding `flags+=plan-skeptic-fable` or `skeptic-fable` where it wants Fable. `cost --items` counts a row with any Fable flag as design. (RISA-2677)
-- **Tidy removes old releases nothing uses:** `risa tidy --yes` removes a release folder in `~/.risa/releases` that no link, project pin (lane worktrees too), watchdog job, live session or process uses, that is clean and is not among the newest 8; if any of those can't be read it keeps them all and says why. A project does nothing (RISA-2112)
-- **Reports retire sooner; every session records its release; archived rows keep their After:** a report ask retires after 2 days (was 3; `RISA_ASK_REPORT_DAYS` still sets it); every session's record now carries `release`, the Risa version it started on (only tenders and coordinators did); `prd archive` keeps archived topics in the remaining rows' stored After, so a held follow-on still reaches its checkpoint, while `prd list` and the asks ranking still drop them. A project does nothing (RISA-2112)
-- **Tidy's newer report supersedes the older:** an open report the tidy command filed is retired once a later one from the same machine is filed, and `ask --report --unless-same` (which tidy now passes) files nothing when this machine's newest report with that topic and session has the same text, open or dismissed, so an unchanged ask list leaves one standing report. A project does nothing (RISA-2112)
-- **Tidy runs hourly and deletes landed slice branches:** the dispatcher runs `tidy` every hour (was six); `risa tidy --yes` deletes a local `slice/` branch with no checkout whose tip is in the trunk (`git branch -d`; one it refuses stays on the ask list, and the run still exits 0), while one merged only into its `prd/` branch stays an ask. A project does nothing (RISA-2112)
-- **Tidy archives done PRD rows:** `risa tidy --yes` runs `prd archive` when any registry row is flagged done and its topic has no `prd/` worktree (one commit for all of them); a row whose worktree still exists, or every row when the worktrees can't be listed, is kept. A project does nothing (RISA-2112)
-- **Tidy clears loose `.loops/` files:** `risa tidy --yes` deletes a file at the top of the main checkout's `.loops/` unchanged for 7 days or more; a folder there that isn't a registered worktree goes on the ask list and is never removed; dot-named entries and worktrees are left alone. A project does nothing (RISA-2112)
+- **Tidy removes old releases nothing uses:** `risa tidy --yes` removes a release folder in `~/.risa/releases` that no link, project pin (lane worktrees too), watchdog job, live session or process uses, that is clean and is not among the newest 8; if any of those can't be read it keeps them all and says why. A project does nothing. (RISA-2112)
+- **Reports retire sooner; every session records its release; archived rows keep their After:** a report ask retires after 2 days (was 3; `RISA_ASK_REPORT_DAYS` still sets it); every session's record now carries `release`, the Risa version it started on (only tenders and coordinators did); `prd archive` keeps archived topics in the remaining rows' stored After, so a held follow-on still reaches its checkpoint, while `prd list` and the asks ranking still drop them. A project does nothing. (RISA-2112)
+- **Tidy's newer report supersedes the older:** an open report the tidy command filed is retired once a later one from the same machine is filed, and `ask --report --unless-same` (which tidy now passes) files nothing when this machine's newest report with that topic and session has the same text, open or dismissed, so an unchanged ask list leaves one standing report. A project does nothing. (RISA-2112)
+- **Tidy runs hourly and deletes landed slice branches:** the dispatcher runs `tidy` every hour (was six); `risa tidy --yes` deletes a local `slice/` branch with no checkout whose tip is in the trunk (`git branch -d`; one it refuses stays on the ask list, and the run still exits 0), while one merged only into its `prd/` branch stays an ask. A project does nothing. (RISA-2112)
+- **Tidy archives done PRD rows:** `risa tidy --yes` runs `prd archive` when any registry row is flagged done and its topic has no `prd/` worktree (one commit for all of them); a row whose worktree still exists, or every row when the worktrees can't be listed, is kept. A project does nothing. (RISA-2112)
+- **Tidy clears loose `.loops/` files:** `risa tidy --yes` deletes a file at the top of the main checkout's `.loops/` unchanged for 7 days or more; a folder there that isn't a registered worktree goes on the ask list and is never removed; dot-named entries and worktrees are left alone. A project does nothing. (RISA-2112)
 
 ## v0.16.0
 
-- **status-trim moves a fixes plan's landed slices:** `risa status-trim` on a `fixes-<cat>` plan also moves each landed slice's `## Slice <n>` section (its row moved, in this trim or an earlier one; a slice with no row stays) to `plans/<topic>-history.md`, in slice order under the trim's section; `risa prompt slice` refuses a fixes slice the plan no longer has. Other plans keep their slices. A project does nothing (RISA-2546)
-- **serve, dev-sync, check and sync run in TypeScript:** their bash arms leave `loops/prd.sh`; each calls the bash library's own functions, and its output, flags and exit codes are unchanged (pinned by records written from the bash). A project does nothing (RISA-2096)
-- **Messages addressed to a session:** `risa message <project> "<text>" --to <name>` addresses the project's backlog session, its coordinator or a session by name (`console` and `risa` refused): on this machine `--to backlog` files in the backlog session's own folder, never the coordinator's mailbox; through the store the name rides in the message's `session`. A project's config name now reaches its store name's mailbox, and the help names the 2000-character limit. A project does nothing (RISA-1564, RISA-1810, RISA-1977, RISA-1839, RISA-1815, RISA-1833)
+- **status-trim moves a fixes plan's landed slices:** `risa status-trim` on a `fixes-<cat>` plan also moves each landed slice's `## Slice <n>` section (its row moved, in this trim or an earlier one; a slice with no row stays) to `plans/<topic>-history.md`, in slice order under the trim's section; `risa prompt slice` refuses a fixes slice the plan no longer has. Other plans keep their slices. A project does nothing. (RISA-2546)
+- **serve, dev-sync, check and sync run in TypeScript:** their bash arms leave `loops/prd.sh`; each calls the bash library's own functions, and its output, flags and exit codes are unchanged (pinned by records written from the bash). A project does nothing. (RISA-2096)
+- **Messages addressed to a session:** `risa message <project> "<text>" --to <name>` addresses the project's backlog session, its coordinator or a session by name (`console` and `risa` refused): on this machine `--to backlog` files in the backlog session's own folder, never the coordinator's mailbox; through the store the name rides in the message's `session`. A project's config name now reaches its store name's mailbox, and the help names the 2000-character limit. A project does nothing. (RISA-1564, RISA-1810, RISA-1977, RISA-1839, RISA-1815, RISA-1833)
 - **Message keys on the hub:** `risa db keys --replace <machine> --key <public key>` replaces a machine's published message key; the hub gains the message protocol's columns, the `machine_keys` table and the read views `fleet_read.console_replies` and `fleet_read.console_activity` (`risa db migrate`). (RISA-1302)
-- **Signed sends on the hub:** with messages on the hub, every `risa message` send (this machine's and its own project's too) and every console message queued for another machine is signed with the machine's ed25519 key (`~/.risa/machine.key`, made on first send, 0600; `RISA_MACHINE_KEY` names another path) and sent through the outbox, the key published to the hub once first; a send whose key differs from the one the hub holds is refused, naming `risa db keys --replace`. Nothing changes until the messages cutover. A project does nothing (RISA-1302, RISA-2309)
-- **Replies and the sender's view:** `risa message --reply <id> "<text>"` answers a message of the session's mailbox (a done one too) at its sender's address, linked by `inReplyTo`, and marks it done only once the reply is sent (a refused reply exits non-zero and leaves it undone; a notice from Risa takes none); with messages on the hub a console message's reply is a row for the console. `risa message --sent [--json]` lists the session's sent messages as queued, delivered, read or dropped (the hub down: the outbox's). Before the messages cutover `--sent` and a reply to a console message refuse, naming it. The mail notes now give the `--reply` line. A project does nothing (RISA-1302, RISA-2309, RISA-2420)
-- **Drop notices:** with messages on the hub, every message dropped unread tells its sender: a notice from Risa (session `risa`, linked by `inReplyTo`) naming the address and the reason, for a name no machine took within 24 hours, an unsigned, unknown-key or bad-signature row (one with no key dated more than 10 minutes ahead is now dropped, not left waiting), and an outbox entry the hub didn't take within 7 days (filed in the sender's mailbox when its project has a checkout on the machine, else a log line). A dropped notice only logs. A project does nothing (RISA-1302, RISA-2454)
+- **Signed sends on the hub:** with messages on the hub, every `risa message` send (this machine's and its own project's too) and every console message queued for another machine is signed with the machine's ed25519 key (`~/.risa/machine.key`, made on first send, 0600; `RISA_MACHINE_KEY` names another path) and sent through the outbox, the key published to the hub once first; a send whose key differs from the one the hub holds is refused, naming `risa db keys --replace`. Nothing changes until the messages cutover. A project does nothing. (RISA-1302, RISA-2309)
+- **Replies and the sender's view:** `risa message --reply <id> "<text>"` answers a message of the session's mailbox (a done one too) at its sender's address, linked by `inReplyTo`, and marks it done only once the reply is sent (a refused reply exits non-zero and leaves it undone; a notice from Risa takes none); with messages on the hub a console message's reply is a row for the console. `risa message --sent [--json]` lists the session's sent messages as queued, delivered, read or dropped (the hub down: the outbox's). Before the messages cutover `--sent` and a reply to a console message refuse, naming it. The mail notes now give the `--reply` line. A project does nothing. (RISA-1302, RISA-2309, RISA-2420)
+- **Drop notices:** with messages on the hub, every message dropped unread tells its sender: a notice from Risa (session `risa`, linked by `inReplyTo`) naming the address and the reason, for a name no machine took within 24 hours, an unsigned, unknown-key or bad-signature row (one with no key dated more than 10 minutes ahead is now dropped, not left waiting), and an outbox entry the hub didn't take within 7 days (filed in the sender's mailbox when its project has a checkout on the machine, else a log line). A dropped notice only logs. A project does nothing. (RISA-1302, RISA-2454)
 - **Shorter session prompts:** the slice, hotfix and plan prompts list their most used commands and point to `--help` for flag syntax, every when/who rule kept; the task, researcher, recover and tidy prompts stay as they were, as cutting their syntax couldn't pay for the list. A project does nothing; a project with its own prompt record regenerates it. (RISA-2162)
 
 ## v0.15.1
 
 ### Changes a project may need to act on
 
-- **Tier time ceilings in the CI verdict:** the time table gains a per-tier seconds ceiling, ratcheted on refresh, and a passing run whose tier total exceeds its ceiling now gets a `time` verdict that names the files that grew. A project does nothing (RISA-2236)
-- **Stopped and finished checks:** a stopped check now keeps its whole output in `.loops/.check-last.log` and names only the running step's files as done. A tooling run whose files are done ends within `RISA_TOOLING_DONE_GRACE` with its report's result, but a run killed after that grace exits 1 if its output names an unhandled error. A project does nothing (RISA-2396, RISA-1933)
+- **Tier time ceilings in the CI verdict:** the time table gains a per-tier seconds ceiling, ratcheted on refresh, and a passing run whose tier total exceeds its ceiling now gets a `time` verdict that names the files that grew. A project does nothing. (RISA-2236)
+- **Stopped and finished checks:** a stopped check now keeps its whole output in `.loops/.check-last.log` and names only the running step's files as done. A tooling run whose files are done ends within `RISA_TOOLING_DONE_GRACE` with its report's result, but a run killed after that grace exits 1 if its output names an unhandled error. A project does nothing. (RISA-2396, RISA-1933)
 - **Stale slice records are named:** `slice-budget.ts` now names the stale slice records it skips, with a fourth CLI field and `--say`, and `new.sh`'s budget wait line lists them. A project can remove the records listed there. (RISA-2378)
-- **`slice-brief --commit` reads more Status forms:** it reads the slice's id from the plan's Status commit ids, including inline ids and range entries, skips a parenthetical on the Status label, and never reads a state table's ids. A project does nothing (RISA-2394, RISA-2401)
+- **`slice-brief --commit` reads more Status forms:** it reads the slice's id from the plan's Status commit ids, including inline ids and range entries, skips a parenthetical on the Status label, and never reads a state table's ids. A project does nothing. (RISA-2394, RISA-2401)
 
 ### Other changes
 
@@ -1306,12 +1335,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **Log tails in the job list:** `job list --json --tail <n>` gives each job its log's last lines, and the help for `risa job list` names the flags. To get the lines, run `risa job list --json --tail <n>`. (RISA-2369)
-- **Unreadable filing-queue entries:** `risa card` now names an unreadable filing-queue entry it skipped. A project does nothing (RISA-2387)
-- **Later filing of queued parts:** `risa card`'s later filing now tells a queued add or move from a filed one and never queues a part twice. A project does nothing (RISA-2347)
-- **Later filing of items in progress:** `risa card`'s later filing now leaves an item that is in progress in another topic where it is. A project does nothing (RISA-2346)
+- **Unreadable filing-queue entries:** `risa card` now names an unreadable filing-queue entry it skipped. A project does nothing. (RISA-2387)
+- **Later filing of queued parts:** `risa card`'s later filing now tells a queued add or move from a filed one and never queues a part twice. A project does nothing. (RISA-2347)
+- **Later filing of items in progress:** `risa card`'s later filing now leaves an item that is in progress in another topic where it is. A project does nothing. (RISA-2346)
 - **Stale service units:** `risa service status` now flags a stale unit and names the restart. When a unit is flagged, use the restart it names. (RISA-2321)
-- **Service checkout comparison:** `service status` now compares the unit's checkout by real path. A project does nothing (RISA-2386)
-- **Database reader access line:** the `pg_hba.conf` line from `risa db reader` now names the hub URL's database. A project does nothing (RISA-2368)
+- **Service checkout comparison:** `service status` now compares the unit's checkout by real path. A project does nothing. (RISA-2386)
+- **Database reader access line:** the `pg_hba.conf` line from `risa db reader` now names the hub URL's database. A project does nothing. (RISA-2368)
 - **Waiting on asks and messages:** `backlog set waits=` now takes an ask or message id. To wait on either, pass its id to `backlog set waits=`. (RISA-2297)
 
 ### Other changes
@@ -1326,8 +1355,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
-- **New role doc `principles`:** `loops/docs/principles.md` holds the code and planning commandments, one reason per rule, under `## Global code` and `## Global planning` (its last section); `risa doc principles` prints it. A project may add its own rules through `roles.principles.additions`. A project does nothing (RISA-2322)
-- **New optional key `checks.lineLimit`:** the line limit for a code file (600 when unset), which the line check reads (`loops/docs/project-config.md`, _Line limit_). A project does nothing (RISA-2325)
+- **New role doc `principles`:** `loops/docs/principles.md` holds the code and planning commandments, one reason per rule, under `## Global code` and `## Global planning` (its last section); `risa doc principles` prints it. A project may add its own rules through `roles.principles.additions`. A project does nothing. (RISA-2322)
+- **New optional key `checks.lineLimit`:** the line limit for a code file (600 when unset), which the line check reads (`loops/docs/project-config.md`, _Line limit_). A project does nothing. (RISA-2325)
 
 ## v0.13.6
 
@@ -1350,10 +1379,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **Install from `node_modules` works again:** `bin/risa`, when run from under a `node_modules` folder, now preloads `loops/ts-hook.mjs` (via `NODE_OPTIONS --import`) for every node it starts, and its load hook strips the package's own `.ts` files with `module.stripTypeScriptTypes`. Node 24 refuses to strip types under `node_modules`, so a project pinning Risa as a git dependency could run no risa command. A project does nothing. This is a stopgap until a build step ships JavaScript. (RISA-2303)
-- **iTerm2 tab hangs fail fast:** The tab script now runs inside `with timeout of 20 seconds`, and each try passes a timed-out event (-1712) on rather than falling through to a second 120 s wait on `create window`. osascript is killed past 30 s. A hang exits TAB_HUNG (124) with a line naming the dialog, well inside the dispatcher's 120 s run limit. A project does nothing (RISA-2298)
+- **iTerm2 tab hangs fail fast:** The tab script now runs inside `with timeout of 20 seconds`, and each try passes a timed-out event (-1712) on rather than falling through to a second 120 s wait on `create window`. osascript is killed past 30 s. A hang exits TAB_HUNG (124) with a line naming the dialog, well inside the dispatcher's 120 s run limit. A project does nothing. (RISA-2298)
 - **`risa slice` progress output:** `risa slice` prints a progress line on stderr as each slow step starts. A project that parses `risa slice` stderr output may need to account for the new lines. (RISA-2288)
 - **Blocked-by-another-PRD wait declaration:** The orchestrator prompt's blocked-by-another-PRD wait is now declared with `job watch --for commit:`. A project with its own copy or override of that prompt wording uses `job watch --for commit:` for this wait. (RISA-2293)
-- **`risa help` wording:** `risa help` and the planner doc now say a side agent opens in a tab. A project does nothing (RISA-1927)
+- **`risa help` wording:** `risa help` and the planner doc now say a side agent opens in a tab. A project does nothing. (RISA-1927)
 
 ### Other changes
 
@@ -1434,8 +1463,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **Prose Check fields no longer run as commands:** a slice's Check field that is neither files nor a command whose first word runs was eval'd, failing the unit step with exit 127; it now counts as no Check field, with a line saying so. A project does nothing.
-- **Starting commands are now TypeScript:** `start`, `status-watch`, `ask`, `asks`, `answer`, `skeptic`, `notice`, `watch`, `status-trim`, `anchors`, `metrics`, `wait`, `queue` and `slice` are TypeScript; the 12 from `ask` through `slice` run their glue in `loops/arms.ts` from the front door, and their `prd.sh` arms are removed. A project does nothing (RISA-1985)
-- **`status-watch` stops when its reader goes:** it exits 141, as bash's loop did. A project does nothing (RISA-1985)
+- **Starting commands are now TypeScript:** `start`, `status-watch`, `ask`, `asks`, `answer`, `skeptic`, `notice`, `watch`, `status-trim`, `anchors`, `metrics`, `wait`, `queue` and `slice` are TypeScript; the 12 from `ask` through `slice` run their glue in `loops/arms.ts` from the front door, and their `prd.sh` arms are removed. A project does nothing. (RISA-1985)
+- **`status-watch` stops when its reader goes:** it exits 141, as bash's loop did. A project does nothing. (RISA-1985)
 
 ### Other changes
 
