@@ -4,6 +4,18 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **PRD cap read as decimal:** a cap with a leading zero in `RISA_MAX_PRDS` or the stored cap is now decimal (`010` is 10, not 8), and `08` and `09` now cap instead of failing with bash's error; check the cap for a leading zero (RISA-5140)
+- **Invalid `RISA_LOAD_POLL` message:** an invalid value still ends the slot wait with exit 1, but now with the line `new: new-front.ts wait failed (…); nothing was made` instead of `sleep`'s own words; give `RISA_LOAD_POLL` a valid value (RISA-5140)
+- **Relative `RISA_MACHINE_CONFIG` in the slot wait:** when `new.sh` looks for the queue's folder, a relative path is now resolved against the folder `new.sh` runs in; check `RISA_MACHINE_CONFIG` if it is relative (RISA-5140)
+- **Hub connect wait is configurable:** the postgres connect now reads `RISA_HUB_CONNECT_SECS`, and the tool's tests use it to wait longer on a loaded machine; a project does nothing (RISA-4997)
+
+### Other changes
+
+- **`new.sh` only sequences:** its decisions and the slice slot wait moved into build's rules, reached through `new.sh`'s new front, and the documentation pages now describe this split (RISA-5140)
+- **Faster front starts:** build's door now loads the hand-off and slice names on first call, so a front's start loads 7 modules instead of 36 (`new-front.ts`: 299 ms to 111 ms with no compile cache) (RISA-5140)
+
 ## v0.49.1
 
 ### Changes a project may need to act on
