@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.51.0
+
 ### Changes a project may need to act on
 
 - **Skeptics run on their own (breaking):** every skeptic is now a run of its own, on a model from another program than its author's, and sessions are no longer handed skeptic agent definitions; pass `--kind <ask|land|plan|stall|hard|code>` to `risa skeptic run`, which also takes `--topic`, `--model` and `--minutes` (RISA-4345, RISA-4114)
