@@ -44,7 +44,8 @@ function withoutTrivial(tail: string): string {
  * COMMAND from its wait's call on, without what says nothing (its text, trivial commands), or "" with no wait. It is
  * read with its quoted words plain, so nothing in a question ends it and nothing after one hides (RISA-5333); one
  * that expands a command first is no wait. A wait inside a quoted script (`bash -c '…'`) is read the same way, as
- * the script's own shell reads it (RISA-5362), then what follows the script, but for the wrapper's own `pwd`.
+ * the script's own shell reads it (RISA-5362), then what the outer shell expands in it and what follows it, but for
+ * the wrapper's own `pwd`.
  */
 function waitOf(command: string): string {
   const text = withoutText(command);
@@ -52,12 +53,14 @@ function waitOf(command: string): string {
   const own = plain.search(WAIT_CALL);
   const inner = own < 0 ? scriptIn(text, (script) => !!waitOf(script)) : null;
   if (own < 0 && !(inner && onlyWaits(inner.script))) return "";
-  const after = plainWords(inner?.rest ?? "")
+  const after = plainWords(inner ? ` ${inner.word}${inner.rest}` : "")
     .replace(/&&\s*pwd\b/, "&& true")
     .replace(/>\|/g, ">");
   const tail = inner ? `risa wait any${after}` : plain.slice(own);
   // A group's closing `}` is no command.
-  return SUBSTITUTES.test(tail) ? "" : withoutTrivial(tail.replace(/[;\n]\s*\}(?=\s*(?:$|[;&|<>\n]))/g, ""));
+  return SUBSTITUTES.test(tail)
+    ? ""
+    : withoutTrivial(tail.replace(/[;\n]\s*\}(?=\s*(?:$|[;\n]|&&|\|\||&>|\d*[<>]))/g, ""));
 }
 
 /**

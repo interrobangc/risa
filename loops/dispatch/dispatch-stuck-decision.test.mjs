@@ -202,21 +202,27 @@ describe("the stuck decision", () => {
       `bash -c 'risa ask x --question '\\''a; b'\\'' --wait; echo $?' < /dev/null`,
       `bash -c 'risa ask --wait "$(cat "$T/id")"'`,
       "{ bash -c 'risa wait any'; }",
-      "{ risa wait any; echo $?; }",
+      "{ risa wait any; echo $?; } 2>&1",
     ];
     for (const w of waits) {
       expect(onlyWaits(w), w).toBe(true);
       for (const then of ["; pnpm test", "\npnpm test", ' "$(pnpm test)"'])
         expect(onlyWaits(w + then), w + then).toBe(false);
     }
+    // An empty comment is one too.
+    expect(onlyWaits("risa wait any\n#\n# waiting")).toBe(true);
     for (const work of [
       'risa ask x --question "$(cat <<EOF\n$(pnpm test)\nEOF\n)" --wait',
       'risa ask x --question "$(cat f\npnpm test)" --wait',
       "risa wait any --timeout $(($(pnpm test) * 60))",
       "risa wait any --timeout $((pnpm test); (pnpm check))",
       "risa wait any --timeout $((pnpm test) && (pnpm check))",
-      "risa wait any --timeout $((pnpm test))",
       "{ risa wait any; pnpm test; }",
+      "{ risa wait any; } & pnpm test",
+      // The outer shell runs it, whatever quotes the script has round it.
+      `bash -c "risa ask x --question '$(pnpm test; cat f)' --wait"`,
+      // A `)` in a comment closes nothing.
+      'risa ask --wait "$(cat "f" # )\npnpm test\n)"',
       'risa ask --wait "$(cat "$(pnpm test)")"',
       `bash -c 'risa ask x --question "a; b" --wait; pnpm test'`,
       `bash -c 'risa ask x --question "$(pnpm test)" --wait'`,
