@@ -552,7 +552,13 @@ describe("a test file only moved (checks/moved-only.ts)", () => {
     expect(sameTest(was, now(was.text), none)).toBe(false);
     expect(sameTest(was, now(was.text.replace("./q.mjs", "../other/q.mjs")), none)).toBe(false);
     expect(sameTest(was, now('import { q } from "../q.mjs";\nq("b");\n'), none)).toBe(false);
-    const own = 'const f = join(import.meta.dirname, "data");\n';
-    expect(sameTest({ ...was, text: own }, now(own), none)).toBe(false);
+    for (const own of [
+      'const f = join(import.meta.dirname, "data");\n',
+      'const f = join(dirname(fileURLToPath(import.meta.url)), "data");\n',
+      'const f = new URL("data", import.meta.url);\n',
+    ])
+      expect(sameTest({ ...was, text: own }, now(own), none), own).toBe(false);
+    const url = (/** @type {string} */ to) => `const f = new URL("${to}", import.meta.url);\n`;
+    expect(sameTest({ ...was, text: url("./data") }, now(url("../data")), none)).toBe(true);
   });
 });

@@ -10,7 +10,9 @@ import { isMain } from "../shared/is-main.mjs";
 /** A quoted relative path, `..` and `.` alone too. */
 const RELATIVE = /(["'`])(\.{1,2}(?:\/[^"'`\n]*)?)\1/g;
 /** The file's own place read some other way: what it reaches from there can't be told from its text. */
-const OWN_PLACE = /import\.meta\.(?:dirname|filename)|\b__(?:dirname|filename)\b/;
+const OWN_PLACE = /import\.meta\.(?:dirname|filename|url)|\b__(?:dirname|filename)\b/;
+/** The one such read that names what it reaches, which RELATIVE resolves. */
+const URL_OF_RELATIVE = /\bnew URL\(\s*(["'`])\.{1,2}(?:\/[^"'`\n]*)?\1\s*,\s*import\.meta\.url\s*,?\s*\)/g;
 
 /** TEXT of FILE with each quoted relative path as the repo path it reaches, one MOVES names as its new one. */
 const resolved = (text: string, file: string, moves: Map<string, string>) =>
@@ -25,7 +27,7 @@ export const sameTest = (
   now: { file: string; text: string },
   moves: Map<string, string>,
 ) =>
-  !OWN_PLACE.test(now.text) &&
+  !OWN_PLACE.test(now.text.replace(URL_OF_RELATIVE, "")) &&
   resolved(was.text, was.file, moves) === resolved(now.text, now.file, new Map());
 
 /** Whether REPO's HEAD only moved FILE since it left BASE. A failed git call throws. */
