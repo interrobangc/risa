@@ -42,7 +42,9 @@ it("makes a hub from a template: the template's rows, in a copy of its own", asy
 
 /** The hub's error for the driver's CODE, as hub-db.ts throws it. */
 const late = (/** @type {string} */ code) =>
-  new HubDown("the hub at postgres://bakery", { cause: Object.assign(new Error(code), { code }) });
+  new HubDown(`the hub at postgres://bakery failed: ${code}`, {
+    cause: Object.assign(new Error(code), { code }),
+  });
 
 it("a set-up the server doesn't answer is tried again, three times in all; a refused one isn't (RISA-4997)", async () => {
   /** @type {string[]} */
