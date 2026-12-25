@@ -9,12 +9,15 @@
 // backlog/backlog.mjs's.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { runBacklog } from "../../backlog/door.ts";
 import { loadConfigOrExit } from "../config/config.ts";
 import { areasIn } from "../context-map.ts";
 import { PLAN_KINDS, storeTopics } from "../planning/door.ts";
 import type { WordRun } from "../../backlog/door.ts";
+
+const require = createRequire(import.meta.url);
 
 const USAGE = `
   backlog plans pull <topic> [--dir D]   the store's copies into D (default: this worktree);
@@ -206,6 +209,21 @@ async function memory({ config, main, pos, opts }: WordRun): Promise<void> {
   for (const line of r.lines) console.log(line);
 }
 
+/** Why nothing can wait on WAITS: an ask that is a report is never answered (RISA-3215), or the asks can't be read to tell. */
+function waitRefusal(main: string, waits: string): string | null {
+  if (!/^a\d+$/i.test(waits)) return null;
+  // The door inside this one check: every `risa backlog` call loads this file.
+  const { asksDirOf, getAsk } = require("../attention/door.ts") as typeof import("../attention/door.ts");
+  try {
+    return getAsk(asksDirOf(main), waits.toLowerCase())?.kind === "report"
+      ? "it is a report, which is never answered: file the call as a question and wait on that"
+      : null;
+  } catch (e) {
+    const why = (e instanceof Error ? e.message : String(e)).split("\n")[0];
+    return `the asks can't be read to see whether it is a question (${why}): run this again once they can`;
+  }
+}
+
 /** The one-time moves' joins: loaded only for them. */
 const moves = () => import("./backlog-moves.ts");
 
@@ -218,6 +236,7 @@ const ran = await runBacklog({
   here: process.cwd(),
   planned: storeTopics,
   areas: areasIn,
+  waitRefusal,
   words: {
     plans: word(plans),
     prefs: word(prefs),

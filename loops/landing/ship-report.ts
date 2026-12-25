@@ -4,7 +4,7 @@
 //                                finished one ends with the hooks' step= facts (stepsOf),
 //                                as the command's output does
 //   previousTag(tags, version)   pure: the highest v<x> tag below v<version>, or null
-//   noticeText(name, version, items)   pure: the message a waiting project gets
+//   noticeText(name, version, items, limit)   pure: the message a waiting project gets, within LIMIT
 //   lastShip(tags, finished, version)   pure: the version of the highest v<x> tag or finished
 //                                record below VERSION (previousTag over both), or null
 import { compareVersions } from "../shared/versions.ts";
@@ -67,9 +67,30 @@ export function previousTag(tags: string[], version: string) {
 export const lastShip = (tags: string[], finished: string[], version: string) =>
   previousTag([...tags, ...finished.map((v) => `v${v}`)], version)?.slice(1) ?? null;
 
+/** A notice's title lengths, tried in turn until it fits: whole, cut shorter and shorter, none. */
+const TITLE_LENGTHS = [Infinity, 80, 50, 30, 0];
+
 /**
  * The message a project waiting on ITEMS gets: "<name> v<version> carries RISA-n (<title>), …,
- * which you wait on or reported".
+ * which you wait on or reported", within LIMIT characters (a message's; RISA-5229): titles too long
+ * for it are cut, then left out, and the ids past it counted.
  */
-export const noticeText = (name: string, version: string, items: { id: string; title?: string }[]) =>
-  `${name} v${version} carries ${items.map((i) => (i.title ? `${i.id} (${i.title})` : i.id)).join(", ")}, which you wait on or reported`;
+export function noticeText(
+  name: string,
+  version: string,
+  items: { id: string; title?: string }[],
+  limit = Infinity,
+): string {
+  const text = (named: string[], left = 0) =>
+    `${name} v${version} carries ${named.join(", ")}${left ? ` and ${left} more` : ""}, which you wait on or reported`;
+  const cut = (title: string, max: number) =>
+    title.length <= max ? title : `${title.slice(0, max - 1).trimEnd()}…`;
+  for (const max of TITLE_LENGTHS) {
+    const all = text(items.map((i) => (i.title && max ? `${i.id} (${cut(i.title, max)})` : i.id)));
+    if (all.length <= limit) return all;
+  }
+  const ids = items.map((i) => i.id);
+  let n = ids.length - 1;
+  while (n > 1 && text(ids.slice(0, n), ids.length - n).length > limit) n--;
+  return text(ids.slice(0, n), ids.length - n);
+}

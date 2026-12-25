@@ -123,19 +123,22 @@
 //   backlog set B-n… key=value… [--note TEXT] [--archived]   keys: status type title prd owner commit notify waits
 //                                            several ids take the same fields in one write: one call, not one per item;
 //                                            --note (or a note=TEXT pair, alone too): each item gets the note, in the same commit;
-//                                            waits=<id> blocks the item (status blocked) on an item, an ask (a<n>) or a message (m<n>); waits= or another status unblocks it
+//                                            waits=<id> blocks the item (status blocked) on an item, a question (a<n>, never a report) or a message (m<n>); waits= or another status unblocks it
 //                                            notify+=<project> adds one to the notify list once, keeping the others;
 //                                            notify-=<project> removes it (the last one gone, the field is dropped)
 //   backlog note B-n [B-n…] <text…> [--archived]   ids after the first need the B- prefix
 //                                            --archived: change archived items in place (they stay archived)
-//   backlog reopen B-n --why <text>     a finished item (archived too: moved back) to triaged, commit
-//                                            and owner cleared, topic kept, a "Reopened" note; an open
+//   backlog reopen B-n --why <text> [--prd P]   a finished item (archived too: moved back) to triaged,
+//                                            commit and owner cleared, topic kept (--prd: moved to P,
+//                                            refused as add's is), a "Reopened" note; an open
 //                                            (inbox, triaged, in-progress) one is refused
 //   backlog claim B-n… [--as OWNER] [--force]   owner defaults to your branch
 //   backlog release B-n…
-//   backlog done B-n… [--commit SHA] [--archived]   work merged into its PRD branch (default:
+//   backlog done B-n… [--commit SHA | --no-commit "<what was done>"] [--archived]   work merged into its PRD branch (default:
 //                                            your HEAD); an item whose commit is already on the
 //                                            trunk keeps it unless --commit is given;
+//                                            --no-commit: finished by hand, nothing committed: live
+//                                            with no commit, the words its note;
 //                                            --archived as for set and note
 //   backlog hotfix-landed <branch> <tip>   after land merged a hotfix: each in-progress item its commit
 //                                            subjects name, whatever topic owns it, gets that commit (landed

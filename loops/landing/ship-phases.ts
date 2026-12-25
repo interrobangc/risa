@@ -12,6 +12,7 @@
 import { execFileSync } from "node:child_process";
 import { readBacklog } from "../../backlog/door.ts";
 import { startHook } from "../config/hooks.ts";
+import { MAX_TEXT } from "../messaging/door.ts";
 import type { HubKindOpts } from "../store/hub-kinds.ts";
 import { itemsBetween, notices, putRelease } from "./releases.ts";
 import { ciPending, waitForCi } from "./ship-ci-wait.ts";
@@ -107,7 +108,12 @@ export async function recordPhase(
     if (!tell.length) return result();
     for (const n of tell) {
       const named = n.ids.map((id) => all.find((i) => i.id === id) ?? { id });
-      await send({ main, project: n.project, text: noticeText(project, version, named), session: "ship" });
+      await send({
+        main,
+        project: n.project,
+        text: noticeText(project, version, named, MAX_TEXT),
+        session: "ship",
+      });
       fact(`told=${n.project} (${n.ids.join(", ")})`);
     }
     return result();

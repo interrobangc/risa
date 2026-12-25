@@ -123,6 +123,12 @@ describe("report file", () => {
     expect(undone()).toEqual([]);
   });
 
+  it("reopens a finished one into the topic named (RISA-2631)", () => {
+    const r = file(report("The lamp flickers at dusk"), "--prd", "fixes-lamp");
+    expect(r.status, r.stderr).toBe(0);
+    expect(items()["SAM-2"]).toMatch(/- status: triaged\n- prd: fixes-lamp/);
+  });
+
   it("adds what matches nothing to the topic named, and refuses with none named", () => {
     const id = report("A heron eats every fish", { project: "pond" });
     expect(file(id).status).toBe(1);
@@ -155,6 +161,7 @@ describe("report file", () => {
 
   it.each([
     ["the same words in another order", "In rain sticks the gate", ["SAM-1"]],
+    ["an item its words name (RISA-4757)", "The stairs creak, as before (SAM-10)", ["SAM-10"]],
     ["a dropped match", "The fence is painted badly", ["SAM-7"]],
     ["two finished ones", "The bell rings twice", ["SAM-8", "SAM-9"]],
   ])("files nothing on %s, and lists it", (_what, what, ids) => {
