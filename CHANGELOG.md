@@ -8,6 +8,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **An idle lane gives up its place:** the dispatcher nudges a run-through topic's session idle 15 minutes, and ends it when it stays idle, waits on a question, or is a builder idle an hour. The worktree and branch stay as they are; the lane is free, and the topic comes back in its worktree on the answer, the wait's end or new work. `risa status` lists it as down. `RISA_LANE_IDLE=off` turns it off (RISA-5240, RISA-5242).
 - **`risa hotfix --follows <topic>`** opens a small follow-up on the model that topic's builder runs on (RISA-5242).
 
+## v0.49.4
+
 ## v0.49.3
 
 ### Changes a project may need to act on
