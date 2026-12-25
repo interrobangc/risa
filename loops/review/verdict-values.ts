@@ -89,6 +89,8 @@ export type SkepticRecord = {
   goals?: Goal[];
   /** An ask verdict whose answer wants the question reworded: the change, as the skeptic wrote it. */
   wording?: string;
+  /** The model that gave it, where its run was named. */
+  model?: string;
   at: string;
   usedAt: string | null;
 };

@@ -440,6 +440,8 @@ export const adapter: Adapter = {
   models: { runs: (name) => MODEL.test(name), named: ["opus", "sonnet", "haiku", "fable"] },
   // It runs a start of any shape.
   refusal: () => null,
+  // Its accounts' logins and limits are read apart (login-refusals.ts, usage), and nothing stands in for it.
+  outage: () => null,
   words: launchWords,
   startWords,
   remoteName,

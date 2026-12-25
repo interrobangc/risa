@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../config/config.ts";
 import { type ItemText, briefParts, joinParts } from "./skeptic-briefs.ts";
-import { type ReviewerLaunch, runSkeptic } from "./skeptic-run.ts";
+import { type ReviewerLaunch, type SkepticAnswer, runSkeptic } from "./skeptic-run.ts";
 import { getRecord } from "./record-store.ts";
 import { recordVerdict } from "./records.ts";
 import { type FixRules, readRules } from "./review-rules.ts";
@@ -97,7 +97,8 @@ const questionPart = ({ question, options, recommended, askerClass, topic }: Que
  * Ask a fresh skeptic about a question and record its verdict. FILE: the session's evidence;
  * FIXRULES: what reads the fix topics' rules (readRules'); ITEMSNAMED: the backlog items a text names;
  * LAUNCH: how the reviewer is started (runSkeptic's).
- * `note` is set when its `decide` was taken as `ask`: a --waits question is always the user's.
+ * `note` says when its `decide` was taken as `ask` (a --waits question is always the user's), and when
+ * another model ran than the one chosen.
  */
 export async function askSkeptic(
   asked: Question & {
@@ -136,8 +137,9 @@ export async function askSkeptic(
   const briefFile = join(kept, "brief.md");
   writeFileSync(briefFile, brief);
   let read: AskAnswer | string;
+  let ran: SkepticAnswer;
   try {
-    const answer = await runSkeptic({
+    ran = await runSkeptic({
       brief: briefFile,
       out: join(kept, "answer.md"),
       cwd: process.cwd(),
@@ -147,8 +149,8 @@ export async function askSkeptic(
       flags,
       timeLimit: limitMs(),
     });
-    read = readAnswer(answer, q.options);
-    if (typeof read === "string") throw new SkepticError(`${read}. It said:\n${answer.trim()}\n`);
+    read = readAnswer(ran.answer, q.options);
+    if (typeof read === "string") throw new SkepticError(`${read}. It said:\n${ran.answer.trim()}\n`);
   } catch (e) {
     if (!(e instanceof SkepticError)) throw e;
     throw new SkepticError(
@@ -173,9 +175,10 @@ export async function askSkeptic(
     offers: q.options,
     askerClass: q.askerClass,
     wording: got.wording,
+    model: ran.model,
   });
-  const note = barred
+  const theirs = barred
     ? `The skeptic would decide "${read.option}", but a question that waits for the user is theirs: it goes to them.`
     : null;
-  return { ...got, id, note };
+  return { ...got, id, note: [ran.note, theirs].filter(Boolean).join("\n") || null };
 }

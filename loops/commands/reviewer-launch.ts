@@ -2,6 +2,7 @@
 // authors' programs, so review can choose another's), the machine config's choice for the `skeptic` role
 // when it names one, the hook a one-shot run is given, and an environment that is no session's.
 import { MachineConfigError, loadMachineConfig, mainOf, permissionModeOf } from "../config/machine.ts";
+import { outageTeller } from "./program-outage.ts";
 import { rowFlags } from "../planning/door.ts";
 import { type ReviewerLaunch, SkepticError } from "../review/door.ts";
 import { Refusal, programOf, withoutSession } from "../providers/door.ts";
@@ -100,6 +101,7 @@ export function reviewerLaunch(what: Reviewed = {}): ReviewerLaunch {
   // would take it for the session whose record names that dir.
   const env: NodeJS.ProcessEnv = { ...withoutSession(process.env), RISA_NO_SESSION: "1" };
   for (const name of PARENT_SESSION) delete env[name];
+  const main = mainOf(process.cwd());
   return {
     authors,
     machine: chosen,
@@ -108,5 +110,7 @@ export function reviewerLaunch(what: Reviewed = {}): ReviewerLaunch {
     hookLink: CONTEXT_LINK,
     turnLine: ONE_SHOT_TURN_LINE,
     env,
+    // Outside a checkout there is no project to tell.
+    ...(main ? outageTeller(main, process.env) : {}),
   };
 }

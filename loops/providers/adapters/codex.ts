@@ -32,6 +32,7 @@ import {
 import { CODEX } from "../codex/home.ts";
 import { codexHooks } from "../codex/hooks.ts";
 import { account } from "../codex/login.ts";
+import { codexOutage } from "../codex/outage.ts";
 import { codexWords, startWords } from "../codex/words.ts";
 import { wrote } from "../codex/wrote.ts";
 import { processOf, sleep, startOf, terminateTree } from "../../shared/processes.ts";
@@ -343,6 +344,7 @@ export const adapter: Adapter = {
   version: () => ({}),
   models: { runs: (name) => MODEL.test(name), named: ["gpt-6.3-astra"] },
   refusal,
+  outage: ({ said, missing }) => (missing ? "Codex isn't installed" : codexOutage(said)),
   terminal(launch) {
     throw new Refusal(`${launch.name}: ${refusal(shapeOf(launch, true))}`);
   },

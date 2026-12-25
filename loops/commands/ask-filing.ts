@@ -400,6 +400,7 @@ function rewordVerdict(
     question: input.text,
     offers: input.options,
     askerClass: first.askerClass,
+    model: first.model,
   }).id;
 }
 

@@ -18,6 +18,7 @@
 //                                                          blockers record prints each one's slice and
 //                                                          model, then a --redo line per Sonnet slice)
 //                                                          a goal line for each goal the brief listed
+//          [--model <m>]                                    the model its run says gave the answer
 //          [--topic <t>] [--session <s>]                    prints the id
 //   [list] [--topic <t>] [--json]                           the verdicts, oldest first
 //   brief ask|land|plan|stall|hard --evidence <file>              (prompt skeptic …)
@@ -47,7 +48,8 @@
 //                                                          and agent definition, the topic its row's
 //                                                          flags; its model is another program's than
 //                                                          the author's unless one is set
-//                                                          (skeptic-model.ts), said on stderr; its
+//                                                          (skeptic-model.ts), and the next reviewer's
+//                                                          where that program is out, said on stderr; its
 //                                                          answer on stdout. It ends with no answer
 //                                                          after --minutes (RISA_SKEPTIC_MIN, else 30)
 //   move                                                   once per machine, on a hub-backed project:
@@ -168,6 +170,7 @@ function record(argv: string[]) {
       "round",
       "pass",
       "findings",
+      "model",
     ],
     ["defaults", "waits"],
   );
@@ -190,6 +193,7 @@ function record(argv: string[]) {
       trigger: opts.trigger ?? null,
       round: opts.round ?? null,
       pass: opts.pass ?? null,
+      model: opts.model ?? null,
       answer: opts.findings == null ? null : () => readAnswer(opts.findings as string),
     },
     { records: recordsDir, repo: repoHere, listed: listedSlices, goals: goalsAt },
@@ -227,7 +231,7 @@ const RUN_LIMIT_MIN = 30;
 /**
  * One skeptic as a run of its own: the kind picks its role (`code`: the code review's; the rest: the
  * skeptic's) and the agent definition it is held to, the topic gives its row's flags, and review chooses
- * its model: another program's than the author's unless one is set. The choice goes to stderr before the
+ * its model: another program's than the author's unless one is set, or that program is out. The choice goes to stderr before the
  * run, the answer to stdout.
  */
 async function run(argv: string[]) {
@@ -238,7 +242,7 @@ async function run(argv: string[]) {
   const asked = opts.minutes ?? (process.env.RISA_SKEPTIC_MIN || undefined);
   const minutes = Number(asked ?? RUN_LIMIT_MIN);
   if (!(minutes > 0)) fail(`skeptic run: its limit is minutes above 0, not ${asked}; ${usage}`);
-  const answer = await runSkeptic({
+  const { answer, model } = await runSkeptic({
     brief: opts.brief,
     out: opts.out,
     cwd: process.cwd(),
@@ -251,6 +255,7 @@ async function run(argv: string[]) {
     say: (line) => console.error(line),
   });
   process.stdout.write(`${answer.trimEnd()}\n`);
+  console.error(`skeptic: ${model} gave this answer: record it with --model ${model}`);
 }
 
 /** This machine's old records to the project's hub (skeptic-move.ts). */

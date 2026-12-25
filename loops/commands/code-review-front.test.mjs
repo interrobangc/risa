@@ -25,6 +25,10 @@ const fs = require("node:fs");
 const argv = process.argv.slice(2);
 fs.writeFileSync(process.env.FAKE_ARGV, JSON.stringify(argv));
 if (process.env.FAKE_EXIT) process.exit(Number(process.env.FAKE_EXIT));
+if (process.env.FAKE_CODEX_SAYS && argv[0] === "exec") {
+  console.error(process.env.FAKE_CODEX_SAYS);
+  process.exit(1);
+}
 const at = argv.indexOf("--output-last-message");
 if (process.env.FAKE_HANG) setInterval(() => {}, 1000);
 else if (at < 0) process.stdout.write(process.env.FAKE_ANSWER);
@@ -124,6 +128,8 @@ function review(answer, { minutes = "2", env = {}, topic = "t" } = {}) {
         RISA_CLAUDE_BIN: join(at, "claude"),
         PATH: `${at}${delimiter}${process.env.PATH}`,
         BACKLOG_BY: "",
+        RISA_ACCOUNT_STATE: join(at, "account.json"),
+        RISA_ASKS_DIR: join(at, "asks"),
         FAKE_ARGV: argvFile(),
         FAKE_ANSWER: answer ?? "",
         ...env,
@@ -154,6 +160,18 @@ describe("a first review", () => {
     expect(argv[argv.indexOf("--sandbox") + 1]).toBe("read-only");
     expect(argv[argv.indexOf("-m") + 1]).toBe(roleGets("review", { when: "job" }).reviewers[0].model);
     expect(given(".diff")).toContain("src/total.txt");
+  });
+
+  it("runs on the next reviewer where the first's program is out: its verdict stands, no pass by itself, the record naming its model", () => {
+    const env = { FAKE_CODEX_SAYS: "ERROR: Quota exceeded. Check your plan and billing details." };
+    const { model } = roleGets("review", { when: "job" }).reviewers[1];
+    const a = review(BLOCKED, { env });
+    expect(a).toMatchObject({ result: "failed", round: 1 });
+    expect(a.note).toContain(model);
+    expect(records()).toMatchObject([{ verdict: "blockers", model }]);
+    commit("src/total.txt", "two\n");
+    expect(review("nothing to say\n", { env }).result).toBe("not-run");
+    expect(records()).toHaveLength(1);
   });
 
   it("comes back failed with the blockers apart from the rest, and recorded", () => {

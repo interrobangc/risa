@@ -10,7 +10,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
 import { isWhy, lastAnswer, verdictOf } from "./last-answer.ts";
-import { type ReviewerLaunch, runSkeptic } from "./skeptic-run.ts";
+import { type ReviewerLaunch, type SkepticAnswer, runSkeptic } from "./skeptic-run.ts";
 import type { Goal } from "./card-goals.ts";
 import { parseFindings } from "./findings.ts";
 import { getRecord } from "./record-store.ts";
@@ -160,8 +160,11 @@ export type CodeReviewAsk = {
   launch: () => ReviewerLaunch;
   /** the brief of ROUND, given the files naming the evidence and, past blockers, the last round's */
   brief: (round: number, files: { evidence: string; earlier: string | null }) => string;
-  /** keeps the reviewer's answer, whole in the file ANSWER, as ROUND's record, and gives its id */
-  record: (round: number, said: { verdict: "go" | "blockers"; why: string; answer: string }) => string;
+  /** keeps the reviewer's answer, whole in the file ANSWER, as ROUND's record with the MODEL that gave it, and gives its id */
+  record: (
+    round: number,
+    said: { verdict: "go" | "blockers"; why: string; answer: string; model: string },
+  ) => string;
 };
 
 /** Review a topic's tip in its worktree; what stops one before its verdict is a `not-run`, never a throw. */
@@ -223,9 +226,9 @@ async function reviewed({ topic, tip, dir, cwd, records, ...ask }: CodeReviewAsk
   writeFileSync(file("-brief.md"), brief);
 
   const answerFile = file("-answer.md");
-  let text;
+  let ran: SkepticAnswer;
   try {
-    text = await runSkeptic({
+    ran = await runSkeptic({
       brief: file("-brief.md"),
       out: answerFile,
       cwd,
@@ -240,11 +243,11 @@ async function reviewed({ topic, tip, dir, cwd, records, ...ask }: CodeReviewAsk
     return notRun(e.message, { round });
   }
   try {
-    const { verdict, why, findings } = readCodeAnswer(text);
-    const id = ask.record(round, { verdict, why, answer: answerFile });
+    const { verdict, why, findings } = readCodeAnswer(ran.answer);
+    const id = ask.record(round, { verdict, why, answer: answerFile, model: ran.model });
     return {
       result: verdict === "go" ? "passed" : "failed",
-      note: `${id} ${verdict}: ${why}`,
+      note: `${id} ${verdict}: ${why}${ran.note ? ` (${ran.note})` : ""}`,
       ...split(findings),
       round,
       goals: getRecord(records, id)?.goals ?? null,

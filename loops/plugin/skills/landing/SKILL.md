@@ -42,7 +42,7 @@ A topic wave's code is reviewed before its tests, once its slices are merged. No
 1. **The diff:** write `git diff <trunk>...prd/<topic>` to a file outside the worktree. On round 1, when the topic's newest code record in `risa skeptic list --topic <topic>` whose tip this tip descends from is a `go` not yet on the trunk, write `git diff <that go's tip>...prd/<topic>` instead: the code up to it has its go, and the brief names it.
 2. **The evidence file** names that diff file, with at most 10 `hint: <file:line> <why>` lines where you would look first.
 3. **The brief:** `risa prompt skeptic code --topic <topic> --tip <tip> --round <n> --evidence <file>`. Run it as _Running a skeptic_ says, `--kind code`.
-4. **Record it:** `risa skeptic record --kind code --topic <topic> --tip <tip> --round <n> --verdict go|blockers --why "<its why line>" --findings <its answer file>`.
+4. **Record it:** `risa skeptic record --kind code --topic <topic> --tip <tip> --round <n> --verdict go|blockers --why "<its why line>" --findings <its answer file> --model <the model its run says answered>`.
 
 **Rounds:** `--round 1` for the first review since the topic's last landing. `--round 2` for any later review of a tip descending from a reviewed one (a blocker fix, a red-CI fix, a fix for a Codex finding, the coordinator's one more fix). `--round 3` for a fix past round-2 blockers once two round-2 reviews found blockers (the brief refuses a third round 2). There is no round 4: past round-3 blockers, ask the user (land it with `--no-review` on their word, or close for a replan). `land`'s refusal names the round to run.
 
@@ -58,7 +58,7 @@ A skeptic is always a run of its own, never an agent of yours:
 
 1. **Paste into the evidence file** what the skeptic would read from the hub (`risa backlog show` of the items, `risa research show`, `risa backlog prd list --fetch`), then print the brief into a file outside the worktree.
 2. **Run it in the background:** `risa skeptic run --kind <code|land> --topic <topic> --brief <brief file> --out <answer file>`. It blocks until the skeptic ends (at most 30 minutes; `--minutes` sets another), and the `--out` file is the answer file.
-3. **Its model is the run's pick,** said on its first line: another program's than the code's author, unless the machine's `agents` entry or the row's flag sets one. A run that fails says its program and model, and tries no other: run it again, or with `--model <m>` on the user's word.
+3. **Its model is the run's pick,** said on its first line: another program's than the code's author, unless the machine's `agents` entry or the row's flag sets one. Where that program is out (logged out, its allowance used up, not installed), the next reviewer runs in its place and the user is told once an outage. A run that fails for another reason says its program and model, and tries no other: run it again, or with `--model <m>` on the user's word. Its last line names the model that answered: every `risa skeptic record` takes it as `--model <m>`.
 
 ## The wave's CI run
 
