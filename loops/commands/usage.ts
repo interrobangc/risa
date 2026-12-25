@@ -389,6 +389,7 @@ export function usage(n: Names): string {
                               --show: print the section (exit 1 with none); a refusal names what to run next
     card <topic> --answered "<words>" --text-file <file>   a card the user answered in a tab: file FILE's
                               text as the topic's card answered WORDS (a go), then attach it as above
+    card … --row <topic>      its later parts filed in that held row (added when missing), not the one it names
 
   Skeptic (a fresh subagent's verdict before an ask or a risky landing, in the main checkout's .loops/.skeptic)
     prompt skeptic ask|land|plan|stall|hard --evidence <file>   print its brief: the rules and the evidence

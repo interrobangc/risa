@@ -19,7 +19,7 @@ const CARD = new URL("./card.ts", import.meta.url).pathname;
 const T0 = Date.parse("2026-11-20T09:00:00Z");
 const MIN = 60_000;
 const DAY = 86_400_000;
-const CONFIG = { paths: { plans: "plans" } };
+const CONFIG = { paths: { plans: "plans" }, backlog: { idPrefix: "B" } };
 const TEXT = `**Build:** the gate.
 
 1. Mark the card.
@@ -118,6 +118,24 @@ describe("risa card", () => {
     expect(r.err).toMatch(
       /later parts not all filed in demo-later:\n {2}"dimming": not filed \(a look-alike exists/,
     );
+  });
+
+  it("files an unwaited card's later parts too, and any card's into --row's (RISA-3000, RISA-3280)", () => {
+    const text = `${TEXT}\n\nLater, if you want it (demo-later, held for your pick): a lamp timer.`;
+    card("demo", { text, unwaited: true });
+    writeFileSync(prdFile(), PRD);
+    const rowsOf = (...args) => {
+      const calls = [];
+      const backlog = (a) => (
+        calls.push(a),
+        { status: 0, stdout: a[0] === "list" ? "[]" : "filed B-5", stderr: "" }
+      );
+      expect(run(["demo", ...args], { backlog, flags: ["no-card-wait"] }).code).toBe(0);
+      return calls.filter((a) => a[0] === "add").map((a) => a[a.indexOf("--prd") + 1]);
+    };
+    expect(rowsOf()).toEqual(["demo-later"]);
+    expect(rowsOf("--row", "demo-offline")).toEqual(["demo-offline"]);
+    expect(run(["demo", "--row"]).code).toBe(2);
   });
 
   it("counts a readable queued add and names an unreadable queue entry as skipped (RISA-2387)", () => {
