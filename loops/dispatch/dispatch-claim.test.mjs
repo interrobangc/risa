@@ -172,7 +172,7 @@ function stepOn(
 describe("the claim-then-start step and the account a start opens on (RISA-1782)", () => {
   /** The step on a free machine with a fake fleet, the pick a start of oven-timer; ROOM: the account's verdict. */
   const tick = (/** @type {{ ok: boolean, why: string | null }} */ room, /** @type {any} */ given = {}) => {
-    const { next, plan, ...more } = given;
+    const { next, plan, mode, ...more } = given;
     const main = realpathSync(tempDir("dispatch-claim-start-"));
     if (plan) {
       // The plan as every machine reads it: on origin's trunk as last fetched (no remote: the checkout is fit as it stands).
@@ -195,7 +195,7 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
       },
       ...more,
     };
-    const r = stepOn(main, { fleet, room, ...(next ? { next } : {}) });
+    const r = stepOn(main, { fleet, room, ...(next ? { next } : {}), ...(mode ? { mode } : {}) });
     rmSync(main, { recursive: true, force: true });
     return { ...r, claimed };
   };
@@ -353,6 +353,26 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
     );
     expect(hotfix.claimed).toEqual([]);
     expect(hotfix.started).toMatchObject({ start: true, choice: { action: "hotfix" } });
+  });
+
+  it("starts a lone hotfix, which takes no claim, on the lead only", () => {
+    const hotfix = { next: { choice: { ...START, action: "hotfix" }, pickReasons: [], laneCare: false } };
+    const away = tick(
+      { ok: true, why: null },
+      { ...hotfix, mode: { notLead: "pantry leads bakery, not galley" } },
+    );
+    expect(away.started).toMatchObject({ start: false, choice: { action: "none" } });
+    expect(away.started?.choice.why).toContain("pantry leads bakery");
+    // The lead's, and a project's with no lease in use.
+    expect(tick({ ok: true, why: null }, { ...hotfix, mode: { notLead: null } }).started).toMatchObject({
+      start: true,
+    });
+    // A start claims its topic, so it needs no lead.
+    expect(
+      tick({ ok: true, why: null }, { mode: { notLead: "pantry leads bakery, not galley" } }).started,
+    ).toMatchObject({
+      start: true,
+    });
   });
 
   it("is taken whoever leads, and never with this machine's work switch off or the hub down", () => {
@@ -559,6 +579,24 @@ describe("a checkout that takes no new work", () => {
     expect(r.started).toMatchObject({ start: true });
     expect(claimed).toMatchObject([{ topic: "oven-timer" }]);
     expect(readState(pathsOf(main, ENV).state).checkoutNotice).toBeUndefined();
+  });
+
+  it("starts nothing on the tick that fast-forwards a checkout that was behind, and picks again on the next", () => {
+    // Another clone moves origin's trunk: this checkout is behind, and the pick was made from it as it stood.
+    const other = join(root, "pantry");
+    runGroup("git", ["clone", "-q", join(root, "origin.git"), other]);
+    git(other, ["config", "core.hooksPath", "/dev/null"]);
+    git(other, ["commit", "-q", "--allow-empty", "-m", "feat: from the other machine"]);
+    git(other, ["push", "-q", "origin", "dev"]);
+    const tip = String(git(other, ["rev-parse", "HEAD"]).stdout).trim();
+    const { fleet, claimed } = recording();
+    const first = stepOn(main, { fleet });
+    expect(first.started).toMatchObject({ start: false, choice: { action: "none" } });
+    expect(claimed).toEqual([]);
+    expect(String(git(main, ["rev-parse", "HEAD"]).stdout).trim()).toBe(tip);
+    const next = stepOn(main, { fleet, now: NOW + 60_000 });
+    expect(next.started).toMatchObject({ start: true });
+    expect(claimed).toMatchObject([{ topic: "oven-timer" }]);
   });
 
   it("fetches and forwards nothing on a dry run", () => {

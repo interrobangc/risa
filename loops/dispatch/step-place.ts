@@ -141,6 +141,13 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
     const { choice } = next;
     const candidate = candidateOf(next);
     if (!candidate?.topic) return { start: false, choice };
+    // A lone hotfix takes no claim (the topic's claim is its orchestrator's), so nothing on the hub keeps two
+    // machines off one urgent item: it is the lead's to start, once per project.
+    if (candidate.action === "hotfix" && mode.notLead) {
+      const why = `a hotfix that takes no claim starts on the lead (${mode.notLead})`;
+      say(`fleet: ${why}`);
+      return { start: false, choice: notStarted(choice, candidate.topic, why) };
+    }
     // A dry run fetches and forwards nothing: it reads the claim as it would be made.
     if (!dryRun) {
       const fit = checkoutFit(p.main, branchKinds(loadConfig({ env }).config).trunk);
@@ -153,6 +160,13 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
           start: false,
           choice: notStarted(choice, candidate.topic, `checkout: ${why}: no new work here`),
         };
+      }
+      // The pick was made from the checkout as it stood: what the fast-forward brought (a topic done, a hold, a
+      // dependency) isn't in it. Nothing is claimed on it; the next tick picks from the forwarded checkout.
+      if ("forwarded" in fit && fit.forwarded) {
+        const forwarded = "the checkout was just brought level with origin's trunk: picked again next tick";
+        say(`checkout: ${forwarded}`);
+        return { start: false, choice: notStarted(choice, candidate.topic, forwarded) };
       }
     }
     const project = target?.project ?? "";
