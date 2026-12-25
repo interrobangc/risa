@@ -237,7 +237,7 @@ Read all of it before you choose a verdict, and don't stop at the first fault: a
 The card block: `carded` on when the PRD carries a card the tool reads (`card_section`, as the
 tool wrote it), `code` on for a code review, `unreadable` on for a PRD with a `## Card` heading
 the tool can't read. `items` on for a fix topic's builder, whose landing has no PRD: the backlog
-text of the items its parts name (`item_texts`, each an `item` or an `item-unread`) is the card.
+text of the items its parts name (`item_texts`, each an `item` or an `item-unread`) is the card. `fixes` on for a fix topic's plan.
 `itemless` on for a builder's landing with no PRD whose parts name none.
 `hotfix` on for a hotfix, which has no PRD either: its items are the card, else its commits'
 `messages`.
@@ -293,7 +293,12 @@ Judge each fix against its item: one that misses what its item reports or asks f
 {{/hotfix}}
 {{/code}}
 {{^code}}
+{{#fixes}}
+`{{topic}}` is a fix topic: its plan is the whole spec, with no PRD and no card, and that is right. Judge each {{#parts}}part{{/parts}}{{^parts}}slice{{/parts}} against the backlog item it names.
+{{/fixes}}
+{{^fixes}}
 `{{topic}}`'s PRD carries no card{{#unreadable}} the tool can read{{/unreadable}}. That is right only for a standing row, a replan of unchanged scope, or a project with the card gate off (`planning.card: false`); otherwise it is a send-back: the planner attaches the card with `{{prd}} card {{topic}}`.
+{{/fixes}}
 {{/code}}
 {{/carded}}
 {{/fragment}}

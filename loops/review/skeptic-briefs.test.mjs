@@ -189,6 +189,10 @@ describe("the brief", () => {
     expect(card("# t PRD\n").card).toBe("none");
     expect(card(null).card).toBe("none");
     expect(names("plan")).not.toContain("card");
+    // Only a missing card that should be there names the command that attaches it (RISA-4326).
+    const bare = (topic) => partOf("plan", { plan: { topic, text: null, prd: null } }, "card").text;
+    expect(bare("t")).toMatch(/ card t`/);
+    expect(bare("fixes-lamp-2")).not.toMatch(/ card fixes-lamp-2`/);
     expect(refusal(() => parts("land", { plan: { topic: "t", text: null } }))).toBe("stray-plan");
     expect(refusal(() => parts("plan", { plan: { topic: "", text: null } }))).toBe("plan-topic");
   });
