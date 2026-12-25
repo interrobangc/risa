@@ -210,6 +210,8 @@ describe("the stuck decision", () => {
       'risa ask --wait "$(cat "$(pnpm test)")"',
       `bash -c 'risa ask x --question "a; b" --wait; pnpm test'`,
       `bash -c 'risa ask x --question "$(pnpm test)" --wait'`,
+      // Unreadable is work, and never a throw in the dispatcher's tick.
+      `risa ask x --question ${'"$('.repeat(3000)} --wait`,
     ])
       expect(onlyWaits(work), work).toBe(false);
   });

@@ -5,8 +5,15 @@
 /** What runs a command as the shell expands a text: `$(…)` or backquotes. */
 export const SUBSTITUTES = /\$\(|`/;
 
-/** The end of what opens at AT in TEXT (an escape, a quoted word, backquotes, `$(…)` or `(…)`), or -1: never closed. */
-function closeOf(text: string, at: number): number {
+/** How deep texts may nest: past it one is unreadable, so work, and no text overflows the stack. */
+const DEEPEST = 50;
+
+/**
+ * The end of what opens at AT in TEXT (an escape, a quoted word, backquotes, `$(…)` or `(…)`), or -1: never closed,
+ * or nested past DEEPEST.
+ */
+function closeOf(text: string, at: number, depth = 0): number {
+  if (depth > DEEPEST) return -1;
   const c = text[at];
   if (c === "\\") return at + 1 < text.length ? at + 2 : -1;
   if (c === "'") return text.indexOf("'", at + 1) + 1 || -1;
@@ -17,7 +24,7 @@ function closeOf(text: string, at: number): number {
   while (i < text.length) {
     if (text[i] === close) return i + 1;
     if (!opens.test(text.slice(i, i + 2))) i++;
-    else if ((i = closeOf(text, i)) < 0) return -1;
+    else if ((i = closeOf(text, i, depth + 1)) < 0) return -1;
   }
   return -1;
 }
@@ -46,7 +53,7 @@ function atOnce(piece: string): boolean {
   if (/^\$\(\([\s\S]*\)\)$/.test(piece)) {
     // `$((a); (b))` and two words side by side are commands in a subshell, no arithmetic.
     const sum = piece.slice(3, -2);
-    if (!/[;&|\n]|\w\s+[\w"'$./]/.test(sum) && !expands(sum)) return true;
+    return !/[;&|\n]|\w\s+[\w"'$./]/.test(sum) && !expands(sum);
   }
   if (!piece.startsWith("$(")) return false;
   return /^(?:<|(?:cat|date|mktemp)\b)[^;&|()`\n]*$/.test(plainWords(piece.slice(2, -1)).trim());
