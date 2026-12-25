@@ -4,6 +4,7 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { DEFAULT_PROGRAM, PROGRAMS, programIds } from "../config/names.ts";
+import { Refusal } from "./adapter.ts";
 import type { Adapter, Capabilities } from "./adapter.ts";
 
 const require = createRequire(import.meta.url);
@@ -41,6 +42,25 @@ export function adapterFor(of: Named): Adapter {
   if (adapter?.id !== id) throw new Error(`adapters/${id}.ts exports no adapter of the id "${id}"`);
   loaded.set(id, adapter);
   return adapter;
+}
+
+/**
+ * The id of the one program whose adapter runs MODEL. None: a Refusal naming the model and what
+ * each program runs. Two: an error naming both, a fault in the adapters. Never the default program.
+ */
+export function programOfModel(model: string): string {
+  const all = adapters();
+  const running = all.filter((a) => a.models.runs(model));
+  if (running.length === 1) return (running[0] as Adapter).id;
+  if (running.length > 1)
+    throw new Error(
+      `the model "${model}" is run by ${running.map((a) => a.id).join(" and ")}: one program must run a model`,
+    );
+  throw new Refusal(
+    `no agent program runs the model "${model}" (${all
+      .map((a) => `${a.label} runs ${a.models.named.join(", ")}`)
+      .join("; ")})`,
+  );
 }
 
 /** Whether OF's program can do WHAT; one this release doesn't know can nothing, so a reader of many records goes on. */
