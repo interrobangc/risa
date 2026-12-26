@@ -15,6 +15,7 @@ import { RISA_SENDER, deliverLocal, sessionMailbox } from "../messaging/door.ts"
 import type { Attempt } from "./check-groups.ts";
 import { ciListPaths } from "./ci-paths.ts";
 import { gitIn } from "./phase-run.ts";
+import { readRecord, recordLive, sessionsDirFor } from "../sessions/door.ts";
 import { conflictedFiles, trialMerge } from "./trial-merge.ts";
 
 /** How often the remote is asked. */
@@ -88,22 +89,30 @@ export const clashNote = (a: Noted, clash: Clash, told: boolean): string =>
     `Run \`risa sync --force\` in ${a.home}, unless you did when it was told, resolve the conflict, commit, then run the same command again.`,
   ].join("\n");
 
-/** Messages the builder's session of CLASH, the checks still running: whether it was told, which one queued for a hub that is down isn't. */
+/**
+ * Messages the builder's session of CLASH, the checks still running: whether it was told. A session that
+ * is down reads nothing until another opens, nor does one whose message is queued for a hub that is
+ * down: neither is told, though the message waits for them (RISA-5509).
+ */
 export function tellClash(a: Attempt, clash: Clash): boolean {
   const session = a.env.RISA_SESSION_NAME;
   if (!session) return false;
   const project = a.config.name;
   const text = [
     `The landing of ${a.branch} can't land this tip: ${movedLine(a, clash)}`,
-    `Run \`risa sync --force\` in ${a.home} now, resolve the conflict and commit. While the landing's job still runs, its checks go on, and it ends with all they found: fix that too, then make the same call again. To start over without waiting for them, end that job with \`risa job stop <id>\`.`,
+    `Run \`risa sync --force\` in ${a.home} now, resolve the conflict and commit. If the landing's job still runs, its checks go on, and it ends with all they found: fix that too (to start over without waiting for them, end that job with \`risa job stop <id>\`). Then make the same call again.`,
   ].join("\n");
   try {
     const from = { project, machine: machineName(a.env), session: RISA_SENDER };
     const box = sessionMailbox(a.main, session, a.env);
     const sent = deliverLocal(box, { from, to: project, text }, { env: a.env });
-    if (!sent?.queued) return true;
-    a.out(`check-and-land: the hub is down, so the message to ${session} only waits`);
-    return false;
+    const why = sent?.queued
+      ? "the hub is down"
+      : recordLive(readRecord(sessionsDirFor(a.main, a.env), session))
+        ? null
+        : "that session is down";
+    if (why) a.out(`check-and-land: ${why}, so the message to ${session} only waits`);
+    return !why;
   } catch (e) {
     // fallback: a builder who can't be told hears of it by the call's end, which then comes at once
     a.out(`check-and-land: ${session} couldn't be told: ${e instanceof Error ? e.message : String(e)}`);

@@ -437,14 +437,31 @@ describe("side by side", () => {
       ...{ path: "src/two.txt", line: n, priority: "P2" },
       ...{ body: `case ${n}`, threadId: `T_${n}` },
     });
+    const sessions = () => join(at, "sessions");
+    /** The builder's session is up: its record, under this process. */
+    const up = () => {
+      const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+      write(sessions(), "prd-t.json", JSON.stringify({ kind: "prd", topic: "t", pid: process.pid, started }));
+    };
+    /** The attempt tellClash is told of, its lines in LINES; MORE in its env. */
+    const attempt = (lines, more = {}) => {
+      const { config } = loadConfig({ path: FIXTURE_CONFIG });
+      const a = { ...{ config, main, home: wt, tip: tip(), branch: "prd/t", out: (l) => lines.push(l) } };
+      return { ...a, env: { ...env, RISA_SESSIONS_DIR: sessions(), RISA_SESSION_NAME: "prd-t", ...more } };
+    };
     /** The landing with Codex's third pass finding two small things; TICK runs beside it until it ends. */
     const landWith = async (tick) => {
+      up();
       const said = { state: "findings", findings: [finding(1), finding(2)], passes: 3 };
       on("review", `[[ $* == *--reply* ]] && exit 0; echo '${JSON.stringify(said)}'; exit 1`);
       const timer = setInterval(tick, 20);
       try {
         return await land([], {
-          env: { ...env, RISA_LAND_TRUNK_POLL_MS: "300", RISA_SESSION_NAME: "prd-t" },
+          env: {
+            ...env,
+            ...{ RISA_LAND_TRUNK_POLL_MS: "300", RISA_SESSION_NAME: "prd-t" },
+            RISA_SESSIONS_DIR: sessions(),
+          },
         });
       } finally {
         clearInterval(timer);
@@ -497,13 +514,19 @@ describe("side by side", () => {
       const messages = join(main, ".loops/.messages");
       mkdirSync(messages, { recursive: true });
       writeFileSync(join(messages, ".on-hub"), JSON.stringify({ v: 1, project: "fixture", machine: "box" }));
+      up();
       const lines = [];
-      const down = { HOME: at, RISA_HUB_URL: "postgres://127.0.0.1:1/none" };
-      const { config } = loadConfig({ path: FIXTURE_CONFIG });
-      const a = { ...{ config, main, home: wt, tip: tip(), branch: "prd/t", out: (l) => lines.push(l) } };
-      a.env = { ...env, ...down, RISA_SESSION_NAME: "prd-t" };
+      const a = attempt(lines, { HOME: at, RISA_HUB_URL: "postgres://127.0.0.1:1/none" });
       expect(tellClash(a, { commit: tip(), files: ["src/two.txt"] })).toBe(false);
       expect(lines.join("\n")).toContain("the hub is down");
+    });
+
+    it("a session that is down isn't told, though the message waits for the next one (RISA-5509)", () => {
+      const clash = { commit: tip(), files: ["src/two.txt"] };
+      expect(tellClash(attempt([]), clash)).toBe(false);
+      expect(mail()).toHaveLength(1);
+      up();
+      expect(tellClash(attempt([]), clash)).toBe(true);
     });
   });
 
