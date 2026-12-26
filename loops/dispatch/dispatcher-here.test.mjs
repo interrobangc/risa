@@ -66,6 +66,14 @@ describe("dispatcherHere", () => {
     expect(said(4242, { lastTickAt, code: from(2) })).toEqual({ tickAge: 120, stale: false });
     expect(said(4242, { lastTickAt, code: from(16) })).toEqual({ tickAge: 960, stale: true });
     expect(said(4242, { lastTickAt, code: from(90) })).toEqual({ tickAge: 1200, stale: true });
+    // One that never ticked is stuck from its start; one that has only the lock yet isn't judged by another's.
+    expect(said(4242, { started: from(16) })).toEqual({ tickAge: 960, stale: true });
+    expect(said(4242, { lastTickAt, started: { ...from(90), pid: 999 } })).toEqual({
+      tickAge: null,
+      stale: false,
+    });
+    // An older release run after this one writes its `code` alone.
+    expect(said(4242, { lastTickAt, started: { ...from(90), pid: 999 }, code: from(60) }).stale).toBe(true);
   });
 
   it("gives the stop mark and the stuck sessions, with no lock too, and the stored cap", () => {

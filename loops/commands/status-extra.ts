@@ -231,7 +231,7 @@ export function dispatcherPart(
         : `stopped${paused ? ` (and ${why})` : ""}: ${start()}`;
   const last = lastLineHere(files.log);
   const tick = ticked
-    ? `last tick ${span(now - tickAt)} ago (${new Date(tickAt).toISOString().replace(/\.\d+Z$/, "Z")})${pid && isStuck(true, tickAgeS(st, now), staleLimitS()) ? " · stuck: alive but not ticking (RISA_DISPATCH_STALE)" : ""}${pid && typeof st.busy?.at === "number" ? ` · waiting on ${st.busy.what} for ${span(now - st.busy.at)}` : ""}`
+    ? `last tick ${span(now - tickAt)} ago (${new Date(tickAt).toISOString().replace(/\.\d+Z$/, "Z")})${pid && isStuck(true, tickAgeS(st, now, pid), staleLimitS()) ? " · stuck: alive but not ticking (RISA_DISPATCH_STALE)" : ""}${pid && typeof st.busy?.at === "number" ? ` · waiting on ${st.busy.what} for ${span(now - st.busy.at)}` : ""}`
     : "";
   const lines = last ? [`last: ${shorten(last, 120)}${tick ? ` · ${tick}` : ""}`] : tick ? [tick] : [];
   return [`DISPATCHER: ${state}`, ...lines, ""].join("\n") + "\n";
