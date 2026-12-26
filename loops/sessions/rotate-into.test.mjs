@@ -354,11 +354,13 @@ esac
     beforeAll(() => {
       dir = join(loops, "w-2");
       slState = join(root, "slot-state");
-      queue = join(root, "slot-queue");
+      // Beside the machine config, where it is with no RISA_SLICE_QUEUE set.
+      queue = join(root, "slot", ".slice-queue");
       const claude = join(root, "slot-claude-stub");
       writeFileSync(claude, CLAUDE);
       chmodSync(claude, 0o755);
-      const machine = join(root, "machine-slot.json");
+      const machine = join(root, "slot", "machine.json");
+      mkdirSync(join(root, "slot"), { recursive: true });
       writeFileSync(machine, JSON.stringify({ repos: [{ path: main }], headless: ["slice"] }));
       git(main, "worktree", "add", "-q", "-b", "slice/w/2", dir, "prd/w");
       writeFileSync(
@@ -452,7 +454,7 @@ esac
     // The prompt's half is the next case but one (RISA-4551: the two in one were 25 node starts).
     describe("up to the successor's prompt", () => {
       stubStarts({
-        prompt: `for f in "$RISA_SLICE_QUEUE"/.claims/*.json; do cat "$f"; echo; done >"$SLICE_STATE/claims-at-prompt"
+        prompt: `for f in "$SLOT_QUEUE"/.claims/*.json; do cat "$f"; echo; done >"$SLICE_STATE/claims-at-prompt"
 echo "$*" >"$SLICE_STATE/prompt-args"
 `,
         session: `printf '{"kind":"slice","topic":"w","pid":%s,"started":"%s","dir":"%s","headless":"true"}' \\
@@ -465,7 +467,12 @@ echo "$*" >"$SLICE_STATE/prompt-args"
         const old = oldSession();
         expect(readClaims(queue).map((c) => c.path)).toEqual(others);
         const counted = countNode("$*");
-        const r = runIn("sessions/rotate-into.sh", [NAME, String(old)], { PATH: counted.path });
+        // The folder found, not named: the usual way (RISA-5099).
+        const r = runIn("sessions/rotate-into.sh", [NAME, String(old)], {
+          PATH: counted.path,
+          RISA_SLICE_QUEUE: "",
+          SLOT_QUEUE: queue,
+        });
         expect(r.status, r.stdout + r.stderr).toBe(0);
         // RISA-4615: 9 with neither config in lib.sh's cache (this repo's first rotation): a start each
         // for the machine config, the project config and the record's facts, now one.
