@@ -258,7 +258,7 @@ function unlandedIn(main: string, topic: string): number | string {
     const counts = [kinds.trunk, ...(isThere ? [origin] : [])].flatMap((trunk) => {
       const commits = tryGit(main, ["rev-list", "--count", `${trunk}..${branch}`, "--"]);
       const files = tryGit(main, ["diff", "--name-only", "--no-renames", `${trunk}...${branch}`, "--"]);
-      if (commits === null || files === null) return [];
+      if (!commits || Number.isNaN(Number(commits)) || files === null) return [];
       return [files.split("\n").every((f: string) => !f || f === plan) ? 0 : Number(commits)];
     });
     return counts.length ? Math.min(...counts) : "its commits can't be read";

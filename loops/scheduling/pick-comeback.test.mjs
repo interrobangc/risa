@@ -239,6 +239,9 @@ describe("a topic whose session ended itself", () => {
     expect(blind.action).toBe("none");
     expect(whyOf(blind)).toContain("its mailbox can't be read now");
     expect(tick({}).action).toBe("none");
+    // Not looked at: whether its session is gone wasn't known.
+    tick(undefined);
+    expect(tick({ unread: "its files can't be read" }).action).toBe("none");
     expect(tick({ left: "commits not landed" }).action).toBe("reopen");
   });
 

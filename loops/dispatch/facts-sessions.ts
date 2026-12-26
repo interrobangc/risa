@@ -107,7 +107,7 @@ export function selfEndItemsOf(record: { selfEndItems?: unknown }): { selfEndIte
   return Array.isArray(ids) && ids.every((id) => typeof id === "string") ? { selfEndItems: ids } : {};
 }
 
-/** The dead orchestrators in RECORDS that ended themselves, on a topic of ROWS that isn't standing: name, topic and when (RISA-5225). */
+/** The dead orchestrators in RECORDS that ended themselves, on a topic of ROWS that isn't standing: name, topic, when, and whether its items then were listed (RISA-5225). */
 export const endedThemselves = (
   records: ReturnType<typeof recordsNow>,
   rows: { topic: string; flags?: string[] }[],
@@ -116,6 +116,13 @@ export const endedThemselves = (
     const gone = !live && !unknown && !starting;
     const row = rows.find((r) => r.topic === record.topic);
     return record.kind === "prd" && row && gone && selfEndedOf(record) && !row.flags?.includes("standing")
-      ? [{ name, topic: row.topic, at: String(record.selfEnded) }]
+      ? [
+          {
+            name,
+            topic: row.topic,
+            at: String(record.selfEnded),
+            listed: !!selfEndItemsOf(record).selfEndItems,
+          },
+        ]
       : [];
   });

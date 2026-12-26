@@ -146,7 +146,7 @@ export function selfEndMemory(ends: Record<string, SelfEnd> = {}, facts: PickFac
       const same = kept && kept.at === s.selfEnded ? kept : null;
       // What can't be read now keeps what was last known.
       const hands = entryOf(facts.inHand, topic);
-      const settled = !!hands && !hands.left && (!hands.unread || !!same?.settled);
+      const settled = !hands || hands.unread ? !!same?.settled : !hands.left;
       if (same) out[s.name] = { ...same, ...held, settled };
       else if (!s.live && !s.unknown && s.selfEndItems && facts.laneWaits && facts.asks)
         out[s.name] = {

@@ -522,7 +522,7 @@ export function gather(
   const { facts } = gathered;
   const ended = endedThemselves(records, rows);
   // A new end's snapshot reads every question once: one answered since the end is on no list any more.
-  const isNew = ended.some((e) => state.selfEnds?.[e.name]?.at !== e.at);
+  const isNew = facts.laneWaits && ended.some((e) => e.listed && state.selfEnds?.[e.name]?.at !== e.at);
   const known = isNew && asks ? listAsks(p.asks, { all: true }) : facts.asks;
   const inHand = Object.fromEntries(ended.map(({ topic }) => [topic, inHandOf(topic, p, unread.has(topic))]));
   const seen = { ...facts, inHand };
