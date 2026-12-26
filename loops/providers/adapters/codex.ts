@@ -281,9 +281,12 @@ function startDriver(
     closeSync(fd);
   }
   if (!pid) throw new Refusal(`${name} didn't start headless: the codex driver didn't start`);
-  // A driver that names no thread is stopped, its failure to stop said (no record will find it).
+  // A driver that names no thread is stopped, its failure to stop said (no record will find it), and waited out:
+  // still in the process table, the dispatcher would take it for a session that may have come up (RISA-4744).
   const stopped = () => {
     const left = stopCodexRun(pid as number);
+    const until = Date.now() + STOP_EXIT_MS;
+    while (!left && running(pid as number) && Date.now() < until) sleep(50);
     return left ? `; stopping it failed: ${left}` : "; stopped";
   };
   const deadline = waitDeadline();

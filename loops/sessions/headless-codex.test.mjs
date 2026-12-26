@@ -344,7 +344,8 @@ describe("session.sh --headless --cli codex", () => {
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("no thread from codex in time");
     expect(existsSync(join(sessions, `${NAME}.json`)) && record().pid).toBeFalsy();
-    expect(await ended(driverPid())).toBe(false);
+    // Gone by the time the launch says so: the dispatcher reads the process table next (RISA-4744).
+    expect(alive(driverPid())).toBe(false);
   });
 
   it("writes the session's heartbeat from a Codex PostToolUse input under the launch's env", () => {
