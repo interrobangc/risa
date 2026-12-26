@@ -58,6 +58,14 @@ describe("dispatcherHere", () => {
     expect(said(4242, { lastTickAt }, { RISA_DISPATCH_STALE: "1800" }).stale).toBe(false);
     const busy = { what: "x", at: lastTickAt, until: now + 1000 };
     expect(said(4242, { lastTickAt, busy })).toEqual({ tickAge: 0, stale: false });
+    // One started since is judged from its start, not by the tick of the one before it, and still ends up stuck.
+    const from = (/** @type {number} */ min) => ({
+      at: new Date(now - min * 60_000).toISOString(),
+      pid: 4242,
+    });
+    expect(said(4242, { lastTickAt, code: from(2) })).toEqual({ tickAge: 120, stale: false });
+    expect(said(4242, { lastTickAt, code: from(16) })).toEqual({ tickAge: 960, stale: true });
+    expect(said(4242, { lastTickAt, code: from(90) })).toEqual({ tickAge: 1200, stale: true });
   });
 
   it("gives the stop mark and the stuck sessions, with no lock too, and the stored cap", () => {
