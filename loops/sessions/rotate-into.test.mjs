@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { claimSlot, readClaims, slicePath } from "../scheduling/slice-claims.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, stopGroupsUnder } from "../test-support/test-temp.mjs";
@@ -354,8 +354,7 @@ esac
     beforeAll(() => {
       dir = join(loops, "w-2");
       slState = join(root, "slot-state");
-      // Beside the machine config, where it is with no RISA_SLICE_QUEUE set.
-      queue = join(root, "slot", ".slice-queue");
+      queue = join(root, "slot-queue");
       const claude = join(root, "slot-claude-stub");
       writeFileSync(claude, CLAUDE);
       chmodSync(claude, 0o755);
@@ -453,6 +452,13 @@ esac
     // The rotation's half: the claim its successor's prompt finds, and the fresh record that spends it.
     // The prompt's half is the next case but one (RISA-4551: the two in one were 25 node starts).
     describe("up to the successor's prompt", () => {
+      // Beside the machine config, where the folder is with no RISA_SLICE_QUEUE set (RISA-5099).
+      const named = () => join(root, "slot-queue");
+      beforeEach(() => void (queue = join(root, "slot", ".slice-queue")));
+      afterEach(() => {
+        rmSync(queue, { recursive: true, force: true });
+        queue = named();
+      });
       stubStarts({
         prompt: `for f in "$SLOT_QUEUE"/.claims/*.json; do cat "$f"; echo; done >"$SLICE_STATE/claims-at-prompt"
 echo "$*" >"$SLICE_STATE/prompt-args"
@@ -467,7 +473,6 @@ echo "$*" >"$SLICE_STATE/prompt-args"
         const old = oldSession();
         expect(readClaims(queue).map((c) => c.path)).toEqual(others);
         const counted = countNode("$*");
-        // The folder found, not named: the usual way (RISA-5099).
         const r = runIn("sessions/rotate-into.sh", [NAME, String(old)], {
           PATH: counted.path,
           RISA_SLICE_QUEUE: "",
@@ -486,6 +491,7 @@ echo "$*" >"$SLICE_STATE/prompt-args"
         expect(readFileSync(join(slState, "prompt-args"), "utf8")).toBe("slice w 2 --continue\n");
         // The rotation's claim is spent by the successor's start: the machine's claims are the others'.
         expect(claimsNow()).toEqual(others);
+        expect(existsSync(named())).toBe(false);
       });
     });
 
