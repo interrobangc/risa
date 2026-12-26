@@ -124,6 +124,7 @@ describe("the brief", () => {
     expect(partOf("code", input, "job")).toMatchObject({ kind: "code", round: 1 });
     const again = { ...input, earlier: "- blocker a.mjs:1 slice 1: x", code: { ...CODE, round: 2 } };
     expect(names("code", again).slice(-3)).toEqual(["evidence", "last-round", "answer"]);
+    expect(names("code", { ...again, refused: "x" }).slice(-2)).toEqual(["answer", "refused"]);
   });
 
   it("the plan and code briefs carry the commandments, saying whether any were passed; the others don't (RISA-2323)", () => {

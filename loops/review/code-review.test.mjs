@@ -42,6 +42,7 @@ beforeEach(() => {
   commit("one\n");
 });
 
+const refusedFile = () => join(at, "refused");
 const ran = () => existsSync(join(at, "ran"));
 /** The review of the branch's tip by a reviewer that runs SCRIPT (a shell's); MORE changes what it is told. */
 const review = (script, more = {}) => {
@@ -56,6 +57,7 @@ const review = (script, more = {}) => {
       topic: "t",
       tip,
       dir: join(at, "files"),
+      refused: refusedFile(),
       cwd: repo,
       records,
       trunk: "dev",
@@ -122,8 +124,8 @@ describe("a review that comes to a verdict", () => {
     const evidence = join(at, "files", "code-review-evidence.md");
     const earlier = join(at, "files", "code-review-earlier.md");
     expect(brief.mock.calls).toEqual([
-      [1, { evidence, earlier: null }],
-      [2, { evidence, earlier }],
+      [1, { evidence, earlier: null, refused: null }],
+      [2, { evidence, earlier, refused: null }],
     ]);
   });
 });
@@ -207,6 +209,28 @@ describe("a review that comes to no verdict", () => {
     expect(kept()).toBe(0);
   });
 
+  it("hands the next brief why an answer couldn't be read, until one is (RISA-5566)", async () => {
+    const brief = vi.fn(() => "Judge it.");
+    const given = () => brief.mock.lastCall[1].refused;
+    await review(says("go\nfine\nNo blockers found.\n"), { brief });
+    expect(given()).toBeNull();
+    // A reviewer that never answered says nothing of the form: what is kept stays.
+    await review("exit 3", { brief });
+    expect(given()).toBe(refusedFile());
+    expect(readFileSync(refusedFile(), "utf8")).toContain("No blockers found.");
+    await review(says("go\nfine\n"), { brief, record: fails("the hub is down") });
+    expect(given()).toBe(refusedFile());
+    await review(says("go\nfine\n"), { brief });
+    expect(given()).toBeNull();
+  });
+
+  it("says what it couldn't keep, its own answer unchanged (RISA-5566)", async () => {
+    const refused = join(at, "nowhere", "refused");
+    const said = await review(says("go\n"), { refused });
+    expect(said).toMatchObject({ result: "not-run", round: 1 });
+    expect(said.note).toMatch(/no why.*won't tell of this one: ENOENT/);
+  });
+
   it("throws what isn't review's own", async () => {
     const broken = () => {
       throw new TypeError("a bug");
@@ -235,7 +259,6 @@ it("the answer reader takes the last of an answer given twice, and refuses two v
 
 it.each([
   ["a blocker", "go\nfine\nblocker src/a.txt:1 x\ngo\nfine\n"],
-  ["a blocker in the why's place", "go\nblocker src/a.txt:1 x\ngo\nfine\n"],
   ["a follow-up", "go\nfine\nfollow-up src/a.txt:1 x\ngo\nfine\n"],
   ["a goal not met", "go\nfine\ngoal 1 not-met: x\ngo\nfine\ngoal 1 met: x\n"],
   ["a goal that doesn't read", "go\nfine\ngoal 1 unmet: x\ngo\nfine\ngoal 1 met: x\n"],
@@ -298,9 +321,22 @@ it("the answer reader takes blockers under the reviewer's own words, never a go 
     "blocker src/a.txt:1 x\ngo\nfine\n",
   ])
     expect(() => readCodeAnswer(text)).toThrow(/no verdict/);
-  for (const above of ["blocker src/b.txt:1 x\n", "goal 1 not-met: x\n"])
-    for (const before of [words, ""])
-      expect(() => readCodeAnswer(before + above + BLOCKED)).toThrow(/leaves out what stands above it/);
+  for (const before of [words, ""]) {
+    expect(() => readCodeAnswer(`${before}goal 1 not-met: x\n${BLOCKED}`)).toThrow(
+      /leaves out what stands above it/,
+    );
+    // Of the same level and file as one of the answer's, or the very same: none is matched (RISA-5567).
+    for (const where of ["src/b.txt:1", "total.txt:80", "total.txt:1"])
+      expect(() => readCodeAnswer(`${before}blocker ${where} x\n${BLOCKED}`)).toThrow(
+        `a finding stands above its answer: blocker ${where}`,
+      );
+  }
+  // A verdict with no why opens no answer, so what is under it is above the first.
+  for (const text of [
+    `blockers\nblocker total.txt:80 x\n${BLOCKED}`,
+    "go\nblocker src/a.txt:1 x\ngo\nfine\n",
+  ])
+    expect(() => readCodeAnswer(text)).toThrow(/stands above its answer/);
 });
 
 it("the answer reader takes a marked-up verdict, and refuses one with no why", () => {

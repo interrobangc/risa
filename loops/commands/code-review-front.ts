@@ -4,10 +4,11 @@
 // (landing/land-skeptic.ts codeGo), which the command asks first.
 //
 //   node code-review-front.ts <topic> --tip <40-hex sha> --dir <folder> --main <main checkout>
-//        --answer <file> --minutes <n>
+//        --answer <file> --minutes <n> --refused <file>
 //
 // Run in the topic's worktree, with RISA_SKEPTIC_DIR set as `risa prompt skeptic` has it. The review's
-// files go in the folder, its answer (landing/check-answer.ts) in --answer. Exit 0 once it has
+// files go in the folder, its answer (landing/check-answer.ts) in --answer; --refused is the file that
+// keeps why an answer couldn't be read, for the topic's next review. Exit 0 once it has
 // answered, whatever the answer. A config that doesn't load is one line, and exit 2.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -52,7 +53,7 @@ async function main([topic, ...argv]: string[]): Promise<void> {
     const v = opts.get(name);
     if (!v)
       throw new Error(
-        "usage: code-review-front.ts <topic> --tip <sha> --dir <d> --main <main> --answer <file> --minutes <n>",
+        "usage: code-review-front.ts <topic> --tip <sha> --dir <d> --main <main> --answer <file> --minutes <n> --refused <file>",
       );
     return v;
   };
@@ -64,6 +65,7 @@ async function main([topic, ...argv]: string[]): Promise<void> {
     topic: of,
     tip,
     dir: need("--dir"),
+    refused: need("--refused"),
     cwd: process.cwd(),
     records,
     trunk: config.branches.trunk,
@@ -71,11 +73,12 @@ async function main([topic, ...argv]: string[]): Promise<void> {
     timeLimit: Number(need("--minutes")) * 60_000,
     flags: () => reviewFlags(of, checkout),
     launch: () => reviewerLaunch({ kind: "code", topic: of }),
-    brief: (round, { evidence, earlier }) =>
+    brief: (round, { evidence, earlier, refused }) =>
       skeptic(
         [
           ...["brief", "code", ...at(round), "--evidence", evidence],
           ...(earlier ? ["--earlier", earlier] : []),
+          ...(refused ? ["--refused", refused] : []),
         ],
         records,
       ),

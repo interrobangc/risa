@@ -5,8 +5,9 @@
 //
 // Nothing is reviewed, and the stored findings come back, where no round is left (codeNextRound's 0
 // and 4) or the branch has no commit of its own since the blockers (unfixed): a rerun would spend
-// a round on nothing. An answer that can't be read is recorded nowhere and has no second try.
-import { mkdirSync, writeFileSync } from "node:fs";
+// a round on nothing. An answer that can't be read is recorded nowhere and has no second try here; why it
+// can't is kept for the next review's brief, or a model's habit would spend that one too (RISA-5566).
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
 import { isWhy, lastAnswer, verdictOf } from "./last-answer.ts";
@@ -145,6 +146,8 @@ export type CodeReviewAsk = {
   tip: string;
   /** the folder its files go in: code-review.diff, -evidence.md, -earlier.md, -brief.md, -answer.md */
   dir: string;
+  /** the file that keeps why the topic's last answer couldn't be read, from one review to the next */
+  refused: string;
   /** the topic's worktree */
   cwd: string;
   /** the records' folder */
@@ -158,14 +161,32 @@ export type CodeReviewAsk = {
   /** the topic row's flags, which may name the reviewer's model; asked for only when one starts */
   flags: () => readonly string[];
   launch: () => ReviewerLaunch;
-  /** the brief of ROUND, given the files naming the evidence and, past blockers, the last round's */
-  brief: (round: number, files: { evidence: string; earlier: string | null }) => string;
+  /**
+   * the brief of ROUND, given the files naming the evidence, past blockers the last round's, and why the
+   * last answer couldn't be read, where it couldn't
+   */
+  brief: (
+    round: number,
+    files: { evidence: string; earlier: string | null; refused: string | null },
+  ) => string;
   /** keeps the reviewer's answer, whole in the file ANSWER, as ROUND's record with the MODEL that gave it, and gives its id */
   record: (
     round: number,
     said: { verdict: "go" | "blockers"; why: string; answer: string; model: string },
   ) => string;
 };
+
+/** Keep WHY in FILE for the next review, or drop what it holds (null): "", or that it failed, for a note. */
+function keepRefused(file: string, why: string | null): string {
+  try {
+    if (why === null) rmSync(file, { force: true });
+    else writeFileSync(file, `${why}\n`);
+    return "";
+  } catch (e) {
+    const what = why === null ? "still tells of an older refused answer" : "won't tell of this one";
+    return ` (the next review's brief ${what}: ${e instanceof Error ? e.message : String(e)})`;
+  }
+}
 
 /** Review a topic's tip in its worktree; what stops one before its verdict is a `not-run`, never a throw. */
 export async function codeReview(ask: CodeReviewAsk): Promise<CodeReviewed> {
@@ -222,6 +243,7 @@ async function reviewed({ topic, tip, dir, cwd, records, ...ask }: CodeReviewAsk
   const brief = ask.brief(round, {
     evidence: file("-evidence.md"),
     earlier: earlier ? file("-earlier.md") : null,
+    refused: existsSync(ask.refused) ? ask.refused : null,
   });
   writeFileSync(file("-brief.md"), brief);
 
@@ -242,12 +264,25 @@ async function reviewed({ topic, tip, dir, cwd, records, ...ask }: CodeReviewAsk
     if (!(e instanceof SkepticError)) throw e;
     return notRun(e.message, { round });
   }
+  const unread = (why: string) =>
+    notRun(`the reviewer's answer, ${answerFile}, can't be read and isn't recorded: ${why}`, {
+      round,
+      files: [answerFile],
+    });
+  let said: ReturnType<typeof readCodeAnswer>;
   try {
-    const { verdict, why, findings } = readCodeAnswer(ran.answer);
+    said = readCodeAnswer(ran.answer);
+  } catch (e) {
+    if (!(e instanceof SkepticError)) throw e;
+    return unread(`${e.message}${keepRefused(ask.refused, e.message)}`);
+  }
+  const stale = keepRefused(ask.refused, null);
+  try {
+    const { verdict, why, findings } = said;
     const id = ask.record(round, { verdict, why, answer: answerFile, model: ran.model });
     return {
       result: verdict === "go" ? "passed" : "failed",
-      note: `${id} ${verdict}: ${why}${ran.note ? ` (${ran.note})` : ""}`,
+      note: `${id} ${verdict}: ${why}${ran.note ? ` (${ran.note})` : ""}${stale}`,
       ...split(findings),
       round,
       goals: getRecord(records, id)?.goals ?? null,
@@ -255,9 +290,6 @@ async function reviewed({ topic, tip, dir, cwd, records, ...ask }: CodeReviewAsk
     };
   } catch (e) {
     if (!(e instanceof SkepticError)) throw e;
-    return notRun(`the reviewer's answer, ${answerFile}, can't be read and isn't recorded: ${e.message}`, {
-      round,
-      files: [answerFile],
-    });
+    return unread(e.message);
   }
 }

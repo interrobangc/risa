@@ -26,16 +26,20 @@ export const isWhy = (verdict: string, line: string): boolean =>
   !isGoalLine(line) &&
   !parseFindings(`${verdict}\n\n${line}`).length;
 
+/** The findings of LINES, with a verdict on top or without. Throws on one that doesn't read. */
+function findingsOf(lines: string[]) {
+  const opening = lines.find((l) => l.trim()) ?? "";
+  // parseFindings passes over the first line, a verdict's place: with none there, one is put.
+  return parseFindings((verdictOf(opening) ? lines : ["go", ...lines]).join("\n"));
+}
+
 /**
  * What LINES say against the work, a key each: a finding's level and file (an answer given again
  * corrects its line numbers), a goal not met. Throws on a finding that doesn't read.
  */
 function against(lines: string[]): string[] {
-  const opening = lines.find((l) => l.trim()) ?? "";
-  // parseFindings passes over the first line, a verdict's place: with none there, one is put.
-  const answer = verdictOf(opening) ? lines : ["go", ...lines];
   return [
-    ...parseFindings(answer.join("\n")).map((f) => `${f.level} ${f.where.replace(/:\d+(?:-\d+)?$/, "")}`),
+    ...findingsOf(lines).map((f) => `${f.level} ${f.where.replace(/:\d+(?:-\d+)?$/, "")}`),
     ...unmetGoals(lines),
   ];
 }
@@ -68,8 +72,8 @@ function besideForm(lines: string[]): string | undefined {
  * The last whole answer in TEXT; TEXT itself where it opens with its only one, or holds none. An
  * answer opens at a verdict line with a why under it. A go under words of the reviewer's own, which may
  * take it back, leaves TEXT as it is, for its reader to refuse; any other line beside a go's form throws. Two that give different verdicts throw a
- * SkepticError, and so does a finding or a goal not met that only a part cut off holds: neither is
- * guessed to be meant.
+ * SkepticError, and so does a finding or a goal not met that only a part cut off holds, or any finding
+ * above the first whole answer: none is guessed to be meant.
  */
 export function lastAnswer(text: string): string {
   const lines = text.split("\n");
@@ -101,7 +105,15 @@ export function lastAnswer(text: string): string {
   const said = against(kept);
   const starts = [...new Set([0, ...opens])];
   for (const [i, at] of starts.slice(0, -1).entries()) {
-    const lost = unsaid(lines.slice(at, starts[i + 1]), said);
+    const part = lines.slice(at, starts[i + 1]);
+    // Only a whole answer is given again, its line numbers corrected: a finding above one is matched to none (RISA-5567).
+    const stray = opens.includes(at) ? undefined : findingsOf(part)[0];
+    if (stray)
+      throw new SkepticError(
+        `a finding stands above its answer: ${stray.level} ${stray.where}`,
+        "verdict-line",
+      );
+    const lost = unsaid(part, said);
     if (lost)
       throw new SkepticError(`its last answer leaves out what stands above it: ${lost}`, "verdict-line");
   }

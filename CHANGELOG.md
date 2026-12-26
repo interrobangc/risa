@@ -16,6 +16,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **Fewer findings with nothing to fix:** a code review raises none for an edit outside the plan's named files that the plan or a commit's message explains, and one for all the others together. A project does nothing (RISA-5506)
 - **A browser check that ran out its `--timeout` isn't retried:** the retry had the same number and mostly ran it out again, with the browser lease held. That holds on a busy machine too, where the retry used to wait for the load to drop and could pass: give such a check more seconds, or run it again. A check killed at its own cap, or for silence, is retried as before. A project does nothing (RISA-4951)
 - **A code review's answer loses no finding:** of an answer given twice the last counts, but one that leaves out a finding or an unmet goal given above it is now refused, and the review runs again; before, a go could hide a blocker. A go with any line beside its form (the verdict, its why, findings, goals) is refused too. Blockers under a sentence of the reviewer's own now count; a go there is still refused. A project does nothing (RISA-5561, RISA-5520)
+- **A review run again knows why the last answer was refused:** where a code review's answer can't be read, the topic's next review is told the line at fault and why, so it doesn't repeat it. A finding above a review's whole answer now refuses it, where one of the same level in the same file could hide it. A project does nothing (RISA-5566, RISA-5567)
 
 ## v0.54.0
 

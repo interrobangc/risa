@@ -56,6 +56,8 @@ type BriefInput = {
   rules: Rules;
   plan?: { topic: string; text: string | null; prd?: string | null; parts?: boolean };
   earlier?: string;
+  /** a code review's: why the last answer couldn't be read */
+  refused?: string;
   code?: CodeInput;
   principles?: string;
 };
@@ -337,7 +339,7 @@ export function skepticBrief(kind: Kind, input: BriefInput) {
  */
 export function briefParts(
   kind: Kind,
-  { evidence, rules, plan, earlier, code, principles }: BriefInput,
+  { evidence, rules, plan, earlier, refused, code, principles }: BriefInput,
 ): BriefPart[] {
   if ((kind as string) === "design") throw new SkepticError(DESIGN_RETIRED(), "retired");
   if (!JOB[kind])
@@ -347,7 +349,7 @@ export function briefParts(
     );
   if (!evidence?.trim()) throw new SkepticError("the evidence file is empty", "evidence");
   if (kind === "code")
-    return codeBriefParts({ evidence, rules, plan, earlier, code: code as CodeInput, principles });
+    return codeBriefParts({ evidence, rules, plan, earlier, refused, code: code as CodeInput, principles });
   if (kind === "plan" && plan && !plan.topic)
     throw new SkepticError("a plan brief's topic: --topic <t>", "plan-topic");
   if (kind !== "plan" && kind !== "ask" && plan)
@@ -443,13 +445,15 @@ export function codeParts(
  * A code review's brief parts (skeptic-placement): "intro", "job" (`kind` code, `round`), the "card", the card's "goals" (`goals`, `earlier`: how many),
  * "code-checks" (codeSliceRules), "slices" (`slices`: the numbers inlined; `all`: why every slice is,
  * "unread" or "unnamed", else null; a plan in parts has "parts" in its place: `parts` inlined, `others`
- * named; a hotfix has neither), "diff", "what-to-ask", "commandments", "evidence", "last-round", "answer".
+ * named; a hotfix has neither), "diff", "what-to-ask", "commandments", "evidence", "last-round", "answer",
+ * and past an answer that couldn't be read "refused", which says why.
  */
 function codeBriefParts({
   evidence,
   rules,
   plan,
   earlier,
+  refused,
   code,
   principles,
 }: BriefInput & { code: CodeInput }): BriefPart[] {
@@ -551,5 +555,8 @@ function codeBriefParts({
         ["code", ...(shown.length ? ["slice-named"] : []), ...(code.goals?.length ? ["goals"] : [])],
       )}\n`,
     },
+    ...(refused?.trim()
+      ? [{ part: "refused", text: `\n${brief("refused", { refused: refused.trim() })}\n` }]
+      : []),
   ];
 }

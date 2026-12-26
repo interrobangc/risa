@@ -114,7 +114,7 @@ function review(answer, { minutes = "2", env = {}, topic = "t" } = {}) {
     process.execPath,
     [
       ...[REVIEW, topic, "--tip", tip(), "--dir", join(at, "files"), "--main", repo],
-      ...["--answer", out, "--minutes", minutes],
+      ...["--answer", out, "--minutes", minutes, "--refused", join(at, "refused")],
     ],
     {
       cwd: repo,
@@ -366,6 +366,13 @@ Ask a7 · answered: "Build it as carded"
     commit("src/total.txt", "three\n");
     review(`go\nfixed\n${GOALS}`);
     expect(given("-brief.md")).toContain("IT-IS-WRONG");
+  });
+
+  it("told of the line an answer was refused for, the next reviewer's brief holds it (RISA-5566)", () => {
+    expect(review(`go\nholds up\n${GOALS}STRAY-LINE\n`).result).toBe("not-run");
+    expect(given("-brief.md")).not.toContain("STRAY-LINE");
+    expect(review(`go\nholds up\n${GOALS}`).result).toBe("passed");
+    expect(given("-brief.md")).toContain("STRAY-LINE");
   });
 
   // RISA-4789: a reviewer answers, its own test run ends, and it answers again.
