@@ -14,6 +14,7 @@ import { containment } from "./statuses.ts";
 import { current } from "./storage/homes.ts";
 import { hubErrorLine } from "./storage/hub-home.ts";
 import { listItems, listRows, sweep } from "./topic-facts.ts";
+import { preambleOf } from "./items.ts";
 import { rowsOf } from "./topics.ts";
 import type { Item } from "./items.ts";
 import type { Notice } from "./notices.ts";
@@ -142,7 +143,7 @@ export function heldTopics(config: LoadedConfig, here: string, handed: BareIn) {
   const { on, notices, close } = readings(config, here, handed);
   try {
     const rows = on((run) =>
-      rowsOf(run.form, current(run, { fetch: "if-missing", wanted: "none" }).backlog().preamble),
+      rowsOf(run.form, preambleOf(current(run, { fetch: "if-missing", wanted: "none" }).text)),
     );
     const held = rows.filter((r) => r.flags.includes("hold") && !r.flags.includes("done"));
     return { held: held.map(({ topic, flags, held }) => ({ topic, flags, held })), notices: notices() };

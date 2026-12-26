@@ -7,6 +7,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { connect } from "./hub-db.ts";
+import { heldHub } from "./hub-worker.ts";
 import { heldOrOwn, hubCallNow, withHeldHub } from "./tick-hub.ts";
 
 const SERVER = process.env.RISA_TEST_PG_URL ?? "";
@@ -34,19 +35,19 @@ describe.skipIf(!SERVER)("a tick's hub calls", { timeout: scaledWait(60_000) }, 
 
   it("share one connection, closed as the tick ends or throws", () => {
     /** @type {unknown[][]} */ const seen = [];
-    withHeldHub(() => {
+    withHeldHub(heldHub, () => {
       expect(call()).toEqual(NONE);
       seen.push(pids());
-      withHeldHub(() => expect(call()).toEqual(NONE));
+      withHeldHub(heldHub, () => expect(call()).toEqual(NONE));
       // What holds a hub for itself holds the tick's, its drop left to the tick.
-      heldOrOwn().drop();
+      heldOrOwn(heldHub).drop();
       seen.push(pids());
     });
     expect(seen[0]).toHaveLength(1);
     expect(seen[1]).toEqual(seen[0]);
     expect(pids()).toEqual([]);
     expect(() =>
-      withHeldHub(() => {
+      withHeldHub(heldHub, () => {
         call();
         throw new Error("the tick failed");
       }),
@@ -58,7 +59,7 @@ describe.skipIf(!SERVER)("a tick's hub calls", { timeout: scaledWait(60_000) }, 
   });
 
   it("one the server closed between two calls isn't the hub down: the next call answers", () => {
-    withHeldHub(() => {
+    withHeldHub(heldHub, () => {
       call();
       const [pid] = pids();
       closeBackends(hub.url);
@@ -81,15 +82,13 @@ describe.skipIf(!SERVER)("a tick's hub calls", { timeout: scaledWait(60_000) }, 
       });
     });
     try {
-      withHeldHub(() => {
+      withHeldHub(heldHub, () => {
         call();
         const env = { ...process.env, RISA_HUB_URL: hub.url };
-        const from = Date.now();
-        expect(() => hubCallNow("claims.export", null, { env, timeoutMs: 300 })).toThrow(
-          expect.objectContaining({ name: "HubDown" }),
+        // Its own limit in the words of the failure, not hubCall's 30 s.
+        expect(() => hubCallNow("claims.export", null, { env, timeoutMs: 1000 })).toThrow(
+          expect.objectContaining({ name: "HubDown", message: expect.stringContaining("over 1 s") }),
         );
-        // Well under hubCall's own 30 s: the call's limit held.
-        expect(Date.now() - from).toBeLessThan(20_000);
         expect(call()).toEqual(NONE);
       });
     } finally {

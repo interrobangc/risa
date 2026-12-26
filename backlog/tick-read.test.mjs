@@ -8,6 +8,8 @@ import { Worker } from "node:worker_threads";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { loadConfig } from "../loops/config/config.ts";
 import { storeFor } from "../loops/store/private-store-write.ts";
+import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
+import { testTempDir } from "../loops/test-support/test-temp.mjs";
 import { listedItems } from "./command-items.ts";
 import { heldText } from "./questions.ts";
 import { newRun } from "./run.ts";
@@ -212,4 +214,22 @@ it("a narrowed read leaves the frozen files unread, and the tick still says one 
   const given = { env, planned: () => [], areas: () => null };
   const { notices } = tickRead(config, side.dir, { ...given, fetch: true, open: true });
   expect(notices.map((n) => n.ids)).toEqual([[expect.stringMatching(/^backlog:/)]]);
+});
+
+it("the held topics come from the table alone where the backlog is a file, whatever its items are (RISA-5273)", () => {
+  const main = testTempDir("tick-read-file-");
+  git(main, "init", "-q", "-b", "dev");
+  const config = join(main, "risa.json");
+  const { inbox: _inbox, ...own } = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  writeFileSync(config, JSON.stringify(own));
+  const item = "### B-1 · bug · Lid sticks\n\n- status: triaged\n- prd: jam\n\n";
+  mkdirSync(join(main, "plans"));
+  writeFileSync(
+    join(main, own.paths.backlog),
+    `# Backlog\n\n${own.backlog?.prdsHeading ?? "## PRDs"}\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`jam\` | hold | — | — | small |\n\n## Items\n\n${item}${item}`,
+  );
+  const env = { ...process.env, RISA_CONFIG: config };
+  expect(heldTopics(loadConfig({ path: config, env }), main, { env }).held.map((r) => r.topic)).toEqual([
+    "jam",
+  ]);
 });

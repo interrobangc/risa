@@ -141,7 +141,7 @@ export function readLanes(
   );
   const asks = openQuestions(g.facts.asks ?? []).filter((a: any) => !OWN.has(a.session ?? ""));
   const rows = g.facts.rows ?? [];
-  const claimed = claimedItemsOf(topicItemsNow(p.main, facts.handed.sendNotices));
+  const claimed = claimedItemsOf(topicItemsNow(p.main, facts.handed.sendNotices), p.main);
   return watched.map((s) => {
     const topic = s.topic as string;
     const flags: string[] = rows.find((r: any) => r?.topic === topic)?.flags ?? [];

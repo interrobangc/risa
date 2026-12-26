@@ -35,11 +35,7 @@ export function tickRead(_config, _main, { digest = false, fetch = false } = {})
 }
 export function topicItems(_config, _main, topic) {
   const { STUB_ITEMS, STUB_STATE } = process.env;
-  try {
-    if (STUB_STATE) appendFileSync(STUB_STATE + "/topic-items.calls", topic + "\\n");
-  } catch (e) {
-    if (e.code !== "ENOENT") throw e;
-  }
+  if (STUB_STATE) appendFileSync(STUB_STATE + "/topic-items.calls", topic + "\\n");
   return { items: json(STUB_ITEMS).filter((i) => i.prd === topic && !i.archived), notices: [] };
 }
 `;

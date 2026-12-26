@@ -5,6 +5,7 @@ import "../config/config-or-exit.ts";
 import { listReleases } from "../landing/door.ts";
 import type { Release } from "../landing/door.ts";
 import { check as outageCheck } from "../store/hub-outage.ts";
+import { heldHub } from "../store/hub-worker.ts";
 import { withHeldHub } from "../store/tick-hub.ts";
 import { withTickMemo } from "./facts.ts";
 import { backlogOnHubOf, gatherTick, outageBeat } from "./gather-tick.ts";
@@ -37,7 +38,7 @@ type Paths = ReturnType<typeof pathsOf>;
  * Its commands' heartbeats (step-memory.ts) end with it.
  */
 export const tick = (...args: Parameters<typeof tickOnce>) =>
-  withHeldHub(() =>
+  withHeldHub(heldHub, () =>
     withTickMemo(() => {
       try {
         return tickOnce(...args);

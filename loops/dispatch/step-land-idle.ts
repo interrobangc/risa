@@ -88,7 +88,7 @@ export const landIdleStep: Step<{ drain: Drain; gates: RotationGates }> = {
       sessionsDir: sessions,
       records: g.records,
       pickFacts: g.facts,
-      claimed: claimedItemsOf(topicItemsNow(main, facts.handed.sendNotices)),
+      claimed: claimedItemsOf(topicItemsNow(main, facts.handed.sendNotices), main),
     });
     const prev = readState(p.state).landIdle ?? {};
     const { actions, state } = landIdleDecide({ ...read, gates }, prev, g.facts.now);

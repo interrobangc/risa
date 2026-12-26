@@ -406,7 +406,7 @@ describe("standingIdleWhy", () => {
   });
   it("reads a tick's items: one its branch claimed, or a list that can't be read, keeps the topic (RISA-5272)", () => {
     const why = (/** @type {any[] | null} */ items) =>
-      standingIdleWhy(facts(), "fixes", { claimed: claimedItemsOf(() => items) });
+      standingIdleWhy(facts(), "fixes", { claimed: claimedItemsOf(() => items, process.cwd()) });
     const claimed = { id: "B-1", status: "in-progress", owner: branchKinds().branch("prd", "fixes") };
     expect(why([claimed])).toBeNull();
     expect(why(null)).toBeNull();

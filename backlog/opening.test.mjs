@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it, onTestFinished } from "vitest";
 import { loadConfig } from "../loops/config/config.ts";
+import { heldHub } from "../loops/store/hub-worker.ts";
 import { withHeldHub } from "../loops/store/tick-hub.ts";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { hubBackends } from "../loops/test-support/hub-backends.ts";
@@ -31,7 +32,7 @@ it.skipIf(!process.env.RISA_TEST_PG_URL)(
       o.close();
       return { during, after: hubBackends(url) };
     };
-    withHeldHub(() => {
+    withHeldHub(heldHub, () => {
       const { during, after } = around();
       expect(during).toHaveLength(1);
       expect(after).toEqual(during);

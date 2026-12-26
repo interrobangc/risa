@@ -40,7 +40,7 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { tickForget, tickRead } from "../shared/tick-memo.ts";
+import { tickRead } from "../shared/tick-memo.ts";
 
 /** Pushes tried before a write gives up: about 11 s of backoff, past a busy fleet's burst. */
 export const TRIES = 7;
@@ -82,15 +82,15 @@ export type Exec = typeof execFileSync;
 export type HubFn = (op: string, args?: unknown) => unknown;
 
 const require = createRequire(import.meta.url);
-type WakeUp = typeof import("./live-backend.ts") & Pick<typeof import("./hub.ts"), "hubCall">;
+type WakeUp = typeof import("./live-backend.ts") & Pick<typeof import("./tick-hub.ts"), "hubCallNow">;
 let loaded: WakeUp | null | undefined;
 /** The wake-up's modules, or null where they aren't (a test's partial copy); any other failure to load is thrown. */
 export const wakeUp = (): WakeUp | null => {
   if (loaded !== undefined) return loaded;
   try {
     const live: typeof import("./live-backend.ts") = require("./live-backend.ts");
-    const { hubCall }: typeof import("./hub.ts") = require("./hub.ts");
-    return (loaded = { ...live, hubCall });
+    const { hubCallNow }: typeof import("./tick-hub.ts") = require("./tick-hub.ts");
+    return (loaded = { ...live, hubCallNow });
   } catch (e) {
     const code = (e as NodeJS.ErrnoException | null)?.code;
     if (code !== "ERR_MODULE_NOT_FOUND" && code !== "MODULE_NOT_FOUND") throw e;
@@ -519,11 +519,8 @@ export interface ReadOpts {
   fetchMs?: number;
 }
 
-/** What a tick keeps of REPO's fetches: the clones fetched in it. */
-const fetchedKey = (repo: string) => `store fetched ${repo}`;
-
-/** Lets the next read of REPO in this tick fetch again: for a caller about to act on what the store says now (RISA-5272). */
-export const forgetFetch = (repo: string): void => tickForget(fetchedKey(repo));
+/** The clones a tick has fetched; outside one, none. */
+const fetchedNow = () => tickRead("stores fetched", () => new Set<string>());
 
 /** The store's reads, on CLONE. */
 export function readsOf(clone: Clone) {
@@ -545,7 +542,7 @@ export function readsOf(clone: Clone) {
    */
   const refresh = (doFetch: boolean, strict: boolean, withinMs?: number) => {
     if (!doFetch) return;
-    const fetched = tickRead(fetchedKey(repo), () => new Set<string>());
+    const fetched = fetchedNow();
     if (fetched.has(dir)) return;
     if (fetch({ withinMs })) fetched.add(dir);
     else if (strict && !tip())
@@ -561,6 +558,17 @@ export function readsOf(clone: Clone) {
     return true;
   };
   return {
+    /**
+     * Fetches, whatever the tick has fetched already: for a caller about to act on what the store says now
+     * (RISA-5272). False when it couldn't: what is read next is an older copy.
+     */
+    renew(): boolean {
+      ensure();
+      fetchedNow().delete(dir);
+      if (!fetch()) return false;
+      fetchedNow().add(dir);
+      return true;
+    },
     /**
      * The file's text at the store's tip, or null when there is no such file. Fetches
      * first, best effort (offline: the last fetched copy); `fetch: false` reads that

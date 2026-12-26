@@ -14,6 +14,7 @@ import {
   recordSession,
 } from "../test-support/finish-fixture.ts";
 import { failedKey, finishPick } from "./finish.ts";
+import { stillFinishes } from "./step-finish.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -64,6 +65,43 @@ describe("finishPick", () => {
   it("picks none while paused or draining", () => {
     expect(finishPick([cand("a", act("a"))], { paused: true })).toBeNull();
     expect(finishPick([cand("a", act("a"))], { draining: true })).toBeNull();
+  });
+});
+
+describe("stillFinishes", () => {
+  const picked = cand("a", act("a"), { name: "a" });
+  /** What is left to finish when AGAIN is what the facts say now, and the lines said. */
+  const still = (again, was = picked) => {
+    const lines = [];
+    return {
+      left: stillFinishes(
+        was,
+        () => again,
+        (l) => lines.push(l),
+      ),
+      lines,
+    };
+  };
+
+  it("keeps the act that is still the same, and a report as it was", () => {
+    expect(still({ ...picked })).toEqual({ left: picked, lines: [] });
+    const told = cand("a", report("a"), { name: "a" });
+    expect(still(null, told)).toEqual({ left: told, lines: [] });
+  });
+
+  it.each([
+    [
+      "a topic standing now",
+      { decision: { kind: "running", topic: "a", why: "a is standing" } },
+      /is standing/,
+    ],
+    ["a worktree moved", { name: "a-2" }, /left as it is/],
+    ["another session to end", { decision: { ...act("a"), end: ["prd-a", "extra"] } }, /left as it is/],
+    ["a store not fetched", null, /couldn't be fetched/],
+  ])("drops it, said in one line: %s", (_what, change, line) => {
+    const { left, lines } = still(change && { ...picked, ...change });
+    expect(left).toBeNull();
+    expect(lines).toEqual([expect.stringMatching(line)]);
   });
 });
 
@@ -171,15 +209,17 @@ syncBuiltinESMExports();
 /**
  * A node hook for a dispatcher whose plans are in a store: once the finish has read doc's facts (the
  * look at its worktree's files comes after its plan), the plan in $GAINED is pushed there as doc's, as another
- * machine's session would.
+ * machine's session would; with none, no fetch of the store works from then on.
  */
 const GAINS = `import { createRequire, syncBuiltinESMExports } from "node:module";
 const cp = createRequire(import.meta.url)("node:child_process");
 const real = cp.execFileSync;
 let gained = false;
 cp.execFileSync = (file, args, ...rest) => {
+  if (gained && !process.env.GAINED && args?.includes("fetch")) throw new Error("no route to the store");
   if (!gained && args?.[0] === "--no-optional-locks" && args[2]?.endsWith("/.loops/doc") && args[3] === "status") {
     gained = true;
+    if (!process.env.GAINED) return real(file, args, ...rest);
     const git = (...a) => real("git", ["-C", process.env.WRITER, ...a], { stdio: "pipe" });
     // The dispatcher has written to the store since.
     git("pull", "-q", "--rebase", "origin", "main");
@@ -198,7 +238,7 @@ describe.concurrent("finishStep (dispatch.mjs)", () => {
     TICKS,
     async (context) => {
       const { expect } = context;
-      const c = await docLanded(context, { session: false });
+      const c = await docLanded(context);
       const store = join(c.root, "store.git");
       const writer = join(c.root, "writer");
       git(c.root, "init", "-q", "--bare", "-b", "main", store);
@@ -231,8 +271,9 @@ describe.concurrent("finishStep (dispatch.mjs)", () => {
 
       const first = await c.dispatch(["--once"], watched);
       expect(first.status, first.stderr).toBe(0);
-      expect(first.stdout).toMatch(/finish: doc left as it is: it changed during the tick/);
-      expect(existsSync(join(c.loops, "doc"))).toBe(true);
+      expect(first.stdout).toMatch(/finish: doc left as it is.*left to run/);
+      const kept = () => existsSync(join(c.loops, "doc")) && !existsSync(join(c.state, "term-prd-doc"));
+      expect(kept()).toBe(true);
       expect(c.filedFor("doc")).toEqual([]);
 
       // The slice dropped again: the topic is done, and the next tick finishes it.
@@ -240,9 +281,15 @@ describe.concurrent("finishStep (dispatch.mjs)", () => {
       writeFileSync(join(writer, "sample/doc-plan.md"), PLAN);
       git(writer, "commit", "-q", "-am", "dropped");
       git(writer, "push", "-q", "origin", "main");
+
+      // A store that can't be fetched just before the act may hold a new slice: nothing is ended.
+      const cut = await c.dispatch(["--once"], { ...watched, GAINED: "" });
+      expect(cut.stdout).toMatch(/finish: doc left as it is.*couldn't be fetched/);
+      expect(kept()).toBe(true);
+
       const second = await c.dispatch(["--once"], env);
       expect(second.status, second.stderr).toBe(0);
-      expect(second.stdout).toMatch(/finish: .*removed doc/);
+      expect(second.stdout).toMatch(/finish: .*ended prd-doc; removed doc/);
       expect(existsSync(join(c.loops, "doc"))).toBe(false);
     },
   );
@@ -255,8 +302,11 @@ describe.concurrent("finishStep (dispatch.mjs)", () => {
       const c = await docLanded(context, { session: false });
       git(c.main, "worktree", "add", "-q", "-b", "prd/fixes", join(c.loops, "fixes"), "dev");
       await c.idleSession("fixes");
-      const record = join(c.loops, ".sessions/prd-fixes.json");
-      writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), managed: true }));
+      const recordOf = (/** @type {string} */ topic) => join(c.loops, `.sessions/prd-${topic}.json`);
+      const live = JSON.parse(readFileSync(recordOf("fixes"), "utf8"));
+      writeFileSync(recordOf("fixes"), JSON.stringify({ ...live, managed: true }));
+      // Doc's session died: a pid no process has.
+      writeFileSync(recordOf("doc"), JSON.stringify({ ...live, pid: 2 ** 30, managed: true }));
       const file = join(c.main, "plans/backlog.md");
       const text = readFileSync(file, "utf8").replace(
         "| `code` | — |",
@@ -271,7 +321,8 @@ describe.concurrent("finishStep (dispatch.mjs)", () => {
       const tick = async () => {
         const r = await c.dispatch(["--dry-run"], watched);
         expect(r.status, r.stderr).toBe(0);
-        return r.stdout.split("\n").filter((l) => /^(finish|land-idle): would/.test(l));
+        const lines = r.stdout.split("\n");
+        return { picked: lines[0], said: lines.filter((l) => /^(finish|land-idle): would/.test(l)) };
       };
       const lists = () =>
         readFileSync(started, "utf8")
@@ -279,13 +330,13 @@ describe.concurrent("finishStep (dispatch.mjs)", () => {
           .filter((l) => /backlog-front\.ts/.test(l));
 
       writeFileSync(file, text + item("doc", "landed") + item("fixes", "in-progress", "hotfix/lamp"));
-      expect((await tick()).sort()).toEqual([
+      expect((await tick()).said.sort()).toEqual([
         expect.stringMatching(/^finish: would end no session, rm doc/),
         expect.stringMatching(/^land-idle: would report fixes/),
       ]);
-      // Work left in the one, a claim in the other: each stays.
+      // Work left in the one, which is opened again, a claim in the other: each stays.
       writeFileSync(file, text + item("doc", "inbox") + item("fixes", "in-progress", "prd/fixes"));
-      expect(await tick()).toEqual([]);
+      expect(await tick()).toEqual({ picked: expect.stringMatching(/reopen.*doc/), said: [] });
       expect(lists()).toEqual([]);
 
       const outside = `const { gatherHere } = await import(${JSON.stringify(join(c.main, "loops/dispatch/door.ts"))}); gatherHere(${JSON.stringify(c.main)}, () => {});`;

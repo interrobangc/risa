@@ -96,6 +96,8 @@ beforeEach(() => {
 });
 
 const claude = adapterFor("claude");
+/** The clock no test stands in for. */
+const realNow = Date.now.bind(Date);
 
 describe("the Claude adapter", () => {
   it("launches with --bg and its own settings file under the launch's config folder and returns the daemon row's ids", () => {
@@ -265,11 +267,32 @@ describe("the Claude adapter", () => {
         moved.write({ pid: to.pid });
         rmSync(rowOf(ended.dir));
         const gone = (/** @type {number} */ pid) => processProbe(pid).state === "gone";
-        while (!gone(ended.stand.pid) || !gone(moved.stand.pid)) sleep(20);
+        for (const end = realNow() + scaledWait(10_000); !gone(ended.stand.pid) || !gone(moved.stand.pid);) {
+          if (realNow() > end) throw new Error("the stand-ins didn't end");
+          sleep(20);
+        }
         later(30);
         expect(ended.ask(false)).toEqual({ state: "gone" });
         expect(moved.ask(false)).toMatchObject({ state: "live", pid: to.pid });
       });
+    });
+  });
+
+  it("in a tick, one the daemon dropped whose pid runs on reads gone within a pass's time (RISA-3458, RISA-5272)", () => {
+    const dir = configDir();
+    const { bgId, sessionId } = claude.launch(launchSpec(dir));
+    const record = { bgId, sessionId, configDir: dir, pid: sleeperPid };
+    const ask = () => claude.state(record, { pass: Date.now(), held: true }).state;
+    const at = Date.now() + 61_000;
+    withTickMemo(() => {
+      expect(ask()).toBe("live");
+      rmSync(join(state, `row-${Buffer.from(dir).toString("hex")}.json`));
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => at);
+      try {
+        expect(ask()).toBe("gone");
+      } finally {
+        clock.mockRestore();
+      }
     });
   });
 

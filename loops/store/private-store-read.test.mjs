@@ -6,7 +6,6 @@ import { chmodSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { withTickMemo } from "../shared/tick-memo.ts";
-import { forgetFetch } from "./private-store-read.ts";
 import { storeFor } from "./private-store-write.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import {
@@ -138,7 +137,7 @@ describe("the fetches of a dispatcher's tick (RISA-5272)", () => {
       expect(s.files()).toEqual([FILE]);
       expect(net.fetches).toBe(1);
       // One about to act on it asks for the store as it is now.
-      forgetFetch(remote);
+      expect(s.renew()).toBe(true);
       expect(s.read(FILE)).toContain("two");
       expect(net.fetches).toBe(2);
     });
@@ -155,6 +154,10 @@ describe("the fetches of a dispatcher's tick (RISA-5272)", () => {
       net.down = true;
       expect(() => s.read(FILE, { strict: true })).toThrow(/no route/);
       net.down = false;
+      expect(s.read(FILE, { strict: true })).toContain("one");
+      // A copy is there, but nobody is told it is the store as it is now.
+      net.down = true;
+      expect(s.renew()).toBe(false);
       expect(s.read(FILE, { strict: true })).toContain("one");
     });
   });

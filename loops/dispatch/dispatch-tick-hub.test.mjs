@@ -9,6 +9,7 @@ import { moveAsks } from "../attention/asks-import.ts";
 import { entries, put } from "../attention/asks-queue.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { connect } from "../store/hub-db.ts";
+import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { toRows } from "../test-support/backlog-text.ts";
@@ -29,6 +30,7 @@ const BACKLOG =
 describe.skipIf(!SERVER)("a tick on a real hub", () => {
   useDispatchRepo();
   /** @type {string} */ let root;
+  /** @type {string} */ let store;
   /** @type {Awaited<ReturnType<typeof freshHub>>} */ let hub;
   /** @type {Awaited<ReturnType<typeof hubProxy>>} */ let proxy;
   /** @type {Record<string, string | undefined>} */ let tickEnv;
@@ -42,7 +44,7 @@ describe.skipIf(!SERVER)("a tick on a real hub", () => {
     copyBacklog(main, { cli: false });
     symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));
     cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
-    const store = join(root, "store.git");
+    store = join(root, "store.git");
     runGroup("git", ["init", "-q", "--bare", "-b", "main", store], { limit: LIMIT_S });
     const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
     const config = join(main, "risa.json");
@@ -58,7 +60,11 @@ describe.skipIf(!SERVER)("a tick on a real hub", () => {
       RISA_MACHINE_NAME: "galley",
       RISA_ASKS_DIR: asks,
     };
-    const marker = { [`${PROJECT}/backlog-on-hub.json`]: '{ "v": 1 }\n' };
+    // Messages on the hub too: each push to the store then wakes the others through it.
+    const marker = {
+      [`${PROJECT}/backlog-on-hub.json`]: '{ "v": 1 }\n',
+      [MARKER_FILE]: markerText(["messages"]),
+    };
     storeFor(store, { env: { ...process.env, RISA_INBOX_STORE: join(root, "seed") } }).writeFiles(
       Object.keys(marker),
       () => marker,
@@ -94,7 +100,8 @@ describe.skipIf(!SERVER)("a tick on a real hub", () => {
       const doc = { kind: "report", topic: "dispatch", session: "dispatch", text: "The jam is set." };
       const live = flag === "--once";
       if (live) put(asks, { ...doc, askedAt: new Date().toISOString(), options: [] }, { machine: "galley" });
-      const before = proxy.opened();
+      const pushes = () => Number(runGroup("git", ["-C", store, "rev-list", "--count", "main"]).stdout);
+      const [before, pushed] = [proxy.opened(), pushes()];
       // Not spawnSync: the proxy answers from this process.
       const child = spawnGroup(process.execPath, [scripts("dispatch.mjs"), flag], {
         cwd: main,
@@ -110,6 +117,8 @@ describe.skipIf(!SERVER)("a tick on a real hub", () => {
       // The backlog was read (its held topic is told of), and the queued ask filed.
       expect(out).toContain("jam");
       expect(entries(asks).filter((e) => !e.hubId)).toEqual([]);
+      // Only a real tick writes the fleet's digest to the store.
+      expect(pushes() > pushed, out).toBe(live);
       expect(proxy.opened() - before, out).toBe(1);
     },
     scaledWait(90_000),
