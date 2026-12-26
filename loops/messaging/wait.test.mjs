@@ -442,17 +442,11 @@ describe("the commands in a moved checkout", () => {
     // The other has had its turn at the first once it ends on the second.
     await file("prd-tarts", "second tray");
     const ended = await Promise.all(waits);
-    expect(ended.map((e) => e.code)).toEqual([0, 0]);
+    // Their stderr first: a hub call that failed under load says so there (RISA-5478).
+    expect(ended).toEqual(ended.map(({ out }) => ({ code: 0, out, err: "" })));
     const out = ended.map((e) => e.out).join("");
-    const err = ended.map((e) => e.err).join("");
-    // Once between them, but after a failed hub call: a stamp whose answer was lost is printed by both (stampToPrint, RISA-5478).
-    const failed = /a call to the hub failed|the hub is down/.test(err);
-    if (!failed) expect(err).toBe("");
-    for (const tray of [/first tray/g, /second tray/g]) {
-      const times = out.match(tray)?.length ?? 0;
-      expect(times, out + err).toBeGreaterThanOrEqual(1);
-      expect(times, out + err).toBeLessThanOrEqual(failed ? 2 : 1);
-    }
+    expect(out.match(/first tray/g), out).toHaveLength(1);
+    expect(out.match(/second tray/g), out).toHaveLength(1);
   });
 
   it("a wait ended by SIGTERM exits 143 saying so, and the next prints the mail it left", async () => {
