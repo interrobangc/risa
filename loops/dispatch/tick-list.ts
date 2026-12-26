@@ -390,7 +390,8 @@ const BESIDE: Line<Taken, Results>[] = [
     takes(t) {
       const target = t.results.claims?.claimsTarget ?? null;
       const { fleet, hub } = t.given;
-      return { ...heldFacts(t), fleet, target, machine: need(t, "lead").me, hub };
+      const { me: machine, holds } = need(t, "lead");
+      return { ...heldFacts(t), fleet, target, machine, leads: holds === true, hub };
     },
     acts: true,
   },

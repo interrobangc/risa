@@ -706,8 +706,7 @@ describe("the tick", () => {
     tick();
     expect(callsOf("rotate")).toHaveLength(2);
     const reports = listAsks(asksDir, { owed: isLateCard }).filter((a) => a.kind === "report");
-    expect(reports).toHaveLength(1);
-    expect(reports[0].text).toContain("uncommitted changes");
+    expect(reports.filter((r) => r.text.includes("uncommitted changes"))).toHaveLength(1);
   });
 
   describe("for a backlog session", () => {

@@ -1,9 +1,9 @@
-// The standing sessions that are down and can't open here (RISA-5515): the keep-alive holds them, on usage, a
-// login or sessions turned off, and says so on a dry run only. One report per cause once it has lasted, naming
-// every session down for it, ended by itself once none is.
+// A standing session that is down and can't open here (RISA-5515): the keep-alive holds it, on usage, a login or
+// sessions turned off, and says so on a dry run only. One report for the session and its cause once that has
+// lasted, ended by itself once the session is open again.
 import { toolCmd } from "../config/config.ts";
-import { keptDown } from "./keep-alive.ts";
-import type { DownCause, KeptDown } from "./keep-alive.ts";
+import { DOWN_CAUSES, keptStands } from "./keep-alive.ts";
+import type { DownCause } from "./keep-alive.ts";
 import { startHeld } from "./login-check.ts";
 import type { Logins } from "./login-check.ts";
 import type { FleetDigest } from "./project-load.ts";
@@ -26,49 +26,38 @@ type Earlier = {
   /** The project on its store; null: no store, so no other machine. */
   target: Target | null;
   machine: string;
+  /** This machine holds the project's lease; false too where no lease is in use, so none can be taken. */
+  leads: boolean;
   hub: HubCall | null;
 };
 
-const CAUSES: DownCause[] = ["off", "usage", "login"];
-/** When a session held by each cause opens again. */
-const OPENS: Record<DownCause, string> = {
-  off: "They open once the dispatcher is started again without it.",
-  usage: "They open by themselves once the usage has room again.",
-  login: "They open by themselves once that account is logged in.",
-};
-
-/** Where CAUSE's mark is in the state. */
+/** Where KIND's mark is in the state, with its CAUSE. */
 const markOf =
-  (cause: DownCause) =>
+  (kind: string, cause: string) =>
   (s: DispatchState, mark: Lasting | null): void => {
-    const { [cause]: _was, ...rest } = s.keptDown ?? {};
-    s.keptDown = mark ? { ...rest, [cause]: mark } : rest;
+    const { [kind]: _was, ...rest } = s.keptDown ?? {};
+    s.keptDown = mark ? { ...rest, [kind]: { ...mark, cause } } : rest;
   };
 
-/** What the report of DOWN on MACHINE says; OTHERS: the other machines that work on PROJECT. Pure. */
-export function downText(
-  { cause, kinds, why }: KeptDown,
-  { machine, project, others }: { machine: string; project: string; others: string[] },
-): string {
-  const what = `Down on ${machine} and not opened again: ${kinds.map((k) => `the ${k} session`).join(", ")} of ${project}. Why: ${why}. ${OPENS[cause]} Any other standing session that ends meanwhile stays down too.`;
-  // The inbox session goes by a lease of its own, which moves with no project's lead.
-  if (!others.length || kinds.every((k) => k === "inbox")) return what;
-  return `${what} ${others.join(", ")} works on ${project} too: \`${toolCmd.prd} lead take ${project}\` there moves them, but end the ones still running on ${machine} first, or two of each run.`;
-}
-
-/** The other machines that work on the project, by name; none, said, when their records can't be read. */
-function othersNamed({ fleet, target, machine }: Earlier, now: number, say: Say): string[] {
+/**
+ * How another machine takes KIND's session over, or "": nobody else works on the project, no lease is in use, or
+ * it is the inbox's, which goes by a lease of its own. Records that can't be read offer none, said.
+ */
+function moveWords(kind: string, { fleet, target, machine, leads }: Earlier, now: number, say: Say): string {
+  if (kind === "inbox" || !leads || !target) return "";
   try {
-    return othersOn(fleet, target, { machine, now }).map((r) => r.machine);
+    const others = othersOn(fleet, target, { machine, now }).map((r) => r.machine);
+    if (!others.length) return "";
+    return ` Or move the project's lead: \`${toolCmd.prd} lead take ${target.project}\` on ${others.join(" or ")}, which works on it too, opens it there. First end the project's sessions still running on ${machine}, or two of each run.`;
   } catch (e) {
     say(
-      `keep-alive: the machines' records couldn't be read (${e instanceof Error ? e.message : String(e)}): the report names no other machine`,
+      `keep-alive: the machines' records couldn't be read (${e instanceof Error ? e.message : String(e)}): the report offers no move`,
     );
-    return [];
+    return "";
   }
 }
 
-/** One report per cause while a kept session is down and can't open; a dry run says who is, and records nothing. */
+/** One report per session and cause; a dry run says who is down, and records nothing. */
 export const keptDownStep: Step<Earlier> = {
   name: "keep-alive",
   runs: (mode) => !mode.hubDown,
@@ -76,26 +65,33 @@ export const keptDownStep: Step<Earlier> = {
   step(facts, earlier, say) {
     const { p, g, env, mode } = facts;
     const { now } = g.facts;
-    const { machine } = earlier;
-    const project = projectName(env) ?? "this project";
     // The logins are asked apart: they are a cause, not a reason to leave the session to another machine.
     const kept = readKept(facts, { ...earlier, logins: null });
-    const { down, unsure } = keptDown(kept, (kind) => startHeld(earlier.logins, kind));
-    if (mode.dryRun) {
-      for (const d of down) say(`keep-alive: down and can't open: ${d.kinds.join(", ")} (${d.why})`);
-      return false;
-    }
+    const stands = keptStands(kept, (kind) => startHeld(earlier.logins, kind));
     const marks = readState(p.state).keptDown ?? {};
     const door = reportDoor(p, env, earlier.hub);
+    const project = projectName(env) ?? "this project";
+    const textOf = (kind: string, cause: DownCause, why: string) =>
+      `The ${kind} session of ${project} is down on ${earlier.machine} and can't open: ${why}. ${DOWN_CAUSES[cause]}${moveWords(kind, earlier, now, say)}`;
     let filed = false;
-    for (const cause of CAUSES) {
-      const d = down.find((x) => x.cause === cause);
-      // Who is down isn't known whole: what stands is kept until it is.
-      if (!d && unsure) continue;
-      const others = () => othersNamed(earlier, now, say);
-      const text = d ? () => downText(d, { machine, project, others: others() }) : null;
-      const words = { by: "keep-alive", told: `sessions are down and can't open (${cause})` };
-      filed = tellLasting(markOf(cause), text, words, { now, prev: marks[cause] }, door, say) || filed;
+    const tell = (kind: string, cause: string, text: (() => string) | null) => {
+      const words = { by: "keep-alive", told: `the ${kind} session is down and can't open (${cause})` };
+      const at = { now, prev: marks[kind] };
+      filed = tellLasting(markOf(kind, cause), text, words, at, door, say, door) || filed;
+    };
+    for (const kind of new Set([...Object.keys(stands), ...Object.keys(marks)])) {
+      // One told of and no longer kept is over too.
+      const s = stands[kind] ?? { stand: "over" };
+      const prev = marks[kind];
+      if (mode.dryRun) {
+        if (s.stand === "held") say(`keep-alive ${kind}: down and can't open: ${s.why}`);
+        continue;
+      }
+      // Free to open, or its liveness unread: what was told stands until the session is seen open.
+      if (s.stand === "down" || s.stand === "unread") continue;
+      // Open again, or held by another cause, whose own time starts at the next tick.
+      if (s.stand !== "held" || (prev && prev.cause !== s.cause)) tell(kind, prev?.cause ?? "", null);
+      else tell(kind, s.cause, () => textOf(kind, s.cause, s.why));
     }
     return filed;
   },

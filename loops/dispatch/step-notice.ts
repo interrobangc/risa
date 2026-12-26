@@ -128,8 +128,12 @@ export const noticeStep: Step<{ notLead: boolean; hub: HubCall | null }, void> =
     moveNoticeStep(p, { dryRun: mode.dryRun, env, now: g.facts.now, away: notLead, hub, out: say }),
 };
 
-/** Since when a fault has lasted, whether it was reported, and that report's id where the fault's end ends it. */
-export type Lasting = { since: number; told: boolean; report?: string };
+/**
+ * Since when a fault has lasted, and whether it was reported. For one whose end ends its report: the text it is
+ * filed with, which finds it again (an id can name another ask once the asks moved to the hub), and whether the
+ * fault is OVER and its report still to be ended.
+ */
+export type Lasting = { since: number; told: boolean; text?: string; over?: boolean };
 
 /** Where a fault's mark is in the state: put there, or taken out (null). */
 type PutMark = (s: DispatchState, mark: Lasting | null) => void;
@@ -140,13 +144,17 @@ const markAt =
     else delete s[name];
   };
 
-/** Ends the report of a fault that is over, unless the user did. False, said: it couldn't, and is tried again. */
-function endReport(id: string, now: number, door: Pick<ReportDoor, "isDone" | "settle">, say: Say) {
+/** What ends a report, and finds one that was filed though its mark says not. */
+type Ending = Pick<ReportDoor, "isDone" | "settle" | "filed">;
+
+/** Ends PREV's report, its fault over, unless the user did. False, said: it couldn't, and is tried again. */
+function endReport(prev: Lasting, now: number, door: Ending, say: Say) {
   try {
-    if (!door.isDone({ id, at: now })) door.settle(id, now);
+    const id = prev.text ? door.filed(prev.text, prev.since) : null;
+    if (id && !door.isDone({ id, at: now })) door.settle(id, now);
     return true;
   } catch (e) {
-    say(`report ${id} couldn't be ended (${wordsOf(e)}); the next tick tries again`);
+    say(`a report whose fault is over couldn't be ended (${wordsOf(e)}); the next tick tries again`);
     return false;
   }
 }
@@ -154,20 +162,25 @@ function endReport(id: string, now: number, door: Pick<ReportDoor, "isDone" | "s
 /**
  * One report of a fault that lasts: TEXT (null: no fault now) is filed once it has been so for UNFIT_TELL_MS, and
  * not again while it lasts; without it the mark PUT keeps in the state is cleared, so a later one is told anew.
- * PREV is the mark as it stands. A door that can SETTLE ends the report with the fault. Returns whether it filed.
+ * PREV is the mark as it stands. With ENDING the report ends with the fault, and is filed once whatever fails: its
+ * text goes in the mark first, and a tick that finds it there looks for the report before it files. Returns
+ * whether it filed.
  */
 export function tellLasting(
   put: PutMark,
   text: (() => string) | null,
   { by, told }: { by: string; told: string },
   { now, prev }: { now: number; prev: Lasting | null | undefined },
-  door: Pick<ReportDoor, "file" | "update"> & Partial<Pick<ReportDoor, "isDone" | "settle">>,
+  door: Pick<ReportDoor, "file" | "update">,
   say: Say,
+  ending: Ending | null = null,
 ): boolean {
-  if (text === null) {
-    const { isDone, settle } = door;
-    if (prev?.report && isDone && settle && !endReport(prev.report, now, { isDone, settle }, say))
+  // A fault back before its last report was ended is a new one: that report first.
+  if (text === null || prev?.over) {
+    if (prev && ending && !endReport(prev, now, ending, say)) {
+      if (!prev.over) door.update((s) => put(s, { ...prev, over: true }));
       return false;
+    }
     if (prev) door.update((s) => put(s, null));
     return false;
   }
@@ -175,15 +188,17 @@ export function tellLasting(
     door.update((s) => put(s, { since: now, told: false }));
     return false;
   }
-  if (prev.told || now - prev.since < UNFIT_TELL_MS) return false;
-  let report: string;
+  const { since } = prev;
+  if (prev.told || now - since < UNFIT_TELL_MS) return false;
+  const words = prev.text ?? text();
+  if (ending && !prev.text) door.update((s) => put(s, { since, told: false, text: words }));
   try {
-    report = door.file(text(), now).id;
+    if (!(ending && prev.text && ending.filed(words, since))) door.file(words, now);
   } catch (e) {
     say(`${by}: couldn't file the report (${wordsOf(e)}); the next tick tries again`);
     return false;
   }
-  door.update((s) => put(s, { since: prev.since, told: true, ...(door.settle ? { report } : {}) }));
+  door.update((s) => put(s, { since, told: true, ...(ending ? { text: words } : {}) }));
   say(`${by}: reported that ${told}`);
   return true;
 }

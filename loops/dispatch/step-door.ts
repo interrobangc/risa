@@ -10,6 +10,7 @@ import {
   createNotice,
   dismissAsk,
   getAsk,
+  listAsks,
   markPushed,
   queuePush,
 } from "../attention/door.ts";
@@ -431,6 +432,8 @@ export interface ReportDoor extends Pick<StepDoor, "update"> {
   fileOnHub(text: string, now: number): Filed | null;
   /** Ends report ID, one filed by `file`; throws when it can't. */
   settle(id: string, now: number): void;
+  /** The report `file` filed with TEXT since SINCE, by its id; null: none. Throws when they can't be read. */
+  filed(text: string, since: number): string | null;
 }
 
 /** The door of the move's notice (step-notice.ts). HUB: a test's, else the store's own. */
@@ -447,6 +450,10 @@ export function reportDoor(p: DoorFacts["p"], env: NodeJS.ProcessEnv, hub: HubCa
       return !a || Boolean(a.archived) || Boolean(ask?.doneAt);
     },
     settle: (id, now) => void dismissAsk(p.asks, id, { now }),
+    filed: (text, since) =>
+      listAsks(p.asks, { all: true }).find(
+        (a) => a.session === report.session && a.text === text && Date.parse(a.askedAt) >= since,
+      )?.id ?? null,
     file: (text, now) => ({ id: createAsk(p.asks, { ...report, text, now }).id, at: now }),
     fileOnHub(text, now) {
       const project = asksProjectOf(p.asks, env);

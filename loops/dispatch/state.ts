@@ -48,6 +48,8 @@ export function prdCapOf(file: string, env = process.env) {
 /** The pause's part of it (`paused`, `pauseLifting`, `pauseFollower`) is scheduling's to word. */
 export type DispatchState = PauseState & {
   lastTickAt?: number;
+  /** The process that last took the lock, and when: its age counts from here until it ticks (dispatch-tick.ts). */
+  started?: { pid: number; at: string };
   /** The command a tick waits on, from its start to its end (step-memory.ts beatRuns): when it began and its limit (epoch ms). */
   busy?: { what: string; at: number; until: number };
   reopens?: Record<string, number>;
@@ -68,8 +70,8 @@ export type DispatchState = PauseState & {
   checkoutNotice?: { since: number; told: boolean };
   /** Since when the store's marker can't be read here, so the lead is unknown, and whether that was reported (step-notice.ts). */
   leadNotice?: { since: number; told: boolean };
-  /** The same of the kept sessions that are down and can't open, by cause, with the report that ends with it (step-kept-down.ts). */
-  keptDown?: Record<string, { since: number; told: boolean; report?: string }>;
+  /** Each kept session that is down and can't open, by its kind: why, since when, and its report (step-kept-down.ts). */
+  keptDown?: Record<string, { cause: string; since: number; told: boolean; text?: string; over?: boolean }>;
   /** The topic branches origin refused as not a fast-forward, by branch: the local tip refused, reported (step-branch-push.ts). */
   pushNotice?: Record<string, { tip: string; told: boolean }>;
   moveNotice?: { kind: string; key: string; report?: { id: string; at: number; hub?: boolean } };
