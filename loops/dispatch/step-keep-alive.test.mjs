@@ -189,3 +189,33 @@ describe("a lead that stays unknown (RISA-5512)", () => {
     expect(at(12, UNREAD)).toEqual([]);
   });
 });
+
+describe("a throw once the lease has its answer (RISA-5483)", () => {
+  it("leaves this machine the lead it is: the notice, the inbox's lease and the state each fail alone", () => {
+    const dir = testTempDir("lead-throw-");
+    // A folder where the state file belongs: every read and write of it fails.
+    const state = join(dir, "state.json");
+    mkdirSync(state);
+    const env = { RISA_MACHINE_NAME: "galley", RISA_CONFIG: FIXTURE_CONFIG, RISA_MACHINE_CONFIG: "" };
+    const facts = /** @type {any} */ ({
+      p: { main: dir, state, asks: join(dir, "asks") },
+      g: { state: {}, facts: { now: NOW, sessions: [], work: { on: true } } },
+      env,
+      mode: { dryRun: false, hubDown: false },
+    });
+    const home = {
+      INBOX_LEAD: "inbox",
+      targetOf: () => ({ project: "bakery", store: {} }),
+      inboxKeeper: () => ({ main: dir }),
+      leadTick: (/** @type {{ project: string }} */ { project }) => {
+        if (project === "inbox") throw new Error("the inbox's row is odd");
+        return { holds: true, since: "", took: true };
+      },
+    };
+    /** @type {string[]} */ const lines = [];
+    const now = leadStep.step(facts, /** @type {any} */ ({ home, hub: null }), (l) => lines.push(l));
+    expect(now).toMatchObject({ holds: true, notLead: null });
+    expect(now.inboxWhy).toContain("the inbox's row is odd");
+    expect(lines.join("\n")).toMatch(/wasn't kept in the state/);
+  });
+});
