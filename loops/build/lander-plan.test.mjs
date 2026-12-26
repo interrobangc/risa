@@ -179,6 +179,21 @@ describe("each case of the exception list is raised", () => {
   };
   const raised = (/** @type {any[]} */ steps) => steps.filter((s) => s.kind === "raise").map((s) => s.case);
 
+  it.each(["codex", "land"])("starts a lost %s job once more, then wakes a model (RISA-5276)", (kind) => {
+    let { w, f } = landing();
+    for (const k of ["pr", "codex", "land"]) {
+      w = apply(w, only(w, f), { job: `j-${k}` });
+      if (k === kind) break;
+      f = { ...f, jobs: { ...f.jobs, [`j-${k}`]: ended(k, 0) } };
+      w = apply(w, only(w, f));
+    }
+    const again = only(w, { ...f, jobs: { ...f.jobs, [`j-${kind}`]: { state: "lost" } } });
+    expect(again).toMatchObject({ kind, lost: true });
+    w = apply(w, again, { job: "j-again" });
+    const twice = nextSteps(w, { ...f, jobs: { ...f.jobs, "j-again": { state: "lost" } } });
+    expect(raised(twice)).toEqual(["unrecognised"]);
+  });
+
   it.each([
     ["red-check", () => checkEnded(1)],
     [
@@ -281,6 +296,12 @@ describe("landRefusal", () => {
     expect(landRefusal({ cause: null, state: state(75), tries: 4 })).toBe("wake");
     expect(landRefusal({ cause: "codex", state: state(1), tries: 1 })).toBe("wake");
     expect(landRefusal({ cause: "skeptic", state: state(1), tries: 1 })).toBe("wake");
+  });
+
+  it.each(["drift", "tip-moved", "gh"])("%s once is again, twice wake (RISA-5276)", (cause) => {
+    const state = landingOf([], "prd/crust", null, 1).state;
+    expect(landRefusal({ cause, state, tries: 1 })).toBe("again");
+    expect(landRefusal({ cause, state, tries: 2 })).toBe("wake");
   });
 });
 
