@@ -71,7 +71,7 @@ export interface AsksOpenRow {
   blocks: string | null; // as the asker filed it; null: it said nothing, which Risa reads as "now"
   card: boolean;
   asked_at: string | null;
-  default_at: string | null;
+  default_at: string | null; // null too when not written as Risa writes it (UTC, Z)
   machine: string;
 }
 

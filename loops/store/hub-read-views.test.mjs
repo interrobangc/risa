@@ -650,20 +650,28 @@ describe("the read views", () => {
     ]);
   });
 
-  it("asks_open still lists an ask whose card or default time is malformed, as no card and no time", async () => {
-    const odd = [
-      { card: "x", defaultAt: "" },
-      { card: "", defaultAt: "soon" },
-      { card: 1, defaultAt: 5 },
-      { card: {}, defaultAt: ["2026-12-01"] },
-      { card: null, defaultAt: null },
-      { card: true, defaultAt: "2026-13-45T99:00:00Z" },
-      { card: false, defaultAt: "2026-02-29T09:00:00.000Z" },
-      { card: false, defaultAt: "2026-04-31T09:00:00.000Z" },
-      { card: false, defaultAt: "202\u0666-04-30T09:00:00.000Z" }, // an Arabic-Indic six
+  it("asks_open lists every ask, a malformed card as no card and a default time not in Risa's form as none", async () => {
+    const T = "2026-12-01T09:00:00";
+    const cases = [
+      { card: "x", defaultAt: "", time: null },
+      { card: "", defaultAt: "soon", time: null },
+      { card: 1, defaultAt: 5, time: null },
+      { card: {}, defaultAt: [T1], time: null },
+      { card: null, defaultAt: null, time: null },
+      { card: true, defaultAt: `${T}.123Z`, time: `${T}.123Z` },
+      { defaultAt: `${T}Z`, time: `${T}.000Z` },
+      { defaultAt: `${T}.1234567Z`, time: null },
+      { defaultAt: `${T}+00:00`, time: null },
+      { defaultAt: "0999-12-01T09:00:00Z", time: null },
+      { defaultAt: "2026-13-45T99:00:00Z", time: null },
+      { defaultAt: "2026-04-31T09:00:00Z", time: null },
+      { defaultAt: "2026-02-29T09:00:00Z", time: null },
+      { defaultAt: "2028-02-29T09:00:00Z", time: "2028-02-29T09:00:00.000Z" },
+      // Digits of other scripts: an Arabic-Indic six, full-width ones.
+      { defaultAt: "202\u0666-12-01T09:00:00Z", time: null },
+      { defaultAt: "2026-12-\uff10\uff11T09:00:00Z", time: null },
     ];
-    const leapDay = "2028-02-29T09:00:00.000Z";
-    for (const fields of [...odd, { card: true, defaultAt: leapDay }])
+    for (const { time: _time, ...fields } of cases)
       await OPS["asks.create"](db, {
         project: "odd-asks",
         machine: "galley",
@@ -671,11 +679,10 @@ describe("the read views", () => {
       });
     const { createReader } = await import("../../types/hub-read.mjs");
     const got = await createReader((text) => db.query(text)).asks_open({ project: "odd-asks" });
-    const byNumber = got.sort((x, y) => Number(x.id.slice(1)) - Number(y.id.slice(1)));
-    expect(byNumber.map((r) => [r.card, iso(r.default_at)])).toEqual([
-      ...odd.map(({ card }) => [card === true, null]),
-      [true, leapDay],
-    ]);
+    const byId = Object.fromEntries(got.map((r) => [r.id, [r.card, iso(r.default_at)]]));
+    expect(byId).toEqual(
+      Object.fromEntries(cases.map(({ card, time }, n) => [`a${n + 1}`, [card === true, time]])),
+    );
   });
 
   it("console_sends and console_delivery read one store's rows given its project, every store's without", async () => {
