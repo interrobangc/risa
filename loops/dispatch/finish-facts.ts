@@ -266,7 +266,7 @@ export function inHandOf(
   if (edits) return { left: "files not committed" };
   try {
     const kinds = branchKinds();
-    // A landing may be on origin's trunk before the one here.
+    // A landing may be on origin's trunk, as last fetched (no network here), before the one here.
     const origin = `refs/remotes/origin/${kinds.trunk}`;
     const trunks = tryGit(main, ["rev-parse", "--verify", "--quiet", origin])
       ? [kinds.trunk, origin]
