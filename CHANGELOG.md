@@ -4,6 +4,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **The question list on the hub:** two new hub read views, `fleet_read.asks_open` (each project's open questions and reports, unranked) and `fleet_read.reports_held` (the reports the tender holds now, and when each passes to the coordinator), with `asks_open()` and `reports_held()` on `HubReader` in `types/hub-read`; they reach the hub with the release that carries them. The console's reader (`fleet_read`) can now read the text and options of every open ask of every project, where it read only the questions marked as needing the user. A project does nothing (RISA-5393)
+- **A lead that stays unknown is reported:** when a machine can't read the inbox store's marker for 10 minutes, it files one report naming the reason and the repair. A project does nothing (RISA-5512)
+- **A job that ends as it starts is never refused as lost:** its record is read again before the start is judged, so one that ended well is taken and one that failed is told as failed. A project does nothing (RISA-5513)
+
 ## v0.54.0
 
 ### Other changes
