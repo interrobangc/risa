@@ -49,10 +49,10 @@ import { backlogIds, branchKinds, configPath, loadConfig, toolCmd } from "../con
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { endSession } from "./end-session.ts";
-import { recordsNow, sessionFacts } from "./facts-sessions.ts";
+import { recordsNow, selfEndedOf, sessionFacts } from "./facts-sessions.ts";
 import type { Handed } from "./handed.ts";
 import { nowOf } from "./cadence.ts";
-import { laneWaits, waitHolds } from "./live-work.ts";
+import { endedWaits, laneWaits, waitHolds } from "./live-work.ts";
 import type { TopicItems } from "./topic-items.ts";
 import { worktreesOf } from "./worktrees.ts";
 import type { Drain, UrgentItem } from "../scheduling/door.ts";
@@ -521,11 +521,13 @@ export function gather(
  * waitedItems): a standing topic whose waiting items are all among them doesn't start.
  * Ids keyed as the backlog names them (a former B-772 as RISA-772). `waitHolds`: the topics a
  * named wait holds a reopen for (live-work.ts waitHolds, RISA-5225). `laneWaits`: every live
- * wait of a topic, bare or named (RISA-5240). Unreadable jobs: none, and `laneWaits` undefined.
+ * wait of a topic, bare or named (RISA-5240). `endedWaits`: each that has ended,
+ * and when (RISA-5225). Unreadable jobs: none, and `laneWaits` undefined.
  */
 function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
   try {
-    const waits = readJobRecords({ env, main }).filter((r) => liveWait(r, jobState(r)));
+    const all = readJobRecords({ env, main });
+    const waits = all.filter((r) => liveWait(r, jobState(r)));
     let normalize: ((id: string) => string) | undefined;
     try {
       normalize = backlogIds(loadConfig({ env }).config).normalize;
@@ -537,6 +539,7 @@ function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
       waited: waitedItems(waits, normalize),
       waitHolds: waitHolds(waits, now),
       laneWaits: laneWaits(waits, now),
+      endedWaits: endedWaits(all),
     };
   } catch {
     // fallback: no waits read; the job tick reports a broken jobs folder
@@ -545,7 +548,7 @@ function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
 }
 
 /**
- * Each topic whose session was ended idle, with the first message a session or the user sent it since
+ * Each topic whose session was ended idle, or ended itself (RISA-5225), with the first message a session or the user sent it since
  * (RISA-5240). One sent before the end brings nothing back, so one left undone can't open it twice. A mailbox
  * that can't be read is said, and read again next tick.
  */
@@ -557,10 +560,13 @@ export function wordsOf(
 ): Record<string, string> {
   const words: Record<string, string> = {};
   for (const { name, record, live } of records) {
-    const end = record.kind === "prd" && !live ? idleEndOf(record) : null;
+    const down = record.kind === "prd" && !live;
+    const end = !down
+      ? null
+      : (idleEndOf(record)?.at ?? (selfEndedOf(record) ? String(record.selfEnded) : null));
     if (!end || typeof record.topic !== "string") continue;
     try {
-      const [first] = read(main, name, Date.parse(end.at), env);
+      const [first] = read(main, name, Date.parse(end), env);
       if (first) words[record.topic] = first;
     } catch (e) {
       console.error(`warning: facts: reading ${name}'s mailbox failed: ${(e as Error).message}`);

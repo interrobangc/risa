@@ -4,7 +4,7 @@
 // Fictional records built by the wait's own declaration; no runner, no real session.
 import { describe, expect, it } from "vitest";
 import { stallOf } from "./dispatch-stuck.ts";
-import { WAIT_HOLD_MS, laneWaits, liveJobs, sliceJob, topicJob, waitHolds } from "./live-work.ts";
+import { WAIT_HOLD_MS, endedWaits, laneWaits, liveJobs, sliceJob, topicJob, waitHolds } from "./live-work.ts";
 import { idNameOf, ownerOf } from "../shared/checkout.ts";
 import { waitRecord } from "../test-support/wait-record.ts";
 import { decide } from "../build/watch-decision.ts";
@@ -224,7 +224,10 @@ describe("laneWaits: to an idle lane every declared wait is one (RISA-5240)", ()
     const timed = bare(["--for", "time:+90m"], "dd02");
     expect(laneWaits([timed], now + 89 * M, () => true)[0]).not.toHaveProperty("over");
     expect(laneWaits([timed], now + 91 * M, () => true)[0]).toMatchObject({ over: true, timed: true });
-    expect(laneWaits([{ ...commit, state: "done" }], now, () => true)).toEqual([]);
+    const done = { ...commit, state: "done", ended: "2026-06-01T10:00:00Z" };
+    expect(laneWaits([done], now, () => true)).toEqual([]);
+    // What a session that ended itself just before may have waited on (RISA-5225).
+    expect(endedWaits([done, commit])).toEqual([{ id: commit.id, topic: "sample", at: done.ended }]);
   });
 });
 

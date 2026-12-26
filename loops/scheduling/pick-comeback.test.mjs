@@ -5,6 +5,7 @@ import { stateOf } from "../test-support/backlog-text.ts";
 import { applyBudget } from "./budgets.ts";
 import { DEFAULT_CAPS } from "./caps.ts";
 import { pick } from "./pick.ts";
+import { selfEndMemory } from "./pick-standing.ts";
 
 const NOW = Date.parse("2027-01-15T03:00:00Z");
 const AT = "2027-01-15T02:00:00Z";
@@ -160,6 +161,65 @@ describe("what brings it back", () => {
     // Its own launches that keep failing end in the question, not in a retry every tick.
     const failing = { reopens: { "prd-garden": 2 }, codexFailed: { "prd-garden": "exit 1" } };
     expect(go({ ...facts, rows: claimed, ...failing }).action).toBe("ask");
+  });
+});
+
+// RISA-5225: a builder at rest, ended by itself on its coordinator's word, was reopened with nothing to do.
+describe("a topic whose session ended itself", () => {
+  const resting = { name: "prd-garden", live: false, managed: true, selfEnded: AT, selfEndItems: ["B-1"] };
+  const own = [row("garden", { triaged: ["B-1"], claimed: 1, flags: ["builder"] })];
+  /** The pick on MORE, its snapshot taken on FIRST, the first gather after the end. @param {any} [first] @param {any} [more] */
+  const after = (first = {}, more = {}) => {
+    const base = { rows: own, sessions: [resting], laneWaits: [], asks: [] };
+    const selfEnds = selfEndMemory(
+      {},
+      /** @type {any} */ ({ ...base, worktrees: [tree("garden")], ...first }),
+    );
+    return go({ ...base, ...more, selfEnds });
+  };
+
+  it("rests, whatever its earlier deaths, and its lane is told as held; a death still reopens", () => {
+    for (const reopens of [{}, { "prd-garden": 2 }]) {
+      const p = after({}, { reopens });
+      expect(p.action).toBe("none");
+      expect(whyOf(p)).toContain("at rest");
+      expect(p.reasons.find((r) => r.topic === "garden")).toMatchObject({ down: true });
+    }
+    const { selfEnded: _at, selfEndItems: _items, ...died } = resting;
+    const crash = after({}, { sessions: [died] });
+    expect(crash).toMatchObject({ action: "reopen", why: expect.stringContaining("died") });
+    // Slices still at work under it need it back.
+    const slice = { name: "garden-3", branch: "slice/garden/3" };
+    expect(after({}, { worktrees: [tree("garden"), slice] }).action).toBe("reopen");
+  });
+
+  it("comes back uncounted on a message, a new item or a go since", () => {
+    expect(after({}, { words: { garden: "m7" } })).toMatchObject(back);
+    const more = [row("garden", { triaged: ["B-1", "B-2"], flags: ["builder"] })];
+    expect(after({}, { rows: more })).toMatchObject(back);
+    const at = "2027-01-15T02:30:00Z";
+    expect(after({}, { waveGo: { garden: { by: "user", why: "go", at } } })).toMatchObject(back);
+    expect(after({}, { words: { garden: "m7" }, reopens: { "prd-garden": 2 } })).toMatchObject(back);
+  });
+
+  it("comes back on its question's answer and its wait's end, one before the first look too", () => {
+    const answered = { ...question, answeredAt: "2027-01-15T02:00:30Z" };
+    expect(after({ asks: [question] }, { asks: [question] }).action).toBe("none");
+    expect(after({ asks: [question] }, { asks: [answered] })).toMatchObject(back);
+    expect(after({ asks: [answered] }, { asks: [answered] })).toMatchObject(back);
+    const wait = { id: "w1", topic: "garden" };
+    expect(after({ laneWaits: [wait] }, { laneWaits: [wait] }).action).toBe("none");
+    expect(after({ laneWaits: [wait] })).toMatchObject(back);
+    const over = (/** @type {string} */ at) => ({ endedWaits: [{ ...wait, at }] });
+    expect(after(over("2027-01-15T02:00:30Z"))).toMatchObject(back);
+    expect(after(over("2027-01-15T01:00:00Z")).action).toBe("none");
+  });
+
+  it("takes no snapshot while its waits can't be read, and rests meanwhile", () => {
+    const unread = { laneWaits: undefined };
+    const facts = /** @type {any} */ ({ rows: own, sessions: [resting], ...unread });
+    expect(selfEndMemory({}, facts)).toEqual({});
+    expect(after(unread, unread).action).toBe("none");
   });
 });
 

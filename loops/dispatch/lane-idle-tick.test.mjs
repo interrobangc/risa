@@ -1,7 +1,7 @@
 // The idle lane through real ticks (RISA-5240): dispatch.mjs on dispatch-fixture.mjs's throwaway repo, the
 // session a real process, its heartbeat, record and question real files. What the decision makes of the facts is
 // lane-idle.test.mjs's; each dispatcher run is seconds of node children, so one story is all there is here.
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { LANE_IDLE_SESSION } from "./lane-idle.ts";
@@ -153,19 +153,28 @@ describe("a lane idle on a question", () => {
     scaledWait(60_000),
   );
 
-  it(
-    "comes back on a word sent to it since its end, once; a program's notice and an older word bring nothing back",
-    () => {
+  // One that ended itself rests the same way (RISA-5225).
+  it.each([
+    ["ended idle", (/** @type {string} */ at) => ({ idleEnd: { at, items: [] } })],
+    ["that ended itself", (/** @type {string} */ at) => ({ selfEnded: at, selfEndItems: "[]" })],
+  ])(
+    "%s, comes back on a word sent to it since its end, once; a program's notice and an older word bring nothing back",
+    (_how, markOf) => {
       worktree("x", "prd/x");
       child = null;
       mkdirSync(sessions, { recursive: true });
       const down = (/** @type {number} */ at) => {
-        const idleEnd = { at: iso(at), items: [] };
-        const fields = { pid: 999_999, kind: "prd", topic: "x", managed: true, auto: true, idleEnd };
+        const fields = {
+          ...{ pid: 999_999, kind: "prd", topic: "x", managed: true, auto: true },
+          ...markOf(iso(at)),
+        };
         writeFileSync(recordFile(), JSON.stringify({ ...fields, started: iso(at - 60 * MIN) }));
       };
+      // The cases share the project: no case reads another's words.
+      const box = sessionMailbox(join(loops, ".."), "prd-x", {});
+      rmSync(box, { recursive: true, force: true });
       const mail = (/** @type {string} */ session, /** @type {number} */ at) =>
-        createMessage(sessionMailbox(join(loops, ".."), "prd-x", {}), {
+        createMessage(box, {
           from: { project: "sample", machine: "laptop", session },
           to: "sample",
           session: "prd-x",

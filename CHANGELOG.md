@@ -15,6 +15,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A trunk conflict ends the checks when nobody can act on it:** `check-and-land` lets its checks finish only when the builder's session is live to read of the conflict; with that session down they end at once. A project does nothing (RISA-5509)
 - **Fewer findings with nothing to fix:** a code review raises none for an edit outside the plan's named files that the plan or a commit's message explains, and one for all the others together. A project does nothing (RISA-5506)
 - **A browser check that ran out its `--timeout` isn't retried:** the retry had the same number and could only run it out again, with the browser lease held. A check killed at its own cap, or for silence, is retried as before. A project does nothing (RISA-4951)
+- **A session that ended itself stays ended:** a topic whose session ran `risa end` is no longer reopened and counted as a death with nothing to do; it comes back on a message, its question's answer, its wait's end, new work or `risa dispatch --wave-go <topic>`. A session that dies is reopened as before, and a fix topic keeps its own rule. A project does nothing (RISA-5225)
 
 ## v0.54.0
 
@@ -225,6 +226,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
+- **Declared waits need both names:** a declared wait quiets the stuck alarm only with both the blocked step and the other work, and the words telling a session to keep one name both; a bare wait is told so and named in the question, with the bare-wait line only for an orchestrator's wait and none on a planner's stall. A project declares a wait with both `--blocked` and `--meanwhile`. (RISA-5239, RISA-5126, RISA-5225)
 - **Lanes report:** `risa cost --lanes` opens a night or morning report with each lane's landed items, unlanded commits, working time and idle time, longest idle first; an open lane starts at its worktree's making, unswept hotfix work is read, and a git failure shows git's line, never a guessed zero. A project runs `risa cost --lanes`. (RISA-5241)
 - **Closing and reopening items:** `done` and `reopen` clear a wait, `reopen` takes `--prd`, and the status refusal names `done --no-commit`. A project closes an item by hand with `done --no-commit`. (RISA-2925, RISA-2631, RISA-4795)
 - **Reports that name an item:** a report naming an item's id stops on it, its title names items by the project's own prefix alone, and `report file` reopens a finished item in the topic named. A project does nothing. (RISA-4757, RISA-2631)
@@ -233,6 +235,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **Reopening sessions on a named wait:** a named wait holds the reopen only of a session that ended itself, never one that died, and a time wait past a day still holds. (RISA-5225)
 - **Lander reorganized:** the wave lander moved to `loops/build` and was split by subject into smaller modules, and an older release's lander process is still read as the lander's command. (RISA-5139, RISA-5134, RISA-5173, RISA-5178, RISA-5175)
 
 ## v0.49.2
