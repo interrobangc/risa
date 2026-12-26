@@ -24,7 +24,9 @@ import { recordVerdict } from "../review/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { writeRecord } from "../test-support/job-record.ts";
 import { liveProcess } from "../test-support/mailbox-fixture.ts";
+import { HUB_TIMEOUT_MS, callLimit } from "../store/hub-db.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { killAfter } from "./wait-any.ts";
 import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { HEARD_MS, heardFile, readHeard } from "./heard.ts";
 
@@ -131,6 +133,13 @@ const children = async (/** @type {number} */ pid, /** @type {number} */ n) => {
 const ready = (/** @type {ReturnType<typeof start>} */ w, /** @type {number} */ n) =>
   children(Number(w.child.pid), n);
 
+describe("a child it stops", () => {
+  it("has its one hub call's whole limit to print what it took, a stretched connect wait's too", () => {
+    for (const env of [{}, { RISA_HUB_CONNECT_SECS: "25" }])
+      expect(killAfter(env)).toBeGreaterThan(callLimit(HUB_TIMEOUT_MS, env));
+  });
+});
+
 describe("what ends it", () => {
   it("an answer, a message and a job's end each do, alone and by name", async () => {
     const id = question();
@@ -197,10 +206,13 @@ describe("what ends it", () => {
       await new Promise((r) => setTimeout(r, delay));
       send(`message after ${delay}`);
       expect(await w.exit, w.out).toBe(0);
-      // The next that tells anything may tell something else first on a busy machine (RISA-4824).
-      let told = w.out;
-      for (let i = 0; i < 3 && !told.includes(`message after ${delay}`); i++) told += (await wait()).out;
-      expect(told).toContain(`message after ${delay}`);
+      // Both told by the two of them, so nothing of this round is left for the next one's waits: a question the
+      // message beat was told in the next round, ahead of that round's message (RISA-4824).
+      const message = `message after ${delay}`;
+      const whole = w.out.includes(message) && w.out.includes(`== ${id}`);
+      const told = whole ? w.out : w.out + (await wait()).out;
+      expect(told).toContain(message);
+      expect(told).toContain(`== ${id}`);
     }
   });
 
