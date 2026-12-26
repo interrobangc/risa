@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { claimSlot, readClaims, slicePath } from "../scheduling/slice-claims.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, stopGroupsUnder } from "../test-support/test-temp.mjs";
@@ -456,8 +456,6 @@ esac
     // The rotation's half: the claim its successor's prompt finds, and the fresh record that spends it.
     // The prompt's half is the next case but one (RISA-4551: the two in one were 25 node starts).
     describe("up to the successor's prompt", () => {
-      // With no RISA_SLICE_QUEUE set (RISA-5099).
-      beforeEach(() => void (queue = unnamed));
       afterEach(() => {
         rmSync(queue, { recursive: true, force: true });
         queue = named;
@@ -471,31 +469,37 @@ echo "$*" >"$SLICE_STATE/prompt-args"
 `,
       });
 
-      it("starts the successor on the predecessor's slot, with no wait, the claims as they were", () => {
-        const others = fillBudget();
-        const old = oldSession();
-        expect(readClaims(queue).map((c) => c.path)).toEqual(others);
-        const counted = countNode("$*");
-        const r = runIn("sessions/rotate-into.sh", [NAME, String(old)], {
-          PATH: counted.path,
-          RISA_SLICE_QUEUE: "",
-          SLOT_QUEUE: queue,
-        });
-        expect(r.status, r.stdout + r.stderr).toBe(0);
-        // RISA-4615: 9 with neither config in lib.sh's cache (this repo's first rotation): a start each
-        // for the machine config, the project config and the record's facts, now one.
-        expect(counted.starts().length, counted.starts().join("\n")).toBeLessThanOrEqual(7);
-        expect(r.stdout).toContain(`started headless: ${NAME}`);
-        expect(r.stdout + r.stderr).not.toMatch(/slice slot/);
-        expect(record(NAME).pid).not.toBe(old);
-        // The --continue prompt was asked for with the slice's claim in force beside the others'.
-        const asked = readFileSync(join(slState, "claims-at-prompt"), "utf8").trim().split("\n");
-        expect(asked.map((l) => JSON.parse(l).path).sort()).toEqual([...others, slicePath(dir)].sort());
-        expect(readFileSync(join(slState, "prompt-args"), "utf8")).toBe("slice w 2 --continue\n");
-        // The rotation's claim is spent by the successor's start: the machine's claims are the others'.
-        expect(claimsNow()).toEqual(others);
-        expect(existsSync(named)).toBe(false);
-      });
+      // The folder RISA_SLICE_QUEUE names, and the one beside the machine config with none set (RISA-5099).
+      it.each(["named", "not named"])(
+        "starts the successor on the predecessor's slot, with no wait, the claims as they were, their folder %s",
+        (how) => {
+          const other = how === "named" ? unnamed : named;
+          queue = how === "named" ? named : unnamed;
+          const others = fillBudget();
+          const old = oldSession();
+          expect(readClaims(queue).map((c) => c.path)).toEqual(others);
+          const counted = countNode("$*");
+          const r = runIn("sessions/rotate-into.sh", [NAME, String(old)], {
+            PATH: counted.path,
+            RISA_SLICE_QUEUE: how === "named" ? queue : "",
+            SLOT_QUEUE: queue,
+          });
+          expect(r.status, r.stdout + r.stderr).toBe(0);
+          // RISA-4615: 9 with neither config in lib.sh's cache (this repo's first rotation): a start each
+          // for the machine config, the project config and the record's facts, now one.
+          expect(counted.starts().length, counted.starts().join("\n")).toBeLessThanOrEqual(7);
+          expect(r.stdout).toContain(`started headless: ${NAME}`);
+          expect(r.stdout + r.stderr).not.toMatch(/slice slot/);
+          expect(record(NAME).pid).not.toBe(old);
+          // The --continue prompt was asked for with the slice's claim in force beside the others'.
+          const asked = readFileSync(join(slState, "claims-at-prompt"), "utf8").trim().split("\n");
+          expect(asked.map((l) => JSON.parse(l).path).sort()).toEqual([...others, slicePath(dir)].sort());
+          expect(readFileSync(join(slState, "prompt-args"), "utf8")).toBe("slice w 2 --continue\n");
+          // The rotation's claim is spent by the successor's start: the machine's claims are the others'.
+          expect(claimsNow()).toEqual(others);
+          expect(existsSync(other)).toBe(false);
+        },
+      );
     });
 
     // Codex on PR #885: the claim can wait on the slot lock past rotate --self's own wait, so the
@@ -510,8 +514,6 @@ echo "$*" >"$SLICE_STATE/prompt-args"
       expect(record(NAME)).toMatchObject({ pid: old });
       expect(record(NAME)).not.toHaveProperty("rotating");
       expect(readClaims(queue).map((c) => c.path)).toEqual(others);
-      // Claimed in the folder RISA_SLICE_QUEUE names: a claim elsewhere would have made that folder.
-      expect(existsSync(unnamed)).toBe(false);
     });
 
     it("the --continue prompt with its slice's claim in force waits for no slot, the budget full", () => {
