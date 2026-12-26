@@ -3,7 +3,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { dir, env, goPath, held, live, until, useJobs } from "./job-fixture.ts";
+import { dir, env, goPath, held, live, seconds, until, useJobs } from "./job-fixture.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { startJob, stopJob } from "./control.ts";
 import { JOB_BEGUN, JobRefusal, readRecord, runnerAlive } from "./record.ts";
 
@@ -44,11 +45,13 @@ describe("a caller's clean-up (onLost)", () => {
     const id = started();
     await until(() => readFileSync(join(dir, `${id}.log`), "utf8").includes(id));
     expect(stop(id, { RISA_JOB_KILL_GRACE: "1" })).toBe(`job ${id}: swept\njob ${id}: stopped\n`);
+    // A grace a slow machine can't outrun: past the usual 2 s its command would be killed, and swept.
+    const patient = { RISA_JOB_KILL_GRACE: seconds(60) };
     const quick = startJob(
-      { cmd: ["sleep", "30"], onLost: ["touch", join(dir, "swept-quick")] },
-      { env, cwd: dir },
+      { cmd: ["sleep", "300"], onLost: ["touch", join(dir, "swept-quick")] },
+      { env: { ...env, ...patient }, cwd: dir },
     );
-    expect(stop(quick.id)).toBe(`job ${quick.id}: stopped\n`);
+    expect(stop(quick.id, patient)).toBe(`job ${quick.id}: stopped\n`);
     expect(existsSync(join(dir, "swept-quick"))).toBe(false);
   });
 
@@ -99,12 +102,15 @@ describe("a command that says itself when it has begun (begins)", () => {
     "that ends %s between the look at its record and the one at its runner isn't lost",
     (_how, exit, told) => {
       // A look at the runner once the start waits lets the command end, and answers when it saw the runner go: the
-      // record read just before still says running. One that gives up, after ten seconds, says so by no file.
-      const [bin, gone] = [join(dir, "bin"), join(dir, "gone")];
+      // record read just before still says running. Only the first look does: a later one, after the job's end was
+      // written, would answer the race the case is about. One that gives up fails the case by name.
+      const [bin, gone, gaveUp] = ["bin", "gone", "gave-up"].map((f) => join(dir, f));
       mkdirSync(bin);
       const seen = `if ! kill -0 "$3" 2>/dev/null || [[ $(/bin/ps -o stat= -p "$3") == Z* ]]`;
-      const wait = `for _ in {1..200}; do ${seen}; then touch "${gone}"; break; fi; sleep 0.05; done`;
-      const ps = `#!/bin/bash\ntouch "${goPath()}"\n${wait}\nexec /bin/ps "$@"\n`;
+      const looks = Math.ceil(scaledWait(20_000) / 50);
+      const wait = `for ((i = 0; i < ${looks}; i++)); do ${seen}; then touch "${gone}"; exec /bin/ps "$@"; fi; sleep 0.05; done`;
+      const first = `mkdir "${join(dir, "looked")}" 2>/dev/null || exec /bin/ps "$@"`;
+      const ps = `#!/bin/bash\n${first}\ntouch "${goPath()}"\n${wait}\ntouch "${gaveUp}"\nexec /bin/ps "$@"\n`;
       writeFileSync(join(bin, "ps"), ps, { mode: 0o755 });
       const onBegin = () => vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
       const start = () => begins(`${held()}; exit ${exit}`, { onBegin });
@@ -113,6 +119,7 @@ describe("a command that says itself when it has begun (begins)", () => {
         else expect(readRecord(dir, start().id).state).toBe(told);
       } finally {
         vi.unstubAllEnvs();
+        expect(existsSync(gaveUp), "the look at the runner gave up before the runner went").toBe(false);
       }
       expect(existsSync(gone)).toBe(true);
     },
