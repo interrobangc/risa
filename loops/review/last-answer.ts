@@ -3,7 +3,7 @@
 // other. The last is its answer. Or it opens with words of its own (RISA-5520). What is cut off may
 // hold nothing the rest doesn't say: a refused answer costs a rerun, a false go lands a bug (RISA-5561).
 import { isGoalLine, unmetGoals } from "./card-goals.ts";
-import { parseFindings } from "./findings.ts";
+import { findingLine, parseFindings } from "./findings.ts";
 import { SkepticError } from "./verdict-values.ts";
 
 /** The verdict LINE is, the marks a model puts round a word left out, or null: one indented or opening a fence is quoted. */
@@ -34,24 +34,27 @@ function findingsOf(lines: string[]) {
 }
 
 /**
- * What LINES say against the work, a key each: a finding's level and file (an answer given again
+ * What LINES say against the work, a key and its line each: a finding's level and file (an answer given again
  * corrects its line numbers), a goal not met. Throws on a finding that doesn't read.
  */
-function against(lines: string[]): string[] {
+function against(lines: string[]): { key: string; line: string }[] {
   return [
-    ...findingsOf(lines).map((f) => `${f.level} ${f.where.replace(/:\d+(?:-\d+)?$/, "")}`),
-    ...unmetGoals(lines),
+    ...findingsOf(lines).map((f) => ({
+      key: `${f.level} ${f.where.replace(/:\d+(?:-\d+)?$/, "")}`,
+      line: findingLine(f),
+    })),
+    ...lines.flatMap((l) => unmetGoals([l]).map((key) => ({ key, line: l.trim() }))),
   ];
 }
 
-/** The first thing PART says against the work that KEPT doesn't, or undefined; two in one file are two. */
-function unsaid(part: string[], kept: string[]): string | undefined {
-  const left = [...kept];
-  return against(part).find((said) => {
-    const at = left.indexOf(said);
+/** The line of the first thing PART says against the work that KEPT doesn't, or undefined; two in one file are two. */
+function unsaid(part: string[], kept: ReturnType<typeof against>): string | undefined {
+  const left = kept.map(({ key }) => key);
+  return against(part).find(({ key }) => {
+    const at = left.indexOf(key);
     if (at >= 0) left.splice(at, 1);
     return at < 0;
-  });
+  })?.line;
 }
 
 /**
@@ -109,10 +112,7 @@ export function lastAnswer(text: string): string {
     // Only a whole answer is given again, its line numbers corrected: a finding above one is matched to none (RISA-5567).
     const stray = opens.includes(at) ? undefined : findingsOf(part)[0];
     if (stray)
-      throw new SkepticError(
-        `a finding stands above its answer: ${stray.level} ${stray.where}`,
-        "verdict-line",
-      );
+      throw new SkepticError(`a finding stands above its answer: ${findingLine(stray)}`, "verdict-line");
     const lost = unsaid(part, said);
     if (lost)
       throw new SkepticError(`its last answer leaves out what stands above it: ${lost}`, "verdict-line");

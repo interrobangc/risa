@@ -81,10 +81,20 @@ it.each([
 });
 
 it.each([
-  ["a go with a blocker", {}, "go\nholds up\nblocker src/a.ts:1 ONE\n", "src/a.ts:1 ONE"],
+  [
+    "a go with a blocker",
+    {},
+    "go\nholds up\nblocker src/a.ts:1 slice 2: ONE\n",
+    "blocker src/a.ts:1 slice 2: ONE",
+  ],
   ["blockers with none", { verdict: "blockers" }, "blockers\nit fails\n", "at least one blocker"],
-  ["a blocker of no slice", { verdict: "blockers" }, NO.replace("slice 2: ", ""), "src/a.ts:1 ONE"],
-  ["a blocker of another slice", { verdict: "blockers" }, NO.replace("slice 2", "slice 7"), "ONE"],
+  ["a blocker of no slice", { verdict: "blockers" }, NO.replace("slice 2: ", ""), "blocker src/a.ts:1 ONE"],
+  [
+    "a blocker of another slice",
+    { verdict: "blockers" },
+    NO.replace("slice 2", "slice 7"),
+    "blocker src/a.ts:1 slice 7: ONE",
+  ],
   ["a finding in another form", {}, "go\nholds up\nfollow-up: later\n", "follow-up: later"],
 ])(
   "calls %s the answer's own fault, naming its line, for the next review (RISA-5566)",

@@ -13,7 +13,7 @@ import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
 import { isWhy, lastAnswer, verdictOf } from "./last-answer.ts";
 import { type ReviewerLaunch, type SkepticAnswer, runSkeptic } from "./skeptic-run.ts";
 import type { Goal } from "./card-goals.ts";
-import { parseFindings } from "./findings.ts";
+import { findingLine, parseFindings } from "./findings.ts";
 import { getRecord } from "./record-store.ts";
 import { codeNextRound, codeReviewedBelow, lastCodeReview } from "./rounds.ts";
 import {
@@ -57,10 +57,6 @@ const notRun = (note: string, more: Partial<CodeReviewed> = {}): CodeReviewed =>
   ...more,
 });
 
-/** A finding as the answer's form has it (findings.ts FINDING_LINE). */
-const findingLine = (f: Finding): string =>
-  `${f.level} ${f.where} ${f.slice == null ? "" : `slice ${f.slice}: `}${f.what}`;
-
 const asFinding = (f: Finding): ReviewFinding => ({ where: f.where, what: f.what, level: f.level });
 
 /** FINDINGS split into those that block and the rest. */
@@ -86,7 +82,11 @@ export function readCodeAnswer(text: string): {
   const verdict = verdictOf(first);
   if (!verdict)
     throw new SkepticError(`its first line is no verdict (go or blockers): ${first.trim()}`, "verdict-line");
-  if (!isWhy(verdict, second)) throw new SkepticError("it has no why on its second line", "why-line");
+  if (!isWhy(verdict, second))
+    throw new SkepticError(
+      `it has no why on its second line${second ? `: ${second.trim()}` : ""}`,
+      "why-line",
+    );
   return { verdict, why: second.trim(), findings: parseFindings([verdict, second, ...rest].join("\n")) };
 }
 

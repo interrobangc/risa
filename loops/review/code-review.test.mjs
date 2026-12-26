@@ -267,18 +267,31 @@ it("the answer reader takes the last of an answer given twice, and refuses two v
 });
 
 it.each([
-  ["a blocker", "go\nfine\nblocker src/a.txt:1 x\ngo\nfine\n"],
-  ["a follow-up", "go\nfine\nfollow-up src/a.txt:1 x\ngo\nfine\n"],
-  ["a goal not met", "go\nfine\ngoal 1 not-met: x\ngo\nfine\ngoal 1 met: x\n"],
-  ["a goal that doesn't read", "go\nfine\ngoal 1 unmet: x\ngo\nfine\ngoal 1 met: x\n"],
+  ["a blocker", "go\nfine\nblocker src/a.txt:1 x\ngo\nfine\n", "blocker src/a.txt:1 x"],
+  [
+    "a slice's blocker",
+    "blockers\nno\nblocker src/a.txt:1 slice 2: x\nblockers\nno\nblocker b.txt:1 y\n",
+    "blocker src/a.txt:1 slice 2: x",
+  ],
+  ["a follow-up", "go\nfine\nfollow-up src/a.txt:1 x\ngo\nfine\n", "follow-up src/a.txt:1 x"],
+  ["a goal not met", "go\nfine\ngoal 1 not-met: x\ngo\nfine\ngoal 1 met: x\n", "goal 1 not-met: x"],
+  ["a goal that doesn't read", "go\nfine\ngoal 1 unmet: x\ngo\nfine\ngoal 1 met: x\n", "goal 1 unmet: x"],
   [
     "the second of two in one file",
     "blockers\nno\nblocker src/a.txt:1 x\nblocker src/a.txt:9 y\nblockers\nno\nblocker src/a.txt:1 x\n",
+    "blocker src/a.txt:9 y",
   ],
-  ["the middle one of three", `go\nfine\ngo\nfine\nblocker src/a.txt:1 x\ngo\nfine\n`],
-])("the answer reader refuses a last answer that leaves out %s (RISA-5561)", (_, text) => {
-  expect(() => readCodeAnswer(text)).toThrow(/leaves out what stands above it/);
-});
+  [
+    "the middle one of three",
+    `go\nfine\ngo\nfine\nblocker src/a.txt:1 x\ngo\nfine\n`,
+    "blocker src/a.txt:1 x",
+  ],
+])(
+  "the answer reader refuses a last answer that leaves out %s, its line named (RISA-5561, RISA-5566)",
+  (_, text, line) => {
+    expect(() => readCodeAnswer(text)).toThrow(`leaves out what stands above it: ${line}`);
+  },
+);
 
 it("the answer reader refuses a go with any line beside its form, not blockers (RISA-5561)", () => {
   const go = "go\nfine\ngoal 1 met: x\nfollow-up src/a.txt:1 x\n";
@@ -337,7 +350,7 @@ it("the answer reader takes blockers under the reviewer's own words, never a go 
     // Of the same level and file as one of the answer's, or the very same: none is matched (RISA-5567).
     for (const where of ["src/b.txt:1", "total.txt:80", "total.txt:1"])
       expect(() => readCodeAnswer(`${before}blocker ${where} x\n${BLOCKED}`)).toThrow(
-        `a finding stands above its answer: blocker ${where}`,
+        `a finding stands above its answer: blocker ${where} x`,
       );
   }
   // A verdict with no why opens no answer, so what is under it is above the first.

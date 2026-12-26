@@ -82,20 +82,24 @@ export function checkFindings(
     throw answerRefused("a blockers verdict lists at least one blocker line in its findings");
   if (verdict === "go" && blockers.length)
     throw answerRefused(
-      `a go lists no blocker, and its findings list ${blockers.length}, ${blockers[0]!.where} ${blockers[0]!.what}: record blockers`,
+      `a go lists no blocker, and its findings list ${blockers.length}, \`${findingLine(blockers[0]!)}\`: record blockers`,
     );
   if (!slices?.length) return;
   const bare = findings.find((f) => f.level === "blocker" && f.slice == null);
   if (bare)
     throw answerRefused(
-      `the brief listed slices, so each blocker names its slice (\`blocker <file:line> slice <n>: <what>\`), and this one doesn't: ${bare.where} ${bare.what}`,
+      `the brief listed slices, so each blocker names its slice (\`blocker <file:line> slice <n>: <what>\`), and this one doesn't: ${findingLine(bare)}`,
     );
   const stray = findings.find((f) => f.level === "blocker" && !slices.includes(f.slice as number));
   if (stray)
     throw answerRefused(
-      `${stray.where} names slice ${stray.slice}, and the brief listed slices ${slices.join(", ")}: ${stray.what}`,
+      `a blocker names slice ${stray.slice}, and the brief listed slices ${slices.join(", ")}: ${findingLine(stray)}`,
     );
 }
+
+/** A finding F as the answer's form has it (FINDING_LINE). */
+export const findingLine = (f: Finding): string =>
+  `${f.level} ${f.where} ${f.slice == null ? "" : `slice ${f.slice}: `}${f.what}`;
 
 /** A code record's findings counted, e.g. "2 blockers, 1 follow-up", or "" with none recorded. */
 export function findingCounts(findings: Finding[] | null | undefined): string {
