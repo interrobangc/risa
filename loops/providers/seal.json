@@ -24,6 +24,7 @@
     "currentAccount",
     "currentAccountOf",
     "findLaunch",
+    "fleetHub",
     "fleetLock",
     "fleetModeNow",
     "followsCurrent",

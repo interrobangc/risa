@@ -280,6 +280,22 @@ describe("a start's account by the mode in force (RISA-2660)", () => {
     expect(w.moves().unlocked.sort()).toEqual(["plan-past", "prd-first", "prd-past"]);
     expect(w.moves(locked).unlocked).toEqual([]);
     expect(w.moves({ fleetMode: "unread" }).unlocked).toEqual([]);
+    // What the lock says, for each record not yet holding it, an ended one's left; unread, nothing (RISA-5571).
+    const locks = (/** @type {any} */ more) => w.moves(more).locks.map((l) => [l.name, l.fleetLock]);
+    expect(locks(locked)).toEqual([
+      ["prd-first", "personal"],
+      ["prd-second", "personal"],
+    ]);
+    writeFileSync(
+      marked,
+      JSON.stringify({ ...JSON.parse(readFileSync(marked, "utf8")), fleetLock: "personal" }),
+    );
+    expect(locks(locked)).toEqual([["prd-second", "personal"]]);
+    expect(locks({})).toEqual([
+      ["prd-first", false],
+      ["prd-second", false],
+    ]);
+    expect(locks({ fleetMode: "unread" })).toEqual([]);
     // The locked account itself unusable: the lane stays where it is.
     w.put(0, "s2", 99.5, "/acct/personal");
     expect(w.moves(locked).changes).toEqual([]);

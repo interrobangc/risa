@@ -15,17 +15,19 @@ type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: Pick<Mode, "dryRun"> }
 
 /**
  * A lane whose own account runs dry, stalls or is logged out moves: each change is written to its record, and
- * the context hook tells the session to hand off.
+ * the context hook tells the session to hand off. What the fleet's lock says is written to each record for that
+ * hook, which may not ask the hub.
  */
 export const laneAccountsStep: Step<{ fleet: FleetDigest | null; acct: AccountsNow }, void, Facts> = {
   name: "lane account",
   runs: () => true,
   fails: "said",
   step({ p, g, env, mode }, { fleet, acct }, say) {
-    const { changes, unlocked, lines } = laneAccounts(p, { fleet, env, now: g.facts.now, acct });
+    const { changes, unlocked, locks, lines } = laneAccounts(p, { fleet, env, now: g.facts.now, acct });
     if (mode.dryRun) return lines.forEach((l) => say(`would move ${l}`));
     // Before the moves: one of these lanes may move too.
     for (const name of unlocked) writeRecord(p.sessions, name, { accountLock: undefined });
+    for (const { name, fleetLock } of locks) writeRecord(p.sessions, name, { fleetLock });
     for (const { name, account, accountAt, accountLock } of changes)
       writeRecord(p.sessions, name, { account, accountAt, accountLock });
     lines.forEach(say);

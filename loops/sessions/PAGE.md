@@ -57,7 +57,7 @@ Agent jobs. An agent run as a job is a session that sessions starts and hands to
 Arrived (RISA-4803):
 
 - The names live sessions already wear, read off its records and handed to agent roles for a persona: `captain.ts`.
-- The account a launch opens on is providers' to choose (`launchChoice`, through `accountOf` and `onAccount` in `launch-facts.ts`): under a fleet lock on an account this machine doesn't list it throws, and the launch is refused. The context hook reads the choice with no lock (`lock: false`): it runs on every hook and must make no hub call.
+- The account a launch opens on is providers' to choose (`launchChoice`, through `accountOf` and `onAccount` in `launch-facts.ts`): under a fleet lock on an account this machine doesn't list it throws, and the launch is refused. The context hook runs on every hook and must make no hub call: it takes the lock the dispatcher wrote to the record (`accountLock` with an account of its own, else `fleetLock`), and with a hub configured and none written it tells of no swap.
 - The words of a hand-off when a session moves to another account, chosen by what agent roles says of how the kind hands off: `handoff-line.ts`.
 - The facts for the standing roles' prompts (backlog, inbox, recovery, tidy, tender, coordinator, researcher, task, hotfix): `standing-prompt.ts` gathers them (the dispatcher's pid and the peers handed in, `StandingGiven`), `prompt-facts.ts` those every prompt takes, then agent roles is asked for the text. `risa prompt` is a front's (`loops/commands/prompt-front.ts`).
 

@@ -7,6 +7,7 @@
 //   fleetModeNow(env)        the row; null (no row, or no hub configured); "unread" when the hub can't
 //                            serve. Kept 30 seconds in the process, so a loop asks the hub once a round
 //   fleetLock(env)           the account every machine is locked to, null, or "unread"
+//   fleetHub(env)            whether there is a hub to hold the row, with no call to it
 //   keepFleetMode(env, row)  a test's row, kept as if read
 //
 // What a mode means for a start is not decided here: scheduling reads the row. The store's modules load
@@ -77,6 +78,9 @@ const KEPT = Symbol.for("risa.fleet-mode.kept");
 type Kept = Map<string, { at: number; value: FleetModeRead }>;
 const holder = globalThis as { [KEPT]?: Kept };
 const kept: Kept = (holder[KEPT] ??= new Map());
+
+/** Whether ENV has a hub, which may hold a mode; it isn't asked. */
+export const fleetHub = (env: NodeJS.ProcessEnv = process.env): boolean => outage().hubConfigured(env);
 
 /** Forget every kept read (tests, and a process that must see a change at once). */
 export const forgetFleetMode = (): void => kept.clear();

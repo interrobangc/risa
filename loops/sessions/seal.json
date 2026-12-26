@@ -126,6 +126,7 @@
     "readRecord",
     "readRecordStrict",
     "readRecords",
+    "readUnended",
     "readRequests",
     "recordChangedAt",
     "recordHeartbeat",

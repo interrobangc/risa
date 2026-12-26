@@ -16,7 +16,7 @@ import { MACHINE_STALE_MS } from "../fleet/door.ts";
 import { CONFIG_DIR_VAR, accountKey, fleetModeNow } from "../providers/door.ts";
 import type { FleetModeRead } from "../providers/door.ts";
 import { countsAs } from "../roles/door.ts";
-import { readRecords, recordLive, sessionsDirOf } from "../sessions/door.ts";
+import { readRecords, readUnended, recordLive, sessionsDirOf } from "../sessions/door.ts";
 import { readAccounts, staleMsOf, usageFolders } from "../usage/door.ts";
 import type { LastUse } from "../usage/door.ts";
 import { thisMachine } from "../store/live-backend.ts";
@@ -305,14 +305,21 @@ export function fleetLanesOf(p: Paths, opts: Facts): Record<string, number> | nu
  * unread none moves, and one line says why. A move the fleet's lock made says so (`accountLock`, written to
  * the record too): its next open takes that account over a repo's pin, which the context hook can't ask the hub.
  * `unlocked`: this repo's sessions still marked so once the lock is known to be lifted, a planner or a dead one
- * too, their mark to be dropped (RISA-5376). A repo that pins its orchestrators' account moves none but under a
+ * too, their mark to be dropped (RISA-5376). `locks`: this repo's sessions whose record doesn't hold what the
+ * fleet's lock now says (`fleetLock`: its account, or false for none), for a session whose record names no
+ * account of its own (RISA-5571); none while the mode is unread. A repo that pins its orchestrators' account moves none but under a
  * fleet lock: their next open takes the pin whatever the record says.
  */
 export function laneAccounts(
   p: Paths,
   opts: Facts,
-): { changes: (LaneChange & { accountLock?: true })[]; unlocked: string[]; lines: string[] } {
-  const none = { changes: [], unlocked: [], lines: [] };
+): {
+  changes: (LaneChange & { accountLock?: true })[];
+  unlocked: string[];
+  locks: { name: string; fleetLock: string | false }[];
+  lines: string[];
+} {
+  const none = { changes: [], unlocked: [], locks: [], lines: [] };
   if (off(opts.env)) return none;
   const m = loadMachineConfig({ env: opts.env });
   const accounts = accountsOf(m);
@@ -323,9 +330,14 @@ export function laneAccounts(
   const unlocked = lifted
     ? readRecords(p.sessions).flatMap(({ name, record }) => (record?.accountLock === true ? [name] : []))
     : [];
-  if (!local.lanes.length) return { ...none, unlocked };
+  const unended = mode.unread ? [] : readUnended(p.sessions);
+  const fleetLock: string | false = mode.mode === "fleet-locked" && mode.account ? mode.account : false;
+  const locks = unended.flatMap(({ name, record }) =>
+    record.fleetLock === fleetLock ? [] : [{ name, fleetLock }],
+  );
+  if (!local.lanes.length) return { ...none, unlocked, locks };
   if (mode.mode !== "fleet-locked" && pinOf(p, m, countsAs("prd").project, opts.env))
-    return { ...none, unlocked };
+    return { ...none, unlocked, locks };
   const onto =
     mode.mode === "fleet-locked"
       ? (mode.account ?? "")
@@ -347,7 +359,8 @@ export function laneAccounts(
     return {
       ...step,
       unlocked: [],
+      locks,
       changes: step.changes.map((c) => ({ ...c, accountLock: true as const })),
     };
-  return { ...step, unlocked };
+  return { ...step, unlocked, locks };
 }

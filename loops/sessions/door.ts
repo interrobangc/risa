@@ -17,6 +17,7 @@ export {
   readRecord,
   readRecordStrict,
   readRecords,
+  readUnended,
   recordChangedAt,
   sessionIdOf,
   sessionsDirOf,

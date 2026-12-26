@@ -259,6 +259,26 @@ describe("swapNotice with a record's account", () => {
     });
     expect(notice("prd-noon", rec, "/acct/harbor")).toBeNull();
   });
+
+  it("tells a session with no record account by the fleet's lock, and nothing while that isn't known (RISA-5571)", () => {
+    // The machine's current account is harbor.
+    const hub = { RISA_HUB_URL: "postgres://nobody@127.0.0.1:1/none" };
+    const told = (/** @type {any} */ fields, /** @type {string} */ own, more = {}) =>
+      swapNotice(record("backlog-a", { kind: "backlog", managed: true, ...fields }), "backlog-a", sessions, {
+        ...env,
+        ...more,
+        CLAUDE_CONFIG_DIR: own,
+      });
+    // Locked to quarry: no order to harbor, from quarry or from anywhere.
+    expect(told({ fleetLock: "quarry" }, "/acct/quarry", hub)).toBeNull();
+    expect(told({ fleetLock: "quarry" }, "/acct/lantern", hub)).toBeNull();
+    // Locked to the current one, or known to be under no lock: told as ever.
+    for (const fleetLock of ["harbor", false])
+      expect(told({ fleetLock }, "/acct/quarry", hub)?.line).toContain("from quarry to harbor");
+    // Not known: nothing where a hub may hold a lock.
+    expect(told({}, "/acct/quarry", hub)).toBeNull();
+    expect(told({}, "/acct/quarry")?.line).toContain("from quarry to harbor");
+  });
 });
 
 describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
@@ -324,6 +344,8 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
     expect(recordOf("prd-dawn")).toMatchObject({ account: "lantern", topic: "dawn" });
     expect(Date.parse(recordOf("prd-dawn").accountAt)).toBeGreaterThan(0);
     expect(recordOf("prd-dusk").account).toBe("lantern");
+    // What the fleet's lock says goes to each record, for the context hook (RISA-5571).
+    expect([recordOf("prd-dawn").fleetLock, recordOf("prd-dusk").fleetLock]).toEqual([false, false]);
   });
 
   it("a lane moved this tick has its claim renewed onto the new account in the same tick (RISA-1782)", async () => {
