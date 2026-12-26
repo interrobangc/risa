@@ -41,7 +41,7 @@ A fact of another area is a value the caller hands in: the states of what is wai
 
 A project's backlog is in the hub, in the private git store, or in files on its trunk. A change is a function from the current copy to the next, which the home runs again on a newer copy. Only the hub queues a write it can't make.
 
-A read may say which items it wants (`Wanted` in `hub-home.ts`): all, those not archived, one topic's that aren't archived, or none. The hub gives no others; the other homes give their whole text, so a reader filters all the same. A narrowed copy is only read: a write reads the whole again, and would drop every item it wasn't given.
+A read may say which items it wants (`Wanted` in `hub-home.ts`): all, those not archived, one topic's that aren't archived, or none. The hub gives no others; the other homes give their whole text, so a reader filters all the same. A narrowed copy is only read, and marked so (`narrowed`): a write reads the whole again and refuses such a copy, which would drop every item it wasn't given.
 
 ## Kept on purpose
 

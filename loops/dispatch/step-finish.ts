@@ -82,7 +82,7 @@ const actOf = (c: Candidate | null) =>
   c?.decision?.kind === "act" ? JSON.stringify([c.topic, c.name, c.decision.end]) : null;
 
 /**
- * PICKED, if what is to be done is still what AGAIN finds now, else null, said. The tick's reads may be
+ * PICKED as AGAIN finds it now, if what is to be done is still the same, else null, said. The tick's reads may be
  * minutes old by the finish, and an act ends sessions and removes a worktree (RISA-5272). What isn't an
  * act stands as it was picked.
  */
@@ -90,7 +90,7 @@ export function stillFinishes(picked: Candidate | null, again: () => Candidate |
   const was = actOf(picked);
   if (!picked || !was) return picked;
   const now = again();
-  if (actOf(now) === was) return picked;
+  if (actOf(now) === was) return now;
   const why = now ? (now.decision?.why ?? "nothing to do now") : "the store couldn't be fetched again";
   say(`finish: ${picked.topic} left as it is, changed or unread since the tick's facts (${why})`);
   return null;

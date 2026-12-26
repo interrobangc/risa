@@ -12,10 +12,29 @@ type Held = ReturnType<typeof heldHub>;
 /** The tick's hub, while one is open. */
 let open: Held | null = null;
 
+/** Unused this long, the connection is made anew: one that died in silence (the machine slept) would hold the next call to its limit. */
+export const IDLE_MS = 5_000;
+
+/** HELD, its connection dropped before a call that comes IDLE_MS or more after the last one. */
+function fresh(held: Held): Held {
+  let last = Date.now();
+  return {
+    call(...ask) {
+      if (Date.now() - last >= IDLE_MS) held.drop();
+      try {
+        return held.call(...ask);
+      } finally {
+        last = Date.now();
+      }
+    },
+    drop: held.drop,
+  };
+}
+
 /** Runs FN with one hub, HOLD's, held for every call made in it, dropped as FN ends or throws; inside an open one, FN shares that. */
 export function withHeldHub<T>(hold: () => Held, fn: () => T): T {
   if (open) return fn();
-  const held = hold();
+  const held = fresh(hold());
   open = held;
   try {
     return fn();

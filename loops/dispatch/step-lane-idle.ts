@@ -45,7 +45,7 @@ import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import { workOf } from "./step-stuck.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
-import { claimedItemsOf, topicItemsNow } from "./topic-items.ts";
+import { claimedItemsOf, storeNow, topicItemsNow } from "./topic-items.ts";
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -212,6 +212,7 @@ export function lookAgain(
       sessionsMayHaveChanged();
       return recordLive(readRecord(facts.p.sessions, a.session));
     },
+    fetched = () => storeNow(facts.p.main),
     lanes = () => readLanes(facts, 0, say),
     plan = () => planEdits(a.topic, facts),
     words = () => wordsSince(facts.p.main, a.session, a.since ?? 0, facts.env),
@@ -219,11 +220,15 @@ export function lookAgain(
 ): { works: string } | { unsaved: string } | null {
   facts.g.processes.stale();
   if (!up()) return { works: "its session is gone" };
+  // A standing topic with nothing left is closed, not ended: its claims are read from the store as it is now.
+  const row = facts.g.facts.rows?.find((r: any) => r?.topic === a.topic);
+  if (row?.flags?.includes("standing") && !fetched()) return { works: "the store couldn't be fetched again" };
   const lane = lanes().find((l) => l.topic === a.topic);
   if (!lane) return { works: "its session changed" };
   if (lane.idleMs === null) return { works: "a turn or a call under way" };
   if (facts.g.facts.now - lane.idleMs > (a.since ?? 0)) return { works: "at work again" };
   if (lane.busy) return { works: lane.busy };
+  if (lane.standingIdle) return { works: "nothing is left for its standing topic, so it is closed instead" };
   // Sent since its last event: it hasn't had its turn on it yet, and sent before the end it would bring nothing back.
   try {
     const [word] = words();

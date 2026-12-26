@@ -1,14 +1,14 @@
 // The tick's one hub connection (tick-hub.ts, RISA-5272), against the server's own list of connections: needs
 // the test Postgres (RISA_TEST_PG_URL), as a `pglite:` hub's is never kept. Names are fictional.
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeBackends, hubBackends } from "../test-support/hub-backends.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { connect } from "./hub-db.ts";
 import { heldHub } from "./hub-worker.ts";
-import { heldOrOwn, hubCallNow, withHeldHub } from "./tick-hub.ts";
+import { IDLE_MS, heldOrOwn, hubCallNow, withHeldHub } from "./tick-hub.ts";
 
 const SERVER = process.env.RISA_TEST_PG_URL ?? "";
 
@@ -97,4 +97,26 @@ describe.skipIf(!SERVER)("a tick's hub calls", { timeout: scaledWait(60_000) }, 
       await holder.end();
     }
   });
+});
+
+it("a connection unused for a while is made anew before the next call, one in use is kept (RISA-5272)", () => {
+  /** @type {string[]} */ const did = [];
+  const hold = () => ({
+    call: (/** @type {string} */ op) => void did.push(op),
+    drop: () => void did.push("drop"),
+  });
+  let now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    withHeldHub(hold, () => {
+      hubCallNow("first");
+      now += IDLE_MS - 1;
+      hubCallNow("soon");
+      now += IDLE_MS;
+      heldOrOwn(hold).call("late");
+    });
+  } finally {
+    clock.mockRestore();
+  }
+  expect(did).toEqual(["first", "soon", "drop", "late", "drop"]);
 });

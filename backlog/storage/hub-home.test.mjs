@@ -11,6 +11,7 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -26,6 +27,8 @@ import { hubCall } from "../../loops/store/hub.ts";
 import { freshHub } from "../../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../../loops/test-support/test-temp.mjs";
 import { writeBacklog } from "./homes.ts";
+import { snapshotOf } from "./confirm.ts";
+import { hashOf } from "./frozen.ts";
 import { toRows } from "./rows.ts";
 import { ON_HUB } from "./store-home.ts";
 import * as fmt from "../items.ts";
@@ -33,6 +36,7 @@ import * as inboxFmt from "../inbox/inbox-format.ts";
 import { HUB_DOWN_LINE } from "../inbox/inbox-commands.ts";
 import { BRANCH } from "../../loops/store/private-store-read.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
+import { withTickMemo } from "../../loops/shared/tick-memo.ts";
 import { tickRead } from "../tick-read.ts";
 import { hubHookEnv, hubInProcEnv } from "../test-hub-hook.mjs";
 import { inProcHub } from "../test-hub-inproc.mjs";
@@ -528,6 +532,47 @@ describe("the hub write", () => {
       ).toThrow(expect.objectContaining({ name: "StoreError" }));
       expect(writes).toBeGreaterThan(1);
       expect(call("backlog.read", { project: "sample", archived: true })).toEqual(before);
+    },
+    scaledWait(120_000),
+  );
+
+  it(
+    "a move made again after a tick's fetch is never overwritten by the first one's files, and nothing is written with the store out of reach",
+    async () => {
+      const { url, drop } = await freshHub(join(caseBase, "moved-again"));
+      try {
+        const env = { ...hubEnv(), RISA_HUB_URL: url };
+        const hub = (/** @type {string} */ op, /** @type {any} */ args) => hubCall(op, args, { env });
+        /** A move of BACKLOG: its files and switch in the store, its rows on the hub, not confirmed. */
+        const move = (/** @type {string} */ backlog) => {
+          const hashes = { backlog: hashOf(backlog), archive: hashOf(texts.archive) };
+          seed(hubSide, { [STORE_BACKLOG]: backlog, [SWITCH]: JSON.stringify({ v: 1, ...hashes }) });
+          const rows = toRows(FORM, { ...texts, backlog });
+          hub("backlog.import", { project: "sample", ...rows, snapshot: snapshotOf(hashes) });
+        };
+        const title = () =>
+          hub("backlog.read", { project: "sample" }).items.find((/** @type {any} */ x) => x.id === "B-2")
+            .title;
+        const add = () => writeBacklog(hubConfig(), adding("Moles under the lawn"), "x", { env, hub });
+        withTickMemo(() => {
+          move(texts.backlog);
+          expect(storeFor(hubSide.remote, { env }).renew()).toBe(true);
+          move(texts.backlog.replaceAll("Raised beds", "Sunken beds"));
+          const away = `${hubSide.remote}.away`;
+          renameSync(hubSide.remote, away);
+          expect(add).toThrow(/can't be fetched/);
+          renameSync(away, hubSide.remote);
+          expect(title()).toMatch(/^Sunken/);
+          add();
+          expect(title()).toMatch(/^Sunken/);
+          const titles = hub("backlog.read", { project: "sample" }).items.map(
+            (/** @type {any} */ x) => x.title,
+          );
+          expect(titles).toContain("Moles under the lawn");
+        });
+      } finally {
+        await drop();
+      }
     },
     scaledWait(120_000),
   );

@@ -26,11 +26,16 @@ export const topicItemsNow =
 
 /**
  * Fetches MAIN's planning store again, for a step about to end or remove something by what is in it: the
- * tick's one fetch may be minutes old. False when it couldn't be fetched; true for a project with none.
+ * tick's one fetch may be minutes old. False when it couldn't be fetched, an error said; true for a project with none.
  */
 export function storeNow(main: string): boolean {
-  const store = planningStore(loadConfig({ path: configPath(process.env, main) }).config);
-  return !store || storeFor(store.repo).renew();
+  try {
+    const store = planningStore(loadConfig({ path: configPath(process.env, main) }).config);
+    return !store || storeFor(store.repo).renew();
+  } catch (e) {
+    console.error(`dispatch: couldn't fetch the planning store again: ${e instanceof Error ? e.message : e}`);
+    return false;
+  }
 }
 
 /**

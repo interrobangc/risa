@@ -102,13 +102,14 @@ export const writeQueued = <T>(
   queue: QueueRef,
 ): { already: true } | { already: false; result: T } => toStore(run, change, queue);
 
-/** W's change run on COPY, with the INBOX it may touch. */
-function changeOf<T>(
+/** W's change run on COPY, a whole one, with the INBOX it may touch. */
+export function changeOf<T>(
   run: BacklogRun,
   { change, opts }: Change<T>,
   copy: Copy,
   inbox: { trunk: string | null; store?: string | null },
 ): Changed<T> {
+  if (copy.narrowed) throw new Error("a backlog read of only some items is never written from");
   const lenient = { lenient: opts?.lenient };
   const b = copy.backlog(lenient);
   // Ids that are taken without being items here: archived ones, and inbox tags.

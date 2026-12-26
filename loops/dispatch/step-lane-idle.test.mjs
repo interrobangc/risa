@@ -133,6 +133,23 @@ describe("the last look", () => {
     expect(unread).toEqual({ works: expect.stringContaining("the store is out") });
   });
 
+  it("a standing topic's claims are read on the store fetched again: nothing left, or out of reach, and it isn't ended (RISA-5272)", () => {
+    const facts = /** @type {any} */ ({
+      g: { processes: { stale: () => {} }, facts: { now: at, rows: [{ topic: "x", flags: ["standing"] }] } },
+    });
+    const last = (/** @type {boolean} */ reached) => {
+      let fetched = false;
+      const lanes = () => [
+        /** @type {any} */ ({ topic: "x", busy: null, idleMs: 400, standingIdle: fetched }),
+      ];
+      const more = { up: () => true, plan: () => null, words: () => [], lanes };
+      const action = { topic: "x", session: "prd-x", since: at - 400 };
+      return lookAgain(action, facts, () => {}, { ...more, fetched: () => (fetched = reached) });
+    };
+    expect(last(true)).toEqual({ works: expect.stringContaining("closed instead") });
+    expect(last(false)).toEqual({ works: expect.stringContaining("couldn't be fetched") });
+  });
+
   it("stops at a session gone since the decision (RISA-5272)", () => {
     expect(look({}, undefined, undefined, false)).toEqual({ works: "its session is gone" });
   });

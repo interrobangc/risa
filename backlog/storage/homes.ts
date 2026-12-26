@@ -109,6 +109,8 @@ export function backlogTextsOrNoArchive(
 export interface Copy {
   home: HomeRead["home"];
   storeRead: boolean;
+  /** It holds only the items its reader wanted: written back it would drop the rest, so a write refuses it. */
+  narrowed?: boolean;
   text: string;
   archiveText: () => string | null;
   /** The backlog parsed, a new one each time: a write changes the one it asked for. */
@@ -147,7 +149,7 @@ export const noBacklog = ({ PLANNING: p, file }: BacklogRun): Error =>
 /**
  * The backlog as it is now. The store is fetched first, unless FETCH is false, or `"if-missing"`:
  * then only when the last fetched copy holds none. WANTED: a hub's copy holds only those items, to read and
- * never to write from; the other homes' is whole.
+ * never to write from (`narrowed`); the other homes' is whole.
  */
 export function current(
   run: BacklogRun,
@@ -159,7 +161,8 @@ export function current(
   let read = readWith(fetch === true);
   if (read.backlog === null && fetch === "if-missing" && read.home === "store") read = readWith(true);
   if (read.backlog === null) throw noBacklog(run);
-  return copyOf(run.form, { ...read, backlog: read.backlog });
+  const copy = copyOf(run.form, { ...read, backlog: read.backlog });
+  return { ...copy, narrowed: read.home === "hub" && wanted !== undefined && wanted !== "all" };
 }
 
 /**

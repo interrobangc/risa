@@ -13,8 +13,9 @@ import { testTempDir } from "../loops/test-support/test-temp.mjs";
 import { listedItems } from "./command-items.ts";
 import { heldText } from "./questions.ts";
 import { newRun } from "./run.ts";
-import { backlogTexts } from "./storage/homes.ts";
+import { backlogTexts, current } from "./storage/homes.ts";
 import { ON_HUB } from "./storage/store-home.ts";
+import { changeOf } from "./storage/write.ts";
 import { closeOut, heldTopics, sliceRead, tickRead, topicItems } from "./tick-read.ts";
 import {
   call,
@@ -232,4 +233,15 @@ it("the held topics come from the table alone where the backlog is a file, whate
   expect(heldTopics(loadConfig({ path: config, env }), main, { env }).held.map((r) => r.topic)).toEqual([
     "jam",
   ]);
+});
+
+it("a write refuses a copy that holds only some items", () => {
+  const { env, config } = projectOn("hub");
+  const run = newRun(config, { env, here: side.dir, warn: () => {} });
+  const change = { tool: "note", describe: { ids: [], text: "x" }, change: () => "changed" };
+  const on = (/** @type {any} */ wanted) =>
+    changeOf(run, change, current(run, { fetch: false, wanted }), { trunk: null }).result;
+  for (const wanted of ["open", "none", { prd: "garden" }])
+    expect(() => on(wanted)).toThrow(/never written from/);
+  expect([on("all"), on(undefined)]).toEqual(["changed", "changed"]);
 });

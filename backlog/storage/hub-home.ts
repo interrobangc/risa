@@ -166,7 +166,9 @@ export function writeHub(
   const form = formOf(config);
   const call = hubOf(config, env, hub);
   const store = storeFor(repo, { env });
-  const inboxText = inbox ? store.read(inboxFileOf(config)) : null;
+  // The lines as they are now, not as a tick fetched them: one taken meanwhile isn't taken twice.
+  if (inbox) store.renew();
+  const inboxText = inbox ? store.read(inboxFileOf(config), { fetch: false }) : null;
   const wait = waitOf(env);
   // The first write on a project not yet live confirms it, over the switch's snapshot only.
   const snapshot = snapshotOf(readSwitch(config, { fetch: false, env }).value);
@@ -272,7 +274,13 @@ function restoreMove(config: Config, call: Hub, env: Env): void {
   const { repo, backlog, archive } = filesOf(config);
   const project = storeNameOf(config);
   const store = storeFor(repo, { env });
-  const text = store.read(switchPath(config) as string, { fetch: true });
+  // Fetched now, whatever a tick fetched before (RISA-5272): an old switch fits its own old files, whose rows
+  // would then be written over a newer move's. So a store out of reach stops it too.
+  if (!store.renew())
+    throw new StoreError(
+      `${project}'s move can't be confirmed: the store can't be fetched; nothing was written`,
+    );
+  const text = store.read(switchPath(config) as string, { fetch: false });
   try {
     confirmMove(formOf(config), call, project, snapshotOf(text === null ? null : parseSwitch(text)), () => ({
       backlog: store.read(backlog, { fetch: false }),
