@@ -160,8 +160,8 @@ describe("sweep", () => {
   });
 
   /** A dead owner's dir under root. */
-  const deadDir = (/** @type {string} */ name) => {
-    const dir = join(root, `land-rt${spawnSync("true").pid}-${name}`);
+  const deadDir = (/** @type {string} */ name, prefix = "land") => {
+    const dir = join(root, `${prefix}-rt${spawnSync("true").pid}-${name}`);
     mkdirSync(dir);
     return dir;
   };
@@ -199,7 +199,7 @@ describe("sweep", () => {
   });
 
   it("ends a job's supervisor known by its environment alone, and the poll it started in a group of its own", async () => {
-    const dir = deadDir("SuP456");
+    const dir = deadDir("SuP456", "a land of spaces");
     const pidFile = join(dir, "poll.pid");
     const job = join(root, "job.mjs");
     writeFileSync(
@@ -219,6 +219,34 @@ setInterval(() => {}, 1000);
     sweep(root);
     expect(await until(() => !alive(supervisor) && !alive(poll))).toBe(true);
     expect(existsSync(dir)).toBe(false);
+  });
+
+  it("ends what a supervisor starts while its processes are being listed", async () => {
+    const dir = deadDir("LaT456");
+    const job = join(root, "late.mjs");
+    // A new one every 30 ms, each in a group of its own, so any one listing misses the next.
+    writeFileSync(
+      job,
+      `import { spawn } from "node:child_process";
+import { appendFileSync } from "node:fs";
+const dir = process.env.RISA_JOBS_DIR;
+setInterval(() => {
+  const poll = spawn("bash", ["-c", "sleep 300; :", dir + "/poll"], { detached: true, stdio: "ignore" });
+  appendFileSync(dir + "/pids", poll.pid + "\\n");
+}, 30);
+`,
+    );
+    const supervisor = leave(`"${process.execPath}" "${job}" supervise main-2`, { RISA_JOBS_DIR: dir });
+    const pids = () =>
+      existsSync(join(dir, "pids"))
+        ? readFileSync(join(dir, "pids"), "utf8").trim().split("\n").map(Number)
+        : [];
+    expect(await until(() => pids().length > 2, 10_000)).toBe(true);
+    sweep(root);
+    const seen = String(runShort("ps", ["-A", "-o", "pid=,args="], { encoding: "utf8" }).stdout).split("\n").filter((l) => l.includes(`${dir}/poll`)); // prettier-ignore
+    onTestFinished(() => seen.forEach((l) => endGroup(Number(l.trim().split(/\s+/)[0]))));
+    expect(seen).toEqual([]);
+    expect(alive(supervisor)).toBe(false);
   });
 
   it("keeps the dirs when what runs from them can't be read, or still runs, and says so", () => {

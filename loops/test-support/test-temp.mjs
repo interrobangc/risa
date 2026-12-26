@@ -209,37 +209,41 @@ function leftRunning(paths) {
   /** @type {Map<string, typeof rows>} */
   const found = new Map();
   for (const p of paths) {
-    const mine = orphans.filter(
-      (r) =>
-        r.args.includes(`${p}/`) ||
-        `${envs.get(r.pid) ?? ""} `.match(/\S+/g)?.some((w) => w.includes(`${p}/`) || w.endsWith(p)),
-    );
+    // A path under it, or the dir itself, which may hold spaces.
+    const names = (/** @type {string} */ text) =>
+      text.includes(`${p}/`) || text.includes(`${p} `) || text.endsWith(p);
+    const mine = orphans.filter((r) => names(r.args) || names(envs.get(r.pid) ?? ""));
     for (const r of mine) mine.push(...rows.filter((c) => c.ppid === r.pid));
     if (mine.length) found.set(p, mine);
   }
   return found;
 }
 
+/** How long endLeft looks again for what still runs, ms. */
+const END_MS = 5_000;
+
 /**
  * Ends what still runs from PATHS (leftRunning) and returns the paths something still runs from, each
- * said on stderr. A process group goes only with its leader: another's may hold a live shell.
+ * said on stderr. The processes are listed again until a listing finds none: one just listed may have
+ * started another meanwhile. A process group goes only with its leader: another's may hold a live shell.
  * @param {string[]} paths
  */
 function endLeft(paths) {
-  const found = leftRunning(paths);
-  /** @type {string[]} */
-  const held = [];
-  for (const [path, rows] of found) {
-    const said = rows.map((r) => endProcess(r.pid === r.pgid ? -r.pid : r.pid)).filter(Boolean);
-    const until = Date.now() + 2_000;
-    const left = () => rows.filter((r) => alive(r.pid)).map((r) => r.pid);
-    while (left().length && Date.now() < until)
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-    if (!left().length) continue;
-    held.push(path);
-    console.error(`test-temp: ${path} is kept: pid ${left().join(", ")} still runs from it (${said.join("; ") || "no answer to SIGKILL"})`); // prettier-ignore
+  /** @type {Map<number, string>} */
+  const failed = new Map();
+  const until = Date.now() + END_MS;
+  let found = leftRunning(paths);
+  while (found.size && Date.now() < until) {
+    for (const r of [...found.values()].flat()) {
+      const why = endProcess(r.pid === r.pgid ? -r.pid : r.pid);
+      if (why) failed.set(r.pid, why);
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    found = leftRunning([...found.keys()]);
   }
-  return held;
+  for (const [path, rows] of found)
+    console.error(`test-temp: ${path} is kept: still running from it: ${rows.map((r) => `pid ${r.pid} (${failed.get(r.pid) ?? "no answer to SIGKILL"})`).join(", ")}`); // prettier-ignore
+  return [...found.keys()];
 }
 
 /** SIGKILL to TARGET (a pid, or a group's negated); why it couldn't be sent, "" when sent or already gone. @param {number} target */
