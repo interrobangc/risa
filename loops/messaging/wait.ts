@@ -5,6 +5,7 @@
 // handed in (WaitFacts). A wait ends once it printed any ("taken"), once its session has ended or its
 // shell is gone (both WAIT_ENDED_EXIT, taking nothing: an ended session's wait polled on for days and
 // could take mail, RISA-2744, RISA-3407), or by a signal, with its last words (RISA-3506).
+import { setImmediate } from "node:timers/promises";
 import { mkdirSync, watch } from "node:fs";
 import { unserved } from "../store/live-backend.ts";
 import { formatMessages } from "./message-text.ts";
@@ -128,6 +129,16 @@ function stampToPrint(
   const stamped = fresh.length ? stamp(fresh) : [];
   unsure.clear();
   return [...lost, ...stamped];
+}
+
+/**
+ * A signal that came by now is handled before this resolves: node hears one only as its event loop polls,
+ * and the first setImmediate may run with no poll before it. Between two takes, each hub calls that hold
+ * the loop: a TERM'd wait then ends within one take, what it stamped printed, whatever its stopper allows for one.
+ */
+async function signalsHeard(): Promise<void> {
+  await setImmediate();
+  await setImmediate();
 }
 
 /**
@@ -280,6 +291,7 @@ export async function waitForMessages({
       if (live && !live()) return "ended";
       let took: "taken" | "again" | null = null;
       asked = false;
+      await signalsHeard();
       try {
         took = take();
         if (asked) saidFailed = false;

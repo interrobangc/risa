@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { formatSent } from "./message-text.ts";
 import { heldOf } from "../commands/message-facts.ts";
 import { lastWords, noneUnsure } from "./wait-end.ts";
@@ -33,6 +33,7 @@ const wire = vi.hoisted(() => ({
   /** The mailbox operations called, `<op> <box>`. @type {string[]} */ calls: [],
   /** @type {boolean} */ down: false,
   /** An operation whose answer is lost once it is done, once. @type {string | null} */ lose: null,
+  /** What to run as an operation is called, once, its args handed on. @type {Record<string, (args: any, opts: any) => void>} */ on: {},
   /** How often each operation is still to fail with a plain error. @type {Record<string, number>} */ fail: {},
   /** The env of the test's own calls (realCall), neither counted nor faulted. @type {NodeJS.ProcessEnv} */ own: {},
   /** The waits' hub: hubCall's answers from one thread. @type {any} */ held: null,
@@ -42,6 +43,9 @@ vi.mock("../store/hub.ts", async (original) => {
   /** @type {typeof real.hubCall} */
   const hubCall = (op, args, opts) => {
     wire.calls.push(`${op} ${args.box}`);
+    const { [op]: act, ...rest } = wire.on;
+    wire.on = rest;
+    act?.(args, opts);
     if (wire.down) throw new HubDown("the fictional hub doesn't answer");
     if (wire.fail[op]-- > 0) throw new Error("the fictional connection dropped");
     const r = wire.held.call(op, args, opts);
@@ -98,7 +102,7 @@ beforeEach(() => {
   writeNote(box, {});
   vi.stubEnv("HOME", join(main, "home"));
   vi.stubEnv("RISA_HUB_URL", hub.url);
-  Object.assign(wire, { calls: [], down: false, lose: null, fail: {} });
+  Object.assign(wire, { calls: [], down: false, lose: null, fail: {}, on: {} });
   printed = [];
   warned = [];
   vi.spyOn(console, "log").mockImplementation((l) => void printed.push(String(l)));
@@ -390,6 +394,23 @@ describe("messages --wait in a moved checkout", () => {
     };
     await wait(box, steps, { who, own });
     expect(printed).toEqual([expect.stringMatching(/half shown$/)]);
+  });
+});
+
+describe("a signal that comes while a wait reads the hub", () => {
+  it("is heard before the next read, its stamp lost to another reader and the wait looking again at once (RISA-5401)", async () => {
+    await file("", "taken by another");
+    /** How many calls were made as it was heard. @type {number[]} */ const heard = [];
+    const hear = () => void heard.push(wire.calls.length);
+    process.on("SIGUSR2", hear);
+    onTestFinished(() => void process.off("SIGUSR2", hear));
+    wire.on = {
+      "mailbox.list": () => process.kill(process.pid, "SIGUSR2"),
+      "mailbox.shown": (args, opts) => wire.held.call("mailbox.shown", args, opts),
+    };
+    await wait(box, { 4: () => file("", "for this one") }, { who: ANNA });
+    expect(wire.calls.slice(0, 3).map((c) => c.split(" ")[0])).toEqual(["mailbox.list", "mailbox.shown", "mailbox.list"]); // prettier-ignore
+    expect(heard).toEqual([2]);
   });
 });
 

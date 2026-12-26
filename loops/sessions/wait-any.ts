@@ -60,7 +60,7 @@ const TIMED_OUT = 75;
 const PUSH_YOURSELF = 76;
 /**
  * The hub calls a messages' wait may make in one turn before it prints what it took (messaging/wait.ts's take):
- * its own box's list and stamp, then the mailbox's. No signal is heard between them.
+ * its own box's list and stamp, then the mailbox's. No signal is heard between them, and one is before the next turn (its signalsHeard).
  */
 export const TURN_CALLS = 4;
 /** A child sent TERM has this long to end before KILL: one turn's hub calls, each by its limit in ENV, and it prints after them. */
