@@ -365,16 +365,15 @@ export function usageDirOf(env = process.env) {
   return null;
 }
 
-/** How long, in ms, after its last change a reading's text isn't kept: another write in the same instant would look the same. */
-const SETTLED_MS = 2000;
-
 /** Each folder's readings as last read: a file's text, with what its stat said then. */
 const kept = new Map<string, Map<string, { stamp: string; text: string }>>();
 
 /**
  * The text of each of NAMES in DIR, opened only when its stat has changed since this process last
  * read it: a dispatcher reads the folder several times a tick, and nearly every file is an ended
- * session's (RISA-5559). A name that is gone is left out, and forgotten.
+ * session's (RISA-5559). Every write renames a new file in (updateRecord), so one is never taken for
+ * the file it replaced, however soon it comes. A name that is gone is left out, and forgotten; one
+ * that can't be read is left out and said.
  */
 function readingTexts(dir: string, names: string[]): [name: string, text: string][] {
   const before = kept.get(dir);
@@ -387,10 +386,11 @@ function readingTexts(dir: string, names: string[]): [name: string, text: string
       const stamp = `${s.ino} ${s.size} ${s.mtimeNs} ${s.ctimeNs}`;
       const last = before?.get(name);
       const text = last?.stamp === stamp ? last.text : readFileSync(file, "utf8");
-      if (Date.now() - Number(s.mtimeMs) > SETTLED_MS) now.set(name, { stamp, text });
+      now.set(name, { stamp, text });
       out.push([name, text]);
-    } catch {
-      // fallback: gone since the listing, or not to be read: skipped, as readReadings says
+    } catch (e) {
+      const { code, message } = e as NodeJS.ErrnoException;
+      if (code !== "ENOENT") console.error(`usage: reading ${file} failed: ${message}`);
     }
   }
   kept.set(dir, now);

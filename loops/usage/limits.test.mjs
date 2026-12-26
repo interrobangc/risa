@@ -1,7 +1,7 @@
 // The usage reading (limits.ts, limits-text.ts): the parser, the merge, the stall and the words. The
 // commands by path are loops/commands/usage-front.test.mjs's. Every reading here is made up; nothing
 // reads or writes the real .loops.
-import { readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { statusLine } from "./limits-text.ts";
@@ -345,13 +345,12 @@ describe("the reading and the stall", () => {
     }
   });
 
-  it("a folder read again opens only what changed since, or changed just before it was read (RISA-5559)", () => {
+  it("a folder read again opens only what changed since, and says what it can't read (RISA-5559)", () => {
     const dir = tempDir("readings-");
-    const put = (name, text, ageSec) => {
+    const put = (name, text) => {
       writeFileSync(join(dir, "new"), text);
+      utimesSync(join(dir, "new"), 1000, 1000);
       renameSync(join(dir, "new"), join(dir, `${name}.json`));
-      const at = Date.now() / 1000 - ageSec;
-      utimesSync(join(dir, `${name}.json`), at, at);
     };
     const read = () => {
       vi.mocked(readFileSync).mockClear();
@@ -359,20 +358,25 @@ describe("the reading and the stall", () => {
       const opened = vi.mocked(readFileSync).mock.calls.map(([file]) => String(file).slice(dir.length + 1));
       return { pids, opened: opened.sort() };
     };
-    put("prd-ended", `{"pid":1}`, 3600);
-    put("prd-live", `{"pid":2}`, 0);
-    expect(read()).toEqual({
-      pids: { "prd-ended": 1, "prd-live": 2 },
-      opened: ["prd-ended.json", "prd-live.json"],
-    });
-    expect(read()).toEqual({ pids: { "prd-ended": 1, "prd-live": 2 }, opened: ["prd-live.json"] });
-    // Written anew, as long as before and stamped as old: another file all the same.
-    put("prd-ended", `{"pid":3}`, 3600);
-    expect(read().pids).toEqual({ "prd-ended": 3, "prd-live": 2 });
+    put("prd-a", `{"pid":1}`);
+    put("prd-b", `{"pid":2}`);
+    const both = { "prd-a": 1, "prd-b": 2 };
+    expect(read()).toEqual({ pids: both, opened: ["prd-a.json", "prd-b.json"] });
+    expect(read()).toEqual({ pids: both, opened: [] });
+    // Written anew, as long as before and stamped the same: another file all the same.
+    put("prd-a", `{"pid":3}`);
+    expect(read()).toEqual({ pids: { ...both, "prd-a": 3 }, opened: ["prd-a.json"] });
     // What a caller changes in its answer is its own.
     readReadings(dir)[0].pid = 9;
-    rmSync(join(dir, "prd-live.json"));
-    expect(read()).toEqual({ pids: { "prd-ended": 3 }, opened: [] });
+    rmSync(join(dir, "prd-b.json"));
+    mkdirSync(join(dir, "prd-c.json"));
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(read().pids).toEqual({ "prd-a": 3 });
+      expect(said.mock.calls.flat().join()).toContain("prd-c.json");
+    } finally {
+      said.mockRestore();
+    }
   });
 
   it("a stall with no reset takes the last reading's: the most used window still ahead, stale or not", () => {
