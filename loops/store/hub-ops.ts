@@ -64,10 +64,11 @@
 //   loops/attention/hub-asks.ts), each answering HubOld on a hub below the asks migration.
 // - backlog.state({ project }): { rows, live, rev }: whether PROJECT has a backlog_projects
 //   row, whether its live_at is set, its rev (null without a row).
-// - backlog.read({ project, archived?, queue? }): { rev, preamble, archivePreamble, items, topics }:
+// - backlog.read({ project, archived?, queue?, items?, prd? }): { rev, preamble, archivePreamble, items, topics }:
 //   the items ({ n, id, type, title, status, prd, owner, commit, waits, notify, notes,
 //   archived }) by n, the topics ({ topic, pos, flags, held, after, hot, notes, review,
-//   archived }) by pos, unarchived only; the archived ones too with ARCHIVED. Null without a
+//   archived }) by pos, unarchived only; the archived ones too with ARCHIVED. ITEMS "open": no
+//   archived item; false: no item; PRD: that topic's unarchived ones alone. Null without a
 //   row. One state: the project's row is read first, held for share. ARCHIVEPREAMBLE null:
 //   no archive file (import and write store a null as null, "" as ""). With QUEUE (a
 //   queue's key) also `applied`: the highest number backlog.write applied for it (0: none).
@@ -471,10 +472,15 @@ async function backlogState(db: Db, a: any) {
     : { rows: false, live: false, rev: null };
 }
 
-/** A project's rows, the archive's too with ARCHIVED; no items with ITEMS false, for a reader of the topics (RISA-5323). */
+/**
+ * A project's rows, the archive's too with ARCHIVED. ITEMS narrows the items alone: false gives none, for a
+ * reader of the topics (RISA-5323), "open" none archived. PRD: only that topic's, none archived (RISA-5272).
+ */
 async function backlogRead(db: Db, a: any) {
   const project = await backlogProject(db, "backlog.read", a);
   const all = Boolean(a.archived);
+  const prd = typeof a.prd === "string" ? a.prd : null;
+  const archivedItems = all && a.items !== "open" && prd === null;
   return db.tx(async (t) => {
     // Shared lock on the project's row first: a write (which holds it for update) is
     // either wholly before the item and topic reads or wholly after them.
@@ -488,8 +494,8 @@ async function backlogRead(db: Db, a: any) {
         ? []
         : await t.query(
             `select ${ITEM_COLS.map(q).join(", ")} from backlog_items where project = $1 and ($2 or not archived)
-         order by n`,
-            [project, all],
+         and ($3::text is null or prd = $3) order by n`,
+            [project, archivedItems, prd],
           );
     const topics = await t.query(
       `select ${TOPIC_COLS.map(q).join(", ")} from backlog_topics where project = $1 and ($2 or not archived)

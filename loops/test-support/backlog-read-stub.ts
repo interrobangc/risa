@@ -4,6 +4,7 @@
 //   STUB_ROWS   the file of the registry's rows (none: no rows)
 //   STUB_ITEMS  the file of the items (none: no items); an archived, live or dropped one is closed
 //   STUB_STATE  each read is a line of its backlog-reads.calls: `fetch`, `digest`, both or `plain`
+//               and each read of one topic's items a line of topic-items.calls, the topic
 //   STUB_BACKLOG_EXIT, STUB_BACKLOG_ERR  the read fails with that line; 69 as the hub's outage
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,6 +32,11 @@ export function tickRead(_config, _main, { digest = false, fetch = false } = {})
     closed: digest ? all.filter((i) => !open(i)).map((i) => i.id) : undefined,
     notices: [],
   };
+}
+export function topicItems(_config, _main, topic) {
+  const { STUB_ITEMS, STUB_STATE } = process.env;
+  if (STUB_STATE) appendFileSync(STUB_STATE + "/topic-items.calls", topic + "\\n");
+  return { items: json(STUB_ITEMS).filter((i) => i.prd === topic && !i.archived), notices: [] };
 }
 `;
 

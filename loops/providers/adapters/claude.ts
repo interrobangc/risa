@@ -22,6 +22,7 @@ import {
   startOf,
   workingIn,
 } from "../../shared/processes.ts";
+import { tickSpan } from "../../shared/tick-memo.ts";
 import { Refusal, waitDeadline } from "../adapter.ts";
 import {
   CLAUDE,
@@ -190,8 +191,12 @@ export function recordFields(row: AgentRow, startedMs: number, configDir: string
   };
 }
 
-/** claude ARGS under ENV, at most TIMEOUT ms when given: { code, out } (stdout and stderr together). */
+/**
+ * claude ARGS under ENV, at most TIMEOUT ms when given: { code, out } (stdout and stderr together). Each
+ * starts, ends or removes a session, so the rows kept from before it are dropped.
+ */
 function claude(args: string[], env: NodeJS.ProcessEnv, timeout?: number): { code: number; out: string } {
+  rowsRead.delete(env.CLAUDE_CONFIG_DIR ?? "");
   const r = spawnSync(claudeBin(env), args, {
     env,
     encoding: "utf8",
@@ -250,8 +255,8 @@ function agentsStrict(env: NodeJS.ProcessEnv): unknown {
 const ROWS_TTL_MS = 2000;
 /** How long it serves the records of its own pass (one readRecords), which may be slow over many. */
 const PASS_TTL_MS = 60_000;
-/** Each config folder's last read. */
-const rowsRead = new Map<string, { at: number; rows?: unknown; error?: unknown }>();
+/** Each config folder's last read; SPAN: the dispatcher tick's it was made in (shared/tick-memo.ts), null for none. */
+const rowsRead = new Map<string, { at: number; span: object | null; rows?: unknown; error?: unknown }>();
 
 /**
  * ROWS with no pid on those whose process is gone now, by one ps: such a row can't make a later
@@ -268,15 +273,22 @@ function runningRows(rows: unknown): unknown {
 
 /**
  * agentsStrict's runningRows, the result (rows or failure) kept per config folder: ROWS_TTL_MS, or
- * PASS_TTL_MS for a record of the pass it was made in (PASS, its start). A read made before SINCE
- * is not used.
+ * PASS_TTL_MS for a record of the pass it was made in (PASS, its start). In a dispatcher's tick the rows
+ * serve until it ends or acts on a session, however long (RISA-5272), and none from before that is used; a
+ * failure is kept no longer than ever. `state` believes a live row only while its pid runs, and says gone
+ * only by a read made since its record's pass began. A session the daemon drops during a tick whose pid runs on
+ * under a child (RISA-3458) reads live until then: only a new read could tell it from a live one, so its
+ * reopening waits for the next tick. A read made before SINCE is not used.
  */
 function agentsCached(env: NodeJS.ProcessEnv, since?: number, pass?: number): unknown {
   const key = env.CLAUDE_CONFIG_DIR ?? "";
   let hit = rowsRead.get(key);
   const ttl = hit && pass !== undefined && hit.at >= pass ? PASS_TTL_MS : ROWS_TTL_MS;
-  if (!hit || Date.now() - hit.at > ttl || (since !== undefined && hit.at < since)) {
-    hit = { at: Date.now() };
+  const span = tickSpan();
+  const kept = (h: NonNullable<typeof hit>) =>
+    (span === null || h.span === span) && ((span !== null && !h.error) || Date.now() - h.at <= ttl);
+  if (!hit || !kept(hit) || (since !== undefined && hit.at < since)) {
+    hit = { at: Date.now(), span };
     try {
       hit.rows = runningRows(agentsStrict(env));
     } catch (e) {
@@ -300,7 +312,7 @@ async function agentsAhead(env: NodeJS.ProcessEnv): Promise<void> {
       encoding: "utf8",
       timeout: AGENTS_MS,
     });
-    rowsRead.set(key, { at, rows: runningRows(JSON.parse(stdout)) });
+    rowsRead.set(key, { at, span: tickSpan(), rows: runningRows(JSON.parse(stdout)) });
   } catch (e) {
     // fallback: nothing kept, so the first record asked about reads it again, and is unknown if that fails too
     console.error(

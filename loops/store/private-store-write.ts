@@ -117,7 +117,7 @@ const moved = (clone: Clone, hub: HubFn | undefined, markerAt: string | null) =>
     if (!call) {
       const withUrl = w.hubEnv(procEnv);
       if (!withUrl[HUB_VAR]) return;
-      call = (op, args) => w.hubCall(op, args, { env: withUrl, timeoutMs: MOVED_TIMEOUT_MS });
+      call = w.defaultHub(withUrl, { timeoutMs: MOVED_TIMEOUT_MS });
     }
     const r = call("store.moved", { store: storeIdOf(clone.repo) }) as
       PromiseLike<unknown> | null | undefined;

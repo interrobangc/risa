@@ -111,11 +111,11 @@ describe("the step", () => {
 
 describe("the last look", () => {
   const at = 1_000_000;
-  /** @param {object} lane @param {() => string | null} [plan] @param {() => string[]} [words] */
-  const look = (lane, plan = () => null, words = () => []) => {
+  /** @param {object} lane @param {() => string | null} [plan] @param {() => string[]} [words] @param {any} [up] */
+  const look = (lane, plan = () => null, words = () => [], up = { state: "live" }) => {
     const facts = /** @type {any} */ ({ g: { processes: { stale: () => {} }, facts: { now: at } } });
     const lanes = () => [/** @type {any} */ ({ topic: "x", busy: null, idleMs: 400, ...lane })];
-    return lookAgain({ topic: "x", since: at - 400 }, facts, () => {}, { lanes, plan, words });
+    return lookAgain({ topic: "x", since: at - 400 }, facts, () => {}, { up: () => up, lanes, plan, words });
   };
 
   it("passes a session with no event since the decision, nothing running and its plan saved", () => {
@@ -131,6 +131,35 @@ describe("the last look", () => {
       throw new Error("the store is out");
     });
     expect(unread).toEqual({ works: expect.stringContaining("the store is out") });
+  });
+
+  it("a standing topic's claims are read on the store fetched again: nothing left, or out of reach, and it isn't ended (RISA-5272)", () => {
+    const facts = /** @type {any} */ ({
+      g: { processes: { stale: () => {} }, facts: { now: at, rows: [{ topic: "x", flags: ["standing"] }] } },
+    });
+    const last = (/** @type {boolean} */ reached) => {
+      let fetched = false;
+      const lanes = () => [
+        /** @type {any} */ ({ topic: "x", busy: null, idleMs: 400, standingIdle: fetched }),
+      ];
+      const more = {
+        up: () => /** @type {any} */ ({ state: "live" }),
+        plan: () => null,
+        words: () => [],
+        lanes,
+      };
+      const action = { topic: "x", session: "prd-x", since: at - 400 };
+      return lookAgain(action, facts, () => {}, { ...more, fetched: () => (fetched = reached) });
+    };
+    expect(last(true)).toEqual({ works: expect.stringContaining("closed instead") });
+    expect(last(false)).toEqual({ works: expect.stringContaining("couldn't be fetched") });
+  });
+
+  it("stops at a session gone since the decision, and at one that can't be judged (RISA-5272)", () => {
+    expect(look({}, undefined, undefined, { state: "dead" })).toEqual({ works: "its session is gone" });
+    expect(look({}, undefined, undefined, { state: "unknown", cause: "ps failed" })).toEqual({
+      works: "whether it is live can't be told (ps failed)",
+    });
   });
 
   it("stops at a message it hasn't had its turn on, and at a mailbox it can't read", () => {

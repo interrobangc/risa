@@ -55,9 +55,9 @@ import { dirname, join } from "node:path";
 import { AskError } from "./ask-record.ts";
 import { DRAIN_CALL_MS, QueueFull, drain, find, hasUnfiled, newKey, put } from "./asks-queue.ts";
 import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "../config/config.ts";
-import { hubCall } from "../store/hub.ts";
 import { withRetry } from "../store/hub-db.ts";
 import { defaultHub, hereHub, hubEnv, thisMachine } from "../store/live-backend.ts";
+import { hubCallNow } from "../store/tick-hub.ts";
 
 const ID_FILE = /^a(\d+)\.json$/;
 
@@ -755,7 +755,7 @@ export async function listStored(
 function limitedCall(env: Env, hub: ((op: string, args?: any, opts?: any) => any) | undefined): LimitedCall {
   const given = hub ?? storeHooks.hub;
   if (given) return (op, args, opts) => given(op, args, opts);
-  return (op, args, { timeoutMs }) => hubCall(op, args, { env: hubEnv(env), timeoutMs });
+  return (op, args, { timeoutMs }) => hubCallNow(op, args, { env: hubEnv(env), timeoutMs });
 }
 
 /**

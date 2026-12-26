@@ -25,7 +25,8 @@ import { join } from "node:path";
 import { unserved } from "./hub-db.ts";
 
 export { unserved };
-import { hubCall, hubCallHere } from "./hub.ts";
+import { hubCallHere } from "./hub.ts";
+import { hubCallNow } from "./tick-hub.ts";
 import { HUB_VAR, MACHINE_DIR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 
 /** The marker's store name. */
@@ -176,12 +177,13 @@ export function hubEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv 
 }
 
 /**
- * The hub call the claims make by default: hubCall with the machine's hub URL.
+ * The hub call the claims make by default: hubCall with the machine's hub URL, in a tick over the tick's connection.
+ * TIMEOUTMS: a call's own limit, else hubCall's.
  */
 export const defaultHub =
-  (env: NodeJS.ProcessEnv = process.env) =>
+  (env: NodeJS.ProcessEnv = process.env, limit: { timeoutMs?: number } = {}) =>
   (op: string, args?: any): any =>
-    hubCall(op, args, { env: hubEnv(env) });
+    hubCallNow(op, args, { env: hubEnv(env), ...limit });
 
 /**
  * defaultHub run in this process (hubCallHere, RISA-4461): each call a promise, for an async

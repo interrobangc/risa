@@ -51,8 +51,12 @@ const processReads = (): typeof import("./tick-read.ts") => require("./tick-read
 export const tickRead: typeof import("./tick-read.ts").tickRead = (...a) => processReads().tickRead(...a);
 /** A slice start's reads, from the store's copy its caller fetched (tick-read.ts). */
 export const sliceRead: typeof import("./tick-read.ts").sliceRead = (...a) => processReads().sliceRead(...a);
-/** The topics' rows, as `prd list --json` has them (tick-read.ts). */
-export const prdRows: typeof import("./tick-read.ts").prdRows = (...a) => processReads().prdRows(...a);
+/** One topic's items that aren't archived (tick-read.ts). */
+export const topicItems: typeof import("./tick-read.ts").topicItems = (...a) =>
+  processReads().topicItems(...a);
+/** The topics on hold (tick-read.ts). */
+export const heldTopics: typeof import("./tick-read.ts").heldTopics = (...a) =>
+  processReads().heldTopics(...a);
 /** The close-out's reads and its sweep (tick-read.ts). */
 export const closeOut: typeof import("./tick-read.ts").closeOut = (...a) => processReads().closeOut(...a);
 

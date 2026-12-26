@@ -265,9 +265,12 @@ describe("resumeDecision", () => {
   });
 });
 
-describe("finishStep's process table", () => {
-  /** A repo whose dev holds a landed prd/a (no slice left); returns how often one tick reads ps. */
-  function reads(rows) {
+describe("finishStep", () => {
+  /**
+   * The step's dry run in a repo whose dev holds a landed prd/a (no slice left), its facts gathered with ROWS
+   * and the backlog holding ITEM by now: what it said, and how often it read ps.
+   */
+  function dryRun(rows, item = "") {
     const main = testTempDir("resume-ps-");
     const git = (...a) => {
       const r = runGroup("git", ["-C", main, ...a], { encoding: "utf8" });
@@ -284,6 +287,9 @@ describe("finishStep's process table", () => {
     const plan =
       "## Status\n\n| Slice | Wave | State | Merge |\n| - | - | - | - |\n| 1 | 1 | merged | abc |\n";
     writeFileSync(join(main, "plans/a-plan.md"), plan);
+    const table =
+      "| PRD | Flags | After | Hot files | Doc and notes |\n| - | - | - | - | - |\n| `a` | — | — | — | landed |";
+    writeFileSync(join(main, "plans/backlog.md"), `# Backlog\n\n## PRDs\n\n${table}\n\n## Items\n${item}`);
     git("add", ".");
     git("commit", "-q", "-m", "chore: init");
     git("switch", "-q", "-c", "prd/a");
@@ -309,17 +315,27 @@ describe("finishStep's process table", () => {
       records: [],
       processes,
     });
+    /** @type {string[]} */
+    const lines = [];
     finishStep(p, g, /** @type {any} */ (normal), {
       dryRun: true,
       env: { ...process.env, TRUNK: "dev", RISA_SESSIONS_DIR: join(loops, ".sessions") },
-      out: () => {},
+      out: (/** @type {string} */ l) => lines.push(l),
     });
     vi.unstubAllEnvs();
-    return processes.mock.calls.length;
+    return { lines, ps: processes.mock.calls.length };
   }
 
-  it("is not read when no topic has landed, and read once when one has", () => {
-    expect(reads([])).toBe(0);
-    expect(reads([{ topic: "a", flags: [] }])).toBe(1);
+  it("reads the process table once when a topic has landed, else not at all", () => {
+    expect(dryRun([]).ps).toBe(0);
+    expect(dryRun([{ topic: "a", flags: [] }]).ps).toBe(1);
+  });
+
+  it("keeps a landed topic whose item was filed after the gather (RISA-5272)", () => {
+    const rows = [{ topic: "a", flags: [] }];
+    const item = (/** @type {string} */ status) =>
+      `\n### B-1 · bug · Late one\n\n- status: ${status}\n- prd: a\n- owner:\n- commit:\n`;
+    expect(dryRun(rows, item("landed")).lines).toEqual([expect.stringMatching(/^finish: would /)]);
+    expect(dryRun(rows, item("inbox")).lines).toEqual([]);
   });
 });

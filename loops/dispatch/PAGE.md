@@ -36,7 +36,8 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 - Whether a landing may merge, what a ship or a tag proposal holds: landing answers. _Today: `machine-move.ts` by path: the fleet's round, landing's door later._
 - How an ask, a message, a job, a usage reading or a backlog row is stored: each area's door. _Today: `asks-import.ts` by path, which attention keeps off its door until every project is on the hub._
 - How a message is sent, a signal reported, a notice of the backlog's passed on or a command line read by the front door's names: commands gather those from every area, so their front hands them in (`handed.ts`), and they are passed on as arguments, from `runMain` and the tick into each step's facts. No module keeps them, so nothing here can run without them unnoticed. _Mistake: ten modules imported commands._
-- How the hub stores a row: it is handed "the hub is down" as a value.
+- How a topic's items are read: a step asks `topic-items.ts`, which reads them in the tick's process and afresh each time, never by a child process. The store is fetched once a tick; `step-finish.ts` fetches it again and decides again just before it closes a topic, and `step-land-idle.ts` before it rotates an idle one.
+- How the hub stores a row: it is handed "the hub is down" as a value. The tick's hub calls share one connection, held in `tick.ts` (the store's `tick-hub.ts`) and closed as the tick ends.
 
 ## Others must never
 
@@ -57,7 +58,7 @@ The steps: before the pick, what a tick remembers (`step-memory.ts`), the asks (
 
 The front is a module a subject too: its flags (`args.ts`), the command line's cases (`main.ts`), its settings (`settings.ts`), a restart (`restart.ts`), its first lines (`start-lines.ts`) and the dispatcher as it runs, its re-exec included (`run-loop.ts`).
 
-Beside the steps, a module a subject: the state's type and its one writer (`state.ts`), its log (`log.ts`), the loop, its wake and a hub that is down (`loop.ts`), the periods and the clock (`cadence.ts`), what the project's config turns on (`project-load.ts`), a command run (`run.ts`), a session's end (`end-session.ts`), its command line (`session-line.ts`) and the release it runs from (`launch-bin.ts`). The state and the facts reach no step.
+Beside the steps, a module a subject: the state's type and its one writer (`state.ts`), its log (`log.ts`), the loop, its wake and a hub that is down (`loop.ts`), the periods and the clock (`cadence.ts`), what the project's config turns on (`project-load.ts`), a command run (`run.ts`: any but git's or a `--dry-run` may have started or ended a session, so it drops the tick's kept read of them), a session's end (`end-session.ts`), its command line (`session-line.ts`) and the release it runs from (`launch-bin.ts`). The state and the facts reach no step.
 
 What is stored and what is printed for another program never changes with the code: the lock and the state are read by every release on the machine, the watchdog of one release stops and starts the dispatcher of another, and a dispatcher re-execs into a newer release mid-run (`last-release.test.mjs`).
 

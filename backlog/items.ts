@@ -70,15 +70,33 @@ export type Item = {
 };
 export type Backlog = { preamble: string; items: Item[]; reserved?: string[]; archived?: string[] };
 
+const headingAt = (lines: string[], h: string) => lines.findIndex((l) => l.trim() === h);
+/** The lines before the items, or before the summary when it comes first; ITEMSAT, the items' heading. */
+const beforeItems = (lines: string[], itemsAt: number): string => {
+  const summaryAt = headingAt(lines, SUMMARY);
+  return lines
+    .slice(0, summaryAt >= 0 && summaryAt < itemsAt ? summaryAt : itemsAt)
+    .join("\n")
+    .trimEnd();
+};
+const linesOf = (text: string) => text.replace(/\r\n/g, "\n").split("\n");
+const itemsLine = (lines: string[]): number => {
+  const at = headingAt(lines, ITEMS);
+  if (at < 0) throw new BacklogError(`backlog.md has no "${ITEMS}" heading`);
+  return at;
+};
+
+/** What stands before the items in a backlog's TEXT, the topics' table in it, with no item read. */
+export function preambleOf(text: string): string {
+  const lines = linesOf(text);
+  return beforeItems(lines, itemsLine(lines));
+}
+
 /** @param opts lenient: keep duplicate ids (for `doctor`) instead of refusing them */
 export function parse(form: Form, text: string, opts: { lenient?: boolean } = {}): Backlog {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const at = (h: string) => lines.findIndex((l) => l.trim() === h);
-  const itemsAt = at(ITEMS);
-  if (itemsAt < 0) throw new BacklogError(`backlog.md has no "${ITEMS}" heading`);
-  const summaryAt = at(SUMMARY);
-  const preambleEnd = summaryAt >= 0 && summaryAt < itemsAt ? summaryAt : itemsAt;
-  const preamble = lines.slice(0, preambleEnd).join("\n").trimEnd();
+  const lines = linesOf(text);
+  const itemsAt = itemsLine(lines);
+  const preamble = beforeItems(lines, itemsAt);
 
   const heading = headingRe(form);
   const items: Item[] = [];

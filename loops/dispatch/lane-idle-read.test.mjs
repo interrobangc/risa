@@ -3,8 +3,9 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { loadConfig } from "../config/config.ts";
 import { HANDED } from "../test-support/dispatch-calls.ts";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { heartbeatEvent } from "../sessions/heartbeat-event.ts";
 import { laneWaits } from "./live-work.ts";
 import { readLanes } from "./step-lane-idle.ts";
@@ -69,6 +70,31 @@ describe("readLanes", () => {
     });
     return readLanes(facts, 5 * MIN, say, lands);
   };
+
+  it("takes a standing lane as idle only when its items can be read and none is claimed (RISA-5272)", () => {
+    beat("prd-fixes", 21, 20);
+    const flags = ["standing"];
+    const rows = [{ topic: "fixes", state: "running", flags, waiting: 0 }];
+    /** @type {string[]} */ const said = [];
+    const lane = () =>
+      read([record("fixes", 21)], { rows }, undefined, undefined, undefined, (line) => said.push(line))[0];
+    const idle = () => lane().standingIdle;
+    const file = join(dir, loadConfig().config.paths.backlog);
+    mkdirSync(join(file, ".."), { recursive: true });
+    const item = (/** @type {string} */ owner) =>
+      writeFileSync(
+        file,
+        `# Backlog\n\n## Items\n\n### B-1 · bug · Lamp\n\n- status: in-progress\n- prd: fixes\n- owner: ${owner}\n- commit:\n`,
+      );
+    item("hotfix/lamp");
+    // No git repo: the read fails, so the lane is left, said, not ended as one with work.
+    expect(lane().busy).toMatch(/can't be read/);
+    expect(said.join()).toMatch(/prd-fixes is left: .*can't be read/);
+    runGroup("git", ["init", "-q", "-b", "dev", dir]);
+    expect(idle()).toBe(true);
+    item("prd/fixes");
+    expect(idle()).toBe(false);
+  });
 
   it("reads only live, managed, run-through prd sessions that aren't rotating", () => {
     beat("prd-garden", 11, 20);

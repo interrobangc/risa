@@ -6,7 +6,7 @@
 // this machine NoHub. Each call has HUB_LIMIT_MS.
 import { storeNameOf } from "../../loops/config/config.ts";
 import { HUB_VAR } from "../../loops/config/machine.ts";
-import { hubCall } from "../../loops/store/hub.ts";
+import { hubCallNow } from "../../loops/store/tick-hub.ts";
 import { withRetry } from "../../loops/store/hub-db.ts";
 import { hubEnv } from "../../loops/store/live-backend.ts";
 import { StoreError, TRIES, backoffMs, sleepSync } from "../../loops/store/private-store-read.ts";
@@ -68,9 +68,9 @@ export function checkHub(config: Config, env: Env): void {
 
 /**
  * The hub call for ENV, or HUB injected. No hub URL: NoHub, before any call. RUN makes the
- * call (default: hubCall's child; the backlog command's and the tick's: hub-worker.ts heldHub's).
+ * call (default: hubCall's child, or in a tick its held hub; the backlog command's: hub-worker.ts heldHub's).
  */
-export function hubOf(config: Config, env: Env, hub?: Hub, run: typeof hubCall = hubCall): Hub {
+export function hubOf(config: Config, env: Env, hub?: Hub, run: typeof hubCallNow = hubCallNow): Hub {
   if (hub) return hub;
   const withUrl = hubEnv(env as NodeJS.ProcessEnv);
   if (!withUrl[HUB_VAR]) throw new NoHub(storeNameOf(config));
@@ -78,35 +78,50 @@ export function hubOf(config: Config, env: Env, hub?: Hub, run: typeof hubCall =
 }
 
 /**
- * One hub read of PROJECT's rows, for the filing queue QUEUE when given, without its items when TOPICSONLY; a
+ * Which items a read wants: every one, those not archived, one topic's that aren't archived, or none (the
+ * topics alone). The topics come with each. Only the hub narrows by it: the other homes give their whole
+ * text, so a caller filters all the same. A narrowed read is never written from.
+ */
+export type Wanted = "all" | "open" | "none" | { prd: string };
+
+/** WANTED as backlog.read takes it. */
+const wantedArgs = (wanted: Wanted): { items?: false | "open"; prd?: string } =>
+  typeof wanted === "object"
+    ? { prd: wanted.prd }
+    : wanted === "all"
+      ? {}
+      : { items: wanted === "none" ? false : "open" };
+
+/**
+ * One hub read of PROJECT's rows, for the filing queue QUEUE when given, with the items WANTED; a
  * project the hub holds none of is refused.
  */
 function hubRead(
   call: Hub,
   project: string,
   archived: boolean,
-  { queue, topicsOnly = false }: { queue?: string; topicsOnly?: boolean } = {},
+  { queue, wanted = "all" }: { queue?: string; wanted?: Wanted } = {},
 ) {
   const r = call("backlog.read", {
     project,
     archived,
     ...(queue ? { queue } : {}),
-    ...(topicsOnly ? { items: false } : {}),
+    ...wantedArgs(wanted),
   });
   if (!r)
     throw new BacklogError(`the hub holds no backlog for ${project}, though its switch file says it moved`);
   return r;
 }
 
-/** The project's texts from one hub read, one state; the archive's null unless ARCHIVED asked for it; with TOPICSONLY they hold no items. */
+/** The project's texts from one hub read, one state; the archive's null unless ARCHIVED asked for it; they hold the items WANTED. */
 export function hubTexts(
   config: Config,
-  { env, hub, archived, topicsOnly }: { env: Env; hub?: Hub; archived: boolean; topicsOnly?: boolean },
+  { env, hub, archived, wanted }: { env: Env; hub?: Hub; archived: boolean; wanted?: Wanted },
 ): Texts {
   // A read changes nothing, so one that didn't get through is asked once more (RISA-3898); quietly: a hub still
   // down is said once, by the error. A write's own read isn't: it queues instead.
   const ask = withRetry(hubOf(config, env, hub), { delays: READ_RETRY, log: () => {} });
-  const read = hubRead(ask, storeNameOf(config), archived, { topicsOnly });
+  const read = hubRead(ask, storeNameOf(config), archived, { wanted });
   return toTexts(formOf(config), rowsOf(read));
 }
 
@@ -151,7 +166,10 @@ export function writeHub(
   const form = formOf(config);
   const call = hubOf(config, env, hub);
   const store = storeFor(repo, { env });
-  const inboxText = inbox ? store.read(inboxFileOf(config)) : null;
+  // The lines as they are now, not as a tick fetched them: one taken meanwhile isn't taken twice.
+  if (inbox && !store.renew())
+    (log ?? console.error)("backlog: the store can't be fetched, so its inbox is read as last fetched");
+  const inboxText = inbox ? store.read(inboxFileOf(config), { fetch: false }) : null;
   const wait = waitOf(env);
   // The first write on a project not yet live confirms it, over the switch's snapshot only.
   const snapshot = snapshotOf(readSwitch(config, { fetch: false, env }).value);
@@ -257,7 +275,13 @@ function restoreMove(config: Config, call: Hub, env: Env): void {
   const { repo, backlog, archive } = filesOf(config);
   const project = storeNameOf(config);
   const store = storeFor(repo, { env });
-  const text = store.read(switchPath(config) as string, { fetch: true });
+  // Fetched now, whatever a tick fetched before (RISA-5272): an old switch fits its own old files, whose rows
+  // would then be written over a newer move's. So a store out of reach stops it too.
+  if (!store.renew())
+    throw new StoreError(
+      `${project}'s move can't be confirmed: the store can't be fetched; nothing was written`,
+    );
+  const text = store.read(switchPath(config) as string, { fetch: false });
   try {
     confirmMove(formOf(config), call, project, snapshotOf(text === null ? null : parseSwitch(text)), () => ({
       backlog: store.read(backlog, { fetch: false }),

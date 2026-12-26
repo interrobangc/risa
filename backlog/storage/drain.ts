@@ -190,10 +190,11 @@ export function drainQueue(
 
 /**
  * The queue filed first by a command that isn't one of the six, on a moved project with a hub
- * configured, waiting for no one; a drain skipped or stopped changes nothing for it.
+ * configured, waiting for no one; a drain skipped or stopped changes nothing for it. A refused entry stays in
+ * the queue for days, so the switch is read alone: no read pays for the backlog's files with nothing to file.
  */
 export function fileWaiting(run: BacklogRun, loaded: QueueLoaded): void {
-  if (run.PLANNING && q.hasEntries(run.QUEUE_DIR) && onHubNow(run) && hubConfigured(run.env))
+  if (run.PLANNING && q.hasEntries(run.QUEUE_DIR) && onHubNow(run, { alone: true }) && hubConfigured(run.env))
     drainQueue(run, loaded);
 }
 
