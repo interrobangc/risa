@@ -6,19 +6,23 @@ import { isGoalLine, unmetGoals } from "./card-goals.ts";
 import { parseFindings } from "./findings.ts";
 import { SkepticError } from "./verdict-values.ts";
 
-/** The verdict LINE is, the marks a model puts round a word left out, or null. */
+/** The verdict LINE is, the marks a model puts round a word left out, or null: one indented or opening a fence is quoted. */
 export function verdictOf(line: string): "go" | "blockers" | null {
+  if (/^\s|`{3}/.test(line)) return null;
   const word = line.replace(/[\s*`]/g, "");
   return word === "go" || word === "blockers" ? word : null;
 }
 
-/** What only leads in what is quoted below it: a fence or a tag, whatever its label, or words ending in a colon. */
-const LEADS_IN = /^\s*(?:`{3}|~{3}|<)|:[\s*_]*$/;
+/**
+ * A go's why, by what it may be, not by what it mayn't: words from the line's start, at most a bold, code, quote or
+ * bracket mark before them. So a fence, a tag, a list item, a heading or a quoted line is none, whatever it holds;
+ * nor is a line with a fence in it or a colon at its end, which leads in what is quoted below.
+ */
+const GO_WHY = /^(?!.*(?:`{3}|~{3}))(?!.*:[\s*_`]*$)(?!\d+[.)]\s)(?:\*\*|__|[`"'“‘([])?[\p{L}\d]/u;
 
-/** Whether LINE, the one after a VERDICT, can be its why: words, no goal line, no finding; a go's leads in no quote. */
+/** Whether LINE, the one after a VERDICT, can be its why: words, no goal line, no finding; a go's in the form of one. */
 export const isWhy = (verdict: string, line: string): boolean =>
-  /[\p{L}\d]/u.test(line) &&
-  !(verdict === "go" && LEADS_IN.test(line)) &&
+  (verdict === "go" ? GO_WHY : /[\p{L}\d]/u).test(line) &&
   !isGoalLine(line) &&
   !parseFindings(`${verdict}\n\n${line}`).length;
 
