@@ -170,7 +170,7 @@ describe("a topic whose session ended itself", () => {
   const own = [row("garden", { triaged: ["B-1"], claimed: 1, flags: ["builder"] })];
   /** The pick on MORE, its snapshot taken on FIRST, the first gather after the end. @param {any} [first] @param {any} [more] */
   const after = (first = {}, more = {}) => {
-    const base = { rows: own, sessions: [resting], laneWaits: [], asks: [], inHand: { garden: null } };
+    const base = { rows: own, sessions: [resting], laneWaits: [], asks: [], inHand: { garden: {} } };
     const selfEnds = selfEndMemory(
       {},
       /** @type {any} */ ({ ...base, worktrees: [tree("garden")], ...first }),
@@ -219,11 +219,27 @@ describe("a topic whose session ended itself", () => {
     const held = { ...own[0], flags: ["builder", "hold"] };
     expect(after({ rows: [held] }, { rows: [held] }).action).toBe("none");
     expect(after({ rows: [held] })).toMatchObject(back);
-    const base = { rows: own, sessions: [resting], laneWaits: [], asks: [], inHand: { garden: null } };
+    const base = { rows: own, sessions: [resting], laneWaits: [], asks: [], inHand: { garden: {} } };
     const first = selfEndMemory({}, /** @type {any} */ (base));
     const then = selfEndMemory(first, /** @type {any} */ ({ ...base, rows: [held] }));
     expect(go({ ...base, selfEnds: selfEndMemory(then, /** @type {any} */ (base)) })).toMatchObject(back);
     expect(go({ ...base, selfEnds: first }).action).toBe("none");
+  });
+
+  it("rests on through a tick that can't read what it has in hand, and says so; work found there reopens it", () => {
+    const base = { rows: own, sessions: [resting], laneWaits: [], asks: [] };
+    let selfEnds = {};
+    const tick = (/** @type {any} */ hands) => {
+      const facts = { ...base, inHand: { garden: hands } };
+      selfEnds = selfEndMemory(selfEnds, /** @type {any} */ (facts));
+      return go({ ...facts, selfEnds });
+    };
+    expect(tick({}).action).toBe("none");
+    const blind = tick({ unread: "its mailbox can't be read" });
+    expect(blind.action).toBe("none");
+    expect(whyOf(blind)).toContain("its mailbox can't be read now");
+    expect(tick({}).action).toBe("none");
+    expect(tick({ left: "commits not landed" }).action).toBe("reopen");
   });
 
   it("is a death with a mark whose time can't be read", () => {
@@ -236,11 +252,16 @@ describe("a topic whose session ended itself", () => {
 
   it("is reopened and counted with work in hand, or with what it has or waited on unread; its own question lets it rest", () => {
     const died = { action: "reopen", why: expect.stringContaining("died (reopen 1 of 2)") };
-    for (const inHand of [{ garden: "commits not landed" }, {}, undefined])
-      expect(after({}, { inHand })).toMatchObject(died);
+    for (const inHand of [
+      { garden: { left: "commits not landed" } },
+      { garden: { unread: "x" } },
+      {},
+      undefined,
+    ])
+      expect(after({ inHand })).toMatchObject(died);
     for (const unread of [{ laneWaits: undefined }, { asks: undefined }])
       expect(after(unread, unread)).toMatchObject(died);
-    const inHand = { garden: "commits not landed" };
+    const inHand = { garden: { left: "commits not landed" } };
     const other = { ...question, id: "a10" };
     const both = { asks: [question, other], inHand };
     expect(after(both, both).action).toBe("none");

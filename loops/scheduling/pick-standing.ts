@@ -142,7 +142,11 @@ export function selfEndMemory(ends: Record<string, SelfEnd> = {}, facts: PickFac
     const items = [...(s.selfEndItems ?? row.waitingIds ?? [])];
     if (!row.flags?.includes("standing")) {
       const held = row.flags?.includes("hold") ? { held: true } : {};
-      if (kept && kept.at === s.selfEnded) out[s.name] = { ...kept, ...held };
+      const same = kept && kept.at === s.selfEnded ? kept : null;
+      // What can't be read now keeps what was last known.
+      const hands = entryOf(facts.inHand, topic);
+      const settled = !!hands && !hands.left && (!hands.unread || !!same?.settled);
+      if (same) out[s.name] = { ...same, ...held, settled };
       else if (facts.laneWaits && facts.asks)
         out[s.name] = {
           at: s.selfEnded,
@@ -151,6 +155,7 @@ export function selfEndMemory(ends: Record<string, SelfEnd> = {}, facts: PickFac
           waited: [],
           ...waitedOn(s.name, topic, s.selfEnded, facts),
           ...held,
+          settled,
         };
       continue;
     }

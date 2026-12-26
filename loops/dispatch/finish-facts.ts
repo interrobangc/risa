@@ -251,21 +251,33 @@ function unlandedIn(main: string, topic: string): string {
 }
 
 /**
- * The work TOPIC's worktree has in hand, in words, or what of it can't be read; null: nothing (RISA-5225).
- * Commits the trunk lacks (but the plan's own) and files not committed; a claimed item is none, its work may
- * be landed and wait on the user.
+ * The work TOPIC's worktree has in hand (RISA-5225): commits neither the trunk here nor origin's has (the plan's
+ * own aside), and files not committed. A claimed item is none: its work may be landed and wait on the user.
+ * NOMAIL: its mailbox can't be read, so what it left undone isn't known.
  */
-export function inHandOf(topic: string, { main, loops }: { main: string; loops: string }): string | null {
+export function inHandOf(
+  topic: string,
+  { main, loops }: { main: string; loops: string },
+  noMail = false,
+): { left?: string; unread?: string } {
+  if (noMail) return { unread: "its mailbox can't be read" };
   const edits = tryGit(join(loops, topic), ["status", "--porcelain"]);
-  if (edits === null) return "its files can't be read";
-  if (edits) return "files not committed";
+  if (edits === null) return { unread: "its files can't be read" };
+  if (edits) return { left: "files not committed" };
   try {
     const kinds = branchKinds();
-    const { kind, commits } = tailOf(main, kinds.branch("prd", topic), kinds.trunk, topic);
-    if (Number.isNaN(commits)) return "its commits can't be read";
-    return kind === "merged" || kind === "empty" || kind === "plan" ? null : "commits not landed";
+    // A landing may be on origin's trunk before the one here.
+    const origin = `refs/remotes/origin/${kinds.trunk}`;
+    const trunks = tryGit(main, ["rev-parse", "--verify", "--quiet", origin])
+      ? [kinds.trunk, origin]
+      : [kinds.trunk];
+    const tails = trunks.map((trunk) => tailOf(main, kinds.branch("prd", topic), trunk, topic));
+    if (tails.some((t) => ["merged", "empty", "plan"].includes(t.kind))) return {};
+    return tails.every((t) => Number.isNaN(t.commits))
+      ? { unread: "its commits can't be read" }
+      : { left: "commits not landed" };
   } catch (e) {
-    return `its commits can't be read (${(e as Error).message.split("\n")[0]})`;
+    return { unread: `its commits can't be read (${(e as Error).message.split("\n")[0]})` };
   }
 }
 

@@ -524,11 +524,10 @@ export function gather(
   // A new end's snapshot reads every question once: one answered since the end is on no list any more.
   const isNew = ended.some((e) => state.selfEnds?.[e.name]?.at !== e.at);
   const known = isNew && asks ? listAsks(p.asks, { all: true }) : facts.asks;
-  const selfEnds = selfEndMemory(state.selfEnds ?? {}, { ...facts, asks: asks ? known : undefined });
-  const inHand = Object.fromEntries(
-    ended.map(({ topic }) => [topic, unread.has(topic) ? "its mailbox can't be read" : inHandOf(topic, p)]),
-  );
-  return { ...gathered, selfEnds, facts: { ...facts, selfEnds, inHand } };
+  const inHand = Object.fromEntries(ended.map(({ topic }) => [topic, inHandOf(topic, p, unread.has(topic))]));
+  const seen = { ...facts, inHand };
+  const selfEnds = selfEndMemory(state.selfEnds ?? {}, { ...seen, asks: asks ? known : undefined });
+  return { ...gathered, selfEnds, facts: { ...seen, selfEnds } };
 }
 
 /**

@@ -87,18 +87,21 @@ describe("what a lane holds", () => {
     expect(leftIn("a", p, row(1))).toContain(
       "code files not landed: 0, uncommitted files: 0, items claimed: 0",
     );
-    expect(inHandOf("a", p)).toBeNull();
+    expect(inHandOf("a", p)).toEqual({});
     writeFileSync(join(lane, "fence.js"), "1\n");
     git(lane, "add", ".");
-    expect(inHandOf("a", p)).toBe("files not committed");
+    expect(inHandOf("a", p)).toEqual({ left: "files not committed" });
     git(lane, "commit", "-q", "-m", "fence");
-    expect(inHandOf("a", p)).toBe("commits not landed");
+    expect(inHandOf("a", p)).toEqual({ left: "commits not landed" });
+    // Landed on origin's trunk, the one here not brought level yet.
+    git(main, "update-ref", `refs/remotes/origin/${branchKinds().trunk}`, "prd/a");
+    expect(inHandOf("a", p)).toEqual({});
     writeFileSync(join(lane, "gate.js"), "1\n");
     expect(leftIn("a", p, row(3))).toContain("commits not landed: 1, uncommitted files: 1, items claimed: 2");
     const none = testTempDir("dead-lane-none-");
     const unread = leftIn("a", { main: none, loops: none });
     expect(unread.match(/can't be read/g)).toHaveLength(4);
-    expect(inHandOf("a", { main: none, loops: none })).toContain("can't be read");
+    expect(inHandOf("a", { main: none, loops: none })).toHaveProperty("unread");
   });
 });
 

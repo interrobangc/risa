@@ -106,13 +106,13 @@ export function reopenRule(facts: PickFacts, view: PickView) {
     const back = idle && comeback(w.topic, idle, facts, view);
     // Ended by itself, on a topic that isn't standing, with no work in hand or an open question of its own
     // (RISA-5225): an end on purpose, no death. It rests until something comes for it. With work in hand and
-    // no question, or with any of that unread, it is reopened as a death is, and so is one whose named wait
-    // ran past its hold. A standing topic has its own rule below.
+    // no question it is reopened as a death is, and so is one never read with nothing in hand, or whose named
+    // wait ran past its hold. A standing topic has its own rule below.
     // A mark with no time that can be read is none.
     const marked = !Number.isNaN(Date.parse(String(s?.selfEnded)));
     const end = w.kind === "prd" && !idle && marked ? facts.selfEnds?.[w.session] : undefined;
-    const settled =
-      !!end?.questions?.length || (entryOf(facts.inHand, w.topic) === null && !inFlight(w.topic));
+    const settled = !!end?.questions?.length || (!!end?.settled && !inFlight(w.topic));
+    const unread = entryOf(facts.inHand, w.topic)?.unread;
     const over = !!facts.waitHolds?.[w.topic]?.over;
     const rest = end && row && !standing(row) && settled && !over ? end : null;
     const lifted = rest?.held && !flags(row).includes("hold") ? "its hold was lifted" : null;
@@ -183,7 +183,7 @@ export function reopenRule(facts: PickFacts, view: PickView) {
       why = `${what} ended itself; not reopened while ${waitHold.line}`;
     else if (rest && !called)
       why = staysDown(
-        `${what} ended itself: at rest, neither reopened nor counted until ${idleBack({ ...rest, question: rest.questions?.join(" or ") })}, or a go (${toolCmd.prd} dispatch --wave-go ${w.topic}; ${toolCmd.prd} rm ${w.name} frees its lane)`,
+        `${what} ended itself: at rest${unread ? ` (${unread} now, so as last read)` : ""}, neither reopened nor counted until ${idleBack({ ...rest, question: rest.questions?.join(" or ") })}, or a go (${toolCmd.prd} dispatch --wave-go ${w.topic}; ${toolCmd.prd} rm ${w.name} frees its lane)`,
       );
     else if (!idle && w.kind === "prd" && idleStanding(row))
       why = staysDown(
