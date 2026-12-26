@@ -113,9 +113,7 @@ export type PickAsk = {
  * waited: item id → the live declared wait that names it (waitedItems, RISA-1972);
  * waitHolds: topic → its live named wait's line, `over` once the wait's hold on a reopen ran out (RISA-5225);
  * laneWaits: every live declared wait of a topic; absent: they couldn't be read (RISA-5240);
- * endedWaits: every declared wait of a topic that has ended, and when (RISA-5225);
- * inHand: each topic, not standing, whose session ended itself: the work it left in hand (RISA-5225);
- * words: topic → a message a session or the user sent it since its session was ended idle, or ended itself (RISA-5240)
+ * words: topic → a message a session or the user sent it since its session was ended idle (RISA-5240)
  */
 export type PickFacts = {
   rows: PickRow[];
@@ -161,8 +159,6 @@ export type PickFacts = {
   waited?: Record<string, string>;
   waitHolds?: Record<string, { line: string; over?: boolean }>;
   laneWaits?: { id: string; topic: string; over?: boolean; timed?: boolean }[];
-  endedWaits?: { id: string; topic: string; at: string }[];
-  inHand?: Record<string, InHand>;
   words?: Record<string, string>;
 };
 
@@ -176,23 +172,9 @@ export type StandingRun = { items: string[]; by: string[]; parked?: boolean; coo
 /**
  * A standing topic as its self-ended orchestrator left it (RISA-3188): the end's mark (at, its
  * session's selfEnded), its waiting items' ids, the other running topics holding hot files, and
- * its waiting items a declared wait named. Any other topic's keeps what it waited on then instead: its
- * session's open questions, its declared waits, by job id, whether its row was held since, and whether it was
- * last read with nothing in hand (settled, RISA-5225)
+ * its waiting items a declared wait named
  */
-export type SelfEnd = {
-  at?: string | boolean;
-  items: string[];
-  by: string[];
-  waited: string[];
-  questions?: string[];
-  waits?: string[];
-  held?: boolean;
-  settled?: boolean;
-};
-
-/** The work a session that ended itself left IN HAND, in words, or what of it can't be read now; neither: nothing. */
-export type InHand = { left?: string; unread?: string };
+export type SelfEnd = { at?: string | boolean; items: string[]; by: string[]; waited: string[] };
 
 /** down: its worktree's orchestrator is gone and nothing brings it back by itself (RISA-4392, dead-lane.ts). */
 export type Reason = { topic?: string; why: string; down?: true };

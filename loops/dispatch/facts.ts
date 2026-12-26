@@ -49,11 +49,10 @@ import { backlogIds, branchKinds, configPath, loadConfig, toolCmd } from "../con
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { endSession } from "./end-session.ts";
-import { inHandOf } from "./finish-facts.ts";
-import { endedThemselves, recordsNow, selfEndedOf, sessionFacts } from "./facts-sessions.ts";
+import { recordsNow, sessionFacts } from "./facts-sessions.ts";
 import type { Handed } from "./handed.ts";
 import { nowOf } from "./cadence.ts";
-import { endedWaits, laneWaits, waitHolds } from "./live-work.ts";
+import { laneWaits, waitHolds } from "./live-work.ts";
 import type { TopicItems } from "./topic-items.ts";
 import { worktreesOf } from "./worktrees.ts";
 import type { Drain, UrgentItem } from "../scheduling/door.ts";
@@ -450,8 +449,6 @@ export function gather(
   const gate = readLoadGate(env);
   const worktrees = worktreesOf(p.main);
   const standing = state.standing ?? {};
-  // The topics whose mailbox can't be read this time.
-  const unread = new Set<string>();
   const memory = readBacklog ? standingMemory(standing, { rows, worktrees }) : memoryKept(standing);
   const gathered = {
     state,
@@ -496,7 +493,7 @@ export function gather(
       // The work switch (machine.ts): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
       ...waitsOf(p.main, env, nowOf(env)),
-      words: readBacklog ? wordsOf(p.main, records, env, unread) : {},
+      words: readBacklog ? wordsOf(p.main, records, env) : {},
       // The drain in force (limitsOf fills it each tick, the swap's hold included): none read yet.
       drain: undefined as
         (Pick<Drain, "state" | "why"> & { allow: string | null; unlisted?: string }) | undefined,
@@ -515,19 +512,8 @@ export function gather(
   };
   // The self-ended orchestrators' snapshots (RISA-3188), taken the first tick that sees each;
   // with no backlog read, kept as the state holds them: from no rows they would be wrong.
-  if (!readBacklog) {
-    const selfEnds = state.selfEnds ?? {};
-    return { ...gathered, selfEnds, facts: { ...gathered.facts, selfEnds } };
-  }
-  const { facts } = gathered;
-  const ended = endedThemselves(records, rows);
-  // A new end's snapshot reads every question once: one answered since the end is on no list any more.
-  const isNew = facts.laneWaits && ended.some((e) => e.listed && state.selfEnds?.[e.name]?.at !== e.at);
-  const known = isNew && asks ? listAsks(p.asks, { all: true }) : facts.asks;
-  const inHand = Object.fromEntries(ended.map(({ topic }) => [topic, inHandOf(topic, p, unread.has(topic))]));
-  const seen = { ...facts, inHand };
-  const selfEnds = selfEndMemory(state.selfEnds ?? {}, { ...seen, asks: asks ? known : undefined });
-  return { ...gathered, selfEnds, facts: { ...seen, selfEnds } };
+  const selfEnds = readBacklog ? selfEndMemory(state.selfEnds ?? {}, gathered.facts) : (state.selfEnds ?? {});
+  return { ...gathered, selfEnds, facts: { ...gathered.facts, selfEnds } };
 }
 
 /**
@@ -535,13 +521,11 @@ export function gather(
  * waitedItems): a standing topic whose waiting items are all among them doesn't start.
  * Ids keyed as the backlog names them (a former B-772 as RISA-772). `waitHolds`: the topics a
  * named wait holds a reopen for (live-work.ts waitHolds, RISA-5225). `laneWaits`: every live
- * wait of a topic, bare or named (RISA-5240). `endedWaits`: each that has ended,
- * and when (RISA-5225). Unreadable jobs: none, and `laneWaits` undefined.
+ * wait of a topic, bare or named (RISA-5240). Unreadable jobs: none, and `laneWaits` undefined.
  */
 function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
   try {
-    const all = readJobRecords({ env, main });
-    const waits = all.filter((r) => liveWait(r, jobState(r)));
+    const waits = readJobRecords({ env, main }).filter((r) => liveWait(r, jobState(r)));
     let normalize: ((id: string) => string) | undefined;
     try {
       normalize = backlogIds(loadConfig({ env }).config).normalize;
@@ -553,7 +537,6 @@ function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
       waited: waitedItems(waits, normalize),
       waitHolds: waitHolds(waits, now),
       laneWaits: laneWaits(waits, now),
-      endedWaits: endedWaits(all),
     };
   } catch {
     // fallback: no waits read; the job tick reports a broken jobs folder
@@ -563,29 +546,23 @@ function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
 
 /**
  * Each topic whose session was ended idle, with the first message a session or the user sent it since
- * (RISA-5240), or ended itself, with the first undone one since its start (RISA-5225). One sent before that
- * brings nothing back, so one left undone can't open it twice: an idle end looks for mail first, a session
- * ending itself may have left some, and its next one starts after it. A mailbox that can't be read is said,
- * and read again next tick; UNREAD is given its topic.
+ * (RISA-5240). One sent before the end brings nothing back, so one left undone can't open it twice. A mailbox
+ * that can't be read is said, and read again next tick.
  */
 export function wordsOf(
   main: string,
   records: ReturnType<typeof recordsNow>,
   env: NodeJS.ProcessEnv,
-  unread: Set<string> = new Set(),
   read: typeof wordsSince = wordsSince,
 ): Record<string, string> {
   const words: Record<string, string> = {};
   for (const { name, record, live } of records) {
-    const down = record.kind === "prd" && !live;
-    const own = down && selfEndedOf(record) ? String(record.started ?? record.selfEnded) : null;
-    const since = down ? (idleEndOf(record)?.at ?? own) : null;
-    if (!since || typeof record.topic !== "string") continue;
+    const end = record.kind === "prd" && !live ? idleEndOf(record) : null;
+    if (!end || typeof record.topic !== "string") continue;
     try {
-      const [first] = read(main, name, Date.parse(since), env);
+      const [first] = read(main, name, Date.parse(end.at), env);
       if (first) words[record.topic] = first;
     } catch (e) {
-      unread.add(record.topic);
       console.error(`warning: facts: reading ${name}'s mailbox failed: ${(e as Error).message}`);
     }
   }

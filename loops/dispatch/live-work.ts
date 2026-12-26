@@ -235,14 +235,6 @@ export function laneWaits(
   });
 }
 
-/** Every wait of a topic that has ended, and when: what a session that ended itself just before may have waited on. Pure. */
-export const endedWaits = (records: JobRecord[]): { id: string; topic: string; at: string }[] =>
-  records.flatMap((r) => {
-    const topic = r.data?.topic;
-    if (typeof topic !== "string" || !r.watch || typeof r.ended !== "string") return [];
-    return [{ id: String(r.id), topic, at: r.ended }];
-  });
-
 /** Whether TOPIC has a live wait by order: one with its two names (RISA-5239). Pure. */
 export const namedWait = (topic: string, jobs: ReturnType<typeof liveJobs>) =>
   jobs.some((j) => j.state === "running" && !!j.watch?.named && j.topic === topic);

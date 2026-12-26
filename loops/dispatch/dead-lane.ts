@@ -5,7 +5,6 @@
 // to the coordinator's mailbox once, and again only after its lane was freed or ran in between.
 import { toolCmd } from "../config/config.ts";
 import type { Reason } from "../scheduling/door.ts";
-import { leftIn } from "./finish-facts.ts";
 import { readState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
@@ -42,15 +41,7 @@ type Lanes = ReturnType<typeof deadLanes>;
 /** Keeps the marks and the told keys in the state, WAS what it held, and tells of each due lane once. */
 export function actOnDeadLanes(
   { since, due }: Lanes,
-  {
-    was,
-    now,
-    left,
-  }: {
-    was: Pick<DispatchState, "deadLanes" | "coordinatorTold">;
-    now: number;
-    left: (topic: string) => string;
-  },
+  { was, now }: { was: Pick<DispatchState, "deadLanes" | "coordinatorTold">; now: number },
   door: Pick<StepDoor, "update" | "tellOnce">,
   say: Say,
 ) {
@@ -64,11 +55,8 @@ export function actOnDeadLanes(
       for (const k of spent) delete s.coordinatorTold?.[k];
     });
   for (const d of due) {
-    // Told once: the lane is read for the first tell alone.
-    if (was.coordinatorTold?.[`dead:${d.topic}`]) continue;
     const text = [
       `${d.topic}'s lane is dead: no orchestrator for ${d.minutes} min, and none is coming: ${d.why}.`,
-      `Left in it: ${left(d.topic)}.`,
       `It still holds its lane and its fleet claim, so topics behind it wait. Clears: \`${toolCmd.prd} finish ${d.topic} --dry-run\` says what is left; \`${toolCmd.prd} rm ${d.topic}\` frees it.`,
     ].join("\n");
     door.tellOnce(`dead:${d.topic}`, text, now, say);
@@ -84,13 +72,7 @@ export const deadLaneStep: Step<{ reasons: Reason[] }> = {
     const { now } = facts.g.facts;
     const was = readState(facts.p.state);
     const lanes = deadLanes(was.deadLanes, reasons, now);
-    if (!facts.mode.dryRun)
-      actOnDeadLanes(
-        lanes,
-        { was, now, left: (t) => leftIn(t, facts.p, facts.g.facts.rows) },
-        stepDoor(facts),
-        say,
-      );
+    if (!facts.mode.dryRun) actOnDeadLanes(lanes, { was, now }, stepDoor(facts), say);
     else for (const d of lanes.due) say(`dead lane: ${d.topic}, ${d.minutes} min (${d.why})`);
     return false;
   },

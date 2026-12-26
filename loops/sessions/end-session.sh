@@ -37,8 +37,7 @@
 #
 # A session that ends itself (no name, or its own) marks its record selfEnded (the time) first:
 # an end on purpose, no death, so the dispatcher neither reopens nor counts it until new work
-# appears (scheduling/pick.ts rule 2, RISA-3188); a topic that isn't standing comes back on a message,
-# its question's answer or its wait's end too (RISA-5225). session.sh clears the mark at the next start.
+# appears (scheduling/pick.ts rule 2, RISA-3188). session.sh clears the mark at the next start.
 # A prd session's mark carries its topic's waiting ids then (selfEndItems, RISA-3324), so an item
 # filed after the end and before the dispatcher's next look still reopens it.
 set -euo pipefail

@@ -1,7 +1,7 @@
 // What holds a topic back in the pick (pick.ts): hot files, an open question, only blocked items, nothing
 // left. Pure.
 
-import { awaitsAnswer, holdsTopic, inOneWait } from "../attention/door.ts";
+import { awaitsAnswer, holdsTopic } from "../attention/door.ts";
 import { NEVER_HOT, liveHot } from "../config/config.ts";
 import { topicOfName } from "../roles/door.ts";
 import { downIdle } from "../sessions/door.ts";
@@ -9,7 +9,7 @@ import { DISPATCH_SESSION, KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { worktreeKind } from "./caps.ts";
 import { planning } from "./pick-facts.ts";
 import type { Ask } from "../attention/door.ts";
-import type { PickAsk, PickFacts, PickRow, PickWorktree } from "./pick-facts.ts";
+import type { PickFacts, PickRow, PickWorktree } from "./pick-facts.ts";
 
 /**
  * A .loops worktree's kind and topic: its branch's (worktreeKind), or a detached
@@ -110,20 +110,6 @@ export const openQuestions = <A extends { kind?: string; session?: string | null
     const ask = a as unknown as Ask;
     return a.session === DISPATCH_SESSION ? awaitsAnswer(ask) : a.session !== KEEP_SESSION && holdsTopic(ask);
   });
-
-/**
- * The questions among ASKS that SESSION itself waits on, or waited on until SINCE or later (RISA-5225): those its
- * one wait covers (inOneWait), one that holds no topic (`blocks: no`) included.
- */
-export const ownQuestions = (asks: PickAsk[], session: string, since: number): PickAsk[] =>
-  asks.filter((a) => {
-    const ask = a as unknown as Ask;
-    return inOneWait(ask, session) && (awaitsAnswer(ask) || Date.parse(ask.answeredAt ?? "") >= since);
-  });
-
-/** Whether question ID among ASKS still awaits its answer. */
-export const stillAsked = (asks: PickAsk[], id: string): boolean =>
-  asks.some((a) => a.id === id && awaitsAnswer(a as unknown as Ask));
 
 /** The topics running in FACTS: a prd/ worktree's, or a row whose state is `running`. */
 export function runningTopics(facts: PickFacts): Set<string> {

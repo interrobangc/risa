@@ -5,7 +5,7 @@ import { toldOf } from "../messaging/door.ts";
 import { kindOfName } from "../roles/door.ts";
 import { worktreeKind } from "./caps.ts";
 import { entryOf } from "./pick-facts.ts";
-import { hotKeepers, ownQuestions, runningTopics } from "./pick-holds.ts";
+import { hotKeepers, runningTopics } from "./pick-holds.ts";
 import type { JobRecord } from "../jobs/door.ts";
 import type { PickFacts, PickRow, SelfEnd, StandingRun } from "./pick-facts.ts";
 
@@ -125,10 +125,7 @@ export function parkedBlock(
  * restarted is a new end, with the item that reopened it), a new one taken from the end's own
  * record of its waiting ids (selfEndItems, RISA-3324: an item filed between the end and this
  * gather is new to it) or, from a mark with none (an older release's), FACTS as it is now, and
- * the rest (reopened, gone) forgotten. A topic that isn't standing is kept with what it waited on at the
- * end (RISA-5225): what was answered or ended between the end and this gather counts as waited on, so it
- * brings the topic back. It is taken once the session is known gone (one marked ending may still be there), and
- * not with its items at the end, its waits or the questions unread; what is unread later changes nothing in it.
+ * the rest (reopened, gone) forgotten.
  */
 export function selfEndMemory(ends: Record<string, SelfEnd> = {}, facts: PickFacts): Record<string, SelfEnd> {
   const rows = facts.rows ?? [];
@@ -138,28 +135,9 @@ export function selfEndMemory(ends: Record<string, SelfEnd> = {}, facts: PickFac
     if (!s.selfEnded || kindOfName(s.name) !== "prd") continue;
     const topic = s.name.slice(4);
     const row = rows.find((r) => r.topic === topic);
-    if (!row) continue;
+    if (!row?.flags?.includes("standing")) continue;
     const kept = ends[s.name];
     const items = [...(s.selfEndItems ?? row.waitingIds ?? [])];
-    if (!row.flags?.includes("standing")) {
-      const held = row.flags?.includes("hold") ? { held: true } : {};
-      const same = kept && kept.at === s.selfEnded ? kept : null;
-      // What can't be read now keeps what was last known.
-      const hands = entryOf(facts.inHand, topic);
-      const settled = !hands || hands.unread ? !!same?.settled : !hands.left;
-      if (same) out[s.name] = { ...same, ...held, settled };
-      else if (!s.live && !s.unknown && s.selfEndItems && facts.laneWaits && facts.asks)
-        out[s.name] = {
-          at: s.selfEnded,
-          items,
-          by: [],
-          waited: [],
-          ...waitedOn(s.name, topic, s.selfEnded, facts),
-          ...held,
-          settled,
-        };
-      continue;
-    }
     out[s.name] =
       kept && kept.at === s.selfEnded
         ? kept
@@ -171,22 +149,6 @@ export function selfEndMemory(ends: Record<string, SelfEnd> = {}, facts: PickFac
           };
   }
   return out;
-}
-
-/** What NAME, TOPIC's session, waited on when it ended itself AT: its own open questions and the topic's declared waits. */
-function waitedOn(
-  name: string,
-  topic: string,
-  at: string | boolean,
-  facts: PickFacts,
-): Pick<SelfEnd, "questions" | "waits"> {
-  const end = typeof at === "string" ? Date.parse(at) : Number.NaN;
-  const since = (when: string | null | undefined) => Date.parse(when ?? "") >= end;
-  const questions = ownQuestions(facts.asks ?? [], name, end).map((a) => a.id);
-  const waits = [...(facts.laneWaits ?? []), ...(facts.endedWaits ?? []).filter((w) => since(w.at))]
-    .filter((w) => w.topic === topic)
-    .map((w) => w.id);
-  return { ...(questions.length ? { questions } : {}), ...(waits.length ? { waits } : {}) };
 }
 
 /**
