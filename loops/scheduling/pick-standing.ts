@@ -5,7 +5,7 @@ import { toldOf } from "../messaging/door.ts";
 import { kindOfName } from "../roles/door.ts";
 import { worktreeKind } from "./caps.ts";
 import { entryOf } from "./pick-facts.ts";
-import { hotKeepers, openQuestions, runningTopics } from "./pick-holds.ts";
+import { hotKeepers, ownQuestions, runningTopics } from "./pick-holds.ts";
 import type { JobRecord } from "../jobs/door.ts";
 import type { PickFacts, PickRow, SelfEnd, StandingRun } from "./pick-facts.ts";
 
@@ -127,7 +127,8 @@ export function parkedBlock(
  * gather is new to it) or, from a mark with none (an older release's), FACTS as it is now, and
  * the rest (reopened, gone) forgotten. A topic that isn't standing is kept with what it waited on at the
  * end (RISA-5225): what was answered or ended between the end and this gather counts as waited on, so it
- * brings the topic back. With its waits or the questions unread no snapshot is taken yet.
+ * brings the topic back. It is taken once the session is known gone (one marked ending may still be there), and
+ * not with its items at the end, its waits or the questions unread; what is unread later changes nothing in it.
  */
 export function selfEndMemory(ends: Record<string, SelfEnd> = {}, facts: PickFacts): Record<string, SelfEnd> {
   const rows = facts.rows ?? [];
@@ -147,7 +148,7 @@ export function selfEndMemory(ends: Record<string, SelfEnd> = {}, facts: PickFac
       const hands = entryOf(facts.inHand, topic);
       const settled = !!hands && !hands.left && (!hands.unread || !!same?.settled);
       if (same) out[s.name] = { ...same, ...held, settled };
-      else if (facts.laneWaits && facts.asks)
+      else if (!s.live && !s.unknown && s.selfEndItems && facts.laneWaits && facts.asks)
         out[s.name] = {
           at: s.selfEnded,
           items,
@@ -181,9 +182,7 @@ function waitedOn(
 ): Pick<SelfEnd, "questions" | "waits"> {
   const end = typeof at === "string" ? Date.parse(at) : Number.NaN;
   const since = (when: string | null | undefined) => Date.parse(when ?? "") >= end;
-  const own = (facts.asks ?? []).filter((a) => a.session === name);
-  const answered = own.filter((a) => a.kind === "question" && since(a.answeredAt));
-  const questions = [...openQuestions(own), ...answered].map((a) => a.id);
+  const questions = ownQuestions(facts.asks ?? [], name, end).map((a) => a.id);
   const waits = [...(facts.laneWaits ?? []), ...(facts.endedWaits ?? []).filter((w) => since(w.at))]
     .filter((w) => w.topic === topic)
     .map((w) => w.id);

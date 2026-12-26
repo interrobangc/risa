@@ -112,9 +112,10 @@ export const endedThemselves = (
   records: ReturnType<typeof recordsNow>,
   rows: { topic: string; flags?: string[] }[],
 ) =>
-  records.flatMap(({ name, record, live }) => {
+  records.flatMap(({ name, record, live, unknown, starting }) => {
+    const gone = !live && !unknown && !starting;
     const row = rows.find((r) => r.topic === record.topic);
-    return record.kind === "prd" && row && !live && selfEndedOf(record) && !row.flags?.includes("standing")
+    return record.kind === "prd" && row && gone && selfEndedOf(record) && !row.flags?.includes("standing")
       ? [{ name, topic: row.topic, at: String(record.selfEnded) }]
       : [];
   });

@@ -242,6 +242,25 @@ describe("a topic whose session ended itself", () => {
     expect(tick({ left: "commits not landed" }).action).toBe("reopen");
   });
 
+  it("rests on through a tick that can't read its waits, says so, and comes back at the next that sees one ended", () => {
+    const wait = { laneWaits: [{ id: "w1", topic: "garden" }] };
+    const blind = after(wait, { laneWaits: undefined });
+    expect(blind.action).toBe("none");
+    expect(whyOf(blind)).toContain("its waits can't be read now");
+    expect(after(wait, { laneWaits: [] })).toMatchObject(back);
+  });
+
+  it("is looked at once it is gone: an answer between its mark and its end isn't lost", () => {
+    const base = { rows: own, laneWaits: [], inHand: { garden: {} } };
+    const ending = { ...base, asks: [], sessions: [{ ...resting, live: true }] };
+    const before = selfEndMemory({}, /** @type {any} */ (ending));
+    expect(before).toEqual({});
+    const asks = [{ ...question, answeredAt: "2027-01-15T02:00:30Z" }];
+    const gone = { ...base, asks, sessions: [resting] };
+    const selfEnds = selfEndMemory(before, /** @type {any} */ (gone));
+    expect(go({ ...gone, selfEnds })).toMatchObject(back);
+  });
+
   it("is a death with a mark whose time can't be read", () => {
     for (const selfEnded of [true, "yesterday"])
       expect(after({}, { sessions: [{ ...resting, selfEnded }] })).toMatchObject({
@@ -259,7 +278,8 @@ describe("a topic whose session ended itself", () => {
       undefined,
     ])
       expect(after({ inHand })).toMatchObject(died);
-    for (const unread of [{ laneWaits: undefined }, { asks: undefined }])
+    const { selfEndItems: _items, ...unlisted } = resting;
+    for (const unread of [{ laneWaits: undefined }, { asks: undefined }, { sessions: [unlisted] }])
       expect(after(unread, unread)).toMatchObject(died);
     const inHand = { garden: { left: "commits not landed" } };
     const other = { ...question, id: "a10" };
@@ -267,6 +287,13 @@ describe("a topic whose session ended itself", () => {
     expect(after(both, both).action).toBe("none");
     // Any of its questions answered brings it back, not the first alone.
     expect(after(both, { asks: [question], inHand })).toMatchObject(back);
+    // One that holds no topic is waited on all the same; and who filed it says whose it is, not its label.
+    const mine = { ...question, blocks: "no", session: "yard", asker: "prd-garden" };
+    const labelled = { asks: [mine], inHand };
+    expect(after(labelled, labelled).action).toBe("none");
+    expect(after(labelled, { asks: [], inHand })).toMatchObject(back);
+    const relayed = { asks: [{ ...question, asker: "coordinator" }], inHand };
+    expect(after(relayed, relayed)).toMatchObject(died);
     // A question somebody else filed on its topic is no word on what it waits for.
     const theirs = { asks: [{ ...question, session: "dispatch-stuck" }], inHand };
     expect(after(theirs, theirs)).toMatchObject(died);

@@ -4,6 +4,7 @@
 // ended again for as long as nobody looks. Pure.
 import type { IdleEnd } from "../sessions/door.ts";
 import { entryOf } from "./pick-facts.ts";
+import { stillAsked } from "./pick-holds.ts";
 import type { PickFacts } from "./pick-facts.ts";
 import type { PickView } from "./pick-view.ts";
 
@@ -18,9 +19,9 @@ export function comeback(
   facts: PickFacts,
   { byTopic, asks, short, inFlight }: Pick<PickView, "byTopic" | "asks" | "short" | "inFlight">,
 ): string | null {
-  const answered = [...(end.question ? [end.question] : []), ...(end.questions ?? [])].find(
-    (id) => facts.asks && !asks.some((a) => a.id === id),
-  );
+  if (end.question && facts.asks && !asks.some((a) => a.id === end.question))
+    return `${end.question} is answered`;
+  const answered = end.questions?.find((id) => facts.asks && !stillAsked(facts.asks, id));
   if (answered) return `${answered} is answered`;
   const ended = (end.waits ?? []).find((id) => {
     const wait = facts.laneWaits?.find((w) => w.id === id);

@@ -1,7 +1,7 @@
 // The dead lanes (RISA-4392): the pick's `down` reasons, how long each has stood, and the one
 // message to the coordinator.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEAD_LANE_MIN, deadLanes } from "./dead-lane.ts";
 import { inHandOf, leftIn } from "./finish-facts.ts";
@@ -9,7 +9,8 @@ import { coordinatorTells } from "../scheduling/pick-words.ts";
 import { pick } from "../scheduling/pick.ts";
 import { readState } from "./state.ts";
 import { deadLaneStep } from "./step-calls-fixture.ts";
-import { branchKinds } from "../config/config.ts";
+import { branchKinds, loadConfig } from "../config/config.ts";
+import { planFile } from "../planning/door.ts";
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-03-01T12:00:00Z");
@@ -84,20 +85,48 @@ describe("what a lane holds", () => {
     git(main, "commit", "-q", "--allow-empty", "-m", "start");
     git(main, "worktree", "add", "-q", "-b", "prd/a", lane);
     const p = { main, loops };
-    expect(leftIn("a", p, row(1))).toContain(
-      "code files not landed: 0, uncommitted files: 0, items claimed: 0",
-    );
+    const write = (/** @type {string} */ name, text = "1\n") => {
+      mkdirSync(dirname(join(lane, name)), { recursive: true });
+      writeFileSync(join(lane, name), text);
+    };
+    const commit = (/** @type {string} */ name) => {
+      git(lane, "add", ".");
+      git(lane, "commit", "-q", "-m", name);
+    };
+    const trunk = branchKinds().trunk;
+    expect(leftIn("a", p, row(1))).toContain("commits not landed: 0, uncommitted files: 0, items claimed: 0");
     expect(inHandOf("a", p)).toEqual({});
-    writeFileSync(join(lane, "fence.js"), "1\n");
-    git(lane, "add", ".");
+    // Its own plan is no work, before its first landing too; two of its three parts are still to build.
+    const part = (/** @type {number} */ n, /** @type {string} */ state) =>
+      `| ${n} | Part ${n} | 1 | ${state} | |`;
+    const table = ["| Part | Title | Wave | State | Merge |", "| ---- | ----- | ---- | ----- | ----- |"];
+    const rows = [part(1, "landed"), part(2, "to do"), part(3, "to do")];
+    const parts = [1, 2, 3].map((n) => `## Part ${n}: Part ${n}\n\nBuild.\n`);
+    const plan = planFile(loadConfig().config, "a", "plan");
+    write(plan, ["# Plan: a", "", "## Status", "", ...table, ...rows, "", ...parts].join("\n"));
+    commit("plan");
+    expect(inHandOf("a", p)).toEqual({});
+    expect(leftIn("a", p, row(1))).toContain("commits not landed: 0");
+    expect(leftIn("a", p, row(1))).toContain("plan parts not built: 2");
+    // Each new file counts, whatever git is set to show.
+    git(main, "config", "status.showUntrackedFiles", "no");
+    write("yard/fence.js");
+    write("yard/gate.js");
     expect(inHandOf("a", p)).toEqual({ left: "files not committed" });
-    git(lane, "commit", "-q", "-m", "fence");
+    expect(leftIn("a", p, row(3))).toContain("uncommitted files: 2, items claimed: 2");
+    commit("yard");
     expect(inHandOf("a", p)).toEqual({ left: "commits not landed" });
+    // Work known to be there says more than a mailbox nobody could read.
+    expect(inHandOf("a", p, true)).toEqual({ left: "commits not landed" });
     // Landed on origin's trunk, the one here not brought level yet.
-    git(main, "update-ref", `refs/remotes/origin/${branchKinds().trunk}`, "prd/a");
+    git(main, "update-ref", `refs/remotes/origin/${trunk}`, "prd/a");
     expect(inHandOf("a", p)).toEqual({});
-    writeFileSync(join(lane, "gate.js"), "1\n");
-    expect(leftIn("a", p, row(3))).toContain("commits not landed: 1, uncommitted files: 1, items claimed: 2");
+    expect(inHandOf("a", p, true)).toEqual({ unread: "its mailbox can't be read" });
+    // Past a landing a page counts as code does, in the note as in the rule.
+    write("docs/yard.md");
+    commit("page");
+    expect(inHandOf("a", p)).toEqual({ left: "commits not landed" });
+    expect(leftIn("a", p, row(1))).toContain("commits not landed: 1");
     const none = testTempDir("dead-lane-none-");
     const unread = leftIn("a", { main: none, loops: none });
     expect(unread.match(/can't be read/g)).toHaveLength(4);

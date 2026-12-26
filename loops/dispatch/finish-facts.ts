@@ -237,22 +237,38 @@ export function gatherFinish(topic: string, opts: GatherOpts): FinishFacts {
   };
 }
 
-/** The kind and size of TOPIC's branch past the trunk, in words; one that can't be read is said. */
-function unlandedIn(main: string, topic: string): string {
+/** The files not committed in TOPIC's worktree, each new one by itself whatever git is set to show; null: unread. */
+const editsIn = (loops: string, topic: string) =>
+  tryGit(join(loops, topic), ["status", "--porcelain", "--untracked-files=all"])
+    ?.split("\n")
+    .filter(Boolean) ?? null;
+
+/**
+ * How many commits of TOPIC's branch neither the trunk here nor origin's has, as last fetched (no network): a
+ * landing may be on origin's first. 0 where all they change is the topic's own plan, or nothing. Or what can't be
+ * read of them, in words.
+ */
+function unlandedIn(main: string, topic: string): number | string {
   try {
     const kinds = branchKinds();
-    const tail = tailOf(main, kinds.branch("prd", topic), kinds.trunk, topic);
-    if (Number.isNaN(tail.commits)) return "its commits can't be read";
-    if (tail.kind === "unlanded") return `commits not landed: ${tail.commits}`;
-    return `code files not landed: ${tail.kind === "code" ? tail.files.length : 0}`;
+    const branch = kinds.branch("prd", topic);
+    const plan = planFile(loadConfig().config, topic, "plan");
+    const origin = `refs/remotes/origin/${kinds.trunk}`;
+    const isThere = tryGit(main, ["rev-parse", "--verify", "--quiet", origin]);
+    const counts = [kinds.trunk, ...(isThere ? [origin] : [])].flatMap((trunk) => {
+      const commits = tryGit(main, ["rev-list", "--count", `${trunk}..${branch}`, "--"]);
+      const files = tryGit(main, ["diff", "--name-only", "--no-renames", `${trunk}...${branch}`, "--"]);
+      if (commits === null || files === null) return [];
+      return [files.split("\n").every((f: string) => !f || f === plan) ? 0 : Number(commits)];
+    });
+    return counts.length ? Math.min(...counts) : "its commits can't be read";
   } catch (e) {
     return `its commits can't be read (${(e as Error).message.split("\n")[0]})`;
   }
 }
 
 /**
- * The work TOPIC's worktree has in hand (RISA-5225): commits neither the trunk here nor origin's has (the plan's
- * own aside), and files not committed. A claimed item is none: its work may be landed and wait on the user.
+ * The work TOPIC's worktree has in hand (RISA-5225): commits not landed (unlandedIn) and files not committed. A claimed item is none: its work may be landed and wait on the user.
  * NOMAIL: its mailbox can't be read, so what it left undone isn't known.
  */
 export function inHandOf(
@@ -260,25 +276,13 @@ export function inHandOf(
   { main, loops }: { main: string; loops: string },
   noMail = false,
 ): { left?: string; unread?: string } {
+  const edits = editsIn(loops, topic);
+  if (edits?.length) return { left: "files not committed" };
+  const commits = unlandedIn(main, topic);
+  if (typeof commits === "number" && commits > 0) return { left: "commits not landed" };
   if (noMail) return { unread: "its mailbox can't be read" };
-  const edits = tryGit(join(loops, topic), ["status", "--porcelain"]);
-  if (edits === null) return { unread: "its files can't be read" };
-  if (edits) return { left: "files not committed" };
-  try {
-    const kinds = branchKinds();
-    // A landing may be on origin's trunk, as last fetched (no network here), before the one here.
-    const origin = `refs/remotes/origin/${kinds.trunk}`;
-    const trunks = tryGit(main, ["rev-parse", "--verify", "--quiet", origin])
-      ? [kinds.trunk, origin]
-      : [kinds.trunk];
-    const tails = trunks.map((trunk) => tailOf(main, kinds.branch("prd", topic), trunk, topic));
-    if (tails.some((t) => ["merged", "empty", "plan"].includes(t.kind))) return {};
-    return tails.every((t) => Number.isNaN(t.commits))
-      ? { unread: "its commits can't be read" }
-      : { left: "commits not landed" };
-  } catch (e) {
-    return { unread: `its commits can't be read (${(e as Error).message.split("\n")[0]})` };
-  }
+  if (!edits) return { unread: "its files can't be read" };
+  return typeof commits === "string" ? { unread: commits } : {};
 }
 
 /** How many of TOPIC's plan parts no landing brought, in words. */
@@ -304,13 +308,12 @@ export function leftIn(
   { main, loops }: { main: string; loops: string },
   rows: { topic: string; open?: number; waiting?: number }[] = [],
 ): string {
-  const edits = tryGit(join(loops, topic), ["status", "--porcelain"]);
+  const edits = editsIn(loops, topic);
+  const commits = unlandedIn(main, topic);
   const row = rows.find((r) => r.topic === topic);
   return [
-    unlandedIn(main, topic),
-    edits === null
-      ? "its files can't be read"
-      : `uncommitted files: ${edits.split("\n").filter(Boolean).length}`,
+    typeof commits === "number" ? `commits not landed: ${commits}` : commits,
+    edits === null ? "its files can't be read" : `uncommitted files: ${edits.length}`,
     row ? `items claimed: ${Math.max(0, (row.open ?? 0) - (row.waiting ?? 0))}` : "its items can't be read",
     partsLeftIn(main, topic),
   ].join(", ");

@@ -112,7 +112,8 @@ export function reopenRule(facts: PickFacts, view: PickView) {
     const marked = !Number.isNaN(Date.parse(String(s?.selfEnded)));
     const end = w.kind === "prd" && !idle && marked ? facts.selfEnds?.[w.session] : undefined;
     const settled = !!end?.questions?.length || (!!end?.settled && !inFlight(w.topic));
-    const unread = entryOf(facts.inHand, w.topic)?.unread;
+    const waitsUnread = end?.waits && !facts.laneWaits ? "its waits can't be read" : undefined;
+    const unread = entryOf(facts.inHand, w.topic)?.unread ?? waitsUnread;
     const over = !!facts.waitHolds?.[w.topic]?.over;
     const rest = end && row && !standing(row) && settled && !over ? end : null;
     const lifted = rest?.held && !flags(row).includes("hold") ? "its hold was lifted" : null;
