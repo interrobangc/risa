@@ -365,32 +365,39 @@ export function usageDirOf(env = process.env) {
   return null;
 }
 
-/** Each folder's readings as last read: a file's text, with what its stat said then. */
-const kept = new Map<string, Map<string, { stamp: string; text: string }>>();
+/** Each folder's readings as last read: a file's text, with what its stat said then; no text when it couldn't be read. */
+type Kept = Map<string, { stamp: string; text: string | null }>;
+const kept = new Map<string, Kept>();
 
 /**
  * The text of each of NAMES in DIR, opened only when its stat has changed since this process last
  * read it: a dispatcher reads the folder several times a tick, and nearly every file is an ended
  * session's (RISA-5559). Every write renames a new file in (updateRecord), so one is never taken for
  * the file it replaced, however soon it comes. A name that is gone is left out, and forgotten; one
- * that can't be read is left out and said.
+ * that can't be read is left out, tried again at each read, and said once until it changes.
  */
 function readingTexts(dir: string, names: string[]): [name: string, text: string][] {
   const before = kept.get(dir);
-  const now = new Map<string, { stamp: string; text: string }>();
+  const now: Kept = new Map();
   const out: [string, string][] = [];
   for (const name of names) {
     const file = join(dir, name);
+    const last = before?.get(name);
+    let stamp = "";
     try {
       const s = statSync(file, { bigint: true });
-      const stamp = `${s.ino} ${s.size} ${s.mtimeNs} ${s.ctimeNs}`;
-      const last = before?.get(name);
-      const text = last?.stamp === stamp ? last.text : readFileSync(file, "utf8");
+      stamp = `${s.ino} ${s.size} ${s.mtimeNs} ${s.ctimeNs}`;
+      const same = last?.stamp === stamp ? last.text : null;
+      const text = same ?? readFileSync(file, "utf8");
       now.set(name, { stamp, text });
       out.push([name, text]);
     } catch (e) {
       const { code, message } = e as NodeJS.ErrnoException;
-      if (code !== "ENOENT") console.error(`usage: reading ${file} failed: ${message}`);
+      if (code === "ENOENT") continue;
+      // No stat, no stamp: its failure's code stands for one.
+      stamp ||= String(code);
+      now.set(name, { stamp, text: null });
+      if (last?.stamp !== stamp) console.error(`usage: reading ${file} failed: ${message}`);
     }
   }
   kept.set(dir, now);

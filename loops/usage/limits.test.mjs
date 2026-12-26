@@ -374,6 +374,9 @@ describe("the reading and the stall", () => {
     try {
       expect(read().pids).toEqual({ "prd-a": 3 });
       expect(said.mock.calls.flat().join()).toContain("prd-c.json");
+      // Said once, for as long as it stays as it is.
+      expect(read().opened).toEqual(["prd-c.json"]);
+      expect(said).toHaveBeenCalledTimes(1);
     } finally {
       said.mockRestore();
     }
