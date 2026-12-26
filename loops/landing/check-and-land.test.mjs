@@ -439,9 +439,13 @@ describe("side by side", () => {
     });
     const sessions = () => join(at, "sessions");
     /** The builder's session is up: its record, under this process. */
-    const up = () => {
+    const up = (more = {}) => {
       const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
-      write(sessions(), "prd-t.json", JSON.stringify({ kind: "prd", topic: "t", pid: process.pid, started }));
+      write(
+        sessions(),
+        "prd-t.json",
+        JSON.stringify({ kind: "prd", topic: "t", pid: process.pid, started, ...more }),
+      );
     };
     /** The attempt tellClash is told of, its lines in LINES; MORE in its env. */
     const attempt = (lines, more = {}) => {
@@ -521,10 +525,15 @@ describe("side by side", () => {
       expect(lines.join("\n")).toContain("the hub is down");
     });
 
-    it("a session that is down isn't told, though the message waits for the next one (RISA-5509)", () => {
+    it("a session that is down, or can't be judged, isn't told, though the message waits for the next one (RISA-5509)", () => {
       const clash = { commit: tip(), files: ["src/two.txt"] };
       expect(tellClash(attempt([]), clash)).toBe(false);
       expect(mail()).toHaveLength(1);
+      // A program this release doesn't know: whether it runs can't be told, and the line says why.
+      up({ cli: "nosuch" });
+      const lines = [];
+      expect(tellClash(attempt(lines), clash)).toBe(false);
+      expect(lines.join()).toContain("nosuch");
       up();
       expect(tellClash(attempt([]), clash)).toBe(true);
     });

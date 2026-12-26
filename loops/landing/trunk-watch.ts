@@ -15,7 +15,7 @@ import { RISA_SENDER, deliverLocal, sessionMailbox } from "../messaging/door.ts"
 import type { Attempt } from "./check-groups.ts";
 import { ciListPaths } from "./ci-paths.ts";
 import { gitIn } from "./phase-run.ts";
-import { readRecord, recordLive, sessionsDirFor } from "../sessions/door.ts";
+import { liveState, readRecordStrict, sessionsDirFor } from "../sessions/door.ts";
 import { conflictedFiles, trialMerge } from "./trial-merge.ts";
 
 /** How often the remote is asked. */
@@ -89,9 +89,23 @@ export const clashNote = (a: Noted, clash: Clash, told: boolean): string =>
     `Run \`risa sync --force\` in ${a.home}, unless you did when it was told, resolve the conflict, commit, then run the same command again.`,
   ].join("\n");
 
+/** Why SESSION isn't known to be live, or null when it is. */
+function notLive(a: Attempt, session: string): string | null {
+  let cause: string;
+  try {
+    const live = liveState(readRecordStrict(sessionsDirFor(a.main, a.env), session));
+    if (live.state === "live") return null;
+    if (live.state === "dead") return "that session is down";
+    cause = live.cause;
+  } catch (e) {
+    cause = `its record can't be read: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  return `it can't be told whether that session is live (${cause})`;
+}
+
 /**
  * Messages the builder's session of CLASH, the checks still running: whether it was told. A session that
- * is down reads nothing until another opens, nor does one whose message is queued for a hub that is
+ * is down, or not known to be live, may read nothing until another opens, nor does one whose message is queued for a hub that is
  * down: neither is told, though the message waits for them (RISA-5509).
  */
 export function tellClash(a: Attempt, clash: Clash): boolean {
@@ -106,11 +120,7 @@ export function tellClash(a: Attempt, clash: Clash): boolean {
     const from = { project, machine: machineName(a.env), session: RISA_SENDER };
     const box = sessionMailbox(a.main, session, a.env);
     const sent = deliverLocal(box, { from, to: project, text }, { env: a.env });
-    const why = sent?.queued
-      ? "the hub is down"
-      : recordLive(readRecord(sessionsDirFor(a.main, a.env), session))
-        ? null
-        : "that session is down";
+    const why = sent?.queued ? "the hub is down" : notLive(a, session);
     if (why) a.out(`check-and-land: ${why}, so the message to ${session} only waits`);
     return !why;
   } catch (e) {
