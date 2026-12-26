@@ -26,7 +26,7 @@ import { writeRecord } from "../test-support/job-record.ts";
 import { liveProcess } from "../test-support/mailbox-fixture.ts";
 import { HUB_TIMEOUT_MS, callLimit } from "../store/hub-db.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { killAfter } from "./wait-any.ts";
+import { TURN_CALLS, killAfter } from "./wait-any.ts";
 import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { HEARD_MS, heardFile, readHeard } from "./heard.ts";
 
@@ -134,9 +134,9 @@ const ready = (/** @type {ReturnType<typeof start>} */ w, /** @type {number} */ 
   children(Number(w.child.pid), n);
 
 describe("a child it stops", () => {
-  it("has its one hub call's whole limit to print what it took, a stretched connect wait's too", () => {
+  it("has its turn's hub calls' whole limits to print what it took, a stretched connect wait's too", () => {
     for (const env of [{}, { RISA_HUB_CONNECT_SECS: "25" }])
-      expect(killAfter(env)).toBeGreaterThan(callLimit(HUB_TIMEOUT_MS, env));
+      expect(killAfter(env)).toBeGreaterThan(TURN_CALLS * callLimit(HUB_TIMEOUT_MS, env));
   });
 });
 
