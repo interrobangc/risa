@@ -4,8 +4,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { basename, join } from "node:path";
+import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { scaledWait } from "./test-limits.mjs";
 import {
   alive,
@@ -159,30 +159,80 @@ describe("sweep", () => {
     expect(existsSync(join(root, "land-AbC123"))).toBe(true);
   });
 
-  it("ends what still runs from a dead owner's dir, its parent gone, and nothing with a live parent (RISA-5080)", async () => {
-    const dir = join(root, `land-rt${spawnSync("true").pid}-XyZ789`);
+  /** A dead owner's dir under root. */
+  const deadDir = (/** @type {string} */ name) => {
+    const dir = join(root, `land-rt${spawnSync("true").pid}-${name}`);
     mkdirSync(dir);
+    return dir;
+  };
+  /** COMMAND left to pid 1 in a process group of its own, as a detached program's; its pid. */
+  const leave = (/** @type {string} */ command, env = {}) => {
+    const r = spawnSync("bash", ["-c", `set -m; ${command} >/dev/null 2>&1 & echo $!`], {
+      encoding: "utf8",
+      env: { ...process.env, ...env },
+    });
+    const pid = Number(r.stdout.trim());
+    // Never 0 or 1: the clean-up below signals its group.
+    if (!(pid > 1)) throw new Error(`nothing was left running: ${r.stderr}`);
+    onTestFinished(() => endGroup(pid));
+    return pid;
+  };
+  const endGroup = (/** @type {number} */ pid) => {
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ESRCH") throw e;
+    }
+  };
+
+  it("ends what still runs from a dead owner's dir, its parent gone, and nothing with a live parent (RISA-5080)", async () => {
+    const dir = deadDir("XyZ789");
     const script = join(dir, "stand-in.sh");
     writeFileSync(script, "sleep 300\n:\n");
     const held = spawnGroup("bash", [script], { stdio: "ignore" });
-    // set -m: a process group of its own, as a detached program's; the shell exits and leaves it to pid 1.
-    const left = spawnSync("bash", ["-c", `set -m; bash "${script}" >/dev/null 2>&1 & echo $!`], {
-      encoding: "utf8",
-    });
-    const orphan = Number(left.stdout.trim());
-    try {
-      expect(alive(orphan)).toBe(true);
-      sweep(root);
-      expect(await until(() => !alive(orphan))).toBe(true);
-      expect(alive(/** @type {number} */ (held.pid))).toBe(true);
-    } finally {
-      for (const pid of [orphan, held.pid])
-        try {
-          process.kill(-(/** @type {number} */ (pid)), "SIGKILL");
-        } catch {
-          // Already gone.
-        }
-    }
+    onTestFinished(() => endGroup(/** @type {number} */ (held.pid)));
+    const orphan = leave(`bash "${script}"`);
+    expect(alive(orphan)).toBe(true);
+    expect(sweep(root)).toContain(basename(dir));
+    expect(await until(() => !alive(orphan))).toBe(true);
+    expect(alive(/** @type {number} */ (held.pid))).toBe(true);
+  });
+
+  it("ends a job's supervisor known by its environment alone, and the poll it started in a group of its own", async () => {
+    const dir = deadDir("SuP456");
+    const pidFile = join(dir, "poll.pid");
+    const job = join(root, "job.mjs");
+    writeFileSync(
+      job,
+      `import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+const poll = spawn("sleep", ["300"], { detached: true, stdio: "ignore" });
+writeFileSync(process.env.RISA_JOBS_DIR + "/poll.pid", String(poll.pid));
+setInterval(() => {}, 1000);
+`,
+    );
+    const supervisor = leave(`"${process.execPath}" "${job}" supervise main-1`, { RISA_JOBS_DIR: dir });
+    // Its environment names the dir as a folder's path does.
+    expect(await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8") !== "", 10_000)).toBe(true);
+    const poll = Number(readFileSync(pidFile, "utf8"));
+    onTestFinished(() => endGroup(poll));
+    sweep(root);
+    expect(await until(() => !alive(supervisor) && !alive(poll))).toBe(true);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it("keeps the dirs when what runs from them can't be read, or still runs, and says so", () => {
+    const told = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => told.mockRestore());
+    const dir = deadDir("KeP123");
+    const unread = () => {
+      throw new Error("no ps here");
+    };
+    expect(sweep(root, { end: unread })).toEqual([]);
+    expect(told.mock.calls.join()).toContain("no ps here");
+    expect(sweep(root, { end: (paths) => paths })).toEqual([]);
+    expect(existsSync(dir)).toBe(true);
+    expect(sweep(root)).toEqual([basename(dir)]);
   });
 });
 

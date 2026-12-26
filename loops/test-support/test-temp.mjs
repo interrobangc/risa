@@ -168,35 +168,99 @@ export function testTempDir(prefix, opts = {}) {
   return dir;
 }
 
+/** ps ARGS's lines, a command line of several lines joined to its first; throws when ps fails. @param {string[]} args */
+function psLines(args) {
+  const ps = spawnSync("ps", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (ps.error || ps.status !== 0) throw ps.error ?? new Error(`ps exited ${ps.status}: ${ps.stderr}`);
+  /** @type {string[]} */
+  const lines = [];
+  for (const line of ps.stdout.split("\n"))
+    if (/^\s*\d+\s/.test(line) || !lines.length) lines.push(line);
+    else lines[lines.length - 1] += ` ${line}`;
+  return lines;
+}
+
 /**
- * SIGKILL to each orphan (its parent gone, so pid 1's) whose command line names a path under one
- * of PATHS: what a killed test left running from its temp dir (RISA-5080). Its process group goes
- * with it only when it leads the group: another's may hold a live shell. An agent's own process is
+ * The processes a dead owner left running from PATHS, each path to its pids (RISA-5080): an orphan (its
+ * parent gone, so pid 1's) whose command line names a path under one, or a job's supervisor whose
+ * environment does (its command line names no folder), and all it started. An agent's own process is
  * left alone: its prompt is its command line, and may name anything.
  * @param {string[]} paths
  */
-function killOrphans(paths) {
-  const ps = spawnSync("ps", ["-A", "-o", "ppid=,pid=,pgid=,args="], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
+function leftRunning(paths) {
+  const rows = psLines(["-A", "-o", "ppid=,pid=,pgid=,args="]).flatMap((line) => {
+    const m = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
+    return m ? [{ ppid: Number(m[1]), pid: Number(m[2]), pgid: Number(m[3]), args: m[4] }] : [];
   });
-  for (const line of String(ps.stdout ?? "").split("\n")) {
-    const m = line.match(/^\s*1\s+(\d+)\s+(\d+)\s+(.*)$/);
-    if (!m || !paths.some((p) => m[3].includes(`${p}/`))) continue;
-    // The program, or the script an interpreter runs.
-    if (m[3].split(/\s+/, 2).some((w) => /(^|\/)(claude|codex)(\.\w+)?$/.test(w))) continue;
-    const pid = Number(m[1]);
-    if (pid === Number(m[2])) killGroup(pid);
-    else sigkill(pid);
+  // The program, or the script an interpreter runs.
+  const agent = (/** @type {string} */ args) =>
+    args.split(/\s+/, 2).some((w) => /(^|\/)(claude|codex)(\.\w+)?$/.test(w));
+  const orphans = rows.filter((r) => r.ppid === 1 && !agent(r.args));
+  const supervisors = orphans.filter((r) => / supervise \S+$/.test(r.args)).map((r) => r.pid);
+  /** @type {Map<number, string>} */
+  const envs = new Map();
+  for (const pid of supervisors)
+    try {
+      envs.set(pid, psLines(["eww", "-o", "pid=,command=", "-p", String(pid)]).join(" "));
+    } catch (e) {
+      // One that ended meanwhile has nothing to end.
+      if (alive(pid)) throw e;
+    }
+  /** @type {Map<string, typeof rows>} */
+  const found = new Map();
+  for (const p of paths) {
+    const mine = orphans.filter(
+      (r) =>
+        r.args.includes(`${p}/`) ||
+        `${envs.get(r.pid) ?? ""} `.match(/\S+/g)?.some((w) => w.includes(`${p}/`) || w.endsWith(p)),
+    );
+    for (const r of mine) mine.push(...rows.filter((c) => c.ppid === r.pid));
+    if (mine.length) found.set(p, mine);
+  }
+  return found;
+}
+
+/**
+ * Ends what still runs from PATHS (leftRunning) and returns the paths something still runs from, each
+ * said on stderr. A process group goes only with its leader: another's may hold a live shell.
+ * @param {string[]} paths
+ */
+function endLeft(paths) {
+  const found = leftRunning(paths);
+  /** @type {string[]} */
+  const held = [];
+  for (const [path, rows] of found) {
+    const said = rows.map((r) => endProcess(r.pid === r.pgid ? -r.pid : r.pid)).filter(Boolean);
+    const until = Date.now() + 2_000;
+    const left = () => rows.filter((r) => alive(r.pid)).map((r) => r.pid);
+    while (left().length && Date.now() < until)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    if (!left().length) continue;
+    held.push(path);
+    console.error(`test-temp: ${path} is kept: pid ${left().join(", ")} still runs from it (${said.join("; ") || "no answer to SIGKILL"})`); // prettier-ignore
+  }
+  return held;
+}
+
+/** SIGKILL to TARGET (a pid, or a group's negated); why it couldn't be sent, "" when sent or already gone. @param {number} target */
+function endProcess(target) {
+  try {
+    process.kill(target, "SIGKILL");
+    return "";
+  } catch (e) {
+    const { code, message } = /** @type {NodeJS.ErrnoException} */ (e);
+    return code === "ESRCH" ? "" : message;
   }
 }
 
 /**
  * Remove the tagged temp dirs in DIR (the OS temp folder) whose owner is gone, what still runs
- * from them ended first; returns them.
+ * from them ended first; returns them. One something still runs from is kept, and all are when the
+ * processes can't be read (END stands in for that): the dir is what names the survivors.
  */
-export function sweep(dir = tmpdir()) {
-  const gone = [];
+export function sweep(dir = tmpdir(), { end = endLeft } = {}) {
+  /** @type {string[]} */
+  let gone = [];
   let names;
   try {
     names = readdirSync(dir);
@@ -208,21 +272,25 @@ export function sweep(dir = tmpdir()) {
     if (!pid || pid === process.pid || alive(pid)) continue;
     gone.push(name);
   }
-  if (gone.length) killOrphans(gone.map((name) => join(dir, name)));
+  if (!gone.length) return gone;
+  try {
+    const held = end(gone.map((name) => join(dir, name)));
+    gone = gone.filter((name) => !held.includes(join(dir, name)));
+  } catch (e) {
+    console.error(`test-temp: ${gone.length} dead runs' temp dirs are kept: what still runs from them can't be read: ${e}`); // prettier-ignore
+    return [];
+  }
   for (const name of gone) rmSync(join(dir, name), { recursive: true, force: true });
   return gone;
 }
 
-const sigkill = (target) => {
+const killGroup = (pgid) => {
+  groups.delete(pgid);
   try {
-    process.kill(target, "SIGKILL");
+    process.kill(-pgid, "SIGKILL");
   } catch {
     // Already gone.
   }
-};
-const killGroup = (pgid) => {
-  groups.delete(pgid);
-  sigkill(-pgid);
 };
 
 // The command runs as the group's leader (the wrapper execs it). The watchdog runs in
