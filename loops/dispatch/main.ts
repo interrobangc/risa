@@ -222,7 +222,8 @@
 // keepAlive: each kept kind's quick deaths, last open, open ask and stop; inboxReported:
 // the untrusted inbox's report filed; stopped: the last end's pid, time and why;
 // lead: for a project with `inbox`, whether this machine leads it and what the lead step last said,
-// step-lead.ts; checkoutNotice: since when the checkout takes no new work, and whether that was reported),
+// step-lead.ts; checkoutNotice: since when the checkout takes no new work, and whether that was reported;
+// leadNotice: the same of a lead the store's marker can't tell),
 // .dispatch.log (each acting tick, and each idle one whose lines changed, and one
 // line for every way it ends: a signal, an uncaught error, a lost lock, a re-exec;
 // a gone pid with no stop mark crashed or was SIGKILLed, RISA-1037).

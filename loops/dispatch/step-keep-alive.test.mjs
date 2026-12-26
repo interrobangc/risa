@@ -1,14 +1,18 @@
 // The keep-alive's acts (step-keep-alive.ts, tender-wait-step.ts) and the push's (step-push.ts) on a fake
 // door: no folder, no process. The decision is keep-alive.test.mjs's, whole ticks of it
 // dispatch-keep-alive.test.mjs's.
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { listAsks } from "../attention/door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
 import { actOnInbox, actOnKept, inboxProgram, inboxReport } from "./step-keep-alive.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { leadStep } from "./step-lead.ts";
 import { pushOne } from "./step-push.ts";
+import { takeStep } from "./step.ts";
 import { actOnWait, tenderWait } from "./tender-wait-step.ts";
 
 const NOW = Date.parse("2027-01-15T12:00:00Z");
@@ -125,5 +129,63 @@ describe("the push of a headless session's question", () => {
     expect(pushOne(ask, "line", NOW, failed.door, (l) => lines.push(l))).toBe(false);
     expect(names(failed.calls)).toEqual(["push"]);
     expect(lines.join()).toContain("no daemon");
+  });
+});
+
+describe("a lead that stays unknown (RISA-5512)", () => {
+  /** Ticks of galley's lead step, each `at(minutes, answer)`; the reports filed so far. */
+  const ticks = () => {
+    const dir = testTempDir("lead-unknown-");
+    const [state, asks] = [join(dir, "state.json"), join(dir, "asks")];
+    writeFileSync(state, "{}");
+    mkdirSync(asks);
+    const env = { RISA_MACHINE_NAME: "galley", RISA_CONFIG: FIXTURE_CONFIG, RISA_MACHINE_CONFIG: "" };
+    return (/** @type {number} */ minutes, /** @type {any} */ answer, more = {}) => {
+      const facts = /** @type {any} */ ({
+        p: { main: dir, state, asks },
+        g: { state: {}, facts: { now: NOW + minutes * 60_000, sessions: [], work: { on: true } } },
+        env,
+        mode: { dryRun: false, hubDown: false, ...more },
+      });
+      const home = {
+        INBOX_LEAD: "inbox",
+        targetOf: () => ({ project: "bakery", store: {} }),
+        inboxKeeper: () => null,
+        leadTick: () => answer,
+        leadsNow: () => {
+          throw new Error(answer.unknown);
+        },
+      };
+      const earlier = /** @type {any} */ ({ home, hub: null });
+      takeStep(leadStep, facts, earlier);
+      return listAsks(asks, { all: true }).map((a) => a.text);
+    };
+  };
+  const UNREAD = { unknown: "the marker can't be read", mend: "correct it" };
+
+  it("is reported once when the store's marker is why", () => {
+    const at = ticks();
+    expect(at(0, UNREAD)).toEqual([]);
+    at(10, UNREAD);
+    const filed = at(30, UNREAD);
+    expect(filed).toHaveLength(1);
+    expect(filed[0]).toContain(UNREAD.unknown);
+  });
+
+  it("is not when the hub can't say, nor on a dry run or while the hub is out", () => {
+    const at = ticks();
+    at(0, { unknown: "the hub can't be reached" });
+    expect(at(30, { unknown: "the hub can't be reached" })).toEqual([]);
+    at(31, UNREAD);
+    at(60, UNREAD, { hubDown: true });
+    expect(at(61, UNREAD, { dryRun: true })).toEqual([]);
+  });
+
+  it("counts from the last tick that knew the lead", () => {
+    const at = ticks();
+    at(0, UNREAD);
+    at(5, { holds: false, machine: "pantry" });
+    at(6, UNREAD);
+    expect(at(12, UNREAD)).toEqual([]);
   });
 });

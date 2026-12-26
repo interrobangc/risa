@@ -63,6 +63,7 @@ const onCall = <M, K extends keyof M>(load: () => M, name: K): M[K] =>
 const leads = (): typeof import("./lead.ts") => require("./lead.ts");
 export const leadTick = onCall(leads, "leadTick");
 export const leadOf = onCall(leads, "leadOf");
+export const markerUnread = onCall(leads, "markerUnread");
 export const leadsNow = onCall(leads, "leadsNow");
 export const takeLead = onCall(leads, "take");
 

@@ -1,7 +1,7 @@
 // The move's notice (step-notice.ts) through a fake door: said once, one report at a time, and where it goes.
 import { describe, expect, it } from "vitest";
 import { HubDown } from "../store/hub-db.ts";
-import { UNFIT_TELL_MS, noticeOf, tellCheckout, tellMove } from "./step-notice.ts";
+import { UNFIT_TELL_MS, noticeOf, tellCheckout, tellLead, tellMove } from "./step-notice.ts";
 
 const DAY = 86_400_000;
 const NOW = 1767261600000;
@@ -128,5 +128,38 @@ describe("the checkout gate's notice", () => {
     expect(tellCheckout(WHY, facts, door, c.state.checkoutNotice, (l) => void said.push(l))).toBe(false);
     expect(said.join()).toContain("no asks folder");
     expect(c.at(UNFIT_TELL_MS + 1, WHY)).toBe(true);
+  });
+});
+
+describe("the lead's notice (RISA-5512)", () => {
+  it("is one report of the reason and its mend, after ten minutes, and one more for a later spell", () => {
+    /** @type {any} */
+    const state = {};
+    /** @type {string[]} */
+    const filed = [];
+    const door = {
+      update: (/** @type {(s: any) => void} */ change) => change(state),
+      file: (/** @type {string} */ text) => (filed.push(text), { id: `a${filed.length}`, at: NOW }),
+    };
+    const unread = { unknown: "the clone has no HEAD", mend: "remove its folder" };
+    const at = (/** @type {number} */ ms, /** @type {typeof unread | null} */ answer) =>
+      tellLead(
+        answer,
+        { now: NOW + ms, machine: "galley", project: "bakery" },
+        door,
+        state.leadNotice,
+        () => {},
+      );
+    at(0, unread);
+    at(UNFIT_TELL_MS - 1, unread);
+    expect(filed).toEqual([]);
+    at(UNFIT_TELL_MS, unread);
+    at(UNFIT_TELL_MS * 9, unread);
+    expect(filed).toHaveLength(1);
+    for (const word of ["galley", "bakery", unread.unknown, unread.mend]) expect(filed[0]).toContain(word);
+    at(UNFIT_TELL_MS * 10, null);
+    at(UNFIT_TELL_MS * 11, unread);
+    at(UNFIT_TELL_MS * 12, unread);
+    expect(filed).toHaveLength(2);
   });
 });
