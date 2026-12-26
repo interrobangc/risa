@@ -24,8 +24,6 @@ import type { Say, Step, StepFacts } from "./step.ts";
 
 /** What the lead step read, for the steps after it. */
 export type LeadNow = {
-  /** Another machine keeps the project's standing sessions, or another machine or repo the inbox's, by what was read. */
-  away: { project: boolean; inbox: boolean };
   /** Why what is done once per project isn't done here (another machine leads, nobody says, work is off), or null. */
   notLead: string | null;
   /** Why this machine's work switch is off for the project, or null: nothing starts here then. */
@@ -59,10 +57,6 @@ function notHolding(answer: LeadAnswer, name: string, me: string) {
     ? `${answer.machine} leads ${name}, not ${me} (${take} moves it here)`
     : `no machine leads ${name} yet`;
 }
-
-/** Whether ANSWER names another machine as the lead. */
-const namesAnother = (answer: LeadAnswer) =>
-  answer !== null && "machine" in answer && Boolean(answer.machine);
 
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -115,16 +109,7 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
   step(facts, { home, hub }, say) {
     const { p, g, env, mode } = facts;
     const me = machineOf(env);
-    const away = { project: false, inbox: false };
-    const now: LeadNow = {
-      away,
-      notLead: null,
-      workOff: null,
-      inboxWhy: null,
-      holds: null,
-      me,
-      keepsInbox: false,
-    };
+    const now: LeadNow = { notLead: null, workOff: null, inboxWhy: null, holds: null, me, keepsInbox: false };
     if (!home) return now;
     try {
       const { config } = loadConfig({ env });
@@ -151,17 +136,13 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
       const answer = ask(name);
       // The answer stands from here: the lease is taken or renewed, so nothing after it that fails makes this
       // machine another than the lead the hub names (RISA-5483).
-      away.project = namesAnother(answer);
       now.holds = answer === null ? null : "holds" in answer && answer.holds;
       now.notLead = notHolding(answer, name, me) ?? (answer === null ? null : now.workOff);
-      if (!now.keepsInbox) {
-        away.inbox = keeper !== null;
+      if (!now.keepsInbox)
         now.inboxWhy = `the inbox keeper is ${keeper ? keeper.main : "no repo"} (the machine config's first \`work: true\` repo with inbox)`;
-      } else
+      else
         try {
-          const inbox = ask(home.INBOX_LEAD);
-          away.inbox = namesAnother(inbox);
-          now.inboxWhy = notHolding(inbox, home.INBOX_LEAD, me);
+          now.inboxWhy = notHolding(ask(home.INBOX_LEAD), home.INBOX_LEAD, me);
         } catch (e) {
           now.inboxWhy = `the inbox's lead couldn't be read (${wordsOf(e)})`;
         }

@@ -705,9 +705,7 @@ describe("the tick", () => {
     setClock(T0 + 900);
     tick();
     expect(callsOf("rotate")).toHaveLength(2);
-    const reports = listAsks(asksDir, { owed: isLateCard }).filter(
-      (a) => a.kind === "report" && a.topic !== "keep-alive",
-    );
+    const reports = listAsks(asksDir, { owed: isLateCard }).filter((a) => a.kind === "report");
     expect(reports).toHaveLength(1);
     expect(reports[0].text).toContain("uncommitted changes");
   });

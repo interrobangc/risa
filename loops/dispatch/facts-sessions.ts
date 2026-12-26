@@ -56,7 +56,6 @@ export const sessionFacts = (
     ...records.map((r) => ({
       name: r.name,
       live: r.live || r.starting,
-      ...(r.starting ? { starting: true } : {}),
       managed: r.record.managed === true,
       rotating: r.record.rotating === true,
       rotatingAt: r.rotatingAt,
@@ -74,7 +73,6 @@ export const sessionFacts = (
     ...startingNames(dir, new Set(records.map((r) => r.name))).map((name) => ({
       name,
       live: true,
-      starting: true,
       managed: false,
       rotating: false,
       rotatingAt: null,
