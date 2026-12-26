@@ -7,7 +7,7 @@
     "attention -> sessions": 1,
     "attention -> store": 18,
     "backlog -> config": 27,
-    "backlog -> store": 31,
+    "backlog -> store": 32,
     "backlog -> test-support": 8,
     "build -> attention": 4,
     "build -> checks": 1,
