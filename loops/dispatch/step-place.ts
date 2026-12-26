@@ -35,13 +35,14 @@ type Where = {
 /** What the claim made of the pick: whether its start or plan goes ahead here, and the choice now. */
 export type Started = { start: boolean; choice: DispatchPick };
 
-/** TOPIC's published plan by the project's config, or null: none, or one that can't be read (said). */
-export function publishedPlan(main: string, topic: string, env: NodeJS.ProcessEnv = process.env) {
+/** The tags TOPIC's published plan needs, by the project's config; every one, said, when it can't be read (RISA-5484). */
+function neededBy(main: string, topic: string, env: NodeJS.ProcessEnv, say: (line: string) => void) {
   try {
-    return publishedText(loadConfig({ env }).config, main, topic, { env });
+    return needsOf(publishedText(loadConfig({ env }).config, main, topic, { env }) ?? "");
   } catch (e) {
-    console.error(`lanes: ${topic}'s published plan unread: ${(e as Error).message}`);
-    return null;
+    const all = needsOf(null);
+    say(`fleet: ${topic}'s published plan couldn't be read (${wordsOf(e)}): taken to need ${all.join(", ")}`);
+    return all;
   }
 }
 
@@ -93,23 +94,19 @@ export function notStarted(choice: DispatchPick, topic: string, why: string): Di
 
 /**
  * Another machine, working on PROJECT by its record, that has TAG; null: none. Records that can't be read name
- * none either, said on SAY: the start is then this machine's, as on a project with one machine.
+ * no one and say so: the start waits, as another machine may have the tag (RISA-5484).
  */
 function otherWith(
   fleet: FleetDigest | null,
   target: Target | null,
   { tag, machine, now }: { tag: string; machine: string; now: number },
-  say: (line: string) => void,
-): string | null {
+): string | null | { unread: string } {
   if (!fleet?.machinesNow || !target) return null;
   let records: ReturnType<NonNullable<FleetDigest["machinesNow"]>>;
   try {
     records = fleet.machinesNow({ store: target.store, now });
   } catch (e) {
-    say(
-      `fleet: the machines' records couldn't be read (${wordsOf(e)}), so nobody is known to have ${tag}: a topic that needs it starts here`,
-    );
-    return null;
+    return { unread: `the machines' records couldn't be read: ${wordsOf(e)}` };
   }
   const other = Object.values(records).find(
     (r) =>
@@ -197,9 +194,9 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
               busy: action === "hotfix" && g.gate?.busy === true,
               cap: laneCapOf(m),
               running: runningLanes(m, { now }),
-              needs: action === "start" ? needsOf(publishedPlan(p.main, topic, env) ?? "") : [],
+              needs: action === "start" ? neededBy(p.main, topic, env, say) : [],
               has: tagsOf(m),
-              othersHave: (tag) => otherWith(fleet, target, { tag, machine, now }, say),
+              othersHave: (tag) => otherWith(fleet, target, { tag, machine, now }),
               account: action === "start" ? room(topic) : null,
             });
       started = claimStep({ project, machine, choice: candidate, may, claim });
