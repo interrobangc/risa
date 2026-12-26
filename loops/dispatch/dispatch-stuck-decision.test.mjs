@@ -354,11 +354,9 @@ describe("the stuck decision", () => {
       expect(onlyWaits(wait), wait).toBe(true);
   });
 
-  // RISA-5414: each `-k` more doubled the time; 40 took two minutes.
+  // RISA-5414: each `-k` more doubled the time; 40 took two minutes, and 60 pass any limit of the case's.
   it("reads a timeout with many options and no duration at once", () => {
-    const start = performance.now();
-    expect(onlyWaits(`timeout ${"-k ".repeat(40)}; risa wait any`)).toBe(false);
-    expect(performance.now() - start).toBeLessThan(2000);
+    expect(onlyWaits(`timeout ${"-k ".repeat(60)}; risa wait any`)).toBe(false);
     expect(onlyWaits("timeout -s KILL -k 5 --foreground -v 600 risa wait any")).toBe(true);
   });
 
