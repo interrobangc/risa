@@ -188,7 +188,7 @@ describe("sweep", () => {
   it("ends what still runs from a dead owner's dir, its parent gone, and nothing with a live parent (RISA-5080)", async () => {
     const dir = deadDir("XyZ789");
     const script = join(dir, "stand-in.sh");
-    writeFileSync(script, "sleep 300\n:\n");
+    writeFileSync(script, "sleep 30\n:\n");
     const held = spawnGroup("bash", [script], { stdio: "ignore" });
     onTestFinished(() => endGroup(/** @type {number} */ (held.pid)));
     const orphan = leave(`bash "${script}"`);
@@ -206,9 +206,9 @@ describe("sweep", () => {
       job,
       `import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
-const poll = spawn("sleep", ["300"], { detached: true, stdio: "ignore" });
+const poll = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
 writeFileSync(process.env.RISA_JOBS_DIR + "/poll.pid", String(poll.pid));
-setInterval(() => {}, 1000);
+setTimeout(() => {}, 30_000);
 `,
     );
     const supervisor = leave(`"${process.execPath}" "${job}" supervise main-1`, { RISA_JOBS_DIR: dir });
@@ -224,14 +224,18 @@ setInterval(() => {}, 1000);
   it("ends what a supervisor starts while its processes are being listed", async () => {
     const dir = deadDir("LaT456");
     const job = join(root, "late.mjs");
-    // A new one every 30 ms, each in a group of its own, so any one listing misses the next.
+    // A new one every 30 ms, each in a group of its own, so any one listing misses the next. It all ends by
+    // itself in half a minute, should this run be killed before its sweep.
     writeFileSync(
       job,
       `import { spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
 const dir = process.env.RISA_JOBS_DIR;
+setTimeout(() => process.exit(), 30_000);
+let n = 0;
 setInterval(() => {
-  const poll = spawn("bash", ["-c", "sleep 300; :", dir + "/poll"], { detached: true, stdio: "ignore" });
+  if (++n > 200) return;
+  const poll = spawn("bash", ["-c", "sleep 30; :", dir + "/poll"], { detached: true, stdio: "ignore" });
   appendFileSync(dir + "/pids", poll.pid + "\\n");
 }, 30);
 `,
@@ -243,7 +247,11 @@ setInterval(() => {
         : [];
     expect(await until(() => pids().length > 2, 10_000)).toBe(true);
     sweep(root);
-    const seen = String(runShort("ps", ["-A", "-o", "pid=,args="], { encoding: "utf8" }).stdout).split("\n").filter((l) => l.includes(`${dir}/poll`)); // prettier-ignore
+    const ps = runShort("ps", ["-A", "-o", "pid=,args="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    expect([ps.error, ps.status], String(ps.stderr)).toEqual([undefined, 0]);
+    const seen = String(ps.stdout)
+      .split("\n")
+      .filter((l) => l.includes(`${dir}/poll`));
     onTestFinished(() => seen.forEach((l) => endGroup(Number(l.trim().split(/\s+/)[0]))));
     expect(seen).toEqual([]);
     expect(alive(supervisor)).toBe(false);
