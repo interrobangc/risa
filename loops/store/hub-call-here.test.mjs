@@ -3,11 +3,19 @@
 // the query timeout. Needs a real Postgres (RISA_TEST_PG_URL); skipped where it is unset.
 import { describe, expect, it, onTestFinished } from "vitest";
 import { connect } from "./hub-db.ts";
-import { hubCallHere } from "./hub.ts";
+import { callLimit, hubCallHere } from "./hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const SERVER = process.env.RISA_TEST_PG_URL ?? "";
+
+describe("callLimit", () => {
+  it("adds what the connect wait is past the usual one, and takes nothing off for a shorter one (RISA-5401)", () => {
+    expect(callLimit(30_000, {})).toBe(30_000);
+    expect(callLimit(30_000, { RISA_HUB_CONNECT_SECS: "25" })).toBe(50_000);
+    expect(callLimit(30_000, { RISA_HUB_CONNECT_SECS: "1" })).toBe(30_000);
+  });
+});
 
 describe.skipIf(!SERVER)("hubCallHere's deadline", () => {
   it("rejects as HubDown and leaves no connection on the server within a second", async () => {
