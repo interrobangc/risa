@@ -75,7 +75,7 @@ function readFinish({ p, g, env, handed }: StepFacts, reported: string[], say: S
   return landed.map((topic) => {
     const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, items, table });
     const name = facts.worktree?.name ?? topic;
-    return { topic, tip: facts.tip, name, decision: finishDecision(facts) };
+    return { topic, tip: facts.tip, name, decision: decisionOn(facts, p.sessions) };
   });
 }
 
@@ -110,6 +110,13 @@ export function sureEnd(d: FinishDecision | null, stateOf: (session: string) => 
   return d;
 }
 
+/**
+ * What FACTS decide, on the records in SESSIONS: for the tick's pick and again just before the act. A topic that
+ * would wait only the second time is picked every tick, and holds up those behind it.
+ */
+const decisionOn = (facts: Parameters<typeof finishDecision>[0], sessions: string) =>
+  sureEnd(finishDecision(facts), (name) => liveState(readRecord(sessions, name)));
+
 /** TOPIC decided on facts read now: the store, the topics' rows, its items and the sessions. Null: the store can't be fetched. */
 function decideAgain({ p, g, env, handed }: StepFacts, topic: string, reported: string[]): Candidate | null {
   if (!storeNow(p.main)) return null;
@@ -124,7 +131,7 @@ function decideAgain({ p, g, env, handed }: StepFacts, topic: string, reported: 
     topic,
     tip: facts.tip,
     name: facts.worktree?.name ?? topic,
-    decision: sureEnd(finishDecision(facts), (name) => liveState(readRecord(p.sessions, name))),
+    decision: decisionOn(facts, p.sessions),
   };
 }
 

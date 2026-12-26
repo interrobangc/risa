@@ -180,6 +180,7 @@ function finishCase(context) {
     main,
     loops,
     state: join(root, "state"),
+    sessions: env.RISA_SESSIONS_DIR,
     node,
     dispatch,
     filedFor,
@@ -245,7 +246,50 @@ cp.execFileSync = (file, args, ...rest) => {
 syncBuiltinESMExports();
 `;
 
+/**
+ * A node hook that puts $RECORD in place of the record $SESSION as the finish looks at doc's worktree for the
+ * second time, just before its act.
+ */
+const TURNS = `import { createRequire, syncBuiltinESMExports } from "node:module";
+import { copyFileSync } from "node:fs";
+const cp = createRequire(import.meta.url)("node:child_process");
+const real = cp.execFileSync;
+let looks = 0;
+cp.execFileSync = (file, args, ...rest) => {
+  if (args?.[0] === "--no-optional-locks" && args[2]?.endsWith("/.loops/doc") && args[3] === "status" && ++looks === 2)
+    copyFileSync(process.env.RECORD, process.env.SESSION);
+  return real(file, args, ...rest);
+};
+syncBuiltinESMExports();
+`;
+
 describe.concurrent("finishStep (dispatch.mjs)", () => {
+  it(
+    "a session that can't be judged is not ended, and the topic behind it is finished in the same tick (RISA-5272)",
+    TICKS,
+    async (context) => {
+      const { expect } = context;
+      const c = await docLanded(context);
+      c.landedTopic("code", { "docs/more.md": "# More\n" });
+      const session = join(c.sessions, "prd-doc.json");
+      const known = readFileSync(session, "utf8");
+      // A program this release doesn't know.
+      const record = join(c.root, "unjudged.json");
+      writeFileSync(record, JSON.stringify({ ...JSON.parse(known), cli: "quill" }));
+      const kept = (/** @type {string} */ topic) => existsSync(join(c.loops, topic));
+
+      const hook = join(c.root, "turns.mjs");
+      writeFileSync(hook, TURNS);
+      const turns = { RECORD: record, SESSION: session, NODE_OPTIONS: `--import=${hook}` };
+      const late = await c.dispatch(["--once"], turns);
+      expect(late.stdout).toMatch(/finish: doc left as it is.*whether prd-doc is live can't be told/);
+      expect([kept("doc"), kept("code")]).toEqual([true, true]);
+
+      const next = await c.dispatch(["--once"]);
+      expect([kept("doc"), kept("code")], next.stdout + next.stderr).toEqual([true, false]);
+    },
+  );
+
   it(
     "a plan that gains a slice in the store after the gather keeps its topic; one that doesn't is finished (RISA-5272)",
     TICKS,
