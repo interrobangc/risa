@@ -16,7 +16,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **A report's filing** (`fileReport`), given what the report says, what names it, where a new item goes (a fix topic that isn't open, in a project with no open one: the inbox) and whether a finished item's fix has reached the reporter: noted, reopened or added in one act, or nothing filed and what looks like it, or is named in its title, given back. A rerun finds what an earlier one filed.
 - **Notices** a caller must send, given with every read made in its process and by the command, each with the ids it tells of; what of one is still to tell (`telling`), asked just before the send; and the word that it was told (`told`). One never said to be told comes back with a later run, under the same id, so sending it twice makes one message.
 - **Questions of a row, an item or a path:** is it finished, is it held and why, is it a checkpoint, its flags, the ids in a commit's subject, whether a path is one of the backlog's, which home a project is on.
-- **The reads a caller makes in its own process,** as the command would, with no process started but git: the dispatcher tick's (`tickRead`), a slice start's (`sliceRead`), the topics' rows (`prdRows`), and a close-out's with its sweep (`closeOut`).
+- **The reads a caller makes in its own process,** as the command would, with no process started but git: the dispatcher tick's (`tickRead`), a slice start's (`sliceRead`), one topic's items (`topicItems`), the topics on hold (`heldTopics`), and a close-out's with its sweep (`closeOut`).
 - **The command,** the same door for other processes: `risa backlog`, with `--json`. A front runs it, `loops/commands/backlog-front.ts`, and hands in the config, the command line, the environment and the folder, which topics have a plan, the area map, which release each machine runs (for `to-hub`) and the words of other areas; it sends the notices, then ends the command. `to-store`, `unblock` and `ci-file` are such words: the backlog gives each its own half, and refuses it run alone.
 
 Other code gets parsed items and rows, never the text. Every call is handed its config. `door.ts` loads with `require()`, so nothing it reaches has a top-level await, and what is large or reads the project's config as it loads is loaded on a call.
@@ -40,6 +40,8 @@ A fact of another area is a value the caller hands in: the states of what is wai
 ## Three homes, one write path
 
 A project's backlog is in the hub, in the private git store, or in files on its trunk. A change is a function from the current copy to the next, which the home runs again on a newer copy. Only the hub queues a write it can't make.
+
+A read may say which items it wants (`Wanted` in `hub-home.ts`): all, those not archived, one topic's that aren't archived, or none. The hub gives no others; the other homes give their whole text, so a reader filters all the same. A narrowed copy is only read, and marked so (`narrowed`): a write reads the whole again and refuses such a copy, which would drop every item it wasn't given.
 
 ## Kept on purpose
 

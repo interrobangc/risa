@@ -14,11 +14,11 @@ const on = {
 };
 const ENTRY = { landedAt: on.landedAt };
 
-/** @param {any} action @param {{ prev?: any, next?: any, answers?: Parameters<typeof fakeDoor>[0] }} [more] */
-const act = (action, { prev = {}, next = { x: { ...ENTRY } }, answers = {} } = {}) => {
+/** @param {any} action @param {{ prev?: any, next?: any, answers?: Parameters<typeof fakeDoor>[0], stops?: string | null }} [more] STOPS: what the last look finds */
+const act = (action, { prev = {}, next = { x: { ...ENTRY } }, answers = {}, stops = null } = {}) => {
   const fake = fakeDoor(answers, { landIdle: prev });
   /** @type {string[]} */ const lines = [];
-  const facts = { prev, next: structuredClone(next), idleMin: 10 };
+  const facts = { prev, next: structuredClone(next), idleMin: 10, look: () => stops };
   const acted = actOnLandIdle([{ ...on, ...action }], facts, fake.door, (l) => lines.push(l));
   return { acted, lines, calls: fake.calls, state: /** @type {any} */ (fake.state.landIdle) };
 };
@@ -45,6 +45,14 @@ describe("the land-idle backstop's act", () => {
     const failed = act({ type: "rotate" }, { answers: { outcome: { ok: false, said: "uncommitted" } } });
     expect(failed.calls).toEqual([["rotateIdle", "x"]]);
     expect(failed.state.x.failed).toBe("uncommitted");
+  });
+
+  it("rotates nothing the last look stops, says why, and keeps the entry for the next tick (RISA-5272)", () => {
+    const prev = { x: { ...ENTRY, nudgedAt: 4 } };
+    const next = { x: { ...prev.x, rotatedAt: 5 } };
+    const left = act({ type: "rotate" }, { prev, next, stops: "it has work now" });
+    expect([left.calls, left.state]).toEqual([[], prev]);
+    expect(left.lines.join()).toContain("it has work now");
   });
 
   it("reports a failed rotate, and unmarks it when that wasn't filed", () => {

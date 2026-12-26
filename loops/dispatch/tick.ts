@@ -5,6 +5,8 @@ import "../config/config-or-exit.ts";
 import { listReleases } from "../landing/door.ts";
 import type { Release } from "../landing/door.ts";
 import { check as outageCheck } from "../store/hub-outage.ts";
+import { heldHub } from "../store/hub-worker.ts";
+import { withHeldHub } from "../store/tick-hub.ts";
 import { withTickMemo } from "./facts.ts";
 import { backlogOnHubOf, gatherTick, outageBeat } from "./gather-tick.ts";
 import type { TickFacts } from "./gather-tick.ts";
@@ -32,20 +34,23 @@ type Paths = ReturnType<typeof pathsOf>;
  * picks and prints. Its gather, resume and finish read the trunk's landing facts once
  * (withTickMemo, RISA-3585). A hub error thrown out of it writes the heartbeat first: the loop
  * rides it out (loop.ts hubOutage), so the dispatcher isn't stuck (RISA-4565).
+ * Its hub calls share one connection (tick-hub.ts), closed as it ends.
  * Its commands' heartbeats (step-memory.ts) end with it.
  */
 export const tick = (...args: Parameters<typeof tickOnce>) =>
-  withTickMemo(() => {
-    try {
-      return tickOnce(...args);
-    } catch (e) {
-      const [p, { dryRun = false, env = process.env }] = args;
-      if (!dryRun && hubOut(e)) outageBeat(p, env);
-      throw e;
-    } finally {
-      setOnRun(null);
-    }
-  });
+  withHeldHub(heldHub, () =>
+    withTickMemo(() => {
+      try {
+        return tickOnce(...args);
+      } catch (e) {
+        const [p, { dryRun = false, env = process.env }] = args;
+        if (!dryRun && hubOut(e)) outageBeat(p, env);
+        throw e;
+      } finally {
+        setOnRun(null);
+      }
+    }),
+  );
 
 /** What a tick hands back: `summary` is a full tick's (`dispatch --json`). */
 type Ticked = {

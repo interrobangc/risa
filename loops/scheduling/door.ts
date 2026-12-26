@@ -206,6 +206,7 @@ export const standingClose = onCall(closeRulesModule, "standingClose");
 
 const closeFactsModule = (): typeof import("./close-facts.ts") => require("./close-facts.ts");
 export const claimedItems = onCall(closeFactsModule, "claimedItems");
+export const claimedOf = onCall(closeFactsModule, "claimedOf");
 
 const pickHoldsModule = (): typeof import("./pick-holds.ts") => require("./pick-holds.ts");
 export const downTopics = onCall(pickHoldsModule, "downTopics");

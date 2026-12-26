@@ -18,6 +18,7 @@ import { pidAlive } from "./dispatch-tick.ts";
 import { digestBuilds, digestOf, digestStep } from "../fleet/fleet-digest.ts";
 import { applyRanks } from "../scheduling/rank-overlay.ts";
 import {
+  CLAUDE,
   T0,
   calls,
   dstate,
@@ -27,6 +28,7 @@ import {
   ok,
   root,
   scripts,
+  sessions,
   setClock,
   setRows,
   useDispatchRepo,
@@ -137,6 +139,94 @@ describe("a tick's node children (RISA-3725)", () => {
     expect(children.length).toBeLessThanOrEqual(2);
     expect(children.filter((f) => f.endsWith("/backlog-front.ts"))).toEqual([]);
     expect(calls("backlog-reads")).toEqual(["fetch"]);
+  });
+});
+
+describe("a tick's read of Claude's sessions (RISA-5272)", () => {
+  /** A process that reads as the fixture's claude, for the supersession to end; its pid. */
+  const earlier = async () => {
+    const file = join(testTempDir("dispatch-tick-claude-"), CLAUDE);
+    writeFileSync(file, "setInterval(() => {}, 1000);\n");
+    return pidFrom(`echo $$ > "$1"; exec "${process.execPath}" "${file}"`);
+  };
+
+  it("one read serves until an act that may start or end a session, each through its real door", async () => {
+    const pid = await earlier();
+    mkdirSync(sessions, { recursive: true });
+    // Run in a node of its own: the adapter is loaded by require(), whose modules the test runner keeps apart.
+    const script = join(testTempDir("dispatch-tick-acts-"), "acts.mjs");
+    const at = (f) => JSON.stringify(scripts(f));
+    writeFileSync(
+      script,
+      `import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const { withTickMemo } = await import(${at("shared/tick-memo.ts")});
+const { processTable } = await import(${at("shared/processes.ts")});
+const { liveState } = await import(${at("sessions/liveness.ts")});
+const { pathsOf } = await import(${at("dispatch/state.ts")});
+const { run } = await import(${at("dispatch/run.ts")});
+const { startDoor } = await import(${at("dispatch/start-door.ts")});
+const main = ${JSON.stringify(main)}, bin = ${JSON.stringify(join(root, "bin"))};
+const p = pathsOf(main, process.env), started = new Date().toISOString();
+const processes = Object.assign(() => processTable(), { stale() {} });
+const facts = { p, env: process.env, g: { processes, facts: { now: Date.now() } }, tell: {}, handed: {} };
+const door = startDoor(facts, null);
+writeFileSync(join(bin, "claude-bg.row.json"),
+  JSON.stringify({ pid: process.pid, id: "d4c3b2a1", kind: "background", sessionId: "d4c3b2a1-0000", name: "prd-a" }));
+writeFileSync(join(p.sessions, "prd-b.json"),
+  JSON.stringify({ pid: ${pid}, started, kind: "prd", topic: "b", managed: true, dir: join(p.loops, "b") }));
+const record = { name: "prd-a", pid: process.pid, started, headless: "true", bgId: "d4c3b2a1", sessionId: "d4c3b2a1-0000" };
+const asked = () => readFileSync(join(bin, "claude-bg.calls"), "utf8").split("\\n").filter((l) => l.includes('"agents"')).length;
+/** How many reads of the sessions the next record's state makes, after ACT. */
+const after = (act) => {
+  const did = act();
+  const before = asked();
+  if (liveState(record).state !== "live") throw new Error("the stand-in reads as gone");
+  return { reads: asked() - before, did };
+};
+mkdirSync(join(p.loops, "plan-c"), { recursive: true });
+const plan = { kind: "plan", topic: "c", dir: join(p.loops, "plan-c") };
+const said = [];
+const got = withTickMemo(() => {
+  liveState(record);
+  return {
+    nothing: after(() => {}),
+    git: after(() => run("git", ["--version"]).ok),
+    dryRun: after(() => run("node", ["-e", "", "--", "--dry-run"]).ok),
+    start: after(() => door.launch(plan, undefined, null).ok),
+    reopen: after(() => door.reopen("prd-a").ok),
+    rotation: after(() => door.rotate({ topic: "a", reason: "r" })),
+    detached: after(() => door.rotateInto({ session: "prd-a", pid: process.pid, reason: "r", brief: "" })),
+    supersession: after(() => (door.supersede("prd-b", (l) => said.push(l)), said.join())),
+  };
+});
+console.log(JSON.stringify(got));
+`,
+    );
+    onTestFinished(() => rmSync(join(loops, "plan-c"), { recursive: true, force: true }));
+    for (const f of ["rotate.sh", "rotate-into.sh"]) {
+      const file = scripts(`sessions/${f}`);
+      const real = existsSync(file) ? readFileSync(file) : null;
+      writeFileSync(file, "exit 0\n");
+      onTestFinished(() => (real ? writeFileSync(file, real) : rmSync(file)));
+    }
+    const r = runGroup(process.execPath, [script], {
+      cwd: main,
+      env: fixtureEnv,
+      encoding: "utf8",
+      limit: 60,
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout.trim().split("\n").pop())).toEqual({
+      nothing: { reads: 0 },
+      git: { reads: 0, did: true },
+      dryRun: { reads: 0, did: true },
+      start: { reads: 1, did: true },
+      reopen: { reads: 1, did: true },
+      rotation: { reads: 1, did: null },
+      detached: { reads: 1, did: null },
+      supersession: { reads: 1, did: expect.stringContaining(`pid ${pid}, TERM`) },
+    });
   });
 });
 

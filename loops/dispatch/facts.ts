@@ -28,7 +28,7 @@ import {
   triagedOf,
   workItemsLeft,
 } from "../landing/door.ts";
-import { withTickMemo } from "../shared/tick-memo.ts";
+import { sessionsMayHaveChanged, withTickMemo } from "../shared/tick-memo.ts";
 import {
   URGENT_TOPIC,
   claimedBy,
@@ -53,6 +53,7 @@ import { recordsNow, sessionFacts } from "./facts-sessions.ts";
 import type { Handed } from "./handed.ts";
 import { nowOf } from "./cadence.ts";
 import { laneWaits, waitHolds } from "./live-work.ts";
+import type { TopicItems } from "./topic-items.ts";
 import { worktreesOf } from "./worktrees.ts";
 import type { Drain, UrgentItem } from "../scheduling/door.ts";
 
@@ -167,7 +168,8 @@ export function endSuperseded(
   processes: () => ProcessTable = processTable,
 ) {
   const record = readRecord(p.sessions, session);
-  // Ending one needs it known live: an unknown liveness ends nothing (RISA-3340).
+  // Ending one needs it known live, by a read made now: an unknown liveness ends nothing (RISA-3340).
+  sessionsMayHaveChanged();
   const live = !!record && liveState(record).state === "live";
   let table: ProcessTable = new Map();
   try {
@@ -275,7 +277,12 @@ export function doneTopicsFor(
   let archived: { topic: string }[] = [];
   try {
     const { config } = loadConfig({ env });
-    archived = readBacklog(config, main, { fetch: false, env, archived: true }).archivedTopics();
+    archived = readBacklog(config, main, {
+      fetch: false,
+      env,
+      archived: true,
+      wanted: "none",
+    }).archivedTopics();
   } catch (e) {
     console.error(`warning: facts: reading the backlog archive failed: ${(e as Error).message}`);
   }
@@ -330,26 +337,27 @@ export function urgentItemsOf(
 /** The tick's backlog read; CLOSED, the ids of the items left out, only in a read that was the digest's too. */
 export type BacklogRead = { rows: any[]; items?: TickItem[]; blocked?: number; closed?: string[] };
 
-type BacklogHow = Pick<Handed, "sendNotices"> & { digest?: boolean; fetch?: boolean };
+type BacklogHow = Pick<Handed, "sendNotices"> & { digest?: boolean; fetch?: boolean; open?: boolean };
 
 /**
  * The one backlog read, in this process with no node child (RISA-4473, backlog/tick-read.ts): the
  * items with the rows, not a list and a show each (RISA-3725); DIGEST, the fleet digest's items
  * and the closed ids too, not a `list --all` of its own (RISA-3734); FETCH, a fresh look at the
- * store's backlog (a plain list reads the last fetched copy, RISA-1250). The hub down, too old or
+ * store's backlog (a plain list reads the last fetched copy, RISA-1250); OPEN, no archived item read
+ * but for the digest (RISA-5272). The hub down, too old or
  * not configured throws HubDown carrying the backlog command's line, any other failure an error
  * naming the command; a timed-out git call too, never read as an empty registry, which could
  * start or close work. SENDNOTICES sends what the backlog has to tell.
  */
 export function readBacklogOf(
   main: string,
-  { digest = false, fetch = false, sendNotices }: BacklogHow,
+  { digest = false, fetch = false, open = false, sendNotices }: BacklogHow,
 ): BacklogRead {
   try {
     // MAIN's own config, not that of the folder the tick started in (RISA-4578).
     const config = loadConfig({ path: configPath(process.env, main) });
     const handed = { env: process.env, planned: storeTopics, areas: areasIn };
-    const { notices, ...read } = tickRead(config, main, { digest, fetch, ...handed });
+    const { notices, ...read } = tickRead(config, main, { digest, fetch, open, ...handed });
     sendNotices(notices, () => {});
     return read;
   } catch (e) {
@@ -403,7 +411,8 @@ const memoryKept = (standing: NonNullable<DispatchState["standing"]>) => ({
  * landed topics, and the standing memory as the state holds it, not recomputed from rows.
  * The hub down throws HubDown carrying the backlog command's line (readBacklogOf). DIGEST says
  * from the state whether this tick builds the fleet digest: its backlog read then has the
- * digest's items and the closed ids (RISA-3734); another tick's reads no archived item.
+ * digest's items and the closed ids (RISA-3734). NARROW, the tick's own (topic-items.ts): one topic's items
+ * are read by it, and the backlog read reads no archived item; without it both read as a command does.
  */
 export function gather(
   p: ReturnType<typeof pathsOf>,
@@ -412,16 +421,23 @@ export function gather(
     asks = true,
     backlog: readBacklog = true,
     digest = () => false,
+    narrow,
     sendNotices,
   }: Pick<Handed, "sendNotices"> & {
     asks?: boolean;
     backlog?: boolean;
     digest?: (state: DispatchState, now: number) => boolean;
+    narrow?: TopicItems;
   },
 ) {
   // The rows, the open items and the blocked count, from the one read; unread: no rows, undefined.
   const read: BacklogRead = readBacklog
-    ? readBacklogOf(p.main, { fetch: true, digest: digest(readState(p.state), nowOf(env)), sendNotices })
+    ? readBacklogOf(p.main, {
+        fetch: true,
+        digest: digest(readState(p.state), nowOf(env)),
+        open: narrow !== undefined,
+        sendNotices,
+      })
     : { rows: [] };
   const { rows, items, blocked } = read;
   const records = recordsNow(p.sessions);
@@ -450,7 +466,11 @@ export function gather(
       worktrees,
       unlanded: unlandedOf(p.main, rows, worktrees),
       landed: readBacklog
-        ? withItemsLanded(p.main, landedTopics(p.main, landable(rows, worktrees), undefined, { rows }))
+        ? withItemsLanded(
+            p.main,
+            landedTopics(p.main, landable(rows, worktrees), undefined, { rows, items: narrow }),
+            narrow,
+          )
         : {},
       sessions: sessionFacts(p.sessions, records, psFailed),
       asks: asks ? listAsks(p.asks, { owed: isLateCard }) : [],

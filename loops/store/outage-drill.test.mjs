@@ -9,7 +9,6 @@
 // no port to proxy): skipped without RISA_TEST_PG_URL, which CI sets. Projects, machines and
 // sessions are fictional.
 import { cpSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
-import { connect, createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -31,6 +30,7 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { processOf } from "../shared/processes.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
+import { hubProxy } from "../test-support/hub-proxy.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
@@ -48,48 +48,6 @@ const PANTRY = "pantry";
 const MACHINE = "galley";
 const SESSION = "prd-tarts";
 const FROM = { project: "bakery", machine: "alpha", session: "backlog" };
-
-/** A TCP proxy to TARGET's server: cut() closes every connection and refuses new ones; restore() accepts again. */
-async function proxyTo(/** @type {string} */ target) {
-  const to = new URL(target);
-  /** @type {Set<import("node:net").Socket>} */
-  const sockets = new Set();
-  const server = createServer((client) => {
-    const upstream = connect(Number(to.port || 5432), to.hostname);
-    const drop = () => {
-      client.destroy();
-      upstream.destroy();
-      sockets.delete(client);
-      sockets.delete(upstream);
-    };
-    for (const s of [client, upstream]) {
-      sockets.add(s);
-      s.on("error", drop).on("close", drop);
-    }
-    client.pipe(upstream).pipe(client);
-  });
-  await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
-  const port = /** @type {import("node:net").AddressInfo} */ (server.address()).port;
-  const url = new URL(target);
-  url.hostname = "127.0.0.1";
-  url.port = String(port);
-  return {
-    url: url.toString(),
-    cut: () =>
-      new Promise((r) => {
-        server.close(() => r(undefined));
-        for (const s of sockets) s.destroy();
-        sockets.clear();
-      }),
-    restore: () => new Promise((r) => server.listen(port, "127.0.0.1", () => r(undefined))),
-    close: () =>
-      new Promise((r) => {
-        for (const s of sockets) s.destroy();
-        if (server.listening) server.close(() => r(undefined));
-        else r(undefined);
-      }),
-  };
-}
 
 /** A child in a group of its own, its output gathered; `exit` its code once it ends. */
 function start(/** @type {string[]} */ args, /** @type {any} */ opts) {
@@ -126,11 +84,11 @@ describe.skipIf(!SERVER)("the outage drill (RISA-4352)", () => {
   const root = realpathSync(tempDir("outage-drill-"));
   /** @type {{ url: string, drop: () => Promise<void> }} */
   let hub;
-  /** @type {Awaited<ReturnType<typeof proxyTo>>} */
+  /** @type {Awaited<ReturnType<typeof hubProxy>>} */
   let proxy;
   beforeAll(async () => {
     hub = await freshHub(join(root, "hub"));
-    proxy = await proxyTo(hub.url);
+    proxy = await hubProxy(hub.url);
     // The hub child in the fixture's copy (hub-ops.ts, with the packages it loads).
     copyHub();
     symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));

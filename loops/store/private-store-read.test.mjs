@@ -5,6 +5,7 @@
 import { chmodSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { withTickMemo } from "../shared/tick-memo.ts";
 import { storeFor } from "./private-store-write.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import {
@@ -106,5 +107,58 @@ describe("a strict read of a clone git can't read (RISA-4669)", () => {
     expect(read(FILE, true)).toBeNull();
     rmSync(clone, { recursive: true });
     expect(read(FILE, true)).toBeNull();
+  });
+});
+
+describe("the fetches of a dispatcher's tick (RISA-5272)", () => {
+  /** A store whose git calls are counted, on a remote holding FILE with "one"; `down` fails its fetches. */
+  const counted = () => {
+    store("seed").writeFiles([FILE], () => ({ [FILE]: add("one")(null) }), "seed", fast);
+    const net = { fetches: 0, down: false };
+    const exec = (cmd, args, opts) => {
+      if (args.includes("fetch")) {
+        net.fetches += 1;
+        if (net.down) throw Object.assign(new Error("git fetch"), { status: 128, stderr: "fatal: no route" });
+      }
+      return uncached(cmd, args, opts);
+    };
+    const env = { RISA_INBOX_STORE: join(root, "clones-tick") };
+    const s = storeFor(remote, { env, exec: /** @type {any} */ (exec) });
+    return { s, net };
+  };
+
+  it("one fetch serves every read of the tick, a new one each tick and each read outside", () => {
+    const { s, net } = counted();
+    withTickMemo(() => {
+      expect(s.read(FILE)).toContain("one");
+      store("other").writeFiles([FILE], (t) => ({ [FILE]: add("two")(t[FILE]) }), "two", fast);
+      expect(s.read(FILE)).not.toContain("two");
+      expect(Object.keys(s.readMany([FILE, "other.md"]))).toHaveLength(2);
+      expect(s.files()).toEqual([FILE]);
+      expect(net.fetches).toBe(1);
+      // One about to act on it asks for the store as it is now.
+      expect(s.renew()).toBe(true);
+      expect(s.read(FILE)).toContain("two");
+      expect(net.fetches).toBe(2);
+    });
+    withTickMemo(() => s.read(FILE));
+    expect(net.fetches).toBe(3);
+    s.read(FILE);
+    s.read(FILE);
+    expect(net.fetches).toBe(5);
+  });
+
+  it("a failed fetch is made again by the next read", () => {
+    const { s, net } = counted();
+    withTickMemo(() => {
+      net.down = true;
+      expect(() => s.read(FILE, { strict: true })).toThrow(/no route/);
+      net.down = false;
+      expect(s.read(FILE, { strict: true })).toContain("one");
+      // A copy is there, but nobody is told it is the store as it is now.
+      net.down = true;
+      expect(s.renew()).toBe(false);
+      expect(s.read(FILE, { strict: true })).toContain("one");
+    });
   });
 });

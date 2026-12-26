@@ -1,6 +1,7 @@
 // Ending a session (cut from run.ts): a headless one through its daemon, any other by a signal.
 import { join } from "node:path";
 import { isHeadless } from "../sessions/door.ts";
+import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import { HERE } from "./code-stamp.ts";
 import { run } from "./run.ts";
 import type { pathsOf } from "./state.ts";
@@ -34,5 +35,7 @@ export function endSession(
     return word;
   } catch (e) {
     return `${word} failed (${(e as NodeJS.ErrnoException).code ?? e})`;
+  } finally {
+    sessionsMayHaveChanged();
   }
 }

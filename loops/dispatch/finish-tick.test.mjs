@@ -14,6 +14,7 @@ import {
   recordSession,
 } from "../test-support/finish-fixture.ts";
 import { failedKey, finishPick } from "./finish.ts";
+import { stillFinishes, sureEnd } from "./step-finish.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -67,6 +68,56 @@ describe("finishPick", () => {
   });
 });
 
+describe("stillFinishes", () => {
+  const picked = cand("a", act("a"), { name: "a" });
+  /** What is left to finish when AGAIN is what the facts say now, and the lines said. */
+  const still = (again, was = picked) => {
+    const lines = [];
+    return {
+      left: stillFinishes(
+        was,
+        () => again,
+        (l) => lines.push(l),
+      ),
+      lines,
+    };
+  };
+
+  it("ends no session that can't be judged: the act waits, saying why (RISA-5272)", () => {
+    const d = { ...act("a"), end: ["prd-a", "extra"] };
+    const live = { state: "live", pid: 1, startedMs: 1 };
+    expect(sureEnd(d, () => /** @type {any} */ (live))).toBe(d);
+    const told = sureEnd(
+      d,
+      (name) => /** @type {any} */ (name === "extra" ? { state: "unknown", cause: "ps failed" } : live),
+    );
+    const { left, lines } = still({ ...picked, decision: told });
+    expect(left).toBeNull();
+    expect(lines.join()).toMatch(/whether extra is live can't be told: ps failed/);
+  });
+
+  it("keeps the act that is still the same, and a report as it was", () => {
+    expect(still({ ...picked })).toEqual({ left: picked, lines: [] });
+    const told = cand("a", report("a"), { name: "a" });
+    expect(still(null, told)).toEqual({ left: told, lines: [] });
+  });
+
+  it.each([
+    [
+      "a topic standing now",
+      { decision: { kind: "running", topic: "a", why: "a is standing" } },
+      /is standing/,
+    ],
+    ["a worktree moved", { name: "a-2" }, /left as it is/],
+    ["another session to end", { decision: { ...act("a"), end: ["prd-a", "extra"] } }, /left as it is/],
+    ["a store not fetched", null, /couldn't be fetched/],
+  ])("drops it, said in one line: %s", (_what, change, line) => {
+    const { left, lines } = still(change && { ...picked, ...change });
+    expect(left).toBeNull();
+    expect(lines).toEqual([expect.stringMatching(line)]);
+  });
+});
+
 const TOPICS = ["doc", "code"];
 // The dispatcher's starts share one compile cache: each compiles its whole import graph without it.
 const compileCache = useCompileCache();
@@ -98,10 +149,10 @@ function finishCase(context) {
   const onFinished = (/** @type {() => void} */ fn) => stops.push(fn);
   const env = finishEnv(root, compileCache(root));
 
-  /** dispatch.mjs with ARGS, async, in a process group of its own. */
-  const dispatch = (args, extra = {}) =>
+  /** node with ARGS, async, in a process group of its own. */
+  const node = (args, extra = {}) =>
     new Promise((resolve, reject) => {
-      const child = spawnGroup(process.execPath, [join(main, "loops/dispatch.mjs"), ...args], {
+      const child = spawnGroup(process.execPath, args, {
         cwd: main,
         env: { ...env, ...extra },
         stdio: ["ignore", "pipe", "pipe"],
@@ -117,6 +168,7 @@ function finishCase(context) {
         resolve({ status, stdout, stderr });
       });
     });
+  const dispatch = (args, extra = {}) => node([join(main, "loops/dispatch.mjs"), ...args], extra);
   const filedFor = (topic) => filedIn(root, topic);
   const dstate = () => JSON.parse(readFileSync(join(loops, ".dispatch.json"), "utf8"));
   const landedTopic = (topic, tail) => landIn(root, topic, tail, String(TOPICS.indexOf(topic) + 1));
@@ -128,6 +180,8 @@ function finishCase(context) {
     main,
     loops,
     state: join(root, "state"),
+    sessions: env.RISA_SESSIONS_DIR,
+    node,
     dispatch,
     filedFor,
     dstate,
@@ -152,7 +206,202 @@ async function docLanded(context, { session = true } = {}) {
 // so they run concurrently (RISA-3567); a case gets twice the default, scaled for the load.
 const TICKS = { timeout: scaledWait(2 * BASE.testTimeout) };
 
+/** A node hook that writes each program a dispatcher starts, with its arguments, to $STARTED. */
+const STARTS = `import { appendFileSync } from "node:fs";
+import { createRequire, syncBuiltinESMExports } from "node:module";
+const cp = createRequire(import.meta.url)("node:child_process");
+for (const name of ["execFileSync", "spawnSync", "spawn", "execFile"]) {
+  const real = cp[name];
+  cp[name] = (file, args, ...rest) => {
+    appendFileSync(process.env.STARTED, [file, ...(Array.isArray(args) ? args : [])].join(" ") + "\\n");
+    return real(file, args, ...rest);
+  };
+}
+syncBuiltinESMExports();
+`;
+
+/**
+ * A node hook for a dispatcher whose plans are in a store: once the finish has read doc's facts (the
+ * look at its worktree's files comes after its plan), the plan in $GAINED is pushed there as doc's, as another
+ * machine's session would; with none, no fetch of the store works from then on.
+ */
+const GAINS = `import { createRequire, syncBuiltinESMExports } from "node:module";
+const cp = createRequire(import.meta.url)("node:child_process");
+const real = cp.execFileSync;
+let gained = false;
+cp.execFileSync = (file, args, ...rest) => {
+  if (gained && !process.env.GAINED && args?.includes("fetch")) throw new Error("no route to the store");
+  if (!gained && args?.[0] === "--no-optional-locks" && args[2]?.endsWith("/.loops/doc") && args[3] === "status") {
+    gained = true;
+    if (!process.env.GAINED) return real(file, args, ...rest);
+    const git = (...a) => real("git", ["-C", process.env.WRITER, ...a], { stdio: "pipe" });
+    // The dispatcher has written to the store since.
+    git("pull", "-q", "--rebase", "origin", "main");
+    real("cp", [process.env.GAINED, process.env.WRITER + "/sample/doc-plan.md"]);
+    git("commit", "-q", "-am", "a slice more");
+    git("push", "-q", "origin", "main");
+  }
+  return real(file, args, ...rest);
+};
+syncBuiltinESMExports();
+`;
+
+/**
+ * A node hook that puts $RECORD in place of the record $SESSION as the finish looks at doc's worktree for the
+ * second time, just before its act.
+ */
+const TURNS = `import { createRequire, syncBuiltinESMExports } from "node:module";
+import { copyFileSync } from "node:fs";
+const cp = createRequire(import.meta.url)("node:child_process");
+const real = cp.execFileSync;
+let looks = 0;
+cp.execFileSync = (file, args, ...rest) => {
+  if (args?.[0] === "--no-optional-locks" && args[2]?.endsWith("/.loops/doc") && args[3] === "status" && ++looks === 2)
+    copyFileSync(process.env.RECORD, process.env.SESSION);
+  return real(file, args, ...rest);
+};
+syncBuiltinESMExports();
+`;
+
 describe.concurrent("finishStep (dispatch.mjs)", () => {
+  it(
+    "a session that can't be judged is not ended, and the topic behind it is finished in the same tick (RISA-5272)",
+    TICKS,
+    async (context) => {
+      const { expect } = context;
+      const c = await docLanded(context);
+      c.landedTopic("code", { "docs/more.md": "# More\n" });
+      const session = join(c.sessions, "prd-doc.json");
+      const known = readFileSync(session, "utf8");
+      // A program this release doesn't know.
+      const record = join(c.root, "unjudged.json");
+      writeFileSync(record, JSON.stringify({ ...JSON.parse(known), cli: "quill" }));
+      const kept = (/** @type {string} */ topic) => existsSync(join(c.loops, topic));
+
+      const hook = join(c.root, "turns.mjs");
+      writeFileSync(hook, TURNS);
+      const turns = { RECORD: record, SESSION: session, NODE_OPTIONS: `--import=${hook}` };
+      const late = await c.dispatch(["--once"], turns);
+      expect(late.stdout).toMatch(/finish: doc left as it is.*whether prd-doc is live can't be told/);
+      expect([kept("doc"), kept("code")]).toEqual([true, true]);
+
+      const next = await c.dispatch(["--once"]);
+      expect([kept("doc"), kept("code")], next.stdout + next.stderr).toEqual([true, false]);
+    },
+  );
+
+  it(
+    "a plan that gains a slice in the store after the gather keeps its topic; one that doesn't is finished (RISA-5272)",
+    TICKS,
+    async (context) => {
+      const { expect } = context;
+      const c = await docLanded(context);
+      const store = join(c.root, "store.git");
+      const writer = join(c.root, "writer");
+      git(c.root, "init", "-q", "--bare", "-b", "main", store);
+      git(c.root, "init", "-q", "-b", "main", writer);
+      for (const [k, v] of Object.entries({ "user.email": "test@example.com", "user.name": "Test" }))
+        git(writer, "config", k, v);
+      mkdirSync(join(writer, "sample"));
+      writeFileSync(join(writer, "sample/doc-plan.md"), PLAN);
+      // The backlog lives with the plans.
+      writeFileSync(
+        join(writer, "sample/backlog.md"),
+        readFileSync(join(c.main, "plans/backlog.md"), "utf8"),
+      );
+      git(writer, "add", "-A");
+      git(writer, "commit", "-q", "-m", "plans");
+      git(writer, "remote", "add", "origin", store);
+      git(writer, "push", "-q", "origin", "main");
+      const config = join(c.main, "risa.json");
+      const inbox = { repo: store, planning: true };
+      writeFileSync(
+        config,
+        JSON.stringify({ ...JSON.parse(readFileSync(config, "utf8")), name: "sample", inbox }),
+      );
+      const hook = join(c.root, "gains.mjs");
+      writeFileSync(hook, GAINS);
+      const gained = join(c.root, "gained.md");
+      writeFileSync(gained, `${PLAN}| 2 | 2 | todo | |\n`);
+      const env = { RISA_INBOX_STORE: join(c.root, "clones"), RISA_MACHINE_NAME: "galley" };
+      const watched = { ...env, WRITER: writer, GAINED: gained, NODE_OPTIONS: `--import=${hook}` };
+
+      const first = await c.dispatch(["--once"], watched);
+      expect(first.status, first.stderr).toBe(0);
+      expect(first.stdout).toMatch(/finish: doc left as it is.*left to run/);
+      const kept = () => existsSync(join(c.loops, "doc")) && !existsSync(join(c.state, "term-prd-doc"));
+      expect(kept()).toBe(true);
+      expect(c.filedFor("doc")).toEqual([]);
+
+      // The slice dropped again: the topic is done, and the next tick finishes it.
+      git(writer, "pull", "-q", "--rebase", "origin", "main");
+      writeFileSync(join(writer, "sample/doc-plan.md"), PLAN);
+      git(writer, "commit", "-q", "-am", "dropped");
+      git(writer, "push", "-q", "origin", "main");
+
+      // A store that can't be fetched just before the act may hold a new slice: nothing is ended.
+      const cut = await c.dispatch(["--once"], { ...watched, GAINED: "" });
+      expect(cut.stdout).toMatch(/finish: doc left as it is.*couldn't be fetched/);
+      expect(kept()).toBe(true);
+
+      const second = await c.dispatch(["--once"], env);
+      expect(second.status, second.stderr).toBe(0);
+      expect(second.stdout).toMatch(/finish: .*ended prd-doc; removed doc/);
+      expect(existsSync(join(c.loops, "doc"))).toBe(false);
+    },
+  );
+
+  it(
+    "a tick reads a landed and an idle standing topic's items with no backlog process, the facts from outside with one (RISA-5272)",
+    TICKS,
+    async (context) => {
+      const { expect } = context;
+      const c = await docLanded(context, { session: false });
+      git(c.main, "worktree", "add", "-q", "-b", "prd/fixes", join(c.loops, "fixes"), "dev");
+      await c.idleSession("fixes");
+      const recordOf = (/** @type {string} */ topic) => join(c.loops, `.sessions/prd-${topic}.json`);
+      const live = JSON.parse(readFileSync(recordOf("fixes"), "utf8"));
+      writeFileSync(recordOf("fixes"), JSON.stringify({ ...live, managed: true }));
+      // Doc's session died: a pid no process has.
+      writeFileSync(recordOf("doc"), JSON.stringify({ ...live, pid: 2 ** 30, managed: true }));
+      const file = join(c.main, "plans/backlog.md");
+      const text = readFileSync(file, "utf8").replace(
+        "| `code` | — |",
+        "| `fixes` | standing | — | — | small |\n| `code` | — |",
+      );
+      const item = (/** @type {string} */ topic, /** @type {string} */ status, owner = "") =>
+        `\n### B-${topic.length} · bug · In ${topic}\n\n- status: ${status}\n- prd: ${topic}\n- owner: ${owner}\n- commit:\n`;
+      const hook = join(c.root, "starts.mjs");
+      writeFileSync(hook, STARTS);
+      const started = join(c.root, "started");
+      const watched = { STARTED: started, NODE_OPTIONS: `--import=${hook}`, RISA_LANE_IDLE: "off" };
+      const tick = async () => {
+        const r = await c.dispatch(["--dry-run"], watched);
+        expect(r.status, r.stderr).toBe(0);
+        const lines = r.stdout.split("\n");
+        return { picked: lines[0], said: lines.filter((l) => /^(finish|land-idle): would/.test(l)) };
+      };
+      const lists = () =>
+        readFileSync(started, "utf8")
+          .split("\n")
+          .filter((l) => /backlog-front\.ts/.test(l));
+
+      writeFileSync(file, text + item("doc", "landed") + item("fixes", "in-progress", "hotfix/lamp"));
+      expect((await tick()).said.sort()).toEqual([
+        expect.stringMatching(/^finish: would end no session, rm doc/),
+        expect.stringMatching(/^land-idle: would report fixes/),
+      ]);
+      // Work left in the one, which is opened again, a claim in the other: each stays.
+      writeFileSync(file, text + item("doc", "inbox") + item("fixes", "in-progress", "prd/fixes"));
+      expect(await tick()).toEqual({ picked: expect.stringMatching(/reopen.*doc/), said: [] });
+      expect(lists()).toEqual([]);
+
+      const outside = `const { gatherHere } = await import(${JSON.stringify(join(c.main, "loops/dispatch/door.ts"))}); gatherHere(${JSON.stringify(c.main)}, () => {});`;
+      await c.node(["--input-type=module", "-e", outside], watched);
+      expect(lists()).toEqual([expect.stringContaining("list --all --prd doc --json")]);
+    },
+  );
+
   it("--dry-run prints one `finish: would end …, rm …` line and changes nothing", TICKS, async (context) => {
     const { expect } = context;
     const { loops, state, dispatch, filedFor } = await docLanded(context);

@@ -1,9 +1,10 @@
 // A run opened for a command, or for a caller in its own process: its hub calls run on this
 // process's hub thread (hub-worker.ts, RISA-4475, RISA-4562), each with the hub's limit, on one
-// connection that `close` ends. And an error of a run as the command ends on it.
+// connection that `close` ends (a tick's own, held already, it leaves open: tick-hub.ts). And an error of a run as the command ends on it.
 import { backlogIds, planningStore } from "../loops/config/config.ts";
 import { heldHub } from "../loops/store/hub-worker.ts";
 import { StoreError } from "../loops/store/private-store-read.ts";
+import { heldOrOwn } from "../loops/store/tick-hub.ts";
 import { LookAlikeStop, lookAlikeLine } from "./inbox/inbox-edit.ts";
 import { BacklogError } from "./items.ts";
 import { UsageError, newRun } from "./run.ts";
@@ -18,7 +19,7 @@ export interface Opening {
 
 /** CONFIG's runs. The hub's URL is looked up at the first call: a project not on the hub needs none. */
 export function opening(config: LoadedConfig, opts: Omit<RunOpts, "hub">): Opening {
-  const held = planningStore(config.config) === null ? null : heldHub();
+  const held = planningStore(config.config) === null ? null : heldOrOwn(heldHub);
   return {
     run: () => {
       if (!held) return newRun(config, opts);

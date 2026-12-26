@@ -35,6 +35,7 @@ import { Refusal, writeAccountState } from "../providers/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { lastLine as lastWords } from "../shared/last-line.ts";
 import { sh } from "../shared/shell-word.ts";
+import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import { updateRecord } from "../shared/update-record.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { clearStalled, markStalled } from "../usage/door.ts";
@@ -219,6 +220,7 @@ function detach(
     return { ok: true, code: 0, out: `started (pid ${child.pid ?? "?"}, its output in ${log})`, err: "" };
   } finally {
     closeSync(fd);
+    sessionsMayHaveChanged();
   }
 }
 

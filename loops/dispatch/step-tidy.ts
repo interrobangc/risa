@@ -13,6 +13,7 @@ import { TIDY_LIMIT_MS, tidyDue } from "./cadence.ts";
 import { launchBin } from "./launch-bin.ts";
 import { readState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
+import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import type { Step } from "./step.ts";
 
 /** A state with no tidy yet counts from this tick. */
@@ -57,6 +58,7 @@ function startTidy(tool: string, main: string, log: string): number | null {
     return child.pid ?? null;
   } finally {
     closeSync(fd);
+    sessionsMayHaveChanged();
   }
 }
 

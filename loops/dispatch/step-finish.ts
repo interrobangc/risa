@@ -6,6 +6,10 @@ import { branchKinds } from "../config/config.ts";
 import { doneFlags, landedTopics, landedWithCode } from "../landing/door.ts";
 import { kindOfName } from "../roles/door.ts";
 import type { Drain } from "../scheduling/door.ts";
+import { liveState, readRecord } from "../sessions/door.ts";
+import type { LiveState } from "../sessions/door.ts";
+import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
+import { readBacklogOf } from "./facts.ts";
 import { gatherFinish } from "./finish-facts.ts";
 import { failedKey, finishDecision, finishPick } from "./finish.ts";
 import type { FinishDecision } from "./finish.ts";
@@ -13,6 +17,7 @@ import { readState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
+import { storeNow, topicItemsNow } from "./topic-items.ts";
 
 type Row = { topic: string; flags: string[] };
 /** A landed topic: its branch's tip, its worktree's name and what is decided for it. */
@@ -39,7 +44,7 @@ export function leftTopics(rows: Row[], trees: Set<string>, slots: Set<string>):
 }
 
 /** The landed topics with something left, each with its decision. */
-function readFinish({ p, g, env }: StepFacts, reported: string[], say: Say): Candidate[] {
+function readFinish({ p, g, env, handed }: StepFacts, reported: string[], say: Say): Candidate[] {
   const kinds = branchKinds();
   const rows: Row[] = g.facts.rows;
   const trees = new Set(
@@ -53,7 +58,8 @@ function readFinish({ p, g, env }: StepFacts, reported: string[], say: Say): Can
   );
   const topics = leftTopics(rows, trees, slots);
   const trunk = env.TRUNK || kinds.trunk;
-  const plain = landedTopics(p.main, topics, trunk, { rows });
+  const items = topicItemsNow(p.main, handed.sendNotices);
+  const plain = landedTopics(p.main, topics, trunk, { rows, items });
   const rest = topics.filter((t) => !plain[t]);
   const code = landedWithCode(p.main, rest, trunk);
   const landed = topics.filter((t) => plain[t] || code[t]);
@@ -67,10 +73,66 @@ function readFinish({ p, g, env }: StepFacts, reported: string[], say: Say): Can
       say(`resume: the process list couldn't be read: ${messageOf(e)}`);
     }
   return landed.map((topic) => {
-    const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, table });
+    const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, items, table });
     const name = facts.worktree?.name ?? topic;
-    return { topic, tip: facts.tip, name, decision: finishDecision(facts) };
+    return { topic, tip: facts.tip, name, decision: decisionOn(facts, p.sessions) };
   });
+}
+
+/** What finishing C does, as one value; null: it is no act. */
+const actOf = (c: Candidate | null) =>
+  c?.decision?.kind === "act" ? JSON.stringify([c.topic, c.name, c.decision.end]) : null;
+
+/**
+ * PICKED as AGAIN finds it now, if what is to be done is still the same, else null, said. The tick's reads may be
+ * minutes old by the finish, and an act ends sessions and removes a worktree (RISA-5272). What isn't an
+ * act stands as it was picked.
+ */
+export function stillFinishes(picked: Candidate | null, again: () => Candidate | null, say: Say) {
+  const was = actOf(picked);
+  if (!picked || !was) return picked;
+  const now = again();
+  if (actOf(now) === was) return now;
+  const why = now ? (now.decision?.why ?? "nothing to do now") : "the store couldn't be fetched again";
+  say(`finish: ${picked.topic} left as it is, changed or unread since the tick's facts (${why})`);
+  return null;
+}
+
+/** D, or that it waits: one of the sessions it would end can't be judged by STATEOF, which the facts count as live. */
+export function sureEnd(d: FinishDecision | null, stateOf: (session: string) => LiveState) {
+  for (const name of d?.kind === "act" ? d.end : []) {
+    const s = stateOf(name);
+    if (d && s.state === "unknown") {
+      const why = `whether ${name} is live can't be told: ${s.cause}`;
+      return { kind: "wait" as const, topic: d.topic, why, waits: [why] };
+    }
+  }
+  return d;
+}
+
+/**
+ * What FACTS decide, on the records in SESSIONS: for the tick's pick and again just before the act. A topic that
+ * would wait only the second time is picked every tick, and holds up those behind it.
+ */
+const decisionOn = (facts: Parameters<typeof finishDecision>[0], sessions: string) =>
+  sureEnd(finishDecision(facts), (name) => liveState(readRecord(sessions, name)));
+
+/** TOPIC decided on facts read now: the store, the topics' rows, its items and the sessions. Null: the store can't be fetched. */
+function decideAgain({ p, g, env, handed }: StepFacts, topic: string, reported: string[]): Candidate | null {
+  if (!storeNow(p.main)) return null;
+  sessionsMayHaveChanged();
+  g.processes.stale();
+  const { sendNotices } = handed;
+  const { rows } = readBacklogOf(p.main, { open: true, sendNotices });
+  const items = topicItemsNow(p.main, sendNotices);
+  const table = g.processes();
+  const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, items, table });
+  return {
+    topic,
+    tip: facts.tip,
+    name: facts.worktree?.name ?? topic,
+    decision: decisionOn(facts, p.sessions),
+  };
 }
 
 /** Says what each of CANDIDATES waits on, and what the one PICKED would do. */
@@ -122,7 +184,11 @@ export const finishStep: Step<{ drain: Drain }> = {
     const reported = readState(facts.p.state).finish?.reported ?? [];
     const candidates = readFinish(facts, reported, say);
     const picked = finishPick(candidates, { reported });
-    if (!facts.mode.dryRun) return actOnFinish(picked, { candidates, reported }, stepDoor(facts), say);
+    if (!facts.mode.dryRun) {
+      const again = () => picked && decideAgain(facts, picked.topic, reported);
+      const still = stillFinishes(picked, again, say);
+      return actOnFinish(still, { candidates, reported }, stepDoor(facts), say);
+    }
     sayWould(candidates, picked, say);
     return false;
   },

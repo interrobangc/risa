@@ -19,13 +19,16 @@ import {
   idleBack,
   idleEndOf,
   isHeadless,
+  liveState,
   readHeartbeats,
+  readRecord,
 } from "../sessions/door.ts";
+import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import { rotationGate } from "./dispatch-context.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 import { CONTEXT_SESSION } from "./dispatch-context.ts";
 import { idleOf } from "./finish.ts";
-import { standingIdleWhy } from "./land-idle.ts";
+import { standingIdleRead } from "./land-idle.ts";
 import {
   GRACE_MIN,
   LANE_IDLE_SESSION,
@@ -42,6 +45,7 @@ import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import { workOf } from "./step-stuck.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
+import { claimedItemsOf, storeNow, topicItemsNow } from "./topic-items.ts";
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -140,6 +144,7 @@ export function readLanes(
   );
   const asks = openQuestions(g.facts.asks ?? []).filter((a: any) => !OWN.has(a.session ?? ""));
   const rows = g.facts.rows ?? [];
+  const claimed = claimedItemsOf(topicItemsNow(p.main, facts.handed.sendNotices));
   return watched.map((s) => {
     const topic = s.topic as string;
     const flags: string[] = rows.find((r: any) => r?.topic === topic)?.flags ?? [];
@@ -189,7 +194,13 @@ export function readLanes(
                     ? "a landing under way"
                     : null;
     if (!lane.busy && flags.includes("standing"))
-      lane.standingIdle = standingIdleWhy(g.facts, topic, { main: p.main }) !== null;
+      try {
+        lane.standingIdle = standingIdleRead(g.facts, topic, { main: p.main, claimed }) !== null;
+      } catch (e) {
+        // Perhaps nothing is left, and then it is closed, not ended: left till it can be read.
+        lane.busy = `work that can't be read (${messageOf(e)})`;
+        say(`lane-idle: ${s.name} is left: ${lane.busy}`);
+      }
     return lane;
   });
 }
@@ -203,17 +214,30 @@ export function lookAgain(
   facts: StepFacts,
   say: Say,
   {
+    up = () => {
+      sessionsMayHaveChanged();
+      return liveState(readRecord(facts.p.sessions, a.session));
+    },
+    fetched = () => storeNow(facts.p.main),
     lanes = () => readLanes(facts, 0, say),
     plan = () => planEdits(a.topic, facts),
     words = () => wordsSince(facts.p.main, a.session, a.since ?? 0, facts.env),
   } = {},
 ): { works: string } | { unsaved: string } | null {
   facts.g.processes.stale();
+  // Not recordLive: one that can't be judged is never ended as a live one.
+  const session = up();
+  if (session.state === "dead") return { works: "its session is gone" };
+  if (session.state === "unknown") return { works: `whether it is live can't be told (${session.cause})` };
+  // A standing topic with nothing left is closed, not ended: its claims are read from the store as it is now.
+  const row = facts.g.facts.rows?.find((r: any) => r?.topic === a.topic);
+  if (row?.flags?.includes("standing") && !fetched()) return { works: "the store couldn't be fetched again" };
   const lane = lanes().find((l) => l.topic === a.topic);
   if (!lane) return { works: "its session changed" };
   if (lane.idleMs === null) return { works: "a turn or a call under way" };
   if (facts.g.facts.now - lane.idleMs > (a.since ?? 0)) return { works: "at work again" };
   if (lane.busy) return { works: lane.busy };
+  if (lane.standingIdle) return { works: "nothing is left for its standing topic, so it is closed instead" };
   // Sent since its last event: it hasn't had its turn on it yet, and sent before the end it would bring nothing back.
   try {
     const [word] = words();

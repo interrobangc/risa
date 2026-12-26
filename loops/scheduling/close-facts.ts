@@ -4,6 +4,12 @@ import { join } from "node:path";
 import { branchKinds } from "../config/config.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
+/** The ids of those of ITEMS that TOPIC's prd/ branch has claimed: in progress, and owned by it. */
+export function claimedOf(items: { id: string; status: string; owner?: string }[], topic: string): string[] {
+  const owner = branchKinds().branch("prd", topic);
+  return items.filter((i) => i.status === "in-progress" && i.owner === owner).map((i) => i.id);
+}
+
 /** The ids of TOPIC's items in-progress under its prd/ branch (`backlog list`); throws when unreadable. */
 export function claimedItems(main: string, topic: string) {
   const out = execFileSync(
@@ -19,8 +25,5 @@ export function claimedItems(main: string, topic: string) {
     ],
     { cwd: main, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
-  const owner = branchKinds().branch("prd", topic);
-  return JSON.parse(out)
-    .filter((i: { status: string; owner?: string }) => i.status === "in-progress" && i.owner === owner)
-    .map((i: { id: string }) => i.id);
+  return claimedOf(JSON.parse(out), topic);
 }

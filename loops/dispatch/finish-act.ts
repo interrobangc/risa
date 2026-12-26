@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { asksDirOf } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
+import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import type { FinishDecision } from "./finish.ts";
 import { pathsOf, readStateFile, updateStateFile } from "./lock-holder.ts";
 import type { DispatchState } from "./state.ts";
@@ -21,6 +22,7 @@ export function applyFinish(
 ) {
   const bash = (script: string, args: string[]) => {
     const r = spawnSync("bash", [join(HERE, script), ...args], { cwd: main, env, encoding: "utf8" });
+    sessionsMayHaveChanged();
     return {
       ok: r.status === 0,
       lines: `${r.stdout ?? ""}${r.stderr ?? ""}`.split("\n").filter((l) => l.trim()),

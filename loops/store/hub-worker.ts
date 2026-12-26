@@ -4,8 +4,8 @@
 //
 // heldHub().call(op, args, { env, timeoutMs }) answers and throws as hubCall does. drop()
 // closes the kept connection; the thread stays for the process's next call and never keeps
-// the process alive. A one-shot command holds a hub so, or a long-lived caller that drops it as
-// each read ends (the dispatcher's tick, backlog/tick-read.ts): no connection stays between.
+// the process alive. A one-shot command holds a hub so, or the dispatcher's tick (tick-hub.ts), which
+// drops it as it ends: no connection stays between two ticks.
 import {
   MessageChannel,
   Worker,

@@ -278,9 +278,10 @@ export function gatherLandIdle(opts: {
  * (its fixes are marked done before their landing, RISA-4689), and standingClose's reason
  * (nothing runnable). The test the land-idle backstop runs, shared with the stuck watch's
  * ask (RISA-1124). Reads the backlog through CLAIMED and the branch, in MAIN, through
- * UNLANDED; never throws (unreadable: something may be runnable).
+ * UNLANDED; throws when either can't be read: a caller that would end the session on null
+ * leaves it then.
  */
-export function standingIdleWhy(
+export function standingIdleRead(
   pickFacts: PickFacts & { rows?: any[]; worktrees?: { branch: string }[] },
   topic: string,
   {
@@ -289,14 +290,19 @@ export function standingIdleWhy(
     unlanded = (t) => holdsCode(main, t),
   }: { claimed?: (topic: string) => string[]; main?: string; unlanded?: (topic: string) => boolean } = {},
 ): string | null {
+  const flags: string[] = (pickFacts.rows ?? []).find((r) => r.topic === topic)?.flags ?? [];
+  if (!flags.includes("standing")) return null;
+  const kinds = branchKinds();
+  if ((pickFacts.worktrees ?? []).some((w) => kinds.sliceOf(w.branch)?.topic === topic)) return null;
+  const ids = claimed ? claimed(topic) : claimedItems(main, topic);
+  if (!ids.length && flags.includes("builder") && unlanded(topic)) return null;
+  return ids.length ? null : standingClose(pickFacts, topic, { claimed: ids });
+}
+
+/** standingIdleRead for a caller that leaves the topic as it is on null: never throws (unreadable: something may be runnable). */
+export function standingIdleWhy(...read: Parameters<typeof standingIdleRead>): string | null {
   try {
-    const flags: string[] = (pickFacts.rows ?? []).find((r) => r.topic === topic)?.flags ?? [];
-    if (!flags.includes("standing")) return null;
-    const kinds = branchKinds();
-    if ((pickFacts.worktrees ?? []).some((w) => kinds.sliceOf(w.branch)?.topic === topic)) return null;
-    const ids = claimed ? claimed(topic) : claimedItems(main, topic);
-    if (!ids.length && flags.includes("builder") && unlanded(topic)) return null;
-    return ids.length ? null : standingClose(pickFacts, topic, { claimed: ids });
+    return standingIdleRead(...read);
   } catch {
     // fallback: unreadable, so something may be runnable; the tick's gather reports a backlog that won't list
     return null;
