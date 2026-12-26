@@ -1383,7 +1383,7 @@ require("node:module").syncBuiltinESMExports();
     expect(second.ops, second.r.stderr).toEqual(["asks.list", "asks.create"]);
     // A second card while t's waits: refused on the one list, before any probe.
     const again = fileCard("t");
-    expect(again.r.status).toBe(1);
+    expect(again.r.status, again.r.stdout + again.r.stderr).toBe(1);
     expect(again.claude).toBe(0);
     expect(again.ops, again.r.stderr).toEqual(["asks.list"]);
   });
