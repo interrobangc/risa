@@ -104,7 +104,7 @@ describe("messaging's page", () => {
     expect(RECORDS.test("facts.sessions(main)")).toBe(false);
     // In a module that names it, wherever the name is used: any reader called, node's or another module's, but one
     // of its own (whose reads are here too) and a read of a process's own facts.
-    const read = /(?<!function )\b((?:read|open|load|list)[A-Z]?\w*)\((?!`\/proc\/)/g;
+    const read = /(?<!function )\b((?:read|open|load|list|createRead)[A-Z]?\w*)\((?!`\/proc\/)/g;
     const naming = modules.filter((f) => RECORDS.test(textOf(f)));
     const calls = naming.flatMap((f) => {
       const code = textOf(f).replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, "");
