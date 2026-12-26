@@ -229,7 +229,7 @@ describe("the Claude adapter", () => {
       const twice = () => {
         const before = reads();
         expect(ask().state).toBe("live");
-        later(30);
+        later(90);
         expect(ask().state).toBe("live");
         return reads() - before;
       };
@@ -257,6 +257,19 @@ describe("the Claude adapter", () => {
       });
     });
 
+    it("a session started since the kept read is live", () => {
+      const { ask, write, dir } = live();
+      const other = standIn();
+      const row = { id: "e5d4c3b2", sessionId: "33333333-3333-4333-8333-333333333333", pid: other.pid };
+      const record = { bgId: row.id, sessionId: row.sessionId, configDir: dir, pid: other.pid };
+      withTickMemo(() => {
+        expect(ask().state).toBe("live");
+        write(row);
+        for (const held of [true, false])
+          expect(claude.state(record, { pass: Date.now(), held }).state).toBe("live");
+      });
+    });
+
     it("a session that ended since isn't live, and one the daemon moved isn't gone", () => {
       const [ended, moved] = [live(), live()];
       const to = standIn();
@@ -278,22 +291,21 @@ describe("the Claude adapter", () => {
     });
   });
 
-  it("in a tick, one the daemon dropped whose pid runs on reads gone within a pass's time (RISA-3458, RISA-5272)", () => {
+  it("one the daemon drops in a tick, its pid run on by a child, is gone from the next tick on (RISA-3458, RISA-5272)", () => {
     const dir = configDir();
     const { bgId, sessionId } = claude.launch(launchSpec(dir));
     const record = { bgId, sessionId, configDir: dir, pid: sleeperPid };
     const ask = () => claude.state(record, { pass: Date.now(), held: true }).state;
-    const at = Date.now() + 61_000;
     withTickMemo(() => {
       expect(ask()).toBe("live");
       rmSync(join(state, `row-${Buffer.from(dir).toString("hex")}.json`));
-      const clock = vi.spyOn(Date, "now").mockImplementation(() => at);
-      try {
-        expect(ask()).toBe("gone");
-      } finally {
-        clock.mockRestore();
-      }
+      // Only a new read could tell it from a live one: its reopening waits for the next tick.
+      expect(ask()).toBe("live");
+      // But an act on a session has the rows read again.
+      sessionsMayHaveChanged();
+      expect(ask()).toBe("gone");
     });
+    expect(withTickMemo(ask)).toBe("gone");
   });
 
   it("reads each account's rows ahead once for the whole pass, and leaves a read that fails to the asking", async () => {

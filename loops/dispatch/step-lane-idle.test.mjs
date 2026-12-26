@@ -111,11 +111,11 @@ describe("the step", () => {
 
 describe("the last look", () => {
   const at = 1_000_000;
-  /** @param {object} lane @param {() => string | null} [plan] @param {() => string[]} [words] */
-  const look = (lane, plan = () => null, words = () => []) => {
+  /** @param {object} lane @param {() => string | null} [plan] @param {() => string[]} [words] @param {boolean} [up] */
+  const look = (lane, plan = () => null, words = () => [], up = true) => {
     const facts = /** @type {any} */ ({ g: { processes: { stale: () => {} }, facts: { now: at } } });
     const lanes = () => [/** @type {any} */ ({ topic: "x", busy: null, idleMs: 400, ...lane })];
-    return lookAgain({ topic: "x", since: at - 400 }, facts, () => {}, { lanes, plan, words });
+    return lookAgain({ topic: "x", since: at - 400 }, facts, () => {}, { up: () => up, lanes, plan, words });
   };
 
   it("passes a session with no event since the decision, nothing running and its plan saved", () => {
@@ -131,6 +131,10 @@ describe("the last look", () => {
       throw new Error("the store is out");
     });
     expect(unread).toEqual({ works: expect.stringContaining("the store is out") });
+  });
+
+  it("stops at a session gone since the decision (RISA-5272)", () => {
+    expect(look({}, undefined, undefined, false)).toEqual({ works: "its session is gone" });
   });
 
   it("stops at a message it hasn't had its turn on, and at a mailbox it can't read", () => {

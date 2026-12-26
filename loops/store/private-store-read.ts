@@ -82,15 +82,15 @@ export type Exec = typeof execFileSync;
 export type HubFn = (op: string, args?: unknown) => unknown;
 
 const require = createRequire(import.meta.url);
-type WakeUp = typeof import("./live-backend.ts") & Pick<typeof import("./tick-hub.ts"), "hubCallNow">;
+type WakeUp = typeof import("./live-backend.ts") & Pick<typeof import("./hub.ts"), "hubCall">;
 let loaded: WakeUp | null | undefined;
 /** The wake-up's modules, or null where they aren't (a test's partial copy); any other failure to load is thrown. */
 export const wakeUp = (): WakeUp | null => {
   if (loaded !== undefined) return loaded;
   try {
     const live: typeof import("./live-backend.ts") = require("./live-backend.ts");
-    const { hubCallNow }: typeof import("./tick-hub.ts") = require("./tick-hub.ts");
-    return (loaded = { ...live, hubCallNow });
+    const { hubCall }: typeof import("./hub.ts") = require("./hub.ts");
+    return (loaded = { ...live, hubCall });
   } catch (e) {
     const code = (e as NodeJS.ErrnoException | null)?.code;
     if (code !== "ERR_MODULE_NOT_FOUND" && code !== "MODULE_NOT_FOUND") throw e;

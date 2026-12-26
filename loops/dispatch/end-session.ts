@@ -32,9 +32,10 @@ export function endSession(
   const word = s.signal === "SIGTERM" ? "TERM" : "KILL";
   try {
     process.kill(s.pid, s.signal);
-    sessionsMayHaveChanged();
     return word;
   } catch (e) {
     return `${word} failed (${(e as NodeJS.ErrnoException).code ?? e})`;
+  } finally {
+    sessionsMayHaveChanged();
   }
 }

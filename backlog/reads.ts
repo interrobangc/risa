@@ -108,9 +108,9 @@ export const topicState = (row: Topic, facts: Facts): string => stateOf(row, fac
 /** The ids a commit's subject names, by CONFIG's id form (a former prefix's too). */
 export const subjectIds = (config: Config, subject: string): string[] => idsIn(formOf(config), subject);
 
-/** Whether MAIN's project keeps its backlog on the hub, by the store's clone (`fetch: false`: as last fetched). */
+/** Whether MAIN's project keeps its backlog on the hub, by the store's clone (`fetch: false`: as last fetched). Reads the switch alone. */
 export const onHub = (config: Config, opts: { fetch?: boolean; env?: Env } = {}): boolean =>
-  Boolean(isOnHub(config, { env: process.env, ...opts }));
+  Boolean(isOnHub(config, { env: process.env, ...opts, alone: true }));
 
 /** How many lines of the project's store inbox no item was filed from; 0 with no store. */
 export function newInboxLines(

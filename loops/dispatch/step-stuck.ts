@@ -137,7 +137,7 @@ function readStuck(facts: StepFacts, gates: RotationGates, say: Say): StuckFacts
     (g.facts.rows ?? []).some((r: any) => r?.topic === t && (r.flags ?? []).includes("hold"));
   const held = new Set(Object.keys(watch).filter((t) => !watch[t].live.length && holds(t)));
   const entries = prev.sessions ?? {};
-  const claimed = claimedItemsOf(topicItemsNow(p.main, facts.handed.sendNotices), p.main);
+  const claimed = claimedItemsOf(topicItemsNow(p.main, facts.handed.sendNotices));
   // The open asks, and each entry's own (an answered or dismissed one isn't listed).
   const asks = [...g.facts.asks];
   for (const e of Object.values(entries))

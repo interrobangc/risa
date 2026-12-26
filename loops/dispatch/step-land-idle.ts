@@ -1,16 +1,22 @@
 // The land-idle backstop as a step of the tick (RISA-5075): an orchestrator idle after a
 // landing with no rotation since. land-idle.ts gathers and decides; each nudge and report is filed and each
-// rotate run through the step's door.
+// rotate run through the step's door, a rotate only once the store fetched again says the same (RISA-5272).
 import { toolCmd } from "../config/config.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 import type { Drain } from "../scheduling/door.ts";
-import { LAND_IDLE_MIN, LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide } from "./land-idle.ts";
+import {
+  LAND_IDLE_MIN,
+  LAND_IDLE_SESSION,
+  gatherLandIdle,
+  landIdleDecide,
+  standingIdleWhy,
+} from "./land-idle.ts";
 import type { LandIdleAction, LandIdleState } from "./land-idle.ts";
 import { readState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import type { Say, Step } from "./step.ts";
-import { claimedItemsOf, topicItemsNow } from "./topic-items.ts";
+import { claimedItemsOf, storeNow, topicItemsNow } from "./topic-items.ts";
 
 /** One land-idle report's text. */
 function landIdleText(a: LandIdleAction, idleMin: number) {
@@ -33,10 +39,21 @@ function sayWould(actions: LandIdleAction[], say: Say) {
 }
 
 /** PREV and NEXT: the entries before and after the decision; an act that failed corrects NEXT's own. */
-type Facts = { prev: LandIdleState; next: LandIdleState; idleMin: number };
+type Facts = {
+  prev: LandIdleState;
+  next: LandIdleState;
+  idleMin: number;
+  /** what stops A's rotate, looked at right before it; null: nothing does */
+  look: (a: LandIdleAction) => string | null;
+};
 
-/** Runs A's rotate and reports its first line; a failed one is noted, and reported next tick. */
-function rotateOne(a: LandIdleAction, { next, idleMin }: Facts, door: StepDoor, say: Say) {
+/** Runs A's rotate and reports its first line; a failed one is noted, and reported next tick. One the last look stops is decided anew next tick. */
+function rotateOne(a: LandIdleAction, { prev, next, idleMin, look }: Facts, door: StepDoor, say: Say) {
+  const stops = look(a);
+  if (stops) {
+    next[a.topic] = prev[a.topic];
+    return say(`land-idle: ${a.topic} is left as it is: ${stops}`);
+  }
   const { ok, said } = door.rotateIdle(a.topic);
   if (!ok) {
     // Reported once, next tick (report-refused), from the entry.
@@ -82,17 +99,27 @@ export const landIdleStep: Step<{ drain: Drain; gates: RotationGates }> = {
     if (drain.state !== "normal") return false;
     const { p, g, env, mode } = facts;
     const { main, sessions } = p;
+    const claimed = claimedItemsOf(topicItemsNow(main, facts.handed.sendNotices));
     const read = gatherLandIdle({
       main,
       env,
       sessionsDir: sessions,
       records: g.records,
       pickFacts: g.facts,
-      claimed: claimedItemsOf(topicItemsNow(main, facts.handed.sendNotices), main),
+      claimed,
     });
     const prev = readState(p.state).landIdle ?? {};
     const { actions, state } = landIdleDecide({ ...read, gates }, prev, g.facts.now);
-    const act = { prev, next: state, idleMin: read.idleMin ?? LAND_IDLE_MIN };
+    // The tick's fetch may be minutes old, and another machine may have claimed an item since. A replan's
+    // rotate rests on no item.
+    const look = ({ topic }: LandIdleAction) => {
+      if (!read.topics.find((t) => t.topic === topic)?.standingWhy) return null;
+      if (!storeNow(main)) return "the store couldn't be fetched again";
+      return standingIdleWhy(g.facts, topic, { claimed, main })
+        ? null
+        : "it has work now, or its items can't be read";
+    };
+    const act = { prev, next: state, idleMin: read.idleMin ?? LAND_IDLE_MIN, look };
     if (!mode.dryRun) return actOnLandIdle(actions, act, stepDoor(facts), say);
     sayWould(actions, say);
     return false;

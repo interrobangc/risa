@@ -1,5 +1,5 @@
 // The tick's reads of one topic's items on a backlog kept in the planning store (topic-items.ts, RISA-5272): a
-// claim another machine pushed since the tick's one fetch is seen by a step that asks for the claims. A temp bare
+// claim another machine pushed since the tick's one fetch is seen by a step about to rotate a topic. A temp bare
 // repo stands in for the store. Names are fictional.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,7 +8,8 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { gitInit } from "../test-support/git-init.mjs";
 import { fast, remote, root, store, useStoreFixture } from "../test-support/private-store-fixture.mjs";
 import { withTickMemo } from "../shared/tick-memo.ts";
-import { claimedItemsOf, topicItemsNow } from "./topic-items.ts";
+import { landIdleStep } from "./step-land-idle.ts";
+import { claimedItemsOf, storeNow, topicItemsNow } from "./topic-items.ts";
 
 useStoreFixture();
 
@@ -36,15 +37,63 @@ beforeEach(() => {
   push(backlog("triaged"));
 });
 
-it("sees a claim pushed since the tick's fetch, and with the store out of reach says nothing is known", () => {
+/** The land-idle step on a standing topic nudged and idle twice its window, its claims as the tick's store has them. */
+const landIdle = (/** @type {boolean} */ dryRun) => {
+  const now = Date.now();
+  const ago = (/** @type {number} */ min) => new Date(now - min * 60_000).toISOString();
+  const sessions = join(root, "loops", "sessions");
+  const state = join(root, "loops", "state.json");
+  const beats = join(root, "loops", ".heartbeat", "prd-jam");
+  mkdirSync(sessions, { recursive: true });
+  mkdirSync(beats, { recursive: true });
+  const beat = { session: "prd-jam", pid: 4242, running: {}, firstAt: ago(200), lastEnd: ago(90) };
+  writeFileSync(join(beats, "4242.json"), JSON.stringify({ ...beat, stoppedAt: ago(90) }));
+  const started = ago(200);
+  writeFileSync(
+    state,
+    JSON.stringify({ landIdle: { jam: { landedAt: started, since: "start", nudgedAt: 1 } } }),
+  );
+  const record = { pid: 4242, kind: "prd", topic: "jam", started, managed: true };
+  const facts = {
+    p: { main, sessions, state },
+    g: {
+      records: [{ name: "prd-jam", record, live: true }],
+      facts: { now, rows: [{ topic: "jam", state: "running", flags: ["standing"], waiting: 0 }], asks: [] },
+    },
+    env: { ...process.env, RISA_RUN_LOG: join(root, "no-log.jsonl") },
+    mode: { dryRun },
+    handed: { sendNotices: () => {} },
+  };
+  /** @type {string[]} */ const lines = [];
+  const open = { drain: { state: "normal" }, gates: {} };
+  const step = /** @type {any} */ (landIdleStep);
+  step.step(facts, open, (/** @type {string} */ l) => lines.push(l));
+  const kept = JSON.parse(readFileSync(state, "utf8")).landIdle.jam;
+  return { said: lines.join("\n"), rotated: "rotatedAt" in kept };
+};
+
+it("reads the tick's own copy, and a claim pushed since once the store is fetched again", () => {
   const items = topicItemsNow(main, () => {});
+  const claimed = claimedItemsOf(items);
   withTickMemo(() => {
-    expect(claimedItemsOf(items, main)("jam")).toEqual([]);
+    expect(storeNow(main)).toBe(true);
     push(backlog("in-progress", "prd/jam"));
-    // The tick's own read is the copy it fetched; the claims' is the store's now.
-    expect(items("jam")).toEqual([expect.objectContaining({ id: "B-1", status: "triaged" })]);
-    expect(claimedItemsOf(items, main)("jam")).toEqual(["B-1"]);
+    expect(claimed("jam")).toEqual([]);
+    expect(storeNow(main)).toBe(true);
+    expect(claimed("jam")).toEqual(["B-1"]);
+  });
+  expect(() => claimedItemsOf(() => null)("jam")).toThrow(/can't be read/);
+});
+
+it("an idle topic is rotated only on the store as it is then: not with an item claimed since, nor with it out of reach", () => {
+  withTickMemo(() => {
+    expect(storeNow(main)).toBe(true);
+    push(backlog("in-progress", "prd/jam"));
+    // A dry run goes by the tick's copy and fetches nothing.
+    expect(landIdle(true).said).toContain("would rotate jam");
     renameSync(remote, `${remote}.away`);
-    expect(() => claimedItemsOf(items, main)("jam")).toThrow(/can't be read/);
+    expect(landIdle(false)).toEqual({ said: expect.stringContaining("couldn't be fetched"), rotated: false });
+    renameSync(`${remote}.away`, remote);
+    expect(landIdle(false)).toEqual({ said: expect.stringContaining("has work now"), rotated: false });
   });
 });

@@ -1,6 +1,6 @@
 // A topic's items as a step of the tick asks for them (RISA-5272): in this process, with no node child, and
 // read again each time, since an item filed during the tick may keep a topic from closing.
-import { onHub, topicItems } from "../../backlog/door.ts";
+import { topicItems } from "../../backlog/door.ts";
 import { configPath, loadConfig, planningStore } from "../config/config.ts";
 import { claimedOf } from "../scheduling/door.ts";
 import { storeFor } from "../store/private-store-write.ts";
@@ -24,26 +24,22 @@ export const topicItemsNow =
     }
   };
 
-const configOf = (main: string) => loadConfig({ path: configPath(process.env, main) }).config;
-
 /**
  * Fetches MAIN's planning store again, for a step about to end or remove something by what is in it: the
  * tick's one fetch may be minutes old. False when it couldn't be fetched; true for a project with none.
  */
 export function storeNow(main: string): boolean {
-  const store = planningStore(configOf(main));
+  const store = planningStore(loadConfig({ path: configPath(process.env, main) }).config);
   return !store || storeFor(store.repo).renew();
 }
 
 /**
- * The items a topic's prd/ branch has claimed, by ITEMS; throws when they can't be read as they are now:
- * something may be claimed. A backlog in MAIN's store is fetched again at the first one asked; the hub's needs none.
+ * The items a topic's prd/ branch has claimed, by ITEMS; throws when they can't be read (ITEMS says why):
+ * something may be claimed. As new as the tick's one fetch: a step about to end something by it asks storeNow first.
  */
-export function claimedItemsOf(items: TopicItems, main: string): (topic: string) => string[] {
-  let fresh = false;
+export function claimedItemsOf(items: TopicItems): (topic: string) => string[] {
   return (topic) => {
-    fresh ||= onHub(configOf(main), { fetch: false }) || storeNow(main);
-    const list = fresh ? items(topic) : null;
+    const list = items(topic);
     if (!list) throw new Error(`the items of ${topic} can't be read`);
     return claimedOf(list, topic);
   };

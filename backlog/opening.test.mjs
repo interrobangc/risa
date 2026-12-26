@@ -24,20 +24,20 @@ it.skipIf(!process.env.RISA_TEST_PG_URL)(
     const inbox = { repo: join(root, "store.git"), planning: true };
     writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")), inbox }));
     const here = fileURLToPath(new URL(".", import.meta.url));
-    /** The hub's connections while a run is open, and after its close. */
-    const around = () => {
+    /** The hub's connections while a run is open, and after its close, which should leave LEFT. */
+    const around = (/** @type {number} */ left) => {
       const o = opening(loadConfig({ path }), { env: { ...process.env, RISA_HUB_URL: url }, here });
       o.run().hub?.("backlog.state", { project: "orchard" });
-      const during = hubBackends(url);
+      const during = hubBackends(url, 1);
       o.close();
-      return { during, after: hubBackends(url) };
+      return { during, after: hubBackends(url, left) };
     };
     withHeldHub(heldHub, () => {
-      const { during, after } = around();
+      const { during, after } = around(1);
       expect(during).toHaveLength(1);
       expect(after).toEqual(during);
     });
-    const { during, after } = around();
+    const { during, after } = around(0);
     expect(during).toHaveLength(1);
     expect(after).toEqual([]);
   },

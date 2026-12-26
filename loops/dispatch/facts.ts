@@ -28,7 +28,7 @@ import {
   triagedOf,
   workItemsLeft,
 } from "../landing/door.ts";
-import { withTickMemo } from "../shared/tick-memo.ts";
+import { sessionsMayHaveChanged, withTickMemo } from "../shared/tick-memo.ts";
 import {
   URGENT_TOPIC,
   claimedBy,
@@ -168,7 +168,8 @@ export function endSuperseded(
   processes: () => ProcessTable = processTable,
 ) {
   const record = readRecord(p.sessions, session);
-  // Ending one needs it known live: an unknown liveness ends nothing (RISA-3340).
+  // Ending one needs it known live, by a read made now: an unknown liveness ends nothing (RISA-3340).
+  sessionsMayHaveChanged();
   const live = !!record && liveState(record).state === "live";
   let table: ProcessTable = new Map();
   try {

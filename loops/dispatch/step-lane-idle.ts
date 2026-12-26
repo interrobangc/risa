@@ -20,7 +20,10 @@ import {
   idleEndOf,
   isHeadless,
   readHeartbeats,
+  readRecord,
+  recordLive,
 } from "../sessions/door.ts";
+import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import { rotationGate } from "./dispatch-context.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 import { CONTEXT_SESSION } from "./dispatch-context.ts";
@@ -141,7 +144,7 @@ export function readLanes(
   );
   const asks = openQuestions(g.facts.asks ?? []).filter((a: any) => !OWN.has(a.session ?? ""));
   const rows = g.facts.rows ?? [];
-  const claimed = claimedItemsOf(topicItemsNow(p.main, facts.handed.sendNotices), p.main);
+  const claimed = claimedItemsOf(topicItemsNow(p.main, facts.handed.sendNotices));
   return watched.map((s) => {
     const topic = s.topic as string;
     const flags: string[] = rows.find((r: any) => r?.topic === topic)?.flags ?? [];
@@ -205,12 +208,17 @@ export function lookAgain(
   facts: StepFacts,
   say: Say,
   {
+    up = () => {
+      sessionsMayHaveChanged();
+      return recordLive(readRecord(facts.p.sessions, a.session));
+    },
     lanes = () => readLanes(facts, 0, say),
     plan = () => planEdits(a.topic, facts),
     words = () => wordsSince(facts.p.main, a.session, a.since ?? 0, facts.env),
   } = {},
 ): { works: string } | { unsaved: string } | null {
   facts.g.processes.stale();
+  if (!up()) return { works: "its session is gone" };
   const lane = lanes().find((l) => l.topic === a.topic);
   if (!lane) return { works: "its session changed" };
   if (lane.idleMs === null) return { works: "a turn or a call under way" };

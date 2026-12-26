@@ -274,10 +274,11 @@ function runningRows(rows: unknown): unknown {
 /**
  * agentsStrict's runningRows, the result (rows or failure) kept per config folder: ROWS_TTL_MS, or
  * PASS_TTL_MS for a record of the pass it was made in (PASS, its start). In a dispatcher's tick the rows
- * serve until it ends or acts on a session, for PASS_TTL_MS at most (RISA-5272), and none from before that
- * is used; a failure is kept no longer than ever. `state` believes a live row only while its pid runs, and
- * says gone only by a read made since its record's pass began; a session the daemon dropped whose pid runs
- * on under a child (RISA-3458) reads live until then, no longer than in one pass. A read made before SINCE is not used.
+ * serve until it ends or acts on a session, however long (RISA-5272), and none from before that is used; a
+ * failure is kept no longer than ever. `state` believes a live row only while its pid runs, and says gone
+ * only by a read made since its record's pass began. A session the daemon drops during a tick whose pid runs on
+ * under a child (RISA-3458) reads live until then: only a new read could tell it from a live one, so its
+ * reopening waits for the next tick. A read made before SINCE is not used.
  */
 function agentsCached(env: NodeJS.ProcessEnv, since?: number, pass?: number): unknown {
   const key = env.CLAUDE_CONFIG_DIR ?? "";
@@ -285,8 +286,7 @@ function agentsCached(env: NodeJS.ProcessEnv, since?: number, pass?: number): un
   const ttl = hit && pass !== undefined && hit.at >= pass ? PASS_TTL_MS : ROWS_TTL_MS;
   const span = tickSpan();
   const kept = (h: NonNullable<typeof hit>) =>
-    (span === null || h.span === span) &&
-    Date.now() - h.at <= (span !== null && !h.error ? PASS_TTL_MS : ttl);
+    (span === null || h.span === span) && ((span !== null && !h.error) || Date.now() - h.at <= ttl);
   if (!hit || !kept(hit) || (since !== undefined && hit.at < since)) {
     hit = { at: Date.now(), span };
     try {

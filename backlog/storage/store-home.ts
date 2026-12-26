@@ -70,9 +70,9 @@ export function readSwitch(
 
 /**
  * The project's switch file from the store's clone, parsed; null when absent (the backlog
- * is in git). With `fetch` a clone without it fetches once; one holding it never does.
+ * is in git); ALONE as readSwitch's. With `fetch` a clone without it fetches once; one holding it never does.
  */
-export const onHub = (config: Config, opts: ReadOpts) => readSwitch(config, opts).value;
+export const onHub = (config: Config, opts: ReadOpts & { alone?: boolean }) => readSwitch(config, opts).value;
 
 // ---- the write --------------------------------------------------------------
 

@@ -24,7 +24,7 @@ describe.skipIf(!SERVER)("a tick's hub calls", { timeout: scaledWait(60_000) }, 
     removeTemp(root);
   });
 
-  const pids = () => hubBackends(hub.url);
+  const pids = (/** @type {number} */ most) => hubBackends(hub.url, most);
   const call = (/** @type {{ timeoutMs?: number }} */ opts = {}) =>
     hubCallNow(
       "backlog.state",
@@ -37,35 +37,35 @@ describe.skipIf(!SERVER)("a tick's hub calls", { timeout: scaledWait(60_000) }, 
     /** @type {unknown[][]} */ const seen = [];
     withHeldHub(heldHub, () => {
       expect(call()).toEqual(NONE);
-      seen.push(pids());
+      seen.push(pids(1));
       withHeldHub(heldHub, () => expect(call()).toEqual(NONE));
       // What holds a hub for itself holds the tick's, its drop left to the tick.
       heldOrOwn(heldHub).drop();
-      seen.push(pids());
+      seen.push(pids(1));
     });
     expect(seen[0]).toHaveLength(1);
     expect(seen[1]).toEqual(seen[0]);
-    expect(pids()).toEqual([]);
+    expect(pids(0)).toEqual([]);
     expect(() =>
       withHeldHub(heldHub, () => {
         call();
         throw new Error("the tick failed");
       }),
     ).toThrow("the tick failed");
-    expect(pids()).toEqual([]);
+    expect(pids(0)).toEqual([]);
     // Outside one, a child of its own answers and leaves none.
     expect(call()).toEqual(NONE);
-    expect(pids()).toEqual([]);
+    expect(pids(0)).toEqual([]);
   });
 
   it("one the server closed between two calls isn't the hub down: the next call answers", () => {
     withHeldHub(heldHub, () => {
       call();
-      const [pid] = pids();
+      const [pid] = pids(1);
       closeBackends(hub.url);
       expect(call()).toEqual(NONE);
-      expect(pids()).not.toContain(pid);
-      expect(pids()).toHaveLength(1);
+      expect(pids(1)).not.toContain(pid);
+      expect(pids(1)).toHaveLength(1);
     });
   });
 
