@@ -6,7 +6,8 @@ create schema if not exists fleet_read;
 -- answer yet. `blocks` is as the asker filed it, null when it said nothing (Risa reads that as `now`).
 -- `card` and `default_at` never throw, as one odd document would fail the whole list: a card that
 -- isn't true is false, a default time not written as Risa writes one (UTC, to the second or finer),
--- or on a day its month lacks, is null. Checked by hand: pg_input_is_valid needs Postgres 16.
+-- or on a day its month lacks, is null. Checked by hand: pg_input_is_valid needs Postgres 16. Digits are
+-- [0-9], as an ICU collation's \d takes other scripts' digits, which the cast refuses.
 create or replace view fleet_read.asks_open as
 select
   a.project,
@@ -21,7 +22,7 @@ select
   coalesce(a.ask->'card' = 'true'::jsonb, false) as card,
   a.asked_at,
   case
-    when a.ask->>'defaultAt' ~ '^[1-9]\d{3}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,6})?Z$'
+    when a.ask->>'defaultAt' ~ '^[1-9][0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,6})?Z$'
     then case
       when substr(a.ask->>'defaultAt', 9, 2)::int <= extract(
         day from (substr(a.ask->>'defaultAt', 1, 7) || '-01')::date + interval '1 month' - interval '1 day'

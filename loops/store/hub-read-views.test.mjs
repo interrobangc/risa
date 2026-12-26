@@ -660,6 +660,7 @@ describe("the read views", () => {
       { card: true, defaultAt: "2026-13-45T99:00:00Z" },
       { card: false, defaultAt: "2026-02-29T09:00:00.000Z" },
       { card: false, defaultAt: "2026-04-31T09:00:00.000Z" },
+      { card: false, defaultAt: "202\u0666-04-30T09:00:00.000Z" }, // an Arabic-Indic six
     ];
     const leapDay = "2028-02-29T09:00:00.000Z";
     for (const fields of [...odd, { card: true, defaultAt: leapDay }])
@@ -670,7 +671,8 @@ describe("the read views", () => {
       });
     const { createReader } = await import("../../types/hub-read.mjs");
     const got = await createReader((text) => db.query(text)).asks_open({ project: "odd-asks" });
-    expect(got.map((r) => [r.card, iso(r.default_at)])).toEqual([
+    const byNumber = got.sort((x, y) => Number(x.id.slice(1)) - Number(y.id.slice(1)));
+    expect(byNumber.map((r) => [r.card, iso(r.default_at)])).toEqual([
       ...odd.map(({ card }) => [card === true, null]),
       [true, leapDay],
     ]);
