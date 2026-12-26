@@ -68,9 +68,13 @@ describe("parseGoals", () => {
 
   it.each([
     ["missing", "goal 1 met: x", /goal 2/],
-    ["given twice", "goal 1 met: x\ngoal 1 met: y\ngoal 2 met: z", /goal 1 is answered twice/],
+    [
+      "given twice",
+      "goal 1 met: x\ngoal 1 met: y\ngoal 2 met: z",
+      /goal 1 is answered twice: goal 1 met: y$/,
+    ],
     ["not on the card", "goal 1 met: x\ngoal 2 met: y\ngoal 3 met: z", /goal 3/],
-    ["bare", "goal 1 met:\ngoal 2 met: y", /goal 1 has no evidence/],
+    ["bare", "goal 1 met:\ngoal 2 met: y", /goal 1 has no evidence.*: goal 1 met:$/],
     ["in another form", "goal 1 is done\ngoal 2 met: y", /goal 1 is done/],
     ["not met beside a go", "goal 1 not-met: x\ngoal 2 met: y", /verdict is go/],
   ])("refuses a goal %s", (_, lines, error) => {
