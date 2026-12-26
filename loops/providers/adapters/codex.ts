@@ -111,6 +111,17 @@ export function stopCodexRun(pid: number): string | null {
   return said.length ? said.join("; ") : null;
 }
 
+/**
+ * stopCodexRun on PID, then its exit waited for, up to STOP_EXIT_MS: `failed`, what stopCodexRun says, and
+ * `gone`, by its exit (a zombie counts as gone), never by the signal sent.
+ */
+function endCodexRun(pid: number): { failed: string | null; gone: boolean } {
+  const failed = stopCodexRun(pid);
+  const until = Date.now() + STOP_EXIT_MS;
+  while (!failed && running(pid) && Date.now() < until) sleep(50);
+  return { failed, gone: !running(pid) };
+}
+
 /** Whether process group PGID has a member that isn't a zombie (`ps -A -o pgid=,stat=`). */
 function liveInGroup(pgid: number): boolean {
   const r = spawnSync("ps", ["-A", "-o", "pgid=", "-o", "stat="], {
@@ -284,10 +295,11 @@ function startDriver(
   // A driver that names no thread is stopped, its failure to stop said (no record will find it), and waited out:
   // still in the process table, the dispatcher would take it for a session that may have come up (RISA-4744).
   const stopped = () => {
-    const left = stopCodexRun(pid as number);
-    const until = Date.now() + STOP_EXIT_MS;
-    while (!left && running(pid as number) && Date.now() < until) sleep(50);
-    return left ? `; stopping it failed: ${left}` : "; stopped";
+    const { failed, gone } = endCodexRun(pid as number);
+    if (failed) return `; stopping it failed: ${failed}`;
+    return gone
+      ? "; stopped"
+      : `; sent SIGTERM, but its driver (pid ${pid}) still runs after ${STOP_EXIT_MS} ms`;
   };
   const deadline = waitDeadline();
   for (;;) {
@@ -466,12 +478,9 @@ export const adapter: Adapter = {
       return { ok: true, said: "" };
     }
     const fell = `the driver didn't stop on its socket: ${why}; its process tree was signalled`;
-    const left = stopCodexRun(pid);
-    if (left) return { ok: false, said: `${fell}, which failed: ${left}` };
-    // Gone by its exit after the signal (a zombie counts as gone), never by the signal sent.
-    const until = Date.now() + STOP_EXIT_MS;
-    while (running(pid) && Date.now() < until) sleep(100);
-    if (!running(pid)) gone();
+    const end = endCodexRun(pid);
+    if (end.failed) return { ok: false, said: `${fell}, which failed: ${end.failed}` };
+    if (end.gone) gone();
     return { ok: true, said: fell };
   },
   /**
