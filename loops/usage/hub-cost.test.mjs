@@ -232,12 +232,13 @@ describe("the cost module through hubCall", () => {
   it(
     "reads a ledger past 1 MB whole, and a result past maxBuffer as an overflow, not HubDown",
     () => {
-      const many = Array.from({ length: 8000 }, (_, i) =>
-        row(`big-${i}`, { at: "2026-11-30T08:00:00.000Z" }),
+      // Few rows with long lines: 8,000 short ones took a busy test Postgres over the call's 30 s (RISA-4941).
+      const many = Array.from({ length: 500 }, (_, i) =>
+        row(`big-${i}`, { at: "2026-11-30T08:00:00.000Z", line: "slice 1 ".repeat(300) }),
       );
-      expect(putCostRows("mill", "flour", many, { env })).toEqual({ put: 8000 });
+      expect(putCostRows("mill", "flour", many, { env })).toEqual({ put: 500 });
       expect(JSON.stringify(costRows("mill", {}, { env })).length).toBeGreaterThan(1024 * 1024);
-      expect(costRows("mill", {}, { env })).toHaveLength(8000);
+      expect(costRows("mill", {}, { env })).toHaveLength(500);
       /** @type {any} */
       let err;
       try {
