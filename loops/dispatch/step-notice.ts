@@ -128,38 +128,62 @@ export const noticeStep: Step<{ notLead: boolean; hub: HubCall | null }, void> =
     moveNoticeStep(p, { dryRun: mode.dryRun, env, now: g.facts.now, away: notLead, hub, out: say }),
 };
 
-/** Since when a fault has lasted, and whether it was reported. */
-export type Lasting = { since: number; told: boolean };
+/** Since when a fault has lasted, whether it was reported, and that report's id where the fault's end ends it. */
+export type Lasting = { since: number; told: boolean; report?: string };
+
+/** Where a fault's mark is in the state: put there, or taken out (null). */
+type PutMark = (s: DispatchState, mark: Lasting | null) => void;
+const markAt =
+  (name: "checkoutNotice" | "leadNotice"): PutMark =>
+  (s, mark) => {
+    if (mark) s[name] = mark;
+    else delete s[name];
+  };
+
+/** Ends the report of a fault that is over, unless the user did. False, said: it couldn't, and is tried again. */
+function endReport(id: string, now: number, door: Pick<ReportDoor, "isDone" | "settle">, say: Say) {
+  try {
+    if (!door.isDone({ id, at: now })) door.settle(id, now);
+    return true;
+  } catch (e) {
+    say(`report ${id} couldn't be ended (${wordsOf(e)}); the next tick tries again`);
+    return false;
+  }
+}
 
 /**
  * One report of a fault that lasts: TEXT (null: no fault now) is filed once it has been so for UNFIT_TELL_MS, and
- * not again while it lasts; without it the MARK in the state is cleared, so a later one is told anew. PREV is the
- * mark as it stands. Returns whether it filed.
+ * not again while it lasts; without it the mark PUT keeps in the state is cleared, so a later one is told anew.
+ * PREV is the mark as it stands. A door that can SETTLE ends the report with the fault. Returns whether it filed.
  */
-function tellLasting(
-  mark: "checkoutNotice" | "leadNotice",
-  text: string | null,
+export function tellLasting(
+  put: PutMark,
+  text: (() => string) | null,
   { by, told }: { by: string; told: string },
   { now, prev }: { now: number; prev: Lasting | null | undefined },
-  door: Pick<ReportDoor, "file" | "update">,
+  door: Pick<ReportDoor, "file" | "update"> & Partial<Pick<ReportDoor, "isDone" | "settle">>,
   say: Say,
 ): boolean {
   if (text === null) {
-    if (prev) door.update((s) => void delete s[mark]);
+    const { isDone, settle } = door;
+    if (prev?.report && isDone && settle && !endReport(prev.report, now, { isDone, settle }, say))
+      return false;
+    if (prev) door.update((s) => put(s, null));
     return false;
   }
   if (!prev) {
-    door.update((s) => void (s[mark] = { since: now, told: false }));
+    door.update((s) => put(s, { since: now, told: false }));
     return false;
   }
   if (prev.told || now - prev.since < UNFIT_TELL_MS) return false;
+  let report: string;
   try {
-    door.file(text, now);
+    report = door.file(text(), now).id;
   } catch (e) {
     say(`${by}: couldn't file the report (${wordsOf(e)}); the next tick tries again`);
     return false;
   }
-  door.update((s) => void (s[mark] = { since: prev.since, told: true }));
+  door.update((s) => put(s, { since: prev.since, told: true, ...(door.settle ? { report } : {}) }));
   say(`${by}: reported that ${told}`);
   return true;
 }
@@ -178,9 +202,10 @@ export function tellCheckout(
   const text =
     why === null
       ? null
-      : `The checkout ${main} on ${machine} takes no new work: ${why}. Nothing is repaired for you: bring it back to a clean trunk level with origin's, and its dispatcher starts topics again. The other machines carry on.`;
+      : () =>
+          `The checkout ${main} on ${machine} takes no new work: ${why}. Nothing is repaired for you: bring it back to a clean trunk level with origin's, and its dispatcher starts topics again. The other machines carry on.`;
   const words = { by: "checkout", told: "this checkout takes no new work" };
-  return tellLasting("checkoutNotice", text, words, { now, prev }, door, say);
+  return tellLasting(markAt("checkoutNotice"), text, words, { now, prev }, door, say);
 }
 
 /**
@@ -197,7 +222,8 @@ export function tellLead(
 ): boolean {
   const text =
     answer &&
-    `${machine} can't tell which machine leads ${project}: ${answer.unknown}. To mend it, ${answer.mend}. Until then ${machine} reopens none of ${project}'s standing sessions that end, does no release chore, takes no mail that names no session, and starts no hotfix that takes no claim.`;
+    (() =>
+      `${machine} can't tell which machine leads ${project}: ${answer.unknown}. To mend it, ${answer.mend}. Until then ${machine} reopens none of ${project}'s standing sessions that end, does no release chore, takes no mail that names no session, and starts no hotfix that takes no claim.`);
   const words = { by: "lead", told: `${project}'s lead can't be told here` };
-  return tellLasting("leadNotice", text, words, { now, prev }, door, say);
+  return tellLasting(markAt("leadNotice"), text, words, { now, prev }, door, say);
 }

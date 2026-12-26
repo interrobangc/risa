@@ -4,12 +4,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { listAsks } from "../attention/door.ts";
+import { dismissAsk, listAsks } from "../attention/door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
 import { actOnInbox, actOnKept, inboxProgram, inboxReport } from "./step-keep-alive.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { keptDownStep } from "./step-kept-down.ts";
 import { leadStep } from "./step-lead.ts";
 import { pushOne } from "./step-push.ts";
 import { takeStep } from "./step.ts";
@@ -217,5 +218,121 @@ describe("a throw once the lease has its answer (RISA-5483)", () => {
     expect(now).toMatchObject({ holds: true, notLead: null });
     expect(now.inboxWhy).toContain("the inbox's row is odd");
     expect(lines.join("\n")).toMatch(/wasn't kept in the state/);
+  });
+});
+
+describe("standing sessions that are down and can't open (RISA-5515)", () => {
+  const FULL = { drain: { state: "limited", why: "usage at 97%" } };
+  const pantry = { machine: "pantry", tags: [], projects: [{ project: "bakery", ready: true }] };
+  /** Ticks of galley's step, `at(minutes, earlier, more)`: the reports still open. DOWN: the kinds with no live session. */
+  const ticks = () => {
+    const dir = testTempDir("kept-down-");
+    const [state, asks] = [join(dir, "state.json"), join(dir, "asks")];
+    writeFileSync(state, "{}");
+    mkdirSync(asks);
+    const env = {
+      RISA_CONFIG: FIXTURE_CONFIG,
+      RISA_MACHINE_CONFIG: "",
+      RISA_HUB_URL: "",
+      RISA_TENDER: "off",
+    };
+    /** @type {string[]} */ const lines = [];
+    const at = (
+      /** @type {number} */ minutes,
+      /** @type {any} */ earlier = {},
+      /** @type {any} */ { down = ["backlog"], unknown = [], mode = {}, more = {} } = {},
+    ) => {
+      const sessions = ["backlog", "inbox"].map((name) => ({
+        name,
+        live: !down.includes(name),
+        unknown: unknown.includes(name),
+      }));
+      const facts = /** @type {any} */ ({
+        p: { main: dir, state, asks },
+        g: { state: {}, records: [], facts: { now: NOW + minutes * 60_000, sessions, work: { on: true } } },
+        env: { ...env, ...more },
+        mode: { dryRun: false, hubDown: false, notLead: null, ...mode },
+      });
+      const given = { drain: { state: "normal", why: "" }, logins: null, inboxHeld: null, hub: null };
+      const place = { fleet: null, target: null, machine: "galley" };
+      keptDownStep.step(facts, /** @type {any} */ ({ ...given, ...place, ...earlier }), (l) => lines.push(l));
+      return listAsks(asks, { all: true })
+        .filter((a) => !a.doneAt)
+        .map((a) => a.text);
+    };
+    return { at, lines, asks };
+  };
+
+  it("are reported once per cause past ten minutes, whatever its numbers, and the report ends as they open", () => {
+    const { at } = ticks();
+    const both = { down: ["backlog", "inbox"] };
+    expect(at(0, FULL, both)).toEqual([]);
+    expect(at(9, FULL, both)).toEqual([]);
+    const filed = at(10, FULL, both);
+    expect(filed).toHaveLength(1);
+    for (const part of ["backlog", "inbox", "usage at 97%", "galley"]) expect(filed[0]).toContain(part);
+    expect(filed[0]).not.toContain("lead take");
+    expect(at(30, { drain: { state: "limited", why: "usage at 99%" } }, both)).toEqual(filed);
+    expect(at(31, {}, { down: [] })).toEqual([]);
+    // A later spell is a new one.
+    expect(at(40, FULL)).toEqual([]);
+    expect(at(51, FULL)).toHaveLength(1);
+  });
+
+  it("name a login, or sessions turned off, as the cause", () => {
+    const held = {
+      all: [{ name: "work", loggedIn: false, line: "log in here" }],
+      loggedOut: new Set(["work"]),
+    };
+    const logins = { ...held, of: () => ({ name: "work", out: true, follows: false, record: false }) };
+    const login = ticks();
+    login.at(0, { logins });
+    expect(login.at(10, { logins })[0]).toContain("log in here");
+    const off = ticks();
+    const more = { RISA_KEEP_SESSIONS: "off" };
+    off.at(0, {}, { more });
+    expect(off.at(10, {}, { more })[0]).toContain("RISA_KEEP_SESSIONS");
+  });
+
+  it("offer the lead only where another machine works on the project, for a session the lead moves", () => {
+    const fleet = { machinesNow: () => ({ pantry, galley: { ...pantry, machine: "galley" } }) };
+    const shared = { ...FULL, fleet, target: { project: "bakery", store: {} } };
+    const one = ticks();
+    one.at(0, shared);
+    expect(one.at(10, shared)[0]).toMatch(/pantry works on.*lead take.*end the ones still running on galley/);
+    const inbox = ticks();
+    inbox.at(0, shared, { down: ["inbox"] });
+    expect(inbox.at(10, shared, { down: ["inbox"] })[0]).not.toContain("lead take");
+    // Records that can't be read leave the report without the offer, never unfiled.
+    const unread = {
+      ...shared,
+      fleet: {
+        machinesNow: () => {
+          throw new Error("the hub is out");
+        },
+      },
+    };
+    const blind = ticks();
+    blind.at(0, unread);
+    expect(blind.at(10, unread)[0]).not.toContain("lead take");
+    expect(blind.lines.join()).toContain("the hub is out");
+  });
+
+  it("are none while live, kept elsewhere or unreadable, and a dry run only says them", () => {
+    const quiet = ticks();
+    for (const m of [0, 20]) {
+      expect(quiet.at(m, FULL, { down: [] })).toEqual([]);
+      expect(quiet.at(m, FULL, { mode: { notLead: "pantry leads" } })).toEqual([]);
+      expect(quiet.at(m, FULL, { mode: { dryRun: true } })).toEqual([]);
+    }
+    expect(quiet.lines.join()).toContain("backlog");
+    // A session nobody can read ends no report, and one the user dismissed is left so.
+    const { at, asks } = ticks();
+    at(0, FULL);
+    const filed = at(10, FULL);
+    expect(at(11, FULL, { unknown: ["backlog"] })).toEqual(filed);
+    dismissAsk(asks, listAsks(asks, { all: true })[0].id, { now: NOW });
+    expect(at(12, FULL)).toEqual([]);
+    expect(at(13, {}, { down: [] })).toEqual([]);
   });
 });

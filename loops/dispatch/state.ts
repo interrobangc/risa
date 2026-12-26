@@ -68,6 +68,8 @@ export type DispatchState = PauseState & {
   checkoutNotice?: { since: number; told: boolean };
   /** Since when the store's marker can't be read here, so the lead is unknown, and whether that was reported (step-notice.ts). */
   leadNotice?: { since: number; told: boolean };
+  /** The same of the kept sessions that are down and can't open, by cause, with the report that ends with it (step-kept-down.ts). */
+  keptDown?: Record<string, { since: number; told: boolean; report?: string }>;
   /** The topic branches origin refused as not a fast-forward, by branch: the local tip refused, reported (step-branch-push.ts). */
   pushNotice?: Record<string, { tip: string; told: boolean }>;
   moveNotice?: { kind: string; key: string; report?: { id: string; at: number; hub?: boolean } };

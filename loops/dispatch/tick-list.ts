@@ -25,6 +25,7 @@ import type { HubCall } from "./step-early.ts";
 import { finishStep } from "./step-finish.ts";
 import { holdStep } from "./step-hold.ts";
 import { inboxReportStep, inboxTrustStep, keepAliveStep } from "./step-keep-alive.ts";
+import { keptDownStep } from "./step-kept-down.ts";
 import type { InboxTrust, Kept } from "./step-keep-alive.ts";
 import { landIdleStep } from "./step-land-idle.ts";
 import { leadStep, otherAnswersStep, tagProposalStep } from "./step-lead.ts";
@@ -383,7 +384,27 @@ const BESIDE: Line<Taken, Results>[] = [
     acts: true,
   },
   { name: "tender wait", step: tenderWaitStep, takes: nothing, acts: true },
+  {
+    name: "kept down",
+    step: keptDownStep,
+    takes(t) {
+      const target = t.results.claims?.claimsTarget ?? null;
+      const { fleet, hub } = t.given;
+      return { ...heldFacts(t), fleet, target, machine: need(t, "lead").me, hub };
+    },
+    acts: true,
+  },
 ];
+
+/** What holds a kept session: the usage, the logins, and why the inbox's isn't opened here. */
+function heldFacts(t: Taken) {
+  const { drain, acct } = need(t, "limits");
+  return {
+    drain,
+    logins: acct.logins,
+    inboxHeld: need(t, "lead").inboxWhy || (t.results.trust?.untrusted ?? null),
+  };
+}
 
 /** The lines whose act the tidy waits for: they open or end a session. */
 export const TIDY_WAITS = ["keep-alive", "release cycle", "session watch", "session requests", "resume acts"];
@@ -399,9 +420,7 @@ const ACTS: Line<Taken, Results>[] = [
     name: "keep-alive",
     step: keepAliveStep,
     takes(t) {
-      const { drain, acct } = need(t, "limits");
-      const inboxHeld = need(t, "lead").inboxWhy || (t.results.trust?.untrusted ?? null);
-      return { drain, logins: acct.logins, inboxHeld, tick: need(t, "accountState") };
+      return { ...heldFacts(t), tick: need(t, "accountState") };
     },
     as: "kept",
     acts: true,

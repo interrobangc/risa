@@ -231,3 +231,36 @@ export function keepOpenStale(tick: KeepOpenFacts, now: KeepOpenFacts) {
     return "the account state changed after this tick read its facts (a swap): a later tick opens it on the current account";
   return null;
 }
+
+/** Why a kept session that is down can't open here: keeping them is turned off, the machine's usage, or its account's login. */
+export type DownCause = "off" | "usage" | "login";
+/** The kinds down for one cause, and the cause in words. */
+export type KeptDown = { cause: DownCause; kinds: string[]; why: string };
+
+/**
+ * The kept sessions that are down and that this machine would open but can't (RISA-5515), by cause, in FACTS as
+ * keepAliveDecision takes them, its `unready` without the logins': LOGINHELD says why KIND's account is out, or
+ * null. One another machine keeps, one that waits on its own question or was stopped is none of them. UNSURE: a
+ * session's liveness can't be read, so who is down isn't known whole. Pure.
+ */
+export function keptDown(
+  facts: Parameters<typeof keepAliveDecision>[0],
+  loginHeld: (kind: string) => string | null,
+): { down: KeptDown[]; unsure: boolean } {
+  const { kinds = keptKinds(), sessions = [], off, held } = facts;
+  const down: KeptDown[] = [];
+  const add = (cause: DownCause, why: string, kind: string) => {
+    const had = down.find((d) => d.cause === cause);
+    if (had) had.kinds.push(kind);
+    else down.push({ cause, kinds: [kind], why });
+  };
+  // Asked as if nothing held it: what then opens, or asks, is down.
+  for (const { kind, action } of keepAliveDecision({ ...facts, off: false, held: null })) {
+    if (action === "none") continue;
+    const login = loginHeld(kind);
+    if (off) add("off", "RISA_KEEP_SESSIONS is off in the dispatcher's environment", kind);
+    else if (held) add("usage", held, kind);
+    else if (login) add("login", login, kind);
+  }
+  return { down, unsure: sessions.some((s) => s.unknown && kinds.includes(s.name)) };
+}
