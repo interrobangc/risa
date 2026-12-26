@@ -85,7 +85,8 @@
 # The manifest (the config's paths.checksManifest) lists every check: its cap, whether it
 # never exits, and whether it's in the lean set (e2e, the suite), in suite
 # order. --changed runs what the files need, lean or not. Three limits end a
-# check, each as TIMEOUT (so the one retry applies):
+# check, each as TIMEOUT (so the one retry applies, but at a --timeout's own end:
+# the caller's number holds the retry too, RISA-4951):
 #   - silence: no output line for RISA_BROWSER_SILENCE seconds (default 90);
 #   - its cap: --timeout S, else the manifest's cap, else 600 s; with --suite or
 #     --changed, --timeout S never goes below the manifest's cap for a check;
@@ -494,7 +495,9 @@ run_once() {
     vsay "(stopped ${hang_grace}s after its last line, as expected for $base${tally:+: $tally})"
   elif [[ -f $marker || -f $silent ]]; then
     # A never-exiting check that gets here never printed its last line either.
+    ended_at=$why
     if [[ -f $silent ]]; then
+      ended_at=silence
       killed="TIMEOUT (silent: no output for ${silence}s)"
     else
       killed="TIMEOUT (killed at its ${t}s $why${hang:+, before its last line})"
@@ -574,6 +577,10 @@ run_check() {
   ((retry)) || return 0
   if [[ -n ${deadline:-} ]] && (($(date +%s) >= deadline)); then
     echo "(not retried: the suite cap is reached)"
+    return 0
+  fi
+  if [[ $verdict == TIMEOUT && $ended_at == --timeout ]]; then
+    echo "(not retried: it ran out its --timeout, which would end the retry the same way: give it more seconds)"
     return 0
   fi
   if why=$(load_failure); then

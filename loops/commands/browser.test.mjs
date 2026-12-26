@@ -266,6 +266,15 @@ describe("a check's run", SLOW, () => {
     expect(out).toMatch(/^TIMEOUT \(killed at its 1s --timeout\)$/m);
   });
 
+  // RISA-4951: the retry ran out the caller's number a second time, the browser lease held.
+  it("doesn't retry a check that ran out its --timeout", async () => {
+    const { out, status } = await run(["--timeout", "1", "specbusy"]);
+    expect(status, out).toBe(124);
+    expect(out.match(/^TIMEOUT /gm), out).toHaveLength(1);
+    expect(out).toMatch(/^\(not retried: it ran out its --timeout/m);
+    expect(out).not.toMatch(/↻/);
+  });
+
   it("releases its lease before it exits when it's TERMed mid-check", async () => {
     const { child, done } = start(["--no-retry", "specsilent"]);
     await until(() => leasesLeft().length > 0, 30_000);
@@ -489,7 +498,7 @@ describe("a failure under a busy load", SLOW, () => {
 
   it("retries a timed-out spec once the load drops", async () => {
     const extra = busyLoad();
-    const r = start(["--timeout", "6", "specbusy"], { ...extra, RISA_BROWSER_SILENCE: "60" });
+    const r = start(["specbusy"], { ...extra, RISA_BROWSER_SILENCE: "60" });
     let out = "";
     r.child.stdout.on("data", (d) => (out += d));
     expect(await until(() => /^Waiting for the load/m.test(out), 60_000), out).toBe(true);
@@ -500,7 +509,7 @@ describe("a failure under a busy load", SLOW, () => {
     const { stdout, status } = await r.done;
     expect(status, stdout).toBe(124);
     expect(stdout).toMatch(/^↻ retrying specbusy\.mjs once \(load 99→99, over 50\)/m);
-    expect(stdout.match(/^TIMEOUT \(killed at its 6s --timeout\)$/gm), stdout).toHaveLength(2);
+    expect(stdout.match(/^TIMEOUT \(killed at its 15s cap\)$/gm), stdout).toHaveLength(2);
   });
 });
 
