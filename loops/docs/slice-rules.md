@@ -35,6 +35,6 @@ The code review checks each slice against its own plan section, whatever its mod
 
 - **A missed acceptance criterion:** a blocker.
 - **A test weakened, skipped or removed** without the slice asking, an unasked snapshot or golden update included: a blocker.
-- **An edit outside the slice's named files:** a follow-up; a blocker on another running topic's hot file.
+- **Edits outside the slice's named files:** one follow-up for all, none for those the plan or a commit's message explains; a blocker on another running topic's hot file.
 
 A project's added checks keep the level they state.
