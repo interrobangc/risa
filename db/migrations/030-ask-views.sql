@@ -4,6 +4,8 @@ create schema if not exists fleet_read;
 
 -- One row per open ask: not archived, not dismissed (done_at), and a report or a question with no
 -- answer yet. `blocks` is as the asker filed it, null when it said nothing (Risa reads that as `now`).
+-- `card` and `default_at` never throw, as one odd document would fail the whole list: a card that
+-- isn't true is false, a default time that isn't a time is null (pg_input_is_valid: Postgres 16).
 create or replace view fleet_read.asks_open as
 select
   a.project,
@@ -15,9 +17,13 @@ select
   a.ask->'options' as options,
   a.ask->>'recommended' as recommended,
   a.ask->>'blocks' as blocks,
-  coalesce((a.ask->>'card')::boolean, false) as card,
+  coalesce(a.ask->'card' = 'true'::jsonb, false) as card,
   a.asked_at,
-  (a.ask->>'defaultAt')::timestamptz as default_at,
+  case
+    when jsonb_typeof(a.ask->'defaultAt') = 'string'
+      and pg_input_is_valid(a.ask->>'defaultAt', 'timestamptz')
+    then (a.ask->>'defaultAt')::timestamptz
+  end as default_at,
   a.machine
 from public.asks a
 where a.archived_at is null

@@ -633,6 +633,26 @@ describe("the read views", () => {
     ]);
   });
 
+  it("asks_open still lists an ask whose card or default time is malformed, as no card and no time", async () => {
+    const odd = [
+      { card: "x", defaultAt: "" },
+      { card: "", defaultAt: "soon" },
+      { card: 1, defaultAt: 5 },
+      { card: {}, defaultAt: ["2026-12-01"] },
+      { card: null, defaultAt: null },
+      { card: true, defaultAt: "2026-13-45T99:00:00Z" },
+    ];
+    for (const fields of odd)
+      await OPS["asks.create"](db, {
+        project: "odd-asks",
+        machine: "galley",
+        ask: { kind: "question", askedAt: T0, topic: "ovens", text: "t", options: [], ...fields },
+      });
+    const { createReader } = await import("../../types/hub-read.mjs");
+    const got = await createReader((text) => db.query(text)).asks_open({ project: "odd-asks" });
+    expect(got.map((r) => [r.card, r.default_at])).toEqual(odd.map(({ card }) => [card === true, null]));
+  });
+
   it("console_sends and console_delivery read one store's rows given its project, every store's without", async () => {
     const stores = ["larder", "o'scullery"];
     const from = { project: "console", machine: "deck", session: "console" };
