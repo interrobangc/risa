@@ -153,9 +153,9 @@ const back = () => {
  * a step's promise is pending aren't counted, so the next step comes after it; a step that fails
  * ends the wait, its error thrown.
  * @param {string} dir @param {Record<number, () => void | Promise<void>>} steps
- * @param {{ who?: any, reads?: () => boolean, own?: string }} [opts]
+ * @param {{ who?: any, reads?: () => boolean, own?: string, orphaned?: () => boolean }} [opts]
  */
-async function wait(dir, steps, { who = ANNA, reads, own } = {}) {
+async function wait(dir, steps, { who = ANNA, reads, own, orphaned } = {}) {
   let pass = 0;
   let pending = false;
   /** @type {unknown[]} */ const failed = [];
@@ -167,6 +167,7 @@ async function wait(dir, steps, { who = ANNA, reads, own } = {}) {
     held: heldOf(main, env),
     reads,
     own,
+    orphaned,
     who,
     self: who.session,
     live: () => {
@@ -411,6 +412,16 @@ describe("a signal that comes while a wait reads the hub", () => {
     await wait(box, { 4: () => file("", "for this one") }, { who: ANNA });
     expect(wire.calls.slice(0, 3).map((c) => c.split(" ")[0])).toEqual(["mailbox.list", "mailbox.shown", "mailbox.list"]); // prettier-ignore
     expect(heard).toEqual([2]);
+  });
+
+  it("nothing comes between the check on its shell and the take: a shell gone meanwhile takes no mail (RISA-3407)", async () => {
+    await file("", "for the next session");
+    let gone = false;
+    // Its shell goes as soon as the event loop turns after the wait began.
+    setImmediate(() => void (gone = true));
+    expect(await wait(box, {}, { orphaned: () => gone })).toBe("orphaned");
+    expect(printed).toEqual([]);
+    expect((await open(""))[0]).toMatchObject({ deliveredAt: null });
   });
 });
 

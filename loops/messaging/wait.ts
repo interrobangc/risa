@@ -287,11 +287,12 @@ export async function waitForMessages({
       if (pass && Date.now() >= passAt) {
         passAt = (await pass()) * 1000 + Date.now();
       }
+      // Before the checks: nothing may come between them and the take, or it stamps mail for a session gone since.
+      await signalsHeard();
       if (orphaned?.()) return "orphaned";
       if (live && !live()) return "ended";
       let took: "taken" | "again" | null = null;
       asked = false;
-      await signalsHeard();
       try {
         took = take();
         if (asked) saidFailed = false;

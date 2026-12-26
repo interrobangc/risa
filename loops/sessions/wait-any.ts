@@ -60,12 +60,14 @@ const TIMED_OUT = 75;
 const PUSH_YOURSELF = 76;
 /**
  * The hub calls a messages' wait may make in one turn before it prints what it took (messaging/wait.ts's take):
- * its own box's list and stamp, then the mailbox's. No signal is heard between them, and one is before the next turn (its signalsHeard).
+ * its own box's list and stamp, then the mailbox's, with two looks (READS_MS each) at whether it is the box's reader. No signal is heard between them, and one is before the next turn (its signalsHeard).
  */
 export const TURN_CALLS = 4;
+/** The most one of those looks takes: a read of the program's sessions (Claude's agentsStrict). */
+const READS_MS = 15_000;
 /** A child sent TERM has this long to end before KILL: one turn's hub calls, each by its limit in ENV, and it prints after them. */
 export const killAfter = (env: NodeJS.ProcessEnv): number =>
-  TURN_CALLS * callLimit(HUB_TIMEOUT_MS, env) + 5_000;
+  TURN_CALLS * callLimit(HUB_TIMEOUT_MS, env) + 2 * READS_MS + 5_000;
 /** How long the children for things already over have to tell them, once one has. */
 const SETTLE_MS = 10_000;
 /** How often this wait looks whether its shell is still there. */
