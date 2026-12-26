@@ -3,7 +3,7 @@
 // (step-lanes.ts laneAccountsStep), and the context hook tells it once per move to hand off
 // (context.ts swapNotice). Every machine config, state file, session record and account here
 // is a temp, fictional one.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -272,6 +272,8 @@ describe("swapNotice with a record's account", () => {
     // Locked to quarry: no order to harbor, from quarry or from anywhere.
     expect(told({ fleetLock: "quarry" }, "/acct/quarry", hub)).toBeNull();
     expect(told({ fleetLock: "quarry" }, "/acct/lantern", hub)).toBeNull();
+    // Locked to one this machine doesn't list: no session could be opened after it.
+    expect(told({ fleetLock: "elsewhere" }, "/acct/quarry", hub)).toBeNull();
     // Locked to the current one, or known to be under no lock: told as ever.
     for (const fleetLock of ["harbor", false])
       expect(told({ fleetLock }, "/acct/quarry", hub)?.line).toContain("from quarry to harbor");
@@ -337,7 +339,14 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
         dryRun,
       });
     expect(at({ RISA_FLEET_PLACEMENT: "off" })).toEqual([]);
+    // One long ended, which a listing would keep in its index.
+    const past = join(p.sessions, "prd-past.json");
+    writeFileSync(past, JSON.stringify({ pid: 1, ended: "2026-12-01T12:00:00Z" }));
+    utimesSync(past, 1_700_000_000, 1_700_000_000);
+    const files = readdirSync(p.sessions);
     expect(at({}, true)[0]).toMatch(/^would move prd-dawn: account harbor -> lantern/);
+    expect(readdirSync(p.sessions)).toEqual(files);
+    expect(recordOf("prd-dusk")).not.toHaveProperty("fleetLock");
     expect(recordOf("prd-dawn").account).toBe("harbor");
     const lines = at();
     expect(lines).toHaveLength(1);

@@ -319,6 +319,8 @@ export function writeRecord(
   const next: Record<string, unknown> = { ...(current ?? {}), ...fields };
   if ("rotating" in fields)
     next.rotatingAt = fields.rotating ? fields.rotatingAt || new Date().toISOString() : undefined;
+  // A start or a take-over clears the end; the lock an earlier run was told of may have changed since (RISA-5571).
+  if ("ended" in fields && fields.ended === undefined && !("fleetLock" in fields)) next.fleetLock = undefined;
   for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
   const f = fileOf(dir, name);
   const tmp = `${f}.${process.pid}.tmp`;

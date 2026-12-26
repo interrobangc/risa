@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { branchKinds, loadConfig } from "../config/config.ts";
-import { laneAccounts } from "../scheduling/door.ts";
+import { fleetLocks, laneAccounts } from "../scheduling/door.ts";
 import type { Claims } from "../scheduling/door.ts";
 import { readRecord, writeRecord } from "../sessions/door.ts";
 import type { AccountsNow } from "./drain-reading.ts";
@@ -23,11 +23,12 @@ export const laneAccountsStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
   runs: () => true,
   fails: "said",
   step({ p, g, env, mode }, { fleet, acct }, say) {
-    const { changes, unlocked, locks, lines } = laneAccounts(p, { fleet, env, now: g.facts.now, acct });
+    const facts = { fleet, env, now: g.facts.now, acct };
+    const { changes, unlocked, lines } = laneAccounts(p, facts);
     if (mode.dryRun) return lines.forEach((l) => say(`would move ${l}`));
     // Before the moves: one of these lanes may move too.
     for (const name of unlocked) writeRecord(p.sessions, name, { accountLock: undefined });
-    for (const { name, fleetLock } of locks) writeRecord(p.sessions, name, { fleetLock });
+    for (const { name, fleetLock } of fleetLocks(p, facts)) writeRecord(p.sessions, name, { fleetLock });
     for (const { name, account, accountAt, accountLock } of changes)
       writeRecord(p.sessions, name, { account, accountAt, accountLock });
     lines.forEach(say);

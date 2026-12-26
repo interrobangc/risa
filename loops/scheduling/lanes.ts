@@ -305,9 +305,7 @@ export function fleetLanesOf(p: Paths, opts: Facts): Record<string, number> | nu
  * unread none moves, and one line says why. A move the fleet's lock made says so (`accountLock`, written to
  * the record too): its next open takes that account over a repo's pin, which the context hook can't ask the hub.
  * `unlocked`: this repo's sessions still marked so once the lock is known to be lifted, a planner or a dead one
- * too, their mark to be dropped (RISA-5376). `locks`: this repo's sessions whose record doesn't hold what the
- * fleet's lock now says (`fleetLock`: its account, or false for none), for a session whose record names no
- * account of its own (RISA-5571); none while the mode is unread. A repo that pins its orchestrators' account moves none but under a
+ * too, their mark to be dropped (RISA-5376). A repo that pins its orchestrators' account moves none but under a
  * fleet lock: their next open takes the pin whatever the record says.
  */
 export function laneAccounts(
@@ -316,10 +314,9 @@ export function laneAccounts(
 ): {
   changes: (LaneChange & { accountLock?: true })[];
   unlocked: string[];
-  locks: { name: string; fleetLock: string | false }[];
   lines: string[];
 } {
-  const none = { changes: [], unlocked: [], locks: [], lines: [] };
+  const none = { changes: [], unlocked: [], lines: [] };
   if (off(opts.env)) return none;
   const m = loadMachineConfig({ env: opts.env });
   const accounts = accountsOf(m);
@@ -330,14 +327,9 @@ export function laneAccounts(
   const unlocked = lifted
     ? readRecords(p.sessions).flatMap(({ name, record }) => (record?.accountLock === true ? [name] : []))
     : [];
-  const unended = mode.unread ? [] : readUnended(p.sessions);
-  const fleetLock: string | false = mode.mode === "fleet-locked" && mode.account ? mode.account : false;
-  const locks = unended.flatMap(({ name, record }) =>
-    record.fleetLock === fleetLock ? [] : [{ name, fleetLock }],
-  );
-  if (!local.lanes.length) return { ...none, unlocked, locks };
+  if (!local.lanes.length) return { ...none, unlocked };
   if (mode.mode !== "fleet-locked" && pinOf(p, m, countsAs("prd").project, opts.env))
-    return { ...none, unlocked, locks };
+    return { ...none, unlocked };
   const onto =
     mode.mode === "fleet-locked"
       ? (mode.account ?? "")
@@ -359,8 +351,24 @@ export function laneAccounts(
     return {
       ...step,
       unlocked: [],
-      locks,
       changes: step.changes.map((c) => ({ ...c, accountLock: true as const })),
     };
-  return { ...step, unlocked, locks };
+  return { ...step, unlocked };
+}
+
+/**
+ * This repo's sessions whose record doesn't hold what the fleet's lock now says (`fleetLock`: its account, or
+ * false for none), which the context hook goes by for one whose record names no account of its own (RISA-5571);
+ * none while the mode is unread. Not for a dry run: the listing keeps its index of ended records.
+ */
+export function fleetLocks(p: Paths, opts: Facts): { name: string; fleetLock: string | false }[] {
+  if (off(opts.env)) return [];
+  const m = loadMachineConfig({ env: opts.env });
+  if (!accountsOf(m).length) return [];
+  const mode = modeOf(m, opts);
+  if (mode.unread) return [];
+  const fleetLock = mode.mode === "fleet-locked" && mode.account ? mode.account : false;
+  return readUnended(p.sessions).flatMap(({ name, record }) =>
+    record.fleetLock === fleetLock ? [] : [{ name, fleetLock }],
+  );
 }

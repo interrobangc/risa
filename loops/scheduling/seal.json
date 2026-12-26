@@ -89,6 +89,7 @@
     "dropPref",
     "fallbackAccount",
     "fleetLanesOf",
+    "fleetLocks",
     "formatClaims",
     "formatPick",
     "formatQueue",
