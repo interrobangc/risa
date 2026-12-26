@@ -658,8 +658,11 @@ describe("the read views", () => {
       { card: {}, defaultAt: ["2026-12-01"] },
       { card: null, defaultAt: null },
       { card: true, defaultAt: "2026-13-45T99:00:00Z" },
+      { card: false, defaultAt: "2026-02-29T09:00:00.000Z" },
+      { card: false, defaultAt: "2026-04-31T09:00:00.000Z" },
     ];
-    for (const fields of odd)
+    const leapDay = "2028-02-29T09:00:00.000Z";
+    for (const fields of [...odd, { card: true, defaultAt: leapDay }])
       await OPS["asks.create"](db, {
         project: "odd-asks",
         machine: "galley",
@@ -667,7 +670,10 @@ describe("the read views", () => {
       });
     const { createReader } = await import("../../types/hub-read.mjs");
     const got = await createReader((text) => db.query(text)).asks_open({ project: "odd-asks" });
-    expect(got.map((r) => [r.card, r.default_at])).toEqual(odd.map(({ card }) => [card === true, null]));
+    expect(got.map((r) => [r.card, iso(r.default_at)])).toEqual([
+      ...odd.map(({ card }) => [card === true, null]),
+      [true, leapDay],
+    ]);
   });
 
   it("console_sends and console_delivery read one store's rows given its project, every store's without", async () => {

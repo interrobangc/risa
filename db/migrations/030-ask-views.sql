@@ -5,7 +5,8 @@ create schema if not exists fleet_read;
 -- One row per open ask: not archived, not dismissed (done_at), and a report or a question with no
 -- answer yet. `blocks` is as the asker filed it, null when it said nothing (Risa reads that as `now`).
 -- `card` and `default_at` never throw, as one odd document would fail the whole list: a card that
--- isn't true is false, a default time that isn't a time is null (pg_input_is_valid: Postgres 16).
+-- isn't true is false, a default time not written as Risa writes one (UTC, to the second or finer),
+-- or on a day its month lacks, is null. Checked by hand: pg_input_is_valid needs Postgres 16.
 create or replace view fleet_read.asks_open as
 select
   a.project,
@@ -20,9 +21,13 @@ select
   coalesce(a.ask->'card' = 'true'::jsonb, false) as card,
   a.asked_at,
   case
-    when jsonb_typeof(a.ask->'defaultAt') = 'string'
-      and pg_input_is_valid(a.ask->>'defaultAt', 'timestamptz')
-    then (a.ask->>'defaultAt')::timestamptz
+    when a.ask->>'defaultAt' ~ '^[1-9]\d{3}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,6})?Z$'
+    then case
+      when substr(a.ask->>'defaultAt', 9, 2)::int <= extract(
+        day from (substr(a.ask->>'defaultAt', 1, 7) || '-01')::date + interval '1 month' - interval '1 day'
+      )
+      then (a.ask->>'defaultAt')::timestamptz
+    end
   end as default_at,
   a.machine
 from public.asks a
