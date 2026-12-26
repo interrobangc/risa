@@ -14,6 +14,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A tick leaves ended sessions' files closed:** the dispatcher no longer opens the heartbeats of sessions that ended, and opens a usage file again only once it has changed. On a checkout with 4,500 heartbeat and 2,500 usage files, at a load of about 10, reading one session's heartbeats took 6 to 24 ms where it read the whole folder in 0.6 to 0.8 s, and the usage folder 0.06 to 0.13 s from the second read on, against 0.22 to 0.35 s; a real tick wasn't timed. No file is removed. A project does nothing (RISA-5559)
 - **A trunk conflict ends the checks when nobody can act on it:** `check-and-land` lets its checks finish only when the builder's session is live to read of the conflict; with that session down they end at once. A project does nothing (RISA-5509)
 - **Fewer findings with nothing to fix:** a code review raises none for an edit outside the plan's named files that the plan or a commit's message explains, and one for all the others together. A project does nothing (RISA-5506)
+- **A browser check that ran out its `--timeout` isn't retried:** the retry had the same number and mostly ran it out again, with the browser lease held. That holds on a busy machine too, where the retry used to wait for the load to drop and could pass: give such a check more seconds, or run it again. A check killed at its own cap, or for silence, is retried as before. A project does nothing (RISA-4951)
 
 ## v0.54.0
 
