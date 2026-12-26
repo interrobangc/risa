@@ -128,9 +128,9 @@ describe("testWorkers", () => {
     expect(testWorkers({ load: 200, cores: 4, slots: 2 })).toBe(2);
   });
 
-  it("leaves Vitest's own count at 1 slot and a load of 15 or under or unread", () => {
+  it("is the cores less one at 1 slot and a load of 15 or under or unread, never Vitest's own count (RISA-5031)", () => {
     for (const load of [null, undefined, 0, 4, 10, 15])
-      expect(testWorkers({ load, cores: 16, slots: 1 })).toBeNull();
+      expect(testWorkers({ load, cores: 16, slots: 1 })).toBe(15);
   });
 
   it("at 1 slot divides the cores less one by the check budget's scale above it, at least 2", () => {
@@ -508,8 +508,8 @@ describe("vitest.config.mjs", () => {
   it("runs fewer workers at a load of 38 than at 10, and Vitest's own count at 1 slot and 15 or under", () => {
     const cores = poolCores();
     const one = { RISA_CHECK_SLOTS: "1" };
-    expect(workers("10", one)).toBeNull();
-    expect(workers("15", one)).toBeNull();
+    expect(workers("10", one)).toBe(testWorkers({ load: 10, cores, slots: 1 }));
+    expect(workers("15", one)).toBe(testWorkers({ load: 15, cores, slots: 1 }));
     expect(workers("38", one)).toBe(testWorkers({ load: 38, cores, slots: 1 }));
     if (cores > 3) expect(workers("38", one)).toBeLessThan(cores - 1);
     const { testTimeout, hookTimeout } = testLimits({ load: 38 });

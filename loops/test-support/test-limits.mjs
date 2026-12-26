@@ -102,14 +102,13 @@ export function checkSlots(env = process.env) {
 /**
  * The Vitest worker count: the cores less one divided by the check slots
  * (rounded down), at least 2; above a load of 15 that divided again by the check
- * budget's scale (at most 3), at least 2. Null (Vitest's own count, the cores
- * less one) only at 1 slot and a load of 15 or under or unread.
+ * budget's scale (at most 3), at least 2. Always said, never left to Vitest, which counts
+ * threads as cores.
  * @param {{ load?: number | null, cores?: number, slots?: number }} [facts]
- * @returns {number | null}
+ * @returns {number}
  */
 export function testWorkers({ load = null, cores = poolCores(), slots = checkSlots() } = {}) {
   const scale = loadScale(load);
-  if (slots <= 1 && scale <= 1) return null;
   const share = Math.max(MIN_WORKERS, Math.floor(workerBudget(cores) / Math.max(1, slots)));
   return Math.max(MIN_WORKERS, Math.round(share / scale));
 }
