@@ -163,7 +163,9 @@ function sessionsIn(
   const sessions = live.map(({ name, record }) => ({
     name,
     pid: Number(record?.pid),
-    heartbeats: readHeartbeats(heartbeatDir, (s: string, pid: number) => s === name && pid === record?.pid),
+    heartbeats: readHeartbeats(heartbeatDir, (_, pid) => pid === record?.pid, {
+      sessions: (s) => s === name,
+    }),
   }));
   const pids = new Set(sessions.map((s) => s.pid));
   const scan = dir

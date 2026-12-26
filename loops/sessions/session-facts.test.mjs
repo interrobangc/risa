@@ -188,6 +188,20 @@ describe("a wait under a session", () => {
 });
 
 describe("what a reader pays", () => {
+  it("is no ended session's heartbeat opened to read one session's (RISA-5559)", () => {
+    record("backlog", { kind: "backlog", pid: 100 });
+    heartbeat("backlog", { pid: 100, promptAt: PROMPT });
+    heartbeat("prd-old", { pid: 100, note: "an ended one's" });
+    const f = facts();
+    const parse = vi.spyOn(JSON, "parse");
+    try {
+      expect([f.promptOf("backlog"), f.backgroundOf("backlog")]).toEqual([PROMPT, []]);
+      expect(parse.mock.calls.filter(([text]) => text.includes("an ended one's"))).toEqual([]);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
   it("is no process read until one asks who is live, and none for an ended record", () => {
     record("prd-oven", { kind: "prd", pid: 100, headless: "true", cli: "codex" });
     record("prd-old", { kind: "prd", pid: 200, ended: STARTED });
