@@ -232,7 +232,7 @@ it("the answer reader takes the last of an answer given twice, and refuses two v
 });
 
 it.each([
-  ["a blocker, a quoted example below it", "go\nfine\nblocker src/a.txt:1 x\nExample:\n~~~\ngo\nfine\n~~~\n"],
+  ["a blocker", "go\nfine\nblocker src/a.txt:1 x\ngo\nfine\n"],
   ["a blocker in the why's place", "go\nblocker src/a.txt:1 x\ngo\nfine\n"],
   ["a follow-up", "go\nfine\nfollow-up src/a.txt:1 x\ngo\nfine\n"],
   ["a goal not met", "go\nfine\ngoal 1 not-met: x\ngo\nfine\ngoal 1 met: x\n"],
@@ -244,6 +244,23 @@ it.each([
   ["the middle one of three", `go\nfine\ngo\nfine\nblocker src/a.txt:1 x\ngo\nfine\n`],
 ])("the answer reader refuses a last answer that leaves out %s (RISA-5561)", (_, text) => {
   expect(() => readCodeAnswer(text)).toThrow(/leaves out what stands above it/);
+});
+
+it.each([
+  "The lock leaks on every start.",
+  "## Verdict: blockers",
+  "1. src/a.txt:3 (blocker): it adds twice",
+  "Actually this is not a go",
+  "CRITICAL: it adds twice",
+  "NO-GO",
+  "Correction: blockers.",
+  "~~~",
+])("the answer reader refuses a go with %j beside its form (RISA-5561)", (line) => {
+  const go = "go\nfine\ngoal 1 met: x\nfollow-up src/a.txt:1 x\n";
+  for (const text of [`${go}${line}\n${go}`, `${go}${line}\n`, `go\nfine\n${line}\n`, `${go}${go}\n${line}`])
+    expect(() => readCodeAnswer(text)).toThrow(`beside its form, and this does: ${line}`);
+  // Blockers may say more: nothing lands on them.
+  expect(readCodeAnswer(`${BLOCKED}${line}\n`)).toMatchObject({ verdict: "blockers" });
 });
 
 it("the answer reader takes blockers under the reviewer's own words, never a go (RISA-5520)", () => {

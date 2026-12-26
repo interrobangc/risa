@@ -41,9 +41,23 @@ function unsaid(part: string[], kept: string[]): string | undefined {
 }
 
 /**
+ * The first of LINES, a go's, that isn't its form: a go, the one why under it, a finding or a goal line. It may
+ * take the go back in any words, so none is read past. Undefined: it holds nothing else.
+ */
+function besideForm(lines: string[]): string | undefined {
+  let whyNext = false;
+  return lines.find((line) => {
+    if (!line.trim()) return false;
+    const [isGo, why] = [verdictOf(line) === "go", whyNext && isWhy("go", line)];
+    whyNext = isGo;
+    return !isGo && !why && !isGoalLine(line) && !parseFindings(`go\n\n${line}`).length;
+  });
+}
+
+/**
  * The last whole answer in TEXT; TEXT itself where it opens with its only one, or holds none. An
  * answer opens at a verdict line with a why under it. A go under words of the reviewer's own, which may
- * take it back, leaves TEXT as it is, for its reader to refuse. Two that give different verdicts throw a
+ * take it back, leaves TEXT as it is, for its reader to refuse; any other line beside a go's form throws. Two that give different verdicts throw a
  * SkepticError, and so does a finding or a goal not met that only a part cut off holds: neither is
  * guessed to be meant.
  */
@@ -56,6 +70,14 @@ export function lastAnswer(text: string): string {
     const next = filled[i + 1];
     return verdict !== null && next !== undefined && !verdictOf(lines[next]!) && isWhy(verdict, lines[next]!);
   });
+  if (first === "go" && opens.every((at) => verdictOf(lines[at]!) === "go")) {
+    const beside = besideForm(lines);
+    if (beside)
+      throw new SkepticError(
+        `a go holds nothing beside its form, and this does: ${beside.trim()}`,
+        "verdict-line",
+      );
+  }
   const last = opens.at(-1);
   if (last === undefined || last === filled[0]) return text;
   if (!first && opens.some((at) => verdictOf(lines[at]!) === "go")) return text;
