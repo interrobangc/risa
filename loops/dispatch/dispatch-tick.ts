@@ -5,7 +5,9 @@
 // older release kept it under `stuck.lastTickAt`); stopPid is the one thing that acts.
 // A tick waiting on a command it bounds (`busy`, step-memory.ts beatRuns) is alive until that
 // command's limit, and each one's end is a heartbeat, so several slow launches in one tick
-// never read as stuck (RISA-4618); one past its limit, or a tick waiting on nothing, does.
+// never read as stuck (RISA-4618); one past its limit, or a tick waiting on nothing, does. One
+// started since (the state's `started`, or an older release's `code`) is judged from its start: the last tick is an
+// earlier one's (RISA-5522).
 //
 // Env: RISA_DISPATCH_STALE (seconds, 900: fifteen 60 s ticks, room for a long one),
 // RISA_DISPATCH_STOP_SECS (10: stopPid's grace between TERM and KILL, as dispatch --stop's).
@@ -22,15 +24,22 @@ export function staleLimitS(env: NodeJS.ProcessEnv = process.env): number {
 }
 
 /**
- * The last tick's age in whole seconds from the dispatcher's state object, 0 while a command
+ * The last tick's age in whole seconds from the dispatcher's state object, or its start's where that is later or it
+ * has had no tick, 0 while a command
  * it waits on is inside its limit; null when it has none (an older dispatcher may not write
- * it). Pure. NOW is in ms.
+ * it). PID: the dispatcher asked about; null too while the state still names another as the last to start, as it
+ * is about to say so itself. Pure. NOW is in ms.
  */
-export function tickAgeS(state: any, now: number): number | null {
+export function tickAgeS(state: any, now: number, pid: number | null = null): number | null {
+  const starts = [state?.started, state?.code].filter((s) => typeof s?.pid === "number");
+  const own = pid === null ? starts : starts.filter((s) => s.pid === pid);
+  if (starts.length && !own.length) return null;
+  const started = own.map((s) => Date.parse(s.at)).filter((t) => !Number.isNaN(t));
   const at = typeof state?.lastTickAt === "number" ? state.lastTickAt : state?.stuck?.lastTickAt;
-  if (typeof at !== "number" || !Number.isFinite(at)) return null;
-  const until = typeof state?.busy?.until === "number" ? state.busy.until : at;
-  return Math.max(0, Math.floor((now - Math.max(at, until)) / 1000));
+  const known = [at, ...started].filter((t) => typeof t === "number" && Number.isFinite(t));
+  if (!known.length) return null;
+  const until = typeof state?.busy?.until === "number" ? [state.busy.until] : [];
+  return Math.max(0, Math.floor((now - Math.max(...known, ...until)) / 1000));
 }
 
 /** Whether a live dispatcher is stuck: its tick older than LIMIT. An unknown age never is. Pure. */

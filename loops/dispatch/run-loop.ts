@@ -241,6 +241,8 @@ function reexec(
 export async function runDispatcher(p: Paths, o: Run, log: Log, handed: Handed) {
   const before = readState(p.state);
   holdLock(p, o, before, log);
+  // At once, before anything it may wait on: until then its lock stands beside the last one's tick (RISA-5522).
+  updateState(p.state, (s) => void (s.started = { pid: process.pid, at: stamp(nowOf()) }));
   const marker = endMarker(p, log);
   setOnEnd(marker.markEnd);
   onEnds(p, o.once, marker);

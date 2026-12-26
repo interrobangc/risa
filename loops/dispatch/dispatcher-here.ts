@@ -54,7 +54,7 @@ export function dispatcherHere(
   }
   const pid = lockPid(p.lock, (e) => unread?.(p.lock, e));
   const live = pid !== null && alive(pid);
-  const tickAge = tickAgeS(state, now);
+  const tickAge = tickAgeS(state, now, pid);
   return {
     pid,
     alive: live,
