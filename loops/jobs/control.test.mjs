@@ -48,9 +48,11 @@ describe("a caller's clean-up (onLost)", () => {
     // A grace a slow machine can't outrun: past the usual 2 s its command would be killed, and swept.
     const patient = { RISA_JOB_KILL_GRACE: seconds(60) };
     const quick = startJob(
-      { cmd: ["sleep", "300"], onLost: ["touch", join(dir, "swept-quick")] },
+      { cmd: ["bash", "-c", "echo up; exec sleep 300"], onLost: ["touch", join(dir, "swept-quick")] },
       { env: { ...env, ...patient }, cwd: dir },
     );
+    // Begun: a TERM between its wrapper's start and its own is taken by the wrapper alone.
+    await until(() => readFileSync(join(dir, `${quick.id}.log`), "utf8").includes("up"));
     expect(stop(quick.id, patient)).toBe(`job ${quick.id}: stopped\n`);
     expect(existsSync(join(dir, "swept-quick"))).toBe(false);
   });
