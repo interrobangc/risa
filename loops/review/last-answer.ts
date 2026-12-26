@@ -33,28 +33,43 @@ function findingsOf(lines: string[]) {
   return parseFindings((verdictOf(opening) ? lines : ["go", ...lines]).join("\n"));
 }
 
+/** One thing said against the work: its line, its words with no line number, and its level and file, or its goal. */
+type Said = { line: string; words: string; key: string };
+
 /**
- * What LINES say against the work, a key and its line each: a finding's level and file (an answer given again
- * corrects its line numbers), a goal not met. Throws on a finding that doesn't read.
+ * What LINES say against the work: each finding, and each goal not met. Throws on a finding that doesn't read.
  */
-function against(lines: string[]): { key: string; line: string }[] {
+function against(lines: string[]): Said[] {
   return [
-    ...findingsOf(lines).map((f) => ({
-      key: `${f.level} ${f.where.replace(/:\d+(?:-\d+)?$/, "")}`,
-      line: findingLine(f),
-    })),
-    ...lines.flatMap((l) => unmetGoals([l]).map((key) => ({ key, line: l.trim() }))),
+    ...findingsOf(lines).map((f) => {
+      const key = `${f.level} ${f.where.replace(/:\d+(?:-\d+)?$/, "")}`;
+      return { line: findingLine(f), words: `${key} ${f.what}`, key };
+    }),
+    ...lines.flatMap((l) => unmetGoals([l]).map((key) => ({ line: l.trim(), words: l.trim(), key }))),
   ];
 }
 
-/** The line of the first thing PART says against the work that KEPT doesn't, or undefined; two in one file are two. */
-function unsaid(part: string[], kept: ReturnType<typeof against>): string | undefined {
-  const left = kept.map(({ key }) => key);
-  return against(part).find(({ key }) => {
-    const at = left.indexOf(key);
-    if (at >= 0) left.splice(at, 1);
-    return at < 0;
-  })?.line;
+/**
+ * What PART says against the work that KEPT doesn't, its lines, or undefined; two in one file are two. An answer
+ * given again corrects its line numbers and may put a finding in other words, so the same line is matched first,
+ * then the same words, then the same level and file: where that leaves one too many, any may be the one, and each is named.
+ */
+function unsaid(part: string[], kept: Said[]): string | undefined {
+  const matched = (rest: { left: Said[]; free: Said[] }, by: "line" | "words") => {
+    const free = [...rest.free];
+    const left = rest.left.filter((said) => {
+      const at = free.findIndex((k) => k[by] === said[by]);
+      if (at >= 0) free.splice(at, 1);
+      return at < 0;
+    });
+    return { left, free };
+  };
+  const { left, free } = matched(matched({ left: against(part), free: kept }, "line"), "words");
+  const count = (all: Said[], key: string) => all.filter((said) => said.key === key).length;
+  const lost = left.filter(({ key }) => count(left, key) > count(free, key));
+  if (!lost.length) return undefined;
+  const unsure = lost.some(({ key }) => count(free, key) > 0);
+  return `${lost.map(({ line }) => line).join("; ")}${unsure ? " (it has some of these in other words, not all)" : ""}`;
 }
 
 /**
@@ -110,9 +125,12 @@ export function lastAnswer(text: string): string {
   for (const [i, at] of starts.slice(0, -1).entries()) {
     const part = lines.slice(at, starts[i + 1]);
     // Only a whole answer is given again, its line numbers corrected: a finding above one is matched to none (RISA-5567).
-    const stray = opens.includes(at) ? undefined : findingsOf(part)[0];
-    if (stray)
-      throw new SkepticError(`a finding stands above its answer: ${findingLine(stray)}`, "verdict-line");
+    const stray = opens.includes(at) ? [] : findingsOf(part);
+    if (stray.length)
+      throw new SkepticError(
+        `a finding stands above its answer: ${stray.map(findingLine).join("; ")}`,
+        "verdict-line",
+      );
     const lost = unsaid(part, said);
     if (lost)
       throw new SkepticError(`its last answer leaves out what stands above it: ${lost}`, "verdict-line");

@@ -53,10 +53,10 @@ export function parseFindings(answer: string): Finding[] {
     return [m[3] ? { level, where, slice: Number(m[3]), what: m[4] } : { level, where, what: m[4] }];
   });
   if (findings.length < lines.length) {
-    const bad = lines.find((l) => !line.test(l));
-    const asWhy = bad === rest[0] ? " (a why line never opens with a level word)" : "";
+    const bad = lines.filter((l) => !line.test(l));
+    const asWhy = bad[0] === rest[0] ? " (a why line never opens with a level word)" : "";
     throw answerRefused(
-      `${lines.length - findings.length} finding line(s) don't read as \`${FINDING_LINE}\`${asWhy}: ${bad?.trim()}`,
+      `${lines.length - findings.length} finding line(s) don't read as \`${FINDING_LINE}\`${asWhy}: ${bad.map((l) => l.trim()).join("; ")}`,
     );
   }
   return findings;
@@ -82,18 +82,18 @@ export function checkFindings(
     throw answerRefused("a blockers verdict lists at least one blocker line in its findings");
   if (verdict === "go" && blockers.length)
     throw answerRefused(
-      `a go lists no blocker, and its findings list ${blockers.length}, \`${findingLine(blockers[0]!)}\`: record blockers`,
+      `a go lists no blocker, and its findings list ${blockers.length}: ${blockers.map(findingLine).join("; ")}`,
     );
   if (!slices?.length) return;
-  const bare = findings.find((f) => f.level === "blocker" && f.slice == null);
-  if (bare)
+  const bare = blockers.filter((f) => f.slice == null);
+  if (bare.length)
     throw answerRefused(
-      `the brief listed slices, so each blocker names its slice (\`blocker <file:line> slice <n>: <what>\`), and this one doesn't: ${findingLine(bare)}`,
+      `the brief listed slices, so each blocker names its slice (\`blocker <file:line> slice <n>: <what>\`), and these don't: ${bare.map(findingLine).join("; ")}`,
     );
-  const stray = findings.find((f) => f.level === "blocker" && !slices.includes(f.slice as number));
-  if (stray)
+  const stray = blockers.filter((f) => !slices.includes(f.slice as number));
+  if (stray.length)
     throw answerRefused(
-      `a blocker names slice ${stray.slice}, and the brief listed slices ${slices.join(", ")}: ${findingLine(stray)}`,
+      `a blocker names slice ${stray[0]!.slice}, and the brief listed slices ${slices.join(", ")}: ${stray.map(findingLine).join("; ")}`,
     );
 }
 

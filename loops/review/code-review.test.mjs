@@ -282,6 +282,21 @@ it.each([
     "blocker src/a.txt:9 y",
   ],
   [
+    "the first of two in one file",
+    "blockers\nno\nblocker src/a.txt:1 x\nblocker src/a.txt:9 y\nblockers\nno\nblocker src/a.txt:9 y\n",
+    "blocker src/a.txt:1 x",
+  ],
+  [
+    "the first of two, the other's line corrected",
+    "blockers\nno\nblocker src/a.txt:1 x\nblocker src/a.txt:9 y\nblockers\nno\nblocker src/a.txt:4 y\n",
+    "blocker src/a.txt:1 x",
+  ],
+  [
+    "one of two, the other in new words",
+    "blockers\nno\nblocker src/a.txt:1 x\nblocker src/a.txt:9 y\nblockers\nno\nblocker src/a.txt:4 z\n",
+    "blocker src/a.txt:1 x; blocker src/a.txt:9 y (it has some of these",
+  ],
+  [
     "the middle one of three",
     `go\nfine\ngo\nfine\nblocker src/a.txt:1 x\ngo\nfine\n`,
     "blocker src/a.txt:1 x",
