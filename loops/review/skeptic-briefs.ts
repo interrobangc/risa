@@ -556,7 +556,12 @@ function codeBriefParts({
       )}\n`,
     },
     ...(refused?.trim()
-      ? [{ part: "refused", text: `\n${brief("refused", { refused: refused.trim() })}\n` }]
+      ? [
+          {
+            part: "refused",
+            text: `\n${brief("refused", { refused: refused.trim().replaceAll("\n", "\n> ") })}\n`,
+          },
+        ]
       : []),
   ];
 }

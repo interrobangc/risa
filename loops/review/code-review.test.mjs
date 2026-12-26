@@ -294,7 +294,7 @@ it.each([
   [
     "one of two, the other in new words",
     "blockers\nno\nblocker src/a.txt:1 x\nblocker src/a.txt:9 y\nblockers\nno\nblocker src/a.txt:4 z\n",
-    "blocker src/a.txt:1 x; blocker src/a.txt:9 y (it has some of these",
+    "blocker src/a.txt:1 x; blocker src/a.txt:9 y (it may have some of these",
   ],
   [
     "the middle one of three",
@@ -305,6 +305,25 @@ it.each([
   "the answer reader refuses a last answer that leaves out %s, its line named (RISA-5561, RISA-5566)",
   (_, text, line) => {
     expect(() => readCodeAnswer(text)).toThrow(`leaves out what stands above it: ${line}`);
+  },
+);
+
+it.each([
+  [
+    "go\nfine\nfollow-up src/a.txt:1 x\nfollow-up: later\nblocker none\n",
+    "2 finding",
+    ": follow-up: later; blocker none",
+  ],
+  ["Follow-up on my run:\nblockers\nno\nblocker src/a.txt:1 x\n", "1 finding", ": Follow-up on my run:"],
+  ["go\nfine\nBut no.\nNO-GO\n", "beside its form", ": But no.; NO-GO"],
+])(
+  "the answer reader names every line it can't read, and gives no false reason (RISA-5566)",
+  (text, what, lines) => {
+    const read = () => readCodeAnswer(text);
+    expect(read).toThrow(expect.objectContaining({ code: ANSWER_REFUSED }));
+    expect(read).toThrow(what);
+    expect(read).toThrow(lines);
+    expect(read).not.toThrow(/a why line/);
   },
 );
 

@@ -24,6 +24,7 @@ import {
   ANSWER_REFUSED,
   SkepticError,
   type SkepticRecord,
+  answerRefused,
 } from "./verdict-values.ts";
 
 /** What a review of a diff came to. */
@@ -80,13 +81,9 @@ export function readCodeAnswer(text: string): {
     .split("\n")
     .filter((l) => l.trim());
   const verdict = verdictOf(first);
-  if (!verdict)
-    throw new SkepticError(`its first line is no verdict (go or blockers): ${first.trim()}`, "verdict-line");
+  if (!verdict) throw answerRefused(`its first line is no verdict (go or blockers): ${first.trim()}`);
   if (!isWhy(verdict, second))
-    throw new SkepticError(
-      `it has no why on its second line${second ? `: ${second.trim()}` : ""}`,
-      "why-line",
-    );
+    throw answerRefused(`it has no why on its second line${second ? `: ${second.trim()}` : ""}`);
   return { verdict, why: second.trim(), findings: parseFindings([verdict, second, ...rest].join("\n")) };
 }
 

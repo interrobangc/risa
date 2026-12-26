@@ -125,6 +125,8 @@ describe("the brief", () => {
     const again = { ...input, earlier: "- blocker a.mjs:1 slice 1: x", code: { ...CODE, round: 2 } };
     expect(names("code", again).slice(-3)).toEqual(["evidence", "last-round", "answer"]);
     expect(names("code", { ...again, refused: "x" }).slice(-2)).toEqual(["answer", "refused"]);
+    // Every line of it stays quoted: none reads as the brief's own.
+    expect(partOf("code", { ...again, refused: "x\ny\n" }, "refused")?.text).toContain("\n> x\n> y\n\n");
   });
 
   it("the plan and code briefs carry the commandments, saying whether any were passed; the others don't (RISA-2323)", () => {

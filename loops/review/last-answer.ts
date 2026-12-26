@@ -4,7 +4,7 @@
 // hold nothing the rest doesn't say: a refused answer costs a rerun, a false go lands a bug (RISA-5561).
 import { isGoalLine, unmetGoals } from "./card-goals.ts";
 import { findingLine, parseFindings } from "./findings.ts";
-import { SkepticError } from "./verdict-values.ts";
+import { answerRefused } from "./verdict-values.ts";
 
 /** The verdict LINE is, the marks a model puts round a word left out, or null: one indented or opening a fence is quoted. */
 export function verdictOf(line: string): "go" | "blockers" | null {
@@ -29,8 +29,8 @@ export const isWhy = (verdict: string, line: string): boolean =>
 /** The findings of LINES, with a verdict on top or without. Throws on one that doesn't read. */
 function findingsOf(lines: string[]) {
   const opening = lines.find((l) => l.trim()) ?? "";
-  // parseFindings passes over the first line, a verdict's place: with none there, one is put.
-  return parseFindings((verdictOf(opening) ? lines : ["go", ...lines]).join("\n"));
+  // parseFindings passes over the first line, a verdict's place, and reads the next as the why's: with none there, both are put.
+  return parseFindings((verdictOf(opening) ? lines : ["go", "its why", ...lines]).join("\n"));
 }
 
 /** One thing said against the work: its line, its words with no line number, and its level and file, or its goal. */
@@ -69,16 +69,16 @@ function unsaid(part: string[], kept: Said[]): string | undefined {
   const lost = left.filter(({ key }) => count(left, key) > count(free, key));
   if (!lost.length) return undefined;
   const unsure = lost.some(({ key }) => count(free, key) > 0);
-  return `${lost.map(({ line }) => line).join("; ")}${unsure ? " (it has some of these in other words, not all)" : ""}`;
+  return `${lost.map(({ line }) => line).join("; ")}${unsure ? " (it may have some of these in other words, not all)" : ""}`;
 }
 
 /**
- * The first of LINES, a go's, that isn't its form: a go, the one why under it, a finding or a goal line. It may
- * take the go back in any words, so none is read past. Undefined: it holds nothing else.
+ * Those of LINES, a go's, that aren't its form: a go, the one why under it, a finding or a goal line. It may
+ * take the go back in any words, so none is read past.
  */
-function besideForm(lines: string[]): string | undefined {
+function besideForm(lines: string[]): string[] {
   let whyNext = false;
-  return lines.find((line) => {
+  return lines.filter((line) => {
     if (!line.trim()) return false;
     const [isGo, why] = [verdictOf(line) === "go", whyNext && isWhy("go", line)];
     whyNext = isGo;
@@ -95,6 +95,8 @@ function besideForm(lines: string[]): string | undefined {
  */
 export function lastAnswer(text: string): string {
   const lines = text.split("\n");
+  // First, so that every finding that doesn't read is named, whichever answer it is in (a verdict line opens as one does).
+  findingsOf(lines.filter((l) => !verdictOf(l)));
   const filled = lines.flatMap((l, i) => (l.trim() ? [i] : []));
   const first = verdictOf(lines[filled[0] ?? 0] ?? "");
   const opens = filled.filter((at, i) => {
@@ -104,10 +106,9 @@ export function lastAnswer(text: string): string {
   });
   if (first === "go" && opens.every((at) => verdictOf(lines[at]!) === "go")) {
     const beside = besideForm(lines);
-    if (beside)
-      throw new SkepticError(
-        `a go holds nothing beside its form, and this does: ${beside.trim()}`,
-        "verdict-line",
+    if (beside.length)
+      throw answerRefused(
+        `a go holds nothing beside its form, and this does: ${beside.map((l) => l.trim()).join("; ")}`,
       );
   }
   const last = opens.at(-1);
@@ -115,10 +116,7 @@ export function lastAnswer(text: string): string {
   if (!first && filled.some((at) => verdictOf(lines[at]!) === "go")) return text;
   const verdicts = [...new Set([...(first ? [first] : []), ...opens.map((at) => verdictOf(lines[at]!))])];
   if (verdicts.length > 1)
-    throw new SkepticError(
-      `it answers ${opens.length} times with different verdicts (${verdicts.join(", ")})`,
-      "verdict-line",
-    );
+    throw answerRefused(`it answers ${opens.length} times with different verdicts (${verdicts.join(", ")})`);
   const kept = lines.slice(last);
   const said = against(kept);
   const starts = [...new Set([0, ...opens])];
@@ -127,13 +125,9 @@ export function lastAnswer(text: string): string {
     // Only a whole answer is given again, its line numbers corrected: a finding above one is matched to none (RISA-5567).
     const stray = opens.includes(at) ? [] : findingsOf(part);
     if (stray.length)
-      throw new SkepticError(
-        `a finding stands above its answer: ${stray.map(findingLine).join("; ")}`,
-        "verdict-line",
-      );
+      throw answerRefused(`a finding stands above its answer: ${stray.map(findingLine).join("; ")}`);
     const lost = unsaid(part, said);
-    if (lost)
-      throw new SkepticError(`its last answer leaves out what stands above it: ${lost}`, "verdict-line");
+    if (lost) throw answerRefused(`its last answer leaves out what stands above it: ${lost}`);
   }
   return kept.join("\n");
 }

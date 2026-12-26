@@ -82,7 +82,7 @@ export function checkFindings(
     throw answerRefused("a blockers verdict lists at least one blocker line in its findings");
   if (verdict === "go" && blockers.length)
     throw answerRefused(
-      `a go lists no blocker, and its findings list ${blockers.length}: ${blockers.map(findingLine).join("; ")}`,
+      `a go lists no blocker: record blockers, as its findings list ${blockers.length}: ${blockers.map(findingLine).join("; ")}`,
     );
   if (!slices?.length) return;
   const bare = blockers.filter((f) => f.slice == null);
