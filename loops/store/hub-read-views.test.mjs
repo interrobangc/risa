@@ -61,6 +61,21 @@ const GOLDEN = {
     ["needs_user_at", TIME],
     ["machine", TEXT],
   ],
+  asks_open: [
+    ["project", TEXT],
+    ["id", TEXT],
+    ["kind", TEXT],
+    ["topic", TEXT],
+    ["session", TEXT],
+    ["text", TEXT],
+    ["options", JSONB],
+    ["recommended", TEXT],
+    ["blocks", TEXT],
+    ["card", "boolean"],
+    ["asked_at", TIME],
+    ["default_at", TIME],
+    ["machine", TEXT],
+  ],
   claims: [
     ["project", TEXT],
     ["topic", TEXT],
@@ -153,6 +168,15 @@ const GOLDEN = {
     ["text", TEXT],
     ["sent_at", TIME],
     ["taken_at", TIME],
+  ],
+  reports_held: [
+    ["project", TEXT],
+    ["id", TEXT],
+    ["sender", JSONB],
+    ["sent_at", TIME],
+    ["holder", TEXT],
+    ["hand_over_at", TIME],
+    ["machine", TEXT],
   ],
   session_drafts: [
     ["machine", TEXT],
@@ -565,6 +589,48 @@ describe("the read views", () => {
     expect(got[0].card).toBe(true);
     expect(Array.isArray(got[0].options)).toBe(true);
     expect(got[0].needs_user_at).toBeTruthy();
+  });
+
+  it("asks_open reads the open questions and reports, one project's given it, through the reader", async () => {
+    const make = async (project, ask) =>
+      (
+        await OPS["asks.create"](db, {
+          project,
+          machine: "galley",
+          ask: { kind: "question", askedAt: T0, topic: "ovens", text: "t", options: ["a", "b"], ...ask },
+        })
+      ).id;
+    const report = { kind: "report", options: [] };
+    const plain = await make("cellar", {});
+    const card = await make("cellar", { card: true, blocks: "soon", recommended: "b", defaultAt: T1 });
+    const open = await make("cellar", report);
+    await make("cellar", { answer: "a", answeredAt: T1 });
+    await make("cellar", { answer: "a", answeredAt: T1, defaulted: true });
+    await make("cellar", { doneAt: T1 });
+    await make("cellar", { ...report, doneAt: T1 });
+    const archived = [await make("cellar", {}), await make("cellar", report)];
+    await OPS["asks.archive"](db, { project: "cellar", ids: archived });
+    const other = await make("attic", report);
+
+    const { createReader } = await import("../../types/hub-read.mjs");
+    const reader = createReader((text) => db.query(text));
+    const got = await reader.asks_open({ project: "cellar" });
+    expect(
+      got.map(({ id, kind, blocks, card, recommended }) => [id, kind, blocks, card, recommended]),
+    ).toEqual([
+      [plain, "question", null, false, null],
+      [card, "question", "soon", true, "b"],
+      [open, "report", null, false, null],
+    ]);
+    expect(got.every((r) => r.project === "cellar" && r.machine === "galley")).toBe(true);
+    expect((await reader.asks_open({ project: "attic" })).map((r) => r.id)).toEqual([other]);
+    const all = (await reader.asks_open()).filter((r) => ["attic", "cellar"].includes(r.project));
+    expect(all.map((r) => [r.project, r.id])).toEqual([
+      ["attic", other],
+      ["cellar", plain],
+      ["cellar", card],
+      ["cellar", open],
+    ]);
   });
 
   it("console_sends and console_delivery read one store's rows given its project, every store's without", async () => {
