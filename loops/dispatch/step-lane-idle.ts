@@ -28,7 +28,7 @@ import { rotationGate } from "./dispatch-context.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 import { CONTEXT_SESSION } from "./dispatch-context.ts";
 import { idleOf } from "./finish.ts";
-import { standingIdleWhy } from "./land-idle.ts";
+import { standingIdleRead } from "./land-idle.ts";
 import {
   GRACE_MIN,
   LANE_IDLE_SESSION,
@@ -194,7 +194,13 @@ export function readLanes(
                     ? "a landing under way"
                     : null;
     if (!lane.busy && flags.includes("standing"))
-      lane.standingIdle = standingIdleWhy(g.facts, topic, { main: p.main, claimed }) !== null;
+      try {
+        lane.standingIdle = standingIdleRead(g.facts, topic, { main: p.main, claimed }) !== null;
+      } catch (e) {
+        // Perhaps nothing is left, and then it is closed, not ended: left till it can be read.
+        lane.busy = `work that can't be read (${messageOf(e)})`;
+        say(`lane-idle: ${s.name} is left: ${lane.busy}`);
+      }
     return lane;
   });
 }

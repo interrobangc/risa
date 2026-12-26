@@ -75,7 +75,10 @@ describe("readLanes", () => {
     beat("prd-fixes", 21, 20);
     const flags = ["standing"];
     const rows = [{ topic: "fixes", state: "running", flags, waiting: 0 }];
-    const idle = () => read([record("fixes", 21)], { rows })[0].standingIdle;
+    /** @type {string[]} */ const said = [];
+    const lane = () =>
+      read([record("fixes", 21)], { rows }, undefined, undefined, undefined, (line) => said.push(line))[0];
+    const idle = () => lane().standingIdle;
     const file = join(dir, loadConfig().config.paths.backlog);
     mkdirSync(join(file, ".."), { recursive: true });
     const item = (/** @type {string} */ owner) =>
@@ -84,7 +87,9 @@ describe("readLanes", () => {
         `# Backlog\n\n## Items\n\n### B-1 · bug · Lamp\n\n- status: in-progress\n- prd: fixes\n- owner: ${owner}\n- commit:\n`,
       );
     item("hotfix/lamp");
-    expect(idle()).toBe(false); // no git repo: the read fails
+    // No git repo: the read fails, so the lane is left, said, not ended as one with work.
+    expect(lane().busy).toMatch(/can't be read/);
+    expect(said.join()).toMatch(/prd-fixes is left: .*can't be read/);
     runGroup("git", ["init", "-q", "-b", "dev", dir]);
     expect(idle()).toBe(true);
     item("prd/fixes");
