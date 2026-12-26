@@ -102,10 +102,18 @@ describe("messaging's page", () => {
 
   it("reads no file or folder in a module that names the records folder", () => {
     expect(RECORDS.test("facts.sessions(main)")).toBe(false);
-    // In a module that names it, wherever the name is used: any read, but of a process's own facts.
-    const read = /\b(?:readFile\w*|readdir\w*|opendir\w*|open\w*Sync|createReadStream)\((?!`\/proc\/)/g;
+    // In a module that names it, wherever the name is used: any reader called, node's or another module's, but one
+    // of its own (whose reads are here too) and a read of a process's own facts.
+    const read = /(?<!function )\b((?:read|open|load|list)[A-Z]?\w*)\((?!`\/proc\/)/g;
     const naming = modules.filter((f) => RECORDS.test(textOf(f)));
-    expect(naming.flatMap((f) => (textOf(f).match(read) ?? []).map((w) => `${f}: ${w}`))).toEqual([]);
+    const calls = naming.flatMap((f) => {
+      const code = textOf(f).replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, "");
+      return [...code.matchAll(read)]
+        .map((m) => String(m[1]))
+        .filter((name) => !code.includes(`function ${name}(`))
+        .map((name) => `${f}: ${name}`);
+    });
+    expect(calls).toEqual([]);
   });
 
   it("is where the message commands went: only the reader of an older release's processes names the old file", () => {
