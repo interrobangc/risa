@@ -148,13 +148,6 @@ Answer **decide <option>** (the option's exact text) when the evidence supports 
 **A call on the never list is always user**, however plain the answer looks (the session records it with `--waits`). Never list: {{never_list}}. **A charter edit is always user** too: you may propose the edit, never make it.
 {{/fragment}}
 
-Edits outside the named files, in rule 8 of the job: each finding is filed as an item, so one a file with nothing to
-fix in it is noise (RISA-5506).
-
-{{fragment outside-edits}}
-no finding where the plan or a commit's message says why, and otherwise one follow-up for all of them, naming each file
-{{/fragment}}
-
 A code review's job: `tip` and `round`; `from` (on, and its value) the tip of the last go, or,
 `from-blockers` on too, of the last review, which found blockers;
 `later-round` on for round 2 or 3; `parts` on for a plan in parts (here and in the card block,
@@ -175,7 +168,7 @@ Look only for these (the closed list):
 5. Tests built on a wrong assumption.
 6. Over-testing minutiae.
 7. A commandment breach in new code. A new breach of _Global code_ rule 2 (one source of truth: logic or a fact duplicated, not read from its one place) or rule 7 (fail loudly: a failure swallowed, such as a catch that discards the error or returns an empty value with no trace) is a blocker. Any other breach is a follow-up, unless it also breaks a card promise, a real-run path or an older pin (then a blocker).
-8. **The slice rules' code checks** (below), {{#hotfix}}the hotfix against what it set out to fix: a test weakened, skipped or removed unasked (a snapshot or golden update included) is a blocker; an edit the fix doesn't need is a follow-up,{{/hotfix}}{{^hotfix}}{{#parts}}each part under _The plan's parts_ against its own section: a missed acceptance point, or a test weakened, skipped or removed without the part asking (an unasked snapshot or golden update included), is a blocker; edits outside the files the parts name are {{> outside-edits}},{{/parts}}{{^parts}}each slice against its own section, whatever its model: a missed acceptance criterion, or a test weakened, skipped or removed without the slice asking (an unasked snapshot or golden update included), is a blocker; edits outside the slice's named files are {{> outside-edits}},{{/parts}}{{/hotfix}} and a blocker on another running topic's hot file (listed below); a project's added check keeps the level it states.
+8. **The slice rules' code checks** (below), {{#hotfix}}the hotfix against what it set out to fix: a test weakened, skipped or removed unasked (a snapshot or golden update included) is a blocker; an edit the fix doesn't need is a follow-up,{{/hotfix}}{{^hotfix}}{{#parts}}each part under _The plan's parts_ against its own section: a missed acceptance point, or a test weakened, skipped or removed without the part asking (an unasked snapshot or golden update included), is a blocker; edits outside the files the parts name are judged as those checks say,{{/parts}}{{^parts}}each slice against its own section, whatever its model: a missed acceptance criterion, or a test weakened, skipped or removed without the slice asking (an unasked snapshot or golden update included), is a blocker; edits outside the slice's named files are judged as those checks say,{{/parts}}{{/hotfix}} and a blocker on another running topic's hot file (listed below); a project's added check keeps the level it states.
 
 Each finding takes one level:
 

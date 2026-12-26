@@ -27,7 +27,7 @@ A standing fix topic whose row has the flag `builder` (its fresh run sets it) is
 - **The batch** is what fits one landing, about 100 changed files, of its waiting items, urgent first. Each taken item is one part.
 - **The table** is the one above. It replaces the empty slice table, and its parts are numbered on in the topic's one sequence with its old slices (`{{prd}} status-trim <topic> --next`); one new wave number per batch. Where the plan says slice, read part.
 - **A stuck fix** goes back to the queue with a note of what was tried, its commits reverted, its row and section gone; the rest lands. One hard fix never holds up a batch.
-- **The code review** judges each part against its item's whole backlog text, so every `## Part` heading names its item, and the item says what the fix must do. An edit outside a part's named files has its why in the commit's message, or the review names it.
+- **The code review** judges each part against its item's whole backlog text, so every `## Part` heading names its item, and the item says what the fix must do. It judges edits outside the named files as `risa doc slice-rules "Code checks"` says.
 - **The end** is always the same: the parts marked `landed`, `{{prd}} status-trim <topic>` (it moves them to the history and gives the table its slice header back), the plan saved, then a plain `{{prd}} rotate <topic>`. That closes the topic, its row still standing, or opens a fresh builder when enough fixes wait.
 
 ## An idle lane
