@@ -38,6 +38,8 @@ const TOOLS = "/opt/fictional-pg/bin";
 const SECRET = "sea-salt-secret";
 const HUB = `postgres://fleet:${SECRET}@100.101.102.103:5432/fleet`;
 const HOUR = 3_600_000;
+/** No pid here is a real process: the machine is never asked whether one lives (RISA-5545). */
+const gone = () => false;
 /** A local time on 2026-12-01. */
 const at = (/** @type {number} */ h, m = 0) => new Date(2026, 11, 1, h, m).getTime();
 
@@ -175,7 +177,7 @@ describe("nightly", () => {
     const reports = [];
     const report = (/** @type {string} */ line) => (reports.push(line), 0);
     const go = (/** @type {number} */ now) =>
-      nightly({ env, run: f.run, report, now, pid: 4101, tools: TOOLS });
+      nightly({ env, run: f.run, report, now, pid: 4101, alive: gone, tools: TOOLS });
     f.state.fail = "pg_dump: error: connection refused";
     expect(go(at(3))).toBe(1);
     expect(reports).toHaveLength(1);
@@ -205,7 +207,7 @@ describe("nightly", () => {
     let reports = 0;
     const report = () => (reports++, code);
     const go = (/** @type {number} */ now) =>
-      nightly({ env, run: f.run, report, now, pid: 4101, tools: TOOLS });
+      nightly({ env, run: f.run, report, now, pid: 4101, alive: gone, tools: TOOLS });
     f.state.fail = "pg_dump: error: disk full";
     go(at(3));
     expect(readState(dir).dump).toMatchObject({ reported: null });
@@ -232,11 +234,13 @@ describe("nightly", () => {
     const { env } = home();
     const dir = dumpsDir(env);
     f.state.fail = "pg_dump: error: timeout";
-    nightly({ env, run: f.run, report: () => 0, now: at(3), pid: 4101, tools: TOOLS });
+    nightly({ env, run: f.run, report: () => 0, now: at(3), pid: 4101, alive: gone, tools: TOOLS });
     expect(nightlyDue({ now: at(3, 30), host: true, ...nightlyState(dir) })).toBe(false);
     expect(nightlyDue({ now: at(4, 1), host: true, ...nightlyState(dir) })).toBe(true);
     f.state.fail = null;
-    expect(nightly({ env, run: f.run, report: () => 0, now: at(4, 1), pid: 4102, tools: TOOLS })).toBe(0);
+    expect(
+      nightly({ env, run: f.run, report: () => 0, now: at(4, 1), pid: 4102, alive: gone, tools: TOOLS }),
+    ).toBe(0);
     expect(f.dumps()).toBe(2);
     expect(nightlyDue({ now: at(5, 2), host: true, ...nightlyState(dir) })).toBe(false);
   });
@@ -319,7 +323,7 @@ describe("the report", () => {
     const f = fake();
     const { env } = home({ RISA_MACHINE_CONFIG: machineFile });
     f.state.fail = "pg_dump: error: no space left";
-    nightly({ env, run: f.run, now: at(3), pid: 4101, tools: TOOLS });
+    nightly({ env, run: f.run, now: at(3), pid: 4101, alive: gone, tools: TOOLS });
     const reported = f.calls.filter((c) => c.cmd === process.execPath);
     expect(reported).toHaveLength(1);
     const [r] = reported;
@@ -344,7 +348,7 @@ describe("the report", () => {
     const f = fake();
     const { env } = home({ RISA_MACHINE_CONFIG: machineFile });
     f.state.fail = "pg_dump: error: no space left";
-    nightly({ env, run: f.run, now: at(3), pid: 4101, tools: TOOLS });
+    nightly({ env, run: f.run, now: at(3), pid: 4101, alive: gone, tools: TOOLS });
     expect(f.calls.filter((c) => c.cmd === process.execPath)).toHaveLength(0);
     expect(readState(dumpsDir(env)).dump?.toReport).toContain("no space left");
   });
