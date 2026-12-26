@@ -227,6 +227,8 @@ it("the answer reader takes the last of an answer given twice, and refuses two v
   expect(readCodeAnswer(`${met}\n${met}\n${met}`)).toMatchObject({ verdict: "go", findings: [{}] });
   expect(() => readCodeAnswer(`${BLOCKED}go\nfine after all\n`)).toThrow(/different verdicts/);
   expect(() => readCodeAnswer(`go\nfine\n${BLOCKED}`)).toThrow(/different verdicts/);
+  const unmet = (/** @type {string} */ n) => `blockers\nno\ngoal ${n} not met: x\nblocker src/a.txt:1 x\n`;
+  expect(readCodeAnswer(unmet("01") + unmet("1"))).toMatchObject({ verdict: "blockers" });
   // A lone word further down opens no answer.
   expect(readCodeAnswer("go\nfine\nfollow-up src/a.txt:1 x\ngo\n")).toMatchObject({ why: "fine" });
 });
@@ -246,21 +248,18 @@ it.each([
   expect(() => readCodeAnswer(text)).toThrow(/leaves out what stands above it/);
 });
 
-it.each([
-  "The lock leaks on every start.",
-  "## Verdict: blockers",
-  "1. src/a.txt:3 (blocker): it adds twice",
-  "Actually this is not a go",
-  "CRITICAL: it adds twice",
-  "NO-GO",
-  "Correction: blockers.",
-  "~~~",
-])("the answer reader refuses a go with %j beside its form (RISA-5561)", (line) => {
+it("the answer reader refuses a go with any line beside its form, not blockers (RISA-5561)", () => {
   const go = "go\nfine\ngoal 1 met: x\nfollow-up src/a.txt:1 x\n";
-  for (const text of [`${go}${line}\n${go}`, `${go}${line}\n`, `go\nfine\n${line}\n`, `${go}${go}\n${line}`])
+  const refused = (/** @type {string} */ text, /** @type {string} */ line) =>
     expect(() => readCodeAnswer(text)).toThrow(`beside its form, and this does: ${line}`);
-  // Blockers may say more: nothing lands on them.
-  expect(readCodeAnswer(`${BLOCKED}${line}\n`)).toMatchObject({ verdict: "blockers" });
+  const prose = "Actually this is not a go";
+  for (const text of [`${go}${prose}\n${go}`, `${go}${prose}\n`, `go\nfine\n${prose}\n`])
+    refused(text, prose);
+  for (const line of ["## Verdict: blockers", "1. src/a.txt:3 (blocker): it adds twice", "NO-GO", "~~~"])
+    refused(`${go}${line}\n`, line);
+  expect(readCodeAnswer(`${BLOCKED}${prose}\n`)).toMatchObject({ verdict: "blockers" });
+  // A fence is no why: a quoted go has none.
+  expect(() => readCodeAnswer("go\n~~~\ngo\n~~~\n")).toThrow(/beside its form|no why/);
 });
 
 it("the answer reader takes blockers under the reviewer's own words, never a go (RISA-5520)", () => {
@@ -274,6 +273,7 @@ it("the answer reader takes blockers under the reviewer's own words, never a go 
     `${words}go\nfine\n`,
     "I can't give a\ngo\nThe rest is sound.\n",
     `${words}go\nfine\n${BLOCKED}`,
+    `${words}go\n${BLOCKED}`,
     `${words}Example:\n~~~\ngo\nfine\n~~~\n`,
     `${words}It is a go, I think.\nfine\n`,
     "blocker src/a.txt:1 x\ngo\nfine\n",

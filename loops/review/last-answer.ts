@@ -12,9 +12,9 @@ export function verdictOf(line: string): "go" | "blockers" | null {
   return word === "go" || word === "blockers" ? word : null;
 }
 
-/** Whether LINE, the one after a VERDICT, can be its why: no goal line, no finding. */
+/** Whether LINE, the one after a VERDICT, can be its why: words, no goal line, no finding. */
 export const isWhy = (verdict: string, line: string): boolean =>
-  !!line.trim() && !isGoalLine(line) && !parseFindings(`${verdict}\n\n${line}`).length;
+  /[\p{L}\d]/u.test(line) && !isGoalLine(line) && !parseFindings(`${verdict}\n\n${line}`).length;
 
 /**
  * What LINES say against the work, a key each: a finding's level and file (an answer given again
@@ -80,7 +80,7 @@ export function lastAnswer(text: string): string {
   }
   const last = opens.at(-1);
   if (last === undefined || last === filled[0]) return text;
-  if (!first && opens.some((at) => verdictOf(lines[at]!) === "go")) return text;
+  if (!first && filled.some((at) => verdictOf(lines[at]!) === "go")) return text;
   const verdicts = [...new Set([...(first ? [first] : []), ...opens.map((at) => verdictOf(lines[at]!))])];
   if (verdicts.length > 1)
     throw new SkepticError(
