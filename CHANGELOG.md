@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.55.0
+
 ### Other changes
 
 - **The question list on the hub:** two new hub read views, `fleet_read.asks_open` (each project's open questions and reports, unranked) and `fleet_read.reports_held` (the reports the tender holds now, and when each passes to the coordinator), with `asks_open()` and `reports_held()` on `HubReader` in `types/hub-read`; they reach the hub with the release that carries them. The console's reader (`fleet_read`) can now read the text and options of every open ask of every project, where it read only the questions marked as needing the user. A project does nothing (RISA-5393)
