@@ -1371,7 +1371,7 @@ require("node:module").syncBuiltinESMExports();
     const first = fileCard("t");
     expect(first.r.status, first.r.stderr).toBe(0);
     expect(first.claude).toBe(0);
-    expect(first.ops).toEqual(["asks.list", "asks.create"]);
+    expect(first.ops, first.r.stderr).toEqual(["asks.list", "asks.create"]);
     // A headless go-between moved by the daemon: one read decides it is live.
     headless("backlog", "backlog");
     const second = fileCard("u");
@@ -1380,11 +1380,11 @@ require("node:module").syncBuiltinESMExports();
       "The backlog session relays it to the user: send no PushNotification unless a wait on it prints one.",
     );
     expect(second.claude).toBe(1);
-    expect(second.ops).toEqual(["asks.list", "asks.create"]);
+    expect(second.ops, second.r.stderr).toEqual(["asks.list", "asks.create"]);
     // A second card while t's waits: refused on the one list, before any probe.
     const again = fileCard("t");
     expect(again.r.status).toBe(1);
     expect(again.claude).toBe(0);
-    expect(again.ops).toEqual(["asks.list"]);
+    expect(again.ops, again.r.stderr).toEqual(["asks.list"]);
   });
 });
