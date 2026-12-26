@@ -316,9 +316,8 @@ function startDriver(
   const stopped = () => {
     // Killed if it must be: a thread it never named holds nothing, and one left would be found as a session.
     const { failed, left } = endCodexRun(pid as number, { kill: true });
-    return left
-      ? `; stopping it failed: ${[failed, `pid ${pid}: ${left}`].filter(Boolean).join("; ")}`
-      : "; stopped";
+    if (left) return `; stopping it failed: ${[failed, `pid ${pid}: ${left}`].filter(Boolean).join("; ")}`;
+    return failed ? `; stopped, though part of it failed: ${failed}` : "; stopped";
   };
   const deadline = waitDeadline();
   for (;;) {
@@ -499,7 +498,9 @@ export const adapter: Adapter = {
     const fell = `the driver didn't stop on its socket: ${why}; its process tree was signalled`;
     const end = endCodexRun(pid);
     if (end.failed) return { ok: false, said: `${fell}, which failed: ${end.failed}` };
-    if (!end.left) gone();
+    // Not known gone: no end of the session.
+    if (end.left) return { ok: false, said: `${fell}, but pid ${pid}: ${end.left}` };
+    gone();
     return { ok: true, said: fell };
   },
   /**
