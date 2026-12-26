@@ -2,7 +2,7 @@
 // fleet's door loaded between ticks for a project moved to an inbox store (RISA-1083); the step on a fake
 // fleet (the account a start opens on, RISA-1782); two machines' steps on one real hub; and a checkout that
 // takes no new work. The machines (galley, pantry), the project (bakery) and its topics are fictional.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadHome, refreshHome, runLoop } from "../dispatch.mjs";
@@ -135,7 +135,7 @@ const git = (/** @type {string} */ dir, /** @type {string[]} */ args) =>
  */
 function stepOn(
   /** @type {string} */ main,
-  /** @type {{ fleet: any, machine?: string, choice?: any, next?: any, room?: any, mode?: any, now?: number, env?: any }} */ {
+  /** @type {{ fleet: any, machine?: string, choice?: any, next?: any, room?: any, mode?: any, now?: number }} */ {
     fleet,
     machine = "galley",
     choice = START,
@@ -143,7 +143,6 @@ function stepOn(
     room = { ok: true, why: null },
     mode = {},
     now = NOW,
-    env = ENV,
   },
 ) {
   /** @type {string[]} */
@@ -151,9 +150,9 @@ function stepOn(
   /** @type {string[]} */
   const lines = [];
   const facts = {
-    p: pathsOf(main, env),
+    p: pathsOf(main, ENV),
     g: { facts: { now }, state: {}, gate: { busy: false } },
-    env,
+    env: ENV,
     mode: { dryRun: false, ...mode },
   };
   const earlier = {
@@ -173,7 +172,7 @@ function stepOn(
 describe("the claim-then-start step and the account a start opens on (RISA-1782)", () => {
   /** The step on a free machine with a fake fleet, the pick a start of oven-timer; ROOM: the account's verdict. */
   const tick = (/** @type {{ ok: boolean, why: string | null }} */ room, /** @type {any} */ given = {}) => {
-    const { next, plan, mode, env, ...more } = given;
+    const { next, plan, mode, ...more } = given;
     const main = realpathSync(tempDir("dispatch-claim-start-"));
     if (plan) {
       // The plan as every machine reads it: on origin's trunk as last fetched (no remote: the checkout is fit as it stands).
@@ -196,13 +195,7 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
       },
       ...more,
     };
-    const r = stepOn(main, {
-      fleet,
-      room,
-      ...(next ? { next } : {}),
-      ...(mode ? { mode } : {}),
-      ...(env ? { env } : {}),
-    });
+    const r = stepOn(main, { fleet, room, ...(next ? { next } : {}), ...(mode ? { mode } : {}) });
     rmSync(main, { recursive: true, force: true });
     return { ...r, claimed };
   };
@@ -331,8 +324,8 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
     expect(plain.lines.some((l) => l.includes("never read"))).toBe(false);
   });
 
-  it("starts no topic whose tag it lacks while who has it can't be told: records or a plan unread (RISA-5484)", () => {
-    const records = tick(
+  it("starts a topic that needs a tag here, saying so, when the machines' records can't be read", () => {
+    const r = tick(
       { ok: true, why: null },
       {
         plan: "Stack: yes\n",
@@ -341,24 +334,8 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
         },
       },
     );
-    expect(records.claimed).toEqual([]);
-    expect(records.started).toMatchObject({ start: false, choice: { action: "none" } });
-    expect(records.started?.choice.why).toMatch(/stack.*the hub is out/);
-    // A plan that can't be read may need the tag: left to the machine that has it, and started where nobody else does.
-    const away = realpathSync(tempDir("dispatch-claim-store-"));
-    onTestFinished(() => rmSync(away, { recursive: true, force: true }));
-    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-    const inbox = { repo: join(away, "no-store.git"), planning: true };
-    writeFileSync(join(away, "risa.json"), JSON.stringify({ ...config, inbox }));
-    const env = { ...ENV, RISA_CONFIG: join(away, "risa.json"), RISA_INBOX_STORE: join(away, "clones") };
-    const pantry = { machine: "pantry", tags: ["stack"], projects: [{ project: "bakery", ready: true }] };
-    const left = tick({ ok: true, why: null }, { env, machinesNow: () => ({ pantry }) });
-    expect(left.claimed).toEqual([]);
-    expect(left.started?.choice.why).toContain("pantry");
-    expect(left.lines.join()).toContain("published plan couldn't be read");
-    expect(tick({ ok: true, why: null }, { env, machinesNow: () => ({}) }).started).toMatchObject({
-      start: true,
-    });
+    expect(r.started).toMatchObject({ start: true });
+    expect(r.lines.some((l) => l.includes("the hub is out") && l.includes("stack"))).toBe(true);
   });
 
   it("claims a plan as it claims a start, and writes no claim for a lone hotfix that still starts", () => {

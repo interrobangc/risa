@@ -31,12 +31,6 @@ describe("mayStartHere", () => {
     // A project on one machine never waits for a machine that isn't there.
     expect(mayStartHere({ needs, has: [], othersHave: () => null })).toEqual({ ok: true });
     expect(needsOf("### Slice 1\nStack: no\n")).toEqual([]);
-    // Nor starts where nobody can say who has it; a plan that can't be read may need any tag.
-    expect(mayStartHere({ needs, has: [], othersHave: () => ({ unread: "the hub is out" }) })).toMatchObject({
-      ok: false,
-      why: expect.stringContaining("the hub is out"),
-    });
-    expect(needsOf(null)).toEqual(["stack"]);
   });
 
   it("refuses with no account that has room, naming why", () => {

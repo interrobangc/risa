@@ -35,14 +35,13 @@ type Where = {
 /** What the claim made of the pick: whether its start or plan goes ahead here, and the choice now. */
 export type Started = { start: boolean; choice: DispatchPick };
 
-/** The tags TOPIC's published plan needs, by the project's config; every one, said, when it can't be read (RISA-5484). */
-function neededBy(main: string, topic: string, env: NodeJS.ProcessEnv, say: (line: string) => void) {
+/** TOPIC's published plan by the project's config, or null: none, or one that can't be read (said). */
+export function publishedPlan(main: string, topic: string, env: NodeJS.ProcessEnv = process.env) {
   try {
-    return needsOf(publishedText(loadConfig({ env }).config, main, topic, { env }) ?? "");
+    return publishedText(loadConfig({ env }).config, main, topic, { env });
   } catch (e) {
-    const all = needsOf(null);
-    say(`fleet: ${topic}'s published plan couldn't be read (${wordsOf(e)}): taken to need ${all.join(", ")}`);
-    return all;
+    console.error(`lanes: ${topic}'s published plan unread: ${(e as Error).message}`);
+    return null;
   }
 }
 
@@ -106,17 +105,21 @@ export function othersOn(
 
 /**
  * Another machine, working on PROJECT by its record, that has TAG; null: none. Records that can't be read name
- * no one and say so: the start waits, as another machine may have the tag (RISA-5484).
+ * none either, said on SAY: the start is then this machine's, as on a project with one machine.
  */
 function otherWith(
   fleet: FleetDigest | null,
   target: Target | null,
   { tag, machine, now }: { tag: string; machine: string; now: number },
-): string | null | { unread: string } {
+  say: (line: string) => void,
+): string | null {
   try {
     return othersOn(fleet, target, { machine, now }).find((r) => r.tags.includes(tag))?.machine ?? null;
   } catch (e) {
-    return { unread: `the machines' records couldn't be read: ${wordsOf(e)}` };
+    say(
+      `fleet: the machines' records couldn't be read (${wordsOf(e)}), so nobody is known to have ${tag}: a topic that needs it starts here`,
+    );
+    return null;
   }
 }
 
@@ -197,9 +200,9 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
               busy: action === "hotfix" && g.gate?.busy === true,
               cap: laneCapOf(m),
               running: runningLanes(m, { now }),
-              needs: action === "start" ? neededBy(p.main, topic, env, say) : [],
+              needs: action === "start" ? needsOf(publishedPlan(p.main, topic, env) ?? "") : [],
               has: tagsOf(m),
-              othersHave: (tag) => otherWith(fleet, target, { tag, machine, now }),
+              othersHave: (tag) => otherWith(fleet, target, { tag, machine, now }, say),
               account: action === "start" ? room(topic) : null,
             });
       started = claimStep({ project, machine, choice: candidate, may, claim });
