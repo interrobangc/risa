@@ -113,9 +113,9 @@ export function sessionFacts(dir: string, opts: FactsOpts = {}): SessionFacts {
     promptOf: (name) => (pidOf(name) ? lastPrompt(heartbeatDirOf(dir), [{ name, pid: pidOf(name) }]) : null),
     backgroundOf(name) {
       const pid = pidOf(name);
-      const own = readHeartbeats(heartbeatDirOf(dir), (s, p) => s === name && Number(p) === pid).filter(
-        (r) => !r.agent,
-      );
+      const own = readHeartbeats(heartbeatDirOf(dir), (_, p) => Number(p) === pid, {
+        sessions: (s) => s === name,
+      }).filter((r) => !r.agent);
       if (!own.length) return null;
       return own
         .flatMap((r) => Object.values(r.background ?? {}))

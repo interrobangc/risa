@@ -91,6 +91,7 @@ export function waitingSessions(
   for (const r of readHeartbeats(
     heartbeatDirOf(sessionsDir),
     (s, pid) => pids.get(s)?.has(Number(pid)) === true,
+    { sessions: (s) => pids.has(s) },
   ))
     if (!r.agent && typeof r.waitingAt === "string" && !Number.isNaN(Date.parse(r.waitingAt)))
       out.push({ session: r.session, since: r.waitingAt });

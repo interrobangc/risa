@@ -253,7 +253,9 @@ export function lastPrompt(heartbeatDir: string, sessions: { name: string; pid: 
   const pids = new Map(sessions.map((s) => [s.name, Number(s.pid)]));
   let best: string | null = null;
   let bestMs = -Infinity;
-  for (const r of readHeartbeats(heartbeatDir, (s, pid) => pids.has(s) && pids.get(s) === pid)) {
+  for (const r of readHeartbeats(heartbeatDir, (s, pid) => pids.get(s) === pid, {
+    sessions: (s) => pids.has(s),
+  })) {
     if (r.agent || typeof r.promptAt !== "string") continue;
     const ms = Date.parse(r.promptAt);
     if (!Number.isNaN(ms) && ms > bestMs) [best, bestMs] = [r.promptAt, ms];

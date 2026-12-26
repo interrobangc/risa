@@ -178,7 +178,9 @@ export function endSuperseded(
     // the record alone
     console.error(`warning: facts: reading the process list failed: ${(e as Error).message}`);
   }
-  const heartbeats = readHeartbeats(heartbeatDirOf(p.sessions), (s) => s === session);
+  const heartbeats = readHeartbeats(heartbeatDirOf(p.sessions), undefined, {
+    sessions: (s) => s === session,
+  });
   let main = p.main;
   try {
     main = realpathSync(p.main);

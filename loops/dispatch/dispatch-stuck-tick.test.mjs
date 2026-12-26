@@ -64,10 +64,10 @@ describe("the stuck tick", () => {
     );
     return child.pid;
   };
-  const beat = (pid, lastSecs, file = "session.json", extra = {}) => {
-    mkdirSync(join(heartbeats(), "prd-x"), { recursive: true });
+  const beat = (pid, lastSecs, file = "session.json", extra = {}, folder = "prd-x") => {
+    mkdirSync(join(heartbeats(), folder), { recursive: true });
     writeFileSync(
-      join(heartbeats(), "prd-x", file),
+      join(heartbeats(), folder, file),
       JSON.stringify({
         session: "prd-x",
         pid,
@@ -244,6 +244,13 @@ describe("the stuck tick", () => {
     rmSync(heartbeats(), { recursive: true, force: true });
     pid = liveOrchestrator(undefined, { managed: false });
     beat(pid, T0 - 40 * 60);
+    expect(ok()).not.toContain("stuck:");
+    // A quiet orchestrator whose headless slice, a session of its own, just worked (RISA-5559).
+    pid = liveOrchestrator();
+    beat(pid, T0 - 40 * 60);
+    const slice = { kind: "slice", topic: "x", pid, started: new Date().toISOString() };
+    writeFileSync(join(sessions, "slice-x-2.json"), JSON.stringify(slice));
+    beat(pid, T0 - 5 * 60, "session.json", { session: "slice-x-2" }, "slice-x-2");
     expect(ok()).not.toContain("stuck:");
     expect(tryAsks()).toEqual([]);
   });

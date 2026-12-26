@@ -32,7 +32,7 @@
 // figure restated by an idle session never outlasts a fresh drop. A stall lasts until its reset (one with
 // none: STALL_NO_RESET_MS); it takes its reset from the input when that has one, else
 // from the last reading (the most used window's).
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { updateRecord } from "../shared/update-record.ts";
 import { REFUSALS, accountsProgram, hookInput, noteLogin } from "../providers/door.ts";
@@ -365,6 +365,38 @@ export function usageDirOf(env = process.env) {
   return null;
 }
 
+/** How long, in ms, after its last change a reading's text isn't kept: another write in the same instant would look the same. */
+const SETTLED_MS = 2000;
+
+/** Each folder's readings as last read: a file's text, with what its stat said then. */
+const kept = new Map<string, Map<string, { stamp: string; text: string }>>();
+
+/**
+ * The text of each of NAMES in DIR, opened only when its stat has changed since this process last
+ * read it: a dispatcher reads the folder several times a tick, and nearly every file is an ended
+ * session's (RISA-5559). A name that is gone is left out, and forgotten.
+ */
+function readingTexts(dir: string, names: string[]): [name: string, text: string][] {
+  const before = kept.get(dir);
+  const now = new Map<string, { stamp: string; text: string }>();
+  const out: [string, string][] = [];
+  for (const name of names) {
+    const file = join(dir, name);
+    try {
+      const s = statSync(file, { bigint: true });
+      const stamp = `${s.ino} ${s.size} ${s.mtimeNs} ${s.ctimeNs}`;
+      const last = before?.get(name);
+      const text = last?.stamp === stamp ? last.text : readFileSync(file, "utf8");
+      if (Date.now() - Number(s.mtimeMs) > SETTLED_MS) now.set(name, { stamp, text });
+      out.push([name, text]);
+    } catch {
+      // fallback: gone since the listing, or not to be read: skipped, as readReadings says
+    }
+  }
+  kept.set(dir, now);
+  return out;
+}
+
 /** Every session's reading; unreadable files are left out. */
 export function readReadings(dir: string) {
   const out: (Reading & { session: string })[] = [];
@@ -374,10 +406,10 @@ export function readReadings(dir: string) {
   } catch {
     return out;
   }
-  for (const f of names) {
-    if (!f.endsWith(".json")) continue;
+  const files = names.filter((f: string) => f.endsWith(".json"));
+  for (const [f, text] of readingTexts(dir, files)) {
     try {
-      const r = JSON.parse(readFileSync(join(dir, f), "utf8"));
+      const r = JSON.parse(text);
       if (r && typeof r === "object") out.push({ ...r, session: r.session ?? f.slice(0, -5) });
     } catch {
       /* half-gone or not ours: skip it */

@@ -1,9 +1,9 @@
 // The usage reading (limits.ts, limits-text.ts): the parser, the merge, the stall and the words. The
 // commands by path are loops/commands/usage-front.test.mjs's. Every reading here is made up; nothing
 // reads or writes the real .loops.
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { statusLine } from "./limits-text.ts";
 import {
   markStalled,
@@ -18,6 +18,11 @@ import {
   stalledReading,
 } from "./limits.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
+
+vi.mock("node:fs", async (original) => {
+  const fs = /** @type {typeof import("node:fs")} */ (await original());
+  return { ...fs, readFileSync: vi.fn(fs.readFileSync) };
+});
 
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 const MIN = 60_000;
@@ -338,6 +343,36 @@ describe("the reading and the stall", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("a folder read again opens only what changed since, or changed just before it was read (RISA-5559)", () => {
+    const dir = tempDir("readings-");
+    const put = (name, text, ageSec) => {
+      writeFileSync(join(dir, "new"), text);
+      renameSync(join(dir, "new"), join(dir, `${name}.json`));
+      const at = Date.now() / 1000 - ageSec;
+      utimesSync(join(dir, `${name}.json`), at, at);
+    };
+    const read = () => {
+      vi.mocked(readFileSync).mockClear();
+      const pids = Object.fromEntries(readReadings(dir).map((r) => [r.session, r.pid]));
+      const opened = vi.mocked(readFileSync).mock.calls.map(([file]) => String(file).slice(dir.length + 1));
+      return { pids, opened: opened.sort() };
+    };
+    put("prd-ended", `{"pid":1}`, 3600);
+    put("prd-live", `{"pid":2}`, 0);
+    expect(read()).toEqual({
+      pids: { "prd-ended": 1, "prd-live": 2 },
+      opened: ["prd-ended.json", "prd-live.json"],
+    });
+    expect(read()).toEqual({ pids: { "prd-ended": 1, "prd-live": 2 }, opened: ["prd-live.json"] });
+    // Written anew, as long as before and stamped as old: another file all the same.
+    put("prd-ended", `{"pid":3}`, 3600);
+    expect(read().pids).toEqual({ "prd-ended": 3, "prd-live": 2 });
+    // What a caller changes in its answer is its own.
+    readReadings(dir)[0].pid = 9;
+    rmSync(join(dir, "prd-live.json"));
+    expect(read()).toEqual({ pids: { "prd-ended": 3 }, opened: [] });
   });
 
   it("a stall with no reset takes the last reading's: the most used window still ahead, stale or not", () => {

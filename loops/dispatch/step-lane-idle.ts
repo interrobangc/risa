@@ -20,7 +20,6 @@ import {
   idleEndOf,
   isHeadless,
   liveState,
-  readHeartbeats,
   readRecord,
 } from "../sessions/door.ts";
 import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
@@ -43,7 +42,7 @@ import { DISPATCH_SESSION, STUCK_SESSION } from "./names.ts";
 import { readState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
-import { workOf } from "./step-stuck.ts";
+import { liveBeats, workOf } from "./step-stuck.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 import { claimedItemsOf, storeNow, topicItemsNow } from "./topic-items.ts";
 
@@ -136,7 +135,7 @@ export function readLanes(
       !idleEndOf(r),
   );
   if (!watched.length) return [];
-  const heartbeats = readHeartbeats(heartbeatDirOf(p.sessions));
+  const heartbeats = liveBeats(p.sessions, sessions);
   const work = workOf(watched, { sessions, heartbeats }, facts, say);
   // One waiting for its time to start is work of the lane too.
   const jobs = work.jobs.flatMap((j) =>
