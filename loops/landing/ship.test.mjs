@@ -236,13 +236,14 @@ describe("prd ship", () => {
       stub,
       [
         "hook=$1; shift",
-        'echo "$hook $1 $RISA_SHIP_VERSION" >> "$STUB_LOG"',
         'echo "$hook ${RISA_SHIP_AT:-none}" >> "$STUB_AT_LOG"',
         'echo "ran $hook"',
         'echo "fact_$hook=$1"',
+        // After its words: a case that kills the runner once it sees the call would break the pipe they go to (RISA-4823).
+        'echo "$hook $1 $RISA_SHIP_VERSION" >> "$STUB_LOG"',
         'if [[ $STUB_PEEK == "$hook" ]]; then cp "$RISA_SHIPS_DIR/$1.json" "$STUB_PEEK_OUT"; fi',
         'if [[ $STUB_FAIL == "$hook" ]]; then echo "$hook broke" >&2; exit 4; fi',
-        'if [[ $STUB_SLEEP == "$hook" ]]; then sleep 30; fi',
+        'if [[ $STUB_SLEEP == "$hook" ]]; then sleep 600; fi',
         'if [[ -n $STUB_STEP && $hook == shipNotify ]]; then echo "step=$STUB_STEP"; fi',
         'if [[ -n $STUB_TIP && $hook == shipCheck ]]; then echo "tip=$STUB_TIP"; fi',
         "",

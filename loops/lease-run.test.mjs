@@ -130,11 +130,11 @@ describe("risa lease run", SLOW, () => {
 // RISA-2611: two `lease run --expect 900` measures once held both check leases for half an hour.
 describe("load runs and the shared check slots", SLOW, () => {
   // begin(root, name, slots, args, env) → a process that writes <name>.on once its lease is held
-  // and ends when <name>.go exists; args: the lease command before the `--`.
+  // and ends when <name>.go exists or its root is gone; args: the lease command before the `--`.
   const begin = (root, name, slots, args, extra = {}) => {
     const at = join(root, name);
     const p = { err: "", on: () => existsSync(`${at}.on`), end: () => writeFileSync(`${at}.go`, "") };
-    const script = `: > "${at}.on"; until [[ -e "${at}.go" ]]; do sleep 0.05; done`;
+    const script = `: > "${at}.on"; until [[ -e "${at}.go" || ! -d "${root}" ]]; do sleep 0.05; done`;
     const child = spawnGroup("bash", [...args, "--label", name, "--", "bash", "-c", script], {
       env: { ...envFor(root), RISA_CHECK_SLOTS: String(slots), RISA_MACHINE_CONFIG: "", ...extra },
       stdio: ["ignore", "ignore", "pipe"],

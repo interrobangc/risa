@@ -118,7 +118,11 @@ describe("the Codex adapter's stale sockets (RISA-4148)", () => {
     while (!existsSync(ready) && Date.now() < until)
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     const said = codex.stop({ pid: driver.pid, name: "x", files: dir });
-    expect(said.ok).toBe(true);
+    // No stop, and said: its caller would record the session ended (RISA-4744).
+    expect(said).toMatchObject({
+      ok: false,
+      said: expect.stringContaining(`pid ${driver.pid}: it still runs`),
+    });
     expect(existsSync(spec.socket)).toBe(true);
     driver.stopGroup();
     removeTemp(dir);

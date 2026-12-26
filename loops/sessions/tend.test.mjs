@@ -177,7 +177,7 @@ describe("tend through the front door", () => {
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (err += d));
     const exit = new Promise((r) => child.once("exit", (code) => r(code)));
-    if (!ready) return { exit, out: () => out };
+    if (!ready) return { exit, out: () => out, err: () => err };
     await vi.waitFor(
       () => {
         expect(child.exitCode, err).toBe(null);
@@ -185,7 +185,7 @@ describe("tend through the front door", () => {
       },
       { timeout: scaledWait(10_000), interval: 50 },
     );
-    return { exit, out: () => out };
+    return { exit, out: () => out, err: () => err };
   };
 
   it(
@@ -436,6 +436,8 @@ describe("tend through the front door", () => {
       const restarted = await startWatch({ ready: false });
       expect(await restarted.exit).toBe(0);
       expect(restarted.out()).toBe(`mail:${first}\n`);
+      // It stamped the message shown: a stamp the hub failed in is said here, and the next watch wakes on it again (RISA-5098).
+      expect(restarted.err()).toBe("");
       expect(json().items).toEqual([
         expect.objectContaining({
           key: `mail:${first}`,

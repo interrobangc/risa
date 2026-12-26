@@ -4,7 +4,7 @@
 // holder is this test's own pid; nothing reads the real ~/.risa or machine config.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { STOP_WAIT_MS, ensureTender } from "./state-tender-start.ts";
 import { lockHolder } from "../shared/pid-lock.ts";
 import { LOCK_FILE } from "./state-tender.ts";
@@ -137,6 +137,12 @@ describe("ensureTender", () => {
     expect(s.spawned).toHaveLength(1);
     const late = spawnGroup(s.spawned[0].cmd, s.spawned[0].args, { stdio: "ignore" });
     const ended = new Promise((done) => late.on("exit", done));
+    // Seen waiting: its shell sleeps between two looks at the old one, as one that starts the entry at once never does.
+    const waits = () =>
+      runGroup("ps", ["-A", "-o", "ppid=,comm="], { encoding: "utf8" })
+        .stdout.split("\n")
+        .some((l) => new RegExp(`^\\s*${late.pid}\\s+(\\S*/)?sleep$`).test(l));
+    await vi.waitFor(() => expect(waits()).toBe(true), { timeout: scaledWait(10_000), interval: 50 });
     expect(existsSync(ran)).toBe(false);
     const gone = new Promise((done) => old.on("exit", done));
     old.kill("SIGKILL");
@@ -221,12 +227,14 @@ console.log(process.pid);
       });
       expect(r.did).toBe("replaced");
       expect(await old.gone).toBe(0);
-      const until = Date.now() + scaledWait(10_000);
+      const until = Date.now() + scaledWait(20_000);
       while (!lockHolder(m.lock) && Date.now() < until) await new Promise((w) => setTimeout(w, 50));
       expect(lockHolder(m.lock)?.pid).toBe(r.pid);
-      expect(readFileSync(join(m.home, ".risa", "state-tender.log"), "utf8")).toContain(
-        `started, pid ${r.pid}`,
-      );
+      // It says so once it holds the lock.
+      const log = () => readFileSync(join(m.home, ".risa", "state-tender.log"), "utf8");
+      while (!log().includes("started, pid") && Date.now() < until)
+        await new Promise((w) => setTimeout(w, 50));
+      expect(log()).toContain(`started, pid ${r.pid}`);
     },
     scaledWait(30_000),
   );

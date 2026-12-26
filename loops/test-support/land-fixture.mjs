@@ -17,13 +17,13 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { useCompileCache } from "./compile-cache.ts";
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
+import { BASE, poolCores, scaledWait } from "./test-limits.mjs";
 import { copyFixture, removeTemp, runGroup, runShort, spawnGroup, tempDir } from "./test-temp.mjs";
 import { ENTRY_POINTS, backlogFiles, copyBacklog } from "./test-backlog-files.mjs";
 
@@ -287,7 +287,7 @@ export function useLandCases(prepare) {
  * its slot in beforeEach, so a wait counts against the hook's limit, not the case's;
  * Vitest starts at most maxConcurrency (5) at once, so a wait is about one case long.
  */
-export function landSlots(size = Math.max(2, Math.min(5, Math.floor(availableParallelism() / 2)))) {
+export function landSlots(size = Math.max(2, Math.min(5, Math.floor(poolCores() / 2)))) {
   let free = size;
   const waiting = [];
   return {

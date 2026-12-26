@@ -3,11 +3,11 @@
 // same edit on them and sends the difference at the read's rev, again on a stale answer. A
 // project is here because its switch says so (store-home.ts), never because the hub answers:
 // with the hub down a call throws HubDown (HubOld for an old schema), and with no hub URL on
-// this machine NoHub. Each call has HUB_LIMIT_MS.
+// this machine NoHub. Each call has HUB_LIMIT_MS (callLimit).
 import { storeNameOf } from "../../loops/config/config.ts";
 import { HUB_VAR } from "../../loops/config/machine.ts";
 import { hubCallNow } from "../../loops/store/tick-hub.ts";
-import { withRetry } from "../../loops/store/hub-db.ts";
+import { callLimit, withRetry } from "../../loops/store/hub-db.ts";
 import { hubEnv } from "../../loops/store/live-backend.ts";
 import { StoreError, TRIES, backoffMs, sleepSync } from "../../loops/store/private-store-read.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
@@ -74,7 +74,7 @@ export function hubOf(config: Config, env: Env, hub?: Hub, run: typeof hubCallNo
   if (hub) return hub;
   const withUrl = hubEnv(env as NodeJS.ProcessEnv);
   if (!withUrl[HUB_VAR]) throw new NoHub(storeNameOf(config));
-  return (op, args) => run(op, args, { env: withUrl, timeoutMs: HUB_LIMIT_MS });
+  return (op, args) => run(op, args, { env: withUrl, timeoutMs: callLimit(HUB_LIMIT_MS, withUrl) });
 }
 
 /**

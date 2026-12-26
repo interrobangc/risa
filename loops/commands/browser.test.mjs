@@ -23,6 +23,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // The repo's own copy (makeRepo's), so it reads the sample's config.
@@ -194,7 +195,7 @@ afterAll(() => {
 
 /** Waits for `ok()`, polling, for at most `ms`; returns its last answer. */
 const until = async (ok, ms = 15_000) => {
-  const end = Date.now() + ms;
+  const end = Date.now() + scaledWait(ms);
   while (!ok() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
   return ok();
 };
@@ -232,7 +233,7 @@ const leasesLeft = () => {
 };
 
 // Each run starts Node a few times; under `pnpm check` that is slow.
-const SLOW = { timeout: 90_000 };
+const SLOW = { timeout: scaledWait(90_000) };
 
 describe("a check's run", SLOW, () => {
   it("prints everything with --verbose, and releases its lease", async () => {

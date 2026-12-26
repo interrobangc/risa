@@ -83,9 +83,9 @@ beforeEach(() => {
 });
 
 describe("land's splits step", () => {
-  it("files one split for each file the merge takes past the limit, new or pushed, and none when a later landing pushes it further", () => {
-    const wt = worktree("prd/throwaway-x", "throwaway-x", { "web/big.ts": lines(7), "web/new.ts": lines(9) });
-    let r = run({}, ...LAND);
+  it("files one split for each file the merge takes past the limit, new or pushed", () => {
+    worktree("prd/throwaway-x", "throwaway-x", { "web/big.ts": lines(7), "web/new.ts": lines(9) });
+    const r = run({}, ...LAND);
     expect(r.status, r.stderr + r.stdout).toBe(0);
     // The new file over the limit is a split owed too (RISA-2882), like the pushed one.
     expect(
@@ -96,11 +96,14 @@ describe("land's splits step", () => {
       ["add", "chore", "Split web/big.ts: pushed past the line limit by throwaway-x"],
       ["add", "chore", "Split web/new.ts: pushed past the line limit by throwaway-x"],
     ]);
+  });
 
-    work(wt, { "web/big.ts": lines(12), "web/new.ts": lines(14), "web/a.ts": lines(3) });
-    r = run({}, ...LAND);
+  it("files none for a file already past the limit that a landing pushes further", () => {
+    commit({ "web/big.ts": lines(7) }, "a file past the limit");
+    worktree("prd/throwaway-x", "throwaway-x", { "web/big.ts": lines(12), "web/a.ts": lines(3) });
+    const r = run({}, ...LAND);
     expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(adds()).toHaveLength(2);
+    expect(adds()).toEqual([]);
   });
 
   // RISA-2356: GitHub's merge reaches local dev only through dev-sync's merge commit

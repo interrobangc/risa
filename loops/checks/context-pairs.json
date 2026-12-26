@@ -149,7 +149,7 @@
     "sessions -> messaging": 11,
     "sessions -> providers": 33,
     "sessions -> roles": 20,
-    "sessions -> store": 7,
+    "sessions -> store": 8,
     "sessions -> usage": 1,
     "store -> attention": 2,
     "store -> config": 18,

@@ -5,7 +5,7 @@
 // store's live backend, and four files' mocked hub calls counted nothing).
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { loadavg } from "node:os";
+import { availableParallelism, loadavg } from "node:os";
 
 export const BASE = Object.freeze({ testTimeout: 20_000, hookTimeout: 60_000 });
 /** The test scale's steepness against the check budget's, and its cap. */
@@ -109,6 +109,15 @@ function machineCores(): number | null {
     keptCores = { cores: Number.isInteger(n) && n >= 1 ? n : null };
   }
   return keptCores.cores;
+}
+
+/**
+ * The cores a test run's pools are sized by (RISA-5031): the machine's threads, or its physical
+ * cores (testCores) if fewer. An Intel Mac's 16 threads are 8 cores: one run sized for 16 took 7
+ * workers, each case starting git, bash and node, and put the 1-minute load past 70.
+ */
+export function poolCores(env: NodeJS.ProcessEnv = process.env): number {
+  return Math.floor(Math.min(availableParallelism(), testCores(env) ?? Infinity));
 }
 
 /** The seconds a hub connect waits unstretched: store/hub-db.ts CONNECT_SECONDS (a test holds them equal). */

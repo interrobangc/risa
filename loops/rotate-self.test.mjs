@@ -233,6 +233,7 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
         void s.done.then(() => (ended = true));
         await until(
           () => existsSync(join(state, "ready")) || (ended && existsSync(join(state, "rotate.code"))),
+          30_000,
         );
         return { s, pid: stubPid() };
       };

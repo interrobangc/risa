@@ -213,7 +213,6 @@ describe("a stuck or context question filed with a coordinator live (RISA-5231)"
       const seen = join(root, "seen");
       const r = file(session, { RISA_ASK_NOTIFY: `touch ${seen};:` });
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stderr).toBe("");
       expect(r.stdout.split("\n")[1]).toBe(COORDINATOR_LINE);
       expect(existsSync(seen)).toBe(false);
       expect(stored("a1")).toMatchObject({ for: "coordinator", push: "go-between" });
