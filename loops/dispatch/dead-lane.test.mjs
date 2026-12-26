@@ -1,14 +1,16 @@
 // The dead lanes (RISA-4392): the pick's `down` reasons, how long each has stood, and the one
 // message to the coordinator.
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEAD_LANE_MIN, deadLanes } from "./dead-lane.ts";
+import { inHandOf, leftIn } from "./finish-facts.ts";
 import { coordinatorTells } from "../scheduling/pick-words.ts";
 import { pick } from "../scheduling/pick.ts";
 import { readState } from "./state.ts";
 import { deadLaneStep } from "./step-calls-fixture.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { branchKinds } from "../config/config.ts";
+import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-03-01T12:00:00Z");
 const later = (min) => NOW + min * 60_000;
@@ -65,13 +67,54 @@ describe("deadLanes", () => {
   });
 });
 
+// RISA-5225: rest and forgotten work read the same in the coordinator's note.
+describe("what a lane holds", () => {
+  const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...args) => {
+    const r = runShort("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd });
+    expect(r.status, String(r.stderr)).toBe(0);
+  };
+  const row = (/** @type {number} */ open) => [{ topic: "a", open, waiting: 1 }];
+
+  it("tells a lane at rest from one with commits, edits and claims, and says what it can't read", () => {
+    const main = testTempDir("dead-lane-left-");
+    const loops = join(main, ".loops");
+    const lane = join(loops, "a");
+    mkdirSync(loops);
+    git(main, "init", "-q", "-b", branchKinds().trunk);
+    git(main, "commit", "-q", "--allow-empty", "-m", "start");
+    git(main, "worktree", "add", "-q", "-b", "prd/a", lane);
+    const p = { main, loops };
+    expect(leftIn("a", p, row(1))).toContain(
+      "code files not landed: 0, uncommitted files: 0, items claimed: 0",
+    );
+    expect(inHandOf("a", p)).toBeNull();
+    writeFileSync(join(lane, "fence.js"), "1\n");
+    git(lane, "add", ".");
+    expect(inHandOf("a", p)).toBe("files not committed");
+    git(lane, "commit", "-q", "-m", "fence");
+    expect(inHandOf("a", p)).toBe("commits not landed");
+    writeFileSync(join(lane, "gate.js"), "1\n");
+    expect(leftIn("a", p, row(3))).toContain("commits not landed: 1, uncommitted files: 1, items claimed: 2");
+    const none = testTempDir("dead-lane-none-");
+    const unread = leftIn("a", { main: none, loops: none });
+    expect(unread.match(/can't be read/g)).toHaveLength(4);
+    expect(inHandOf("a", { main: none, loops: none })).toContain("can't be read");
+  });
+});
+
 describe("deadLaneStep", () => {
   const setup = () => {
-    const state = join(testTempDir("dead-lane-"), "dispatch.json");
+    const main = testTempDir("dead-lane-");
+    const state = join(main, "dispatch.json");
     writeFileSync(state, "{}");
     const told = [];
     const tick = (reasons, min, dryRun = false) =>
-      deadLaneStep({ state }, reasons, { dryRun, tell: (t) => told.push(t), out: () => {}, now: later(min) });
+      deadLaneStep({ state, main, loops: main }, reasons, {
+        dryRun,
+        tell: (t) => told.push(t),
+        out: () => {},
+        now: later(min),
+      });
     return { state, told, tick };
   };
   const { reasons } = pick(facts({}, { facts: landed }));
@@ -81,6 +124,7 @@ describe("deadLaneStep", () => {
     for (const min of [0, 29, 30, 31, 90]) tick(reasons, min);
     expect(told).toHaveLength(1);
     expect(told[0]).toMatch(/a's lane is dead/);
+    expect(told[0]).toMatch(/^Left in it: /m);
     const kept = coordinatorTells(readState(state).coordinatorTold, facts({}, { facts: landed }));
     expect(Object.keys(kept.told)).toEqual(["dead:a"]);
   });

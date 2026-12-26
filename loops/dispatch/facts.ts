@@ -49,7 +49,8 @@ import { backlogIds, branchKinds, configPath, loadConfig, toolCmd } from "../con
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { endSession } from "./end-session.ts";
-import { recordsNow, selfEndedOf, sessionFacts } from "./facts-sessions.ts";
+import { inHandOf } from "./finish-facts.ts";
+import { endedThemselves, recordsNow, selfEndedOf, sessionFacts } from "./facts-sessions.ts";
 import type { Handed } from "./handed.ts";
 import { nowOf } from "./cadence.ts";
 import { endedWaits, laneWaits, waitHolds } from "./live-work.ts";
@@ -449,6 +450,8 @@ export function gather(
   const gate = readLoadGate(env);
   const worktrees = worktreesOf(p.main);
   const standing = state.standing ?? {};
+  // The topics whose mailbox can't be read this time.
+  const unread = new Set<string>();
   const memory = readBacklog ? standingMemory(standing, { rows, worktrees }) : memoryKept(standing);
   const gathered = {
     state,
@@ -493,7 +496,7 @@ export function gather(
       // The work switch (machine.ts): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
       ...waitsOf(p.main, env, nowOf(env)),
-      words: readBacklog ? wordsOf(p.main, records, env) : {},
+      words: readBacklog ? wordsOf(p.main, records, env, unread) : {},
       // The drain in force (limitsOf fills it each tick, the swap's hold included): none read yet.
       drain: undefined as
         (Pick<Drain, "state" | "why"> & { allow: string | null; unlisted?: string }) | undefined,
@@ -512,8 +515,20 @@ export function gather(
   };
   // The self-ended orchestrators' snapshots (RISA-3188), taken the first tick that sees each;
   // with no backlog read, kept as the state holds them: from no rows they would be wrong.
-  const selfEnds = readBacklog ? selfEndMemory(state.selfEnds ?? {}, gathered.facts) : (state.selfEnds ?? {});
-  return { ...gathered, selfEnds, facts: { ...gathered.facts, selfEnds } };
+  if (!readBacklog) {
+    const selfEnds = state.selfEnds ?? {};
+    return { ...gathered, selfEnds, facts: { ...gathered.facts, selfEnds } };
+  }
+  const { facts } = gathered;
+  const ended = endedThemselves(records, rows);
+  // A new end's snapshot reads every question once: one answered since the end is on no list any more.
+  const isNew = ended.some((e) => state.selfEnds?.[e.name]?.at !== e.at);
+  const known = isNew && asks ? listAsks(p.asks, { all: true }) : facts.asks;
+  const selfEnds = selfEndMemory(state.selfEnds ?? {}, { ...facts, asks: asks ? known : undefined });
+  const inHand = Object.fromEntries(
+    ended.map(({ topic }) => [topic, unread.has(topic) ? "its mailbox can't be read" : inHandOf(topic, p)]),
+  );
+  return { ...gathered, selfEnds, facts: { ...facts, selfEnds, inHand } };
 }
 
 /**
@@ -548,27 +563,30 @@ function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
 }
 
 /**
- * Each topic whose session was ended idle, or ended itself (RISA-5225), with the first message a session or the user sent it since
- * (RISA-5240). One sent before the end brings nothing back, so one left undone can't open it twice. A mailbox
- * that can't be read is said, and read again next tick.
+ * Each topic whose session was ended idle, with the first message a session or the user sent it since
+ * (RISA-5240), or ended itself, with the first undone one since its start (RISA-5225). One sent before that
+ * brings nothing back, so one left undone can't open it twice: an idle end looks for mail first, a session
+ * ending itself may have left some, and its next one starts after it. A mailbox that can't be read is said,
+ * and read again next tick; UNREAD is given its topic.
  */
 export function wordsOf(
   main: string,
   records: ReturnType<typeof recordsNow>,
   env: NodeJS.ProcessEnv,
+  unread: Set<string> = new Set(),
   read: typeof wordsSince = wordsSince,
 ): Record<string, string> {
   const words: Record<string, string> = {};
   for (const { name, record, live } of records) {
     const down = record.kind === "prd" && !live;
-    const end = !down
-      ? null
-      : (idleEndOf(record)?.at ?? (selfEndedOf(record) ? String(record.selfEnded) : null));
-    if (!end || typeof record.topic !== "string") continue;
+    const own = down && selfEndedOf(record) ? String(record.started ?? record.selfEnded) : null;
+    const since = down ? (idleEndOf(record)?.at ?? own) : null;
+    if (!since || typeof record.topic !== "string") continue;
     try {
-      const [first] = read(main, name, Date.parse(end), env);
+      const [first] = read(main, name, Date.parse(since), env);
       if (first) words[record.topic] = first;
     } catch (e) {
+      unread.add(record.topic);
       console.error(`warning: facts: reading ${name}'s mailbox failed: ${(e as Error).message}`);
     }
   }

@@ -104,16 +104,19 @@ export function reopenRule(facts: PickFacts, view: PickView) {
     // Ended idle by the dispatcher (RISA-5240): down, and no death.
     const idle = w.kind === "prd" && downIdle(s) ? s.idleEnd : null;
     const back = idle && comeback(w.topic, idle, facts, view);
-    // Ended by itself, on a topic of its own work (RISA-5225): an end on purpose, no death. It rests until
-    // something comes for it. A standing topic has its own rule below; slices under way, or a named wait
-    // whose hold ran out, still reopen it as a death does.
+    // Ended by itself, on a topic that isn't standing, with no work in hand or an open question of its own
+    // (RISA-5225): an end on purpose, no death. It rests until something comes for it. With work in hand and
+    // no question, or with any of that unread, it is reopened as a death is, and so is one whose named wait
+    // ran past its hold. A standing topic has its own rule below.
+    // A mark with no time that can be read is none.
+    const marked = !Number.isNaN(Date.parse(String(s?.selfEnded)));
+    const end = w.kind === "prd" && !idle && marked ? facts.selfEnds?.[w.session] : undefined;
+    const settled =
+      !!end?.questions?.length || (entryOf(facts.inHand, w.topic) === null && !inFlight(w.topic));
     const over = !!facts.waitHolds?.[w.topic]?.over;
-    const rests = w.kind === "prd" && !idle && !!s?.selfEnded && !!row && !standing(row);
-    const kept = facts.selfEnds?.[w.session];
-    // With no snapshot yet nothing can be told new since its end.
-    const rest = rests && !over && !inFlight(w.topic) ? (kept ?? {}) : null;
-    const called =
-      rest && kept ? comeback(w.topic, { ...kept, at: String(s?.selfEnded) }, facts, view) : null;
+    const rest = end && row && !standing(row) && settled && !over ? end : null;
+    const lifted = rest?.held && !flags(row).includes("hold") ? "its hold was lifted" : null;
+    const called = rest && (lifted ?? comeback(w.topic, { ...rest, at: String(s?.selfEnded) }, facts, view));
     // A landed planner's worktree is tidy's; the topic speaks for itself.
     if (finished && w.kind === "plan") continue;
     const landed = w.kind === "prd" ? landedWhy(w.topic) : null;
@@ -180,7 +183,7 @@ export function reopenRule(facts: PickFacts, view: PickView) {
       why = `${what} ended itself; not reopened while ${waitHold.line}`;
     else if (rest && !called)
       why = staysDown(
-        `${what} ended itself: at rest, neither reopened nor counted until ${idleBack(rest)}, or a go (${toolCmd.prd} dispatch --wave-go ${w.topic}; ${toolCmd.prd} rm ${w.name} frees its lane)`,
+        `${what} ended itself: at rest, neither reopened nor counted until ${idleBack({ ...rest, question: rest.questions?.join(" or ") })}, or a go (${toolCmd.prd} dispatch --wave-go ${w.topic}; ${toolCmd.prd} rm ${w.name} frees its lane)`,
       );
     else if (!idle && w.kind === "prd" && idleStanding(row))
       why = staysDown(

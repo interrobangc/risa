@@ -170,7 +170,7 @@ describe("a topic whose session ended itself", () => {
   const own = [row("garden", { triaged: ["B-1"], claimed: 1, flags: ["builder"] })];
   /** The pick on MORE, its snapshot taken on FIRST, the first gather after the end. @param {any} [first] @param {any} [more] */
   const after = (first = {}, more = {}) => {
-    const base = { rows: own, sessions: [resting], laneWaits: [], asks: [] };
+    const base = { rows: own, sessions: [resting], laneWaits: [], asks: [], inHand: { garden: null } };
     const selfEnds = selfEndMemory(
       {},
       /** @type {any} */ ({ ...base, worktrees: [tree("garden")], ...first }),
@@ -215,11 +215,40 @@ describe("a topic whose session ended itself", () => {
     expect(after(over("2027-01-15T01:00:00Z")).action).toBe("none");
   });
 
-  it("takes no snapshot while its waits can't be read, and rests meanwhile", () => {
-    const unread = { laneWaits: undefined };
-    const facts = /** @type {any} */ ({ rows: own, sessions: [resting], ...unread });
-    expect(selfEndMemory({}, facts)).toEqual({});
-    expect(after(unread, unread).action).toBe("none");
+  it("comes back once its hold is lifted, held before or after its end", () => {
+    const held = { ...own[0], flags: ["builder", "hold"] };
+    expect(after({ rows: [held] }, { rows: [held] }).action).toBe("none");
+    expect(after({ rows: [held] })).toMatchObject(back);
+    const base = { rows: own, sessions: [resting], laneWaits: [], asks: [], inHand: { garden: null } };
+    const first = selfEndMemory({}, /** @type {any} */ (base));
+    const then = selfEndMemory(first, /** @type {any} */ ({ ...base, rows: [held] }));
+    expect(go({ ...base, selfEnds: selfEndMemory(then, /** @type {any} */ (base)) })).toMatchObject(back);
+    expect(go({ ...base, selfEnds: first }).action).toBe("none");
+  });
+
+  it("is a death with a mark whose time can't be read", () => {
+    for (const selfEnded of [true, "yesterday"])
+      expect(after({}, { sessions: [{ ...resting, selfEnded }] })).toMatchObject({
+        action: "reopen",
+        why: expect.stringContaining("died"),
+      });
+  });
+
+  it("is reopened and counted with work in hand, or with what it has or waited on unread; its own question lets it rest", () => {
+    const died = { action: "reopen", why: expect.stringContaining("died (reopen 1 of 2)") };
+    for (const inHand of [{ garden: "commits not landed" }, {}, undefined])
+      expect(after({}, { inHand })).toMatchObject(died);
+    for (const unread of [{ laneWaits: undefined }, { asks: undefined }])
+      expect(after(unread, unread)).toMatchObject(died);
+    const inHand = { garden: "commits not landed" };
+    const other = { ...question, id: "a10" };
+    const both = { asks: [question, other], inHand };
+    expect(after(both, both).action).toBe("none");
+    // Any of its questions answered brings it back, not the first alone.
+    expect(after(both, { asks: [question], inHand })).toMatchObject(back);
+    // A question somebody else filed on its topic is no word on what it waits for.
+    const theirs = { asks: [{ ...question, session: "dispatch-stuck" }], inHand };
+    expect(after(theirs, theirs)).toMatchObject(died);
   });
 });
 

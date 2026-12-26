@@ -243,8 +243,8 @@ export function usage(n: Names): string {
                               session; ${n.prd} rm ends a finished orchestrator or planner itself); its tab closes
                               (a name: prd-<topic>, plan-<topic>, hotfix-<name>, backlog, recover; TERM, then KILL
                               after RISA_END_WAIT seconds, 10; a headless session is stopped through claude stop).
-                              A topic whose session ends itself rests: the dispatcher reopens it on a message, an
-                              answer, its wait's end, new work or a go
+                              A topic whose session ends itself with nothing in hand, or a question open, rests: the
+                              dispatcher reopens it on a message, an answer, its wait's end, new work or a go
     end <name> --twins        end the unrecorded duplicates of a recorded session (more than one live claude under
                               session.sh <name>), keeping the recorded one
     bye [--dry-run] [--json] [--handed <path-or-branch>]...   a session's hand-over check, when the user says

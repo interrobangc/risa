@@ -14,12 +14,14 @@ import type { PickView } from "./pick-view.ts";
  */
 export function comeback(
   topic: string,
-  end: IdleEnd,
+  end: IdleEnd & { questions?: string[] },
   facts: PickFacts,
   { byTopic, asks, short, inFlight }: Pick<PickView, "byTopic" | "asks" | "short" | "inFlight">,
 ): string | null {
-  if (end.question && facts.asks && !asks.some((a) => a.id === end.question))
-    return `${end.question} is answered`;
+  const answered = [...(end.question ? [end.question] : []), ...(end.questions ?? [])].find(
+    (id) => facts.asks && !asks.some((a) => a.id === id),
+  );
+  if (answered) return `${answered} is answered`;
   const ended = (end.waits ?? []).find((id) => {
     const wait = facts.laneWaits?.find((w) => w.id === id);
     return facts.laneWaits && (!wait || wait.timed);

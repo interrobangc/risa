@@ -3,7 +3,6 @@
 
 import { toldOf } from "../messaging/door.ts";
 import { kindOfName } from "../roles/door.ts";
-import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { worktreeKind } from "./caps.ts";
 import { entryOf } from "./pick-facts.ts";
 import { hotKeepers, openQuestions, runningTopics } from "./pick-holds.ts";
@@ -128,7 +127,7 @@ export function parkedBlock(
  * gather is new to it) or, from a mark with none (an older release's), FACTS as it is now, and
  * the rest (reopened, gone) forgotten. A topic that isn't standing is kept with what it waited on at the
  * end (RISA-5225): what was answered or ended between the end and this gather counts as waited on, so it
- * brings the topic back. With its waits unread no snapshot is taken yet.
+ * brings the topic back. With its waits or the questions unread no snapshot is taken yet.
  */
 export function selfEndMemory(ends: Record<string, SelfEnd> = {}, facts: PickFacts): Record<string, SelfEnd> {
   const rows = facts.rows ?? [];
@@ -142,9 +141,17 @@ export function selfEndMemory(ends: Record<string, SelfEnd> = {}, facts: PickFac
     const kept = ends[s.name];
     const items = [...(s.selfEndItems ?? row.waitingIds ?? [])];
     if (!row.flags?.includes("standing")) {
-      if (kept && kept.at === s.selfEnded) out[s.name] = kept;
-      else if (facts.laneWaits)
-        out[s.name] = { at: s.selfEnded, items, by: [], waited: [], ...waitedOn(topic, s.selfEnded, facts) };
+      const held = row.flags?.includes("hold") ? { held: true } : {};
+      if (kept && kept.at === s.selfEnded) out[s.name] = { ...kept, ...held };
+      else if (facts.laneWaits && facts.asks)
+        out[s.name] = {
+          at: s.selfEnded,
+          items,
+          by: [],
+          waited: [],
+          ...waitedOn(s.name, topic, s.selfEnded, facts),
+          ...held,
+        };
       continue;
     }
     out[s.name] =
@@ -160,21 +167,22 @@ export function selfEndMemory(ends: Record<string, SelfEnd> = {}, facts: PickFac
   return out;
 }
 
-/** What TOPIC waited on when its session ended itself AT: its open question and its declared waits. */
+/** What NAME, TOPIC's session, waited on when it ended itself AT: its own open questions and the topic's declared waits. */
 function waitedOn(
+  name: string,
   topic: string,
   at: string | boolean,
   facts: PickFacts,
-): Pick<SelfEnd, "question" | "waits"> {
+): Pick<SelfEnd, "questions" | "waits"> {
   const end = typeof at === "string" ? Date.parse(at) : Number.NaN;
   const since = (when: string | null | undefined) => Date.parse(when ?? "") >= end;
-  const asks = (facts.asks ?? []).filter((a) => a.topic === topic && a.session !== DISPATCH_SESSION);
-  const question = openQuestions(asks)[0] ?? asks.find((a) => a.kind === "question" && since(a.answeredAt));
-  const waits = [
-    ...(facts.laneWaits ?? []).filter((w) => w.topic === topic),
-    ...(facts.endedWaits ?? []).filter((w) => w.topic === topic && since(w.at)),
-  ].map((w) => w.id);
-  return { ...(question ? { question: question.id } : {}), ...(waits.length ? { waits } : {}) };
+  const own = (facts.asks ?? []).filter((a) => a.session === name);
+  const answered = own.filter((a) => a.kind === "question" && since(a.answeredAt));
+  const questions = [...openQuestions(own), ...answered].map((a) => a.id);
+  const waits = [...(facts.laneWaits ?? []), ...(facts.endedWaits ?? []).filter((w) => since(w.at))]
+    .filter((w) => w.topic === topic)
+    .map((w) => w.id);
+  return { ...(questions.length ? { questions } : {}), ...(waits.length ? { waits } : {}) };
 }
 
 /**

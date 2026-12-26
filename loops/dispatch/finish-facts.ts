@@ -236,3 +236,70 @@ export function gatherFinish(topic: string, opts: GatherOpts): FinishFacts {
     reported,
   };
 }
+
+/** The kind and size of TOPIC's branch past the trunk, in words; one that can't be read is said. */
+function unlandedIn(main: string, topic: string): string {
+  try {
+    const kinds = branchKinds();
+    const tail = tailOf(main, kinds.branch("prd", topic), kinds.trunk, topic);
+    if (Number.isNaN(tail.commits)) return "its commits can't be read";
+    if (tail.kind === "unlanded") return `commits not landed: ${tail.commits}`;
+    return `code files not landed: ${tail.kind === "code" ? tail.files.length : 0}`;
+  } catch (e) {
+    return `its commits can't be read (${(e as Error).message.split("\n")[0]})`;
+  }
+}
+
+/**
+ * The work TOPIC's worktree has in hand, in words, or what of it can't be read; null: nothing (RISA-5225).
+ * Commits the trunk lacks (but the plan's own) and files not committed; a claimed item is none, its work may
+ * be landed and wait on the user.
+ */
+export function inHandOf(topic: string, { main, loops }: { main: string; loops: string }): string | null {
+  const edits = tryGit(join(loops, topic), ["status", "--porcelain"]);
+  if (edits === null) return "its files can't be read";
+  if (edits) return "files not committed";
+  try {
+    const kinds = branchKinds();
+    const { kind, commits } = tailOf(main, kinds.branch("prd", topic), kinds.trunk, topic);
+    if (Number.isNaN(commits)) return "its commits can't be read";
+    return kind === "merged" || kind === "empty" || kind === "plan" ? null : "commits not landed";
+  } catch (e) {
+    return `its commits can't be read (${(e as Error).message.split("\n")[0]})`;
+  }
+}
+
+/** How many of TOPIC's plan parts no landing brought, in words. */
+function partsLeftIn(main: string, topic: string): string {
+  try {
+    const kinds = branchKinds();
+    const branch = kinds.branch("prd", topic);
+    const plan = planText(loadConfig().config, main, topic, "plan", { ref: branch });
+    const left = plan ? planLeft(main, branch, kinds.trunk, plan) : null;
+    return left ? `plan parts not built: ${left.length}` : "its plan's parts can't be read";
+  } catch (e) {
+    return `its plan's parts can't be read (${(e as Error).message.split("\n")[0]})`;
+  }
+}
+
+/**
+ * What TOPIC's lane still holds, in words, so rest is told from forgotten work (RISA-5225): what isn't landed,
+ * isn't committed, is claimed or is still to build. What can't be read is said, never taken for nothing, and never thrown: the
+ * coordinator is told of the lane all the same.
+ */
+export function leftIn(
+  topic: string,
+  { main, loops }: { main: string; loops: string },
+  rows: { topic: string; open?: number; waiting?: number }[] = [],
+): string {
+  const edits = tryGit(join(loops, topic), ["status", "--porcelain"]);
+  const row = rows.find((r) => r.topic === topic);
+  return [
+    unlandedIn(main, topic),
+    edits === null
+      ? "its files can't be read"
+      : `uncommitted files: ${edits.split("\n").filter(Boolean).length}`,
+    row ? `items claimed: ${Math.max(0, (row.open ?? 0) - (row.waiting ?? 0))}` : "its items can't be read",
+    partsLeftIn(main, topic),
+  ].join(", ");
+}
