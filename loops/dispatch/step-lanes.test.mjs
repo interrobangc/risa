@@ -14,6 +14,7 @@ import { handOffLine } from "../sessions/handoff-line.ts";
 import { hookDecision } from "../sessions/context-reminder.ts";
 import { swapNotice } from "../sessions/context-hook.ts";
 import { processOf } from "../shared/processes.ts";
+import { runOf } from "../sessions/door.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
@@ -269,16 +270,30 @@ describe("swapNotice with a record's account", () => {
         ...more,
         CLAUDE_CONFIG_DIR: own,
       });
+    const run = { pid: 71, started: "2026-12-26T10:00:00Z" };
+    const lock = (/** @type {string | false} */ account) => ({
+      ...run,
+      fleetLock: { account, run: runOf(run) },
+    });
     // Locked to quarry: no order to harbor, from quarry or from anywhere.
-    expect(told({ fleetLock: "quarry" }, "/acct/quarry", hub)).toBeNull();
-    expect(told({ fleetLock: "quarry" }, "/acct/lantern", hub)).toBeNull();
+    expect(told(lock("quarry"), "/acct/quarry", hub)).toBeNull();
+    expect(told(lock("quarry"), "/acct/lantern", hub)).toBeNull();
     // Locked to one this machine doesn't list: no session could be opened after it.
-    expect(told({ fleetLock: "elsewhere" }, "/acct/quarry", hub)).toBeNull();
+    expect(told(lock("elsewhere"), "/acct/quarry", hub)).toBeNull();
     // Locked to the current one, or known to be under no lock: told as ever.
-    for (const fleetLock of ["harbor", false])
-      expect(told({ fleetLock }, "/acct/quarry", hub)?.line).toContain("from quarry to harbor");
+    for (const account of /** @type {const} */ (["harbor", false]))
+      expect(told(lock(account), "/acct/quarry", hub)?.line).toContain("from quarry to harbor");
     // Not known: nothing where a hub may hold a lock.
     expect(told({}, "/acct/quarry", hub)).toBeNull();
+    // What an earlier run was told, or one that names no process: as not known.
+    for (const other of [
+      { pid: 72 },
+      { started: "2026-12-26T11:00:00Z" },
+      { launchId: "b" },
+      { reopened: "2026-12-26T11:00:00Z" },
+      { pid: undefined },
+    ])
+      expect(told({ ...lock(false), ...other }, "/acct/quarry", hub)).toBeNull();
     expect(told({}, "/acct/quarry")?.line).toContain("from quarry to harbor");
   });
 });
@@ -354,7 +369,8 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
     expect(Date.parse(recordOf("prd-dawn").accountAt)).toBeGreaterThan(0);
     expect(recordOf("prd-dusk").account).toBe("lantern");
     // What the fleet's lock says goes to each record, for the context hook (RISA-5571).
-    expect([recordOf("prd-dawn").fleetLock, recordOf("prd-dusk").fleetLock]).toEqual([false, false]);
+    for (const name of ["prd-dawn", "prd-dusk"])
+      expect(recordOf(name).fleetLock).toEqual({ account: false, run: runOf(recordOf(name)) });
   });
 
   it("a lane moved this tick has its claim renewed onto the new account in the same tick (RISA-1782)", async () => {

@@ -9,6 +9,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { launchChoice } from "../providers/door.ts";
 import { processOf } from "../shared/processes.ts";
+import { runOf } from "../sessions/door.ts";
 import { fleetLocks, laneAccounts, startAccountOf } from "../scheduling/door.ts";
 import { pick } from "../scheduling/pick.ts";
 import { accountsNow } from "./drain-reading.ts";
@@ -72,7 +73,7 @@ function world(
   /** The moves of this repo's lanes. */
   const moves = (/** @type {Record<string, unknown>} */ more = {}) => laneAccounts(p, facts(more));
   const locks = (/** @type {Record<string, unknown>} */ more = {}) =>
-    fleetLocks(p, facts(more)).map((l) => [l.name, l.fleetLock]);
+    fleetLocks(p, facts(more)).map((l) => [l.name, l.fleetLock.account]);
   const started = new Date(/** @type {any} */ (processOf(process.pid, NOW)).startedMs).toISOString();
   /** A live lane TOPIC on ACCOUNT, started AGO ms back. */
   const lane = (/** @type {string} */ topic, /** @type {string} */ account, ago = 60_000) =>
@@ -293,11 +294,16 @@ describe("a start's account by the mode in force (RISA-2660)", () => {
       ["prd-first", "personal"],
       ["prd-second", "personal"],
     ]);
-    writeFileSync(
-      marked,
-      JSON.stringify({ ...JSON.parse(readFileSync(marked, "utf8")), fleetLock: "personal" }),
-    );
+    const told = (/** @type {object} */ more = {}) => {
+      const record = JSON.parse(readFileSync(marked, "utf8"));
+      const fleetLock = { account: "personal", run: runOf(record) };
+      writeFileSync(marked, JSON.stringify({ ...record, fleetLock, ...more }));
+    };
+    told();
     expect(w.locks(locked)).toEqual([["prd-second", "personal"]]);
+    // Started again since: the new run is told anew.
+    told({ launchId: "again" });
+    expect(w.locks(locked)).toContainEqual(["prd-first", "personal"]);
     expect(w.locks({})).toEqual([
       ["prd-first", false],
       ["prd-second", false],

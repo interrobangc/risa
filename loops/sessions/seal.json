@@ -143,6 +143,7 @@
     "restartLine",
     "rotateInto",
     "rotatingNow",
+    "runOf",
     "runScript",
     "runningLanes",
     "scanSessions",

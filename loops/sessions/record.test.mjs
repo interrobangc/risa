@@ -212,14 +212,6 @@ describe("the un-ended records (RISA-5323)", () => {
     expect(readUnended(dir)).toEqual(open());
   });
 
-  it("drop what an earlier run was told of the fleet's lock at a start, and keep it at any other write (RISA-5571)", () => {
-    put("backlog", { pid: 1, fleetLock: false });
-    writeRecord(dir, "backlog", { ended: ENDED });
-    expect(readRecord(dir, "backlog")?.fleetLock).toBe(false);
-    writeRecord(dir, "backlog", { pid: 2, ...parseFields(["ended="]) });
-    expect(readRecord(dir, "backlog")).toEqual({ pid: 2 });
-  });
-
   it("hold a session reopened under a record the index calls ended, at once", () => {
     indexed();
     writeRecord(dir, "prd-old", { pid: 3, ended: undefined });

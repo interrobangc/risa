@@ -16,7 +16,14 @@ import { MACHINE_STALE_MS } from "../fleet/door.ts";
 import { CONFIG_DIR_VAR, accountKey, fleetModeNow } from "../providers/door.ts";
 import type { FleetModeRead } from "../providers/door.ts";
 import { countsAs } from "../roles/door.ts";
-import { readRecords, readUnended, recordLive, sessionsDirOf } from "../sessions/door.ts";
+import {
+  type SessionRecord,
+  readRecords,
+  readUnended,
+  recordLive,
+  runOf,
+  sessionsDirOf,
+} from "../sessions/door.ts";
 import { readAccounts, staleMsOf, usageFolders } from "../usage/door.ts";
 import type { LastUse } from "../usage/door.ts";
 import { thisMachine } from "../store/live-backend.ts";
@@ -356,23 +363,28 @@ export function laneAccounts(
   return { ...step, unlocked };
 }
 
+type FleetLockTold = NonNullable<SessionRecord["fleetLock"]>;
+
 /**
- * This repo's sessions whose record doesn't hold what the fleet's lock now says (`fleetLock`: its account, or
- * false for none), which the context hook goes by for one whose record names no account of its own (RISA-5571);
+ * This repo's sessions whose record doesn't hold what the fleet's lock now says (`fleetLock`: its `account`, or
+ * false for none, and the `run` it is told to: a write that comes after a restart tells the new run nothing), which the context hook goes by for one whose record names no account of its own (RISA-5571);
  * none while the mode is unread. Where one is behind the mode is read anew, past the one this process keeps: a
  * session just opened under a new lock must not be told of the old one. Not for a dry run: the listing keeps its index of ended records.
  */
-export function fleetLocks(p: Paths, opts: Facts): { name: string; fleetLock: string | false }[] {
+export function fleetLocks(p: Paths, opts: Facts): { name: string; fleetLock: FleetLockTold }[] {
   if (off(opts.env)) return [];
   const m = loadMachineConfig({ env: opts.env });
   if (!accountsOf(m).length) return [];
   const unended = readUnended(p.sessions);
-  const behind = (mode: ModeInForce): { name: string; fleetLock: string | false }[] => {
+  const behind = (mode: ModeInForce): { name: string; fleetLock: FleetLockTold }[] => {
     if (mode.unread) return [];
-    const fleetLock = mode.mode === "fleet-locked" && mode.account ? mode.account : false;
-    return unended.flatMap(({ name, record }) =>
-      record.fleetLock === fleetLock ? [] : [{ name, fleetLock }],
-    );
+    const account = mode.mode === "fleet-locked" && mode.account ? mode.account : false;
+    return unended.flatMap(({ name, record }) => {
+      const run = runOf(record);
+      if (run === null) return [];
+      const told = record.fleetLock;
+      return told?.run === run && told.account === account ? [] : [{ name, fleetLock: { account, run } }];
+    });
   };
   return behind(modeOf(m, opts)).length ? behind(modeOf(m, opts, true)) : [];
 }

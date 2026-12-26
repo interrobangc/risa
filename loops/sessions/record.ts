@@ -26,6 +26,8 @@ export type SessionRecord = {
   kind?: string;
   topic?: string;
   started?: string;
+  /** what the fleet's lock says: its account, false for none, and the run (runOf) that is told */
+  fleetLock?: { account: string | false; run: string };
   command?: string;
   model?: string;
   remote?: string;
@@ -115,6 +117,12 @@ export function recordedAccount(
 /** Which session RECORD names, the same one across a daemon restart (which changes its pid). */
 export const sessionIdOf = (record: Record<string, any> | null | undefined): string =>
   String(record?.bgId ?? record?.sessionId ?? record?.pid ?? "");
+
+/** Which run of its session RECORD tells of: its launch, when that was woken, its process and start, new at each start; null: it names none. */
+export const runOf = (record: Record<string, any> | null | undefined): string | null =>
+  record?.pid || record?.launchId
+    ? [record.launchId, record.reopened, record.pid, record.started].map((part) => part ?? "").join(" ")
+    : null;
 
 /** The fields that give a record to its session's claude PID, live now: its pid and start, no end. */
 export const takenBy = (pid: number, startedMs = processOf(pid)?.startedMs ?? Date.now()) => ({
@@ -319,8 +327,6 @@ export function writeRecord(
   const next: Record<string, unknown> = { ...(current ?? {}), ...fields };
   if ("rotating" in fields)
     next.rotatingAt = fields.rotating ? fields.rotatingAt || new Date().toISOString() : undefined;
-  // A start or a take-over clears the end; the lock an earlier run was told of may have changed since (RISA-5571).
-  if ("ended" in fields && fields.ended === undefined && !("fleetLock" in fields)) next.fleetLock = undefined;
   for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
   const f = fileOf(dir, name);
   const tmp = `${f}.${process.pid}.tmp`;

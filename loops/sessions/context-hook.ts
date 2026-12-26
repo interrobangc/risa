@@ -46,7 +46,7 @@ import { contextDirOf, limitsFor, remindMsOf, sessionSize } from "./context-size
 import { recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { say } from "./hook-say.ts";
 import { inboxEvent, recordInbox } from "./inbox-socket.ts";
-import { readRecord } from "./record.ts";
+import { readRecord, runOf } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 
 const require = createRequire(import.meta.url);
@@ -312,7 +312,7 @@ function sizeReminder(
  * when its own account isn't the folder it would open on now: its record's `account` when
  * listed (`at`: its `accountAt`), else the current account's (`at`: the swap's); a pin or
  * RISA_CLAUDE_CONFIG_DIR choosing the folder, or a fleet lock on another account, is never a swap; nor is one
- * told while the lock isn't known here, or names an account this machine doesn't list (RISA-5571). Never throws. INBOX: the inbox
+ * told while the lock isn't known here, or is what another run of the session was told, or names an account this machine doesn't list (RISA-5571). Never throws. INBOX: the inbox
  * session's rotate command; STORETOPIC: HookFacts'. A planner's line is made when told.
  */
 export function swapNotice(
@@ -339,7 +339,9 @@ export function swapNotice(
     const current = lane ?? currentAccountOf(machine, env);
     if (!accounts.length || !current) return null;
     // A lock every start here is refused under (launchChoice): no session could follow it.
-    const lock = lane ? null : session.fleetLock;
+    const run = runOf(session);
+    const told = run !== null && session.fleetLock?.run === run ? session.fleetLock.account : undefined;
+    const lock = lane ? null : told;
     if (lockRefusal(machine, lock || null)) return null;
     // The folder it would open on now: that account's, unless a pin chose another.
     const main = dirname(dirname(sessions));
