@@ -64,11 +64,11 @@ const off = (env: NodeJS.ProcessEnv) => env.RISA_FLEET_PLACEMENT === "off" || Bo
 const UNREAD = "the fleet's account mode couldn't be read (the hub can't serve)";
 
 /** The mode in force here: the fleet's row (a read that fails counts as unread, and says so) and M's own. */
-function modeOf(m: Machine | null, { env, fleetMode }: Facts): ModeInForce {
+function modeOf(m: Machine | null, { env, fleetMode }: Facts, fresh = false): ModeInForce {
   let fleet = fleetMode;
   if (fleet === undefined)
     try {
-      fleet = fleetModeNow(env);
+      fleet = fleetModeNow(env, { fresh });
     } catch (e) {
       console.error(`lanes: ${(e as Error).message}`);
       fleet = "unread";
@@ -359,16 +359,20 @@ export function laneAccounts(
 /**
  * This repo's sessions whose record doesn't hold what the fleet's lock now says (`fleetLock`: its account, or
  * false for none), which the context hook goes by for one whose record names no account of its own (RISA-5571);
- * none while the mode is unread. Not for a dry run: the listing keeps its index of ended records.
+ * none while the mode is unread. Where one is behind the mode is read anew, past the one this process keeps: a
+ * session just opened under a new lock must not be told of the old one. Not for a dry run: the listing keeps its index of ended records.
  */
 export function fleetLocks(p: Paths, opts: Facts): { name: string; fleetLock: string | false }[] {
   if (off(opts.env)) return [];
   const m = loadMachineConfig({ env: opts.env });
   if (!accountsOf(m).length) return [];
-  const mode = modeOf(m, opts);
-  if (mode.unread) return [];
-  const fleetLock = mode.mode === "fleet-locked" && mode.account ? mode.account : false;
-  return readUnended(p.sessions).flatMap(({ name, record }) =>
-    record.fleetLock === fleetLock ? [] : [{ name, fleetLock }],
-  );
+  const unended = readUnended(p.sessions);
+  const behind = (mode: ModeInForce): { name: string; fleetLock: string | false }[] => {
+    if (mode.unread) return [];
+    const fleetLock = mode.mode === "fleet-locked" && mode.account ? mode.account : false;
+    return unended.flatMap(({ name, record }) =>
+      record.fleetLock === fleetLock ? [] : [{ name, fleetLock }],
+    );
+  };
+  return behind(modeOf(m, opts)).length ? behind(modeOf(m, opts, true)) : [];
 }

@@ -32,6 +32,7 @@ import {
   adapterFor,
   currentAccountOf,
   fleetHub,
+  lockRefusal,
   hookInput,
   readAccountState,
   unknownProgram,
@@ -337,9 +338,9 @@ export function swapNotice(
     const lane = accounts.find((a) => a.name === session.account) ?? null;
     const current = lane ?? currentAccountOf(machine, env);
     if (!accounts.length || !current) return null;
-    // A lock on an account this machine doesn't list: every start here is refused (launchChoice).
+    // A lock every start here is refused under (launchChoice): no session could follow it.
     const lock = lane ? null : session.fleetLock;
-    if (typeof lock === "string" && !accounts.some((a) => a.name === lock)) return null;
+    if (lockRefusal(machine, lock || null)) return null;
     // The folder it would open on now: that account's, unless a pin chose another.
     const main = dirname(dirname(sessions));
     const choice = accountChoice({

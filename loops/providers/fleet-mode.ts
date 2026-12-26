@@ -34,7 +34,8 @@ export type FleetMode = {
 /** What a read answers: the row, none, or a hub that can't serve. */
 export type FleetModeRead = FleetMode | null | "unread";
 
-export type FleetModeOpts = import("../store/hub-kinds.ts").HubKindOpts;
+/** `fresh`: the hub is asked though a read is kept, as before a write of what it says. */
+export type FleetModeOpts = import("../store/hub-kinds.ts").HubKindOpts & { fresh?: boolean };
 
 const require = createRequire(import.meta.url);
 const kinds = (): typeof import("../store/hub-kinds.ts") => require("../store/hub-kinds.ts");
@@ -95,13 +96,16 @@ export function keepFleetMode(env: NodeJS.ProcessEnv, value: FleetModeRead, now 
 
 /**
  * The fleet's row as this process last read it, read again once KEEP_MS old: null with no row or no hub
- * configured, "unread" when the hub can't serve. OPTS inject the hub call and the clock.
+ * configured, "unread" when the hub can't serve. FRESH reads it now. OPTS inject the hub call and the clock.
  */
-export function fleetModeNow(env: NodeJS.ProcessEnv = process.env, opts: FleetModeOpts = {}): FleetModeRead {
+export function fleetModeNow(
+  env: NodeJS.ProcessEnv = process.env,
+  { fresh = false, ...opts }: FleetModeOpts = {},
+): FleetModeRead {
   if (opts.hub === undefined && !outage().hubConfigured(env)) return null;
   const now = opts.now ?? Date.now();
   const key = opts.hub ? "" : keyOf(env);
-  const had = opts.hub ? undefined : kept.get(key);
+  const had = opts.hub || fresh ? undefined : kept.get(key);
   if (had && now - had.at < KEEP_MS && now >= had.at) return had.value;
   let value: FleetModeRead;
   try {

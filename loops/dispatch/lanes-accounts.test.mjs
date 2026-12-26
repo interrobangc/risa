@@ -303,6 +303,10 @@ describe("a start's account by the mode in force (RISA-2660)", () => {
       ["prd-second", false],
     ]);
     expect(w.locks({ fleetMode: "unread" })).toEqual([]);
+    // The mode this process keeps may be older than the lock: it is asked again before a record is written.
+    const hub = { ...w.env, RISA_HUB_URL: "postgres://nobody@127.0.0.1:1/none" };
+    keepFleetMode(hub, null);
+    expect(w.locks({ env: hub })).toEqual([]);
     // The locked account itself unusable: the lane stays where it is.
     w.put(0, "s2", 99.5, "/acct/personal");
     expect(w.moves(locked).changes).toEqual([]);
