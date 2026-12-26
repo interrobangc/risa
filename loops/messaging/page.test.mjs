@@ -100,15 +100,12 @@ describe("messaging's page", () => {
     expect(found).toEqual([]);
   });
 
-  it("reads no file of the records folder it names", () => {
+  it("reads no file or folder in a module that names the records folder", () => {
     expect(RECORDS.test("facts.sessions(main)")).toBe(false);
-    const reading = /\b(?:readFile|readdir|openSync|createReadStream|readJson)/;
-    const lines = modules.flatMap((f) =>
-      textOf(f)
-        .split("\n")
-        .filter((l) => RECORDS.test(l)),
-    );
-    expect(lines.filter((l) => reading.test(l))).toEqual([]);
+    // In a module that names it, wherever the name is used: any read, but of a process's own facts.
+    const read = /\b(?:readFile\w*|readdir\w*|opendir\w*|open\w*Sync|createReadStream)\((?!`\/proc\/)/g;
+    const naming = modules.filter((f) => RECORDS.test(textOf(f)));
+    expect(naming.flatMap((f) => (textOf(f).match(read) ?? []).map((w) => `${f}: ${w}`))).toEqual([]);
   });
 
   it("is where the message commands went: only the reader of an older release's processes names the old file", () => {
