@@ -113,7 +113,7 @@ const land = (args, extra = {}) =>
     cwd: repo,
     encoding: "utf8",
     env: env(extra),
-    limit: 60,
+    limit: Math.ceil(scaledWait(60_000) / 1000),
   });
 /** A driver script run from the repo, R its root: landings side by side. */
 const drive = (script, extra = {}) =>
@@ -121,7 +121,7 @@ const drive = (script, extra = {}) =>
     cwd: repo,
     encoding: "utf8",
     env: env({ R: root, ...extra }),
-    limit: 150,
+    limit: Math.ceil(scaledWait(150_000) / 1000),
   });
 /** One prd/ landing in a driver, PRE its env prefix, MORE its extra flags; out and rc in $R/<x|y|z>.*. */
 const prd = (topic, pre = "", more = "") => {
@@ -131,7 +131,8 @@ const prd = (topic, pre = "", more = "") => {
 const out = (r) => r.stdout + r.stderr;
 const said = (k) => (existsSync(join(root, `${k}.out`)) ? readFileSync(join(root, `${k}.out`), "utf8") : "");
 const rc = (k) => Number(readFileSync(join(root, `${k}.rc`), "utf8").trim());
-const until = (cond) => `for _ in $(seq 1 1200); do ${cond} && break; sleep 0.05; done`;
+const until = (cond) =>
+  `for _ in $(seq 1 ${Math.ceil(scaledWait(60_000) / 50)}); do ${cond} && break; sleep 0.05; done`;
 const count = (text, s) => text.split(s).length - 1;
 const inDev = (ref, at = "dev") =>
   spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", ref, at]).status === 0;
