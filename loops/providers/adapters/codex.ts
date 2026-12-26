@@ -35,7 +35,7 @@ import { account } from "../codex/login.ts";
 import { codexOutage } from "../codex/outage.ts";
 import { codexWords, startWords } from "../codex/words.ts";
 import { wrote } from "../codex/wrote.ts";
-import { processOf, sleep, startOf, terminateTree } from "../../shared/processes.ts";
+import { processOf, processProbe, sleep, startOf, terminateTree } from "../../shared/processes.ts";
 import { Refusal, waitDeadline } from "../adapter.ts";
 import type {
   Adapter,
@@ -112,14 +112,33 @@ export function stopCodexRun(pid: number): string | null {
 }
 
 /**
- * stopCodexRun on PID, then its exit waited for, up to STOP_EXIT_MS: `failed`, what stopCodexRun says, and
- * `gone`, by its exit (a zombie counts as gone), never by the signal sent.
+ * stopCodexRun on PID, then its exit waited for, up to EXITMS; with KILL, one still there is sent SIGKILL
+ * with its group and waited for again. `failed`, what stopCodexRun says; `left`, why it isn't known gone,
+ * null once ps finds it gone (a zombie counts): a read that failed is no exit.
  */
-function endCodexRun(pid: number): { failed: string | null; gone: boolean } {
+export function endCodexRun(
+  pid: number,
+  { kill = false, exitMs = STOP_EXIT_MS } = {},
+): { failed: string | null; left: string | null } {
+  const waited = (): string | null => {
+    const until = Date.now() + exitMs;
+    for (;;) {
+      const p = processProbe(pid);
+      if (p.state === "gone") return null;
+      if (Date.now() >= until) return p.state === "running" ? "it still runs" : p.cause;
+      sleep(50);
+    }
+  };
   const failed = stopCodexRun(pid);
-  const until = Date.now() + STOP_EXIT_MS;
-  while (!failed && running(pid) && Date.now() < until) sleep(50);
-  return { failed, gone: !running(pid) };
+  const left = waited();
+  if (!left || !kill) return { failed, left };
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ESRCH") return { failed, left: `${left}, and SIGKILL failed: ${message}` };
+  }
+  return { failed, left: waited() };
 }
 
 /** Whether process group PGID has a member that isn't a zombie (`ps -A -o pgid=,stat=`). */
@@ -295,11 +314,11 @@ function startDriver(
   // A driver that names no thread is stopped, its failure to stop said (no record will find it), and waited out:
   // still in the process table, the dispatcher would take it for a session that may have come up (RISA-4744).
   const stopped = () => {
-    const { failed, gone } = endCodexRun(pid as number);
-    if (failed) return `; stopping it failed: ${failed}`;
-    return gone
-      ? "; stopped"
-      : `; sent SIGTERM, but its driver (pid ${pid}) still runs after ${STOP_EXIT_MS} ms`;
+    // Killed if it must be: a thread it never named holds nothing, and one left would be found as a session.
+    const { failed, left } = endCodexRun(pid as number, { kill: true });
+    return left
+      ? `; stopping it failed: ${[failed, `pid ${pid}: ${left}`].filter(Boolean).join("; ")}`
+      : "; stopped";
   };
   const deadline = waitDeadline();
   for (;;) {
@@ -480,7 +499,7 @@ export const adapter: Adapter = {
     const fell = `the driver didn't stop on its socket: ${why}; its process tree was signalled`;
     const end = endCodexRun(pid);
     if (end.failed) return { ok: false, said: `${fell}, which failed: ${end.failed}` };
-    if (end.gone) gone();
+    if (!end.left) gone();
     return { ok: true, said: fell };
   },
   /**

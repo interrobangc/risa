@@ -16,16 +16,17 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
+import { endCodexRun } from "../providers/adapters/codex.ts";
 import { LONG_RUN_TURN_LINE } from "./agent-cli.ts";
 import { heartbeatDirOf, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { liveState } from "./liveness.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
+import { alive, removeTemp, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -366,6 +367,20 @@ describe("session.sh --headless --cli codex", () => {
     expect(existsSync(join(heartbeatDirOf(sessions), NAME, "session.json"))).toBe(true);
     // Another run's id is not this session's.
     expect(sessionPidFor(hookEnv, rec, { ...input, session_id: "another" })).toBeNull();
+  });
+});
+
+describe("endCodexRun", () => {
+  it("with kill, ends a driver that takes no TERM, and without it says that it still runs (RISA-4744)", async () => {
+    const deaf = spawnGroup("bash", ["-c", "trap '' TERM; echo up; while :; do sleep 0.1; done"], {
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const pid = /** @type {number} */ (deaf.pid);
+    onTestFinished(() => killGroup(pid));
+    await new Promise((up) => deaf.stdout?.once("data", up));
+    expect(endCodexRun(pid, { exitMs: 200 }).left).toBe("it still runs");
+    expect(alive(pid)).toBe(true);
+    expect(endCodexRun(pid, { kill: true, exitMs: scaledWait(2_000) }).left).toBe(null);
   });
 });
 
