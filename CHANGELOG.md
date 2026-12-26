@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.54.0
+
 ### Other changes
 
 - **A lighter dispatcher tick:** a tick reads each topic's items in its own process, no longer starting a backlog command for each, and leaves the archive's items unread. It reads Claude's sessions once per account until it acts on one, fetches the private store once, and makes its hub calls on one connection. `risa dispatch --dry-run` took a median of 15.8 s against v0.53.1's 27.5 s, five runs of each in turn at a load of about 12; a real tick wasn't timed. The price: a session Claude's daemon drops during a tick, while a child of it keeps its pid running, reads live until that tick ends, so it is reopened one tick later. A project does nothing (RISA-5272)
