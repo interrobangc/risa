@@ -69,7 +69,7 @@ const split = (findings: Finding[]) => ({
 
 /**
  * A reviewer's final message read: the verdict on its first line, the why on its second, then its
- * findings; of an answer given twice, the last (lastAnswer). Anything else throws a SkepticError:
+ * findings; of an answer given twice, the last, and blockers under words of its own too (lastAnswer). Anything else throws a SkepticError:
  * the verdict is never guessed. Its goal lines are
  * the skeptic's `record` to read, which knows the card's goals.
  */

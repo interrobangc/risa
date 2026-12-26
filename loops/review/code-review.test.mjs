@@ -216,15 +216,91 @@ describe("a review that comes to no verdict", () => {
 });
 
 it("the answer reader takes the last of an answer given twice, and refuses two verdicts", () => {
-  expect(readCodeAnswer(`${BLOCKED}\n**blockers**\nstill wrong\nblocker src/a.txt:1 x\n`)).toMatchObject({
+  const again =
+    "**blockers**\nstill wrong\nblocker total.txt:1 it still adds twice\nfollow-up total.txt:4-6 long\n";
+  expect(readCodeAnswer(`${BLOCKED}\n${again}`)).toMatchObject({
     verdict: "blockers",
     why: "still wrong",
-    findings: [{ where: "src/a.txt:1" }],
+    findings: [{ where: "total.txt:1" }, { where: "total.txt:4-6" }],
   });
+  const met = "go\nfine\ngoal 1 met: x\nfollow-up src/a.txt:1 x\n";
+  expect(readCodeAnswer(`${met}\n${met}\n${met}`)).toMatchObject({ verdict: "go", findings: [{}] });
   expect(() => readCodeAnswer(`${BLOCKED}go\nfine after all\n`)).toThrow(/different verdicts/);
   expect(() => readCodeAnswer(`go\nfine\n${BLOCKED}`)).toThrow(/different verdicts/);
+  const unmet = (/** @type {string} */ n) => `blockers\nno\ngoal ${n} not met: x\nblocker src/a.txt:1 x\n`;
+  expect(readCodeAnswer(unmet("01") + unmet("1"))).toMatchObject({ verdict: "blockers" });
   // A lone word further down opens no answer.
   expect(readCodeAnswer("go\nfine\nfollow-up src/a.txt:1 x\ngo\n")).toMatchObject({ why: "fine" });
+});
+
+it.each([
+  ["a blocker", "go\nfine\nblocker src/a.txt:1 x\ngo\nfine\n"],
+  ["a blocker in the why's place", "go\nblocker src/a.txt:1 x\ngo\nfine\n"],
+  ["a follow-up", "go\nfine\nfollow-up src/a.txt:1 x\ngo\nfine\n"],
+  ["a goal not met", "go\nfine\ngoal 1 not-met: x\ngo\nfine\ngoal 1 met: x\n"],
+  ["a goal that doesn't read", "go\nfine\ngoal 1 unmet: x\ngo\nfine\ngoal 1 met: x\n"],
+  [
+    "the second of two in one file",
+    "blockers\nno\nblocker src/a.txt:1 x\nblocker src/a.txt:9 y\nblockers\nno\nblocker src/a.txt:1 x\n",
+  ],
+  ["the middle one of three", `go\nfine\ngo\nfine\nblocker src/a.txt:1 x\ngo\nfine\n`],
+])("the answer reader refuses a last answer that leaves out %s (RISA-5561)", (_, text) => {
+  expect(() => readCodeAnswer(text)).toThrow(/leaves out what stands above it/);
+});
+
+it("the answer reader refuses a go with any line beside its form, not blockers (RISA-5561)", () => {
+  const go = "go\nfine\ngoal 1 met: x\nfollow-up src/a.txt:1 x\n";
+  const refused = (/** @type {string} */ text, /** @type {string} */ line) =>
+    expect(() => readCodeAnswer(text)).toThrow(`beside its form, and this does: ${line}`);
+  const prose = "Actually this is not a go";
+  for (const text of [
+    `${go}${prose}\n${go}`,
+    `${go}${prose}\n`,
+    `go\nfine\n${prose}\n`,
+    `${go}${go}\n${prose}`,
+  ])
+    refused(text, prose);
+  for (const line of ["## Verdict: blockers", "1. src/a.txt:3 (blocker): it adds twice", "NO-GO", "~~~"])
+    refused(`${go}${line}\n`, line);
+  expect(readCodeAnswer(`${BLOCKED}${prose}\n`)).toMatchObject({ verdict: "blockers" });
+  // What leads in a quote is no why: the go under it may be an example.
+  for (const lead of [
+    "~~~",
+    "~~~text",
+    "```md",
+    "```go",
+    "- ~~~text",
+    "1. ```",
+    "> For example",
+    "<pre>",
+    "For example:",
+    "**An answer:**",
+  ])
+    for (const quoted of ["go\nLooks good.", "  go\n  Looks good."])
+      refused(`go\n${lead}\n${quoted}\n`, lead);
+  refused("go\nfine\n  go\n  Looks good.\n", "go");
+});
+
+it("the answer reader takes blockers under the reviewer's own words, never a go (RISA-5520)", () => {
+  const words = "I'm finishing the review now: the answer follows.\n\n";
+  expect(readCodeAnswer(words + BLOCKED)).toMatchObject({
+    verdict: "blockers",
+    why: "the total is wrong",
+    findings: [{ level: "blocker" }, { level: "follow-up" }],
+  });
+  for (const text of [
+    `${words}go\nfine\n`,
+    "I can't give a\ngo\nThe rest is sound.\n",
+    `${words}go\nfine\n${BLOCKED}`,
+    `${words}go\n${BLOCKED}`,
+    `${words}Example:\n~~~\ngo\nfine\n~~~\n`,
+    `${words}It is a go, I think.\nfine\n`,
+    "blocker src/a.txt:1 x\ngo\nfine\n",
+  ])
+    expect(() => readCodeAnswer(text)).toThrow(/no verdict/);
+  for (const above of ["blocker src/b.txt:1 x\n", "goal 1 not-met: x\n"])
+    for (const before of [words, ""])
+      expect(() => readCodeAnswer(before + above + BLOCKED)).toThrow(/leaves out what stands above it/);
 });
 
 it("the answer reader takes a marked-up verdict, and refuses one with no why", () => {
