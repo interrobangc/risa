@@ -33,7 +33,7 @@ function findingsOf(lines: string[]) {
   return parseFindings((verdictOf(opening) ? lines : ["go", "its why", ...lines]).join("\n"));
 }
 
-/** One thing said against the work: its line, its words with no line number, and its level and file, or its goal. */
+/** One thing said against the work: its line, the same with no line number, its slice in it, and its level and file, or its goal. */
 type Said = { line: string; words: string; key: string };
 
 /**
@@ -42,8 +42,8 @@ type Said = { line: string; words: string; key: string };
 function against(lines: string[]): Said[] {
   return [
     ...findingsOf(lines).map((f) => {
-      const key = `${f.level} ${f.where.replace(/:\d+(?:-\d+)?$/, "")}`;
-      return { line: findingLine(f), words: `${key} ${f.what}`, key };
+      const where = f.where.replace(/:\d+(?:-\d+)?$/, "");
+      return { line: findingLine(f), words: findingLine({ ...f, where }), key: `${f.level} ${where}` };
     }),
     ...lines.flatMap((l) => unmetGoals([l]).map((key) => ({ line: l.trim(), words: l.trim(), key }))),
   ];

@@ -292,6 +292,11 @@ it.each([
     "blocker src/a.txt:1 x",
   ],
   [
+    "one slice's of two in the same words, the other's line corrected",
+    "blockers\nno\nblocker src/a.txt:1 slice 1: x\nblocker src/a.txt:9 slice 2: x\nblockers\nno\nblocker src/a.txt:12 slice 2: x\n",
+    "blocker src/a.txt:1 slice 1: x",
+  ],
+  [
     "one of two, the other in new words",
     "blockers\nno\nblocker src/a.txt:1 x\nblocker src/a.txt:9 y\nblockers\nno\nblocker src/a.txt:4 z\n",
     "blocker src/a.txt:1 x; blocker src/a.txt:9 y (it may have some of these",
