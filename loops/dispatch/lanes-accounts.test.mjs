@@ -9,8 +9,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { launchChoice } from "../providers/door.ts";
 import { processOf } from "../shared/processes.ts";
-import { runOf } from "../sessions/door.ts";
-import { fleetLocks, laneAccounts, startAccountOf } from "../scheduling/door.ts";
+import { laneAccounts, startAccountOf } from "../scheduling/door.ts";
 import { pick } from "../scheduling/pick.ts";
 import { accountsNow } from "./drain-reading.ts";
 import { machineTick } from "./step-calls-fixture.ts";
@@ -63,17 +62,9 @@ function world(
   /** The account a start opens on, with none logged in or out; MORE: the mode, the fleet's facts, the logins. */
   const start = (/** @type {Record<string, unknown>} */ more = {}) =>
     startAccountOf(p, { fleet: null, env, now: NOW, acct: /** @type {any} */ ({ account: null }), ...more });
-  const facts = (/** @type {Record<string, unknown>} */ more) => ({
-    fleet: null,
-    env,
-    now: NOW,
-    acct: /** @type {any} */ ({ account: null }),
-    ...more,
-  });
   /** The moves of this repo's lanes. */
-  const moves = (/** @type {Record<string, unknown>} */ more = {}) => laneAccounts(p, facts(more));
-  const locks = (/** @type {Record<string, unknown>} */ more = {}) =>
-    fleetLocks(p, facts(more)).map((l) => [l.name, l.fleetLock.account]);
+  const moves = (/** @type {Record<string, unknown>} */ more = {}) =>
+    laneAccounts(p, { fleet: null, env, now: NOW, acct: /** @type {any} */ ({ account: null }), ...more });
   const started = new Date(/** @type {any} */ (processOf(process.pid, NOW)).startedMs).toISOString();
   /** A live lane TOPIC on ACCOUNT, started AGO ms back. */
   const lane = (/** @type {string} */ topic, /** @type {string} */ account, ago = 60_000) =>
@@ -105,7 +96,7 @@ function world(
     machineTick(p, g, { fleet, env, now: NOW, dryRun: true, machine: "mac-a" });
     return built.accounts;
   };
-  return { put, record, start, moves, locks, lane, env, p };
+  return { put, record, start, moves, lane, env, p };
 }
 
 /** The other machines' facts as the dispatcher hands them in: BUDGETS by account, CLAIMS as the store lists them. */
@@ -289,30 +280,6 @@ describe("a start's account by the mode in force (RISA-2660)", () => {
     expect(w.moves().unlocked.sort()).toEqual(["plan-past", "prd-first", "prd-past"]);
     expect(w.moves(locked).unlocked).toEqual([]);
     expect(w.moves({ fleetMode: "unread" }).unlocked).toEqual([]);
-    // What the lock says, for each record not yet holding it, an ended one's left; unread, nothing (RISA-5571).
-    expect(w.locks(locked)).toEqual([
-      ["prd-first", "personal"],
-      ["prd-second", "personal"],
-    ]);
-    const told = (/** @type {object} */ more = {}) => {
-      const record = JSON.parse(readFileSync(marked, "utf8"));
-      const fleetLock = { account: "personal", run: runOf(record) };
-      writeFileSync(marked, JSON.stringify({ ...record, fleetLock, ...more }));
-    };
-    told();
-    expect(w.locks(locked)).toEqual([["prd-second", "personal"]]);
-    // Started again since: the new run is told anew.
-    told({ launchId: "again" });
-    expect(w.locks(locked)).toContainEqual(["prd-first", "personal"]);
-    expect(w.locks({})).toEqual([
-      ["prd-first", false],
-      ["prd-second", false],
-    ]);
-    expect(w.locks({ fleetMode: "unread" })).toEqual([]);
-    // The mode this process keeps may be older than the lock: it is asked again before a record is written.
-    const hub = { ...w.env, RISA_HUB_URL: "postgres://nobody@127.0.0.1:1/none" };
-    keepFleetMode(hub, null);
-    expect(w.locks({ env: hub })).toEqual([]);
     // The locked account itself unusable: the lane stays where it is.
     w.put(0, "s2", 99.5, "/acct/personal");
     expect(w.moves(locked).changes).toEqual([]);

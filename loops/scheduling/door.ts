@@ -95,8 +95,6 @@ export const clearLaneAccounts = onCall(laneAccountsModule, "clearLaneAccounts")
 const lanesModule = (): typeof import("./lanes.ts") => require("./lanes.ts");
 export const accountNameOf = onCall(lanesModule, "accountNameOf");
 export const laneAccounts = onCall(lanesModule, "laneAccounts");
-/** The sessions whose record doesn't hold what the fleet's lock says now. */
-export const fleetLocks = onCall(lanesModule, "fleetLocks");
 export const startAccountOf = onCall(lanesModule, "startAccountOf");
 export const fleetLanesOf = onCall(lanesModule, "fleetLanesOf");
 

@@ -7,7 +7,6 @@
 //   fleetModeNow(env)        the row; null (no row, or no hub configured); "unread" when the hub can't
 //                            serve. Kept 30 seconds in the process, so a loop asks the hub once a round
 //   fleetLock(env)           the account every machine is locked to, null, or "unread"
-//   fleetHub(env)            whether there is a hub to hold the row, with no call to it
 //   keepFleetMode(env, row)  a test's row, kept as if read
 //
 // What a mode means for a start is not decided here: scheduling reads the row. The store's modules load
@@ -34,8 +33,7 @@ export type FleetMode = {
 /** What a read answers: the row, none, or a hub that can't serve. */
 export type FleetModeRead = FleetMode | null | "unread";
 
-/** `fresh`: the hub is asked though a read is kept, as before a write of what it says. */
-export type FleetModeOpts = import("../store/hub-kinds.ts").HubKindOpts & { fresh?: boolean };
+export type FleetModeOpts = import("../store/hub-kinds.ts").HubKindOpts;
 
 const require = createRequire(import.meta.url);
 const kinds = (): typeof import("../store/hub-kinds.ts") => require("../store/hub-kinds.ts");
@@ -80,9 +78,6 @@ type Kept = Map<string, { at: number; value: FleetModeRead }>;
 const holder = globalThis as { [KEPT]?: Kept };
 const kept: Kept = (holder[KEPT] ??= new Map());
 
-/** Whether ENV has a hub, which may hold a mode; it isn't asked. */
-export const fleetHub = (env: NodeJS.ProcessEnv = process.env): boolean => outage().hubConfigured(env);
-
 /** Forget every kept read (tests, and a process that must see a change at once). */
 export const forgetFleetMode = (): void => kept.clear();
 
@@ -96,16 +91,13 @@ export function keepFleetMode(env: NodeJS.ProcessEnv, value: FleetModeRead, now 
 
 /**
  * The fleet's row as this process last read it, read again once KEEP_MS old: null with no row or no hub
- * configured, "unread" when the hub can't serve. FRESH reads it now. OPTS inject the hub call and the clock.
+ * configured, "unread" when the hub can't serve. OPTS inject the hub call and the clock.
  */
-export function fleetModeNow(
-  env: NodeJS.ProcessEnv = process.env,
-  { fresh = false, ...opts }: FleetModeOpts = {},
-): FleetModeRead {
+export function fleetModeNow(env: NodeJS.ProcessEnv = process.env, opts: FleetModeOpts = {}): FleetModeRead {
   if (opts.hub === undefined && !outage().hubConfigured(env)) return null;
   const now = opts.now ?? Date.now();
   const key = opts.hub ? "" : keyOf(env);
-  const had = opts.hub || fresh ? undefined : kept.get(key);
+  const had = opts.hub ? undefined : kept.get(key);
   if (had && now - had.at < KEEP_MS && now >= had.at) return had.value;
   let value: FleetModeRead;
   try {

@@ -99,7 +99,6 @@ export const clearOutage: Outages["clearOutage"] = (...a) => outages().clearOuta
 /** The fleet's account mode, one row on the hub: read, set, and the account a lock names. */
 export const fleetModeNow: Mode["fleetModeNow"] = (...a) => mode().fleetModeNow(...a);
 export const fleetLock: Mode["fleetLock"] = (...a) => mode().fleetLock(...a);
-export const fleetHub: Mode["fleetHub"] = (...a) => mode().fleetHub(...a);
 export const readFleetMode: Mode["readFleetMode"] = (...a) => mode().readFleetMode(...a);
 export const setFleetMode: Mode["setFleetMode"] = (...a) => mode().setFleetMode(...a);
 /** A row kept as if read: a dry run's, which reads no hub. */

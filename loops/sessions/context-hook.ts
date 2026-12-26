@@ -31,8 +31,6 @@ import {
   accountsProgram,
   adapterFor,
   currentAccountOf,
-  fleetHub,
-  lockRefusal,
   hookInput,
   readAccountState,
   unknownProgram,
@@ -46,7 +44,7 @@ import { contextDirOf, limitsFor, remindMsOf, sessionSize } from "./context-size
 import { recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { say } from "./hook-say.ts";
 import { inboxEvent, recordInbox } from "./inbox-socket.ts";
-import { readRecord, runOf } from "./record.ts";
+import { readRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 
 const require = createRequire(import.meta.url);
@@ -311,8 +309,7 @@ function sizeReminder(
  * The account swap SESSION must hear of, or null: with the machine config's `accounts`,
  * when its own account isn't the folder it would open on now: its record's `account` when
  * listed (`at`: its `accountAt`), else the current account's (`at`: the swap's); a pin or
- * RISA_CLAUDE_CONFIG_DIR choosing the folder, or a fleet lock on another account, is never a swap; nor is one
- * told while the lock isn't known here, or is what another run of the session was told, or names an account this machine doesn't list (RISA-5571). Never throws. INBOX: the inbox
+ * RISA_CLAUDE_CONFIG_DIR choosing the folder is never a swap. Never throws. INBOX: the inbox
  * session's rotate command; STORETOPIC: HookFacts'. A planner's line is made when told.
  */
 export function swapNotice(
@@ -338,11 +335,6 @@ export function swapNotice(
     const lane = accounts.find((a) => a.name === session.account) ?? null;
     const current = lane ?? currentAccountOf(machine, env);
     if (!accounts.length || !current) return null;
-    // A lock every start here is refused under (launchChoice): no session could follow it.
-    const run = runOf(session);
-    const told = run !== null && session.fleetLock?.run === run ? session.fleetLock.account : undefined;
-    const lock = lane ? null : told;
-    if (lockRefusal(machine, lock || null)) return null;
     // The folder it would open on now: that account's, unless a pin chose another.
     const main = dirname(dirname(sessions));
     const choice = accountChoice({
@@ -351,17 +343,13 @@ export function swapNotice(
       account: lane?.name,
       env,
       // No hub call in a hook. A lane the fleet's lock moved (its record's `accountLock`, the dispatcher's)
-      // opens on its record's account whatever a pin says, as its next launch will. A session with no account
-      // of its own opens on the lock's, which the dispatcher keeps in its record (`fleetLock`),
-      // as it last told this run: with the dispatcher down a later lock isn't known here.
-      lock: lane ? session.accountLock === true && lane.name : (lock ?? false),
+      // opens on its record's account whatever a pin says, as its next launch will.
+      lock: lane && session.accountLock === true ? lane.name : false,
     });
     const to = accountKey(current.dir, env);
     if (accountKey(choice?.dir, env) !== to) return null;
     const own = accountsProgram().account.key(env);
     if (own === to) return null;
-    // A lock the dispatcher hasn't told of yet: the order could name an account no session opens on.
-    if (!lane && lock === undefined && fleetHub(env)) return null;
     const of = (key: string | null) =>
       accounts.find((a) => accountKey(a.dir, env) === key)?.name ?? key ?? "Claude Code's default folder";
     const at = lane ? String(session.accountAt ?? "") : (readAccountState(accountStatePath(env))?.at ?? "");

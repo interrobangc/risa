@@ -3,7 +3,7 @@
 // (step-lanes.ts laneAccountsStep), and the context hook tells it once per move to hand off
 // (context.ts swapNotice). Every machine config, state file, session record and account here
 // is a temp, fictional one.
-import { mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -14,7 +14,6 @@ import { handOffLine } from "../sessions/handoff-line.ts";
 import { hookDecision } from "../sessions/context-reminder.ts";
 import { swapNotice } from "../sessions/context-hook.ts";
 import { processOf } from "../shared/processes.ts";
-import { runOf } from "../sessions/door.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
@@ -260,42 +259,6 @@ describe("swapNotice with a record's account", () => {
     });
     expect(notice("prd-noon", rec, "/acct/harbor")).toBeNull();
   });
-
-  it("tells a session with no record account by the fleet's lock, and nothing while that isn't known (RISA-5571)", () => {
-    // The machine's current account is harbor.
-    const hub = { RISA_HUB_URL: "postgres://nobody@127.0.0.1:1/none" };
-    const told = (/** @type {any} */ fields, /** @type {string} */ own, more = {}) =>
-      swapNotice(record("backlog-a", { kind: "backlog", managed: true, ...fields }), "backlog-a", sessions, {
-        ...env,
-        ...more,
-        CLAUDE_CONFIG_DIR: own,
-      });
-    const run = { pid: 71, started: "2026-12-26T10:00:00Z" };
-    const lock = (/** @type {string | false} */ account) => ({
-      ...run,
-      fleetLock: { account, run: runOf(run) },
-    });
-    // Locked to quarry: no order to harbor, from quarry or from anywhere.
-    expect(told(lock("quarry"), "/acct/quarry", hub)).toBeNull();
-    expect(told(lock("quarry"), "/acct/lantern", hub)).toBeNull();
-    // Locked to one this machine doesn't list: no session could be opened after it.
-    expect(told(lock("elsewhere"), "/acct/quarry", hub)).toBeNull();
-    // Locked to the current one, or known to be under no lock: told as ever.
-    for (const account of /** @type {const} */ (["harbor", false]))
-      expect(told(lock(account), "/acct/quarry", hub)?.line).toContain("from quarry to harbor");
-    // Not known: nothing where a hub may hold a lock.
-    expect(told({}, "/acct/quarry", hub)).toBeNull();
-    // What an earlier run was told, or one that names no process: as not known.
-    for (const other of [
-      { pid: 72 },
-      { started: "2026-12-26T11:00:00Z" },
-      { launchId: "b" },
-      { reopened: "2026-12-26T11:00:00Z" },
-      { pid: undefined },
-    ])
-      expect(told({ ...lock(false), ...other }, "/acct/quarry", hub)).toBeNull();
-    expect(told({}, "/acct/quarry")?.line).toContain("from quarry to harbor");
-  });
 });
 
 describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
@@ -353,26 +316,14 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
         acct,
         dryRun,
       });
-    // One long ended, which a listing would keep in its index.
-    const past = join(p.sessions, "prd-past.json");
-    writeFileSync(past, JSON.stringify({ pid: 1, ended: "2026-12-01T12:00:00Z" }));
-    utimesSync(past, 1_700_000_000, 1_700_000_000);
-    const files = readdirSync(p.sessions);
-    expect(at({}, true)[0]).toMatch(/^would move prd-dawn: account harbor -> lantern/);
-    expect(readdirSync(p.sessions)).toEqual(files);
-    expect(recordOf("prd-dusk")).not.toHaveProperty("fleetLock");
-    // Off, no lane moves; what the lock says is told all the same.
     expect(at({ RISA_FLEET_PLACEMENT: "off" })).toEqual([]);
-    expect(recordOf("prd-dawn")).toMatchObject({ account: "harbor", fleetLock: { account: false } });
+    expect(at({}, true)[0]).toMatch(/^would move prd-dawn: account harbor -> lantern/);
     expect(recordOf("prd-dawn").account).toBe("harbor");
     const lines = at();
     expect(lines).toHaveLength(1);
     expect(recordOf("prd-dawn")).toMatchObject({ account: "lantern", topic: "dawn" });
     expect(Date.parse(recordOf("prd-dawn").accountAt)).toBeGreaterThan(0);
     expect(recordOf("prd-dusk").account).toBe("lantern");
-    // What the fleet's lock says goes to each record, for the context hook (RISA-5571).
-    for (const name of ["prd-dawn", "prd-dusk"])
-      expect(recordOf(name).fleetLock).toEqual({ account: false, run: runOf(recordOf(name)) });
   });
 
   it("a lane moved this tick has its claim renewed onto the new account in the same tick (RISA-1782)", async () => {
