@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
+import { isListed } from "../attention/ask-list.ts";
+import { isLateCard } from "../planning/card-answer.ts";
 import { publishFacts } from "../fleet/state-facts.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -59,6 +61,21 @@ const GOLDEN = {
     ["asked_at", TIME],
     ["default_at", TIME],
     ["needs_user_at", TIME],
+    ["machine", TEXT],
+  ],
+  asks_open: [
+    ["project", TEXT],
+    ["id", TEXT],
+    ["kind", TEXT],
+    ["topic", TEXT],
+    ["session", TEXT],
+    ["text", TEXT],
+    ["options", JSONB],
+    ["recommended", TEXT],
+    ["blocks", TEXT],
+    ["card", "boolean"],
+    ["asked_at", TIME],
+    ["default_at", TIME],
     ["machine", TEXT],
   ],
   claims: [
@@ -153,6 +170,15 @@ const GOLDEN = {
     ["text", TEXT],
     ["sent_at", TIME],
     ["taken_at", TIME],
+  ],
+  reports_held: [
+    ["project", TEXT],
+    ["id", TEXT],
+    ["sender", JSONB],
+    ["sent_at", TIME],
+    ["holder", TEXT],
+    ["hand_over_at", TIME],
+    ["machine", TEXT],
   ],
   session_drafts: [
     ["machine", TEXT],
@@ -565,6 +591,98 @@ describe("the read views", () => {
     expect(got[0].card).toBe(true);
     expect(Array.isArray(got[0].options)).toBe(true);
     expect(got[0].needs_user_at).toBeTruthy();
+  });
+
+  it("asks_open reads the open questions and reports, one project's given it, through the reader", async () => {
+    const make = async (project, ask) =>
+      (
+        await OPS["asks.create"](db, {
+          project,
+          machine: "galley",
+          ask: { kind: "question", askedAt: T0, topic: "ovens", text: "t", options: ["a", "b"], ...ask },
+        })
+      ).id;
+    const report = { kind: "report", options: [] };
+    const plain = await make("cellar", {});
+    const card = await make("cellar", { card: true, blocks: "soon", recommended: "b", defaultAt: T1 });
+    const open = await make("cellar", report);
+    await make("cellar", { answer: "a", answeredAt: T1 });
+    await make("cellar", { answer: "a", answeredAt: T1, defaulted: true });
+    await make("cellar", { answer: "a", answeredAt: T1, settled: true });
+    await make("cellar", { card: true, planned: T0, answer: "b", answeredAt: T1 }); // a late card
+    const marked = await make("cellar", { ...report, defaulted: true, settled: true });
+    await make("cellar", { doneAt: T1 });
+    await make("cellar", { ...report, doneAt: T1 });
+    const archived = [await make("cellar", {}), await make("cellar", report)];
+    await OPS["asks.archive"](db, { project: "cellar", ids: archived });
+    const other = await make("attic", report);
+
+    const { createReader } = await import("../../types/hub-read.mjs");
+    const reader = createReader((text) => db.query(text));
+    const got = await reader.asks_open({ project: "cellar" });
+    expect(
+      got.map(({ id, kind, blocks, card, recommended }) => [id, kind, blocks, card, recommended]),
+    ).toEqual([
+      [plain, "question", null, false, null],
+      [card, "question", "soon", true, "b"],
+      [open, "report", null, false, null],
+      [marked, "report", null, false, null],
+    ]);
+    expect(got.every((r) => r.project === "cellar" && r.machine === "galley")).toBe(true);
+    // The command's own rule over the same asks, less the questions already answered that it still
+    // shows: those decided for the user and the late card. A report is listed till dismissed.
+    const listed = (await OPS["asks.list"](db, { project: "cellar" }))
+      .map((r) => r.ask)
+      .filter((ask) => isListed(ask, isLateCard));
+    const answered = listed.filter((ask) => ask.kind === "question" && ask.answeredAt);
+    expect(answered).toHaveLength(3);
+    expect(got.map((r) => r.id)).toEqual(
+      listed.filter((ask) => !answered.includes(ask)).map((ask) => ask.id),
+    );
+    expect((await reader.asks_open({ project: "attic" })).map((r) => r.id)).toEqual([other]);
+    const all = (await reader.asks_open()).filter((r) => ["attic", "cellar"].includes(r.project));
+    expect(all.map((r) => [r.project, r.id])).toEqual([
+      ["attic", other],
+      ["cellar", plain],
+      ["cellar", card],
+      ["cellar", open],
+      ["cellar", marked],
+    ]);
+  });
+
+  it("asks_open lists every ask, a malformed card as no card and a default time not in Risa's form as none", async () => {
+    const T = "2026-12-01T09:00:00";
+    const cases = [
+      { card: "x", defaultAt: "", time: null },
+      { card: "", defaultAt: "soon", time: null },
+      { card: 1, defaultAt: 5, time: null },
+      { card: {}, defaultAt: [T1], time: null },
+      { card: null, defaultAt: null, time: null },
+      { card: true, defaultAt: `${T}.123Z`, time: `${T}.123Z` },
+      { defaultAt: `${T}Z`, time: `${T}.000Z` },
+      { defaultAt: `${T}.1234567Z`, time: null },
+      { defaultAt: `${T}+00:00`, time: null },
+      { defaultAt: "0999-12-01T09:00:00Z", time: null },
+      { defaultAt: "2026-13-45T99:00:00Z", time: null },
+      { defaultAt: "2026-04-31T09:00:00Z", time: null },
+      { defaultAt: "2026-02-29T09:00:00Z", time: null },
+      { defaultAt: "2028-02-29T09:00:00Z", time: "2028-02-29T09:00:00.000Z" },
+      // Digits of other scripts: an Arabic-Indic six, full-width ones.
+      { defaultAt: "202\u0666-12-01T09:00:00Z", time: null },
+      { defaultAt: "2026-12-\uff10\uff11T09:00:00Z", time: null },
+    ];
+    for (const { time: _time, ...fields } of cases)
+      await OPS["asks.create"](db, {
+        project: "odd-asks",
+        machine: "galley",
+        ask: { kind: "question", askedAt: T0, topic: "ovens", text: "t", options: [], ...fields },
+      });
+    const { createReader } = await import("../../types/hub-read.mjs");
+    const got = await createReader((text) => db.query(text)).asks_open({ project: "odd-asks" });
+    const byId = Object.fromEntries(got.map((r) => [r.id, [r.card, iso(r.default_at)]]));
+    expect(byId).toEqual(
+      Object.fromEntries(cases.map(({ card, time }, n) => [`a${n + 1}`, [card === true, time]])),
+    );
   });
 
   it("console_sends and console_delivery read one store's rows given its project, every store's without", async () => {

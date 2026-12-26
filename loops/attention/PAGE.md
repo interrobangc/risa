@@ -68,7 +68,7 @@ Older releases and risa-console read these.
 - **An ask's files:** `.loops/.asks/a<n>.json`, `archive/`, `.on-hub`, `.queue/q<n>.json`, `.shown.json`, `.watch-seen.json`, the per-id and importing locks.
 - **A notice's files:** `.loops/.notices/n<id>.json`, its counter `.seq` and `.seen/`.
 - **The run log:** the `report` and `signal` events in `.run-log.jsonl`.
-- **The hub:** the tables `asks` and `answers`, the views `fleet_read.answers` and `fleet_read.asks_needs_user`, the channel `asks`, and every operation's name.
+- **The hub:** the tables `asks` and `answers`, the views `fleet_read.answers`, `fleet_read.asks_needs_user`, `fleet_read.asks_open` and `fleet_read.reports_held`, the channel `asks`, and every operation's name.
 - **The private store:** `<project>.answers.json`, its name ending on the door (`ANSWERS_SUFFIX`) for the hub cutover and the fleet view.
 - **The commands:** `risa ask`, `asks`, `answer`, `report`, `notice`, `notices` and `card` with every flag, and the PushNotification lines a session is told.
 

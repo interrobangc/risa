@@ -54,6 +54,44 @@ export interface AsksNeedsUserRow {
   machine: string;
 }
 
+/**
+ * An open question or an open report (`fleet_read.asks_open`), unranked. `risa asks` also lists
+ * questions already answered: those decided for the user, till dismissed, and late cards. They
+ * aren't here.
+ */
+export interface AsksOpenRow {
+  project: string;
+  id: string;
+  kind: string; // "question" or "report"
+  topic: string | null;
+  session: string | null;
+  text: string | null;
+  options: unknown[] | null;
+  recommended: string | null; // the option's text
+  blocks: string | null; // as the asker filed it; null: it said nothing, which Risa reads as "now"
+  card: boolean;
+  asked_at: string | null;
+  default_at: string | null; // null too when not written as Risa writes it (UTC, Z)
+  machine: string;
+}
+
+/**
+ * A report message the tender holds now (`fleet_read.reports_held`), the coordinator's from
+ * HAND_OVER_AT. A mailbox is one machine's: a reader that wants what `messages --held` shows keeps
+ * the rows of its own MACHINE. ID (`m<n>`) is unique only with PROJECT and MACHINE. The hold is the
+ * standard 30 minutes, whatever a machine's RISA_REPORT_MIN.
+ * A machine that publishes no facts has no rows here.
+ */
+export interface ReportsHeldRow {
+  project: string;
+  id: string;
+  sender: JsonRecord | null;
+  sent_at: string;
+  holder: string; // "tender"
+  hand_over_at: string;
+  machine: string;
+}
+
 /** A project's latest digest (`fleet_read.digests`). */
 export interface DigestRow {
   project: string;
@@ -270,7 +308,7 @@ export interface SessionDraftRow {
 /** Runs one statement with no parameters: the rows, as an array or as `{ rows }`. */
 export type HubQuery = (text: string) => PromiseLike<readonly unknown[] | { rows: readonly unknown[] }>;
 
-/** A filter for the console's reads: only this project's (store's) rows. */
+/** A filter for the reads that take one: only this project's (store's) rows. */
 export interface ConsoleFilter {
   project?: string;
 }
@@ -291,6 +329,8 @@ export interface HubReader {
   console_delivery(filter?: ConsoleFilter): Promise<ConsoleDeliveryRow[]>;
   console_activity(): Promise<ConsoleActivityRow[]>;
   asks_needs_user(): Promise<AsksNeedsUserRow[]>;
+  asks_open(filter?: ConsoleFilter): Promise<AsksOpenRow[]>;
+  reports_held(filter?: ConsoleFilter): Promise<ReportsHeldRow[]>;
   session_tails(): Promise<SessionTailRow[]>;
   session_turns(): Promise<SessionTurnRow[]>;
   session_drafts(): Promise<SessionDraftRow[]>;
