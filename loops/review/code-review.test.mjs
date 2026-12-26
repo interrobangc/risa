@@ -264,7 +264,18 @@ it("the answer reader refuses a go with any line beside its form, not blockers (
     refused(`${go}${line}\n`, line);
   expect(readCodeAnswer(`${BLOCKED}${prose}\n`)).toMatchObject({ verdict: "blockers" });
   // What leads in a quote is no why: the go under it may be an example.
-  for (const lead of ["~~~text", "```go", "- ~~~text", "1. ```", "> For example", "<pre>", "For example:"])
+  for (const lead of [
+    "~~~",
+    "~~~text",
+    "```md",
+    "```go",
+    "- ~~~text",
+    "1. ```",
+    "> For example",
+    "<pre>",
+    "For example:",
+    "**An answer:**",
+  ])
     for (const quoted of ["go\nLooks good.", "  go\n  Looks good."])
       refused(`go\n${lead}\n${quoted}\n`, lead);
   refused("go\nfine\n  go\n  Looks good.\n", "go");
