@@ -197,7 +197,9 @@ describe("what ends it", () => {
       await new Promise((r) => setTimeout(r, delay));
       send(`message after ${delay}`);
       expect(await w.exit, w.out).toBe(0);
-      const told = w.out.includes(`message after ${delay}`) ? w.out : (await wait()).out;
+      // The next that tells anything may tell something else first on a busy machine (RISA-4824).
+      let told = w.out;
+      for (let i = 0; i < 3 && !told.includes(`message after ${delay}`); i++) told += (await wait()).out;
       expect(told).toContain(`message after ${delay}`);
     }
   });
