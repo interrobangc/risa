@@ -323,6 +323,16 @@ export const migrateEnv = (env: Env = process.env): Env => ({
 export const connectSeconds = (env: Env = process.env) =>
   positive(env.RISA_HUB_CONNECT_SECS, CONNECT_SECONDS);
 
+/** How long one call may take, connect included. */
+export const HUB_TIMEOUT_MS = 30_000;
+
+/**
+ * MS, a call's limit, with what ENV's connect wait (RISA_HUB_CONNECT_SECS) is past the usual one
+ * added: a call that may wait longer for its connect isn't cut off for having done so (RISA-5401).
+ */
+export const callLimit = (ms: number, env: NodeJS.ProcessEnv): number =>
+  ms + Math.max(0, connectSeconds(env) - CONNECT_SECONDS) * 1000;
+
 /**
  * CALL's answer; the driver's lost connection or query timeout as HubDown (the driver's error its
  * cause), any other error unchanged. URL names the hub, SECS the deadline.

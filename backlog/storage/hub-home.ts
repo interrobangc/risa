@@ -7,8 +7,7 @@
 import { storeNameOf } from "../../loops/config/config.ts";
 import { HUB_VAR } from "../../loops/config/machine.ts";
 import { hubCallNow } from "../../loops/store/tick-hub.ts";
-import { withRetry } from "../../loops/store/hub-db.ts";
-import { callLimit } from "../../loops/store/hub.ts";
+import { callLimit, withRetry } from "../../loops/store/hub-db.ts";
 import { hubEnv } from "../../loops/store/live-backend.ts";
 import { StoreError, TRIES, backoffMs, sleepSync } from "../../loops/store/private-store-read.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";

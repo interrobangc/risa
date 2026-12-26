@@ -15,8 +15,8 @@ import {
   workerData,
 } from "node:worker_threads";
 import type { MessagePort } from "node:worker_threads";
-import { HubDown } from "./hub-db.ts";
-import { HUB_STOP_MS, HUB_TIMEOUT_MS, callLimit, hookArgs, hubCallHere, rethrown } from "./hub.ts";
+import { HUB_TIMEOUT_MS, HubDown, callLimit } from "./hub-db.ts";
+import { HUB_STOP_MS, hookArgs, hubCallHere, rethrown } from "./hub.ts";
 import type { KeptDb } from "./hub-ops.ts";
 
 /** What the caller's thread asks: a hub call, or (no OP) the kept connection closed. */

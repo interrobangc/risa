@@ -51,14 +51,15 @@ import { callerSession } from "./caller-session.ts";
 import { HEARD_MS, ONE_WAIT_CHILD, heardFile, readHeard, recordHeard, startHeard, watched } from "./heard.ts";
 import { readRecord, sessionsDirOf } from "./record.ts";
 import { isSessionName } from "../shared/session-name.ts";
+import { HUB_TIMEOUT_MS, callLimit } from "../store/hub-db.ts";
 
 const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
 /** The most children at once: the messages' and the relay's, then the things waited on, oldest first. */
 export const MAX_CHILDREN = 20;
 const TIMED_OUT = 75;
 const PUSH_YOURSELF = 76;
-/** A child sent TERM has this long to end before KILL: its mark on what it took is a hub call of up to 30 s, and it prints after it. */
-const KILL_MS = 35_000;
+/** A child sent TERM has this long to end before KILL: its mark on what it took is one hub call, by its limit in ENV, and it prints after it. */
+export const killAfter = (env: NodeJS.ProcessEnv): number => callLimit(HUB_TIMEOUT_MS, env) + 5_000;
 /** How long the children for things already over have to tell them, once one has. */
 const SETTLE_MS = 10_000;
 /** How often this wait looks whether its shell is still there. */
@@ -178,13 +179,13 @@ function start(thing: Thing, env: Env, ended: () => void): Child {
   return child;
 }
 
-/** CHILDREN sent TERM, then KILL after KILL_MS; resolves once each has ended. */
-async function stop(children: Child[]): Promise<void> {
+/** CHILDREN sent TERM, then KILL after KILLMS; resolves once each has ended. */
+async function stop(children: Child[], killMs: number): Promise<void> {
   const left = children.filter((c) => !c.done);
   for (const c of left) c.proc.kill("SIGTERM");
   await Promise.all(
     left.map(async (c) => {
-      const kill = setTimeout(() => c.proc.kill("SIGKILL"), KILL_MS);
+      const kill = setTimeout(() => c.proc.kill("SIGKILL"), killMs);
       if (!c.done) await new Promise((r) => c.proc.once("close", r));
       clearTimeout(kill);
     }),
@@ -388,7 +389,7 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
   }
   over = true;
   clearInterval(look);
-  await stop(children);
+  await stop(children, killAfter(env));
 
   const results = children
     .filter((c) => !setAside(c))
