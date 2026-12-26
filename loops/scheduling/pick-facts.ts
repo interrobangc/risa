@@ -66,6 +66,8 @@ export type PickWorktree = { name: string; branch: string; detached?: boolean };
 export type PickSession = {
   name: string;
   live: boolean;
+  /** Live only by its start claim: it isn't up yet. */
+  starting?: boolean;
   managed?: boolean;
   rotating?: boolean;
   rotatingAt?: number | string | null;

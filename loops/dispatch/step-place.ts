@@ -91,6 +91,18 @@ export function notStarted(choice: DispatchPick, topic: string, why: string): Di
   return { action: "none", why: `${topic}: ${why}`, reasons };
 }
 
+/** The records of the other machines that work on TARGET's project; none with no fleet or no store. Throws when they can't be read. */
+export function othersOn(
+  fleet: FleetDigest | null,
+  target: Target | null,
+  { machine, now }: { machine: string; now: number },
+) {
+  if (!fleet?.machinesNow || !target) return [];
+  return Object.values(fleet.machinesNow({ store: target.store, now })).filter(
+    (r) => r.machine !== machine && r.projects.some((p) => p.project === target.project && p.ready),
+  );
+}
+
 /**
  * Another machine, working on PROJECT by its record, that has TAG; null: none. Records that can't be read name
  * none either, said on SAY: the start is then this machine's, as on a project with one machine.
@@ -101,23 +113,14 @@ function otherWith(
   { tag, machine, now }: { tag: string; machine: string; now: number },
   say: (line: string) => void,
 ): string | null {
-  if (!fleet?.machinesNow || !target) return null;
-  let records: ReturnType<NonNullable<FleetDigest["machinesNow"]>>;
   try {
-    records = fleet.machinesNow({ store: target.store, now });
+    return othersOn(fleet, target, { machine, now }).find((r) => r.tags.includes(tag))?.machine ?? null;
   } catch (e) {
     say(
       `fleet: the machines' records couldn't be read (${wordsOf(e)}), so nobody is known to have ${tag}: a topic that needs it starts here`,
     );
     return null;
   }
-  const other = Object.values(records).find(
-    (r) =>
-      r.machine !== machine &&
-      r.tags.includes(tag) &&
-      r.projects.some((p) => p.project === target.project && p.ready),
-  );
-  return other?.machine ?? null;
 }
 
 /**
