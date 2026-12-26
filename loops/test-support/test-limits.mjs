@@ -42,17 +42,17 @@
 // scaledWait is the same scale for a wait inside a test (a poll's timeout, a
 // script's wait knob), whose fixed clock the Vitest limits don't reach.
 //
-// testWorkers is the Vitest worker count (RISA-1096, RISA-1275): the cores less
+// testWorkers is the Vitest worker count (RISA-1096, RISA-1275): the cores (poolCores: a
+// Mac's physical ones, RISA-5031) less
 // one shared among the check lease's slots (RISA_CHECK_SLOTS, else 2, as
 // lease_slots in lease.sh reads it), at least 2, so two checks starting on a
 // quiet machine don't each take every core; then divided by the check budget's
 // scale above a load of 15 (at a load of 38 on 16 cores and 2 slots, 3), so a
 // busy machine's run adds less to its own load: its workers each run git by the
 // dozen. Vitest's own count (null) only at 1 slot and a load of 15 or under.
-import { availableParallelism } from "node:os";
 import { loadScale } from "../check-budget.ts";
 import { MIN_WORKERS, workerBudget } from "../testing/worker-share.ts";
-import { testCores, testLoad, testScale, testSpeed } from "./test-load.ts";
+import { poolCores, testCores, testLoad, testScale, testSpeed } from "./test-load.ts";
 
 // The limits, the load and the speed live in the leaf test-load.ts, which the setup step imports.
 export {
@@ -64,6 +64,7 @@ export {
   FOLLOWS,
   followLoad,
   peakLoad,
+  poolCores,
   REF_LOAD,
   SPEED_KEPT_MS,
   START_LIMITS,
@@ -106,7 +107,7 @@ export function checkSlots(env = process.env) {
  * @param {{ load?: number | null, cores?: number, slots?: number }} [facts]
  * @returns {number | null}
  */
-export function testWorkers({ load = null, cores = availableParallelism(), slots = checkSlots() } = {}) {
+export function testWorkers({ load = null, cores = poolCores(), slots = checkSlots() } = {}) {
   const scale = loadScale(load);
   if (slots <= 1 && scale <= 1) return null;
   const share = Math.max(MIN_WORKERS, Math.floor(workerBudget(cores) / Math.max(1, slots)));

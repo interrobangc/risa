@@ -23,18 +23,18 @@ import {
   writeFileSync,
 } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
 import { launches, startsIn, type Seen, type Start } from "./arms-record.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { poolCores } from "./test-limits.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { spawnGroup, testTempDir } from "./test-temp.mjs";
 
 const BIN_RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
-const POOL = Math.max(2, Math.min(availableParallelism(), 12));
+const POOL = Math.max(2, Math.min(poolCores(), 12));
 const NODE = process.execPath;
 
 /** The lines every stub prints, in bash: its file, arguments, folder, variables, CDPATH, PATH. */

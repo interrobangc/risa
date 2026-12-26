@@ -4,12 +4,11 @@
 // (RISA-1587): land-unsynced (the landing), -sync (land's and prd.sh's syncs),
 // -brake (CI verdicts and dev brakes) and -worktree (the worktree's state).
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
 
 import { sharedNames } from "../config/config.ts";
-import { BASE, scaledWait } from "./test-limits.mjs";
+import { BASE, poolCores, scaledWait } from "./test-limits.mjs";
 import {
   root,
   repo,
@@ -139,7 +138,7 @@ export const syncIt = (/** @type {string[]} */ ...args) =>
 // module-level repo), and its landings run async through spawnGroup.
 
 /** How many cases run at once: half the cores, at least 2 and at most 5 (Vitest's maxConcurrency). */
-const caseSlots = (size = Math.max(2, Math.min(5, Math.floor(availableParallelism() / 2)))) => {
+const caseSlots = (size = Math.max(2, Math.min(5, Math.floor(poolCores() / 2)))) => {
   let free = size;
   const waiting = [];
   return {
