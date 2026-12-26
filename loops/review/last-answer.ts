@@ -16,14 +16,21 @@ export function verdictOf(line: string): "go" | "blockers" | null {
 export const isWhy = (verdict: string, line: string): boolean =>
   !!line.trim() && !isGoalLine(line) && !parseFindings(`${verdict}\n\n${line}`).length;
 
-/** Whether LINES, what stands above the first answer, are only words: no finding and no goal line, which would be lost. */
+/**
+ * Whether LINES, what stands above the first answer, are only words: no finding and no goal line, which would be
+ * lost. parseFindings passes over the first line that isn't blank, a verdict's place: one is put there.
+ */
 const onlyWords = (lines: string[]): boolean =>
-  !lines.some(isGoalLine) && !parseFindings(["", ...lines].join("\n")).length;
+  !lines.some(isGoalLine) && !parseFindings(["go", ...lines].join("\n")).length;
+
+/** Whether TEXT quotes anything in a block of its own, a fence or an indent: a verdict there may be an example. */
+const quotes = (lines: string[]): boolean =>
+  lines.some((l) => /^\s*(?:>\s*)*(?:`{3}|~{3})/.test(l) || (/^\s/.test(l) && verdictOf(l) !== null));
 
 /**
  * The last whole answer in TEXT; TEXT itself where it opens with its only one, or holds none. An
  * answer opens at a verdict line with a why under it. Words of the reviewer's own above the first are
- * left out; a finding or a goal line there leaves TEXT as it is, for its reader to refuse. Two that give
+ * left out; a finding or a goal line there, or a quoted block anywhere, leaves TEXT as it is, for its reader to refuse. Two that give
  * different verdicts throw a SkepticError: neither is guessed to be meant.
  */
 export function lastAnswer(text: string): string {
@@ -37,7 +44,7 @@ export function lastAnswer(text: string): string {
   });
   const last = opens.at(-1);
   if (last === undefined || last === filled[0]) return text;
-  if (!first && !onlyWords(lines.slice(0, opens[0]))) return text;
+  if (!first && (quotes(lines) || !onlyWords(lines.slice(0, opens[0])))) return text;
   const verdicts = [...new Set([...(first ? [first] : []), ...opens.map((at) => verdictOf(lines[at]!))])];
   if (verdicts.length > 1)
     throw new SkepticError(
