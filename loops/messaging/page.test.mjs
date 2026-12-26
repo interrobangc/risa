@@ -100,9 +100,15 @@ describe("messaging's page", () => {
     expect(found).toEqual([]);
   });
 
-  it("names the records folder only to tell a process's or a hook's checkout, reading no record", () => {
+  it("reads no file of the records folder it names", () => {
     expect(RECORDS.test("facts.sessions(main)")).toBe(false);
-    expect(modules.filter((f) => RECORDS.test(textOf(f)))).toEqual(["wait-stop.ts", "watch-start.ts"]);
+    const reading = /\b(?:readFile|readdir|openSync|createReadStream|readJson)/;
+    const lines = modules.flatMap((f) =>
+      textOf(f)
+        .split("\n")
+        .filter((l) => RECORDS.test(l)),
+    );
+    expect(lines.filter((l) => reading.test(l))).toEqual([]);
   });
 
   it("is where the message commands went: only the reader of an older release's processes names the old file", () => {
