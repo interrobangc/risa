@@ -167,10 +167,12 @@ export function current(
 
 /**
  * Whether the run's backlog is on the hub, by the switch in the store's clone. With FETCH a clone
- * without it fetches once to look; one holding it never does.
+ * without it fetches once to look; one holding it never does. ALONE as readSwitch's.
  */
-export const onHubNow = (run: BacklogRun, { fetch = false }: { fetch?: boolean } = {}): boolean =>
-  onHub(run.config, { fetch, env: run.env }) !== null;
+export const onHubNow = (
+  run: BacklogRun,
+  { fetch = false, alone = false }: { fetch?: boolean; alone?: boolean } = {},
+): boolean => onHub(run.config, { fetch, env: run.env, alone }) !== null;
 
 /** The project's private store (only with a config `inbox` group). */
 export const projectStore = (run: BacklogRun) =>

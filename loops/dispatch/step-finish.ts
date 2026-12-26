@@ -6,6 +6,8 @@ import { branchKinds } from "../config/config.ts";
 import { doneFlags, landedTopics, landedWithCode } from "../landing/door.ts";
 import { kindOfName } from "../roles/door.ts";
 import type { Drain } from "../scheduling/door.ts";
+import { liveState, readRecord } from "../sessions/door.ts";
+import type { LiveState } from "../sessions/door.ts";
 import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import { readBacklogOf } from "./facts.ts";
 import { gatherFinish } from "./finish-facts.ts";
@@ -96,6 +98,18 @@ export function stillFinishes(picked: Candidate | null, again: () => Candidate |
   return null;
 }
 
+/** D, or that it waits: one of the sessions it would end can't be judged by STATEOF, which the facts count as live. */
+export function sureEnd(d: FinishDecision | null, stateOf: (session: string) => LiveState) {
+  for (const name of d?.kind === "act" ? d.end : []) {
+    const s = stateOf(name);
+    if (d && s.state === "unknown") {
+      const why = `whether ${name} is live can't be told: ${s.cause}`;
+      return { kind: "wait" as const, topic: d.topic, why, waits: [why] };
+    }
+  }
+  return d;
+}
+
 /** TOPIC decided on facts read now: the store, the topics' rows, its items and the sessions. Null: the store can't be fetched. */
 function decideAgain({ p, g, env, handed }: StepFacts, topic: string, reported: string[]): Candidate | null {
   if (!storeNow(p.main)) return null;
@@ -110,7 +124,7 @@ function decideAgain({ p, g, env, handed }: StepFacts, topic: string, reported: 
     topic,
     tip: facts.tip,
     name: facts.worktree?.name ?? topic,
-    decision: finishDecision(facts),
+    decision: sureEnd(finishDecision(facts), (name) => liveState(readRecord(p.sessions, name))),
   };
 }
 

@@ -19,9 +19,9 @@ import {
   idleBack,
   idleEndOf,
   isHeadless,
+  liveState,
   readHeartbeats,
   readRecord,
-  recordLive,
 } from "../sessions/door.ts";
 import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import { rotationGate } from "./dispatch-context.ts";
@@ -210,7 +210,7 @@ export function lookAgain(
   {
     up = () => {
       sessionsMayHaveChanged();
-      return recordLive(readRecord(facts.p.sessions, a.session));
+      return liveState(readRecord(facts.p.sessions, a.session));
     },
     fetched = () => storeNow(facts.p.main),
     lanes = () => readLanes(facts, 0, say),
@@ -219,7 +219,10 @@ export function lookAgain(
   } = {},
 ): { works: string } | { unsaved: string } | null {
   facts.g.processes.stale();
-  if (!up()) return { works: "its session is gone" };
+  // Not recordLive: one that can't be judged is never ended as a live one.
+  const session = up();
+  if (session.state === "dead") return { works: "its session is gone" };
+  if (session.state === "unknown") return { works: `whether it is live can't be told (${session.cause})` };
   // A standing topic with nothing left is closed, not ended: its claims are read from the store as it is now.
   const row = facts.g.facts.rows?.find((r: any) => r?.topic === a.topic);
   if (row?.flags?.includes("standing") && !fetched()) return { works: "the store couldn't be fetched again" };

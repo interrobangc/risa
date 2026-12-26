@@ -79,7 +79,7 @@
     "dispatch -> queueing": 1,
     "dispatch -> roles": 13,
     "dispatch -> scheduling": 43,
-    "dispatch -> sessions": 41,
+    "dispatch -> sessions": 42,
     "dispatch -> store": 24,
     "dispatch -> usage": 12,
     "fleet -> config": 39,

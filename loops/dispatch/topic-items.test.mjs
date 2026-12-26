@@ -86,6 +86,7 @@ it("reads the tick's own copy, and a claim pushed since once the store is fetche
 });
 
 it("an idle topic is rotated only on the store as it is then: not with an item claimed since, nor with it out of reach", () => {
+  push(backlog("dropped"));
   withTickMemo(() => {
     expect(storeNow(main)).toBe(true);
     push(backlog("in-progress", "prd/jam"));

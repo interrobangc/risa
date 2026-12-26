@@ -14,7 +14,7 @@ import {
   recordSession,
 } from "../test-support/finish-fixture.ts";
 import { failedKey, finishPick } from "./finish.ts";
-import { stillFinishes } from "./step-finish.ts";
+import { stillFinishes, sureEnd } from "./step-finish.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -82,6 +82,19 @@ describe("stillFinishes", () => {
       lines,
     };
   };
+
+  it("ends no session that can't be judged: the act waits, saying why (RISA-5272)", () => {
+    const d = { ...act("a"), end: ["prd-a", "extra"] };
+    const live = { state: "live", pid: 1, startedMs: 1 };
+    expect(sureEnd(d, () => /** @type {any} */ (live))).toBe(d);
+    const told = sureEnd(
+      d,
+      (name) => /** @type {any} */ (name === "extra" ? { state: "unknown", cause: "ps failed" } : live),
+    );
+    const { left, lines } = still({ ...picked, decision: told });
+    expect(left).toBeNull();
+    expect(lines.join()).toMatch(/whether extra is live can't be told: ps failed/);
+  });
 
   it("keeps the act that is still the same, and a report as it was", () => {
     expect(still({ ...picked })).toEqual({ left: picked, lines: [] });

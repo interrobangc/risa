@@ -167,7 +167,8 @@ export function writeHub(
   const call = hubOf(config, env, hub);
   const store = storeFor(repo, { env });
   // The lines as they are now, not as a tick fetched them: one taken meanwhile isn't taken twice.
-  if (inbox) store.renew();
+  if (inbox && !store.renew())
+    (log ?? console.error)("backlog: the store can't be fetched, so its inbox is read as last fetched");
   const inboxText = inbox ? store.read(inboxFileOf(config), { fetch: false }) : null;
   const wait = waitOf(env);
   // The first write on a project not yet live confirms it, over the switch's snapshot only.

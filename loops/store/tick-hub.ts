@@ -12,10 +12,15 @@ type Held = ReturnType<typeof heldHub>;
 /** The tick's hub, while one is open. */
 let open: Held | null = null;
 
-/** Unused this long, the connection is made anew: one that died in silence (the machine slept) would hold the next call to its limit. */
-export const IDLE_MS = 5_000;
+/**
+ * Unused this long since its last call ended, the connection is made anew: one that died in silence (the
+ * machine slept) would hold the next call to its limit. Not a few seconds: a tick runs slower things between
+ * two calls (`claude agents` may take 15 s), and each would cost it a healthy connection. What that leaves: one
+ * that dies in a shorter pause costs one call its limit and reads as the hub down.
+ */
+export const IDLE_MS = 30_000;
 
-/** HELD, its connection dropped before a call that comes IDLE_MS or more after the last one. */
+/** HELD, its connection dropped before a call that comes IDLE_MS or more after the last one ended. */
 function fresh(held: Held): Held {
   let last = Date.now();
   return {

@@ -537,6 +537,22 @@ describe("the hub write", () => {
   );
 
   it(
+    "says when the store's inbox can't be fetched, and edits on the copy last fetched",
+    () => {
+      const env = hubEnv();
+      storeFor(hubSide.remote, { env }).renew();
+      renameSync(hubSide.remote, `${hubSide.remote}.away`);
+      /** @type {string[]} */ const said = [];
+      /** @type {unknown} */ let inbox;
+      const edit = (/** @type {any} */ t) => ((inbox = t.inbox), { backlog: null, archive: null });
+      writeBacklog(hubConfig(), edit, "x", { env, inbox: true, log: (l) => said.push(l) });
+      expect(inbox).toContain("The shed door sticks");
+      expect(said).toEqual([expect.stringContaining("can't be fetched")]);
+    },
+    scaledWait(120_000),
+  );
+
+  it(
     "a move made again after a tick's fetch is never overwritten by the first one's files, and nothing is written with the store out of reach",
     async () => {
       const { url, drop } = await freshHub(join(caseBase, "moved-again"));

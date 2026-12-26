@@ -111,8 +111,8 @@ describe("the step", () => {
 
 describe("the last look", () => {
   const at = 1_000_000;
-  /** @param {object} lane @param {() => string | null} [plan] @param {() => string[]} [words] @param {boolean} [up] */
-  const look = (lane, plan = () => null, words = () => [], up = true) => {
+  /** @param {object} lane @param {() => string | null} [plan] @param {() => string[]} [words] @param {any} [up] */
+  const look = (lane, plan = () => null, words = () => [], up = { state: "live" }) => {
     const facts = /** @type {any} */ ({ g: { processes: { stale: () => {} }, facts: { now: at } } });
     const lanes = () => [/** @type {any} */ ({ topic: "x", busy: null, idleMs: 400, ...lane })];
     return lookAgain({ topic: "x", since: at - 400 }, facts, () => {}, { up: () => up, lanes, plan, words });
@@ -142,7 +142,12 @@ describe("the last look", () => {
       const lanes = () => [
         /** @type {any} */ ({ topic: "x", busy: null, idleMs: 400, standingIdle: fetched }),
       ];
-      const more = { up: () => true, plan: () => null, words: () => [], lanes };
+      const more = {
+        up: () => /** @type {any} */ ({ state: "live" }),
+        plan: () => null,
+        words: () => [],
+        lanes,
+      };
       const action = { topic: "x", session: "prd-x", since: at - 400 };
       return lookAgain(action, facts, () => {}, { ...more, fetched: () => (fetched = reached) });
     };
@@ -150,8 +155,11 @@ describe("the last look", () => {
     expect(last(false)).toEqual({ works: expect.stringContaining("couldn't be fetched") });
   });
 
-  it("stops at a session gone since the decision (RISA-5272)", () => {
-    expect(look({}, undefined, undefined, false)).toEqual({ works: "its session is gone" });
+  it("stops at a session gone since the decision, and at one that can't be judged (RISA-5272)", () => {
+    expect(look({}, undefined, undefined, { state: "dead" })).toEqual({ works: "its session is gone" });
+    expect(look({}, undefined, undefined, { state: "unknown", cause: "ps failed" })).toEqual({
+      works: "whether it is live can't be told (ps failed)",
+    });
   });
 
   it("stops at a message it hasn't had its turn on, and at a mailbox it can't read", () => {

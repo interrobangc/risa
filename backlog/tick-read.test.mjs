@@ -15,6 +15,7 @@ import { heldText } from "./questions.ts";
 import { newRun } from "./run.ts";
 import { backlogTexts, current } from "./storage/homes.ts";
 import { ON_HUB } from "./storage/store-home.ts";
+import { markRefused, markTold } from "./storage/queue.ts";
 import { changeOf } from "./storage/write.ts";
 import { closeOut, heldTopics, sliceRead, tickRead, topicItems } from "./tick-read.ts";
 import {
@@ -210,6 +211,10 @@ it("a narrowed read leaves the frozen files unread, and the tick still says one 
   /** @type {string[]} */
   const out = [];
   programs(out);
+  // A refused filing stays in the queue for days, with nothing to file (RISA-5272).
+  put(side.queue, entry(["set", "B-1", "prd=gone"]));
+  markRefused(side.queue, 1, "no such topic", Date.now());
+  markTold(side.queue, [1]);
   expect(topicItems(config, side.dir, "garden", { env }).items).toHaveLength(2);
   expect(out.join("")).not.toContain("Frozen and changed");
   const given = { env, planned: () => [], areas: () => null };
