@@ -79,10 +79,7 @@ const runChild = (
   { cwd, env, own, timeLimit }: { cwd: string; env: NodeJS.ProcessEnv; own: boolean; timeLimit?: number },
 ): Promise<Ran> =>
   new Promise((resolve) => {
-    const child = spawn(bin, args, { cwd, env, detached: own, stdio: ["ignore", "pipe", "pipe"] });
     const ran: Ran = { stdout: "", stderr: "", status: null, signal: null };
-    child.stdout.setEncoding("utf8").on("data", (s: string) => (ran.stdout += s));
-    child.stderr.setEncoding("utf8").on("data", (s: string) => (ran.stderr += s));
     let stopping = false;
     const stop = async (then: () => void) => {
       if (stopping) return;
@@ -96,7 +93,11 @@ const runChild = (
         for (const s of signals) process.removeListener(s, interrupted);
         process.kill(process.pid, signal);
       });
+    // Before the spawn: a signal between the two would end this process alone, the reviewer left running (RISA-5060).
     for (const s of signals) process.on(s, interrupted);
+    const child = spawn(bin, args, { cwd, env, detached: own, stdio: ["ignore", "pipe", "pipe"] });
+    child.stdout.setEncoding("utf8").on("data", (s: string) => (ran.stdout += s));
+    child.stderr.setEncoding("utf8").on("data", (s: string) => (ran.stderr += s));
     const end = (more: Partial<Ran>) => {
       clearTimeout(timer);
       for (const s of signals) process.removeListener(s, interrupted);
