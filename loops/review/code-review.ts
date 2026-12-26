@@ -21,6 +21,7 @@ import {
   type Finding,
   NO_ROUND_4,
   PREPARE_TRAILER,
+  ANSWER_REFUSED,
   SkepticError,
   type SkepticRecord,
 } from "./verdict-values.ts";
@@ -290,6 +291,7 @@ async function reviewed({ topic, tip, dir, cwd, records, ...ask }: CodeReviewAsk
     };
   } catch (e) {
     if (!(e instanceof SkepticError)) throw e;
-    return unread(e.message);
+    // The record itself failing (the hub) says nothing of the answer's form.
+    return unread(`${e.message}${e.code === ANSWER_REFUSED ? keepRefused(ask.refused, e.message) : stale}`);
   }
 }

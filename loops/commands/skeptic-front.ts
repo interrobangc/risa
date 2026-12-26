@@ -71,6 +71,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import {
   DESIGN_RETIRED,
+  ANSWER_REFUSED,
+  ANSWER_REFUSED_EXIT,
   SkepticError,
   briefParts,
   formatMove,
@@ -358,7 +360,7 @@ async function brief(argv: string[]) {
   );
 }
 
-/** The command on WORDS; a fault it knows is one line and exit 1. */
+/** The command on WORDS; a fault it knows is one line and exit 1, one of a reviewer's own answer ANSWER_REFUSED_EXIT. */
 export async function skepticCommand(words: string[]): Promise<void> {
   const [cmd, ...argv] = words;
   try {
@@ -371,8 +373,10 @@ export async function skepticCommand(words: string[]): Promise<void> {
     else if (cmd === "goals") goals(argv);
     else list(words);
   } catch (e) {
-    if (e instanceof SkepticError) fail(e.message);
-    throw e;
+    if (!(e instanceof SkepticError)) throw e;
+    if (e.code !== ANSWER_REFUSED) fail(e.message);
+    console.error(`${toolCmd.prd}: ${e.message}`);
+    process.exit(ANSWER_REFUSED_EXIT);
   }
 }
 

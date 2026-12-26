@@ -234,11 +234,13 @@ describe("the tick's notices and a down hub", () => {
       expect(said(again, STILL)).toBe(0);
       expect(reports()).toHaveLength(1);
       markFixture();
-      const before = listAsks(asks, { all: true }).length;
+      const before = listAsks(asks, { all: true }).map((a) => a.id);
       setClock(T0 + (3 * REPORT_DAYS * DAY) / 1000);
       const marked = await tick();
       expect(marked.lines.filter((l) => /^asks: (still in files|.* filed as files)/.test(l))).toEqual([]);
-      expect(listAsks(asks, { all: true })).toHaveLength(before);
+      // Weeks on, the standing sessions kept down here are reported (step-kept-down.ts): no asks of this step's.
+      const added = listAsks(asks, { all: true }).filter((a) => !before.includes(a.id));
+      expect(added.filter((a) => !a.text.includes("is down on"))).toEqual([]);
     },
     CASE_MS,
   );

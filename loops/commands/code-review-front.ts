@@ -12,7 +12,14 @@
 // answered, whatever the answer. A config that doesn't load is one line, and exit 2.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { type CodeReviewed, SkepticError, codeReview, skepticDir } from "../review/door.ts";
+import {
+  ANSWER_REFUSED,
+  ANSWER_REFUSED_EXIT,
+  type CodeReviewed,
+  SkepticError,
+  codeReview,
+  skepticDir,
+} from "../review/door.ts";
 import { loadConfigOrExit } from "../config/config.ts";
 import { type CheckAnswer, ciListPaths, writeAnswer } from "../landing/door.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -30,6 +37,7 @@ function skeptic(args: string[], records: string): string {
   if (r.status === 0) return r.stdout;
   throw new SkepticError(
     `skeptic ${args[0]}: ${(r.stderr || r.error?.message || `exit ${r.status}`).trim()}`,
+    r.status === ANSWER_REFUSED_EXIT ? ANSWER_REFUSED : null,
   );
 }
 

@@ -14,6 +14,8 @@ export {
   FIX_FIRST,
   NO_ROUND_4,
   PREPARE_TRAILER,
+  ANSWER_REFUSED,
+  ANSWER_REFUSED_EXIT,
   SkepticError,
   questionHash,
   type Finding,

@@ -390,6 +390,7 @@ Ask a7 · answered: "Build it as carded"
     const a = review("go\nholds up\ngoal 1 met: src/total.txt:1\n");
     expect(a.result).toBe("not-run");
     expect(a.note).toContain("goal 2");
+    expect(readFileSync(join(at, "refused"), "utf8")).toContain("goal 2");
     expect(a.note).toContain(join(at, "files", "code-review-answer.md"));
     expect(records()).toEqual([]);
   });

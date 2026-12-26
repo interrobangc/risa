@@ -8,7 +8,7 @@ The page rewrite-review accepted on 2026-12-23 under the user's delegation (the 
 
 The only thing other code may use; `seal.json` lists its names.
 
-- **Records:** record a verdict, validated (`recordVerdict`), get one (`getRecord`), list them (`listRecords`, as lines by `formatRecords`), and record a reviewer's whole answer, if it may be (`recordAnswer`: the round's refusal, its findings, its goals, and what a blockers record says next); every refusal is a `SkepticError` with a code. The design kind is retired (`DESIGN_RETIRED`).
+- **Records:** record a verdict, validated (`recordVerdict`), get one (`getRecord`), list them (`listRecords`, as lines by `formatRecords`), and record a reviewer's whole answer, if it may be (`recordAnswer`: the round's refusal, its findings, its goals, and what a blockers record says next); every refusal is a `SkepticError` with a code (`ANSWER_REFUSED`: the answer's own fault, which the next review is told of; `risa skeptic` exits `ANSWER_REFUSED_EXIT` on it). The design kind is retired (`DESIGN_RETIRED`).
 - **Spending:** check a record against what it is wanted for, by kind, action, tip, hash and age (`checkRecord`), check a Fable decision (`checkFable`), use one once (`useRecord`). The hash a question's record is bound to: `questionHash`.
 - **Rounds of a code review:** the next round (`codeNextRound`) and its two refusals (`FIX_FIRST`, `NO_ROUND_4`), the records since the last landing (`codeRecordsSince`), and the trailer of a landing's own commit, which is no fix (`PREPARE_TRAILER`).
 - **Marks:** a plan's start stamp and the verdict that counts since it (`markPlanStart`, `planVerdict`), a topic's landed mark (`markLanded`, `lastLanded`).

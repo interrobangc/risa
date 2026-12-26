@@ -1,6 +1,7 @@
 // A card's goals read from its text, and the reviewer's goal lines (card-goals.ts).
 import { describe, expect, it } from "vitest";
 import { cardGoals, isGoalLine, parseGoals } from "./card-goals.ts";
+import { ANSWER_REFUSED } from "./verdict-values.ts";
 
 describe("cardGoals", () => {
   it.each([
@@ -74,6 +75,8 @@ describe("parseGoals", () => {
     ["not met beside a go", "goal 1 not-met: x\ngoal 2 met: y", /verdict is go/],
   ])("refuses a goal %s", (_, lines, error) => {
     expect(() => read(lines)).toThrow(error);
+    // The answer's own fault, whichever it is: the next review is told of it (RISA-5566).
+    expect(() => read(lines)).toThrow(expect.objectContaining({ code: ANSWER_REFUSED }));
   });
 
   it("takes prose about goals for no goal line", () => {

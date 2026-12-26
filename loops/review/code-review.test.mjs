@@ -9,7 +9,7 @@ import { codeReview, readCodeAnswer, usersCall } from "./code-review.ts";
 import { parseFindings } from "./findings.ts";
 import { listRecords } from "./record-store.ts";
 import { recordVerdict } from "./records.ts";
-import { FIX_FIRST, NO_ROUND_4, SkepticError } from "./verdict-values.ts";
+import { ANSWER_REFUSED, FIX_FIRST, NO_ROUND_4, SkepticError } from "./verdict-values.ts";
 
 const BLOCKED =
   "blockers\nthe total is wrong\nblocker total.txt:1 it adds twice\nfollow-up total.txt:2 a long name\n";
@@ -219,6 +219,15 @@ describe("a review that comes to no verdict", () => {
     expect(given()).toBe(refusedFile());
     expect(readFileSync(refusedFile(), "utf8")).toContain("No blockers found.");
     await review(says("go\nfine\n"), { brief, record: fails("the hub is down") });
+    expect(given()).toBe(refusedFile());
+    // Refused by the record for its goals: told as well; for the record's own failure, not.
+    const goal = () => {
+      throw new SkepticError("no answer for goal 2", ANSWER_REFUSED);
+    };
+    await review(says("go\nfine\n"), { brief, record: goal });
+    expect(given()).toBeNull();
+    expect(readFileSync(refusedFile(), "utf8")).toContain("goal 2");
+    await review(says("go\nfine\n"), { brief });
     expect(given()).toBe(refusedFile());
     await review(says("go\nfine\n"), { brief });
     expect(given()).toBeNull();
