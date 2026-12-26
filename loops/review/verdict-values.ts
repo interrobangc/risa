@@ -50,6 +50,13 @@ export class SkepticError extends Error {
   }
 }
 
+/** The `code` of a SkepticError for what a reviewer's answer itself has wrong, and the exit `risa skeptic` gives it. */
+export const ANSWER_REFUSED = "answer";
+export const ANSWER_REFUSED_EXIT = 65;
+
+/** A refusal of a reviewer's own answer, WHY naming its line: the next review is told of it (RISA-5566). */
+export const answerRefused = (why: string): SkepticError => new SkepticError(why, ANSWER_REFUSED);
+
 /** VALUE: RISA_SKEPTIC_MAX_MIN; returns minutes. */
 export function maxAgeMin(value: string | undefined): number {
   const n = Number(value);

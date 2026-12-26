@@ -5,7 +5,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { codeNextRound, listRecords, markLanded, recordVerdict } from "../review/door.ts";
+import {
+  ANSWER_REFUSED_EXIT,
+  codeNextRound,
+  listRecords,
+  markLanded,
+  recordVerdict,
+} from "../review/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -297,7 +303,7 @@ describe("rounds and the brief, in a repo", () => {
     expect(since.out).toContain("## Slice 2: SLICE-TWO-HEADING");
     expect(since.out).not.toContain("## Slice 1: SLICE-ONE-HEADING");
     const before = record(second, 1, "blockers", blocker(1));
-    expect(before.code).toBe(1);
+    expect(before.code).toBe(ANSWER_REFUSED_EXIT);
     expect(before.err).toMatch(/names slice 1/);
     expect(record(second, 1, "blockers", blocker(2)).code).toBe(0);
   });

@@ -3,8 +3,8 @@
 // other. The last is its answer. Or it opens with words of its own (RISA-5520). What is cut off may
 // hold nothing the rest doesn't say: a refused answer costs a rerun, a false go lands a bug (RISA-5561).
 import { isGoalLine, unmetGoals } from "./card-goals.ts";
-import { parseFindings } from "./findings.ts";
-import { SkepticError } from "./verdict-values.ts";
+import { findingLine, parseFindings } from "./findings.ts";
+import { answerRefused } from "./verdict-values.ts";
 
 /** The verdict LINE is, the marks a model puts round a word left out, or null: one indented or opening a fence is quoted. */
 export function verdictOf(line: string): "go" | "blockers" | null {
@@ -26,37 +26,59 @@ export const isWhy = (verdict: string, line: string): boolean =>
   !isGoalLine(line) &&
   !parseFindings(`${verdict}\n\n${line}`).length;
 
-/**
- * What LINES say against the work, a key each: a finding's level and file (an answer given again
- * corrects its line numbers), a goal not met. Throws on a finding that doesn't read.
- */
-function against(lines: string[]): string[] {
+/** The findings of LINES, with a verdict on top or without. Throws on one that doesn't read. */
+function findingsOf(lines: string[]) {
   const opening = lines.find((l) => l.trim()) ?? "";
-  // parseFindings passes over the first line, a verdict's place: with none there, one is put.
-  const answer = verdictOf(opening) ? lines : ["go", ...lines];
+  // parseFindings passes over the first line, a verdict's place, and reads the next as the why's: with none there, both are put.
+  return parseFindings((verdictOf(opening) ? lines : ["go", "its why", ...lines]).join("\n"));
+}
+
+/** One thing said against the work: its line, the same with no line number, its slice in it, and its level and file, or its goal. */
+type Said = { line: string; words: string; key: string };
+
+/**
+ * What LINES say against the work: each finding, and each goal not met. Throws on a finding that doesn't read.
+ */
+function against(lines: string[]): Said[] {
   return [
-    ...parseFindings(answer.join("\n")).map((f) => `${f.level} ${f.where.replace(/:\d+(?:-\d+)?$/, "")}`),
-    ...unmetGoals(lines),
+    ...findingsOf(lines).map((f) => {
+      const where = f.where.replace(/:\d+(?:-\d+)?$/, "");
+      return { line: findingLine(f), words: findingLine({ ...f, where }), key: `${f.level} ${where}` };
+    }),
+    ...lines.flatMap((l) => unmetGoals([l]).map((key) => ({ line: l.trim(), words: l.trim(), key }))),
   ];
 }
 
-/** The first thing PART says against the work that KEPT doesn't, or undefined; two in one file are two. */
-function unsaid(part: string[], kept: string[]): string | undefined {
-  const left = [...kept];
-  return against(part).find((said) => {
-    const at = left.indexOf(said);
-    if (at >= 0) left.splice(at, 1);
-    return at < 0;
-  });
+/**
+ * What PART says against the work that KEPT doesn't, its lines, or undefined; two in one file are two. An answer
+ * given again corrects its line numbers and may put a finding in other words, so the same line is matched first,
+ * then the same words, then the same level and file: where that leaves one too many, any may be the one, and each is named.
+ */
+function unsaid(part: string[], kept: Said[]): string | undefined {
+  const matched = (rest: { left: Said[]; free: Said[] }, by: "line" | "words") => {
+    const free = [...rest.free];
+    const left = rest.left.filter((said) => {
+      const at = free.findIndex((k) => k[by] === said[by]);
+      if (at >= 0) free.splice(at, 1);
+      return at < 0;
+    });
+    return { left, free };
+  };
+  const { left, free } = matched(matched({ left: against(part), free: kept }, "line"), "words");
+  const count = (all: Said[], key: string) => all.filter((said) => said.key === key).length;
+  const lost = left.filter(({ key }) => count(left, key) > count(free, key));
+  if (!lost.length) return undefined;
+  const unsure = lost.some(({ key }) => count(free, key) > 0);
+  return `${lost.map(({ line }) => line).join("; ")}${unsure ? " (it may have some of these in other words, not all)" : ""}`;
 }
 
 /**
- * The first of LINES, a go's, that isn't its form: a go, the one why under it, a finding or a goal line. It may
- * take the go back in any words, so none is read past. Undefined: it holds nothing else.
+ * Those of LINES, a go's, that aren't its form: a go, the one why under it, a finding or a goal line. It may
+ * take the go back in any words, so none is read past.
  */
-function besideForm(lines: string[]): string | undefined {
+function besideForm(lines: string[]): string[] {
   let whyNext = false;
-  return lines.find((line) => {
+  return lines.filter((line) => {
     if (!line.trim()) return false;
     const [isGo, why] = [verdictOf(line) === "go", whyNext && isWhy("go", line)];
     whyNext = isGo;
@@ -68,11 +90,13 @@ function besideForm(lines: string[]): string | undefined {
  * The last whole answer in TEXT; TEXT itself where it opens with its only one, or holds none. An
  * answer opens at a verdict line with a why under it. A go under words of the reviewer's own, which may
  * take it back, leaves TEXT as it is, for its reader to refuse; any other line beside a go's form throws. Two that give different verdicts throw a
- * SkepticError, and so does a finding or a goal not met that only a part cut off holds: neither is
- * guessed to be meant.
+ * SkepticError, and so does a finding or a goal not met that only a part cut off holds, or any finding
+ * above the first whole answer: none is guessed to be meant.
  */
 export function lastAnswer(text: string): string {
   const lines = text.split("\n");
+  // First, so that every finding that doesn't read is named, whichever answer it is in (a verdict line opens as one does).
+  findingsOf(lines.filter((l) => !verdictOf(l)));
   const filled = lines.flatMap((l, i) => (l.trim() ? [i] : []));
   const first = verdictOf(lines[filled[0] ?? 0] ?? "");
   const opens = filled.filter((at, i) => {
@@ -82,10 +106,9 @@ export function lastAnswer(text: string): string {
   });
   if (first === "go" && opens.every((at) => verdictOf(lines[at]!) === "go")) {
     const beside = besideForm(lines);
-    if (beside)
-      throw new SkepticError(
-        `a go holds nothing beside its form, and this does: ${beside.trim()}`,
-        "verdict-line",
+    if (beside.length)
+      throw answerRefused(
+        `a go holds nothing beside its form, and this does: ${beside.map((l) => l.trim()).join("; ")}`,
       );
   }
   const last = opens.at(-1);
@@ -93,17 +116,18 @@ export function lastAnswer(text: string): string {
   if (!first && filled.some((at) => verdictOf(lines[at]!) === "go")) return text;
   const verdicts = [...new Set([...(first ? [first] : []), ...opens.map((at) => verdictOf(lines[at]!))])];
   if (verdicts.length > 1)
-    throw new SkepticError(
-      `it answers ${opens.length} times with different verdicts (${verdicts.join(", ")})`,
-      "verdict-line",
-    );
+    throw answerRefused(`it answers ${opens.length} times with different verdicts (${verdicts.join(", ")})`);
   const kept = lines.slice(last);
   const said = against(kept);
   const starts = [...new Set([0, ...opens])];
   for (const [i, at] of starts.slice(0, -1).entries()) {
-    const lost = unsaid(lines.slice(at, starts[i + 1]), said);
-    if (lost)
-      throw new SkepticError(`its last answer leaves out what stands above it: ${lost}`, "verdict-line");
+    const part = lines.slice(at, starts[i + 1]);
+    // Only a whole answer is given again, its line numbers corrected: a finding above one is matched to none (RISA-5567).
+    const stray = opens.includes(at) ? [] : findingsOf(part);
+    if (stray.length)
+      throw answerRefused(`a finding stands above its answer: ${stray.map(findingLine).join("; ")}`);
+    const lost = unsaid(part, said);
+    if (lost) throw answerRefused(`its last answer leaves out what stands above it: ${lost}`);
   }
   return kept.join("\n");
 }

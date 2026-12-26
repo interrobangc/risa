@@ -5,7 +5,7 @@
 // listed slices), so each follow-up is countable, never just the first (RISA-2748, RISA-2117).
 import { toolCmd } from "../config/config.ts";
 import { stepsUpTo } from "../roles/door.ts";
-import { type Finding, SkepticError } from "./verdict-values.ts";
+import { type Finding, SkepticError, answerRefused } from "./verdict-values.ts";
 
 /** A code finding's levels, as the brief names them. */
 export const FINDING_LEVELS = ["blocker", "follow-up", "test-pruning"];
@@ -53,11 +53,10 @@ export function parseFindings(answer: string): Finding[] {
     return [m[3] ? { level, where, slice: Number(m[3]), what: m[4] } : { level, where, what: m[4] }];
   });
   if (findings.length < lines.length) {
-    const bad = lines.find((l) => !line.test(l));
-    const asWhy = bad === rest[0] ? " (a why line never opens with a level word)" : "";
-    throw new SkepticError(
-      `${lines.length - findings.length} finding line(s) don't read as \`${FINDING_LINE}\`${asWhy}: ${bad?.trim()}`,
-      "finding-line",
+    const bad = lines.filter((l) => !line.test(l));
+    const asWhy = bad[0] === rest[0] ? " (a why line never opens with a level word)" : "";
+    throw answerRefused(
+      `${lines.length - findings.length} finding line(s) don't read as \`${FINDING_LINE}\`${asWhy}: ${bad.map((l) => l.trim()).join("; ")}`,
     );
   }
   return findings;
@@ -77,32 +76,30 @@ export function checkFindings(
   if (kind !== "code" || verdict === "override")
     throw new SkepticError("only a code go or blockers records its findings", "stray-findings");
   if (!Array.isArray(findings) || findings.some((f) => !FINDING_LEVELS.includes(f?.level)))
-    throw new SkepticError(`each finding is ${FINDING_LEVELS.join(", ")}`, "finding-level");
-  const blockers = findings.filter((f) => f.level === "blocker").length;
-  if (verdict === "blockers" && !blockers)
-    throw new SkepticError(
-      "a blockers verdict lists at least one blocker line in its findings",
-      "no-blocker",
-    );
-  if (verdict === "go" && blockers)
-    throw new SkepticError(
-      `a go lists no blocker, and its findings list ${blockers}: record blockers`,
-      "go-blocker",
+    throw answerRefused(`each finding is ${FINDING_LEVELS.join(", ")}`);
+  const blockers = findings.filter((f) => f.level === "blocker");
+  if (verdict === "blockers" && !blockers.length)
+    throw answerRefused("a blockers verdict lists at least one blocker line in its findings");
+  if (verdict === "go" && blockers.length)
+    throw answerRefused(
+      `a go lists no blocker: record blockers, as its findings list ${blockers.length}: ${blockers.map(findingLine).join("; ")}`,
     );
   if (!slices?.length) return;
-  const bare = findings.find((f) => f.level === "blocker" && f.slice == null);
-  if (bare)
-    throw new SkepticError(
-      `the brief listed slices, so each blocker names its slice (\`blocker <file:line> slice <n>: <what>\`), and this one doesn't: ${bare.where} ${bare.what}`,
-      "blocker-slice",
+  const bare = blockers.filter((f) => f.slice == null);
+  if (bare.length)
+    throw answerRefused(
+      `the brief listed slices, so each blocker names its slice (\`blocker <file:line> slice <n>: <what>\`), and these don't: ${bare.map(findingLine).join("; ")}`,
     );
-  const stray = findings.find((f) => f.level === "blocker" && !slices.includes(f.slice as number));
-  if (stray)
-    throw new SkepticError(
-      `${stray.where} names slice ${stray.slice}, and the brief listed slices ${slices.join(", ")}`,
-      "finding-slice",
+  const stray = blockers.filter((f) => !slices.includes(f.slice as number));
+  if (stray.length)
+    throw answerRefused(
+      `a blocker names slice ${stray[0]!.slice}, and the brief listed slices ${slices.join(", ")}: ${stray.map(findingLine).join("; ")}`,
     );
 }
+
+/** A finding F as the answer's form has it (FINDING_LINE). */
+export const findingLine = (f: Finding): string =>
+  `${f.level} ${f.where} ${f.slice == null ? "" : `slice ${f.slice}: `}${f.what}`;
 
 /** A code record's findings counted, e.g. "2 blockers, 1 follow-up", or "" with none recorded. */
 export function findingCounts(findings: Finding[] | null | undefined): string {

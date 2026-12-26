@@ -842,6 +842,22 @@ n=$(git -C "$repo" show "$head:guide.md" | wc -c)
     expect(readFileSync(join(kase, "landed"), "utf8")).toBe("two\n");
   });
 
+  it("the code review keeps what is for the next one in the builder's own git folder, which outlives the landing's tree (RISA-5566)", async () => {
+    const reviewFile = join(at, "keeps.mjs");
+    writeFileSync(
+      reviewFile,
+      `import { existsSync, readFileSync, writeFileSync } from "node:fs";
+const at = (name) => process.argv[process.argv.indexOf(name) + 1];
+const note = existsSync(at("--refused")) ? "told: " + readFileSync(at("--refused"), "utf8") : "told nothing";
+writeFileSync(at("--refused"), "a line beside the form");
+writeFileSync(at("--answer"), JSON.stringify({ result: "not-run", note, findings: [], others: [] }));
+`,
+    );
+    expect((await land([], { reviewFile })).text).toContain("told nothing");
+    expect((await land([], { reviewFile })).text).toContain("told: a line beside the form");
+    expect(git(wt, "status", "--porcelain")).toBe("");
+  });
+
   it("a code review beside landCheck is given the commit's own files and config, brief and all, whatever the hook writes", async () => {
     hooks({
       landCheck: 'echo edited > "$1/src/two.txt"; git -C "$1" commit -qam stray; touch "$CASE/wrote"',
