@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createReader } from "../../types/hub-read.mjs";
 import { migrate } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
+import { reportWindowEnd } from "../attention/report-hold.ts";
 import { publishFacts } from "../fleet/state-facts.ts";
 import { declaredFields, fieldDrift } from "../test-support/test-type-fields.mjs";
 
@@ -30,6 +31,8 @@ const ROW_TYPES = {
   console_delivery: "ConsoleDeliveryRow",
   console_activity: "ConsoleActivityRow",
   asks_needs_user: "AsksNeedsUserRow",
+  asks_open: "AsksOpenRow",
+  reports_held: "ReportsHeldRow",
   session_tails: "SessionTailRow",
   session_turns: "SessionTurnRow",
   session_drafts: "SessionDraftRow",
@@ -78,6 +81,14 @@ const send = {
   via: "console",
   console: { id: "c-1", to: "bakery", sentAt: T0, sig: "ab" },
 };
+/** A report to the coordinator, sent far ahead so its hold never ends here. */
+const heldReport = {
+  id: "m-report-1",
+  from: { project: "bakery", machine: "galley", session: "slice-ovens-1" },
+  to: "bakery",
+  text: "Report (fault) from slice-ovens-1: the oven door sticks",
+  sentAt: "2999-01-01T09:00:00.000Z",
+};
 const presence = {
   id: "galley/bakery/bakery-backlog",
   project: "bakery",
@@ -100,6 +111,12 @@ const sessionRecord = {
   ended: T1,
   pending: null,
 };
+/** The two who must be live for a report to be held: their presence and session record facts. */
+const holders = ["coordinator", "tender"].map((name) => ({
+  key: `bakery/${name}`,
+  presence: { ...presence, id: `galley/bakery/${name}`, session: name },
+  record: { project: "bakery", name, kind: name, role: name, model: "opus", pending: null },
+}));
 const job = {
   project: "bakery",
   id: "j1",
@@ -168,6 +185,17 @@ const EXPECTED = {
       taken_at: null,
     },
     {
+      id: "m-report-1",
+      to_project: "bakery",
+      from_project: "bakery",
+      from_machine: "galley",
+      from_session: "slice-ovens-1",
+      to_address: "bakery",
+      text: heldReport.text,
+      sent_at: heldReport.sentAt,
+      taken_at: T1,
+    },
+    {
       id: "m-send-1",
       to_project: "bakery",
       from_project: "console",
@@ -226,6 +254,16 @@ const EXPECTED = {
       seen_at: "seen",
       fact: sessionRecord,
     },
+    ...holders.map(({ record }) => ({
+      machine: "galley",
+      project: "bakery",
+      name: record.name,
+      role: record.role,
+      model: "opus",
+      ended: null,
+      seen_at: "seen",
+      fact: record,
+    })),
   ],
   jobs: [
     {
@@ -282,6 +320,34 @@ const EXPECTED = {
       asked_at: T0,
       default_at: T1,
       needs_user_at: T1,
+      machine: "galley",
+    },
+  ],
+  asks_open: [
+    {
+      project: "bakery",
+      id: "a1",
+      kind: "question",
+      topic: "ovens",
+      session: "bakery-backlog",
+      text: "bake it?",
+      options: ["yes", "no"],
+      recommended: "yes",
+      blocks: "ovens",
+      card: true,
+      asked_at: T0,
+      default_at: T1,
+      machine: "galley",
+    },
+  ],
+  reports_held: [
+    {
+      project: "bakery",
+      id: "m2",
+      sender: heldReport.from,
+      sent_at: heldReport.sentAt,
+      holder: "tender",
+      hand_over_at: new Date(reportWindowEnd(heldReport)).toISOString(),
       machine: "galley",
     },
   ],
@@ -347,6 +413,7 @@ const EXPECTED = {
       since: T1,
       seen_at: "seen",
     },
+    ...holders.map(({ key, presence: fact }) => ({ machine: "galley", key, ...fact, seen_at: "seen" })),
   ],
   session_turns: [
     {
@@ -384,6 +451,7 @@ const TIMES = [
   "asked_at",
   "default_at",
   "needs_user_at",
+  "hand_over_at",
   "console_sent_at",
   "added_at",
   "updated_at",
@@ -425,12 +493,16 @@ describe("the hub read types and reader", () => {
         },
         reply,
         send,
+        heldReport,
       ],
     });
     await OPS["mailbox.file"](db, {
       project: "bakery",
       machine: "galley",
-      entries: [{ id: "m-send-1", box: "", verified: true }],
+      entries: [
+        { id: "m-send-1", box: "", verified: true },
+        { id: "m-report-1", box: "", verified: true },
+      ],
       now: T1,
     });
     await OPS["records.put"](db, { kind: "digest", key: "bakery", record: digest, at: T0 });
@@ -461,6 +533,10 @@ describe("the hub read types and reader", () => {
         { kind: "activity", key: "bakery/bakery-backlog", fact: activity },
         { kind: "tail", key: "bakery/bakery-backlog", fact: tail },
         { kind: "presence", key: "bakery/bakery-backlog", fact: presence },
+        ...holders.flatMap(({ key, presence: fact, record }) => [
+          { kind: "presence", key, fact },
+          { kind: "session-record", key, fact: record },
+        ]),
       ],
       ttlSec: 3600,
     });

@@ -33,7 +33,11 @@ export const isReport = (text: unknown): boolean => typeof text === "string" && 
 export const reportWindowEnd = (message: { sentAt: string }, reportMin: number = REPORT_MIN): number =>
   Date.parse(message.sentAt) + reportMin * 60_000;
 
-/** Whether a message is left to the tender now. */
+/**
+ * Whether a message is left to the tender now. The hub's view fleet_read.reports_held
+ * (db/migrations/030-ask-views.sql) holds this rule too, at REPORT_MIN: change both.
+ * commands/held-view.test.mjs puts the same cases through each.
+ */
 export const leftToTender = (
   message: { text: string; sentAt: string; doneAt?: string | null },
   { tender, coordinator }: Holders,
