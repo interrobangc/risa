@@ -253,13 +253,19 @@ it("the answer reader refuses a go with any line beside its form, not blockers (
   const refused = (/** @type {string} */ text, /** @type {string} */ line) =>
     expect(() => readCodeAnswer(text)).toThrow(`beside its form, and this does: ${line}`);
   const prose = "Actually this is not a go";
-  for (const text of [`${go}${prose}\n${go}`, `${go}${prose}\n`, `go\nfine\n${prose}\n`])
+  for (const text of [
+    `${go}${prose}\n${go}`,
+    `${go}${prose}\n`,
+    `go\nfine\n${prose}\n`,
+    `${go}${go}\n${prose}`,
+  ])
     refused(text, prose);
   for (const line of ["## Verdict: blockers", "1. src/a.txt:3 (blocker): it adds twice", "NO-GO", "~~~"])
     refused(`${go}${line}\n`, line);
   expect(readCodeAnswer(`${BLOCKED}${prose}\n`)).toMatchObject({ verdict: "blockers" });
-  // A fence is no why: a quoted go has none.
-  expect(() => readCodeAnswer("go\n~~~\ngo\n~~~\n")).toThrow(/beside its form|no why/);
+  // What leads in a quote is no why: the go under it may be an example.
+  for (const lead of ["~~~", "~~~text", "```md", "<pre>", "For example:", "**An answer:**"])
+    refused(`go\n${lead}\ngo\nLooks good.\n`, lead);
 });
 
 it("the answer reader takes blockers under the reviewer's own words, never a go (RISA-5520)", () => {

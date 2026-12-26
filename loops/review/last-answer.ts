@@ -12,9 +12,15 @@ export function verdictOf(line: string): "go" | "blockers" | null {
   return word === "go" || word === "blockers" ? word : null;
 }
 
-/** Whether LINE, the one after a VERDICT, can be its why: words, no goal line, no finding. */
+/** What only leads in what is quoted below it: a fence or a tag, whatever its label, or words ending in a colon. */
+const LEADS_IN = /^\s*(?:`{3}|~{3}|<)|:[\s*_]*$/;
+
+/** Whether LINE, the one after a VERDICT, can be its why: words, no goal line, no finding; a go's leads in no quote. */
 export const isWhy = (verdict: string, line: string): boolean =>
-  /[\p{L}\d]/u.test(line) && !isGoalLine(line) && !parseFindings(`${verdict}\n\n${line}`).length;
+  /[\p{L}\d]/u.test(line) &&
+  !(verdict === "go" && LEADS_IN.test(line)) &&
+  !isGoalLine(line) &&
+  !parseFindings(`${verdict}\n\n${line}`).length;
 
 /**
  * What LINES say against the work, a key each: a finding's level and file (an answer given again
