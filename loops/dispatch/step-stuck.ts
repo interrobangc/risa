@@ -72,6 +72,15 @@ function watchesOf(watched: StuckSession[], { p, g, env }: StepFacts) {
   return watch;
 }
 
+/**
+ * The heartbeats of the live ones of ALL, the sessions in FOLDER: a watched one's, and its slices', which are
+ * sessions of their own. An ended session's are never opened: they are thousands (RISA-5559).
+ */
+export function liveBeats(folder: string, all: Pick<StuckSession, "name" | "live">[]) {
+  const live = new Set(all.filter((s) => s.live).map((s) => s.name));
+  return readHeartbeats(heartbeatDirOf(folder), undefined, { sessions: (name) => live.has(name) });
+}
+
 /** The work under WATCHED: a busy command, a background one, and the jobs. What can't be read is said. */
 export function workOf(
   watched: Pick<StuckSession, "name" | "pid" | "topic">[],
@@ -120,7 +129,7 @@ function readStuck(facts: StepFacts, gates: RotationGates, say: Say): StuckFacts
   const prev = readState(p.state).stuck ?? {};
   const sessions = sessionsOf(g);
   const watched = sessions.filter(stuckWatched);
-  const heartbeats = watched.length ? readHeartbeats(heartbeatDirOf(p.sessions)) : [];
+  const heartbeats = watched.length ? liveBeats(p.sessions, sessions) : [];
   // A watched session's newest notification with no reply after it (RISA-1033).
   // A planner's notifications aren't watched (RISA-2225): its transcript isn't read.
   for (const s of watched) {

@@ -32,7 +32,7 @@
 // figure restated by an idle session never outlasts a fresh drop. A stall lasts until its reset (one with
 // none: STALL_NO_RESET_MS); it takes its reset from the input when that has one, else
 // from the last reading (the most used window's).
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { updateRecord } from "../shared/update-record.ts";
 import { REFUSALS, accountsProgram, hookInput, noteLogin } from "../providers/door.ts";
@@ -365,6 +365,45 @@ export function usageDirOf(env = process.env) {
   return null;
 }
 
+/** Each folder's readings as last read: a file's text, with what its stat said then; no text when it couldn't be read. */
+type Kept = Map<string, { stamp: string; text: string | null }>;
+const kept = new Map<string, Kept>();
+
+/**
+ * The text of each of NAMES in DIR, opened only when its stat has changed since this process last
+ * read it: a dispatcher reads the folder several times a tick, and nearly every file is an ended
+ * session's (RISA-5559). Every write renames a new file in (updateRecord), so one is never taken for
+ * the file it replaced, however soon it comes. A name that is gone is left out, and forgotten; one
+ * that can't be read is left out, tried again at each read, and said once until it changes.
+ */
+function readingTexts(dir: string, names: string[]): [name: string, text: string][] {
+  const before = kept.get(dir);
+  const now: Kept = new Map();
+  const out: [string, string][] = [];
+  for (const name of names) {
+    const file = join(dir, name);
+    const last = before?.get(name);
+    let stamp = "";
+    try {
+      const s = statSync(file, { bigint: true });
+      stamp = `${s.ino} ${s.size} ${s.mtimeNs} ${s.ctimeNs}`;
+      const same = last?.stamp === stamp ? last.text : null;
+      const text = same ?? readFileSync(file, "utf8");
+      now.set(name, { stamp, text });
+      out.push([name, text]);
+    } catch (e) {
+      const { code, message } = e as NodeJS.ErrnoException;
+      if (code === "ENOENT") continue;
+      // No stat, no stamp: its failure's code stands for one.
+      stamp ||= String(code);
+      now.set(name, { stamp, text: null });
+      if (last?.stamp !== stamp) console.error(`usage: reading ${file} failed: ${message}`);
+    }
+  }
+  kept.set(dir, now);
+  return out;
+}
+
 /** Every session's reading; unreadable files are left out. */
 export function readReadings(dir: string) {
   const out: (Reading & { session: string })[] = [];
@@ -374,10 +413,10 @@ export function readReadings(dir: string) {
   } catch {
     return out;
   }
-  for (const f of names) {
-    if (!f.endsWith(".json")) continue;
+  const files = names.filter((f: string) => f.endsWith(".json"));
+  for (const [f, text] of readingTexts(dir, files)) {
     try {
-      const r = JSON.parse(readFileSync(join(dir, f), "utf8"));
+      const r = JSON.parse(text);
       if (r && typeof r === "object") out.push({ ...r, session: r.session ?? f.slice(0, -5) });
     } catch {
       /* half-gone or not ours: skip it */

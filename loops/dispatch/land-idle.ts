@@ -248,7 +248,9 @@ export function gatherLandIdle(opts: {
           managed: rec.record.managed === true,
           live: rec.live,
           heartbeats: rec.live
-            ? readHeartbeats(heartbeatDir, (s, pid) => s === name && pid === rec.record.pid)
+            ? readHeartbeats(heartbeatDir, (_, pid) => pid === rec.record.pid, {
+                sessions: (s) => s === name,
+              })
             : [],
         }
       : null;

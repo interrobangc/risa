@@ -1,9 +1,9 @@
 // The usage reading (limits.ts, limits-text.ts): the parser, the merge, the stall and the words. The
 // commands by path are loops/commands/usage-front.test.mjs's. Every reading here is made up; nothing
 // reads or writes the real .loops.
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { statusLine } from "./limits-text.ts";
 import {
   markStalled,
@@ -18,6 +18,11 @@ import {
   stalledReading,
 } from "./limits.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
+
+vi.mock("node:fs", async (original) => {
+  const fs = /** @type {typeof import("node:fs")} */ (await original());
+  return { ...fs, readFileSync: vi.fn(fs.readFileSync) };
+});
 
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 const MIN = 60_000;
@@ -337,6 +342,59 @@ describe("the reading and the stall", () => {
       expect(z.stalled.resetsAt).toBe(isoAt(aReset));
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a folder read again opens only what changed since, and says what it can't read (RISA-5559)", () => {
+    const dir = tempDir("readings-");
+    const put = (name, text) => {
+      writeFileSync(join(dir, "new"), text);
+      utimesSync(join(dir, "new"), 1000, 1000);
+      renameSync(join(dir, "new"), join(dir, `${name}.json`));
+    };
+    const read = () => {
+      vi.mocked(readFileSync).mockClear();
+      const pids = Object.fromEntries(readReadings(dir).map((r) => [r.session, r.pid]));
+      const opened = vi.mocked(readFileSync).mock.calls.map(([file]) => String(file).slice(dir.length + 1));
+      return { pids, opened: opened.sort() };
+    };
+    put("prd-a", `{"pid":1}`);
+    put("prd-b", `{"pid":2}`);
+    const both = { "prd-a": 1, "prd-b": 2 };
+    expect(read()).toEqual({ pids: both, opened: ["prd-a.json", "prd-b.json"] });
+    expect(read()).toEqual({ pids: both, opened: [] });
+    // Written anew, as long as before and stamped the same: another file all the same.
+    put("prd-a", `{"pid":3}`);
+    expect(read()).toEqual({ pids: { ...both, "prd-a": 3 }, opened: ["prd-a.json"] });
+    // What a caller changes in its answer is its own.
+    readReadings(dir)[0].pid = 9;
+    rmSync(join(dir, "prd-b.json"));
+    mkdirSync(join(dir, "prd-c.json"));
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(read().pids).toEqual({ "prd-a": 3 });
+      expect(said.mock.calls.flat().join()).toContain("prd-c.json");
+      // Said once, for as long as it stays as it is.
+      expect(read().opened).toEqual(["prd-c.json"]);
+      expect(said).toHaveBeenCalledTimes(1);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it("a readable file whose read failed is there again at the next, unchanged as it is (RISA-5559)", () => {
+    const dir = tempDir("readings-");
+    writeFileSync(join(dir, "prd-a.json"), `{"pid":1}`);
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      vi.mocked(readFileSync).mockImplementationOnce(() => {
+        throw Object.assign(new Error("too many open files"), { code: "EMFILE" });
+      });
+      expect(readReadings(dir)).toEqual([]);
+      expect(readReadings(dir).map((r) => r.pid)).toEqual([1]);
+      expect(said).toHaveBeenCalledTimes(1);
+    } finally {
+      said.mockRestore();
     }
   });
 

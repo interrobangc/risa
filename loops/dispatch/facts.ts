@@ -121,7 +121,8 @@ export function supersededOf(
     env?: NodeJS.ProcessEnv;
     cwdOf: (pid: number) => string | null;
     main: string;
-    heartbeats: { session: string; pid: number; running?: Record<string, { tool?: string }> }[];
+    /** SESSION's, read only once a pid is there to judge. */
+    heartbeats: () => { session: string; pid: number; running?: Record<string, { tool?: string }> }[];
   },
 ): { end: { pid: number; headless: boolean }[]; busy: { pid: number; tool: string }[] } {
   const headless = live && isHeadless(record);
@@ -144,8 +145,9 @@ export function supersededOf(
       pids.add(pid);
   const end: { pid: number; headless: boolean }[] = [];
   const busy: { pid: number; tool: string }[] = [];
+  const beats = pids.size ? heartbeats() : [];
   for (const pid of pids) {
-    const hb = heartbeats.filter((h) => h.session === session && h.pid === pid);
+    const hb = beats.filter((h) => h.session === session && h.pid === pid);
     const { call } = idleOf(hb, 0, 0);
     if (call) busy.push({ pid, tool: call.tool ?? "a tool" });
     else end.push({ pid, headless: headless && pid === Number(record?.pid) });
@@ -178,7 +180,6 @@ export function endSuperseded(
     // the record alone
     console.error(`warning: facts: reading the process list failed: ${(e as Error).message}`);
   }
-  const heartbeats = readHeartbeats(heartbeatDirOf(p.sessions), (s) => s === session);
   let main = p.main;
   try {
     main = realpathSync(p.main);
@@ -194,7 +195,8 @@ export function endSuperseded(
     env,
     cwdOf,
     main,
-    heartbeats,
+    heartbeats: () =>
+      readHeartbeats(heartbeatDirOf(p.sessions), undefined, { sessions: (s) => s === session }),
   });
   if (busy.length) {
     const calls = busy.map((b) => `pid ${b.pid} is running ${b.tool}`).join("; ");

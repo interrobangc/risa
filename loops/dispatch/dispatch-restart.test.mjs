@@ -480,7 +480,7 @@ describe("supersededOf: the earlier sessions a launch ends (RISA-1249)", () => {
     env: {},
     cwdOf: (/** @type {number} */ pid) => (pid === 11 ? "/x/.loops/a" : "/x"),
     main: "/x",
-    heartbeats: [],
+    heartbeats: () => [],
     ...over,
   });
 
@@ -494,8 +494,12 @@ describe("supersededOf: the earlier sessions a launch ends (RISA-1249)", () => {
       end: [{ pid: 77, headless: true }],
       busy: [],
     });
-    // A dead record's pid is no session to end.
-    expect(supersededOf("prd-c", facts({ record: { pid: 77 }, live: false }))).toEqual({ end: [], busy: [] });
+    // A dead record's pid is no session to end, and its heartbeats aren't opened (RISA-5559).
+    const heartbeats = () => {
+      throw new Error("the heartbeats are read");
+    };
+    const dead = facts({ record: { pid: 77 }, live: false, heartbeats });
+    expect(supersededOf("prd-c", dead)).toEqual({ end: [], busy: [] });
   });
 
   it("never takes a background session's process or a program's service, but through the record (RISA-4249, RISA-4491)", () => {
@@ -516,7 +520,10 @@ describe("supersededOf: the earlier sessions a launch ends (RISA-1249)", () => {
       const elsewhere = facts({ cwdOf: () => cwd });
       expect(supersededOf("prd-a", elsewhere)).toEqual({ end: [], busy: [] });
       const heartbeats = [{ session: "prd-a", pid: 11, running: { t: { tool: "Bash" } } }];
-      expect(supersededOf("prd-a", { ...elsewhere, heartbeats })).toEqual({ end: [], busy: [] });
+      expect(supersededOf("prd-a", { ...elsewhere, heartbeats: () => heartbeats })).toEqual({
+        end: [],
+        busy: [],
+      });
       // The record's pid is still ended, wherever it works.
       expect(supersededOf("prd-a", { ...elsewhere, record: { pid: 11 }, live: true })).toEqual({
         end: [{ pid: 11, headless: false }],
@@ -541,12 +548,12 @@ describe("supersededOf: the earlier sessions a launch ends (RISA-1249)", () => {
       { session: "prd-a", pid: 11, running: { t: { tool: "Bash" } } },
       { session: "prd-b", pid: 21, running: { t: { tool: "Edit" } } },
     ];
-    expect(supersededOf("prd-a", facts({ heartbeats }))).toEqual({
+    expect(supersededOf("prd-a", facts({ heartbeats: () => heartbeats }))).toEqual({
       end: [],
       busy: [{ pid: 11, tool: "Bash" }],
     });
     expect(
-      supersededOf("prd-a", facts({ heartbeats: [{ session: "prd-a", pid: 11, running: {} }] })),
+      supersededOf("prd-a", facts({ heartbeats: () => [{ session: "prd-a", pid: 11, running: {} }] })),
     ).toEqual({ end: [{ pid: 11, headless: false }], busy: [] });
   });
 });

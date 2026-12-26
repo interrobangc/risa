@@ -15,9 +15,9 @@ export function sliceIdle(
 ): { since: string } | null {
   const pid = Number(record?.pid);
   if (!Number.isInteger(pid) || pid <= 0) return null;
-  const beat = readHeartbeats(heartbeatDirOf(sessions), (s, p) => s === name && Number(p) === pid).find(
-    (r) => !r.agent,
-  );
+  const beat = readHeartbeats(heartbeatDirOf(sessions), (_, p) => Number(p) === pid, {
+    sessions: (s) => s === name,
+  }).find((r) => !r.agent);
   if (!beat) return null;
   const some = (map: unknown) =>
     !!map && typeof map === "object" && Object.values(map).some((v) => v && typeof v === "object");
