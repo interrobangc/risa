@@ -91,7 +91,7 @@ export async function collect(main: string, env: NodeJS.ProcessEnv = process.env
     dispatcher: {
       ...lock,
       paused: ds?.paused ?? null,
-      tickAge: tickAgeS(ds, now),
+      tickAge: tickAgeS(ds, now, lock.pid),
       staleS: staleLimitS(env),
     },
     intent: intent !== null,

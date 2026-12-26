@@ -48,6 +48,8 @@ export function prdCapOf(file: string, env = process.env) {
 /** The pause's part of it (`paused`, `pauseLifting`, `pauseFollower`) is scheduling's to word. */
 export type DispatchState = PauseState & {
   lastTickAt?: number;
+  /** The process that last took the lock, and when: its age counts from here until it ticks (dispatch-tick.ts). */
+  started?: { pid: number; at: string };
   /** The command a tick waits on, from its start to its end (step-memory.ts beatRuns): when it began and its limit (epoch ms). */
   busy?: { what: string; at: number; until: number };
   reopens?: Record<string, number>;

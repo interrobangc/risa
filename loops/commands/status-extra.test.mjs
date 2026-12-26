@@ -317,13 +317,16 @@ describe("the dispatcher's part", () => {
       /^DISPATCHER: dead \(pid 999999 gone; no clean stop\): restart it with pnpm prd dispatch --restart\n/,
     );
     writeFileSync(files().lock, `${process.pid}\n`);
-    writeFileSync(files().state, JSON.stringify({ code: { hash: TOOL_HASH, pid: process.pid, at: ago(H) } }));
+    writeFileSync(
+      files().state,
+      JSON.stringify({ code: { hash: TOOL_HASH, pid: process.pid, at: new Date().toISOString() } }),
+    );
     expect(await printed()).toBe(`DISPATCHER: running (pid ${process.pid}), code current\n\n`);
     writeFileSync(
       files().state,
       JSON.stringify({
         paused: { at: ago(2 * H), why: "usage limit" },
-        code: { hash: "abc", pid: process.pid, at: ago(H) },
+        code: { hash: "abc", pid: process.pid, at: ago(60_000) },
       }),
     );
     expect(dispatcherPart(files(), { now: NOW, current: () => null })).toBe(
@@ -334,9 +337,24 @@ describe("the dispatcher's part", () => {
     );
     writeFileSync(
       files().state,
-      JSON.stringify({ paused: null, code: { hash: TOOL_HASH, pid: process.pid, at: ago(H) } }),
+      JSON.stringify({
+        paused: null,
+        code: { hash: TOOL_HASH, pid: process.pid, at: new Date().toISOString() },
+      }),
     );
     expect(await printed()).toBe(`DISPATCHER: running (pid ${process.pid}), code current\n\n`);
+  });
+
+  it("says a dispatcher that hangs before its first tick is stuck (RISA-5522)", () => {
+    writeFileSync(files().lock, `${process.pid}\n`);
+    const part = (/** @type {number} */ ms) => {
+      writeFileSync(files().state, JSON.stringify({ started: { pid: process.pid, at: ago(ms) } }));
+      return dispatcherPart(files(), { now: NOW, current: () => "abc" });
+    };
+    expect(part(24 * H)).toContain("no tick yet · stuck: alive but not ticking");
+    expect(part(1000)).not.toContain("stuck");
+    writeFileSync(files().state, "{}");
+    rmSync(files().lock);
   });
 
   it("tells a dispatcher that died from one stopped on purpose (RISA-1030)", () => {
@@ -416,7 +434,10 @@ describe("the dispatcher's part", () => {
 
   it("says whether the running dispatcher's code is current or stale (B-809)", () => {
     writeFileSync(files().lock, `${process.pid}\n`);
-    writeFileSync(files().state, JSON.stringify({ code: { hash: "abc", pid: process.pid, at: ago(H) } }));
+    writeFileSync(
+      files().state,
+      JSON.stringify({ code: { hash: "abc", pid: process.pid, at: ago(60_000) } }),
+    );
     expect(dispatcherPart(files(), { now: NOW, current: () => "abc" })).toBe(
       `DISPATCHER: running (pid ${process.pid}), code current\n\n`,
     );

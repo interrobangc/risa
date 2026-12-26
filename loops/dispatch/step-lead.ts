@@ -58,6 +58,17 @@ function notHolding(answer: LeadAnswer, name: string, me: string) {
     : `no machine leads ${name} yet`;
 }
 
+const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Runs DO; a throw is said as WHAT went wrong, and goes no further: the lease already has its answer. */
+function orSay(what: string, say: Say, act: () => void) {
+  try {
+    act();
+  } catch (e) {
+    say(`lead: ${what} (${wordsOf(e)}); the next tick tries again`);
+  }
+}
+
 /**
  * The lead's notice on a tick that ends before the lead step, its facts unread: a store whose clone is broken can
  * be why (the backlog's switch is in it), and is then told as on any other tick (RISA-5512). A hub that is out has its own.
@@ -81,9 +92,7 @@ export function tellUnreadStore(
       say,
     );
   } catch (e) {
-    say(
-      `lead: whether the store's marker can be read couldn't be told (${e instanceof Error ? e.message : e})`,
-    );
+    say(`lead: whether the store's marker can be read couldn't be told (${wordsOf(e)})`);
   }
 }
 
@@ -125,18 +134,26 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
         return { holds: false, machine: row?.machine ?? null };
       };
       const answer = ask(name);
-      // A marker nobody can read lasts until it is mended: told once. A hub that is out has its own notice.
-      if (!mode.dryRun && !mode.hubDown) {
-        const unread = answer && "mend" in answer && answer.mend ? { ...answer, mend: answer.mend } : null;
-        const { leadNotice } = readState(p.state);
-        const at = { now: g.facts.now, machine: me, project: name };
-        tellLead(unread, at, reportDoor(p, env, hub), leadNotice, say);
-      }
+      // The answer stands from here: the lease is taken or renewed, so nothing after it that fails makes this
+      // machine another than the lead the hub names (RISA-5483).
       now.holds = answer === null ? null : "holds" in answer && answer.holds;
       now.notLead = notHolding(answer, name, me) ?? (answer === null ? null : now.workOff);
       if (!now.keepsInbox)
         now.inboxWhy = `the inbox keeper is ${keeper ? keeper.main : "no repo"} (the machine config's first \`work: true\` repo with inbox)`;
-      else now.inboxWhy = notHolding(ask(home.INBOX_LEAD), home.INBOX_LEAD, me);
+      else
+        try {
+          now.inboxWhy = notHolding(ask(home.INBOX_LEAD), home.INBOX_LEAD, me);
+        } catch (e) {
+          now.inboxWhy = `the inbox's lead couldn't be read (${wordsOf(e)})`;
+        }
+      // A marker nobody can read lasts until it is mended: told once. A hub that is out has its own notice.
+      if (!mode.dryRun && !mode.hubDown)
+        orSay("its notice wasn't kept", say, () => {
+          const unread = answer && "mend" in answer && answer.mend ? { ...answer, mend: answer.mend } : null;
+          const { leadNotice } = readState(p.state);
+          const at = { now: g.facts.now, machine: me, project: name };
+          tellLead(unread, at, reportDoor(p, env, hub), leadNotice, say);
+        });
       // Said when it changes, not each tick: who leads, and what that leaves to this machine.
       const said = [now.notLead ?? (now.holds ? `${me} leads ${name}` : ""), now.inboxWhy ?? ""].join("|");
       if (g.state.lead?.pid !== process.pid || g.state.lead?.said !== said) {
@@ -147,14 +164,16 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
         if (now.workOff) say(`lead: ${now.workOff}: nothing starts here`);
       }
       if (!mode.dryRun)
-        stepDoor(facts).update((s) => {
-          s.lead = { pid: process.pid, holds: now.holds, said };
-          delete (s as Record<string, unknown>).home;
-          delete (s as Record<string, unknown>).homeHeld;
-          delete (s as Record<string, unknown>).offer;
-        });
+        orSay("who leads wasn't kept in the state", say, () =>
+          stepDoor(facts).update((s) => {
+            s.lead = { pid: process.pid, holds: now.holds, said };
+            delete (s as Record<string, unknown>).home;
+            delete (s as Record<string, unknown>).homeHeld;
+            delete (s as Record<string, unknown>).offer;
+          }),
+        );
     } catch (e) {
-      const why = `the lead couldn't be read (${e instanceof Error ? e.message : String(e)})`;
+      const why = `the lead couldn't be read (${wordsOf(e)})`;
       Object.assign(now, { notLead: why, inboxWhy: why, holds: false });
       say(`lead: ${why}: its release chores and standing sessions wait`);
     }
