@@ -382,6 +382,22 @@ describe("the reading and the stall", () => {
     }
   });
 
+  it("a readable file whose read failed is there again at the next, unchanged as it is (RISA-5559)", () => {
+    const dir = tempDir("readings-");
+    writeFileSync(join(dir, "prd-a.json"), `{"pid":1}`);
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      vi.mocked(readFileSync).mockImplementationOnce(() => {
+        throw Object.assign(new Error("too many open files"), { code: "EMFILE" });
+      });
+      expect(readReadings(dir)).toEqual([]);
+      expect(readReadings(dir).map((r) => r.pid)).toEqual([1]);
+      expect(said).toHaveBeenCalledTimes(1);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
   it("a stall with no reset takes the last reading's: the most used window still ahead, stale or not", () => {
     const readings = [
       reading("prd-a", NOW - 60 * MIN, {
