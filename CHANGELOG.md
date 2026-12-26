@@ -7,6 +7,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Other changes
 
 - **The question list on the hub:** two new hub read views, `fleet_read.asks_open` (each project's open questions and reports, unranked) and `fleet_read.reports_held` (the reports the tender holds now, and when each passes to the coordinator), with `asks_open()` and `reports_held()` on `HubReader` in `types/hub-read`; they reach the hub with the release that carries them. A project does nothing (RISA-5393)
+
+## v0.54.0
+
+### Other changes
+
 - **A lighter dispatcher tick:** a tick reads each topic's items in its own process, no longer starting a backlog command for each, and leaves the archive's items unread. It reads Claude's sessions once per account until it acts on one, fetches the private store once, and makes its hub calls on one connection. `risa dispatch --dry-run` took a median of 15.8 s against v0.53.1's 27.5 s, five runs of each in turn at a load of about 12; a real tick wasn't timed. The price: a session Claude's daemon drops during a tick, while a child of it keeps its pid running, reads live until that tick ends, so it is reopened one tick later. A project does nothing (RISA-5272)
 - **A tick ends nothing on facts it can't be sure of:** just before it closes a finished topic or rotates an idle standing one, it now looks again at the store and the sessions; an idle lane's last look, there before, checks more. Where the store can't be fetched, a topic's items can't be read or it can't tell whether a session is live, it leaves the topic and says so. A project does nothing (RISA-5272)
 - **`risa status` reads the topic table alone:** its held topics no longer cost a read of the backlog's items. A small gain: `risa status --short` took a median of 4.2 s against v0.53.1's 5.0 s over eight runs of each in turn, and an earlier measurement gained 0.3 s, slower in two of eight. A project does nothing (RISA-5273)
