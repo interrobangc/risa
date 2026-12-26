@@ -54,7 +54,11 @@ export interface AsksNeedsUserRow {
   machine: string;
 }
 
-/** An open question or an open report (`fleet_read.asks_open`), unranked. */
+/**
+ * An open question or an open report (`fleet_read.asks_open`), unranked. `risa asks` also lists
+ * questions already answered: those decided for the user, till dismissed, and late cards. They
+ * aren't here.
+ */
 export interface AsksOpenRow {
   project: string;
   id: string;
@@ -76,6 +80,7 @@ export interface AsksOpenRow {
  * HAND_OVER_AT. A mailbox is one machine's: a reader that wants what `messages --held` shows keeps
  * the rows of its own MACHINE. ID (`m<n>`) is unique only with PROJECT and MACHINE. The hold is the
  * standard 30 minutes, whatever a machine's RISA_REPORT_MIN.
+ * A machine that publishes no facts has no rows here.
  */
 export interface ReportsHeldRow {
   project: string;

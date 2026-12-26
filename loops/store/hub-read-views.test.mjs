@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
+import { isListed } from "../attention/ask-list.ts";
+import { decidedForYou } from "../attention/ask-record.ts";
 import { publishFacts } from "../fleet/state-facts.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -606,6 +608,7 @@ describe("the read views", () => {
     const open = await make("cellar", report);
     await make("cellar", { answer: "a", answeredAt: T1 });
     await make("cellar", { answer: "a", answeredAt: T1, defaulted: true });
+    await make("cellar", { answer: "a", answeredAt: T1, settled: true });
     await make("cellar", { doneAt: T1 });
     await make("cellar", { ...report, doneAt: T1 });
     const archived = [await make("cellar", {}), await make("cellar", report)];
@@ -623,6 +626,11 @@ describe("the read views", () => {
       [open, "report", null, false, null],
     ]);
     expect(got.every((r) => r.project === "cellar" && r.machine === "galley")).toBe(true);
+    // The command's own rule over the same asks, less those already answered that it still shows.
+    const listed = (await OPS["asks.list"](db, { project: "cellar" }))
+      .map((r) => r.ask)
+      .filter((ask) => isListed(ask, () => false) && !decidedForYou(ask));
+    expect(got.map((r) => r.id)).toEqual(listed.map((ask) => ask.id));
     expect((await reader.asks_open({ project: "attic" })).map((r) => r.id)).toEqual([other]);
     const all = (await reader.asks_open()).filter((r) => ["attic", "cellar"].includes(r.project));
     expect(all.map((r) => [r.project, r.id])).toEqual([
