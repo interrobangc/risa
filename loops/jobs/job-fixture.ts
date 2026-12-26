@@ -38,9 +38,11 @@ export const until = async (ok: () => boolean, ms = scaledWait(5000)) => {
   throw new Error("timed out");
 };
 
+/** The file whose coming lets a `held` job go: `letGo` writes it. */
+export const goPath = () => join(dir, "go");
 /** Shell words holding a job until `letGo` (or until the test's dir is gone), so no case races a sleep. */
-export const held = () => `until [ -e "${dir}/go" ] || [ ! -d "${dir}" ]; do sleep 0.05; done`;
-export const letGo = () => writeFileSync(join(dir, "go"), "");
+export const held = () => `until [ -e "${goPath()}" ] || [ ! -d "${dir}" ]; do sleep 0.05; done`;
+export const letGo = () => writeFileSync(goPath(), "");
 /** A `--timeout` in seconds, scaled for the load. */
 export const seconds = (s: number) => String(scaledWait(s * 1000) / 1000);
 

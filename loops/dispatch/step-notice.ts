@@ -12,7 +12,7 @@ import type { HubCall } from "./step-early.ts";
 import type { Say, Step } from "./step.ts";
 
 const DAY_MS = 86_400_000;
-/** A checkout that takes no new work is reported once it has been so this long. */
+/** A checkout that takes no new work, or a lead nobody can tell here, is reported once it has been so this long. */
 export const UNFIT_TELL_MS = 10 * 60_000;
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type Entry = NonNullable<DispatchState["moveNotice"]>;
@@ -128,36 +128,76 @@ export const noticeStep: Step<{ notLead: boolean; hub: HubCall | null }, void> =
     moveNoticeStep(p, { dryRun: mode.dryRun, env, now: g.facts.now, away: notLead, hub, out: say }),
 };
 
+/** Since when a fault has lasted, and whether it was reported. */
+export type Lasting = { since: number; told: boolean };
+
+/**
+ * One report of a fault that lasts: TEXT (null: no fault now) is filed once it has been so for UNFIT_TELL_MS, and
+ * not again while it lasts; without it the MARK in the state is cleared, so a later one is told anew. PREV is the
+ * mark as it stands. Returns whether it filed.
+ */
+function tellLasting(
+  mark: "checkoutNotice" | "leadNotice",
+  text: string | null,
+  { by, told }: { by: string; told: string },
+  { now, prev }: { now: number; prev: Lasting | null | undefined },
+  door: Pick<ReportDoor, "file" | "update">,
+  say: Say,
+): boolean {
+  if (text === null) {
+    if (prev) door.update((s) => void delete s[mark]);
+    return false;
+  }
+  if (!prev) {
+    door.update((s) => void (s[mark] = { since: now, told: false }));
+    return false;
+  }
+  if (prev.told || now - prev.since < UNFIT_TELL_MS) return false;
+  try {
+    door.file(text, now);
+  } catch (e) {
+    say(`${by}: couldn't file the report (${wordsOf(e)}); the next tick tries again`);
+    return false;
+  }
+  door.update((s) => void (s[mark] = { since: prev.since, told: true }));
+  say(`${by}: reported that ${told}`);
+  return true;
+}
+
 /**
  * The checkout gate's notice (fleet-reconciler): WHY this checkout takes no new work (fleet's checkoutFit), or
- * null: it is fit. A refusal that has lasted UNFIT_TELL_MS files one report naming the machine, the project's
- * checkout and the reason; none again while it lasts. A fit checkout clears it, so a later refusal is told
- * anew. The mark is `checkoutNotice` in the state. Returns whether it filed.
+ * null: it is fit. Its report names the machine, the project's checkout and the reason. Returns whether it filed.
  */
 export function tellCheckout(
   why: string | null,
   { now, machine, main }: { now: number; machine: string; main: string },
   door: Pick<ReportDoor, "file" | "update">,
-  prev: DispatchState["checkoutNotice"] | null | undefined,
+  prev: Lasting | null | undefined,
   say: Say,
 ): boolean {
-  if (why === null) {
-    if (prev) door.update((s) => void delete s.checkoutNotice);
-    return false;
-  }
-  if (!prev) {
-    door.update((s) => void (s.checkoutNotice = { since: now, told: false }));
-    return false;
-  }
-  if (prev.told || now - prev.since < UNFIT_TELL_MS) return false;
-  const text = `The checkout ${main} on ${machine} takes no new work: ${why}. Nothing is repaired for you: bring it back to a clean trunk level with origin's, and its dispatcher starts topics again. The other machines carry on.`;
-  try {
-    door.file(text, now);
-  } catch (e) {
-    say(`checkout: couldn't file the report (${wordsOf(e)}); the next tick tries again`);
-    return false;
-  }
-  door.update((s) => void (s.checkoutNotice = { since: prev.since, told: true }));
-  say("checkout: reported that this checkout takes no new work");
-  return true;
+  const text =
+    why === null
+      ? null
+      : `The checkout ${main} on ${machine} takes no new work: ${why}. Nothing is repaired for you: bring it back to a clean trunk level with origin's, and its dispatcher starts topics again. The other machines carry on.`;
+  const words = { by: "checkout", told: "this checkout takes no new work" };
+  return tellLasting("checkoutNotice", text, words, { now, prev }, door, say);
+}
+
+/**
+ * The lead's notice (RISA-5512): ANSWER unknown because the inbox store's marker can't be read here, which lasts
+ * until someone mends it; null: that isn't so (a hub that can't say has its own notice). Its report names the
+ * machine, the reason, the mend and what stops here meanwhile. Returns whether it filed.
+ */
+export function tellLead(
+  answer: { unknown: string; mend: string } | null,
+  { now, machine, project }: { now: number; machine: string; project: string },
+  door: Pick<ReportDoor, "file" | "update">,
+  prev: Lasting | null | undefined,
+  say: Say,
+): boolean {
+  const text =
+    answer &&
+    `${machine} can't tell which machine leads ${project}: ${answer.unknown}. To mend it, ${answer.mend}. Until then ${machine} reopens none of ${project}'s standing sessions that end, does no release chore, takes no mail that names no session, and starts no hotfix that takes no claim.`;
+  const words = { by: "lead", told: `${project}'s lead can't be told here` };
+  return tellLasting("leadNotice", text, words, { now, prev }, door, say);
 }

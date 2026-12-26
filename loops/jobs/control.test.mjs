@@ -1,9 +1,9 @@
 // Starting and stopping a job from this process: a command made from the job's id, and
 // the caller's clean-up of a job whose runner can't.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { dir, env, live, until, useJobs } from "./job-fixture.ts";
+import { describe, expect, it, vi } from "vitest";
+import { dir, env, goPath, held, live, until, useJobs } from "./job-fixture.ts";
 import { startJob, stopJob } from "./control.ts";
 import { JOB_BEGUN, JobRefusal, readRecord, runnerAlive } from "./record.ts";
 
@@ -91,6 +91,32 @@ describe("a command that says itself when it has begun (begins)", () => {
     expect(() => begins("kill -9 $$")).toThrow("failed before it began");
     expect(readRecord(dir, begins("true").id).state).toBe("done");
   });
+
+  it.each([
+    ["well", 0, "done"],
+    ["badly", 1, "failed before it began"],
+  ])(
+    "that ends %s between the look at its record and the one at its runner isn't lost",
+    (_how, exit, told) => {
+      // A look at the runner once the start waits lets the command end, and answers when it saw the runner go: the
+      // record read just before still says running. One that gives up, after ten seconds, says so by no file.
+      const [bin, gone] = [join(dir, "bin"), join(dir, "gone")];
+      mkdirSync(bin);
+      const seen = `if ! kill -0 "$3" 2>/dev/null || [[ $(/bin/ps -o stat= -p "$3") == Z* ]]`;
+      const wait = `for _ in {1..200}; do ${seen}; then touch "${gone}"; break; fi; sleep 0.05; done`;
+      const ps = `#!/bin/bash\ntouch "${goPath()}"\n${wait}\nexec /bin/ps "$@"\n`;
+      writeFileSync(join(bin, "ps"), ps, { mode: 0o755 });
+      const onBegin = () => vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+      const start = () => begins(`${held()}; exit ${exit}`, { onBegin });
+      try {
+        if (exit) expect(start).toThrow(told);
+        else expect(readRecord(dir, start().id).state).toBe(told);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      expect(existsSync(gone)).toBe(true);
+    },
+  );
 
   it("whose runner is killed first is a start refused, the command ended with it", () => {
     // The command kills the runner, its parent's parent, as a crash would.

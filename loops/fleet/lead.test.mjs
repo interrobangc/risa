@@ -58,7 +58,10 @@ describe("leadTick with no lease to ask for", () => {
     const down = () => {
       throw Object.assign(new Error("connect ECONNREFUSED"), { name: "HubDown" });
     };
-    expect(tick(storeOf({ ...onHub }), down)).toHaveProperty("unknown");
+    const answer = tick(storeOf({ ...onHub }), down);
+    expect(answer).toHaveProperty("unknown");
+    // Its own notice says so: nothing here for the user to mend.
+    expect(answer).not.toHaveProperty("mend");
   });
 });
 
@@ -107,8 +110,14 @@ describe("a marker that can't be read (RISA-5486)", () => {
     });
   });
 
-  it.each(Object.entries(stores))("is an unknown lead, never 'no lease in use': %s", (_what, store) => {
-    expect(tick(store, asked)).toHaveProperty("unknown");
+  it.each([
+    ["text that doesn't parse", expect.stringContaining(MARKER_FILE)],
+    ["a clone git can't read", expect.stringContaining("clone's folder")],
+    ["a store never fetched", expect.stringContaining("can fetch")],
+  ])("is an unknown lead, never 'no lease in use': %s", (what, mend) => {
+    const store = stores[/** @type {keyof typeof stores} */ (what)];
+    // With what mends it, as it lasts until someone does (RISA-5512).
+    expect(tick(store, asked)).toMatchObject({ unknown: /** @type {any} */ (expect.any(String)), mend });
     const o = /** @type {any} */ ({ store, hub: asked, log: () => {} });
     expect(() => leadsNow(o)).toThrow(StoreError);
     expect(() => take("bakery", { machine: "galley", ...o })).toThrow(StoreError);

@@ -11,13 +11,16 @@ import type { LeadAnswer } from "../fleet/door.ts";
 import { answerStep, tagHere, tagStep } from "../landing/door.ts";
 import { isLateCard } from "../planning/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
+import { downSince } from "../store/hub-outage.ts";
+import { nowOf } from "./cadence.ts";
 import { machineOf } from "./facts.ts";
 import { START_GRACE_MS, workOffWhy } from "./keep-alive.ts";
 import type { FleetDigest, homeModule } from "./project-load.ts";
 import { readState } from "./state.ts";
 import type { HubCall } from "./step-early.ts";
-import { stepDoor } from "./step-door.ts";
-import type { Step } from "./step.ts";
+import { reportDoor, stepDoor } from "./step-door.ts";
+import { tellLead } from "./step-notice.ts";
+import type { Say, Step, StepFacts } from "./step.ts";
 
 /** What the lead step read, for the steps after it. */
 export type LeadNow = {
@@ -53,6 +56,35 @@ function notHolding(answer: LeadAnswer, name: string, me: string) {
   return answer.machine
     ? `${answer.machine} leads ${name}, not ${me} (${take} moves it here)`
     : `no machine leads ${name} yet`;
+}
+
+/**
+ * The lead's notice on a tick that ends before the lead step, its facts unread: a store whose clone is broken can
+ * be why (the backlog's switch is in it), and is then told as on any other tick (RISA-5512). A hub that is out has its own.
+ */
+export function tellUnreadStore(
+  p: StepFacts["p"],
+  { env, home, hub }: { env: NodeJS.ProcessEnv; home: typeof homeModule; hub: HubCall | null },
+  say: Say,
+): void {
+  const now = nowOf(env);
+  if (!home || downSince({ env, now }) !== null) return;
+  try {
+    const target = home.targetOf(loadConfig({ env }).config, env);
+    if (!target) return;
+    const at = { now, machine: machineOf(env), project: target.project };
+    tellLead(
+      home.markerUnread(target.store),
+      at,
+      reportDoor(p, env, hub),
+      readState(p.state).leadNotice,
+      say,
+    );
+  } catch (e) {
+    say(
+      `lead: whether the store's marker can be read couldn't be told (${e instanceof Error ? e.message : e})`,
+    );
+  }
 }
 
 /**
@@ -93,6 +125,13 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
         return { holds: false, machine: row?.machine ?? null };
       };
       const answer = ask(name);
+      // A marker nobody can read lasts until it is mended: told once. A hub that is out has its own notice.
+      if (!mode.dryRun && !mode.hubDown) {
+        const unread = answer && "mend" in answer && answer.mend ? { ...answer, mend: answer.mend } : null;
+        const { leadNotice } = readState(p.state);
+        const at = { now: g.facts.now, machine: me, project: name };
+        tellLead(unread, at, reportDoor(p, env, hub), leadNotice, say);
+      }
       now.holds = answer === null ? null : "holds" in answer && answer.holds;
       now.notLead = notHolding(answer, name, me) ?? (answer === null ? null : now.workOff);
       if (!now.keepsInbox)
