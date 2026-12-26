@@ -693,6 +693,17 @@ describe("codex-driver companion", CASE, () => {
     expect(d.sent("turn/start")).toHaveLength(2);
   });
 
+  it("gives a running turn past the wake interval no carry-on, its companion's word or not (RISA-4919)", async () => {
+    const d = withCompanion([], { env: { RISA_CODEX_WAKE_MS: "200" } });
+    await d.running();
+    await wait(() => d.told("hello").length > 0);
+    await sleep(500);
+    expect(d.told("idle").filter((t) => t.due)).toEqual([]);
+    d.say({ say: "wake" });
+    await sleep(300);
+    expect(d.sent("turn/start")).toHaveLength(1);
+  });
+
   it("ends once told the session is over, but leaves a running turn", async () => {
     const d = withCompanion();
     await d.running();
