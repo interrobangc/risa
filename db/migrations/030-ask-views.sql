@@ -44,15 +44,16 @@ select
   case when jsonb_typeof(m.record->'from') = 'object' then m.record->'from' end as sender,
   m.sent_at,
   'tender'::text as holder,
-  m.sent_at + interval '30 minutes' as hand_over_at,
+  w.hand_over_at,
   m.box_machine as machine
 from public.messages m
+cross join lateral (select m.sent_at + interval '30 minutes' as hand_over_at) w
 where m.box = ''
   and m.read_at is null
   and m.dropped_at is null
   and jsonb_typeof(m.record->'text') = 'string'
   and m.record->>'text' ~ '^Report \([^)\n]+\) from '
-  and m.sent_at + interval '30 minutes' > now()
+  and w.hand_over_at > now()
   and (
     select count(distinct p.fact->>'session')
     from public.machine_facts p

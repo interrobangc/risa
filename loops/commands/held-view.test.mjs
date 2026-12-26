@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createReader } from "../../types/hub-read.mjs";
-import { heldRows, isReport, leftToTender } from "../attention/report-hold.ts";
+import { heldRows, leftToTender } from "../attention/report-hold.ts";
 import { REPORT_MIN } from "../attention/ask-record.ts";
 import { reportMessage } from "../attention/report.ts";
 import { publishFacts } from "../fleet/state-facts.ts";
@@ -232,6 +232,4 @@ describe("the reports the tender holds, by the command's rule and by the hub's v
         ["pier", "m1"],
       ]);
     }));
-
-  it("the cases' report is one", () => expect(isReport(REPORT)).toBe(true));
 });

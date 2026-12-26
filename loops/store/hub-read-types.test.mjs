@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createReader } from "../../types/hub-read.mjs";
 import { migrate } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
+import { reportWindowEnd } from "../attention/report-hold.ts";
 import { publishFacts } from "../fleet/state-facts.ts";
 import { declaredFields, fieldDrift } from "../test-support/test-type-fields.mjs";
 
@@ -346,7 +347,7 @@ const EXPECTED = {
       sender: heldReport.from,
       sent_at: heldReport.sentAt,
       holder: "tender",
-      hand_over_at: "2999-01-01T09:30:00.000Z",
+      hand_over_at: new Date(reportWindowEnd(heldReport)).toISOString(),
       machine: "galley",
     },
   ],
