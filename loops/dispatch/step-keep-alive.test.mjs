@@ -1,16 +1,15 @@
 // The keep-alive's acts (step-keep-alive.ts, tender-wait-step.ts) and the push's (step-push.ts) on a fake
 // door: no folder, no process. The decision is keep-alive.test.mjs's, whole ticks of it
 // dispatch-keep-alive.test.mjs's.
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { dismissAsk, listAsks } from "../attention/door.ts";
+import { listAsks } from "../attention/door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
 import { actOnInbox, actOnKept, inboxProgram, inboxReport } from "./step-keep-alive.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { keptDownStep } from "./step-kept-down.ts";
 import { leadStep } from "./step-lead.ts";
 import { pushOne } from "./step-push.ts";
 import { takeStep } from "./step.ts";
@@ -224,170 +223,5 @@ describe("a throw once the lease has its answer (RISA-5483)", () => {
     expect(now).toMatchObject({ holds: true, notLead: null });
     expect(now.inboxWhy).toContain("the inbox's row is odd");
     expect(lines.join("\n")).toMatch(/wasn't kept in the state/);
-  });
-});
-
-describe("a standing session that is down and can't open (RISA-5515)", () => {
-  const FULL = { drain: { state: "limited", why: "usage at 97%" } };
-  const held = {
-    all: [{ name: "work", loggedIn: false, line: "log in here" }],
-    loggedOut: new Set(["work"]),
-  };
-  const OUT = { logins: { ...held, of: () => ({ name: "work", out: true, follows: false, record: false }) } };
-  const pantry = { machine: "pantry", tags: [], projects: [{ project: "bread", ready: true }] };
-  /** Ticks of galley's step, `at(minutes, earlier, more)`: the reports still open. DOWN: the kinds with no live session. */
-  const ticks = () => {
-    const dir = testTempDir("kept-down-");
-    const [state, asks] = [join(dir, "state.json"), join(dir, "asks")];
-    writeFileSync(state, "{}");
-    mkdirSync(asks);
-    const env = {
-      RISA_CONFIG: FIXTURE_CONFIG,
-      RISA_MACHINE_CONFIG: "",
-      RISA_HUB_URL: "",
-      RISA_TENDER: "off",
-    };
-    /** @type {string[]} */ const lines = [];
-    const open = () => listAsks(asks, { all: true }).filter((a) => !a.doneAt);
-    const at = (
-      /** @type {number} */ minutes,
-      /** @type {any} */ earlier = {},
-      /** @type {any} */ { down = ["backlog"], unknown = [], mode = {}, more = {} } = {},
-    ) => {
-      const sessions = ["backlog", "inbox"].map((name) => ({
-        name,
-        live: !down.includes(name),
-        unknown: unknown.includes(name),
-      }));
-      const facts = /** @type {any} */ ({
-        p: { main: dir, state, asks },
-        g: { state: {}, records: [], facts: { now: NOW + minutes * 60_000, sessions, work: { on: true } } },
-        env: { ...env, ...more },
-        mode: { dryRun: false, hubDown: false, notLead: null, ...mode },
-      });
-      const given = { drain: { state: "normal", why: "" }, logins: null, inboxHeld: null, hub: null };
-      const place = { fleet: null, target: null, machine: "galley", leads: false };
-      keptDownStep.step(facts, /** @type {any} */ ({ ...given, ...place, ...earlier }), (l) => lines.push(l));
-      return open().map((a) => a.text);
-    };
-    const marks = (/** @type {any} */ change) => {
-      const s = JSON.parse(readFileSync(state, "utf8"));
-      if (change) writeFileSync(state, JSON.stringify({ ...s, keptDown: change(s.keptDown) }));
-      return s.keptDown;
-    };
-    return { at, lines, asks, marks };
-  };
-
-  it("is reported once past ten minutes, whatever its cause's numbers, and the report ends once it is open", () => {
-    const { at } = ticks();
-    expect(at(0, FULL)).toEqual([]);
-    expect(at(9, FULL)).toEqual([]);
-    const filed = at(10, FULL);
-    expect(filed).toHaveLength(1);
-    for (const part of ["backlog", "usage at 97%", "galley"]) expect(filed[0]).toContain(part);
-    expect(filed[0]).not.toContain("lead take");
-    expect(at(30, { drain: { state: "limited", why: "usage at 99%" } })).toEqual(filed);
-    // Free to open isn't open: a launch that fails would leave it down with nothing said.
-    expect(at(31)).toEqual(filed);
-    expect(at(32, {}, { unknown: ["backlog"] })).toEqual(filed);
-    expect(at(33, {}, { down: [] })).toEqual([]);
-    // A later spell is a new one, though its words are the same.
-    expect(at(40, FULL)).toEqual([]);
-    expect(at(51, FULL)).toHaveLength(1);
-  });
-
-  it("has a report and a clock of its own, beside another that went down earlier", () => {
-    const { at } = ticks();
-    const both = { down: ["backlog", "inbox"] };
-    at(0, FULL);
-    expect(at(10, FULL, both)).toHaveLength(1);
-    expect(at(19, FULL, both)).toHaveLength(1);
-    expect(at(20, FULL, both).join()).toContain("inbox");
-    expect(at(21, FULL, { down: ["inbox"] })).toEqual([expect.stringContaining("inbox")]);
-  });
-
-  it("names a login, or sessions turned off, as the cause, and a new cause is told anew", () => {
-    const login = ticks();
-    login.at(0, FULL);
-    login.at(10, FULL);
-    expect(login.at(11, OUT)).toEqual([]);
-    login.at(12, OUT);
-    expect(login.at(22, OUT)).toEqual([expect.stringContaining("log in here")]);
-    const off = ticks();
-    const more = { RISA_KEEP_SESSIONS: "off" };
-    off.at(0, {}, { more });
-    expect(off.at(10, {}, { more })[0]).toContain("RISA_KEEP_SESSIONS");
-  });
-
-  it("offers the lead by the lease's own name, only where one is held and another machine works on the project", () => {
-    const fleet = { machinesNow: () => ({ pantry, galley: { ...pantry, machine: "galley" } }) };
-    const shared = { ...FULL, fleet, target: { project: "bread", store: {} }, leads: true };
-    const told = (/** @type {any} */ earlier, down = ["backlog"]) => {
-      const { at, lines } = ticks();
-      at(0, earlier, { down });
-      return { text: at(10, earlier, { down })[0], lines };
-    };
-    const { text } = told(shared);
-    for (const part of ["lead take bread", "pantry", "still running on galley"]) expect(text).toContain(part);
-    expect(told({ ...shared, leads: false }).text).not.toContain("lead take");
-    expect(told(shared, ["inbox"]).text).not.toContain("lead take");
-    // Records that can't be read leave the report without the offer, never unfiled.
-    const machinesNow = () => {
-      throw new Error("the hub is out");
-    };
-    const blind = told({ ...shared, fleet: { machinesNow } });
-    expect(blind.text).not.toContain("lead take");
-    expect(blind.lines.join()).toContain("the hub is out");
-  });
-
-  it("is filed once though the tick died after filing, and that report still ends", () => {
-    for (const next of ["down", "open"]) {
-      const { at, marks } = ticks();
-      at(0, FULL);
-      const [text] = at(10, FULL);
-      // The state as it was before the filing was noted.
-      marks((/** @type {any} */ m) => ({
-        backlog: { cause: "usage", since: m.backlog.since, told: false, text },
-      }));
-      if (next === "down") {
-        expect(at(11, { drain: { state: "limited", why: "usage at 99%" } })).toEqual([text]);
-        expect(marks(null).backlog).toMatchObject({ told: true });
-      }
-      expect(at(12, {}, { down: [] })).toEqual([]);
-      expect(marks(null)).toEqual({});
-    }
-  });
-
-  it("whose report couldn't be ended is told anew when it goes down again, the old report ended first", () => {
-    const { at, asks, marks } = ticks();
-    at(0, FULL);
-    const old = at(10, FULL);
-    renameSync(asks, `${asks}-away`);
-    writeFileSync(asks, "no folder");
-    expect(() => at(11, {}, { down: [] })).toThrow();
-    rmSync(asks);
-    renameSync(`${asks}-away`, asks);
-    expect(marks(null).backlog).toMatchObject({ over: true });
-    expect(at(12, FULL)).toEqual([]);
-    at(13, FULL);
-    expect(at(22, FULL)).toEqual([]);
-    expect(at(23, FULL)).toEqual(old);
-  });
-
-  it("isn't one that is live or kept elsewhere, a dry run only says it, and a dismissed report stays so", () => {
-    const quiet = ticks();
-    for (const m of [0, 20]) {
-      expect(quiet.at(m, FULL, { down: [] })).toEqual([]);
-      expect(quiet.at(m, FULL, { mode: { notLead: "pantry leads" } })).toEqual([]);
-      expect(quiet.at(m, FULL, { mode: { dryRun: true } })).toEqual([]);
-    }
-    expect(quiet.lines.join()).toContain("backlog");
-    const { at, asks, marks } = ticks();
-    at(0, FULL);
-    at(10, FULL);
-    dismissAsk(asks, listAsks(asks, { all: true })[0].id, { now: NOW });
-    expect(at(12, FULL)).toEqual([]);
-    at(13, {}, { down: [] });
-    expect(marks(null)).toEqual({});
   });
 });

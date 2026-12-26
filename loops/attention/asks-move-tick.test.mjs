@@ -136,9 +136,7 @@ describe("the tick's notices and a down hub", () => {
     r.lines.filter((l) => l === line).length;
   /** The dispatcher's reports in DIR (listed ones). */
   const reports = (dir = asks) =>
-    listAsks(dir, { owed: isLateCard }).filter(
-      (a) => a.kind === "report" && /asks( folder)? of /.test(a.text),
-    );
+    listAsks(dir, { owed: isLateCard }).filter((a) => a.kind === "report" && a.topic === "dispatch");
   /** The marked fixture folder: its asks moved to the hub from galley. */
   const markFixture = () => {
     const r = moveAsks(asks, { env: { ...process.env }, home: true, jobRelease: noJob });
@@ -236,12 +234,11 @@ describe("the tick's notices and a down hub", () => {
       expect(said(again, STILL)).toBe(0);
       expect(reports()).toHaveLength(1);
       markFixture();
-      const every = () => listAsks(asks, { all: true }).filter((a) => /asks( folder)? of /.test(a.text));
-      const before = every().length;
+      const before = listAsks(asks, { all: true }).length;
       setClock(T0 + (3 * REPORT_DAYS * DAY) / 1000);
       const marked = await tick();
       expect(marked.lines.filter((l) => /^asks: (still in files|.* filed as files)/.test(l))).toEqual([]);
-      expect(every()).toHaveLength(before);
+      expect(listAsks(asks, { all: true })).toHaveLength(before);
     },
     CASE_MS,
   );

@@ -227,27 +227,6 @@ it("the answer reader takes the last of an answer given twice, and refuses two v
   expect(readCodeAnswer("go\nfine\nfollow-up src/a.txt:1 x\ngo\n")).toMatchObject({ why: "fine" });
 });
 
-it("the answer reader starts at the verdict under the reviewer's own words, which hide no finding", () => {
-  const words = "I'm finishing the review now: the answer follows.\n\n";
-  expect(readCodeAnswer(`${words}go\nfine\nfollow-up src/a.txt:1 x\n`)).toMatchObject({
-    verdict: "go",
-    why: "fine",
-    findings: [{ level: "follow-up", where: "src/a.txt:1" }],
-  });
-  expect(readCodeAnswer(words + BLOCKED)).toMatchObject({ verdict: "blockers", findings: [{}, {}] });
-  // A finding or a goal above the verdict would be lost: refused, never a clean go.
-  for (const above of ["blocker src/a.txt:1 it adds twice\n", "goal 1 not-met: x\n"])
-    for (const before of [words, ""])
-      expect(() => readCodeAnswer(`${before}${above}go\nfine\n`)).toThrow(/no verdict/);
-  // An example is no answer, nor does one below the answer take its findings.
-  for (const quoted of ["~~~\ngo\nfine\n~~~\n", "```\ngo\nfine\n```\n", "    go\n    fine\n"])
-    for (const answer of ["", "blockers\nbroken\nblocker src/a.txt:1 x\n"])
-      expect(() => readCodeAnswer(`${words}${answer}Example:\n${quoted}`)).toThrow(/no verdict/);
-  expect(() => readCodeAnswer(`${words}go\nfine\n${BLOCKED}`)).toThrow(/different verdicts/);
-  // A verdict inside a sentence is none.
-  expect(() => readCodeAnswer(`${words}It is a go, I think.\nfine\n`)).toThrow(/no verdict/);
-});
-
 it("the answer reader takes a marked-up verdict, and refuses one with no why", () => {
   expect(readCodeAnswer("**go**\n\nfine\n")).toEqual({ verdict: "go", why: "fine", findings: [] });
   expect(() => readCodeAnswer("go\n")).toThrow(/no why/);

@@ -94,7 +94,7 @@ type Earlier = {
 export type Kept = { acted: boolean; opening: string[] };
 
 /** Each kept kind that isn't opened here, by why: another machine leads, the inbox's own lease, a login. */
-function unreadyOf(kinds: string[], notLead: string | null, { logins, inboxHeld }: Omit<Earlier, "tick">) {
+function unreadyOf(kinds: string[], notLead: string | null, { logins, inboxHeld }: Earlier) {
   const unready: Record<string, string> = {};
   // The inbox kind reads the inbox lease alone, the backlog kind the project's (RISA-1079). A session this
   // machine keeps is left running when the lease moves away: it only stops being reopened here.
@@ -110,10 +110,7 @@ function unreadyOf(kinds: string[], notLead: string | null, { logins, inboxHeld 
 }
 
 /** What the decision is made from. */
-export function readKept(
-  { p, g, env, mode }: StepFacts,
-  earlier: Omit<Earlier, "tick">,
-): Parameters<typeof keepAliveDecision>[0] {
+function readKept({ p, g, env, mode }: StepFacts, earlier: Earlier): Parameters<typeof keepAliveDecision>[0] {
   const { drain } = earlier;
   const kinds = keptKinds(env, { hub: hubConfigured(env) });
   return {

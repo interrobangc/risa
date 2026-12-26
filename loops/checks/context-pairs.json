@@ -69,7 +69,7 @@
     "dispatch -> backlog": 8,
     "dispatch -> build": 10,
     "dispatch -> checks": 1,
-    "dispatch -> config": 82,
+    "dispatch -> config": 81,
     "dispatch -> fleet": 18,
     "dispatch -> jobs": 4,
     "dispatch -> landing": 21,
