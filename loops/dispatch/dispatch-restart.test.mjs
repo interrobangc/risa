@@ -217,7 +217,7 @@ describe("dispatch --restart (RISA-1009)", () => {
       );
       const holder = spawn("node", [join(root, "holder.mjs"), "--every", "7"], { env, stdio: "ignore" });
       const exited = new Promise((r) => holder.on("exit", (code) => r(code)));
-      const end = Date.now() + 10_000;
+      const end = Date.now() + scaledWait(10_000);
       while (lockHolder(lock) !== holder.pid && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
       expect(lockHolder(lock)).toBe(holder.pid);
 
@@ -239,7 +239,7 @@ describe("dispatch --restart (RISA-1009)", () => {
       // --restart returns once the state names the new pid; its start line follows (RISA-1101).
       const started = `restarted (was pid ${holder.pid}; pid ${now}`;
       const logged = () => readFileSync(join(loops, ".dispatch.log"), "utf8");
-      const by = Date.now() + 10_000;
+      const by = Date.now() + scaledWait(10_000);
       while (!logged().includes(started) && Date.now() < by) await new Promise((r) => setTimeout(r, 50));
       expect(logged()).toContain(started);
 
@@ -248,6 +248,10 @@ describe("dispatch --restart (RISA-1009)", () => {
       expect(again.status).toBe(0);
       const third = lockHolder(lock);
       expect(third).not.toBe(now);
+      // It frees its lock before it is gone.
+      const left = Date.now() + scaledWait(10_000);
+      while (alive(/** @type {number} */ (now)) && Date.now() < left)
+        await new Promise((r) => setTimeout(r, 50));
       expect(alive(/** @type {number} */ (now))).toBe(false);
       expect(again.stdout).toContain(`pid ${now} -> ${third}`);
       expect(dstate().code).toMatchObject({ pid: third, every: 7 });
