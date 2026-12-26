@@ -352,7 +352,8 @@ export function swapNotice(
       env,
       // No hub call in a hook. A lane the fleet's lock moved (its record's `accountLock`, the dispatcher's)
       // opens on its record's account whatever a pin says, as its next launch will. A session with no account
-      // of its own opens on the lock's, which the dispatcher keeps in its record (`fleetLock`).
+      // of its own opens on the lock's, which the dispatcher keeps in its record (`fleetLock`),
+      // as it last told this run: with the dispatcher down a later lock isn't known here.
       lock: lane ? session.accountLock === true && lane.name : (lock ?? false),
     });
     const to = accountKey(current.dir, env);

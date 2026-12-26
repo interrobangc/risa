@@ -353,7 +353,6 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
         acct,
         dryRun,
       });
-    expect(at({ RISA_FLEET_PLACEMENT: "off" })).toEqual([]);
     // One long ended, which a listing would keep in its index.
     const past = join(p.sessions, "prd-past.json");
     writeFileSync(past, JSON.stringify({ pid: 1, ended: "2026-12-01T12:00:00Z" }));
@@ -362,6 +361,9 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
     expect(at({}, true)[0]).toMatch(/^would move prd-dawn: account harbor -> lantern/);
     expect(readdirSync(p.sessions)).toEqual(files);
     expect(recordOf("prd-dusk")).not.toHaveProperty("fleetLock");
+    // Off, no lane moves; what the lock says is told all the same.
+    expect(at({ RISA_FLEET_PLACEMENT: "off" })).toEqual([]);
+    expect(recordOf("prd-dawn")).toMatchObject({ account: "harbor", fleetLock: { account: false } });
     expect(recordOf("prd-dawn").account).toBe("harbor");
     const lines = at();
     expect(lines).toHaveLength(1);

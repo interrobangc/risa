@@ -369,21 +369,26 @@ type FleetLockTold = NonNullable<SessionRecord["fleetLock"]>;
  * This repo's sessions whose record doesn't hold what the fleet's lock now says (`fleetLock`: its `account`, or
  * false for none, and the `run` it is told to: a write that comes after a restart tells the new run nothing), which the context hook goes by for one whose record names no account of its own (RISA-5571);
  * none while the mode is unread. Where one is behind the mode is read anew, past the one this process keeps: a
- * session just opened under a new lock must not be told of the old one. Not for a dry run: the listing keeps its index of ended records.
+ * session just opened under a new lock must not be told of the old one. `pid`: the record's, for the
+ * write, which must make no record anew that was removed meanwhile. A lock holds with placement off too. Not for a dry run: the listing keeps its index of ended records.
  */
-export function fleetLocks(p: Paths, opts: Facts): { name: string; fleetLock: FleetLockTold }[] {
-  if (off(opts.env)) return [];
+export function fleetLocks(
+  p: Paths,
+  opts: Facts,
+): { name: string; fleetLock: FleetLockTold; pid?: number }[] {
   const m = loadMachineConfig({ env: opts.env });
   if (!accountsOf(m).length) return [];
   const unended = readUnended(p.sessions);
-  const behind = (mode: ModeInForce): { name: string; fleetLock: FleetLockTold }[] => {
+  const behind = (mode: ModeInForce): ReturnType<typeof fleetLocks> => {
     if (mode.unread) return [];
     const account = mode.mode === "fleet-locked" && mode.account ? mode.account : false;
     return unended.flatMap(({ name, record }) => {
       const run = runOf(record);
       if (run === null) return [];
       const told = record.fleetLock;
-      return told?.run === run && told.account === account ? [] : [{ name, fleetLock: { account, run } }];
+      return told?.run === run && told.account === account
+        ? []
+        : [{ name, fleetLock: { account, run }, pid: record.pid }];
     });
   };
   return behind(modeOf(m, opts)).length ? behind(modeOf(m, opts, true)) : [];
