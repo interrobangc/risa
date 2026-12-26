@@ -11,6 +11,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A job that ends as it starts is never refused as lost:** its record is read again before the start is judged, so one that ended well is taken and one that failed is told as failed. A project does nothing (RISA-5513)
 - **A restarted dispatcher isn't called stuck:** it is judged from its own start, not by the last tick of the one before it, and one that hangs before its first tick is now seen as stuck. A project does nothing (RISA-5522)
 - **A lead stays the lead through a failed step:** an error after a machine took or renewed a project's lead no longer makes it leave the lead's work undone; what failed is said in a line. A project does nothing (RISA-5483)
+- **A code review's answer loses no finding:** of an answer given twice the last counts, but one that leaves out a finding or an unmet goal given above it is now refused, and the review runs again; before, a go could hide a blocker. Blockers under a sentence of the reviewer's own now count; a go there is still refused. A project does nothing (RISA-5561, RISA-5520)
 
 ## v0.54.0
 

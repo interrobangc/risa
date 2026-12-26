@@ -65,6 +65,14 @@ const LINE =
 /** Whether LINE opens as a goal line does. */
 export const isGoalLine = (line: string): boolean => OPENS.test(line);
 
+/** The goals LINES call not met, a key each; a goal line that doesn't read is one, as it may say so. */
+export const unmetGoals = (lines: string[]): string[] =>
+  lines.filter(isGoalLine).flatMap((line) => {
+    const m = LINE.exec(line);
+    if (!m) return [line.trim()];
+    return /^not/i.test(m[2]!) ? [`goal ${m[1]} not-met`] : [];
+  });
+
 /**
  * The goal lines of a reviewer's ANSWER, one for each of GOALS in their order. Throws a SkepticError, naming what
  * is wrong, on a line that doesn't read, a goal not listed, answered twice, left out or given no
