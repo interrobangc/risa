@@ -41,5 +41,11 @@ function rowsOf(url: string, select: string, most = Infinity): unknown[] {
  */
 export const hubBackends = (url: string, most: number): unknown[] => rowsOf(url, "pid", most);
 
-/** The server closes every connection of the hub at URL. */
-export const closeBackends = (url: string): void => void rowsOf(url, "pg_terminate_backend(pid)");
+/**
+ * The server closes every connection of the hub at URL, each process gone before this returns: only signalled, one
+ * could still take the caller's next call and drop it.
+ */
+export function closeBackends(url: string): void {
+  const gone = rowsOf(url, `pg_terminate_backend(pid, ${scaledWait(10_000)})`);
+  if (gone.includes(false)) throw new Error("a connection the test closed is still open on the server");
+}
