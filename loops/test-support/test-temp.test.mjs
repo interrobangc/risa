@@ -158,6 +158,32 @@ describe("sweep", () => {
     expect(existsSync(join(root, `land-rt${process.pid}-AbC123`))).toBe(true);
     expect(existsSync(join(root, "land-AbC123"))).toBe(true);
   });
+
+  it("ends what still runs from a dead owner's dir, its parent gone, and nothing with a live parent (RISA-5080)", async () => {
+    const dir = join(root, `land-rt${spawnSync("true").pid}-XyZ789`);
+    mkdirSync(dir);
+    const script = join(dir, "stand-in.sh");
+    writeFileSync(script, "sleep 300\n:\n");
+    const held = spawnGroup("bash", [script], { stdio: "ignore" });
+    // set -m: a process group of its own, as a detached program's; the shell exits and leaves it to pid 1.
+    const left = spawnSync("bash", ["-c", `set -m; bash "${script}" >/dev/null 2>&1 & echo $!`], {
+      encoding: "utf8",
+    });
+    const orphan = Number(left.stdout.trim());
+    try {
+      expect(alive(orphan)).toBe(true);
+      sweep(root);
+      expect(await until(() => !alive(orphan))).toBe(true);
+      expect(alive(/** @type {number} */ (held.pid))).toBe(true);
+    } finally {
+      for (const pid of [orphan, held.pid])
+        try {
+          process.kill(-(/** @type {number} */ (pid)), "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+    }
+  });
 });
 
 describe("runGroup", () => {

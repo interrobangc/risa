@@ -7,7 +7,7 @@
 // - tempDir(prefix): a dir in the OS temp folder, <prefix>rt<pid>-XXXXXX, owned by
 //   this process: removeTemp removes it, else this process's exit does, else (the
 //   process was killed first) the next test process that loads this module does: the
-//   sweep removes each tagged dir whose owner pid is gone.
+//   sweep removes each tagged dir whose owner pid is gone, ending what still runs from it.
 // - testTempDir(prefix, opts): one test's dir, removed when that test finishes, pass or
 //   fail. Vitest's global onTestFinished names the case that started last, so under
 //   it.concurrent it removed a dir while its own case still read it (RISA-4079). A
@@ -168,7 +168,33 @@ export function testTempDir(prefix, opts = {}) {
   return dir;
 }
 
-/** Remove the tagged temp dirs in DIR (the OS temp folder) whose owner is gone; returns them. */
+/**
+ * SIGKILL to each orphan (its parent gone, so pid 1's) whose command line names a path under one
+ * of PATHS: what a killed test left running from its temp dir (RISA-5080). Its process group goes
+ * with it only when it leads the group: another's may hold a live shell. An agent's own process is
+ * left alone: its prompt is its command line, and may name anything.
+ * @param {string[]} paths
+ */
+function killOrphans(paths) {
+  const ps = spawnSync("ps", ["-A", "-o", "ppid=,pid=,pgid=,args="], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  for (const line of String(ps.stdout ?? "").split("\n")) {
+    const m = line.match(/^\s*1\s+(\d+)\s+(\d+)\s+(.*)$/);
+    if (!m || !paths.some((p) => m[3].includes(`${p}/`))) continue;
+    // The program, or the script an interpreter runs.
+    if (m[3].split(/\s+/, 2).some((w) => /(^|\/)(claude|codex)(\.\w+)?$/.test(w))) continue;
+    const pid = Number(m[1]);
+    if (pid === Number(m[2])) killGroup(pid);
+    else sigkill(pid);
+  }
+}
+
+/**
+ * Remove the tagged temp dirs in DIR (the OS temp folder) whose owner is gone, what still runs
+ * from them ended first; returns them.
+ */
 export function sweep(dir = tmpdir()) {
   const gone = [];
   let names;
@@ -180,19 +206,23 @@ export function sweep(dir = tmpdir()) {
   for (const name of names) {
     const pid = Number(name.match(TAG)?.[1]);
     if (!pid || pid === process.pid || alive(pid)) continue;
-    rmSync(join(dir, name), { recursive: true, force: true });
     gone.push(name);
   }
+  if (gone.length) killOrphans(gone.map((name) => join(dir, name)));
+  for (const name of gone) rmSync(join(dir, name), { recursive: true, force: true });
   return gone;
 }
 
-const killGroup = (pgid) => {
-  groups.delete(pgid);
+const sigkill = (target) => {
   try {
-    process.kill(-pgid, "SIGKILL");
+    process.kill(target, "SIGKILL");
   } catch {
     // Already gone.
   }
+};
+const killGroup = (pgid) => {
+  groups.delete(pgid);
+  sigkill(-pgid);
 };
 
 // The command runs as the group's leader (the wrapper execs it). The watchdog runs in
