@@ -155,8 +155,10 @@ export function steadyState(clock: () => number = Date.now): typeof liveState {
       keep(LISTED_MS, pid === record.pid ? record : moved);
       return said;
     }
+    // No answer: the next call asks again, and still knows where the session last ran.
+    if (said.state === "unknown") return said;
     // The process it last ran as may run on, its row gone: the record's, or the one it was moved to.
-    const rests = said.state === "dead" && [record, kept?.rests].find((r) => r && runs(r));
+    const rests = [record, kept?.rests].find((r) => r && runs(r));
     if (rests) keep(DROPPED_MS, rests);
     else last.delete(keyOf(record));
     return said;

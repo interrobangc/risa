@@ -143,11 +143,17 @@ describe("a wait whose session's daemon row flaps (RISA-4352)", () => {
         daemon: () => (asked++, row),
       }).state;
     expect(ask()).toBe("live");
-    row = { state: "gone" };
     clock += LISTED_MS;
+    // One read that fails doesn't lose where it runs.
+    row = { state: "unknown", cause: "no answer" };
+    expect(ask()).toBe("unknown");
+    row = { state: "gone" };
     expect(ask()).toBe("dead");
     const before = asked;
-    for (clock += 15_000; clock % 60_000 !== 0; clock += 15_000) expect(ask()).toBe("dead");
+    for (const end = clock + DROPPED_MS - 15_000; clock < end;) {
+      clock += 15_000;
+      expect(ask()).toBe("dead");
+    }
     expect(asked).toBe(before);
     clock += DROPPED_MS;
     ask();
