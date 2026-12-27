@@ -7,6 +7,7 @@ import { keepFleetMode } from "../providers/fleet-mode.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { swapNotice } from "./context-hook.ts";
 import { inboxEvent } from "./inbox-socket.ts";
 import { launchOf } from "./launch-facts.ts";
 
@@ -146,6 +147,43 @@ describe("a session's launch", () => {
   it("opens on its record's account, else the current one", () => {
     expect(gather("prd", { name: "quay" }).account?.dir).toBe("/acct/lantern");
     expect(gather("prd").account?.dir).toBe("/acct/harbor");
+  });
+
+  it("hears of a swap made after its launch, never of the one before it, whatever the fleet's lock chose (RISA-5636)", () => {
+    const state = (/** @type {string} */ account, /** @type {string} */ at) => {
+      const file = join(root, "swapped.json");
+      writeFileSync(file, JSON.stringify({ account, from: "lantern", at }));
+      return file;
+    };
+    const e = { ...env, RISA_HUB_URL: "postgres://fictional.invalid/launch-swap" };
+    Object.assign(e, { RISA_ACCOUNT_STATE: state("harbor", "2026-12-02T09:00:00Z") });
+    const row = { mode: "fleet-locked", account: "lantern", why: "drain it", at: "2026-12-01T09:00:00Z" };
+    keepFleetMode(/** @type {any} */ (e), /** @type {any} */ (row));
+    const open = (/** @type {string} */ name, /** @type {any} */ rec) => {
+      writeFileSync(join(root, `${name}.json`), JSON.stringify(rec));
+      const { account, env: own } = gather("prd", { name, background: true, env: e });
+      return { ...own, CLAUDE_CONFIG_DIR: account?.dir };
+    };
+    const told = (/** @type {string} */ name, /** @type {any} */ rec, /** @type {any} */ own) =>
+      swapNotice(rec, name, root, own, () => false)?.at ?? null;
+
+    // The lock opens it on lantern, this machine's current is harbor: each fresh one would be told in turn.
+    const rec = { kind: "prd", topic: "cove", managed: true };
+    const cove = open("prd-cove", rec);
+    expect(cove.CLAUDE_CONFIG_DIR).toBe("/acct/lantern");
+    expect(told("prd-cove", rec, cove)).toBeNull();
+    // One an older release opened says nothing of what it saw: told, as before.
+    expect(told("prd-cove", rec, { ...cove, RISA_SWAP_SEEN: undefined })).toBe("2026-12-02T09:00:00Z");
+    state("harbor", "2026-12-03T09:00:00Z");
+    expect(told("prd-cove", rec, cove)).toBe("2026-12-03T09:00:00Z");
+    // A lane goes by its record's own moves.
+    const lane = { ...rec, topic: "reef", account: "lantern", accountAt: "2026-12-03T10:00:00Z" };
+    const reef = open("prd-reef", lane);
+    expect(told("prd-reef", lane, reef)).toBeNull();
+    const moved = { ...lane, account: "harbor", accountAt: "2026-12-03T11:00:00Z" };
+    expect(told("prd-reef", moved, reef)).toBe("2026-12-03T11:00:00Z");
+    // A swap that takes the record's account away is the machine's again.
+    expect(told("prd-reef", rec, reef)).toBe("2026-12-03T09:00:00Z");
   });
 
   it("under a fleet lock opens every kind on the locked account, and refuses where it isn't listed (RISA-2660)", () => {

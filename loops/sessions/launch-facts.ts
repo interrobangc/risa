@@ -6,7 +6,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../config/config.ts";
-import { loadMachineConfig } from "../config/machine.ts";
+import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { adapterFor, launchChoice, startEnv } from "../providers/door.ts";
 import type { Launch, LaunchWords } from "../providers/door.ts";
 import { countsAs, describe, roleOfSession } from "../roles/door.ts";
@@ -14,7 +14,9 @@ import type { RoleFacts } from "../roles/door.ts";
 import { CONTEXT_LINK, LONG_RUN_TURN_LINE, homeFolders } from "./agent-cli.ts";
 import { programFor } from "./program-choice.ts";
 import { CONTEXT_SETTINGS, INBOX_MARK, RECORDER, takesPosts } from "./posts.ts";
-import { recordedAccount } from "./record.ts";
+import { isSessionName } from "../shared/session-name.ts";
+import { readRecord, recordedAccount } from "./record.ts";
+import { SWAP_SEEN, swapNow } from "./swap-seen.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -97,6 +99,7 @@ export const SESSION_ENV = [
   "RISA_CONTEXT_LINK",
   INBOX_MARK,
   "RISA_NO_HAND_OVER",
+  SWAP_SEEN,
 ] as const;
 
 export type LaunchAsk = {
@@ -149,9 +152,12 @@ export function launchOf(ask: LaunchAsk): Launch {
         ? join(HERE, "context.ts")
         : RECORDER;
   const link = contextLink(LOOPS, ask.env.PATH);
+  const machine = loadMachineConfig({ env: ask.env });
+  // Read before the account is chosen: a swap in between is a later one, so the session hears of it.
+  const seen = swapNow(isSessionName(name) ? readRecord(sessions, name) : null, accountsOf(machine), ask.env);
   const env: NodeJS.ProcessEnv = { ...ask.env };
   for (const k of SESSION_ENV) delete env[k];
-  Object.assign(env, { RISA_SESSION_NAME: name, RISA_CONTEXT_HOOK: script });
+  Object.assign(env, { RISA_SESSION_NAME: name, RISA_CONTEXT_HOOK: script, [SWAP_SEEN]: seen.mark });
   if (background)
     Object.assign(env, { RISA_SESSIONS_DIR: sessions, RISA_SESSION_ID: launchId, RISA_CONTEXT_LINK: link });
   else if (link) env.RISA_CONTEXT_LINK = link;
@@ -172,7 +178,7 @@ export function launchOf(ask: LaunchAsk): Launch {
     effort: programFor({
       role: countsAs(kind).machine,
       recorded: { cli: program.id },
-      machine: loadMachineConfig({ env: ask.env }),
+      machine,
     }).effort,
     permissionMode: words.permissionMode,
     tools: { allowed: errand ? undefined : (tools?.allowed ?? []), only: words.only },
