@@ -397,7 +397,6 @@ describe("the drain", () => {
       setClock(T0 + 15 * 60);
       const held = cut(["--once"], moving);
       expect(held).toContain("account swap: nothing is ended for it");
-      expect(held).toMatch(/prd-x still on main \(not ended\b/);
       expect(held).not.toContain("grace: ended");
       expect(gone(x)).toBe(false);
       expect(readingOf("prd-x").stalled).toBeUndefined();

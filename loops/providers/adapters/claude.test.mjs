@@ -349,17 +349,23 @@ describe("the Claude adapter", () => {
     });
 
     it("a session begun as the listing was made, or since, is never gone by it", () => {
-      const dir = configDir();
-      startRound();
-      ask(dir, 60);
-      const before = reads();
-      const { bgId, sessionId } = claude.launch(launchSpec(dir));
-      const listed = reads();
-      const record = { bgId, sessionId, configDir: dir, pid: sleeperPid, started: new Date().toISOString() };
-      for (const held of [true, false])
-        expect(claude.state(record, { pass: Date.now(), held }).state).toBe("live");
-      expect(listed).toBeGreaterThan(before);
-      expect(reads()).toBeGreaterThan(listed);
+      // Its record was read before the listing, or after it.
+      for (const read of [-1000, 1000])
+        for (const held of [true, false]) {
+          const dir = configDir();
+          startRound();
+          const [at, pass] = [Date.now(), Date.now() + read];
+          expect(ask(dir, 60)).toBe("gone");
+          // Its row comes by another process's launch: the listing without it is still the round's.
+          const row = { id: "e5d4c3b2", kind: "background", sessionId: CHOSEN, pid: standIn().pid };
+          writeFileSync(join(state, `row-${Buffer.from(dir).toString("hex")}.json`), JSON.stringify(row));
+          const record = { bgId: row.id, sessionId: CHOSEN, configDir: dir, pid: row.pid };
+          const said = (/** @type {number} */ startedAt) =>
+            claude.state({ ...record, started: new Date(startedAt).toISOString() }, { pass, held }).state;
+          // One long begun is judged by it: the guard is the start's.
+          expect(said(at - 60_000)).toBe("gone");
+          expect(said(at - 1000)).toBe("live");
+        }
     });
 
     it("a listing that fails leaves the account's sessions unknown for the round, not asked again", () => {

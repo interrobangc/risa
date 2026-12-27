@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { rankScan } from "./ask-rank-scan.ts";
 
 const NOW = Date.parse("2026-12-20T09:00:00.000Z");
@@ -109,6 +109,30 @@ it("ranks an open question, reading no record but its asker's and the holders'",
   record(main, "plan-oven");
   expect((await scan())[0].fact.questions[0].reasons).toEqual(["bread waits on it", "its session has ended"]);
   expect(log).toEqual([]);
+});
+
+it("sees who waits on a later project's question, begun after the first project's was read (RISA-5652)", async () => {
+  const live = { kind: "plan", pid: process.pid, started: new Date(Date.now() - process.uptime() * 1000) };
+  for (const name of ["bakery", "cellar"]) record(checkout(name), "plan-oven", JSON.stringify(live));
+  hub["bakery-store"] = [ask()];
+  hub["cellar-store"] = [ask({ id: "a7", topic: "flour" })];
+  const listed = /** @type {any} */ (call.getMockImplementation());
+  call.mockImplementation(async (op, args) => {
+    if (args.project === "cellar-store") {
+      const waiter = spawnGroup(
+        process.execPath,
+        ["-e", "setTimeout(() => {}, 60000)", "--", "ask", "--wait", "a7"],
+        {
+          stdio: "ignore",
+        },
+      );
+      await new Promise((up) => waiter.once("spawn", up));
+    }
+    return listed(op, args);
+  });
+  const [bakery, cellar] = (await scan()).map(({ fact }) => fact.questions[0]);
+  expect(bakery.reasons).toEqual(["bread waits on it"]);
+  expect(cellar).toMatchObject({ id: "a7", urgency: "now" });
 });
 
 it("gives no fact for an open question that is still a file here", async () => {

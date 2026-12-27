@@ -281,7 +281,7 @@ function runningRows(rows: unknown): unknown {
  * failure is kept no longer than ever. `state` believes a live row only while its pid runs, and says gone
  * only by a read made since its record's pass began. A session the daemon drops during a tick whose pid runs on
  * under a child (RISA-3458) reads live until then: only a new read could tell it from a live one, so its
- * reopening waits for the next tick. A read made before SINCE is not used. In a round of the state tender (RISA-5652) the
+ * reopening waits for the next tick. A read made before SINCE is not used. In a round (shared/tick-memo.ts, RISA-5652) the
  * rows serve all of it too, a failure as well: an account whose read fails is unknown for the round, not asked again.
  */
 function agentsCached(env: NodeJS.ProcessEnv, since?: number, pass?: number): unknown {
@@ -371,12 +371,13 @@ function start(name: string, args: string[], want: Want, env: NodeJS.ProcessEnv)
 const ROW_SETTLED_MS = 5000;
 
 /**
- * From when on a read of the rows says whether RECORD's session is gone: AT, its record's read. In a round of the state
- * tender a read made once the session had started is enough, however many records are read after it (RISA-5652).
+ * From when on a read of the rows says whether RECORD's session is gone: AT, its record's read. In a round it is a while
+ * after the session's start, so one read serves every record of a session that ran by then, whenever each is read, and a
+ * younger one is asked about anew (RISA-5652).
  */
 function saysFrom(record: RunnerRecord, at: number): number {
   const started = inRound() ? Date.parse(record.started ?? "") : NaN;
-  return Number.isNaN(started) ? at : Math.min(at, started + ROW_SETTLED_MS);
+  return Number.isNaN(started) ? at : started + ROW_SETTLED_MS;
 }
 
 /** The daemon's row of RECORD's bgId (else its sessionId), from the kept read of its config folder. */
