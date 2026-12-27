@@ -734,15 +734,25 @@ export function storeFor(
 
 /**
  * storeFor's list in this process: on the hub one async call, no Node started for it. For a
- * loop that lists again and again.
+ * loop that lists again and again. HUB: the hub call of a caller that holds a connection; PROJECT: asksProjectOf's answer, of one that has it.
  */
 export async function listStored(
   dir: string,
-  { archived = false, env = process.env }: { archived?: boolean; env?: Env } = {},
+  {
+    archived = false,
+    env = process.env,
+    hub = hereHub(env as NodeJS.ProcessEnv),
+    project,
+  }: {
+    archived?: boolean;
+    env?: Env;
+    hub?: (op: string, args?: any) => Promise<any>;
+    project?: string;
+  } = {},
 ): Promise<Stored[]> {
   if (!onHub(dir)) return storeFor(dir, { env }).list({ archived });
-  const rows = await hereHub(env as NodeJS.ProcessEnv)("asks.list", {
-    project: asksProjectOf(dir, env),
+  const rows = await hub("asks.list", {
+    project: project ?? asksProjectOf(dir, env),
     archived,
   });
   return rows.map(storedRow);

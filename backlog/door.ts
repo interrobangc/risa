@@ -11,6 +11,7 @@ export {
   newInboxLines,
   onHub,
   openTopics,
+  openTopicsOn,
   queueFolder,
   readBacklog,
   stillQueued,
