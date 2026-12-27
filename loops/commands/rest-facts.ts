@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { asksDirOf, awaitingAsks, inOneWait } from "../attention/door.ts";
 import { branchKinds, configPath, loadConfig } from "../config/config.ts";
-import { landedNow, laneWaits, topicItemsNow, worktreesOf } from "../dispatch/door.ts";
+import { landedNow, laneWaits, worktreesOf } from "../dispatch/door.ts";
 import { LIVE_STATES, readRecords, runnerRead } from "../jobs/door.ts";
 import { gitWithin, unlandedWork } from "../landing/door.ts";
 import { wordsSince } from "../messaging/door.ts";
@@ -15,16 +15,14 @@ import type { EndingSession, EndRest } from "../sessions/door.ts";
 import { heldHub } from "../store/hub-worker.ts";
 import { defaultHub } from "../store/live-backend.ts";
 import { withHeldHub } from "../store/tick-hub.ts";
-import { sendNotices } from "./backlog-notices.ts";
+import type { RestRead } from "./rest-read.ts";
 
 /** The longest one read may take, and all of them. */
 export const REST_LIMITS = { each: 20_000, all: 60_000 };
 
-export type RestRow = { topic: string; state: string; flags?: string[]; after?: string[] };
-
 /**
  * Whether ENDING's topic is at rest in MAIN: what it waits for, or why it isn't; null for a standing topic, whose
- * self-end the dispatcher remembers by itself. ROWS: the backlog's, just read; null: they can't be. Its hub calls go
+ * self-end the dispatcher remembers by itself. BACKLOG: the rows and the awaited topics' items, just read; null: they can't be. Its hub calls go
  * over one connection of this process: a Node for each would make the end slower.
  */
 export const restHere = (...asked: Parameters<typeof judge>): EndRest | null =>
@@ -33,11 +31,11 @@ export const restHere = (...asked: Parameters<typeof judge>): EndRest | null =>
 function judge(
   main: string,
   { topic, session, started }: EndingSession,
-  rows: RestRow[] | null,
+  backlog: RestRead | null,
   { env = process.env, limits = REST_LIMITS, now = Date.now() } = {},
 ): EndRest | null {
-  const row = rows?.find((r) => r.topic === topic);
-  if (!rows || !row) return { why: "its row in the backlog can't be read" };
+  const row = backlog?.rows.find((r) => r.topic === topic);
+  if (!backlog || !row) return { why: "its row in the backlog can't be read" };
   if (row.flags?.includes("standing")) return null;
   const until = Date.now() + limits.all;
   const unread: string[] = [];
@@ -94,18 +92,14 @@ function judge(
     const only = row.after ?? [];
     if (!only.length) return [];
     let failed = false;
-    // In this process, with no Node of its own, and each topic's once: the landed guard asks twice.
-    const readItems = topicItemsNow(main, (notices) => sendNotices(notices, () => {}));
-    const lists = new Map<string, ReturnType<typeof readItems>>();
     const items = (t: string) => {
-      if (!lists.has(t)) lists.set(t, readItems(t));
-      const list = lists.get(t) ?? null;
+      const list = backlog.items[t] ?? null;
       failed ||= !list;
       return list;
     };
-    const landed = gitWithin(ms, () => landedNow(main, { rows, worktrees, items, only }));
+    const landed = gitWithin(ms, () => landedNow(main, { rows: backlog.rows, worktrees, items, only }));
     if (failed) throw new Error("the items of one can't be listed");
-    return awaited(row, rows, landed);
+    return awaited(row, backlog.rows, landed);
   });
   const edits = read("its files", false, (timeout) => {
     const args = ["--no-optional-locks", "-C", dir, "status", "--porcelain", "--untracked-files=all"];

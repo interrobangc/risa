@@ -117,6 +117,19 @@ describe("the step", () => {
     expect(run(false)).toBe(false);
     expect(() => run(true)).toThrow("the lanes are read");
   });
+
+  it("ends nothing with RISA_LANE_IDLE=off, and reads no lane", () => {
+    const facts = {
+      env: { RISA_LANE_IDLE: "off" },
+      mode: {},
+      g: { facts: { work: { on: true, why: "" } } },
+      get p() {
+        throw new Error("the lanes are read");
+      },
+    };
+    const handed = { drain: { state: "normal", why: "" }, gates: {} };
+    expect(laneIdleStep.step(/** @type {any} */ (facts), /** @type {any} */ (handed), () => {})).toBe(false);
+  });
 });
 
 describe("the step of the marks (RISA-5225)", () => {
@@ -135,7 +148,14 @@ describe("the step of the marks (RISA-5225)", () => {
     };
     const modes = [{ limited: true }, { paused: true }, { hubDown: true }];
     for (const mode of modes) expect(idleMarksStep.runs(/** @type {any} */ (mode))).toBe(true);
-    idleMarksStep.step(/** @type {any} */ (facts), {}, () => {});
+    const mark = () => idleMarksStep.step(/** @type {any} */ (facts), {}, () => {});
+    // It ended again since the tick read it: that end stands.
+    const again = { ...record, idleEnd: { ...record.idleEnd, at: "2027-01-15T02:59:00Z" } };
+    writeFileSync(join(sessions, "prd-x.json"), JSON.stringify(again));
+    mark();
+    expect(JSON.parse(readFileSync(join(sessions, "prd-x.json"), "utf8"))).toEqual(again);
+    writeFileSync(join(sessions, "prd-x.json"), JSON.stringify(record));
+    mark();
     const after = JSON.parse(readFileSync(join(sessions, "prd-x.json"), "utf8"));
     expect(after).toMatchObject({ pid: 4242 });
     expect(after).not.toHaveProperty("idleEnd");
@@ -224,9 +244,7 @@ describe("the marks kept", () => {
     const records = (/** @type {number} */ min) => [
       { name: "prd-x", live: true, record: { idleEnd: idleEnd(min) } },
     ];
-    expect(keep({ facts: { now }, records: records(6) })).toEqual([
-      ["writeRecord", "prd-x", { idleEnd: undefined }],
-    ]);
+    expect(keep({ facts: { now }, records: records(6) })).toEqual([["clearIdleEnd", "prd-x", idleEnd(6).at]]);
     expect(keep({ facts: { now }, records: records(4) })).toEqual([]);
   });
 

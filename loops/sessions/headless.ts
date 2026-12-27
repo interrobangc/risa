@@ -21,6 +21,8 @@
 //       the program's own stop (failing, under each of the machine's account folders and the default:
 //       stopDirs, RISA-4382), then the record's `ended`; when the stop fails and the record's own process still
 //       runs (one its service dropped, RISA-3458), SIGTERM to it and its descendants first (exit 1 when that fails)
+//       With --if-live (`end`'s): exit 4 when it isn't live, else it says first that it ends it, as stopping the
+//       caller's own session may take this output with it. In one start with the stop (RISA-5225).
 //   node headless.ts attach-line <name>
 //       the shell line a tab runs to attach
 import { randomUUID } from "node:crypto";
@@ -31,7 +33,7 @@ import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.
 import { mainOf } from "../config/host.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { defaultDir, liveDirRefusal, readRecord, writeRecord } from "./record.ts";
-import { isLive, liveState } from "./liveness.ts";
+import { isLive, liveRecord, liveState } from "./liveness.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
 import type { RunnerRecord, Stopped } from "../providers/door.ts";
@@ -198,7 +200,7 @@ function headlessRecord(name: string): Record<string, any> {
 if (isMain(import.meta.url)) {
   const [cmd, name, ...rest] = process.argv.slice(2);
   const usage =
-    "usage: headless.ts launch <name> <kind> --display <d> [--role <r>] [--cli <program>] -- <its words…> | launch <name> --resume -- <prompt> | stop <name> | attach-line <name>";
+    "usage: headless.ts launch <name> <kind> --display <d> [--role <r>] [--cli <program>] -- <its words…> | launch <name> --resume -- <prompt> | stop <name> [--if-live] | attach-line <name>";
   try {
     if (!name) throw new Refusal(usage);
     if (cmd === "launch") {
@@ -219,6 +221,11 @@ if (isMain(import.meta.url)) {
       for (const [k, v] of Object.entries(fields))
         if (v !== undefined && v !== null) console.log(`${k}=${v}`);
     } else if (cmd === "stop") {
+      if (rest.length && (rest.length > 1 || rest[0] !== "--if-live")) throw new Refusal(usage);
+      if (rest.length) {
+        if (!liveRecord(defaultDir(), name)) process.exit(4);
+        console.log(`Ending ${name} (headless, through claude stop).`);
+      }
       const record = headlessRecord(name);
       const program = adapterFor(record);
       if (!program.can.hosted) {

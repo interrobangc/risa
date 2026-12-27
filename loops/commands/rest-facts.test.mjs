@@ -44,7 +44,7 @@ const row = (/** @type {string} */ topic, more = {}) => ({
   ...more,
 });
 const look = (/** @type {any} */ rows = [row("garden")], more = {}) =>
-  restHere(main, ENDING, rows, { env, now: NOW, ...more });
+  restHere(main, ENDING, rows && { rows, items: {} }, { env, now: NOW, ...more });
 
 beforeAll(() => {
   root = realpathSync(tempDir("rest-facts-"));

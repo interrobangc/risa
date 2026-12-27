@@ -90,7 +90,9 @@ drop_mailbox() {
 }
 # stop_headless NAME → ends NAME's headless session through Claude Code, if live.
 stop_headless() {
-  node "$bin/sessions/sessions.ts" live "$1" > /dev/null 2>&1 || {
+  local rc=0
+  node "$bin/sessions/headless.ts" stop "$1" --if-live || rc=$?
+  ((rc != 4)) || {
     # Its end recorded, if known dead: an endless record is probed by every later reader (RISA-3500).
     node "$bin/sessions/sessions.ts" mark-dead "$1" ||
       echo "warning: couldn't record $1's end" >&2
@@ -98,9 +100,7 @@ stop_headless() {
     drop_mailbox "$1"
     exit 0
   }
-  # Say it first: stopping the caller's own session may take this output with it.
-  echo "Ending $1 (headless, through claude stop)."
-  node "$bin/sessions/headless.ts" stop "$1" || exit 1
+  ((rc == 0)) || exit 1
   drop_mailbox "$1"
   exit 0
 }

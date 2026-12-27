@@ -1,33 +1,30 @@
 #!/usr/bin/env node
 // What end-session.sh reads before it ends a session: sessions' own answer (sessions/session-end.ts, whose
 // head says what it takes and prints), handed the waiting ids of a topic's row and whether the topic is at
-// rest (rest-facts.ts), both from one read of the backlog's rows.
+// rest (rest-facts.ts), both from one read of the backlog (rest-read.ts).
 import { type EndGiven, endCommand } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { backlogOn } from "./backlog-child.ts";
+import { onBacklog } from "./backlog-child.ts";
 import { restHere } from "./rest-facts.ts";
+import type { RestRead } from "./rest-read.ts";
 
-/** The longest the read of the rows may hold an end. */
-const ROWS_LIMIT_MS = 60_000;
+/** The longest the read of the backlog may hold an end. */
+const READ_LIMIT_MS = 60_000;
 
-/** What the end is handed; the rows are read once, on the first ask. */
+/** What the end is handed; the backlog is read once, on the first ask. */
 export function endGiven(): EndGiven {
-  let rows: any[] | null | undefined;
-  /** MAIN's rows now, or null: an unreadable backlog. */
-  const rowsOf = (main: string) => {
-    if (rows !== undefined) return rows;
-    rows = null;
-    const r = backlogOn(main, ["prd", "list", "--json"], ROWS_LIMIT_MS);
-    const list: unknown = r?.status === 0 ? JSON.parse(r.stdout) : null;
-    rows = Array.isArray(list) ? list : null;
-    return rows;
+  let read: RestRead | null | undefined;
+  /** What TOPIC's end reads of MAIN's backlog, or null: it can't be read. */
+  const readOf = (main: string, topic: string) => {
+    if (read !== undefined) return read;
+    read = null;
+    const r = onBacklog(main, "rest-read.ts", [topic], { timeout: READ_LIMIT_MS, says: true });
+    if (r?.status === 0) read = JSON.parse(r.stdout) as RestRead;
+    return read;
   };
   return {
-    waitingIds(main, topic) {
-      const row = rowsOf(main)?.find((x) => x.topic === topic);
-      return Array.isArray(row?.waitingIds) ? row.waitingIds : null;
-    },
-    rest: (main, ending) => restHere(main, ending, rowsOf(main)),
+    waitingIds: (main, topic) => readOf(main, topic)?.rows.find((r) => r.topic === topic)?.waitingIds ?? null,
+    rest: (main, ending) => restHere(main, ending, readOf(main, ending.topic)),
   };
 }
 

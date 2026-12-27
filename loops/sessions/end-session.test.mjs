@@ -3,13 +3,14 @@
 // walk up finds a real claude). What each path says and ends: sessions.test.mjs,
 // loops/headless-open.test.mjs.
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { launchFiles } from "../providers/codex/files.ts";
 import { readRecord, writeRecord } from "./record.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -49,13 +50,13 @@ const ROWS = [
   { topic: "gone", state: "planned", waitingIds: [] },
   { topic: "fixes", state: "planned", flags: ["standing"], waitingIds: [] },
 ];
-const BACKLOG = `console.log(${JSON.stringify(JSON.stringify(ROWS))});
+const BACKLOG = `console.log(${JSON.stringify(JSON.stringify({ rows: ROWS, items: {} }))});
 `;
 // Run by the stub claude: each case's record written in a folder of its own, then the end's first reads as
 // end-session.sh makes them, a few at once, and what the record and the reads say after.
 const CASES = `import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 const { STUB_STATE: state, RISA_MAIN: main } = process.env;
 const { cases, front } = JSON.parse(readFileSync(join(state, "cases.json"), "utf8"));
 const out = {};
@@ -136,7 +137,7 @@ beforeAll(async () => {
     roots: ["loops/sessions/sessions.ts", "loops/sessions/headless.ts", "loops/commands/message-pickup.ts"],
     extra: ["shared/lib.sh", "backlog-config.sh", "sessions/end-session.sh"],
   });
-  writeFileSync(join(main, "loops/commands/backlog-front.ts"), BACKLOG);
+  writeFileSync(join(main, "loops/commands/rest-read.ts"), BACKLOG);
   env = {
     ...process.env,
     ...compileCache(root),
@@ -194,6 +195,24 @@ describe("end-session.sh", () => {
     expect(after?.idleEnd).toMatchObject({ self: true, items: ["RISA-1", "RISA-2"] });
     expect(Date.parse(String(after?.selfEnded))).toBeLessThanOrEqual(Date.parse(String(after?.ended)));
     expect(starts().length, starts().join("\n")).toBeLessThanOrEqual(5);
+  });
+
+  it("ends a Codex session by its own word in at most five, its driver asked on its socket", async () => {
+    const s = await session();
+    record("prd-own", s.pid, { topic: "own", cli: "codex", headless: true, managed: true, launchId: "l-1" });
+    // The files of its launch; a plain file is no socket, so the ask is made and refused, and it is signalled.
+    const files = launchFiles(join(sessions, ".headless"), "prd-own");
+    mkdirSync(dirname(files.specFile), { recursive: true });
+    const socket = join(state, "socket");
+    writeFileSync(socket, "");
+    writeFileSync(files.specFile, JSON.stringify({ socket, state: join(state, "driver.json") }));
+    const r = await end(["prd-own"], { RISA_SESSION_NAME: "prd-own", RISA_SESSION_ID: "l-1" });
+    expect(r.status, r.out).toBe(0);
+    await s.done;
+    expect(readRecord(sessions, "prd-own")?.idleEnd).toMatchObject({ self: true });
+    const all = starts();
+    expect(all.length, all.join("\n")).toBeLessThanOrEqual(5);
+    expect(all.join("\n")).toContain("message-pickup");
   });
 
   it("leaves the topic at rest on a session's own end, and marks no other", async () => {

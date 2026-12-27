@@ -369,13 +369,14 @@ export function actOnLaneIdle(actions: LaneIdleAction[], facts: Facts, door: Ste
 }
 
 /** The mark on a session still live GRACE_MIN after it, whose end never came through, taken off. */
-export function clearMarks({ g }: Pick<StepFacts, "g">, door: Pick<StepDoor, "writeRecord">, say: Say) {
+export function clearMarks({ g }: Pick<StepFacts, "g">, door: Pick<StepDoor, "clearIdleEnd">, say: Say) {
   const { now } = g.facts;
   for (const r of g.records) {
     const end = idleEndOf(r.record);
     if (!end || !r.live || now - Date.parse(end.at) < GRACE_MIN * 60_000) continue;
-    door.writeRecord(r.name, { idleEnd: undefined });
-    say(`lane-idle: ${r.name} is still live after its end: its mark is taken off`);
+    // That mark alone: the session may have ended for good since the tick read it.
+    if (door.clearIdleEnd(r.name, end.at))
+      say(`lane-idle: ${r.name} is still live after its end: its mark is taken off`);
   }
 }
 
