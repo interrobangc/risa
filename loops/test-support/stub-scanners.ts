@@ -19,6 +19,7 @@ export const stubScanners = (over: Partial<Scanners> = {}): Scanners => ({
     ),
   planOf: () => ({ key: null, drainLine: STUB_DRAIN }),
   turns: async () => {},
+  ranked: async () => [],
   call: async () => [],
   nightly: async () => {},
   ...over,

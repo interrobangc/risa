@@ -76,13 +76,16 @@ const fileOf = (dir: string, name: string) => {
   return join(dir, `${name}.json`);
 };
 
+/** Whether PATH is there; one that can't be looked at (its folder closed to us) throws, where existsSync says no. */
+const isThere = (path: string): boolean => statSync(path, { throwIfNoEntry: false }) !== undefined;
+
 /**
  * NAME's record, null only when its file is absent; a read or parse that fails throws, so a
  * caller can tell a gone record from one it couldn't read (RISA-2788). readRecord reads both as null.
  */
 export function readRecordStrict(dir: string, name: string): SessionRecord | null {
   const f = fileOf(dir, name);
-  if (!existsSync(f)) return null;
+  if (!isThere(f)) return null;
   return JSON.parse(readFileSync(f, "utf8"));
 }
 
@@ -135,15 +138,22 @@ export const isHeadless = (record: Record<string, any> | null | undefined): bool
 /** When readRecords read each record it gave: the start of that record's pass. */
 export const passOf = new WeakMap<object, number>();
 
-/** Every record in DIR, or NAMES' alone: one pass, whose records share one read of their program's service. */
-export function readRecords(dir: string, names?: string[]): { name: string; record: SessionRecord }[] {
-  if (!existsSync(dir)) return [];
+/**
+ * Every record in DIR, or NAMES' alone: one pass, whose records share one read of their program's service.
+ * STRICT: one that can't be read or parsed throws (readRecordStrict); else it is told and left out.
+ */
+export function readRecords(
+  dir: string,
+  names?: string[],
+  { strict = false }: { strict?: boolean } = {},
+): { name: string; record: SessionRecord }[] {
+  if (!(strict ? isThere(dir) : existsSync(dir))) return [];
   // In their files' order, as ever: `prd-oven-2.json` comes before `prd-oven.json`.
   const files: string[] =
     names?.map((n) => `${n}.json`) ?? readdirSync(dir).filter((f: string) => f.endsWith(".json"));
   const found = files.toSorted().flatMap((f) => {
     const name = f.slice(0, -5);
-    const record = readRecord(dir, name);
+    const record = strict ? readRecordStrict(dir, name) : readRecord(dir, name);
     return record === null ? [] : [{ name, record }];
   });
   const at = Date.now();

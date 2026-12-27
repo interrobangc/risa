@@ -37,8 +37,16 @@ type Env = Record<string, string | undefined>;
 type SessionSeen = { pid: number; account?: string | null } & Record<string, any>;
 /** One session's activity: `name`, and what the facts below take from it. */
 type Row = Record<string, any>;
-/** Each project's rows, and the project to main checkout map they came from. */
-export type Scanned = { scanned: [string, Row[]][]; repos: Map<string, string>; unread: Set<string> };
+/**
+ * Each project's rows, and the project to main checkout map they came from; CHECKOUTS: every configured one as
+ * [project, main checkout], two of one name both there, where the map keeps the last.
+ */
+export type Scanned = {
+  scanned: [string, Row[]][];
+  repos: Map<string, string>;
+  unread: Set<string>;
+  checkouts: [string, string][];
+};
 
 /** One of the hub's operations, by name, on an open connection. */
 export type HubCall = (db: any, op: string, args: Record<string, unknown>) => Promise<any>;
@@ -71,6 +79,15 @@ export type Scanners = AccountScanners & {
       log: (line: string) => void;
     },
   ) => Promise<unknown>;
+  /** One fact per project it can vouch for now, worked out afresh each connected round. Fleet publishes them and doesn't know what they hold. */
+  ranked: (o: {
+    checkouts: Scanned["checkouts"];
+    machine: string;
+    now: number;
+    env: Env;
+    call: (op: string, args: Record<string, unknown>) => Promise<any>;
+    log: (line: string) => void;
+  }) => Promise<Fact[]>;
   /** The hub's operations. */
   call: HubCall;
   /** Asked each round: starts the nightly dump of the hub at URL when this machine holds it and it is due. */
@@ -100,6 +117,7 @@ function reposOf(
 ) {
   const repos = new Map<string, string>();
   const configs = new Map<string, Record<string, any> | null | false>();
+  const byPath = new Map<string, string>();
   for (const r of machine?.repos ?? []) {
     let config: Record<string, any> | null | false = null;
     let name: string | null = null;
@@ -117,9 +135,11 @@ function reposOf(
     }
     const project = name || basename(r.path);
     repos.set(project, r.path);
+    byPath.set(r.path, project);
     configs.set(project, config);
   }
-  return { repos, configs };
+  const checkouts = [...byPath].map(([path, project]): [string, string] => [project, path]);
+  return { repos, configs, checkouts };
 }
 
 /** FACTS with the tender fact carrying HUBNEXT and HUBNOW, each left out when null. Pure. */
@@ -270,13 +290,13 @@ export function tenderFacts(
     loadConfig?: ConfigLoad;
   } = {},
 ): Fact[] {
-  const { repos, configs } = reposOf(machine, env, log, load);
+  const { repos, configs, checkouts } = reposOf(machine, env, log, load);
   const home = env.HOME || homedir();
   const found = scanners.sessions({ machine, repos, now, home });
   const held = accounts({ machine, sessions: found, now, cache, env, scanners });
   const scanned = repoRows(repos, now, configs, scanners.activity, log);
   const unread = new Set([...repos.keys()].filter((project) => configs.get(project) === false));
-  onRows?.({ scanned, repos, unread });
+  onRows?.({ scanned, repos, unread, checkouts });
   const name = machineName(env);
   const presence = scanned.flatMap(([project, rows]) => {
     const config = configs.get(project);
