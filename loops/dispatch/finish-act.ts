@@ -1,28 +1,32 @@
 // The act of a finish decision (finish.ts): the sessions ended, the worktree removed, one report filed; and
 // the keys of the reports filed, in the dispatcher's state.
+import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { asksDirOf } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
+import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import type { FinishDecision } from "./finish.ts";
 import { pathsOf, readStateFile, updateStateFile } from "./lock-holder.ts";
-import { run } from "./run.ts";
 import type { DispatchState } from "./state.ts";
-import { removalLimit, runLimit } from "./worktrees.ts";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /**
  * Applies an act or report decision: ends the sessions, runs commands/rm.sh, files the
- * report, each within a limit, one past it failed (RISA-5585). Returns what it did. opts.name: the worktree's name for rm.
+ * report. Returns what it did. opts.name: the worktree's name for rm.
  */
 export function applyFinish(
   d: FinishDecision,
   { main, env = process.env, name = d.topic }: { main: string; env?: NodeJS.ProcessEnv; name?: string },
 ) {
-  const bash = (script: string, args: string[], timeout = runLimit()) => {
-    const r = run("bash", [join(HERE, script), ...args], { cwd: main, env, timeout });
-    return { ok: r.ok, lines: `${r.out}\n${r.err}`.split("\n").filter((l) => l.trim()) };
+  const bash = (script: string, args: string[]) => {
+    const r = spawnSync("bash", [join(HERE, script), ...args], { cwd: main, env, encoding: "utf8" });
+    sessionsMayHaveChanged();
+    return {
+      ok: r.status === 0,
+      lines: `${r.stdout ?? ""}${r.stderr ?? ""}`.split("\n").filter((l) => l.trim()),
+    };
   };
   const ended: string[] = [];
   let text: string[];
@@ -46,7 +50,7 @@ export function applyFinish(
         ...failLines.map((l) => `  ${l}`),
       ];
     } else {
-      const rm = bash("commands/rm.sh", [name], removalLimit());
+      const rm = bash("commands/rm.sh", [name]);
       ok = rm.ok;
       text = [
         `${toolCmd.prd} finish ${d.topic}: ${ended.length ? `ended ${ended.join(", ")}; ` : ""}${rm.ok ? `removed ${name}` : `${toolCmd.prd} rm ${name} failed`}:`,
@@ -59,7 +63,7 @@ export function applyFinish(
       ...d.reasons.map((r) => `- ${r.why}${r.line ? ` (${r.line})` : ""}`),
     ];
   } else return { ok, ended, report: null, filed: false };
-  const r = run(
+  const r = spawnSync(
     process.execPath,
     [
       join(HERE, "commands", "ask-front.ts"),
@@ -73,11 +77,12 @@ export function applyFinish(
     ],
     {
       cwd: main,
+      encoding: "utf8",
       env: { ...env, RISA_ASKS_DIR: asksDirOf(main, env) },
     },
   );
-  if (!r.ok) console.error(`finish: couldn't file the report: ${r.err}`);
-  return { ok: ok && r.ok, ended, report: text.join("\n"), filed: r.ok };
+  if (r.status !== 0) console.error(`finish: couldn't file the report: ${(r.stderr || "").trim()}`);
+  return { ok: ok && r.status === 0, ended, report: text.join("\n"), filed: r.status === 0 };
 }
 
 /** Says on stderr that WHAT couldn't be read. */

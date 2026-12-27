@@ -214,17 +214,12 @@ const firstLine = (out: string): string =>
     .map((l: string) => l.trim())
     .find((l: string) => l && !/^Starting background service/.test(l)) ?? "";
 
-/** How long one `agents --json` may take. */
-const AGENTS_MS = 15_000;
-
 /** `agents --json`'s rows, or [] when it fails or doesn't parse (a launch's poll). */
 function agents(env: NodeJS.ProcessEnv): AgentRow[] {
   const r = spawnSync(claudeBin(env), ["agents", "--json"], {
     env,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
-    timeout: AGENTS_MS,
-    killSignal: "SIGKILL",
   });
   try {
     return r.status === 0 ? JSON.parse(r.stdout) : [];
@@ -233,6 +228,9 @@ function agents(env: NodeJS.ProcessEnv): AgentRow[] {
     return [];
   }
 }
+
+/** How long one `agents --json` may take. */
+const AGENTS_MS = 15_000;
 
 /** `agents --json`'s rows under ENV; throws when the call fails or its output doesn't parse. */
 function agentsStrict(env: NodeJS.ProcessEnv): unknown {
@@ -396,12 +394,12 @@ const surelyOther = (row: AgentRow, { since, taken }: NonNullable<LeftLaunch["am
  * The background session working in the launch's folder. The daemon that runs it says which session
  * it is, and its account is whichever of HOMES has its row; the launch's id is in its settings file.
  */
-function find({ name, cwd, files, homes, table, among }: LeftLaunch): LaunchFound {
+function find({ name, cwd, files, homes, table, among, cwds }: LeftLaunch): LaunchFound {
   const settingsFile = settingsFileOf(files, name);
   const mine = [...table]
     .filter(([, p]) => adapter.ours(p.args, { background: true }) && !adapter.service(p.args))
     .map(([pid]) => pid);
-  const { live, unread } = workingIn(cwd, mine);
+  const { live, unread } = workingIn(cwd, mine, cwds);
   if (!live.length)
     return unread.length
       ? { state: "unknown", cause: `the folder of claude pid ${unread.join(", ")} couldn't be read` }

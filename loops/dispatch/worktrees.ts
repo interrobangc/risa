@@ -14,9 +14,6 @@ export const RUN_TIMEOUT_MS = 120_000;
 export const runLimit = (env = process.env) =>
   Number(env.RISA_DISPATCH_RUN_SECS) > 0 ? Number(env.RISA_DISPATCH_RUN_SECS) * 1000 : RUN_TIMEOUT_MS;
 
-/** A removal's limit: one killed part way leaves a half-deleted worktree, so it gets longer than a tick's other commands. */
-export const removalLimit = () => Math.max(10 * 60_000, runLimit());
-
 /**
  * The longest a session's launch may take: a loaded machine's start still makes progress past
  * RUN_TIMEOUT_MS, and killing it there only makes the next one start over (RISA-5034).

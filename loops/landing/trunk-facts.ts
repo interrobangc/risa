@@ -21,23 +21,16 @@ import { gitMissingPath } from "../shared/is-main.mjs";
 import { LANDED_TRAILER, landingRef } from "./landing-ref.ts";
 import { tickForget, tickRead } from "../shared/tick-memo.ts";
 
-/** How long one git read may take: the dispatcher's tick waits on them (RISA-5585). */
-const GIT_MS = 120_000;
-
 const git = (repo: string, args: string[]): string =>
   execFileSync("git", ["-C", repo, ...args], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     maxBuffer: 64 * 1024 * 1024,
-    timeout: GIT_MS,
-    killSignal: "SIGKILL",
   }).trim();
-/** git ARGS in REPO; null: it failed (said on stderr, but for a normal absence). One past its limit throws: it says nothing of what is there. */
 export const tryGit = (repo: string, args: string[]): string | null => {
   try {
     return git(repo, args);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ETIMEDOUT") throw e;
     // git's exit 1 ("no such ref") and a path the ref doesn't hold are normal absences.
     const { status, stderr, message } = e as Error & { status?: number; stderr?: string };
     if (status !== 1 && !gitMissingPath(stderr ?? ""))

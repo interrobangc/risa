@@ -24,7 +24,7 @@ import type { StartHere } from "./start-here.ts";
  */
 export function applyClaims<F extends PickFacts>(
   facts: F,
-  claims: Claims | null | undefined,
+  claims: Pick<Claims, "claims"> | null | undefined,
   { project, machine }: { project: string; machine: string },
 ): { facts: F; notes: string[] } {
   const theirs = (claims?.claims ?? []).filter((c) => c.project === project && c.machine !== machine);

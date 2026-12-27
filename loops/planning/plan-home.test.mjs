@@ -173,6 +173,24 @@ it("publishedPlan tells a plan git can't read from one that isn't there (RISA-54
   expect(() => plan("oven")).toThrow(/oven-plan\.md/);
 });
 
+it("a git that hangs on a plan is a plan unread at its limit, never one that isn't there (RISA-5484)", () => {
+  const config = configWith(undefined);
+  const main = mainWith({ [planFile(config, "lamp", "plan")]: "Stack: yes\n" });
+  const bin = join(root, "hung");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), "#!/bin/sh\nexec sleep 60\n");
+  chmodSync(join(bin, "git"), 0o755);
+  process.env.PATH = `${bin}:${saved.PATH}`;
+  try {
+    for (const strict of [true, false])
+      expect(() => planText(config, main, "lamp", "plan", { env, strict, gitMs: 300 })).toThrow(
+        /lamp-plan\.md .*no answer in 0\.3 s/,
+      );
+  } finally {
+    process.env.PATH = saved.PATH;
+  }
+});
+
 describe("planFile", () => {
   it("is the path under paths.plans, and under plans where the config names none", () => {
     expect(planFile(planned(), "t", "plan")).toBe("work/plans/t-plan.md");

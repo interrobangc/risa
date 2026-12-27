@@ -39,7 +39,7 @@
 // after the store write (hub-records.ts mirrorLines, RISA-2933). parseMachineRecord refuses a file that isn't JSON or carries another `v`,
 // naming the file.
 import { createHash } from "node:crypto";
-import { listRecords, markerFault, mirrorLines, putRecord } from "../store/hub-records.ts";
+import { backendOf, listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
 import { tickForget, tickRead } from "../shared/tick-memo.ts";
 
 /** The record's format version. */
@@ -314,18 +314,35 @@ type RecordStore = {
   names: (o?: { fetch?: boolean; strict?: boolean }) => string[];
   read: (file: string, o?: { fetch?: boolean; strict?: boolean }) => string | null;
 };
-/** The records as they are kept: each one's text or why it can't be read, and WHY they can't be told as a whole. */
-type Texts = { texts: { file: string; text: string | null; why?: string }[]; whole?: unknown };
+/**
+ * The records as they are kept: each one's text or why it can't be read; WHOLE: why they can't be told as a
+ * whole, those found given all the same; DOWN: what listRecords threw, with nothing found.
+ */
+type Texts = {
+  texts: { file: string; text: string | null; why?: string }[];
+  whole?: unknown;
+  down?: unknown;
+};
 const textsKey = (store: { repo?: string }) => `machine records of ${store.repo}`;
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** The records' texts, once a tick: every start decided in it asks for them (RISA-5466). Throws HubDown as listRecords does. */
+/** The records' texts, or how reading them failed, once a tick: every start decided in it asks for them (RISA-5466). */
 function textsOf(store: RecordStore, opts: { hub?: any; env?: any; log?: any }): Texts {
   const read = (): Texts => {
     const how = { fetch: false, strict: true };
-    // listRecords takes a marker it can't read for none, and the records for the store's files.
-    let whole: unknown = markerFault(store) ?? undefined;
-    const listed = listRecords({ store, markerKind: MARKER_KIND, kind: RECORD_KIND, ...hubOpts(opts) });
+    let whole: unknown;
+    let backend: "git" | "hub" = "git";
+    try {
+      backend = backendOf(store, MARKER_KIND);
+    } catch (e) {
+      whole = e;
+    }
+    let listed: ReturnType<typeof listRecords>;
+    try {
+      listed = listRecords({ store, markerKind: MARKER_KIND, kind: RECORD_KIND, backend, ...hubOpts(opts) });
+    } catch (e) {
+      return { texts: [], down: e };
+    }
     if ("rows" in listed)
       return {
         texts: listed.rows.map((r) => ({ file: machineFileFor(r.key), text: JSON.stringify(r.record) })),
@@ -350,9 +367,12 @@ function textsOf(store: RecordStore, opts: { hub?: any; env?: any; log?: any }):
   return store.repo ? tickRead(textsKey(store), read) : read();
 }
 
-/** Whether R names its tags and projects as a start is placed by them. */
+/** Whether R names its tags and its projects, and which are ready, as a start is placed by them. */
 const placeable = (r: MachineRecord) =>
-  Array.isArray(r.tags) && Array.isArray(r.projects) && r.projects.every((p) => p && typeof p === "object");
+  Array.isArray(r.tags) &&
+  r.tags.every((t) => typeof t === "string") &&
+  Array.isArray(r.projects) &&
+  r.projects.every((p) => typeof p?.project === "string" && typeof p.ready === "boolean");
 
 /**
  * Every machine's record, by machine: the hub's rows when the marker lists `machines`
@@ -378,7 +398,8 @@ export function machinesNow({
   env?: NodeJS.ProcessEnv;
   log?: (line: string) => void;
 }): Record<string, MachineRecord> {
-  const { texts, whole } = textsOf(store, { hub, env, log });
+  const { texts, whole, down } = textsOf(store, { hub, env, log });
+  if (down !== undefined) throw down;
   if (whole !== undefined) {
     if (unread) throw whole;
     console.error(`fleet: the machines' records may be unread, those found are used: ${wordsOf(whole)}`);
@@ -404,7 +425,7 @@ export function machinesNow({
     if (!Number.isFinite(at)) unread?.(`${file}: it doesn't say when it was written`);
     if (!Number.isFinite(at) || now - at > oldest) continue;
     if (unread && !placeable(r)) {
-      unread(`${file}: its tags or its projects aren't lists`);
+      unread(`${file}: its tags or its projects can't be made out`);
       continue;
     }
     out[r.machine || file.slice(0, -SUFFIX.length)] = now - at > STALE_MS ? lastFiguresOf(r) : r;

@@ -33,6 +33,8 @@ export class PlanUnread extends Error {}
 
 /** How long the published plan's read waits on a store that doesn't answer: a dispatcher's tick reads many. */
 const PUBLISHED_FETCH_MS = 10_000;
+/** How long one git read of a plan in the project's own repo may take: a tick waits on it. */
+const GIT_MS = 30_000;
 
 /** The file's name, as on the trunk and in the store. */
 const fileName = (topic: string, kind: PlanKind) => `${topic}-${kind}.md`;
@@ -106,7 +108,8 @@ export function planHome(
  * The topic's KIND text: the store's copy for a store topic; else, with DIR, the file
  * under that folder's paths.plans; else the file at REF (default HEAD) in MAIN. Null
  * when missing; throws, as planHome does, on a store it can't read. A file at REF git can't read is missing
- * too, but with STRICT a PlanUnread; a REF that isn't there holds none either way.
+ * too, but with STRICT a PlanUnread; a REF that isn't there holds none either way. A git that gives no answer in
+ * GIT_MS is a PlanUnread, STRICT or not.
  */
 export function planText(
   config: Config,
@@ -120,7 +123,8 @@ export function planText(
     fetch = true,
     fetchMs,
     strict = false,
-  }: ReadOpts & { ref?: string; dir?: string; strict?: boolean } = {},
+    gitMs = GIT_MS,
+  }: ReadOpts & { ref?: string; dir?: string; strict?: boolean; gitMs?: number } = {},
 ): string | null {
   if (planHome(config, topic, { env, fetch, fetchMs }) === "store") {
     const planning = planningStore(config) as { repo: string };
@@ -139,18 +143,24 @@ export function planText(
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       maxBuffer: 64 * 1024 * 1024,
+      timeout: gitMs,
+      killSignal: "SIGKILL",
     });
   } catch (e) {
-    const why = strict ? unreadAt(main, ref, rel) : null;
+    if ((e as NodeJS.ErrnoException).code === "ETIMEDOUT")
+      throw new PlanUnread(`${ref}:${rel} in ${main}: git gave no answer in ${gitMs / 1000} s`, {
+        cause: e,
+      });
+    const why = strict ? unreadAt(main, ref, rel, gitMs) : null;
     if (why !== null) throw new PlanUnread(`${ref}:${rel} in ${main}: ${why}`, { cause: e });
     return null;
   }
 }
 
 /** Why git can't say whether REF in MAIN holds the file REL, or null: it doesn't, or there is no such ref. */
-function unreadAt(main: string, ref: string, rel: string): string | null {
+function unreadAt(main: string, ref: string, rel: string, timeout: number): string | null {
   const git = (...args: string[]) => {
-    const r = spawnSync("git", ["-C", main, ...args], { encoding: "utf8" });
+    const r = spawnSync("git", ["-C", main, ...args], { encoding: "utf8", timeout, killSignal: "SIGKILL" });
     return { status: r.status, out: r.stdout?.trim(), why: r.stderr?.trim() || r.error?.message };
   };
   const listed = git("ls-tree", "--full-tree", "--name-only", ref, "--", rel);

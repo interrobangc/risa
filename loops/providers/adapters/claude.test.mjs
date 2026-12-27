@@ -143,10 +143,13 @@ describe("the Claude adapter", () => {
     writeFileSync(rowFile, JSON.stringify(row));
     const table = new Map([[sleeperPid, { ppid: 1, args: "/opt/claude/versions/2.1.0" }]]);
     const cwd = realpathSync(process.cwd());
+    /** Whose folder can't be read, whatever the host. @type {number | undefined} */
+    let shut;
     const find = (/** @type {number} */ since, /** @type {string[]} */ taken = [], ...homes) =>
       claude.find({
         ...{ name: "backlog-ux", cwd, files: root, homes: homes.length ? homes : [dir], table },
         among: { since, taken: new Set(taken) },
+        cwds: (pids) => new Map(pids.map((pid) => [pid, pid === shut ? null : cwd])),
       });
     expect(find(4000)).toMatchObject({ state: "live", pid: sleeperPid, fields: { sessionId: CHOSEN } });
     expect(find(6000)).toEqual({ state: "none" });
@@ -160,11 +163,11 @@ describe("the Claude adapter", () => {
     table.set(second.pid, { ppid: 1, args: "/opt/claude/versions/2.1.0" });
     expect(find(4000, [], dir, other).state).toBe("unknown");
     // One whose folder can't be read may be the launch's, unless its row says it is older or another's (RISA-5444).
-    // The system's first process: alive, and its folder nobody's here to read.
-    const shut = 1;
-    table.delete(second.pid);
-    table.set(shut, { ppid: 1, args: "/opt/claude/versions/2.1.0" });
-    expect(find(4000)).toEqual({ state: "unknown", cause: "the folder of claude pid 1 couldn't be read" });
+    shut = second.pid;
+    expect(find(4000)).toEqual({
+      state: "unknown",
+      cause: `the folder of claude pid ${shut} couldn't be read`,
+    });
     expect(find(6000).state).toBe("unknown");
     // A row that doesn't say when it began proves nothing.
     const undated = {

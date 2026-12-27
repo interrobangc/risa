@@ -132,29 +132,32 @@ export function mirrorLines(row: RecordArgs, file: string) {
   }
 }
 
-/** Why STORE's marker can't be read, naming it, or null: where its records are is known. listRecords takes an unread one for none. */
-export function markerFault(store: {
-  read: (file: string, opts?: { fetch?: boolean; strict?: boolean }) => string | null;
-}): Error | null {
+/** Where MARKERKIND's records are, by one strict read of STORE's marker. Throws, naming it, when that can't be told: liveBackend says "git" then. */
+export function backendOf(
+  store: { read: (file: string, opts?: { fetch?: boolean; strict?: boolean }) => string | null },
+  markerKind: string,
+): "git" | "hub" {
   try {
-    parseMarker(store.read(MARKER_FILE, { fetch: false, strict: true }));
-    return null;
+    const { kinds } = parseMarker(store.read(MARKER_FILE, { fetch: false, strict: true }));
+    return kinds.includes(markerKind) ? "hub" : "git";
   } catch (e) {
-    return new Error(`${MARKER_FILE} couldn't be read: ${e instanceof Error ? e.message : e}`, { cause: e });
+    throw new Error(`${MARKER_FILE} couldn't be read: ${e instanceof Error ? e.message : e}`, { cause: e });
   }
 }
 
 /**
  * Every record of KIND: on the hub (remembered for FRESH ms), or { backend: "git" } when
- * MARKERKIND isn't there.
+ * MARKERKIND isn't there. BACKEND: where they are, by the caller's own read of the marker (backendOf).
  */
 export function listRecords({
   store,
   markerKind,
   kind,
+  backend = liveBackend(store, markerKind),
   ...opts
-}: { store: Store; markerKind: string; kind: string } & RecordOpts): { backend: "git" } | { rows: Row[] } {
-  if (liveBackend(store, markerKind) !== "hub") return { backend: "git" };
+}: { store: Store; markerKind: string; kind: string; backend?: "git" | "hub" } & RecordOpts):
+  { backend: "git" } | { rows: Row[] } {
+  if (backend !== "hub") return { backend: "git" };
   const now = opts.now ?? Date.now();
   const fresh = opts.fresh ?? FRESH_MS;
   const k = memoKey(store, kind);

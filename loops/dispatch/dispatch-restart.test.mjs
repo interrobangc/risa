@@ -261,40 +261,6 @@ describe("dispatch --restart (RISA-1009)", () => {
   );
 
   it(
-    "ends by force one stuck in a tick that reads no TERM, and leaves one that still ticks (RISA-5585)",
-    async () => {
-      const code = 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000); console.log("up")';
-      const child = spawnGroup("node", ["-e", code, root], { stdio: ["ignore", "pipe", "ignore"] });
-      await new Promise((up) => child.stdout.once("data", up));
-      const pid = Number(child.pid);
-      const ended = new Promise((r) => child.on("exit", (_, sig) => r(sig)));
-      const ticked = (/** @type {number} */ at) => {
-        writeFileSync(lock, `${pid}\n`);
-        writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ lastTickAt: at }));
-      };
-      const args = [join(main, "loops/dispatch.mjs"), "--restart", "--every", "5"];
-      const late = { ...env, RISA_DISPATCH_STOP_SECS: "1" };
-      const opts = {
-        cwd: main,
-        encoding: /** @type {const} */ ("utf8"),
-        env: late,
-        timeout: scaledWait(30_000),
-      };
-      const restart = () => spawnSync("node", args, opts); // raw-child: synchronous, ended by its own timeout; afterEach ends what it starts
-      ticked(Date.now());
-      expect(restart().status).toBe(1);
-      expect(lockHolder(lock)).toBe(pid);
-      ticked(Date.now() - 3600_000);
-      const r = restart();
-      expect(r.stderr).toBe("");
-      expect(r.status).toBe(0);
-      expect(await ended).toBe("SIGKILL");
-      expect(lockHolder(lock)).not.toBe(pid);
-    },
-    scaledWait(60_000),
-  );
-
-  it(
     "with none running it starts one",
     async () => {
       const r = dispatch(["--restart", "--every", "5"]);

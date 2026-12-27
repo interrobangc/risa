@@ -6,7 +6,9 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { leadDoor } from "../test-support/test-lead.ts";
+import { HubDown } from "../store/hub-db.ts";
 import { storeFor } from "../store/private-store-write.ts";
+import { withTickMemo } from "../shared/tick-memo.ts";
 import {
   CHANGED_MS,
   HEARTBEAT_MS,
@@ -354,6 +356,23 @@ describe("machineStep and machinesNow against a temp bare store", () => {
     const marker = torn({ "fleet-live.json": () => "{" });
     expect(() => why(marker)).toThrow(/fleet-live/);
     expect(Object.keys(machinesNow({ store: marker, now }))).toContain("mac-c");
+    // Read once: a marker lost right after it was read can't turn the hub's records into the store's.
+    let reads = 0;
+    const flaky = torn({ "fleet-live.json": () => (reads++ ? lost() : null) });
+    expect(why(flaky).found).toContain("mac-c");
+    expect(reads).toBe(1);
+    // Lists whose entries say nothing a start is placed by, as good as none.
+    const odd = (/** @type {object} */ o) => () =>
+      JSON.stringify({
+        v: 1,
+        machine: "mac-e",
+        at: new Date(now).toISOString(),
+        tags: [],
+        projects: [],
+        ...o,
+      });
+    for (const o of [{ projects: [{ project: "bakery" }] }, { projects: [null] }, { tags: [7] }])
+      expect(why(torn({ "mac-e.machine.json": odd(o) })).said.join(), JSON.stringify(o)).toContain("mac-e");
 
     /** @type {any[]} */
     const opts = [];
@@ -425,6 +444,25 @@ describe("the tick's machine step", () => {
     const env = { ...fixtureEnv, RISA_MACHINE_NAME: "mac-a" };
     return tick(pathsOf(fixtureMain, env), { env, say: () => {}, dryRun: true, ...opts }).lines;
   };
+
+  it("asks a hub that is down once a tick, and tells every caller (RISA-5466)", () => {
+    let asked = 0;
+    const hub = () => {
+      asked++;
+      throw new HubDown("the hub is unreachable");
+    };
+    const from = {
+      repo: "git@example.com:fictional/inbox.git",
+      names: () => [],
+      read: () => JSON.stringify({ v: 1, kinds: ["machines"] }),
+    };
+    const ask = () => machinesNow({ store: from, now: NOW, hub, log: () => {}, unread: () => {} });
+    withTickMemo(() => {
+      expect(ask).toThrow(/hub can't serve the machines/);
+      expect(ask).toThrow(/hub can't serve the machines/);
+    });
+    expect(asked).toBe(1);
+  });
 
   it("the inbox keeper's dispatcher builds and steps the record", async () => {
     const f = fleetOf();
