@@ -247,6 +247,8 @@ echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh headles
 # In that time it may have ended and another process taken its name (a new launch, or its own resumed), which is never this run's to end.
 replaced() {
   release_slot
+  # The same record where its service only moved it to another pid: it goes on, so no longer as one being replaced.
+  [[ -z $rec_pid ]] || sessions set "$name" --if-pid "$rec_pid" rotating= >/dev/null 2>&1 || true
   die "rotate-into: $name is another process's now, no longer pid $old's; nothing was ended"
 }
 code=0

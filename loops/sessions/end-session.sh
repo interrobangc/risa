@@ -128,7 +128,12 @@ stop_headless() {
   }
   # Say it first: stopping the caller's own session may take this output with it.
   echo "Ending $1 (headless, through claude stop)."
-  node "$bin/sessions/headless.ts" stop "$1" ${turn_over:+"$turn_over" "${turn_over##*.}"} || exit 1
+  local code=0
+  node "$bin/sessions/headless.ts" stop "$1" ${turn_over:+"$turn_over" "${turn_over##*.}"} || code=$?
+  # Its service only moved it to another pid: it goes on, so no longer as one that ended itself.
+  ((code != 3)) ||
+    node "$bin/sessions/sessions.ts" set "$1" --if-pid "${turn_over##*.}" selfEnded= selfEndItems= > /dev/null 2>&1 || true
+  ((code == 0)) || exit 1
   drop_mailbox "$1"
   exit 0
 }

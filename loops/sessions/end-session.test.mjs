@@ -211,6 +211,8 @@ describe("end-session.sh", () => {
     const stopped = () => existsSync(join(state, "stops"));
     const r = await end(["prd-own", "--turn-over", was]);
     expect([r.status, stopped()], r.out).toEqual([1, false]);
+    // It goes on, so not as one that ended itself.
+    expect(readRecord(sessions, "prd-own")?.selfEnded).toBeUndefined();
     const stop = [join(main, "loops/sessions/headless.ts"), "stop", "prd-own", was];
     expect([await start(process.execPath, [...stop, String(gone.pid)]).done, stopped()]).toEqual([3, false]);
     // A replacement names the pid it found the session live under.

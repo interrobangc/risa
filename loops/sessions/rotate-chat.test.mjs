@@ -245,6 +245,53 @@ describe("the replacement script", () => {
     expect(await m.stateOf(late)).toMatchObject({ state: "claimed", run, unansweredAt: null });
   });
 
+  it("leaves a session its service moved to another pid meanwhile running, and no longer marked as being replaced", async () => {
+    mkdirSync(state, { recursive: true });
+    const name = "backlog-harbor";
+    const job = () => {
+      const s = start("bash", ["-c", 'exec -a "$0" sleep 300', join(state, "bg-session")]);
+      const pid = /** @type {number} */ (s.child.pid);
+      const row = {
+        pid,
+        id: "job-1",
+        cwd: main,
+        kind: "background",
+        startedAt: Date.now(),
+        sessionId: "talk-1",
+      };
+      writeFileSync(join(state, "rows.json"), JSON.stringify([row]));
+      return { ...s, pid };
+    };
+    const old = job();
+    const now = { headless: true, launchId: "launch-1", sessionId: "talk-1", bgId: "job-1", pid: old.pid };
+    writeRecord(sessions, name, {
+      kind: "backlog",
+      remote: name,
+      dir: main,
+      started: new Date().toISOString(),
+      ...now,
+    });
+    const run = { sessions, name, launch: "launch-1" };
+    chat.reserveRun(run);
+    chat.bindRun(run, { conversation: "talk-1", socket: "/s/1.sock" }, {}, {});
+    chat.openTurn(run, "t1");
+    chat.beginTake(run, "k");
+    chat.settleTake(run, "k", ["m1"]);
+    const r = rotateInto({ run, pid: old.pid }, { RISA_CLAUDE_BIN: stub });
+    await r.waits();
+    expect(readRecord(sessions, name)?.rotating).toBe(true);
+    const moved = job();
+    old.child.kill("SIGKILL");
+    await old.done;
+    chat.endTurn(run);
+    const { code, stderr } = await r.done;
+    expect(code, stderr).toBe(1);
+    expect(stderr).toContain("nothing was ended");
+    expect([alive(moved.pid), newArgs()]).toEqual([true, []]);
+    const after = readRecord(sessions, name);
+    expect([after?.rotating, after?.ended]).toEqual([undefined, undefined]);
+  });
+
   it("waits for nothing when the turn holds no message", async () => {
     const s = await inTurn("backlog-harbor", { holds: false });
     const { code, stdout, stderr } = await rotateInto(s).done;
