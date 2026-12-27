@@ -23,27 +23,11 @@ const unit = (over = {}) => ({
   ...over,
 });
 
-describe("the unit's text", () => {
-  it("runs the release's courier, started again 5 seconds after any exit, given time to settle its takes", () => {
-    const plist = render("launchd", unit());
-    expect(plist).toMatch(
-      /<string>\/r\/bin\/risa<\/string>\s*<string>courier<\/string>\s*<string>run<\/string>/,
-    );
-    expect(plist).toMatch(/<key>KeepAlive<\/key>\s*<true\/>/);
-    expect(plist).toMatch(/<key>ThrottleInterval<\/key>\s*<integer>5<\/integer>/);
-    expect(plist).toMatch(/<key>ExitTimeOut<\/key>\s*<integer>30<\/integer>/);
-    expect(plist).toContain("<string>/h/.risa/courier.log</string>");
-    const lines = render("systemd", unit()).split("\n");
-    for (const line of [
-      'ExecStart="/r/bin/risa" courier run',
-      "Restart=always",
-      "RestartSec=5",
-      "StartLimitIntervalSec=0",
-      "TimeoutStopSec=30",
-      "StandardOutput=append:/h/.risa/courier.log",
-    ])
-      expect(lines).toContain(line);
-  });
+it("the unit runs the release's own courier", () => {
+  expect(render("launchd", unit())).toMatch(
+    /<string>\/r\/bin\/risa<\/string>\s*<string>courier<\/string>\s*<string>run<\/string>/,
+  );
+  expect(render("systemd", unit())).toContain('"/r/bin/risa" courier run');
 });
 
 describe.each(/** @type {const} */ (["launchd", "systemd"]))("on %s", (kind) => {

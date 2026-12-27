@@ -4,24 +4,20 @@
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, unlinkSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { machineHome } from "../config/machine.ts";
+import { SOCKET_PATH_MAX } from "../shared/socket-path.ts";
 
 export const COURIER_V = 1;
-/** The longest path a socket's address holds on macOS; Linux takes a few more. */
-const MAX_SOCKET_PATH = 103;
 /** The longest line taken: a message's text, escaped, and its fields. */
 const MAX_LINE = 256 * 1024;
 /** How long a connection may stay without a whole line. */
 const LINE_MS = 5_000;
 
-/** ENV's `~/.risa`. */
-export const risaHome = (env: NodeJS.ProcessEnv = process.env) => join(env.HOME || homedir(), ".risa");
-
 /** The socket's path: `~/.risa/courier.sock`, or, where that is too long, a short one in the temp folder, by the home's hash. */
 export function courierSocket(env: NodeJS.ProcessEnv = process.env): string {
-  const path = join(risaHome(env), "courier.sock");
-  if (Buffer.byteLength(path) <= MAX_SOCKET_PATH) return path;
+  const path = join(machineHome(env), "courier.sock");
+  if (Buffer.byteLength(path) <= SOCKET_PATH_MAX) return path;
   // The system's temp folder, never TMPDIR: a session has one of its own.
   const hash = createHash("sha256").update(path).digest("hex").slice(0, 16);
   return join("/tmp", `risa-courier-${process.getuid?.() ?? 0}-${hash}`, "s");

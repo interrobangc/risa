@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { KEY_TEXT, envelope } from "../messaging/console-fixture.ts";
 import { runCourier } from "../messaging/courier.ts";
 import { askCourier } from "../messaging/door.ts";
@@ -92,10 +92,10 @@ async function machine({ key = true, on = true } = {}) {
       wakes,
       file: () => /** @type {chat.RunFile} */ (chat.readRun(run)),
       flag: () => existsSync(chat.mailFlag(sessions, name)),
-      /** Its takes made MS older. */
+      /** Its takes and claims made MS older. */
       age: (/** @type {number} */ ms) => {
         const file = /** @type {chat.RunFile} */ (chat.readRun(run));
-        for (const take of Object.values(file.takes)) take.at -= ms;
+        for (const one of [...Object.values(file.takes), ...file.claimed]) one.at -= ms;
         writeFileSync(
           join(home, "bakery", ".loops", ".chat", name, `${run.launch}.json`),
           JSON.stringify(file),
@@ -121,6 +121,19 @@ async function machine({ key = true, on = true } = {}) {
     const e = { ...envelope({ project, to, text }), ...over };
     expect((await call(db, "console.send", e)).state).toBe("queued");
     return e.id;
+  };
+  /** The courier's own process. */
+  const spawnCourier = () => {
+    const child = spawnGroup(process.execPath, [join(import.meta.dirname, "courier.ts"), "run"], {
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+      limit: 60,
+    });
+    let out = "";
+    child.stdout?.setEncoding("utf8").on("data", (d) => (out += d));
+    child.stderr?.setEncoding("utf8").on("data", (d) => (out += d));
+    const code = new Promise((done) => child.on("close", done));
+    return { child, code, out: () => out };
   };
   /** The courier, run here: OPS' calls through SEAM. `stop` waits for its end. */
   const start = async ({ seam = call, passMs = 100, connectTo = null } = {}) => {
@@ -150,7 +163,7 @@ async function machine({ key = true, on = true } = {}) {
     if (!connectTo) await expect.poll(() => lines, { timeout: 15_000 }).toContain("serving");
     return { stop, lines, called };
   };
-  return { home, env, name, project, sessions, session, send, start };
+  return { home, env, name, project, sessions, session, send, start, spawnCourier };
 }
 const stateOf = async (/** @type {string} */ id) => await call(db, "console.lookup", { id });
 const soon = (/** @type {() => any} */ read) => expect.poll(read, { timeout: 15_000 });
@@ -191,7 +204,7 @@ describe("a message for a session here", () => {
     const good = await m.send("close the till");
     expect(await scout.take()).toEqual(["close the till"]);
     await soon(async () => (await stateOf(forged)).state).toBe("rejected");
-    expect(Object.keys(scout.file().claimed)).toEqual([good]);
+    expect(scout.file().claimed.map((c) => c.id)).toEqual([good]);
 
     const keyless = await machine({ key: false });
     const cook = await keyless.session("cook");
@@ -206,6 +219,27 @@ describe("a message for a session here", () => {
       word: "claim",
       messages: [{ text: "hello" }],
     });
+  });
+
+  it("beside a bad signature the hub wouldn't reject is never given: a pass rejects the one and tells the other", async () => {
+    const m = await machine();
+    const scout = await m.session();
+    const forged = await m.send("open the till", { sig: "0".repeat(64) });
+    const good = await m.send("close the till");
+    const cut = await m.start({
+      seam: async (on, op, args) => {
+        if (op === "console.reject") throw new HubDown("the line was cut");
+        return call(on, op, args);
+      },
+    });
+    expect(await scout.take()).toBe("the hub didn't answer");
+    expect([Object.keys(scout.file().takes), scout.file().claimed]).toEqual([[scout.token()], []]);
+    await cut.stop();
+    scout.age(11_000);
+    await m.start();
+    await soon(async () => (await stateOf(good)).unansweredAt).toBeTruthy();
+    expect(await stateOf(forged)).toMatchObject({ state: "rejected", unansweredAt: null });
+    await soon(() => scout.file().takes).toEqual({});
   });
 
   it("is told as unanswered when its session crashed, and what waits is left queued", async () => {
@@ -355,6 +389,31 @@ describe("a take cut off", () => {
     },
   );
 
+  it("by the hub going away while it is asked gives nothing, and all goes on over a new connection", async () => {
+    const m = await machine();
+    const scout = await m.session();
+    let connections = 0;
+    let gone = false;
+    const connectTo = async () => {
+      connections += 1;
+      gone = false;
+      return { ...db, end: async () => {}, abort: undefined };
+    };
+    const seam = async (/** @type {any} */ on, /** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "console.take" && connections === 1) gone = true;
+      if (gone) throw new HubDown("the server went away");
+      return call(on, op, args);
+    };
+    await m.start({ connectTo, seam });
+    await m.send();
+    await soon(scout.flag).toBe(true);
+    expect(await scout.take()).toBe("the hub didn't answer");
+    await soon(() => connections).toBe(2);
+    scout.age(61_000);
+    await soon(() => scout.file().takes).toEqual({});
+    await soon(async () => await scout.take()).toEqual(["is the oven hot?"]);
+  });
+
   it("with the hub down gives nothing, and all goes on once it is back", async () => {
     const m = await machine();
     const scout = await m.session();
@@ -397,22 +456,9 @@ describe.runIf(process.env.RISA_TEST_PG_URL)("the process", () => {
   it("stopped during a take settles it first and exits 0; a second one leaves the first alone", async () => {
     const m = await machine();
     const scout = await m.session();
-    const command = join(import.meta.dirname, "courier.ts");
-    const spawnOne = () => {
-      const child = spawnGroup(process.execPath, [command, "run"], {
-        env: m.env,
-        stdio: ["ignore", "pipe", "pipe"],
-        limit: 60,
-      });
-      let out = "";
-      child.stdout?.setEncoding("utf8").on("data", (d) => (out += d));
-      child.stderr?.setEncoding("utf8").on("data", (d) => (out += d));
-      const code = new Promise((done) => child.on("close", done));
-      return { child, code, out: () => out };
-    };
-    const first = spawnOne();
+    const first = m.spawnCourier();
     await soon(first.out).toContain("serving");
-    const second = spawnOne();
+    const second = m.spawnCourier();
     expect(await second.code).toBe(0);
     expect(second.out()).toContain("another courier runs");
     const id = await m.send();
@@ -422,16 +468,27 @@ describe.runIf(process.env.RISA_TEST_PG_URL)("the process", () => {
     const other = await connect(hub.url);
     /** @type {Promise<void>} */
     let held = Promise.resolve();
-    await new Promise((locked) => {
+    const holder = await new Promise((locked) => {
       held = other.tx(async (t) => {
-        await t.query("select 1 from console_mail where id = $1 for update", [id]);
-        locked(null);
+        const [{ pid }] = await t.query(
+          "select pg_backend_pid() as pid from console_mail where id = $1 for update",
+          [id],
+        );
+        locked(pid);
         await released;
       });
     });
     const took = scout.take();
+    // This message's own lock, whatever else waits on the server.
     await soon(async () =>
-      Number((await db.query("select count(*) as n from pg_locks where not granted"))[0].n),
+      Number(
+        (
+          await db.query(
+            "select count(*) as n from pg_stat_activity where $1::int = any(pg_blocking_pids(pid))",
+            [holder],
+          )
+        )[0].n,
+      ),
     ).toBeGreaterThan(0);
     first.child.kill("SIGTERM");
     release();
@@ -442,4 +499,35 @@ describe.runIf(process.env.RISA_TEST_PG_URL)("the process", () => {
     expect(first.out()).toContain("stopped");
     expect(existsSync(join(m.home, ".risa", "courier.lock"))).toBe(false);
   });
+
+  it.each([true, false])(
+    "killed once it settled a take tells what no hand printed (its answer got through: %s), and a new one goes on",
+    async (answered) => {
+      const m = await machine();
+      const scout = await m.session();
+      const first = m.spawnCourier();
+      await soon(first.out).toContain("serving");
+      const id = await m.send();
+      const token = `cut-off-${m.name}`;
+      chat.beginTake(scout.run, token);
+      const { sessions: folder, name, launch } = scout.run;
+      const conversation = String(scout.file().conversation);
+      const ask = { ask: "take", folder, name, launch, conversation, token, room: 9_000 };
+      // Killed after its answer, or as soon as the take is settled, whether or not the answer is out by then.
+      const got = askCourier(ask, { timeoutMs: 20_000, env: m.env }).catch(() => null);
+      if (answered) expect(await got).toMatchObject({ messages: [{ text: "is the oven hot?" }] });
+      else await vi.waitUntil(() => scout.file().claimed.length > 0, { timeout: 15_000, interval: 1 });
+      first.child.kill("SIGKILL");
+      await Promise.all([first.code, got]);
+      expect(scout.file()).toMatchObject({ takes: {}, claimed: [{ id, token }] });
+      scout.age(chat.HAND_GONE_MS);
+      const next = m.spawnCourier();
+      await soon(async () => (await stateOf(id)).unansweredAt).toBeTruthy();
+      await m.send("later");
+      await soon(scout.flag).toBe(true);
+      expect(await scout.take()).toEqual(["later"]);
+      next.child.kill("SIGTERM");
+      expect(await next.code).toBe(0);
+    },
+  );
 });

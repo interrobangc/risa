@@ -4,10 +4,11 @@
 //   risa courier status    the unit, its release and the last beat; exit 1 when it should run and doesn't
 //   risa courier off|on    removes the unit until `on`; makes sure of it again
 import { machineName } from "../config/machine-name.ts";
+import { machineHome } from "../config/machine.ts";
 import { courierState, turnCourierOff, turnCourierOn } from "../fleet/door.ts";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { risaHome, runCourier } from "../messaging/door.ts";
+import { runCourier } from "../messaging/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { lockHolder, releaseLock, takeLock } from "../shared/pid-lock.ts";
 import { hereHub } from "../store/live-backend.ts";
@@ -17,8 +18,8 @@ const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`)
 
 /** The courier under the machine's lock; a second one says who holds it and leaves. */
 async function run(env: NodeJS.ProcessEnv): Promise<void> {
-  mkdirSync(risaHome(env), { recursive: true });
-  const lock = join(risaHome(env), "courier.lock");
+  mkdirSync(machineHome(env), { recursive: true });
+  const lock = join(machineHome(env), "courier.lock");
   if (!takeLock(lock)) return log(`another courier runs, pid ${lockHolder(lock)?.pid}: leaving it`);
   const stop = new AbortController();
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => stop.abort());

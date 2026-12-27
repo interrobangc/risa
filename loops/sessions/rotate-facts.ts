@@ -9,9 +9,10 @@
 //       once the old pid is gone: ended-wait's wait when SECS > 0, then the old pid's mail waits and
 //       `asks --watch` stopped by that exact pid (messaging's stopOwned, RISA-4347), in this
 //       one process (RISA-3719's budget, RISA-4573); exit 0 either way.
-//   node rotate-facts.ts chat-close <name>
+//   node rotate-facts.ts chat-close <name> [<launch>]
 //       closes NAME's session to phone chat and waits while its turn holds a message, to the limit
-//       (chat-run.ts closeRun); a line when it waited or gave up; exit 0 whatever happened.
+//       (chat-run.ts closeRun); a line when it waited or gave up; exit 0 whatever happened, but
+//       3 when NAME's record is, or has become, another launch's than LAUNCH, which is never closed.
 //   node rotate-facts.ts rotation <topic> <name> <project> [<n>...]
 //       sessions/rotate.sh's reads for one rotation of a topic (RISA-3710: each was its own start, ~2 s a
 //       rotation), its plan's rows on stdin (JSON, commands/rotate-front.ts plan's): rotationFacts'
@@ -26,6 +27,7 @@ import { readFileSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { defaultDir, isHeadless, readRecord } from "./record.ts";
+import { launchOf } from "./chat-run.ts";
 import { liveState, recordLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
@@ -148,7 +150,7 @@ export type IntoGiven = {
  * the records' folder it was read from. Shell assignments, one a line: kind, topic and slice_n (what the
  * session's name says); hands_off (how that kind hands off, roles/door.ts; empty: it doesn't, or no kind has
  * such a name, and nothing else is read); rec_found (1 when NAME has a record) and rec_<field> (FACT_FIELDS,
- * a field absent: empty); agent_cli and agent_label (the program an orchestrator or a planner goes on with,
+ * a field absent: empty); rec_launch (the launch it is of, chat-run.ts launchOf); agent_cli and agent_label (the program an orchestrator or a planner goes on with,
  * when not the default one: its id and its name); live_pid (the live session's pid: read only when the
  * script asks for it, needsLive, else empty); plan_auto (1 when an orchestrator's plan's _Status_ says
  * run-through); brief_why (why --brief can't lead a prompt); start_words (an array: its program's words for
@@ -178,6 +180,7 @@ export async function rotateInto(
     if (opts[i] === "--brief") brief = opts[i + 1];
   const record = readRecord(dir, name) as Record<string, unknown> | null;
   const out: [string, string][] = [...named, ["rec_found", record ? "1" : ""]];
+  out.push(["rec_launch", record ? launchOf(record as SessionRecord) : ""]);
   for (const k of FACT_FIELDS) out.push([`rec_${k}`, fieldText(record, k)]);
   const cli = programKept(record, kind);
   const program = cli === DEFAULT_PROGRAM ? null : adapterFor(cli);
@@ -326,17 +329,24 @@ async function shownFact(name: string, project: string) {
   return `shown\t${shown.includes("\n") ? "" : shown.replace(/\t/g, " ")}`;
 }
 
-/** chat-close: waits until NAME's session, about to be ended, may be. */
-async function chatClose(name: string) {
+/** chat-close: waits until NAME's session, about to be ended, may be; false when it isn't LAUNCH's (any, with none). */
+async function chatClose(name: string, launch: string): Promise<boolean> {
   try {
     const { closeRun } = await import("./chat-run.ts");
+    const dir = defaultDir();
+    const same = () => {
+      const record = launch ? readRecord(dir, name) : null;
+      return !record || launchOf(record) === launch;
+    };
+    const ask = () => closeRun(dir, name, Date.now(), launch);
     const from = Date.now();
-    let answer = closeRun(defaultDir(), name);
+    let answer = ask();
     if (answer === "wait") console.log(`${name} holds a phone message: waiting for its turn to end.`);
     while (answer === "wait") {
       await new Promise((r) => setTimeout(r, 200));
-      answer = closeRun(defaultDir(), name);
+      answer = ask();
     }
+    if (!same()) return false;
     const secs = Math.round((Date.now() - from) / 1000);
     if (answer === "late")
       console.log(
@@ -346,6 +356,7 @@ async function chatClose(name: string) {
   } catch (e) {
     console.error(`${name}'s end doesn't wait for its turn: ${e instanceof Error ? e.message : e}`);
   }
+  return true;
 }
 
 /** The program's command. A function, not a top-level await: the door loads this module with require(). */
@@ -356,7 +367,7 @@ async function program() {
     if (out.why) console.log(out.why);
     process.exit(out.state === "started" ? 0 : out.state === "refused" ? 1 : 2);
   } else if (cmd === "chat-close" && name) {
-    await chatClose(name);
+    process.exitCode = (await chatClose(name, rest[0] ?? "")) ? 0 : 3;
   } else if (cmd === "rotation") {
     const [rname = "", project = "", ...slices] = rest;
     // Written as each is known, synchronously: the namer's load may end the process.
@@ -382,7 +393,7 @@ async function program() {
     }
   } else {
     console.error(
-      "usage: rotate-facts.ts ended-wait <name> <secs> | after-end <name> <old pid> <secs> | chat-close <name> | handoff-wait <name> <pid> <secs> | rotation <topic> <name> <project> [<n>...]",
+      "usage: rotate-facts.ts ended-wait <name> <secs> | after-end <name> <old pid> <secs> | chat-close <name> [<launch>] | handoff-wait <name> <pid> <secs> | rotation <topic> <name> <project> [<n>...]",
     );
     process.exit(2);
   }

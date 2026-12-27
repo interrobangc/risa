@@ -38,7 +38,8 @@ import { isMain } from "../../shared/is-main.mjs";
 import { Deadline, sleep, startAppServer, type AppServer } from "./app-server.ts";
 import { companionOf, type Companion } from "./companion.ts";
 import { answers, serveControl, type Answer, type DriverRequest } from "./control.ts";
-import { SOCKET_PATH_MAX, readDriverState, type DriverSpec, type DriverState } from "./files.ts";
+import { SOCKET_PATH_MAX } from "../../shared/socket-path.ts";
+import { readDriverState, type DriverSpec, type DriverState } from "./files.ts";
 import { snapshotLimits } from "./log.ts";
 import type {
   AccountRateLimitsUpdatedNotification,

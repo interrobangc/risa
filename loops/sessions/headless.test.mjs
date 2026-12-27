@@ -327,13 +327,22 @@ describe("session.sh --headless --resume", () => {
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     const { hooks, ...settings } = JSON.parse(readFileSync(settingsFile, "utf8"));
-    expect({ ...settings, hooks: { Stop: hooks.Stop.slice(0, 1) } }).toEqual({
+    // The hand aside (chat-hand-settings.test.mjs), everything is as it was.
+    const isHand = (/** @type {any} */ e) =>
+      e.hooks.some((/** @type {any} */ h) => /chat-hand/.test(h.command));
+    const plain = Object.entries(hooks).map(([on, entries]) => [
+      on,
+      entries.filter((/** @type {any} */ e) => !isHand(e)),
+    ]);
+    expect({
+      ...settings,
+      hooks: Object.fromEntries(plain.filter(([, entries]) => entries.length)),
+    }).toEqual({
       ...before,
       crossSessionInbound: "accept",
       env: { ...before.env, RISA_INBOX_ACCEPT: "1" },
     });
-    // It has the hand too (chat-hand-settings.test.mjs).
-    expect(hooks.Stop[1].hooks[0].command).toContain("/chat-hand.sh");
+    expect(hooks.Stop.filter(isHand)).toHaveLength(1);
     const bg = calls().filter((c) => c.args[0] === "--bg");
     expect(bg).toEqual([{ args: ["--bg", "--resume", SESSION_ID, "carry on"], configDir: "/acct/record" }]);
     expect(

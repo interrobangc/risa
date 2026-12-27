@@ -120,9 +120,9 @@ describe("a session's launch", () => {
         commands(s, event).some((/** @type {string} */ c) => c.includes("RISA_CONTEXT_HOOK")),
         event,
       ).toBe(true);
-    expect(
-      commands(s, "Stop").filter((/** @type {string} */ c) => c.includes('agent-job-result.ts" stop-hook')),
-    ).toHaveLength(1);
+    // Last but for phone chat's hand, which every launch gets.
+    const stops = commands(s, "Stop").filter((/** @type {string} */ c) => !c.includes("chat-hand.sh"));
+    expect(stops.at(-1)).toContain('agent-job-result.ts" stop-hook');
     expect(s).not.toHaveProperty("permissions");
   });
 

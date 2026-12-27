@@ -1,6 +1,6 @@
 // The hand, the real script and node, beside a stand-in for the courier that answers on the real socket. The
 // session, its conversation and its messages are fictional.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { listenCourier } from "../messaging/courier-socket.ts";
@@ -17,6 +17,16 @@ const EVENT = {
   stop: "Stop",
   cut: "Interrupt",
 };
+
+/** With CUT_LINK set, the hook's context-link.sh is killed once node has printed, before it passes that on. */
+const CUT_LINK = `
+if [ -n "$CUT_LINK" ]; then
+  "${process.execPath}" "$@" > /dev/null
+  p=$PPID
+  while ps -o args= -p "$p" | grep -q context-link; do link=$p; p=$(ps -o ppid= -p "$p" | tr -d " "); done
+  kill -KILL "$link"
+  exit 0
+fi`;
 
 /**
  * A reserved launch of scout and its hand. MAIL: the messages waiting; each ask takes them all, after the courier has
@@ -40,13 +50,18 @@ async function scout({ mail = /** @type {string[]} */ ([]), delay = 0, courier =
   const counted = join(root, "nodes");
   await runAsync("sh", [
     "-c",
-    'mkdir "$1/bin" && printf \'#!/bin/sh\\necho x >> "%s"\\nexec "%s" "$@"\\n\' "$2" "$3" > "$1/bin/node" && chmod +x "$1/bin/node"',
+    'mkdir "$1/bin" && printf \'#!/bin/sh\\necho x >> "%s"\\n%s\\nexec "%s" "$@"\\n\' "$2" "$4" "$3" > "$1/bin/node" && chmod +x "$1/bin/node"',
     "stub",
     root,
     counted,
     process.execPath,
+    CUT_LINK,
   ]);
-  const flag = (up = true) => up && writeFileSync(chat.mailFlag(sessions, "scout"), "");
+  const flag = (up = true) => {
+    const file = chat.mailFlag(sessions, "scout");
+    if (up) writeFileSync(file, "");
+    else rmSync(file, { force: true });
+  };
   flag(mail.length > 0);
   let asked = 0;
   if (courier) {
@@ -66,8 +81,8 @@ async function scout({ mail = /** @type {string[]} */ ([]), delay = 0, courier =
     );
     onTestFinished(server.close);
   }
-  /** The hook at WORD's event, with OVER in its input or environment: the text it adds, or "". */
-  const at = async (/** @type {keyof typeof EVENT} */ word, input = {}, over = {}) => {
+  /** The hook at WORD's event, with OVER in its input or environment: the text it adds, or ""; FAULT is what it says of one. */
+  const at = async (/** @type {keyof typeof EVENT} */ word, input = {}, over = {}, fault = "") => {
     const r = await runAsync("sh", [HAND, word], {
       env: { ...env, ...over },
       input: JSON.stringify({
@@ -77,10 +92,11 @@ async function scout({ mail = /** @type {string[]} */ ([]), delay = 0, courier =
         ...input,
       }),
     });
-    expect([r.status, r.stderr]).toEqual([0, ""]);
-    if (!r.stdout) return "";
-    const { hookSpecificOutput: out, systemMessage } = JSON.parse(r.stdout);
-    expect(systemMessage).toBeUndefined();
+    expect(r.status).toBe(0);
+    if (!("CUT_LINK" in over)) expect(r.stderr).toBe("");
+    const { hookSpecificOutput: out, systemMessage = "" } = JSON.parse(r.stdout || "{}");
+    fault ? expect(systemMessage).toContain(fault) : expect(systemMessage).toBe("");
+    if (!out) return "";
     expect(out.hookEventName).toBe(EVENT[word]);
     return String(out.additionalContext);
   };
@@ -112,9 +128,9 @@ describe("the hand", () => {
     const text = await s.at("tool");
     expect(text).toContain("[c:m1-0] is the oven hot?");
     expect(text.split("\n")[0]).toMatch(/^\[phone-chat take=\S+ ids=m1-0\] /);
-    expect(s.file().claimed).toMatchObject({ "m1-0": { given: true } });
+    expect(s.file().claimed).toMatchObject([{ id: "m1-0" }]);
     expect(await s.at("stop")).toBe("");
-    expect(s.file()).toMatchObject({ claimed: {}, left: [], turn: null });
+    expect(s.file()).toMatchObject({ claimed: [], left: [], turn: null });
   });
 
   it("gives one waiting at the prompt, and at the Stop, which then isn't the turn's end", async () => {
@@ -122,22 +138,35 @@ describe("the hand", () => {
     expect(await s.at("prompt")).toContain("first");
     s.mail.push("second");
     expect(await s.at("stop")).toContain("second");
-    expect(s.file()).toMatchObject({ claimed: { "m1-0": {}, "m2-0": {} }, turn: { id: "t1" } });
+    expect(s.file()).toMatchObject({ claimed: [{ id: "m1-0" }, { id: "m2-0" }], turn: { id: "t1" } });
     expect(readFileSync(s.stops, "utf8")).toBe("1");
     expect(await s.at("stop")).toBe("");
-    expect(s.file()).toMatchObject({ claimed: {}, left: [] });
+    expect(s.file()).toMatchObject({ claimed: [], left: [] });
   });
 
   it("takes nothing at a ninth Stop in a row, which ends the turn, and again once a tool ran", async () => {
     const s = await scout();
     await s.at("prompt");
-    writeFileSync(s.stops, "8");
-    s.mail.push("late");
-    s.flag();
+    const stopWith = (/** @type {string} */ text) => {
+      s.mail.push(text);
+      s.flag();
+      return s.at("stop");
+    };
+    for (let i = 1; i <= 7; i++) expect(await stopWith(`message ${i}`)).toContain(`message ${i}`);
+    // A tool that ran, with no mail then, starts the row again: 8 more go on.
+    s.flag(false);
+    expect(await s.at("tool")).toBe("");
+    for (let i = 8; i <= 15; i++) expect(await stopWith(`message ${i}`)).toContain(`message ${i}`);
+    expect(await stopWith("late")).toBe("");
+    expect([s.asked(), s.file().turn]).toEqual([15, null]);
+  });
+
+  it("whose text is lost after it printed it leaves the message to be told, even past the turn's own Stop", async () => {
+    const s = await scout({ mail: ["lost"] });
+    expect(await s.at("prompt", {}, { CUT_LINK: "1" })).toBe("");
+    expect(s.file().claimed).toMatchObject([{ id: "m1-0" }]);
     expect(await s.at("stop")).toBe("");
-    expect([s.asked(), s.file().turn]).toEqual([0, null]);
-    writeFileSync(s.stops, "8");
-    expect(await s.at("tool")).toContain("late");
+    expect(s.file()).toMatchObject({ claimed: [], left: ["m1-0"] });
   });
 
   it("takes nothing for a subagent, another session, an open question or a launch it can't tie to its record", async () => {
@@ -173,10 +202,10 @@ describe("the hand", () => {
 
   it("prints nothing once the courier is late, and leaves what it took to be told", async () => {
     const s = await scout({ mail: ["lost"], delay: 3_000 });
-    expect(await s.at("prompt")).toBe("");
+    expect(await s.at("prompt", {}, {}, "phone chat's messages weren't fetched")).toBe("");
     await expect.poll(() => s.file().left, { timeout: 15_000 }).toEqual(["m1-0"]);
     expect(Object.values(s.file().takes)).toMatchObject([{ gaveUp: true }]);
-    await s.at("stop");
+    await s.at("stop", {}, {}, "phone chat's messages weren't fetched");
     expect(s.file().left).toEqual(["m1-0"]);
   });
 

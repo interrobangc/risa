@@ -8,7 +8,8 @@ import { spawnGroup, testTempDir } from "../../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../../test-support/fake-codex-app-server.ts";
 import { driverRequest } from "./control.ts";
 import { sandboxDenial } from "./driver.ts";
-import { SOCKET_PATH_MAX, codexDraftFile, codexFileOf, codexTurnsFile, readDriverState } from "./files.ts";
+import { SOCKET_PATH_MAX } from "../../shared/socket-path.ts";
+import { codexDraftFile, codexFileOf, codexTurnsFile, readDriverState } from "./files.ts";
 import { codexFiles } from "../adapters/codex.ts";
 import { CARRY_ON_TEXT, MAX_BLIND_WAKES } from "./wake.ts";
 

@@ -13,7 +13,7 @@
 // - console.bind({ project, name, conversation }): who owns the conversation, the first to bind it.
 // - console.take({ project, name, machine, run, conversation, token, room }): the oldest queued messages
 //   that fit whole in ROOM characters, claimed under TOKEN.
-// - console.taken({ tokens, machine }): the ids each token claimed. Reads only.
+// - console.taken({ tokens, machine }): the messages each token claimed, but for those rejected. Reads only.
 // - console.reject, seen({ id, token }); console.unanswered({ ids, machine }); console.refuse({ id, machine, reason }).
 // - console.queued({ projects }): what waits in them, and which are switched on.
 // - console.expire(), console.switch({ project }), courier.beat({ machine, … }),
@@ -259,6 +259,18 @@ function fitting(rows: any[], room: number): any[] {
   return end < 0 ? rows : rows.slice(0, end);
 }
 
+/** Row R's message as it was signed. */
+const signedOf = (r: any): ConsoleEnvelope => ({
+  version: r.version,
+  path: r.path,
+  project: r.project,
+  id: r.id,
+  to: r.recipient,
+  text: r.text,
+  sentAt: new Date(r.sent_at).toISOString(),
+  sig: r.sig,
+});
+
 async function take(db: Db, a: TakeAsk): Promise<TakeAnswer> {
   need("console.take", a, "project", "name", "machine", "run", "conversation", "token");
   if (!Number.isFinite(a.room)) throw new Error("console.take: no room");
@@ -293,35 +305,23 @@ async function take(db: Db, a: TakeAsk): Promise<TakeAnswer> {
     await notify(t, claimed);
     const byId = new Map(claimed.map((r) => [r.id, r]));
     return {
-      messages: ids.map((id): ConsoleEnvelope => {
-        const r = byId.get(id);
-        return {
-          version: r.version,
-          path: r.path,
-          project: r.project,
-          id,
-          to: r.recipient,
-          text: r.text,
-          sentAt: new Date(r.sent_at).toISOString(),
-          sig: r.sig,
-        };
-      }),
+      messages: ids.map((id) => signedOf(byId.get(id))),
     };
   });
 }
 
-async function taken(db: Db, a: any): Promise<Record<string, string[]>> {
+async function taken(db: Db, a: any): Promise<Record<string, ConsoleEnvelope[]>> {
   need("console.taken", a, "machine");
   const tokens = texts(a.tokens);
   await needConsole(db);
   const rows = await db.query(
-    `select id, take_token from console_mail
-     where machine = $1 and take_token in (select jsonb_array_elements_text($2::text::jsonb))
+    `select * from console_mail
+     where machine = $1 and state = 'claimed' and take_token in (select jsonb_array_elements_text($2::text::jsonb))
      order by queued_at, id`,
     [a.machine, JSON.stringify(tokens)],
   );
   return Object.fromEntries(
-    tokens.map((token) => [token, rows.filter((r) => r.take_token === token).map((r) => r.id)]),
+    tokens.map((token) => [token, rows.filter((r) => r.take_token === token).map(signedOf)]),
   );
 }
 

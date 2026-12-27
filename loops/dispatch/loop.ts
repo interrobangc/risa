@@ -132,17 +132,22 @@ export function undeliveredIds(main: string, env = process.env) {
 
 /**
  * What ends the sleep between ticks early (runLoop's `woken`) in P's project: a message the last tick didn't see, or
- * a session left running until its turn is over (sessions' closeRun) that may be ended now. A tick says when it
- * begins and, with the ids it saw, that it is done: one that failed leaves no session to wake for.
+ * a session the last tick left running until its turn is over (sessions' closeRun) that may be ended now, its turn
+ * over during that tick too. A tick says when it begins and, with the ids it saw, that it is done: one that failed
+ * leaves no session to wake for.
  */
 export function sleepWake({ main, sessions }: { main: string; sessions: string }, env = process.env) {
   let seen: string[] = [];
   let waiting: string[] = [];
+  let began = 0;
   return {
-    ticking: () => void (waiting = []),
+    ticking() {
+      waiting = [];
+      began = Date.now();
+    },
     ticked(mail: string[]) {
       seen = mail;
-      waiting = endsWaiting(sessions);
+      waiting = endsWaiting(sessions, began);
     },
     woken: () =>
       newMail(seen, undeliveredIds(main, env) ?? []) || waiting.some((name) => closeDue(sessions, name)),

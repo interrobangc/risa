@@ -43,10 +43,13 @@ async function take(run: chat.Run, conversation: string, env: NodeJS.ProcessEnv)
   try {
     answer = await askCourier({ ask: "take", ...ask }, { timeoutMs: ANSWER_MS, env });
   } catch (e) {
-    // fallback: nothing is given at this step. Nothing was asked where no courier listens; else the take
-    // may have been made, and the courier, which logs it, finds out what became of it.
+    // fallback: nothing is given at this step. Nothing was asked where no courier listens (none may be meant
+    // to); else the take may have been made, and the courier finds out what became of it.
     if (e instanceof NoCourier) chat.forgetTake(run, token);
-    else chat.dropTake(run, token);
+    else {
+      chat.dropTake(run, token);
+      say("phone chat's messages weren't fetched", e);
+    }
     return null;
   }
   return "messages" in answer && answer.messages.length ? { token, text: handText(token, answer) } : null;
@@ -79,8 +82,9 @@ export async function runHand(
   print(
     JSON.stringify({ hookSpecificOutput: { hookEventName: input.event, additionalContext: given.text } }),
   );
-  // After it is out: a crash between the two leaves the message told as unsure, never as answered.
-  chat.gaveTake(run, given.token);
+  // After it, and told as out by chat-hand.sh, the last to hold it: a crash anywhere between leaves the message
+  // told as unsure, never as answered.
+  chat.gaveTake(run, given.token, env.RISA_CHAT_GIVING);
 }
 
 if (isMain(import.meta.url)) {

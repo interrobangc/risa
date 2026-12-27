@@ -10,6 +10,7 @@ import { OPS } from "./hub-ops.ts";
 import { reportWindowEnd } from "../attention/report-hold.ts";
 import { publishFacts } from "../fleet/state-facts.ts";
 import { declaredFields, fieldDrift } from "../test-support/test-type-fields.mjs";
+import { envelope, takeAsk } from "../messaging/console-fixture.ts";
 
 const HUB_READ_TYPES = new URL("../../types/hub-read.d.mts", import.meta.url).pathname;
 const T0 = "2026-12-01T09:00:00.000Z";
@@ -37,8 +38,12 @@ const ROW_TYPES = {
   session_turns: "SessionTurnRow",
   session_drafts: "SessionDraftRow",
   session_list: "SessionListRow",
+  console_mail: "ConsoleMailRow",
+  console_projects: "ConsoleProjectRow",
+  couriers: "CourierRow",
 };
 
+const phone = envelope();
 const digest = { v: 1, project: "bakery", machine: "galley", account: "crew", release: "0.6.8", at: T0 };
 const machine = { v: 1, machine: "galley", release: "0.6.8" };
 const session = {
@@ -440,10 +445,45 @@ const EXPECTED = {
       updated_at: T1,
     },
   ],
+  console_mail: [
+    {
+      id: phone.id,
+      version: phone.version,
+      path: phone.path,
+      project: "bakery",
+      recipient: "scout",
+      text: "is the oven hot?",
+      sent_at: phone.sentAt,
+      state: "claimed",
+      reason: null,
+      queued_at: "set",
+      ended_at: null,
+      machine: "galley",
+      session: "scout",
+      run: "run-1",
+      conversation: "talk-1",
+      claimed_at: "set",
+      seen_at: null,
+      unanswered_at: "set",
+    },
+  ],
+  console_projects: [{ project: "bakery", switched_at: "set" }],
+  couriers: [
+    {
+      machine: "galley",
+      release: "0.6.8",
+      started_at: T0,
+      beat_at: "set",
+      door_at: "set",
+      key_print: "ab12",
+      runs: [],
+    },
+  ],
 };
 
 /** The timestamp columns, a string through JSON, normalized to ISO; `seen_at` (set by the tender's clock) only checked as a timestamp. */
 const TIMES = [
+  "started_at",
   "at",
   "renewed_at",
   "sent_at",
@@ -456,10 +496,13 @@ const TIMES = [
   "added_at",
   "updated_at",
 ];
+/** Phone chat's times, by the hub's own clock: only checked as timestamps. */
+const SET = ["queued_at", "claimed_at", "unanswered_at", "switched_at", "beat_at", "door_at"];
 const normal = (/** @type {any} */ row) => {
   const out = { ...row };
+  for (const k of SET) if (out[k] && !Number.isNaN(Date.parse(out[k]))) out[k] = "set";
   for (const k of TIMES) if (typeof out[k] === "string") out[k] = new Date(out[k]).toISOString();
-  if ("seen_at" in out) out.seen_at = Number.isNaN(Date.parse(out.seen_at)) ? out.seen_at : "seen";
+  if (out.seen_at) out.seen_at = Number.isNaN(Date.parse(out.seen_at)) ? out.seen_at : "seen";
   return out;
 };
 
@@ -554,6 +597,18 @@ describe("the hub read types and reader", () => {
         },
       ],
       now: T1,
+    });
+    await OPS["console.switch"](db, { project: "bakery" });
+    await OPS["console.send"](db, phone);
+    await OPS["console.take"](db, takeAsk("bakery", { conversation: "talk-1" }));
+    await OPS["console.unanswered"](db, { ids: [phone.id], machine: "galley" });
+    await OPS["courier.beat"](db, {
+      machine: "galley",
+      release: "0.6.8",
+      startedAt: T0,
+      doorAt: T1,
+      keyPrint: "ab12",
+      runs: [],
     });
     await OPS["turns.draft"](db, {
       machine: "galley",

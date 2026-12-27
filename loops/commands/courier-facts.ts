@@ -5,10 +5,10 @@ import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "../config/config
 import { machineName } from "../config/machine-name.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import type { CourierFacts } from "../messaging/door.ts";
-import { topicOfName } from "../roles/door.ts";
 import { chatFacts, sessionsDirOf } from "../sessions/door.ts";
 import type { Db } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
+import { claimHolder } from "./claim-holder.ts";
 
 /** How long the projects are taken as read. */
 const PROJECTS_MS = 30_000;
@@ -27,16 +27,6 @@ function readProjects(env: NodeJS.ProcessEnv, log: (line: string) => void): Proj
   });
 }
 
-/** The machine whose running claim holds NAME's topic, an orchestrator's or a planner's, by the hub's CLAIMS. */
-const holderIn =
-  (claims: { project: string; topic: string; machine: string; state: string }[]) =>
-  (project: string, name: string) => {
-    const topic = topicOfName(name, "prd") ?? topicOfName(name, "plan");
-    const held = (c: (typeof claims)[number]) =>
-      c.project === project && c.topic === topic && c.state === "running";
-    return (topic && claims.find(held)?.machine) || null;
-  };
-
 export function courierFacts({
   env = process.env,
   log,
@@ -53,6 +43,9 @@ export function courierFacts({
         read = { at: Date.now(), projects: readProjects(env, log) };
       return read.projects;
     },
-    holders: async (db: Db) => holderIn((await OPS["claims.list"](db, null)).claims),
+    holders: async (db: Db) => {
+      const { claims } = await OPS["claims.list"](db, null);
+      return (project, name) => claimHolder(() => claims, project, name);
+    },
   };
 }

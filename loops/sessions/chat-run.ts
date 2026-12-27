@@ -7,13 +7,14 @@
 //   <launch>.json     the run file: LAUNCH is the launch's id, or a tab's pid
 //   <launch>.bound    there while the launch has a conversation: the hook's shell reads it, starting no node
 //   <launch>.asking   there while a question is open in it (the same)
+//   <launch>.*.giving a token whose text a hand is about to print; `.given` once it is out (chat-hand.sh)
 //   <launch>.stops    how many Stops in a row went on with mail; the shell deletes it at any tool call
 //   mail              the flag the courier raises while mail waits for the name
 //   lock              guards every change here. It is never held across a call to the hub: a take is begun,
 //                     then made, then settled, and one whose answer was lost is told apart by its token.
 //
-// A message is `claimed` while the open turn holds it. The turn's own Stop clears it; any other end of that turn
-// (cut off, a restart, a process gone) moves it to `left`, which the courier tells as "may not have been
+// A message is `claimed` while the open turn holds it. The turn's own Stop clears it, when its text went out; any
+// other end of that turn (cut off, a restart, a process gone), or a hand gone before it printed, moves it to `left`, which the courier tells as "may not have been
 // answered". So nothing here is ever dropped unsaid.
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -47,13 +48,15 @@ export const CHAT_FOLDER = ".chat";
 export type Run = { sessions: string; name: string; launch: string };
 export type ChatOwner = { project: string; name: string };
 type Take = { at: number; gaveUp?: true };
-type Claim = { token: string; given?: true };
+type Claim = { id: string; token: string; at: number };
 export type RunFile = {
   v: 1;
   /** When the file was made. */
   made: number;
   /** Null while the launch is only reserved. */
   conversation: string | null;
+  /** The pid the launch's record named when the conversation was bound; null: it had none yet. */
+  pid: number | null;
   /** Whose the conversation is on the hub: null: not asked yet; "ours"; or the other name's. */
   owner: null | "ours" | ChatOwner;
   transcript: string | null;
@@ -61,9 +64,12 @@ export type RunFile = {
   turn: { id: string | null; at: number } | null;
   asking: { call: string | null; at: number } | null;
   takes: Record<string, Take>;
-  claimed: Record<string, Claim>;
+  /** A list: an id is the sender's own word, which no object's key is safe for. */
+  claimed: Claim[];
   left: string[];
   closing: number | null;
+  /** When an ask to end it was last told to wait; null: the last one wasn't. */
+  waited: number | null;
 };
 /** What a hook's event says of itself. */
 export type HandEvent = {
@@ -93,15 +99,17 @@ const fresh = (now: number): RunFile => ({
   v: 1,
   made: now,
   conversation: null,
+  pid: null,
   owner: null,
   transcript: null,
   socket: null,
   turn: null,
   asking: null,
   takes: {},
-  claimed: {},
+  claimed: [],
   left: [],
   closing: null,
+  waited: null,
 });
 
 /** RUN's file, or null when there is none. */
@@ -126,6 +134,14 @@ function writeRun(run: Run, file: RunFile) {
   marker(fileOf(run, "asking"), file.asking !== null);
 }
 
+/** RUN's files, its own and those beside it. */
+const filesOf = (run: Run): string[] => {
+  const folder = folderOf(run.sessions, run.name);
+  return (readdirSync(folder) as string[])
+    .filter((f) => f.startsWith(`${run.launch}.`))
+    .map((f) => join(folder, f));
+};
+
 const locked = <T>(sessions: string, name: string, fn: () => T): T =>
   withLock(join(folderOf(sessions, name), "lock"), fn, { what: `${name}'s chat`, waitMs: LOCK_WAIT_MS });
 
@@ -138,8 +154,7 @@ function change<T>(run: Run, without: T, fn: (file: RunFile, remove: () => void)
     const before = JSON.stringify(file);
     let removed = false;
     const answer = fn(file, () => (removed = true));
-    if (removed)
-      for (const ext of ["json", "bound", "asking", "stops"]) rmSync(fileOf(run, ext), { force: true });
+    if (removed) for (const f of filesOf(run)) rmSync(f, { force: true });
     else if (JSON.stringify(file) !== before) writeRun(run, file);
     return answer;
   });
@@ -148,10 +163,17 @@ function change<T>(run: Run, without: T, fn: (file: RunFile, remove: () => void)
 const leave = (file: RunFile, ids: string[]) => {
   file.left = [...new Set([...file.left, ...ids])];
 };
+/** The messages of FILE that WHICH picks were never surely given: left. */
+function leaveClaims(file: RunFile, which: (claim: Claim) => boolean) {
+  leave(
+    file,
+    file.claimed.filter(which).map((c) => c.id),
+  );
+  file.claimed = file.claimed.filter((c) => !which(c));
+}
 /** The open turn ended with no Stop of its own: what it held may not have been answered. */
 function cut(file: RunFile) {
-  leave(file, Object.keys(file.claimed));
-  file.claimed = {};
+  leaveClaims(file, () => true);
   file.turn = null;
   file.asking = null;
   for (const take of Object.values(file.takes)) take.gaveUp = true;
@@ -177,21 +199,31 @@ export const dropRun = (run: Run) =>
  * Not bound yet, a reserved launch takes its first event, and any other is known by its record (INPUT, ENV:
  * sessionPidFor's). Bound, it is the conversation's own events; one from another socket is the process started
  * again. Another conversation is this run's only from the same socket (`/clear`, `/resume`), or where the
- * record names it (a process started again on a copy); else it is another session's that inherited the environment.
+ * record names it under another pid than the one bound (a process started again on a copy); else it is another
+ * session's that inherited the environment: after a `/clear` the record may still name the conversation before it.
  */
 export function bindRun(run: Run, event: HandEvent, input: unknown, env: NodeJS.ProcessEnv): boolean {
   const { conversation, transcript = null, socket } = event;
   if (!conversation) return false;
-  const record = () => readRecord(run.sessions, run.name);
+  const record = () => {
+    const r = readRecord(run.sessions, run.name);
+    return r && launchOf(r) === run.launch ? r : null;
+  };
   if (!existsSync(fileOf(run))) {
-    if (!sessionPidFor(env, record(), input)) return false;
+    if (!sessionPidFor(env, readRecord(run.sessions, run.name), input)) return false;
     reserveRun(run);
   }
   return change(run, false, (file) => {
-    if (file.conversation === conversation && file.socket === socket) return true;
+    if (file.conversation === conversation && file.socket === socket) {
+      // A launch's first events come before its record.
+      file.pid ??= record()?.pid ?? null;
+      return true;
+    }
     if (file.conversation !== null && file.conversation !== conversation) {
       const sameProcess = socket !== null && file.socket === socket;
-      if (!sameProcess && record()?.sessionId !== conversation) return false;
+      const now = sameProcess ? null : record();
+      const again = file.pid !== null && now?.pid !== file.pid && now?.sessionId === conversation;
+      if (!sameProcess && !again) return false;
     }
     if (file.conversation !== null) {
       cut(file);
@@ -199,7 +231,7 @@ export function bindRun(run: Run, event: HandEvent, input: unknown, env: NodeJS.
       if (file.socket !== socket) file.closing = null;
     }
     if (file.conversation !== conversation) file.owner = null;
-    Object.assign(file, { conversation, transcript, socket });
+    Object.assign(file, { conversation, transcript, socket, pid: record()?.pid ?? null });
     return true;
   });
 }
@@ -265,26 +297,30 @@ export const beginTake = (
   });
 
 /** TOKEN's take claimed IDS on the hub: the open turn holds them, unless its hand gave up. */
-export const settleTake = (run: Run, token: string, ids: string[]) =>
+export const settleTake = (run: Run, token: string, ids: string[], now = Date.now()) =>
   change(run, undefined, (file) => {
     const take = file.takes[token];
     if (!take || take.gaveUp) return leave(file, ids);
     delete file.takes[token];
-    for (const id of ids) file.claimed[id] = { token };
+    file.claimed.push(...ids.map((id) => ({ id, token, at: now })));
   });
 
-/** TOKEN's hand printed what it was given. */
-export const gaveTake = (run: Run, token: string) =>
-  change(run, undefined, (file) => {
-    for (const claim of Object.values(file.claimed)) if (claim.token === token) claim.given = true;
-  });
+/** TOKEN's text is out; with FILE (a hand's `.giving`), about to be, which its shell tells once it is. */
+export const gaveTake = (run: Run, token: string, file = fileOf(run, `${token}.given`)) =>
+  writeFileSync(file, token);
+
+/** The tokens whose text went out in RUN, by their files. */
+const givenIn = (run: Run) =>
+  new Map(
+    filesOf(run)
+      .filter((f) => f.endsWith(".given"))
+      .map((f) => [readFileSync(f, "utf8"), f]),
+  );
 
 /** TOKEN's hand got no answer in time: whatever the take claimed never reached the agent. */
 export const dropTake = (run: Run, token: string, now = Date.now()) =>
   change(run, undefined, (file) => {
-    const ids = Object.keys(file.claimed).filter((id) => file.claimed[id]?.token === token);
-    for (const id of ids) delete file.claimed[id];
-    leave(file, ids);
+    leaveClaims(file, (c) => c.token === token);
     file.takes[token] = { at: file.takes[token]?.at ?? now, gaveUp: true };
   });
 
@@ -306,19 +342,20 @@ export const stopsOf = (run: Run): number => {
 /** A Stop that took mail: the turn goes on. */
 export const continueTurn = (run: Run) => writeFileSync(fileOf(run, "stops"), String(stopsOf(run) + 1));
 
-/** The turn's own Stop. A message whose hand never got to print it wasn't in the turn. */
+/** The turn's own Stop. A message whose text never went out wasn't in the turn. */
 export const endTurn = (run: Run) => {
   change(run, undefined, (file) => {
-    for (const [id, claim] of Object.entries(file.claimed)) if (claim.given) delete file.claimed[id];
+    const given = givenIn(run);
+    file.claimed = file.claimed.filter((c) => !given.has(c.token));
     cut(file);
+    for (const f of given.values()) rmSync(f, { force: true });
   });
   dropStops(run);
 };
 
 /** Whether FILE's session must go on a while: its turn holds a message, or a hand waits for a take's answer. */
 const holdsMail = (file: RunFile, now: number) =>
-  Object.keys(file.claimed).length > 0 ||
-  Object.values(file.takes).some((t) => !t.gaveUp && now - t.at < HAND_GONE_MS);
+  file.claimed.length > 0 || Object.values(file.takes).some((t) => !t.gaveUp && now - t.at < HAND_GONE_MS);
 
 /** Whether RECORD's session runs, its program's service asked where its own pid is gone; unknown counts as running. */
 const runs = (record: SessionRecord) => pidLive(record) || liveState(record).state !== "dead";
@@ -341,14 +378,16 @@ const closeWaitMs = () => Number(process.env.RISA_TEST_CHAT_CLOSE_MS) || CLOSE_W
 /**
  * Whether NAME's session, about to be ended, may be: `clear`; `wait`, as the turn under way holds a message or a
  * take; or `late`, past the limit. The first ask closes it to mail and starts the limit, and no later one
- * starts it again.
+ * starts it again. With LAUNCH, only that launch of NAME is closed.
  */
-export function closeRun(sessions: string, name: string, now = Date.now()): CloseAnswer {
+export function closeRun(sessions: string, name: string, now = Date.now(), launch = ""): CloseAnswer {
   const live = liveRun(sessions, name);
-  if (!live) return "clear";
+  if (!live || (launch && live.run.launch !== launch)) return "clear";
   return change(live.run, "clear", (file) => {
     if (file.closing === null || now - file.closing >= CLOSING_KEPT_MS) file.closing = now;
-    return closeAnswer(file, now);
+    const answer = closeAnswer(file, now);
+    file.waited = answer === "wait" ? now : null;
+    return answer;
   });
 }
 
@@ -362,14 +401,15 @@ export function endWaits(sessions: string, name: string): boolean {
   }
 }
 
-/** The sessions of SESSIONS' folder whose end waits for their turn now. Marks nothing. */
-export const endsWaiting = (sessions: string, now = Date.now()): string[] =>
-  [
-    ...new Set(chatRuns(sessions).flatMap(({ run, file }) => (file.closing === null ? [] : [run.name]))),
-  ].filter((name) => {
-    const live = liveRun(sessions, name);
-    return !!live && live.file.closing !== null && closeAnswer(live.file, now) === "wait";
-  });
+/**
+ * The sessions of SESSIONS' folder whose end was put off since SINCE, whether or not their turn is over by now.
+ * Marks nothing.
+ */
+export const endsWaiting = (sessions: string, since: number): string[] => [
+  ...new Set(
+    chatRuns(sessions).flatMap(({ run, file }) => ((file.waited ?? -Infinity) >= since ? [run.name] : [])),
+  ),
+];
 
 /** Whether NAME's session, which closeRun left to wait, may be ended now. Marks nothing. */
 export function closeDue(sessions: string, name: string, now = Date.now()): boolean {
@@ -401,8 +441,8 @@ function isOver(run: Run, file: RunFile, now: number, live: (r: SessionRecord) =
 }
 
 /**
- * The messages NAME's runs left with no answer known, a session's that is over among them, and each run file
- * that has nothing more to tell removed. LIVE says whether a record's session runs.
+ * The messages NAME's runs left with no answer known, those of a session that is over among them and those whose
+ * hand was gone before their text was out, and each run file that has nothing more to tell removed. LIVE says whether a record's session runs.
  */
 export function leftOf(
   sessions: string,
@@ -410,7 +450,14 @@ export function leftOf(
   { now = Date.now(), live = pidLive }: { now?: number; live?: (record: SessionRecord) => boolean } = {},
 ): string[] {
   const left = chatRunsOf(sessions, name).flatMap(({ run, file: read }) => {
-    if (!isOver(run, read, now, live)) return read.left;
+    if (!isOver(run, read, now, live)) {
+      if (!read.claimed.some((c) => now - c.at >= HAND_GONE_MS)) return read.left;
+      return change(run, [], (file) => {
+        const given = givenIn(run);
+        leaveClaims(file, (c) => now - c.at >= HAND_GONE_MS && !given.has(c.token));
+        return file.left;
+      });
+    }
     return change(run, [], (file, remove) => {
       cut(file);
       if (!file.left.length && !Object.keys(file.takes).length) remove();
@@ -442,4 +489,10 @@ export const openTakes = (sessions: string, now = Date.now()): { run: Run; token
 
 /** Why RECORD's session, NAME, may take no mail, whatever its run file says: it is being replaced, or over. */
 export const closedToMail = (sessions: string, name: string, record: SessionRecord): string | null =>
-  record.ended ? "ended" : rotatingNow(sessions, name, record) ? "rotating" : null;
+  record.ended
+    ? "ended"
+    : record.bye
+      ? "signed off"
+      : rotatingNow(sessions, name, record)
+        ? "rotating"
+        : null;

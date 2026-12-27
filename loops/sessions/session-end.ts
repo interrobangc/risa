@@ -3,7 +3,7 @@
 // headless, and the self-end mark were five to eight starts, one after another. commands/end-front.ts
 // runs it, handing in the waiting ids of a topic's row.
 //
-//   named <main> <name> [--twins | --after-turn | --turn-over <pid>]
+//   named <main> <name> [--twins | --after-turn | --turn-over <launch>]
 //   own <main> [<worktree's session>] [--after-turn]
 //
 // Prints shell assignments for the script's eval:
@@ -13,9 +13,9 @@
 //   end_pid       the ancestor claude's pid, for an `ancestor` with no record
 //   end_headless  1 when end_name's record is a headless session's
 //   end_later     --after-turn: 1 when the caller's turn holds a phone message: nothing is marked, and
-//                 end_pid is its record's pid
+//                 end_launch is the launch whose end that is
 //   end_refused   --after-turn: why not, for a session that isn't the caller's own
-// --turn-over: that end, come: NAME is marked as ended by itself when its record is still at PID; else
+// --turn-over: that end, come: NAME is marked as ended by itself when its record is still that launch's; else
 // end_found is empty.
 // A session that ends itself is marked here (selfEnded, selfEndItems: end-session.sh's header);
 // --twins ends others, so it marks nothing. A mark that fails is one warning, never a failure.
@@ -24,7 +24,7 @@
 // right before it: sessions.ts target (the pid is the session's claude), sessions.ts live.
 import { oursAbove } from "../providers/door.ts";
 import { processTable } from "../shared/processes.ts";
-import { endWaits } from "./chat-run.ts";
+import { endWaits, launchOf } from "./chat-run.ts";
 import { callerRecord } from "./record-target.ts";
 import { defaultDir, isHeadless, readRecord, writeRecord } from "./record.ts";
 import { liveRecord } from "./liveness.ts";
@@ -36,7 +36,8 @@ type Facts = {
   name: string;
   pid: number | null;
   headless: boolean;
-  later?: boolean;
+  /** The launch whose end is put off. */
+  later?: string;
   refused?: string;
 };
 
@@ -111,24 +112,28 @@ function own(main: string, session: string, waitingIds: WaitingIds): Facts {
 
 /**
  * --after-turn for NAME, or for the caller's own session (SESSION: its worktree's): the refusal of another's, or
- * the end put off while its turn holds a phone message; null when it is to end now.
+ * the end put off while its turn holds a phone message, or that very session, marked, to end now. Null when it is
+ * none with a record.
  */
-function afterTurn(name: string, session: string): Facts | null {
+function afterTurn(main: string, name: string, session: string, waitingIds: WaitingIds): Facts | null {
   const dir = defaultDir();
   const caller = quiet(() => callerRecord(dir));
   const mine = caller && "name" in caller ? caller.name : session && liveRecord(dir, session) ? session : "";
   if (name && name !== mine)
     return { found: "", name, pid: null, headless: false, refused: `${name} isn't this shell's own session` };
   const record = mine ? readRecord(dir, mine) : null;
-  if (!record || !endWaits(dir, mine)) return null;
-  return { found: "1", name: mine, pid: record.pid ?? null, headless: isHeadless(record), later: true };
+  if (!record) return null;
+  const facts = { found: "record", name: mine, pid: null, headless: isHeadless(record) };
+  if (endWaits(dir, mine)) return { ...facts, later: launchOf(record) };
+  markSelf(main, dir, mine, waitingIds);
+  return facts;
 }
 
-/** --turn-over: NAME, whose turn is over, marked as ended by itself when it still runs at PID. */
-function turnOver(main: string, name: string, pid: number, waitingIds: WaitingIds): Facts {
+/** --turn-over: NAME, whose turn is over, marked as ended by itself when its record is still LAUNCH's. */
+function turnOver(main: string, name: string, launch: string, waitingIds: WaitingIds): Facts {
   const dir = defaultDir();
   const record = quiet(() => readRecord(dir, name));
-  if (!record || record.pid !== pid) return { found: "", name, pid: null, headless: false };
+  if (!record || launchOf(record) !== launch) return { found: "", name, pid: null, headless: false };
   markSelf(main, dir, name, waitingIds);
   return { found: "1", name, pid: null, headless: isHeadless(record) };
 }
@@ -140,11 +145,10 @@ function factsFor([cmd, main, ...rest]: string[], waitingIds: WaitingIds): Facts
   const [flag = "", value, ...more] = name ? rest.slice(1) : rest;
   if (more.length || (cmd === "named" && !name)) return null;
   const now = () => (cmd === "named" ? named(main, name, false, waitingIds) : own(main, name, waitingIds));
-  if (cmd === "named" && flag === "--turn-over" && Number(value))
-    return turnOver(main, name, Number(value), waitingIds);
+  if (cmd === "named" && flag === "--turn-over" && value) return turnOver(main, name, value, waitingIds);
   if (value !== undefined) return null;
   if (flag === "--after-turn")
-    return afterTurn(cmd === "named" ? name : "", cmd === "own" ? name : "") ?? now();
+    return afterTurn(main, cmd === "named" ? name : "", cmd === "own" ? name : "", waitingIds) ?? now();
   if (cmd === "named" && flag === "--twins") return named(main, name, true, waitingIds);
   return flag ? null : now();
 }
@@ -154,7 +158,7 @@ export function endCommand(argv: string[], { waitingIds }: { waitingIds: Waiting
   const f = factsFor(argv, waitingIds);
   if (!f) {
     console.error(
-      "usage: end-front.ts named <main> <name> [--twins | --after-turn | --turn-over <pid>] | own <main> [<session>] [--after-turn]",
+      "usage: end-front.ts named <main> <name> [--twins | --after-turn | --turn-over <launch>] | own <main> [<session>] [--after-turn]",
     );
     return process.exit(2);
   }
@@ -166,6 +170,7 @@ export function endCommand(argv: string[], { waitingIds }: { waitingIds: Waiting
       `end_pid=${f.pid ?? ""}`,
       `end_headless=${f.headless ? "1" : ""}`,
       `end_later=${f.later ? "1" : ""}`,
+      `end_launch=${quoted(f.later ?? "")}`,
       `end_refused=${quoted(f.refused ?? "")}`,
     ].join("\n"),
   );

@@ -305,6 +305,49 @@ export interface SessionDraftRow {
   updated_at: string;
 }
 
+/**
+ * A phone chat message (`fleet_read.console_mail`), kept 90 days: state is queued, claimed (an agent took it),
+ * rejected, refused, cancelled or expired, `reason` why for the last four; unanswered_at is set on a claimed one
+ * that may not have been answered.
+ */
+export interface ConsoleMailRow {
+  id: string;
+  version: number | null;
+  path: string | null;
+  project: string;
+  recipient: string | null;
+  text: string | null;
+  sent_at: string;
+  state: string;
+  reason: string | null;
+  queued_at: string;
+  ended_at: string | null;
+  machine: string | null;
+  session: string | null;
+  run: string | null;
+  conversation: string | null;
+  claimed_at: string | null;
+  seen_at: string | null;
+  unanswered_at: string | null;
+}
+
+/** A project whose console messages go by phone chat's mailbox (`fleet_read.console_projects`). */
+export interface ConsoleProjectRow {
+  project: string;
+  switched_at: string;
+}
+
+/** A machine's phone chat courier (`fleet_read.couriers`): its last beat, and the live sessions it told of. */
+export interface CourierRow {
+  machine: string;
+  release: string | null;
+  started_at: string | null;
+  beat_at: string;
+  door_at: string | null;
+  key_print: string | null;
+  runs: unknown[];
+}
+
 /** Runs one statement with no parameters: the rows, as an array or as `{ rows }`. */
 export type HubQuery = (text: string) => PromiseLike<readonly unknown[] | { rows: readonly unknown[] }>;
 
@@ -335,6 +378,9 @@ export interface HubReader {
   session_turns(): Promise<SessionTurnRow[]>;
   session_drafts(): Promise<SessionDraftRow[]>;
   session_list(): Promise<SessionListRow[]>;
+  console_mail(filter?: ConsoleFilter): Promise<ConsoleMailRow[]>;
+  console_projects(): Promise<ConsoleProjectRow[]>;
+  couriers(): Promise<CourierRow[]>;
 }
 
 export function createReader(query: HubQuery): HubReader;

@@ -3,10 +3,9 @@
 // each project's release, and the newest wins. `risa courier off` removes it and leaves a mark, which keeps
 // it away until `on`.
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { serviceHost } from "../config/host.ts";
-import { HUB_VAR, MACHINE_DIR, loadMachineConfig, repoEntry } from "../config/machine.ts";
+import { HUB_VAR, loadMachineConfig, machineHome, repoEntry } from "../config/machine.ts";
 import { withLock } from "../shared/lock.ts";
 import { releaseOf } from "../shared/this-release.ts";
 import { versionBelow } from "../store/hub-db.ts";
@@ -27,9 +26,7 @@ const STOP_SECS = 30;
 /** How long one release waits for another's change of the unit. */
 const LOCK_WAIT_MS = 60_000;
 
-const homeOf = (env: NodeJS.ProcessEnv) => join(env.HOME || homedir(), MACHINE_DIR);
-export const courierLog = (env: NodeJS.ProcessEnv = process.env) => join(homeOf(env), "courier.log");
-const offMark = (env: NodeJS.ProcessEnv) => join(homeOf(env), "courier.off");
+const offMark = (env: NodeJS.ProcessEnv) => join(machineHome(env), "courier.off");
 /** Whether the user turned the courier off here. */
 export const courierOff = (env: NodeJS.ProcessEnv = process.env) => existsSync(offMark(env));
 
@@ -154,7 +151,7 @@ export function ensureCourier({
     if (!hubEnv(env)[HUB_VAR]) return { did: "no-hub" };
     if (main !== undefined && !repoEntry(loadMachineConfig({ env }), main)) return { did: "not-configured" };
     if (!release) return { did: "failed", message: "this copy's package.json names no version" };
-    const home = homeOf(env);
+    const home = machineHome(env);
     mkdirSync(home, { recursive: true });
     return withLock(join(home, "courier-unit.lock"), () => install({ home, release, tool }, env), {
       what: "the courier's unit",
@@ -188,7 +185,7 @@ function install({ home, release, tool }: Omit<CourierUnit, "path">, env: NodeJS
 
 /** Stops the courier, removes its unit and keeps it away until courierOn. */
 export function turnCourierOff(env: NodeJS.ProcessEnv = process.env): void {
-  const home = homeOf(env);
+  const home = machineHome(env);
   mkdirSync(home, { recursive: true });
   // The mark first: a watchdog's run beside this one then brings nothing back.
   writeFileSync(offMark(env), "");

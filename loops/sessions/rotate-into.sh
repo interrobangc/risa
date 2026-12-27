@@ -244,10 +244,21 @@ esac
 echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh headless session with $what${agent_label:+ on $agent_label}${auto:+ (run-through)}."
 
 # The old turn's rest, when it holds a phone message (step 1); a session with no chat files has none.
-[[ ! -d ${RISA_SESSIONS_DIR%/*}/.chat/$name ]] || node "$bin/sessions/rotate-facts.ts" chat-close "$name" || true
+# In that time it may have ended and another launch taken its name, which is never this run's to end.
+replaced() {
+  release_slot
+  die "rotate-into: $name is another launch's now, no longer pid $old's; nothing was ended"
+}
+code=0
+[[ ! -d ${RISA_SESSIONS_DIR%/*}/.chat/$name ]] ||
+  node "$bin/sessions/rotate-facts.ts" chat-close "$name" "$rec_launch" || code=$?
+((code != 3)) || replaced
 
 if [[ -n $headless ]]; then
-  node "$bin/sessions/headless.ts" stop "$name" ||
+  code=0
+  node "$bin/sessions/headless.ts" stop "$name" ${rec_launch:+"$rec_launch"} || code=$?
+  ((code != 3)) || replaced
+  ((code == 0)) ||
     echo "rotate-into: the headless stop of $name failed: ending pid $old by signal." >&2
 else
   kill -TERM "$old" 2>/dev/null || true

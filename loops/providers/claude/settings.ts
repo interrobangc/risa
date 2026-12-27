@@ -182,9 +182,11 @@ const HAND_COMMAND = /\/chat-hand\.sh\b/;
 export function withHand(settings: Settings, { hand }: Posts): Settings {
   const hooks = { ...settings.hooks };
   for (const { on, word, matcher } of HAND_EVENTS) {
-    const others = (hooks[on] ?? []).filter(
-      (e: Settings) => !e.hooks?.some((h: Settings) => HAND_COMMAND.test(String(h.command))),
-    );
+    // Only the hand's own command goes: an entry may have others beside it.
+    const others = (hooks[on] ?? []).flatMap((e: Settings) => {
+      const kept = e.hooks?.filter((h: Settings) => !HAND_COMMAND.test(String(h.command)));
+      return kept?.length === e.hooks?.length ? [e] : kept.length ? [{ ...e, hooks: kept }] : [];
+    });
     const entry = { hooks: [{ type: "command", command: hand(word), timeout: 10 }] };
     hooks[on] = [...others, matcher ? { matcher, ...entry } : entry];
   }

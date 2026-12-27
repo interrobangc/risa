@@ -105,7 +105,10 @@ describe("runLoop's woken", () => {
 
 describe("a session left running until its turn is over", () => {
   /** The sleeps of each gap at 10 minutes a tick, a session's end put off in the first one; AT[k] runs in its k-th sleep. */
-  async function run(/** @type {Record<number, (run: chat.Run) => void>} */ at) {
+  async function run(
+    /** @type {Record<number, (run: chat.Run) => void>} */ at,
+    during = (/** @type {chat.Run} */ _run) => {},
+  ) {
     const main = testTempDir("dispatch-wake-chat-");
     const sessions = join(main, ".loops", ".sessions");
     writeRecord(sessions, "prd-x", { kind: "prd", pid: process.pid, started: new Date().toISOString() });
@@ -126,6 +129,7 @@ describe("a session left running until its turn is over", () => {
         if (gaps.length === 2) throw STOP;
         wake.ticking();
         if (!gaps.length) expect(chat.endWaits(sessions, "prd-x")).toBe(true);
+        if (!gaps.length) during(scout);
         wake.ticked([]);
         gaps.push(0);
       },
@@ -145,6 +149,10 @@ describe("a session left running until its turn is over", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("wakes the loop once for a turn that ended during that very tick", async () => {
+    expect(await run({}, chat.endTurn)).toEqual([1, 600]);
   });
 });
 

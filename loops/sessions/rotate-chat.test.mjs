@@ -4,7 +4,10 @@
 // through the run file (chat-run.ts), as chat-hand.test.mjs tests it. The messages are fictional.
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { envelope, switchedProject, takeAsk } from "../messaging/console-fixture.ts";
+import { connect } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
 import {
   loops,
   main,
@@ -17,7 +20,8 @@ import {
   useRotateSelf,
   waitSecs,
 } from "../test-support/rotate-fixture.mjs";
-import { alive } from "../test-support/test-temp.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { alive, testTempDir } from "../test-support/test-temp.mjs";
 import * as chat from "./chat-run.ts";
 import { readRecord, writeRecord } from "./record.ts";
 
@@ -64,7 +68,7 @@ const more = () => ({
  * A live session of NAME, a KIND, in the turn t1, which holds message m1 when HOLDS. CMD: what its turn runs once `go`
  * is called. LIMIT: the wait's limit in ms, for what it runs.
  */
-async function inTurn(name, { kind = "backlog", holds = true, cmd = "", limit = 0 } = {}) {
+async function inTurn(name, { kind = "backlog", holds = true, cmd = "", limit = 0, id = "m1" } = {}) {
   mkdirSync(state, { recursive: true });
   const over = { ...more(), STUB_CMD: cmd, ...(limit ? { RISA_TEST_CHAT_CLOSE_MS: String(limit) } : {}) };
   const s = start(holder, [], over);
@@ -79,7 +83,7 @@ async function inTurn(name, { kind = "backlog", holds = true, cmd = "", limit = 
   chat.openTurn(run, "t1");
   if (holds) {
     expect(chat.beginTake(run, "k")).toBe("ok");
-    chat.settleTake(run, "k", ["m1"]);
+    chat.settleTake(run, "k", [id]);
     chat.gaveTake(run, "k");
   }
   const read = (/** @type {string} */ f) =>
@@ -103,6 +107,17 @@ async function inTurn(name, { kind = "backlog", holds = true, cmd = "", limit = 
   };
 }
 
+/** A hub of the case's own. */
+async function hub() {
+  const { url, drop } = await freshHub(join(testTempDir("rotate-chat-hub"), "hub"));
+  const db = await connect(url);
+  onTestFinished(async () => {
+    await db.end?.();
+    await drop();
+  });
+  return db;
+}
+
 /** Longer than an end takes to come when nothing holds it back. */
 const aWhile = () => new Promise((r) => setTimeout(r, 1_500));
 
@@ -117,9 +132,21 @@ describe("the replacement script", () => {
   };
 
   it("ends the old session only once the turn that holds a message is over; what comes meanwhile is its successor's", async () => {
-    const s = await inTurn("backlog-harbor");
+    const db = await hub();
+    const project = await switchedProject(db);
+    const talk = (/** @type {string} */ launch, /** @type {string} */ conversation) =>
+      takeAsk(project, { name: "backlog-harbor", launch, conversation });
+    const send = async (/** @type {string} */ text) => {
+      const e = envelope({ project, to: "backlog-harbor", text });
+      await OPS["console.send"](db, e);
+      return e;
+    };
+    const first = await send("is the oven hot?");
+    expect((await OPS["console.take"](db, talk("launch-1", "talk-1"))).messages).toEqual([first]);
+    const s = await inTurn("backlog-harbor", { id: first.id });
     const r = rotateInto(s);
     await r.waits();
+    const late = await send("and the bread?");
     await aWhile();
     expect(s.up()).toBe(true);
     expect(chat.beginTake(s.run, "late")).toBe("closing");
@@ -132,6 +159,9 @@ describe("the replacement script", () => {
     chat.reserveRun(next);
     chat.bindRun(next, { conversation: "talk-2", socket: "/s/2.sock" }, {}, {});
     expect(chat.beginTake(next, "late")).toBe("ok");
+    const ask = talk("launch-2", "talk-2");
+    expect((await OPS["console.take"](db, ask)).messages).toEqual([late]);
+    expect((await OPS["console.take"](db, { ...ask, token: `${ask.token}-2` })).messages).toEqual([]);
   });
 
   it("waits for nothing when the turn holds no message", async () => {
@@ -176,6 +206,33 @@ describe("a session that hands over by ending itself", () => {
     expect(readRecord(sessions, "coordinator")?.selfEnded).toBeTruthy();
   });
 
+  it("as the coordinator ends at the limit in a turn that never stops, and the successor opens", async () => {
+    const s = await inTurn("coordinator", { kind: "coordinator", cmd: "bye --hand-off", limit: 1_000 });
+    expect(await s.go()).toContain("This turn holds a phone message");
+    await until(() => s.opened() === "coordinator\n", 30_000);
+    await s.ended;
+    expect(s.left()).toEqual(["m1"]);
+  });
+
+  it("as the coordinator ends at once with no message, and the successor opens", async () => {
+    const s = await inTurn("coordinator", { kind: "coordinator", cmd: "bye --hand-off", holds: false });
+    expect(await s.go()).not.toContain("phone message");
+    await until(() => s.opened() === "coordinator\n", 30_000);
+    await s.ended;
+    expect(s.left()).toEqual([]);
+  });
+
+  it("by `end --after-turn` ends after the turn's own Stop, with no successor", async () => {
+    const s = await inTurn("backlog-harbor", { cmd: "end --after-turn" });
+    expect(await s.go()).toContain("This turn holds a phone message");
+    await aWhile();
+    expect(s.up()).toBe(true);
+    s.stop();
+    await s.ended;
+    expect([s.left(), s.opened()]).toEqual([[], ""]);
+    expect(readRecord(sessions, "backlog-harbor")?.selfEnded).toBeTruthy();
+  });
+
   it("by `end --after-turn` ends at the limit in a turn that never stops, with no successor", async () => {
     const s = await inTurn("backlog-harbor", { cmd: "end --after-turn", limit: 1_000 });
     expect(await s.go()).toContain("This turn holds a phone message");
@@ -189,6 +246,16 @@ describe("a session that hands over by ending itself", () => {
     expect(await s.go()).not.toContain("phone message");
     await s.ended;
     expect(readRecord(sessions, "backlog-harbor")?.selfEnded).toBeTruthy();
+  });
+
+  it("is itself, not the worktree's session it runs in the folder of", async () => {
+    const s = await inTurn("backlog-harbor", { cmd: "end --after-turn", holds: false });
+    writeRecord(sessions, "prd-ovens", { kind: "prd", pid: process.pid, dir: main });
+    await s.go();
+    await s.ended;
+    expect(readRecord(sessions, "backlog-harbor")?.selfEnded).toBeTruthy();
+    const other = readRecord(sessions, "prd-ovens");
+    expect([other?.selfEnded, other?.ended]).toEqual([undefined, undefined]);
   });
 
   it("is never another session", async () => {

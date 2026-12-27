@@ -6,7 +6,7 @@
 // numeric as a number whatever the driver. The query function may resolve to an array of rows
 // (postgres.js's `sql.unsafe`) or to `{ rows }` (PGlite's `query`). It imports nothing, so it
 // runs from a linked folder with no dependency of its own. console_sends, console_delivery,
-// asks_open and reports_held take an optional `{ project }`: only that store's rows, filtered in
+// asks_open, reports_held and console_mail take an optional `{ project }`: only that store's rows, filtered in
 // the statement's `where` (for the console's two an index serves it, db/migrations/028); with
 // none, every project's (RISA-4375, RISA-5393).
 
@@ -59,5 +59,8 @@ export function createReader(query) {
     session_turns: () => rows("session_turns", "v.seq"),
     session_drafts: () => rows("session_drafts", "v.project, v.session, v.machine"),
     session_list: () => rows("session_list", "v.machine, v.key"),
+    console_mail: (filter) => rows("console_mail", "v.queued_at, v.id", filter?.project),
+    console_projects: () => rows("console_projects", "v.project"),
+    couriers: () => rows("couriers", "v.machine"),
   };
 }

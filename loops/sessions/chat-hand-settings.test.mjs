@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { launchSettings, markForPosts } from "../providers/claude/settings.ts";
+import { launchSettings, markForPosts, takingPosts } from "../providers/claude/settings.ts";
 import { adapterFor } from "../providers/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -61,7 +61,8 @@ function settingsOf(/** @type {string} */ kind, background = false) {
     env,
   });
   const make = (/** @type {any} */ l) => launchSettings(l, env, { background });
-  const before = make({ ...launch, posts: { ...launch.posts, hand: () => "true" } });
+  // What it had before the hand: made with no posts, then taking them, which never adds a hand.
+  const before = takingPosts(make({ ...launch, posts: undefined }), launch.posts);
   return { root, settings: make(launch), before };
 }
 
@@ -81,11 +82,8 @@ describe("the hand in a launch's settings", () => {
       expect(hands(settings)).toEqual(WORDS);
       const matchers = settings.hooks.PreToolUse.filter((/** @type {any} */ e) => e.hooks.some(isHand));
       expect(matchers.map((/** @type {any} */ e) => e.matcher)).toEqual(["AskUserQuestion"]);
-      const plain = Object.entries(before.hooks).map(([event, entries]) => [
-        event,
-        entries.filter((/** @type {any} */ e) => e.hooks[0].command !== "true"),
-      ]);
-      expect(others(settings)).toEqual(Object.fromEntries(plain.filter(([, entries]) => entries.length)));
+      expect(hands(before)).toEqual({});
+      expect(others(settings)).toEqual(before.hooks);
     },
   );
 
@@ -105,5 +103,21 @@ describe("the hand in a launch's settings", () => {
     );
     mark();
     expect(read()).toEqual(settings);
+  });
+
+  it("takes an older one out of an entry it shares with another hook, which stays", () => {
+    const { root, settings } = settingsOf("prd", true);
+    const file = join(root, "settings.json");
+    const own = { type: "command", command: "ring-the-bell" };
+    const Stop = settings.hooks.Stop.map((/** @type {any} */ e) =>
+      e.hooks.some(isHand) ? { ...e, hooks: [own, ...e.hooks] } : e,
+    );
+    writeFileSync(file, JSON.stringify({ ...settings, hooks: { ...settings.hooks, Stop } }));
+    markForPosts(file, takesPosts());
+    const commands = JSON.parse(readFileSync(file, "utf8")).hooks.Stop.flatMap(
+      (/** @type {any} */ e) => e.hooks,
+    );
+    expect(commands.filter((/** @type {any} */ h) => h.command === own.command)).toHaveLength(1);
+    expect(commands.filter(isHand)).toHaveLength(1);
   });
 });

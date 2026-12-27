@@ -7,7 +7,7 @@ import { processOf } from "../shared/processes.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import * as chat from "./chat-run.ts";
-import { writeRecord } from "./record.ts";
+import { readRecord, writeRecord } from "./record.ts";
 
 const MINUTE = 60_000;
 const NOW = Date.now();
@@ -91,9 +91,20 @@ describe("the launch a hook's event is from", () => {
     s.take("k2", "m2");
     expect(s.left()).toEqual(["m1"]);
     // Claude Code may start it again on a copy, which the record then names.
-    s.write({ sessionId: "talk-3" });
+    s.write({ sessionId: "talk-3", pid: process.ppid });
     expect(s.bind("talk-3", "/s/3.sock")).toBe(true);
     expect(s.left()).toEqual(["m1", "m2"]);
+  });
+
+  it("is never a child's on the conversation from before a /clear, which the record still names", () => {
+    const s = scout();
+    s.bind();
+    s.bind("talk-2");
+    chat.openTurn(s.run, "t1", NOW);
+    s.take("k", "m1");
+    s.close();
+    expect(s.bind("talk-1", "/s/2.sock")).toBe(false);
+    expect(s.file()).toMatchObject({ conversation: "talk-2", closing: NOW, left: [] });
   });
 
   it("is a tab's by its pid, whatever background session's id the tab's shell has", () => {
@@ -192,7 +203,6 @@ describe("closing a run", () => {
     s.close();
     s.bind("talk-2");
     expect(s.take("k1", "m1")).toBe("closing");
-    s.write({ sessionId: "talk-2" });
     s.bind("talk-2", "/s/2.sock");
     expect(s.take("k2", "m2")).toBe("ok");
     expect(s.close(4 * MINUTE)).toBe("wait");
@@ -209,8 +219,10 @@ describe("closing a run", () => {
     chat.gaveTake(s.run, "k");
     expect(s.close()).toBe("wait");
     expect(chat.closeDue(s.sessions, "scout", NOW)).toBe(false);
-    expect(chat.endsWaiting(s.sessions, NOW)).toEqual(["scout"]);
     chat.endTurn(s.run);
+    // Put off, whether or not its turn is over by the time it is asked.
+    expect(chat.endsWaiting(s.sessions, NOW)).toEqual(["scout"]);
+    expect(chat.endsWaiting(s.sessions, NOW + 1)).toEqual([]);
     expect(s.close()).toBe("clear");
     expect(chat.endsWaiting(s.sessions, NOW)).toEqual([]);
     expect(chat.closeDue(s.sessions, "scout", NOW)).toBe(true);
@@ -226,6 +238,14 @@ describe("closing a run", () => {
     expect(chat.beginTake(s.run, "k2", NOW + 4 * MINUTE)).toBe("closing");
     expect(chat.beginTake(s.run, "k2", NOW + 5 * MINUTE)).toBe("ok");
     expect(s.close(61 * MINUTE)).toBe("wait");
+  });
+
+  it("asked for one launch leaves another under its name alone", () => {
+    const s = inTurn();
+    s.take("k", "m1");
+    expect(chat.closeRun(s.sessions, "scout", NOW, "launch-0")).toBe("clear");
+    expect(s.file()?.closing).toBeNull();
+    expect(chat.closeRun(s.sessions, "scout", NOW, "launch-1")).toBe("wait");
   });
 
   it("is clear for a session that is over", () => {
@@ -257,6 +277,35 @@ describe("closing a run", () => {
       expect(["ok\nwait\n", "closing\nclear\n"]).toContain(said.stdout);
     }
   });
+});
+
+describe("a message claimed", () => {
+  it("whose text never went out is left once its hand must be gone, in a session that goes on", () => {
+    const s = inTurn();
+    chat.beginTake(s.run, "k1", NOW);
+    chat.settleTake(s.run, "k1", ["lost"], NOW);
+    s.take("k2", "given");
+    expect(s.left({ now: NOW + chat.HAND_GONE_MS - 1 })).toEqual([]);
+    expect(s.left({ now: NOW + chat.HAND_GONE_MS })).toEqual(["lost"]);
+    chat.endTurn(s.run);
+    expect(s.left()).toEqual(["lost"]);
+  });
+
+  it("is held and left whatever its id says", () => {
+    const s = inTurn();
+    s.take("k", "__proto__");
+    expect(s.close()).toBe("wait");
+    chat.cutTurn(s.run);
+    expect(s.left()).toEqual(["__proto__"]);
+  });
+});
+
+it("takes no mail in a session that signed off", () => {
+  const s = scout();
+  s.write({ bye: new Date(NOW).toISOString() });
+  expect(chat.closedToMail(s.sessions, "scout", /** @type {any} */ (readRecord(s.sessions, "scout")))).toBe(
+    "signed off",
+  );
 });
 
 it("keeps what the hook's shell reads beside the file: bound, and on an open question", () => {
