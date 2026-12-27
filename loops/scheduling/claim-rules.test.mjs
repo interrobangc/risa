@@ -137,15 +137,15 @@ describe("the edits", () => {
     expect(claimA.claims).toEqual(before);
   });
 
-  it("a renewal with an account moves the claim onto it; without one, or from another machine, it stays", () => {
+  it("a renewal with an account moves the claim onto it; null takes it off any; without one, or from another machine, it stays", () => {
     const later = "2026-11-29T12:10:00.000Z";
     const before = frozen(claimA.claims);
     const moved = renew(claimA.claims, { ...one, machine: "mac-a", account: "work", at: later });
     expect(moved.holder).toMatchObject({ account: "work", at: AT, renewedAt: later, state: "running" });
     const plain = renew(claimA.claims, { ...one, machine: "mac-a", at: later });
     expect(plain.holder).toMatchObject({ account: "personal", renewedAt: later });
-    expect(renew(claimA.claims, { ...one, machine: "mac-a", account: null, at: later }).holder?.account).toBe(
-      "personal",
+    expect(renew(claimA.claims, { ...one, machine: "mac-a", account: null, at: later }).holder).toMatchObject(
+      { machine: "mac-a", account: null, renewedAt: later, state: "running" },
     );
     const other = renew(claimA.claims, { ...one, machine: "mac-b", account: "work", at: later });
     expect(other.claims).toBe(claimA.claims);

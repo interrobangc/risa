@@ -1,7 +1,7 @@
 // The one interface every agent program answers (PAGE.md): a program is one file in adapters/,
 // `<id>.ts`, exporting `adapter`. What one program needs and another doesn't is a capability
 // (`can`) or an argument the caller hands in, never a test of which program it is.
-import type { ProcTable, ProcessState } from "../shared/processes.ts";
+import type { CwdsRead, ProcTable, ProcessState } from "../shared/processes.ts";
 import type { AccountFacts } from "./login.ts";
 import type { Written } from "./transcripts.ts";
 
@@ -129,6 +129,8 @@ export type LeftLaunch = {
    * began (ms), and the session ids already recorded. Only a session begun since, and none of those, is it.
    */
   among?: { since: number; taken: ReadonlySet<string> };
+  /** Reads the processes' folders (a test's stand-in). */
+  cwds?: CwdsRead;
 };
 
 /** What became of it. live: FIELDS are its record's; unknown: something may run there, so nothing may be removed. */

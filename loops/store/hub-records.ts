@@ -22,7 +22,16 @@
 // reads the hub only, sees it. Best effort: a hub that can't serve is viaHub's one line
 // and { mirrored: false }; any other failure is thrown for the caller's line.
 import { HubDown } from "./hub-db.ts";
-import { cacheDir, defaultHub, defaultLog, hubEnv, liveBackend, viaHub } from "./live-backend.ts";
+import {
+  MARKER_FILE,
+  backendInStrict,
+  cacheDir,
+  defaultHub,
+  defaultLog,
+  hubEnv,
+  liveBackend,
+  viaHub,
+} from "./live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
 
 /** How long a list is remembered in memory. */
@@ -123,17 +132,31 @@ export function mirrorLines(row: RecordArgs, file: string) {
   }
 }
 
+/** Where MARKERKIND's records are, by one strict read of STORE's marker. Throws, naming it, when that can't be told: liveBackend says "git" then. */
+export function backendOf(
+  store: { read: (file: string, opts?: { fetch?: boolean; strict?: boolean }) => string | null },
+  markerKind: string,
+): "git" | "hub" {
+  try {
+    return backendInStrict(store.read(MARKER_FILE, { fetch: false, strict: true }), markerKind);
+  } catch (e) {
+    throw new Error(`${MARKER_FILE} couldn't be read: ${e instanceof Error ? e.message : e}`, { cause: e });
+  }
+}
+
 /**
  * Every record of KIND: on the hub (remembered for FRESH ms), or { backend: "git" } when
- * MARKERKIND isn't there.
+ * MARKERKIND isn't there. BACKEND: where they are, by the caller's own read of the marker (backendOf).
  */
 export function listRecords({
   store,
   markerKind,
   kind,
+  backend = liveBackend(store, markerKind),
   ...opts
-}: { store: Store; markerKind: string; kind: string } & RecordOpts): { backend: "git" } | { rows: Row[] } {
-  if (liveBackend(store, markerKind) !== "hub") return { backend: "git" };
+}: { store: Store; markerKind: string; kind: string; backend?: "git" | "hub" } & RecordOpts):
+  { backend: "git" } | { rows: Row[] } {
+  if (backend !== "hub") return { backend: "git" };
   const now = opts.now ?? Date.now();
   const fresh = opts.fresh ?? FRESH_MS;
   const k = memoKey(store, kind);

@@ -41,6 +41,7 @@ const NOT_DRY = [
 const HUB_DOWN = [
   ...["memory", "limits", "lead", "watcher", "claims", "resume", "resuming", "pick", "pick words"],
   ...["lane accounts", "lane claims", "branch push", "pickup", "drain", "jobs", "resume acts"],
+  "idle marks",
 ];
 /** Not while paused: each would start something, or end what a paused dispatcher leaves as it is. */
 const NOT_PAUSED = ["finish", "dead lanes", "land-idle", "lane-idle", "release cycle", "tidy"];

@@ -147,6 +147,15 @@ describe("the worktree's adding", () => {
     }
   });
 
+  it("cuts nothing while origin can't say whether it has the branch (RISA-5471)", () => {
+    for (const kind of ["prd", "slice"]) {
+      const { f, did } = facts({ kind, onOrigin: () => ({ unread: "no route to host" }) });
+      const how = rules.worktreeAdd(f);
+      expect(how).toEqual({ refuse: expect.stringMatching(/^refused: .*prd\/shelf \(no route to host\)/) });
+      expect(did).toEqual(["branchExists"]);
+    }
+  });
+
   it("detaches a store topic's planner at its base, reading no branch", () => {
     const { f, did } = facts({ kind: "plan", detached: true });
     expect(rules.worktreeAdd(f)).toEqual({ add: ["--detach", "/r/.loops/shelf", "dev"] });

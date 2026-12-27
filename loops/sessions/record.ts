@@ -20,6 +20,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { processOf } from "../shared/processes.ts";
 import { isSessionName } from "../shared/session-name.ts";
+import { underLock } from "../shared/update-record.ts";
 
 export type SessionRecord = {
   pid?: number;
@@ -303,19 +304,34 @@ export function liveDirRefusal(
  * A write of `rotating` stamps or removes its `rotatingAt`, so a later write never renews the grace;
  * one whose fields carry a `rotatingAt` too keeps that stamp (a live Codex reopen, headless.ts resume).
  * With `ifPid`, only while the record's pid is that pid: otherwise nothing is
- * written and it returns null (the record belongs to a newer session).
+ * written and it returns null (the record belongs to a newer session). With `ifIdleEnd`, only while the
+ * record's `idleEnd` is the one of that time: a session may have ended again since the caller read it.
+ * Every write of an `idleEnd` holds the record's lock from its read on, so none is undone by another's.
  */
 export function writeRecord(
   dir: string,
   name: string,
   fields: Record<string, unknown>,
-  { ifPid }: { ifPid?: number } = {},
+  { ifPid, ifIdleEnd }: { ifPid?: number; ifIdleEnd?: string } = {},
 ): Record<string, unknown> | null {
   const refusal = liveDirRefusal(dir);
   if (refusal) throw new Error(refusal);
   mkdirSync(dir, { recursive: true });
+  const write = () => merged(dir, name, fields, { ifPid, ifIdleEnd });
+  return "idleEnd" in fields ? underLock(fileOf(dir, name), write) : write();
+}
+
+/** writeRecord's read, merge and write. */
+function merged(
+  dir: string,
+  name: string,
+  fields: Record<string, unknown>,
+  { ifPid, ifIdleEnd }: { ifPid?: number; ifIdleEnd?: string },
+): Record<string, unknown> | null {
   const current = readRecord(dir, name);
   if (ifPid !== undefined && current?.pid !== ifPid) return null;
+  const idleEnd = current?.idleEnd as { at?: unknown } | undefined;
+  if (ifIdleEnd !== undefined && idleEnd?.at !== ifIdleEnd) return null;
   const next: Record<string, unknown> = { ...(current ?? {}), ...fields };
   if ("rotating" in fields)
     next.rotatingAt = fields.rotating ? fields.rotatingAt || new Date().toISOString() : undefined;

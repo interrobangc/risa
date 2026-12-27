@@ -48,7 +48,7 @@ export type { ProgramChoice } from "./program-choice.ts";
 export { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 export { NO_HAND_OVER, handOver, ownCall } from "./hand-over.ts";
 export { hookSession } from "./hook-session.ts";
-export { downIdle, idleBack, idleDownTopics, idleEndOf } from "./idle-end.ts";
+export { downIdle, idleBack, idleDownTopics, idleEndOf, namesNothing } from "./idle-end.ts";
 export type { IdleEnd } from "./idle-end.ts";
 export { inboxDirOf, inboxUntrusted } from "./inbox-place.ts";
 export { runningLanes } from "./running-lanes.ts";
@@ -99,6 +99,7 @@ export const startAgent = onCall(agentJobModule, "startAgent");
 const byeModule = (): typeof import("./bye.ts") => require("./bye.ts");
 export const byeCommand = onCall(byeModule, "byeCommand");
 
+export type { EndGiven, EndRest, EndingSession } from "./session-end.ts";
 const endModule = (): typeof import("./session-end.ts") => require("./session-end.ts");
 export const endCommand = onCall(endModule, "endCommand");
 

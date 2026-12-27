@@ -110,11 +110,13 @@ export type DispatchState = PauseState & {
   selfEnds?: Record<string, SelfEnd>;
   // The stray .loops folders whose refused start was logged (RISA-2232), dropped once gone.
   strayFolders?: string[];
-  // The coordinator's mailbox messages sent, key (`park:`, `start:`, `hotfix:`, `dead:`) → when (RISA-2257):
+  // The coordinator's mailbox messages sent, key (`park:`, `start:`, `hotfix:`, `dead:`, `held:`) → when (RISA-2257):
   // a repeat tick sends none; scheduling/pick-words.ts coordinatorTells drops a key once its cause passed.
   coordinatorTold?: Record<string, string>;
   // Each topic whose worktree has no orchestrator and none coming → since when (RISA-4392, dead-lane.ts).
   deadLanes?: Record<string, string>;
+  /** Each topic whose start here a fault holds (`*`: every topic's): since when, and when it was last seen (start-held.ts). */
+  heldStarts?: Record<string, { since: number; last: number }>;
   hubDown?: boolean;
 };
 

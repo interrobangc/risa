@@ -1140,6 +1140,24 @@ describe("commands/new.sh cuts new work from origin's trunk (fleet-reconciler)",
     expect(git(main, "for-each-ref", "--format=%(upstream)", "refs/heads/prd/kettle")).toBe("");
   });
 
+  it("cuts no slice while origin is out of reach, naming it; once back, the slice starts (RISA-5471)", () => {
+    expect(newSh("--no-stack", "prd", "vat").status).toBe(0);
+    const plan = join(loops, "vat", "plans", "vat-plan.md");
+    mkdirSync(join(loops, "vat", "plans"), { recursive: true });
+    writeFileSync(plan, "# Plan\n\n## Slice 1: One\n\nStack: no · Reads: none · Tests: unit\n");
+    git(main, "remote", "set-url", "origin", join(root, "gone.git"));
+    const r = newSh("--no-stack", "slice", "vat", "1");
+    git(main, "remote", "set-url", "origin", origin);
+    expect(r.status, r.out).not.toBe(0);
+    expect(r.out).toMatch(/origin couldn't be asked for slice\/vat\/1 \(/);
+    expect(existsSync(join(loops, "vat-1"))).toBe(false);
+    expect(git(main, "branch", "--list", "slice/vat/1")).toBe("");
+    const again = newSh("--no-stack", "slice", "vat", "1");
+    expect(again.status, again.out).toBe(0);
+    // Out of the cap's count again.
+    for (const dir of ["vat-1", "vat"]) git(main, "worktree", "remove", "--force", join(loops, dir));
+  });
+
   it("cuts from the local trunk where the repository has no origin", () => {
     git(main, "remote", "remove", "origin");
     const r = newSh("--no-stack", "prd", "slip");

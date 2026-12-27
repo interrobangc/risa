@@ -3,10 +3,11 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DEAD_LANE_MIN, deadLanes } from "./dead-lane.ts";
+import { DEAD_LANE_MIN, actOnRests, deadLanes, restsOnNothing } from "./dead-lane.ts";
 import { coordinatorTells } from "../scheduling/pick-words.ts";
 import { pick } from "../scheduling/pick.ts";
 import { readState } from "./state.ts";
+import { fakeDoor } from "./step-door-fixture.ts";
 import { deadLaneStep } from "./step-calls-fixture.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -102,5 +103,56 @@ describe("deadLaneStep", () => {
     tick(reasons, 60, true);
     expect(told).toEqual([]);
     expect(readState(state).deadLanes).toBeUndefined();
+  });
+});
+
+describe("a topic at rest on nothing named (RISA-5225)", () => {
+  const AT = "2026-03-01T11:00:00Z";
+  const rest = (more = {}, over = {}) =>
+    facts({ selfEnded: AT, idleEnd: { at: AT, items: [], self: true, ...more } }, over);
+  const named = (f) => restsOnNothing(f, pick(f).reasons);
+
+  it("is one whose own end named nothing; never one that did, or that sat idle, or is held, done or landed", () => {
+    expect(named(rest({ items: ["RISA-1"] }))).toEqual([{ topic: "a", at: AT }]);
+    for (const end of [{ questions: ["a3"] }, { waits: ["w1"] }, { after: ["b"] }, { self: undefined }])
+      expect(restsOnNothing(rest(end), [{ topic: "a", why: "down" }])).toEqual([]);
+    for (const over of [{ row: { flags: ["hold"] } }, { row: { state: "done" } }, { facts: landed }])
+      expect(named(rest({}, over))).toEqual([]);
+  });
+
+  it("isn't told of while it is on its way back", () => {
+    const back = rest({}, { facts: { words: { a: "m4" } } });
+    expect(pick(back).action).toBe("reopen");
+    expect(named(back)).toEqual([]);
+  });
+
+  it("is told once an end, with what is left of it, and again only for a later one", () => {
+    const { door, calls, state } = fakeDoor();
+    const read = [];
+    const left = (topic) => (read.push(topic), "open items: RISA-7");
+    const tick = (at) => {
+      const was = structuredClone(state);
+      actOnRests(
+        at ? [{ topic: "a", at }] : [],
+        { was, ends: new Set(at ? [`rest:a@${at}`] : []), now: NOW },
+        left,
+        door,
+        () => {},
+      );
+      const told = calls.splice(0).filter(([name]) => name === "tellOnce");
+      for (const [, key] of told) state.coordinatorTold = { ...state.coordinatorTold, [key]: AT };
+      return told;
+    };
+    const [first] = tick(AT);
+    expect(first[2]).toContain("RISA-7");
+    // The go it gives is one the dispatcher takes: with who and why.
+    expect(first[2]).toMatch(/--wave-go a --by coordinator --why/);
+    expect(tick(AT)).toEqual([]);
+    expect(read).toEqual(["a"]);
+    // The tick's other tells keep the key.
+    expect(coordinatorTells(state.coordinatorTold, facts()).told).toEqual(state.coordinatorTold);
+    expect(tick("2026-03-01T11:30:00Z")).toHaveLength(1);
+    tick(null);
+    expect(state.coordinatorTold).toEqual({});
   });
 });
