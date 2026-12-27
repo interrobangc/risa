@@ -23,7 +23,7 @@ import type { Step } from "./step.ts";
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type Store = Target["store"];
 type Claim = Claims["claims"][number];
-/** The pick again, on the claims as they are now, with the topics REFUSED here, each with its why, passed over. Throws when the claims can't be read. */
+/** The pick again, on the claims as they are now, with the topics REFUSED here, each with its why, passed over. Throws when the claims can't be read, a hub that is down included. */
 export type PickWithout = (refused: NonNullable<PickFacts["refused"]>) => Next;
 type Where = {
   fleet: FleetDigest | null;
