@@ -274,10 +274,9 @@ export const dismissUnanswered = (dir: string, id: string, { now, lockWaitMs }: 
   changeAsk(dir, id, (a) => (a.answeredAt || a.doneAt ? null : dismissed(a, now)), lockWaitMs);
 
 /**
- * End report ID, what it told of being over: marked `ended`, and dismissed at NOW when it isn't yet. One the user
- * dismissed is marked in the archive too: the mark is what tells a dismissal of what is over from one of what lasts.
- * One expired or ended already, or gone, is left as it is, and with OPENONLY one dismissed by now, judged under its
- * lock. Returns whether it wrote.
+ * End report ID, what it told of being over: marked `ended`, and dismissed at NOW when it isn't yet. One expired,
+ * ended already, archived or gone is left as it is, and with OPENONLY one the user dismissed by now, judged under
+ * its lock. Returns whether it wrote.
  */
 export function endReport(
   dir: string,
@@ -285,13 +284,13 @@ export function endReport(
   { now, lockWaitMs, openOnly = false }: WriteOpts & { openOnly?: boolean } = {},
 ): boolean {
   const found = getAsk(dir, id);
-  if (!found) return false;
+  if (!found || found.archived) return false;
   if (found.kind !== "report") throw new AskError(`${id} is no report: it can't be ended`);
   const end = (a: Ask) =>
     a.expired || a.ended || (openOnly && a.doneAt)
       ? null
       : { ...a, ended: true, doneAt: a.doneAt ?? nowIso(now) };
-  return storeFor(dir).change(id, end, { lockWaitMs, archivedToo: true }) != null;
+  return changeAsk(dir, id, end, lockWaitMs).written;
 }
 
 /**

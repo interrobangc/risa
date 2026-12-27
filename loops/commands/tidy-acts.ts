@@ -270,8 +270,13 @@ const ACTS: Record<string, (f: Finding, on: Acting) => void> = {
     markEnded(sessionsDirFor(main, env), f, label, step);
   },
   record(f, { main, env, label, step }) {
+    const dir = sessionsDirFor(main, env);
+    // Opened since it was read: a run the dispatcher noted (`lastUp`) dates the session's next outage.
+    const now = readRecord(dir, f.target);
+    if (now && (now.lastUp || liveState(now).state !== "dead"))
+      return void console.log(`kept ${label}: opened since it was read`);
     step(label, () => {
-      dropRecord(sessionsDirFor(main, env), f.target);
+      dropRecord(dir, f.target);
       return true;
     });
   },

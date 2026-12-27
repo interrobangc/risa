@@ -4,9 +4,18 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { KEPT_TOPIC, createAsk, dismissAsk, doneTopicsOf, getAsk, listAsks, movedPastWhy } from "./door.ts";
+import {
+  KEPT_TOPIC,
+  createAsk,
+  dismissAsk,
+  doneTopicsOf,
+  endReport,
+  getAsk,
+  listAsks,
+  movedPastWhy,
+} from "./door.ts";
 import { fromOrchestrator } from "../sessions/session-names.ts";
-import { expireReports } from "./tidy.ts";
+import { archiveAsks, expireReports } from "./tidy.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
 
@@ -86,6 +95,22 @@ describe("a report on the standing sessions' topic", () => {
     expect(expireReports(dir, { fromOrchestrator, now: T, doneTopics })).toEqual([]);
     const late = expireReports(dir, { fromOrchestrator, now: T + 3 * 24 * HOUR, doneTopics });
     expect(late.map((a) => a.id)).toEqual([id]);
+  });
+
+  it("is archived once ended or expired, never while it is only the user's dismissal", () => {
+    const dir = asksDir();
+    const file = () => report(dir, { topic: KEPT_TOPIC, session: "watch-oven", hoursAgo: 0 }).id;
+    const [ended, dismissed] = [file(), file()];
+    for (const id of [ended, dismissed]) dismissAsk(dir, id, { now: T });
+    endReport(dir, ended, { now: T });
+    const tidied = () => archiveAsks(dir, { owed: () => false, now: T + 9 * 24 * HOUR }).map((a) => a.id);
+    expect(tidied()).toEqual([ended]);
+    endReport(dir, dismissed, { now: T });
+    expect(tidied()).toEqual([dismissed]);
+    const asked = { kind: "question", topic: KEPT_TOPIC, text: "Stop it?", options: ["yes", "no"], now: T };
+    const question = createAsk(dir, asked);
+    dismissAsk(dir, question.id, { now: T });
+    expect(tidied()).toEqual([question.id]);
   });
 });
 

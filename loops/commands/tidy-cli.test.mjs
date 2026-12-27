@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { removeLease } from "./tidy-acts.ts";
+import { act, removeLease } from "./tidy-acts.ts";
 import { collectTidyFacts } from "./tidy-sources.ts";
 import { collectSessionTmp, processCwds, worktreeFacts } from "./tidy-sources-work.ts";
 import { collectFacts } from "./inventory-facts.ts";
@@ -728,5 +728,24 @@ describe("tidy archives finished items", () => {
     // One write: a new commit, or folded into the backlog commit before it.
     expect(Number(git(main, "rev-list", "--count", "HEAD")) - before).toBeLessThanOrEqual(1);
     expect(git(main, "log", "-1", "--format=%B")).toContain("Backlog-Tool: archive");
+  });
+});
+
+describe("the record of a session that opened since the listing", () => {
+  it("stays, live or its run noted; one still dead goes", () => {
+    const dir = tempDir("tidy-reopened-");
+    const file = (/** @type {string} */ name) => join(dir, `${name}.json`);
+    const dead = { pid: 999997, kind: "backlog", started: "2026-01-01T00:00:00Z" };
+    const began = new Date(Date.now() - process.uptime() * 1000).toISOString();
+    writeFileSync(file("noted"), JSON.stringify({ ...dead, lastUp: dead.started }));
+    writeFileSync(file("live"), JSON.stringify({ ...dead, pid: process.pid, started: began }));
+    writeFileSync(file("dead"), JSON.stringify(dead));
+    try {
+      const safe = ["noted", "live", "dead"].map((target) => ({ kind: "record", target, why: "ended" }));
+      expect(act(safe, dir, [], { RISA_SESSIONS_DIR: dir })).toBe(0);
+      expect(["noted", "live", "dead"].map((n) => existsSync(file(n)))).toEqual([true, true, false]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

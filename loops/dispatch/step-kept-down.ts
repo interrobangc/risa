@@ -4,10 +4,10 @@
 //
 // Whether an outage was told is read from the reports alone, found by their asker: the kind and the cause, naming no
 // machine (askerOf). One dismissed with neither mark, `ended` (this step's) nor `expired` (the tidy's), is the user's
-// own dismissal, and of the outage that lasts, on whichever machine: once the session is open this step marks every
-// one, the archive's too. With no lease in use each machine keeps sessions of its own, and minds its own reports alone.
-// An outage begins where the last run a tick saw open did: `lastUp` in the session's record, which an
-// open that is only tried leaves alone. The state holds the ten-minute clock, and losing it costs ten minutes.
+// own dismissal, and the tidy leaves it unarchived until this step ends it, once the session is open: so it is of the
+// outage that lasts, on whichever machine. With no lease in use each machine keeps sessions of its own, and minds its
+// own reports alone. An outage begins where the last run a tick saw open did: `lastUp` in the session's record, which
+// an open that is only tried leaves alone. The state holds the ten-minute clock, and losing it costs ten minutes.
 import { KEPT_TOPIC, createAsk, endReport, fromHere, reportsOf } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
@@ -64,10 +64,10 @@ const inScope =
 function whenOpen(facts: StepFacts, kind: string, earlier: Earlier) {
   const { p, g } = facts;
   setClock(facts, kind, null);
-  // The dismissed ones too, archived or not: the next outage is told. Read on every tick, not a run's first alone:
+  // The dismissed ones too: the next outage is told. Read on every tick, not a run's first alone:
   // another machine may have led meanwhile, while this session ran on.
   for (const a of reportsOf(p.asks, askersOf(kind)).filter(inScope(earlier)))
-    if (!(a.ended || a.expired)) endReport(p.asks, a.id, { now: g.facts.now });
+    if (!(a.ended || a.expired || a.archived)) endReport(p.asks, a.id, { now: g.facts.now });
   // Noted last, so a crash between ends them again.
   const { pid, started, lastUp } = recordOf(facts, kind) ?? {};
   if (started && lastUp !== started) writeRecord(p.sessions, kind, { lastUp: started }, { ifPid: pid });
@@ -119,9 +119,15 @@ function whenShut(facts: StepFacts, kind: string, shut: Shut, earlier: Earlier, 
 
   const read = () => reportsOf(p.asks, askersOf(kind)).filter(inScope(earlier));
   const ours = (a: Ask) => a.session === askerOf(kind, cause);
-  /** Whether the user dismissed A, one of this cause, in this outage. */
+  /**
+   * Whether the user dismissed A, one of this cause, in this outage. One in the archive was put there by an older
+   * release's tidy and can't be marked: it counts only where the last run is known, and it came after.
+   */
   const dismissed = (a: Ask) =>
-    ours(a) && Boolean(a.doneAt) && !(a.ended || a.expired) && !(Date.parse(a.askedAt) <= lastUp);
+    ours(a) &&
+    Boolean(a.doneAt) &&
+    !(a.ended || a.expired) &&
+    (a.archived ? Date.parse(a.askedAt) > lastUp : !(Date.parse(a.askedAt) <= lastUp));
   const openOurs = (a: Ask) => ours(a) && !a.doneAt;
 
   let reports = read();

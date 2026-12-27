@@ -1,7 +1,7 @@
 // The report on a standing session that is down and can't open (step-kept-down.ts, RISA-5515), over ticks of a set
 // clock on a real asks folder, state file and session records. How a session stands is keep-alive.test.mjs's; here
 // the keep-alive's own decision is what each tick is handed. (c1) to (c5) are the plan's five conditions.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { storeHooks } from "../attention/asks-store.ts";
@@ -92,6 +92,11 @@ function project() {
     byPantry(/** @type {string} */ id) {
       const file = join(asks, `${id}.json`);
       writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), machine: "pantry" }));
+    },
+    /** Report ID moved to the archive, whatever this release's tidy says of it. */
+    archive(/** @type {string} */ id) {
+      mkdirSync(join(asks, "archive"));
+      renameSync(join(asks, `${id}.json`), join(asks, "archive", `${id}.json`));
     },
     dropped: () => dropRecord(sessions, "backlog"),
     /** ACT once, as the step goes to change a report it read; whether it did. */
@@ -247,7 +252,7 @@ describe("which outage a report belongs to (c1)", () => {
 });
 
 describe("a report the user dismissed (c2)", () => {
-  it("stays quiet for the rest of the outage, archived too, and through a tick with the usage free", () => {
+  it("stays quiet for the rest of the outage, days later too, and through a tick with the usage free", () => {
     const at = reported();
     at.dismiss(at.report.id, 11);
     for (const m of [12, 30]) expect(at.tick(m, USAGE)).toEqual([]);
@@ -256,24 +261,39 @@ describe("a report the user dismissed (c2)", () => {
     expect(at.tick(50, USAGE)).toEqual([]);
     const late = 11 + (ARCHIVE_DAYS + 1) * DAY;
     at.tidy(late);
-    expect(at.all()[0].archived).toBe(true);
     at.setClock(undefined);
     at.tick(late, USAGE);
     expect(at.tick(late + 20, USAGE)).toEqual([]);
     expect(at.all()).toHaveLength(1);
   });
 
-  it("is told again in the next outage though it was archived, and the session's record dropped", () => {
+  it("is told again in the next outage though the session's record was dropped between", () => {
     const at = reported();
     at.dismiss(at.report.id, 11);
     at.tidy(5 * DAY);
-    expect(at.all()[0].archived).toBe(true);
     at.start(5 * DAY);
     at.tick(5 * DAY);
     at.die();
     at.dropped();
     at.tick(6 * DAY, USAGE);
     expect(at.tick(6 * DAY + 10, USAGE)).toHaveLength(1);
+  });
+
+  it("counts in the archive too, where an older release's tidy put it, until the next outage", () => {
+    const at = project();
+    at.start(-60);
+    at.tick(-60);
+    at.die();
+    at.tick(0, USAGE);
+    const [report] = at.tick(10, USAGE);
+    at.dismiss(report.id, 11);
+    at.archive(report.id);
+    expect(at.tick(30, USAGE)).toEqual([]);
+    at.start(40);
+    at.tick(40);
+    at.die();
+    at.tick(50, USAGE);
+    expect(at.tick(60, USAGE)).toHaveLength(1);
   });
 
   it("while its cause changes stays the user's: that cause is quiet when it returns", () => {

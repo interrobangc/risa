@@ -1,5 +1,5 @@
 // The asks as a listing (ask-list.ts): what a record's `blocks` reads as, and the ranking on values.
-import { existsSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
@@ -286,21 +286,13 @@ describe("endReport", () => {
     expect(getAsk(dir, dismissed)).not.toHaveProperty("ended");
   });
 
-  it("marks one in the archive where it is, and no other write reaches it there", () => {
-    const { id } = report();
-    dismissAsk(dir, id, { now: T0 });
-    archiveAsks(dir, { owed: isLateCard, now: T0 + 5 * 86_400_000 });
-    expect(end(id)).toBe(true);
-    expect(getAsk(dir, id)).toMatchObject({ archived: true, ended: true, doneAt: at(0) });
-    expect(existsSync(join(dir, `${id}.json`))).toBe(false);
-    expect(() => dismissAsk(dir, id)).toThrow(/read-only/);
-  });
-
-  it("leaves one expired, ended already or gone as it is, and refuses a question", () => {
-    const [expired, ended] = [report(), report()].map((r) => r.id);
+  it("leaves one expired, ended already, archived or gone as it is, and refuses a question", () => {
+    const [expired, ended, archived] = [report(), report(), report()].map((r) => r.id);
     endReport(dir, ended, { now: T0 });
+    dismissAsk(dir, archived, { now: T0 });
+    archiveAsks(dir, { owed: isLateCard, now: T0 + 5 * 86_400_000 });
     expireReports(dir, { now: Date.now() + 9 * 86_400_000, fromOrchestrator: () => false });
-    for (const id of [expired, ended]) {
+    for (const id of [expired, ended, archived]) {
       const before = getAsk(dir, id);
       expect([end(id), getAsk(dir, id)]).toEqual([false, before]);
     }
