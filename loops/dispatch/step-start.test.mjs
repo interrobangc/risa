@@ -36,10 +36,10 @@ function start({ kind = "prd", topic = "ebb", state = {}, read = {}, picked, ...
   const account = {
     of: () => noted("account", picked ?? null),
     picked: () => picked,
-    planMoves: () => how.planMoves === true,
+    planMoves: () => how.moves === true,
   };
   const job = jobOf(/** @type {any} */ (kind), topic, "/loops");
-  const from = /** @type {any} */ ({ read: facts, account, loggedOut: how.loggedOut === true });
+  const from = /** @type {any} */ ({ read: facts, account });
   actOnStart(job, from, door, (l) => lines.push(l));
   return { did, lines, state: fake.state, calls: fake.calls };
 }
@@ -72,16 +72,11 @@ describe("a start", () => {
     expect(held.did).toEqual(["account"]);
     expect(held.calls).toEqual([]);
     expect(held.lines).toEqual(["  prd-ebb: no account has room (work at its budget's 3 lanes)"]);
-    // A planner's start is as ever: it asks for none, and one logged out opens on the usual account.
+    // A planner's start asks for none, unless it leaves its usual account; it is held as a wave is then.
     const plan = start({ kind: "plan", picked: { none: "work logged out" } });
     expect(plan.did).toEqual(["make", "launch"]);
-    const out = start({ kind: "plan", picked: { none: "work logged out" }, loggedOut: true });
-    expect(out.did).toEqual(["make", "account", "launch"]);
-    expect(out.calls).toContainEqual([
-      "writeRecord",
-      "plan-ebb",
-      expect.not.objectContaining({ account: expect.anything() }),
-    ]);
+    const out = start({ kind: "plan", picked: { none: "work logged out" }, moves: true });
+    expect([out.did, out.calls]).toEqual([["account"], []]);
   });
 
   it("takes a worktree that is there, clears a stray one, and refuses any other once", () => {
@@ -148,24 +143,22 @@ describe("a start", () => {
     expect(unknown.state.reopens).toEqual({ "prd-ebb": 1 });
   });
 
-  it("counts a draft's plan as its planner's restart, and picks an account for one only when logged out", () => {
+  it("counts a draft's plan as its planner's restart, and picks an account for one only when it moves", () => {
     const read = { rows: [row("ebb", { state: "draft" })] };
     const plan = start({ kind: "plan", read });
     expect([plan.did, plan.state.planRestarts]).toEqual([["make", "launch"], { ebb: 1 }]);
-    expect(start({ kind: "plan", read, loggedOut: true }).did).toContain("account");
+    expect(start({ kind: "plan", read, moves: true }).did).toContain("account");
   });
 
-  it("moves a plan whose model's limit is spent on the current account, or holds it (RISA-5612)", () => {
+  it("opens a plan that leaves its usual account on the picked one (RISA-5612)", () => {
     const picked = { account: { name: "spare" }, why: "most room" };
-    const moved = start({ kind: "plan", picked, planMoves: true });
+    const moved = start({ kind: "plan", picked, moves: true });
     expect(moved.did).toEqual(["account", "make", "launch"]);
     expect(moved.calls).toContainEqual([
       "writeRecord",
       "plan-ebb",
       expect.objectContaining({ account: "spare" }),
     ]);
-    const held = start({ kind: "plan", picked: { none: "no fable left" }, planMoves: true });
-    expect([held.did, held.calls]).toEqual([["account"], []]);
   });
 });
 

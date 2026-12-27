@@ -286,14 +286,17 @@ export function stalledReading(
   };
 }
 
-/** Whether a stall still holds at NOW. Pure. */
-export function stallHolds(stalled: Stall | null | undefined, now: number) {
-  if (!stalled) return false;
-  const reset = timeOf(stalled.resetsAt);
-  if (reset !== null) return reset > now;
-  const at = timeOf(stalled.at);
-  return at !== null && now - at < STALL_NO_RESET_MS;
+/** When a stall holds no longer: its reset, else STALL_NO_RESET_MS after it was met; null when neither is known. Pure. */
+export function stallEnd(stalled: Pick<Stall, "at" | "resetsAt"> | null | undefined): number | null {
+  const reset = timeOf(stalled?.resetsAt);
+  if (reset !== null) return reset;
+  const at = timeOf(stalled?.at);
+  return at === null ? null : at + STALL_NO_RESET_MS;
 }
+
+/** Whether a stall still holds at NOW. Pure. */
+export const stallHolds = (stalled: Stall | null | undefined, now: number) =>
+  (stallEnd(stalled) ?? -Infinity) > now;
 
 /**
  * The readings merged. Pure.
@@ -381,8 +384,11 @@ export function mergeReadings(
   };
 }
 
-/** One model's own limit, spent on an account: its family, and when it holds no longer. */
-export type ModelLimit = { model: string; until: number };
+/**
+ * One model's own limit, spent on an account: its family, when it is taken to hold no longer, and its reset, null
+ * where none was read (UNTIL is then only when a session is tried again).
+ */
+export type ModelLimit = { model: string; until: number; resetsAt: number | null };
 
 /**
  * Whether MODEL's own limit is spent on the account USAGE is of, by the stall there that lasts longest; null: none
@@ -394,10 +400,11 @@ export function modelLimit(
 ): ModelLimit | null {
   const family = modelFamily(model);
   if (family === null) return null;
-  const ends = (usage?.modelStalled ?? [])
-    .filter((s) => s.model === family)
-    .map((s) => s.resetsAt ?? (s.at ?? 0) + STALL_NO_RESET_MS);
-  return ends.length ? { model: family, until: Math.max(...ends) } : null;
+  const ends = (usage?.modelStalled ?? []).flatMap((s) => {
+    const until = s.model === family ? stallEnd(s) : null;
+    return until === null ? [] : [{ model: family, until, resetsAt: s.resetsAt }];
+  });
+  return ends.sort((a, b) => b.until - a.until)[0] ?? null;
 }
 
 // ---- the store

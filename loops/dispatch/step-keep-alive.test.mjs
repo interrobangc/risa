@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { listAsks } from "../attention/door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { keptModel } from "../sessions/door.ts";
 import { KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { actOnInbox, actOnKept, inboxProgram, inboxReport, keptModel } from "./step-keep-alive.ts";
+import { actOnInbox, actOnKept, inboxProgram, inboxReport } from "./step-keep-alive.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { leadStep } from "./step-lead.ts";
 import { pushOne } from "./step-push.ts";
@@ -69,17 +70,31 @@ describe("the keep-alive's act", () => {
 });
 
 describe("a kept session opened on a model whose own limit is spent (RISA-5613)", () => {
-  const limit = { model: "fable", until: NOW + 3_600_000 };
+  const until = NOW + 3_600_000;
+  const limit = { model: "fable", until, resetsAt: until, account: "/acct/harbor" };
 
   it("opens, and is reported once until the limit's reset, naming /model", () => {
     const first = keep([open], { limit });
     expect(names(first.calls)).toEqual(["recordKept", "openKept", "report"]);
     expect(first.calls[2][1]).toMatchObject({ text: expect.stringContaining("/model") });
-    expect(first.modelTold).toEqual({ backlog: limit });
-    const again = (/** @type {any} */ told) => names(keep([open], { limit, told }).calls);
-    expect(again({ backlog: limit })).not.toContain("report");
-    expect(again({ backlog: { ...limit, until: NOW } })).toContain("report");
-    expect(again({ backlog: { ...limit, model: "opus" } })).toContain("report");
+    const told = first.modelTold;
+    expect(Object.values(told)).toEqual([until]);
+    const again = (over = {}, was = told) =>
+      names(keep([open], { limit: { ...limit, ...over }, told: was }).calls).includes("report");
+    expect(again()).toBe(false);
+    expect(again({ account: "/acct/lantern" })).toBe(true);
+    expect(again({ model: "opus" })).toBe(true);
+    const [key] = Object.keys(told);
+    expect(again({}, { [key]: NOW })).toBe(true);
+    // One told of for another model since stays told of.
+    expect(again({}, { ...told, other: until })).toBe(false);
+  });
+
+  it("says a reset only where one is known", () => {
+    const said = (/** @type {number | null} */ resetsAt) =>
+      /** @type {any} */ (keep([open], { limit: { ...limit, resetsAt } }).calls[2][1]).text;
+    expect(said(null)).toContain("isn't known");
+    expect(said(until)).not.toContain("isn't known");
   });
 
   it("isn't told of when it didn't open, and is told again when the report wasn't filed", () => {
@@ -90,13 +105,12 @@ describe("a kept session opened on a model whose own limit is spent (RISA-5613)"
   });
 
   it("is judged on the model its opener takes", () => {
-    const file = join(testTempDir("kept-model-"), "machine.json");
-    writeFileSync(file, JSON.stringify({ repos: [], sessions: { inboxModel: "fable" } }));
-    const env = { ...process.env, RISA_MACHINE_CONFIG: file, RISA_TENDER_MODEL: "haiku" };
-    expect(keptModel("backlog", { model: "claude-fable-5-2" }, env)).toBe("claude-fable-5-2");
-    expect(keptModel("backlog", { model: "gpt-test", cli: "codex" }, env)).toBeNull();
-    expect(keptModel("inbox", { model: "opus" }, env)).toBe("fable");
-    expect(keptModel("tender", { model: "opus" }, env)).toBe("haiku");
+    const machine = /** @type {any} */ ({ repos: [], sessions: { inboxModel: "fable" } });
+    const opts = { env: { ...process.env, RISA_TENDER_MODEL: "haiku" }, machine };
+    expect(keptModel("backlog", { model: "claude-fable-5-2" }, opts)).toBe("claude-fable-5-2");
+    expect(keptModel("backlog", { model: "gpt-test", cli: "codex" }, opts)).toBe("gpt-test");
+    expect(keptModel("inbox", { model: "opus" }, opts)).toBe("fable");
+    expect(keptModel("tender", { model: "opus" }, opts)).toBe("haiku");
   });
 });
 

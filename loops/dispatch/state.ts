@@ -9,7 +9,6 @@ import type { PauseState, SelfEnd, StandingRun, SwapEnded } from "../scheduling/
 import type { DigestState, MachineState } from "../fleet/door.ts";
 import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "./dispatch-stuck.ts";
-import type { ModelLimit } from "../usage/door.ts";
 import type { KeepState } from "./keep-alive.ts";
 import type { LandIdleState } from "./land-idle.ts";
 import type { LaneIdleState } from "./lane-idle.ts";
@@ -87,8 +86,8 @@ export type DispatchState = PauseState & {
   // Each session an account swap ended and nothing has reopened yet (RISA-4609, step-reopen.ts).
   swapEnded?: Record<string, SwapEnded>;
   inboxReported?: boolean;
-  /** Each kept session told of as opened on a model whose own limit is spent: that model, and until when (RISA-5613). */
-  modelTold?: Record<string, ModelLimit>;
+  /** The limits a kept session was told of as opened on, each until when, by session, account and model (step-keep-alive.ts, RISA-5613). */
+  modelTold?: Record<string, number>;
   // The live tender's waitingAt last reported (tender-wait-step.ts, RISA-2530).
   tenderWaitReported?: string;
   /** The last lead step's answer: who said it, whether this machine led (null: no lease in use), and what it said. */

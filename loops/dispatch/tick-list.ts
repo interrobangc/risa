@@ -434,14 +434,12 @@ const ACTS: Line<Taken, Results>[] = [
       const start = picked(t, "start", "plan");
       if (!start) return null;
       const { choice } = start;
-      const { logins } = need(t, "limits").acct;
-      const loggedOut = Boolean(logins?.of(choice.action === "start" ? "prd" : "plan").out);
       const { fleet } = t.given;
       const target = need(t, "claims").claimsTarget;
       // A claim written this tick is given back when its start fails.
       const ours = t.results.started?.start && fleet && target;
       const placed = ours ? { fleet, target, machine: need(t, "lead").me } : null;
-      return { choice, account: need(t, "opens"), loggedOut, placed };
+      return { choice, account: need(t, "opens"), placed };
     },
   },
   { name: "hotfix", step: hotfixStep, takes: (t) => picked(t, "hotfix") },

@@ -179,7 +179,13 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
       const claim =
         target && fleet && claimIn
           ? (topic: string) => {
-              const ours = { project, topic, machine, account: account(topic), at };
+              const ours = {
+                project,
+                topic,
+                machine,
+                account: account(topic, candidate.action === "plan" ? "plan" : "prd"),
+                at,
+              };
               if (dryRun) return { holder: { ...ours, renewedAt: at, state: "running" as const } };
               // The account's budget goes with the claim: its write refuses one lane too many (RISA-1782).
               const budget = budgetLanes(fleet, target.store, ours.account, env);

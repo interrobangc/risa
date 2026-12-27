@@ -42,6 +42,7 @@ export { SESSION_STATE, factsPaths, sessionsDirFor } from "./facts-paths.ts";
 export { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "./captain.ts";
 export { fromOrchestrator, sessionLabel, userFacing } from "./session-names.ts";
 export { AGENT_CLI_VAR, CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, headlessHere } from "./agent-cli.ts";
+export { inboxModel, keptModel } from "./kept-model.ts";
 export { modelProblems, programFor, startRefusal } from "./program-choice.ts";
 export type { ProgramChoice } from "./program-choice.ts";
 export { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";

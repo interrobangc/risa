@@ -543,7 +543,11 @@ describe("a start on a model whose own limit is spent (RISA-5612)", () => {
     { topic: "gone", state: "done", flags: ["builder-fable"] },
   ];
   /** The tick's answers and what the pick is told, a session having met Fable's limit on each of ACCOUNTS. */
-  const after = (/** @type {any} */ w, /** @type {string[]} */ accounts, over = {}) => {
+  const after = (
+    /** @type {any} */ w,
+    /** @type {string[]} */ accounts,
+    { more = {}, acct = {}, ...over } = {},
+  ) => {
     for (const [i, account] of accounts.entries())
       markStalled(w.p.usage, `prd-old${i}`, {
         model: "fable",
@@ -552,10 +556,11 @@ describe("a start on a model whose own limit is spent (RISA-5612)", () => {
         account,
         ...over,
       });
+    const { fleet = null, ...at_ } = /** @type {any} */ (more);
     const facts = /** @type {any} */ ({ now: NOW, rows, ownKinds: {}, modelHeld: {} });
-    const at = /** @type {any} */ ({ p: w.p, env: w.env, g: { facts, records: [] } });
-    const acct = { account: accounts[0] ?? null };
-    const opens = startAccountStep.step(at, /** @type {any} */ ({ fleet: null, acct }), () => {});
+    const at = /** @type {any} */ ({ p: w.p, env: { ...w.env, ...at_ }, g: { facts, records: [] } });
+    const now = { account: accounts[0] ?? null, ...acct };
+    const opens = startAccountStep.step(at, /** @type {any} */ ({ fleet, acct: now }), () => {});
     modelHoldStep.step(at, { opens }, () => {});
     return { opens, held: facts.modelHeld, facts };
   };
@@ -577,6 +582,41 @@ describe("a start on a model whose own limit is spent (RISA-5612)", () => {
     expect(pick(facts)).toMatchObject({ action: "start", topic: "dusk" });
     // Past its reset it holds nothing.
     expect(after(world(TWO), ["/acct/personal", "/acct/work"], { resetsAt: NOW - 1 }).held).toEqual({});
+  });
+
+  it("claims a plan on the account its planner opens on, not its wave's (RISA-5612)", () => {
+    const w = world(TWO);
+    w.put(0, "prd-a", 60, "/acct/work");
+    const { opens } = after(w, ["/acct/personal"]);
+    expect([opens.nameOf("noon"), opens.nameOf("noon", "plan")]).toEqual(["personal", "work"]);
+    expect(opens.nameOf("dusk", "plan")).toBe("personal");
+  });
+
+  it("holds a planner whose account is logged out with its model spent on the other", () => {
+    const logins = { loggedOut: new Set(["personal"]), of: () => ({ follows: true, out: true }) };
+    const { opens, held } = after(world(TWO), ["/acct/work"], {
+      acct: { account: "/acct/personal", logins },
+    });
+    expect(Object.keys(held.plan)).toEqual(["noon"]);
+    expect([opens.planMoves("dusk"), opens.of("dusk", "plan")]).toMatchObject([
+      true,
+      { account: { name: "work" } },
+    ]);
+  });
+
+  it("still holds it when the account's pick fails, and never with the usage watch off", () => {
+    const fleet = {
+      targetOf: () => ({ store: {}, project: "fixture" }),
+      machinesNow: () => {
+        throw new Error("the store is out");
+      },
+    };
+    expect(Object.keys(after(world(TWO), ["/acct/personal"], { more: { fleet } }).held.prd)).toEqual([
+      "dawn",
+    ]);
+    const both = ["/acct/personal", "/acct/work"];
+    const off = after(world(TWO), both, { more: { RISA_USAGE_WATCH: "off" } });
+    expect([off.held, off.opens.planMoves("noon")]).toEqual([{}, false]);
   });
 
   it("holds it on a machine that lists no accounts, by the one its sessions use", () => {

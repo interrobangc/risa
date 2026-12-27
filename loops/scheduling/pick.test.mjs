@@ -1972,10 +1972,7 @@ describe("a topic whose model's own limit is spent (RISA-5612)", () => {
   it("is passed over for the next, with why, past the drain line's allowance too", () => {
     const got = pick({ now: NOW, rows, modelHeld });
     expect(got).toMatchObject({ action: "start", topic: "dusk" });
-    expect(got.reasons).toContainEqual({
-      topic: "dawn",
-      why: "no start while no account has room for fable",
-    });
+    expect(got.reasons.find((r) => r.topic === "dawn")?.why).toContain(modelHeld.prd.dawn);
     const drain = { state: "draining", why: "near the line", allow: "dawn" };
     expect(pick({ now: NOW, rows, modelHeld, drain }).action).toBe("none");
   });
@@ -1984,7 +1981,8 @@ describe("a topic whose model's own limit is spent (RISA-5612)", () => {
     const plan = { now: NOW, rows: [row("noon", "to-write", { waiting: 1 })] };
     expect(pick(plan)).toMatchObject({ action: "plan", topic: "noon" });
     const held = pick({ ...plan, modelHeld: { plan: { noon: "no fable left" } } });
-    expect(held.reasons).toContainEqual({ topic: "noon", why: "no plan while no fable left" });
+    expect(held.action).toBe("none");
+    expect(held.reasons.find((r) => r.topic === "noon")?.why).toContain("no fable left");
     const dead = {
       rows: [row("dawn", "running")],
       worktrees: [prdWt("dawn")],
