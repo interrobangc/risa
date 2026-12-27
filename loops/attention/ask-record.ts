@@ -103,6 +103,7 @@ export interface AskInput {
   card?: boolean;
   unwaited?: boolean;
   queue?: boolean;
+  once?: string | null;
   now?: number;
 }
 

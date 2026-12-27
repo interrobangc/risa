@@ -68,7 +68,7 @@ beforeAll(() => {
 const fs = require("node:fs");
 const argv = process.argv.slice(2);
 fs.writeFileSync(process.env.FAKE_ARGV, JSON.stringify(argv));
-if (process.env.FAKE_CODEX_SAYS) { console.error(process.env.FAKE_CODEX_SAYS); process.exit(1); }
+if (process.env.FAKE_CODEX_SAYS) { fs.writeSync(2, process.env.FAKE_CODEX_SAYS + "\\n"); if (process.env.FAKE_CODEX_KILLED) process.kill(process.pid, "SIGKILL"); process.exit(1); }
 fs.writeFileSync(argv[argv.indexOf("--output-last-message") + 1], process.env.FAKE_ANSWER);
 `,
   );
@@ -203,6 +203,37 @@ describe("ask --evidence", () => {
       expect((await withEvidence("ask\nIt costs money.\n", undefined, out)).status).toBe(0);
       expect(reports()).toBe(2);
     }
+  });
+
+  it("tells once an outage though no run can note it, whatever the session and the program's own line", async () => {
+    const reports = () =>
+      readdirSync(asks).filter(
+        (f) => /^a\d+\.json$/.test(f) && JSON.parse(readFileSync(join(asks, f), "utf8")).kind === "report",
+      ).length;
+    writeFileSync(join(dirname(env.RISA_ACCOUNT_STATE), "program-outages"), "");
+    for (const [session, at] of [
+      ["prd-gate", "9:40 AM"],
+      ["prd-barn", "2:15 PM"],
+    ]) {
+      const r = await withEvidence("ask\nIt costs money.\n", undefined, {
+        RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
+        RISA_SESSION: session,
+        FAKE_CODEX_SAYS: `ERROR: You've hit your usage limit. Try again at ${at}.`,
+      });
+      expect(r.status, r.stderr).toBe(0);
+      expect(reports(), r.stderr).toBe(1);
+    }
+  });
+
+  it("passes over no program whose run was ended by a signal, whatever it had said", async () => {
+    const r = await withEvidence("ask\nFine.\n", undefined, {
+      RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
+      FAKE_CODEX_SAYS: "Error: Not logged in. Run `codex login`.",
+      FAKE_CODEX_KILLED: "1",
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("killed (SIGKILL)");
+    nothing();
   });
 
   it("files it as decided on decide, with the option offered whatever its case", async () => {

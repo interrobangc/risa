@@ -53,7 +53,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { AskError } from "./ask-record.ts";
-import { DRAIN_CALL_MS, QueueFull, drain, find, hasUnfiled, newKey, put } from "./asks-queue.ts";
+import { DRAIN_CALL_MS, QueueFull, drain, entries, find, hasUnfiled, newKey, put } from "./asks-queue.ts";
 import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { withRetry } from "../store/hub-db.ts";
 import { defaultHub, hereHub, hubEnv, thisMachine } from "../store/live-backend.ts";
@@ -409,7 +409,8 @@ export interface AsksStore {
   /** SESSIONS: only the asks these filed. */
   list: (opts?: { archived?: boolean; sessions?: string[] }) => Stored[];
   read: (id: string) => Stored | null;
-  create: (ask: any, opts?: { queue?: boolean }) => any;
+  /** once: a key; an ask filed under it before, archived too, is the one returned, and nothing is filed. */
+  create: (ask: any, opts?: { queue?: boolean; once?: string | null }) => any;
   change: (id: string, fn: (ask: any) => any, opts?: { lockWaitMs?: number }) => any;
   archive: (
     ids: string[],
@@ -461,14 +462,21 @@ function filesStore(dir: string, { env, hub }: { env: Env; hub?: HubCall }): Ask
     // started: linked once the marker stands, it sends itself (asks.import skips one the move's
     // second listing sent too) and returns the hub's id; linked while the move holds the folder
     // and has no marker yet, its file is left to the move's second listing.
-    create(ask) {
+    create(ask, { once = null } = {}) {
       waitWhileMoving(dir, "the asks folder is busy: a move to the hub holds it (try again)");
-      if (onHub(dir)) return again().create(ask);
+      if (onHub(dir)) return again().create(ask, { once });
       mkdirSync(dir, { recursive: true });
       let n = Math.max(0, ...idNumbers(dir)) + 1;
       for (;;) {
+        // Looked for after the number is chosen, and again when another ask took it: of two at once, one files.
+        const had =
+          once &&
+          storeFor(dir, { env, hub })
+            .list({ archived: true })
+            .find((s) => s.ask.queueKey === once);
+        if (had) return had.ask;
         const id = `a${n}`;
-        const record = { id, ...ask };
+        const record = { id, ...ask, ...(once ? { queueKey: once } : {}) };
         const tmp = tmpName(dir);
         writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n");
         storeHooks.beforeLink?.(dir, record);
@@ -646,13 +654,15 @@ function hubStore(
       const row = hub("asks.get", { project, id });
       return row ? stored(row) : null;
     },
-    create(ask, { queue = false } = {}) {
+    create(ask, { queue = false, once = null } = {}) {
       // A create that may queue carries its queue key from the first try, so one the hub
       // committed but whose answer was lost files once (RISA-1864).
-      const key = queue ? newKey(machine) : null;
+      const key = once ?? (queue ? newKey(machine) : null);
       const doc = key ? { ...docOf(ask), queueKey: key } : docOf(ask);
       const queued = () => {
         try {
+          const waits = once ? entries(dir).find((e) => e.key === once && e.refused == null) : null;
+          if (waits) return { ...waits.doc, id: waits.id, machine, queued: true };
           const entry = put(dir, doc, {
             machine,
             ...(key ? { key } : {}),

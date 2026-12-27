@@ -4,7 +4,7 @@
 // test Postgres database or a `pglite:` folder), so no child holds the folder while the test writes. All projects, machines and asks are
 // fictional.
 import { askWaitCommand } from "./card-facts.ts";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { drain, entries, put } from "../attention/asks-queue.ts";
@@ -343,6 +343,40 @@ describe("wave 1's review fixes", () => {
     };
     expect(drainQueue(c.dir, { hub: filed }).filed).toEqual([{ from: "q1", to: "a3" }]);
     expect(sent[1].key).toBe(first.key);
+  });
+
+  it("a report filed once under a key waits once through an outage, and is one ask on the hub (RISA-5455)", () => {
+    const c = checkout();
+    const down = () => {
+      throw new HubDown("no hub");
+    };
+    const file = (/** @type {any} */ hub, /** @type {string} */ text) =>
+      storeFor(c.dir, { hub, limited: hub }).create(
+        { kind: "report", text },
+        { queue: true, once: "outage oven 1" },
+      );
+    expect(file(down, "The oven is out.")).toMatchObject({ id: "q1", queued: true });
+    expect(file(down, "The oven is out, until 9:40.")).toMatchObject({ id: "q1", text: "The oven is out." });
+    expect(entries(c.dir)).toHaveLength(1);
+    /** @type {any[]} */
+    const sent = [];
+    const up = (/** @type {string} */ _op, /** @type {any} */ args) => {
+      sent.push(args);
+      return { id: "a3" };
+    };
+    expect(file(up, "The oven is out.").id).toBe("a3");
+    expect(sent.map((a) => a.key)).toEqual(["outage oven 1", "outage oven 1"]);
+  });
+
+  it("a folder with no hub files it once under a key too, a dismissed one counted", () => {
+    const dir = join(root, "plain-once");
+    const file = (/** @type {string} */ once) =>
+      createAsk(dir, { kind: "report", topic: "pantry", text: `Out: ${Math.random()}`, once });
+    const first = file("outage oven 1");
+    mkdirSync(join(dir, "archive"), { recursive: true });
+    renameSync(join(dir, "a1.json"), join(dir, "archive", "a1.json"));
+    expect(file("outage oven 1")).toMatchObject({ id: first.id, text: first.text });
+    expect(file("outage oven 2").id).toBe("a2");
   });
 
   it("a drain reads its clock per entry for the filed time (RISA-1865)", () => {

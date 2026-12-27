@@ -25,8 +25,8 @@ export type ReviewerLaunch = Pick<OneShot, "permissionMode" | "hook" | "hookLink
   machine: { cli: string; model?: string; effort?: Effort } | null;
   /** its whole environment */
   env: NodeJS.ProcessEnv;
-  /** told of a PROGRAM found out, WHY and the model that runs instead, on every such run */
-  onOutage?: (program: string, why: string, model: string) => void;
+  /** told of a PROGRAM found out, WHY and the model that runs instead, on every such run; it tells beside that model's run, never throwing */
+  onOutage?: (program: string, why: string, model: string) => Promise<void>;
   /** told of a program that answered */
   onAnswer?: (program: string) => void;
 };
@@ -175,24 +175,34 @@ export async function runSkeptic({
   const notes: string[] = [];
   const choose = () => skepticModel({ role, authors, asked, machine, flags, out: passed });
   let choice = choose();
-  for (;;) {
-    const { cli, model, effort, why } = choice;
-    const program = adapterFor(cli);
-    // What a failure names: the program and the model, so a logged-out account's line reads as that program's.
-    const on = `${program.label} skeptic (${model})`;
-    say?.(`skeptic: ${model}${effort ? ` at ${effort}` : ""} on ${program.label}: ${why}`);
-    try {
-      const answer = await runOn(on, { program, model, effort });
-      onAnswer?.(cli);
-      if (out) writeFileSync(out, answer);
-      return { answer, model, note: notes.length ? `${notes.join("; ")}: ran on ${model} instead` : null };
-    } catch (e) {
-      if (!(e instanceof ProgramOut)) throw e;
-      passed.push(cli);
-      notes.push(e.message);
-      choice = choose();
-      say?.(`skeptic: ${e.message}: running on ${choice.model} instead`);
-      onOutage?.(cli, e.message, choice.model);
+  const telling: (Promise<void> | undefined)[] = [];
+  try {
+    return await answered();
+  } finally {
+    await Promise.all(telling);
+  }
+
+  /** The answer of the first reviewer whose program is there. */
+  async function answered(): Promise<SkepticAnswer> {
+    for (;;) {
+      const { cli, model, effort, why } = choice;
+      const program = adapterFor(cli);
+      // What a failure names: the program and the model, so a logged-out account's line reads as that program's.
+      const on = `${program.label} skeptic (${model})`;
+      say?.(`skeptic: ${model}${effort ? ` at ${effort}` : ""} on ${program.label}: ${why}`);
+      try {
+        const answer = await runOn(on, { program, model, effort });
+        onAnswer?.(cli);
+        if (out) writeFileSync(out, answer);
+        return { answer, model, note: notes.length ? `${notes.join("; ")}: ran on ${model} instead` : null };
+      } catch (e) {
+        if (!(e instanceof ProgramOut)) throw e;
+        passed.push(cli);
+        notes.push(e.message);
+        choice = choose();
+        say?.(`skeptic: ${e.message}: running on ${choice.model} instead`);
+        telling.push(onOutage?.(cli, e.message, choice.model));
+      }
     }
   }
 
@@ -222,7 +232,8 @@ export async function runSkeptic({
       if (r.error || r.status !== 0) {
         // A folder that is gone fails a start with the same code as a command that isn't there.
         const missing = (r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT" && existsSync(cwd);
-        const why = program.outage({ said: r.stderr, missing });
+        // One ended by a signal says nothing of its program.
+        const why = r.signal ? null : program.outage({ said: r.stderr, missing });
         if (why) throw new ProgramOut(why);
         const ended = r.error?.message ?? (r.signal ? `killed (${r.signal})` : `exit ${r.status}`);
         const said = (r.stderr || r.stdout || "").trim().split("\n").slice(-5).join("\n");

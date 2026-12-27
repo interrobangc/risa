@@ -100,6 +100,7 @@ type Outages = typeof import("./outages.ts");
 const outages = (): Outages => require("./outages.ts");
 /** A program that is out, noted once until it answers again, and that whoever must hear of it has. */
 export const noteOutage: Outages["noteOutage"] = (...a) => outages().noteOutage(...a);
+export const outageKey: Outages["outageKey"] = (...a) => outages().outageKey(...a);
 export const outageTold: Outages["outageTold"] = (...a) => outages().outageTold(...a);
 export const clearOutage: Outages["clearOutage"] = (...a) => outages().clearOutage(...a);
 /** The fleet's account mode, one row on the hub: read, set, and the account a lock names. */

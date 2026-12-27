@@ -105,6 +105,7 @@ export async function fileAsk(
       "replaces",
       "chose",
       "blocks",
+      "once",
     ],
     ["defaults", "waits", "decided", "card", "no-wait", "unless-same"],
   );
@@ -143,6 +144,7 @@ export async function fileAsk(
   if (!opts.decided && opts.chose != null) fail("--chose goes with --decided");
   if (kind === "report" && opts.blocks != null) fail("a report blocks nothing: drop --blocks");
   if (opts["unless-same"] && kind !== "report") fail("--unless-same goes with --report");
+  if (opts.once != null && (kind !== "report" || !opts.once.trim())) fail("--once <key> goes with --report");
   if (opts.blocks != null && !["now", "soon", "no"].includes(opts.blocks))
     fail(`--blocks takes now, soon or no, not ${opts.blocks}`);
   const input = {
@@ -241,6 +243,7 @@ export async function fileAsk(
     // A down hub queues it here (asks-queue.ts), but never a dispatcher's question: it is
     // asked again on a later tick, and the dispatcher reads only a<n> ids.
     queue: !(kind === "question" && DISPATCHER_SESSIONS.includes(session ?? "")),
+    once: opts.once ?? null,
     now: nowOf(),
   });
   console.log(record.id);
