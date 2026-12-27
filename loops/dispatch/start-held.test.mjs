@@ -2,7 +2,15 @@
 // The start step past what can't be read (RISA-5484): a plan lost in the plans' store holds its own topic and no
 // other, a lone hotfix goes through the pick made again, and a hold by a fault is told to the coordinator once.
 // The project is a temp repo with no remote, the store a temp bare one with its clone in the test's folder.
-import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
@@ -10,6 +18,7 @@ import { planPath } from "../planning/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { nextPick } from "../scheduling/next-pick.ts";
+import { coordinatorTells } from "../scheduling/pick-words.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { HELD_START_MIN, actOnHeldStarts, heldStarts } from "./start-held.ts";
 import { pathsOf, readState } from "./state.ts";
@@ -71,6 +80,10 @@ const losePlan = (/** @type {string} */ topic) => {
   rmSync(join(clone, "objects", id.slice(0, 2), id.slice(2)));
 };
 
+/** What a tick keeps of TOLD, the messages the coordinator had, before its start step (step-memory.ts toldStep). */
+const keptTold = (/** @type {Record<string, string> | undefined} */ told, /** @type {number} */ now) =>
+  coordinatorTells(told, /** @type {any} */ ({ now, rows: TOPICS.map(row) })).told;
+
 /** The step at NOW on galley, the pick real, over ROWS and what more the pick reads; what it claimed and mailed. */
 const step = (
   /** @type {any} */ { now = NOW, rows = TOPICS.map(row), pick = {}, mode = {}, claimed = {} } = {},
@@ -99,6 +112,11 @@ const step = (
     ...{ fleet: { claimIn }, target: { project: "bakery", store: {} }, machine: "galley" },
     ...{ account: () => null, room: () => ({ ok: true, why: null }), next: pickWithout({}), pickWithout },
   };
+  const { state } = facts.p;
+  if (existsSync(state)) {
+    const was = readState(state);
+    writeFileSync(state, JSON.stringify({ ...was, coordinatorTold: keptTold(was.coordinatorTold, now) }));
+  }
   const started = claimStartStep.step(/** @type {any} */ (facts), /** @type {any} */ (earlier), () => {});
   return { started, tried, mail };
 };
@@ -205,6 +223,7 @@ describe("a fault that holds every topic, found after a topic refused for its ow
           return true;
         },
       };
+      state.coordinatorTold = keptTold(state.coordinatorTold, now);
       const was = structuredClone(state);
       actOnHeldStarts(
         heldStarts(was.heldStarts, tried, now),
