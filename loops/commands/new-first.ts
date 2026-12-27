@@ -311,14 +311,19 @@ const ORIGIN_MS = 60_000;
 function fetchBranch(main: string, branch: string): boolean | { unread: string } {
   const ask = (args: string[]) =>
     spawnSync("git", ["-C", main, ...args], { encoding: "utf8", timeout: ORIGIN_MS, killSignal: "SIGKILL" });
-  const late = { unread: `no answer in ${ORIGIN_MS / 1000} s` };
+  const killed = (r: ReturnType<typeof ask>) => ({
+    unread:
+      (r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT"
+        ? `no answer in ${ORIGIN_MS / 1000} s`
+        : `git was ended by ${r.signal}`,
+  });
   const got = ask(["fetch", "--quiet", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
   if (got.status === 0) return true;
-  if (got.signal) return late;
+  if (got.signal) return killed(got);
   // git ends a fetch alike for a branch that isn't there and an origin that isn't: ls-remote exits 2 for the first.
   const heads = ask(["ls-remote", "--exit-code", "origin", `refs/heads/${branch}`]);
   if (heads.status === 2) return false;
-  if (heads.signal) return late;
+  if (heads.signal) return killed(heads);
   const said = (heads.status === 0 ? got : heads).stderr?.trim().split("\n")[0];
   return { unread: said || `git ended with ${heads.status}` };
 }
