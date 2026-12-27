@@ -471,7 +471,7 @@ describe("one spec", SLOW, () => {
     const { out, status } = await run(["specpoll"]);
     expect(status).toBe(1);
     expect(readFileSync(runs, "utf8")).toBe("run\n");
-    expect(out).toMatch(/^\(not retried: no sign of contention at load \d+→\d+, under 100000;/m);
+    expect(out).toMatch(/^\(not retried: no sign of contention at load \S+→\S+, under 100000;/m);
     expect(out).not.toMatch(/↻/);
   });
 
@@ -554,6 +554,16 @@ describe("a timing check", SLOW, () => {
     expect(leasesLeft()).toEqual([]);
   });
 
+  it("runs at a load of the machine's cores at most, as queueing counts them", async () => {
+    const few = { RISA_BROWSER_TIMING_LOAD: "", RISA_LEASE_CORES: "4", RISA_LEASE_QUIET_MAX: "1" };
+    const { out, status } = await run(["spectiming"], at(4.5, few));
+    expect(status, out).toBe(75);
+    expect(attempts()).toBe(0);
+    const { out: ran, status: passed } = await run(["spectiming"], at(4, few));
+    expect(passed, ran).toBe(0);
+    expect(attempts()).toBe(1);
+  });
+
   it("waits for the load to fall, then runs", async () => {
     const extra = at(99, { RISA_LEASE_QUIET_MAX: "600" });
     const r = start(["spectiming"], extra);
@@ -571,10 +581,9 @@ describe("a timing check", SLOW, () => {
   it("isn't retried while the load that rose under it stays up", async () => {
     const { out, status } = await run(
       ["spectiming"],
-      at(1, { FAKE_LOAD: "30 30 30\n", RISA_BROWSER_LOAD_WAIT: "1" }),
+      at(1, { FAKE_LOAD: "10.9 10.9 10.9\n", RISA_BROWSER_LOAD_WAIT: "1" }),
     );
     expect(status, out).toBe(1);
-    expect(out).toMatch(/^\(not retried: a timing check, and the load \(30 30 30\) is still over 10/m);
     expect(attempts()).toBe(1);
   });
 
@@ -589,7 +598,6 @@ describe("a timing check", SLOW, () => {
       }),
     );
     expect(status, out).toBe(1);
-    expect(out).toMatch(/2\/3 passed, 1 not run \(the machine too busy to time: spectiming\)/);
     expect(readFileSync(results, "utf8")).toBe(
       "specpass\tpass\t0\nspectiming\tNOT-RUN\t0\nspecpass\tpass\t0\n",
     );

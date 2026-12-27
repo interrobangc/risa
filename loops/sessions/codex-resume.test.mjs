@@ -22,8 +22,11 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
 
-// A case outlasts a launch's whole wait, so a slow one says why it failed.
-vi.setConfig({ testTimeout: scaledWait(90_000), hookTimeout: scaledWait(BASE.hookTimeout) });
+// The launch's wait for the thread and the child's limit, seconds: read once, as the case's own limit is, so
+// each outlasts the one before whatever the load does (RISA-5598). The wait ends as the thread shows.
+const WAIT = secs(30);
+const LIMIT = 2 * WAIT;
+vi.setConfig({ testTimeout: 3 * LIMIT * 1000, hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const LOOPS_COPY = {
   roots: [
@@ -67,9 +70,8 @@ const session = (args) =>
   runShort("bash", [join(tool, "loops/sessions/session.sh"), NAME, "--headless", "--cli", "codex", ...args], {
     cwd: project,
     encoding: "utf8",
-    // The launch's wait ends as the thread shows, so a long one costs nothing; the limit outlasts it (RISA-5598).
-    env: { ...env, RISA_HEADLESS_WAIT: String(secs(30)) },
-    limit: secs(60),
+    env: { ...env, RISA_HEADLESS_WAIT: String(WAIT) },
+    limit: LIMIT,
   });
 const launch = () => session(["--", "--model", "gpt-test", "a prompt"]);
 /** A launch that came up, else its own words (RISA-5032). */

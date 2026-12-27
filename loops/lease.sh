@@ -80,6 +80,8 @@ lease_unleased=""
 # lease-run.sh's: 1 for a load run, and 1 for a quiet one; what its take answers.
 lease_load_run="" lease_quiet="" lease_cores="" lease_quiet_load="" lease_quiet_ok=""
 
+# 1 while a quiet wait runs under a lease (lease_quiet_wait).
+lease_kept=""
 # queueing's process: the one a take waits on, 1 from its start until its answer is read or
 # its turn refused, 1 while its answer is open to read, when the take began, and the folder of a
 # newer Node than the PATH's, once one was needed.
@@ -181,7 +183,7 @@ lease_who() {
 # asked for. The caller releases it (lease_release, from an EXIT trap), which also ends a take
 # a signal caught midway.
 lease_take() {
-  local kind=$1 label=$2 wait_max=${3:-} t0 v rc f act=take
+  local kind=$1 label=$2 wait_max=${3:-} t0 v act=take
   local -a args
   lease_path="" lease_n="" lease_joined="" lease_queued=""
   lease_start_to t0
@@ -212,6 +214,12 @@ lease_take() {
   [[ -z $lease_load_run ]] || args+=(--load-run)
   [[ -z $lease_quiet ]] || act=quiet
   [[ ${RISA_LEASES:-} != off ]] || args+=(--off)
+  lease_ask "$act" "$t0" "${args[@]}"
+}
+# lease_ask ACT SINCE ARG… → runs a take, its answer read into the lease_ variables; its exit as lease_take's.
+lease_ask() {
+  local act=$1 t0=$2 rc f
+  shift 2
   # Its answer goes to a file already removed, open here to write and to read: a pipe would
   # need a reader, and bash runs no trap while it reads.
   f=$(mktemp "${TMPDIR:-/tmp}/lease-take.XXXXXX") || return 1
@@ -220,7 +228,7 @@ lease_take() {
   rm -f "$f"
   while :; do
     rc=0
-    lease_exec "$act" "${args[@]}" >&8 8>&- 9<&- &
+    lease_exec "$act" "$@" >&8 8>&- 9<&- &
     lease_child=$!
     lease_reap || rc=$?
     lease_newer_node "$rc" || break
@@ -229,8 +237,27 @@ lease_take() {
   lease_answer
   ((rc != 0 && rc != 75)) || { lease_left=""; return "$rc"; }
   # Killed, or broken: never a refused turn. What it left goes with lease_release.
-  ((rc == 1 || rc == ts_node_old)) || echo "lease: the take of a $kind lease ended by itself (exit $rc)" >&2
+  ((rc == 1 || rc == ts_node_old)) || echo "lease: the take of a $lease_kind lease ended by itself (exit $rc)" >&2
   return 1
+}
+# lease_quiet_wait LABEL → a quiet run's hold and its wait for the load (lease-run.sh --quiet), under
+# the lease this process has, which it keeps: lease_quiet_ok is 1 once the load is down, and
+# lease_quiet_load what it is. The hold stays till lease_quiet_end. Not 0: it broke.
+lease_quiet_wait() {
+  local t0
+  lease_start_to t0
+  lease_who "$1"
+  lease_quiet=1 lease_quiet_ok="" lease_quiet_load="" lease_kept=1
+  local rc=0
+  lease_ask quiet "$t0" "$lease_kind" "${lease_args[@]}" --parent "$$" --since "$t0" --small-under 0 --pass 0 --off || rc=$?
+  lease_kept=""
+  return "$rc"
+}
+# lease_quiet_end → its hold on the others ends; the lease stays.
+lease_quiet_end() {
+  [[ -n $lease_quiet ]] || return 0
+  lease_node release "$lease_kind" 0 --pid "${lease_pid:-$$}" --marks # 0: nobody's slot
+  lease_quiet=""
 }
 # lease_answer → reads what a take answered into the lease_ variables, once; a read a signal
 # cut short goes on where it stopped.
@@ -238,6 +265,8 @@ lease_answer() {
   local k v
   [[ -n $lease_answering ]] || return 0
   while IFS='=' read -r k v; do
+    # A wait under a lease says nothing of the lease.
+    [[ -z $lease_kept || $k == load || $k == quiet ]] || continue
     case $k in
       n) lease_n=$v ;;
       path) lease_path=$v ;;
