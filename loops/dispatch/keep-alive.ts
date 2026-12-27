@@ -32,6 +32,9 @@
 // machine has one, whatever the other repos in the machine config (the on-demand
 // front door of RISA-1169 is gone). A project homed elsewhere waits (dispatch.mjs's
 // home gate, `unready`).
+//
+// Beside its action each decision says how the session stands (`stands`, standOf): the step that reports one
+// that is down and can't open goes by that alone (step-kept-down.ts, RISA-5515).
 import { ROTATING_GRACE_MS } from "../sessions/door.ts";
 import { WORK_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
@@ -88,11 +91,21 @@ export type KeepSession = {
   live: boolean;
   /** Its liveness can't be read (a failed ps or daemon read): read as live. */
   unknown?: boolean;
+  /** Live only by its start claim: it isn't up yet. */
+  starting?: boolean;
   rotating?: boolean;
   rotatingAt?: number | string | null;
   /** When the session signed off with `risa bye` (its record's `bye`). */
   bye?: number | string | null;
 };
+/** What holds a session that is down, by a fixed word: sessions turned off, the usage, its account's login. */
+export type ShutCause = "off" | "usage" | "login";
+/**
+ * How a kept session stands: `open`, really up; `shut`, down and held by a cause; `free`, down with nothing that
+ * holds it, or with the work switch off; `elsewhere`, another machine leads, whatever runs here.
+ */
+type Stand =
+  { stands: "open" | "free" | "elsewhere" } | { stands: "shut"; shut: { cause: ShutCause; why: string } };
 export type KeepDecision = {
   kind: string;
   action: "open" | "ask" | "none";
@@ -101,6 +114,10 @@ export type KeepDecision = {
   reset?: boolean;
   text?: string;
   options?: string[];
+  /** How the session stands; unset: it can't be told now (starting, rotating, unread, stopped, asked about, the lead unknown). */
+  stands?: Stand["stands"];
+  /** What holds one that stands `shut`. */
+  shut?: { cause: ShutCause; why: string };
 };
 
 const asTime = (t: number | string | null | undefined) =>
@@ -164,6 +181,15 @@ function onEnd(kind: string, e: KeepEntry, s: KeepSession | undefined, sinceOpen
   };
 }
 
+/** Whether S is `rotating` and within its grace. */
+function inRotation(s: KeepSession | undefined, now: number) {
+  if (!s?.rotating) return false;
+  const at = asTime(s.rotatingAt);
+  return Number.isNaN(at) || now - at < ROTATING_GRACE_MS;
+}
+
+const KEEP_OFF = "RISA_KEEP_SESSIONS is off";
+
 /** One decision per kept kind. */
 export function keepAliveDecision({
   kinds = keptKinds(),
@@ -173,6 +199,9 @@ export function keepAliveDecision({
   off = false,
   now,
   unready = {},
+  loginOut = {},
+  away = false,
+  unread = [],
   work = null,
 }: {
   kinds?: string[];
@@ -182,17 +211,24 @@ export function keepAliveDecision({
   off?: boolean;
   now: number;
   work?: { on: boolean; why: string } | null;
+  /** Why a kind isn't this machine's to open now: the lead's reason, the inbox's. */
   unready?: Record<string, string>;
+  /** Why a kind's account can't open it: its login. */
+  loginOut?: Record<string, string>;
+  /** Another machine leads the project. */
+  away?: boolean;
+  /** The kinds whose record is there and can't be read. */
+  unread?: string[];
 }): KeepDecision[] {
   const workOff = workOffWhy(work);
-  return kinds.map((kind) => {
+  const actionOf = (kind: string): KeepDecision => {
     const none = (why: string, reset = false) => ({
       kind,
       action: "none" as const,
       why,
       ...(reset ? { reset } : {}),
     });
-    if (off) return none("RISA_KEEP_SESSIONS is off");
+    if (off) return none(KEEP_OFF);
     if (workOff) return none(workOff);
     if (held) return none(held);
     const e = keep[kind] ?? {};
@@ -202,18 +238,32 @@ export function keepAliveDecision({
     const recovered = (e.deaths ?? 0) > 0 && !e.asked && now - (e.openedAt ?? now) >= QUICK_DEATH_MS;
     const s = sessions.find((x) => x.name === kind);
     if (s?.live) return none("live", recovered);
-    if (s?.rotating) {
-      const at = asTime(s.rotatingAt);
-      if (Number.isNaN(at) || now - at < ROTATING_GRACE_MS) return none("being rotated");
-    }
+    if (inRotation(s, now)) return none("being rotated");
     if (s?.unknown) return none("its record's liveness can't be read");
     if (e.asked) return none(`waits on ask ${e.asked.id}`);
-    if (unready[kind]) return none(unready[kind]);
+    const notHere = unready[kind] ?? loginOut[kind];
+    if (notHere) return none(notHere);
     const sinceOpen = e.openedAt === undefined ? Infinity : now - e.openedAt;
     if ((e.deaths ?? 0) < MAX_QUICK_DEATHS && sinceOpen < START_GRACE_MS) return none("just opened");
 
     return onEnd(kind, e, s, sinceOpen);
-  });
+  };
+  /** How KIND's session stands, by the first that holds; null: it can't be told. */
+  const standOf = (kind: string): Stand | null => {
+    if (away && kind !== "inbox") return { stands: "elsewhere" };
+    const s = sessions.find((x) => x.name === kind);
+    if (unready[kind] || unread.includes(kind) || s?.unknown || s?.starting || inRotation(s, now))
+      return null;
+    if (s?.live) return { stands: "open" };
+    if (workOff) return { stands: "free" };
+    const e = keep[kind];
+    if (e?.stopped || e?.asked) return null;
+    if (off) return { stands: "shut", shut: { cause: "off", why: KEEP_OFF } };
+    if (held) return { stands: "shut", shut: { cause: "usage", why: held } };
+    const login = loginOut[kind];
+    return login ? { stands: "shut", shut: { cause: "login", why: login } } : { stands: "free" };
+  };
+  return kinds.map((kind) => ({ ...actionOf(kind), ...standOf(kind) }));
 }
 
 /** A report filed that kept session KIND opened on MODEL, its own limit spent on ACCOUNT, which covers it until UNTIL. */

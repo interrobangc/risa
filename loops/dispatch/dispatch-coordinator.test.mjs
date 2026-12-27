@@ -64,7 +64,7 @@ describe("keepAliveDecision for the coordinator", () => {
     );
 
   it("opens it with no live coordinator record", () => {
-    expect(coordinator()).toEqual({
+    expect(coordinator()).toMatchObject({
       kind: "coordinator",
       action: "open",
       why: "no live coordinator session",

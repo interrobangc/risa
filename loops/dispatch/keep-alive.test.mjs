@@ -19,6 +19,61 @@ const NOW = Date.parse("2026-11-22T12:00:00Z");
 const decide = (facts = {}) => keepAliveDecision({ now: NOW, ...facts });
 const one = (facts) => decide(facts)[0];
 
+describe("how a kept session stands (RISA-5515)", () => {
+  const CAUSES = {
+    off: { off: true },
+    usage: { held: "usage is limited: 97%" },
+    login: { loginOut: { backlog: "the account work is logged out" } },
+  };
+  const live = { sessions: [{ name: "backlog", live: true }] };
+  const session = (/** @type {object} */ more) => ({ sessions: [{ name: "backlog", live: false, ...more }] });
+
+  it("is shut by its cause when down, and open under each when it is up", () => {
+    for (const [cause, facts] of Object.entries(CAUSES)) {
+      const down = one(facts);
+      expect(down, cause).toMatchObject({ action: "none", stands: "shut", shut: { cause, why: down.why } });
+      const up = one({ ...facts, ...live });
+      expect([up.stands, up.shut], cause).toEqual(["open", undefined]);
+    }
+  });
+
+  it("isn't said while it can't be told", () => {
+    const untold = {
+      starting: session({ live: true, starting: true }),
+      "up while rotating": session({ live: true, rotating: true, rotatingAt: NOW - 1000 }),
+      "down while rotating": session({ rotating: true, rotatingAt: NOW - 1000 }),
+      "its liveness unread": session({ live: true, unknown: true }),
+      "its record unread": { unread: ["backlog"] },
+      stopped: { keep: { backlog: { stopped: true } } },
+      asked: { keep: { backlog: { deaths: MAX_QUICK_DEATHS, asked: { id: "a1" } } } },
+      "the lead unknown": { ...live, unready: { backlog: "bread's lead isn't known" } },
+    };
+    for (const [what, facts] of Object.entries(untold))
+      for (const cause of [{}, ...Object.values(CAUSES)]) {
+        const { stands, shut } = one({ ...facts, ...cause });
+        expect([stands, shut], what).toEqual([undefined, undefined]);
+      }
+  });
+
+  it("is elsewhere while another machine leads, whatever runs here; the inbox goes by a lease of its own", () => {
+    const facts = { kinds: ["backlog", "inbox"], away: true, unready: { backlog: "pantry leads bread" } };
+    for (const more of [{}, live, CAUSES.usage]) expect(one({ ...facts, ...more }).stands).toBe("elsewhere");
+    expect(decide({ ...facts, ...CAUSES.usage })[1].stands).toBe("shut");
+  });
+
+  it("is free with nothing in its way, or with the work switch off", () => {
+    expect(one()).toMatchObject({ action: "open", stands: "free" });
+    const work = { on: false, why: "no work here" };
+    for (const cause of Object.values(CAUSES)) expect(one({ ...cause, work }).stands).toBe("free");
+    expect(one({ ...live, work }).stands).toBe("open");
+  });
+
+  it("names the usage before the login", () => {
+    expect(one({ ...CAUSES.login, ...CAUSES.usage }).shut?.cause).toBe("usage");
+    expect(one({ ...CAUSES.login, ...CAUSES.usage, ...CAUSES.off }).shut?.cause).toBe("off");
+  });
+});
+
 describe("keepAliveDecision", () => {
   it("opens when nothing is live and it isn't paused", () => {
     expect(one()).toMatchObject({ kind: "backlog", action: "open", deaths: 0 });
