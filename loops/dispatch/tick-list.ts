@@ -284,10 +284,10 @@ const PICK: Line<Taken, Results>[] = [
       const how = { resume: null, lanes: need(t, "claims").lanes, workOff: null };
       const project = target?.project ?? "";
       // The claims are read anew: another machine may have claimed since the tick's start, and its lane counts,
-      // whatever the topic was refused for.
+      // whatever the topic was refused for. A hub that is down throws, and the step starts nothing more (RISA-5611).
       const pickWithout: PickWithout = (refused) => {
         const read = readOf(t);
-        const claims = target ? fleet?.claimsNow?.({ store: target.store }) : null;
+        const claims = target ? fleet?.claimsNow?.({ store: target.store, live: true }) : null;
         const seen = fleet?.applyClaims?.(read, claims, { project, machine: here.machine });
         return nextPick({ ...(seen?.facts ?? read), refused }, how);
       };

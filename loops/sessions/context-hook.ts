@@ -16,8 +16,8 @@
 // (handoff-line.ts; a hand-opened planner, with no managed record, is told it
 // carries on here or reopens with `plan --open` on the new account), whatever its size; the record keeps the swap's `at` it told
 // (swapToldAt). A session whose record names its own `account` (the lane's, account-choice.ts
-// laneAccountStep) compares with that one instead and is told once per `accountAt`. Its
-// subagents are never told.
+// laneAccountStep) compares with that one instead and is told once per `accountAt`. One its
+// launch had seen is never told (swap-seen.ts). Its subagents are never told.
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -27,12 +27,10 @@ import { toolCmd } from "../config/config.ts";
 import {
   accountChoice,
   accountKey,
-  accountStatePath,
   accountsProgram,
   adapterFor,
   currentAccountOf,
   hookInput,
-  readAccountState,
   unknownProgram,
 } from "../providers/door.ts";
 import { countsAs, topicOfName } from "../roles/door.ts";
@@ -46,6 +44,7 @@ import { say } from "./hook-say.ts";
 import { inboxEvent, recordInbox } from "./inbox-socket.ts";
 import { readRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
+import { sawSwap, swapNow } from "./swap-seen.ts";
 
 const require = createRequire(import.meta.url);
 /** This module's folder: the guards beside it. */
@@ -309,7 +308,8 @@ function sizeReminder(
  * The account swap SESSION must hear of, or null: with the machine config's `accounts`,
  * when its own account isn't the folder it would open on now: its record's `account` when
  * listed (`at`: its `accountAt`), else the current account's (`at`: the swap's); a pin or
- * RISA_CLAUDE_CONFIG_DIR choosing the folder is never a swap. Never throws. INBOX: the inbox
+ * RISA_CLAUDE_CONFIG_DIR choosing the folder is never a swap, nor is one the session's launch had seen
+ * (swap-seen.ts): a fresh session would open where this one did. Never throws. INBOX: the inbox
  * session's rotate command; STORETOPIC: HookFacts'. A planner's line is made when told.
  */
 export function swapNotice(
@@ -332,9 +332,9 @@ export function swapNotice(
     const accounts = accountsOf(machine);
     // A record's own account (the lane's, RISA-1194) is the one it opens on, told once per
     // `accountAt`; else the machine's current account, once per swap.
-    const lane = accounts.find((a) => a.name === session.account) ?? null;
+    const { lane, at, mark } = swapNow(session, accounts, env);
     const current = lane ?? currentAccountOf(machine, env);
-    if (!accounts.length || !current) return null;
+    if (!accounts.length || !current || sawSwap(env, mark)) return null;
     // The folder it would open on now: that account's, unless a pin chose another.
     const main = dirname(dirname(sessions));
     const choice = accountChoice({
@@ -352,7 +352,6 @@ export function swapNotice(
     if (own === to) return null;
     const of = (key: string | null) =>
       accounts.find((a) => accountKey(a.dir, env) === key)?.name ?? key ?? "Claude Code's default folder";
-    const at = lane ? String(session.accountAt ?? "") : (readAccountState(accountStatePath(env))?.at ?? "");
     const topic = session.topic || topicOfName(name, "prd") || topicOfName(name, "plan") || name;
     // A hand-opened planner (no managed record) is never ended with no replacement. A
     // planner's line is made only when it is told (storeTopic may run a child node).
