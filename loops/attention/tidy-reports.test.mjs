@@ -4,7 +4,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createAsk, dismissAsk, getAsk, listAsks, movedPastWhy } from "./door.ts";
+import { KEPT_TOPIC, createAsk, dismissAsk, doneTopicsOf, getAsk, listAsks, movedPastWhy } from "./door.ts";
 import { fromOrchestrator } from "../sessions/session-names.ts";
 import { expireReports } from "./tidy.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -74,6 +74,18 @@ describe("a newer tidy report supersedes the older (supersededTidy)", () => {
     expect(
       expireReports(dir, { fromOrchestrator, now: T + 3 * 24 * HOUR, days: 2 }).map((a) => a.id),
     ).toEqual([lone.id]);
+  });
+});
+
+describe("a report on the standing sessions' topic", () => {
+  it("expires by its age, never because a topic of that name is done", () => {
+    const dir = asksDir();
+    const { id } = report(dir, { topic: KEPT_TOPIC, session: "watch-oven" });
+    expect(doneTopicsOf([{ topic: KEPT_TOPIC, state: "done" }], [{ topic: KEPT_TOPIC }]).size).toBe(0);
+    const doneTopics = new Set([KEPT_TOPIC]);
+    expect(expireReports(dir, { fromOrchestrator, now: T, doneTopics })).toEqual([]);
+    const late = expireReports(dir, { fromOrchestrator, now: T + 3 * 24 * HOUR, doneTopics });
+    expect(late.map((a) => a.id)).toEqual([id]);
   });
 });
 

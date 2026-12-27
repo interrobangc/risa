@@ -13,11 +13,12 @@ import {
   getAsk,
   listAsks,
   rankAsks,
+  reportsOf,
   settleAsk,
 } from "./door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { AS_CARDED, isLateCard } from "../planning/door.ts";
-import { archiveAsks } from "./tidy.ts";
+import { archiveAsks, expireReports } from "./tidy.ts";
 
 let dir;
 beforeEach(() => (dir = join(testTempDir("asks-test-"), "asks")));
@@ -233,5 +234,31 @@ describe("a late card", () => {
     report();
     const open = question();
     expect(awaitingAsks(dir).map((a) => a.id)).toEqual([open.id]);
+  });
+});
+
+describe("one asker's reports", () => {
+  const T0 = Date.parse("2026-11-21T10:00:00Z");
+  const DAY = 86_400_000;
+  const told = (/** @type {string} */ session, days = 0) =>
+    createAsk(dir, { kind: "report", topic: "demo", session, text: "Too hot.", now: T0 + days * DAY }).id;
+
+  it("are its open, dismissed, expired and archived ones, oldest first, and no one else's", () => {
+    const dismissed = told("watch-oven");
+    dismissAsk(dir, dismissed, { now: T0 });
+    archiveAsks(dir, { owed: isLateCard, now: T0 + 2 * DAY });
+    const expired = told("watch-oven");
+    expireReports(dir, { now: T0 + 3 * DAY, fromOrchestrator: () => false });
+    const other = told("watch-mill", 3);
+    const open = told("watch-oven", 3);
+    question({ session: "watch-oven" });
+    const mine = reportsOf(dir, ["watch-oven"]);
+    expect(mine.map((a) => a.id)).toEqual([dismissed, expired, open]);
+    expect(mine.map((a) => [a.archived, a.expired])).toEqual([
+      [true, undefined],
+      [undefined, true],
+      [undefined, undefined],
+    ]);
+    expect(reportsOf(dir, ["watch-mill", "watch-well"]).map((a) => a.id)).toEqual([other]);
   });
 });

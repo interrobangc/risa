@@ -12,14 +12,16 @@ import {
   answerAsk,
   createAsk,
   dismissAsk,
-  getAsk,
-  listAsks,
-  settleDue,
+  endReport,
   fallbackPushes,
+  getAsk,
   handToCoordinator,
+  listAsks,
   relayPlan,
-  toPush,
+  reportsOf,
+  settleDue,
   tidyAsks,
+  toPush,
 } from "./door.ts";
 import { storeFor } from "./asks-store.ts";
 import { fromOrchestrator } from "../sessions/session-names.ts";
@@ -191,6 +193,19 @@ describe("a marked asks folder keeps its asks on the hub", () => {
       counted.calls.length = 0;
       expect(listAsks(onHub, { owed: isLateCard })).toHaveLength(5);
       expect(counted.calls).toEqual(["asks.list"]);
+
+      // One asker's reports, the archive's too, in one narrow call.
+      const told = { kind: "report", topic: "pantry", session: "watch-oven", text: "Too hot." };
+      const [first, second] = [createAsk(onHub, told), createAsk(onHub, told)];
+      expect(endReport(onHub, first.id, { now: T0 })).toBe(true);
+      call("asks.archive", { project: "pantry-hub", ids: [first.id] });
+      counted.calls.length = 0;
+      const mine = reportsOf(onHub, ["watch-oven"]);
+      expect(counted.calls).toEqual(["asks.list"]);
+      expect(mine.map((a) => [a.id, a.archived, a.ended])).toEqual([
+        [first.id, true, true],
+        [second.id, undefined, undefined],
+      ]);
     },
     CASE_MS,
   );

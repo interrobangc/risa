@@ -8,8 +8,8 @@
 //   document's queueKey), once that row is locked and before a number is taken, a row of
 //   PROJECT whose document's queueKey is KEY returns its id and nothing is created.
 // - asks.get({ project, id }): { ask, rev, machine, archived }, or null.
-// - asks.list({ project, archived? }): PROJECT's asks by number, each as asks.get gives it;
-//   archived ones only with ARCHIVED.
+// - asks.list({ project, archived?, sessions? }): PROJECT's asks by number, each as asks.get gives
+//   it; archived ones only with ARCHIVED, and with SESSIONS (names) only those they filed.
 // - asks.update({ project, id, rev, ask }): writes ASK and raises rev when the row's rev is
 //   REV and it is not archived: { ok: true, rev }; { ok: false } otherwise.
 // - asks.archive({ project, ids, at? }): sets archived_at (AT, else the clock) on the
@@ -139,8 +139,9 @@ async function listAskRows(db: Db, a: any) {
   const project = await asksProject(db, "asks.list", a);
   const rows = await db.query(
     `select ${ASK_COLUMNS} from asks where project = $1 and ($2 or archived_at is null)
+       and ($3::text is null or ask->>'session' in (select jsonb_array_elements_text($3::text::jsonb)))
        order by length(id), id`,
-    [project, Boolean(a.archived)],
+    [project, Boolean(a.archived), Array.isArray(a.sessions) ? JSON.stringify(a.sessions.map(String)) : null],
   );
   return rows.map(askRow);
 }
