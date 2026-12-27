@@ -50,8 +50,13 @@ const ROWS = [
   { topic: "gone", state: "planned", waitingIds: [] },
   { topic: "fixes", state: "planned", flags: ["standing"], waitingIds: [] },
 ];
-// With TAKEN_BY, that pid takes prd-own's record while they are read.
-const BACKLOG = `import { readFileSync, writeFileSync } from "node:fs";
+// With TAKEN_BY, that pid takes prd-own's record while they are read. With READ_WAITS, they are read only once told
+// to go on, the pid of who asked for them left meanwhile.
+const BACKLOG = `import { existsSync, readFileSync, writeFileSync } from "node:fs";
+if (process.env.READ_WAITS) {
+  writeFileSync(process.env.STUB_STATE + "/asker", String(process.ppid));
+  while (!existsSync(process.env.STUB_STATE + "/read-on")) await new Promise((r) => setTimeout(r, 20));
+}
 const { TAKEN_BY: pid, RISA_SESSIONS_DIR: dir } = process.env;
 if (pid) {
   const file = dir + "/prd-own.json";
@@ -343,6 +348,49 @@ describe("end-session.sh", () => {
     expect([await start(process.execPath, [...stop, String(gone.pid)]).done, stopped()]).toEqual([3, false]);
     // A replacement names the pid it found the session live under.
     expect([await start(process.execPath, [...stop, String(s.pid)]).done, stopped()]).toEqual([0, true]);
+  });
+
+  it("leaves no mark of an end cut off while it looks at the topic", async () => {
+    const runner = join(root, "cut-off.sh");
+    const script = join(main, "loops/sessions/end-session.sh");
+    writeFileSync(
+      runner,
+      `bash "${script}" & echo $! > "$STUB_STATE/script.new"
+mv "$STUB_STATE/script.new" "$STUB_STATE/script"
+wait $!
+`,
+    );
+    const s = start(stub, [], { STUB_END: runner, READ_WAITS: "1" });
+    record("prd-own", s.pid, { topic: "own", managed: true });
+    writeFileSync(join(state, "go"), "");
+    await until(() => existsSync(join(state, "asker")) && readFileSync(join(state, "asker"), "utf8"));
+    process.kill(Number(readFileSync(join(state, "script"), "utf8")), "SIGKILL");
+    const asker = Number(readFileSync(join(state, "asker"), "utf8"));
+    expect(alive(asker)).toBe(true);
+    writeFileSync(join(state, "read-on"), "");
+    await until(() => !alive(asker));
+    const after = readRecord(sessions, "prd-own");
+    expect([after?.pid, after?.selfEnded, after?.idleEnd]).toEqual([s.pid, undefined, undefined]);
+  });
+
+  it("takes its marks back from a session it then refuses to end", async () => {
+    const stray = start("sleep", ["300"]);
+    const s = start(stub, [], {
+      STUB_END: join(main, "loops/sessions/end-session.sh"),
+      STUB_END_ARGS: "plan-own",
+      NODE_OPTIONS: `--import ${join(root, "counter.mjs")}`,
+      SWAP_PID: String(stray.pid),
+      SWAP_RECORD: join(sessions, "plan-own.json"),
+    });
+    const bye = new Date().toISOString();
+    record("plan-own", s.pid, { kind: "plan", bye });
+    writeFileSync(join(state, "go"), "");
+    await s.done;
+    const out = readFileSync(join(state, "end.out"), "utf8");
+    expect(out).toMatch(/isn't its claude[\s\S]*^exit 1$/m);
+    expect(starts().join("\n")).toContain("not-ended");
+    const after = readRecord(sessions, "plan-own");
+    expect([after?.pid, after?.selfEnded, after?.bye]).toEqual([stray.pid, undefined, undefined]);
   });
 
   it("refuses a record whose pid changed after the first read, signalling neither process", async () => {

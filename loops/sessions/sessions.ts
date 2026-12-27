@@ -57,6 +57,9 @@
 //   node sessions.ts idle-down [<loops>]     each topic down since its session was ended idle
 //                                             (idle-end.ts): topic, when, what brings it back
 //   node sessions.ts live <name>             its pid when live (exit 1 if not)
+//   node sessions.ts not-ended <name> <time> takes back what an end marked at TIME (selfEnded)
+//                                             left on a session it didn't end: that, its ids, its
+//                                             topic's rest and its sign-off (end-session.sh)
 //   node sessions.ts mark-dead <name>        records `ended` (now) on a record with none
 //                                             whose session is known dead (liveState);
 //                                             any other stays as it is (RISA-3500)
@@ -205,6 +208,14 @@ if (isMain(import.meta.url)) {
         const r = args[0] ? readRecord(dir, args[0]) : null;
         if (r && r.pid && !r.ended && liveState(r).state === "dead")
           writeRecord(dir, args[0], { ended: new Date().toISOString() }, { ifPid: r.pid });
+        break;
+      }
+      case "not-ended": {
+        const [name, at] = args;
+        if (!name || !at) fail("usage: sessions.ts not-ended <name> <time>", 2);
+        // By the mark's own time: a session started, or ended again, since then keeps what it has.
+        const gone = { selfEnded: undefined, selfEndItems: undefined, idleEnd: undefined, bye: undefined };
+        writeRecord(dir, name, gone, { ifSelfEnded: at });
         break;
       }
       case "ancestor": {
