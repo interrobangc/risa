@@ -198,6 +198,18 @@ describe("sweep", () => {
     expect(alive(/** @type {number} */ (held.pid))).toBe(true);
   });
 
+  // procps cuts a line at an exported COLUMNS, into a pipe too; macOS's ps doesn't.
+  it("finds what runs from a dir whose path is longer than COLUMNS (RISA-5598)", async () => {
+    const dir = deadDir("LoN123", `land-${"long-".repeat(30)}`);
+    const script = join(dir, "stand-in.sh");
+    writeFileSync(script, "sleep 30\n:\n");
+    vi.stubEnv("COLUMNS", "80");
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const orphan = leave(`bash "${script}"`);
+    expect(sweep(root)).toContain(basename(dir));
+    expect(await until(() => !alive(orphan))).toBe(true);
+  });
+
   it("ends a job's supervisor known by its environment alone, and the poll it started in a group of its own", async () => {
     const dir = deadDir("SuP456", "a land of spaces");
     const pidFile = join(dir, "poll.pid");

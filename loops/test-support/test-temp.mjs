@@ -83,7 +83,7 @@ export function removeTemp(dir) {
  * @param {string} dir @param {number} [waitMs]
  */
 export async function stopGroupsUnder(dir, waitMs = 5000) {
-  const ps = spawnSync("ps", ["-A", "-o", "pid=,pgid=,args="], { encoding: "utf8" });
+  const ps = spawnSync("ps", ["-ww", "-A", "-o", "pid=,pgid=,args="], { encoding: "utf8" });
   const own = ps.stdout.match(new RegExp(`^\\s*${process.pid}\\s+(\\d+)`, "m"))?.[1];
   const groups = new Set();
   const pids = new Set();
@@ -168,7 +168,11 @@ export function testTempDir(prefix, opts = {}) {
   return dir;
 }
 
-/** ps ARGS's lines, a command line of several lines joined to its first; throws when ps fails. @param {string[]} args */
+/**
+ * ps ARGS's lines, a command line of several lines joined to its first; throws when ps fails. ARGS ask for
+ * whole lines (`ww`): procps cuts them at an exported COLUMNS even into a pipe, which hid a long path (RISA-5598).
+ * @param {string[]} args
+ */
 function psLines(args) {
   const ps = spawnSync("ps", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (ps.error || ps.status !== 0) throw ps.error ?? new Error(`ps exited ${ps.status}: ${ps.stderr}`);
@@ -188,7 +192,7 @@ function psLines(args) {
  * @param {string[]} paths
  */
 function leftRunning(paths) {
-  const rows = psLines(["-A", "-o", "ppid=,pid=,pgid=,args="]).flatMap((line) => {
+  const rows = psLines(["-ww", "-A", "-o", "ppid=,pid=,pgid=,args="]).flatMap((line) => {
     const m = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
     return m ? [{ ppid: Number(m[1]), pid: Number(m[2]), pgid: Number(m[3]), args: m[4] }] : [];
   });

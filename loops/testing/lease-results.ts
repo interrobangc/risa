@@ -90,7 +90,8 @@ export function resultsOf(
       : lines.flatMap((l) => {
           const e = eventOf(l);
           if (e?.kind !== "browser" || e.worktree !== worktree) return [];
-          const failed = e.result === "fail" || e.result === "timeout";
+          // not-run: a timing check the machine was too busy for (RISA-5521).
+          const failed = ["fail", "timeout", "not-run"].includes(e.result ?? "");
           return [{ words: `  ${e.check}: ${e.result}\n    ${l}`, failed }];
         });
   const told = since === "last" ? found.slice(-1) : found;
