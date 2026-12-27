@@ -57,7 +57,8 @@ export const RENEW_MS = 5 * 60_000;
  * is no start. MAY: whether it fits this machine (mayStartHere), asked first: a no starts nothing and writes no
  * claim. A hotfix that fits starts unclaimed (the topic's claim is its orchestrator's). CLAIM: claims the topic
  * in the store, returning the holder after the write; it throws when the store can't be reached, and nothing
- * starts then: the claim is the only lock between machines. CLAIM null (placement off, or a project with no
+ * starts then: the claim is the only lock between machines. WHOLE, on a no: nothing else would start here now
+ * either (the machine is full or busy, or no claim can be made); without it the no is the topic's own. FAULT: as mayStartHere's. CLAIM null (placement off, or a project with no
  * store): the start goes ahead unclaimed. Pure, but for CLAIM.
  */
 export function claimStep({
@@ -72,14 +73,21 @@ export function claimStep({
   choice: { action: string; topic?: string | null } | null | undefined;
   may: (choice: { action: string; topic: string }) => StartHere;
   claim: ((topic: string) => { holder: Claim | null; over?: string }) | null;
-}): { start: boolean; why: string | null; lines: string[] } {
+}): { start: boolean; why: string | null; whole?: true; fault?: true; lines: string[] } {
   const action = choice?.action;
   if ((action !== "start" && action !== "plan" && action !== "hotfix") || !choice?.topic)
     return { start: false, why: null, lines: [] };
   const topic = choice.topic;
   const name = claimName({ project, topic });
   const fits = may({ action, topic });
-  if (fits.ok !== true) return { start: false, why: fits.why, lines: [] };
+  if (fits.ok !== true)
+    return {
+      start: false,
+      why: fits.why,
+      ...(fits.whole ? { whole: true } : {}),
+      ...(fits.fault ? { fault: true } : {}),
+      lines: [],
+    };
   if (action === "hotfix" || !claim) return { start: true, why: null, lines: [] };
   let got: { holder: Claim | null; over?: string };
   try {
@@ -89,6 +97,8 @@ export function claimStep({
     return {
       start: false,
       why: `its claim couldn't be made (${err}): it starts only on a claim`,
+      whole: true,
+      fault: true,
       lines: [`fleet: couldn't claim ${name} (${err}); nothing starts without its claim`],
     };
   }
@@ -102,7 +112,12 @@ export function claimStep({
   const { holder } = got;
   if (!holder || holder.machine !== machine) {
     const by = holder ? `${holder.machine} holds it since ${holder.at}` : "no claim was written";
-    return { start: false, why: `claimed elsewhere: ${by}`, lines: [`fleet: no start of ${name}: ${by}`] };
+    return {
+      start: false,
+      why: `claimed elsewhere: ${by}`,
+      ...(holder ? {} : { whole: true, fault: true }),
+      lines: [`fleet: no start of ${name}: ${by}`],
+    };
   }
   return { start: true, why: null, lines: [`fleet: claimed ${name} on ${machine}`] };
 }

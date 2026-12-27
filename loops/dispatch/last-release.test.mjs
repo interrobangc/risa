@@ -20,6 +20,7 @@ const ENDED = [
   "laneTick", // the same (laneClaimsStep)
   "optionalImport", // went with the offers behind scheduling's door (RISA-5063)
   "placeStep", // went with the placing: every machine claims for itself (step-place.ts claimStartStep, RISA-1333)
+  "publishedPlan", // its one caller asks planning's own (step-place.ts, RISA-5484)
   "unblockStep", // a step, called another way (step-unblock.ts)
 ];
 

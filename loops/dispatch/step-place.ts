@@ -4,9 +4,9 @@
 import { branchKinds, loadConfig } from "../config/config.ts";
 import { laneCapOf, loadMachineConfig, tagsOf } from "../config/machine.ts";
 import { checkoutFit } from "../fleet/door.ts";
-import { publishedPlan as publishedText } from "../planning/door.ts";
+import { PlanUnread, publishedPlan } from "../planning/door.ts";
 import { claimStep, mayStartHere, needsOf } from "../scheduling/door.ts";
-import type { Claims, Pick as DispatchPick } from "../scheduling/door.ts";
+import type { Claims, OtherWith, Pick as DispatchPick, PickFacts } from "../scheduling/door.ts";
 import { runningLanes } from "../sessions/door.ts";
 import type { FleetDigest } from "./project-load.ts";
 import { readState } from "./state.ts";
@@ -14,12 +14,16 @@ import type { Target } from "./step-claims.ts";
 import { reportDoor } from "./step-door.ts";
 import type { HubCall } from "./step-early.ts";
 import type { StartAccount } from "./step-limits.ts";
+import { tellHeldStarts } from "./start-held.ts";
+import type { Tried } from "./start-held.ts";
 import { tellCheckout } from "./step-notice.ts";
 import type { Next } from "./step-pick.ts";
 import type { Step } from "./step.ts";
 
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type Store = Target["store"];
+/** The pick again with the topics REFUSED here, each with its why, passed over. */
+export type PickWithout = (refused: NonNullable<PickFacts["refused"]>) => Next;
 type Where = {
   fleet: FleetDigest | null;
   /** The project on its store; null: placement off, or no store, and a start goes ahead unclaimed. */
@@ -28,6 +32,7 @@ type Where = {
   account: StartAccount["nameOf"];
   /** Whether a topic's start has an account with room here (step-limits.ts). */
   room: StartAccount["room"];
+  pickWithout: PickWithout;
   /** A test's hub call, for the checkout's report; null: the store's own. */
   hub?: HubCall | null;
 };
@@ -35,13 +40,21 @@ type Where = {
 /** What the claim made of the pick: whether its start or plan goes ahead here, and the choice now. */
 export type Started = { start: boolean; choice: DispatchPick };
 
-/** TOPIC's published plan by the project's config, or null: none, or one that can't be read (said). */
-export function publishedPlan(main: string, topic: string, env: NodeJS.ProcessEnv = process.env) {
+/**
+ * The tags TOPIC's published plan needs, or why they can't be told: an unread plan is never one with no needs
+ * (RISA-5484). `whole`: no topic's plan can be read, the store having no copy here. FETCH: the store is fetched
+ * first; not once a plan was read this tick, or a store that doesn't answer is waited for again for each topic.
+ */
+function neededBy(
+  main: string,
+  topic: string,
+  { env, fetch }: { env: NodeJS.ProcessEnv; fetch: boolean },
+): string[] | { unread: string; whole?: true } {
   try {
-    return publishedText(loadConfig({ env }).config, main, topic, { env });
+    return needsOf(publishedPlan(loadConfig({ env }).config, main, topic, { env, fetch }) ?? "");
   } catch (e) {
-    console.error(`lanes: ${topic}'s published plan unread: ${(e as Error).message}`);
-    return null;
+    const unread = `its published plan couldn't be read (${wordsOf(e)})`;
+    return e instanceof PlanUnread ? { unread } : { unread, whole: true };
   }
 }
 
@@ -92,32 +105,44 @@ export function notStarted(choice: DispatchPick, topic: string, why: string): Di
 }
 
 /**
- * Another machine, working on PROJECT by its record, that has TAG; null: none. Records that can't be read name
- * none either, said on SAY: the start is then this machine's, as on a project with one machine.
+ * The records of the other machines that work on TARGET's project; none with no fleet or no store. UNREAD is
+ * told of each that can't be read (left out, it is none). Throws when none can be.
  */
-function otherWith(
+function othersOn(
   fleet: FleetDigest | null,
   target: Target | null,
-  { tag, machine, now }: { tag: string; machine: string; now: number },
-  say: (line: string) => void,
-): string | null {
-  if (!fleet?.machinesNow || !target) return null;
-  let records: ReturnType<NonNullable<FleetDigest["machinesNow"]>>;
-  try {
-    records = fleet.machinesNow({ store: target.store, now });
-  } catch (e) {
-    say(
-      `fleet: the machines' records couldn't be read (${wordsOf(e)}), so nobody is known to have ${tag}: a topic that needs it starts here`,
-    );
-    return null;
-  }
-  const other = Object.values(records).find(
-    (r) =>
-      r.machine !== machine &&
-      r.tags.includes(tag) &&
-      r.projects.some((p) => p.project === target.project && p.ready),
+  { machine, now, unread }: { machine: string; now: number; unread?: (why: string) => void },
+) {
+  if (!fleet?.machinesNow || !target) return [];
+  const records = fleet.machinesNow({ store: target.store, now, ...(unread ? { unread } : {}) });
+  return Object.values(records).filter(
+    (r) => r.machine !== machine && r.projects.some((p) => p.project === target.project && p.ready),
   );
-  return other?.machine ?? null;
+}
+
+/** The other machines on this project, and what of the machines' records can't be read. */
+type Machines = { others: ReturnType<typeof othersOn>; unread: string[] };
+function machinesOn(
+  fleet: FleetDigest | null,
+  target: Target | null,
+  at: { machine: string; now: number },
+): Machines {
+  const unread: string[] = [];
+  try {
+    return { others: othersOn(fleet, target, { ...at, unread: (why) => unread.push(why) }), unread };
+  } catch (e) {
+    return { others: [], unread: [wordsOf(e)] };
+  }
+}
+
+/**
+ * Which of MACHINES has TAG; null: none. With none found and a record that can't be read, that one may have it:
+ * `unread` (RISA-5484).
+ */
+function otherWith({ others, unread }: Machines, tag: string): OtherWith {
+  const other = others.find((r) => r.tags.includes(tag));
+  if (other) return other.machine;
+  return unread.length ? { unread: `the machines' records couldn't be read: ${unread.join("; ")}` } : null;
 }
 
 /**
@@ -128,26 +153,21 @@ function otherWith(
  * machine holds, a store that gives no answer, or a start that doesn't fit this machine (the lane cap, a tag
  * another working machine has, no account with room) starts nothing here. A claim just written is checked
  * against its account's budget across the fleet once more (RISA-1782, overFleetBudget): over it, or unchecked,
- * the claim is dropped and nothing starts.
+ * the claim is dropped and nothing starts. A topic refused for a reason of its own doesn't hold up the rest
+ * (RISA-5466): the pick is made again without it, until one starts, none is left, or the machine as a whole can
+ * take none (its lane cap, the load, a hub that can't claim, a store no plan can be read from).
  */
 export const claimStartStep: Step<Where & { next: Next }, Started> = {
   name: "fleet",
   runs: ({ workOff, hubDown }) => !workOff && !hubDown,
   fails: "throws",
-  step(facts, { fleet, target, machine, account, room, next, hub = null }, say) {
+  step(facts, { fleet, target, machine, account, room, next, pickWithout, hub = null }, say) {
     const { p, g, env, mode } = facts;
     const { now } = g.facts;
     const { dryRun } = mode;
     const { choice } = next;
     const candidate = candidateOf(next);
     if (!candidate?.topic) return { start: false, choice };
-    // A lone hotfix takes no claim (the topic's claim is its orchestrator's), so nothing on the hub keeps two
-    // machines off one urgent item: it is the lead's to start, once per project.
-    if (candidate.action === "hotfix" && mode.notLead) {
-      const why = `a hotfix that takes no claim starts on the lead (${mode.notLead})`;
-      say(`fleet: ${why}`);
-      return { start: false, choice: notStarted(choice, candidate.topic, why) };
-    }
     // A dry run fetches and forwards nothing: it reads the claim as it would be made.
     if (!dryRun) {
       const fit = checkoutFit(p.main, branchKinds(loadConfig({ env }).config).trunk);
@@ -170,64 +190,121 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
       }
     }
     const project = target?.project ?? "";
-    let started: ReturnType<typeof claimStep>;
-    let written: Claims["claims"][number] | null = null;
-    try {
-      const m = loadMachineConfig({ env });
-      const at = new Date(now).toISOString();
-      const claimIn = fleet?.claimIn;
-      const claim =
-        target && fleet && claimIn
-          ? (topic: string) => {
-              const ours = { project, topic, machine, account: account(topic), at };
-              if (dryRun) return { holder: { ...ours, renewedAt: at, state: "running" as const } };
-              // The account's budget goes with the claim: its write refuses one lane too many (RISA-1782).
-              const budget = budgetLanes(fleet, target.store, ours.account, env);
-              const got = claimIn(target.store, { ...ours, budget });
-              written = got.holder?.machine === machine ? got.holder : null;
-              return got;
-            }
-          : null;
-      // A plan takes no lane and has no plan text yet: only a start is held by the cap, a tag or an account,
-      // and the load gate holds a hotfix as the pick holds a start (RISA-1743).
-      const may = ({ action, topic }: { action: string; topic: string }) =>
-        action === "plan"
-          ? ({ ok: true } as const)
-          : mayStartHere({
-              busy: action === "hotfix" && g.gate?.busy === true,
-              cap: laneCapOf(m),
-              running: runningLanes(m, { now }),
-              needs: action === "start" ? needsOf(publishedPlan(p.main, topic, env) ?? "") : [],
-              has: tagsOf(m),
-              othersHave: (tag) => otherWith(fleet, target, { tag, machine, now }, say),
-              account: action === "start" ? room(topic) : null,
-            });
-      started = claimStep({ project, machine, choice: candidate, may, claim });
-    } catch (e) {
-      say(`fleet: ${wordsOf(e)}; no claim, so nothing starts`);
-      return { start: false, choice: notStarted(choice, candidate.topic, "its claim couldn't be made") };
+    let machines: Machines | undefined;
+    const othersHave = (tag: string) =>
+      otherWith((machines ??= machinesOn(fleet, target, { machine, now })), tag);
+    let planRead = false;
+    const needs = (topic: string) => {
+      const needed = neededBy(p.main, topic, { env, fetch: !planRead });
+      if (Array.isArray(needed)) planRead = true;
+      return needed;
+    };
+    const refused: Record<string, string> = {};
+    const tried: Tried[] = [];
+    /** The step's end, a hold of a fault kept and told first. */
+    const ended = (as: Started): Started => {
+      if (!dryRun) tellHeldStarts(facts, tried, machine, say);
+      return as;
+    };
+    let [picked, trying]: [DispatchPick, DispatchPick] = [choice, candidate];
+    for (;;) {
+      const topic = trying.topic!;
+      const { start, why, whole, fault } = tryHere(trying);
+      tried.push({ topic, why, whole, fault });
+      if (start || !why) return ended({ start, choice: picked });
+      if (whole || topic in refused) return ended({ start: false, choice: notStarted(picked, topic, why) });
+      refused[topic] = why;
+      picked = pickWithout(refused).choice;
+      const then = candidateOf({ choice: picked });
+      if (then) {
+        trying = then;
+        continue;
+      }
+      // None is left: the first one's reason is the choice's, the others' are among the pick's own.
+      const first = candidate.topic;
+      return ended({
+        start: false,
+        choice: picked.action === "none" ? notStarted(picked, first, refused[first]!) : picked,
+      });
     }
-    const ours = written as Claims["claims"][number] | null;
-    if (started.start && ours && fleet?.dropIn && target) {
-      let over: string | null;
+
+    /** CANDIDATE, a start, plan or hotfix, asked of this machine and claimed; WHOLE: a no to every topic. */
+    function tryHere(
+      candidate: DispatchPick,
+    ): Pick<ReturnType<typeof claimStep>, "start" | "why" | "whole" | "fault"> {
+      // A lone hotfix takes no claim (the topic's claim is its orchestrator's), so nothing on the hub keeps two
+      // machines off one urgent item: it is the lead's to start, once per project.
+      if (candidate.action === "hotfix" && mode.notLead) {
+        const why = `a hotfix that takes no claim starts on the lead (${mode.notLead})`;
+        say(`fleet: ${why}`);
+        return { start: false, why };
+      }
+      let started: ReturnType<typeof claimStep>;
+      let written: Claims["claims"][number] | null = null;
       try {
-        over = overFleetBudget(fleet, target.store, ours, env);
+        const m = loadMachineConfig({ env });
+        const at = new Date(now).toISOString();
+        const claimIn = fleet?.claimIn;
+        const claim =
+          target && fleet && claimIn
+            ? (topic: string) => {
+                const ours = { project, topic, machine, account: account(topic), at };
+                if (dryRun) return { holder: { ...ours, renewedAt: at, state: "running" as const } };
+                // The account's budget goes with the claim: its write refuses one lane too many (RISA-1782).
+                const budget = budgetLanes(fleet, target.store, ours.account, env);
+                const got = claimIn(target.store, { ...ours, budget });
+                written = got.holder?.machine === machine ? got.holder : null;
+                return got;
+              }
+            : null;
+        // A plan takes no lane and has no plan text yet: only a start is held by the cap, a tag or an account,
+        // and the load gate holds a hotfix as the pick holds a start (RISA-1743).
+        const may = ({ action, topic }: { action: string; topic: string }) =>
+          action === "plan"
+            ? ({ ok: true } as const)
+            : mayStartHere({
+                busy: action === "hotfix" && g.gate?.busy === true,
+                cap: laneCapOf(m),
+                running: runningLanes(m, { now }),
+                needs: () => (action === "start" ? needs(topic) : []),
+                has: tagsOf(m),
+                othersHave,
+                account: action === "start" ? room(topic) : null,
+              });
+        started = claimStep({ project, machine, choice: candidate, may, claim });
       } catch (e) {
-        over = `its account's budget across the fleet couldn't be checked (${wordsOf(e)})`;
+        say(`fleet: ${wordsOf(e)}; no claim, so nothing starts`);
+        return { start: false, why: `its claim couldn't be made (${wordsOf(e)})`, whole: true, fault: true };
       }
-      if (over) {
-        let dropped = "its claim dropped";
+      const ours = written as Claims["claims"][number] | null;
+      if (started.start && ours && fleet?.dropIn && target) {
+        let over: string | null;
+        let whole = false;
         try {
-          fleet.dropIn(target.store, { project, topic: ours.topic, machine, by: machine });
+          over = overFleetBudget(fleet, target.store, ours, env);
         } catch (e) {
-          dropped = `dropping its claim failed (${wordsOf(e)})`;
+          over = `its account's budget across the fleet couldn't be checked (${wordsOf(e)})`;
+          whole = true;
         }
-        const line = `fleet: ${project}/${ours.topic} not started: ${over}; ${dropped}`;
-        started = { start: false, why: over, lines: [...started.lines, line] };
+        if (over) {
+          let dropped = "its claim dropped";
+          try {
+            fleet.dropIn(target.store, { project, topic: ours.topic, machine, by: machine });
+          } catch (e) {
+            dropped = `dropping its claim failed (${wordsOf(e)})`;
+            whole = true;
+          }
+          const line = `fleet: ${project}/${ours.topic} not started: ${over}; ${dropped}`;
+          started = {
+            start: false,
+            why: over,
+            ...(whole ? { whole: true, fault: true } : {}),
+            lines: [...started.lines, line],
+          };
+        }
       }
+      for (const l of started.lines) say(dryRun ? l.replace(/^fleet: claimed/, "fleet: would claim") : l);
+      return started;
     }
-    const { start, why, lines } = started;
-    for (const l of lines) say(dryRun ? l.replace(/^fleet: claimed/, "fleet: would claim") : l);
-    return { start, choice: !start && why ? notStarted(choice, candidate.topic, why) : choice };
   },
 };

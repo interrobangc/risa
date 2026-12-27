@@ -7,11 +7,11 @@
 // (storage/homes.ts), and as best effort: a store read fetches first, else reads the
 // last fetched copy; a store it can't fetch and has no fetched copy of is an error (a
 // StoreError naming the store), never an empty store.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ConfigError, branchKinds, configPath, loadConfig, planningStore } from "../config/config.ts";
-import { storeFor } from "../store/private-store-write.ts";
+import { StoreError, storeFor } from "../store/private-store-write.ts";
 
 /** A topic's plan files, in the order writePlans names them. */
 export const PLAN_KINDS = ["prd", "plan", "history"] as const;
@@ -27,6 +27,9 @@ type Env = Record<string, string | undefined>;
  * last fetched copy is read, or a StoreError thrown with none.
  */
 export type ReadOpts = { fetch?: boolean; env?: Env; fetchMs?: number };
+
+/** A plan in the project's own repo that git can't read: not one that isn't there. */
+export class PlanUnread extends Error {}
 
 /** How long the published plan's read waits on a store that doesn't answer: a dispatcher's tick reads many. */
 const PUBLISHED_FETCH_MS = 10_000;
@@ -102,7 +105,8 @@ export function planHome(
 /**
  * The topic's KIND text: the store's copy for a store topic; else, with DIR, the file
  * under that folder's paths.plans; else the file at REF (default HEAD) in MAIN. Null
- * when missing; throws, as planHome does, on a store it can't read.
+ * when missing; throws, as planHome does, on a store it can't read. A file at REF git can't read is missing
+ * too, but with STRICT a PlanUnread; a REF that isn't there holds none either way.
  */
 export function planText(
   config: Config,
@@ -115,7 +119,8 @@ export function planText(
     env = process.env,
     fetch = true,
     fetchMs,
-  }: ReadOpts & { ref?: string; dir?: string } = {},
+    strict = false,
+  }: ReadOpts & { ref?: string; dir?: string; strict?: boolean } = {},
 ): string | null {
   if (planHome(config, topic, { env, fetch, fetchMs }) === "store") {
     const planning = planningStore(config) as { repo: string };
@@ -135,26 +140,47 @@ export function planText(
       stdio: ["ignore", "pipe", "ignore"],
       maxBuffer: 64 * 1024 * 1024,
     });
-  } catch {
+  } catch (e) {
+    const why = strict ? unreadAt(main, ref, rel) : null;
+    if (why !== null) throw new PlanUnread(`${ref}:${rel} in ${main}: ${why}`, { cause: e });
     return null;
   }
 }
 
+/** Why git can't say whether REF in MAIN holds the file REL, or null: it doesn't, or there is no such ref. */
+function unreadAt(main: string, ref: string, rel: string): string | null {
+  const git = (...args: string[]) => {
+    const r = spawnSync("git", ["-C", main, ...args], { encoding: "utf8" });
+    return { status: r.status, out: r.stdout?.trim(), why: r.stderr?.trim() || r.error?.message };
+  };
+  const listed = git("ls-tree", "--full-tree", "--name-only", ref, "--", rel);
+  if (listed.status === 0) return listed.out ? "it is there, and git can't show it" : null;
+  const at = git("rev-parse", "--verify", "--quiet", ref);
+  return at.status === 1 && !at.why ? null : listed.why || `git ended with ${listed.status}`;
+}
+
 /**
  * TOPIC's plan as every machine sees it: the store's copy, else the file on origin's trunk (the
- * last fetched copy) in MAIN; null with none, or an empty one. Throws as planHome does on a store it can't read.
+ * last fetched copy) in MAIN; null with none, or an empty one. A plan that can't be read, there or in the store's
+ * copy, throws a PlanUnread; a store with no copy here to read, its StoreError: no topic's plan is known then.
  */
 export const publishedPlan = (
   config: Config,
   main: string,
   topic: string,
-  { env = process.env }: { env?: Env } = {},
-): string | null =>
-  planText(config, main, topic, "plan", {
-    ref: `origin/${branchKinds(config).trunk}`,
-    env,
-    fetchMs: PUBLISHED_FETCH_MS,
-  }) || null;
+  { env = process.env, fetch = true }: Omit<ReadOpts, "fetchMs"> = {},
+): string | null => {
+  const ref = `origin/${branchKinds(config).trunk}`;
+  try {
+    return (
+      planText(config, main, topic, "plan", { ref, env, strict: true, fetch, fetchMs: PUBLISHED_FETCH_MS }) ||
+      null
+    );
+  } catch (e) {
+    if (!(e instanceof StoreError) || e.noCopy) throw e;
+    throw new PlanUnread(e.message, { cause: e });
+  }
+};
 
 /**
  * The store write of the topic's three files (`inbox.planning` only): EDIT gets the

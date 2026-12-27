@@ -59,6 +59,8 @@ export function planRule(facts: PickFacts, view: PickView, start: StartRule) {
   const lookahead = caps.prds + 1;
   /** Why `r` may not be planned, or null when it may. */
   const planBlock = (r: PickRow): string | null => {
+    const refused = entryOf(facts.refused, r.topic);
+    if (refused) return refused;
     if (r.state === "to-write" && !(r.waiting ?? 0)) return "nothing waiting to plan";
     const own = planWorktrees.find((w) => w.topic === r.topic);
     if (own && leaving(own)) return `the removal of its worktree ${own.name} isn't finished`;

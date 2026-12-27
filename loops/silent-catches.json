@@ -70,7 +70,6 @@
   "loops/messaging/messages.ts": 1,
   "loops/package-diff.ts": 3,
   "loops/planning/plan-copy.ts": 7,
-  "loops/planning/plan-home.ts": 1,
   "loops/planning/plan-sync.ts": 1,
   "loops/planning/plans-move.ts": 5,
   "loops/prd-commands.ts": 1,

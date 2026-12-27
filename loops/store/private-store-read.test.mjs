@@ -74,8 +74,10 @@ describe("a strict read of a clone git can't read (RISA-4669)", () => {
     ["with a garbled HEAD", (clone) => writeFileSync(join(clone, "HEAD"), "crumbs")],
     ["with its objects gone", (clone) => emptied(clone)],
   ])("%s throws, where a plain one sees no file", (_what, damage) => {
-    const { clone, many, read } = seeded();
+    const { s, clone, many, read } = seeded();
     damage(clone);
+    expect(s.names({ fetch: false })).toEqual([]);
+    expect(() => s.names({ fetch: false, strict: true })).toThrow(/couldn't read the store's clone/);
     expect(read(FILE, false)).toBeNull();
     expect(() => read(FILE, true)).toThrow(/couldn't read the store's clone/);
     expect(() => many(true)).toThrow(/couldn't read the store's clone/);

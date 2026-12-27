@@ -310,6 +310,18 @@ describe("machineStep and machinesNow against a temp bare store", () => {
     expect(all["mac-b"]).toBeUndefined();
     expect(all["mac-c"]?.machine).toBe("mac-c");
     expect(all["mac-d"]).toBeUndefined();
+    // Told apart from one that isn't there, for who asks (RISA-5484): not an old one, of another version too.
+    const newer = (/** @type {number} */ at) => () =>
+      `${JSON.stringify({ v: 2, at: new Date(at).toISOString() })}\n`;
+    store.write("mac-e.machine.json", newer(now), "fleet: mac-e", { log: () => {} });
+    store.write("mac-f.machine.json", newer(now - 61 * 60_000), "fleet: mac-f", { log: () => {} });
+    reader.read("mac-c.machine.json");
+    /** @type {string[]} */
+    const unread = [];
+    expect(Object.keys(machinesNow({ store: reader, now, unread: (why) => unread.push(why) }))).toContain(
+      "mac-c",
+    );
+    expect(unread.map((why) => why.split(":")[0])).toEqual(["mac-d.machine.json", "mac-e.machine.json"]);
     // An hour back, mac-b's record was fresh.
     expect(machinesNow({ store: reader, now: now - 2 * 60_000 })["mac-b"]?.machine).toBe("mac-b");
 

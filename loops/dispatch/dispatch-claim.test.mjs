@@ -135,7 +135,7 @@ const git = (/** @type {string} */ dir, /** @type {string[]} */ args) =>
  */
 function stepOn(
   /** @type {string} */ main,
-  /** @type {{ fleet: any, machine?: string, choice?: any, next?: any, room?: any, mode?: any, now?: number }} */ {
+  /** @type {{ fleet: any, machine?: string, choice?: any, next?: any, room?: any, mode?: any, now?: number, pickWithout?: any }} */ {
     fleet,
     machine = "galley",
     choice = START,
@@ -143,6 +143,7 @@ function stepOn(
     room = { ok: true, why: null },
     mode = {},
     now = NOW,
+    pickWithout = () => ({ choice: { action: "none", why: "nothing to do", reasons: [] } }),
   },
 ) {
   /** @type {string[]} */
@@ -162,6 +163,7 @@ function stepOn(
     account: () => "work",
     room: (/** @type {string} */ topic) => (asked.push(topic), room),
     next,
+    pickWithout,
   };
   const started = claimStartStep.step(/** @type {any} */ (facts), /** @type {any} */ (earlier), (l) =>
     lines.push(l),
@@ -172,9 +174,10 @@ function stepOn(
 describe("the claim-then-start step and the account a start opens on (RISA-1782)", () => {
   /** The step on a free machine with a fake fleet, the pick a start of oven-timer; ROOM: the account's verdict. */
   const tick = (/** @type {{ ok: boolean, why: string | null }} */ room, /** @type {any} */ given = {}) => {
-    const { next, plan, mode, ...more } = given;
+    const { next, plan, mode, damage, pickWithout, ...more } = given;
     const main = realpathSync(tempDir("dispatch-claim-start-"));
-    if (plan) {
+    if (!plan) expect(git(main, ["init", "-q", "-b", "dev"]).status).toBe(0);
+    else {
       // The plan as every machine reads it: on origin's trunk as last fetched (no remote: the checkout is fit as it stands).
       mkdirSync(join(main, "plans"));
       writeFileSync(join(main, "plans", "oven-timer-plan.md"), plan);
@@ -186,6 +189,7 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
       ])
         expect(git(main, args).status).toBe(0);
     }
+    damage?.(main);
     /** @type {any[]} */
     const claimed = [];
     const fleet = {
@@ -195,7 +199,13 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
       },
       ...more,
     };
-    const r = stepOn(main, { fleet, room, ...(next ? { next } : {}), ...(mode ? { mode } : {}) });
+    const r = stepOn(main, {
+      fleet,
+      room,
+      ...(next ? { next } : {}),
+      ...(mode ? { mode } : {}),
+      ...(pickWithout ? { pickWithout } : {}),
+    });
     rmSync(main, { recursive: true, force: true });
     return { ...r, claimed };
   };
@@ -324,18 +334,100 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
     expect(plain.lines.some((l) => l.includes("never read"))).toBe(false);
   });
 
-  it("starts a topic that needs a tag here, saying so, when the machines' records can't be read", () => {
-    const r = tick(
-      { ok: true, why: null },
-      {
-        plan: "Stack: yes\n",
-        machinesNow: () => {
-          throw new Error("the hub is out");
-        },
-      },
-    );
-    expect(r.started).toMatchObject({ start: true });
-    expect(r.lines.some((l) => l.includes("the hub is out") && l.includes("stack"))).toBe(true);
+  it("starts no topic whose tag's holder, or whose plan, can't be read (RISA-5484)", () => {
+    const room = { ok: true, why: null };
+    const out = () => {
+      throw new Error("the hub is out");
+    };
+    const torn = (/** @type {any} */ o) => (o.unread("pantry.machine.json: not JSON"), {});
+    for (const [machinesNow, why] of /** @type {[any, string][]} */ ([
+      [out, "the hub is out"],
+      [torn, "pantry.machine.json: not JSON"],
+    ])) {
+      const r = tick(room, { plan: "Stack: yes\n", machinesNow });
+      expect(r.claimed).toEqual([]);
+      expect(r.started).toMatchObject({ start: false, choice: { action: "none" } });
+      expect(r.started?.choice.why).toContain(why);
+    }
+    // The plan's text is lost: held, though no other machine is known and it needs nothing.
+    const damage = (/** @type {string} */ main) => {
+      const blob = git(main, ["rev-parse", "HEAD:plans/oven-timer-plan.md"]).stdout.trim();
+      rmSync(join(main, ".git", "objects", blob.slice(0, 2), blob.slice(2)), { force: true });
+    };
+    const lost = tick(room, { plan: "# Plan: oven-timer\n", damage });
+    expect(lost.claimed).toEqual([]);
+    expect(lost.started?.choice.why).toContain("oven-timer-plan.md");
+  });
+
+  describe("a topic refused for a reason of its own (RISA-5466)", () => {
+    const rows = ["oven-timer", "dough-log", "crust-gauge"].map((topic, i) => ({
+      ...{ topic, state: "planned", waiting: 1, waitingIds: [`BAK-${i}`] },
+    }));
+    const pickWithout = (/** @type {any} */ refused) =>
+      nextPick(/** @type {any} */ ({ now: NOW, rows, refused }), { resume: null, lanes: [], workOff: null });
+    /** The step, with each topic's claim answered by HOLDERS (its holder's machine, or a throw); none: this machine. */
+    const run = (/** @type {Record<string, any>} */ holders, /** @type {any} */ more = {}) => {
+      /** @type {string[]} */
+      const tried = [];
+      const claimIn = (/** @type {unknown} */ _s, /** @type {any} */ c) => {
+        tried.push(c.topic);
+        const by = holders[c.topic] ?? c.machine;
+        if (by instanceof Error) throw by;
+        return { holder: { ...c, machine: by, renewedAt: c.at, state: "running" }, written: "abc" };
+      };
+      const room = more.room ?? { ok: true, why: null };
+      return { ...tick(room, { pickWithout, next: pickWithout({}), claimIn, ...more }), tried };
+    };
+
+    it("doesn't hold up the topics below it: the next that fits starts in the same tick", () => {
+      const r = run({ "oven-timer": "pantry", "dough-log": "pantry" });
+      expect(r.tried).toEqual(["oven-timer", "dough-log", "crust-gauge"]);
+      expect(r.started).toMatchObject({ start: true, choice: { action: "start", topic: "crust-gauge" } });
+      const why = Object.fromEntries(r.started?.choice.reasons.map((x) => [x.topic, x.why]) ?? []);
+      expect(why["oven-timer"]).toContain("pantry holds it");
+      expect(why["dough-log"]).toContain("pantry holds it");
+    });
+
+    it("with every topic refused says each one's reason, and tries none twice", () => {
+      const r = run(Object.fromEntries(rows.map((x) => [x.topic, "pantry"])));
+      expect(r.tried).toHaveLength(3);
+      expect(r.started).toMatchObject({ start: false, choice: { action: "none" } });
+      expect(r.started?.choice.why).toMatch(/^oven-timer: claimed elsewhere/);
+      expect(r.started?.choice.reasons.map((x) => x.topic).sort()).toEqual(rows.map((x) => x.topic).sort());
+    });
+
+    it("ends at a no to every topic: a hub that can't claim", () => {
+      const r = run({ "oven-timer": "pantry", "dough-log": new Error("the hub is out") });
+      expect(r.tried).toEqual(["oven-timer", "dough-log"]);
+      expect(r.started).toMatchObject({ start: false, choice: { action: "none" } });
+      expect(r.started?.choice.why).toContain("the hub is out");
+      expect(r.started?.choice.reasons.find((x) => x.topic === "oven-timer")?.why).toContain("pantry");
+    });
+
+    it("off the lead passes over a lone urgent item's hotfix for the next topic", () => {
+      const hotfix = {
+        choice: { ...START, topic: "fixes-urgent", action: "hotfix" },
+        pickReasons: [],
+        laneCare: false,
+      };
+      const r = run({}, { next: hotfix, mode: { notLead: "pantry leads bakery" } });
+      expect(r.started).toMatchObject({ start: true, choice: { action: "start", topic: "oven-timer" } });
+    });
+
+    it("reads the machines' records once, whatever the topics need", () => {
+      const machinesNow = vi.fn(() => ({
+        pantry: { machine: "pantry", tags: ["stack"], projects: [{ project: "bakery", ready: true }] },
+      }));
+      const damage = (/** @type {string} */ main) => {
+        writeFileSync(join(main, "plans", "dough-log-plan.md"), "Stack: yes\n");
+        git(main, ["add", "-A"]);
+        git(main, ["commit", "-q", "-m", "another"]);
+        git(main, ["update-ref", "refs/remotes/origin/dev", "HEAD"]);
+      };
+      const r = run({}, { plan: "Stack: yes\n", damage, machinesNow });
+      expect(machinesNow).toHaveBeenCalledTimes(1);
+      expect(r.tried).toEqual(["crust-gauge"]);
+    });
   });
 
   it("claims a plan as it claims a start, and writes no claim for a lone hotfix that still starts", () => {
@@ -414,6 +506,13 @@ describe("two machines' claim-then-start steps on one hub", () => {
     { topic: "oven-timer", state: "planned", waiting: 1, waitingIds: ["BAK-1"] },
     { topic: "dough-log", state: "planned", waiting: 1, waitingIds: ["BAK-2"] },
   ];
+  /** MACHINE's checkout, with no remote and no plan. */
+  const repoOf = (/** @type {string} */ machine) => {
+    const main = join(root, machine);
+    mkdirSync(main);
+    expect(git(main, ["init", "-q", "-b", "dev"]).status).toBe(0);
+    return main;
+  };
   /** MACHINE's pick, the other machines' claims applied first as the tick applies them. */
   const pickOf = (/** @type {string} */ machine) => {
     const { facts } = applyClaims(
@@ -436,10 +535,7 @@ describe("two machines' claim-then-start steps on one hub", () => {
   });
 
   it("exactly one starts the topic both picked; the other says who holds it, and its next pick is the next topic", () => {
-    const mains = ["galley", "pantry"].map((m) => {
-      mkdirSync(join(root, m));
-      return join(root, m);
-    });
+    const mains = ["galley", "pantry"].map(repoOf);
     // Both read the queue before either claimed: both pick oven-timer.
     const picks = ["galley", "pantry"].map(pickOf);
     expect(picks.map((p) => p.choice.topic)).toEqual(["oven-timer", "oven-timer"]);
@@ -463,9 +559,9 @@ describe("two machines' claim-then-start steps on one hub", () => {
   });
 
   it("a machine that isn't the lead claims and starts as the lead does", () => {
-    mkdirSync(join(root, "larder"));
+    const main = repoOf("larder");
     const choice = { ...START, topic: "crust-gauge" };
-    const r = stepOn(join(root, "larder"), {
+    const r = stepOn(main, {
       fleet: fleetOf("larder"),
       machine: "larder",
       choice,

@@ -57,6 +57,9 @@ import {
 } from "./private-store-read.ts";
 import type { Clone, EditedText, Env, Exec, HubFn } from "./private-store-read.ts";
 
+/** What a store throws, for who may import only the store itself. */
+export { StoreError };
+
 /** A write's seams and the caller's own input (a note's text), printed whole when a failed write has no edit to keep. */
 export interface WriteOpts {
   log?: (line: string) => void;

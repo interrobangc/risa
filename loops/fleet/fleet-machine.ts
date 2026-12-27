@@ -61,9 +61,13 @@ const RECORD_KIND = "machine";
 
 /** A record that can't be read: not JSON, not an object, or another version. */
 export class MachineRecordError extends Error {
-  constructor(message: string) {
+  /** When the record was written, by its `at`; null: it doesn't say. */
+  at: number | null;
+  constructor(message: string, at: unknown = null) {
     super(message);
     this.name = "MachineRecordError";
+    const ms = typeof at === "string" ? Date.parse(at) : NaN;
+    this.at = Number.isFinite(ms) ? ms : null;
   }
 }
 
@@ -177,6 +181,7 @@ export function parseMachineRecord(text: string, file: string): MachineRecord {
   if (raw.v !== MACHINE_V)
     throw new MachineRecordError(
       `${file}: version ${JSON.stringify(raw.v)}, and this release reads v: ${MACHINE_V}`,
+      raw.at,
     );
   return raw;
 }
@@ -303,22 +308,26 @@ function lastFiguresOf(r: MachineRecord): MachineRecord {
 /**
  * Every machine's record, by machine: the hub's rows when the marker lists `machines`
  * (a hub that can't serve throws HubDown), else the store's last fetched copy's files. One
- * over STALE_MS old, without a readable `at`, or that doesn't parse is left out.
+ * over STALE_MS old, without a readable `at`, or that doesn't parse is left out: UNREAD, given one, is told
+ * why for each that can't be read and may be fresh, and a store that can't be listed throws then, so that a
+ * caller for whom a missing machine matters knows it from one that isn't there (RISA-5484).
  */
 export function machinesNow({
   store,
   now,
   lastFigures = false,
+  unread,
   hub,
   env,
   log,
 }: {
   store: {
-    names: (o?: { fetch?: boolean }) => string[];
-    read: (file: string, o?: { fetch?: boolean }) => string | null;
+    names: (o?: { fetch?: boolean; strict?: boolean }) => string[];
+    read: (file: string, o?: { fetch?: boolean; strict?: boolean }) => string | null;
   };
   now: number;
   lastFigures?: boolean;
+  unread?: (why: string) => void;
   hub?: (op: string, args?: any) => any;
   env?: NodeJS.ProcessEnv;
   log?: (line: string) => void;
@@ -329,13 +338,15 @@ export function machinesNow({
     kind: RECORD_KIND,
     ...hubOpts({ hub, env, log }),
   });
+  const how = { fetch: false, ...(unread ? { strict: true } : {}) };
+  const oldest = lastFigures ? WEEK_MS : STALE_MS;
   const texts: { file: string; text: string | null }[] =
     "rows" in listed
       ? listed.rows.map((r) => ({ file: machineFileFor(r.key), text: JSON.stringify(r.record) }))
       : store
-          .names({ fetch: false })
+          .names(how)
           .filter((n) => n.endsWith(SUFFIX))
-          .map((file) => ({ file, text: store.read(file, { fetch: false }) }));
+          .map((file) => ({ file, text: store.read(file, how) }));
   const out: Record<string, MachineRecord> = {};
   for (const { file, text } of texts) {
     if (text === null) continue;
@@ -344,10 +355,13 @@ export function machinesNow({
       r = parseMachineRecord(text, file);
     } catch (e) {
       if (!(e instanceof MachineRecordError)) throw e;
+      // One of another version, a newer release's, still says when it was written.
+      if (!(now - (e.at ?? now) > oldest)) unread?.(e.message);
       continue;
     }
     const at = Date.parse(r.at ?? "");
-    if (!Number.isFinite(at) || now - at > (lastFigures ? WEEK_MS : STALE_MS)) continue;
+    if (!Number.isFinite(at)) unread?.(`${file}: it doesn't say when it was written`);
+    if (!Number.isFinite(at) || now - at > oldest) continue;
     out[r.machine || file.slice(0, -SUFFIX.length)] = now - at > STALE_MS ? lastFiguresOf(r) : r;
   }
   return out;

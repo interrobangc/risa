@@ -98,11 +98,13 @@ export const wakeUp = (): WakeUp | null => {
   }
 };
 
-/** A store that can't be cloned, fetched for a write, or pushed to. */
+/** A store that can't be cloned, fetched for a write, or pushed to. NOCOPY: nothing of it is here to read at all. */
 export class StoreError extends Error {
-  constructor(message: string) {
+  noCopy: boolean;
+  constructor(message: string, { noCopy = false } = {}) {
     super(message);
     this.name = "StoreError";
+    this.noCopy = noCopy;
   }
 }
 
@@ -244,6 +246,8 @@ export interface Clone {
   run: (args: string[], opts?: RunOpts) => string;
   runRaw: (args: string[], opts?: RunOpts) => InstanceType<typeof Buffer>;
   tryRun: (args: string[], opts?: RunOpts) => string | null;
+  /** The StoreError of a git call the clone failed. */
+  unreadable: (e: unknown) => Error;
   ensure: () => void;
   fetch: (opts?: { sleep?: (ms: number) => void; quiet?: boolean; withinMs?: number }) => boolean;
   /** The last fetched tip, null for none; one git can't read is null too, or thrown with STRICT. */
@@ -328,6 +332,7 @@ export function cloneOf(
       rmSync(tmp, { recursive: true, force: true });
       throw new StoreError(
         `couldn't make the inbox store's clone at ${dir}: ${e instanceof Error ? e.message : e}`,
+        { noCopy: true },
       );
     }
     try {
@@ -337,6 +342,7 @@ export function cloneOf(
       if (!existsSync(join(dir, "HEAD")))
         throw new StoreError(
           `couldn't make the inbox store's clone at ${dir}: ${e instanceof Error ? e.message : e}`,
+          { noCopy: true },
         );
     }
   };
@@ -509,7 +515,22 @@ export function cloneOf(
     }
     return texts;
   };
-  return { repo, dir, env, cached, state, run, runRaw, tryRun, ensure, fetch, tip, show, showMany };
+  return {
+    repo,
+    dir,
+    env,
+    cached,
+    state,
+    run,
+    runRaw,
+    tryRun,
+    unreadable,
+    ensure,
+    fetch,
+    tip,
+    show,
+    showMany,
+  };
 }
 
 /** A read's options: FETCH first (else the last fetched copy, no network); STRICT: a failed fetch with no copy, and a clone git can't read, throw; FETCHMS bounds the whole fetch. */
@@ -524,7 +545,7 @@ const fetchedNow = () => tickRead("stores fetched", () => new Set<string>());
 
 /** The store's reads, on CLONE. */
 export function readsOf(clone: Clone) {
-  const { repo, dir, state, tryRun, ensure, fetch, tip, show, showMany } = clone;
+  const { repo, dir, state, run, tryRun, unreadable, ensure, fetch, tip, show, showMany } = clone;
   /**
    * The inbox files at AT (a tip, or null for none): each `.md` but the readme, sorted, in
    * one ls-tree (`files` and `view` list by it).
@@ -534,6 +555,15 @@ export function readsOf(clone: Clone) {
     return (names ? names.split("\n") : [])
       .filter((n) => /\.md$/.test(n) && n.toLowerCase() !== "readme.md")
       .sort();
+  };
+  /** The names at the root of AT; null, or with STRICT a StoreError, when git can't list them. */
+  const listing = (at: string, strict: boolean): string | null => {
+    try {
+      return run(["ls-tree", "--name-only", at]);
+    } catch (e) {
+      if (strict) throw unreadable(e);
+      return null;
+    }
   };
   /**
    * Fetches when DOFETCH; with STRICT, a failed fetch with no fetched tip to fall back
@@ -546,7 +576,9 @@ export function readsOf(clone: Clone) {
     if (fetched.has(dir)) return;
     if (fetch({ withinMs })) fetched.add(dir);
     else if (strict && !tip())
-      throw new StoreError(`couldn't read the store (${repo}): ${state.fetchError || "the fetch failed"}`);
+      throw new StoreError(`couldn't read the store (${repo}): ${state.fetchError || "the fetch failed"}`, {
+        noCopy: true,
+      });
   };
   /** Whether there is a clone to read; makes one when DOFETCH. */
   const present = (doFetch: boolean, strict = false): boolean => {
@@ -656,13 +688,14 @@ export function readsOf(clone: Clone) {
     /**
      * Every file name at the store's tip (the inbox files and every other store file,
      * `<project>.status.json` among them), sorted; none when there is no clone or
-     * branch. Fetches as `files` does; `fetch: false` lists the last fetched copy.
+     * branch. Fetches as `files` does; `fetch: false` lists the last fetched copy; `strict`
+     * throws as `read`'s does, a listing git can't make too.
      */
-    names({ fetch: doFetch = true }: { fetch?: boolean } = {}): string[] {
-      if (!present(doFetch)) return [];
-      refresh(doFetch, false);
-      const at = tip();
-      const names = at ? tryRun(["ls-tree", "--name-only", at]) : null;
+    names({ fetch: doFetch = true, strict = false }: Omit<ReadOpts, "fetchMs"> = {}): string[] {
+      if (!present(doFetch, strict)) return [];
+      refresh(doFetch, strict);
+      const at = tip(strict);
+      const names = at ? listing(at, strict) : null;
       return (names ? names.split("\n") : []).filter(Boolean).sort();
     },
     /**
