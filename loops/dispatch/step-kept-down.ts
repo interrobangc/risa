@@ -120,14 +120,11 @@ function whenShut(facts: StepFacts, kind: string, shut: Shut, earlier: Earlier, 
   const read = () => reportsOf(p.asks, askersOf(kind)).filter(inScope(earlier));
   const ours = (a: Ask) => a.session === askerOf(kind, cause);
   /**
-   * Whether the user dismissed A, one of this cause, in this outage. One in the archive was put there by an older
-   * release's tidy and can't be marked: it counts only where the last run is known, and it came after.
+   * Whether the user dismissed A, one of this cause, in this outage: in the archive too, where an older release's
+   * tidy put it. With no run noted yet, there was no outage before this one.
    */
   const dismissed = (a: Ask) =>
-    ours(a) &&
-    Boolean(a.doneAt) &&
-    !(a.ended || a.expired) &&
-    (a.archived ? Date.parse(a.askedAt) > lastUp : !(Date.parse(a.askedAt) <= lastUp));
+    ours(a) && Boolean(a.doneAt) && !(a.ended || a.expired) && !(Date.parse(a.askedAt) <= lastUp);
   const openOurs = (a: Ask) => ours(a) && !a.doneAt;
 
   let reports = read();

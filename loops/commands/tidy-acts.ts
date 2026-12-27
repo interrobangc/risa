@@ -3,7 +3,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { dropRecord, liveState, readRecord, sessionsDirFor, writeRecord } from "../sessions/door.ts";
+import { dropRecordIf, liveState, readRecord, sessionsDirFor, writeRecord } from "../sessions/door.ts";
+import type { SessionRecord } from "../sessions/door.ts";
 import { type Finding, tidyLimits } from "../build/door.ts";
 import { runHook } from "../config/hooks.ts";
 import { dropStale } from "../queueing/door.ts";
@@ -270,15 +271,18 @@ const ACTS: Record<string, (f: Finding, on: Acting) => void> = {
     markEnded(sessionsDirFor(main, env), f, label, step);
   },
   record(f, { main, env, label, step }) {
-    const dir = sessionsDirFor(main, env);
-    // Opened since it was read: a run the dispatcher noted (`lastUp`) dates the session's next outage.
-    const now = readRecord(dir, f.target);
-    if (now && (now.lastUp || liveState(now).state !== "dead"))
-      return void console.log(`kept ${label}: opened since it was read`);
-    step(label, () => {
-      dropRecord(dir, f.target);
-      return true;
-    });
+    // Opened since it was listed, it stays: a run the dispatcher noted (`lastUp`) dates the session's next outage.
+    const idle = (r: SessionRecord) => !r.lastUp && liveState(r).state === "dead";
+    let gone: boolean;
+    try {
+      gone = dropRecordIf(sessionsDirFor(main, env), f.target, idle);
+    } catch (e) {
+      return step(label, () => {
+        throw e;
+      });
+    }
+    if (!gone) return console.log(`kept ${label}: opened since it was read`);
+    step(label, () => true);
   },
   "hang-log": removePath,
   slot: removePath,

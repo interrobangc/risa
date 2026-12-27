@@ -80,6 +80,7 @@
     "defaultDir",
     "downIdle",
     "dropRecord",
+    "dropRecordIf",
     "endCommand",
     "factsPaths",
     "findLaunched",

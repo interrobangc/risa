@@ -296,6 +296,14 @@ describe("a report the user dismissed (c2)", () => {
     expect(at.tick(60, USAGE)).toHaveLength(1);
   });
 
+  it("counts in the archive where the session never ran yet", () => {
+    const at = reported();
+    at.dismiss(at.report.id, 11);
+    at.archive(at.report.id);
+    expect(at.tick(DAY, USAGE)).toEqual([]);
+    expect(at.tick(3 * DAY, USAGE)).toEqual([]);
+  });
+
   it("while its cause changes stays the user's: that cause is quiet when it returns", () => {
     const at = reported();
     at.tick(20, LOGIN);

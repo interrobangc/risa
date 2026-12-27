@@ -288,9 +288,11 @@ describe("endReport", () => {
 
   it("leaves one expired, ended already, archived or gone as it is, and refuses a question", () => {
     const [expired, ended, archived] = [report(), report(), report()].map((r) => r.id);
-    endReport(dir, ended, { now: T0 });
     dismissAsk(dir, archived, { now: T0 });
     archiveAsks(dir, { owed: isLateCard, now: T0 + 5 * 86_400_000 });
+    // Ended after the tidy, so it is still in the folder.
+    endReport(dir, ended, { now: T0 });
+    expect([ended, archived].map((id) => getAsk(dir, id)?.archived)).toEqual([undefined, true]);
     expireReports(dir, { now: Date.now() + 9 * 86_400_000, fromOrchestrator: () => false });
     for (const id of [expired, ended, archived]) {
       const before = getAsk(dir, id);
