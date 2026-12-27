@@ -62,6 +62,8 @@ import { MARKER_FILE, defaultHub, hubEnv, thisMachine } from "../store/live-back
 import { HUB_VAR } from "../config/machine.ts";
 import { processTable } from "../shared/processes.ts";
 
+export { unsentLine } from "./asks-aside.ts";
+
 /** This release's loops folder: a script elsewhere is another release's. */
 const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -332,10 +334,7 @@ export function moveAsks(
     const why = hubRefusal(e) ?? (e instanceof AskError ? e.message : null);
     if (!why) throw e;
     return {
-      refused:
-        state.marked || onHub(dir)
-          ? `${why}; the folder is on the hub already: run it again to send the rest`
-          : why,
+      refused: state.marked ? `${why}; the folder is on the hub already: run it again to send the rest` : why,
     };
   }
 }

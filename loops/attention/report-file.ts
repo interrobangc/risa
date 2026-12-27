@@ -29,7 +29,7 @@ import {
   runReport,
   versionIn,
 } from "./report.ts";
-import { ReportError } from "./report-error.ts";
+import { ReportError } from "./ask-record.ts";
 import type { ReportPorts } from "./report.ts";
 import type { Match, Notice } from "../../backlog/door.ts";
 

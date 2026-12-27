@@ -104,8 +104,7 @@ describe("scheduling's page", () => {
   it("keeps the claims' rules free of every other module, and the hub's child as light as it was", () => {
     expect(Array.from(loadedModules(join(HERE, "claim-rules.ts")))).toEqual([join(HERE, "claim-rules.ts")]);
     // 112 before the lead: its lease's rules and hub operations (fleet's lead-rules.ts, lead-hub.ts) are the
-    // child's own; the other three are the inbox keeper, messaging's
-    // deliver-here.ts and attention's asks-aside.ts, which every ask filed goes by. Phone chat's mailbox is
+    // child's own; the other two are the inbox keeper and messaging's deliver-here.ts. Phone chat's mailbox is
     // counted apart: its operations and signed message are the child's own, its socket comes with messaging's door.
     const mailbox = [
       "messaging/hub-console.ts",
@@ -116,7 +115,7 @@ describe("scheduling's page", () => {
     const others = Array.from(loadedModules(resolve(HERE, "../store/hub-ops.ts"))).filter(
       (f) => !mailbox.includes(f),
     );
-    expect(others.length).toBeLessThanOrEqual(117);
+    expect(others.length).toBeLessThanOrEqual(116);
   });
 
   it("keeps the ledger free of the backlog", () => {

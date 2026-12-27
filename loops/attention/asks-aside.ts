@@ -9,7 +9,7 @@
 //                                  has moved: nothing is lost by it, so it needs nobody's word
 //
 // An ask filed once either has begun is this moment's, not history: it goes to the hub.
-import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { AskError } from "./ask-record.ts";
 import { DRAIN_CALL_MS } from "./asks-queue.ts";
@@ -38,38 +38,76 @@ type Hub = (op: string, args?: any, opts?: any) => any;
 export const movedElsewhere = (project: string, call: Hub): boolean =>
   Boolean(call("asks.state", { project })?.home);
 
-/** DIR's ask ID as its file holds it: null for one gone; `unread` with the cause for one whose text is no JSON. */
+/** DIR's ask ID as its file holds it: null for one gone; `unread` with the cause for one that can't be read. */
 export function askIn(dir: string, id: string): { ask: any } | { unread: string } | null {
   try {
     const f = readAskFile(dir, id);
     return f && { ask: f.ask };
   } catch (e) {
-    if (e instanceof SyntaxError) return { unread: e.message };
-    throw e;
+    return { unread: (e as Error).message };
   }
 }
 
-/** What was set aside: every id in FOLDER, those of them still open, and those that can't be read, each with why. */
-export type Aside = { ids: string[]; open: string[]; unread: { id: string; why: string }[]; folder: string };
+/** One ask file and what is wrong with it. */
+type Fault = { id: string; why: string };
+/**
+ * What was set aside: every file in FOLDER by its name, those of them still open, and those that can't be read;
+ * `unsent`: what was filed meanwhile and isn't on the hub yet.
+ */
+export type Aside = { ids: string[]; open: string[]; unread: Fault[]; unsent: Fault[]; folder: string };
 
-function asideIn(folder: string): Aside {
-  const ids = askFileIds(folder);
+/** The names in FOLDER without their `.json`, by number: a<n>, and a<n>.<k> for one whose name was taken. */
+function namesIn(folder: string): string[] {
+  const names: string[] = existsSync(folder) ? readdirSync(folder) : [];
+  const parts = (n: string) => n.slice(1).split(".").map(Number);
+  return names
+    .flatMap((n) => /^(a\d+(?:\.\d+)?)\.json$/.exec(n)?.[1] ?? [])
+    .sort((x, y) => {
+      const [[a = 0, i = 0], [b = 0, j = 0]] = [parts(x), parts(y)];
+      return a - b || i - j;
+    });
+}
+
+function asideIn(folder: string, unsent: Fault[] = []): Aside {
+  const ids = namesIn(folder);
   const open: string[] = [];
-  const unread: Aside["unread"] = [];
+  const unread: Fault[] = [];
   for (const id of ids) {
     const read = askIn(folder, id);
     if (!read) continue;
     if ("unread" in read) unread.push({ id, why: read.unread });
     else if (!read.ask?.doneAt && !read.ask?.answeredAt) open.push(id);
   }
-  return { ids, open, unread, folder };
+  return { ids, open, unread, unsent, folder };
+}
+
+/** Where ID's file goes in FOLDER: under its own name, else the next free one, never over another. */
+function freeName(folder: string, id: string) {
+  let to = join(folder, `${id}.json`);
+  for (let k = 2; existsSync(to); k++) to = join(folder, `${id}.${k}.json`);
+  return to;
+}
+
+/** The file in FOLDER that holds the ids a run began with, until it has marked the asks folder. */
+const BEGAN = ".began.json";
+
+/** The ids the run that sets asks aside in FOLDER began with: an earlier one's cut short, else OLD, written down. */
+function beganWith(folder: string, old: string[]): string[] {
+  const file = join(folder, BEGAN);
+  if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
+  if (!old.length) return old;
+  mkdirSync(folder, { recursive: true });
+  // Whole or not there: a run cut short at it has set nothing aside.
+  writeFileSync(`${file}.tmp`, JSON.stringify(old));
+  renameSync(`${file}.tmp`, file);
+  return old;
 }
 
 /**
  * Set DIR's ask files OLD aside and mark it, under its folder lock and each ask's. OLD: the ids the folder held
  * when the caller began, before it asked the hub or waited for the lock, so that one filed since is never among
- * them: it goes to the hub once the folder is marked. A run cut short leaves the folder unmarked; the next one
- * takes the rest, and names what the first set aside too.
+ * them: it goes to the hub once the folder is marked, or is named in `unsent`. A run cut short leaves the folder
+ * unmarked; the next one goes on with what that one began with, and names all that was set aside.
  */
 export function setAside(
   dir: string,
@@ -82,30 +120,45 @@ export function setAside(
   try {
     // Another run marked it while this one waited for the folder.
     if (onHub(dir)) return asideIn(folder);
-    for (const id of old) {
+    for (const id of beganWith(folder, old)) {
       held.push(takeAskLock(dir, id, { waitMs: MOVE_WAIT_MS }));
       const from = join(dir, `${id}.json`);
-      // Archived since it was listed.
-      if (!existsSync(from)) continue;
-      const to = join(folder, `${id}.json`);
-      if (existsSync(to))
-        throw new AskError(`${to} is there already, and is never written over: move it away`);
-      mkdirSync(folder, { recursive: true });
-      renameSync(from, to);
+      // Archived since it was listed, or set aside by the run cut short.
+      if (existsSync(from)) renameSync(from, freeName(folder, id));
     }
     const at = new Date().toISOString();
     updateMarker(dir, () => ({ v: 1, project, at, renumbered: [], sent: [], aside: askFileIds(folder) }));
+    rmSync(join(folder, BEGAN), { force: true });
   } finally {
     for (const r of held) r();
     release();
   }
-  for (const id of askFileIds(dir)) {
-    const read = askIn(dir, id);
-    // One that can't be read stays, and the dispatcher names it as a stray.
-    if (read && "ask" in read) sendOwn(dir, read.ask, { env, hub });
-  }
-  return asideIn(folder);
+  return asideIn(folder, sendFiled(dir, { env, hub }));
 }
+
+/** Send what was filed in DIR while it was being marked; those that couldn't be, each with why: they stay as strays. */
+function sendFiled(dir: string, opts: { env: Env; hub?: Hub }): Fault[] {
+  return askFileIds(dir).flatMap((id) => {
+    const read = askIn(dir, id);
+    if (!read) return [];
+    if ("unread" in read) return [{ id, why: read.unread }];
+    try {
+      sendOwn(dir, read.ask, opts);
+      return [];
+    } catch (e) {
+      if (!canWait(e)) throw e;
+      return [{ id, why: (e as Error).message }];
+    }
+  });
+}
+
+/** Whether E is a hub out of reach or behind, or a file another holds: another try may do. */
+const canWait = (e: unknown) =>
+  e instanceof AskError || ["HubDown", "HubOld"].includes((e as Error | null)?.name ?? "");
+
+/** An ask filed as the checkout went over to the hub that isn't there yet, in a line. */
+export const unsentLine = ({ id, why }: Fault) =>
+  `asks: ${id}, filed here meanwhile, isn't on the hub yet (${why}): run ${toolCmd.prd} asks --move`;
 
 /**
  * Mark DIR when it holds no ask and its project's asks are on the hub; whether it did. A hub that gives no answer
@@ -128,17 +181,13 @@ export function markMoved(
   try {
     if (!movedElsewhere(project, call)) return false;
     // Nothing was here: whatever is by now was filed meanwhile, and goes to the hub.
-    setAside(dir, [], { project, env, hub });
+    setAside(dir, [], { project, env, hub }).unsent.map(unsentLine).forEach(say);
     return true;
   } catch (e) {
-    const name = (e as Error | null)?.name;
-    if (!(e instanceof AskError) && name !== "HubDown" && name !== "HubOld") throw e;
-    const marked = onHub(dir);
+    if (!canWait(e)) throw e;
     say(
-      marked
-        ? `asks: this checkout uses the hub now, but an ask filed in it meanwhile isn't there yet (${(e as Error).message}): run ${toolCmd.prd} asks --move`
-        : `asks: can't tell whether ${project}'s asks are on the hub (${(e as Error).message}); this checkout's own files are used`,
+      `asks: can't tell whether ${project}'s asks are on the hub (${(e as Error).message}); this checkout's own files are used`,
     );
-    return marked;
+    return false;
   }
 }

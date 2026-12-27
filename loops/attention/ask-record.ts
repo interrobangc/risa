@@ -19,6 +19,8 @@ import { thisMachine } from "../store/live-backend.ts";
 
 /** What this area refuses, in words for the caller. */
 export class AskError extends Error {}
+/** A report refused, with why: here, as the door loads report.ts only on a call. */
+export class ReportError extends Error {}
 
 /** How many days a report is listed before the tidy expires it (RISA_ASK_REPORT_DAYS). */
 export const REPORT_DAYS = 2;

@@ -13,6 +13,7 @@ import {
   readdirSync,
   realpathSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -365,7 +366,13 @@ describe("a checkout of a project that moved from another one (RISA-5641)", () =
       expect(moveAsks(home, { jobRelease: noJob })).toMatchObject({ moved: true, imported: 1 });
       on("larder", () => {
         const unread = [{ id: "a3", why: expect.stringContaining("JSON") }];
-        const aside = { ids: ["a1", "a2", "a3"], open: ["a1"], unread, folder: join(away, ASIDE) };
+        const aside = {
+          ids: ["a1", "a2", "a3"],
+          open: ["a1"],
+          unread,
+          unsent: [],
+          folder: join(away, ASIDE),
+        };
         const got = moveAsks(away, { jobRelease: noJob });
         expect(got).toEqual({ moved: true, imported: 0, renumbered: [], strays: 0, restart: [], aside });
         expect(rows("orchard")).toEqual([["a1", "Prune now?"]]);
@@ -404,6 +411,58 @@ describe("a checkout of a project that moved from another one (RISA-5641)", () =
       expect(moveAsks(second, { jobRelease: noJob })).toMatchObject({ imported: 0, aside });
       expect(rows("damson")).toEqual([["a1", "Stake?"]]);
       expect(asideIn(second)).toEqual(["a1.json", "a2.json"]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "goes on from a run cut short with what that one began with, over no name taken, and names what couldn't be sent",
+    () => {
+      const [home, second] = ["one", "two"].map((n) => checkout(`medlars-${n}`, { name: "medlars" }));
+      question(home, "Blet?");
+      for (const text of ["Old one?", "Old two?"]) question(second, text);
+      expect(moveAsks(home, { jobRelease: noJob })).toMatchObject({ imported: 1 });
+      mkdirSync(join(second, ASIDE));
+      writeFileSync(join(second, ASIDE, "a1.json"), "kept");
+      // The first run was cut short once it had moved a1; then a3 is filed.
+      writeFileSync(join(second, ASIDE, ".began.json"), JSON.stringify(["a1", "a2"]));
+      renameSync(join(second, "a1.json"), join(second, ASIDE, "a1.2.json"));
+      const late = {
+        id: "a3",
+        kind: "question",
+        topic: "move",
+        text: "New?",
+        askedAt: "2026-12-02T00:00:00.000Z",
+      };
+      writeFileSync(join(second, "a3.json"), JSON.stringify(late));
+      writeFileSync(join(second, "a4.json"), "{ half");
+      const got = /** @type {any} */ (
+        moveAsks(second, {
+          jobRelease: noJob,
+          hub: (/** @type {string} */ op, /** @type {any} */ args) => {
+            if (op === "asks.import") throw new HubDown("no answer");
+            return call(op, args);
+          },
+        })
+      );
+      expect(got.aside).toMatchObject({
+        ids: ["a1", "a1.2", "a2"],
+        open: ["a1.2", "a2"],
+        unread: [{ id: "a1" }],
+        unsent: [
+          { id: "a3", why: "no answer" },
+          { id: "a4", why: expect.stringContaining("JSON") },
+        ],
+      });
+      expect(readFileSync(join(second, ASIDE, "a1.json"), "utf8")).toBe("kept");
+      expect(asideIn(second)).toEqual(["a1.2.json", "a1.json", "a2.json"]);
+      // The next run names the one that can't be read; with it gone, the other is sent.
+      expect(moveAsks(second, { jobRelease: noJob })).toEqual({
+        refused: expect.stringContaining("a4.json"),
+      });
+      rmSync(join(second, "a4.json"));
+      expect(moveAsks(second, { jobRelease: noJob })).toMatchObject({ moved: false, strays: 1, imported: 1 });
+      expect(rows("medlars").map(([, text]) => text)).toEqual(["Blet?", "New?"]);
     },
     CASE_MS,
   );

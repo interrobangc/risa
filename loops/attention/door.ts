@@ -116,7 +116,7 @@ export {
   resolveReply,
 } from "./answers.ts";
 export type { Answers, Entry } from "./answers.ts";
-export { ReportError } from "./report-error.ts";
+export { ReportError } from "./ask-record.ts";
 export type { ReportPorts } from "./report.ts";
 export type { FilePorts } from "./report-file.ts";
 export type { Notice } from "./notices.ts";

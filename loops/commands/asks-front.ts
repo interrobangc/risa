@@ -294,13 +294,16 @@ async function move(dir: string) {
   const ids = r.renumbered.map((x) => `${x.from} now ${x.to}`);
   const tail = ids.length ? ` (${ids.join(", ")})` : "";
   if (r.aside) {
-    const { ids: old, open, unread, folder } = r.aside;
+    const { ids: old, open, unread, unsent, folder } = r.aside;
+    const { unsentLine } = await import("../attention/asks-import.ts");
     console.log("asks: this project's asks were on the hub already; this checkout uses them from now on");
     if (old.length)
       console.log(`asks: ${old.length} old ask file(s) set aside, none sent or deleted: ${folder}`);
     if (open.length) console.log(`asks: still open among them, so seen by nobody: ${open.join(", ")}`);
     for (const x of unread)
       console.log(`asks: ${x.id} can't be read, so whether it is open isn't known: ${x.why}`);
+    for (const x of unsent) console.log(unsentLine(x));
+    if (unsent.length) process.exitCode = 1;
   } else if (r.moved) console.log(`asks: moved to the hub (${[`${r.imported} open`, ...ids].join(", ")})`);
   else if (r.strays) console.log(`asks: moved ${r.strays} stray file(s) to the hub${tail}`);
   else console.log("asks: already on the hub");

@@ -558,11 +558,17 @@ export const askFileIds = (dir: string) =>
 export const highestNumber = (dir: string) => Math.max(0, ...idNumbers(dir));
 
 /**
- * DIR's ask file ID as its text, parsed, and its mtime; null when it is gone.
+ * DIR's ask file ID as its text, parsed, and its mtime; null when it is gone, an AskError naming it when it is no JSON.
  */
 export function readAskFile(dir: string, id: string): { ask: any; text: string; mtimeMs: number } | null {
-  const read = readLock(join(dir, `${id}.json`));
-  return read ? { ask: JSON.parse(read.text), text: read.text, mtimeMs: read.mtimeMs } : null;
+  const file = join(dir, `${id}.json`);
+  const read = readLock(file);
+  if (!read) return null;
+  try {
+    return { ask: JSON.parse(read.text), text: read.text, mtimeMs: read.mtimeMs };
+  } catch (e) {
+    throw new AskError(`${file} is no ask: ${(e as Error).message}`);
+  }
 }
 
 /** Whether the asks folder DIR is on the hub: it holds the marker file ON_HUB. */
