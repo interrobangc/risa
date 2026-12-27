@@ -11,7 +11,16 @@ import { loadConfig, planningStore } from "../config/config.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { BRANCH, WRITE_LOCK } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
-import { planFile, planFileIn, planHome, planPath, planText, storeTopics, writePlans } from "./plan-home.ts";
+import {
+  planFile,
+  planFileIn,
+  planHome,
+  planPath,
+  planText,
+  publishedPlan,
+  storeTopics,
+  writePlans,
+} from "./plan-home.ts";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
@@ -137,6 +146,59 @@ describe("planText", () => {
     }
     expect(planText(configWith(undefined), main, "t", "plan", { ref: "no-such-ref" })).toBeNull();
   });
+});
+
+it("publishedPlan tells a plan git can't read from one that isn't there (RISA-5484)", () => {
+  const config = configWith(undefined);
+  const trunk = config.branches.trunk;
+  const file = planFile(config, "lamp", "plan");
+  const main = mainWith({ [file]: "Stack: yes\n" });
+  const git = (...args) => {
+    const r = runGroup("git", ["-C", main, ...args], { encoding: "utf8" });
+    expect(r.status, r.stderr).toBe(0);
+    return r.stdout.trim();
+  };
+  const plan = (topic) => publishedPlan(config, main, topic, { env });
+  // No trunk of origin's, as in a project with no remote: nothing is published.
+  expect(plan("lamp")).toBeNull();
+  git("update-ref", `refs/remotes/origin/${trunk}`, "HEAD");
+  expect(plan("lamp")).toBe("Stack: yes\n");
+  expect(plan("oven")).toBeNull();
+  const blob = git("rev-parse", `HEAD:${file}`);
+  rmSync(join(main, ".git", "objects", blob.slice(0, 2), blob.slice(2)), { force: true });
+  expect(() => plan("lamp")).toThrow(/lamp-plan\.md/);
+  // The same read, not asked to tell: missing, as ever.
+  expect(planText(config, main, "lamp", "plan", { ref: `origin/${trunk}`, env })).toBeNull();
+  rmSync(join(main, ".git", "HEAD"));
+  expect(() => plan("oven")).toThrow(/oven-plan\.md/);
+});
+
+it("a git that hangs on a plan is a plan unread at its limit, never one that isn't there (RISA-5484)", () => {
+  const config = configWith(undefined);
+  const main = mainWith({ [planFile(config, "lamp", "plan")]: "Stack: yes\n" });
+  const bin = join(root, "hung");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), "#!/bin/sh\nexec sleep 60\n");
+  chmodSync(join(bin, "git"), 0o755);
+  process.env.PATH = `${bin}:${saved.PATH}`;
+  try {
+    expect(() => planText(config, main, "lamp", "plan", { env, strict: true, gitMs: 300 })).toThrow(
+      /lamp-plan\.md .*no answer in 0\.3 s/,
+    );
+    // Its probe too: a show that fails, the next read hung, and no such ref.
+    const real = String(
+      runGroup("sh", ["-c", `PATH='${saved.PATH}' command -v git`], { encoding: "utf8" }).stdout,
+    );
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh\ncase " $* " in *" ls-tree "*) exec sleep 60 ;; esac\nexec '${real.trim()}' "$@"\n`,
+    );
+    const probe = () =>
+      planText(config, main, "lamp", "plan", { env, strict: true, ref: "gone", gitMs: 3000 });
+    expect(probe).toThrow(/lamp-plan\.md/);
+  } finally {
+    process.env.PATH = saved.PATH;
+  }
 });
 
 describe("planFile", () => {

@@ -81,13 +81,17 @@ export function liveBackend(
   }
 }
 
+/** Where KIND lives by the marker's TEXT (null: none). Throws on one that can't be parsed. */
+export const backendInStrict = (text: string | null | undefined, kind: string): "git" | "hub" =>
+  parseMarker(text).kinds.includes(kind) ? "hub" : "git";
+
 /**
  * liveBackend over the marker's TEXT already read (null: none): "hub" when it names KIND,
  * else "git" (one that can't be read too).
  */
 export function backendIn(text: string | null | undefined, kind: string): "git" | "hub" {
   try {
-    return parseMarker(text ?? null).kinds.includes(kind) ? "hub" : "git";
+    return backendInStrict(text, kind);
   } catch {
     // fallback: a marker that can't be parsed names no hub kind, as liveBackend reads it
     return "git";

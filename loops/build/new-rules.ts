@@ -434,6 +434,10 @@ export function hotfixBranchMove(f: { branch: string; base: string; ahead: numbe
 /** A hotfix branch git wouldn't move. */
 export const moveRefusal = (branch: string, base: string): Line => `could not move ${branch} to ${base}`;
 
+/** A new branch while origin can't say whether it has one of that name. */
+export const originRefusal = (branch: string, why: string): Line =>
+  `refused: origin couldn't be asked for ${branch} (${why}), and it may hold work of that name: nothing was made; try again once origin answers`;
+
 /** What is said of a branch that is there and is checked out as it stands. */
 export const resumeLine = (branch: string, base: string): string =>
   `branch ${branch} exists: checking it out (base ${base} ignored)`;
@@ -449,8 +453,8 @@ export type AddFacts = {
   /** --plan-file as given, "" for none: a side's slice, whose base is forwarded only here */
   planFile: string;
   branchExists: () => boolean;
-  /** whether origin has the branch with work the base lacks, fetched now (false: no origin, none there, all of it in the base, or it can't be reached) */
-  onOrigin: () => boolean;
+  /** whether origin has the branch with work the base lacks, fetched now (false: no origin, none there, or all of it in the base), or why that can't be told */
+  onOrigin: () => boolean | { unread: string };
   /** the branch's commits the base lacks */
   ahead: () => number;
   /** the base's commits the branch lacks */
@@ -466,12 +470,15 @@ export type AddFacts = {
  * How the worktree is added: git's words after `worktree add`, or why not. A branch that is there is checked
  * out (a hotfix's with nothing of its own moved to the base first). One that isn't: a `prd/` or `slice/` branch
  * origin has (another machine's, or this one's before its folder was lost) is cut from origin's branch,
- * following it, so the work pushed there goes on (RISA-4171); else it is cut from the base.
+ * following it, so the work pushed there goes on (RISA-4171); else it is cut from the base. With origin out of
+ * reach it isn't cut: its push would be refused once origin turns out to have the branch (RISA-5471).
  */
 export function worktreeAdd(f: AddFacts): { refuse: string } | { add: string[] } {
   if (f.detached) return { add: ["--detach", f.dir, f.base] };
   if (!f.branchExists()) {
-    if ((f.kind === "prd" || f.kind === "slice") && f.onOrigin()) {
+    const there = (f.kind === "prd" || f.kind === "slice") && f.onOrigin();
+    if (typeof there === "object") return { refuse: originRefusal(f.branch, there.unread) };
+    if (there) {
       f.say(`${f.branch} is on origin: the worktree starts from origin's branch, with the work pushed there`);
       return { add: ["--track", "-b", f.branch, f.dir, `origin/${f.branch}`] };
     }

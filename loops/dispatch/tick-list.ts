@@ -39,12 +39,13 @@ import { loginStep } from "./step-login.ts";
 import { machineMoveStep, machineRecordStep } from "./step-machine.ts";
 import { countsStep, memoryStep, toldStep } from "./step-memory.ts";
 import { noticeStep } from "./step-notice.ts";
+import { nextPick } from "../scheduling/door.ts";
 import { dryWordsStep, holdWordsStep, nextStep, pickWordsStep } from "./step-pick.ts";
 import type { Next, summaryOf } from "./step-pick.ts";
 import { pinStep } from "./step-pin.ts";
 import type { PinMarks } from "./step-pin.ts";
 import { claimStartStep } from "./step-place.ts";
-import type { Started } from "./step-place.ts";
+import type { PickWithout, Started } from "./step-place.ts";
 import { helpersStep, pushStep } from "./step-push.ts";
 import { reopenStep } from "./step-reopen.ts";
 import { requestsStep } from "./step-requests.ts";
@@ -278,7 +279,17 @@ const PICK: Line<Taken, Results>[] = [
       const { fleet } = t.given;
       const target = need(t, "claims").claimsTarget;
       const here = { machine: need(t, "lead").me, account: accountFor(t), room: roomFor(t) };
-      return { fleet, target, next: need(t, "next"), hub: t.given.hub, ...here };
+      const how = { resume: null, lanes: need(t, "claims").lanes, workOff: null };
+      const project = target?.project ?? "";
+      // The claims are read anew: another machine may have claimed since the tick's start, and its lane counts,
+      // whatever the topic was refused for.
+      const pickWithout: PickWithout = (refused) => {
+        const read = readOf(t);
+        const claims = target ? fleet?.claimsNow?.({ store: target.store }) : null;
+        const seen = fleet?.applyClaims?.(read, claims, { project, machine: here.machine });
+        return nextPick({ ...(seen?.facts ?? read), refused }, how);
+      };
+      return { fleet, target, next: need(t, "next"), pickWithout, hub: t.given.hub, ...here };
     },
     as: "started",
     held: "lead",

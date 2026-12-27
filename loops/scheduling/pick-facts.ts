@@ -113,7 +113,9 @@ export type PickAsk = {
  * waited: item id → the live declared wait that names it (waitedItems, RISA-1972);
  * waitHolds: topic → its live named wait's line, `over` once the wait's hold on a reopen ran out (RISA-5225);
  * laneWaits: every live declared wait of a topic; absent: they couldn't be read (RISA-5240);
- * words: topic → a message a session or the user sent it since its session was ended idle (RISA-5240)
+ * words: topic → a message a session or the user sent it since its session was ended idle (RISA-5240);
+ * refused: topic → why this machine can't take its start or plan this tick, found after an earlier pick of it:
+ *   the pick passes it over, so that a later topic isn't held up by it (RISA-5466)
  */
 export type PickFacts = {
   rows: PickRow[];
@@ -160,6 +162,7 @@ export type PickFacts = {
   waitHolds?: Record<string, { line: string; over?: boolean }>;
   laneWaits?: { id: string; topic: string; over?: boolean; timed?: boolean }[];
   words?: Record<string, string>;
+  refused?: Record<string, string>;
 };
 
 /**
