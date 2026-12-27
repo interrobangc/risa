@@ -21,6 +21,7 @@
     "WATCHER_ARGS",
     "backlogMailbox",
     "checkoutHere",
+    "consoleOps",
     "consoleTo",
     "deliverHere",
     "deliverLocal",
