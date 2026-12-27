@@ -114,7 +114,7 @@ function review(answer, { minutes = "2", env = {}, topic = "t" } = {}) {
     process.execPath,
     [
       ...[REVIEW, topic, "--tip", tip(), "--dir", join(at, "files"), "--main", repo],
-      ...["--answer", out, "--minutes", minutes],
+      ...["--answer", out, "--minutes", minutes, "--refused", join(at, "refused")],
     ],
     {
       cwd: repo,
@@ -368,6 +368,13 @@ Ask a7 · answered: "Build it as carded"
     expect(given("-brief.md")).toContain("IT-IS-WRONG");
   });
 
+  it("told of the line an answer was refused for, the next reviewer's brief holds it (RISA-5566)", () => {
+    expect(review(`go\nholds up\n${GOALS}STRAY-LINE\n`).result).toBe("not-run");
+    expect(given("-brief.md")).not.toContain("STRAY-LINE");
+    expect(review(`go\nholds up\n${GOALS}`).result).toBe("passed");
+    expect(given("-brief.md")).toContain("STRAY-LINE");
+  });
+
   // RISA-4789: a reviewer answers, its own test run ends, and it answers again.
   it("given twice with one verdict records the last answer alone", () => {
     const again = "go\nstill holds up\nfollow-up src/total.txt:1 a long name\n";
@@ -383,6 +390,7 @@ Ask a7 · answered: "Build it as carded"
     const a = review("go\nholds up\ngoal 1 met: src/total.txt:1\n");
     expect(a.result).toBe("not-run");
     expect(a.note).toContain("goal 2");
+    expect(readFileSync(join(at, "refused"), "utf8")).toContain("goal 2");
     expect(a.note).toContain(join(at, "files", "code-review-answer.md"));
     expect(records()).toEqual([]);
   });

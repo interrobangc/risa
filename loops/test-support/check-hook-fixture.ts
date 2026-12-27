@@ -11,13 +11,12 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { availableParallelism } from "node:os";
 import { join, relative } from "node:path";
 import { afterAll, afterEach, beforeEach } from "vitest";
 import { makeRepo as makeSampleRepo } from "../sample-project/repo.mjs";
 import { useCompileCache } from "./compile-cache.ts";
 import { copyBacklog, underDir } from "./test-backlog-files.mjs";
-import { testCores } from "./test-load.ts";
+import { poolCores } from "./test-load.ts";
 import { loopsFiles } from "./test-loops-files.mjs";
 import { copyFixture, removeTemp, runGroup, runShort, spawnGroup, tempDir } from "./test-temp.mjs";
 
@@ -171,7 +170,7 @@ type Finished = { onTestFinished: (fn: () => void) => void };
  * more cases only slow each other past their limits.
  */
 const caseSlots = () => {
-  let free = Math.max(2, Math.min(5, Math.floor((testCores() ?? availableParallelism()) / 2)));
+  let free = Math.max(2, Math.min(5, Math.floor(poolCores() / 2)));
   const waiting: (() => void)[] = [];
   return {
     take: () => (free > 0 ? void free-- : new Promise<void>((r) => void waiting.push(r))),

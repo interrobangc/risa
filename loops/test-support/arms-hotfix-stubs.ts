@@ -56,12 +56,14 @@ if (cmd === "show") {
 } else if (cmd === "list") {
   const row = (id, status, who) => ({ id, prd: "fixes-urgent", status, notes: \`- Hotfix \${who} opened by agent\` });
   const other = row("SAM-12", "in-progress", "hotfix-other");
-  const filed = row("SAM-90", "in-progress", "hotfix-x");
+  // With no topic, as one filed where the project has no fixes-urgent row: only a list of every topic has it (RISA-4901).
+  const filed = { ...row("SAM-90", "in-progress", "hotfix-x"), prd: null };
   const ready = row("SAM-5", "ready", "hotfix-x");
   const landed = row("SAM-6", "landed", "hotfix-x");
   const stale = row("SAM-8", "in-progress", "hotfix-x");
   const rows = { filed: [other, filed], older: [ready, other, filed], past: [ready, landed, other], two: [stale, other, filed] }[env.STUB_LIST] ?? [other];
-  console.log(JSON.stringify(rows));
+  const prd = process.argv.indexOf("--prd");
+  console.log(JSON.stringify(prd < 0 ? rows : rows.filter((r) => r.prd === process.argv[prd + 1])));
 } else if (cmd === "add") {
   const add = env.STUB_ADD ?? "added";
   if (add === "no-row" && process.argv.includes("--prd")) { console.error("backlog stub: no such row"); process.exit(1); }

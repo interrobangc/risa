@@ -22,6 +22,7 @@ import { listByRunning } from "./loops/test-support/list-collect.ts";
 import { checkoutEntries, namedRunFiles } from "./loops/test-support/quarantine-run.ts";
 import {
   START_LIMITS,
+  poolCores,
   testCores,
   testLimits,
   testLoad,
@@ -84,7 +85,7 @@ const workers =
   ciWorkers > 0
     ? ciWorkers
     : claims
-      ? claimWorkers({ own: testWorkers({ load }) }).workers
+      ? claimWorkers({ own: testWorkers({ load }), cores: poolCores() }).workers
       : testWorkers({ load });
 // Only under --shard (CI), shards balanced by the durations table, each run longest first
 // (ci/test-shards.mjs); Vitest reads a sharding sequencer only from the root config. Local

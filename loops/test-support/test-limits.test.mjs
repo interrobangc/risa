@@ -15,6 +15,7 @@ import {
   FOLLOWS,
   followLoad,
   peakLoad,
+  poolCores,
   REF_LOAD,
   scaledWait,
   SPEED_KEPT_MS,
@@ -97,6 +98,14 @@ describe("testLimits", () => {
 
 // RISA-1096: a full check at a load of 33-40 timed out files that pass alone; its own workers were most of that load.
 // RISA-1275: two full checks starting on a quiet 16-core machine each took 15 workers (load 35-64).
+describe("poolCores", () => {
+  it("is the physical cores when they are fewer than the threads, else the threads (RISA-5031)", () => {
+    const threads = availableParallelism();
+    expect(poolCores({ RISA_TEST_CORES: "1" })).toBe(1);
+    expect(poolCores({ RISA_TEST_CORES: String(threads * 2) })).toBe(threads);
+  });
+});
+
 describe("testWorkers", () => {
   it("shares the cores less one among the check slots at a low load, 7 or 8 for 16 cores and 2 slots", () => {
     for (const load of [null, undefined, 0, 4, 15]) {
@@ -119,9 +128,9 @@ describe("testWorkers", () => {
     expect(testWorkers({ load: 200, cores: 4, slots: 2 })).toBe(2);
   });
 
-  it("leaves Vitest's own count at 1 slot and a load of 15 or under or unread", () => {
+  it("is the cores less one at 1 slot and a load of 15 or under or unread, never Vitest's own count (RISA-5031)", () => {
     for (const load of [null, undefined, 0, 4, 10, 15])
-      expect(testWorkers({ load, cores: 16, slots: 1 })).toBeNull();
+      expect(testWorkers({ load, cores: 16, slots: 1 })).toBe(15);
   });
 
   it("at 1 slot divides the cores less one by the check budget's scale above it, at least 2", () => {
@@ -497,10 +506,10 @@ describe("vitest.config.mjs", () => {
 
   // RISA-1096: at a load of 38, fewer workers as well as the raised limits; at 15 or under, today's of both.
   it("runs fewer workers at a load of 38 than at 10, and Vitest's own count at 1 slot and 15 or under", () => {
-    const cores = availableParallelism();
+    const cores = poolCores();
     const one = { RISA_CHECK_SLOTS: "1" };
-    expect(workers("10", one)).toBeNull();
-    expect(workers("15", one)).toBeNull();
+    expect(workers("10", one)).toBe(testWorkers({ load: 10, cores, slots: 1 }));
+    expect(workers("15", one)).toBe(testWorkers({ load: 15, cores, slots: 1 }));
     expect(workers("38", one)).toBe(testWorkers({ load: 38, cores, slots: 1 }));
     if (cores > 3) expect(workers("38", one)).toBeLessThan(cores - 1);
     const { testTimeout, hookTimeout } = testLimits({ load: 38 });
@@ -510,7 +519,7 @@ describe("vitest.config.mjs", () => {
 
   // RISA-1275: the check slots (else 2) share the cores even at a low load.
   it("shares the cores among the check slots, RISA_CHECK_SLOTS else 2", () => {
-    const cores = availableParallelism();
+    const cores = poolCores();
     expect(workers("4", { RISA_CHECK_SLOTS: "" })).toBe(testWorkers({ load: 4, cores, slots: 2 }));
     expect(workers("4", { RISA_CHECK_SLOTS: "3" })).toBe(testWorkers({ load: 4, cores, slots: 3 }));
     expect(workers("38", { RISA_CHECK_SLOTS: "2" })).toBe(testWorkers({ load: 38, cores, slots: 2 }));

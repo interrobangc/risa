@@ -15,6 +15,7 @@ import {
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { BRANCH } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
@@ -267,12 +268,12 @@ describe("memory sync's lock", () => {
     run("alpha");
     put("beta", "b.md", "b\n");
     const late = join(mem("beta"), "late.md");
-    // Each holds the lock a while; the first to hold it writes late.md after its read.
+    // Each holds the lock a while, and waits for it past any slow machine's sync (RISA-4884); the first to hold it writes late.md after its read.
     const script = `
       import { existsSync, writeFileSync } from "node:fs";
       import { sync } from ${JSON.stringify(MODULE)};
       const [config, main, late] = [JSON.parse(process.argv[1]), process.argv[2], process.argv[3]];
-      const r = sync(config, main, { beforeLocal: () => {
+      const r = sync(config, main, { lockWait: ${scaledWait(60_000)}, beforeLocal: () => {
         if (existsSync(late)) return;
         writeFileSync(late, "late\\n");
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
