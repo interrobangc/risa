@@ -135,6 +135,16 @@ const groupAlive = (pid) => {
     return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
   }
 };
+/** The processes of group PGID that still run, a zombie none of them. */
+const running = (/** @type {number} */ pgid) => {
+  const ps = runShort("ps", ["-A", "-o", "pid=,pgid=,stat="], { encoding: "utf8" });
+  expect(ps.status, String(ps.stderr)).toBe(0);
+  return String(ps.stdout)
+    .split("\n")
+    .map((l) => l.trim().split(/\s+/))
+    .filter(([, group, stat]) => Number(group) === pgid && !stat?.startsWith("Z"))
+    .map(([pid, , stat]) => ({ pid: Number(pid), stat }));
+};
 const ended = async (pid) => {
   const end = Date.now() + scaledWait(10_000);
   while (groupAlive(pid) && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
@@ -346,7 +356,13 @@ describe("session.sh --headless --cli codex", () => {
     expect(r.stderr).toContain("no thread from codex in time");
     expect(existsSync(join(sessions, `${NAME}.json`)) && record().pid).toBeFalsy();
     // Gone by the time the launch says so: the dispatcher reads the process table next (RISA-4744).
-    expect(alive(driverPid())).toBe(false);
+    // A killed one its parent hasn't reaped yet is a zombie, and gone as the launch reads it (RISA-5598).
+    const pid = driverPid();
+    expect(running(pid).filter((p) => p.pid === pid)).toEqual([]);
+    // Its app-server goes by the same signal, which the launch doesn't wait on.
+    const end = Date.now() + scaledWait(10_000);
+    while (running(pid).length && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+    expect(running(pid)).toEqual([]);
   });
 
   it("writes the session's heartbeat from a Codex PostToolUse input under the launch's env", () => {

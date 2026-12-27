@@ -989,9 +989,11 @@ describe("the bound on each part (RISA-1031)", () => {
       env: env({ PATH: `${bin}:${process.env.PATH}` }),
       started: (name) => begun.push(name),
     });
-    await until(() => probes().length === 1);
+    // A probe may run before this process has read its part's start line: until it has, the bound
+    // still counts for the part before (RISA-5291).
+    await until(() => begun.includes("sessions") && probes().length === 1);
     vi.advanceTimersByTime(7000);
-    await until(() => probes().length === 2);
+    await until(() => begun.includes("workers") && probes().length === 2);
     vi.advanceTimersByTime(3000);
     const [dispatcher, ...rest] = await texts;
     expect(dispatcher).toMatch(/^DISPATCHER: dead/);
