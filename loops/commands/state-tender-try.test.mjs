@@ -3,12 +3,11 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
-import { toRows } from "../../backlog/storage/rows.ts";
-import { FORM } from "../../backlog/test-form.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { storeFor } from "../store/private-store-write.ts";
+import { SECTION, toRows } from "../test-support/backlog-text.ts";
 import { makeRemote } from "../test-support/private-store-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -48,7 +47,7 @@ async function world() {
   Object.assign(process.env, IDENTITY);
   onTestFinished(() => Object.keys(IDENTITY).forEach((k) => delete process.env[k]));
   const topics = [
-    "## Topics\n",
+    `${SECTION}\n`,
     "| PRD | Flags | After | Hot files | Doc and notes |",
     "| --- | ----- | ----- | --------- | ------------- |",
     "| `oven` | — | — | — | — |",
@@ -71,7 +70,12 @@ async function world() {
   const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
   const repos = NAMES.map((name) => join(home, name));
   for (const [i, name] of NAMES.entries()) {
-    put(join(repos[i], "risa.json"), { ...sample, name, inbox: { repo: remote, planning: true } });
+    put(join(repos[i], "risa.json"), {
+      ...sample,
+      name,
+      inbox: { repo: remote, planning: true },
+      backlog: { ...sample.backlog, prdsHeading: SECTION },
+    });
     put(join(repos[i], ".loops/.asks/.on-hub"), "");
   }
   const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
@@ -104,7 +108,7 @@ async function world() {
   }
   await OPS["backlog.import"](db, {
     project: "dairy",
-    ...toRows({ ...FORM, heading: "## Topics" }, { backlog: topics, archive: null }),
+    ...toRows({ backlog: topics, archive: null }),
   });
   await OPS["backlog.confirm"](db, { project: "dairy" });
   await OPS["records.put"](db, { kind: "digest", key: "bakery", record: { machine: "galley" } });
