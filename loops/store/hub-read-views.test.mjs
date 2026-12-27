@@ -78,6 +78,12 @@ const GOLDEN = {
     ["default_at", TIME],
     ["machine", TEXT],
   ],
+  asks_ranked: [
+    ["project", TEXT],
+    ["machine", TEXT],
+    ["questions", JSONB],
+    ["seen_at", TIME],
+  ],
   claims: [
     ["project", TEXT],
     ["topic", TEXT],
@@ -683,6 +689,111 @@ describe("the read views", () => {
     expect(byId).toEqual(
       Object.fromEntries(cases.map(({ card, time }, n) => [`a${n + 1}`, [card === true, time]])),
     );
+  });
+
+  describe("asks_ranked", () => {
+    /** The rows of the stores named `ranked-…`, each as [project, machine, ids]. */
+    const ranked = async (/** @type {any} */ filter) => {
+      const { createReader } = await import("../../types/hub-read.mjs");
+      const rows = await createReader((text) => db.query(text)).asks_ranked(filter);
+      return rows.filter((r) => r.project.startsWith("ranked-"));
+    };
+    const short = (/** @type {any[]} */ rows) =>
+      rows.map((r) => [r.project, r.machine, r.questions.map((/** @type {any} */ q) => q.id)]);
+    const make = async (/** @type {string} */ project, text = "t") =>
+      (
+        await OPS["asks.create"](db, {
+          project,
+          machine: "galley",
+          ask: { kind: "question", askedAt: T0, topic: "ovens", text, options: [] },
+        })
+      ).id;
+    const entry = (/** @type {any} */ id, more = {}) => ({
+      id,
+      urgency: "soon",
+      reasons: [],
+      push: false,
+      ...more,
+    });
+    const publish = (/** @type {string} */ machine, /** @type {Record<string, any>} */ facts) =>
+      publishFacts(db, {
+        machine,
+        facts: Object.entries(facts).map(([key, fact]) => ({ kind: "asks-ranked", key, fact })),
+        ttlSec: 3600,
+      });
+
+    it("gives the fact's order, urgency, reasons and push with the ask's text, less those no longer open", async () => {
+      const project = "ranked-cellar";
+      const ids = [];
+      for (const text of ["one", "two", "three", "four"]) ids.push(await make(project, text));
+      const [a, b, c, d] = ids;
+      const top = { urgency: "now", reasons: ["holds a slot"], push: true };
+      const questions = [entry(d, top), entry("a99"), entry(a), entry(c), entry(b)];
+      await publish("ranker", { "cellar-repo": { project, questions } });
+      const [row] = await ranked({ project });
+      expect(row).toMatchObject({ project, machine: "ranker" });
+      expect(row.questions).toEqual([
+        { id: d, text: "four", ...top },
+        { id: a, text: "one", urgency: "soon", reasons: [], push: false },
+        { id: c, text: "three", urgency: "soon", reasons: [], push: false },
+        { id: b, text: "two", urgency: "soon", reasons: [], push: false },
+      ]);
+      // Each drops at once, with the fact as it was.
+      const settle = async (/** @type {string} */ id, /** @type {any} */ fields) => {
+        const { rev, ask } = await OPS["asks.get"](db, { project, id });
+        await OPS["asks.update"](db, { project, id, rev, ask: { ...ask, ...fields } });
+      };
+      const left = async () => short(await ranked({ project }));
+      await settle(d, { answer: "yes", answeredAt: T1 });
+      expect(await left()).toEqual([[project, "ranker", [a, c, b]]]);
+      await settle(a, { doneAt: T1 });
+      expect(await left()).toEqual([[project, "ranker", [c, b]]]);
+      await OPS["asks.archive"](db, { project, ids: [c] });
+      expect(await left()).toEqual([[project, "ranker", [b]]]);
+      // The last one gone, the row stays: nothing is open.
+      await settle(b, { answer: "yes", answeredAt: T1 });
+      expect(await left()).toEqual([[project, "ranker", []]]);
+    });
+
+    it("gives no row for an expired or a malformed fact, and the others all the same", async () => {
+      const id = await make("ranked-good");
+      await make("ranked-old");
+      await publish("ranker", {
+        good: { project: "ranked-good", questions: [entry(id), 5, null, "a1", { id: [id] }, {}] },
+        old: { project: "ranked-old", questions: [entry("a1")] },
+        bare: null,
+        text: "ranked-text",
+        list: ["ranked-list"],
+        none: { project: "ranked-none" },
+        object: { project: "ranked-object", questions: { 0: entry("a1") } },
+        word: { project: "ranked-word", questions: "none" },
+        number: { project: 5, questions: [] },
+        unnamed: { questions: [] },
+      });
+      await db.query(
+        "update machine_facts set expires_at = now() where kind = 'asks-ranked' and key = 'old'",
+      );
+      const { createReader } = await import("../../types/hub-read.mjs");
+      const rows = await createReader((text) => db.query(text)).asks_ranked();
+      expect(short(rows.filter((r) => r.machine === "ranker"))).toEqual([["ranked-good", "ranker", [id]]]);
+    });
+
+    it("gives a row per machine, and one project's given it", async () => {
+      const id = await make("ranked-twin");
+      const twin = { project: "ranked-twin", questions: [entry(id)] };
+      await publish("ranker", { twin, other: { project: "ranked-other", questions: [] } });
+      await publish("buoy", { twin: { ...twin, questions: [entry(id, { push: true })] } });
+      expect(short(await ranked())).toEqual([
+        ["ranked-other", "ranker", []],
+        ["ranked-twin", "buoy", [id]],
+        ["ranked-twin", "ranker", [id]],
+      ]);
+      const rows = await ranked({ project: "ranked-twin" });
+      expect(rows.map((r) => [r.machine, r.questions[0].push])).toEqual([
+        ["buoy", true],
+        ["ranker", false],
+      ]);
+    });
   });
 
   it("console_sends and console_delivery read one store's rows given its project, every store's without", async () => {
