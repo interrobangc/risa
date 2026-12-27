@@ -85,7 +85,7 @@ export function overFleetBudget(
   if (!fleet.budgetsNow || !fleet.claimsNow || !fleet.overBudget || !ours.account) return null;
   const budgets = fleet.budgetsNow({ store, env });
   if (!budgets?.budgets.some((b) => b.account === ours.account)) return null;
-  return fleet.overBudget(fleet.claimsNow({ store, env }), ours, budgets)
+  return fleet.overBudget(fleet.claimsNow({ store, env, live: true }), ours, budgets)
     ? `${ours.account} is at its budget across the fleet`
     : null;
 }

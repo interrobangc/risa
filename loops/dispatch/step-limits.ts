@@ -23,6 +23,7 @@ import {
   worktreeOf,
 } from "../scheduling/door.ts";
 import { programFor } from "../sessions/door.ts";
+import { hubConfigured } from "../store/hub-outage.ts";
 import { readReadings } from "../usage/door.ts";
 import { accountStateAt, accountsNow, autoSwapOf, drainOf, swapOf } from "./drain-reading.ts";
 import type { AccountsNow } from "./drain-reading.ts";
@@ -129,7 +130,8 @@ function readPinDrains(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, acct: Acco
 /**
  * The usage limits: the drain decision (scheduling's; near a limit nothing new opens, past it
  * nothing opens a claude), into G's `facts.drain`, and the account swap: a managed session still on the
- * old account holds the pick as draining (no start, plan or reopen; no allowance past it).
+ * old account holds the pick as draining (no start, plan or reopen; no allowance past it). LOCK "unread": the
+ * fleet's lock isn't read here (a dry run); unset: it is read now.
  */
 export function limitsOf(
   p: Paths,
@@ -137,12 +139,11 @@ export function limitsOf(
   env: NodeJS.ProcessEnv,
   say: Say,
   fleet: FleetDigest | null = null,
+  lock?: "unread",
 ) {
   const facts = g.facts;
   // With the machine config's `accounts`, judged by the current account (the one new sessions open on).
-  const acct = accountsNow(env);
-  if (acct.lockUnread)
-    say("account swap: none is weighed: whether the fleet is locked to an account couldn't be read");
+  const acct = accountsNow(env, lock);
   readPrograms(g, env, say);
   try {
     acct.logins = loginsOf(p.main, { env, now: facts.now, used: programsInUse(facts) });
@@ -177,6 +178,10 @@ export function limitsOf(
   } catch (e) {
     swapError = `account swap: ${wordsOf(e)}`;
   }
+  if (acct.lockUnread && (auto?.held || swap))
+    say(
+      `account swap: ${swap ? "nothing is ended for it" : "none is made"}: whether the fleet is locked to an account isn't known (${lock ? "a dry run doesn't read it" : "the hub couldn't be read"})`,
+    );
   const limited = drain.state === "limited";
   const holding = Boolean(swap?.step.holding) && !limited;
   if (swap && holding)
@@ -195,7 +200,9 @@ export const limitsStep: Step<{ fleet?: FleetDigest | null }, ReturnType<typeof 
   name: "usage",
   runs: () => true,
   fails: "throws",
-  step: ({ p, g, env }, { fleet }, say) => limitsOf(p, g, env, say, fleet ?? null),
+  // A dry run reads no fleet lock, and with no hub there is none (RISA-5607).
+  step: ({ p, g, env, mode }, { fleet }, say) =>
+    limitsOf(p, g, env, say, fleet ?? null, mode.dryRun && hubConfigured(env) ? "unread" : undefined),
 };
 
 type Picked = ReturnType<typeof startAccountOf>;

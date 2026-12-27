@@ -37,7 +37,7 @@ type Facts = Pick<StepFacts, "p" | "g" | "env" | "handed"> & { mode: { dryRun: b
 export type Limits = {
   drain: Drain;
   /** The account it judges by. */
-  acct: Pick<AccountsNow, "account">;
+  acct: Pick<AccountsNow, "account" | "lockUnread">;
   auto: AutoSwap | null;
   swap: SwapNow | null;
   /** The line of a swap that couldn't be read, or null. */
@@ -296,7 +296,7 @@ export const drainStep: Step<Limits, boolean, Facts> = {
   fails: "said",
   step(facts, limits, say) {
     const { p, g, env, mode } = facts;
-    const { drain, auto, swap, swapError } = limits;
+    const { drain, acct, auto, swap, swapError } = limits;
     if (swapError) say(swapError);
     const { dryRun } = mode;
     const now = g.facts.now;
@@ -305,7 +305,11 @@ export const drainStep: Step<Limits, boolean, Facts> = {
     const swapped = swapOver(auto, { dryRun, now, graceMs: swapGraceMs(env) }, door, say);
     const unknown = reportUnknown(drain, { before: prev.unknownReported === true, dryRun }, door, say);
     const ended = endLimited(facts, limits, { swapped, before: prev.reported ?? [] }, door, say);
-    const moved = swap ? endSwapped(swap, { dryRun, now, headless: headlessNames(g) }, door, say) : false;
+    // With the fleet's lock unread its sessions may be where they belong: they wait for a tick that reads it.
+    const moved =
+      swap && !acct.lockUnread
+        ? endSwapped(swap, { dryRun, now, headless: headlessNames(g) }, door, say)
+        : false;
     const acted = swapped || unknown.acted || ended.acted || moved;
     if (!dryRun) {
       const { state, allow = null } = drain;

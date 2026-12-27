@@ -646,6 +646,17 @@ describe("two machines' claim-then-start steps on one hub", () => {
     });
     expect(got.started).toMatchObject({ start: false, choice: { action: "none" } });
     expect(got.started?.choice.why).toContain("the hub can't be reached");
+    // The same where the first refusal is this machine's own: its account has no room.
+    const full = stepOn(repoOf("pantry"), {
+      machine: "pantry",
+      next: nextPick(facts, HOW),
+      pickWithout: againOn("pantry", { caps: { prds: 9 } }, down),
+      fleet: /** @type {any} */ (down("pantry")),
+      room: { ok: false, why: "crew at its budget's 3 lanes" },
+    });
+    expect(full.asked).toEqual(["oven-timer"]);
+    expect(full.started).toMatchObject({ start: false, choice: { action: "none" } });
+    expect(full.started?.choice.why).toContain("the hub can't be reached");
   });
 
   it("starts nothing more in a tick whose claims can't be read again (RISA-5466)", () => {
