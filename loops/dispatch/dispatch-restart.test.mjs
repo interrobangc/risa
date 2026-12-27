@@ -7,6 +7,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { secs } from "../test-support/scaled-secs.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { lockHolder, supersededOf } from "../dispatch.mjs";
 import { stopHolder } from "./lock-holder.ts";
@@ -124,7 +125,6 @@ beforeAll(() => {
     RISA_INBOX_DIR: join(root, "inbox"),
     RISA_CLAUDE_PROJECTS: join(root, "projects"),
     RISA_CLAUDE_CONFIG: join(root, "claude.json"),
-    RISA_DISPATCH_START_SECS: "20",
     STUB_STATE: state,
     STUB_MAIN: main,
     STUB_LOCK: lock,
@@ -189,6 +189,8 @@ afterAll(async () => {
 }, scaledWait(30_000));
 
 beforeEach(() => {
+  // How long --restart waits for its new dispatcher: grown with the load as the waits on it are (RISA-5628).
+  env.RISA_DISPATCH_START_SECS = String(secs(20));
   rmSync(state, { recursive: true, force: true });
   mkdirSync(state, { recursive: true });
   rmSync(loops, { recursive: true, force: true });

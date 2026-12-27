@@ -26,3 +26,7 @@ export function useCompileCache(): (root: string) => {
     return { NODE_COMPILE_CACHE: link, NODE_COMPILE_CACHE_PORTABLE: "1" };
   };
 }
+
+/** `useCompileCache` for a file's cases, unless the run gave every test one cache (CI's), which they inherit. */
+export const useFileCompileCache = (): ((root: string) => NodeJS.ProcessEnv) =>
+  process.env.NODE_COMPILE_CACHE ? () => ({}) : useCompileCache();

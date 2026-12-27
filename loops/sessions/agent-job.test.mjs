@@ -27,6 +27,7 @@ import { isResult, resultPath, stopHook } from "./agent-job-result.ts";
 import { parseAgentArgs, sessionStart, outsideName, OUTSIDE_NAME_MAX } from "./agent-job.ts";
 import { CLEAN_END_WAIT, runsLauncher } from "./side-session.ts";
 import { readRecords } from "../jobs/door.ts";
+import { secs } from "../test-support/scaled-secs.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -309,11 +310,6 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       RISA_CLAUDE_BIN: stub,
       RISA_END_WAIT: "2",
       RISA_JOB_POLL_MS: "50",
-      // The product's own: a clean stop is a chain of node starts, and a shorter grace KILLs the
-      // runner in the middle of it, then runs the whole chain again (RISA-4642). Grown with the load as
-      // the waits are: a case that TERMs a runner itself has no `stopJob` to clean up after that KILL,
-      // and its session would live on past the case's limit (RISA-5605).
-      RISA_JOB_KILL_GRACE: String(scaledWait(10_000) / 1000),
       RISA_SIGNAL: "off",
       STUB_TEST_PID: String(process.pid),
       FAKE_CLAUDE: stub,
@@ -394,6 +390,11 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       RISA_SESSIONS_DIR: sessions,
       RISA_MACHINE_CONFIG: machine,
       STUB_STATE: state,
+      // The product's own 10 s: a clean stop is a chain of node starts, and a shorter grace KILLs the
+      // runner in the middle of it, then runs the whole chain again (RISA-4642). Grown with the load as the
+      // case starts: one that TERMs a runner itself has no `stopJob` to clean up after that KILL, and its
+      // session would live on past the case's limit (RISA-5605).
+      RISA_JOB_KILL_GRACE: String(secs(10)),
       ...extra,
     };
     const cli = async (/** @type {string[]} */ args) => {

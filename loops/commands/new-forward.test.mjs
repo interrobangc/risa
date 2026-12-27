@@ -8,25 +8,13 @@
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { useCompileCache } from "../test-support/compile-cache.ts";
-import { git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
+import { useFileCompileCache } from "../test-support/compile-cache.ts";
+import { PLAN, SLICE_2, git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // The cases' node starts share one compile cache (CI's own where it set one): a start is a dozen of
 // them, half of each one's CPU spent compiling (RISA-5599).
-const compileCache = process.env.NODE_COMPILE_CACHE ? () => ({}) : useCompileCache();
-
-const PLAN = `# Plan: T
-
-## Slice 1: First
-
-Stack: no · Reads: none · Tests: unit
-`;
-const SLICE_2 = `
-## Slice 2: Second
-
-Stack: no · Reads: none · Tests: unit · Check: loops/x.test.mjs
-`;
+const compileCache = useFileCompileCache();
 
 describe("commands/new.sh start and a branch behind the trunk", () => {
   let root, main, loops, env;

@@ -20,7 +20,7 @@ import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-fi
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readSlices } from "../scheduling/slot-facts.ts";
-import { useCompileCache } from "../test-support/compile-cache.ts";
+import { useFileCompileCache } from "../test-support/compile-cache.ts";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { BASE, STEEP, scaledWait } from "../test-support/test-limits.mjs";
 
@@ -40,7 +40,7 @@ const LIMIT = (BASE.testTimeout * STEEP.max) / 1000;
 
 // A start is a dozen node starts, most of each one's time spent compiling (RISA-4601): the file
 // shares one compile cache, warmed in beforeAll, unless the run gave every test one (CI's).
-const compileCache = process.env.NODE_COMPILE_CACHE ? () => ({}) : useCompileCache();
+const compileCache = useFileCompileCache();
 
 describe("the scripts that wait or warn", () => {
   let root, main, loops, loadFile, env;
