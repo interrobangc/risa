@@ -86,7 +86,7 @@ export function runOf(env: NodeJS.ProcessEnv): Run | null {
 }
 
 /** The launch RECORD is of. */
-const launchOf = (record: SessionRecord): string =>
+export const launchOf = (record: SessionRecord): string =>
   String(isHeadless(record) ? (record.launchId ?? record.sessionId ?? "") : (record.pid ?? ""));
 
 const fresh = (now: number): RunFile => ({
@@ -240,6 +240,10 @@ export const asks = (run: Run, call: string | null, now = Date.now()) =>
 export const isAsking = (file: RunFile, now = Date.now()) =>
   file.asking !== null && now - file.asking.at < ASKING_MS;
 
+/** Whether FILE's session takes no mail, as it is about to be ended. */
+export const isClosing = (file: RunFile, now = Date.now()) =>
+  file.closing !== null && now - file.closing < CLOSED_TO_MAIL_MS;
+
 /** Whether TOKEN's take may be made: `ok`, or why not. Asked again for a take under way, it says whether its hand still waits. */
 export const beginTake = (
   run: Run,
@@ -250,7 +254,7 @@ export const beginTake = (
     const begun = file.takes[token];
     if (begun) return begun.gaveUp ? "gave up" : "ok";
     if (file.conversation === null) return "unbound";
-    if (file.closing !== null && now - file.closing < CLOSED_TO_MAIL_MS) return "closing";
+    if (isClosing(file, now)) return "closing";
     if (file.owner !== null && file.owner !== "ours") return "owned";
     file.takes[token] = { at: now };
     return "ok";
@@ -402,13 +406,9 @@ export function clearLeft(sessions: string, name: string, ids: string[]) {
     });
 }
 
-/** The takes of NAME no hand waits for, for the courier to ask the hub about. */
-export const openTakes = (
-  sessions: string,
-  name: string,
-  now = Date.now(),
-): { run: Run; token: string; at: number }[] =>
-  chatRunsOf(sessions, name).flatMap(({ run, file }) =>
+/** The takes no hand waits for, for the courier to ask the hub about. */
+export const openTakes = (sessions: string, now = Date.now()): { run: Run; token: string; at: number }[] =>
+  chatRuns(sessions).flatMap(({ run, file }) =>
     Object.entries(file.takes)
       .filter(([, t]) => t.gaveUp || now - t.at >= HAND_GONE_MS)
       .map(([token, t]) => ({ run, token, at: t.at })),

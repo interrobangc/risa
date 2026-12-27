@@ -15,7 +15,8 @@
 //   that fit whole in ROOM characters, claimed under TOKEN.
 // - console.taken({ tokens, machine }): the ids each token claimed. Reads only.
 // - console.reject, seen({ id, token }); console.unanswered({ ids, machine }); console.refuse({ id, machine, reason }).
-// - console.expire(), console.queued({ projects }), console.switch({ project }), courier.beat({ machine, … }).
+// - console.queued({ projects }): what waits in them, and which are switched on.
+// - console.expire(), console.switch({ project }), courier.beat({ machine, … }).
 import { HubOld, isoOrNull, migrationFiles, schemaOf } from "../store/hub-db.ts";
 import type { Db, Tx } from "../store/hub-db.ts";
 import { envelopeId, envelopeTime, parseEnvelope } from "./console-envelope.ts";
@@ -388,20 +389,32 @@ async function expire(db: Db): Promise<number> {
 
 export type QueuedRow = { id: string; project: string; to: string; queuedAt: string };
 
-async function queued(db: Db, a: any): Promise<QueuedRow[]> {
+/** What waits in the projects asked for, and which of them have this mailbox switched on. */
+export type Queued = { on: string[]; rows: QueuedRow[] };
+
+async function queued(db: Db, a: any): Promise<Queued> {
   await needConsole(db);
+  const asked = JSON.stringify(texts(a?.projects));
+  const on = await db.query(
+    `select project from console_projects
+     where project in (select jsonb_array_elements_text($1::text::jsonb)) order by project`,
+    [asked],
+  );
   const rows = await db.query(
     `select id, project, recipient, queued_at from console_mail
      where state = 'queued' and sent_at > now() - make_interval(hours => $2)
        and project in (select jsonb_array_elements_text($1::text::jsonb)) order by queued_at, id`,
-    [JSON.stringify(texts(a?.projects)), WAIT_HOURS],
+    [asked, WAIT_HOURS],
   );
-  return rows.map((r) => ({
-    id: r.id,
-    project: r.project,
-    to: r.recipient,
-    queuedAt: new Date(r.queued_at).toISOString(),
-  }));
+  return {
+    on: on.map((r) => r.project),
+    rows: rows.map((r) => ({
+      id: r.id,
+      project: r.project,
+      to: r.recipient,
+      queuedAt: new Date(r.queued_at).toISOString(),
+    })),
+  };
 }
 
 async function switchOn(db: Db, a: any): Promise<boolean> {

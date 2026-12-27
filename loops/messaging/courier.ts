@@ -1,0 +1,352 @@
+// The courier (realtime-chat-courier-1, RISA-5548): the one process on each machine that brings phone chat's messages
+// to the sessions here. What it knows of sessions, claims and folders is handed to it (CourierFacts).
+//
+// It listens on the hub's `console` channel and passes at each notification and every PASS_MS: it settles takes whose
+// answer was lost, tells the hub what may not have been answered, raises a flag and wakes a session where
+// mail waits (courier-pass.ts), and beats. At its socket (courier-socket.ts) a session's own hook asks for its mail, and
+// the console here sends.
+//
+// A message is claimed once, by console.take, which is never called twice for one token. A take is announced in
+// the session's run file before the call and settled after it, so one cut off anywhere (a crash, the hub lost) is
+// asked about later by its token, and what it claimed is told as unanswered: never given again.
+// It keeps nothing of its own: started again, it reads all this from the run files and the hub.
+import { createHash, randomUUID } from "node:crypto";
+import { HUB_VAR } from "../config/machine.ts";
+import { isSessionName } from "../shared/session-name.ts";
+import { releaseOf } from "../shared/this-release.ts";
+import { HubDown, HubOld, connect as connectHub } from "../store/hub-db.ts";
+import type { Db } from "../store/hub-db.ts";
+import { hubEnv } from "../store/live-backend.ts";
+import { verifyConsoleEnvelope } from "./console-envelope.ts";
+import { beatRun, courierPass } from "./courier-pass.ts";
+import type { RunHere, SeenRun, Waiting } from "./courier-pass.ts";
+import { listenCourier } from "./courier-socket.ts";
+import type { CourierRequest, HandAnswer, HandAsk } from "./courier-socket.ts";
+import { consoleOps } from "./hub-console.ts";
+import type { Owner, Queued, TakeAnswer } from "./hub-console.ts";
+import type { PostResult } from "./inbox-sweep.ts";
+import { readConsoleKey } from "./messages.ts";
+
+const PASS_MS = 5_000;
+const EXPIRE_MS = 60_000;
+const BEAT_MS = 20_000;
+/** The first and the longest wait after a lost connection, and the wait on a hub below the migration. */
+const RETRY_MS = 1_000;
+const MAX_RETRY_MS = 30_000;
+const OLD_HUB_MS = 60_000;
+/** A take that isn't on the hub this long after it began never will be: its own limit there is long past. */
+const NEVER_MADE_MS = 60_000;
+/** The seconds a hub call may take: far more than a take's own limit. */
+const CALL_SECONDS = "20";
+
+/** A take: the run that asked, by its records' folder, its name and launch, and the take's token. */
+export type TakeId = { folder: string; name: string; launch: string; token: string };
+/** What the courier is told of this machine; none of it reaches the hub but `holders`. */
+export type CourierFacts = {
+  machine: string;
+  /** The projects here, by their records' folder. */
+  projects(): { project: string; folder: string }[];
+  /** The live sessions whose records are in FOLDER, and what sessions there left with no answer known, by name. */
+  look(
+    folder: string,
+    now: number,
+  ): Promise<{ runs: Omit<RunHere, "project">[]; left: { name: string; ids: string[] }[] }>;
+  /** The machine whose claim holds a name's topic, or null, as the hub's claims say now. */
+  holders(db: Db): Promise<(project: string, name: string) => string | null>;
+  /** Why the session of ASK may take nothing now, or null. */
+  whyNot(ask: HandAsk): string | null;
+  /** A take is announced (`ok`), or may not be made; settled with what it claimed; or was lost: what it claimed is left. */
+  beginTake(take: TakeId): string;
+  settleTake(take: TakeId, ids: string[]): void;
+  lostTake(take: TakeId, ids: string[]): void;
+  /** The takes in FOLDER no hook waits for any more. */
+  openTakes(folder: string, now: number): (TakeId & { at: number })[];
+  setOwner(
+    run: Pick<RunHere, "folder" | "name" | "launch">,
+    conversation: string,
+    owner: Owner,
+    ours: boolean,
+  ): void;
+  /** Those left are told. */
+  clearLeft(folder: string, name: string, ids: string[]): void;
+  flag(run: RunHere, up: boolean): void;
+  wake(run: RunHere, text: string): Promise<PostResult>;
+};
+
+type Op = keyof typeof consoleOps;
+const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** A wake's line: no message's text, and never the same twice, as a repeated line may be dropped. */
+const wakeText = () =>
+  `Risa: phone chat waits for this session (wake ${randomUUID().slice(0, 8)}). Its messages come beside this line, from Risa's hook. If none came, there is nothing to do: end the turn.`;
+
+/** The courier, until SIGNAL: resolves once every request under way is answered. Run it under its lock alone. */
+export async function runCourier(
+  facts: CourierFacts,
+  {
+    env = process.env,
+    signal,
+    log,
+    connect = connectHub,
+    call: hubCall = (db, op, args) => (consoleOps[op] as (db: Db, args: any) => Promise<any>)(db, args),
+    passMs = PASS_MS,
+  }: {
+    env?: NodeJS.ProcessEnv;
+    signal: AbortSignal;
+    log: (line: string) => void;
+    connect?: typeof connectHub;
+    /** The hub's operation OP (tests cut it off). */
+    call?: (db: Db, op: Op, args: any) => Promise<any>;
+    passMs?: number;
+  },
+): Promise<void> {
+  const startedAt = new Date().toISOString();
+  let hub: Db | null = null;
+  let doorAt: string | null = null;
+  let waiting: Waiting = {};
+  let expiredAt = -Infinity;
+  let beatAt = -Infinity;
+  /** Bad signatures whose rejection isn't on the hub yet. */
+  let bad: { id: string; token: string }[] = [];
+  let told = "";
+  /** Says LINE unless it was the last thing said: a fault that lasts is one line. */
+  const say = (line: string) => {
+    if (line !== told) log(line);
+    told = line;
+  };
+  let nudged = false;
+  let wakeUp = () => {};
+  const nudge = () => {
+    nudged = true;
+    wakeUp();
+  };
+  signal.addEventListener("abort", nudge);
+  const rest = async (ms: number) => {
+    if (!nudged && !signal.aborted)
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        wakeUp = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+    nudged = false;
+  };
+
+  const call = async (op: Op, args?: unknown) => {
+    if (!hub) throw new HubDown("the courier has no connection to the hub");
+    const answer = await hubCall(hub, op, args);
+    doorAt = new Date().toISOString();
+    return answer;
+  };
+
+  /** Messages for ASK's session, whose take is announced: claimed, checked, and settled in its run file. */
+  async function take(ask: HandAsk): Promise<HandAnswer> {
+    const { folder, name, launch, conversation, token, room } = ask;
+    const id: TakeId = { folder, name, launch, token };
+    if (!isSessionName(name) || !/^[\w-]+$/.test(launch)) throw new Error("not a session's ask");
+    const project = facts.projects().find((p) => p.folder === folder)?.project;
+    if (!project) return { refused: "its project isn't one of this machine's" };
+    /** Nothing was asked of the hub. */
+    const no = (refused: string) => {
+      facts.settleTake(id, []);
+      return { refused };
+    };
+    if (signal.aborted) return no("the courier is stopping");
+    if (!hub) return no("the hub is down");
+    const closed = facts.whyNot(ask);
+    if (closed) return no(closed);
+    let holder: string | null;
+    try {
+      holder = (await facts.holders(hub))(project, name);
+    } catch (e) {
+      say(`the claims can't be read: ${why(e)}`);
+      return no("the claims can't be read");
+    }
+    if (holder !== null && holder !== facts.machine) return no(`${holder} runs its topic`);
+    const begun = facts.beginTake(id);
+    if (begun !== "ok") return no(begun);
+    const who = { project, name, machine: facts.machine, run: launch, conversation, token, room };
+    let answer: TakeAnswer;
+    try {
+      answer = await call("console.take", who);
+    } catch (e) {
+      // It may have been made: the token stays in the run file, and a pass asks what became of it.
+      say(`a take for ${project}/${name} got no answer: ${why(e)}`);
+      return { refused: "the hub didn't answer" };
+    }
+    if ("refused" in answer) {
+      facts.setOwner(id, conversation, answer.owner, false);
+      return no("the conversation is another session's");
+    }
+    if (answer.used) {
+      facts.lostTake(id, answer.used);
+      return { refused: "this take was made before" };
+    }
+    const key = readConsoleKey(env);
+    const good = answer.messages.filter((m) => verifyConsoleEnvelope(m, key) !== "bad");
+    facts.settleTake(
+      id,
+      good.map((m) => m.id),
+    );
+    const forged = answer.messages.filter((m) => !good.includes(m));
+    if (forged.length) {
+      bad.push(...forged.map((m) => ({ id: m.id, token })));
+      nudge();
+    }
+    return { messages: good.map((m) => ({ id: m.id, text: m.text })), word: key ? "user" : "claim" };
+  }
+
+  async function answer({ ask, ...a }: CourierRequest & Record<string, any>): Promise<unknown> {
+    if (ask === "take") return take(a as HandAsk);
+    if (ask === "send") return call("console.send", a.envelope);
+    if (ask === "cancel") return call("console.cancel", a);
+    if (ask === "lookup") return call("console.lookup", a);
+    throw new Error(`this courier has no "${ask}"`);
+  }
+
+  /** What became of the takes nobody waits for. */
+  async function settleLost(folder: string) {
+    const asked = Date.now();
+    const open = facts.openTakes(folder, asked);
+    if (!open.length) return;
+    const claimed: Record<string, string[]> = await call("console.taken", {
+      machine: facts.machine,
+      tokens: open.map((t) => t.token),
+    });
+    for (const t of open) {
+      const ids = claimed[t.token] ?? [];
+      if (ids.length || asked - t.at >= NEVER_MADE_MS) facts.lostTake(t, ids);
+    }
+  }
+
+  async function bind(run: RunHere) {
+    if (!run.chat || !run.conversation || run.owner !== null) return;
+    const { project, name, conversation } = run;
+    const owner: Owner = await call("console.bind", { project, name, conversation });
+    const ours = owner.project === project && owner.name === name;
+    facts.setOwner(run, conversation, owner, ours);
+    run.owner = ours ? "ours" : owner;
+    if (!ours)
+      log(`${project}/${name} is on ${owner.project}/${owner.name}'s conversation: it takes no phone chat`);
+  }
+
+  async function wake(run: SeenRun) {
+    const r = await facts.wake(run, wakeText());
+    if (r.ok === false) log(`${run.project}/${run.name} wasn't woken: ${r.reason}`);
+  }
+
+  /** STEP, whose fault is told and stops nothing beside it, unless the hub itself is out. */
+  async function part(step: () => Promise<unknown>) {
+    try {
+      await step();
+    } catch (e) {
+      if (e instanceof HubDown || e instanceof HubOld) throw e;
+      failed = true;
+      say(`part of the pass failed: ${why(e)}`);
+    }
+  }
+  let failed = false;
+
+  async function rejectBad() {
+    for (const b of bad) {
+      await call("console.reject", b);
+      bad = bad.filter((other) => other !== b);
+      log(`message ${b.id} has a bad signature: rejected`);
+    }
+  }
+
+  async function beat(runs: SeenRun[]) {
+    const key = readConsoleKey(env);
+    await call("courier.beat", {
+      machine: facts.machine,
+      release: releaseOf(),
+      startedAt,
+      doorAt,
+      keyPrint: key && createHash("sha256").update(key).digest("hex").slice(0, 12),
+      runs: runs.map(beatRun),
+    });
+    beatAt = Date.now();
+  }
+
+  async function pass(db: Db) {
+    failed = false;
+    const projects = facts.projects();
+    const names = projects.map((p) => p.project);
+    await part(rejectBad);
+    const { on, rows }: Queued = await call("console.queued", { projects: names });
+    const holderOf = await facts.holders(db);
+    const runs: SeenRun[] = [];
+    for (const { project, folder } of projects)
+      await part(async () => {
+        await settleLost(folder);
+        const seen = await facts.look(folder, Date.now());
+        for (const run of seen.runs) {
+          const holder = holderOf(project, run.name);
+          runs.push({ ...run, project, mayTake: holder === null || holder === facts.machine });
+        }
+        for (const { name, ids } of seen.left) {
+          await call("console.unanswered", { ids, machine: facts.machine });
+          facts.clearLeft(folder, name, ids);
+        }
+      });
+    for (const run of runs) if (on.includes(run.project)) await part(() => bind(run));
+    const step = courierPass(waiting, { now: Date.now(), runs, queued: rows });
+    waiting = step.waiting;
+    for (const { run, up } of step.flags) await part(async () => facts.flag(run, up));
+    await Promise.all(step.wakes.map(wake));
+    for (const { id, reason } of step.refuse)
+      await part(() => call("console.refuse", { id, machine: facts.machine, reason }));
+    if (Date.now() - expiredAt >= EXPIRE_MS)
+      await part(async () => {
+        await call("console.expire");
+        expiredAt = Date.now();
+      });
+    if (Date.now() - beatAt >= BEAT_MS) await part(() => beat(runs));
+  }
+
+  /** Listens on its own connection, which opens itself again: each time, what came meanwhile is looked for. */
+  const listen = async (db: Db) => {
+    const ours = (project: string) => facts.projects().some((p) => p.project === project);
+    try {
+      await db.listen("console", (project) => ours(project) && nudge(), nudge);
+    } catch (e) {
+      await close();
+      throw e;
+    }
+  };
+  const close = async () => {
+    const db = hub;
+    hub = null;
+    // fallback: a connection already lost has nothing to close
+    await (db?.abort ?? db?.end)?.().catch(() => {});
+  };
+  const door = await listenCourier(answer, { env, log });
+  log(`started, pid ${process.pid}, release ${releaseOf() ?? "unknown"}, as ${facts.machine}`);
+  let retryMs = RETRY_MS;
+  while (!signal.aborted) {
+    let restMs = passMs;
+    try {
+      if (!hub) {
+        const url = String(hubEnv(env)[HUB_VAR] ?? "");
+        hub = await connect(url, { env: { RISA_HUB_QUERY_SECS: CALL_SECONDS, ...env } });
+        await listen(hub);
+      }
+      await pass(hub);
+      if (!failed) say("serving");
+      retryMs = RETRY_MS;
+    } catch (e) {
+      say(`the pass failed: ${why(e)}`);
+      if (e instanceof HubOld) restMs = OLD_HUB_MS;
+      else if (e instanceof HubDown) {
+        await close();
+        restMs = retryMs;
+        retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
+      }
+    }
+    await rest(restMs);
+  }
+  await door.close();
+  await close();
+  log(`stopped, pid ${process.pid}`);
+}

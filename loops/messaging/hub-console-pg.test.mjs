@@ -48,7 +48,7 @@ describe.skipIf(!SERVER)("two callers of the console's mailbox", () => {
       const ask = takeAsk(project, { room: 60 });
       const got = await Promise.all([OPS["console.take"](a, ask), OPS["console.take"](b, ask)]);
       expect(got.flatMap((g) => g.messages)).toEqual([e]);
-      expect(await OPS["console.queued"](a, { projects: [project] })).toHaveLength(1);
+      expect((await OPS["console.queued"](a, { projects: [project] })).rows).toHaveLength(1);
     }
   });
 
@@ -58,7 +58,7 @@ describe.skipIf(!SERVER)("two callers of the console's mailbox", () => {
       const e = envelope({ project });
       const told = await Promise.all([OPS["console.send"](a, e), OPS["console.send"](b, e)]);
       expect(told.map((t) => t.state)).toEqual(["queued", "queued"]);
-      expect(await OPS["console.queued"](a, { projects: [project] })).toHaveLength(1);
+      expect((await OPS["console.queued"](a, { projects: [project] })).rows).toHaveLength(1);
     }
   });
 

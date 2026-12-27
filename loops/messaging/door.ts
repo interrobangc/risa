@@ -15,9 +15,11 @@ export type { PostResult, Reading, SweepTarget } from "./inbox-sweep.ts";
 export { formatMessages, formatSent } from "./message-text.ts";
 export { mailOps } from "./hub-messages.ts";
 export { turnsOps } from "./hub-turns.ts";
-export { NoCourier, askCourier, courierSocket } from "./courier-socket.ts";
+export { NoCourier, askCourier, courierSocket, risaHome } from "./courier-socket.ts";
 export type { HandAnswer, HandAsk } from "./courier-socket.ts";
 export { consoleMark, consoleOps } from "./hub-console.ts";
+export type { CourierFacts, TakeId } from "./courier.ts";
+export type { RunHere } from "./courier-pass.ts";
 export type { MoveFacts, SessionHere } from "./mailbox-move.ts";
 export {
   MAX_TEXT,
@@ -71,6 +73,7 @@ type WaitTell = typeof import("./wait-tell.ts");
 type Sweep = typeof import("./inbox-sweep.ts");
 type Wait = typeof import("./wait.ts");
 type Watcher = typeof import("./watcher.ts");
+type Courier = typeof import("./courier.ts");
 type TopicMail = typeof import("./topic-mail.ts");
 /** A checkout's mailboxes moved to the hub, and what that did, as lines and an exit code. */
 export const moveMail: Move["moveMail"] = async (...a) => (await import("./mailbox-move.ts")).moveMail(...a);
@@ -99,3 +102,6 @@ export const wordsSince: TopicMail["wordsSince"] = (...a) =>
   (require("./topic-mail.ts") as TopicMail).wordsSince(...a);
 /** The pickup's loop, until it is stopped. */
 export const watch: Watcher["watch"] = async (...a) => (await import("./watcher.ts")).watch(...a);
+/** The courier's loop, until it is stopped. */
+export const runCourier: Courier["runCourier"] = async (...a) =>
+  (await import("./courier.ts")).runCourier(...a);

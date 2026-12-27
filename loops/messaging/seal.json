@@ -66,6 +66,8 @@
     "recordWatchedInbox",
     "releaseDelivered",
     "reply",
+    "risaHome",
+    "runCourier",
     "send",
     "sendResult",
     "sendResultHere",

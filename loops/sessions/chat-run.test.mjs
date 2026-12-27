@@ -171,18 +171,18 @@ describe("a take whose hand gave up", () => {
       chat.dropTake(s.run, "k", NOW);
       if (!settleFirst) chat.settleTake(s.run, "k", ["m1"]);
       expect(s.left()).toEqual(["m1"]);
-      expect(chat.openTakes(s.sessions, "scout", NOW)).toMatchObject([{ token: "k", at: NOW }]);
+      expect(chat.openTakes(s.sessions, NOW)).toMatchObject([{ token: "k", at: NOW }]);
       expect(chat.beginTake(s.run, "k", NOW)).toBe("gave up");
       chat.forgetTake(s.run, "k");
-      expect(chat.openTakes(s.sessions, "scout", NOW)).toEqual([]);
+      expect(chat.openTakes(s.sessions, NOW)).toEqual([]);
     }
   });
 
   it("is asked about once nobody can be waiting for it, though the hand never said so", () => {
     const s = inTurn();
     chat.beginTake(s.run, "k", NOW);
-    expect(chat.openTakes(s.sessions, "scout", NOW + 5_000)).toEqual([]);
-    expect(chat.openTakes(s.sessions, "scout", NOW + 10_000)).toHaveLength(1);
+    expect(chat.openTakes(s.sessions, NOW + 5_000)).toEqual([]);
+    expect(chat.openTakes(s.sessions, NOW + 10_000)).toHaveLength(1);
   });
 });
 

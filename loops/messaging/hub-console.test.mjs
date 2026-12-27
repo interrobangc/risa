@@ -202,7 +202,7 @@ describe("what becomes of a claimed message", () => {
     await call("console.send", old);
     await call("console.send", gone);
     expect(
-      (await call("console.queued", { projects: [project] })).map((/** @type {any} */ r) => r.id),
+      (await call("console.queued", { projects: [project] })).rows.map((/** @type {any} */ r) => r.id),
     ).toEqual([old.id, gone.id]);
     await age(old.id, 25 * HOUR);
     await age(gone.id, 91 * 24 * HOUR);
@@ -210,7 +210,10 @@ describe("what becomes of a claimed message", () => {
     expect([await state(old.id), await state(gone.id)]).toEqual(["expired", "none"]);
     const again = envelope({ project, id: gone.id, sentAt: at(-91 * 24 * HOUR) });
     expect((await call("console.send", again)).state).toBe("unknown");
-    expect(await call("console.queued", { projects: [project] })).toEqual([]);
+    expect(await call("console.queued", { projects: [project, "unswitched"] })).toEqual({
+      on: [project],
+      rows: [],
+    });
   });
 });
 
