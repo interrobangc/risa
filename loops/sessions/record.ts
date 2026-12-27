@@ -76,13 +76,16 @@ const fileOf = (dir: string, name: string) => {
   return join(dir, `${name}.json`);
 };
 
+/** Whether PATH is there; one that can't be looked at (its folder closed to us) throws, where existsSync says no. */
+const isThere = (path: string): boolean => statSync(path, { throwIfNoEntry: false }) !== undefined;
+
 /**
  * NAME's record, null only when its file is absent; a read or parse that fails throws, so a
  * caller can tell a gone record from one it couldn't read (RISA-2788). readRecord reads both as null.
  */
 export function readRecordStrict(dir: string, name: string): SessionRecord | null {
   const f = fileOf(dir, name);
-  if (!existsSync(f)) return null;
+  if (!isThere(f)) return null;
   return JSON.parse(readFileSync(f, "utf8"));
 }
 
@@ -144,7 +147,7 @@ export function readRecords(
   names?: string[],
   { strict = false }: { strict?: boolean } = {},
 ): { name: string; record: SessionRecord }[] {
-  if (!existsSync(dir)) return [];
+  if (!(strict ? isThere(dir) : existsSync(dir))) return [];
   // In their files' order, as ever: `prd-oven-2.json` comes before `prd-oven.json`.
   const files: string[] =
     names?.map((n) => `${n}.json`) ?? readdirSync(dir).filter((f: string) => f.endsWith(".json"));

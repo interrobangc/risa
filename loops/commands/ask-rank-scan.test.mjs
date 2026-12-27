@@ -1,7 +1,7 @@
 // The state tender's scan of the open questions (ask-rank-scan.ts), on fictional checkouts with their real
 // files and a stand-in for the hub: what it reads, what it vouches for, and that whatever it can't read
 // drops that project alone. That its answer is the command's is ranked-view.test.mjs's.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
@@ -95,7 +95,9 @@ it("gives an empty list where no question is open, with no topics and no records
   for (const holder of ["backlog", "tender", "coordinator"]) record(main, holder, "{ torn");
   checkout("cellar", { onHub: false });
   expect(await scan()).toEqual([factOf("bakery", []), factOf("cellar", [])]);
-  expect(call.mock.calls).toEqual([["asks.list", { project: "bakery-store", archived: false }]]);
+  expect(call.mock.calls).toEqual(
+    ["bakery-store", "cellar-store"].map((project) => ["asks.list", { project, archived: false }]),
+  );
   expect(log).toEqual([]);
 });
 
@@ -113,7 +115,37 @@ it("gives no fact for an open question that is still a file here", async () => {
   const main = checkout("bakery", { onHub: false });
   writeFileSync(join(main, ".loops/.asks/a1.json"), JSON.stringify(ask()));
   expect(await scan()).toEqual([]);
-  expect(call).not.toHaveBeenCalled();
+});
+
+it("gives no fact for a folder not on the hub whose project has an open question there, another machine's", async () => {
+  checkout("bakery", { onHub: false });
+  hub["bakery-store"] = [ask({ answeredAt: "2026-12-20T08:30:00.000Z" })];
+  expect(await scan()).toEqual([factOf("bakery", [])]);
+  hub["bakery-store"].push(ask({ id: "a2" }));
+  expect(await scan()).toEqual([]);
+});
+
+it("gives no fact for two checkouts that keep their questions under one name, and says so of each", async () => {
+  const inbox = { repo: "git@example.invalid:fleet/inbox.git", file: "bakery-store.md" };
+  const main = checkout("bakery");
+  const other = checkout("bakery-copy", { config: { inbox } });
+  checkout("cellar");
+  expect(await scan()).toEqual([factOf("cellar", [])]);
+  expect(log).toEqual([
+    expect.stringContaining(`${other} keeps its questions under bakery-store too`),
+    expect.stringContaining(`${main} keeps its questions under bakery-store too`),
+  ]);
+});
+
+it("takes one reading of the config: a store name changed while the hub answers mixes no two projects", async () => {
+  const main = checkout("bakery");
+  hub["bakery-store"] = [ask()];
+  const list = call.getMockImplementation();
+  call.mockImplementation(async (...a) => {
+    writeFileSync(join(main, "risa.json"), "{ torn");
+    return list?.(...a);
+  });
+  expect(await scan()).toEqual([factOf("bakery", [RANKED])]);
 });
 
 it("gives no fact where the topics can't be known current: a store whose clone holds no switch", async () => {
@@ -137,6 +169,12 @@ const BREAKS = {
   "the go-between's record is torn": (main) => record(main, "backlog", "{ torn"),
   "the tender's record is torn": (main) => record(main, "tender", "{ torn"),
   "the coordinator's record is torn": (main) => record(main, "coordinator", "{ torn"),
+  "its records' folder is closed to it": (main) => {
+    const dir = join(main, ".loops/.sessions");
+    record(main, "tender");
+    chmodSync(dir, 0o600);
+    onTestFinished(() => chmodSync(dir, 0o700));
+  },
   "its config is torn": (main) => writeFileSync(join(main, "risa.json"), "{ torn"),
 };
 it.each(Object.entries(BREAKS))("drops the project alone, and says so, when %s", async (_, broken) => {

@@ -4,18 +4,27 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { connect, migrate } from "../store/hub-db.ts";
+import { connect } from "../store/hub-db.ts";
 import { stubScanners } from "../test-support/stub-scanners.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { listFacts } from "./state-facts.ts";
 import { run } from "./state-tender.ts";
 
 /** @type {any} */ let db;
+/** @type {string} */ let url;
+/** @type {string} */ let folder;
+/** @type {() => Promise<void>} */ let drop;
 beforeAll(async () => {
-  db = await connect("pglite:", { cache: true });
-  await migrate(db);
+  folder = tempDir("tender-ranked-hub-");
+  ({ url, drop } = await freshHub(join(folder, "hub")));
+  db = await connect(url);
 });
-afterAll(() => db?.end());
+afterAll(async () => {
+  await db?.end();
+  await drop?.();
+  removeTemp(folder);
+});
 
 const factOf = (/** @type {string} */ key, /** @type {number} */ round) => ({
   kind: "asks-ranked",
@@ -38,7 +47,7 @@ async function rounds(machine, ranked, { failing = [], hubUp = () => true } = {}
   );
   const env = {
     HOME: home,
-    RISA_HUB_URL: "pglite:",
+    RISA_HUB_URL: url,
     RISA_MACHINE_CONFIG: config,
     RISA_MACHINE_NAME: machine,
     RISA_CLAUDE_BIN: "no-such-claude-for-the-test",
@@ -47,6 +56,8 @@ async function rounds(machine, ranked, { failing = [], hubUp = () => true } = {}
   let round = 0;
   /** @type {any[]} */
   const seen = [];
+  /** The clock at each round's start, from the first. */
+  const starts = [0];
   const look = async () => {
     const { rows } = await listFacts(db, { machine, kind: "asks-ranked" });
     seen.push(rows.map((r) => [r.key, r.fact.round]));
@@ -76,13 +87,14 @@ async function rounds(machine, ranked, { failing = [], hubUp = () => true } = {}
         await look();
         round++;
         clock += ms;
+        starts.push((starts.at(-1) ?? 0) + ms);
       },
     },
   );
   await look();
   const { rows } = await listFacts(db, { machine });
   const log = readFileSync(join(home, ".risa", "state-tender.log"), "utf8");
-  return { seen, kinds: [...new Set(rows.map((r) => r.kind))], log, scanner, home };
+  return { seen, kinds: [...new Set(rows.map((r) => r.kind))], log, scanner, home, starts };
 }
 
 it("is on the hub in the round that connects, given the repos, the machine and the round's time", async () => {
@@ -111,7 +123,7 @@ it("drops a project the scanner no longer gives at the next round, another's sta
 });
 
 it("is worked out afresh in a round whose own scan failed, the last facts kept beside it", async () => {
-  const { seen, kinds, scanner } = await rounds(
+  const { seen, kinds, scanner, starts } = await rounds(
     "scullery",
     [[factOf("bakery", 0)], [factOf("bakery", 1)], []],
     { failing: [1, 2] },
@@ -119,7 +131,7 @@ it("is worked out afresh in a round whose own scan failed, the last facts kept b
   expect(seen).toEqual([[["bakery", 0]], [["bakery", 1]], []]);
   expect(kinds).toContain("tender");
   // The time is the round's own, not the last good scan's.
-  expect(scanner.mock.calls.map(([o]) => o.now - scanner.mock.calls[0][0].now)).toEqual([0, 5000, 10_000]);
+  expect(scanner.mock.calls.map(([o]) => o.now - scanner.mock.calls[0][0].now)).toEqual(starts);
 });
 
 it("that throws leaves no fact of its own, is logged once, and the others are still published", async () => {

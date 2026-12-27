@@ -3,7 +3,6 @@
 import type { MoveResult } from "../attention/asks-import.ts";
 import {
   ARCHIVE_DAYS,
-  IDLE_MIN,
   REPORT_DAYS,
   answeredLine,
   awaitsAnswer,
@@ -40,8 +39,8 @@ import {
   askersBeside,
   gatherFacts,
   goBetweenAttending,
-  minutesOf,
   relayFacts,
+  relayTimes,
   whoIsLiveIn,
   windowsOf,
 } from "./ask-facts.ts";
@@ -157,8 +156,7 @@ export async function asks(argv: string[]) {
     const facts = await relayFacts(dir);
     const now = nowOf();
     const plan = relayPlan(listAsks(dir, { owed: isLateCard }), facts, now, {
-      ...windowsOf(),
-      idleMin: minutesOf("RISA_ASK_IDLE_MIN", IDLE_MIN),
+      ...relayTimes(),
       label: (a) => askerLabel(dir, a.session),
     });
     console.log(

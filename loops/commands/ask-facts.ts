@@ -1,7 +1,7 @@
 // The facts attention is handed for its asks (loops/attention/PAGE.md): the sessions and who waits on
 // what, who takes an ask before the user, the registry's rows, and what the tidy retires a report on. Each is optional: a missing folder,
 // backlog or ps gives none.
-import { COORDINATOR_MIN, DISPATCHER_SESSIONS, RELAY_MIN, TENDER_MIN } from "../attention/door.ts";
+import { COORDINATOR_MIN, DISPATCHER_SESSIONS, IDLE_MIN, RELAY_MIN, TENDER_MIN } from "../attention/door.ts";
 import type { Ask, AskFacts, Live, RelayFacts, Windows } from "../attention/door.ts";
 import { loadConfig } from "../config/config.ts";
 import {
@@ -68,17 +68,26 @@ export async function openRows(
   return openTopics(loadConfig().config, main, { hub });
 }
 
+type Env = Record<string, string | undefined>;
+
 /** A minutes setting of the environment (fractions allowed), else FALLBACK. */
-export const minutesOf = (key: string, fallback: number): number => minutesIn(process.env[key], fallback);
+export const minutesOf = (key: string, fallback: number, env: Env = process.env): number =>
+  minutesIn(env[key], fallback);
 
 /**
  * How long the go-between, the tender and the coordinator have a question, in minutes: RISA_ASK_RELAY_MIN,
  * RISA_TENDER_MIN and RISA_COORDINATOR_MIN.
  */
-export const windowsOf = (): Required<Windows> => ({
-  relayMin: minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN),
-  tenderMin: minutesOf("RISA_TENDER_MIN", TENDER_MIN),
-  coordinatorMin: minutesOf("RISA_COORDINATOR_MIN", COORDINATOR_MIN),
+export const windowsOf = (env: Env = process.env): Required<Windows> => ({
+  relayMin: minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN, env),
+  tenderMin: minutesOf("RISA_TENDER_MIN", TENDER_MIN, env),
+  coordinatorMin: minutesOf("RISA_COORDINATOR_MIN", COORDINATOR_MIN, env),
+});
+
+/** The times relayPlan judges by: windowsOf, and how recently the user typed to count as there (RISA_ASK_IDLE_MIN). */
+export const relayTimes = (env: Env = process.env): Required<Windows> & { idleMin: number } => ({
+  ...windowsOf(env),
+  idleMin: minutesOf("RISA_ASK_IDLE_MIN", IDLE_MIN, env),
 });
 
 /** The sessions that take an ask before the user, no other record read. */
@@ -87,9 +96,11 @@ export const holdersBeside = (dir: string): SessionFacts => sessionsBeside(dir, 
 /** Who is there to take an ask before the user. */
 export const whoIsLiveIn = (dir: string): Live => whoIsLive(holdersBeside(dir).seats);
 
-/** What the relay reads of the sessions FACTS: who waits on what, who takes an ask, and when the user last typed to a live go-between. */
-export function relayFactsOf(facts: SessionFacts): Omit<RelayFacts, "rows"> {
-  const live = whoIsLive(facts.seats);
+/** What the relay reads of the sessions FACTS: who waits on what, who takes an ask (LIVE), and when the user last typed to a live go-between, read now. */
+export function relayFactsOf(
+  facts: SessionFacts,
+  live: Live = whoIsLive(facts.seats),
+): Omit<RelayFacts, "rows"> {
   return {
     sessions: facts.seats,
     waitedOn: facts.waitsOn,
@@ -101,8 +112,10 @@ export function relayFactsOf(facts: SessionFacts): Omit<RelayFacts, "rows"> {
 /** relayFactsOf every session beside DIR, with the registry's rows. */
 export async function relayFacts(dir: string): Promise<RelayFacts> {
   const facts = sessionsBeside(dir);
-  const seen = relayFactsOf(facts);
-  return { ...seen, rows: (await gatherFacts(dir, facts)).rows };
+  const live = whoIsLive(facts.seats);
+  const { rows } = await gatherFacts(dir, facts);
+  // The prompt last: the user may type while the rows are read.
+  return { ...relayFactsOf(facts, live), rows };
 }
 
 /**

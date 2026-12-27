@@ -3,54 +3,51 @@
 // --relay` reads, for the hub's fleet_read.asks_ranked. A project it can't vouch for gives no fact, and the
 // view's reader then runs the command: so, unlike the command, a failed read here is never "none".
 import {
-  COORDINATOR_MIN,
-  IDLE_MIN,
-  TENDER_MIN,
+  asksConfigOf,
   asksDirOf,
-  asksProjectOf,
   awaitsAnswer,
   listStored,
   onHub,
   rankedQuestions,
 } from "../attention/door.ts";
 import type { Ask, RankedQuestion } from "../attention/door.ts";
-import { CONFIG_NAME, configIn, loadConfig } from "../config/config.ts";
+import { storeNameOf } from "../config/config.ts";
 import type { Scanners } from "../fleet/door.ts";
 import { HOLDERS, sessionFacts, sessionsDirOf } from "../sessions/door.ts";
-import { minutesIn } from "../shared/minutes.ts";
-import { join } from "node:path";
-import { askersOf, relayFactsOf } from "./ask-facts.ts";
+import { askersOf, relayFactsOf, relayTimes } from "./ask-facts.ts";
 
 /** A project's fact: PROJECT is the asks' own name for it on the hub, the store's. */
 export type RankedFact = { project: string; questions: RankedQuestion[] };
 
 type Scan = Parameters<Scanners["ranked"]>[0];
+type Config = ReturnType<typeof asksConfigOf>;
+/** A project of the machine: KEY its name in the machine's facts, CONFIG its checkout's as read once for the scan. */
+type Project = { key: string; main: string; dir: string; config: Config; store: string };
 
-/** The times that decide a push mark, with their standards: a reader can't tell which others a row was made on. */
-const TIMES: [string, number][] = [
-  ["RISA_ASK_IDLE_MIN", IDLE_MIN],
-  ["RISA_TENDER_MIN", TENDER_MIN],
-  ["RISA_COORDINATOR_MIN", COORDINATOR_MIN],
-];
+/** Whether ENV leaves the times that decide a push mark at their standards: a reader can't tell which a row was made on. */
+const onStandardTimes = (env: Scan["env"]): boolean => {
+  const [set, standard] = [relayTimes(env), relayTimes({})];
+  return (["idleMin", "tenderMin", "coordinatorMin"] as const).every((key) => set[key] === standard[key]);
+};
 
-/** The open questions of the project whose main checkout is MAIN, ranked; null when no one can vouch for them. */
+/** The open questions of a project, ranked; null when no one can vouch for them. */
 async function rankOf(
-  main: string,
+  { main, dir, config, store: project }: Project,
   { machine, now, env, call, log }: Omit<Scan, "repos">,
 ): Promise<RankedFact | null> {
-  // Each project's own folders, whatever the tender's environment names (RISA_ASKS_DIR, RISA_SESSIONS_DIR).
-  const dir = asksDirOf(main, {});
   const moved = onHub(dir);
-  const project = asksProjectOf(dir, env);
   const hub = call as (op: string, args?: any) => Promise<any>;
   const listed = await listStored(dir, { env, hub, project });
-  const open: Ask[] = listed.flatMap(({ ask, archived }) => (!archived && awaitsAnswer(ask) ? [ask] : []));
+  const isOpen = ({ ask, archived }: { ask: Ask; archived: boolean }) => !archived && awaitsAnswer(ask);
+  const open: Ask[] = listed.filter(isOpen).map(({ ask }) => ask);
+  // The view reads a question's text from the hub, so one still in a file here can't be shown.
+  if (!moved && open.length) return null;
+  // Nor may this machine say "none" over questions another one, moved already, filed on the hub.
+  if (!moved && (await hub("asks.list", { project, archived: false })).some(isOpen)) return null;
   if (!open.length) return { project, questions: [] };
-  // The view reads a question's text from the hub, so one still in a file can't be shown.
-  if (!moved || TIMES.some(([key, standard]) => minutesIn(env[key], standard) !== standard)) return null;
+  if (!onStandardTimes(env)) return null;
   // Loaded for an open question alone: the backlog is large, and most rounds have none.
   const { openTopicsOn } = await import("../../backlog/door.ts");
-  const { config } = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env });
   const rows = await openTopicsOn(config, main, hub, { env, warn: log });
   if (!rows) return null;
   const names = [...new Set([...askersOf(open), ...HOLDERS])];
@@ -62,13 +59,32 @@ async function rankOf(
 /** One `asks-ranked` fact, keyed by the project's name in the machine's facts, for each of REPOS it can vouch for. */
 export const rankScan: Scanners["ranked"] = async ({ repos, log, ...scan }) => {
   const facts: { kind: string; key: string; fact: RankedFact }[] = [];
-  for (const [key, main] of repos) {
-    const say = (line: string) => log(`the questions of ${key} (${main}): ${line}`);
+  const say = (key: string, main: string) => (line: string) =>
+    log(`the questions of ${key} (${main}): ${line}`);
+  const leftOut = (e: unknown) => `not ranked, left out: ${e instanceof Error ? e.message : e}`;
+  const projects: Project[] = [];
+  for (const [key, main] of repos)
     try {
-      const fact = await rankOf(main, { ...scan, log: say });
-      if (fact) facts.push({ kind: "asks-ranked", key, fact });
+      // Each project's own folder, whatever the tender's environment names (RISA_ASKS_DIR).
+      const dir = asksDirOf(main, {});
+      const config = asksConfigOf(dir, scan.env);
+      projects.push({ key, main, dir, config, store: storeNameOf(config) });
     } catch (e) {
-      say(`not ranked, left out: ${e instanceof Error ? e.message : e}`);
+      say(key, main)(leftOut(e));
+    }
+  for (const p of projects) {
+    const told = say(p.key, p.main);
+    // Two checkouts of one store have sessions of their own, so two answers, and a reader takes one row a machine.
+    const twin = projects.find((o) => o !== p && o.store === p.store);
+    if (twin) {
+      told(leftOut(`${twin.main} keeps its questions under ${p.store} too`));
+      continue;
+    }
+    try {
+      const fact = await rankOf(p, { ...scan, log: told });
+      if (fact) facts.push({ kind: "asks-ranked", key: p.key, fact });
+    } catch (e) {
+      told(leftOut(e));
     }
   }
   return facts;

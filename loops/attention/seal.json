@@ -42,6 +42,7 @@
     "answersStep",
     "askOrMessage",
     "askState",
+    "asksConfigOf",
     "asksDirOf",
     "asksIn",
     "asksOps",

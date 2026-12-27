@@ -161,6 +161,11 @@ describe("who takes an ask before the user", () => {
     expect(await relayFacts(asks)).toMatchObject({ live: none, promptAt: null });
     live("backlog");
     expect(await relayFacts(asks)).toMatchObject({ live: { ...none, goBetween: true }, promptAt: PROMPT });
+    // Typed while the backlog's rows are read: the prompt is read after them.
+    const typed = "2026-12-20T09:05:00.000Z";
+    const reading = relayFacts(asks);
+    beat("risa wait any", { promptAt: typed });
+    expect((await reading).promptAt).toBe(typed);
   });
 });
 

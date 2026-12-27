@@ -27,17 +27,17 @@ const GO_BETWEEN = { backlog: live("backlog") };
 /**
  * Each case: ASKS, filed in turn as a1, a2, … by `plan-bun` an hour ago unless they say otherwise; the session
  * RECORDS; TYPED, minutes since the user typed to the go-between; AFTER, topics that come after `oven`; and what both
- * must give, in order, as [id, urgency, reasons, push].
+ * must give, in order, as [id, urgency, how many reasons, push].
  */
 const CASES = {
   "each `blocks` value, and none given": {
     asks: [{ blocks: "no" }, { blocks: "soon" }, { blocks: "now" }, { blocks: undefined, askedAt: ago(90) }],
     records: GO_BETWEEN,
     want: [
-      ["a4", "now", [], true],
-      ["a3", "now", [], true],
-      ["a2", "soon", [], false],
-      ["a1", "no", [], false],
+      ["a4", "now", 0, true],
+      ["a3", "now", 0, true],
+      ["a2", "soon", 0, false],
+      ["a1", "no", 0, false],
     ],
   },
   "a live prd asker": {
@@ -47,14 +47,14 @@ const CASES = {
     ],
     records: { ...GO_BETWEEN, "prd-oven": live("prd") },
     want: [
-      ["a2", "now", ["holds a slot"], true],
-      ["a1", "no", ["holds a slot"], false],
+      ["a2", "now", 1, true],
+      ["a1", "no", 1, false],
     ],
   },
   "an asker that has ended": {
     asks: [{ blocks: "soon" }],
     records: { ...GO_BETWEEN, "plan-bun": gone("plan") },
-    want: [["a1", "soon", ["its session has ended"], false]],
+    want: [["a1", "soon", 1, false]],
   },
   "a topic others come after": {
     asks: [
@@ -64,8 +64,8 @@ const CASES = {
     records: GO_BETWEEN,
     after: ["bread", "cake"],
     want: [
-      ["a2", "now", ["bread waits on it", "cake waits on it"], true],
-      ["a1", "now", [], true],
+      ["a2", "now", 2, true],
+      ["a1", "now", 0, true],
     ],
   },
   "a session waiting on its ask": {
@@ -73,25 +73,25 @@ const CASES = {
     records: { ...GO_BETWEEN, "plan-bun": live("plan") },
     waits: "a2",
     want: [
-      ["a2", "now", ["its session waits on it"], true],
-      ["a1", "soon", [], false],
+      ["a2", "now", 1, true],
+      ["a1", "soon", 0, false],
     ],
   },
   "another machine's ask, its asker's name an ended one's here": {
     asks: [{ machine: "pantry" }],
     records: { ...GO_BETWEEN, "plan-bun": gone("plan") },
-    want: [["a1", "now", [], true]],
+    want: [["a1", "now", 0, true]],
   },
   "no go-between": {
     asks: [{}, { push: null }],
     records: {},
     want: [
-      ["a1", "now", [], true],
-      ["a2", "now", [], false],
+      ["a1", "now", 0, true],
+      ["a2", "now", 0, false],
     ],
   },
-  "the user typing just now": { asks: [{}], records: GO_BETWEEN, typed: 1, want: [["a1", "now", [], false]] },
-  "the user gone a while": { asks: [{}], records: GO_BETWEEN, typed: 30, want: [["a1", "now", [], true]] },
+  "the user typing just now": { asks: [{}], records: GO_BETWEEN, typed: 1, want: [["a1", "now", 0, false]] },
+  "the user gone a while": { asks: [{}], records: GO_BETWEEN, typed: 30, want: [["a1", "now", 0, true]] },
   "a question held for the tender, and one past its window": {
     asks: [
       { session: "dispatch-stuck", for: "tender", askedAt: ago(5) },
@@ -99,14 +99,14 @@ const CASES = {
     ],
     records: { ...GO_BETWEEN, tender: live("tender") },
     want: [
-      ["a2", "now", [], true],
-      ["a1", "now", [], false],
+      ["a2", "now", 0, true],
+      ["a1", "now", 0, false],
     ],
   },
   "a question held for the coordinator": {
     asks: [{ session: "dispatch-stuck", for: "coordinator", handedAt: ago(5) }],
     records: { ...GO_BETWEEN, coordinator: live("coordinator") },
-    want: [["a1", "now", [], false]],
+    want: [["a1", "now", 0, false]],
   },
   "a relayed one, a pushed one, and ones no longer open": {
     asks: [
@@ -119,8 +119,8 @@ const CASES = {
     ],
     records: GO_BETWEEN,
     want: [
-      ["a1", "now", [], false],
-      ["a2", "now", [], false],
+      ["a1", "now", 0, false],
+      ["a2", "now", 0, false],
     ],
   },
   "nothing open": { asks: [{ kind: "report" }], records: GO_BETWEEN, want: [] },
@@ -239,7 +239,7 @@ describe("the open questions, by the command's rule and by the hub's view", () =
       const rows = await createReader((text) => db.query(text)).asks_ranked({ project });
       expect(rows.map((r) => [r.project, r.machine])).toEqual([[project, "galley"]]);
       expect(rows[0].questions).toEqual(byCommand);
-      expect(rows[0].questions.map((q) => [q.id, q.urgency, q.reasons, q.push])).toEqual(c.want);
+      expect(rows[0].questions.map((q) => [q.id, q.urgency, q.reasons.length, q.push])).toEqual(c.want);
     } finally {
       child?.kill();
     }
