@@ -8,6 +8,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { swapNotice } from "./context-hook.ts";
+import { hookDecision } from "./context-reminder.ts";
 import { inboxEvent } from "./inbox-socket.ts";
 import { launchOf } from "./launch-facts.ts";
 
@@ -176,6 +177,19 @@ describe("a session's launch", () => {
     expect(told("prd-cove", rec, { ...cove, RISA_SWAP_SEEN: undefined })).toBe("2026-12-02T09:00:00Z");
     state("harbor", "2026-12-03T09:00:00Z");
     expect(told("prd-cove", rec, cove)).toBe("2026-12-03T09:00:00Z");
+    // Once: what the hook then keeps in the record quiets that swap.
+    const decide = (/** @type {any} */ current) =>
+      hookDecision(current, {
+        pid: 1,
+        size: 10_000,
+        now: Date.parse("2026-12-03T09:05:00Z"),
+        limit: 175_000,
+        remindMs: 600_000,
+        swap: swapNotice(rec, "prd-cove", root, cove, () => false),
+      });
+    const first = decide(null);
+    expect(first.message).toContain("moved from lantern to harbor");
+    expect(decide(first.record).message).toBeNull();
     // A lane goes by its record's own moves.
     const lane = { ...rec, topic: "reef", account: "lantern", accountAt: "2026-12-03T10:00:00Z" };
     const reef = open("prd-reef", lane);
