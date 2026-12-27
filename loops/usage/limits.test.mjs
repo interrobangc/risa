@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { statusLine } from "./limits-text.ts";
 import {
+  clearStalled,
   markStalled,
   mergeReadings,
   nextReading,
@@ -540,9 +541,11 @@ describe("a hook's run, its pid handed in", () => {
     const u = mergeReadings(h.read(), { now: NOW, staleMs: STALE });
     expect(u).toMatchObject({ stalled: [], modelStalled: [{ session: "prd-a", model: "fable" }] });
     expect(u.resetsAt).toBe(NOW + 60 * MIN);
-    expect(statusLine(u, { now: NOW, staleMs: STALE, timeZone: "UTC" })).toContain(
-      "stopped on the fable limit alone: prd-a",
-    );
+    // Its file as an older release reads it (`stalled` alone): no limit of the account's (RISA-5303).
+    const filed = JSON.parse(readFileSync(join(h.opts.env.RISA_USAGE_DIR, "prd-a.json"), "utf8"));
+    expect([filed.stalled, filed.modelStall.model]).toEqual([undefined, "fable"]);
+    clearStalled(h.opts.env.RISA_USAGE_DIR, "prd-a");
+    expect(h.read()[0].stalled).toBeUndefined();
   });
 
   it("takes a limit of the account's, or one it doesn't know, for the whole account's", () => {
@@ -582,7 +585,7 @@ describe("a hook's run, its pid handed in", () => {
     runStopFailure(modelLimit("Fable"), h.opts);
     const on = (/** @type {string} */ id) =>
       runStatusLine(JSON.stringify({ ...input({ five: [42, NOW + 60 * MIN] }), model: { id } }), h.opts);
-    for (const id of ["claude-fable-5-2", "a-gateway-name"]) {
+    for (const id of ["claude-fable-5-2", "a-gateway-name", "claude-octopus"]) {
       on(id);
       expect(h.read()[0].stalled, id).toMatchObject({ model: "fable" });
     }

@@ -22,12 +22,14 @@ export type InputWindow = {
   period?: string;
 };
 
-const FAMILY = "(opus|sonnet|haiku|fable)";
+/** Claude's model families, each an alias too: the one list of them (adapters/claude.ts reads it). */
+export const CLAUDE_FAMILIES = ["opus", "sonnet", "haiku", "fable"];
+const FAMILY = `\\b(${CLAUDE_FAMILIES.join("|")})\\b`;
 /**
  * A weekly limit of one model family's alone (code.claude.com/docs/en/errors): "You've hit your Fable limit ·
  * resets 4am …", or "Fable limit reached · continuing on … uses usage credits …".
  */
-const MODEL_LIMIT = new RegExp(`\\bhit your ${FAMILY} limit\\b|\\b${FAMILY} limit reached\\b`, "i");
+const MODEL_LIMIT = new RegExp(`\\bhit your ${FAMILY} limit\\b|${FAMILY} limit reached\\b`, "i");
 
 /** The model family RE finds in TEXT, in lower case; null for none known here. */
 const familyIn = (re: RegExp, text: string | null) => {

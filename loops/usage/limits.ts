@@ -15,7 +15,8 @@
 //   .loops/.usage/<session>.json  (RISA_USAGE_DIR; else .usage beside RISA_SESSIONS_DIR)
 //     session, pid, at, windows: { fiveHour?, sevenDay?, spend? } (each percent, resetsAt
 //     ISO or null, at: when it was read, changedAt: when its figure last changed, and for spend usedUsd, limitUsd, period),
-//     stalled?: { at, error, resetsAt, pid, model? (the one whose own limit it is) }, account? (the Claude config folder the
+//     stalled?: { at, error, resetsAt, pid }, modelStall? (the same and model, the one whose own limit it is:
+//     apart, so an older release never takes it for the account's; `stalled` with a `model` once read), account? (the Claude config folder the
 //     session's claude used, when not Claude Code's default: envAccount)
 //   A window the input leaves out keeps its last value and age; a new pid clears a stall.
 //   A Codex run's reading (writeReading: its companion's, from what its driver tells)
@@ -428,6 +429,31 @@ function readingTexts(dir: string, names: string[]): [name: string, text: string
   return out;
 }
 
+/** A reading as its file has it: one model's stall apart from the account's. */
+type Filed = Reading & { modelStall?: Stall };
+
+/** FILED as read: its one stall under `stalled`; the account's, when an older release wrote one beside a model's. */
+function fromFile(filed: Filed): Reading {
+  const { modelStall, ...reading } = filed;
+  return modelStall && !reading.stalled ? { ...reading, stalled: modelStall } : reading;
+}
+
+/** READING as its file has it. */
+function toFile(reading: Reading): Filed {
+  if (!reading.stalled?.model) return reading;
+  const { stalled, ...rest } = reading;
+  return { ...rest, modelStall: stalled };
+}
+
+/** SESSION's reading in DIR changed by CHANGE, under its file's lock; what it now is. */
+function updateReading(dir: string, session: string, change: (current: Reading | null) => Reading): Reading {
+  return fromFile(
+    updateRecord(join(dir, `${session}.json`), (filed: Filed | null) =>
+      toFile(change(filed && typeof filed === "object" ? fromFile(filed) : null)),
+    ),
+  );
+}
+
 /** Every session's reading; unreadable files are left out. */
 export function readReadings(dir: string) {
   const out: (Reading & { session: string })[] = [];
@@ -441,7 +467,7 @@ export function readReadings(dir: string) {
   for (const [f, text] of readingTexts(dir, files)) {
     try {
       const r = JSON.parse(text);
-      if (r && typeof r === "object") out.push({ ...r, session: r.session ?? f.slice(0, -5) });
+      if (r && typeof r === "object") out.push({ ...fromFile(r), session: r.session ?? f.slice(0, -5) });
     } catch {
       /* half-gone or not ours: skip it */
     }
@@ -492,7 +518,7 @@ export function writeReading(
       windows[name] = { percent: Math.max(0, percent), resetsAt: timeOf(w.resetsAt) };
   }
   if (!Object.keys(windows).length) return null;
-  return updateRecord(join(dir, `${session}.json`), (current: Reading | null) =>
+  return updateReading(dir, session, (current: Reading | null) =>
     nextReading(current, { windows }, { session, pid, now, account }),
   );
 }
@@ -530,7 +556,7 @@ export function markStalled(
       now,
       model ? "sevenDay" : undefined,
     );
-  return updateRecord(join(dir, `${session}.json`), (current: Reading | null) => {
+  return updateReading(dir, session, (current: Reading | null) => {
     const mine = sameAccount(current, account) ? current : null;
     const next = stalledReading(mine, { error, resetsAt: reset, session, pid, now, model });
     if (account) next.account = account;
@@ -544,7 +570,7 @@ export function markStalled(
 /** Clear SESSION's stall (a resume). */
 export function clearStalled(dir: string, session: string) {
   if (!NAME_OK.test(session)) throw new Error(`usage: a bad session name ${session}`);
-  return updateRecord(join(dir, `${session}.json`), (current: Reading | null) => {
+  return updateReading(dir, session, (current: Reading | null) => {
     const { stalled: _, ...rest } =
       current && typeof current === "object" ? current : { session, windows: {} };
     return rest;
@@ -577,7 +603,7 @@ export function runStatusLine(raw: string, { pidOf, env = process.env, now = Dat
   const session = sessionOf(env, parsed.sessionId);
   const pid = dir && session ? pidOf(session, raw) : false;
   if (dir && session && pid !== false) {
-    updateRecord(join(dir, `${session}.json`), (current: Reading | null) =>
+    updateReading(dir, session, (current: Reading | null) =>
       nextReading(current, parsed, { session, pid, now, account: envAccount(env) }),
     );
   }

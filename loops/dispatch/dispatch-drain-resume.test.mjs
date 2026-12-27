@@ -45,7 +45,7 @@ describe("the drain: the resume after a limit", () => {
       JSON.stringify({
         session: name,
         windows: {},
-        stalled: {
+        [extra.model ? "modelStall" : "stalled"]: {
           at: new Date((T0 - 7200) * 1000).toISOString(),
           error: "limited",
           resetsAt: new Date((T0 - 60) * 1000).toISOString(),

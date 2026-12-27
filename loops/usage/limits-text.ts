@@ -102,7 +102,7 @@ export function report(
     );
   for (const s of u.modelStalled)
     lines.push(
-      `Stopped on the ${s.model} limit alone, the account goes on: ${s.session}${s.at === null ? "" : ` ${span(now - s.at)} ago`}, ${resetNote(s.resetsAt, now, timeZone)}`,
+      `Stopped on the ${s.model} limit alone, not the account's: ${s.session}${s.at === null ? "" : ` ${span(now - s.at)} ago`}, ${resetNote(s.resetsAt, now, timeZone)}`,
     );
   if (u.spendLimit)
     lines.push(
