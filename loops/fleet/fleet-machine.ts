@@ -367,8 +367,10 @@ function textsOf(store: RecordStore, opts: { hub?: any; env?: any; log?: any }):
   return store.repo ? tickRead(textsKey(store), read) : read();
 }
 
-/** Whether R names its tags and its projects, and which are ready, as a start is placed by them. */
+/** Whether R names its machine, its tags and its projects, and which are ready, as a start is placed by them. */
 const placeable = (r: MachineRecord) =>
+  typeof r.machine === "string" &&
+  !!r.machine &&
   Array.isArray(r.tags) &&
   r.tags.every((t) => typeof t === "string") &&
   Array.isArray(r.projects) &&
@@ -425,7 +427,7 @@ export function machinesNow({
     if (!Number.isFinite(at)) unread?.(`${file}: it doesn't say when it was written`);
     if (!Number.isFinite(at) || now - at > oldest) continue;
     if (unread && !placeable(r)) {
-      unread(`${file}: its tags or its projects can't be made out`);
+      unread(`${file}: its machine, its tags or its projects can't be made out`);
       continue;
     }
     out[r.machine || file.slice(0, -SUFFIX.length)] = now - at > STALE_MS ? lastFiguresOf(r) : r;

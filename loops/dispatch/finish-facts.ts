@@ -126,16 +126,19 @@ function workFacts(
 ): Partial<FinishFacts> {
   let plan = "";
   let planPath: string | undefined;
+  let planError: string | undefined;
   try {
     const { config } = loadConfig();
     planPath = planFile(config, topic, "plan");
     plan = planText(config, main, topic, "plan", { ref: branch }) ?? "";
   } catch (e) {
-    console.error(`finish: couldn't read the plan of ${topic}: ${(e as Error).message}`);
+    planError = (e as Error).message;
+    console.error(`finish: couldn't read the plan of ${topic}: ${planError}`);
   }
   const read = items();
   return {
     planPath,
+    ...(planError ? { planError } : {}),
     slicesLeft: planLeft(main, branch, trunk, plan),
     itemsLeft: read && itemsLeft(read),
     itemsInProgress: inProgressOf(read ?? []),
@@ -228,6 +231,8 @@ export function gatherFinish(topic: string, opts: GatherOpts): FinishFacts {
     sliceWorktrees,
     row,
     ...reg,
+    // Unread by the guard, it read as landed whatever the plan says: that isn't judged on, though it reads now.
+    ...(plain?.planUnread ? { planError: plain.planUnread } : {}),
     ...work,
     ...inIt,
     ...journal,

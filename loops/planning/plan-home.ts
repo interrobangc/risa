@@ -108,8 +108,8 @@ export function planHome(
  * The topic's KIND text: the store's copy for a store topic; else, with DIR, the file
  * under that folder's paths.plans; else the file at REF (default HEAD) in MAIN. Null
  * when missing; throws, as planHome does, on a store it can't read. A file at REF git can't read is missing
- * too, but with STRICT a PlanUnread; a REF that isn't there holds none either way. A git that gives no answer in
- * GIT_MS is a PlanUnread, STRICT or not.
+ * too, but with STRICT a PlanUnread; a REF that isn't there holds none either way. A git that never ran or was
+ * killed, at its limit (GIT_MS) too, is a PlanUnread, STRICT or not.
  */
 export function planText(
   config: Config,
@@ -147,10 +147,12 @@ export function planText(
       killSignal: "SIGKILL",
     });
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ETIMEDOUT")
-      throw new PlanUnread(`${ref}:${rel} in ${main}: git gave no answer in ${gitMs / 1000} s`, {
-        cause: e,
-      });
+    const { code, status, message } = e as NodeJS.ErrnoException & { status?: number | null };
+    // No status: git never ran, or was killed, and says nothing of the file.
+    if (typeof status !== "number") {
+      const said = code === "ETIMEDOUT" ? `git gave no answer in ${gitMs / 1000} s` : message;
+      throw new PlanUnread(`${ref}:${rel} in ${main}: ${said}`, { cause: e });
+    }
     const why = strict ? unreadAt(main, ref, rel, gitMs) : null;
     if (why !== null) throw new PlanUnread(`${ref}:${rel} in ${main}: ${why}`, { cause: e });
     return null;
@@ -161,11 +163,15 @@ export function planText(
 function unreadAt(main: string, ref: string, rel: string, timeout: number): string | null {
   const git = (...args: string[]) => {
     const r = spawnSync("git", ["-C", main, ...args], { encoding: "utf8", timeout, killSignal: "SIGKILL" });
-    return { status: r.status, out: r.stdout?.trim(), why: r.stderr?.trim() || r.error?.message };
+    // No status: it never ran, or was killed at its limit, and says nothing of the file or the ref.
+    const failed = r.status === null ? (r.error?.message ?? `git was ended by ${r.signal}`) : null;
+    return { status: r.status, out: r.stdout?.trim(), why: r.stderr?.trim(), failed };
   };
   const listed = git("ls-tree", "--full-tree", "--name-only", ref, "--", rel);
+  if (listed.failed) return listed.failed;
   if (listed.status === 0) return listed.out ? "it is there, and git can't show it" : null;
   const at = git("rev-parse", "--verify", "--quiet", ref);
+  if (at.failed) return at.failed;
   return at.status === 1 && !at.why ? null : listed.why || `git ended with ${listed.status}`;
 }
 

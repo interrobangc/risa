@@ -371,7 +371,12 @@ describe("machineStep and machinesNow against a temp bare store", () => {
         projects: [],
         ...o,
       });
-    for (const o of [{ projects: [{ project: "bakery" }] }, { projects: [null] }, { tags: [7] }])
+    for (const o of [
+      { projects: [{ project: "bakery" }] },
+      { projects: [null] },
+      { tags: [7] },
+      { machine: undefined },
+    ])
       expect(why(torn({ "mac-e.machine.json": odd(o) })).said.join(), JSON.stringify(o)).toContain("mac-e");
 
     /** @type {any[]} */
@@ -446,7 +451,8 @@ describe("the tick's machine step", () => {
   };
 
   it("asks a hub that is down once a tick, and tells every caller (RISA-5466)", () => {
-    let asked = 0;
+    // The marker's reads are counted too: a hub just found down isn't asked again, tick or no tick.
+    let [asked, markers] = [0, 0];
     const hub = () => {
       asked++;
       throw new HubDown("the hub is unreachable");
@@ -454,14 +460,17 @@ describe("the tick's machine step", () => {
     const from = {
       repo: "git@example.com:fictional/inbox.git",
       names: () => [],
-      read: () => JSON.stringify({ v: 1, kinds: ["machines"] }),
+      read: () => {
+        markers++;
+        return JSON.stringify({ v: 1, kinds: ["machines"] });
+      },
     };
     const ask = () => machinesNow({ store: from, now: NOW, hub, log: () => {}, unread: () => {} });
     withTickMemo(() => {
       expect(ask).toThrow(/hub can't serve the machines/);
       expect(ask).toThrow(/hub can't serve the machines/);
     });
-    expect(asked).toBe(1);
+    expect([asked, markers]).toEqual([1, 1]);
   });
 
   it("the inbox keeper's dispatcher builds and steps the record", async () => {

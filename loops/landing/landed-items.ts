@@ -45,15 +45,24 @@ export type Item = { id: string; status: string };
 /** A PRD registry row, as `backlog prd list --json` gives it. */
 export type RegistryRow = { topic: string; flags: string[] };
 
-/** TOPIC's plan at BRANCH by CONFIG; "" when missing, or when it can't be read (said). */
-function planOn(config: Config, repo: string, branch: string, topic: string): string {
+/** TOPIC's plan at BRANCH by CONFIG; "" when missing, or when it can't be read: said, and why given as `unread`. */
+function planOn(
+  config: Config,
+  repo: string,
+  branch: string,
+  topic: string,
+): { text: string; unread?: string } {
   try {
-    return planText(config, repo, topic, "plan", { ref: branch }) ?? "";
+    return { text: planText(config, repo, topic, "plan", { ref: branch }) ?? "" };
   } catch (e) {
-    console.error(`landed: couldn't read the plan of ${topic}: ${(e as Error).message}`);
-    return "";
+    const unread = (e as Error).message;
+    console.error(`landed: couldn't read the plan of ${topic}: ${unread}`);
+    return { text: "", unread };
   }
 }
+
+/** A topic that landed whole; PLANUNREAD: why its plan couldn't be read, so it is kept from a start and never finished. */
+export type Landed = { sha: string; planUnread?: string };
 
 /**
  * The topics the dispatcher must never start or reopen: a prd/ branch whose last
@@ -64,7 +73,8 @@ function planOn(config: Config, repo: string, branch: string, topic: string): st
  * no landing or a code tail isn't one. A branch with no commits of its own is read
  * from the trunk (restartedLanding), never a standing topic's nor one with an item
  * left, an unreadable row or item list counting as either; ROWS and ITEMS stand in
- * for those reads. Never throws: an unreadable repo gives {}.
+ * for those reads. One whose plan can't be read is one too, `planUnread` saying why: it isn't started, and a
+ * finish waits. Never throws: an unreadable repo gives {}.
  */
 export function landedTopics(
   repo: string,
@@ -74,8 +84,8 @@ export function landedTopics(
     rows?: { topic: string; flags?: string[] }[] | null;
     items?: (topic: string) => Item[] | null;
   } = {},
-): Record<string, { sha: string }> {
-  const out: Record<string, { sha: string }> = {};
+): Record<string, Landed> {
+  const out: Record<string, Landed> = {};
   if (!topics.length) return out;
   let rows = opts.rows;
   const mayFinish = (topic: string) => {
@@ -99,13 +109,16 @@ export function landedTopics(
       const tail = tailOf(repo, branch, tr, topic, t);
       if (!tail.landing && tail.kind === "merged") {
         if (!trunkNames(t, topic) || !mayFinish(topic)) continue;
-        const sha = restartedLanding(repo, tr, topic, planOn(config, repo, branch, topic), t);
-        if (sha && noItemLeft(topic)) out[topic] = { sha };
+        const { text, unread } = planOn(config, repo, branch, topic);
+        const sha = restartedLanding(repo, tr, topic, text, t);
+        if (sha && noItemLeft(topic)) out[topic] = { sha, ...(unread ? { planUnread: unread } : {}) };
         continue;
       }
       if (!tail.landing || tail.kind === "unlanded" || tail.kind === "code") continue;
-      const left = planLeft(repo, branch, tr, planOn(config, repo, branch, topic), t);
-      if (left && !left.length) out[topic] = { sha: tail.landing };
+      const { text, unread } = planOn(config, repo, branch, topic);
+      const left = planLeft(repo, branch, tr, text, t);
+      if (unread) out[topic] = { sha: tail.landing, planUnread: unread };
+      else if (left && !left.length) out[topic] = { sha: tail.landing };
     }
   } catch {
     // fallback: the repo can't be read: no guard, as before

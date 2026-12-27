@@ -17,8 +17,8 @@
 //       clean    landed, and nothing is left: no worktree, no slot, its row done
 //       wait     a recorded session is busy (a running call in any of its
 //                heartbeat records, or an event in the last idle minutes), or a
-//                landing journal names its branch, or the registry or the
-//                topic's items can't be read; or, with no report reason, a live
+//                landing journal names its branch, or the registry, the
+//                topic's plan or its items can't be read; or, with no report reason, a live
 //                claude's folder can't be read, so it may work in the worktree
 //                (RISA-4588)
 //       report   kept, nothing ended: a code tail, a dirty worktree, slice
@@ -76,6 +76,8 @@ export type FinishFacts = {
   row?: { topic: string; flags: string[] } | null;
   /** why the registry couldn't be read */
   registryError?: string;
+  /** why the plan couldn't be read: what is left of it isn't known, and finish waits */
+  planError?: string;
   /** the plan's path in the repo, as messages name it */
   planPath?: string;
   /** the plan's slices still to run (planLeft; null: no slice table to read); left out: none */
@@ -181,6 +183,8 @@ function notJudged(facts: FinishFacts, branch: string): FinishDecision | null {
     );
   if (!facts.landed)
     return { kind: "running", topic, why: `${branch} hasn't landed with nothing left to run` };
+  if (facts.planError)
+    return wait(`${topic}'s plan can't be read`, `${topic}'s plan can't be read (${facts.planError})`);
   // Merged is not finished (RISA-1248): the plan's slices and the items, as commands/rm.sh's done check reads them.
   if (facts.itemsLeft === null)
     return wait(

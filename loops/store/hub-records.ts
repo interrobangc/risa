@@ -24,12 +24,12 @@
 import { HubDown } from "./hub-db.ts";
 import {
   MARKER_FILE,
+  backendInStrict,
   cacheDir,
   defaultHub,
   defaultLog,
   hubEnv,
   liveBackend,
-  parseMarker,
   viaHub,
 } from "./live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
@@ -138,8 +138,7 @@ export function backendOf(
   markerKind: string,
 ): "git" | "hub" {
   try {
-    const { kinds } = parseMarker(store.read(MARKER_FILE, { fetch: false, strict: true }));
-    return kinds.includes(markerKind) ? "hub" : "git";
+    return backendInStrict(store.read(MARKER_FILE, { fetch: false, strict: true }), markerKind);
   } catch (e) {
     throw new Error(`${MARKER_FILE} couldn't be read: ${e instanceof Error ? e.message : e}`, { cause: e });
   }

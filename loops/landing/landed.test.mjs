@@ -139,6 +139,24 @@ describe("landedTopics, the dispatcher's guard", () => {
     });
   });
 
+  it("tells a landed topic whose plan git couldn't read, which has a slice left, from one landed whole (RISA-5484)", () => {
+    landed("hazy", { "hazy.ts": "1", "plans/hazy-plan.md": plan(`${DONE}\n| 2 | 2 | not started | |`) });
+    expect(landedTopics(repo, ["hazy"], "dev")).toEqual({});
+    const bin = join(root, "killed-git");
+    mkdirSync(bin);
+    const real = String(runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout).trim();
+    const stub = `#!/bin/sh\ncase " $* " in *" show "*) kill -9 $$ ;; esac\nexec '${real}' "$@"\n`;
+    writeFileSync(join(bin, "git"), stub, { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(landedTopics(repo, ["hazy"], "dev").hazy?.planUnread).toContain("hazy-plan.md");
+    } finally {
+      said.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
   // RISA-3559: the words of a prompt are work, landed or not; a doc beside them isn't.
   it("reads a prompt's Markdown as code, past the landing and in it", () => {
     const words = { "loops/roles/words/tidy.md": "Tidy.\n" };
