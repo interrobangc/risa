@@ -193,7 +193,11 @@ export function bindRun(run: Run, event: HandEvent, input: unknown, env: NodeJS.
       const sameProcess = socket !== null && file.socket === socket;
       if (!sameProcess && record()?.sessionId !== conversation) return false;
     }
-    if (file.conversation !== null) cut(file);
+    if (file.conversation !== null) {
+      cut(file);
+      // The end the mark was for has come: the process started again takes mail, and is waited for afresh.
+      if (file.socket !== socket) file.closing = null;
+    }
     if (file.conversation !== conversation) file.owner = null;
     Object.assign(file, { conversation, transcript, socket });
     return true;

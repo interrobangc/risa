@@ -187,6 +187,17 @@ describe("a take whose hand gave up", () => {
 });
 
 describe("closing a run", () => {
+  it("is over for the process started again on the conversation, not for a /clear in the same one", () => {
+    const s = inTurn();
+    s.close();
+    s.bind("talk-2");
+    expect(s.take("k1", "m1")).toBe("closing");
+    s.write({ sessionId: "talk-2" });
+    s.bind("talk-2", "/s/2.sock");
+    expect(s.take("k2", "m2")).toBe("ok");
+    expect(s.close(4 * MINUTE)).toBe("wait");
+  });
+
   it("is clear with no message, and waits for the turn that holds one, or for a take begun before it", () => {
     expect(chat.closeRun(join(testTempDir("no-run"), ".sessions"), "scout")).toBe("clear");
     expect(inTurn().close()).toBe("clear");
