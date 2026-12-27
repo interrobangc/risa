@@ -27,6 +27,8 @@ export type SessionRecord = {
   kind?: string;
   topic?: string;
   started?: string;
+  /** On a session the dispatcher keeps open: `started` of the last run a tick saw really up. An open leaves it alone. */
+  lastUp?: string;
   command?: string;
   model?: string;
   remote?: string;
