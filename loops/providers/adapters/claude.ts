@@ -37,6 +37,7 @@ import {
   trustFolder,
 } from "../claude/home.ts";
 import { account } from "../claude/login.ts";
+import { CLAUDE_FAMILIES } from "../hook-input.ts";
 import { POST_EVENTS, dropSettings, launchSettings, markForPosts } from "../claude/settings.ts";
 import { version } from "../claude/version.ts";
 import { launchWords, remoteName, startWords } from "../claude/words.ts";
@@ -99,7 +100,9 @@ const SESSION_VARS: readonly string[] = [
 ];
 
 /** Its models' names: an alias or a full `claude-…` id, each with an optional bracketed suffix (`opus[1m]`). */
-const MODEL = /^(opus|sonnet|haiku|fable|claude-[A-Za-z0-9][A-Za-z0-9._-]*)(\[[A-Za-z0-9]+\])?$/;
+const MODEL = new RegExp(
+  `^(${CLAUDE_FAMILIES.join("|")}|claude-[A-Za-z0-9][A-Za-z0-9._-]*)(\\[[A-Za-z0-9]+\\])?$`,
+);
 
 /** The settings file a background session NAME is launched with, among its FILES. */
 const settingsFileOf = (files: string, name: string) => join(files, `${name}.settings.json`);
