@@ -10,7 +10,7 @@ import { liveState, readRecord } from "../sessions/door.ts";
 import type { LiveState } from "../sessions/door.ts";
 import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import { readBacklogOf } from "./facts.ts";
-import { GitUnread, gatherFinish } from "./finish-facts.ts";
+import { gatherFinish } from "./finish-facts.ts";
 import { failedKey, finishDecision, finishPick } from "./finish.ts";
 import type { FinishDecision } from "./finish.ts";
 import { readState } from "./state.ts";
@@ -44,7 +44,7 @@ export function leftTopics(rows: Row[], trees: Set<string>, slots: Set<string>):
 }
 
 /** The landed topics with something left, each with its decision. */
-function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], say: Say): Candidate[] {
+function readFinish({ p, g, env, handed }: StepFacts, reported: string[], say: Say): Candidate[] {
   const kinds = branchKinds();
   const rows: Row[] = g.facts.rows;
   const trees = new Set(
@@ -72,29 +72,11 @@ function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], 
       // gatherFinish reads it itself
       say(`resume: the process list couldn't be read: ${messageOf(e)}`);
     }
-  const read = (topic: string) => {
+  return landed.map((topic) => {
     const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, items, table });
     const name = facts.worktree?.name ?? topic;
     return { topic, tip: facts.tip, name, decision: decisionOn(facts, p.sessions) };
-  };
-  // A dry run says every wait itself (sayWould).
-  return landed.map((topic) => readOrWait(topic, read, mode.dryRun ? () => {} : say));
-}
-
-/** TOPIC as READ finds it; one git gives no answer on waits, said, and the others go on (RISA-5585). */
-export function readOrWait<T extends Candidate | null>(
-  topic: string,
-  read: (topic: string) => T,
-  say: Say = () => {},
-): T | Candidate {
-  try {
-    return read(topic);
-  } catch (e) {
-    if (!(e instanceof GitUnread)) throw e;
-    const why = `it can't be read: ${e.message}`;
-    say(`finish: ${topic} waits (${why})`);
-    return { topic, name: topic, decision: { kind: "wait", topic, why, waits: [why] } };
-  }
+  });
 }
 
 /** What finishing C does, as one value; null: it is no act. */
@@ -203,7 +185,7 @@ export const finishStep: Step<{ drain: Drain }> = {
     const candidates = readFinish(facts, reported, say);
     const picked = finishPick(candidates, { reported });
     if (!facts.mode.dryRun) {
-      const again = () => picked && readOrWait(picked.topic, (t) => decideAgain(facts, t, reported));
+      const again = () => picked && decideAgain(facts, picked.topic, reported);
       const still = stillFinishes(picked, again, say);
       return actOnFinish(still, { candidates, reported }, stepDoor(facts), say);
     }

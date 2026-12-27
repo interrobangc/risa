@@ -23,9 +23,6 @@ export const LAUNCH_TIMEOUT_MS = 300_000;
 export const launchLimit = (env = process.env) =>
   Number(env.RISA_DISPATCH_RUN_SECS) > 0 ? runLimit(env) : LAUNCH_TIMEOUT_MS;
 
-/** A removal's own limit: one killed part way leaves a half-deleted worktree, so it gets longer than a tick's other commands. */
-export const REMOVAL_TIMEOUT_MS = 10 * 60_000;
-
 /**
  * The .loops worktrees in PORCELAIN (`git worktree list --porcelain` of MAIN): { name, branch, dir }
  * for each on a branch, and { name, branch: "", dir, detached: true } for a detached plan-<topic>

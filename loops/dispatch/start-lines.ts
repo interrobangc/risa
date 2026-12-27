@@ -13,9 +13,7 @@ export type Came = { reexeced: string | null; restarted: string | null };
 /** The first line of its log entry: how it came to run on code HASH, as PID, ticking EVERY seconds. */
 export function startHead({ reexeced, restarted }: Came, hash: string | null, pid: number, every: number) {
   const what = reexeced
-    ? reexeced === hash
-      ? `started again on the same code ${hash} (`
-      : `re-exec'd on new code ${hash} (was ${reexeced}; `
+    ? `re-exec'd on new code ${hash} (was ${reexeced}; `
     : restarted !== null
       ? `restarted (was pid ${restarted}; `
       : "started (";

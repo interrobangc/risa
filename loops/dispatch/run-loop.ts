@@ -17,12 +17,11 @@ import { stamp } from "./log.ts";
 import { hubOutage, newMail, runLoop, setOnEnd, undeliveredIds } from "./loop.ts";
 import { dropIntent, keepIntent, signalIntent } from "./marks.ts";
 import { refreshHome } from "./project-load.ts";
-import { dropSettled, settle } from "./restart-left.ts";
 import type { Log } from "./settings.ts";
 import { alreadyRunning, runningLine, startHead, startLines } from "./start-lines.ts";
 import type { Came } from "./start-lines.ts";
 import { readState, updateState } from "./state.ts";
-import type { DispatchState, StopRequest, pathsOf } from "./state.ts";
+import type { DispatchState, pathsOf } from "./state.ts";
 import { tick } from "./tick.ts";
 import { realWatcher, stopWatcher } from "./watcher.ts";
 
@@ -83,25 +82,8 @@ function endMarker(p: Paths, log: Log): { markEnd: MarkEnd; hasEnded: () => bool
   return { markEnd, hasEnded: () => ended };
 }
 
-/** The restart REQ asks for, if its caller left it to this process; else null, and the caller starts the next one. */
-function leftTo(p: Paths, req: StopRequest | null | undefined) {
-  if (!req?.id) return null;
-  try {
-    const settled = settle(p.loops, req.id, { by: "ending" });
-    return settled.by === "left" ? settled : null;
-  } catch (e) {
-    console.error(`${toolCmd.prd}: couldn't settle who starts the next dispatcher: ${firstLine(e)}`);
-    return null;
-  }
-}
-
-/** The signals, the uncaught errors and the exit of this process, each marked. AGAIN starts it anew in its own place. */
-function onEnds(
-  p: Paths,
-  once: boolean,
-  { markEnd, hasEnded }: ReturnType<typeof endMarker>,
-  again: (every: number | null) => void,
-) {
+/** The signals, the uncaught errors and the exit of this process, each marked. */
+function onEnds(p: Paths, once: boolean, { markEnd, hasEnded }: ReturnType<typeof endMarker>) {
   const stop = (sig: string) => {
     if (hasEnded()) return;
     const req = readState(p.state).stopRequest;
@@ -120,10 +102,6 @@ function onEnds(
           `${toolCmd.prd}: couldn't ${intent ? "keep" : "drop"} the dispatcher's intent to reopen: ${firstLine(e)}`,
         );
       }
-    // The --restart may have given up waiting for this tick, and then no other start is coming (RISA-5585). The
-    // intent kept above stands for one that fails.
-    const left = !once && sig === "SIGTERM" && by === "--restart" ? leftTo(p, req) : null;
-    if (left) return again(left.every);
     markEnd(sig, { line: `stopped (${sig})${by ? ` by ${by}` : ""}`, by });
     process.exit(0);
   };
@@ -159,10 +137,8 @@ function recordStart(p: Paths, o: Run, came: Came, follows: boolean, log: Log) {
       root: OWN_ROOT,
       follows,
       every: o.every,
-      startsAgain: true,
     };
   });
-  dropSettled(p.loops);
   const pin = pinWarningAt(OWN_ROOT);
   log(startLines(startHead(came, CODE_AT_START, process.pid, o.every), pin), nowOf());
   // A live watcher runs the old code: stopped, the next tick starts it on this one.
@@ -233,31 +209,26 @@ async function ticks(
   return { end, check: check as Staleness | null };
 }
 
-/** ARGV without FLAG and its value. */
-const without = (argv: string[], flag: string) => argv.filter((a, i) => a !== flag && argv[i - 1] !== flag);
-
-/** Starts the tool's code as it is now in this process's place, FROM the code it ran, saying WHY: the same pid keeps the lock and the tab. EVERY: another period than this one's. */
+/** Starts the tool's new code in this process's place, FROM the code it ran: the same pid keeps the lock and the tab. */
 function reexec(
   p: Paths,
-  {
-    from,
-    to,
-    script,
-    every = null,
-    why = `the tool's code changed (${from} -> ${to})`,
-  }: { from?: string | null; to?: string | null; script?: string; every?: number | null; why?: string },
+  { from, to, script }: { from?: string | null; to?: string | null; script?: string },
   markEnd: MarkEnd,
   log: Log,
 ) {
-  log([`re-exec: ${why}; restarting between ticks on ${script}`], nowOf());
+  log(
+    [`re-exec: the tool's code changed (${from} -> ${to}); restarting between ticks on ${script}`],
+    nowOf(),
+  );
   const own = script ?? join(HERE, "dispatch.mjs");
-  console.log(`${stamp(nowOf())} re-exec: code ${to} in ${dirname(dirname(own))} (was ${from})`);
-  const kept = without(process.argv.slice(2), "--reexec");
-  const words = every === null ? kept : [...without(kept, "--every"), "--every", String(every)];
+  console.log(`${stamp(nowOf())} re-exec: new code ${to} in ${dirname(dirname(own))} (was ${from})`);
+  const words = process.argv
+    .slice(2)
+    .filter((a: string, i: number, all: string[]) => a !== "--reexec" && all[i - 1] !== "--reexec");
   const args = [...process.execArgv, own, ...words, "--reexec", from ?? "-"];
   const env = process.env;
   // The re-exec's line is above; the new code's start clears the mark.
-  markEnd(`re-exec onto code ${to}`, { line: null, release: false });
+  markEnd(`re-exec onto new code ${to}`, { line: null, release: false });
   // takeLock takes its own pid's back.
   if (typeof process.execve === "function")
     process.execve(process.execPath, [process.execPath, ...args], env);
@@ -274,12 +245,7 @@ export async function runDispatcher(p: Paths, o: Run, log: Log, handed: Handed) 
   updateState(p.state, (s) => void (s.started = { pid: process.pid, at: stamp(nowOf()) }));
   const marker = endMarker(p, log);
   setOnEnd(marker.markEnd);
-  onEnds(p, o.once, marker, (every) => {
-    const own = { started: CODE_AT_START, own: OWN_ROOT, follows: followsLink(OWN_ROOT, linkedRoot()) };
-    const { hash, script } = staleness(own);
-    const why = "a --restart stopped waiting for this one's tick to end";
-    reexec(p, { from: CODE_AT_START, to: hash, script, every, why }, marker.markEnd, log);
-  });
+  onEnds(p, o.once, marker);
   // A start by the service after a --restart through it: the stopped one's pid, as --restarted.
   const restarted = o.restarted ?? (o.service && before.restartedFrom ? String(before.restartedFrom) : null);
   // Whether it follows the `risa` link (a release install) or its own checkout.

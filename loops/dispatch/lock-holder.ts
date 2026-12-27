@@ -128,18 +128,17 @@ export function lockHolder(lock: string) {
 /**
  * Sends HOLDER TERM and waits RISA_DISPATCH_STOP_SECS (else SECS) for it to free the lock:
  * true once it has. It releases the lock on its way out (a zombie still answers kill 0).
- * BY (--stop, --restart) goes in the state first, for the stop mark's why (RISA-1037), with a --restart's ID.
+ * BY (--stop, --restart) goes in the state first, for the stop mark's why (RISA-1037).
  */
 export async function stopHolder(
   { lock, state }: { lock: string; state: string },
   holder: number,
   by: string,
   secs = 10,
-  id?: string,
 ) {
   try {
-    updateStateFile<{ stopRequest?: { pid: number; by: string; id?: string } | null }>(state, (s) => {
-      s.stopRequest = { pid: holder, by, ...(id ? { id } : {}) };
+    updateStateFile<{ stopRequest?: { pid: number; by: string } | null }>(state, (s) => {
+      s.stopRequest = { pid: holder, by };
     });
   } catch (e) {
     // the TERM still stops it; its mark just won't say who sent it

@@ -104,8 +104,7 @@ export function usage(n: Names): string {
                               (the hold flag is the row's:
                               ${n.backlog} prd set <topic> flags+=hold why="<reason>" holds it with its reason)
     dispatch --restart        stop it (as --stop) and start one on the release the tool's command points to now,
-                              in a background tab, keeping its --every and keep-alive state; none running: starts one;
-                              one still in its tick after 180 s starts again by itself once that ends (exit 1)
+                              in a background tab, keeping its --every and keep-alive state; none running: starts one
                               (a backlog session's goes to the live coordinator instead, and nothing is restarted here)
     lander state <topic> [--json]   a lander wave (code steps a fix topic's wave): its state, each slice, each open
                               exception with its evidence, the landing, the plan's From the user lines and the

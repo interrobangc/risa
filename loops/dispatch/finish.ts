@@ -68,8 +68,7 @@ export type FinishFacts = {
   branch?: string | null;
   /** the branch's tip */
   tip?: string | null;
-  /** unread: git can't say whether it holds uncommitted work */
-  worktree?: { name: string; dir: string; dirty: boolean; unread?: boolean } | null;
+  worktree?: { name: string; dir: string; dirty: boolean } | null;
   /** the slot its worktree's name holds */
   slot?: string | null;
   sliceWorktrees?: string[];
@@ -246,12 +245,6 @@ function keptBy(facts: FinishFacts, wt: NonNullable<FinishFacts["worktree"]>): R
       reason: "dirty",
       why: `its worktree ${wt.name} has uncommitted changes`,
       line: `commit or drop them in ${wt.dir}`,
-    });
-  if (wt.unread)
-    reasons.push({
-      reason: "unread",
-      why: `git can't read its worktree ${wt.name}, so whether it has uncommitted changes is unknown`,
-      line: `git -C ${wt.dir} status`,
     });
   const slices = facts.sliceWorktrees ?? [];
   if (slices.length)

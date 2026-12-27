@@ -22,9 +22,7 @@
 //                                           terminal; its output in .loops/.dispatch.log), keeping
 //                                           its --every and keep-alive state; none running: starts one.
 //                                           With the dispatcher service installed (autostart install),
-//                                           it, and a plain start, reload the service instead. One still
-//                                           in its tick then is never killed: it starts again in its own
-//                                           place once the tick ends, and this exits 1 (restart.ts leaveTo)
+//                                           it, and a plain start, reload the service instead
 //   dispatch --cap <n>|default     the PRD cap (lanes), read every tick: running PRDs finish
 //   dispatch --allow <topic>|none  between the drain line and the stop, TOPIC still starts, plans,
 //                                           reopens and resumes (read every tick; scheduling's drainHolds)

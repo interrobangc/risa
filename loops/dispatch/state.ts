@@ -96,19 +96,10 @@ export type DispatchState = PauseState & {
   finish?: { reported?: string[] };
   landIdle?: LandIdleState;
   laneIdle?: LaneIdleState;
-  /** The running one's code and start; `startsAgain`: it settles a restart with its caller (an older release's doesn't). */
-  code?: {
-    hash: string | null;
-    pid: number;
-    at: string;
-    root?: string;
-    follows?: boolean;
-    every?: number;
-    startsAgain?: boolean;
-  };
+  code?: { hash: string | null; pid: number; at: string; root?: string; follows?: boolean; every?: number };
   /** The last end's mark: BY is the stop request's (--stop, --restart), absent for a stray signal or a crash. */
   stopped?: { pid: number; stoppedAt: string; why: string; by?: string } | null;
-  stopRequest?: StopRequest | null;
+  stopRequest?: { pid: number; by: string } | null;
   /** The pid a --restart through the service stopped: the service's start reads it as --restarted, then clears it. */
   restartedFrom?: number | null;
   designSent?: Record<string, string>;
@@ -126,9 +117,6 @@ export type DispatchState = PauseState & {
   heldStarts?: Record<string, { since: number; last: number }>;
   hubDown?: boolean;
 };
-
-/** Who asked PID to stop. ID: a --restart's, by which it and PID settle who starts the next one (restart-left.ts). */
-export type StopRequest = { pid: number; by: string; id?: string };
 
 /** What the lead step keeps between ticks (step-lead.ts): the digest's prebuild and its lines read it. */
 export type LeadState = { pid?: number; holds?: boolean | null; said?: string };
