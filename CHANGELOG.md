@@ -4,6 +4,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **A builder that only waits gives its lane back:** one idle for an hour on a wait it declared was never told or ended, as the `risa job wait` its one wait runs for it counted as work. A job of its own that still runs keeps the lane as before. A project does nothing (RISA-5624)
+- **A model limit ends when its message says:** the reset is read from the limit's own text ("resets 4am"), where the account's weekly reset was taken for it; that one still counts when the text can't be read. A project does nothing (RISA-5622)
+
 ## v0.56.0
 
 ### Changes a project may need to act on

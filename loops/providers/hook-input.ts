@@ -31,6 +31,9 @@ const FAMILY = `\\b(${CLAUDE_FAMILIES.join("|")})\\b`;
  */
 const MODEL_LIMIT = new RegExp(`\\bhit your ${FAMILY} limit\\b|${FAMILY} limit reached\\b`, "i");
 
+/** What a limit's message says after "resets", to the end of that part: "4am (America/New_York)". */
+const RESETS = /\bresets\s+([^.·\n]+)/i;
+
 /** The model family RE finds in TEXT, in lower case; null for none known here. */
 const familyIn = (re: RegExp, text: string | null) => {
   const m = re.exec(text ?? "");
@@ -121,6 +124,8 @@ export function hookInput(input: unknown) {
     errorDetails: str(o.error_details),
     /** The model family whose own limit a StopFailure names, in lower case; null for the account's, or one not known here. */
     limitModel: familyIn(MODEL_LIMIT, str(o.last_assistant_message)),
+    /** When that text says the limit resets, in its own words; null without one. */
+    limitResets: RESETS.exec(str(o.last_assistant_message) ?? "")?.[1]?.trim() ?? null,
     /** The family of the model a status line says the session runs on; null for one not known here. */
     modelFamily: modelFamily(str(o.model?.id)),
     /** Reset times a StopFailure may carry, as given (no documented one). */
