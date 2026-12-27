@@ -46,7 +46,7 @@ import {
 import { machineName } from "../config/machine-name.ts";
 import { configFor, loadMachineConfig, mainOf } from "../config/machine.ts";
 import { MessageError } from "../messaging/door.ts";
-import { ReportError } from "./ask-record.ts";
+import { ReportError } from "./report-error.ts";
 import { releaseOf } from "../shared/this-release.ts";
 import { isReleaseVersion } from "../shared/versions.ts";
 import { StoreError } from "../store/private-store-read.ts";

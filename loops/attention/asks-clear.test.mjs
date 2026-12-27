@@ -243,10 +243,8 @@ describe("the delete", () => {
         asks: [theirs("a1"), theirs("a2")],
         highest: 0,
       });
-      // An older release's files in the marked folder: sent as strays, under a free id.
-      move(dir);
-      const texts = ["Renumbered?", "Renumbered, row gone?", "Row gone?", "Another ask?", "Kept as is?"];
-      texts.forEach((t, i) => handWritten(dir, `a${i + 1}`, t));
+      for (const t of ["Renumbered?", "Renumbered, row gone?", "Row gone?", "Another ask?", "Kept as is?"])
+        question(dir, t);
       expect(move(dir).renumbered).toEqual([
         { from: "a1", to: "a6" },
         { from: "a2", to: "a7" },

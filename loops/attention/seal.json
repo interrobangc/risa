@@ -96,7 +96,6 @@
     "listNotices",
     "listStored",
     "markAskerPush",
-    "markMoved",
     "markNeedsUser",
     "markPushed",
     "markRelayed",

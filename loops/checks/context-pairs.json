@@ -1,11 +1,11 @@
 {
   "allowed": {
     "attention -> backlog": 2,
-    "attention -> config": 17,
+    "attention -> config": 15,
     "attention -> fleet": 1,
     "attention -> messaging": 2,
     "attention -> sessions": 1,
-    "attention -> store": 19,
+    "attention -> store": 18,
     "backlog -> config": 27,
     "backlog -> store": 31,
     "backlog -> test-support": 8,

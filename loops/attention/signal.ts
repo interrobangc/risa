@@ -20,7 +20,7 @@ import { AskError } from "./ask-record.ts";
 import { ConfigError, checkoutRoot } from "../config/config.ts";
 import { MachineConfigError, mainOf } from "../config/machine.ts";
 import { DEDUPE_MS, KINDS, SIGNAL_TAG, runReport } from "./report.ts";
-import { ReportError } from "./ask-record.ts";
+import { ReportError } from "./report-error.ts";
 import type { ReportPorts } from "./report.ts";
 import { releaseOf } from "../shared/this-release.ts";
 

@@ -66,7 +66,6 @@ export {
   standingReportIn,
 } from "./asks.ts";
 export { entries as queueEntries, hubOut } from "./asks-queue.ts";
-export { markMoved } from "./asks-aside.ts";
 export {
   asksConfigOf,
   asksDirOf,
@@ -118,7 +117,7 @@ export {
   resolveReply,
 } from "./answers.ts";
 export type { Answers, Entry } from "./answers.ts";
-export { ReportError } from "./ask-record.ts";
+export { ReportError } from "./report-error.ts";
 export type { ReportPorts } from "./report.ts";
 export type { FilePorts } from "./report-file.ts";
 export type { Notice } from "./notices.ts";

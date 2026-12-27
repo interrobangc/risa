@@ -193,10 +193,6 @@ describe("the tick's notices and a down hub", () => {
       expect(moveAsks(homeDir, { env: { ...process.env }, home: true, jobRelease: noJob })).toMatchObject({
         moved: true,
       });
-      // With old asks of its own it waits for the command, and says so on the hub.
-      mkdirSync(asks, { recursive: true });
-      const old = join(asks, "a1.json");
-      writeFileSync(old, JSON.stringify({ id: "a1", kind: "question", topic: "move", text: "Old?" }));
       const second = await tick(opts, extra);
       expect(said(second, STILL)).toBe(0);
       const filed = reports(homeDir);
@@ -205,13 +201,7 @@ describe("the tick's notices and a down hub", () => {
       expect(filed[0].text).toContain(main);
       await tick(opts, extra);
       expect(reports(homeDir)).toHaveLength(1);
-      expect(files()).toEqual(["a1.json"]);
-      // With none it uses the hub from the next tick on, by itself (RISA-5641).
-      rmSync(old);
-      const marked = await tick(opts, extra);
-      expect(marked.lines.filter((l) => l.startsWith("asks: this project's are on the hub"))).toHaveLength(1);
-      expect(existsSync(join(asks, ON_HUB))).toBe(true);
-      expect(reports(homeDir)).toHaveLength(1);
+      expect(files()).toEqual([]);
     },
     CASE_MS,
   );
@@ -350,9 +340,9 @@ describe("the move's fixes", () => {
       const proj = project();
       const home = checkout(`home-${proj}`, proj);
       question(home, "Home's a1?");
+      moveAsks(home, { home: true, jobRelease: noJob });
       const away = checkout(`away-${proj}`, proj);
       const mine = question(away, "Away's a1?", { now: Date.parse("2026-12-01T07:00:00Z") });
-      moveAsks(home, { home: true, jobRelease: noJob });
       // The first move's import landed, its answer lost: the folder unmarked.
       const first = call("asks.import", {
         project: proj,

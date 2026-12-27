@@ -20,7 +20,6 @@ import {
 } from "./ask-record.ts";
 import type { Ask, AskInput, StandingReport } from "./ask-record.ts";
 import { clock } from "./ask-text.ts";
-import { markMoved } from "./asks-aside.ts";
 import { storeFor } from "./asks-store.ts";
 import type { Stored } from "./asks-store.ts";
 import { coordinatorsOwn } from "./reach.ts";
@@ -114,8 +113,6 @@ export function createAsk(
     valid.chose != null
       ? { answer: valid.chose, answeredAt: nowIso(at), defaulted: true }
       : { answer: null, answeredAt: null, defaulted: false };
-  // A checkout with no ask of its own files where its project's are.
-  markMoved(dir);
   return storeFor(dir).create({ ...base, ...settled, doneAt: null }, { queue });
 }
 

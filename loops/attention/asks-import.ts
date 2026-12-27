@@ -14,10 +14,6 @@
 // nothing filed during the move is lost; a crash leaves a stale lock, taken over as an
 // ask's is. The files stay, unread.
 //
-// A checkout whose project moved from another one sends nothing (RISA-5641): its files are set aside and it is
-// marked (asks-aside.ts). One the hub holds an ask of, filed from this machine, is a move of its own cut short:
-// finished as ever.
-//
 // On a marked folder it sends the strays (strayAsks: ask files written after the marker by a
 // session on an older release, or left unsent by an interrupted move) under the same lock,
 // under a free id, the marker keeping their ids and any renumbering. After a move it names what still runs an older release
@@ -38,8 +34,6 @@ import { fileURLToPath } from "node:url";
 import { StoreError } from "../store/private-store-read.ts";
 import { storeFor as inboxStoreFor } from "../store/private-store-write.ts";
 import { AskError } from "./ask-record.ts";
-import { askIn, beginMove, movedElsewhere, setAside } from "./asks-aside.ts";
-import type { Aside } from "./asks-aside.ts";
 import {
   MOVE_WAIT_MS,
   RENUMBERED_MS,
@@ -62,8 +56,6 @@ import { MARKER_FILE, defaultHub, hubEnv, thisMachine } from "../store/live-back
 import { HUB_VAR } from "../config/machine.ts";
 import { processTable } from "../shared/processes.ts";
 
-export { unsentLine } from "./asks-aside.ts";
-
 /** This release's loops folder: a script elsewhere is another release's. */
 const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -72,15 +64,7 @@ export type Restart =
   | { pid: number; ask: string | null; what: string; script: string; line: string }
   | { job: string; line: string };
 export type MoveResult =
-  | {
-      moved: boolean;
-      imported: number;
-      renumbered: Renumbered[];
-      strays: number;
-      restart: Restart[];
-      /** The checkout's own old asks, set aside unsent. */
-      aside?: Aside;
-    }
+  | { moved: boolean; imported: number; renumbered: Renumbered[]; strays: number; restart: Restart[] }
   | { refused: string };
 export type ProcessTable = Map<number, { ppid: number; args: string }>;
 export type MoveHooks = {
@@ -299,10 +283,8 @@ export function moveAsks(
   const machine = thisMachine(env);
   const restart = () => restartList(dir, { env, table, jobRelease });
   const state = { marked: false };
-  let began: ReturnType<typeof beginMove> | null = null;
   try {
     if (onHub(dir)) return moveStrays(dir, { call, project, machine, restart });
-    began = beginMove(dir);
     let homeMachine: string | null = null;
     if (home === undefined) {
       try {
@@ -312,61 +294,32 @@ export function moveAsks(
         return { refused: `the store can't be read for the project's lead (${e.message})` };
       }
     }
-    const again = cutShort(dir, { project, machine, call });
-    const moved =
-      movedElsewhere(project, call) && !again
-        ? null
-        : moveFolder(dir, {
-            first: !again,
-            call,
-            project,
-            machine,
-            home: Boolean(home),
-            homeMachine,
-            now,
-            hooks,
-            state,
-            restart,
-          });
-    if (moved) return moved;
-    const aside = setAside(dir, began.old, { project, env, hub, waitMs: MOVE_WAIT_MS });
-    return { moved: true, imported: 0, renumbered: [], strays: 0, restart: restart(), aside };
+    return moveFolder(dir, {
+      call,
+      project,
+      machine,
+      home: Boolean(home),
+      homeMachine,
+      now,
+      hooks,
+      state,
+      restart,
+    });
   } catch (e) {
     const why = hubRefusal(e) ?? (e instanceof AskError ? e.message : null);
     if (!why) throw e;
     return {
       refused: state.marked ? `${why}; the folder is on the hub already: run it again to send the rest` : why,
     };
-  } finally {
-    began?.over(onHub(dir));
   }
 }
 
 /**
- * Whether a move of DIR was cut short once the hub had its asks: it holds one of them, sent from MACHINE. One sent
- * from another is a copy of this folder that moved there.
- */
-function cutShort(
-  dir: string,
-  { project, machine, call }: { project: string; machine: string; call: Hub },
-): boolean {
-  const own = askFileIds(dir).flatMap((id) => {
-    const read = askIn(dir, id);
-    return read && "ask" in read ? [read.ask] : [];
-  });
-  if (!own.length) return false;
-  const rows: any[] = call("asks.list", { project, archived: true }) ?? [];
-  return own.some((ask) => ask.askedAt && rows.some((row) => row.machine === machine && sameAsk(row, ask)));
-}
-
-/**
- * The move of the unmarked folder DIR, under its folder lock and each ask's. FIRST: no move of it was cut short, so
- * the hub takes it only as the project's first; null, nothing sent, once another checkout's was.
+ * The move of the unmarked folder DIR, under its folder lock and each ask's.
  */
 function moveFolder(
   dir: string,
   {
-    first: isFirst,
     call,
     project,
     machine,
@@ -377,7 +330,6 @@ function moveFolder(
     state,
     restart,
   }: {
-    first: boolean;
     call: Hub;
     project: string;
     machine: string;
@@ -388,7 +340,7 @@ function moveFolder(
     state: { marked: boolean };
     restart: () => Restart[];
   },
-): MoveResult | null {
+): MoveResult {
   const release = takeMoveLock(dir);
   const held = new Map<string, () => void>();
   const hold = (id: string) => {
@@ -406,15 +358,7 @@ function moveFolder(
       sent.set(id, f.text);
       asks.push(f.ask);
     }
-    const first = call("asks.import", {
-      project,
-      machine,
-      home,
-      asks,
-      highest: highestNumber(dir),
-      first: isFirst,
-    });
-    if (first?.wait === "moved") return null;
+    const first = call("asks.import", { project, machine, home, asks, highest: highestNumber(dir) });
     if (first?.wait)
       return {
         refused: `this machine is not ${project}'s lead: move the asks on ${homeMachine ?? "the machine that leads it"} first`,
