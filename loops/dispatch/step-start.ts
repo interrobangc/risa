@@ -24,7 +24,7 @@ import type { Opened, StartAccount } from "./step-limits.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 
 type Read = StepFacts["g"]["facts"];
-type Account = Pick<StartAccount, "of" | "picked">;
+type Account = Pick<StartAccount, "of" | "picked" | "planMoves">;
 
 /** The go a start spends, and its line; null: it spends none. */
 export type Spent = { go: Go; line: string };
@@ -161,7 +161,8 @@ export function actOnStart(job: Job, { read, account, loggedOut }: StartRead, do
   const wave = kind === "prd";
   // A wave asks for its account before anything is made (RISA-1782): with none that has room it is held, with
   // no worktree, no record and no launch. The home's step holds it first where the project has a store.
-  const held = wave ? account.of(topic) : null;
+  // A plan asks only where the current account can't run its model (RISA-5612).
+  const held = wave || account.planMoves(topic) ? account.of(topic, kind) : null;
   if (held && "none" in held) return say(`  ${session}: no account has room (${held.none})`);
   // An earlier session of the topic still live (its worktree gone) is ended first (RISA-1249).
   if (!door.supersede(session, say)) return;
@@ -170,8 +171,8 @@ export function actOnStart(job: Job, { read, account, loggedOut }: StartRead, do
   const ordered = wave && coordinatorOrdered(read, topic);
   if (fresh && !makeTree(job, { ordered, now }, door, say)) return;
   // The account it opens on: every launch of the session, rotations included, takes the record's. None: today's
-  // choice. A plan takes the current account, unless that one is logged out (RISA-4269).
-  const on = wave ? openedOf(held) : loggedOut ? openedOf(account.of(topic, "plan")) : null;
+  // choice. A plan takes the current account, unless that one is logged out (RISA-4269) or its model's limit is spent there.
+  const on = openedOf(held) ?? (!wave && loggedOut ? openedOf(account.of(topic, "plan")) : null);
   const spent = wave ? goSpent(read, topic) : null;
   if (wave) openWave(topic, read, spent, door, say);
   if (on) say(`  ${session}: on account ${on.account.name} (${on.why})`);

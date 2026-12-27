@@ -32,7 +32,7 @@ import type { LeadNow } from "./step-lead.ts";
 import { laneIdleStep } from "./step-lane-idle.ts";
 import { branchPushStep } from "./step-branch-push.ts";
 import { laneAccountsStep, laneClaimsStep } from "./step-lanes.ts";
-import { accountStateStep, limitsStep, stalledStep, startAccountStep } from "./step-limits.ts";
+import { accountStateStep, limitsStep, modelHoldStep, stalledStep, startAccountStep } from "./step-limits.ts";
 import type { StartAccount, limitsOf } from "./step-limits.ts";
 import type { Line } from "./step-list.ts";
 import { loginStep } from "./step-login.ts";
@@ -176,6 +176,7 @@ const BEFORE: Line<Taken, Results>[] = [
     takes: (t) => ({ fleet: t.given.fleet, acct: need(t, "limits").acct }),
     as: "opens",
   },
+  { name: "model limits", step: modelHoldStep, takes: (t) => ({ opens: need(t, "opens") }) },
   {
     name: "login",
     step: loginStep,

@@ -37,6 +37,10 @@ const familyIn = (re: RegExp, text: string | null) => {
   return (m?.[1] ?? m?.[2])?.toLowerCase() ?? null;
 };
 
+/** The family MODEL (an alias or an id) is of, in lower case; null for one not known here. */
+export const modelFamily = (model: string | null | undefined) =>
+  familyIn(new RegExp(FAMILY, "i"), model ?? null);
+
 /** One window as the input has it, or null without a percent. */
 function windowOf(w: any, name: LimitWindow): InputWindow | null {
   if (!w || typeof w !== "object") return null;
@@ -118,7 +122,7 @@ export function hookInput(input: unknown) {
     /** The model family whose own limit a StopFailure names, in lower case; null for the account's, or one not known here. */
     limitModel: familyIn(MODEL_LIMIT, str(o.last_assistant_message)),
     /** The family of the model a status line says the session runs on; null for one not known here. */
-    modelFamily: familyIn(new RegExp(FAMILY, "i"), str(o.model?.id)),
+    modelFamily: modelFamily(str(o.model?.id)),
     /** Reset times a StopFailure may carry, as given (no documented one). */
     resets: [o.resets_at, rl?.resets_at],
     windows,

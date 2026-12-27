@@ -36,7 +36,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { updateRecord } from "../shared/update-record.ts";
-import { REFUSALS, accountsProgram, hookInput, noteLogin } from "../providers/door.ts";
+import { REFUSALS, accountsProgram, hookInput, modelFamily, noteLogin } from "../providers/door.ts";
 import type { InputWindow, UsageLimits } from "../providers/door.ts";
 import { finite } from "../shared/finite.ts";
 import { timeOf } from "../shared/time-of.ts";
@@ -379,6 +379,25 @@ export function mergeReadings(
     modelStalled,
     resetsAt: stallReset.length ? Math.max(...stallReset) : (most?.resetsAt ?? null),
   };
+}
+
+/** One model's own limit, spent on an account: its family, and when it holds no longer. */
+export type ModelLimit = { model: string; until: number };
+
+/**
+ * Whether MODEL's own limit is spent on the account USAGE is of, by the stall there that lasts longest; null: none
+ * was met there, or MODEL is of no family known here. Pure.
+ */
+export function modelLimit(
+  usage: Pick<Merged, "modelStalled"> | null | undefined,
+  model: string | null | undefined,
+): ModelLimit | null {
+  const family = modelFamily(model);
+  if (family === null) return null;
+  const ends = (usage?.modelStalled ?? [])
+    .filter((s) => s.model === family)
+    .map((s) => s.resetsAt ?? (s.at ?? 0) + STALL_NO_RESET_MS);
+  return ends.length ? { model: family, until: Math.max(...ends) } : null;
 }
 
 // ---- the store

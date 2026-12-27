@@ -55,7 +55,7 @@ import { nowOf } from "./cadence.ts";
 import { laneWaits, waitHolds } from "./live-work.ts";
 import type { TopicItems } from "./topic-items.ts";
 import { worktreesOf } from "./worktrees.ts";
-import type { Drain, UrgentItem } from "../scheduling/door.ts";
+import type { Drain, PickFacts, UrgentItem } from "../scheduling/door.ts";
 
 /** A tick's scope for the landed guard's trunk facts (landed.ts withTickMemo, RISA-3585). */
 export { withTickMemo };
@@ -507,6 +507,8 @@ export function gather(
       pinDrains: {} as Partial<
         Record<"prd" | "plan", Pick<Drain, "state" | "why"> & { allow: string | null }>
       >,
+      // The topics whose start or plan waits for its model's own limit (modelHoldStep).
+      modelHeld: {} as NonNullable<PickFacts["modelHeld"]>,
       loginHeld: undefined as Record<string, string> | undefined,
     },
   };

@@ -85,7 +85,7 @@ function machineOrNull(env: NodeJS.ProcessEnv) {
  * A planner's model: its row's. An orchestrator's: lander-model.ts's answer for its row (RISA-1884); an
  * unflagged row keeps the usual one, so only the record's `landerBack` goes in.
  */
-function modelOf(
+export function modelOf(
   kind: Job["kind"],
   row: Row | undefined,
   record: SessionRecord | null,

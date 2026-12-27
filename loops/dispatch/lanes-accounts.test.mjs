@@ -13,9 +13,10 @@ import { laneAccounts, startAccountOf } from "../scheduling/door.ts";
 import { pick } from "../scheduling/pick.ts";
 import { accountsNow } from "./drain-reading.ts";
 import { machineTick } from "./step-calls-fixture.ts";
-import { limitsOf, programsInUse, startAccountStep } from "./step-limits.ts";
+import { limitsOf, modelHoldStep, programsInUse, startAccountStep } from "./step-limits.ts";
 import { inboxTrustStep } from "./step-keep-alive.ts";
 import { keepFleetMode } from "../providers/fleet-mode.ts";
+import { markStalled } from "../usage/door.ts";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
@@ -531,6 +532,59 @@ describe("the tick's start account (startAccountStep)", () => {
     const orchestrators = stepIn(pinnedTo({ orchestrator: "/acct/pantry", planner: "/acct/work" }));
     expect(orchestrators.of("first")).toEqual({ unlisted: "/acct/pantry" });
     expect(orchestrators.of("first", "plan")).toMatchObject({ account: { name: "work" } });
+  });
+});
+
+describe("a start on a model whose own limit is spent (RISA-5612)", () => {
+  const rows = [
+    { topic: "dawn", state: "planned", flags: ["builder", "builder-fable"], waiting: 1 },
+    { topic: "dusk", state: "planned", flags: ["builder"], waiting: 1 },
+    { topic: "noon", state: "to-write", flags: ["design-fable"], waiting: 1 },
+    { topic: "gone", state: "done", flags: ["builder-fable"] },
+  ];
+  /** The tick's answers and what the pick is told, a session having met Fable's limit on each of ACCOUNTS. */
+  const after = (/** @type {any} */ w, /** @type {string[]} */ accounts, over = {}) => {
+    for (const [i, account] of accounts.entries())
+      markStalled(w.p.usage, `prd-old${i}`, {
+        model: "fable",
+        resetsAt: NOW + 9e7,
+        now: NOW,
+        account,
+        ...over,
+      });
+    const facts = /** @type {any} */ ({ now: NOW, rows, ownKinds: {}, modelHeld: {} });
+    const at = /** @type {any} */ ({ p: w.p, env: w.env, g: { facts, records: [] } });
+    const acct = { account: accounts[0] ?? null };
+    const opens = startAccountStep.step(at, /** @type {any} */ ({ fleet: null, acct }), () => {});
+    modelHoldStep.step(at, { opens }, () => {});
+    return { opens, held: facts.modelHeld, facts };
+  };
+
+  it("passes over the account it was met on, for that model alone", () => {
+    const { opens, held } = after(world(TWO), ["/acct/personal"]);
+    expect([opens.nameOf("dawn"), opens.nameOf("dusk")]).toEqual(["work", "personal"]);
+    expect([opens.planMoves("noon"), opens.planMoves("dusk")]).toEqual([true, false]);
+    expect(opens.of("noon", "plan")).toMatchObject({ account: { name: "work" } });
+    expect(held).toEqual({});
+  });
+
+  it("holds it with that model spent everywhere, and the pick goes on to the next topic", () => {
+    const { opens, held, facts } = after(world(TWO), ["/acct/personal", "/acct/work"]);
+    expect(Object.keys(held.prd)).toEqual(["dawn"]);
+    expect(Object.keys(held.plan)).toEqual(["noon"]);
+    expect(held.prd.dawn).toContain("personal's own fable limit is spent");
+    expect(opens.room("dusk")).toEqual({ ok: true, why: null });
+    expect(pick(facts)).toMatchObject({ action: "start", topic: "dusk" });
+    // Past its reset it holds nothing.
+    expect(after(world(TWO), ["/acct/personal", "/acct/work"], { resetsAt: NOW - 1 }).held).toEqual({});
+  });
+
+  it("holds it on a machine that lists no accounts, by the one its sessions use", () => {
+    const w = world([]);
+    markStalled(w.p.usage, "prd-old", { model: "fable", resetsAt: NOW + 9e7, now: NOW });
+    const { opens, held } = after(w, []);
+    expect([opens.room("dawn").ok, opens.room("dusk").ok]).toEqual([false, true]);
+    expect([Object.keys(held.prd), Object.keys(held.plan)]).toEqual([["dawn"], ["noon"]]);
   });
 });
 

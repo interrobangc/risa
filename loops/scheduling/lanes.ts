@@ -211,8 +211,8 @@ function accountFactsOf(p: Paths, m: Machine | null, accounts: MachineAccount[],
  */
 export type StartPick = { account: MachineAccount; why: string } | { none: string } | { unlisted: string };
 
-/** What a start may open on: ROLE, whose pin in the repo's entry counts; ALLOWED past the drain lines, to the stop lines. */
-export type StartAsk = { role?: string; allowed?: boolean };
+/** What a start may open on: ROLE, whose pin in the repo's entry counts; ALLOWED past the drain lines, to the stop lines; MODEL, what it runs on. */
+export type StartAsk = { role?: string; allowed?: boolean; model?: string };
 
 /**
  * The account folder M's entry for P's repo pins for ROLE, as accountChoice reads it: its key null is Claude Code's
@@ -266,6 +266,7 @@ export function startAccountOf(p: Paths, opts: Facts & StartAsk): StartPick | nu
     ...local,
     lanesByAccount: withFleetLanes(local.lanesByAccount, claims, me),
     ...(opts.allowed ? { drains: stops, lineName: "stop" as const } : {}),
+    model: opts.model,
     now: opts.now,
   };
   if (pinned) return among(facts, [pinned], `the repo's pinned account ${pinned.name}`);

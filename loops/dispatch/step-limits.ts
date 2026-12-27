@@ -28,7 +28,9 @@ import { accountStateAt, accountsNow, autoSwapOf, drainOf, swapOf } from "./drai
 import type { AccountsNow } from "./drain-reading.ts";
 import { loginsOf } from "./login-check.ts";
 import type { KeepOpenFacts } from "./keep-alive.ts";
+import { limitMet, modelLimitWhere } from "./model-limit.ts";
 import type { FleetDigest } from "./project-load.ts";
+import { modelOf } from "./start-door.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 
 type Paths = StepFacts["p"];
@@ -208,6 +210,10 @@ export type StartAccount = {
    * has room; `{ unlisted }`: the repo pins one this machine doesn't list; null: none is chosen here, or the pick failed (said once).
    */
   of: (topic: string, kind?: "prd" | "plan") => Picked;
+  /** Whether TOPIC's planner leaves the current account: its model's own limit is spent there (RISA-5612). */
+  planMoves: (topic: string) => boolean;
+  /** Why TOPIC's start or plan has no account its model's own limit leaves room on; null: it has one, or its model met no limit. */
+  modelHeld: (topic: string, kind: "prd" | "plan") => string | null;
   /** Its name; null when no account has room, or for a pinned one without a name here; where accounts aren't chosen, the current account's. */
   nameOf: (topic: string) => string | null;
   /** Whether TOPIC's start has an account with room here, and why not. */
@@ -226,31 +232,65 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
   step({ p, g, env }, { fleet, acct }, say) {
     let opensOn: Picked | undefined;
     const picks = new Map<string, Picked>();
-    const read = (ask: { role?: string; allowed?: boolean } = {}) =>
-      startAccountOf(p, { fleet, env, now: g.facts.now, acct, ...ask });
-    const of = (topic: string, kind: "prd" | "plan" = "prd") => {
+    const { now } = g.facts;
+    const read = (ask: { role?: string; allowed?: boolean; model?: string } = {}) =>
+      startAccountOf(p, { fleet, env, now, acct, ...ask });
+    /** The model TOPIC's start runs on, as its launch chooses it; undefined on a program with an account of its own. */
+    const modelFor = (topic: string, kind: "prd" | "plan") => {
+      if (ownProgram(g.facts, kind, topic) !== null) return undefined;
+      const row = (g.facts.rows ?? []).find((r) => r.topic === topic);
+      const record = (g.records ?? []).find((r) => r.name === `${kind}-${topic}`)?.record ?? null;
+      return modelOf(kind, row, record, env);
+    };
+    /** The limit of MODEL on the account a session of KIND opens on where none is picked for it. */
+    const spentAt = (kind: "prd" | "plan", model: string | undefined) =>
+      model ? modelLimitWhere({ p, kind, model, current: acct.account, env, now }) : null;
+    let met: ReturnType<typeof limitMet> | undefined;
+    const pickFor = (topic: string, kind: "prd" | "plan"): Picked => {
       // The topic the user let past the drain line (`dispatch --allow`): a wave's alone. The stored one, as
       // the facts' says nothing while the current account, not always the one judged here, is under its line.
       const allowed = kind === "prd" && readAllowance(p.allow) === topic;
       // An orchestrator on a program with an account of its own (ownProgram) isn't held by these accounts:
       // with none of them usable, none is chosen and its start goes on, judged by its own drain.
-      const own = ownProgram(g.facts, "prd", topic) !== null;
-      const key = `${kind}:${allowed}:${own}`;
-      const before = picks.get(key);
-      if (before !== undefined) return (opensOn = before);
+      const own = ownProgram(g.facts, kind, topic) !== null;
+      let key = `${kind}:${topic}`;
       let picked: Picked;
       try {
-        picked = read({ role: countsAs(kind).project, allowed });
+        const model = modelFor(topic, kind);
+        key = `${kind}:${allowed}:${own}:${model ?? ""}`;
+        const before = picks.get(key);
+        if (before !== undefined) return before;
+        picked = read({ role: countsAs(kind).project, allowed, model });
         if (own && picked && "none" in picked) picked = null;
+        // Where no account is chosen, or an unlisted one is pinned, the launch's own is judged.
+        const spent = picked === null || "unlisted" in picked ? spentAt(kind, model) : null;
+        if (spent) picked = { none: `its own ${spent.model} limit is spent` };
       } catch (e) {
         picked = null;
         say(`  ${kind}-${topic}: no account picked (${wordsOf(e)})`);
       }
       picks.set(key, picked);
-      return (opensOn = picked);
+      return picked;
+    };
+    const of = (topic: string, kind: "prd" | "plan" = "prd") => (opensOn = pickFor(topic, kind));
+    const planMoves = (topic: string) => {
+      try {
+        return spentAt("plan", modelFor(topic, "plan")) !== null;
+      } catch (e) {
+        say(`  plan-${topic}: its model's limit wasn't read (${wordsOf(e)})`);
+        return false;
+      }
     };
     return {
       of,
+      planMoves,
+      modelHeld(topic, kind) {
+        const model = modelFor(topic, kind);
+        met ??= limitMet({ p, env, now });
+        if (!model || !met(model) || (kind === "plan" && !planMoves(topic))) return null;
+        const on = pickFor(topic, kind);
+        return on && "none" in on ? `no account has room for ${model}: ${on.none}` : null;
+      },
       nameOf(topic) {
         const on = of(topic);
         if (on && ("none" in on || "unlisted" in on)) return null;
@@ -263,6 +303,25 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
       picked: () => opensOn,
       other: () => openedOf(read()),
     };
+  },
+};
+
+/**
+ * Into the facts, the topics waiting for a start or a plan whose model's own limit is spent on every account it may
+ * open on (RISA-5612): the pick passes them over and goes on to the next.
+ */
+export const modelHoldStep: Step<{ opens: Pick<StartAccount, "modelHeld"> }, void> = {
+  name: "model limits",
+  runs: ({ hubDown }) => !hubDown,
+  fails: "said",
+  step({ g: { facts } }, { opens }) {
+    for (const { topic, state } of facts.rows ?? []) {
+      if (state === "done" || state === "hold") continue;
+      for (const kind of ["prd", "plan"] as const) {
+        const why = opens.modelHeld(topic, kind);
+        if (why) facts.modelHeld[kind] = { ...facts.modelHeld[kind], [topic]: why };
+      }
+    }
   },
 };
 

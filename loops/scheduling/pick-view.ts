@@ -57,20 +57,24 @@ export function pickView(facts: PickFacts) {
     const d = own ? facts.ownDrains?.[own] : accountDrain(facts, kind);
     const login = own ? undefined : s?.loginHeld !== undefined ? s.loginHeld : facts.loginHeld?.[kind];
     if (login && d?.state !== "limited")
-      return { state: "draining" as const, why: login, allow: null, login: true };
-    return d && d.state !== "normal" ? { ...d, login: false } : null;
+      return { state: "draining" as const, why: login, allow: null, plain: true };
+    // A start's own model, under a drain that lets TOPIC past too (an allowance is no word on the model). A session
+    // opened again (S) waits on its own stall instead.
+    const spent = !s && topic && kind !== "hotfix" ? entryOf(facts.modelHeld?.[kind], topic) : undefined;
+    if (spent && !(d && drainHolds(d, topic)))
+      return { state: "draining" as const, why: spent, allow: null, plain: true };
+    return d && d.state !== "normal" ? { ...d, plain: false } : null;
   };
   const whyOfHeld = (kind: DrainKind, topic?: string, s?: PickSession) => {
     const h = heldOf(kind, topic, s);
-    if (h?.login) return h.why;
+    if (h?.plain) return h.why;
     return h ? `${usageWord(ownProgram(facts, kind, topic, s) ?? undefined)} is ${h.state}: ${h.why}` : "";
   };
   // The drain named when nothing is picked: a hotfix's only while a lone urgent item waits for one.
   const heldKind =
     (["prd", "plan", ...(loneUrgent(facts) ? (["hotfix"] as const) : [])] as const).find((k) => heldOf(k)) ??
     null;
-  const planHeldWhy = whyOfHeld("plan");
-  // Whether the drain, or a logged-out account, holds TOPIC's KIND.
+  // Whether the drain, a logged-out account or its model's spent limit holds TOPIC's KIND.
   const holds = (topic: string, kind: DrainKind = "prd", s?: PickSession): boolean => {
     const h = heldOf(kind, topic, s);
     return !!h && drainHolds(h, topic);
@@ -150,7 +154,6 @@ export function pickView(facts: PickFacts) {
     landedWhy,
     whyOfHeld,
     heldKind,
-    planHeldWhy,
     holds,
     workOff,
     asks,

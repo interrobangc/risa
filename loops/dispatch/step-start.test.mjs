@@ -33,7 +33,11 @@ function start({ kind = "prd", topic = "ebb", state = {}, read = {}, picked, ...
     adopt: () => noted("adopt", how.left ?? "none"),
   });
   const facts = { now: NOW, rows: [row(topic)], reopens: {}, ...read };
-  const account = { of: () => noted("account", picked ?? null), picked: () => picked };
+  const account = {
+    of: () => noted("account", picked ?? null),
+    picked: () => picked,
+    planMoves: () => how.planMoves === true,
+  };
   const job = jobOf(/** @type {any} */ (kind), topic, "/loops");
   const from = /** @type {any} */ ({ read: facts, account, loggedOut: how.loggedOut === true });
   actOnStart(job, from, door, (l) => lines.push(l));
@@ -149,6 +153,19 @@ describe("a start", () => {
     const plan = start({ kind: "plan", read });
     expect([plan.did, plan.state.planRestarts]).toEqual([["make", "launch"], { ebb: 1 }]);
     expect(start({ kind: "plan", read, loggedOut: true }).did).toContain("account");
+  });
+
+  it("moves a plan whose model's limit is spent on the current account, or holds it (RISA-5612)", () => {
+    const picked = { account: { name: "spare" }, why: "most room" };
+    const moved = start({ kind: "plan", picked, planMoves: true });
+    expect(moved.did).toEqual(["account", "make", "launch"]);
+    expect(moved.calls).toContainEqual([
+      "writeRecord",
+      "plan-ebb",
+      expect.objectContaining({ account: "spare" }),
+    ]);
+    const held = start({ kind: "plan", picked: { none: "no fable left" }, planMoves: true });
+    expect([held.did, held.calls]).toEqual([["account"], []]);
   });
 });
 
