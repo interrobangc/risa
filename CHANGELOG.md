@@ -4,6 +4,13 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **A builder that only waits gives its lane back:** one idle for an hour on a wait it declared was never told or ended, as the `risa job wait` its one wait runs for it counted as work. A job of its own that still runs keeps the lane as before. A project does nothing (RISA-5624)
+- **A model limit ends when its message says:** the reset is read from the limit's own text ("resets 4am"), where the account's weekly reset was taken for it; that one still counts when the text can't be read. A project does nothing (RISA-5622)
+
+## v0.56.0
+
 ### Changes a project may need to act on
 
 - **A timing check waits for a quiet machine:** a check marked `yes` in a new fifth column, `timing`, of the browser-check manifest runs only once the 1-minute load is down to the machine's cores (`RISA_BROWSER_TIMING_LOAD` sets another), and holds new browser takes off meanwhile, for up to 20 minutes. If the load stays up it isn't run: `NOT-RUN`, exit 75 (a table's run, 1). A failure stands, with no retry. A project with a check that judges times adds the column to that check's line; the others need none (RISA-5521)
@@ -11,7 +18,6 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Other changes
 
 - **A browser check that ran out its `--timeout` isn't retried:** the retry had the same number and mostly ran it out again, with the browser lease held. That holds on a busy machine too, where the retry used to wait for the load to drop and could pass: give such a check more seconds, or run it again. A check killed at its own cap, or for silence, is retried as before. A project does nothing (RISA-4951)
-- **A code review's answer loses no finding:** of an answer given twice the last counts, but one that leaves out a finding or an unmet goal given above it is now refused, and the review runs again; before, a go could hide a blocker. A go with any line beside its form (the verdict, its why, findings, goals) is refused too. Blockers under a sentence of the reviewer's own now count; a go there is still refused. A project does nothing (RISA-5561, RISA-5520)
 - **A review run again knows why the last answer was refused:** where a code review's answer can't be read or recorded for a fault of its own, the topic's next review is told the line at fault and why, so it doesn't repeat it. A finding above a review's whole answer now refuses it, where one of the same level in the same file could hide it. A project does nothing (RISA-5566, RISA-5567)
 - **One model's own weekly limit stops only the sessions on it:** where Claude Code says a session hit its Fable, Opus, Sonnet or Haiku limit, that session waits for the week's reset, or until it runs on another model, and every other session on the account goes on; before, the dispatcher took it for the whole account's and ended them all. `risa usage` and `risa status` name it apart. A project does nothing (RISA-5303)
 - **A topic that can't start on a machine holds up no other:** where one is refused for a reason of its own (a tag another machine has, a claim another machine holds, no account with room), the dispatcher picks again without it in the same tick, until one starts or none is left. Before, it picked the same topic each tick and started nothing below it. A project does nothing (RISA-5466)
@@ -22,8 +28,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A code review's answer loses no finding:** of an answer given twice the last counts, but one that leaves out a finding or an unmet goal given above it is now refused: the landing ends with the review as not run, naming the line at fault, and the review must be run again; before, a go could hide a blocker. A go with any line beside its form (the verdict, its why, findings, goals) is refused too. Blockers under a sentence of the reviewer's own now count; a go there is still refused. A project does nothing (RISA-5561, RISA-5520)
 - **A start waits for its own model's limit:** once a session of this machine meets one model's own weekly limit, a new topic or plan on that model (a `builder-fable` or `design-fable` row) opens on another account, or waits for the reset with none left, while topics on other models go on; before, it opened, met the limit at once and kept its lane. The machine forgets the limit when the session that met it moves to another model or opens again; the next start on that model then meets it once more. A project does nothing (RISA-5612)
 - **A standing session opened again on a spent model is told of:** the backlog session and the other kept ones still come back when their model's own weekly limit is spent, and one report until the reset says so and names `/model`. A project does nothing (RISA-5613)
-- **A builder that only waits gives its lane back:** one idle for an hour on a wait it declared was never told or ended, as the `risa job wait` its one wait runs for it counted as work. A job of its own that still runs keeps the lane as before. A project does nothing (RISA-5624)
-- **A model limit ends when its message says:** the reset is read from the limit's own text ("resets 4am"), where the account's weekly reset was taken for it; that one still counts when the text can't be read. A project does nothing (RISA-5622)
+- **A landing stopped with Ctrl-C ends only once its worktree is put back:** stopped while it typechecked a temporary merge with the trunk, `risa land` could end some seconds too early on a busy machine. The topic's worktree then still showed that merge, or missed an edit made during the typecheck, until a process left behind had put it right. So since v0.46.6. A project does nothing (RISA-5643)
 
 ## v0.55.0
 

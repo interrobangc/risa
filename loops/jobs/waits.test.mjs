@@ -226,7 +226,7 @@ describe("stopping a wait", () => {
     expect(existsSync(followed())).toBe(false);
   });
 
-  it("still ends stopped when a re-arm slipped in under it and wrote over the stamp", () => {
+  it("still ends stopped when a re-arm slipped in under it and wrote over the stamp", async () => {
     const id = start();
     const first = read(id);
     /** @type {any} */ let second = null;
@@ -250,8 +250,9 @@ describe("stopping a wait", () => {
     expect(second.runnerPid).not.toBe(first.runnerPid);
     expect(text).toContain(`job ${id}: stopped`);
     expect(read(id)).toMatchObject({ state: "stopped", watch: { stopAsked: expect.any(String) } });
-    // The second runner is this process's child: runnerAlive reads its zombie as gone.
-    for (const r of [first, second]) expect(runnerAlive(r) || groupLive(r.pid)).toBe(false);
+    // The second runner is this process's child: runnerAlive reads its zombie as gone. Waited for: past
+    // the grace the stop KILLs what is left and returns, and a busy machine takes a moment to end it.
+    for (const r of [first, second]) await until(() => !runnerAlive(r) && !groupLive(r.pid));
     expect(tickActions(readRecords(dir), dead)).toEqual([]);
   });
 

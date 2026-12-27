@@ -5,6 +5,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { secs } from "../test-support/scaled-secs.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { lockHolder } from "../dispatch.mjs";
 import { write } from "./dispatcher-service.ts";
@@ -53,7 +54,7 @@ const dispatch = (args, over = {}) =>
     cwd: main,
     encoding: "utf8",
     env: { ...env, ...over },
-    limit: 30,
+    limit: secs(30),
   });
 const dstate = () => JSON.parse(readFileSync(join(loops, ".dispatch.json"), "utf8"));
 const logText = () =>
@@ -72,7 +73,7 @@ const alive = (pid) => {
   }
 };
 const until = async (ok, what, secs = 20) => {
-  const end = Date.now() + secs * 1000;
+  const end = Date.now() + scaledWait(secs * 1000);
   while (!ok()) {
     if (Date.now() > end) throw new Error(`timed out: ${what}`);
     await new Promise((r) => setTimeout(r, 50));
@@ -149,7 +150,6 @@ beforeAll(() => {
     RISA_INBOX_DIR: join(root, "inbox"),
     RISA_CLAUDE_PROJECTS: join(root, "projects"),
     RISA_CLAUDE_CONFIG: join(root, "claude.json"),
-    RISA_DISPATCH_START_SECS: "20",
     RISA_HOST_AUTOSTART: "launchd",
     RISA_LAUNCH_AGENTS_DIR: join(root, "LaunchAgents"),
     RISA_SERVICES_DIR: join(root, "services"),
@@ -204,6 +204,8 @@ afterAll(async () => {
 }, scaledWait(30_000));
 
 beforeEach(() => {
+  // How long --restart waits for its new dispatcher: grown with the load as the waits on it are (RISA-5628).
+  env.RISA_DISPATCH_START_SECS = String(secs(20));
   rmSync(state, { recursive: true, force: true });
   mkdirSync(state, { recursive: true });
   rmSync(loops, { recursive: true, force: true });
