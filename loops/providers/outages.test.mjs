@@ -1,9 +1,24 @@
 // The notes of the programs that are out (outages.ts): who tells, and of which outage.
-import { existsSync, readdirSync, readFileSync, utimesSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { clearOutage, noteOutage, outageTold } from "./outages.ts";
+
+/** What another run does just before the next locked change here: after what was read without the lock. */
+const between = vi.hoisted(() => ({ run: /** @type {(() => void) | null} */ (null) }));
+vi.mock("../shared/update-record.ts", async (original) => {
+  const real = /** @type {typeof import("../shared/update-record.ts")} */ (await original());
+  return {
+    ...real,
+    updateRecord: (/** @type {Parameters<typeof real.updateRecord>} */ ...a) => {
+      const run = between.run;
+      between.run = null;
+      run?.();
+      return real.updateRecord(...a);
+    },
+  };
+});
 
 const root = tempDir("outages-");
 afterAll(() => removeTemp(root));
@@ -52,5 +67,49 @@ describe("the note of an outage", () => {
     outageTold(env, "codex", since);
     expect(JSON.parse(readFileSync(file(), "utf8")).told).toBeUndefined();
     expect(existsSync(`${file()}.lock`)).toBe(false);
+  });
+
+  it("taken over by another run meanwhile, or over meanwhile, is not this one's news", () => {
+    noteOutage(env, "codex", "Codex is logged out", T - 600_000);
+    taken(600_000);
+    between.run = () => taken(0);
+    expect(noteOutage(env, "codex", "Codex is logged out", T)).toBeNull();
+    taken(600_000);
+    between.run = () => clearOutage(env, "codex");
+    expect(noteOutage(env, "codex", "Codex is logged out", T)).toBeNull();
+    expect(readdirSync(notes)).toEqual([]);
+  });
+
+  it("that is over isn't brought back by its teller", () => {
+    const { since } = noteOutage(env, "codex", "Codex is logged out", T) ?? { since: "" };
+    between.run = () => clearOutage(env, "codex");
+    expect(outageTold(env, "codex", since)).toBe(false);
+    expect(readdirSync(notes)).toEqual([]);
+  });
+
+  it("is marked told by one call alone", () => {
+    const { since } = noteOutage(env, "codex", "Codex is logged out", T) ?? { since: "" };
+    expect([outageTold(env, "codex", since), outageTold(env, "codex", since)]).toEqual([true, false]);
+  });
+
+  it("still counts in a folder nothing can be written to: silent once told, else under its own start", () => {
+    const { since } = noteOutage(env, "codex", "Codex is logged out", T - 600_000) ?? { since: "" };
+    taken(600_000);
+    const shut = () => chmodSync(notes, 0o500);
+    onTestFinished(() => chmodSync(notes, 0o700));
+    shut();
+    expect(noteOutage(env, "codex", "Codex is logged out", T)).toEqual({ since });
+    chmodSync(notes, 0o700);
+    outageTold(env, "codex", since);
+    taken(600_000);
+    shut();
+    expect(noteOutage(env, "codex", "Codex is logged out", T)).toBeNull();
+  });
+
+  it("can't be made in such a folder, which is thrown", () => {
+    mkdirSync(notes, { recursive: true });
+    chmodSync(notes, 0o500);
+    onTestFinished(() => chmodSync(notes, 0o700));
+    expect(() => noteOutage(env, "codex", "Codex is logged out", T)).toThrow(/EACCES/);
   });
 });

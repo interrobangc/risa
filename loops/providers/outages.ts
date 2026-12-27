@@ -2,7 +2,7 @@
 // the account state file, { since, why, told? }. It is there from the first run that found the program out to
 // the next one that program answers, so whoever tells of an outage tells once. A note nobody was told of
 // a while after it was made is its teller's that died: the next run tells.
-import { linkSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { accountStatePath } from "./accounts.ts";
 import { adapterFor } from "./registry.ts";
@@ -39,7 +39,8 @@ function made(file: string, text: string): boolean {
 
 /**
  * Notes that PROGRAM is out, for WHY. News, with when the outage began, for the one run that is to tell of it;
- * null while an earlier note stands. Throws where it can't be noted.
+ * null while an earlier note stands. One whose teller died, in a note that can't be changed now, is news to each
+ * run, under its own start still. Throws where there is no note and none can be made.
  */
 export function noteOutage(
   env: NodeJS.ProcessEnv,
@@ -49,33 +50,53 @@ export function noteOutage(
 ): { since: string } | null {
   const file = fileOf(env, program);
   if (!file) throw new Error("no machine folder to note it in");
-  mkdirSync(dirname(file), { recursive: true });
   const since = new Date(now).toISOString();
-  // Exclusive: of two runs that find it at once, one tells.
-  if (made(file, `${JSON.stringify({ since, why })}\n`)) return { since };
+  // Read before anything is written: a note that stands counts in a folder nothing can be written to as well.
+  let note = readRecordFile(file);
+  if (!note) {
+    mkdirSync(dirname(file), { recursive: true });
+    // Exclusive: of two runs that find it at once, one tells.
+    if (made(file, `${JSON.stringify({ since, why })}\n`)) return { since };
+    note = readRecordFile(file);
+  }
   // One removed meanwhile is an outage that is over: nobody's to tell.
-  const left = (note: any) =>
-    !note?.told && now - (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? now) >= TELLING_MS;
-  if (!left(readRecordFile(file))) return null;
+  const left = (was: any) =>
+    !was?.told && now - (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? now) >= TELLING_MS;
+  if (!left(note)) return null;
   let news: { since: string } | null = null;
-  updateRecord(file, (was) => {
-    // Judged again under the lock: another run may have taken it over, or it may be over.
-    if (was && !left(was)) return was;
-    news = { since: was?.since ?? since };
-    return { ...was, ...news, why };
-  });
+  try {
+    updateRecord(file, (was) => {
+      // Judged again under the lock: another run may have taken it over, or it may be over.
+      if (!left(was)) return undefined;
+      news = { since: was?.since ?? since };
+      return { ...was, ...news, why };
+    });
+  } catch (e) {
+    // Its start still names it, so what was filed of it isn't filed anew.
+    if (!note?.since) throw e;
+    return { since: note.since };
+  }
   return news;
 }
 
-/** Whoever must hear of PROGRAM's outage that began at SINCE has; one that is over, or a later one, is left alone. */
-export function outageTold(env: NodeJS.ProcessEnv, program: string, since: string): void {
+/**
+ * Whoever must hear of PROGRAM's outage that began at SINCE has: whether this call is what noted it. One that is
+ * over, or a later one, is left alone.
+ */
+export function outageTold(env: NodeJS.ProcessEnv, program: string, since: string): boolean {
   const file = fileOf(env, program);
-  if (!file || readRecordFile(file)?.since !== since) return;
-  updateRecord(file, (was) => (was?.since === since ? { ...was, told: true } : was));
+  if (!file || readRecordFile(file)?.since !== since) return false;
+  let noted = false;
+  updateRecord(file, (was) => {
+    if (was?.since !== since || was.told) return undefined;
+    noted = true;
+    return { ...was, told: true };
+  });
+  return noted;
 }
 
-/** PROGRAM answers: its next outage is news again. */
+/** PROGRAM answers: its next outage is news again. Under the note's lock, so no teller's write brings it back. */
 export function clearOutage(env: NodeJS.ProcessEnv, program: string): void {
   const file = fileOf(env, program);
-  if (file) rmSync(file, { force: true });
+  if (file && existsSync(file)) updateRecord(file, () => void rmSync(file, { force: true }));
 }

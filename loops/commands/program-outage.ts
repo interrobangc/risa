@@ -2,8 +2,9 @@
 // report to the user and one message to the coordinator an outage, on this machine, and none until that
 // program has answered again (providers' noteOutage). Each run still tries the program first, so the checks
 // go back to it by themselves. The report is filed under a key of the outage's own (its start), once in the
-// asks' store or its queue, so two tellers, or one that died on the way, still make one. One that can't be
-// filed is said, and a later run tells instead.
+// asks' store or its queue, so two tellers in one project, or one that died on the way, still make one; another
+// project's run that takes over from a dead teller can make a second. The message goes with the note that the
+// user is told, so it is sent once at most. One that can't be filed is said, and a later run tells instead.
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { asksDirOf } from "../attention/door.ts";
@@ -94,9 +95,11 @@ export const outageTeller = (main: string, env: NodeJS.ProcessEnv) => ({
     // Unnoted, each run comes here: the user's report is enough.
     if (!since) return;
     try {
-      outageTold(env, program, since);
+      if (!outageTold(env, program, since)) return;
     } catch (e) {
+      // The run that can note it sends the message.
       console.error(`skeptic: the user is told, but that couldn't be noted: ${wordsOf(e)}`);
+      return;
     }
     try {
       message(main, text, env);

@@ -121,6 +121,15 @@ const runChild = (
 const waited = (ms: number) =>
   ms % 60_000 === 0 ? `${ms / 60_000} minute${ms === 60_000 ? "" : "s"}` : `${ms / 1000} seconds`;
 
+/** DONE's end, or UNTIL where that comes first (null: no limit): what it does goes on. */
+async function within(until: number | null, done: Promise<unknown>): Promise<void> {
+  if (until == null) return void (await done);
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise((r) => (timer = setTimeout(r, Math.max(0, until - Date.now()))));
+  await Promise.race([done, late]);
+  clearTimeout(timer);
+}
+
 /** A run whose program is out, for WHY: another reviewer may still give the answer. */
 class ProgramOut extends Error {}
 
@@ -179,7 +188,7 @@ export async function runSkeptic({
   try {
     return await answered();
   } finally {
-    await Promise.all(telling);
+    await within(until, Promise.all(telling));
   }
 
   /** The answer of the first reviewer whose program is there. */
