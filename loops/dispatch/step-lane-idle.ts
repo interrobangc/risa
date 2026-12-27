@@ -368,18 +368,20 @@ export function actOnLaneIdle(actions: LaneIdleAction[], facts: Facts, door: Ste
   return actions.length > 0;
 }
 
-/**
- * The marks brought up to the records: one on a session still live GRACE_MIN after it (its end never came through)
- * is taken off; a wait past its hold that a topic down idle still waits on is told once, and reopens nothing.
- */
-export function keepMarks({ g }: Pick<StepFacts, "g">, door: StepDoor, say: Say) {
-  const { now, sessions = [], laneWaits = [] } = g.facts;
+/** The mark on a session still live GRACE_MIN after it, whose end never came through, taken off. */
+export function clearMarks({ g }: Pick<StepFacts, "g">, door: Pick<StepDoor, "writeRecord">, say: Say) {
+  const { now } = g.facts;
   for (const r of g.records) {
     const end = idleEndOf(r.record);
     if (!end || !r.live || now - Date.parse(end.at) < GRACE_MIN * 60_000) continue;
     door.writeRecord(r.name, { idleEnd: undefined });
     say(`lane-idle: ${r.name} is still live after its end: its mark is taken off`);
   }
+}
+
+/** A wait past its hold that a topic down idle still waits on, told once; it reopens nothing. */
+export function tellOverdue({ g }: Pick<StepFacts, "g">, door: Pick<StepDoor, "tellOnce">, say: Say) {
+  const { now, sessions = [], laneWaits = [] } = g.facts;
   for (const s of sessions.filter(downIdle))
     for (const w of laneWaits.filter((x) => x.over && !x.timed && s.idleEnd?.waits?.includes(x.id)))
       door.tellOnce(
@@ -390,14 +392,29 @@ export function keepMarks({ g }: Pick<StepFacts, "g">, door: StepDoor, say: Say)
       );
 }
 
+/**
+ * Keeps the marks apart from the idle ends: a session's own end writes them too (RISA-5225), so a pause, a usage limit
+ * or the idle ends off holds this up as little. With the hub down nothing is told: a message is tried once.
+ */
+export const idleMarksStep: Step<unknown> = {
+  name: "idle marks",
+  runs: () => true,
+  fails: "said",
+  step(facts, _earlier, say) {
+    if (facts.mode.dryRun) return false;
+    const door = stepDoor(facts);
+    clearMarks(facts, door, say);
+    if (!facts.mode.hubDown) tellOverdue(facts, door, say);
+    return false;
+  },
+};
+
 /** Returns whether it acted. Not while paused, draining or limited, or with the work switch off. `gates`: what stops a rotation on this machine. */
 export const laneIdleStep: Step<{ drain: Drain; gates: RotationGates }> = {
   name: "lane-idle",
   runs: (mode) => !mode.paused && !mode.hubDown && !mode.limited,
   fails: "said",
   step(facts, { drain, gates }, say) {
-    // Before any gate of the idle ends: a session's own end writes marks with those off too (RISA-5225).
-    if (!facts.mode.dryRun) keepMarks(facts, stepDoor(facts), say);
     if (drain.state !== "normal" || facts.env.RISA_LANE_IDLE === "off") return false;
     // The work switch off: a topic ended now has no way back until it is on (the pick's comebackWaits).
     if (facts.g.facts.work?.on === false) return false;

@@ -5,16 +5,17 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { asksDirOf, awaitingAsks, inOneWait } from "../attention/door.ts";
 import { branchKinds, configPath, loadConfig } from "../config/config.ts";
-import { landedNow, laneWaits, worktreesOf } from "../dispatch/door.ts";
+import { landedNow, laneWaits, topicItemsNow, worktreesOf } from "../dispatch/door.ts";
 import { LIVE_STATES, readRecords, runnerRead } from "../jobs/door.ts";
-import { gitWithin, itemsOf, unlandedWork } from "../landing/door.ts";
+import { gitWithin, unlandedWork } from "../landing/door.ts";
 import { wordsSince } from "../messaging/door.ts";
 import { copyStatus } from "../planning/door.ts";
 import { awaited, readGoes, restOf, waveFiles } from "../scheduling/door.ts";
 import type { EndingSession, EndRest } from "../sessions/door.ts";
 import { heldHub } from "../store/hub-worker.ts";
-import { hubEnv } from "../store/live-backend.ts";
-import { hubCallNow, withHeldHub } from "../store/tick-hub.ts";
+import { defaultHub } from "../store/live-backend.ts";
+import { withHeldHub } from "../store/tick-hub.ts";
+import { sendNotices } from "./backlog-notices.ts";
 
 /** The longest one read may take, and all of them. */
 export const REST_LIMITS = { each: 20_000, all: 60_000 };
@@ -59,11 +60,9 @@ function judge(
   const loops = join(main, ".loops");
   const dir = join(loops, topic);
 
-  const hub = (op: string, args?: unknown, opts?: { timeoutMs: number }) =>
-    hubCallNow(op, args, { env: hubEnv(env), ...opts });
   // Not by the mailbox's note: a message sent since it was written would be older than the mark, and lost.
   const words = read("its mailbox", [], (timeoutMs) =>
-    wordsSince(main, session, 0, env, { timeoutMs, sure: true, hub }),
+    wordsSince(main, session, 0, env, { timeoutMs, sure: true, hub: defaultHub(env, { timeoutMs }) }),
   );
   const worktrees = read("the worktrees", [], (ms) => worktreesOf(main, ms));
   const slices = read("its slices", [], () =>
@@ -95,10 +94,11 @@ function judge(
     const only = row.after ?? [];
     if (!only.length) return [];
     let failed = false;
-    // Each topic's read once: the landed guard asks twice, and each read is a child.
-    const lists = new Map<string, ReturnType<typeof itemsOf>>();
+    // In this process, with no Node of its own, and each topic's once: the landed guard asks twice.
+    const readItems = topicItemsNow(main, (notices) => sendNotices(notices, () => {}));
+    const lists = new Map<string, ReturnType<typeof readItems>>();
     const items = (t: string) => {
-      if (!lists.has(t)) lists.set(t, itemsOf(main, t, env, ms));
+      if (!lists.has(t)) lists.set(t, readItems(t));
       const list = lists.get(t) ?? null;
       failed ||= !list;
       return list;

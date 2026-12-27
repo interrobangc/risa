@@ -209,7 +209,7 @@ describe("end-session.sh", () => {
       args: ["own"],
       fields: { ...own, topic, ...more },
     });
-    const launched = { ...own, pid: stray.pid, launchId: "launch-1" };
+    const launched = { ...own, pid: stray.pid, headless: true, launchId: "launch-1" };
     const byLaunch = { RISA_SESSION_NAME: "prd-own", RISA_SESSION_ID: "launch-1" };
     const cases = [
       { label: "own", ...base },

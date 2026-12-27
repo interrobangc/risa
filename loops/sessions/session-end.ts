@@ -24,6 +24,7 @@ import { processTable } from "../shared/processes.ts";
 import { callerRecord } from "./record-target.ts";
 import { defaultDir, isHeadless, readRecord, writeRecord } from "./record.ts";
 import { liveRecord } from "./liveness.ts";
+import { sessionPidFor } from "./heartbeat.ts";
 import { idleBack } from "./idle-end.ts";
 import type { IdleEnd } from "./idle-end.ts";
 import type { SessionRecord } from "./record.ts";
@@ -62,12 +63,11 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
  * Whether this command runs in the session RECORD names NAME, by what its launch put in its environment: a program
- * whose process no walk up the tree can tell (Codex's driver) is known by nothing else.
+ * whose process no walk up the tree can tell (Codex's driver) is known by nothing else. The hooks' rule (sessionPidFor).
  */
 const launchedAs = (name: string, record: SessionRecord | null): boolean =>
-  !!record?.launchId &&
   process.env.RISA_SESSION_NAME === name &&
-  process.env.RISA_SESSION_ID === record.launchId;
+  sessionPidFor(process.env, record, { session_id: process.env.RISA_SESSION_ID ?? "" }) !== null;
 
 /** Whether RECORD is one its topic's rest may be written on: the dispatcher's own, and not ending some other way. */
 const mayRest = (record: SessionRecord | null): record is SessionRecord =>
@@ -141,7 +141,16 @@ function named(main: string, name: string, twins: boolean, given: EndGiven): Fac
   const facts = { found: "1", name, pid: null, headless: isHeadless(record) };
   if (twins) return facts;
   // A background session's claude too: this is only a mark, no signal.
-  const own = () => quiet(() => oursAbove(process.pid, processTable(), { background: true }));
+  const own = () => {
+    try {
+      return oursAbove(process.pid, processTable(), { background: true });
+    } catch (e) {
+      console.error(
+        `warning: ${name}'s end isn't marked as its own: whose it is can't be read (${messageOf(e)})`,
+      );
+      return null;
+    }
+  };
   return launchedAs(name, record) || (record.pid && own() === record.pid)
     ? { ...facts, mark: () => markSelf(main, name, given, () => null) }
     : facts;

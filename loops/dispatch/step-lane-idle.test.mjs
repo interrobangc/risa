@@ -5,7 +5,14 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LANE_IDLE_SESSION } from "./lane-idle.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { actOnLaneIdle, keepMarks, laneIdleStep, lookAgain } from "./step-lane-idle.ts";
+import {
+  actOnLaneIdle,
+  clearMarks,
+  idleMarksStep,
+  laneIdleStep,
+  lookAgain,
+  tellOverdue,
+} from "./step-lane-idle.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const on = { topic: "x", session: "prd-x", minutes: 17, why: "it waits on a9" };
@@ -98,7 +105,7 @@ describe("the step", () => {
     const run = (/** @type {boolean} */ on) => {
       const facts = {
         env: {},
-        mode: { dryRun: true },
+        mode: {},
         g: { facts: { work: { on, why: "" } } },
         get p() {
           throw new Error("the lanes are read");
@@ -112,8 +119,8 @@ describe("the step", () => {
   });
 });
 
-describe("the step with the idle ends off (RISA-5225)", () => {
-  it("still takes the mark off a session live past its own end", () => {
+describe("the step of the marks (RISA-5225)", () => {
+  it("takes the mark off a session live past its own end, whatever stops the idle ends", () => {
     const sessions = testTempDir("lane-idle-marks-");
     const now = Date.parse("2027-01-15T03:00:00Z");
     const record = { pid: 4242, idleEnd: { at: "2027-01-15T02:00:00Z", items: [], self: true } };
@@ -126,8 +133,9 @@ describe("the step with the idle ends off (RISA-5225)", () => {
       tell: () => {},
       g: { facts: { now }, records: [{ name: "prd-x", live: true, record }] },
     };
-    const handed = { drain: { state: "normal", why: "" }, gates: {} };
-    expect(laneIdleStep.step(/** @type {any} */ (facts), /** @type {any} */ (handed), () => {})).toBe(false);
+    const modes = [{ limited: true }, { paused: true }, { hubDown: true }];
+    for (const mode of modes) expect(idleMarksStep.runs(/** @type {any} */ (mode))).toBe(true);
+    idleMarksStep.step(/** @type {any} */ (facts), {}, () => {});
     const after = JSON.parse(readFileSync(join(sessions, "prd-x.json"), "utf8"));
     expect(after).toMatchObject({ pid: 4242 });
     expect(after).not.toHaveProperty("idleEnd");
@@ -206,7 +214,9 @@ describe("the marks kept", () => {
   /** @param {object} g */
   const keep = (g) => {
     const fake = fakeDoor();
-    keepMarks(/** @type {any} */ ({ g }), fake.door, () => {});
+    const facts = /** @type {any} */ ({ g });
+    clearMarks(facts, fake.door, () => {});
+    tellOverdue(facts, fake.door, () => {});
     return fake.calls;
   };
 
