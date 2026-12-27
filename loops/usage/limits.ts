@@ -41,6 +41,7 @@ import type { InputWindow, UsageLimits } from "../providers/door.ts";
 import { finite } from "../shared/finite.ts";
 import { timeOf } from "../shared/time-of.ts";
 import { WINDOWS, ownLine } from "./limits-text.ts";
+import { resetInText } from "./reset-text.ts";
 
 const MIN_MS = 60_000;
 /** Two resets this close are the same window (a reading's rounding). */
@@ -628,7 +629,8 @@ export function runStopFailure(raw: string, { pidOf, env = process.env, now = Da
   if (!dir) return false;
   markStalled(dir, session, {
     error: "rate_limit",
-    resetsAt: resetFromInput(raw, now),
+    // A model's own limit resets when its message says, not with the account's week (RISA-5622).
+    resetsAt: resetFromInput(raw, now) ?? (input.limitModel ? resetInText(input.limitResets, now) : null),
     pid,
     now,
     account: envAccount(env),

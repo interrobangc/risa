@@ -1,0 +1,62 @@
+// The reset a limit's message names in its own text (RISA-5622), as Claude Code 2.1.358 words it: "4am",
+// "3:45pm", "Mon 12:00am", "Dec 30, 4am" (a date's "at" too), each with the zone after it in brackets, or none for
+// this machine's. Anything else, a date with no time included, is no answer: the caller has its readings.
+
+const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const DAY_MS = 86_400_000;
+
+const RESET = new RegExp(
+  `^(?:(${DAYS.join("|")})[a-z]*,?\\s+|(${MONTHS.join("|")})[a-z]*\\s+(\\d{1,2}),?\\s+)?(?:at\\s+)?` +
+    "(\\d{1,2})(?::(\\d\\d))?\\s*([ap])m(?:\\s*\\(([\\w+/-]+)\\))?$",
+  "i",
+);
+
+/** AT as ZONE's clock shows it, the figures read as if they were UTC's. */
+function shownAt(at: number, zone: string | undefined): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+  }).formatToParts(at);
+  const of = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return Date.UTC(of("year"), of("month") - 1, of("day"), of("hour"), of("minute"));
+}
+
+/** When ZONE's clock shows SHOWN (as shownAt gives it): twice over, for a change of the clocks between. */
+function momentOf(shown: number, zone: string | undefined): number {
+  const first = shown - (shownAt(shown, zone) - shown);
+  return first + (shown - shownAt(first, zone));
+}
+
+/** The first time after NOW that TEXT, what a message says after "resets", names; null when it can't be read. Pure. */
+export function resetInText(text: string | null | undefined, now: number): number | null {
+  const m = RESET.exec((text ?? "").trim());
+  if (!m) return null;
+  const [, weekday, month, date, hour, minute = "0", half, zone] = m;
+  const h = Number(hour);
+  if (h < 1 || h > 12 || Number(minute) > 59) return null;
+  const inDay = (((h % 12) + (half?.toLowerCase() === "p" ? 12 : 0)) * 60 + Number(minute)) * 60_000;
+  let today: number;
+  try {
+    today = Math.floor(shownAt(now, zone) / DAY_MS) * DAY_MS;
+  } catch {
+    // fallback: a zone this machine doesn't know
+    return null;
+  }
+  // A time alone is within a day, a weekday within a week, a date within a year.
+  const days = month ? 366 : weekday ? 7 : 1;
+  for (let i = 0; i <= days; i++) {
+    const day = new Date(today + i * DAY_MS);
+    if (weekday && DAYS[day.getUTCDay()] !== weekday.toLowerCase()) continue;
+    if (month && (MONTHS[day.getUTCMonth()] !== month.toLowerCase() || day.getUTCDate() !== Number(date)))
+      continue;
+    const at = momentOf(day.getTime() + inDay, zone);
+    if (at > now) return at;
+  }
+  return null;
+}

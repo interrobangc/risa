@@ -15,6 +15,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **No branch is cut while origin can't say whether it has one:** a new `prd` or `slice` worktree is refused, with git's reason, while origin is out of reach. Before, it was cut from the base as if origin had no such branch, and its push was refused later if origin did. A project does nothing (RISA-5471, RISA-5475)
 - **A session is taken up again only when it is surely the one:** where another Claude session's folder can't be read, a requested session cut off in its start is no longer matched to the one that can be. A project does nothing (RISA-5444)
 - **A builder that only waits gives its lane back:** one idle for an hour on a wait it declared was never told or ended, as the `risa job wait` its one wait runs for it counted as work. A job of its own that still runs keeps the lane as before. A project does nothing (RISA-5624)
+- **A model limit ends when its message says:** the reset is read from the limit's own text ("resets 4am"), where the account's weekly reset was taken for it; that one still counts when the text can't be read. A project does nothing (RISA-5622)
 
 ## v0.55.0
 

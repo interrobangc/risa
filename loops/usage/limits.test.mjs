@@ -525,18 +525,19 @@ describe("a hook's run, its pid handed in", () => {
   });
 
   /** What Claude Code 2.1.358 showed at a model's own limit, the account's week at 62% (RISA-5303). */
-  const modelLimit = (family) =>
+  const modelLimit = (family, resets = "resets 4am (America/New_York)") =>
     JSON.stringify({
       error: "rate_limit",
-      last_assistant_message: `You've hit your ${family} limit · resets 4am (America/New_York). /model to switch models.`,
+      last_assistant_message: `You've hit your ${family} limit · ${resets}. /model to switch models.`,
     });
   const week = NOW + 26 * 60 * MIN;
 
-  it("holds only the session that met one model's own limit, until the week's reset, and the account goes on (RISA-5303)", () => {
+  it("holds only the session that met one model's own limit, until the reset it names, and the account goes on (RISA-5303, RISA-5622)", () => {
     const h = hook(77);
     runStatusLine(JSON.stringify(input({ five: [90, NOW + 60 * MIN], week: [62, week] })), h.opts);
     expect(runStopFailure(modelLimit("Fable"), h.opts)).toBe(true);
-    expect(h.read()[0].stalled).toMatchObject({ model: "fable", resetsAt: isoAt(week) });
+    // The message's own, not the account's week, which ends hours later.
+    expect(h.read()[0].stalled).toMatchObject({ model: "fable", resetsAt: "2026-11-23T09:00:00.000Z" });
     expect(stallHolds(h.read()[0].stalled, NOW)).toBe(true);
     const u = mergeReadings(h.read(), { now: NOW, staleMs: STALE });
     expect(u).toMatchObject({ stalled: [], modelStalled: [{ session: "prd-a", model: "fable" }] });
@@ -546,6 +547,17 @@ describe("a hook's run, its pid handed in", () => {
     expect([filed.stalled, filed.modelStall.model]).toEqual([undefined, "fable"]);
     clearStalled(h.opts.env.RISA_USAGE_DIR, "prd-a");
     expect(h.read()[0].stalled).toBeUndefined();
+  });
+
+  it("takes the account's week for a model's limit whose reset can't be read, and never its text for the account's", () => {
+    const reset = (/** @type {string} */ said) => {
+      const h = hook(77);
+      runStatusLine(JSON.stringify(input({ five: [90, NOW + 60 * MIN], week: [62, week] })), h.opts);
+      runStopFailure(said, h.opts);
+      return h.read()[0].stalled.resetsAt;
+    };
+    expect(reset(modelLimit("Fable", "resets soon"))).toBe(isoAt(week));
+    expect(reset(modelLimit("weekly"))).toBe(isoAt(NOW + 60 * MIN));
   });
 
   it("takes a limit of the account's, or one it doesn't know, for the whole account's", () => {
