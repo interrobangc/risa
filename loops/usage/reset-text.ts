@@ -65,7 +65,7 @@ export function resetInText(text: string | null | undefined, now: number): numbe
     if (weekday && DAYS[day.getUTCDay()] !== weekday.toLowerCase()) continue;
     if (month && (MONTHS[day.getUTCMonth()] !== month.toLowerCase() || day.getUTCDate() !== Number(date)))
       continue;
-    const at = momentsOf(day.getTime() + inDay, zone).find((t) => t > now - JUST_PAST_MS);
+    const at = momentsOf(day.getTime() + inDay, zone).find((t) => t >= now - JUST_PAST_MS);
     if (at !== undefined) return at - now > FURTHEST_MS ? null : at;
   }
   return null;

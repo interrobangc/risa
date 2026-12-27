@@ -16,7 +16,7 @@ import { programFor } from "./program-choice.ts";
 import { CONTEXT_SETTINGS, INBOX_MARK, RECORDER, takesPosts } from "./posts.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { readRecord, recordedAccount } from "./record.ts";
-import { SWAP_SEEN, swapNow } from "./swap-seen.ts";
+import { SWAP_SEEN, swapsSeen } from "./swap-seen.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -154,10 +154,14 @@ export function launchOf(ask: LaunchAsk): Launch {
   const link = contextLink(LOOPS, ask.env.PATH);
   const machine = loadMachineConfig({ env: ask.env });
   // Read before the account is chosen: a swap in between is a later one, so the session hears of it.
-  const seen = swapNow(isSessionName(name) ? readRecord(sessions, name) : null, accountsOf(machine), ask.env);
+  const seen = swapsSeen(
+    isSessionName(name) ? readRecord(sessions, name) : null,
+    accountsOf(machine),
+    ask.env,
+  );
   const env: NodeJS.ProcessEnv = { ...ask.env };
   for (const k of SESSION_ENV) delete env[k];
-  Object.assign(env, { RISA_SESSION_NAME: name, RISA_CONTEXT_HOOK: script, [SWAP_SEEN]: seen.mark });
+  Object.assign(env, { RISA_SESSION_NAME: name, RISA_CONTEXT_HOOK: script, [SWAP_SEEN]: seen });
   if (background)
     Object.assign(env, { RISA_SESSIONS_DIR: sessions, RISA_SESSION_ID: launchId, RISA_CONTEXT_LINK: link });
   else if (link) env.RISA_CONTEXT_LINK = link;

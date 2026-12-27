@@ -395,7 +395,10 @@ describe("the drain", () => {
       const at = new Date((T0 - 60) * 1000).toISOString();
       const moving = accountsEnv({ account: "backup", from: "main", at });
       setClock(T0 + 15 * 60);
-      expect(cut(["--once"], moving)).toContain("account swap: nothing is ended for it");
+      const held = cut(["--once"], moving);
+      expect(held).toContain("account swap: nothing is ended for it");
+      expect(held).toContain("prd-x still on main (not ended: the fleet's account lock isn't known)");
+      expect(held).not.toContain("grace: ended");
       expect(gone(x)).toBe(false);
       expect(readingOf("prd-x").stalled).toBeUndefined();
       // At its limit it is ended, marked for the new account and not for the old one's reset.

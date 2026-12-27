@@ -49,7 +49,9 @@ describe("resetInText", () => {
     // Just before midnight, read just after it.
     expect(at("11:59pm (UTC)", Date.parse("2026-11-23T00:01:00Z"))).toBe("2026-11-22T23:59:00.000Z");
     expect(at("12pm (UTC)")).toBe("2026-11-22T12:00:00.000Z");
-    // Longer past, it is the next one.
+    // Ten minutes past still counts; longer, it is the next one.
+    expect(at("4am (UTC)", Date.parse("2026-11-23T04:10:00Z"))).toBe("2026-11-23T04:00:00.000Z");
+    expect(at("4am (UTC)", Date.parse("2026-11-23T04:10:01Z"))).toBe("2026-11-24T04:00:00.000Z");
     expect(at(`4am ${NY}`, Date.parse("2026-11-23T09:15:00Z"))).toBe("2026-11-24T09:00:00.000Z");
   });
 

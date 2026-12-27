@@ -44,7 +44,7 @@ import { say } from "./hook-say.ts";
 import { inboxEvent, recordInbox } from "./inbox-socket.ts";
 import { readRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
-import { SWAP_SEEN, swapNow } from "./swap-seen.ts";
+import { sawSwap, swapNow } from "./swap-seen.ts";
 
 const require = createRequire(import.meta.url);
 /** This module's folder: the guards beside it. */
@@ -334,7 +334,7 @@ export function swapNotice(
     // `accountAt`; else the machine's current account, once per swap.
     const { lane, at, mark } = swapNow(session, accounts, env);
     const current = lane ?? currentAccountOf(machine, env);
-    if (!accounts.length || !current || env[SWAP_SEEN] === mark) return null;
+    if (!accounts.length || !current || sawSwap(env, mark)) return null;
     // The folder it would open on now: that account's, unless a pin chose another.
     const main = dirname(dirname(sessions));
     const choice = accountChoice({

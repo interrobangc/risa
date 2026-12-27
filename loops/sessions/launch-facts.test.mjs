@@ -196,8 +196,16 @@ describe("a session's launch", () => {
     expect(told("prd-reef", lane, reef)).toBeNull();
     const moved = { ...lane, account: "harbor", accountAt: "2026-12-03T11:00:00Z" };
     expect(told("prd-reef", moved, reef)).toBe("2026-12-03T11:00:00Z");
-    // A swap that takes the record's account away is the machine's again.
-    expect(told("prd-reef", rec, reef)).toBe("2026-12-03T09:00:00Z");
+    // The record names no account any more: the machine's swap, which its launch had seen too, then a later one.
+    expect(told("prd-reef", rec, reef)).toBeNull();
+    // A planner's record names its claim's account for the launch alone.
+    const plan = { kind: "plan", topic: "dune", managed: true };
+    const dune = open("plan-dune", { ...plan, account: "lantern" });
+    expect(dune.CLAUDE_CONFIG_DIR).toBe("/acct/lantern");
+    expect(told("plan-dune", plan, dune)).toBeNull();
+    state("harbor", "2026-12-04T09:00:00Z");
+    expect(told("prd-reef", rec, reef)).toBe("2026-12-04T09:00:00Z");
+    expect(told("plan-dune", plan, dune)).toBe("2026-12-04T09:00:00Z");
   });
 
   it("under a fleet lock opens every kind on the locked account, and refuses where it isn't listed (RISA-2660)", () => {

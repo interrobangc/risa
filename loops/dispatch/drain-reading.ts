@@ -389,6 +389,7 @@ export function swapOf(
     current: acct.account,
     expected,
     swap: acct.swap,
+    waits: acct.lockUnread ? "the fleet's account lock isn't known" : null,
     reported,
     now,
     graceMs: swapGraceMs(env),
