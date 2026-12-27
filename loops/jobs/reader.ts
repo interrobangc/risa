@@ -45,10 +45,10 @@ export function readRecord(jobs: Jobs, id: string, unread?: (why: unknown) => vo
   return record && readIn(dir, record);
 }
 
-/** Every record, oldest first. */
-export function readRecords(jobs: Jobs): ReadJob[] {
+/** Every record, oldest first; UNREAD hears the id of each that is there and can't be read. */
+export function readRecords(jobs: Jobs, unread?: (id: string) => void): ReadJob[] {
   const dir = folderOf(jobs);
-  return records.readRecords(dir).map((r) => readIn(dir, r));
+  return records.readRecords(dir, unread).map((r) => readIn(dir, r));
 }
 
 /** The folder of job ID its caller may keep files in: jobs never reads it, and prunes it with the job. */

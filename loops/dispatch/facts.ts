@@ -521,11 +521,15 @@ export function gather(
  * waitedItems): a standing topic whose waiting items are all among them doesn't start.
  * Ids keyed as the backlog names them (a former B-772 as RISA-772). `waitHolds`: the topics a
  * named wait holds a reopen for (live-work.ts waitHolds, RISA-5225). `laneWaits`: every live
- * wait of a topic, bare or named (RISA-5240). Unreadable jobs: none, and `laneWaits` undefined.
+ * wait of a topic, bare or named (RISA-5240). Unreadable jobs: none, and `laneWaits` undefined. `unreadWaits`: the
+ * jobs whose own record can't be read.
  */
-function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
+export function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
   try {
-    const waits = readJobRecords({ env, main }).filter((r) => liveWait(r, jobState(r)));
+    const unreadWaits: string[] = [];
+    const waits = readJobRecords({ env, main }, (id) => unreadWaits.push(id)).filter((r) =>
+      liveWait(r, jobState(r)),
+    );
     let normalize: ((id: string) => string) | undefined;
     try {
       normalize = backlogIds(loadConfig({ env }).config).normalize;
@@ -537,10 +541,11 @@ function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
       waited: waitedItems(waits, normalize),
       waitHolds: waitHolds(waits, now),
       laneWaits: laneWaits(waits, now),
+      unreadWaits,
     };
   } catch {
     // fallback: no waits read; the job tick reports a broken jobs folder
-    return { waited: {}, waitHolds: {}, laneWaits: undefined };
+    return { waited: {}, waitHolds: {}, laneWaits: undefined, unreadWaits: [] };
   }
 }
 

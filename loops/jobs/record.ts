@@ -423,14 +423,19 @@ export function patchRecord(dir: string, id: string, fields: Partial<OwnRecord>)
   return record;
 }
 
-/** Every record in the folder, oldest first: a file whose `id` isn't its name (a caller's own) is none. */
-export function readRecords(dir: string): JobRecord[] {
+/**
+ * Every record in the folder, oldest first: a file whose `id` isn't its name (a caller's own) is none. UNREAD hears
+ * the id of each file that is there and gives no record.
+ */
+export function readRecords(dir: string, unread: (id: string) => void = () => {}): JobRecord[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((f: string) => f.endsWith(".json") && !f.startsWith("."))
     .flatMap((f: string) => {
-      const record = readRecord(dir, f.slice(0, -5));
-      return record?.id === f.slice(0, -5) ? [record] : [];
+      const id = f.slice(0, -5);
+      const record = readRecord(dir, id);
+      if (!record && existsSync(recordPath(dir, id))) unread(id);
+      return record?.id === id ? [record] : [];
     })
     .sort((a: JobRecord, b: JobRecord) => String(a.started).localeCompare(String(b.started)));
 }

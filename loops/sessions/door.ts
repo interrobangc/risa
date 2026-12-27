@@ -47,7 +47,7 @@ export type { ProgramChoice } from "./program-choice.ts";
 export { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 export { NO_HAND_OVER, handOver, ownCall } from "./hand-over.ts";
 export { hookSession } from "./hook-session.ts";
-export { downIdle, idleBack, idleDownTopics, idleEndOf } from "./idle-end.ts";
+export { downIdle, idleBack, idleDownTopics, idleEndOf, namesNothing } from "./idle-end.ts";
 export type { IdleEnd } from "./idle-end.ts";
 export { inboxDirOf, inboxUntrusted } from "./inbox-place.ts";
 export { runningLanes } from "./running-lanes.ts";

@@ -209,6 +209,7 @@ export const claimedItems = onCall(closeFactsModule, "claimedItems");
 export const claimedOf = onCall(closeFactsModule, "claimedOf");
 
 const pickHoldsModule = (): typeof import("./pick-holds.ts") => require("./pick-holds.ts");
+export const awaited = onCall(pickHoldsModule, "awaited");
 export const downTopics = onCall(pickHoldsModule, "downTopics");
 export const openQuestions = onCall(pickHoldsModule, "openQuestions");
 export const planRestartsKept = onCall(pickHoldsModule, "planRestartsKept");

@@ -53,6 +53,7 @@
     "applyRanks",
     "autoSwapDecision",
     "autoSwapState",
+    "awaited",
     "belowWave",
     "budgetCommand",
     "budgetHead",

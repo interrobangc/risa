@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { branchKinds, loadConfig } from "../config/config.ts";
-import { laneAccounts } from "../scheduling/door.ts";
+import { downTopics, laneAccounts } from "../scheduling/door.ts";
 import type { Claims } from "../scheduling/door.ts";
 import { readRecord, writeRecord } from "../sessions/door.ts";
 import type { AccountsNow } from "./drain-reading.ts";
@@ -91,7 +91,7 @@ type Earlier = {
  * hub (the re-claim, fleet-state-2-3), a topic this machine runs (runningHere over WORKTREES, the tick's list)
  * with no claim row for the project is claimed again as a start claims; in git mode none is. No store write on
  * a dry run. A lane's claim follows its record's account (RISA-1782): one the lane accounts' step moved this
- * tick is renewed onto the new account now, due or not.
+ * tick is renewed onto the new account now, due or not. A down topic's names no account (RISA-5570).
  */
 export const laneClaimsStep: Step<Earlier, void, Facts> = {
   name: "fleet: the lane step",
@@ -132,15 +132,23 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
         return null;
       }
     };
+    const down = [...downTopics(g.facts)];
     const { lines } = fleet.laneStep({
       project,
       machine,
       lanes,
       claims,
       accountOf,
+      down,
       renew: (c, on) =>
         dryRun ||
-        renewIn(target.store, { project, topic: c.topic, machine, at, ...(on ? { account: on } : {}) }),
+        renewIn(target.store, {
+          project,
+          topic: c.topic,
+          machine,
+          at,
+          ...(on === undefined ? {} : { account: on }),
+        }),
       land: (c) => dryRun || landIn(target.store, { project, topic: c.topic, machine, at }),
       drop: (c) => dryRun || dropIn(target.store, { project, topic: c.topic, by: machine }),
       merged: (t) => branchMerged(p.main, t, { config, done: done.includes(t) }),
@@ -153,7 +161,7 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
           project,
           topic,
           machine,
-          account: account?.(topic) ?? null,
+          account: down.includes(topic) ? null : (account?.(topic) ?? null),
           at,
         }),
     });

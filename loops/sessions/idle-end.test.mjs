@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { downIdle, idleBack, idleDownTopics, idleEndOf } from "./idle-end.ts";
+import { downIdle, idleBack, idleDownTopics, idleEndOf, namesNothing } from "./idle-end.ts";
 import { STARTED } from "./launch-find.ts";
 import { readRecord, takenBy, writeRecord } from "./record.ts";
 
@@ -30,6 +30,17 @@ describe("the mark", () => {
   it("says what brings the topic back", () => {
     expect(idleBack(idleEnd)).toMatch(/^a9 is answered, or its wait w1 ends, or .*message/);
     expect(idleBack({})).toMatch(/^it gets work .*message/);
+    const rest = idleBack({ self: true, questions: ["a3", "a4"], waits: ["w1"], after: ["orchard"] });
+    for (const name of ["a3", "a4", "w1", "orchard"]) expect(rest).toContain(name);
+  });
+
+  it("tells a session's own end that names nothing from one that does, and from an idle end", () => {
+    expect(namesNothing({ self: true })).toBe(true);
+    expect(namesNothing({ self: true, questions: [], waits: [], after: [] })).toBe(true);
+    for (const named of [{ questions: ["a3"] }, { waits: ["w1"] }, { after: ["orchard"] }])
+      expect(namesNothing({ self: true, ...named })).toBe(false);
+    expect(namesNothing({})).toBe(false);
+    expect(idleBack({ self: true })).not.toBe(idleBack({}));
   });
 });
 
