@@ -65,6 +65,25 @@ const LINE =
 /** Whether LINE opens as a goal line does. */
 export const isGoalLine = (line: string): boolean => OPENS.test(line);
 
+/** A goal LINE read, or null: it doesn't read as one. */
+function readGoal(line: string): Omit<Goal, "goal"> | null {
+  const m = LINE.exec(line);
+  if (!m) return null;
+  return {
+    n: Number(m[1]),
+    state: m[2]!.toLowerCase().replace(" ", "-") as Goal["state"],
+    evidence: m[3]!,
+  };
+}
+
+/** The goals LINES call not met, a key each; a goal line that doesn't read is one, as it may say so. */
+export const unmetGoals = (lines: string[]): string[] =>
+  lines.filter(isGoalLine).flatMap((line) => {
+    const said = readGoal(line);
+    if (!said) return [line.trim()];
+    return said.state === "not-met" ? [`goal ${said.n} not-met`] : [];
+  });
+
 /**
  * The goal lines of a reviewer's ANSWER, one for each of GOALS in their order. Throws a SkepticError, naming what
  * is wrong, on a line that doesn't read, a goal not listed, answered twice, left out or given no
@@ -73,18 +92,17 @@ export const isGoalLine = (line: string): boolean => OPENS.test(line);
 export function parseGoals(answer: string, goals: string[], verdict: string): Goal[] {
   const found = new Map<number, Goal>();
   for (const l of answer.split("\n").filter(isGoalLine)) {
-    const m = LINE.exec(l);
-    if (!m) throw new SkepticError(`a goal line doesn't read as \`${GOAL_LINE}\`: ${l.trim()}`);
-    const n = Number(m[1]);
+    const said = readGoal(l);
+    if (!said) throw new SkepticError(`a goal line doesn't read as \`${GOAL_LINE}\`: ${l.trim()}`);
+    const { n, state, evidence } = said;
     const goal = goals[n - 1];
     if (goal === undefined)
       throw new SkepticError(`goal ${n} isn't one of the card's ${goals.length} goals the brief listed`);
     if (found.has(n)) throw new SkepticError(`goal ${n} is answered twice`);
-    if (!m[3]) throw new SkepticError(`goal ${n} has no evidence: \`${GOAL_LINE}\``);
-    const state = m[2]!.toLowerCase().replace(" ", "-") as Goal["state"];
+    if (!evidence) throw new SkepticError(`goal ${n} has no evidence: \`${GOAL_LINE}\``);
     if (state === "not-met" && verdict === "go")
       throw new SkepticError(`goal ${n} is not met, and the verdict is go: a goal not met is a blocker`);
-    found.set(n, { n, goal, state, evidence: m[3] });
+    found.set(n, { n, goal, state, evidence });
   }
   const missing = goals.flatMap((_, i) => (found.has(i + 1) ? [] : [i + 1]));
   if (missing.length)

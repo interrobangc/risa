@@ -346,6 +346,8 @@ describe("the dispatcher's part", () => {
   });
 
   it("says a dispatcher that hangs before its first tick is stuck (RISA-5522)", () => {
+    vi.stubEnv("RISA_DISPATCH_STALE", "");
+    onTestFinished(() => void vi.unstubAllEnvs());
     writeFileSync(files().lock, `${process.pid}\n`);
     const part = (/** @type {number} */ ms) => {
       writeFileSync(files().state, JSON.stringify({ started: { pid: process.pid, at: ago(ms) } }));
