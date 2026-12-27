@@ -324,7 +324,7 @@ describe("the dispatcher logs why it exits (RISA-1037)", () => {
       }),
     );
     const pid = /** @type {number} */ (child.pid);
-    const end = Date.now() + 20_000;
+    const end = Date.now() + scaledWait(20_000);
     // One that throws frees its lock within a tick of taking it, so a poll can miss the
     // hold: its recorded start and its exit say it started too.
     while (!(
@@ -442,7 +442,7 @@ describe("the cleanup ends what a test leaves running (RISA-1075)", () => {
         stdio: "ignore",
       });
       const pid = /** @type {number} */ (d.pid);
-      const end = Date.now() + 20_000;
+      const end = Date.now() + scaledWait(20_000);
       /** @type {{ pid: number } | undefined} */
       let child;
       while (!(child = table().find((r) => r.ppid === pid && r.args.includes("/backlog-front.ts")))) {

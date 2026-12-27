@@ -53,7 +53,7 @@ const dispatch = (args, over = {}) =>
     cwd: main,
     encoding: "utf8",
     env: { ...env, ...over },
-    limit: 30,
+    limit: scaledWait(30_000) / 1000,
   });
 const dstate = () => JSON.parse(readFileSync(join(loops, ".dispatch.json"), "utf8"));
 const logText = () =>
@@ -72,7 +72,7 @@ const alive = (pid) => {
   }
 };
 const until = async (ok, what, secs = 20) => {
-  const end = Date.now() + secs * 1000;
+  const end = Date.now() + scaledWait(secs * 1000);
   while (!ok()) {
     if (Date.now() > end) throw new Error(`timed out: ${what}`);
     await new Promise((r) => setTimeout(r, 50));
