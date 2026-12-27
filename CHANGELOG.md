@@ -4,6 +4,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **The ranked question list on the hub:** a new hub read view, `fleet_read.asks_ranked`, with `asks_ranked()` on `HubReader` in `types/hub-read`: each project's open questions, most urgent first, with the reasons and whether to push each now, as each machine's state tender works them out with the command's own rule every few seconds. No row for a project means nobody can vouch for it (the tender is stopped, or couldn't read it): the reader then runs `risa asks --relay --json`. It reaches the hub with the release that carries it. A project does nothing (RISA-5543, RISA-5544)
+
+## v0.56.0
+
 ### Changes a project may need to act on
 
 - **A timing check waits for a quiet machine:** a check marked `yes` in a new fifth column, `timing`, of the browser-check manifest runs only once the 1-minute load is down to the machine's cores (`RISA_BROWSER_TIMING_LOAD` sets another), and holds new browser takes off meanwhile, for up to 20 minutes. If the load stays up it isn't run: `NOT-RUN`, exit 75 (a table's run, 1). A failure stands, with no retry. A project with a check that judges times adds the column to that check's line; the others need none (RISA-5521)
@@ -22,7 +28,6 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A start waits for its own model's limit:** once a session of this machine meets one model's own weekly limit, a new topic or plan on that model (a `builder-fable` or `design-fable` row) opens on another account, or waits for the reset with none left, while topics on other models go on; before, it opened, met the limit at once and kept its lane. The machine forgets the limit when the session that met it moves to another model or opens again; the next start on that model then meets it once more. A project does nothing (RISA-5612)
 - **A standing session opened again on a spent model is told of:** the backlog session and the other kept ones still come back when their model's own weekly limit is spent, and one report until the reset says so and names `/model`. A project does nothing (RISA-5613)
 - **A landing stopped with Ctrl-C ends only once its worktree is put back:** stopped while it typechecked a temporary merge with the trunk, `risa land` could end some seconds too early on a busy machine. The topic's worktree then still showed that merge, or missed an edit made during the typecheck, until a process left behind had put it right. So since v0.46.6. A project does nothing (RISA-5643)
-- **The ranked question list on the hub:** a new hub read view, `fleet_read.asks_ranked`, with `asks_ranked()` on `HubReader` in `types/hub-read`: each project's open questions, most urgent first, with the reasons and whether to push each now, as each machine's state tender works them out with the command's own rule every few seconds. No row for a project means nobody can vouch for it (the tender is stopped, or couldn't read it): the reader then runs `risa asks --relay --json`. It reaches the hub with the release that carries it. A project does nothing (RISA-5543, RISA-5544)
 
 ## v0.55.0
 
