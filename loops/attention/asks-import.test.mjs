@@ -6,7 +6,15 @@
 // the move never call the hub at once (a PGlite folder opens in one process at a time). The
 // homes file is a temp bare repo's. All projects, machines and asks are fictional.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -356,7 +364,8 @@ describe("a checkout of a project that moved from another one (RISA-5641)", () =
       question(home, "Prune now?");
       expect(moveAsks(home, { jobRelease: noJob })).toMatchObject({ moved: true, imported: 1 });
       on("larder", () => {
-        const aside = { ids: ["a1", "a2", "a3"], open: ["a1"], folder: join(away, ASIDE) };
+        const unread = [{ id: "a3", why: expect.stringContaining("JSON") }];
+        const aside = { ids: ["a1", "a2", "a3"], open: ["a1"], unread, folder: join(away, ASIDE) };
         const got = moveAsks(away, { jobRelease: noJob });
         expect(got).toEqual({ moved: true, imported: 0, renumbered: [], strays: 0, restart: [], aside });
         expect(rows("orchard")).toEqual([["a1", "Prune now?"]]);
@@ -380,18 +389,21 @@ describe("a checkout of a project that moved from another one (RISA-5641)", () =
   );
 
   it(
-    "on the lead's machine too, where the hub holds none of its asks; a file set aside before is never written over",
+    "on the lead's machine too, where the hub holds none of its asks, naming what a run cut short set aside too",
     () => {
       const [home, second] = ["one", "two"].map((n) => checkout(`damson-${n}`, { name: "damson" }));
       question(second, "Old stake?");
       question(home, "Stake?");
       expect(moveAsks(home, { jobRelease: noJob })).toMatchObject({ imported: 1 });
+      question(second, "Older stake?");
       mkdirSync(join(second, ASIDE));
-      writeFileSync(join(second, ASIDE, "a1.json"), "kept");
-      expect(moveAsks(second, { jobRelease: noJob })).toMatchObject({ imported: 0, aside: { ids: ["a1"] } });
+      renameSync(join(second, "a1.json"), join(second, ASIDE, "a1.json"));
+      // What is left to set aside keeps it from being marked by itself.
+      expect(markMoved(second)).toBe(false);
+      const aside = { ids: ["a1", "a2"], open: ["a1", "a2"] };
+      expect(moveAsks(second, { jobRelease: noJob })).toMatchObject({ imported: 0, aside });
       expect(rows("damson")).toEqual([["a1", "Stake?"]]);
-      expect(asideIn(second)).toEqual(["a1.2.json", "a1.json"]);
-      expect(readFileSync(join(second, ASIDE, "a1.json"), "utf8")).toBe("kept");
+      expect(asideIn(second)).toEqual(["a1.json", "a2.json"]);
     },
     CASE_MS,
   );
@@ -408,6 +420,54 @@ describe("a checkout of a project that moved from another one (RISA-5641)", () =
         expect(moveAsks(copy, { jobRelease: noJob })).toMatchObject({ aside: { ids: ["a1", "a2"] } }),
       );
       expect(rows("sloe")).toEqual([["a1", "Pick after frost?"]]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "sends what is filed there meanwhile, passes over what is archived meanwhile, and nothing old if the lead's move comes first",
+    () => {
+      const [home, away, late, empty] = ["one", "two", "three", "four"].map((n) =>
+        checkout(`cob-${n}`, { name: "cob" }),
+      );
+      question(home, "Net the cobs?");
+      question(late, "Old here?");
+      for (const text of ["Archived now?", "Old?"]) question(away, text);
+      // The lead's first move lands after this one has asked whether there was one.
+      const beaten = (/** @type {string} */ op, /** @type {any} */ args) => {
+        const got = call(op, args);
+        if (op === "asks.state") expect(moveAsks(home, { jobRelease: noJob })).toMatchObject({ imported: 1 });
+        return got;
+      };
+      expect(moveAsks(late, { hub: beaten, jobRelease: noJob })).toMatchObject({ aside: { ids: ["a1"] } });
+      /** The hub, WHAT done as it is asked whether the project has moved. */
+      const meanwhile =
+        (/** @type {() => void} */ what) => (/** @type {string} */ op, /** @type {any} */ args) => {
+          if (op === "asks.state") what();
+          return call(op, args);
+        };
+      const filed = (/** @type {string} */ dir, /** @type {string} */ id, /** @type {string} */ text) =>
+        writeFileSync(
+          join(dir, `${id}.json`),
+          JSON.stringify({
+            id,
+            kind: "question",
+            topic: "move",
+            text,
+            session: dir,
+            askedAt: "2026-12-01T00:00:00.000Z",
+          }),
+        );
+      const hubOf = meanwhile(() => {
+        mkdirSync(join(away, "archive"));
+        renameSync(join(away, "a1.json"), join(away, "archive", "a1.json"));
+        // Begun before the move, by its time.
+        filed(away, "a3", "Filed now?");
+      });
+      expect(moveAsks(away, { hub: hubOf, jobRelease: noJob })).toMatchObject({ aside: { ids: ["a2"] } });
+      expect(markMoved(empty, { hub: meanwhile(() => filed(empty, "a1", "Filed now too?")) })).toBe(true);
+      expect(rows("cob").map(([, text]) => text)).toEqual(["Net the cobs?", "Filed now?", "Filed now too?"]);
+      expect(existsSync(join(empty, ASIDE))).toBe(false);
     },
     CASE_MS,
   );

@@ -39,6 +39,7 @@ import { StoreError } from "../store/private-store-read.ts";
 import { storeFor as inboxStoreFor } from "../store/private-store-write.ts";
 import { AskError } from "./ask-record.ts";
 import { askIn, movedElsewhere, setAside } from "./asks-aside.ts";
+import type { Aside } from "./asks-aside.ts";
 import {
   MOVE_WAIT_MS,
   RENUMBERED_MS,
@@ -75,8 +76,8 @@ export type MoveResult =
       renumbered: Renumbered[];
       strays: number;
       restart: Restart[];
-      /** The checkout's own old asks, set aside unsent: their ids, those still open, and where. */
-      aside?: { ids: string[]; open: string[]; folder: string };
+      /** The checkout's own old asks, set aside unsent. */
+      aside?: Aside;
     }
   | { refused: string };
 export type ProcessTable = Map<number, { ppid: number; args: string }>;
@@ -296,6 +297,7 @@ export function moveAsks(
   const machine = thisMachine(env);
   const restart = () => restartList(dir, { env, table, jobRelease });
   const state = { marked: false };
+  const old = askFileIds(dir);
   try {
     if (onHub(dir)) return moveStrays(dir, { call, project, machine, restart });
     let homeMachine: string | null = null;
@@ -307,26 +309,33 @@ export function moveAsks(
         return { refused: `the store can't be read for the project's lead (${e.message})` };
       }
     }
-    if (movedElsewhere(project, call) && !cutShort(dir, { project, machine, call })) {
-      const aside = setAside(dir, { project, env, hub, waitMs: MOVE_WAIT_MS });
-      return { moved: true, imported: 0, renumbered: [], strays: 0, restart: restart(), aside };
-    }
-    return moveFolder(dir, {
-      call,
-      project,
-      machine,
-      home: Boolean(home),
-      homeMachine,
-      now,
-      hooks,
-      state,
-      restart,
-    });
+    const again = cutShort(dir, { project, machine, call });
+    const moved =
+      movedElsewhere(project, call) && !again
+        ? null
+        : moveFolder(dir, {
+            first: !again,
+            call,
+            project,
+            machine,
+            home: Boolean(home),
+            homeMachine,
+            now,
+            hooks,
+            state,
+            restart,
+          });
+    if (moved) return moved;
+    const aside = setAside(dir, old, { project, env, hub, waitMs: MOVE_WAIT_MS });
+    return { moved: true, imported: 0, renumbered: [], strays: 0, restart: restart(), aside };
   } catch (e) {
     const why = hubRefusal(e) ?? (e instanceof AskError ? e.message : null);
     if (!why) throw e;
     return {
-      refused: state.marked ? `${why}; the folder is on the hub already: run it again to send the rest` : why,
+      refused:
+        state.marked || onHub(dir)
+          ? `${why}; the folder is on the hub already: run it again to send the rest`
+          : why,
     };
   }
 }
@@ -339,18 +348,23 @@ function cutShort(
   dir: string,
   { project, machine, call }: { project: string; machine: string; call: Hub },
 ): boolean {
-  const own = askFileIds(dir).flatMap((id) => askIn(dir, id) ?? []);
+  const own = askFileIds(dir).flatMap((id) => {
+    const read = askIn(dir, id);
+    return read && "ask" in read ? [read.ask] : [];
+  });
   if (!own.length) return false;
   const rows: any[] = call("asks.list", { project, archived: true }) ?? [];
   return own.some((ask) => ask.askedAt && rows.some((row) => row.machine === machine && sameAsk(row, ask)));
 }
 
 /**
- * The move of the unmarked folder DIR, under its folder lock and each ask's.
+ * The move of the unmarked folder DIR, under its folder lock and each ask's. FIRST: no move of it was cut short, so
+ * the hub takes it only as the project's first; null, nothing sent, once another checkout's was.
  */
 function moveFolder(
   dir: string,
   {
+    first: isFirst,
     call,
     project,
     machine,
@@ -361,6 +375,7 @@ function moveFolder(
     state,
     restart,
   }: {
+    first: boolean;
     call: Hub;
     project: string;
     machine: string;
@@ -371,7 +386,7 @@ function moveFolder(
     state: { marked: boolean };
     restart: () => Restart[];
   },
-): MoveResult {
+): MoveResult | null {
   const release = takeMoveLock(dir);
   const held = new Map<string, () => void>();
   const hold = (id: string) => {
@@ -389,7 +404,15 @@ function moveFolder(
       sent.set(id, f.text);
       asks.push(f.ask);
     }
-    const first = call("asks.import", { project, machine, home, asks, highest: highestNumber(dir) });
+    const first = call("asks.import", {
+      project,
+      machine,
+      home,
+      asks,
+      highest: highestNumber(dir),
+      first: isFirst,
+    });
+    if (first?.wait === "moved") return null;
     if (first?.wait)
       return {
         refused: `this machine is not ${project}'s lead: move the asks on ${homeMachine ?? "the machine that leads it"} first`,

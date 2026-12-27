@@ -96,8 +96,8 @@ const folderIds = (dir: string): number[] => {
   });
 };
 
-/** The ids in dir, then its archive (folder first: a move is seen in one). */
-const idNumbers = (dir: string) => [...folderIds(dir), ...folderIds(join(dir, ARCHIVE))];
+/** The ids in dir, then its archive (folder first: a move is seen in one) and those set aside: none is used again. */
+const idNumbers = (dir: string) => [dir, join(dir, ARCHIVE), join(dir, ASIDE)].flatMap(folderIds);
 
 /** The ask in one folder, or null when it has none. */
 const readIn = (folder: string, id: string): any => {
@@ -554,7 +554,7 @@ export const askFileIds = (dir: string) =>
     .sort((x, y) => x - y)
     .map((n) => `a${n}`);
 
-/** The highest ask number in DIR and its archive (0: none). */
+/** The highest ask number in DIR, its archive and those set aside (0: none). */
 export const highestNumber = (dir: string) => Math.max(0, ...idNumbers(dir));
 
 /**

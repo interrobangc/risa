@@ -8,7 +8,7 @@
 //   markMoved(dir, …)              an unmarked folder that holds no ask, archive included, marked when its project
 //                                  has moved: nothing is lost by it, so it needs nobody's word
 //
-// An ask filed while setAside holds the folder is this moment's, not history: it goes to the hub.
+// An ask filed once either has begun is this moment's, not history: it goes to the hub.
 import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { AskError } from "./ask-record.ts";
@@ -27,7 +27,7 @@ import {
   takeMoveLock,
   updateMarker,
 } from "./asks-store.ts";
-import { configIn } from "../config/config.ts";
+import { configIn, toolCmd } from "../config/config.ts";
 import { HUB_VAR } from "../config/machine.ts";
 import { hubEnv } from "../store/live-backend.ts";
 
@@ -38,62 +38,73 @@ type Hub = (op: string, args?: any, opts?: any) => any;
 export const movedElsewhere = (project: string, call: Hub): boolean =>
   Boolean(call("asks.state", { project })?.home);
 
-/** DIR's ask ID as its file holds it; null for one gone or whose text is no JSON. */
-export function askIn(dir: string, id: string): any {
+/** DIR's ask ID as its file holds it: null for one gone; `unread` with the cause for one whose text is no JSON. */
+export function askIn(dir: string, id: string): { ask: any } | { unread: string } | null {
   try {
-    return readAskFile(dir, id)?.ask ?? null;
+    const f = readAskFile(dir, id);
+    return f && { ask: f.ask };
   } catch (e) {
-    // A file that can't be parsed is history like the rest: set aside by its name.
-    if (e instanceof SyntaxError) return null;
+    if (e instanceof SyntaxError) return { unread: e.message };
     throw e;
   }
 }
 
-/** Where ID's file goes in ASIDE: under its own name, else the next free one, never over another. */
-function freeName(aside: string, id: string) {
-  let to = join(aside, `${id}.json`);
-  for (let k = 2; existsSync(to); k++) to = join(aside, `${id}.${k}.json`);
-  return to;
+/** What was set aside: every id in FOLDER, those of them still open, and those that can't be read, each with why. */
+export type Aside = { ids: string[]; open: string[]; unread: { id: string; why: string }[]; folder: string };
+
+function asideIn(folder: string): Aside {
+  const ids = askFileIds(folder);
+  const open: string[] = [];
+  const unread: Aside["unread"] = [];
+  for (const id of ids) {
+    const read = askIn(folder, id);
+    if (!read) continue;
+    if ("unread" in read) unread.push({ id, why: read.unread });
+    else if (!read.ask?.doneAt && !read.ask?.answeredAt) open.push(id);
+  }
+  return { ids, open, unread, folder };
 }
 
 /**
- * Set DIR's ask files aside and mark it, under its folder lock and each ask's: returns their ids and those of
- * them still open. A run cut short leaves the folder unmarked, its rest for the next run.
+ * Set DIR's ask files OLD aside and mark it, under its folder lock and each ask's. OLD: the ids the folder held
+ * when the caller began, before it asked the hub or waited for the lock, so that one filed since is never among
+ * them: it goes to the hub once the folder is marked. A run cut short leaves the folder unmarked; the next one
+ * takes the rest, and names what the first set aside too.
  */
 export function setAside(
   dir: string,
+  old: string[],
   { project, env, hub, waitMs }: { project: string; env: Env; hub?: Hub; waitMs?: number },
-): { ids: string[]; open: string[]; folder: string } {
+): Aside {
   const folder = join(dir, ASIDE);
-  const from = Date.now();
   const release = takeMoveLock(dir, { waitMs });
   const held: (() => void)[] = [];
-  const ids: string[] = [];
-  const open: string[] = [];
   try {
     // Another run marked it while this one waited for the folder.
-    if (onHub(dir)) return { ids, open, folder };
-    for (const id of askFileIds(dir)) {
+    if (onHub(dir)) return asideIn(folder);
+    for (const id of old) {
       held.push(takeAskLock(dir, id, { waitMs: MOVE_WAIT_MS }));
-      const ask = askIn(dir, id);
-      if (Date.parse(ask?.askedAt ?? "") >= from) continue;
+      const from = join(dir, `${id}.json`);
+      // Archived since it was listed.
+      if (!existsSync(from)) continue;
+      const to = join(folder, `${id}.json`);
+      if (existsSync(to))
+        throw new AskError(`${to} is there already, and is never written over: move it away`);
       mkdirSync(folder, { recursive: true });
-      renameSync(join(dir, `${id}.json`), freeName(folder, id));
-      ids.push(id);
-      if (ask && !ask.doneAt && !ask.answeredAt) open.push(id);
+      renameSync(from, to);
     }
     const at = new Date().toISOString();
-    // By the folder, so that those of a run cut short are named too.
     updateMarker(dir, () => ({ v: 1, project, at, renumbered: [], sent: [], aside: askFileIds(folder) }));
   } finally {
     for (const r of held) r();
     release();
   }
   for (const id of askFileIds(dir)) {
-    const ask = askIn(dir, id);
-    if (ask) sendOwn(dir, ask, { env, hub });
+    const read = askIn(dir, id);
+    // One that can't be read stays, and the dispatcher names it as a stray.
+    if (read && "ask" in read) sendOwn(dir, read.ask, { env, hub });
   }
-  return { ids, open, folder };
+  return asideIn(folder);
 }
 
 /**
@@ -116,14 +127,18 @@ export function markMoved(
   const project = asksProjectOf(dir, env);
   try {
     if (!movedElsewhere(project, call)) return false;
-    setAside(dir, { project, env, hub });
+    // Nothing was here: whatever is by now was filed meanwhile, and goes to the hub.
+    setAside(dir, [], { project, env, hub });
     return true;
   } catch (e) {
     const name = (e as Error | null)?.name;
     if (!(e instanceof AskError) && name !== "HubDown" && name !== "HubOld") throw e;
+    const marked = onHub(dir);
     say(
-      `asks: can't tell whether ${project}'s asks are on the hub (${(e as Error).message}); this checkout's own files are used`,
+      marked
+        ? `asks: this checkout uses the hub now, but an ask filed in it meanwhile isn't there yet (${(e as Error).message}): run ${toolCmd.prd} asks --move`
+        : `asks: can't tell whether ${project}'s asks are on the hub (${(e as Error).message}); this checkout's own files are used`,
     );
-    return onHub(dir);
+    return marked;
   }
 }
