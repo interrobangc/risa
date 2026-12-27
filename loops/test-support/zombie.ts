@@ -9,12 +9,18 @@ import { runGroup, spawnGroup } from "./test-temp.mjs";
 // holds the output, so it ends if the parent does.
 const SCRIPT = "(read x <&3) >/dev/null & echo $!; exec cat 3<&-";
 
-/** PID's state as ps gives it, "" once it is gone (ps exits 1); a ps that fails itself throws. */
+/**
+ * PID's state as ps gives it. Its parent never reaps it, so it can't be gone: no state is a
+ * ps that failed, whatever its exit (macOS's can fail with 0), and throws with what it said.
+ */
 function stateOf(pid: number): string {
   const r = runGroup("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", limit: 10 });
-  if (r.error || r.status === null || r.status > 1)
-    throw new Error(`zombie: ps of pid ${pid} failed: ${r.error ?? `${r.status ?? r.signal} ${r.stderr}`}`);
-  return String(r.stdout).trim();
+  const state = String(r.stdout ?? "").trim();
+  if (r.error || r.status !== 0 || r.stderr || !state)
+    throw new Error(
+      `zombie: ps of pid ${pid} failed: ${r.error ?? `exit ${r.status ?? r.signal}, state "${state}", ${r.stderr || "no stderr"}`}`,
+    );
+  return state;
 }
 
 /** Makes a zombie, kept until the running test ends; resolves to its pid. */
