@@ -100,9 +100,14 @@ const job = (/** @type {string} */ id, /** @type {object} */ extra = {}, owner =
 const ended = () => ({ state: "done", exit: 0, ended: ago(0) });
 
 /** `wait any` started as NAME: its output so far, its exit, and the child waits it runs. */
-const start = (name = "prd-demo", /** @type {string[]} */ args = [], /** @type {object} */ extra = {}) => {
+const start = (
+  name = "prd-demo",
+  /** @type {string[]} */ args = [],
+  /** @type {object} */ extra = {},
+  cwd = main,
+) => {
   const child = spawnGroup(process.execPath, [CLI, "--main", main, ...args], {
-    cwd: main,
+    cwd,
     env: { ...env, RISA_SESSION_NAME: name, ...extra },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -367,6 +372,27 @@ describe("how it ends", () => {
     expect(kids.filter(alive)).toEqual([]);
     answerAsk(asks, id, "keep");
     expect((await wait()).out).toContain(id);
+  });
+
+  it("a later one of the session takes its place, and it ends itself; one in another checkout doesn't (RISA-5646)", async () => {
+    const first = start();
+    const kids = await ready(first, 1);
+    const slice = join(main, ".loops", "demo-1");
+    runShort("git", ["init", "-q", slice]);
+    const beside = start("prd-demo", [], {}, slice);
+    await ready(beside, 1);
+    expect(first.child.exitCode).toBe(null);
+    const second = start();
+    expect(await first.exit, first.out).toBe(0);
+    expect(first.out).toContain("took this one's place");
+    expect(first.out).not.toContain("Start the next wait");
+    expect(kids.filter(alive)).toEqual([]);
+    expect(beside.child.exitCode).toBe(null);
+    process.kill(Number(beside.child.pid), "SIGTERM");
+    await beside.exit;
+    send("for the later one");
+    expect(await second.exit, second.out).toBe(0);
+    expect(second.out).toContain("for the later one");
   });
 
   it("a hub that takes a query and never answers it holds up no end", async () => {

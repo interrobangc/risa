@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { waitForMessages } from "../messaging/door.ts";
 import { createMessage, isShownTo, listMessages } from "../messaging/messages.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { LISTED_MS } from "./liveness.ts";
 import { RECORD_WAIT_MS, waitedSessionLive } from "./waited-session.ts";
 
 // The wait that quit on 2026-12-17 (18:35Z): the coordinator's wait stopped as "ended" while the
@@ -48,12 +49,46 @@ describe("a wait whose session's daemon row flaps (RISA-4352)", () => {
     expect(live()).toBe(true);
     rows = "live";
     expect(live()).toBe(true);
-    // Gone again: the grace starts over, and ends the wait once spent.
+    // Gone again: seen at the next look, where the grace starts over, and ends the wait once spent.
     rows = "gone";
+    clock += LISTED_MS;
     expect(live()).toBe(true);
     clock += 60_000;
     expect(live()).toBe(false);
     expect(warned).toHaveLength(1);
+  });
+
+  it("asks the daemon of a running session once in a while, not on each pass, and at once when its pid goes (RISA-5646)", () => {
+    let clock = Date.parse("2026-12-17T18:35:00.000Z");
+    let asked = 0;
+    let state = /** @type {any} */ (running);
+    const live = /** @type {() => boolean} */ (
+      waitedSessionLive(
+        "/nowhere",
+        {},
+        { session: "coordinator", started },
+        {
+          read: () => record,
+          probe: () => state,
+          daemon: () => {
+            asked++;
+            return /** @type {any} */ (state === running ? { state: "live", pid: 4242 } : { state: "gone" });
+          },
+          now: () => clock,
+        },
+      )
+    );
+    for (let pass = 0; pass < 10; pass++) {
+      expect(live()).toBe(true);
+      clock += 15_000;
+    }
+    expect(asked).toBe(1);
+    clock += LISTED_MS;
+    expect(live()).toBe(true);
+    expect(asked).toBe(2);
+    state = { state: "gone" };
+    expect(live()).toBe(false);
+    expect(asked).toBeGreaterThan(2);
   });
 });
 

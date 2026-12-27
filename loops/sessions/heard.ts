@@ -8,7 +8,8 @@
 // `.loops/.waits/<session>.watching/<job id>.<pid>`: one whose process is gone, or whose pid a
 // later process took (writerOf, RISA-5210), counts for nothing and is removed when read,
 // so a wait killed at its tool's time limit leaves the job to the one wait. The file is written under its lock only (`<file>.lock`), a session's first too, so two waits
-// never lose each other's.
+// never lose each other's. Which of a session's one waits is the running one is a third (takePlace).
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gitCommonDir } from "../shared/checkout.ts";
@@ -42,6 +43,31 @@ export function readHeard(file: string): Heard | null {
       console.error(`wait any: ${file} can't be read, starting a new one: ${(e as Error).message}`);
   }
   return null;
+}
+
+/**
+ * SESSION's one wait in CHECKOUT is this process's from now on (RISA-5646): what it returns says whether a later
+ * one has taken the place. The place is a file beside the heard file holding the taker's token, the last to write
+ * it having it; no process is looked for or stopped, the earlier wait ending itself. A slice's shell carries its
+ * orchestrator's session name in a checkout of its own, so each has its own place. A place that can't be read is
+ * still the wait's: two waits at once cost less than none.
+ */
+export function takePlace(main: string, session: string, checkout: string): () => boolean {
+  const key = createHash("sha256").update(checkout).digest("hex").slice(0, 12);
+  const file = heardFile(main, session).replace(/\.json$/, `.${key}.place`);
+  const token = randomUUID();
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, token);
+  renameSync(tmp, file);
+  return () => {
+    try {
+      return readFileSync(file, "utf8") !== token;
+    } catch {
+      // fallback: gone or unreadable, so no later wait is known
+      return false;
+    }
+  };
 }
 
 /** Writes the heard file whole, those heard over HEARD_MS ago left out: under its lock only. */

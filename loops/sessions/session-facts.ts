@@ -44,6 +44,8 @@ export type FactsOpts = Pick<LiveOpts, "daemon"> & {
   now?: number;
   /** Stands in for the pass's one ps (tests). */
   probe?: LiveOpts["probe"];
+  /** Judges each record in liveState's place: a reader that asks on and on (liveness.ts steadyState). */
+  state?: typeof liveState;
   /** Stands in for the process table (tests). */
   table?: () => ProcTable;
   /** A records folder that can't be read is no sessions; else it throws. A missing one is always none, and with `names` so is a path that is no folder. */
@@ -69,7 +71,7 @@ const once = <T>(read: () => T): (() => T) => {
 
 /** The sessions the records folder DIR holds. */
 export function sessionFacts(dir: string, opts: FactsOpts = {}): SessionFacts {
-  const { now = Date.now(), daemon, table: readTable = processTable } = opts;
+  const { now = Date.now(), daemon, state: judge = liveState, table: readTable = processTable } = opts;
   const records = recordsOf(dir, opts);
   const byName = new Map(records.map((r) => [r.name, r.record]));
   // One ps for every record's pid (RISA-2985).
@@ -82,7 +84,7 @@ export function sessionFacts(dir: string, opts: FactsOpts = {}): SessionFacts {
       // An ended record is never probed, so a folder of them starts no ps.
       state =
         record && !record.ended && record.pid
-          ? liveState(record, { now, probe: probe(), daemon })
+          ? judge(record, { now, probe: probe(), daemon })
           : { state: "dead" };
       states.set(name, state);
     }

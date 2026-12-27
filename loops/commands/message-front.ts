@@ -159,7 +159,7 @@ import {
 } from "../messaging/door.ts";
 import {
   callerSession,
-  coordinatorLiveIn,
+  holdersWatch,
   sessionsDirFor,
   waitCommand,
   waitedSessionLive,
@@ -269,9 +269,10 @@ async function messages(argv: string[], main: string) {
     // The main backlog session waits on its own folder always, on the project's only while
     // no coordinator is live (RISA-2616); the coordinator only while it is; a caller with no
     // session never (RISA-2703, RISA-2728). None takes its own sends (RISA-2699).
+    const holders = holdersWatch();
     const reads = own
-      ? () => !coordinatorLiveIn(sessions)
-      : (readerTest(main, process.env) ?? namelessTest(name));
+      ? () => !holders.coordinator(sessions)
+      : (readerTest(main, process.env, holders) ?? namelessTest(name));
     // On the hub the wait's own first pass reads it, riding out a hub that is down.
     if (own && !movedBox(own) && !orphaned?.() && takeOwn(own)) return;
     // A wait whose session has ended stops with a line and its own exit code (RISA-2744).
@@ -279,7 +280,7 @@ async function messages(argv: string[], main: string) {
     const live = waitedSessionLive(main, process.env, name ? { session: name, started: who?.started } : null);
     const how = await waitForMessages({
       dir,
-      held: heldOf(main, process.env),
+      held: heldOf(main, process.env, holders),
       reads,
       own,
       who,

@@ -4,7 +4,7 @@ import type { Who } from "../messaging/door.ts";
 import { processProbe } from "../shared/processes.ts";
 import { isHeadless, readRecordStrict, sessionsDirOf } from "./record.ts";
 import type { LiveOpts } from "./liveness.ts";
-import { liveState } from "./liveness.ts";
+import { steadyState } from "./liveness.ts";
 
 /**
  * How long, in ms from its start, a named wait with no session record goes on for one to appear
@@ -86,6 +86,8 @@ export function waitedSessionLive(
   let huskSince: number | null = null;
   const sessions = env.RISA_SESSIONS_DIR || sessionsDirOf(main);
   const launchId = env.RISA_SESSION_ID || "";
+  // Each pass asks: the program's service only once in a while for a pid that runs (RISA-5646).
+  const stateOf = steadyState(undefined, clock);
   const said = new Set<string>();
   const note = (cause: string) => {
     if (said.has(cause)) return;
@@ -137,12 +139,12 @@ export function waitedSessionLive(
     if (started === undefined) return true;
     if (!record) return false;
     if (record.ended || !record.pid || (record.started ?? null) !== started) return false;
-    // The shared reader (liveness.ts liveState, RISA-3329): a headless session the daemon
+    // The shared reader (liveness.ts liveState, RISA-3329, by steadyState): a headless session the daemon
     // resumed runs on under a new pid (RISA-3321), read from then on by that pid and start.
     const read = moved
       ? { ...record, pid: moved.pid, started: new Date(moved.startedMs).toISOString() }
       : record;
-    const s = liveState(read, { now: Date.now(), startless: !moved, probe, daemon });
+    const s = stateOf(read, { now: Date.now(), startless: !moved, probe, daemon });
     if (s.state === "unknown") {
       note(s.cause);
       return true;

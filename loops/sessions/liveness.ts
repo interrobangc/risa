@@ -115,6 +115,36 @@ export function liveState(
   return s.state === "unknown" ? s : { state: "dead" };
 }
 
+/** How long a running session's program is taken at its last word by a reader that asks again and again (steadyState). */
+export const LISTED_MS = 300_000;
+
+/**
+ * A liveState for one reader that asks on and on, as a wait does on each pass (RISA-5646): the program's
+ * service, about a second of processor time a read, is asked of a session found live only once in EVERYMS
+ * while its pid runs since its start; each call still looks at that process. A pid gone, or a session not
+ * live at the last look, asks the service at once. So one the service drops while its pid runs on reads
+ * live for up to EVERYMS more.
+ */
+export function steadyState(everyMs = LISTED_MS, clock: () => number = Date.now): typeof liveState {
+  const listed = new Map<string, number>();
+  return (record, opts = {}) => {
+    if (!record || record.ended || !record.pid || !isHosted(record)) return liveState(record, opts);
+    const key = `${record.bgId} ${record.pid} ${record.started}`;
+    const at = listed.get(key);
+    if (at !== undefined && clock() - at < everyMs) {
+      const { now = Date.now(), startless = false, probe = processProbe } = opts;
+      const p = probe(record.pid, now);
+      if (p.state === "running" && ((startless && !record.started) || isLive(record, p.proc, now)))
+        return { state: "live", pid: record.pid, startedMs: p.proc.startedMs };
+    }
+    const asked = clock();
+    const s = liveState(record, opts);
+    if (s.state === "live" && s.pid === record.pid) listed.set(key, asked);
+    else listed.delete(key);
+    return s;
+  };
+}
+
 /**
  * Reads what liveState will ask the programs' services about RECORDS, every account's at once: a service
  * takes a second or more to answer on a busy machine, one after the other (RISA-5323). Called once the
