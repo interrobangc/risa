@@ -22,6 +22,21 @@ export type InputWindow = {
   period?: string;
 };
 
+/** Claude's model families, each an alias too: the one list of them (adapters/claude.ts reads it). */
+export const CLAUDE_FAMILIES = ["opus", "sonnet", "haiku", "fable"];
+const FAMILY = `\\b(${CLAUDE_FAMILIES.join("|")})\\b`;
+/**
+ * A weekly limit of one model family's alone (code.claude.com/docs/en/errors): "You've hit your Fable limit ·
+ * resets 4am …", or "Fable limit reached · continuing on … uses usage credits …".
+ */
+const MODEL_LIMIT = new RegExp(`\\bhit your ${FAMILY} limit\\b|${FAMILY} limit reached\\b`, "i");
+
+/** The model family RE finds in TEXT, in lower case; null for none known here. */
+const familyIn = (re: RegExp, text: string | null) => {
+  const m = re.exec(text ?? "");
+  return (m?.[1] ?? m?.[2])?.toLowerCase() ?? null;
+};
+
 /** One window as the input has it, or null without a percent. */
 function windowOf(w: any, name: LimitWindow): InputWindow | null {
   if (!w || typeof w !== "object") return null;
@@ -50,7 +65,8 @@ function windowOf(w: any, name: LimitWindow): InputWindow | null {
  *   Notification  notification_type (permission_prompt, idle_prompt, auth_success,
  *                elicitation_dialog, …), message
  *   StopFailure  error (authentication_failed, billing_error, rate_limit, overloaded,
- *                server_error, unknown, …), error_details?: no reset time of its own
+ *                server_error, unknown, …), error_details?: no reset time of its own,
+ *                last_assistant_message?: the error's text as shown (seen on 2.1.358)
  *   status line  session_id, transcript_path, cwd, model, …, rate_limits?: { five_hour?:
  *                { used_percentage, resets_at }, seven_day?, spend_limit?: { …, used_usd?,
  *                limit_usd?, period? } }, resets_at in Unix seconds; only for a subscriber
@@ -99,6 +115,10 @@ export function hookInput(input: unknown) {
     message: str(o.message),
     error: str(o.error),
     errorDetails: str(o.error_details),
+    /** The model family whose own limit a StopFailure names, in lower case; null for the account's, or one not known here. */
+    limitModel: familyIn(MODEL_LIMIT, str(o.last_assistant_message)),
+    /** The family of the model a status line says the session runs on; null for one not known here. */
+    modelFamily: familyIn(new RegExp(FAMILY, "i"), str(o.model?.id)),
     /** Reset times a StopFailure may carry, as given (no documented one). */
     resets: [o.resets_at, rl?.resets_at],
     windows,

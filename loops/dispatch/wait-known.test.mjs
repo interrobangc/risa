@@ -2,10 +2,14 @@
 // slice watch read a live wait (commands/job-watch.ts) as a reason to wait, by its topic alone; the
 // stall check and the pick's reopen only one by order, with its two names (RISA-5239, RISA-5225).
 // Fictional records built by the wait's own declaration; no runner, no real session.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { stallOf } from "./dispatch-stuck.ts";
+import { waitsOf, wordsOf } from "./facts.ts";
 import { WAIT_HOLD_MS, laneWaits, liveJobs, sliceJob, topicJob, waitHolds } from "./live-work.ts";
 import { idNameOf, ownerOf } from "../shared/checkout.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import { waitRecord } from "../test-support/wait-record.ts";
 import { decide } from "../build/watch-decision.ts";
 import { watchFacts } from "../build/watch-facts.ts";
@@ -226,6 +230,24 @@ describe("laneWaits: to an idle lane every declared wait is one (RISA-5240)", ()
     expect(laneWaits([timed], now + 91 * M, () => true)[0]).toMatchObject({ over: true, timed: true });
     expect(laneWaits([{ ...commit, state: "done" }], now, () => true)).toEqual([]);
   });
+
+  it("says which was declared with its two names, the only kind a session's own end rests on", () => {
+    expect(laneWaits([forOrch()], now, () => true)[0]).toMatchObject({ named: true });
+    expect(laneWaits([bare(["--for", "commit:oven"])], now, () => true)[0]).not.toHaveProperty("named");
+  });
+
+  it("names a record that is there and can't be read, so its wait isn't taken for ended", () => {
+    const main = testTempDir("wait-unread-");
+    const jobs = join(main, ".loops", ".jobs");
+    mkdirSync(jobs, { recursive: true });
+    const lost = forOrch();
+    writeFileSync(join(jobs, `${lost.id}.json`), JSON.stringify(lost));
+    writeFileSync(join(jobs, "sample-cut.json"), "{ cut");
+    const read = waitsOf(main, {}, now);
+    // Its runner is gone and the jobs tick starts it again under its id: still a wait.
+    expect(read.laneWaits?.map((w) => w.id)).toEqual([lost.id]);
+    expect(read.unreadWaits).toEqual(["sample-cut"]);
+  });
 });
 
 describe("the slice watch: a running wait is a known wait", () => {
@@ -282,5 +304,20 @@ describe("the slice watch: a running wait is a known wait", () => {
   it("goes to the skeptic with a plain running job, and once the wait is done", () => {
     expect(of([plainJob()])).toMatchObject({ state: "no-progress", action: "skeptic" });
     expect(of([sliceWait({ state: "done" })])).toMatchObject({ state: "no-progress", action: "skeptic" });
+  });
+});
+
+describe("the messages that bring a topic back", () => {
+  const sent = at(10);
+  const end = { at: at(5), items: [] };
+  const words = (/** @type {object} */ idleEnd) => {
+    const record = { kind: "prd", topic: "sample", idleEnd };
+    const read = (/** @type {any[]} */ ...[, , since]) => (Date.parse(sent) > since ? ["m1"] : []);
+    return wordsOf(MAIN, /** @type {any} */ ([{ name: "prd-sample", live: false, record }]), {}, read);
+  };
+
+  it("count one delivered after a session's own end though sent before it (RISA-5225)", () => {
+    expect(words({ ...end, self: true })).toEqual({ sample: "m1" });
+    expect(words(end)).toEqual({});
   });
 });

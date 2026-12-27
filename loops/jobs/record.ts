@@ -423,14 +423,19 @@ export function patchRecord(dir: string, id: string, fields: Partial<OwnRecord>)
   return record;
 }
 
-/** Every record in the folder, oldest first: a file whose `id` isn't its name (a caller's own) is none. */
-export function readRecords(dir: string): JobRecord[] {
+/**
+ * Every record in the folder, oldest first: a file whose `id` isn't its name (a caller's own) is none. UNREAD hears
+ * the id of each file that is there and gives no record.
+ */
+export function readRecords(dir: string, unread: (id: string) => void = () => {}): JobRecord[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((f: string) => f.endsWith(".json") && !f.startsWith("."))
     .flatMap((f: string) => {
-      const record = readRecord(dir, f.slice(0, -5));
-      return record?.id === f.slice(0, -5) ? [record] : [];
+      const id = f.slice(0, -5);
+      const record = readRecord(dir, id);
+      if (!record && existsSync(recordPath(dir, id))) unread(id);
+      return record?.id === id ? [record] : [];
     })
     .sort((a: JobRecord, b: JobRecord) => String(a.started).localeCompare(String(b.started)));
 }
@@ -457,24 +462,29 @@ export const startLimit = (
  * `unknown`, the pid live but ps gave no command line (it couldn't start or was killed on
  * a busy machine, failed, or printed only the name in brackets, as macOS does when it
  * can't read the arguments) (RISA-2874). A record not yet given its runner (the few
- * moments `start` or a re-arm waits) is alive for `startLimit`.
+ * moments `start` or a re-arm waits) is alive for `startLimit`. A ps that takes over TIMEOUT ms is killed: `unknown`.
  */
-export function runnerRead({
-  runnerPid,
-  runnerCmd,
-  started,
-  rearmedAt,
-}: {
-  runnerPid?: number | null;
-  runnerCmd?: string | null;
-  started: string;
-  rearmedAt?: string;
-}): "alive" | "gone" | "unknown" {
+export function runnerRead(
+  {
+    runnerPid,
+    runnerCmd,
+    started,
+    rearmedAt,
+  }: {
+    runnerPid?: number | null;
+    runnerCmd?: string | null;
+    started: string;
+    rearmedAt?: string;
+  },
+  timeout?: number,
+): "alive" | "gone" | "unknown" {
   if (!runnerPid) return Date.now() - Date.parse(rearmedAt ?? started) < startLimit() ? "alive" : "gone";
   if (!processLive(runnerPid)) return "gone";
   if (!runnerCmd) return "alive";
   const r = spawnSync("ps", ["-ww", "-p", String(runnerPid), "-o", "stat=", "-o", "command="], {
     encoding: "utf8",
+    timeout,
+    killSignal: "SIGKILL",
   });
   const [, stat = "", command = ""] = /^\s*(\S+)\s+(\S.*)$/s.exec(r.stdout ?? "") ?? [];
   // Looked at again: ps also fails for a pid that ended since the first look.

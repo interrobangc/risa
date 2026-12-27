@@ -304,6 +304,37 @@ export function sideOf(a: Asked, repo: string): string[] {
   ];
 }
 
+/** How long one git call may wait for origin, as the dispatcher's own checkout check has it (fleet/ready.ts). */
+const ORIGIN_MS = 60_000;
+
+/** BRANCH fetched from MAIN's origin: true, false when there is no origin or it has none, or why that can't be told. */
+function fetchBranch(main: string, branch: string): boolean | { unread: string } {
+  const ask = (args: string[]) =>
+    spawnSync("git", ["-C", main, ...args], { encoding: "utf8", timeout: ORIGIN_MS, killSignal: "SIGKILL" });
+  const failed = (r: ReturnType<typeof ask>) => ({
+    unread: r.stderr?.trim().split("\n")[0] || r.error?.message || `git ended with ${r.status}`,
+  });
+  const killed = (r: ReturnType<typeof ask>) => ({
+    unread:
+      (r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT"
+        ? `no answer in ${ORIGIN_MS / 1000} s`
+        : `git was ended by ${r.signal}`,
+  });
+  // git remote exits 2 for a remote that isn't there.
+  const url = ask(["remote", "get-url", "origin"]);
+  if (url.status === 2) return false;
+  if (url.signal) return killed(url);
+  if (url.status !== 0) return failed(url);
+  const got = ask(["fetch", "--quiet", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
+  if (got.status === 0) return true;
+  if (got.signal) return killed(got);
+  // git ends a fetch alike for a branch that isn't there and an origin that isn't: ls-remote exits 2 for the first.
+  const heads = ask(["ls-remote", "--exit-code", "origin", `refs/heads/${branch}`]);
+  if (heads.status === 2) return false;
+  if (heads.signal) return killed(heads);
+  return failed(heads.status === 0 ? got : heads);
+}
+
 /** What adding the worktree reads and does. */
 export function addFacts(a: Asked): AddFacts {
   const { main = "", branch = "", base = "" } = a;
@@ -315,19 +346,14 @@ export function addFacts(a: Asked): AddFacts {
     detached: !!a.detached,
     planFile: a["plan-file"] ?? "",
     branchExists: () => git(main, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]).ok,
-    onOrigin: () =>
-      git(main, ["remote", "get-url", "origin"], "ignore").ok &&
-      git(
-        main,
-        ["fetch", "--quiet", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`],
-        "ignore",
-      ).ok &&
-      git(main, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}^{commit}`], "ignore")
-        .ok &&
+    onOrigin() {
+      const got = fetchBranch(main, branch);
+      if (got !== true) return got;
       // A finished topic's leftover (all of it in the base already) is no work to go on from: cut from the base.
       // A rotation making a live topic's lost worktree again (RISA_NEW_AGAIN, sessions/rotate.sh) takes origin's
       // tip whatever the trunk holds.
-      (process.env.RISA_NEW_AGAIN === "1" || !leftover(main, `refs/remotes/origin/${branch}`, base)),
+      return process.env.RISA_NEW_AGAIN === "1" || !leftover(main, `refs/remotes/origin/${branch}`, base);
+    },
     ahead: () => count(mustGit(main, ["rev-list", "--count", `${base}..${branch}`])),
     behind: () => count(mustGit(main, ["rev-list", "--count", `${branch}..${base}`])),
     moveBranch: () =>

@@ -129,12 +129,13 @@ function byHolder(claims: Claims, args: HolderArgs, change: (c: Claim) => Claim)
 
 /**
  * The holder renews its running claim (`renewedAt`); with ACCOUNT, the account its lane runs on now is
- * written too (RISA-1782: a lane that changed account). Anyone else's renew changes nothing. Pure.
+ * written too (RISA-1782: a lane that changed account); null writes none, for a topic that is down and so counts in
+ * no account's budget (RISA-5570). Anyone else's renew changes nothing. Pure.
  */
 export const renew = (claims: Claims, args: HolderArgs & { account?: string | null }): Edit =>
   byHolder(claims, args, (c) => ({
     ...c,
-    ...(typeof args.account === "string" && args.account ? { account: args.account } : {}),
+    ...(args.account === null || args.account ? { account: args.account } : {}),
     renewedAt: isoNow(args.at),
   }));
 

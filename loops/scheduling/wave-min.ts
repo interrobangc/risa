@@ -64,13 +64,17 @@ export function storeWaveMin(file: string, n: string): void {
 
 export type WaveGo = { by: string; why: string; at: string };
 
-/** Each topic's go, by topic: unreadable ones left out. */
-export function readGoes(dir: string): Record<string, WaveGo> {
+/** Each topic's go, by topic: unreadable ones left out, UNREAD told of each by its topic, or null: the folder. */
+export function readGoes(
+  dir: string,
+  unread: (topic: string | null) => void = () => {},
+): Record<string, WaveGo> {
   const goes: Record<string, WaveGo> = {};
   let names: string[];
   try {
     names = readdirSync(dir);
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") unread(null);
     return goes;
   }
   for (const name of names) {
@@ -79,8 +83,10 @@ export function readGoes(dir: string): Record<string, WaveGo> {
       const g = JSON.parse(readFileSync(join(dir, name), "utf8"));
       if (g && typeof g.by === "string" && typeof g.why === "string")
         goes[name.slice(0, -5)] = { by: g.by, why: g.why, at: String(g.at ?? "") };
+      else unread(name.slice(0, -5));
     } catch {
-      /* half written or bad: no go */
+      // fallback: half written or bad is no go, as the caller is told
+      unread(name.slice(0, -5));
     }
   }
   return goes;

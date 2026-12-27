@@ -1,0 +1,242 @@
+// What a session's own end reads of its topic (rest-facts.ts, RISA-5225, RISA-5570), on a real repository with an
+// origin, a worktree, a mailbox, asks and job records. Every name is made up; no session, hub or network.
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAsk, dismissAsk } from "../attention/door.ts";
+import { gitWithin, landedTopics, unlandedWork } from "../landing/door.ts";
+import { writeGo, waveFiles } from "../scheduling/door.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { waitRecord } from "../test-support/wait-record.ts";
+import { restHere } from "./rest-facts.ts";
+
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout), testTimeout: scaledWait(BASE.testTimeout) });
+
+const STARTED = "2027-01-15T01:00:00Z";
+const NOW = Date.parse("2027-01-15T03:00:00Z");
+const ENDING = { topic: "garden", session: "prd-garden", started: STARTED };
+const PLANS = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")).paths.plans;
+const NAMES = ["--blocked", "the landing", "--meanwhile", "the other part"];
+
+/** @type {string} */ let root;
+/** @type {string} */ let main;
+/** @type {string} */ let tree;
+/** @type {NodeJS.ProcessEnv} */ let env;
+const ran = (/** @type {string[]} */ ...args) => {
+  const r = runGroup("git", args, { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+};
+const git = (/** @type {string} */ dir, /** @type {string[]} */ ...args) => ran("-C", dir, ...args);
+const commit = (/** @type {string} */ dir, /** @type {string} */ file, text = "x\n") => {
+  mkdirSync(dirname(join(dir, file)), { recursive: true });
+  writeFileSync(join(dir, file), text);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", `feat: ${file}`);
+};
+const row = (/** @type {string} */ topic, more = {}) => ({
+  topic,
+  state: "planned",
+  flags: [],
+  after: [],
+  ...more,
+});
+const look = (/** @type {any} */ rows = [row("garden")], more = {}, read = {}) =>
+  restHere(main, ENDING, rows && { rows, items: { orchard: [] }, ...read }, { env, now: NOW, ...more });
+
+beforeAll(() => {
+  root = realpathSync(tempDir("rest-facts-"));
+  main = join(root, "repo");
+  tree = join(main, ".loops", "garden");
+  ran("init", "-q", "--bare", "-b", "main", join(root, "origin.git"));
+  ran("init", "-q", "-b", "main", main);
+  for (const [k, v] of [
+    ["user.email", "t@example.com"],
+    ["user.name", "T"],
+    ["commit.gpgsign", "false"],
+    ["core.hooksPath", "/dev/null"],
+  ])
+    git(main, "config", k, v);
+  commit(main, ".gitignore", ".loops/\n");
+  git(main, "remote", "add", "origin", join(root, "origin.git"));
+  git(main, "push", "-q", "-u", "origin", "main");
+  vi.stubEnv("RISA_CONFIG", SAMPLE_CONFIG);
+  env = { ...process.env, RISA_CONFIG: SAMPLE_CONFIG, RISA_JOBS_DIR: "", RISA_ASKS_DIR: join(root, "asks") };
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+  removeTemp(root);
+});
+beforeEach(() => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  rmSync(join(main, ".loops"), { recursive: true, force: true });
+  rmSync(join(root, "asks"), { recursive: true, force: true });
+  git(main, "worktree", "prune");
+  git(main, "checkout", "-q", "main");
+  git(main, "reset", "-q", "--hard", "origin/main");
+  git(main, "worktree", "add", "-q", "-B", "topic/garden", tree, "main");
+});
+
+const PATH = process.env.PATH ?? "";
+const job = (/** @type {string} */ id, /** @type {string[]} */ names, fields = {}) => {
+  const dir = join(main, ".loops", ".jobs");
+  mkdirSync(dir, { recursive: true });
+  const at = new Date(NOW - 60_000);
+  const by = { id, main, owner: "prd-garden", branch: "topic/garden", now: at };
+  const args = ["--for", "commit:oven", "--tell", "orchestrator:garden", ...names];
+  writeFileSync(join(dir, `${id}.json`), JSON.stringify(waitRecord(args, by, fields)));
+};
+const ask = (/** @type {object} */ more = {}) =>
+  createAsk(
+    join(root, "asks"),
+    /** @type {any} */ ({
+      kind: "question",
+      topic: "garden",
+      session: "prd-garden",
+      text: "Which gate?",
+      options: ["the red one", "the green one"],
+      ...more,
+    }),
+  );
+
+describe("restHere", () => {
+  it("is at rest with nothing in hand, and never judged for a standing topic", () => {
+    expect(look()).toEqual({});
+    expect(look([row("garden", { flags: ["standing"] })])).toBeNull();
+    expect(look(null)).toHaveProperty("why");
+    expect(look([row("orchard")])).toHaveProperty("why");
+  });
+
+  it("isn't with a file not committed or a commit not landed, unless it waits on something named", () => {
+    writeFileSync(join(tree, "new.txt"), "x\n");
+    expect(look()).toHaveProperty("why");
+    commit(tree, "new.txt");
+    expect(look()).toHaveProperty("why");
+    job("w-1", []);
+    expect(look()).toHaveProperty("why");
+    job("w-2", NAMES);
+    expect(look()).toEqual({ waits: ["w-2"] });
+  });
+
+  it("names every open question of its own, one that holds nothing too, and no other session's", () => {
+    const first = ask();
+    const soft = ask({ blocks: "no" });
+    ask({ session: "prd-orchard", topic: "orchard" });
+    expect(look()).toEqual({ questions: [first.id, soft.id] });
+    dismissAsk(join(root, "asks"), first.id);
+    expect(look()).toEqual({ questions: [soft.id] });
+  });
+
+  it("waits on a topic its row is after until that one landed as the tick judges it", () => {
+    const rows = [row("garden", { after: ["orchard"] }), row("orchard")];
+    writeFileSync(join(tree, "new.txt"), "x\n");
+    expect(look(rows)).toEqual({ after: ["orchard"] });
+    expect(look(rows, {}, { items: { orchard: null } })).toHaveProperty("why");
+    const held = [rows[0], row("orchard", { state: "hold", flags: ["hold"] })];
+    expect(look(held)).toHaveProperty("why");
+  });
+
+  it("isn't with a slice's worktree or a go given since it started", () => {
+    const { waveGo } = waveFiles(join(main, ".loops"));
+    const go = (/** @type {string} */ at) => writeGo(waveGo, "garden", { by: "user", why: "go", at });
+    go("2027-01-15T00:59:59Z");
+    expect(look()).toEqual({});
+    go(STARTED);
+    expect(look()).toHaveProperty("why");
+    rmSync(waveGo, { recursive: true });
+    git(main, "worktree", "add", "-q", "-B", "part/garden/1", join(main, ".loops", "garden-1"), "main");
+    expect(look()).toHaveProperty("why");
+  });
+
+  it("isn't where a message or its go is there and can't be read", () => {
+    const box = join(main, ".loops", ".messages-to", "prd-garden");
+    mkdirSync(box, { recursive: true });
+    writeFileSync(join(box, "m1.json"), '{ "from": ');
+    expect(look()).toHaveProperty("why");
+    rmSync(box, { recursive: true });
+    expect(look()).toEqual({});
+    const { waveGo } = waveFiles(join(main, ".loops"));
+    mkdirSync(waveGo, { recursive: true });
+    writeFileSync(join(waveGo, "orchard.json"), "{ cut");
+    expect(look()).toEqual({});
+    writeFileSync(join(waveGo, "garden.json"), "{ cut");
+    expect(look()).toHaveProperty("why");
+  });
+
+  it("isn't where ps can't say whether its wait still runs, or hangs", () => {
+    const bin = join(root, "bin");
+    mkdirSync(bin, { recursive: true });
+    job("w-1", NAMES, { runnerPid: process.pid, runnerCmd: "a runner" });
+    for (const body of ["exit 1", "exec sleep 60"]) {
+      writeFileSync(join(bin, "ps"), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+      vi.stubEnv("PATH", `${bin}:${PATH}`);
+      expect(look(undefined, { limits: { each: 3_000, all: 60_000 } })).toHaveProperty("why");
+      vi.stubEnv("PATH", PATH);
+    }
+  });
+
+  it("isn't where a fact can't be read, or not in time, whatever it waits on", () => {
+    ask();
+    expect(look()).toHaveProperty("questions");
+    const late = look(undefined, { limits: { each: 1, all: 1 } });
+    expect(late).toHaveProperty("why");
+    job("w-1", NAMES);
+    writeFileSync(join(main, ".loops", ".jobs", "w-cut.json"), "{ cut");
+    expect(look()).toHaveProperty("why");
+    rmSync(join(main, ".loops", ".jobs"), { recursive: true });
+    expect(look()).toHaveProperty("questions");
+    rmSync(tree, { recursive: true });
+    expect(look()).toHaveProperty("why");
+  });
+});
+
+describe("gitWithin", () => {
+  it("throws where the landed guard took a repository it can't read for one with nothing landed", () => {
+    const none = join(root, "none");
+    const landed = () => landedTopics(none, ["orchard"], undefined, { rows: [], items: () => [] });
+    expect(landed()).toEqual({});
+    expect(() => gitWithin(20_000, landed)).toThrow();
+  });
+});
+
+describe("unlandedWork", () => {
+  /** The garden branch landed on origin's trunk alone, as a landing leaves it before this checkout pulls. */
+  const landOnOrigin = () => {
+    git(main, "merge", "-q", "--no-ff", "-m", "feat(garden): land", "topic/garden");
+    git(main, "push", "-q", "origin", "main");
+    git(main, "reset", "-q", "--hard", "main~1");
+  };
+  const undo = () => git(main, "push", "-q", "-f", "origin", "main:main");
+
+  it("counts no commit that only origin's trunk has, and a revert of it as one", () => {
+    commit(tree, "bed.txt");
+    expect(unlandedWork(main, "garden")).toBe(true);
+    landOnOrigin();
+    expect(unlandedWork(main, "garden")).toBe(false);
+    git(tree, "revert", "--no-edit", "HEAD");
+    expect(unlandedWork(main, "garden")).toBe(true);
+    undo();
+  });
+
+  it("counts no commit that changes nothing, or its own plan alone, before any landing", () => {
+    git(tree, "commit", "-q", "--allow-empty", "-m", "chore: nothing");
+    expect(unlandedWork(main, "garden")).toBe(false);
+    commit(tree, `${PLANS}/garden-plan.md`, "# Plan\n");
+    expect(unlandedWork(main, "garden")).toBe(false);
+    commit(tree, "notes.md");
+    expect(unlandedWork(main, "garden")).toBe(true);
+  });
+
+  it("can't say of a trunk or a branch that can't be read, or out of time", () => {
+    expect(unlandedWork(main, "orchard")).toBeNull();
+    expect(unlandedWork(main, "garden", 1)).toBeNull();
+    git(main, "checkout", "-q", "--detach");
+    git(main, "branch", "-m", "main", "gone");
+    git(main, "update-ref", "-d", "refs/remotes/origin/main");
+    expect(unlandedWork(main, "garden")).toBeNull();
+    git(main, "branch", "-m", "gone", "main");
+    git(main, "fetch", "-q", "origin");
+  });
+});

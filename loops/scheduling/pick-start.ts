@@ -55,6 +55,8 @@ export function startRule(facts: PickFacts, view: PickView) {
    * too (RISA-3138): a free slot or a met wait still leaves it held, and the dry run says so.
    */
   const startBlock = (r: PickRow): string | null => {
+    const refused = entryOf(facts.refused, r.topic);
+    if (refused) return refused;
     const why = firstBlock(r);
     const hot = why ? hotHold(r, runningRows) : null;
     if (hot) return why !== sharesText(hot) ? `${why}; and it ${sharesText(hot)}` : why;

@@ -130,6 +130,8 @@ export interface StepDoor {
   reopen(worktree: string): Outcome;
   /** Writes FIELDS into SESSION's record. */
   writeRecord(session: string, fields: Parameters<typeof writeRecord>[2]): void;
+  /** Takes SESSION's idle end of the time AT off its record; false: it has another by now, or none. */
+  clearIdleEnd(session: string, at: string): boolean;
   /** SESSION's record, read now. */
   recordOf(session: string): ReturnType<typeof readRecord>;
   /** Writes the account state FILE: the account new sessions open on. */
@@ -312,6 +314,7 @@ type Sessions =
   | "supersede"
   | "reopen"
   | "writeRecord"
+  | "clearIdleEnd"
   | "recordOf"
   | "swapAccount"
   | "isUp"
@@ -361,6 +364,8 @@ function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
     reopen: open,
     supersede: (session, say) => endSuperseded(p, env, session, say, g.processes),
     writeRecord: (session, fields) => void writeRecord(p.sessions, session, fields),
+    clearIdleEnd: (session, at) =>
+      writeRecord(p.sessions, session, { idleEnd: undefined }, { ifIdleEnd: at }) !== null,
     finish(d, name) {
       const did = applyFinish(d, { main: p.main, env: { ...env, RISA_ASKS_DIR: p.asks }, name });
       // An act ends sessions and removes the worktree: later steps read ps again (RISA-3046).

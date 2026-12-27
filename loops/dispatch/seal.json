@@ -44,6 +44,8 @@
     "finishCommand",
     "gatherHere",
     "isStuck",
+    "landedNow",
+    "laneWaits",
     "lastLineHere",
     "lastResumeHere",
     "linkedRoot",
