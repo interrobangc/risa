@@ -255,6 +255,8 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
         return null;
       }
     };
+    /** Whether the account a planner opens on is logged out. */
+    const planOut = Boolean(acct.logins?.of("plan").out);
     let met: ReturnType<typeof limitMet> | undefined;
     const pickFor = (topic: string, kind: "prd" | "plan"): Picked => {
       // The topic the user let past the drain line (`dispatch --allow`): a wave's alone. The stored one, as
@@ -274,7 +276,8 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
         picked = read({ role: countsAs(kind).project, allowed, model });
         if (own && picked && "none" in picked) picked = null;
       } catch (e) {
-        picked = null;
+        // A planner that must leave its logged-out account has none then: never opened there.
+        picked = kind === "plan" && planOut && !own ? { none: `none could be picked (${wordsOf(e)})` } : null;
         say(`  ${kind}-${topic}: no account picked (${wordsOf(e)})`);
       }
       // Where no account is chosen, the pick failed or an unlisted one is pinned, the launch's own is judged.
@@ -284,17 +287,26 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
       return picked;
     };
     const of = (topic: string, kind: "prd" | "plan" = "prd") => (opensOn = pickFor(topic, kind));
-    const planMoves = (topic: string) =>
-      Boolean(acct.logins?.of("plan").out) || spentSaid(topic, "plan", modelFor(topic, "plan")) !== null;
+    // Read once a tick: the claim and the launch go by the same answer, whatever a session meets between them.
+    const moves = new Map<string, boolean>();
+    const planMoves = (topic: string) => {
+      const known =
+        moves.get(topic) ?? (planOut || spentSaid(topic, "plan", modelFor(topic, "plan")) !== null);
+      moves.set(topic, known);
+      return known;
+    };
     return {
       of,
       planMoves,
       modelHeld(topic, kind) {
         const model = modelFor(topic, kind);
         met ??= limitMet({ p, env, now });
-        if (!model || !met(model) || (kind === "plan" && !planMoves(topic))) return null;
+        // A logged-out planner's other account is always looked for: the login check knows no model.
+        const asks = kind === "plan" && planOut && ownProgram(g.facts, kind, topic) === null;
+        if (!asks && !(model && met(model))) return null;
+        if (kind === "plan" && !planMoves(topic)) return null;
         const on = pickFor(topic, kind);
-        return on && "none" in on ? `no account has room for ${model}: ${on.none}` : null;
+        return on && "none" in on ? `no account has room for ${model ?? "it"}: ${on.none}` : null;
       },
       nameOf(topic, kind = "prd") {
         if (kind === "plan" && !planMoves(topic))

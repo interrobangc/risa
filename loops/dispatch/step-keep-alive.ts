@@ -169,11 +169,16 @@ function tellSpent(kind: string, limit: Spent, now: number, door: StepDoor, say:
   ].join(" ");
   const failed = door.report({ topic: "dispatch", text, session: KEEP_SESSION });
   if (failed !== null) return say(`  ${kind}: filing the report on its model's limit failed: ${failed}`);
+  keepTold(kind, limit, now, door);
+  say(`  ${kind}: its model's own limit is spent (${limit.model}): reported, naming /model`);
+}
+
+/** Keeps that KIND was told of LIMIT, until it ends; those that ended go. */
+function keepTold(kind: string, limit: Spent, now: number, door: StepDoor) {
   door.update((s) => {
     const still = Object.entries(s.modelTold ?? {}).filter(([, until]) => until > now);
     s.modelTold = { ...Object.fromEntries(still), [toldKey(kind, limit)]: limit.until };
   });
-  say(`  ${kind}: its model's own limit is spent (${limit.model}): reported, naming /model`);
 }
 
 /** Opens D's session, unless it came up or the account moved since the facts were read. Whether it tried. */
@@ -203,7 +208,11 @@ function openOne(
   // next decision counts it as a quick death, so MAX_QUICK_DEATHS of them file the ask.
   const count = `quick death ${deaths + 1} of ${MAX_QUICK_DEATHS}, read after the start grace`;
   say(`  ${kind}: ${ok ? said : `its launch failed (${said}), counted as a death (${count})`}`);
-  if (ok && limit && (told?.[toldKey(kind, limit)] ?? 0) <= now) tellSpent(kind, limit, now, door, say);
+  if (!ok || !limit) return true;
+  const until = told?.[toldKey(kind, limit)] ?? 0;
+  if (until <= now) tellSpent(kind, limit, now, door, say);
+  // Told of before its reset was known: covered until then now.
+  else if (limit.until > until) keepTold(kind, limit, now, door);
   return true;
 }
 

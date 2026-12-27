@@ -116,16 +116,19 @@ function newestStarts(claims: Claims | null, starts: Record<string, number>): Re
 }
 
 /**
- * The name of the account new sessions open on (the machine config's account whose key is
- * KEY), else `default`.
+ * The name of the account whose key is KEY (null: Claude Code's default folder), as the machine config lists
+ * it, else the key itself, `default` for null.
  */
 export function accountNameOf(key: string | null, env: NodeJS.ProcessEnv) {
-  if (key === null) return "default";
   try {
-    return accountsOf(loadMachineConfig({ env })).find((x) => accountKey(x.dir, env) === key)?.name ?? key;
+    return (
+      accountsOf(loadMachineConfig({ env })).find((x) => accountKey(x.dir, env) === key)?.name ??
+      key ??
+      "default"
+    );
   } catch (e) {
     console.error(`lanes: the machine config failed to load: ${(e as Error).message}`);
-    return key;
+    return key ?? "default";
   }
 }
 

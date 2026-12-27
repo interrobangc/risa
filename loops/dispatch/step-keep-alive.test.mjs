@@ -20,7 +20,7 @@ const NOW = Date.parse("2027-01-15T12:00:00Z");
 const tick = { accountAt: "t1" };
 /** @param {any[]} decisions @param {{ answers?: Parameters<typeof fakeDoor>[0], keepAlive?: any, limit?: any, told?: any }} [more] */
 const keep = (decisions, { answers = {}, keepAlive = {}, limit = null, told } = {}) => {
-  const fake = fakeDoor({ accountAt: "t1", ...answers }, { keepAlive });
+  const fake = fakeDoor({ accountAt: "t1", ...answers }, { keepAlive, ...(told ? { modelTold: told } : {}) });
   /** @type {string[]} */ const lines = [];
   const acted = actOnKept(decisions, { now: NOW, tick, spent: () => limit, told }, fake.door, (l) =>
     lines.push(l),
@@ -86,8 +86,20 @@ describe("a kept session opened on a model whose own limit is spent (RISA-5613)"
     expect(again({ model: "opus" })).toBe(true);
     const [key] = Object.keys(told);
     expect(again({}, { [key]: NOW })).toBe(true);
-    // One told of for another model since stays told of.
-    expect(again({}, { ...told, other: until })).toBe(false);
+  });
+
+  it("stays told of one limit while another is, and past a reset learned later", () => {
+    let told = /** @type {any} */ ({});
+    const reports = (/** @type {any[]} */ limits) =>
+      limits.map((over) => {
+        const { calls, modelTold } = keep([open], { limit: { ...limit, ...over }, told });
+        told = modelTold;
+        return names(calls).includes("report");
+      });
+    expect(reports([{}, { model: "opus" }, {}])).toEqual([true, true, false]);
+    told = {};
+    expect(reports([{ resetsAt: null, until: NOW + 1000 }, {}])).toEqual([true, false]);
+    expect(Object.values(told)).toEqual([until]);
   });
 
   it("says a reset only where one is known", () => {

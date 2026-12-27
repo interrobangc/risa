@@ -602,6 +602,24 @@ describe("a start on a model whose own limit is spent (RISA-5612)", () => {
       true,
       { account: { name: "work" } },
     ]);
+    // A pick that fails finds it none either: it never opens on the logged-out one.
+    const fleet = {
+      targetOf: () => {
+        throw new Error("the store is out");
+      },
+    };
+    const acct = { account: "/acct/personal", logins };
+    const failed = after(world(TWO), ["/acct/work"], { acct, more: { fleet } });
+    expect(Object.keys(failed.held.plan)).toContain("noon");
+    expect(failed.opens.of("noon", "plan")).toMatchObject({ none: expect.stringContaining("out") });
+  });
+
+  it("answers a plan's claim and its launch alike, whatever a session meets between them", () => {
+    const w = world(TWO);
+    const { opens } = after(w, []);
+    expect(opens.nameOf("noon", "plan")).toBe("personal");
+    const { opens: next } = after(w, ["/acct/personal"]);
+    expect([opens.planMoves("noon"), next.planMoves("noon")]).toEqual([false, true]);
   });
 
   it("still holds it when the account's pick fails, and never with the usage watch off", () => {

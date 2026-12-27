@@ -283,6 +283,27 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
     expect(r.started).toMatchObject({ start: true, choice: { action: "start" } });
   });
 
+  it("writes its own claim anew when a cut-off start left it on another account (RISA-5612)", () => {
+    /** @type {string[]} */
+    const did = [];
+    /** @type {any} */
+    let kept = { machine: "galley", account: "spare", state: "running" };
+    const fleet = {
+      claimIn: (/** @type {unknown} */ _store, /** @type {any} */ c) => {
+        did.push("claim");
+        return { holder: (kept ??= { ...c, state: "running" }) };
+      },
+      dropIn: () => (did.push("drop"), (kept = null)),
+    };
+    expect(tick({ ok: true, why: null }, fleet).started).toMatchObject({ start: true });
+    expect([did, kept.account]).toEqual([["claim", "drop", "claim"], "work"]);
+    // On the same account, or another machine's: left as it is.
+    expect(tick({ ok: true, why: null }, fleet).started).toMatchObject({ start: true });
+    kept = { machine: "pantry", account: "spare", state: "running" };
+    expect(tick({ ok: true, why: null }, fleet).started).toMatchObject({ start: false });
+    expect(did.slice(3)).toEqual(["claim", "claim"]);
+  });
+
   it("leaves a topic whose tag this machine lacks to another working machine that has it, and starts it with none", () => {
     const plan = "# Plan: oven-timer\n\n## Slice 1: the bell\n\nStack: yes\n";
     const record = (/** @type {object} */ more) => ({

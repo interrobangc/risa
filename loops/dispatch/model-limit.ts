@@ -1,6 +1,6 @@
 // Whether a model's own weekly limit is spent on the account a session opens on (RISA-5612, RISA-5613), as its
 // launch chooses that account: for the starts the pick holds, and the kept sessions reopened all the same.
-import { accountsOf, loadMachineConfig } from "../config/machine.ts";
+import { loadMachineConfig } from "../config/machine.ts";
 import { accountChoice, accountKey, modelFamily } from "../providers/door.ts";
 import { countsAs } from "../roles/door.ts";
 import { accountNameOf, drainSettings } from "../scheduling/door.ts";
@@ -38,13 +38,8 @@ function opensAt({ main, kind, recorded, current, env }: Opens): string | null {
   return choice ? accountKey(choice.dir, env) : current;
 }
 
-/** Its name, as the machine config lists it; one it doesn't list, as a claim names it. */
-export function opensNamed(opens: Opens): string {
-  const { env } = opens;
-  const key = opensAt(opens);
-  const listed = accountsOf(loadMachineConfig({ env })).find((a) => accountKey(a.dir, env) === key);
-  return listed?.name ?? accountNameOf(key, env);
-}
+/** Its name, as a claim has it. */
+export const opensNamed = (opens: Opens): string => accountNameOf(opensAt(opens), opens.env);
 
 const foldersOf = ({ p, env }: Where) => usageFolders(p.usage, loadMachineConfig({ env })?.repos);
 
