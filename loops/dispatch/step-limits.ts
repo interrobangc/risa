@@ -141,6 +141,8 @@ export function limitsOf(
   const facts = g.facts;
   // With the machine config's `accounts`, judged by the current account (the one new sessions open on).
   const acct = accountsNow(env);
+  if (acct.lockUnread)
+    say("account swap: none is weighed: whether the fleet is locked to an account couldn't be read");
   readPrograms(g, env, say);
   try {
     acct.logins = loginsOf(p.main, { env, now: facts.now, used: programsInUse(facts) });

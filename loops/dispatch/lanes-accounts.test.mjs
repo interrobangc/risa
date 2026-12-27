@@ -674,4 +674,22 @@ describe("the dispatcher's account under a fleet lock (accountsNow)", () => {
       lock: { name: "pantry", listed: false },
     });
   });
+
+  it("weighs no swap, automatic or under way, while the lock can't be read (RISA-5607, RISA-5614)", () => {
+    const w = world(TWO);
+    const env = {
+      ...w.env,
+      RISA_ACCOUNT_STATE: join(w.env.HOME, "account.json"),
+      RISA_HUB_URL: "postgres://nowhere",
+    };
+    const moved = { account: "work", from: "personal", at: "2026-01-01T00:00:00Z" };
+    writeFileSync(env.RISA_ACCOUNT_STATE, JSON.stringify(moved));
+    keepFleetMode(env, null);
+    expect(accountsNow(env)).toMatchObject({
+      swap: { from: "personal" },
+      auto: { current: { name: "work" } },
+    });
+    keepFleetMode(env, "unread");
+    expect(accountsNow(env)).toEqual({ account: "/acct/work", swap: null, auto: null, lockUnread: true });
+  });
 });

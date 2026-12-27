@@ -58,16 +58,17 @@ export type AccountsNow = {
   logins?: Logins | null;
   /** The account the fleet is locked to (RISA-2660), and whether this machine lists it; none: no lock, or unread. */
   lock?: { name: string; listed: boolean } | null;
+  /** The fleet's lock couldn't be read: it may be locked, so no swap is weighed (RISA-5614). */
+  lockUnread?: true;
 };
 
-/** The fleet's lock, read through providers; one that can't be read or fails is none here (a start says why). */
+/** The fleet's lock, read through providers; "unread": it can't be read, or the read fails. */
 function lockNow(env: NodeJS.ProcessEnv): string | null {
   try {
-    const name = fleetLock(env);
-    return name === "unread" ? null : name;
+    return fleetLock(env);
   } catch (e) {
     console.error(`drain: ${(e as Error).message}`);
-    return null;
+    return "unread";
   }
 }
 
@@ -77,7 +78,8 @@ function lockNow(env: NodeJS.ProcessEnv): string | null {
  * sessions open on; else its own environment's (envAccount). And the swap the state file
  * names, if any. Under a fleet lock (LOCK: its account's name, null for none; unset: read now) on an
  * account this machine lists, that account stands in for the current one, so the drain, the budget and the
- * claim judge it, and no swap, automatic or in progress, is weighed.
+ * claim judge it, and no swap, automatic or in progress, is weighed. Under a lock that is "unread" the current
+ * account is judged, and no swap is weighed either: the fleet may be locked to the account it would leave.
  */
 export function accountsNow(env: NodeJS.ProcessEnv, lock?: string | null): AccountsNow {
   // RISA_CLAUDE_CONFIG_DIR: the folder every claude opens on (accountChoice), so
@@ -93,6 +95,13 @@ export function accountsNow(env: NodeJS.ProcessEnv, lock?: string | null): Accou
   }
   const accounts = accountsOf(machine);
   const locked = forced === undefined ? (lock === undefined ? lockNow(env) : lock) : null;
+  if (locked === "unread")
+    return {
+      ...(accounts.length ? accountsNowUnlocked(env, accounts, forced, own) : own),
+      swap: null,
+      auto: null,
+      lockUnread: true,
+    };
   const to = locked ? accounts.find((a) => a.name === locked) : null;
   if (locked && !to) {
     const here = accounts.length ? accountsNowUnlocked(env, accounts, forced, own) : own;
