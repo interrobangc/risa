@@ -19,6 +19,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 import {
   dropRecord,
+  dropRecordIf,
   liveDirRefusal,
   parseFields,
   readRecord,
@@ -91,6 +92,20 @@ describe("a session's record on disk", () => {
     dropRecord(dir, "prd-acme");
     expect(readRecord(dir, "prd-acme")).toBeNull();
     expect(() => recordChangedAt(dir, "prd-acme")).toThrow(/ENOENT/);
+  });
+
+  it("drops a record only as it is under its lock, which a write of the last run waits for", () => {
+    const dir = testTempDir("record-");
+    writeRecord(dir, "backlog", { pid: 1 });
+    const unused = (/** @type {{ lastUp?: string }} */ r) => !r.lastUp;
+    writeRecord(dir, "backlog", { lastUp: "2026-01-01T00:00:00Z" }, { ifPid: 1 });
+    expect(dropRecordIf(dir, "backlog", unused)).toBe(false);
+    expect(readRecord(dir, "backlog")).toMatchObject({ pid: 1, lastUp: "2026-01-01T00:00:00Z" });
+    writeRecord(dir, "backlog", { lastUp: undefined });
+    // While the drop is being judged the lock is held, so the run can't be noted in a record about to go.
+    const locked = dropRecordIf(dir, "backlog", () => existsSync(join(dir, "backlog.json.lock")));
+    expect([locked, readRecord(dir, "backlog")]).toEqual([true, null]);
+    expect(dropRecordIf(dir, "backlog", unused)).toBe(true);
   });
 });
 

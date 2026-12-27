@@ -5,11 +5,19 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { listAsks } from "../attention/door.ts";
+import { sessionFacts } from "./facts-sessions.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { keptModel } from "../sessions/door.ts";
 import { KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { actOnInbox, actOnKept, inboxProgram, inboxReport, toldNow } from "./step-keep-alive.ts";
+import {
+  actOnInbox,
+  actOnKept,
+  inboxProgram,
+  inboxReport,
+  keepAliveStep,
+  toldNow,
+} from "./step-keep-alive.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { leadStep } from "./step-lead.ts";
 import { pushOne } from "./step-push.ts";
@@ -251,6 +259,82 @@ describe("a lead that stays unknown (RISA-5512)", () => {
     at(5, { holds: false, machine: "pantry" });
     at(6, UNREAD);
     expect(at(12, UNREAD)).toEqual([]);
+  });
+});
+
+describe("who leads, for the steps after it (RISA-5515)", () => {
+  const led = (/** @type {any} */ answer) => {
+    const dir = testTempDir("lead-away-");
+    const facts = /** @type {any} */ ({
+      p: { main: dir, state: join(dir, "state.json"), asks: join(dir, "asks") },
+      g: { state: {}, facts: { now: NOW, sessions: [], work: { on: true } } },
+      env: { RISA_MACHINE_NAME: "galley", RISA_CONFIG: FIXTURE_CONFIG, RISA_MACHINE_CONFIG: "" },
+      mode: { dryRun: false, hubDown: false },
+    });
+    const leadTick = () => {
+      if (answer instanceof Error) throw answer;
+      return answer;
+    };
+    const target = { project: "bakery", store: {} };
+    const home = { INBOX_LEAD: "inbox", targetOf: () => target, inboxKeeper: () => null, leadTick };
+    const now = leadStep.step(facts, /** @type {any} */ ({ home, hub: null }), () => {});
+    expect(now.target).toEqual(target);
+    return now.away ? "away" : now.vacant ? "vacant" : null;
+  };
+
+  it("is away only when another machine was read as the lead, vacant only when nobody was", () => {
+    expect(led({ holds: false, machine: "pantry" })).toBe("away");
+    expect(led({ holds: false, machine: null })).toBe("vacant");
+    const others = [null, { holds: true, since: "", took: false }];
+    for (const answer of [...others, { unknown: "the hub is slow" }, new Error("the row is odd")])
+      expect(led(answer), JSON.stringify(answer)).toBeNull();
+  });
+});
+
+describe("what the keep-alive hands on of each session (RISA-5515)", () => {
+  /** Its decision on the backlog session, on a dry run at the usage limit, with RECORD as its file's text. */
+  const stands = (/** @type {string | null} */ record, /** @type {any[]} */ sessions = []) => {
+    const dir = testTempDir("kept-unread-");
+    if (record !== null) writeFileSync(join(dir, "backlog.json"), record);
+    const facts = /** @type {any} */ ({
+      p: { state: join(dir, "state"), sessions: dir },
+      g: { records: [], facts: { now: NOW, sessions, work: { on: true } } },
+      env: { RISA_MACHINE_CONFIG: "", RISA_HUB_URL: "" },
+      mode: { dryRun: true, notLead: null },
+    });
+    const drain = { state: "limited", why: "usage at 97%" };
+    const earlier = /** @type {any} */ ({
+      drain,
+      logins: null,
+      inboxHeld: null,
+      tick,
+      away: false,
+      vacant: false,
+    });
+    const { decisions } = keepAliveStep.step(facts, earlier, () => {});
+    return decisions.find((d) => d.kind === "backlog")?.stands;
+  };
+
+  it("doesn't call one down whose record is there and can't be read", () => {
+    expect(stands(null)).toBe("shut");
+    expect(stands("{ torn")).toBeUndefined();
+    expect(stands("{}", [{ name: "backlog", live: true }])).toBe("open");
+  });
+
+  it("tells a start claim from a session that is up", () => {
+    const row = {
+      name: "backlog",
+      record: {},
+      live: false,
+      unknown: false,
+      starting: true,
+      rotatingAt: null,
+    };
+    const dir = testTempDir("kept-starting-");
+    const facts = (/** @type {object} */ more) =>
+      sessionFacts(dir, /** @type {any} */ ([{ ...row, ...more }]), false)[0];
+    expect(facts({})).toMatchObject({ live: true, starting: true });
+    expect(facts({ live: true, starting: false }).starting).toBeUndefined();
   });
 });
 

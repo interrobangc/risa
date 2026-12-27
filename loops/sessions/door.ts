@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 export {
   defaultDir,
   dropRecord,
+  dropRecordIf,
   isHeadless,
   liveDirRefusal,
   parseFields,

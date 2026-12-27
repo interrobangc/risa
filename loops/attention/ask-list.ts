@@ -103,6 +103,14 @@ export function listAsks(
   return "all" in which ? asks : asks.filter((a) => isListed(a, which.owed));
 }
 
+/** Every report SESSIONS filed in DIR, by their names, oldest first: open, done and archived. */
+export const reportsOf = (dir: string, sessions: string[]): Ask[] =>
+  storeFor(dir)
+    .list({ archived: true, sessions })
+    .map(asRead)
+    // Again here: a hub call that doesn't know `sessions` gives every ask.
+    .filter((a) => a.kind === "report" && sessions.includes(a.session));
+
 /** Where `asks --full` records the ids it showed (`asks --done --shown` reads it). */
 const shownFile = (dir: string) => join(dir, ".shown.json");
 

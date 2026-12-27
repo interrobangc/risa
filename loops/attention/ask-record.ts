@@ -14,6 +14,7 @@
 // - `blocks` (`now`, `soon` or `no`): how blocking a question is; an older ask with none reads `now`
 //   (blocksOf). `relayedAt`: null until a go-between relays it. A report has neither.
 // - `push`, `pushedAt`, `for`, `handedAt`, `notice`: how it reaches the user (reach.ts).
+// - `ended`: a report its filer ended (endReport), as `expired` marks one the tidy did.
 // - `machine`: on a hub folder, the machine that filed it (fromHere).
 import { thisMachine } from "../store/live-backend.ts";
 
@@ -34,6 +35,9 @@ export const ARCHIVE_DAYS = 1;
 
 /** The topic of a report about an upstream fault: no registry row, so it retires by age only. */
 export const UPSTREAM_TOPIC = "upstream";
+
+/** The topic of a report on a standing session that is down: no registry row either. */
+export const KEPT_TOPIC = "kept-sessions";
 
 /** How long a defaulting question waits for an answer, in minutes (RISA_ASK_DEFAULT_MIN). */
 export const DEFAULT_WAIT_MIN = 30;
@@ -67,6 +71,8 @@ export interface Ask {
   askedAt: string;
   /** The machine that filed it, on a hub folder (fromHere). */
   machine?: string | null;
+  /** A report ended by whoever filed it, what it told of being over (endReport); the tidy's end is `expired`, and neither is a dismissal. */
+  ended?: boolean;
   [field: string]: any;
 }
 

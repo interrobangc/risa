@@ -22,7 +22,7 @@ export {
   decidedHow,
   reviewGroup,
 } from "./ask-text.ts";
-export { isListed, listAsks, rankAsks, recordShown, lastShown, clearShown } from "./ask-list.ts";
+export { isListed, listAsks, rankAsks, recordShown, lastShown, clearShown, reportsOf } from "./ask-list.ts";
 export type { AskFacts, SessionFact } from "./ask-list.ts";
 export {
   ARCHIVE_DAYS,
@@ -30,6 +30,7 @@ export {
   BLOCKS,
   DEFAULT_WAIT_MIN,
   DISPATCHER_SESSIONS,
+  KEPT_TOPIC,
   NEVER_DEFAULT,
   MAX_TEXT,
   REPORT_DAYS,
@@ -58,6 +59,7 @@ export {
   dismissAsk,
   dismissAsks,
   dismissUnanswered,
+  endReport,
   getAsk,
   settleAsk,
   settleDue,
