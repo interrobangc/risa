@@ -48,11 +48,12 @@ export const backlogLiveIn = liveIn(GO_BETWEEN);
 export const tenderLiveIn = liveIn(TENDER);
 
 /**
- * coordinatorLiveIn and tenderLiveIn for one `messages --wait`, which asks on each pass: a running session's
- * program is asked once in a while only (liveness.ts steadyState, RISA-5646).
+ * coordinatorLiveIn and tenderLiveIn for one `messages --wait`, which asks on each pass, and the `state` they
+ * judge by, for its pickups: a running session's program is asked once in a while only (liveness.ts steadyState,
+ * RISA-5646).
  */
 export const holdersWatch = () => {
   const state = steadyState();
-  return { coordinator: liveIn(COORDINATOR, state), tender: liveIn(TENDER, state) };
+  return { state, coordinator: liveIn(COORDINATOR, state), tender: liveIn(TENDER, state) };
 };
 export type HoldersWatch = ReturnType<typeof holdersWatch>;

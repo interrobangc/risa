@@ -4,7 +4,7 @@ import type { Who } from "../messaging/door.ts";
 import { processProbe } from "../shared/processes.ts";
 import { isHeadless, readRecordStrict, sessionsDirOf } from "./record.ts";
 import type { LiveOpts } from "./liveness.ts";
-import { steadyState } from "./liveness.ts";
+import { liveState, steadyState } from "./liveness.ts";
 
 /**
  * How long, in ms from its start, a named wait with no session record goes on for one to appear
@@ -87,7 +87,7 @@ export function waitedSessionLive(
   const sessions = env.RISA_SESSIONS_DIR || sessionsDirOf(main);
   const launchId = env.RISA_SESSION_ID || "";
   // Each pass asks: the program's service only once in a while for a pid that runs (RISA-5646).
-  const stateOf = steadyState(undefined, clock);
+  const stateOf = steadyState(clock);
   const said = new Set<string>();
   const note = (cause: string) => {
     if (said.has(cause)) return;
@@ -144,7 +144,10 @@ export function waitedSessionLive(
     const read = moved
       ? { ...record, pid: moved.pid, started: new Date(moved.startedMs).toISOString() }
       : record;
-    const s = stateOf(read, { now: Date.now(), startless: !moved, probe, daemon });
+    const opts = { now: Date.now(), startless: !moved, probe, daemon };
+    let s = stateOf(read, opts);
+    // The grace is spent: only what the program says now ends the wait.
+    if (s.state === "dead" && huskSince !== null && clock() - huskSince >= huskMs) s = liveState(read, opts);
     if (s.state === "unknown") {
       note(s.cause);
       return true;

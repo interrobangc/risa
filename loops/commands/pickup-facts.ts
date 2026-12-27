@@ -23,9 +23,13 @@ import { claimHolder } from "./claim-holder.ts";
  * The names of the sessions MAIN's records hold live on this machine (a record whose pid
  * runs, started when the record says).
  */
-export const liveSessions = (main: string, now: number = Date.now()): Set<string> =>
+export const liveSessions = (
+  main: string,
+  now: number = Date.now(),
+  state?: HoldersWatch["state"],
+): Set<string> =>
   new Set(
-    sessionFacts(sessionsDirOf(main), { now })
+    sessionFacts(sessionsDirOf(main), { now, state })
       .seats.filter((s) => s.live)
       .map((s) => s.name),
   );
@@ -39,7 +43,7 @@ export const heldHere = <M extends { text: string; sentAt: string; doneAt?: stri
   main: string,
   env: Record<string, string | undefined>,
   now: number = Date.now(),
-  holders: HoldersWatch = { coordinator: coordinatorLiveIn, tender: tenderLiveIn },
+  holders: Omit<HoldersWatch, "state"> = { coordinator: coordinatorLiveIn, tender: tenderLiveIn },
 ) =>
   heldReports(list, {
     live: () => {
@@ -53,19 +57,30 @@ export const heldHere = <M extends { text: string; sentAt: string; doneAt?: stri
 
 /**
  * One sweep of MAIN's mailboxes, its sessions posted what they read and the reports the tender holds
- * kept from them. POST and DAEMON stand in for the socket's write and the daemon's read (tests).
+ * kept from them. POST and DAEMON stand in for the socket's write and the daemon's read (tests); HOLDERS: a wait's own
+ * readers.
  */
 export const sweep = ({
   post,
   daemon,
   now = Date.now(),
+  holders,
   ...args
-}: Parameters<PickupFacts["sweep"]>[0] & { now?: number; post?: Post; daemon?: Daemon }) =>
+}: Parameters<PickupFacts["sweep"]>[0] & {
+  now?: number;
+  post?: Post;
+  daemon?: Daemon;
+  holders?: HoldersWatch;
+}) =>
   sweepInboxes({
     ...args,
     now,
-    targets: () => inboxTargets({ main: args.main, env: args.env, out: args.out, now, post, daemon }),
-    held: (list) => heldHere(list, args.main, args.env, now),
+    targets: () =>
+      inboxTargets({
+        ...{ main: args.main, env: args.env, out: args.out },
+        ...{ now, post, daemon, state: holders?.state },
+      }),
+    held: (list) => heldHere(list, args.main, args.env, now, holders),
   });
 
 /**
@@ -102,3 +117,10 @@ export const pickupFacts: PickupFacts = {
   dispatcherLive: (main) => dispatcherHere(main, { alive: processLive }).alive,
   sweep,
 };
+
+/** pickupFacts for one wait's passes, which go on for as long as it runs: its HOLDERS judge who is live (RISA-5646). */
+export const pickupFactsFor = (holders: HoldersWatch): PickupFacts => ({
+  ...pickupFacts,
+  liveSessions: (main, now) => liveSessions(main, now, holders.state),
+  sweep: (args) => sweep({ ...args, holders }),
+});

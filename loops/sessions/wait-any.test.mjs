@@ -374,15 +374,16 @@ describe("how it ends", () => {
     expect((await wait()).out).toContain(id);
   });
 
-  it("a later one of the session takes its place, and it ends itself; one in another checkout doesn't (RISA-5646)", async () => {
-    const first = start();
+  it("a later one of the session takes its place, from another checkout too, and it ends itself; a slice's agent has its own (RISA-5646)", async () => {
+    const [own, agent] = [{ CLAUDE_CODE_SESSION_ID: "c-own" }, { CLAUDE_CODE_SESSION_ID: "c-slice" }];
+    const first = start("prd-demo", [], own);
     const kids = await ready(first, 1);
     const slice = join(main, ".loops", "demo-1");
     runShort("git", ["init", "-q", slice]);
-    const beside = start("prd-demo", [], {}, slice);
+    const beside = start("prd-demo", [], agent, slice);
     await ready(beside, 1);
     expect(first.child.exitCode).toBe(null);
-    const second = start();
+    const second = start("prd-demo", [], own, slice);
     expect(await first.exit, first.out).toBe(0);
     expect(first.out).toContain("took this one's place");
     expect(first.out).not.toContain("Start the next wait");

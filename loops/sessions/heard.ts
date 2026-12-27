@@ -46,25 +46,32 @@ export function readHeard(file: string): Heard | null {
 }
 
 /**
- * SESSION's one wait in CHECKOUT is this process's from now on (RISA-5646): what it returns says whether a later
- * one has taken the place. The place is a file beside the heard file holding the taker's token, the last to write
- * it having it; no process is looked for or stopped, the earlier wait ending itself. A slice's shell carries its
- * orchestrator's session name in a checkout of its own, so each has its own place. A place that can't be read is
- * still the wait's: two waits at once cost less than none.
+ * SESSION's one wait is this process's from now on (RISA-5646): what it returns says whether a later one has
+ * taken the place. The place is a file beside the heard file holding the taker's token, the last to write it
+ * having it; no process is looked for or stopped, the earlier wait ending itself. WHOSE tells apart those who
+ * go by one session name: a slice's agent carries its orchestrator's, and has a place of its own. A place that
+ * can't be read is still the wait's, which is said once: two waits at once cost less than none.
  */
-export function takePlace(main: string, session: string, checkout: string): () => boolean {
-  const key = createHash("sha256").update(checkout).digest("hex").slice(0, 12);
+export function takePlace(main: string, session: string, whose: string): () => boolean {
+  const key = createHash("sha256").update(whose).digest("hex").slice(0, 12);
   const file = heardFile(main, session).replace(/\.json$/, `.${key}.place`);
   const token = randomUUID();
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, token);
   renameSync(tmp, file);
+  let said = false;
   return () => {
     try {
       return readFileSync(file, "utf8") !== token;
-    } catch {
-      // fallback: gone or unreadable, so no later wait is known
+    } catch (e) {
+      // Gone: no later wait wrote it. Anything else hides one that may have.
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT" && !said) {
+        said = true;
+        console.error(
+          `wait any: ${file} can't be read, so a later wait of this session can't be seen: ${(e as Error).message}`,
+        );
+      }
       return false;
     }
   };

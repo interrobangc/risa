@@ -77,6 +77,13 @@ export type LiveOpts = {
   daemon?: StateOpts["read"];
 };
 
+/** What RECORD's own pid says, P being its process: live while it is the one the record names; STARTLESS, one with no `started` too. */
+function ownState(record: SessionRecord, p: ProcessState, now: number, startless: boolean): LiveState {
+  const proc = p.state === "running" ? p.proc : null;
+  const held = !!proc && ((startless && !record.started) || isLive(record, proc, now));
+  return held ? { state: "live", pid: record.pid as number, startedMs: proc.startedMs } : { state: "dead" };
+}
+
 /**
  * Whether RECORD's session runs now, the one reader for every caller that probes (RISA-3329).
  * A record is live by isLive on its pid's process; with STARTLESS, a record with no `started`
@@ -98,11 +105,8 @@ export function liveState(
   const odd = unknownProgram(record);
   if (odd) return { state: "unknown", cause: odd };
   const adapter = adapterFor(record);
-  const proc = p.state === "running" ? p.proc : null;
-  const held = !!proc && ((adapter.can.hosted && startless && !record.started) || isLive(record, proc, now));
-  const own: LiveState = held
-    ? { state: "live", pid: record.pid, startedMs: proc.startedMs }
-    : { state: "dead" };
+  const own = ownState(record, p, now, adapter.can.hosted && startless);
+  const held = own.state === "live";
   if (!isHosted(record)) return own;
   const s = adapter.state(record, {
     pass: passOf.get(record),
@@ -117,31 +121,37 @@ export function liveState(
 
 /** How long a running session's program is taken at its last word by a reader that asks again and again (steadyState). */
 export const LISTED_MS = 300_000;
+/** The same for one whose program lists it no more while its pid runs on: its rows flap (RISA-4352). */
+export const DROPPED_MS = 60_000;
 
 /**
  * A liveState for one reader that asks on and on, as a wait does on each pass (RISA-5646): the program's
- * service, about a second of processor time a read, is asked of a session found live only once in EVERYMS
- * while its pid runs since its start; each call still looks at that process. A pid gone, or a session not
- * live at the last look, asks the service at once. So one the service drops while its pid runs on reads
- * live for up to EVERYMS more.
+ * service, about a second of processor time a read, is asked again only LISTED_MS after it said live, or
+ * DROPPED_MS after it said dead, while the pid that answer rests on runs since its start: the one the service
+ * moved the session to, where it did. Each call still looks at that process, and one gone asks the service at
+ * once. So a session the service drops while its pid runs on reads live for up to LISTED_MS more, and one it
+ * lists again dead for up to DROPPED_MS.
  */
-export function steadyState(everyMs = LISTED_MS, clock: () => number = Date.now): typeof liveState {
-  const listed = new Map<string, number>();
+export function steadyState(clock: () => number = Date.now): typeof liveState {
+  const last = new Map<string, { until: number; said: LiveState; rests: SessionRecord }>();
   return (record, opts = {}) => {
     if (!record || record.ended || !record.pid || !isHosted(record)) return liveState(record, opts);
+    const { now = Date.now(), startless = false, probe = processProbe } = opts;
+    const runs = (r: SessionRecord) =>
+      ownState(r, probe(r.pid as number, now), now, startless).state === "live";
     const key = `${record.bgId} ${record.pid} ${record.started}`;
-    const at = listed.get(key);
-    if (at !== undefined && clock() - at < everyMs) {
-      const { now = Date.now(), startless = false, probe = processProbe } = opts;
-      const p = probe(record.pid, now);
-      if (p.state === "running" && ((startless && !record.started) || isLive(record, p.proc, now)))
-        return { state: "live", pid: record.pid, startedMs: p.proc.startedMs };
-    }
+    const kept = last.get(key);
+    if (kept && clock() < kept.until && runs(kept.rests)) return kept.said;
     const asked = clock();
-    const s = liveState(record, opts);
-    if (s.state === "live" && s.pid === record.pid) listed.set(key, asked);
-    else listed.delete(key);
-    return s;
+    const said = liveState(record, opts);
+    const rests =
+      said.state === "live" && said.pid !== record.pid
+        ? { ...record, pid: said.pid, started: new Date(said.startedMs).toISOString() }
+        : record;
+    if (said.state === "live") last.set(key, { until: asked + LISTED_MS, said, rests });
+    else if (said.state === "dead" && runs(record)) last.set(key, { until: asked + DROPPED_MS, said, rests });
+    else last.delete(key);
+    return said;
   };
 }
 

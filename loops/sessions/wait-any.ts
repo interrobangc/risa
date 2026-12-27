@@ -308,7 +308,8 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
   const owner = callerOwner(env, process.cwd());
   const checkout = checkoutOf(process.cwd());
 
-  const placeTaken = takePlace(main, session, checkout ?? process.cwd());
+  // By the conversation, wherever its shell stands; a program that names none is told apart by its checkout.
+  const placeTaken = takePlace(main, session, env.CLAUDE_CODE_SESSION_ID || (checkout ?? process.cwd()));
 
   let wake = (): void => {};
   /** Resolves at the next child's end, signal or orphaning, or after MS. */

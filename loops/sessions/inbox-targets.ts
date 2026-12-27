@@ -39,7 +39,7 @@ type Box = Omit<Reading, "post"> & { box: MailBox };
 /**
  * MAIN's sessions that take posts, each as the sweep takes it. ENV: the mailboxes' (RISA_MESSAGES_DIR
  * names the project's); OUT: a line for a record that can't take a moved socket; POST: the socket write;
- * DAEMON stands in for liveState's daemon read (tests).
+ * DAEMON stands in for liveState's daemon read (tests); STATE judges in its place, for one who sweeps on and on.
  */
 export function inboxTargets({
   main,
@@ -48,6 +48,7 @@ export function inboxTargets({
   out,
   post = postToInbox,
   daemon,
+  state,
 }: {
   main: string;
   env: Env;
@@ -55,9 +56,10 @@ export function inboxTargets({
   out: Out;
   post?: Post;
   daemon?: Daemon;
+  state?: typeof liveState;
 }): SweepTarget[] {
   const sessions = sessionsDirOf(main);
-  const facts = sessionFacts(sessions, { now, daemon });
+  const facts = sessionFacts(sessions, { now, daemon, state });
   return facts.seats
     .map(({ name }) => ({ name, record: facts.recordOf(name) as any }))
     .filter(({ record }) => record?.inboxSocket && !record.ended && record.started)
