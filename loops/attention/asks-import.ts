@@ -38,7 +38,7 @@ import { fileURLToPath } from "node:url";
 import { StoreError } from "../store/private-store-read.ts";
 import { storeFor as inboxStoreFor } from "../store/private-store-write.ts";
 import { AskError } from "./ask-record.ts";
-import { askIn, movedElsewhere, setAside } from "./asks-aside.ts";
+import { askIn, beginMove, movedElsewhere, setAside } from "./asks-aside.ts";
 import type { Aside } from "./asks-aside.ts";
 import {
   MOVE_WAIT_MS,
@@ -299,9 +299,10 @@ export function moveAsks(
   const machine = thisMachine(env);
   const restart = () => restartList(dir, { env, table, jobRelease });
   const state = { marked: false };
-  const old = askFileIds(dir);
+  let began: ReturnType<typeof beginMove> | null = null;
   try {
     if (onHub(dir)) return moveStrays(dir, { call, project, machine, restart });
+    began = beginMove(dir);
     let homeMachine: string | null = null;
     if (home === undefined) {
       try {
@@ -328,7 +329,7 @@ export function moveAsks(
             restart,
           });
     if (moved) return moved;
-    const aside = setAside(dir, old, { project, env, hub, waitMs: MOVE_WAIT_MS });
+    const aside = setAside(dir, began.old, { project, env, hub, waitMs: MOVE_WAIT_MS });
     return { moved: true, imported: 0, renumbered: [], strays: 0, restart: restart(), aside };
   } catch (e) {
     const why = hubRefusal(e) ?? (e instanceof AskError ? e.message : null);
@@ -336,6 +337,8 @@ export function moveAsks(
     return {
       refused: state.marked ? `${why}; the folder is on the hub already: run it again to send the rest` : why,
     };
+  } finally {
+    began?.over(onHub(dir));
   }
 }
 

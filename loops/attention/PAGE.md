@@ -65,7 +65,7 @@ The base (config, shared, and of the store the modules the seal names), messagin
 
 Older releases and risa-console read these.
 
-- **An ask's files:** `.loops/.asks/a<n>.json`, `archive/`, `aside/`, `.on-hub`, `.queue/q<n>.json`, `.shown.json`, `.watch-seen.json`, the per-id and importing locks.
+- **An ask's files:** `.loops/.asks/a<n>.json`, `archive/`, `aside/`, `.move-began.json`, `.on-hub`, `.queue/q<n>.json`, `.shown.json`, `.watch-seen.json`, the per-id and importing locks.
 - **A notice's files:** `.loops/.notices/n<id>.json`, its counter `.seq` and `.seen/`.
 - **The run log:** the `report` and `signal` events in `.run-log.jsonl`.
 - **The hub:** the tables `asks` and `answers`, the views `fleet_read.answers`, `fleet_read.asks_needs_user`, `fleet_read.asks_open`, `fleet_read.asks_ranked` and `fleet_read.reports_held`, the channel `asks`, and every operation's name.

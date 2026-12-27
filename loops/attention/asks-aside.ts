@@ -9,7 +9,16 @@
 //                                  has moved: nothing is lost by it, so it needs nobody's word
 //
 // An ask filed once either has begun is this moment's, not history: it goes to the hub.
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { AskError } from "./ask-record.ts";
 import { DRAIN_CALL_MS } from "./asks-queue.ts";
@@ -88,26 +97,42 @@ function freeName(folder: string, id: string) {
   return to;
 }
 
-/** The file in FOLDER that holds the ids a run began with, until it has marked the asks folder. */
-const BEGAN = ".began.json";
+/** The file in an asks folder that holds the ids a move of it began with, for as long as it runs. */
+const BEGAN = ".move-began.json";
 
-/** The ids the run that sets asks aside in FOLDER began with: an earlier one's cut short, else OLD, written down. */
-function beganWith(folder: string, old: string[]): string[] {
-  const file = join(folder, BEGAN);
-  if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
-  if (!old.length) return old;
-  mkdirSync(folder, { recursive: true });
-  // Whole or not there: a run cut short at it has set nothing aside.
-  writeFileSync(`${file}.tmp`, JSON.stringify(old));
-  renameSync(`${file}.tmp`, file);
-  return old;
+/**
+ * The ask files a move of DIR begins with, written down before anything else is done, so that one filed later is
+ * told from them though the move is cut short: a later run takes the ids an earlier one left. `over` drops them
+ * once a run ends by itself: DONE with the folder marked, else only where this run wrote them and
+ * set none aside.
+ */
+export function beginMove(dir: string): { old: string[]; over: (done: boolean) => void } {
+  const file = join(dir, BEGAN);
+  const old = askFileIds(dir);
+  let mine = false;
+  if (old.length) {
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(old));
+    try {
+      // Whole or not there, and never over an earlier run's.
+      linkSync(tmp, file);
+      mine = true;
+    } catch (e) {
+      if ((e as { code?: string }).code !== "EEXIST") throw e;
+    } finally {
+      rmSync(tmp, { force: true });
+    }
+  }
+  const over = (done: boolean) => {
+    if (done || (mine && !existsSync(join(dir, ASIDE)))) rmSync(file, { force: true });
+  };
+  return { old: !mine && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : old, over };
 }
 
 /**
  * Set DIR's ask files OLD aside and mark it, under its folder lock and each ask's. OLD: the ids the folder held
- * when the caller began, before it asked the hub or waited for the lock, so that one filed since is never among
- * them: it goes to the hub once the folder is marked, or is named in `unsent`. A run cut short leaves the folder
- * unmarked; the next one goes on with what that one began with, and names all that was set aside.
+ * when the move began (beginMove), so that one filed since is never among them: it goes to the hub once the folder
+ * is marked, or is named in `unsent`. Names all that was set aside, by a run cut short before it too.
  */
 export function setAside(
   dir: string,
@@ -120,7 +145,8 @@ export function setAside(
   try {
     // Another run marked it while this one waited for the folder.
     if (onHub(dir)) return asideIn(folder);
-    for (const id of beganWith(folder, old)) {
+    if (old.length) mkdirSync(folder, { recursive: true });
+    for (const id of old) {
       held.push(takeAskLock(dir, id, { waitMs: MOVE_WAIT_MS }));
       const from = join(dir, `${id}.json`);
       // Archived since it was listed, or set aside by the run cut short.
@@ -128,7 +154,6 @@ export function setAside(
     }
     const at = new Date().toISOString();
     updateMarker(dir, () => ({ v: 1, project, at, renumbered: [], sent: [], aside: askFileIds(folder) }));
-    rmSync(join(folder, BEGAN), { force: true });
   } finally {
     for (const r of held) r();
     release();
@@ -146,7 +171,7 @@ function sendFiled(dir: string, opts: { env: Env; hub?: Hub }): Fault[] {
       sendOwn(dir, read.ask, opts);
       return [];
     } catch (e) {
-      if (!canWait(e)) throw e;
+      // Whatever it is, it is told with what was set aside, which no later run would name.
       return [{ id, why: (e as Error).message }];
     }
   });
