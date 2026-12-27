@@ -33,6 +33,7 @@ const ROW_TYPES = {
   console_activity: "ConsoleActivityRow",
   asks_needs_user: "AsksNeedsUserRow",
   asks_open: "AsksOpenRow",
+  asks_ranked: "AsksRankedRow",
   reports_held: "ReportsHeldRow",
   session_tails: "SessionTailRow",
   session_turns: "SessionTurnRow",
@@ -136,6 +137,12 @@ const tail = {
   project: "bakery",
   session: "bakery-backlog",
   turns: [{ role: "user", text: "preheat", at: T0 }],
+};
+
+/** What the machine's tender makes of the ask a1 of the store `bakery`. */
+const ranking = {
+  project: "bakery",
+  questions: [{ id: "a1", urgency: "now", reasons: ["holds a slot"], push: true }],
 };
 
 const markedAsk = {
@@ -343,6 +350,14 @@ const EXPECTED = {
       asked_at: T0,
       default_at: T1,
       machine: "galley",
+    },
+  ],
+  asks_ranked: [
+    {
+      project: "bakery",
+      machine: "galley",
+      questions: [{ ...ranking.questions[0], text: "bake it?" }],
+      seen_at: "seen",
     },
   ],
   reports_held: [
@@ -575,6 +590,7 @@ describe("the hub read types and reader", () => {
         { kind: "job", key: "bakery/j1", fact: job },
         { kind: "activity", key: "bakery/bakery-backlog", fact: activity },
         { kind: "tail", key: "bakery/bakery-backlog", fact: tail },
+        { kind: "asks-ranked", key: "bakery-repo", fact: ranking },
         { kind: "presence", key: "bakery/bakery-backlog", fact: presence },
         ...holders.flatMap(({ key, presence: fact, record }) => [
           { kind: "presence", key, fact },

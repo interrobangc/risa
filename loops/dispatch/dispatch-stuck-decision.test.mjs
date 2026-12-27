@@ -179,6 +179,9 @@ describe("the stuck decision", () => {
     const front = (/** @type {string} */ rest) => busyCommand(`node /r/bin/risa ${rest}`, () => rest);
     expect(front("ask --topic x --question Which; or it's both? --wait")).toBe(false);
     expect(front("slice x 3")).toBe(true);
+    // The one wait's child for a job or a declared wait (RISA-5624); a job's own runner is no wait.
+    expect(front("job wait gate-20270115-080000-1a2b")).toBe(false);
+    expect(front("job start --label land -- risa land gate")).toBe(true);
   });
 
   it("reads a wait whatever its question nests: a heredoc, a sum, a quoted path, a quoted script", () => {

@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { newRecord, readRecord, readRecords, settledOf } from "./record.ts";
 
 const CLI = new URL("./job.ts", import.meta.url).pathname;
@@ -21,7 +22,7 @@ const startJob = (/** @type {string[]} */ args) => {
   expect(r.status, r.err).toBe(0);
   return r.out.trim();
 };
-const until = async (/** @type {() => boolean} */ ok, ms = 5000) => {
+const until = async (/** @type {() => boolean} */ ok, ms = scaledWait(5000)) => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 25)))
     if (ok()) return;
   throw new Error("timed out");

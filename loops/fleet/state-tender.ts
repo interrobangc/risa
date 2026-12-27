@@ -15,7 +15,8 @@
 //   act, sleep SCAN_SEC (SLEEP, by default tender-wake.ts wakeSleep: a session's hook wakes it
 //   sooner, never sooner than a second after the scan began; given the scan's start). One hub connection, its URL resolved afresh (hubEnv) at each
 //   connect attempt, so a reconnect after a rotation uses the promoted `hub.url`; any hub
-//   error closes it and counts as down; a collect error is logged and the last facts kept.
+//   error closes it and counts as down; a collect error is logged and the last facts kept, but never
+//   the ranking (tender-hub.ts rank), worked out afresh each connected round.
 //   Its lasting row, the hub's next password and the turns go through tender-hub.ts, whose faults
 //   never stop it or close the hub. SIGTERM and SIGINT remove the lock,
 //   close the connection and exit 0. Lines go to `~/.risa/state-tender.log` with a time.
@@ -179,7 +180,7 @@ export async function run(
       });
     });
   const machine = machineName(env);
-  const onHub = tenderHub({ ...scanners, machine, env, pinned, log });
+  const onHub = tenderHub({ ...scanners, machine, env, pinned, now, log });
 
   let db: any = null;
   let schema: number | null = null;
@@ -229,7 +230,9 @@ export async function run(
         }
       }
       await onHub.put(db);
-      if (db && schema !== null && schema >= FACTS_SCHEMA) await onHub.scan(db);
+      const ready = db && schema !== null && schema >= FACTS_SCHEMA;
+      if (ready) await onHub.scan(db);
+      await onHub.rank(ready ? db : null, rows);
       let step = tenderStep(state, { now: now(), facts: onHub.shown(facts), connected: !!db, schema });
       state = step.state;
       if (step.line) log(state.hub === "down" && why ? `${step.line}: ${why}` : step.line);
@@ -241,6 +244,7 @@ export async function run(
           onHub.owe();
           await onHub.put(db);
           await onHub.scan(db);
+          await onHub.rank(db, rows);
           // Connected: publish in this round, not the next.
           step = tenderStep(state, { now: now(), facts: onHub.shown(facts), connected: true, schema });
           state = step.state;

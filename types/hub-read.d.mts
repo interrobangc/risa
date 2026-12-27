@@ -75,6 +75,29 @@ export interface AsksOpenRow {
   machine: string;
 }
 
+/** One open question of an `asks_ranked` row, in rank order. */
+export interface RankedQuestion {
+  id: string;
+  text: string | null;
+  urgency: string; // "now", "soon" or "no": how it is ranked, which may be above its `blocks`
+  reasons: string[]; // why, as `risa asks` words them
+  push: boolean; // to be pushed now, by this machine's facts
+}
+
+/**
+ * A project's open questions, most urgent first, as MACHINE ranks them (`fleet_read.asks_ranked`):
+ * what `risa asks --relay --json` answers there, some seconds old. No row means nobody can vouch
+ * for the project now: run that command. Run it too when your own environment changes
+ * RISA_ASK_IDLE_MIN, RISA_TENDER_MIN or RISA_COORDINATOR_MIN, as a row is made on the standard
+ * times. An empty QUESTIONS means none is open. For `push` take your own machine's row.
+ */
+export interface AsksRankedRow {
+  project: string;
+  machine: string;
+  questions: RankedQuestion[];
+  seen_at: string;
+}
+
 /**
  * A report message the tender holds now (`fleet_read.reports_held`), the coordinator's from
  * HAND_OVER_AT. A mailbox is one machine's: a reader that wants what `messages --held` shows keeps
@@ -373,6 +396,7 @@ export interface HubReader {
   console_activity(): Promise<ConsoleActivityRow[]>;
   asks_needs_user(): Promise<AsksNeedsUserRow[]>;
   asks_open(filter?: ConsoleFilter): Promise<AsksOpenRow[]>;
+  asks_ranked(filter?: ConsoleFilter): Promise<AsksRankedRow[]>;
   reports_held(filter?: ConsoleFilter): Promise<ReportsHeldRow[]>;
   session_tails(): Promise<SessionTailRow[]>;
   session_turns(): Promise<SessionTurnRow[]>;

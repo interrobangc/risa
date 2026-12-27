@@ -178,6 +178,33 @@ export function relayPlan(
   return { questions, reports };
 }
 
+/** An open question as the ranking and the relay judge it: how urgent, why, and whether to push it now. */
+export type RankedQuestion = { id: string; urgency: string; reasons: string[]; push: boolean };
+
+/**
+ * The questions awaiting an answer, in rankAsks' order: `push` as relayPlan marks it with the same OPTS, false
+ * for one it leaves out (relayed, or held first). No report, no notice.
+ */
+export function rankedQuestions(
+  asks: Ask[],
+  facts: RelayFacts,
+  now: number = Date.now(),
+  opts: Parameters<typeof relayPlan>[3] = {},
+): RankedQuestion[] {
+  const open = asks.filter(awaitsAnswer);
+  const pushed = new Set(
+    relayPlan(open, facts, now, opts)
+      .questions.filter((a) => a.push)
+      .map((a) => a.id),
+  );
+  return rankAsks(open, facts, { machine: opts.machine }).map(({ id, urgency, reasons }) => ({
+    id,
+    urgency,
+    reasons,
+    push: pushed.has(id),
+  }));
+}
+
 /**
  * The asks the dispatcher pushes in the go-between's place: left with the go-between, which is gone or
  * overdue, by an asker that can't push it (the dispatcher's own, a headless or an ended session's, one

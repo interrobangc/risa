@@ -58,16 +58,17 @@ export type AccountsNow = {
   logins?: Logins | null;
   /** The account the fleet is locked to (RISA-2660), and whether this machine lists it; none: no lock, or unread. */
   lock?: { name: string; listed: boolean } | null;
+  /** The fleet's lock is unread: it may be locked, so no swap is made or acted on (RISA-5614); its facts still judge the drain. */
+  lockUnread?: true;
 };
 
-/** The fleet's lock, read through providers; one that can't be read or fails is none here (a start says why). */
+/** The fleet's lock, read through providers; "unread": it can't be read, or the read fails. */
 function lockNow(env: NodeJS.ProcessEnv): string | null {
   try {
-    const name = fleetLock(env);
-    return name === "unread" ? null : name;
+    return fleetLock(env);
   } catch (e) {
     console.error(`drain: ${(e as Error).message}`);
-    return null;
+    return "unread";
   }
 }
 
@@ -77,7 +78,8 @@ function lockNow(env: NodeJS.ProcessEnv): string | null {
  * sessions open on; else its own environment's (envAccount). And the swap the state file
  * names, if any. Under a fleet lock (LOCK: its account's name, null for none; unset: read now) on an
  * account this machine lists, that account stands in for the current one, so the drain, the budget and the
- * claim judge it, and no swap, automatic or in progress, is weighed.
+ * claim judge it, and no swap, automatic or in progress, is weighed. Under a lock that is "unread" the facts are
+ * those of no lock, marked `lockUnread`: the drain and an ended session's mark need the swap's, its acts wait.
  */
 export function accountsNow(env: NodeJS.ProcessEnv, lock?: string | null): AccountsNow {
   // RISA_CLAUDE_CONFIG_DIR: the folder every claude opens on (accountChoice), so
@@ -93,8 +95,10 @@ export function accountsNow(env: NodeJS.ProcessEnv, lock?: string | null): Accou
   }
   const accounts = accountsOf(machine);
   const locked = forced === undefined ? (lock === undefined ? lockNow(env) : lock) : null;
+  if (locked === "unread" && accounts.length)
+    return { ...accountsNowUnlocked(env, accounts, forced, own), lockUnread: true };
   const to = locked ? accounts.find((a) => a.name === locked) : null;
-  if (locked && !to) {
+  if (locked && locked !== "unread" && !to) {
     const here = accounts.length ? accountsNowUnlocked(env, accounts, forced, own) : own;
     return { ...here, lock: { name: locked, listed: false } };
   }
@@ -147,6 +151,7 @@ export function accountStateAt(env: NodeJS.ProcessEnv): string | number | null {
  * swap in progress left (its sessions move to the current one). `moving`: the live sessions
  * whose folder choice follows the current account (accountChoice), so a swap moves
  * them; only these take the backup (RISA-1155): one pinned to a folder stops at the stop line.
+ * With the fleet's lock unread there is no decision; `held`: one was due.
  */
 export function autoSwapOf(
   p: ReturnType<typeof pathsOf>,
@@ -181,7 +186,7 @@ export function autoSwapOf(
   // its limit either, and one a newer reading of theirs clears though this machine's last figure is old.
   // Read on such a tick alone: a hub call.
   const due = swapDue({ ...local, swapLine });
-  const records = due ? machineRecords(fleet, env, now) : null;
+  const records = due && !acct.lockUnread ? machineRecords(fleet, env, now) : null;
   // With none due nothing is read, so an outage said before may be over: the next one is said anew (RISA-5392).
   if (!due) unreadSaid = false;
   if (records) {
@@ -219,7 +224,8 @@ export function autoSwapOf(
     }
     if (byRole.get(key)) moving.add(r.name);
   }
-  return { decision, target, backup, moving, auto: a };
+  const held = Boolean(acct.lockUnread && decision);
+  return { decision: acct.lockUnread ? null : decision, held, target, backup, moving, auto: a };
 }
 
 /** Whether this outage's failed read was said: a swap that stays due reads the records every tick (RISA-5379). */
@@ -383,6 +389,7 @@ export function swapOf(
     current: acct.account,
     expected,
     swap: acct.swap,
+    waits: acct.lockUnread ? "the fleet's account lock isn't known" : null,
     reported,
     now,
     graceMs: swapGraceMs(env),

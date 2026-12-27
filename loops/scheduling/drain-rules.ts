@@ -385,7 +385,7 @@ export type SwapStep = {
  * (the keep-alive's) is ended the same way past the grace, without holding the tick: the
  * keep-alive reopens it on the current account (RISA-2574). Backlog, inbox, side and
  * hand-opened ones are one report, once per swap (REPORTED: those already named), past the
- * grace; never ended. Pure.
+ * grace; never ended. WAITS: why the caller acts on none of it now, which the reason then says. Pure.
  */
 export function swapActions({
   sessions,
@@ -395,6 +395,7 @@ export function swapActions({
   current,
   expected = {},
   swap,
+  waits = null,
   reported = [],
   now,
   graceMs = SWAP_GRACE_MIN * 60_000,
@@ -408,6 +409,7 @@ export function swapActions({
   current: string | null;
   expected?: Record<string, string | null>;
   swap: SwapState;
+  waits?: string | null;
   reported?: string[];
   now: number;
   graceMs?: number;
@@ -475,9 +477,11 @@ export function swapActions({
   const names = held.map((s) => s.name);
   const why = names.length
     ? `the account swap to ${swap.account}: ${names.join(", ")} still on ${from} (${
-        past
-          ? `past the ${span(graceMs)} grace: ended`
-          : `ended at ${clock(due, now, timeZone)} unless handed off first`
+        waits !== null
+          ? `not ended: ${waits}`
+          : past
+            ? `past the ${span(graceMs)} grace: ended`
+            : `ended at ${clock(due, now, timeZone)} unless handed off first`
       })`
     : "";
   return { holding: names.length > 0, why, held: names, kept: kept.map((s) => s.name), old, actions };

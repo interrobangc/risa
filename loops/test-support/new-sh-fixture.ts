@@ -23,6 +23,20 @@ const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 type Env = Record<string, string | undefined>;
 
+/** Topic t's plan, of one slice. */
+export const PLAN = `# Plan: T
+
+## Slice 1: First
+
+Stack: no · Reads: none · Tests: unit
+`;
+/** A second slice, for a plan's end. */
+export const SLICE_2 = `
+## Slice 2: Second
+
+Stack: no · Reads: none · Tests: unit · Check: loops/x.test.mjs
+`;
+
 /** git ARGS in CWD, its trimmed stdout; throws on a failure. */
 export const git = (cwd: string, ...a: string[]): string =>
   execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();

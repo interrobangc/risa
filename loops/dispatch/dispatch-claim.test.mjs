@@ -14,6 +14,7 @@ import { applyClaims, laneStep } from "../scheduling/claim-steps.ts";
 import { claimIn, claimsNow } from "../scheduling/claims.ts";
 import { nextPick } from "../scheduling/next-pick.ts";
 import { hubCall } from "../store/hub.ts";
+import { HubDown } from "../store/hub-db.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { pathsOf, readState } from "./state.ts";
 import { laneClaimsStep } from "./step-lanes.ts";
@@ -531,7 +532,7 @@ describe("two machines' claim-then-start steps on one hub", () => {
   };
   const HOW = { resume: null, lanes: [], workOff: null };
   /** MACHINE's pick again as the tick's own list makes it (tick-list.ts), on the facts it had before any claim. */
-  const againOn = (/** @type {string} */ machine, more = {}) => {
+  const againOn = (/** @type {string} */ machine, more = {}, fleet = /** @type {any} */ (fleetOf)) => {
     const line = /** @type {any} */ (LIST.find((l) => l.name === "claim start"));
     const read = { now: NOW, rows: ROWS, ...more };
     const results = {
@@ -539,7 +540,7 @@ describe("two machines' claim-then-start steps on one hub", () => {
       read,
       lead: { me: machine },
     };
-    const taken = { given: { fleet: { ...fleetOf(machine), applyClaims } }, env: ENV, results: { ...results, next: {}, limits: { acct: {} } } }; // prettier-ignore
+    const taken = { given: { fleet: { ...fleet(machine), applyClaims } }, env: ENV, results: { ...results, next: {}, limits: { acct: {} } } }; // prettier-ignore
     return line.takes(taken).pickWithout;
   };
 
@@ -617,6 +618,45 @@ describe("two machines' claim-then-start steps on one hub", () => {
     const onLanes = (/** @type {number} */ prds) =>
       againOn("pantry", { rows: apart, caps: { prds } })(refused).choice.topic ?? null;
     expect([onLanes(running.length), onLanes(running.length + 1)]).toEqual([null, "rye-loaf"]);
+  });
+
+  it("starts nothing more in a tick whose hub went down after the first refusal (RISA-5611)", () => {
+    const facts = /** @type {any} */ ({ now: NOW, rows: ROWS, caps: { prds: 9 } });
+    const down = (/** @type {string} */ machine) => ({
+      ...fleetOf(machine),
+      claimIn: (/** @type {unknown} */ _s, /** @type {any} */ c) => ({
+        holder: { ...c, machine: "galley", renewedAt: c.at, state: "running" },
+        written: null,
+      }),
+      claimsNow: (/** @type {any} */ asked) =>
+        claimsNow({
+          ...{ ...asked, store, machine, log: () => {}, dir: join(root, `cache-${machine}`) },
+          hub: () => {
+            throw new HubDown("no answer");
+          },
+        }),
+    });
+    // The hub's own answer, which gives this machine's kept claims to a caller that doesn't say it needs them all.
+    expect(down("pantry").claimsNow({}).claims).toEqual(expect.any(Array));
+    const got = stepOn(repoOf("pantry"), {
+      machine: "pantry",
+      next: nextPick(facts, HOW),
+      pickWithout: againOn("pantry", { caps: { prds: 9 } }, down),
+      fleet: /** @type {any} */ (down("pantry")),
+    });
+    expect(got.started).toMatchObject({ start: false, choice: { action: "none" } });
+    expect(got.started?.choice.why).toContain("the hub can't be reached");
+    // The same where the first refusal is this machine's own: its account has no room.
+    const full = stepOn(repoOf("pantry"), {
+      machine: "pantry",
+      next: nextPick(facts, HOW),
+      pickWithout: againOn("pantry", { caps: { prds: 9 } }, down),
+      fleet: /** @type {any} */ (down("pantry")),
+      room: { ok: false, why: "crew at its budget's 3 lanes" },
+    });
+    expect(full.asked).toEqual(["oven-timer"]);
+    expect(full.started).toMatchObject({ start: false, choice: { action: "none" } });
+    expect(full.started?.choice.why).toContain("the hub can't be reached");
   });
 
   it("starts nothing more in a tick whose claims can't be read again (RISA-5466)", () => {

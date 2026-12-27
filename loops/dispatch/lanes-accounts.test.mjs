@@ -674,4 +674,34 @@ describe("the dispatcher's account under a fleet lock (accountsNow)", () => {
       lock: { name: "pantry", listed: false },
     });
   });
+
+  it("makes no swap while the lock can't be read, and still judges the drain by the swap's facts (RISA-5607, RISA-5614)", () => {
+    const w = world(TWO);
+    const env = {
+      ...w.env,
+      RISA_ACCOUNT_STATE: join(w.env.HOME, "account.json"),
+      RISA_HUB_URL: "postgres://nowhere",
+    };
+    const moved = { account: "work", from: "personal", at: "2026-01-01T00:00:00Z" };
+    writeFileSync(env.RISA_ACCOUNT_STATE, JSON.stringify(moved));
+    w.put(0, "s1", 99.6, "/acct/work");
+    const read = (/** @type {any} */ mode) => {
+      keepFleetMode(env, mode);
+      const facts = /** @type {any} */ ({ now: NOW, ownDrains: {}, ownKinds: {}, pinDrains: {}, rows: [] });
+      const g = /** @type {any} */ ({ facts, records: [], processes: () => new Map() });
+      /** @type {string[]} */ const lines = [];
+      const got = limitsOf(w.p, g, /** @type {any} */ ({ ...env, RISA_LOGIN_CHECK: "off" }), (l) =>
+        lines.push(l),
+      );
+      return { got, said: lines.filter((l) => l.startsWith("account swap:")) };
+    };
+    const open = read(null);
+    expect(open.got.auto?.decision?.swap.name).toBe("personal");
+    expect(open.said).toEqual([]);
+    const unread = read("unread");
+    expect(unread.got.auto).toMatchObject({ decision: null, held: true });
+    expect(unread.got.swap?.swap).toEqual(open.got.swap?.swap);
+    expect([unread.got.drain.state, open.got.drain.state]).toEqual(["draining", "draining"]);
+    expect(unread.said).toHaveLength(1);
+  });
 });

@@ -28,6 +28,7 @@
     "newInboxLines",
     "onHub",
     "openTopics",
+    "openTopicsOn",
     "parseRanks",
     "placeOf",
     "queueFolder",

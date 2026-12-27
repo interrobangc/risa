@@ -21,6 +21,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { nightlyIfDue } from "../store/db-dump.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { readAccounts, staleMsOf, usageFolder } from "../usage/door.ts";
+import { rankScan } from "./ask-rank-scan.ts";
 
 /** The real scanners. The turn publisher's cursors are kept for their life: one set per tender. */
 export function scanners(): Scanners {
@@ -49,6 +50,7 @@ export function scanners(): Scanners {
         cursors,
         refused,
       }),
+    ranked: rankScan,
     call: (db, op, args) => (OPS as Record<string, (db: any, args: any) => Promise<any>>)[op](db, args),
     nightly: (o) => nightlyIfDue(o),
   };

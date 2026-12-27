@@ -92,6 +92,13 @@ const wantedArgs = (wanted: Wanted): { items?: false | "open"; prd?: string } =>
       ? {}
       : { items: wanted === "none" ? false : "open" };
 
+/** backlog.read's arguments for PROJECT's rows with the items WANTED, for the filing queue QUEUE when given. */
+export const readArgs = (
+  project: string,
+  archived: boolean,
+  { queue, wanted = "all" }: { queue?: string; wanted?: Wanted } = {},
+) => ({ project, archived, ...(queue ? { queue } : {}), ...wantedArgs(wanted) });
+
 /**
  * One hub read of PROJECT's rows, for the filing queue QUEUE when given, with the items WANTED; a
  * project the hub holds none of is refused.
@@ -100,14 +107,9 @@ function hubRead(
   call: Hub,
   project: string,
   archived: boolean,
-  { queue, wanted = "all" }: { queue?: string; wanted?: Wanted } = {},
+  opts: { queue?: string; wanted?: Wanted } = {},
 ) {
-  const r = call("backlog.read", {
-    project,
-    archived,
-    ...(queue ? { queue } : {}),
-    ...wantedArgs(wanted),
-  });
+  const r = call("backlog.read", readArgs(project, archived, opts));
   if (!r)
     throw new BacklogError(`the hub holds no backlog for ${project}, though its switch file says it moved`);
   return r;

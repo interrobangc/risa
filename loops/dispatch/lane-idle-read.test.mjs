@@ -258,6 +258,16 @@ describe("readLanes", () => {
       [52, { ppid: 51, args: "risa land kiln" }],
     ]);
     expect(read([record("kiln", 51)], {}, undefined, table)[0].busy).toBe("a command under it");
+    // The one wait and its child for a declared wait are none (RISA-5624): a builder's hour ends one that only waits.
+    const front = "/r/loops/commands";
+    const waits = new Map([
+      [51, { ppid: 1, args: "claude" }],
+      [52, { ppid: 51, args: "bash -c eval 'risa wait any' < /dev/null && pwd -P >| /t/cwd" }],
+      [53, { ppid: 52, args: "node /r/loops/sessions/wait-any.ts --main /r" }],
+      [54, { ppid: 53, args: `node ${front}/job-front.ts wait kiln-20270115-020000-aa11` }],
+      [55, { ppid: 53, args: `node ${front}/message-front.ts messages --wait --main /r` }],
+    ]);
+    expect(read([record("kiln", 51)], {}, undefined, waits)[0].busy).toBeNull();
     beat(
       "prd-kiln",
       51,
