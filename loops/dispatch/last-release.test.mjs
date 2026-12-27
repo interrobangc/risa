@@ -42,6 +42,7 @@ const HEAD = `
     RISA_HUB_URL: "",
     RISA_RECOVER_BIN: "/usr/bin/false",
     RISA_STATE_TENDER: "off",
+    RISA_COURIER: "off",
   });
   const fresh = () => {
     fs.rmSync(base, { recursive: true, force: true });

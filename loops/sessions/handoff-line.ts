@@ -42,7 +42,7 @@ export function handOffLine(
     const save = store
       ? `Save the PRD and plan with \`${toolCmd.backlog} plans save ${topic} -m "docs(${topic}): …"\`, with a _Hand-over_ section at the top of the plan (what is done, decided and left)`
       : `Commit the PRD and plan as they stand on ${branch} (\`docs(${topic}): …\`), with a _Hand-over_ section at the top of the plan (what is done, decided and left), push the branch`;
-    return `${moved} ${save}, then run \`${prd} end\` and say nothing after it.`;
+    return `${moved} ${save}, then run \`${prd} end --after-turn\` and say nothing after it.`;
   }
   if (handsOff === "brief")
     return `${moved} Run \`${prd} rotate --self --brief-path\` for where to write a brief, write what's in hand, what was decided and what's next, then run \`${prd} rotate --self --brief <that file>\`. At the next pause in the talk, never in the middle of a question.`;

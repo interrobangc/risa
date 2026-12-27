@@ -38,7 +38,8 @@ import {
 import { createMessage, listMessages, mailboxDir, sessionMailbox } from "./messages.ts";
 import { hereCall, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
+import { zombie } from "../test-support/zombie.ts";
 
 // The seam between createMessage's mkdir and its write (RISA-2800): a test sets beforeTmp to
 // run once just before the next temp-file write, the rest of node:fs left as it is.
@@ -305,23 +306,6 @@ function liveRecord(name) {
 
 describe("a picked-up message's post into an idle live session", () => {
   beforeEach(onHub);
-
-  /** The pid of a zombie: its parent, an exec'd sleep, never reaps it. */
-  async function zombie() {
-    const file = join(root, "zombie");
-    spawnGroup("sh", ["-c", 'sleep 0 & echo $! > "$1"; exec sleep 60', "sh", file], {
-      stdio: "ignore",
-      limit: 60,
-    });
-    const stat = (pid) =>
-      runGroup("ps", ["-o", "stat=", "-p", pid], { encoding: "utf8", limit: 10 }).stdout.trim();
-    for (const end = Date.now() + scaledWait(10_000); Date.now() < end;) {
-      const pid = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
-      if (pid && stat(pid).startsWith("Z")) return Number(pid);
-      await new Promise((r) => setTimeout(r, 20));
-    }
-    throw new Error("no zombie");
-  }
 
   it("goes on the pickup that takes it past a stopped watcher's zombie's claim; a failed post is tried again, not marked delivered (RISA-4583)", async () => {
     liveRecord("coordinator");

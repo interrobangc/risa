@@ -28,6 +28,7 @@ const HOOKS = {
 const POSTS = {
   vars: { TAKES_POSTS: "1" },
   hook: { file: "", env: { HOOK: "/fictional/recorder.ts" } },
+  hand: (/** @type {string} */ event) => `sh /fictional/chat-hand.sh ${event}`,
 };
 beforeAll(() => {
   root = tempDir("launch-test-");

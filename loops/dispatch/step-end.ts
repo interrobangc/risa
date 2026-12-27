@@ -50,7 +50,7 @@ export function sayEnds(actions: LimitAction[], what: string, say: Say) {
     else say(`${what}: would ${a.type} ${a.type === "report" ? a.sessions.join(", ") : a.session}`);
 }
 
-type EndDoor = Pick<StepDoor, "end" | "report" | "update" | "markStalled" | "markSwapEnded">;
+type EndDoor = Pick<StepDoor, "end" | "closeChat" | "report" | "update" | "markStalled" | "markSwapEnded">;
 type One = { session: string; pid: number };
 
 /** Marks the session, then asks it to end. */
@@ -88,6 +88,12 @@ export function actOnEnds(actions: LimitAction[], how: Ending, door: EndDoor, sa
   for (const a of actions) {
     if (a.type === "wait") {
       say(`${how.what}: ${a.session} left running (${a.why})`);
+      continue;
+    }
+    // Unmarked, it is asked again at the next tick, which its turn's end or the limit brings on (loop.ts sleepWake).
+    // At a usage limit nothing waits: that session can't answer.
+    if (a.type === "end" && how.markOf(a.session).error === SWAP_ERROR && door.closeChat(a.session)) {
+      say(`${how.what}: ${a.session} left running (its turn holds a phone message)`);
       continue;
     }
     acted = true;

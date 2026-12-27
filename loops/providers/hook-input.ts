@@ -64,7 +64,7 @@ function windowOf(w: any, name: LimitWindow): InputWindow | null {
  * A hook's or status line's input as Claude Code hands it, in our words; null for
  * anything that isn't a JSON object. Fields it lacks are null (windows: those it has with a
  * percent, resets in ms). Pure. The shapes, confirmed against Claude Code 2.1.331:
- *   every hook   session_id, transcript_path, cwd, hook_event_name; a subagent's call
+ *   every hook   session_id, transcript_path, cwd, hook_event_name, prompt_id?; a subagent's call
  *                agent_id, agent_type, agent_transcript_path?
  *   tool hooks   tool_name, tool_input, tool_use_id
  *   UserPromptSubmit  prompt (its text only: nothing marks a task notification or
@@ -115,6 +115,8 @@ export function hookInput(input: unknown) {
     tool: str(o.tool_name),
     toolInput: o.tool_input,
     toolUseId: str(o.tool_use_id) || null,
+    /** The prompt being worked on: every event of a turn has its prompt's. */
+    promptId: str(o.prompt_id) || null,
     /** A UserPromptSubmit's prompt text. */
     prompt: str(o.prompt),
     /** A Notification's kind (`notification_type`) and its message. */

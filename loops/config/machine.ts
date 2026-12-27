@@ -517,11 +517,14 @@ export function machineProblems(top: unknown): string[] {
   return problems;
 }
 
+/** ENV's folder of the machine's own files, `~/.risa`. */
+export const machineHome = (env: Env = process.env): string => join(env.HOME || homedir(), MACHINE_DIR);
+
 /** Where the machine config is, or null when RISA_MACHINE_CONFIG is set empty (none). */
 export function machineConfigPath(env: Env = process.env): string | null {
   if (env.RISA_MACHINE_CONFIG !== undefined)
     return env.RISA_MACHINE_CONFIG ? resolve(env.RISA_MACHINE_CONFIG) : null;
-  return join(env.HOME || homedir(), MACHINE_DIR, MACHINE_NAME);
+  return join(machineHome(env), MACHINE_NAME);
 }
 
 /**

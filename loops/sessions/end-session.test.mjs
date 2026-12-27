@@ -23,7 +23,7 @@ case \${1:-} in
 esac
 if [[ -n \${STUB_END:-} ]]; then
   until [[ -e $STUB_STATE/go ]]; do sleep 0.02; done
-  bash "$STUB_END" > "$STUB_STATE/end.out" 2>&1
+  bash "$STUB_END" \${STUB_END_ARGS:-} > "$STUB_STATE/end.out" 2>&1
   echo "exit $?" >> "$STUB_STATE/end.out"
   exit 0
 fi
@@ -50,7 +50,14 @@ const ROWS = [
   { topic: "gone", state: "planned", waitingIds: [] },
   { topic: "fixes", state: "planned", flags: ["standing"], waitingIds: [] },
 ];
-const BACKLOG = `console.log(${JSON.stringify(JSON.stringify({ rows: ROWS, items: {} }))});
+// With TAKEN_BY, that pid takes prd-own's record while they are read.
+const BACKLOG = `import { readFileSync, writeFileSync } from "node:fs";
+const { TAKEN_BY: pid, RISA_SESSIONS_DIR: dir } = process.env;
+if (pid) {
+  const file = dir + "/prd-own.json";
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), pid: Number(pid) }));
+}
+console.log(${JSON.stringify(JSON.stringify({ rows: ROWS, items: {} }))});
 `;
 // Run by the stub claude: each case's record written in a folder of its own, then the end's first reads as
 // end-session.sh makes them, a few at once, and what the record and the reads say after.
@@ -273,6 +280,69 @@ describe("end-session.sh", () => {
     expect(got["another shell"].stderr).not.toBe("");
     // Its worktree is gone: said, and the end goes on.
     expect(got.unread.stderr).toContain("gone");
+  });
+
+  it.each([true, false])(
+    "with --after-turn and no message ends its caller, never what took its name meanwhile (headless: %s)",
+    async (headless) => {
+      const stray = start("sleep", ["300"]);
+      const s = start(stub, [], {
+        STUB_END: join(main, "loops/sessions/end-session.sh"),
+        STUB_END_ARGS: "--after-turn",
+        TAKEN_BY: String(stray.pid),
+      });
+      const bgId = "c50cd7df";
+      writeFileSync(join(state, "rows.json"), JSON.stringify([{ pid: s.pid, id: bgId, kind: "background" }]));
+      record("prd-own", s.pid, {
+        topic: "own",
+        ...(headless ? { headless, bgId, launchId: "launch-1" } : {}),
+      });
+      writeFileSync(join(state, "go"), "");
+      await s.done;
+      const out = readFileSync(join(state, "end.out"), "utf8");
+      expect(out).toMatch(/prd-own is another process's now; nothing was ended\nexit 1$/m);
+      expect([alive(stray.pid), existsSync(join(state, "stops"))]).toEqual([true, false]);
+      const after = readRecord(sessions, "prd-own");
+      expect([after?.pid, after?.selfEnded, after?.ended]).toEqual([stray.pid, undefined, undefined]);
+    },
+  );
+
+  it("marks the caller's own session, which the daemon moved to another pid", async () => {
+    const s = await session();
+    const gone = start("true", []);
+    await gone.done;
+    const row = { pid: s.pid, id: "c50cd7df", kind: "background", startedAt: Date.now() };
+    writeFileSync(join(state, "rows.json"), JSON.stringify([row]));
+    record("prd-own", gone.pid, { topic: "own", headless: true, bgId: row.id });
+    await start(process.execPath, [join(main, "loops/commands/end-front.ts"), "own", main, "prd-own"]).done;
+    expect(readRecord(sessions, "prd-own")?.selfEnded).toBeTruthy();
+  });
+
+  it("never stops a job that runs again under another pid than the process it is to end", async () => {
+    const s = await session();
+    const gone = start("true", []);
+    await gone.done;
+    const row = { pid: s.pid, id: "c50cd7df", kind: "background", startedAt: Date.now() };
+    writeFileSync(join(state, "rows.json"), JSON.stringify([row]));
+    const bye = new Date().toISOString();
+    record("prd-own", gone.pid, {
+      headless: true,
+      launchId: "launch-1",
+      bgId: row.id,
+      bye,
+      idleEnd: { at: bye, items: [] },
+    });
+    const was = `launch-1.${gone.pid}`;
+    const stopped = () => existsSync(join(state, "stops"));
+    const r = await end(["prd-own", "--turn-over", was]);
+    expect([r.status, stopped()], r.out).toEqual([1, false]);
+    // It goes on, so not as one that ended itself or signed off.
+    const after = readRecord(sessions, "prd-own");
+    expect([after?.selfEnded, after?.idleEnd, after?.bye]).toEqual([undefined, undefined, undefined]);
+    const stop = [join(main, "loops/sessions/headless.ts"), "stop", "prd-own", was];
+    expect([await start(process.execPath, [...stop, String(gone.pid)]).done, stopped()]).toEqual([3, false]);
+    // A replacement names the pid it found the session live under.
+    expect([await start(process.execPath, [...stop, String(s.pid)]).done, stopped()]).toEqual([0, true]);
   });
 
   it("refuses a record whose pid changed after the first read, signalling neither process", async () => {
