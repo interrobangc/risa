@@ -42,7 +42,7 @@ export function tenderHub({
   let tenderFault = "";
   let turnsFault = "";
   let held: Fact[] = [];
-  let rankFault = "";
+  let rankFaults = new Set<string>();
 
   return {
     /** The facts as published: the tender fact carrying the hub's fingerprints, then what rank held. */
@@ -64,9 +64,10 @@ export function tenderHub({
       } catch (e) {
         faults.push(`the ranking failed: ${message(e)}`);
       }
-      const line = faults.map(scrub).join("; ");
-      if (line && line !== rankFault) log(line);
-      rankFault = line;
+      // By line, each logged when the round before didn't have it: one project's changing fault repeats no other's.
+      const said = new Set(faults.map(scrub));
+      for (const line of said) if (!rankFaults.has(line)) log(line);
+      rankFaults = said;
     },
 
     async scan(db: any) {

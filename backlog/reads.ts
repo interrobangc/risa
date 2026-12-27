@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { inboxStore, planningStore, storeNameOf } from "../loops/config/config.ts";
 import * as home from "./storage/homes.ts";
 import { hasEntries, queueDir, refused, unfiled } from "./storage/queue.ts";
-import { onHub as isOnHub } from "./storage/store-home.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { onHub as isOnHub, switchPath } from "./storage/store-home.ts";
+import { storeFor, storeRoot } from "../loops/store/private-store-write.ts";
 import { formOf } from "./form.ts";
 import { inboxKeys, lineKey, newInboxEntries } from "./inbox/inbox-format.ts";
 import { parse, subjectIds as idsIn } from "./items.ts";
@@ -103,22 +103,55 @@ export function openTopics(
   return openRowsOf(rows, archived);
 }
 
+/** How old a store clone's last good fetch may be for its topics to count as current. */
+const CLONE_FRESH_MS = 5 * 60_000;
+/** Each project's open topics as last parsed from its store's clone, at COMMIT. */
+const PARSED = new Map<string, { commit: string; topics: ReturnType<typeof openTopics> }>();
+
 /**
  * openTopics for a loop that holds a hub connection: one read through CALL for a project on the hub, none for
- * one whose backlog is in its checkout, and never a fetch. Null for one whose store's clone holds no switch:
- * only a fetch could tell whether its topics are current. A read that fails rejects.
+ * one whose backlog is in its checkout, and never a fetch. One whose store's clone holds no switch is read from
+ * the clone, parsed once a commit, while its last good fetch is under CLONE_FRESH_MS old at NOW; null past that,
+ * as its topics can't be known current: the project's dispatcher keeps it fetched. A read that fails, a clone git
+ * can't read included, rejects. PARSED is told of each backlog it parses.
  */
 export async function openTopicsOn(
   config: Config,
   main: string,
   call: (op: string, args?: any) => Promise<any>,
-  { env = process.env, warn }: Pick<ReadOpts, "env" | "warn"> = {},
+  {
+    env = process.env,
+    warn,
+    now = Date.now(),
+    parsed = () => {},
+  }: Pick<ReadOpts, "env" | "warn"> & { now?: number; parsed?: () => void } = {},
 ): Promise<ReturnType<typeof openTopics> | null> {
   const opts = { env, fetch: false, ...(warn ? { warn } : {}) };
-  if (!planningStore(config)) return openTopics(config, main, opts);
-  if (!onHub(config, { fetch: false, env })) return null;
-  const read = await call("backlog.read", readArgs(storeNameOf(config), true, { wanted: "none" }));
-  return openTopics(config, main, { ...opts, hub: () => read });
+  const parse = (hub?: ReadOpts["hub"]) => {
+    parsed();
+    return openTopics(config, main, { ...opts, ...(hub ? { hub } : {}) });
+  };
+  const planning = planningStore(config);
+  if (!planning) return parse();
+  const store = storeFor(planning.repo, { env });
+  const strict = { fetch: false, strict: true };
+  if (store.read(switchPath(config) as string, strict) !== null) {
+    const read = await call("backlog.read", readArgs(storeNameOf(config), true, { wanted: "none" }));
+    return parse(() => read);
+  }
+  const fetchedAt = store.lastFetch();
+  const commit = store.commit();
+  if (!commit || fetchedAt === null || now - fetchedAt >= CLONE_FRESH_MS) return null;
+  const key = JSON.stringify([storeRoot(env), planning.repo, planning.folder, config.backlog]);
+  const kept = PARSED.get(key);
+  if (kept?.commit === commit) return kept.topics;
+  // Read strictly first: openTopics takes a file git can't read for no file, and so for no topic.
+  store.readMany([planning.backlog, planning.archive], strict);
+  const topics = parse(() => {
+    throw new Error("its backlog moved to the hub while it was read");
+  });
+  PARSED.set(key, { commit, topics });
+  return topics;
 }
 
 /** A topic's worked-out state (`to-write`, `planned`, `running`, `idle`, …), given FACTS it doesn't store. */

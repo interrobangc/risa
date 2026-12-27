@@ -540,6 +540,9 @@ export interface ReadOpts {
   fetchMs?: number;
 }
 
+/** Each clone's last fetch that worked, as this process has seen it (lastFetch). */
+const LAST_FETCH = new Map<string, number>();
+
 /** The clones a tick has fetched; outside one, none. */
 const fetchedNow = () => tickRead("stores fetched", () => new Set<string>());
 
@@ -593,6 +596,20 @@ export function readsOf(clone: Clone) {
     return true;
   };
   return {
+    /**
+     * When the clone was last fetched with success, by any process or release; null when none was seen. No git
+     * call: FETCH_HEAD's own time. git empties that file as a fetch starts and leaves it so when it fails, so an
+     * empty one is no word on the fetch before: the last good time this process saw stands.
+     */
+    lastFetch(): number | null {
+      const head = statSync(join(dir, "FETCH_HEAD"), { throwIfNoEntry: false });
+      if (head?.size) LAST_FETCH.set(dir, head.mtimeMs);
+      return LAST_FETCH.get(dir) ?? null;
+    },
+    /** The last fetched commit; null with no clone or no branch. A clone git can't read throws. */
+    commit(): string | null {
+      return present(false, true) ? tip(true) : null;
+    },
     /**
      * Fetches, whatever the tick has fetched already: for a caller about to act on what the store says now
      * (RISA-5272). False when it couldn't: what is read next is an older copy.

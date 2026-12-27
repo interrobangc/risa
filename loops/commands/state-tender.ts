@@ -3,6 +3,8 @@
 //
 //   node loops/commands/state-tender.ts run     the tender, until it is stopped
 //   node loops/commands/state-tender.ts facts   this machine's facts once, as JSON (the hub drill's)
+//   node loops/commands/state-tender.ts ranked [--rounds <n>] [--every <s>]
+//                                              what it would rank, once or in N rounds, to no effect (state-tender-try.ts)
 import { loadMachineConfig } from "../config/machine.ts";
 import { drainLineFor, planOf } from "../scheduling/door.ts";
 import { runTender, tenderFacts, tenderFault } from "../fleet/door.ts";
@@ -22,6 +24,7 @@ import { nightlyIfDue } from "../store/db-dump.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { readAccounts, staleMsOf, usageFolder } from "../usage/door.ts";
 import { rankScan } from "./ask-rank-scan.ts";
+import { tryArgs, tryRanked } from "./state-tender-try.ts";
 
 /** The real scanners. The turn publisher's cursors and the processes' account folders are kept for their life: one set per tender. */
 export function scanners(): Scanners {
@@ -69,9 +72,12 @@ function factsNow() {
 }
 
 if (isMain(import.meta.url)) {
-  const [cmd] = process.argv.slice(2);
-  if (cmd !== "run" && cmd !== "facts") {
-    process.stderr.write("usage: node loops/commands/state-tender.ts run|facts\n");
+  const [cmd, ...args] = process.argv.slice(2);
+  const tried = cmd === "ranked" ? tryArgs(args) : null;
+  if (cmd !== "run" && cmd !== "facts" && !tried) {
+    process.stderr.write(
+      "usage: node loops/commands/state-tender.ts run|facts|ranked [--rounds <n>] [--every <s>]\n",
+    );
     process.exit(2);
   }
   if (cmd === "facts")
@@ -81,6 +87,10 @@ if (isMain(import.meta.url)) {
       console.error(`state-tender: ${tenderFault(e)}`);
       process.exitCode = 1;
     }
+  else if (tried)
+    tryRanked(scanners(), tried).then((code) => {
+      process.exitCode = code;
+    });
   else
     runTender(scanners()).then(
       (code) => process.exit(code),

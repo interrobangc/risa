@@ -2,10 +2,11 @@
 // Codex session's sandbox may read the store but not write it, and a read still lists. The
 // fixture's temp bare repo and clone folders (private-store-fixture.mjs), never ~/.risa.
 // Tests ./private-store-read.ts
-import { chmodSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { withTickMemo } from "../shared/tick-memo.ts";
+import { cloneName } from "./private-store-read.ts";
 import { storeFor } from "./private-store-write.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import {
@@ -162,5 +163,40 @@ describe("the fetches of a dispatcher's tick (RISA-5272)", () => {
       expect(s.renew()).toBe(false);
       expect(s.read(FILE, { strict: true })).toContain("one");
     });
+  });
+});
+
+describe("the last good fetch (RISA-5638)", () => {
+  const headOf = (/** @type {string} */ name) =>
+    join(root, `clones-${name}`, cloneName(remote), "FETCH_HEAD");
+  /** The time the clone NAME's last fetch is set to, 20 minutes back. */
+  const aged = (/** @type {string} */ name) => {
+    const at = new Date(Math.floor(Date.now() / 1000) * 1000 - 20 * 60_000);
+    utimesSync(headOf(name), at, at);
+    return at.getTime();
+  };
+
+  it("is none before one, then that fetch's own time, and an emptied file is no word on it", () => {
+    const s = store("fetched");
+    expect(s.lastFetch()).toBeNull();
+    s.write(FILE, add("one"), "seed", fast);
+    s.renew();
+    const at = aged("fetched");
+    expect(s.lastFetch()).toBe(at);
+    // A fetch under way: git empties the file as it starts, its time then the start's.
+    writeFileSync(headOf("fetched"), "");
+    expect(s.lastFetch()).toBe(at);
+  });
+
+  it("stays the old one after a fetch that failed, and is none where only that one was seen", () => {
+    for (const name of ["old", "new"]) {
+      store(name).write(FILE, add(name), "seed", fast);
+      store(name).renew();
+    }
+    const at = aged("old");
+    expect(store("old").lastFetch()).toBe(at);
+    renameSync(remote, `${remote}.away`);
+    for (const name of ["old", "new"]) expect(store(name).renew()).toBe(false);
+    expect([store("old").lastFetch(), store("new").lastFetch()]).toEqual([at, null]);
   });
 });
