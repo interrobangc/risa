@@ -98,6 +98,7 @@ export const startAgent = onCall(agentJobModule, "startAgent");
 const byeModule = (): typeof import("./bye.ts") => require("./bye.ts");
 export const byeCommand = onCall(byeModule, "byeCommand");
 
+export type { EndGiven, EndRest, EndingSession } from "./session-end.ts";
 const endModule = (): typeof import("./session-end.ts") => require("./session-end.ts");
 export const endCommand = onCall(endModule, "endCommand");
 

@@ -134,6 +134,8 @@ export function planText(
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       maxBuffer: 64 * 1024 * 1024,
+      // A local read: a session's own end waits on it.
+      timeout: 30_000,
     });
   } catch {
     return null;

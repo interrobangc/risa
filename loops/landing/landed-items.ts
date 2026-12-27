@@ -172,7 +172,12 @@ export function workItemsLeft(
  * The topic's items (`backlog list --all --prd <topic> --json`, run in REPO as a child), or null
  * when the list can't be read.
  */
-export function itemsOf(repo: string, topic: string, env: NodeJS.ProcessEnv = process.env): Item[] | null {
+export function itemsOf(
+  repo: string,
+  topic: string,
+  env: NodeJS.ProcessEnv = process.env,
+  timeout?: number,
+): Item[] | null {
   try {
     const out: string = execFileSync(
       process.execPath,
@@ -180,6 +185,7 @@ export function itemsOf(repo: string, topic: string, env: NodeJS.ProcessEnv = pr
       {
         cwd: repo,
         env,
+        timeout,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
         maxBuffer: 64 * 1024 * 1024,

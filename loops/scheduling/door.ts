@@ -215,6 +215,9 @@ export const openQuestions = onCall(pickHoldsModule, "openQuestions");
 export const planRestartsKept = onCall(pickHoldsModule, "planRestartsKept");
 export const worktreeOf = onCall(pickHoldsModule, "worktreeOf");
 
+const restRulesModule = (): typeof import("./rest-rules.ts") => require("./rest-rules.ts");
+export const restOf = onCall(restRulesModule, "restOf");
+
 const pickStandingModule = (): typeof import("./pick-standing.ts") => require("./pick-standing.ts");
 export const coordinatorOrdered = onCall(pickStandingModule, "coordinatorOrdered");
 export const goUnparks = onCall(pickStandingModule, "goUnparks");

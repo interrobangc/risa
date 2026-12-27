@@ -17,17 +17,18 @@ const isNotice = (m: any): boolean =>
 
 /**
  * The ids of the undone messages a session or the user sent SESSION of MAIN after SINCE (ms), oldest first.
- * Throws when its mailbox can't be read. No hub call while the pickup's note says it holds none.
+ * Throws when its mailbox can't be read. No hub call while the pickup's note says it holds none,
+ * unless it must be SURE: the note may be a minute and a half old.
  */
 export function wordsSince(
   main: string,
   session: string,
   since: number,
   env: NodeJS.ProcessEnv = process.env,
-  hubOpts?: HubOpts,
+  hubOpts?: HubOpts & { sure?: boolean },
 ): string[] {
   const dir = sessionMailbox(main, session, env);
-  if (!mayHold(dir)) return [];
+  if (!hubOpts?.sure && !mayHold(dir)) return [];
   return listMessages(dir, {}, hubOpts)
     .filter((m) => !isNotice(m) && Date.parse(m.sentAt) > since)
     .map((m) => String(m.id));

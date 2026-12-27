@@ -29,6 +29,7 @@ import { mergedSlices, revertedSlices } from "../shared/slice-subjects.ts";
 import { planFile, sliceSections, slicesLeft, statusRows } from "../planning/door.ts";
 import {
   type TrunkFacts,
+  gitWithin,
   landingIn,
   lines,
   localBranches,
@@ -90,6 +91,34 @@ export const holdsCode = (main: string, topic: string) => {
   const { kind } = tailOf(main, kinds.branch("prd", topic), kinds.trunk, topic);
   return kind === "code" || kind === "unlanded";
 };
+
+/**
+ * Whether TOPIC's prd branch in MAIN holds a commit that isn't landed (RISA-5225), or null where git can't say within
+ * MS. Compared with one trunk, no fetch: origin's as last fetched when it holds all of the local one (a landing is
+ * there first), else the local one. Commits that change nothing, or only the topic's own plan, are none, landed or not.
+ */
+export function unlandedWork(main: string, topic: string, ms = 20_000): boolean | null {
+  try {
+    return gitWithin(ms, () => {
+      const kinds = branchKinds();
+      const branch = kinds.branch("prd", topic);
+      const origin = `refs/remotes/origin/${kinds.trunk}`;
+      const fetched = tryGit(main, ["rev-parse", "--verify", "--quiet", origin]) !== null;
+      const ahead = fetched && tryGit(main, ["merge-base", "--is-ancestor", kinds.trunk, origin]) !== null;
+      const trunk = ahead ? origin : kinds.trunk;
+      const { kind } = tailOf(main, branch, trunk, topic);
+      if (kind !== "unlanded") return kind === "code" || kind === "docs";
+      const files = lines(
+        tryGit(main, ["diff", "--name-only", "--no-renames", `${trunk}...${branch}`, "--"]),
+      );
+      const plan = planFile(configOrNone(), topic, "plan");
+      return files.some((f) => f !== plan);
+    });
+  } catch (e) {
+    console.error(`landed: whether ${topic} has commits not landed can't be read: ${(e as Error).message}`);
+    return null;
+  }
+}
 
 /**
  * Whether any landing of the branch brought the trunk something other than

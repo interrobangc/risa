@@ -18,16 +18,7 @@ import {
 import { workSwitch } from "../config/machine.ts";
 import { idleOf } from "./finish.ts";
 import { wordsSince } from "../messaging/door.ts";
-import {
-  blockedOf,
-  holdsCode,
-  inProgressOf,
-  itemsLeft,
-  itemsOf,
-  landedTopics,
-  triagedOf,
-  workItemsLeft,
-} from "../landing/door.ts";
+import { holdsCode } from "../landing/door.ts";
 import { sessionsMayHaveChanged, withTickMemo } from "../shared/tick-memo.ts";
 import {
   URGENT_TOPIC,
@@ -45,7 +36,7 @@ import { readBacklog, tickRead } from "../../backlog/door.ts";
 import { areasIn } from "../context-map.ts";
 import { storeTopics, isLateCard } from "../planning/door.ts";
 import { cwdOf, processOf, processTable } from "../shared/processes.ts";
-import { backlogIds, branchKinds, configPath, loadConfig, toolCmd } from "../config/config.ts";
+import { backlogIds, configPath, loadConfig, toolCmd } from "../config/config.ts";
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { endSession } from "./end-session.ts";
@@ -53,6 +44,7 @@ import { recordsNow, sessionFacts } from "./facts-sessions.ts";
 import type { Handed } from "./handed.ts";
 import { nowOf } from "./cadence.ts";
 import { laneWaits, waitHolds } from "./live-work.ts";
+import { landedNow, topicOn } from "./landed-now.ts";
 import type { TopicItems } from "./topic-items.ts";
 import { worktreesOf } from "./worktrees.ts";
 import type { Drain, UrgentItem } from "../scheduling/door.ts";
@@ -240,33 +232,6 @@ export const noPushWhy = (printed: string) => {
 };
 
 /**
- * The landed topics (rule 8's guard) less any with an item truly left (RISA-1248): merged is
- * not finished, so such a topic's orchestrator is reopened, not left for finish to remove.
- * Finish's rule (landing/landed-items.ts workItemsLeft, RISA-1308): a landed topic has no slice left
- * (landedTopics), so its in-progress items are rm's close-out sweep's, not left, and its blocked
- * ones wait with the topic closed (RISA-1268): its dead orchestrator isn't reopened. Its triaged
- * ones too, as rm's work-left reads them (RISA-2504): rm parks such a topic, and a guard that
- * counted them left started it again on every tick (RISA-4080). Only planned, non-standing rows
- * are candidates (a standing row's triaged items are its work).
- * An unreadable item list keeps the topic landed, as before. ITEMS reads a topic's items.
- */
-export function withItemsLanded(
-  main: string,
-  landed: Record<string, { sha: string }>,
-  items: (topic: string) => { id: string; status: string }[] | null = (t) => itemsOf(main, t),
-) {
-  return Object.fromEntries(
-    Object.entries(landed).filter(([t]) => {
-      const list = items(t);
-      return (
-        !list ||
-        !workItemsLeft(itemsLeft(list), inProgressOf(list), [], blockedOf(list), triagedOf(list)).length
-      );
-    }),
-  );
-}
-
-/**
  * The done topics the tidy retires reports on (attention/tidy.ts doneTopicsOf): ROWS (the tick's
  * `prd list`) flagged done, and the archive's rows, read in-process with no fetch (the tick's
  * `prd list --fetch` just fetched; `prd list` leaves them out). An unreadable archive adds none.
@@ -373,18 +338,6 @@ export function readBacklogOf(
 
 type Row = { topic: string; state: string; flags?: string[] };
 type Tree = { branch: string };
-const topicOn = (w: Tree) => branchKinds().nameOf(w.branch, "prd");
-
-/** The landed guard's candidates (scheduling/pick.ts, rule 8): a planned row, or a prd/ worktree's topic. */
-const landable = (rows: Row[], worktrees: Tree[]) => [
-  ...new Set([
-    ...rows.filter((r) => r.state === "planned" && !r.flags?.includes("standing")).map((r) => r.topic),
-    ...worktrees.flatMap((w) => {
-      const t = topicOn(w);
-      return t && !t.includes("/") ? [t] : [];
-    }),
-  ]),
-];
 
 /**
  * The fix topics with work still to land: their builder marks fixes done before their landing (RISA-4689), so
@@ -467,13 +420,7 @@ export function gather(
       rows,
       worktrees,
       unlanded: unlandedOf(p.main, rows, worktrees),
-      landed: readBacklog
-        ? withItemsLanded(
-            p.main,
-            landedTopics(p.main, landable(rows, worktrees), undefined, { rows, items: narrow }),
-            narrow,
-          )
-        : {},
+      landed: readBacklog ? landedNow(p.main, { rows, worktrees, items: narrow }) : {},
       sessions: sessionFacts(p.sessions, records, psFailed),
       asks: asks ? listAsks(p.asks, { owed: isLateCard }) : [],
       machine: thisMachine(env),

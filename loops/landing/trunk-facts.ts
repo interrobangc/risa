@@ -21,10 +21,15 @@ import { gitMissingPath } from "../shared/is-main.mjs";
 import { LANDED_TRAILER, landingRef } from "./landing-ref.ts";
 import { tickForget, tickRead } from "../shared/tick-memo.ts";
 
+/** What gitWithin holds the calls under it to: the time they must end by, and whether one failed. */
+let within: { until: number; failed: string | null } | null = null;
+
 const git = (repo: string, args: string[]): string =>
   execFileSync("git", ["-C", repo, ...args], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    // Never 0, which is no limit.
+    ...(within ? { timeout: Math.max(1, within.until - Date.now()), killSignal: "SIGKILL" as const } : {}),
     maxBuffer: 64 * 1024 * 1024,
   }).trim();
 export const tryGit = (repo: string, args: string[]): string | null => {
@@ -33,11 +38,29 @@ export const tryGit = (repo: string, args: string[]): string | null => {
   } catch (e) {
     // git's exit 1 ("no such ref") and a path the ref doesn't hold are normal absences.
     const { status, stderr, message } = e as Error & { status?: number; stderr?: string };
-    if (status !== 1 && !gitMissingPath(stderr ?? ""))
+    if (status !== 1 && !gitMissingPath(stderr ?? "")) {
       console.error(`landed: git ${args[0]} failed: ${message}`);
+      if (within) within.failed ??= `git ${args[0]} failed`;
+    }
     return null;
   }
 };
+/**
+ * FN's answer with every git call here ended by MS from now, for one who may not act on a failed read: it throws when
+ * a call failed or ran out of time, though FN took that for an absence.
+ */
+export function gitWithin<T>(ms: number, fn: () => T): T {
+  const outer = within;
+  const mine = { until: Math.min(Date.now() + ms, outer?.until ?? Infinity), failed: null as string | null };
+  within = mine;
+  try {
+    const answer = fn();
+    if (mine.failed) throw new Error(mine.failed);
+    return answer;
+  } finally {
+    within = outer;
+  }
+}
 export const lines = (s: string | null): string[] => (s ? s.split("\n").filter(Boolean) : []);
 
 /** The trunk's first-parent commits, its merges (each `<merge> <parents…>`, split) and their subjects. */

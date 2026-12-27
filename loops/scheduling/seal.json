@@ -135,6 +135,7 @@
     "renderLedger",
     "renewIn",
     "replanClose",
+    "restOf",
     "runningHere",
     "selfEndMemory",
     "sessionAccount",

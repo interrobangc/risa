@@ -43,7 +43,39 @@ if (isMainThread) {
     });
 }
 `;
-const BACKLOG = `console.log(JSON.stringify([{ topic: "other", waitingIds: ["RISA-9"] }, { topic: "own", waitingIds: ["RISA-1", "RISA-2"] }]));
+const ROWS = [
+  { topic: "other", state: "planned", waitingIds: ["RISA-9"] },
+  { topic: "own", state: "planned", waitingIds: ["RISA-1", "RISA-2"] },
+  { topic: "gone", state: "planned", waitingIds: [] },
+  { topic: "fixes", state: "planned", flags: ["standing"], waitingIds: [] },
+];
+const BACKLOG = `console.log(${JSON.stringify(JSON.stringify(ROWS))});
+`;
+// Run by the stub claude: each case's record written in a folder of its own, then the end's first reads as
+// end-session.sh makes them, a few at once, and what the record and the reads say after.
+const CASES = `import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const { STUB_STATE: state, RISA_MAIN: main } = process.env;
+const { cases, front } = JSON.parse(readFileSync(join(state, "cases.json"), "utf8"));
+const out = {};
+const one = async ({ label, name, args, fields }) => {
+  const dir = join(state, label);
+  mkdirSync(dir);
+  const file = join(dir, name + ".json");
+  writeFileSync(file, JSON.stringify({ pid: Number(process.argv[2]), ...fields }));
+  const env = { ...process.env, RISA_SESSIONS_DIR: dir };
+  const child = spawn(process.execPath, [front, args[0], main, ...args.slice(1)], { env });
+  const said = { stdout: "", stderr: "" };
+  for (const k of ["stdout", "stderr"]) child[k].on("data", (d) => (said[k] += d));
+  const status = await new Promise((r) => child.on("close", r));
+  out[label] = { status, ...said, record: JSON.parse(readFileSync(file, "utf8")) };
+};
+const lane = async () => {
+  while (cases.length) await one(cases.shift());
+};
+await Promise.all([lane(), lane(), lane(), lane()]);
+writeFileSync(join(state, "out.json"), JSON.stringify(out));
 `;
 
 const compileCache = useCompileCache();
@@ -92,7 +124,14 @@ beforeAll(async () => {
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
   writeFileSync(join(root, "counter.mjs"), COUNTER);
+  const git = (/** @type {string[]} */ ...args) => {
+    const by = ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null"];
+    const r = runShort("git", ["-C", main, ...by, ...args], { encoding: "utf8" });
+    expect(r.status, r.stderr).toBe(0);
+  };
   expect(runShort("git", ["init", "-q", "-b", "dev", main]).status).toBe(0);
+  git("commit", "-q", "--allow-empty", "-m", "chore: first");
+  git("worktree", "add", "-q", "-b", "prd/own", join(main, ".loops/own"));
   copyLoops(main, {
     roots: ["loops/sessions/sessions.ts", "loops/sessions/headless.ts", "loops/commands/message-pickup.ts"],
     extra: ["shared/lib.sh", "backlog-config.sh", "sessions/end-session.sh"],
@@ -138,23 +177,78 @@ describe("end-session.sh", () => {
     expect(starts().length, starts().join("\n")).toBeLessThanOrEqual(5);
   });
 
-  it("ends the caller's own headless session in at most five, marked with its topic's waiting ids first", async () => {
+  it("ends the caller's own headless session in at most five, its topic at rest first", async () => {
     const s = start(stub, [], {
       STUB_END: join(main, "loops/sessions/end-session.sh"),
       NODE_OPTIONS: `--import ${join(root, "counter.mjs")}`,
     });
     const bgId = "c50cd7df";
     writeFileSync(join(state, "rows.json"), JSON.stringify([{ pid: s.pid, id: bgId, kind: "background" }]));
-    record("prd-own", s.pid, { topic: "own", headless: "true", bgId });
+    record("prd-own", s.pid, { topic: "own", headless: "true", bgId, managed: true });
     writeFileSync(join(state, "go"), "");
     await s.done;
     const out = readFileSync(join(state, "end.out"), "utf8");
-    expect(out).toMatch(/^Ending prd-own \(headless, through claude stop\)\.\n[\s\S]*^exit 0$/m);
+    expect(out).toMatch(/^Ending prd-own \(headless, through claude stop\)\.$[\s\S]*^exit 0$/m);
     expect(readFileSync(join(state, "stops"), "utf8")).toBe(`stop ${bgId}\n`);
     const after = readRecord(sessions, "prd-own");
-    expect(after?.selfEndItems).toBe('["RISA-1","RISA-2"]');
+    expect(after?.idleEnd).toMatchObject({ self: true, items: ["RISA-1", "RISA-2"] });
     expect(Date.parse(String(after?.selfEnded))).toBeLessThanOrEqual(Date.parse(String(after?.ended)));
     expect(starts().length, starts().join("\n")).toBeLessThanOrEqual(5);
+  });
+
+  it("leaves the topic at rest on a session's own end, and marks no other", async () => {
+    writeFileSync(join(root, "cases.mjs"), CASES);
+    const runner = join(root, "cases.sh");
+    writeFileSync(runner, `node ${join(root, "cases.mjs")} "$PPID"\n`);
+    const stray = start("sleep", ["300"]);
+    const at = new Date().toISOString();
+    const own = { kind: "prd", topic: "own", managed: true, dir: main, started: at };
+    const base = { name: "prd-own", args: ["own"], fields: own };
+    const named = (/** @type {string} */ topic, more = {}) => ({
+      name: `prd-${topic}`,
+      args: ["own"],
+      fields: { ...own, topic, ...more },
+    });
+    const cases = [
+      { label: "own", ...base },
+      { label: "named", ...base, args: ["named", "prd-own"] },
+      { label: "by hand", ...base, fields: { ...own, managed: false } },
+      { label: "signing off", ...base, fields: { ...own, bye: at } },
+      { label: "being removed", ...base, fields: { ...own, removing: at } },
+      { label: "being rotated", ...base, fields: { ...own, rotating: true, rotatingAt: at } },
+      { label: "the lander's", ...base, fields: { ...own, lander: "running" } },
+      { label: "a planner", ...base, name: "plan-own", fields: { ...own, kind: "plan" } },
+      { label: "standing", ...named("fixes") },
+      { label: "unread", ...named("gone") },
+      { label: "another shell", ...base, args: ["own", "prd-own"], fields: { ...own, pid: stray.pid } },
+      { label: "another's end", ...base, args: ["named", "prd-own"], fields: { ...own, pid: stray.pid } },
+    ];
+    writeFileSync(
+      join(state, "cases.json"),
+      JSON.stringify({ cases, front: join(main, "loops/commands/end-front.ts") }),
+    );
+    const s = start(stub, [], { STUB_END: runner });
+    writeFileSync(join(state, "go"), "");
+    await s.done;
+    const got = JSON.parse(readFileSync(join(state, "out.json"), "utf8"));
+    for (const label of ["own", "named"]) {
+      const { record: after, stderr } = got[label];
+      expect(after.idleEnd, `${label}: ${stderr}`).toEqual({
+        at: after.selfEnded,
+        items: ["RISA-1", "RISA-2"],
+        self: true,
+      });
+      expect(after).not.toHaveProperty("selfEndItems");
+    }
+    for (const { label } of cases.slice(2)) {
+      expect(got[label].status, got[label].stderr).toBe(0);
+      expect(got[label].stdout, label).toContain("end_found=");
+      expect(got[label].record, label).not.toHaveProperty("idleEnd");
+      if (label !== "another's end") expect(got[label].record, label).toHaveProperty("selfEnded");
+    }
+    expect(got["another's end"].record).not.toHaveProperty("selfEnded");
+    // Its worktree is gone: said, and the end goes on.
+    expect(got.unread.stderr).toContain("gone");
   });
 
   it("refuses a record whose pid changed after the first read, signalling neither process", async () => {
