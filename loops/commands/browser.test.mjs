@@ -590,11 +590,12 @@ describe("a timing check", SLOW, () => {
   });
 
   it("is recorded as failed when its wait breaks, after another check's pass", async () => {
-    const [tmp, log] = [join(root, "going-tmp"), join(root, "broken-wait.jsonl")];
+    const [tmp, log, table] = ["going-tmp", "broken-wait.jsonl", "broken-wait.tsv"].map((f) => join(root, f));
     mkdirSync(tmp);
     // The first check takes the folder a take's answer needs.
     const extra = at(1, { TMPDIR: tmp, FAKE_REMOVE: tmp, RISA_RUN_LOG: log });
-    const { out, status } = await run(["specpass", "spectiming"], extra);
+    const suite = { RISA_BROWSER_SUITE: "specpass spectiming", RISA_BROWSER_RESULTS: table };
+    const { out, status } = await run(["--suite"], { ...extra, ...suite });
     expect(status, out).toBe(1);
     const results = readFileSync(log, "utf8")
       .trim()
@@ -604,6 +605,7 @@ describe("a timing check", SLOW, () => {
       ["specpass", "pass"],
       ["spectiming", "fail"],
     ]);
+    expect(readFileSync(table, "utf8")).toBe("specpass\tpass\t0\nspectiming\tFAIL\t0\n");
     expect(attempts()).toBe(0);
     expect(leasesLeft()).toEqual([]);
   });

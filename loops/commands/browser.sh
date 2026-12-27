@@ -338,18 +338,18 @@ acquire() {
   lease_unleased_drop # only now: the worktree is covered at every moment (RISA-2000)
 }
 # quiet_for CHECK → nothing for a check that isn't a timing one. For one, waits under the
-# run's own lease for a quiet machine, holding other takes off till lease_quiet_end; fails, with
-# verdict NOT-RUN, when the machine stayed busy. A wait that broke ends the run.
+# run's own lease for a quiet machine, holding other takes off till lease_quiet_end; fails with
+# its verdict when it isn't to run: NOT-RUN when the machine stayed busy, FAIL when the wait broke.
 quiet_for() {
   local limit
   is_timing "$1" || return 0
   limit=${timing_load:-$(lease_node cores)}
   if [[ -z $limit ]] || ! RISA_LEASE_QUIET_LOAD=$limit lease_quiet_wait "$(shown "$1")"; then
-    # Recorded, so a wait on this run doesn't read an earlier check's pass as its result.
-    verdict=FAIL elapsed=0 retried=0
+    # A failed check like any other, so every record of the run has it.
+    lease_quiet_end
+    verdict=FAIL rc=1 elapsed=0 retried=0
     echo "■ $(shown "$1"): FAIL: its wait for a quiet machine broke; it wasn't run"
-    log_result "$1"
-    exit 1
+    return 1
   fi
   [[ $lease_quiet_ok != 1 ]] || return 0
   lease_quiet_end
@@ -809,7 +809,7 @@ for c in "${suite[@]}"; do
     lease_quiet_end
   else
     deadline=$((deadline + $(date +%s) - took))
-    busy_out="$busy_out $name"
+    [[ $verdict != NOT-RUN ]] || busy_out="$busy_out $name"
   fi
   log_result "$name"
   record_result "$name" "$verdict" "$retried"
