@@ -14,6 +14,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A start waits while it can't be told what the topic needs:** a plan that can't be read no longer counts as one that needs nothing, nor a machine's record that can't be read as a machine without the tag; before, such a topic could start on a machine that can't build it. Only that topic waits, others start past it. The reason stands beside the topic in `risa dispatch --dry-run`, and after half an hour the coordinator is told once. A project does nothing (RISA-5484)
 - **No branch is cut while origin can't say whether it has one:** a new `prd` or `slice` worktree is refused, with git's reason, while origin is out of reach. Before, it was cut from the base as if origin had no such branch, and its push was refused later if origin did. A project does nothing (RISA-5471, RISA-5475)
 - **A session is taken up again only when it is surely the one:** where another Claude session's folder can't be read, a requested session cut off in its start is no longer matched to the one that can be. A project does nothing (RISA-5444)
+- **A builder that only waits gives its lane back:** one idle for an hour on a wait it declared was never told or ended, as the `risa job wait` its one wait runs for it counted as work. A job of its own that still runs keeps the lane as before. A project does nothing (RISA-5624)
 
 ## v0.55.0
 
