@@ -1,7 +1,14 @@
 // What the state tender's log lines may hold: no hub password, and no token of a store's URL.
 
-/** TEXT with every URL's user and password masked: a token may be either, and hold any sign but a space. */
-export const scrub = (text: string) => String(text).replace(/([a-z][a-z0-9+.-]*:\/\/)\S*@/gi, "$1***@");
+/**
+ * TEXT with what every URL holds before its `@` masked, whatever signs but a space are in it: a store's token may be
+ * its user as well as its password. A hub URL keeps its user, to tell which of two hub logins failed.
+ */
+export const scrub = (text: string) =>
+  String(text).replace(/([a-z][a-z0-9+.-]*:\/\/)(\S*)@/gi, (_, lead: string, who: string) => {
+    const user = /^postgres/i.test(lead) ? /^[^:]*:/.exec(who)?.[0] : null;
+    return `${lead}${user ?? ""}***@`;
+  });
 
 /** Tells LOG of a round's LINES, scrubbed, each when the round before didn't have it: one changing fault repeats no other's. */
 export function toldOnce(log: (line: string) => void): (lines: string[]) => void {

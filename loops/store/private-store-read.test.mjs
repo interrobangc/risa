@@ -197,12 +197,14 @@ describe("the last good fetch (RISA-5638)", () => {
     expect(s.lastFetch()).toBe(at);
   });
 
-  it("is no newer for a fetch that couldn't move the branch, and the last one's after a write", () => {
+  it("is no newer for a fetch that couldn't move the branch, nor for a write until the next fetch", () => {
     const s = store("stuck");
     s.write(FILE, add("one"), "seed", fast);
+    s.renew();
+    const at = aged("stuck");
+    expect(s.lastFetch()).toBe(at);
     // Fetched, then pushed from here: the branch is ahead of what was fetched.
     s.write(FILE, add("two"), "more", fast);
-    const at = aged("stuck");
     expect(s.lastFetch()).toBe(at);
     store("elsewhere").write(FILE, add("three"), "another's", fast);
     const lock = join(headOf("stuck"), "..", "refs/remotes/origin/main.lock");
