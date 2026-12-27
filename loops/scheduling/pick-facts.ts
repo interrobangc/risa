@@ -151,6 +151,8 @@ export type PickFacts = {
   pinDrains?: Partial<
     Record<"prd" | "plan", { state: "normal" | "draining" | "limited"; why: string; allow?: string | null }>
   >;
+  /** The topics no start, or no plan, opens for now, each with why: its model's own limit is spent on every account it may open on (RISA-5612). */
+  modelHeld?: Partial<Record<"prd" | "plan", Record<string, string>>>;
   /** Why a kind (`prd`, `plan`, `hotfix`) can't open on the machine's accounts: its account is logged out (login-check.ts). */
   loginHeld?: Record<string, string>;
   landed?: Record<string, { sha: string }>;

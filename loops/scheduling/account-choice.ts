@@ -17,6 +17,7 @@
 // The lane's account (laneAccountStep, pure; the dispatcher writes `account` and `accountAt`
 // each tick): a lane whose record account is at the swap line or stalled moves to the
 // headroomAccount pick among the others, and the context hook tells it once to hand off.
+import { modelLimit } from "../usage/door.ts";
 import type { LastUse, Merged } from "../usage/door.ts";
 import type { Budgets } from "./budgets.ts";
 import type { MachineRecord } from "../fleet/door.ts";
@@ -290,6 +291,8 @@ export type HeadroomFacts = {
   lineName?: "drain" | "stop";
   /** The accounts logged out, by name (dispatch/login-check.ts). */
   loggedOut?: ReadonlySet<string>;
+  /** The model the start runs on; unset: not known, so no model's own limit passes an account over. */
+  model?: string;
   now: number;
 };
 
@@ -305,7 +308,8 @@ export type Usable = {
 /**
  * The accounts a start may open on, in the config's order, and a line for each one passed over. Pure. The
  * one test every mode's pick shares: among ACCOUNTS, those logged out (LOGGEDOUT), stalled (one a session
- * left at its limit too: LASTS, and a machine record's while no machine has a fresh reading), at or over
+ * left at its limit too: LASTS, and a machine record's while no machine has a fresh reading), where a session of
+ * this machine met the own limit of the start's MODEL (RISA-5612), at or over
  * their drain line (DRAINS, by name: the line in percent, or an AccountDrain's `line`), or with as many lanes
  * (LANESBYACCOUNT) as their fleet budget (BUDGETS, budgets.ts) allows are passed over. A reading in any
  * machine's record (FLEET, machinesNow's, by account name) counts over the local one (READINGS: each
@@ -327,6 +331,7 @@ export function usableAccounts({
   drains = {},
   lineName = "drain",
   loggedOut,
+  model,
   now,
 }: HeadroomFacts): { usable: Usable[]; passed: string[] } {
   const passed: string[] = [];
@@ -340,6 +345,7 @@ export function usableAccounts({
     const known = [own, r.last].filter((p) => p !== null);
     const percent = r.percent ?? (known.length ? Math.max(...known) : null);
     const limited = (lasts[a.name]?.limitedUntil ?? 0) > now || (r.percent === null && r.limited);
+    const spent = modelLimit(readings[a.name], model);
     const d = drains[a.name];
     const line = typeof d === "number" ? d : typeof d?.line === "number" ? d.line : null;
     const budget = budgets?.budgets?.find((b) => b.account === a.name);
@@ -349,6 +355,7 @@ export function usableAccounts({
     const unsure = r.percent === null && ((r.unsaid && own === null) || (percent === null && settled > 0));
     if (loggedOut?.has(a.name)) passed.push(`${a.name} logged out`);
     else if (r.stalled || limited) passed.push(`${a.name} stalled`);
+    else if (spent) passed.push(`${a.name}'s own ${spent.model} limit is spent`);
     else if (line !== null && percent !== null && percent >= line)
       passed.push(`${a.name} at ${Math.round(percent)}%, at or over its ${lineName} line ${line}%`);
     else if (budget && lanes >= budget.lanes)

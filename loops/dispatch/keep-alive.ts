@@ -216,6 +216,9 @@ export function keepAliveDecision({
   });
 }
 
+/** A report filed that kept session KIND opened on MODEL, its own limit spent on ACCOUNT, which covers it until UNTIL. */
+export type ToldLimit = { kind: string; account: string | null; model: string; until: number };
+
 export type KeepOpenFacts = {
   /** The account state file's `at`. */
   accountAt: string | number | null | undefined;

@@ -36,7 +36,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { updateRecord } from "../shared/update-record.ts";
-import { REFUSALS, accountsProgram, hookInput, noteLogin } from "../providers/door.ts";
+import { REFUSALS, accountsProgram, hookInput, modelFamily, noteLogin } from "../providers/door.ts";
 import type { InputWindow, UsageLimits } from "../providers/door.ts";
 import { finite } from "../shared/finite.ts";
 import { timeOf } from "../shared/time-of.ts";
@@ -286,14 +286,17 @@ export function stalledReading(
   };
 }
 
-/** Whether a stall still holds at NOW. Pure. */
-export function stallHolds(stalled: Stall | null | undefined, now: number) {
-  if (!stalled) return false;
-  const reset = timeOf(stalled.resetsAt);
-  if (reset !== null) return reset > now;
-  const at = timeOf(stalled.at);
-  return at !== null && now - at < STALL_NO_RESET_MS;
+/** When a stall holds no longer: its reset, else STALL_NO_RESET_MS after it was met; null when neither is known. Pure. */
+export function stallEnd(stalled: Pick<Stall, "at" | "resetsAt"> | null | undefined): number | null {
+  const reset = timeOf(stalled?.resetsAt);
+  if (reset !== null) return reset;
+  const at = timeOf(stalled?.at);
+  return at === null ? null : at + STALL_NO_RESET_MS;
 }
+
+/** Whether a stall still holds at NOW. Pure. */
+export const stallHolds = (stalled: Stall | null | undefined, now: number) =>
+  (stallEnd(stalled) ?? -Infinity) > now;
 
 /**
  * The readings merged. Pure.
@@ -379,6 +382,33 @@ export function mergeReadings(
     modelStalled,
     resetsAt: stallReset.length ? Math.max(...stallReset) : (most?.resetsAt ?? null),
   };
+}
+
+/**
+ * One model's own limit, spent on an account: its family, when it is taken to hold no longer, and its reset, null
+ * where none was read (UNTIL is then only when a session is tried again). AT: when a session first met it, of those
+ * it still holds; null when unknown.
+ */
+export type ModelLimit = { model: string; until: number; resetsAt: number | null; at: number | null };
+
+/**
+ * Whether MODEL's own limit is spent on the account USAGE is of, by the stall there that lasts longest; null: none
+ * was met there, or MODEL is of no family known here. Pure.
+ */
+export function modelLimit(
+  usage: Pick<Merged, "modelStalled"> | null | undefined,
+  model: string | null | undefined,
+): ModelLimit | null {
+  const family = modelFamily(model);
+  if (family === null) return null;
+  const stalls = (usage?.modelStalled ?? []).filter((s) => s.model === family);
+  const times = stalls.flatMap((s) => (s.at === null ? [] : [s.at]));
+  const at = times.length ? Math.min(...times) : null;
+  const ends = stalls.flatMap((s) => {
+    const until = stallEnd(s);
+    return until === null ? [] : [{ model: family, until, resetsAt: s.resetsAt, at }];
+  });
+  return ends.sort((a, b) => b.until - a.until)[0] ?? null;
 }
 
 // ---- the store
