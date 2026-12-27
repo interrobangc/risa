@@ -2,7 +2,7 @@
 // reviewer's answer to each. The code review's brief lists them numbered (skeptic-briefs.ts), its
 // answer gives one line for each (GOAL_LINE), and the record keeps them (records.ts).
 import { opensField, splitOutside } from "../planning/door.ts";
-import { SkepticError } from "./verdict-values.ts";
+import { answerRefused } from "./verdict-values.ts";
 
 /** The field's label: its colon, or, in bold, its full stop ("**How we'll know it's solved.** It glows", RISA-5179). */
 const FIELD =
@@ -93,20 +93,24 @@ export function parseGoals(answer: string, goals: string[], verdict: string): Go
   const found = new Map<number, Goal>();
   for (const l of answer.split("\n").filter(isGoalLine)) {
     const said = readGoal(l);
-    if (!said) throw new SkepticError(`a goal line doesn't read as \`${GOAL_LINE}\`: ${l.trim()}`);
+    if (!said) throw answerRefused(`a goal line doesn't read as \`${GOAL_LINE}\`: ${l.trim()}`);
     const { n, state, evidence } = said;
     const goal = goals[n - 1];
     if (goal === undefined)
-      throw new SkepticError(`goal ${n} isn't one of the card's ${goals.length} goals the brief listed`);
-    if (found.has(n)) throw new SkepticError(`goal ${n} is answered twice`);
-    if (!evidence) throw new SkepticError(`goal ${n} has no evidence: \`${GOAL_LINE}\``);
+      throw answerRefused(
+        `goal ${n} isn't one of the card's ${goals.length} goals the brief listed: ${l.trim()}`,
+      );
+    if (found.has(n)) throw answerRefused(`goal ${n} is answered twice: ${l.trim()}`);
+    if (!evidence) throw answerRefused(`goal ${n} has no evidence: \`${GOAL_LINE}\`: ${l.trim()}`);
     if (state === "not-met" && verdict === "go")
-      throw new SkepticError(`goal ${n} is not met, and the verdict is go: a goal not met is a blocker`);
+      throw answerRefused(
+        `goal ${n} is not met, and the verdict is go: a goal not met is a blocker: ${l.trim()}`,
+      );
     found.set(n, { n, goal, state, evidence });
   }
   const missing = goals.flatMap((_, i) => (found.has(i + 1) ? [] : [i + 1]));
   if (missing.length)
-    throw new SkepticError(
+    throw answerRefused(
       `no answer for goal ${missing.join(", ")} of the card: one \`${GOAL_LINE}\` line for each of its ${goals.length}`,
     );
   return [...found.values()].toSorted((a, b) => a.n - b.n);

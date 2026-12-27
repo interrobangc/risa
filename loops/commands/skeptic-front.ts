@@ -24,7 +24,7 @@
 //   brief ask|land|plan|stall|hard --evidence <file>              (prompt skeptic …)
 //   brief plan --topic <t> --evidence <file>               adds the PRD's card (the worktree's
 //                                                          PRD, else plans show's)
-//   brief code --topic <t> --tip <sha> --round 1|2|3 --evidence <file> [--earlier <file>]
+//   brief code --topic <t> --tip <sha> --round 1|2|3 --evidence <file> [--earlier <file>] [--refused <file>]
 //                                                          a topic wave's code review: the card, the
 //                                                          merged slices' sections whole (else all), git diff --stat <trunk>...<tip>
 //                                                          (<last go's tip>...<tip> past an unlanded go,
@@ -71,6 +71,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import {
   DESIGN_RETIRED,
+  ANSWER_REFUSED,
+  ANSWER_REFUSED_EXIT,
   SkepticError,
   briefParts,
   formatMove,
@@ -126,6 +128,7 @@ type Valued =
   | "out"
   | "evidence"
   | "earlier"
+  | "refused"
   | "model"
   | "minutes";
 type Flag = "defaults" | "waits" | "json" | "parts" | "builder";
@@ -302,16 +305,18 @@ function codeAsked({ topic, tip, round }: Opts) {
 }
 
 async function brief(argv: string[]) {
-  const { opts, rest } = parse(argv, ["evidence", "topic", "earlier", "tip", "round"], ["parts"]);
+  const { opts, rest } = parse(argv, ["evidence", "topic", "earlier", "refused", "tip", "round"], ["parts"]);
   if (rest.length !== 1)
     fail(
       `usage: ${toolCmd.prd} prompt skeptic ask|land|plan|stall|hard --evidence <file> | code --topic <t> --tip <sha> --round 1|2|3 --evidence <file>`,
     );
   if (rest[0] === "design") fail(DESIGN_RETIRED());
   if ((opts.tip || opts.round) && rest[0] !== "code") fail("--tip and --round are a code brief's");
+  if (opts.refused && rest[0] !== "code") fail("--refused is a code brief's");
   if (!opts.evidence) fail("the skeptic's brief needs --evidence <file>");
   const evidence = textOf(opts.evidence, "evidence file");
   const earlier = opts.earlier ? textOf(opts.earlier, "earlier round's file") : undefined;
+  const refused = opts.refused ? textOf(opts.refused, "refused answer's file") : undefined;
   // The configured project's rules (RISA_CONFIG, else the repo's risa.json).
   const { config, root } = loadConfig();
   const hotfix = rest[0] === "code" && !!opts.topic && isHotfix(opts.topic, config);
@@ -340,6 +345,7 @@ async function brief(argv: string[]) {
     rules: readRules(root, fixRules, config),
     plan,
     earlier,
+    refused,
     code,
     principles,
   });
@@ -354,7 +360,7 @@ async function brief(argv: string[]) {
   );
 }
 
-/** The command on WORDS; a fault it knows is one line and exit 1. */
+/** The command on WORDS; a fault it knows is one line and exit 1, one of a reviewer's own answer ANSWER_REFUSED_EXIT. */
 export async function skepticCommand(words: string[]): Promise<void> {
   const [cmd, ...argv] = words;
   try {
@@ -367,8 +373,10 @@ export async function skepticCommand(words: string[]): Promise<void> {
     else if (cmd === "goals") goals(argv);
     else list(words);
   } catch (e) {
-    if (e instanceof SkepticError) fail(e.message);
-    throw e;
+    if (!(e instanceof SkepticError)) throw e;
+    if (e.code !== ANSWER_REFUSED) fail(e.message);
+    console.error(`${toolCmd.prd}: ${e.message}`);
+    process.exit(ANSWER_REFUSED_EXIT);
   }
 }
 

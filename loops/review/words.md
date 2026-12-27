@@ -92,6 +92,16 @@ naming one; `goals` on when it lists the card's goals, each answered in the form
 The first line is the verdict and nothing else: `{{answer}}`. The second line is one line of why.{{#code}} {{> code-findings}}{{/code}}{{^code}}{{#every-fault}} {{> every-fault}}{{/every-fault}} The session records it with `{{prd}} skeptic record`.{{/code}}
 {{/fragment}}
 
+After a code review whose answer couldn't be read: `refused`, why, with the line at fault.
+
+{{fragment refused}}
+**The last reviewer's answer was refused for its form**, and its whole review was lost:
+
+> {{refused}}
+
+Give yours in the form above, and check it against that before you send it. This says nothing of the diff: judge it afresh.
+{{/fragment}}
+
 {{fragment code-findings}}
 {{#goals}}Then one line per goal of the card, every one: `{{goal_line}}`. {{/goals}}Then one line per finding, every one you found: `{{finding_line}}`. The place is `:line` or range only (`file:3`, `file:3-7`), never a list or a column.{{#slice-named}} Every blocker names its slice (`slice <n>:` after its place, one of the slices above); `{{prd}} skeptic record` refuses a blocker with none.{{/slice-named}} The why line never opens with a level word, and every later line that opens with one is a finding line (prose about earlier rounds goes in the why). You write no file: your whole answer is your final message (the verdict line, the why line{{#goals}}, every goal line{{/goals}} and every finding line, nothing around them: a go holding any other line is refused); the session saves that message to a file and records it with `{{prd}} skeptic record --kind code --tip {{tip}} --round {{round}} --findings <that file>`, every finding counted.
 {{/fragment}}
