@@ -3,6 +3,7 @@
 // trunk moving into a conflict with the tip does, where the builder can't be told of it (trunk-watch.ts):
 // `land` would refuse it then. Told, they resolve it while the checks finish.
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { codeNextRound } from "../review/door.ts";
 import { groupAlive, killGroupNow } from "../shared/run-group.ts";
 import { type CheckAnswer, type CheckFinding, failed, notRun, passed, readAnswer } from "./check-answer.ts";
@@ -11,6 +12,7 @@ import { fileLate, hasLate } from "./codex-late.ts";
 import { codeGo } from "./land-skeptic.ts";
 import type { CheckRun } from "./landing-report.ts";
 import { LANDING_BRANCH } from "./landing-ref.ts";
+import { gitIn } from "./phase-run.ts";
 import { envIn, readCopy } from "./landing-tree.ts";
 import { type Clash, clashNote, tellClash, watchTrunk } from "./trunk-watch.ts";
 
@@ -145,6 +147,12 @@ export async function sideBySide(
     return readAnswer(answer) ?? notRun(`it gave no answer (exit ${code}): ${lastWord(log) || log}`);
   };
 
+  /** What a review keeps for the next: in the builder's worktree's own git folder, as the landing's tree and its logs go. */
+  const refusedFile = (): string => {
+    const own = gitIn(a.home)("rev-parse", "--absolute-git-dir");
+    if (!own) throw new Error(`git can't name the git folder of ${a.home}`);
+    return join(own, "risa-review-refused");
+  };
   /** The code review passed on the user's word alone, which `land` is then told. */
   let onTheirWord = false;
   const review = async (onStart: (pid: number) => void): Promise<CheckAnswer> => {
@@ -155,7 +163,9 @@ export async function sideBySide(
       ? passed(go.line, { ...(goals ? { goals } : {}), ...(round ? { round } : {}) })
       : onTheirWord
         ? passed("no review is left to run past round-3 blockers: on the user's word (--by-user)")
-        : await child("code-review", f.reviewFile, [topic, "--dir", a.logs])(onStart);
+        : await child("code-review", f.reviewFile, [topic, "--dir", a.logs, "--refused", refusedFile()])(
+            onStart,
+          );
     // A verdict with no goals answered (an override, an older record) names those it leaves open.
     if (a.hotfix || answer.goals || answer.result === "not-run") return answer;
     const open = f

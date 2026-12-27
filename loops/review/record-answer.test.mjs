@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { recordAnswer } from "./record-answer.ts";
 import { listRecords } from "./record-store.ts";
+import { ANSWER_REFUSED } from "./verdict-values.ts";
 
 const TIP = "a".repeat(40);
 const GO = "go\nholds up\nfollow-up src/a.ts:1 a long name\n";
@@ -78,6 +79,32 @@ it.each([
   expect(() => record(over, more)).toThrow(why);
   expect(listRecords(dir)).toEqual([]);
 });
+
+it.each([
+  [
+    "a go with a blocker",
+    {},
+    "go\nholds up\nblocker src/a.ts:1 slice 2: ONE\n",
+    "blocker src/a.ts:1 slice 2: ONE",
+  ],
+  ["blockers with none", { verdict: "blockers" }, "blockers\nit fails\n", "at least one blocker"],
+  ["a blocker of no slice", { verdict: "blockers" }, NO.replace("slice 2: ", ""), "blocker src/a.ts:1 ONE"],
+  [
+    "a blocker of another slice",
+    { verdict: "blockers" },
+    NO.replace("slice 2", "slice 7"),
+    "blocker src/a.ts:1 slice 7: ONE",
+  ],
+  ["a finding in another form", {}, "go\nholds up\nfollow-up: later\n", "follow-up: later"],
+])(
+  "calls %s the answer's own fault, naming its line, for the next review (RISA-5566)",
+  (_, over, text, line) => {
+    const listed = () => ({ shown: over.verdict ? SLICES : [], parts: false });
+    expect(() => record({ ...over, answer: () => text }, { listed })).toThrow(
+      expect.objectContaining({ code: ANSWER_REFUSED, message: expect.stringContaining(line) }),
+    );
+  },
+);
 
 it("asks for a brief's slices and goals only of a whole answer on a tip", () => {
   record({ kind: "land", verdict: "go", action: "force", round: null, answer: null });
