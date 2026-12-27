@@ -39,8 +39,9 @@ const TAKE_ROWS = 50;
 
 /** What stands before a message's text where the agent reads it. */
 export const consoleMark = (id: string) => `[c:${id}] `;
-/** The characters a message costs of a take's room, its line's end included. */
-const costOf = (m: { id: string; text: string }) => consoleMark(m.id).length + m.text.length + 1;
+/** The characters a message costs of a take's room: its line, and its id once more in the line that names the take. */
+const costOf = (m: { id: string; text: string }) =>
+  consoleMark(m.id).length + m.text.length + m.id.length + ",\n".length;
 
 /** A live session as its machine's courier tells it. */
 export type CourierRun = {

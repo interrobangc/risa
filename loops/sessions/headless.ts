@@ -36,6 +36,7 @@ import { isSessionName } from "../shared/session-name.ts";
 import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
 import type { RunnerRecord, Stopped } from "../providers/door.ts";
 import { companionOf, launchOf } from "./launch-facts.ts";
+import { dropRun, reserveRun } from "./chat-run.ts";
 import { takesPosts } from "./posts.ts";
 import { processOf, terminateTree } from "../shared/processes.ts";
 
@@ -84,7 +85,15 @@ function launch(
   });
   // A program that writes no settings file clears the one a former record of the name has.
   const other = program.id === DEFAULT_PROGRAM ? {} : { cli: program.id };
-  return { settingsFile: "", ...program.launch(asked), ...other, launchId };
+  // Its first hook event can come before its record is written: the reserved run file is what knows it then.
+  const run = { sessions: dir, name, launch: launchId };
+  if (program.can.posts) reserveRun(run);
+  try {
+    return { settingsFile: "", ...program.launch(asked), ...other, launchId };
+  } catch (e) {
+    dropRun(run);
+    throw e;
+  }
 }
 
 /** RECORD with what a stop, a send and a resume of NAME ask for: its name, and the folder its launch kept its files in. */

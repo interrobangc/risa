@@ -17,7 +17,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TS_HOOK_ARGS } from "../../shared/ts-hook-args.ts";
-import type { Launch, Posts } from "../adapter.ts";
+import type { HandEvent, Launch, Posts } from "../adapter.ts";
 import { claudeHome } from "./home.ts";
 
 type Env = Record<string, string | undefined>;
@@ -165,6 +165,32 @@ export function takingPosts(settings: Settings, { vars, hook }: Posts): Settings
   return withEnv({ ...out, hooks: Object.fromEntries(POST_EVENTS.map((e) => [e, [entry]])) }, hook.env);
 }
 
+/** The events the hand is told of, by its word for each; `ask`'s is the one tool that opens a question. */
+const HAND_EVENTS: readonly { on: string; word: HandEvent; matcher?: string }[] = [
+  { on: "UserPromptSubmit", word: "prompt" },
+  { on: "PreToolUse", word: "ask", matcher: "AskUserQuestion" },
+  { on: "PostToolUse", word: "tool" },
+  { on: "PostToolUseFailure", word: "tool" },
+  { on: "Stop", word: "stop" },
+  { on: "StopFailure", word: "cut" },
+  { on: "Interrupt", word: "cut" },
+];
+/** Any release's hand, by its command. */
+const HAND_COMMAND = /\/chat-hand\.sh\b/;
+
+/** SETTINGS with POSTS' hand at each of its events, once: an earlier release's in its place goes. The other hooks stay. */
+export function withHand(settings: Settings, { hand }: Posts): Settings {
+  const hooks = { ...settings.hooks };
+  for (const { on, word, matcher } of HAND_EVENTS) {
+    const others = (hooks[on] ?? []).filter(
+      (e: Settings) => !e.hooks?.some((h: Settings) => HAND_COMMAND.test(String(h.command))),
+    );
+    const entry = { hooks: [{ type: "command", command: hand(word), timeout: 10 }] };
+    hooks[on] = [...others, matcher ? { matcher, ...entry } : entry];
+  }
+  return { ...settings, hooks };
+}
+
 /** What LAUNCH's hooks file says, or its hooks and status line alone. One that can't be read is a fault. */
 function fileSettings({ hooks }: Launch): Settings {
   if (!hooks?.file) return {};
@@ -195,12 +221,12 @@ export function launchSettings(launch: Launch, env: Env, { background }: { backg
       worktree: { ...settings.worktree, bgIsolation: "none" },
       crossSessionInbound: "accept",
     };
-  return posts ? takingPosts(settings, posts) : settings;
+  return posts ? withHand(takingPosts(settings, posts), posts) : settings;
 }
 
 /**
- * The settings FILE of a session started before posts were taken, rewritten to take them (POSTS), every
- * other key as it was; one already marked is left alone. One that can't be read or written is a line on
+ * The settings FILE of a session about to be resumed, rewritten to take posts (POSTS) where it was started
+ * before they were taken, and to have this release's hand; every other key as it was, and one that has both is left alone. One that can't be read or written is a line on
  * WARN, and its resume goes on.
  */
 export function markForPosts(
@@ -210,8 +236,10 @@ export function markForPosts(
 ) {
   try {
     const settings: Settings = JSON.parse(readFileSync(file, "utf8"));
-    if (Object.entries(posts.vars).every(([k, v]) => settings?.env?.[k] === v)) return;
-    writeFileSync(file, `${JSON.stringify(takingPosts(settings, posts), null, 2)}\n`);
+    const marked = Object.entries(posts.vars).every(([k, v]) => settings?.env?.[k] === v);
+    const next = withHand(marked ? settings : takingPosts(settings, posts), posts);
+    if (JSON.stringify(next) !== JSON.stringify(settings))
+      writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
   } catch (e) {
     warn(
       `providers: ${file} wasn't marked to take posted mail (${(e as Error)?.message ?? e}); the session takes none until it is rotated`,

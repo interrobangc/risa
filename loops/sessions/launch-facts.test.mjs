@@ -102,7 +102,10 @@ describe("a session's launch", () => {
   });
 
   it("where it has no hooks of its own, each it is given notes the session's socket", () => {
-    const events = Object.keys(settings("hotfix").hooks);
+    const s = settings("hotfix");
+    const events = Object.keys(s.hooks).filter((event) =>
+      commands(s, event).some((/** @type {string} */ c) => c.includes("RISA_CONTEXT_HOOK")),
+    );
     expect(events).toContain("UserPromptSubmit");
     for (const hook_event_name of events)
       expect(inboxEvent({ hook_event_name }, {}), hook_event_name).toBe(true);
@@ -117,7 +120,9 @@ describe("a session's launch", () => {
         commands(s, event).some((/** @type {string} */ c) => c.includes("RISA_CONTEXT_HOOK")),
         event,
       ).toBe(true);
-    expect(commands(s, "Stop").at(-1)).toContain('agent-job-result.ts" stop-hook');
+    expect(
+      commands(s, "Stop").filter((/** @type {string} */ c) => c.includes('agent-job-result.ts" stop-hook')),
+    ).toHaveLength(1);
     expect(s).not.toHaveProperty("permissions");
   });
 
