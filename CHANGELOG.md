@@ -6,6 +6,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **A builder that only waits gives its lane back:** one idle for an hour on a wait it declared was never told or ended, as the `risa job wait` its one wait runs for it counted as work. A job of its own that still runs keeps the lane as before. A project does nothing (RISA-5624)
+- **A model limit ends when its message says:** the reset is read from the limit's own text ("resets 4am"), where the account's weekly reset was taken for it; that one still counts when the text can't be read. A project does nothing (RISA-5622)
 - **The ranked question list on the hub:** a new hub read view, `fleet_read.asks_ranked`, with `asks_ranked()` on `HubReader` in `types/hub-read`: each project's open questions, most urgent first, with the reasons and whether to push each now, as each machine's state tender works them out with the command's own rule every few seconds. No row for a project means nobody can vouch for it (the tender is stopped, or couldn't read it): the reader then runs `risa asks --relay --json`. It reaches the hub with the release that carries it. A project does nothing (RISA-5543, RISA-5544)
 
 ## v0.56.0
