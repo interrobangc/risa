@@ -45,7 +45,13 @@ describe("keepAliveDecision for the tender", () => {
     keepAliveDecision({ kinds: keptKinds({}), now: NOW, ...facts }).find((d) => d.kind === "tender");
 
   it("opens it with no live tender record", () => {
-    expect(tender()).toEqual({ kind: "tender", action: "open", why: "no live tender session", deaths: 0 });
+    expect(tender()).toEqual({
+      stands: "free",
+      kind: "tender",
+      action: "open",
+      why: "no live tender session",
+      deaths: 0,
+    });
   });
 
   it("does nothing with a live one, by its record", () => {

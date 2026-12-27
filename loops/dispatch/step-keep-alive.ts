@@ -13,7 +13,7 @@ import {
 import type { KeepDecision, KeepOpenFacts, ToldLimit } from "./keep-alive.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import { Refusal } from "../providers/door.ts";
-import { inboxDirOf, inboxUntrusted, keptModel, programFor } from "../sessions/door.ts";
+import { inboxDirOf, inboxUntrusted, keptModel, programFor, recordChangedAt } from "../sessions/door.ts";
 import { startHeld } from "./login-check.ts";
 import type { Logins } from "./login-check.ts";
 import { COORDINATOR_KIND, KEEP_SESSION, TENDER_KIND } from "../shared/dispatch-names.ts";
@@ -92,11 +92,15 @@ type Earlier = {
   logins: Logins | null | undefined;
   inboxHeld: string | null;
   tick: KeepOpenFacts;
+  /** Another machine was read as the project's lead. */
+  away: boolean;
+  /** The lease was read and nobody holds it. */
+  vacant: boolean;
 };
-/** What the keep-alive did: the kinds it opens this tick, for the session requests. */
-export type Kept = { acted: boolean; opening: string[] };
+/** What the keep-alive did: the kinds it opens this tick, for the session requests, and what it decided of each. */
+export type Kept = { acted: boolean; opening: string[]; decisions: KeepDecision[] };
 
-/** Each kept kind that isn't opened here, by why: another machine leads, the inbox's own lease, a login. */
+/** Each kept kind that isn't this machine's to open, by why (another machine leads, the inbox's own lease), and each whose login is out. */
 function unreadyOf(kinds: string[], notLead: string | null, { logins, inboxHeld }: Earlier) {
   const unready: Record<string, string> = {};
   // The inbox kind reads the inbox lease alone, the backlog kind the project's (RISA-1079). A session this
@@ -105,11 +109,22 @@ function unreadyOf(kinds: string[], notLead: string | null, { logins, inboxHeld 
   // and the coordinator reads this project's mailbox, so it waits too (agent-roles).
   if (notLead) unready.backlog = unready[TENDER_KIND] = unready[COORDINATOR_KIND] = notLead;
   if (inboxHeld) unready.inbox = inboxHeld;
+  const loginOut: Record<string, string> = {};
   for (const kind of kinds) {
     const why = startHeld(logins, kind);
-    if (why) unready[kind] ??= why;
+    if (why) loginOut[kind] = why;
   }
-  return unready;
+  return { unready, loginOut };
+}
+
+/** Whether KIND's record in DIR is there though the facts have none: one that can't be read is left out of them. */
+function recordUnread(dir: string, kind: string) {
+  try {
+    return recordChangedAt(dir, kind) > 0;
+  } catch (e) {
+    // Anything but "no such file" says nothing of the session either.
+    return (e as NodeJS.ErrnoException).code !== "ENOENT";
+  }
 }
 
 /** What the decision is made from. */
@@ -118,7 +133,12 @@ function readKept({ p, g, env, mode }: StepFacts, earlier: Earlier): Parameters<
   const kinds = keptKinds(env, { hub: hubConfigured(env) });
   return {
     kinds,
-    unready: unreadyOf(kinds, mode.notLead, earlier),
+    ...unreadyOf(kinds, mode.notLead, earlier),
+    away: earlier.away,
+    vacant: earlier.vacant,
+    unread: kinds.filter(
+      (kind) => !g.facts.sessions.some((s) => s.name === kind) && recordUnread(p.sessions, kind),
+    ),
     sessions: g.facts.sessions,
     keep: readState(p.state).keepAlive ?? {},
     // Draining or limited holds it: a kept session is a reopen. A pause doesn't: it stops new
@@ -289,9 +309,9 @@ export const keepAliveStep: Step<Earlier, Kept> = {
     const decisions = keepAliveDecision(readKept(facts, earlier));
     sayKept(decisions, dryRun, say);
     const opening = decisions.filter((d) => d.action === "open").map((d) => d.kind);
-    if (dryRun) return { acted: false, opening };
+    if (dryRun) return { acted: false, opening, decisions };
     const told = readTold(facts, say);
     const act = { now: facts.g.facts.now, tick: earlier.tick, spent: spentOf(facts, say), told };
-    return { acted: actOnKept(decisions, act, stepDoor(facts), say), opening };
+    return { acted: actOnKept(decisions, act, stepDoor(facts), say), opening, decisions };
   },
 };

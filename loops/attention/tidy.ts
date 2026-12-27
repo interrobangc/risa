@@ -1,7 +1,7 @@
 // The tidy of the asks (asks-relay-2; tidyAsks, run by the dispatcher's tick and `asks --tidy`, never by a
 // read): a report filed more than REPORT_DAYS ago expires (isExpired; dismissed with `doneAt`
 // and `expired: true`), and so does one whose topic is done (its registry row flagged `done`, or
-// archived: doneTopicsOf; never UPSTREAM_TOPIC, which has no row and retires by age only), and an ask no longer listed whose latest `answeredAt` or `doneAt` is
+// archived: doneTopicsOf; never UPSTREAM_TOPIC or KEPT_TOPIC, which have no row and retire by age only), and an ask no longer listed whose latest `answeredAt` or `doneAt` is
 // more than ARCHIVE_DAYS old moves to `<dir>/archive/<id>.json` (isArchivable; one rename, so
 // a reader sees it in one folder or the other). Nothing is deleted. Both write under the ask's
 // lock with a short wait, re-reading it inside; a busy or changed ask is left for the next
@@ -30,6 +30,7 @@
 import {
   ARCHIVE_DAYS,
   AskError,
+  KEPT_TOPIC,
   REPORT_DAYS,
   UPSTREAM_TOPIC,
   markNeedsUser,
@@ -52,10 +53,12 @@ type WriteOpts = { now?: number; lockWaitMs?: number };
 const TIDY_LOCK_WAIT_MS = 500;
 
 const DAY_MS = 86_400_000;
+/** The topics with no registry row of their own: a report on one retires by age only. */
+const BY_AGE_ONLY = new Set([UPSTREAM_TOPIC, KEPT_TOPIC]);
 
 /**
  * Whether the tidy expires a report: one not dismissed, filed more than days ago or on a topic
- * in doneTopics (never UPSTREAM_TOPIC's). Pure.
+ * in doneTopics (never one of BY_AGE_ONLY). Pure.
  */
 export const isExpired = (
   ask: Ask,
@@ -66,7 +69,7 @@ export const isExpired = (
   ask.kind === "report" &&
   !ask.doneAt &&
   (now - Date.parse(ask.askedAt) > days * DAY_MS ||
-    (ask.topic !== UPSTREAM_TOPIC && doneTopics.has(ask.topic)));
+    (!BY_AGE_ONLY.has(ask.topic) && doneTopics.has(ask.topic)));
 
 /** A landing report: an orchestrator's report that its wave landed. */
 export const isLandingReport = (ask: Ask, fromOrchestrator: FromOrchestrator): boolean =>
@@ -171,21 +174,20 @@ export function movedPastWhy(
 
 /**
  * The done topics the tidy retires reports on: ROWS flagged `done` (or a `prd list` row in
- * state `done`) and every ARCHIVED row (`prd list` leaves them out); never UPSTREAM_TOPIC. Pure.
+ * state `done`) and every ARCHIVED row (`prd list` leaves them out); never one of BY_AGE_ONLY. Pure.
  */
 export function doneTopicsOf(
   rows: { topic: string; flags?: string[]; state?: string }[],
   archived: { topic: string }[] = [],
 ): Set<string> {
   const done = rows.filter((r) => r.state === "done" || r.flags?.includes("done"));
-  const topics = new Set([...done, ...archived].map((r) => r.topic));
-  topics.delete(UPSTREAM_TOPIC);
-  return topics;
+  return new Set([...done, ...archived].map((r) => r.topic).filter((t) => !BY_AGE_ONLY.has(t)));
 }
 
 /**
  * Whether the tidy archives an ask: not listed (isListed), and its latest of `answeredAt`
- * and `doneAt` more than days ago. Pure.
+ * and `doneAt` more than days ago. A report on KEPT_TOPIC the user dismissed stays until its filer ends it: the
+ * outage it tells of lasts, and the dismissal must be found for as long. Pure.
  */
 export const isArchivable = (
   ask: Ask,
@@ -194,6 +196,7 @@ export const isArchivable = (
   days: number = ARCHIVE_DAYS,
 ): boolean => {
   if (isListed(ask, owed)) return false;
+  if (ask.kind === "report" && ask.topic === KEPT_TOPIC && !ask.ended && !ask.expired) return false;
   const last = Math.max(
     ...[ask.answeredAt, ask.doneAt].map((t) => Date.parse(t ?? "")).filter((t) => !Number.isNaN(t)),
   );

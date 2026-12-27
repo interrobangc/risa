@@ -86,6 +86,8 @@ export type DispatchState = PauseState & {
   // Each session an account swap ended and nothing has reopened yet (RISA-4609, step-reopen.ts).
   swapEnded?: Record<string, SwapEnded>;
   inboxReported?: boolean;
+  /** Each kept session that is down and can't open: by what, and since when (step-kept-down.ts). Its report is found among the asks, never from here. */
+  keptDown?: Record<string, { cause: string; since: number }>;
   /** The spent limits told of, each a kept session's model on an account, until when (step-keep-alive.ts, RISA-5613). */
   modelTold?: ToldLimit[];
   // The live tender's waitingAt last reported (tender-wait-step.ts, RISA-2530).

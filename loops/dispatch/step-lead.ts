@@ -32,6 +32,12 @@ export type LeadNow = {
   inboxWhy: string | null;
   /** Whether this machine leads the project; null: no lease in use (no inbox store, or claims not on the hub). */
   holds: boolean | null;
+  /** Whether another machine was read as the project's lead: `notLead` says more than that. */
+  away: boolean;
+  /** Whether the lease was read and nobody holds it. */
+  vacant: boolean;
+  /** The project on its store, as this step read it; null: none. */
+  target: ReturnType<NonNullable<typeof homeModule>["targetOf"]>;
   /** This machine's name. */
   me: string;
   /** Whether this repo is the machine's inbox keeper (the machine record's writer). */
@@ -109,12 +115,23 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
   step(facts, { home, hub }, say) {
     const { p, g, env, mode } = facts;
     const me = machineOf(env);
-    const now: LeadNow = { notLead: null, workOff: null, inboxWhy: null, holds: null, me, keepsInbox: false };
+    const now: LeadNow = {
+      notLead: null,
+      workOff: null,
+      inboxWhy: null,
+      holds: null,
+      away: false,
+      vacant: false,
+      target: null,
+      me,
+      keepsInbox: false,
+    };
     if (!home) return now;
     try {
       const { config } = loadConfig({ env });
       const target = home.targetOf(config, env);
       if (!target) return now;
+      now.target = target;
       const { store, project: name } = target;
       // The work switch read with RISA_WORK_SELF aside, so a dispatcher and a shell agree (RISA-1078).
       const { [WORK_VAR]: _self, ...plain } = env;
@@ -137,6 +154,8 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
       // The answer stands from here: the lease is taken or renewed, so nothing after it that fails makes this
       // machine another than the lead the hub names (RISA-5483).
       now.holds = answer === null ? null : "holds" in answer && answer.holds;
+      now.away = answer !== null && "machine" in answer && answer.machine !== null;
+      now.vacant = answer !== null && "machine" in answer && answer.machine === null;
       now.notLead = notHolding(answer, name, me) ?? (answer === null ? null : now.workOff);
       if (!now.keepsInbox)
         now.inboxWhy = `the inbox keeper is ${keeper ? keeper.main : "no repo"} (the machine config's first \`work: true\` repo with inbox)`;
