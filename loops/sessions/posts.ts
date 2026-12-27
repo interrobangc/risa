@@ -15,8 +15,12 @@ export const CONTEXT_SETTINGS = file("../context-settings.json");
 /** The recorder, for a session with no hooks of its own: it notes the socket and does nothing else. */
 export const RECORDER = file("./inbox-record.ts");
 
+/** The hand: the hook that takes phone chat's messages into the conversation. */
+const HAND = file("./chat-hand.sh");
+
 /** What a session needs to take posts. */
 export const takesPosts = (): Posts => ({
   vars: { [INBOX_MARK]: "1" },
   hook: { file: CONTEXT_SETTINGS, env: { RISA_CONTEXT_HOOK: RECORDER } },
+  hand: (event) => `sh ${JSON.stringify(HAND)} ${event} 2>/dev/null || true`,
 });

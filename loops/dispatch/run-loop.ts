@@ -14,7 +14,7 @@ import { clearKeepStops } from "./keep-alive.ts";
 import { CODE_AT_START, OWN_ROOT } from "./launch-bin.ts";
 import { releaseLock, takeLock } from "./lock.ts";
 import { stamp } from "./log.ts";
-import { hubOutage, newMail, runLoop, setOnEnd, undeliveredIds } from "./loop.ts";
+import { hubOutage, runLoop, setOnEnd, sleepWake } from "./loop.ts";
 import { dropIntent, keepIntent, signalIntent } from "./marks.ts";
 import { refreshHome } from "./project-load.ts";
 import type { Log } from "./settings.ts";
@@ -172,14 +172,13 @@ async function ticks(
 ) {
   let last = "";
   let check: Staleness | null = null;
-  // The undelivered message ids the last tick saw: one it didn't wakes the sleep, so a message is seen at once.
-  let seen: string[] = [];
+  const wake = sleepWake(p);
   const hub = hubOutage((l) => console.log(`${stamp(nowOf())} ${l}`));
   const end = await runLoop({
     onError: hub.onError,
     every: o.every,
     once: o.once,
-    woken: () => newMail(seen, undeliveredIds(p.main) ?? []),
+    woken: wake.woken,
     started: CODE_AT_START,
     current: () => (check = staleness({ started: CODE_AT_START, own: OWN_ROOT, follows })).hash,
     step: async () => {
@@ -188,6 +187,7 @@ async function ticks(
       const home = await refreshHome();
       const now = nowOf();
       const quiet: string[] = [];
+      wake.ticking();
       const t = tick(p, {
         say: (l) => quiet.push(l),
         every: o.every,
@@ -195,7 +195,7 @@ async function ticks(
         home,
         watcher: o.once ? null : realWatcher,
       });
-      seen = t.mail ?? [];
+      wake.ticked(t.mail ?? []);
       const text = t.lines.join("\n");
       if (o.once || t.acted || text !== last) {
         log(t.lines, now);

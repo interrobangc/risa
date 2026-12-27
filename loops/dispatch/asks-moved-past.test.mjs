@@ -141,6 +141,7 @@ describe("the watchdog's asks tidy (retireReports, RISA-1502)", () => {
         HOME: main,
         PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
         RISA_STATE_TENDER: "off",
+        RISA_COURIER: "off",
         RISA_RECOVER_BIN: "/usr/bin/false",
         RISA_CLOCK_FILE: join(main, "clock"),
         RISA_BOOT_TIME: String(T / 1000 - 300),

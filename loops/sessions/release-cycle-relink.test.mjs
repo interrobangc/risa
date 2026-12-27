@@ -8,6 +8,7 @@ import { JournalDown } from "../landing/journal-store.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { cycleLandings, cycleTarget } from "../dispatch/cycle-facts.ts";
+import * as chat from "./chat-run.ts";
 import { cycleAfterRelink, cycledEntry, cycleSessions } from "./release-cycle.ts";
 import { readRecord, writeRecord } from "./record.ts";
 
@@ -135,6 +136,26 @@ describe("a new release cycles a managed tender and coordinator on an older prom
     const cycled = cycleSessions({ main, root: next, env: f.env, live, ...landings(main) });
     expect(cycled.map((a) => [a.kind, a.action])).toEqual([["coordinator", "cycle"]]);
     expect(f.calls()).toEqual(["v1.1.0 end coordinator", "v1.1.0 open coordinator"]);
+  });
+
+  it("leaves a tender whose turn holds a phone message, and cycles it once the turn is over", () => {
+    const f = fixture();
+    f.release("1.0.0", { tender: "tend" });
+    const next = f.release("1.1.0", { tender: "tend the lanes" });
+    const main = f.repo("alpha");
+    f.record(main, "tender", { managed: true, release: "1.0.0", pid: process.pid });
+    const run = { sessions: join(main, ".loops", ".sessions"), name: "tender", launch: String(process.pid) };
+    chat.reserveRun(run);
+    chat.bindRun(run, { conversation: "talk-1", socket: "/s/1.sock" }, {}, {});
+    chat.openTurn(run, "t1");
+    chat.beginTake(run, "k");
+    chat.settleTake(run, "k", ["m1"]);
+    chat.gaveTake(run, "k");
+    const cycle = () => cycleSessions({ main, root: next, env: f.env, live, ...landings(main) });
+    expect(cycle().map((a) => a.action)).toEqual(["left"]);
+    expect(f.calls()).toEqual([]);
+    chat.endTurn(run);
+    expect(cycle().map((a) => a.action)).toEqual(["cycle"]);
   });
 
   // RISA-4186: a journal that can't be read is never "no landing": the coordinator is left,

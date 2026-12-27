@@ -18,6 +18,7 @@ import { tidy } from "../build/tidy.ts";
 import { removeRelease } from "./tidy-acts.ts";
 import { processOf } from "../shared/processes.ts";
 import { jobLabel, plist } from "../fleet/autostart.ts";
+import { COURIER_LABEL, render as courierPlist } from "../fleet/courier-unit.ts";
 import { execWord } from "../fleet/unit-words.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { IDLE_LSOF } from "../test-support/idle-lsof.ts";
@@ -267,6 +268,13 @@ describe("tidy-cli.ts and old releases", () => {
     const out = run(["--yes"]);
     expect(out).not.toMatch(/^removed release/m);
     expect([there(1), there(2)]).toEqual([true, true]);
+  });
+
+  it("keeps the release the machine's courier runs (RISA-5548)", () => {
+    const unit = { home: root, path: "/usr/bin", release: "0.2.0", tool: join(releases, v(2), "loops") };
+    writeFileSync(join(root, "agents", `${COURIER_LABEL}.plist`), courierPlist("launchd", unit));
+    run(["--yes"]);
+    expect([there(1), there(2)]).toEqual([false, true]);
   });
 
   it("reads a systemd unit's command, its path escaped as systemd wants (RISA-5316)", () => {

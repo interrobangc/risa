@@ -261,6 +261,8 @@ describe("the watchdog's run", () => {
         PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
         ...m.env,
         RISA_RECOVER_BIN: "/usr/bin/false",
+        // Never a unit on this machine's own launchd or systemd.
+        RISA_COURIER: "off",
         RISA_BOOT_TIME: String(Math.floor(Date.now() / 1000) - 300),
         RISA_FREE_GB: "50",
         RISA_SESSIONS_DIR: join(m.main, ".loops", ".sessions"),

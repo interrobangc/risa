@@ -168,7 +168,7 @@ describe("the sessions on a swap's old account", () => {
 
   it("are ended or reported, and those reported kept with the swap", () => {
     const r = act(swapNow({ step: { actions }, reported: ["inbox"] }));
-    expect(r.names).toEqual(["markStalled", "markSwapEnded", "end", "report"]);
+    expect(r.names).toEqual(["closeChat", "markStalled", "markSwapEnded", "end", "report"]);
     expect(r.state.swap).toEqual({ at: "2026-03-04T11:00:00Z", reported: ["inbox", "backlog"] });
     expect(r.acted).toBe(true);
   });
