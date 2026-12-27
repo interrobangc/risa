@@ -35,17 +35,17 @@ export function tryArgs(args: string[]): { rounds: number; every: number } | nul
 
 /** A connection to the hub at URL on which every transaction is read-only. */
 async function readOnly(url: string, env: Env): Promise<Db> {
+  // A folder's database is made or locked by opening it, before any word of read-only.
+  if (!/^postgres(ql)?:/.test(url))
+    throw new Error("this machine's hub is no Postgres server: only one can be read with no effect");
   // Said as each connection opens, so a new one after a break has it too.
   const server = new URL(url);
   server.searchParams.set("default_transaction_read_only", "on");
   return connect(server.href, { env, staged: false });
 }
 
-/** TEXT with no hub URL in it, and no other URL's user or password: a token may be either. */
-const noUrl = (text: string) =>
-  text
-    .replace(/\b(?:postgres(?:ql)?|pglite):\S+/g, "(the hub)")
-    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s"'`]*@/gi, "$1***@");
+/** What E says, with no hub URL in it and no other URL's user or password (tenderFault). */
+const said = (e: unknown) => tenderFault(e).replace(/\b(?:postgres(?:ql)?|pglite):\S+/g, "(the hub)");
 
 /** How often each account's sessions have been listed by this process, by its name in MACHINE. */
 function listingsOf(machine: Machine | null, env: Env): Map<string, number> {
@@ -67,8 +67,9 @@ function projectAt(
   let config: ReturnType<typeof asksConfigOf>;
   try {
     config = asksConfigOf(asksDirOf(main, {}), env as NodeJS.ProcessEnv);
-  } catch {
-    // fallback: a config that doesn't load is told by the ranking's own line, of the same round
+  } catch (e) {
+    // Said here too: the ranking read it before, and may have read it well.
+    log(`the config of ${main} can't be read for its store and clone: ${tenderFault(e)}`);
     return { store: null, cloneAgeSec: null };
   }
   const store = storeNameOf(config);
@@ -94,7 +95,7 @@ async function homesOn(call: (op: string, args: Record<string, unknown>) => Prom
   });
 }
 
-/** Runs the rounds on SCANNERS, each told to PRINT as one line; the exit code. */
+/** Runs the rounds on SCANNERS, each told to PRINT as one line; the exit code. OPEN: the read-only connection, for tests. */
 export async function tryRanked(
   scanners: Scanners,
   {
@@ -102,7 +103,8 @@ export async function tryRanked(
     every,
     env: given = process.env,
     print = console.log,
-  }: { rounds: number; every: number; env?: Env; print?: (line: string) => void },
+    open = readOnly,
+  }: { rounds: number; every: number; env?: Env; print?: (line: string) => void; open?: typeof readOnly },
 ): Promise<number> {
   const env: Env = { ...given, RISA_LOGIN_CHECK: "off" };
   const url = String(hubEnv(env as NodeJS.ProcessEnv)[HUB_VAR] ?? "");
@@ -110,27 +112,20 @@ export async function tryRanked(
     console.error("state-tender: no hub URL on this machine: nothing to rank by");
     return 1;
   }
-  // A folder's database is made or locked by opening it, before any word of read-only.
-  if (!/^postgres(ql)?:/.test(url)) {
-    console.error(
-      "state-tender: this machine's hub is no Postgres server: only one can be read with no effect",
-    );
-    return 1;
-  }
   let db: Db | null = null;
   const cache = new Map();
   try {
-    db = await readOnly(url, env);
+    db = await open(url, env);
     const held = db;
     // The backlog's read takes a lock, which a read-only connection refuses: from a snapshot instead.
     const call = (op: string, args: Record<string, unknown>) =>
       scanners.call(held, op, op === "backlog.read" ? { ...args, snapshot: true } : args);
-    let said: string[] = [];
-    const log = (line: string) => said.push(noUrl(line));
+    let lines: string[] = [];
+    const log = (line: string) => lines.push(said(line));
     const tellRank = tenderToldOnce(log);
     for (let round = 1; round <= rounds; round++) {
       const machine = loadMachineConfig({ env });
-      said = [];
+      lines = [];
       const faults: string[] = [];
       const fault = (line: string) => faults.push(line);
       const before = listingsOf(machine, env);
@@ -186,20 +181,18 @@ export async function tryRanked(
           listings: Object.fromEntries(listings),
           backlogsParsed: parsed,
           projects,
-          said,
+          said: lines,
         }),
       );
       if (round < rounds) await new Promise((r) => setTimeout(r, every * 1000));
     }
     return 0;
   } catch (e) {
-    console.error(`state-tender: ${noUrl(tenderFault(e))}`);
+    console.error(`state-tender: ${said(e)}`);
     return 1;
   } finally {
     await db
       ?.end()
-      .catch((e) =>
-        console.error(`state-tender: the hub's connection didn't close: ${noUrl(tenderFault(e))}`),
-      );
+      .catch((e) => console.error(`state-tender: the hub's connection didn't close: ${said(e)}`));
   }
 }

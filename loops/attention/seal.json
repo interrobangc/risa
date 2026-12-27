@@ -112,7 +112,6 @@
     "parseAnswers",
     "parseSignal",
     "pushLine",
-    "pushOps",
     "pushText",
     "queueEntries",
     "queuePush",

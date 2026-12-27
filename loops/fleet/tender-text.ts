@@ -1,9 +1,7 @@
-// What the state tender's log lines may hold: no hub password.
-import { redact } from "../store/hub-db.ts";
+// What the state tender's log lines may hold: no hub password, and no token of a store's URL.
 
-/** TEXT with every URL's password masked (redact, anywhere in it). */
-export const scrub = (text: string) =>
-  String(text).replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'`]*@/gi, (u) => redact(u));
+/** TEXT with every URL's user and password masked: a token may be either, and hold any sign but a space. */
+export const scrub = (text: string) => String(text).replace(/([a-z][a-z0-9+.-]*:\/\/)\S*@/gi, "$1***@");
 
 /** Tells LOG of a round's LINES, scrubbed, each when the round before didn't have it: one changing fault repeats no other's. */
 export function toldOnce(log: (line: string) => void): (lines: string[]) => void {

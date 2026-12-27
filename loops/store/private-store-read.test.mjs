@@ -2,7 +2,16 @@
 // Codex session's sandbox may read the store but not write it, and a read still lists. The
 // fixture's temp bare repo and clone folders (private-store-fixture.mjs), never ~/.risa.
 // Tests ./private-store-read.ts
-import { chmodSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { withTickMemo } from "../shared/tick-memo.ts";
@@ -186,6 +195,25 @@ describe("the last good fetch (RISA-5638)", () => {
     // A fetch under way: git empties the file as it starts, its time then the start's.
     writeFileSync(headOf("fetched"), "");
     expect(s.lastFetch()).toBe(at);
+  });
+
+  it("is no newer for a fetch that couldn't move the branch, and the last one's after a write", () => {
+    const s = store("stuck");
+    s.write(FILE, add("one"), "seed", fast);
+    // Fetched, then pushed from here: the branch is ahead of what was fetched.
+    s.write(FILE, add("two"), "more", fast);
+    const at = aged("stuck");
+    expect(s.lastFetch()).toBe(at);
+    store("elsewhere").write(FILE, add("three"), "another's", fast);
+    const lock = join(headOf("stuck"), "..", "refs/remotes/origin/main.lock");
+    mkdirSync(join(lock, ".."), { recursive: true });
+    writeFileSync(lock, "");
+    expect(s.renew()).toBe(false);
+    expect(statSync(headOf("stuck")).size).toBeGreaterThan(0);
+    expect(s.lastFetch()).toBe(at);
+    rmSync(lock);
+    expect(s.renew()).toBe(true);
+    expect(s.lastFetch()).toBe(statSync(headOf("stuck")).mtimeMs);
   });
 
   it("stays the old one after a fetch that failed, and is none where only that one was seen", () => {

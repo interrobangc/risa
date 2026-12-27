@@ -34,6 +34,7 @@ import {
   openSync,
   renameSync,
   rmSync,
+  readFileSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -542,6 +543,8 @@ export interface ReadOpts {
 
 /** Each clone's last fetch that worked, as this process has seen it (lastFetch). */
 const LAST_FETCH = new Map<string, number>();
+/** Each clone's `<fetched> <tip>` last found to hold: the fetched commit is the tip, or behind it. */
+const FETCHED_IN = new Map<string, string>();
 
 /** The clones a tick has fetched; outside one, none. */
 const fetchedNow = () => tickRead("stores fetched", () => new Set<string>());
@@ -595,21 +598,35 @@ export function readsOf(clone: Clone) {
     ensure();
     return true;
   };
+  /** The last fetched commit; null with no clone or no branch. A clone git can't read throws. */
+  const commit = (): string | null => (present(false, true) ? tip(true) : null);
   return {
     /**
-     * When the clone was last fetched with success, by any process or release; null when none was seen. No git
-     * call: FETCH_HEAD's own time. git empties that file as a fetch starts and leaves it so when it fails, so an
-     * empty one is no word on the fetch before: the last good time this process saw stands.
+     * When what the clone holds at AT (commit's) was last fetched, by any process or release; null when no such
+     * fetch was seen. FETCH_HEAD's own time, once AT holds the commit it names: a fetch that couldn't move the
+     * branch names one AT lacks, a write pushed since leaves one behind AT. git empties that file as a fetch
+     * starts and leaves it so when it fails. Neither is a word on the fetch before: the last good time this process
+     * saw stands.
      */
-    lastFetch(): number | null {
-      const head = statSync(join(dir, "FETCH_HEAD"), { throwIfNoEntry: false });
-      if (head?.size) LAST_FETCH.set(dir, head.mtimeMs);
+    lastFetch(at: string | null = commit()): number | null {
+      const file = join(dir, "FETCH_HEAD");
+      // The time first: a file replaced meanwhile only makes it older than it is.
+      const head = statSync(file, { throwIfNoEntry: false });
+      const fetched = head?.size ? /^[0-9a-f]{40,64}\b/.exec(readFileSync(file, "utf8"))?.[0] : undefined;
+      if (head && at && fetched) {
+        const pair = `${fetched} ${at}`;
+        const holds =
+          fetched === at ||
+          FETCHED_IN.get(dir) === pair ||
+          tryRun(["merge-base", "--is-ancestor", fetched, at]) !== null;
+        if (holds) {
+          FETCHED_IN.set(dir, pair);
+          LAST_FETCH.set(dir, head.mtimeMs);
+        }
+      }
       return LAST_FETCH.get(dir) ?? null;
     },
-    /** The last fetched commit; null with no clone or no branch. A clone git can't read throws. */
-    commit(): string | null {
-      return present(false, true) ? tip(true) : null;
-    },
+    commit,
     /** `readMany` at the commit AT (commit's), strictly and with no fetch: one state, whatever is fetched meanwhile. */
     readAt(at: string, files: string[]): Record<string, string | null> {
       files.forEach(checkFile);

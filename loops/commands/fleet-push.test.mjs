@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeAll, afterAll, expect, it } from "vitest";
-import { CLAIM_SECONDS } from "../attention/hub-pushes.ts";
+import { CLAIM_SECONDS } from "../attention/hub-asks.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";

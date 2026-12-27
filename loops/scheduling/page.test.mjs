@@ -106,16 +106,14 @@ describe("scheduling's page", () => {
     // 112 before the lead: its lease's rules and hub operations (fleet's lead-rules.ts, lead-hub.ts) are the
     // child's own; the other two are the inbox keeper and messaging's deliver-here.ts. Phone chat's mailbox is
     // counted apart: its operations and signed message are the child's own, its socket comes with messaging's door.
-    // So are a console's push claims, operations of the child's own (RISA-5638).
-    const apart = [
-      "attention/hub-pushes.ts",
+    const mailbox = [
       "messaging/hub-console.ts",
       "messaging/console-envelope.ts",
       "messaging/courier-socket.ts",
       "shared/socket-path.ts",
     ].map((f) => resolve(HERE, "..", f));
     const others = Array.from(loadedModules(resolve(HERE, "../store/hub-ops.ts"))).filter(
-      (f) => !apart.includes(f),
+      (f) => !mailbox.includes(f),
     );
     expect(others.length).toBeLessThanOrEqual(116);
   });

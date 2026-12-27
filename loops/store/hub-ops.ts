@@ -63,8 +63,8 @@
 //   answering HubOld on a hub below the cost-rows migration.
 // - asks.create, get, list, update, archive, state, import: the asks (attention's asksOps,
 //   loops/attention/hub-asks.ts), each answering HubOld on a hub below the asks migration.
-// - asks.claimPush, asks.pushSent: a console's claim on a question it pushes (attention's pushOps,
-//   loops/attention/hub-pushes.ts), each answering HubOld on a hub below the console-push migration.
+// - asks.claimPush, asks.pushSent: a console's claim on a question it pushes (asksOps too),
+//   each answering HubOld on a hub below the console-push migration.
 // - backlog.state({ project }): { rows, live, rev }: whether PROJECT has a backlog_projects
 //   row, whether its live_at is set, its rev (null without a row).
 // - backlog.read({ project, archived?, queue?, items?, prd?, snapshot? }): { rev, preamble, archivePreamble, items, topics }:
@@ -114,7 +114,7 @@ import { HubDown, HubOld, LOWEST_SCHEMA, connect, iso, migrationFiles, schemaOf 
 import type { Db, Tx } from "./hub-db.ts";
 import { REQUEST_OPS } from "./hub-requests.ts";
 import { SKEPTIC_OPS } from "../review/hub-skeptics.ts";
-import { answersOps, asksOps, pushOps } from "../attention/door.ts";
+import { answersOps, asksOps } from "../attention/door.ts";
 import { consoleOps, mailOps, turnsOps } from "../messaging/door.ts";
 import { JOURNAL_OPS } from "../landing/hub-journal.ts";
 import { LINE_RULES, NOTE_MAX, noteText } from "../landing/land-note.ts";
@@ -661,7 +661,6 @@ export const OPS = {
   ...SKEPTIC_OPS,
   ...REQUEST_OPS,
   ...asksOps,
-  ...pushOps,
   "backlog.state": backlogState,
   "backlog.read": backlogRead,
   "backlog.write": backlogWrite,

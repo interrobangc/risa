@@ -1,13 +1,14 @@
-// A console's claim on a question before it pushes it (hub-pushes.ts), on a test hub: who gets it, how long it
+// A console's claim on a question before it pushes it (hub-asks.ts), on a test hub: who gets it, how long it
 // holds, and why another is refused. Time is moved by changing the stored time. All projects, machines and asks
 // are fictional.
-// Tests ./hub-pushes.ts
-import { afterAll, beforeAll, expect, it } from "vitest";
+// Tests ./hub-asks.ts
+import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
-import { CLAIM_SECONDS } from "./hub-pushes.ts";
+import { CLAIM_SECONDS } from "./hub-asks.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -15,15 +16,18 @@ const T0 = "2026-12-20T09:00:00.000Z";
 /** @type {string} */ let folder;
 /** Two consoles' own connections. @type {any} */ let db;
 /** @type {any} */ let other;
+/** @type {string} */ let url;
 /** @type {() => Promise<void>} */ let drop;
 beforeAll(async () => {
   folder = tempDir("hub-pushes-");
   const hub = await freshHub(join(folder, "hub"));
-  drop = hub.drop;
-  [db, other] = [await connect(hub.url), await connect(hub.url)];
+  ({ drop, url } = hub);
+  db = await connect(url);
+  // A PGlite folder opened twice is two databases: there both consoles are the one connection's.
+  other = process.env.RISA_TEST_PG_URL ? await connect(url) : db;
 });
 afterAll(async () => {
-  await Promise.all([db?.end(), other?.end()]);
+  await Promise.all([...new Set([db, other])].map((each) => each?.end()));
   await drop?.();
   removeTemp(folder);
 });
@@ -67,15 +71,21 @@ it.skipIf(!process.env.RISA_TEST_PG_URL)(
     await claim("pantry", id);
     await sent("pantry", id);
     /** @type {any} */ let late;
+    // Looks from outside the transaction, which would keep the first look's answer.
+    const watch = await connect(url);
+    onTestFinished(() => watch.end());
     await other.tx(async (/** @type {any} */ t) => {
       await t.query("update asks set done_at = now() where project = 'pantry' and id = $1", [id]);
       await t.query("delete from ask_pushes where project = 'pantry'");
       late = claim("pantry", id);
-      for (let waits = false; !waits;)
-        [{ waits }] = await t.query(
+      const end = Date.now() + scaledWait(10_000);
+      for (let waits = false; !waits;) {
+        if (Date.now() > end) throw new Error("the claim never waited for the closing");
+        [{ waits }] = await watch.query(
           `select exists (select 1 from pg_stat_activity where datname = current_database()
              and wait_event_type = 'Lock' and query like '%into ask_pushes%') as waits`,
         );
+      }
     });
     expect(await late).toEqual(no("closed"));
     expect(await rows("pantry")).toEqual([]);

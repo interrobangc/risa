@@ -3,7 +3,7 @@
 
 -- One row per project whose digest (written by its lead alone) can be read: MACHINE, the digest's; null while the
 -- lead's lease, lapsed or not, names another one, as two machines then claim the project. The one place that says who
--- is home: fleet_read.asks_ranked and the claim (loops/attention/hub-pushes.ts) read it. In the public schema, as the
+-- is home: fleet_read.asks_ranked and the claim (loops/attention/hub-asks.ts) read it. In the public schema, as the
 -- console's login can't read the tables under it.
 create or replace view project_homes as
 select
@@ -59,7 +59,7 @@ where f.kind = 'asks-ranked'
 
 -- A console's claim on a question it is about to push: MACHINE has it from CLAIMED_AT; SENT_AT, once a phone took it.
 -- An unsent claim over two minutes old may be taken by another machine, a sent one never. Written only through
--- loops/attention/hub-pushes.ts (asks.claimPush, asks.pushSent), by this server's clock. A row goes at the first sent
+-- loops/attention/hub-asks.ts (asks.claimPush, asks.pushSent), by this server's clock. A row goes at the first sent
 -- mark in its project after its question closed.
 create table if not exists ask_pushes (
   project text not null,

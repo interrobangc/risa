@@ -145,9 +145,7 @@ export async function openTopicsOn(
     return openTopics(config, main, opts);
   }
   const store = storeFor(planning.repo, { env });
-  // The time first: a fetch meanwhile makes what is read newer than it says, never older. Then all of one commit:
-  // a file git can't read throws, where openTopics takes it for no file, and so for no topic.
-  const fetchedAt = store.lastFetch();
+  // All of one commit: a file git can't read throws, where openTopics takes it for no file, and so for no topic.
   const commit = store.commit();
   if (!commit) return null;
   const moved = switchPath(config) as string;
@@ -156,6 +154,7 @@ export async function openTopicsOn(
     parsed();
     return openTopics(config, main, { ...opts, hub: () => read });
   }
+  const fetchedAt = store.lastFetch(commit);
   if (fetchedAt === null || now - fetchedAt >= CLONE_FRESH_MS) return null;
   const key = JSON.stringify([storeRoot(env), planning.repo, planning.folder, config.backlog]);
   const kept = PARSED.get(key);
