@@ -7,6 +7,7 @@ import { describe, it } from "vitest";
 
 import { loadConfig, sharedNames } from "./config/config.ts";
 import { runShort, spawnGroup } from "./test-support/test-temp.mjs";
+import { secs } from "./test-support/scaled-secs.ts";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { OWN, useUnsyncedCases } from "./test-support/land-unsynced-fixture.mjs";
 
@@ -18,6 +19,10 @@ const gitDir = (c) => c.inWt("rev-parse", "--absolute-git-dir");
 // the checkout's, whose marker no case ever writes.
 const markerOf = (c) =>
   join(gitDir(c), sharedNames(loadConfig({ path: c.env().RISA_CONFIG }).config).unsyncedMerge);
+// How a landing told to stop ends by itself: one killed at its limit leaves its marker too.
+const STOPPED = { code: 143, signal: null };
+const endOf = (/** @type {import("node:child_process").ChildProcess} */ child) =>
+  new Promise((done) => child.on("exit", (code, signal) => done({ code, signal })));
 // A merge a killed landing left: its marker names a pid that isn't running.
 const leftover = (c) => {
   const tip = c.inWt("rev-parse", "HEAD");
@@ -110,14 +115,15 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
       cwd: c.repo,
       stdio: "ignore",
       env: c.env({ PNPM_HANG: hung }),
+      limit: secs(120),
       onFinished: context.onTestFinished,
     });
-    const gone = new Promise((done) => child.on("exit", done));
+    const gone = endOf(child);
     await expect.poll(() => existsSync(hung), { timeout: scaledWait(30_000) }).toBe(true);
     const marker = markerOf(c);
     expect(existsSync(marker)).toBe(true);
     child.kill("SIGTERM");
-    await gone;
+    expect(await gone).toEqual(STOPPED);
     await expect.poll(() => existsSync(marker), { timeout: scaledWait(5_000) }).toBe(false);
     c.atTip(expect);
   });
@@ -154,26 +160,35 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
       chmodSync(file, 0o755);
     };
     stub("git", `[[ "$*" != *"merge --abort" ]] || sleep 20`);
-    // land.sh lists a phase's processes before it sends its TERM: the lease's end, then a second
-    // for the phase to have read it.
-    const leased = `${real("pgrep")} -f 'lease.sh run check .*${wt(c)}' >/dev/null`;
+    // land.sh lists a phase's processes before it sends its TERM: that waits for the lease's end,
+    // then a second for the phase to have read it, and says what it saw (pgrep's 1: none left).
+    const lease = `lease.sh run check .*${wt(c)}`;
+    const saw = join(c.root, "lease-seen");
     if (late)
       stub(
         "pgrep",
-        `if [[ $(ps -o command= -p $PPID) == *landing/land.sh* ]]; then\n` +
-          `  for ((n = 0; n < 100; n++)); do ${leased} || break; sleep 0.1; done; sleep 1\nfi`,
+        `if [[ $(ps -o command= -p $PPID) == *landing/land.sh* && ! -e "${saw}" ]]; then\n` +
+          `  for ((n = 0, rc = 0; n < 100 && rc == 0; n++)); do\n` +
+          `    ${real("pgrep")} -f '${lease}' >/dev/null 2>>"${saw}.err"; rc=$?\n` +
+          `    ((rc)) || sleep 0.1\n  done\n  sleep 1; echo "$rc" > "${saw}"\nfi`,
       );
     const child = spawnGroup("bash", [...LAND, "--no-review", "--by-user"], {
       cwd: c.repo,
       stdio: "ignore",
       env: c.env({ PNPM_HANG: hung }),
+      limit: secs(120),
       onFinished: context.onTestFinished,
     });
-    const gone = new Promise((done) => child.on("exit", done));
+    const gone = endOf(child);
     await expect.poll(() => existsSync(hung), { timeout: scaledWait(30_000) }).toBe(true);
     const marker = markerOf(c);
+    if (late) expect(runShort("pgrep", ["-f", lease]).status, "the lease, before the stop").toBe(0);
     stop(child);
-    await gone;
+    expect(await gone).toEqual(STOPPED);
+    if (late) {
+      expect(readFileSync(`${saw}.err`, "utf8")).toBe("");
+      expect(readFileSync(saw, "utf8").trim(), "the lease, before land.sh's TERM").toBe("1");
+    }
     expect(existsSync(marker)).toBe(false);
     c.atTip(expect);
   });
