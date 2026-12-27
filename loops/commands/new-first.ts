@@ -304,16 +304,23 @@ export function sideOf(a: Asked, repo: string): string[] {
   ];
 }
 
+/** How long one git call may wait for origin, as the dispatcher's own checkout check has it (fleet/ready.ts). */
+const ORIGIN_MS = 60_000;
+
 /** BRANCH fetched from MAIN's origin: true, false when origin has none, or why that can't be told. */
 function fetchBranch(main: string, branch: string): boolean | { unread: string } {
-  const ask = (args: string[]) => spawnSync("git", ["-C", main, ...args], { encoding: "utf8" });
+  const ask = (args: string[]) =>
+    spawnSync("git", ["-C", main, ...args], { encoding: "utf8", timeout: ORIGIN_MS, killSignal: "SIGKILL" });
+  const late = { unread: `no answer in ${ORIGIN_MS / 1000} s` };
   const got = ask(["fetch", "--quiet", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
   if (got.status === 0) return true;
+  if (got.signal) return late;
   // git ends a fetch alike for a branch that isn't there and an origin that isn't: ls-remote exits 2 for the first.
   const heads = ask(["ls-remote", "--exit-code", "origin", `refs/heads/${branch}`]);
   if (heads.status === 2) return false;
+  if (heads.signal) return late;
   const said = (heads.status === 0 ? got : heads).stderr?.trim().split("\n")[0];
-  return { unread: said || `git ended with ${heads.status ?? heads.signal}` };
+  return { unread: said || `git ended with ${heads.status}` };
 }
 
 /** What adding the worktree reads and does. */
