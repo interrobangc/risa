@@ -30,7 +30,15 @@ let calls = 0;
 
 beforeAll(async () => {
   ({ url, drop: dropHub } = await freshHub(join(root, "hub")));
-  env = { ...process.env, RISA_HUB_URL: url };
+  env = {
+    ...process.env,
+    RISA_HUB_URL: url,
+    // Read at each call: the runner raises the connect's wait as a case starts, and again after its
+    // beforeEach hooks (test-runner.ts), so a copy would hold an older one (RISA-5615).
+    get RISA_HUB_CONNECT_SECS() {
+      return process.env.RISA_HUB_CONNECT_SECS;
+    },
+  };
   opts = {
     hub: (/** @type {string} */ op, /** @type {any} */ args) => {
       calls++;
@@ -41,11 +49,7 @@ beforeAll(async () => {
     dir: join(root, "cache"),
   };
 }, scaledWait(BASE.hookTimeout));
-beforeEach(() => {
-  // The connect's wait as the runner raised it for this case, not as the file started (RISA-5615).
-  env.RISA_HUB_CONNECT_SECS = process.env.RISA_HUB_CONNECT_SECS;
-  forgetFleetMode();
-});
+beforeEach(() => forgetFleetMode());
 afterAll(() => dropHub());
 afterAll(() => removeTemp(root));
 
