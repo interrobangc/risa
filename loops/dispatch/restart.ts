@@ -20,9 +20,40 @@ import type { pathsOf } from "./state.ts";
  * launch may take 120 s (RISA-5049: after 10 s it gave up, and the old one then ended with none after it).
  */
 const RESTART_STOP_SECS = 180;
+/** How long after leaving the restart to the old dispatcher it is still looked for: it may have been ending already. */
+const LEFT_WAIT_MS = 2_000;
 
-/** A restart's first step: TERM the lock's holder and wait for it; one that won't go exits 1. Its pid, or null. */
-async function stopForRestart(p: ReturnType<typeof pathsOf>) {
+/**
+ * Leaves the restart to WAS, the dispatcher still in its tick: it starts again in its own place once the tick ends
+ * (run-loop.ts), at EVERY when given. "gone": it ended meanwhile; "no": it won't, being of an older release or
+ * told something else since.
+ */
+async function leaveTo(
+  p: ReturnType<typeof pathsOf>,
+  was: number,
+  every: number | null,
+): Promise<"left" | "gone" | "no"> {
+  const { code } = readState(p.state);
+  if (code?.pid === was && code.startsAgain)
+    updateState(p.state, (s) => {
+      if (s.stopRequest?.pid === was && s.stopRequest.by === "--restart") s.stopRequest.left = { every };
+    });
+  for (const end = Date.now() + LEFT_WAIT_MS; Date.now() < end;) {
+    if (lockHolder(p.lock) !== was) return "gone";
+    await new Promise((res) => setTimeout(res, 100));
+  }
+  const now = readState(p.state);
+  // Its new start clears the request: that is the restart done, by itself.
+  const again = now.code?.pid === was && now.code.at !== code?.at;
+  return again || (now.stopRequest?.pid === was && now.stopRequest.left) ? "left" : "no";
+}
+
+/**
+ * A restart's first step: TERM the lock's holder and wait for it. One still in its tick is never killed, as it may be
+ * landing or starting a session: the restart is left to it, and this exits 1. EVERY: the period asked for, null when
+ * none was. Its pid, or null.
+ */
+async function stopForRestart(p: ReturnType<typeof pathsOf>, every: number | null) {
   const was = lockHolder(p.lock);
   const slow = setTimeout(
     () =>
@@ -33,13 +64,17 @@ async function stopForRestart(p: ReturnType<typeof pathsOf>) {
   );
   const stopped = !was || (await stopHolder(p, was, "--restart", RESTART_STOP_SECS));
   clearTimeout(slow);
-  if (!stopped) {
-    console.error(
-      `${toolCmd.prd}: sent TERM to the dispatcher (pid ${was}); it hasn't exited, so none was started`,
-    );
-    process.exit(1);
-  }
-  return was;
+  if (stopped) return was;
+  const left = await leaveTo(p, Number(was), every);
+  if (left === "gone") return was;
+  const { busy } = readState(p.state);
+  const on = busy ? `waiting on ${busy.what}` : "in its tick";
+  console.error(
+    left === "left"
+      ? `${toolCmd.prd}: sent TERM to the dispatcher (pid ${was}), still ${on}; nothing more to do: it starts again by itself, under the same pid, once that tick ends`
+      : `${toolCmd.prd}: sent TERM to the dispatcher (pid ${was}), still ${on}; none was started: run this again once it has exited`,
+  );
+  return process.exit(1);
 }
 
 /**
@@ -90,10 +125,10 @@ function lastErrorLine(log: string, from: number) {
 }
 
 /**
- * --restart (and a plain start) with the service installed: stop the holder as --stop does,
- * clear the stop mark and record the stopped pid (the service's start reads it as
- * --restarted, so keep-alive stops are kept), rewrite the unit when --every changed, then
- * unload and load it (the holder is gone, so the unload TERMs nothing; the load starts the
+ * --restart (and a plain start) with the service installed: rewrite the unit when --every
+ * changed (before the stop, so a failure stops nothing and a restart left to the old one has
+ * it too), stop the holder as --stop does, clear the stop mark and record the stopped pid (the
+ * service's start reads it as --restarted, so keep-alive stops are kept), then unload and load it (the holder is gone, so the unload TERMs nothing; the load starts the
  * unit on its current file) and wait for the new lock holder. Takes no lock itself.
  */
 export async function restartThroughService(
@@ -101,19 +136,26 @@ export async function restartThroughService(
   o: Pick<Asked, "every" | "everySet" | "restarted">,
   log: Log,
 ) {
-  const was = await stopForRestart(p);
+  let every = dispatcherService.unitEvery();
+  if (o.everySet && o.every !== every) {
+    try {
+      dispatcherService.write(p.main, { every: o.every });
+    } catch (e) {
+      console.error(
+        `${toolCmd.prd}: couldn't write the dispatcher service, so nothing was stopped: ${firstLine(e)}`,
+      );
+      process.exit(1);
+    }
+    every = o.every;
+  }
+  const was = await stopForRestart(p, o.everySet ? o.every : null);
   const from = was ?? (o.restarted && Number(o.restarted) > 0 ? Number(o.restarted) : null);
   const before = readState(p.state).restartedFrom ?? null;
   updateState(p.state, (s) => {
     s.stopped = null;
     s.restartedFrom = from;
   });
-  let every = dispatcherService.unitEvery();
   try {
-    if (o.everySet && o.every !== every) {
-      dispatcherService.write(p.main, { every: o.every });
-      every = o.every;
-    }
     dispatcherService.reload();
   } catch (e) {
     // The mark is for the start this hands keep-alive stops to; none came, so put it back.
@@ -166,7 +208,7 @@ export async function restartLoose(
 ) {
   const held = lockHolder(p.lock);
   const every = o.everySet ? o.every : (held && everyOf(held, readState(p.state))) || 60;
-  const was = await stopForRestart(p);
+  const was = await stopForRestart(p, o.everySet ? o.every : null);
   // Through the tool's command, so the new one runs the release it points to now.
   // The watchdog's PATH may hold no `risa`: for risa itself, this release's absolute bin/risa
   // (the project's pin still applies); another tool command runs as it is.
