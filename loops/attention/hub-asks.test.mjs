@@ -100,6 +100,16 @@ describe("asks.archive and asks.list", () => {
     ).toEqual({ ok: false });
   });
 
+  it("list gives only the asks some sessions filed, the archived ones too when asked", async () => {
+    for (const session of ["watch-oven", "watch-mill", "watch-oven", "watch-well"])
+      await op("asks.create", { project: "granary", machine: "galley", ask: question("Hot?", { session }) });
+    await op("asks.archive", { project: "granary", ids: ["a1"], at: "2026-12-01T10:00:00.000Z" });
+    const of = async (/** @type {any} */ more) => ids(await op("asks.list", { project: "granary", ...more }));
+    expect(await of({ sessions: ["watch-oven", "watch-well"] })).toEqual(["a3", "a4"]);
+    expect(await of({ sessions: ["watch-oven"], archived: true })).toEqual(["a1", "a3"]);
+    expect(await of({ sessions: [] })).toEqual([]);
+  });
+
   it("list gives every unarchived ask with its document, rev and machine, by number", async () => {
     for (let i = 1; i <= 11; i++)
       await op("asks.create", {

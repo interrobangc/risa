@@ -406,7 +406,8 @@ export interface Stored {
 
 export interface AsksStore {
   form: "files" | "hub";
-  list: (opts?: { archived?: boolean }) => Stored[];
+  /** SESSIONS: only the asks these filed. */
+  list: (opts?: { archived?: boolean; sessions?: string[] }) => Stored[];
   read: (id: string) => Stored | null;
   create: (ask: any, opts?: { queue?: boolean }) => any;
   change: (id: string, fn: (ask: any) => any, opts?: { lockWaitMs?: number }) => any;
@@ -431,7 +432,7 @@ function filesStore(dir: string, { env, hub }: { env: Env; hub?: HubCall }): Ask
   return {
     form: "files",
     // Every ask, by number: the folder's, then (archived) the archive's not in the folder.
-    list({ archived = false } = {}) {
+    list({ archived = false, sessions } = {}) {
       const inFolder = new Set(folderIds(dir));
       const old = archived ? folderIds(join(dir, ARCHIVE)).filter((n) => !inFolder.has(n)) : [];
       const listed: [number, boolean][] = [
@@ -447,7 +448,8 @@ function filesStore(dir: string, { env, hub }: { env: Env; hub?: HubCall }): Ask
           if (ask) return [{ ask, archived: Boolean(old) }];
           const moved = old ? null : readIn(join(dir, ARCHIVE), id);
           return moved ? [{ ask: moved, archived: true }] : [];
-        });
+        })
+        .filter(({ ask }) => !sessions || sessions.includes(ask.session));
     },
     read(id) {
       const ask = readIn(dir, id);
@@ -623,11 +625,11 @@ function hubStore(
   };
   const store: AsksStore = {
     form: "hub",
-    list({ archived = false } = {}) {
+    list({ archived = false, sessions } = {}) {
       // A read changes nothing, so one that didn't get through is asked once more (RISA-3898).
       // Not past 12 s: a call that ran out its whole 30 s isn't waited for twice.
       const ask = withRetry(hub, { delays: [1], budgetMs: 12_000, log: () => {} });
-      return ask("asks.list", { project, archived }).map(stored);
+      return ask("asks.list", { project, archived, ...(sessions ? { sessions } : {}) }).map(stored);
     },
     read(id) {
       if (/^q\d+$/.test(id)) {

@@ -30,6 +30,8 @@ import {
   T0,
   asks,
   env,
+  killProcs,
+  liveSession,
   loops,
   main,
   scripts,
@@ -119,6 +121,7 @@ describe("the tick's notices and a down hub", () => {
     writeFileSync(join(main, "risa.json"), `${JSON.stringify({ ...sample, name }, null, 2)}\n`);
   });
   afterEach(async () => {
+    killProcs();
     (await import(scripts("attention/asks-store.ts"))).storeHooks.hub = undefined;
     process.chdir(cwd);
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
@@ -223,6 +226,8 @@ describe("the tick's notices and a down hub", () => {
   it(
     "a dismissed report is filed again only after REPORT_DAYS, and never once the folder is marked",
     async () => {
+      // The standing sessions are live, so every report counted here is the move's.
+      for (const kind of ["backlog", "tender", "coordinator"]) liveSession(kind, { kind });
       await tick();
       const [r] = reports();
       dismissAsk(asks, r.id);

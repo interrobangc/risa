@@ -26,6 +26,7 @@ import { finishStep } from "./step-finish.ts";
 import { holdStep } from "./step-hold.ts";
 import { inboxReportStep, inboxTrustStep, keepAliveStep } from "./step-keep-alive.ts";
 import type { InboxTrust, Kept } from "./step-keep-alive.ts";
+import { keptDownStep } from "./step-kept-down.ts";
 import { landIdleStep } from "./step-land-idle.ts";
 import { leadStep, otherAnswersStep, tagProposalStep } from "./step-lead.ts";
 import type { LeadNow } from "./step-lead.ts";
@@ -414,9 +415,22 @@ const ACTS: Line<Taken, Results>[] = [
     takes(t) {
       const { drain, acct } = need(t, "limits");
       const inboxHeld = need(t, "lead").inboxWhy || (t.results.trust?.untrusted ?? null);
-      return { drain, logins: acct.logins, inboxHeld, tick: need(t, "accountState") };
+      const { away, vacant } = need(t, "lead");
+      return { drain, logins: acct.logins, inboxHeld, tick: need(t, "accountState"), away, vacant };
     },
     as: "kept",
+    acts: true,
+  },
+  {
+    // On what the keep-alive decided of each session, and nothing else.
+    name: "kept down",
+    step: keptDownStep,
+    takes(t) {
+      const { decisions } = t.results.kept ?? {};
+      if (!decisions) return null;
+      const { me: machine, holds, target } = need(t, "lead");
+      return { ...drainOf(t), decisions, fleet: t.given.fleet, target, machine, leads: holds === true };
+    },
     acts: true,
   },
   { name: "release cycle", step: cycleStep, takes: drainOf, acts: true },

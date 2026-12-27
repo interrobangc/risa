@@ -520,7 +520,8 @@ export function sessionFacts(
       ageSecs: mtime === null ? null : Math.floor((now - changed) / 1000),
       rotating: !!record.rotating,
       worktree,
-      worktreeless: record.kind === "backlog" || record.kind === "recovery",
+      // One with `lastUp` is a session the dispatcher keeps: it says where its next outage begins, so it stays.
+      worktreeless: (record.kind === "backlog" && !record.lastUp) || record.kind === "recovery",
       worktreeExists: worktree ? existsSync(join(loops, worktree)) : undefined,
       ...(w ? { branch: w.branch, landed: w.landed } : {}),
     };

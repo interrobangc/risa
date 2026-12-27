@@ -141,7 +141,7 @@ function othersOn(
 
 /** The other machines on this project, and what of the machines' records can't be read. */
 type Machines = { others: ReturnType<typeof othersOn>; unread: string[] };
-function machinesOn(
+export function machinesOn(
   fleet: FleetDigest | null,
   target: Target | null,
   at: { machine: string; now: number },

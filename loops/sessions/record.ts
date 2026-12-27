@@ -27,6 +27,8 @@ export type SessionRecord = {
   kind?: string;
   topic?: string;
   started?: string;
+  /** On a session the dispatcher keeps open: `started` of the last run a tick saw really up. An open leaves it alone. */
+  lastUp?: string;
   command?: string;
   model?: string;
   remote?: string;
@@ -316,7 +318,8 @@ export function liveDirRefusal(
  * With `ifPid`, only while the record's pid is that pid: otherwise nothing is
  * written and it returns null (the record belongs to a newer session). With `ifIdleEnd`, only while the
  * record's `idleEnd` is the one of that time: a session may have ended again since the caller read it.
- * Every write of an `idleEnd` holds the record's lock from its read on, so none is undone by another's.
+ * Every write of an `idleEnd` holds the record's lock from its read on, so none is undone by another's; one of
+ * `lastUp` does too, so dropRecordIf never drops it unseen.
  */
 export function writeRecord(
   dir: string,
@@ -328,7 +331,7 @@ export function writeRecord(
   if (refusal) throw new Error(refusal);
   mkdirSync(dir, { recursive: true });
   const write = () => merged(dir, name, fields, { ifPid, ifIdleEnd });
-  return "idleEnd" in fields ? underLock(fileOf(dir, name), write) : write();
+  return "idleEnd" in fields || "lastUp" in fields ? underLock(fileOf(dir, name), write) : write();
 }
 
 /** writeRecord's read, merge and write. */
@@ -356,6 +359,16 @@ function merged(
 /** Drops NAME's record in DIR; none there is no fault. */
 export function dropRecord(dir: string, name: string): void {
   rmSync(fileOf(dir, name), { force: true });
+}
+
+/** Drops NAME's record in DIR when MAY says so of it as it is under its lock; whether it is gone. */
+export function dropRecordIf(dir: string, name: string, may: (record: SessionRecord) => boolean): boolean {
+  return underLock(fileOf(dir, name), () => {
+    const record = readRecord(dir, name);
+    if (record && !may(record)) return false;
+    dropRecord(dir, name);
+    return true;
+  });
 }
 
 /** When NAME's record in DIR was last written (ms); throws when it can't be read (ENOENT: none). */

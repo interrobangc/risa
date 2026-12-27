@@ -495,11 +495,23 @@ const writeSize = (fields) => {
 const readSizeFile = () => JSON.parse(readFileSync(sizeFile(), "utf8"));
 const contextState = () =>
   existsSync(stateFile()) ? (JSON.parse(readFileSync(stateFile(), "utf8")).context ?? {}) : {};
-/** A live managed orchestrator record on a real process. */
-const liveSession = (script = "while :; do sleep 1; done") => {
+/** The standing sessions the dispatcher keeps here, live: none is down, so none is reported (step-kept-down.ts). */
+const liveKept = () => {
+  for (const name of ["backlog", "tender"]) {
+    const { pid } = spawnLive("while :; do sleep 1; done");
+    const record = { pid, kind: name, managed: true, started: new Date().toISOString() };
+    writeFileSync(join(sessions, `${name}.json`), JSON.stringify(record));
+  }
+};
+const spawnLive = (/** @type {string} */ script) => {
   const child = spawn("bash", ["-c", script], { detached: true, stdio: "ignore" });
   procs.push(child);
   mkdirSync(sessions, { recursive: true });
+  return child;
+};
+/** A live managed orchestrator record on a real process. */
+const liveSession = (script = "while :; do sleep 1; done") => {
+  const child = spawnLive(script);
   writeFileSync(
     join(sessions, "prd-x.json"),
     JSON.stringify({
@@ -696,6 +708,7 @@ describe("the tick", () => {
 
   it("files one report for a refusing rotation and doesn't retry every tick", () => {
     readyToAsk(liveSession());
+    liveKept();
     writeFileSync(join(stubs, "refuse"), "");
     tick();
     answer(listAsks(asksDir, { owed: isLateCard })[0].id, CONTEXT_OPTIONS[0]);
