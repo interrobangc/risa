@@ -23,8 +23,8 @@ import type { Step } from "./step.ts";
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type Store = Target["store"];
 type Claim = Claims["claims"][number];
-/** The pick again with the topics REFUSED here, each with its why, passed over, and those HELD by other machines running. */
-export type PickWithout = (refused: NonNullable<PickFacts["refused"]>, held: Claim[]) => Next;
+/** The pick again, on the claims as they are now, with the topics REFUSED here, each with its why, passed over. Throws when the claims can't be read. */
+export type PickWithout = (refused: NonNullable<PickFacts["refused"]>) => Next;
 type Where = {
   fleet: FleetDigest | null;
   /** The project on its store; null: placement off, or no store, and a start goes ahead unclaimed. */
@@ -219,7 +219,6 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
       return needed;
     };
     const refused: Record<string, string> = {};
-    const held: Claim[] = [];
     const tried: Tried[] = [];
     /** The step's end, a hold of a fault kept and told first. */
     const ended = (as: Started): Started => {
@@ -229,14 +228,20 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
     let [picked, trying]: [DispatchPick, DispatchPick] = [choice, candidate];
     for (;;) {
       const topic = trying.topic!;
-      const { start, why, whole, fault, holder } = tryHere(trying);
+      const { start, why, whole, fault } = tryHere(trying);
       tried.push({ topic, why, whole, fault });
       if (start || !why) return ended({ start, choice: picked });
       if (whole || Object.hasOwn(refused, topic))
         return ended({ start: false, choice: notStarted(picked, topic, why) });
       refused[topic] = why;
-      if (holder) held.push(holder);
-      const again = pickWithout(refused, held).choice;
+      let again: DispatchPick;
+      try {
+        again = pickWithout(refused).choice;
+      } catch (e) {
+        const unread = `${why}; no other is started, as the claims couldn't be read again (${wordsOf(e)})`;
+        say(`fleet: ${topic}: ${unread}`);
+        return ended({ start: false, choice: notStarted(picked, topic, unread) });
+      }
       picked = { ...again, ...withReasons(again, refused) };
       const then = candidateOf({ choice: picked });
       if (then) {
@@ -251,10 +256,10 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
       });
     }
 
-    /** CANDIDATE, a start, plan or hotfix, asked of this machine and claimed; WHOLE: a no to every topic; HOLDER: the other machine's claim that refused it. */
+    /** CANDIDATE, a start, plan or hotfix, asked of this machine and claimed; WHOLE: a no to every topic. */
     function tryHere(
       candidate: DispatchPick,
-    ): Pick<ReturnType<typeof claimStep>, "start" | "why" | "whole" | "fault"> & { holder?: Claim } {
+    ): Pick<ReturnType<typeof claimStep>, "start" | "why" | "whole" | "fault"> {
       // A lone hotfix takes no claim (the topic's claim is its orchestrator's), so nothing on the hub keeps two
       // machines off one urgent item: it is the lead's to start, once per project.
       if (candidate.action === "hotfix" && mode.notLead) {
@@ -264,7 +269,6 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
       }
       let started: ReturnType<typeof claimStep>;
       let written: Claim | null = null;
-      let theirs: Claim | null = null;
       try {
         const m = loadMachineConfig({ env });
         const at = new Date(now).toISOString();
@@ -278,7 +282,6 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
                 const budget = budgetLanes(fleet, target.store, ours.account, env);
                 const got = claimIn(target.store, { ...ours, budget });
                 written = got.holder?.machine === machine ? got.holder : null;
-                theirs = written ? null : got.holder;
                 return got;
               }
             : null;
@@ -331,8 +334,7 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
         }
       }
       for (const l of started.lines) say(dryRun ? l.replace(/^fleet: claimed/, "fleet: would claim") : l);
-      const holder = theirs as Claim | null;
-      return holder ? { ...started, holder } : started;
+      return started;
     }
   },
 };

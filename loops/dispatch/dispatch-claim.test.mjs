@@ -535,7 +535,7 @@ describe("two machines' claim-then-start steps on one hub", () => {
     const line = /** @type {any} */ (LIST.find((l) => l.name === "claim start"));
     const read = { now: NOW, rows: ROWS, ...more };
     const results = {
-      claims: { lanes: [], claimsTarget: { project: "bakery" } },
+      claims: { lanes: [], claimsTarget: { project: "bakery", store } },
       read,
       lead: { me: machine },
     };
@@ -594,6 +594,50 @@ describe("two machines' claim-then-start steps on one hub", () => {
     expect(galley.started).toMatchObject({ start: true, choice: { topic: "oven-timer" } });
     expect(pantry.started).toMatchObject({ start: false });
     expect(Object.keys(kept)).toEqual(["oven-timer"]);
+  });
+
+  it("a topic refused for its tag or its account is passed over on the claims as they are now (RISA-5466)", () => {
+    const hotPaths = ["src/rye.ts"];
+    const rows = ["rye-starter", "rye-loaf"].map((topic, i) => ({
+      ...{ topic, state: "planned", waiting: 1, waitingIds: [`BAK-1${i}`], hot: hotPaths, hotPaths },
+    }));
+    const refused = { "rye-starter": "it needs stack, which this machine lacks" };
+    const again = (/** @type {number} */ prds) =>
+      againOn("pantry", { rows, caps: { prds } })(refused).choice.topic ?? null;
+    expect(again(9)).toBe("rye-loaf");
+    // The other machine claims it while this one was still asking what it needs.
+    const at = new Date(NOW).toISOString();
+    const theirs = { project: "bakery", topic: "rye-starter", machine: "galley", account: "crew", at };
+    expect(fleetOf("galley").claimIn(store, theirs).holder?.machine).toBe("galley");
+    expect(again(9)).toBeNull();
+    const running = fleetOf("pantry")
+      .claimsNow()
+      .claims.filter((/** @type {any} */ c) => c.state === "running" && c.machine !== "pantry");
+    const apart = rows.map((r) => ({ ...r, hot: [], hotPaths: [] }));
+    const onLanes = (/** @type {number} */ prds) =>
+      againOn("pantry", { rows: apart, caps: { prds } })(refused).choice.topic ?? null;
+    expect([onLanes(running.length), onLanes(running.length + 1)]).toEqual([null, "rye-loaf"]);
+  });
+
+  it("starts nothing more in a tick whose claims can't be read again (RISA-5466)", () => {
+    const next = nextPick(/** @type {any} */ ({ now: NOW, rows: ROWS }), HOW);
+    const fleet = {
+      claimIn: (/** @type {unknown} */ _s, /** @type {any} */ c) => ({
+        holder: { ...c, machine: "galley", renewedAt: c.at, state: "running" },
+        written: null,
+      }),
+    };
+    const pickWithout = () => {
+      throw new Error("the claims file is torn");
+    };
+    const got = stepOn(repoOf("pantry"), {
+      machine: "pantry",
+      next,
+      pickWithout,
+      fleet: /** @type {any} */ (fleet),
+    });
+    expect(got.started).toMatchObject({ start: false, choice: { action: "none" } });
+    expect(got.started?.choice.why).toContain("the claims file is torn");
   });
 
   it("a machine that isn't the lead claims and starts as the lead does", () => {

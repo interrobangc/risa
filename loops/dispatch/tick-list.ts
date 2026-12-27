@@ -281,10 +281,12 @@ const PICK: Line<Taken, Results>[] = [
       const here = { machine: need(t, "lead").me, account: accountFor(t), room: roomFor(t) };
       const how = { resume: null, lanes: need(t, "claims").lanes, workOff: null };
       const project = target?.project ?? "";
-      // A claim another machine was just found to hold runs a lane, as the claims read at the tick's start do.
-      const pickWithout: PickWithout = (refused, held) => {
+      // The claims are read anew: another machine may have claimed since the tick's start, and its lane counts,
+      // whatever the topic was refused for.
+      const pickWithout: PickWithout = (refused) => {
         const read = readOf(t);
-        const seen = fleet?.applyClaims?.(read, { claims: held }, { project, machine: here.machine });
+        const claims = target ? fleet?.claimsNow?.({ store: target.store }) : null;
+        const seen = fleet?.applyClaims?.(read, claims, { project, machine: here.machine });
         return nextPick({ ...(seen?.facts ?? read), refused }, how);
       };
       return { fleet, target, next: need(t, "next"), pickWithout, hub: t.given.hub, ...here };
