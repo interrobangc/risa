@@ -71,7 +71,7 @@ describe("parseInput", () => {
     );
     expect(p).toEqual({
       sessionId: "0000-fictional",
-      modelId: "claude-test",
+      modelFamily: null,
       windows: {
         fiveHour: { percent: 42.4, resetsAt: NOW + 2 * 60 * MIN },
         sevenDay: { percent: 18, resetsAt: NOW + 3 * 24 * 60 * MIN },
@@ -98,7 +98,7 @@ describe("parseInput", () => {
   it("gives no windows when rate_limits is missing (an API key, before the first response)", () => {
     expect(parseInput({ session_id: "s", model: {} })).toEqual({
       sessionId: "s",
-      modelId: null,
+      modelFamily: null,
       windows: {},
     });
     expect(parseInput({ rate_limits: null }).windows).toEqual({});
@@ -554,13 +554,38 @@ describe("a hook's run, its pid handed in", () => {
     }
   });
 
+  it("reads a model's limit in its other wording, and none in a rate limit that names no model", () => {
+    const said = (text) => {
+      const h = hook(77);
+      runStopFailure(JSON.stringify({ error: "rate_limit", last_assistant_message: text }), h.opts);
+      return h.read()[0].stalled.model;
+    };
+    expect(said("Fable limit reached · continuing on Fable 5.1 uses usage credits")).toBe("fable");
+    expect(said("API Error: Rate limit reached")).toBeUndefined();
+  });
+
+  it("keeps the account's own limit, never a model's, of an account its session left", () => {
+    const h = hook(77);
+    const mark = (over) =>
+      markStalled(h.opts.env.RISA_USAGE_DIR, "prd-a", { pid: 77, now: NOW, resetsAt: week, ...over });
+    mark({});
+    mark({ account: "/acct/other", model: "fable" });
+    mark({ model: "fable" });
+    mark({ account: "/acct/other", model: "fable" });
+    const [{ left }] = h.read();
+    expect(left.map((l) => [l.account ?? null, l.stalled?.model])).toEqual([[null, undefined]]);
+    expect(left[0].stalled).toMatchObject({ error: "rate_limit" });
+  });
+
   it("ends a model's stall once its session runs on another, and no sooner", () => {
     const h = hook(77);
     runStopFailure(modelLimit("Fable"), h.opts);
     const on = (/** @type {string} */ id) =>
       runStatusLine(JSON.stringify({ ...input({ five: [42, NOW + 60 * MIN] }), model: { id } }), h.opts);
-    on("claude-fable-5-2");
-    expect(h.read()[0].stalled).toMatchObject({ model: "fable" });
+    for (const id of ["claude-fable-5-2", "a-gateway-name"]) {
+      on(id);
+      expect(h.read()[0].stalled, id).toMatchObject({ model: "fable" });
+    }
     on("claude-opus-5-6");
     expect(h.read()[0].stalled).toBeUndefined();
   });

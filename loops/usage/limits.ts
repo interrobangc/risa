@@ -127,7 +127,7 @@ export const staleMsOf = (env = process.env) => {
  */
 export function parseInput(input: unknown) {
   const o = hookInput(input);
-  return o && { sessionId: o.sessionId, windows: o.windows, modelId: o.modelId };
+  return o && { sessionId: o.sessionId, windows: o.windows, modelFamily: o.modelFamily };
 }
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
@@ -140,7 +140,7 @@ const sameAccount = (current: Reading | null | undefined, account: string | null
  * What the reading after CURRENT keeps of the accounts its session left, when it is written under
  * ACCOUNT: CURRENT's own `left`, and CURRENT itself when it was another account's, or when LEAVING
  * (a mark of the dispatcher's, a swap's, is about to replace its stall); only windows whose
- * reset is ahead at NOW and a rate-limit stall that holds. An entry stays when the session comes back
+ * reset is ahead at NOW and a rate-limit stall of the account's own that holds (one model's says nothing of it). An entry stays when the session comes back
  * to its account, whose first input may have no window yet. Pure.
  */
 function leftAfter(
@@ -161,7 +161,7 @@ function leftAfter(
       ),
     );
     const stalled = [l?.stalled, before?.stalled].find(
-      (s) => s?.error === "rate_limit" && stallHolds(s, now),
+      (s) => s?.error === "rate_limit" && !s.model && stallHolds(s, now),
     );
     byAccount.set(key, { ...(key ? { account: key } : {}), windows, ...(stalled ? { stalled } : {}) });
   }
@@ -191,7 +191,7 @@ function sameFigure(was: StoredWindow | undefined, w: InputWindow) {
  */
 export function nextReading(
   current: Reading | null | undefined,
-  parsed: Pick<NonNullable<ReturnType<typeof parseInput>>, "windows"> & { modelId?: string | null },
+  parsed: Pick<NonNullable<ReturnType<typeof parseInput>>, "windows"> & { modelFamily?: string | null },
   {
     session,
     pid,
@@ -215,8 +215,8 @@ export function nextReading(
   if (account) next.account = account;
   if (left.length) next.left = left;
   const stalled = current?.stalled;
-  // A session moved to another model is past its old model's limit.
-  const past = stalled?.model && parsed.modelId && !parsed.modelId.toLowerCase().includes(stalled.model);
+  // A session moved to another model is past its old model's limit; one on a model not known here isn't surely moved.
+  const past = stalled?.model && parsed.modelFamily && parsed.modelFamily !== stalled.model;
   if (stalled && (stalled.pid ?? null) === pid && !past) next.stalled = stalled;
   return next;
 }
