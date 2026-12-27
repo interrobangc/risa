@@ -37,6 +37,7 @@ import {
   trustFolder,
 } from "../claude/home.ts";
 import { account } from "../claude/login.ts";
+import { CLAUDE_FAMILIES } from "../hook-input.ts";
 import { POST_EVENTS, dropSettings, launchSettings, markForPosts } from "../claude/settings.ts";
 import { version } from "../claude/version.ts";
 import { launchWords, remoteName, startWords } from "../claude/words.ts";
@@ -99,7 +100,9 @@ const SESSION_VARS: readonly string[] = [
 ];
 
 /** Its models' names: an alias or a full `claude-…` id, each with an optional bracketed suffix (`opus[1m]`). */
-const MODEL = /^(opus|sonnet|haiku|fable|claude-[A-Za-z0-9][A-Za-z0-9._-]*)(\[[A-Za-z0-9]+\])?$/;
+const MODEL = new RegExp(
+  `^(${CLAUDE_FAMILIES.join("|")}|claude-[A-Za-z0-9][A-Za-z0-9._-]*)(\\[[A-Za-z0-9]+\\])?$`,
+);
 
 /** The settings file a background session NAME is launched with, among its FILES. */
 const settingsFileOf = (files: string, name: string) => join(files, `${name}.settings.json`);
@@ -385,22 +388,29 @@ type LiveLaunch = Extract<LaunchFound, { state: "live" }>;
 const begunBy = (row: AgentRow, { since, taken }: NonNullable<LeftLaunch["among"]>) =>
   (row.startedAt ?? 0) >= since && !taken.has(row.sessionId ?? "");
 
+/** Whether ROW is surely not the launch's: it says it began before, or another record has it. One that says neither may be. */
+const surelyOther = (row: AgentRow, { since, taken }: NonNullable<LeftLaunch["among"]>) =>
+  (typeof row.startedAt === "number" && row.startedAt < since) ||
+  (!!row.sessionId && taken.has(row.sessionId));
+
 /**
  * The background session working in the launch's folder. The daemon that runs it says which session
  * it is, and its account is whichever of HOMES has its row; the launch's id is in its settings file.
  */
-function find({ name, cwd, files, homes, table, among }: LeftLaunch): LaunchFound {
+function find({ name, cwd, files, homes, table, among, cwds }: LeftLaunch): LaunchFound {
   const settingsFile = settingsFileOf(files, name);
   const mine = [...table]
     .filter(([, p]) => adapter.ours(p.args, { background: true }) && !adapter.service(p.args))
     .map(([pid]) => pid);
-  const { live, unread } = workingIn(cwd, mine);
+  const { live, unread } = workingIn(cwd, mine, cwds);
   if (!live.length)
     return unread.length
       ? { state: "unknown", cause: `the folder of claude pid ${unread.join(", ")} couldn't be read` }
       : { state: "none" };
   const failed: string[] = [];
   const found: LiveLaunch[] = [];
+  // Of those whose folder can't be read, the ones a row shows to be older, or another record's: not the launch's.
+  const others = new Set<number>();
   for (const home of homes) {
     let rows: AgentRow[];
     try {
@@ -411,6 +421,7 @@ function find({ name, cwd, files, homes, table, among }: LeftLaunch): LaunchFoun
       failed.push(message(e));
       continue;
     }
+    if (among) for (const r of rows) if (surelyOther(r, among)) others.add(r.pid as number);
     const its = rows.filter(
       (r) => r.kind === "background" && live.includes(r.pid as number) && (!among || begunBy(r, among)),
     );
@@ -437,6 +448,9 @@ function find({ name, cwd, files, homes, table, among }: LeftLaunch): LaunchFoun
   // Two begun at once in a shared folder, on whichever accounts: which is the launch's can't be told.
   if (found.length > 1)
     return { state: "unknown", cause: `${found.length} new claude sessions work in ${cwd}` };
+  const unsure = among ? unread.filter((pid) => !others.has(pid)) : [];
+  if (unsure.length)
+    return { state: "unknown", cause: `the folder of claude pid ${unsure.join(", ")} couldn't be read` };
   const why = failed.length ? ` (${failed.join("; ")})` : "";
   // One found while an account couldn't be read isn't surely the launch's: that account may hold it.
   if (found[0] && !failed.length) return found[0];

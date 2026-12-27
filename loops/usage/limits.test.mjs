@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { statusLine } from "./limits-text.ts";
 import {
+  clearStalled,
   markStalled,
   mergeReadings,
   nextReading,
@@ -15,6 +16,7 @@ import {
   resetFromReadings,
   runStatusLine,
   runStopFailure,
+  stallHolds,
   stalledReading,
 } from "./limits.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
@@ -70,6 +72,7 @@ describe("parseInput", () => {
     );
     expect(p).toEqual({
       sessionId: "0000-fictional",
+      modelFamily: null,
       windows: {
         fiveHour: { percent: 42.4, resetsAt: NOW + 2 * 60 * MIN },
         sevenDay: { percent: 18, resetsAt: NOW + 3 * 24 * 60 * MIN },
@@ -94,7 +97,11 @@ describe("parseInput", () => {
   });
 
   it("gives no windows when rate_limits is missing (an API key, before the first response)", () => {
-    expect(parseInput({ session_id: "s", model: {} })).toEqual({ sessionId: "s", windows: {} });
+    expect(parseInput({ session_id: "s", model: {} })).toEqual({
+      sessionId: "s",
+      modelFamily: null,
+      windows: {},
+    });
     expect(parseInput({ rate_limits: null }).windows).toEqual({});
   });
 
@@ -515,5 +522,74 @@ describe("a hook's run, its pid handed in", () => {
     expect(h.read()).toEqual([]);
     expect(runStopFailure(JSON.stringify({ error: "rate_limit" }), h.opts)).toBe(true);
     expect(h.read()[0].stalled).toMatchObject({ error: "rate_limit", pid: 77 });
+  });
+
+  /** What Claude Code 2.1.358 showed at a model's own limit, the account's week at 62% (RISA-5303). */
+  const modelLimit = (family) =>
+    JSON.stringify({
+      error: "rate_limit",
+      last_assistant_message: `You've hit your ${family} limit · resets 4am (America/New_York). /model to switch models.`,
+    });
+  const week = NOW + 26 * 60 * MIN;
+
+  it("holds only the session that met one model's own limit, until the week's reset, and the account goes on (RISA-5303)", () => {
+    const h = hook(77);
+    runStatusLine(JSON.stringify(input({ five: [90, NOW + 60 * MIN], week: [62, week] })), h.opts);
+    expect(runStopFailure(modelLimit("Fable"), h.opts)).toBe(true);
+    expect(h.read()[0].stalled).toMatchObject({ model: "fable", resetsAt: isoAt(week) });
+    expect(stallHolds(h.read()[0].stalled, NOW)).toBe(true);
+    const u = mergeReadings(h.read(), { now: NOW, staleMs: STALE });
+    expect(u).toMatchObject({ stalled: [], modelStalled: [{ session: "prd-a", model: "fable" }] });
+    expect(u.resetsAt).toBe(NOW + 60 * MIN);
+    // Its file as an older release reads it (`stalled` alone): no limit of the account's (RISA-5303).
+    const filed = JSON.parse(readFileSync(join(h.opts.env.RISA_USAGE_DIR, "prd-a.json"), "utf8"));
+    expect([filed.stalled, filed.modelStall.model]).toEqual([undefined, "fable"]);
+    clearStalled(h.opts.env.RISA_USAGE_DIR, "prd-a");
+    expect(h.read()[0].stalled).toBeUndefined();
+  });
+
+  it("takes a limit of the account's, or one it doesn't know, for the whole account's", () => {
+    for (const what of ["session", "weekly", "Saga"]) {
+      const h = hook(77);
+      runStopFailure(modelLimit(what), h.opts);
+      expect(h.read()[0].stalled.model, what).toBeUndefined();
+      expect(mergeReadings(h.read(), { now: NOW, staleMs: STALE }).stalled, what).toHaveLength(1);
+    }
+  });
+
+  it("reads a model's limit in its other wording, and none in a rate limit that names no model", () => {
+    const said = (text) => {
+      const h = hook(77);
+      runStopFailure(JSON.stringify({ error: "rate_limit", last_assistant_message: text }), h.opts);
+      return h.read()[0].stalled.model;
+    };
+    expect(said("Fable limit reached · continuing on Fable 5.1 uses usage credits")).toBe("fable");
+    expect(said("API Error: Rate limit reached")).toBeUndefined();
+  });
+
+  it("keeps the account's own limit, never a model's, of an account its session left", () => {
+    const h = hook(77);
+    const mark = (over) =>
+      markStalled(h.opts.env.RISA_USAGE_DIR, "prd-a", { pid: 77, now: NOW, resetsAt: week, ...over });
+    mark({});
+    mark({ account: "/acct/other", model: "fable" });
+    mark({ model: "fable" });
+    mark({ account: "/acct/other", model: "fable" });
+    const [{ left }] = h.read();
+    expect(left.map((l) => [l.account ?? null, l.stalled?.model])).toEqual([[null, undefined]]);
+    expect(left[0].stalled).toMatchObject({ error: "rate_limit" });
+  });
+
+  it("ends a model's stall once its session runs on another, and no sooner", () => {
+    const h = hook(77);
+    runStopFailure(modelLimit("Fable"), h.opts);
+    const on = (/** @type {string} */ id) =>
+      runStatusLine(JSON.stringify({ ...input({ five: [42, NOW + 60 * MIN] }), model: { id } }), h.opts);
+    for (const id of ["claude-fable-5-2", "a-gateway-name", "claude-octopus"]) {
+      on(id);
+      expect(h.read()[0].stalled, id).toMatchObject({ model: "fable" });
+    }
+    on("claude-opus-5-6");
+    expect(h.read()[0].stalled).toBeUndefined();
   });
 });

@@ -99,11 +99,20 @@ describe("claimStep: claim, then start", () => {
     const r = step({ claim: () => held });
     expect(r.start).toBe(false);
     expect(r.why).toContain("pantry");
+    // The topic's own no: another may start (RISA-5466).
+    expect(r).not.toHaveProperty("whole");
   });
 
   it("starts nothing and writes no claim when the start doesn't fit this machine", () => {
-    const r = step({ may: () => ({ ok: false, why: "the machine's lane cap is full (2 of 2)" }) });
-    expect(r).toMatchObject({ start: false, claimed: [], why: "the machine's lane cap is full (2 of 2)" });
+    const r = step({
+      may: () => ({ ok: false, why: "the machine's lane cap is full (2 of 2)", whole: true }),
+    });
+    expect(r).toMatchObject({
+      start: false,
+      whole: true,
+      claimed: [],
+      why: "the machine's lane cap is full (2 of 2)",
+    });
   });
 
   it("starts nothing when the store gives no answer: the claim is the only lock", () => {
@@ -114,8 +123,9 @@ describe("claimStep: claim, then start", () => {
     });
     expect(r.start).toBe(false);
     expect(r.why).toContain("the hub can't serve the claims");
+    expect(r.whole).toBe(true);
     // A write that came back with no holder (the hub's quiet period) is no claim either.
-    expect(step({ claim: () => ({ holder: null }) }).start).toBe(false);
+    expect(step({ claim: () => ({ holder: null }) })).toMatchObject({ start: false, whole: true });
   });
 
   it("starts nothing on a claim its account's budget refused in the write (RISA-1782)", () => {

@@ -39,7 +39,8 @@
 // after the store write (hub-records.ts mirrorLines, RISA-2933). parseMachineRecord refuses a file that isn't JSON or carries another `v`,
 // naming the file.
 import { createHash } from "node:crypto";
-import { listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
+import { backendOf, listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
+import { tickForget, tickRead } from "../shared/tick-memo.ts";
 
 /** The record's format version. */
 export const MACHINE_V = 1;
@@ -61,9 +62,13 @@ const RECORD_KIND = "machine";
 
 /** A record that can't be read: not JSON, not an object, or another version. */
 export class MachineRecordError extends Error {
-  constructor(message: string) {
+  /** When the record was written, by its `at`; null: it doesn't say. */
+  at: number | null;
+  constructor(message: string, at: unknown = null) {
     super(message);
     this.name = "MachineRecordError";
+    const ms = typeof at === "string" ? Date.parse(at) : NaN;
+    this.at = Number.isFinite(ms) ? ms : null;
   }
 }
 
@@ -177,6 +182,7 @@ export function parseMachineRecord(text: string, file: string): MachineRecord {
   if (raw.v !== MACHINE_V)
     throw new MachineRecordError(
       `${file}: version ${JSON.stringify(raw.v)}, and this release reads v: ${MACHINE_V}`,
+      raw.at,
     );
   return raw;
 }
@@ -231,6 +237,7 @@ export function machineStep({
       opts?: { log?: (l: string) => void },
     ) => string | null;
     read?: (file: string, opts?: { fetch?: boolean }) => string | null;
+    repo?: string;
   };
   machine: string;
   state?: MachineState;
@@ -266,6 +273,7 @@ export function machineStep({
     if ("backend" in put)
       store.write(file, () => text, `fleet: ${machine}'s machine record (${why})`, { log: () => {} });
     else where = " on the hub";
+    tickForget(textsKey(store));
   } catch (e) {
     return {
       lines: [
@@ -300,54 +308,128 @@ function lastFiguresOf(r: MachineRecord): MachineRecord {
   return { ...r, accounts };
 }
 
+type RecordStore = {
+  /** Which store it is; without one its records are read anew each time. */
+  repo?: string;
+  names: (o?: { fetch?: boolean; strict?: boolean }) => string[];
+  read: (file: string, o?: { fetch?: boolean; strict?: boolean }) => string | null;
+};
+/**
+ * The records as they are kept: each one's text or why it can't be read; WHOLE: why they can't be told as a
+ * whole, those found given all the same; DOWN: what listRecords threw, with nothing found.
+ */
+type Texts = {
+  texts: { file: string; text: string | null; why?: string }[];
+  whole?: unknown;
+  down?: unknown;
+};
+const textsKey = (store: { repo?: string }) => `machine records of ${store.repo}`;
+const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** The records' texts, or how reading them failed, once a tick: every start decided in it asks for them (RISA-5466). */
+function textsOf(store: RecordStore, opts: { hub?: any; env?: any; log?: any }): Texts {
+  const read = (): Texts => {
+    const how = { fetch: false, strict: true };
+    let whole: unknown;
+    let backend: "git" | "hub" = "git";
+    try {
+      backend = backendOf(store, MARKER_KIND);
+    } catch (e) {
+      whole = e;
+    }
+    let listed: ReturnType<typeof listRecords>;
+    try {
+      listed = listRecords({ store, markerKind: MARKER_KIND, kind: RECORD_KIND, backend, ...hubOpts(opts) });
+    } catch (e) {
+      return { texts: [], down: e };
+    }
+    if ("rows" in listed)
+      return {
+        texts: listed.rows.map((r) => ({ file: machineFileFor(r.key), text: JSON.stringify(r.record) })),
+      };
+    let names: string[] = [];
+    try {
+      names = store.names(how);
+    } catch (e) {
+      whole ??= e;
+    }
+    const texts = names
+      .filter((n) => n.endsWith(SUFFIX))
+      .map((file) => {
+        try {
+          return { file, text: store.read(file, how) };
+        } catch (e) {
+          return { file, text: null, why: wordsOf(e) };
+        }
+      });
+    return whole === undefined ? { texts } : { texts, whole };
+  };
+  return store.repo ? tickRead(textsKey(store), read) : read();
+}
+
+/** Whether R names its machine, its tags and its projects, and which are ready, as a start is placed by them. */
+const placeable = (r: MachineRecord) =>
+  typeof r.machine === "string" &&
+  !!r.machine &&
+  Array.isArray(r.tags) &&
+  r.tags.every((t) => typeof t === "string") &&
+  Array.isArray(r.projects) &&
+  r.projects.every((p) => typeof p?.project === "string" && typeof p.ready === "boolean");
+
 /**
  * Every machine's record, by machine: the hub's rows when the marker lists `machines`
  * (a hub that can't serve throws HubDown), else the store's last fetched copy's files. One
- * over STALE_MS old, without a readable `at`, or that doesn't parse is left out.
+ * over STALE_MS old, without a readable `at`, or that doesn't parse is left out: UNREAD, given one, is told
+ * why for each that can't be read and may be fresh, and a store that can't be listed throws then, so that a
+ * caller for whom a missing machine matters knows it from one that isn't there (RISA-5484).
  */
 export function machinesNow({
   store,
   now,
   lastFigures = false,
+  unread,
   hub,
   env,
   log,
 }: {
-  store: {
-    names: (o?: { fetch?: boolean }) => string[];
-    read: (file: string, o?: { fetch?: boolean }) => string | null;
-  };
+  store: RecordStore;
   now: number;
   lastFigures?: boolean;
+  unread?: (why: string) => void;
   hub?: (op: string, args?: any) => any;
   env?: NodeJS.ProcessEnv;
   log?: (line: string) => void;
 }): Record<string, MachineRecord> {
-  const listed = listRecords({
-    store,
-    markerKind: MARKER_KIND,
-    kind: RECORD_KIND,
-    ...hubOpts({ hub, env, log }),
-  });
-  const texts: { file: string; text: string | null }[] =
-    "rows" in listed
-      ? listed.rows.map((r) => ({ file: machineFileFor(r.key), text: JSON.stringify(r.record) }))
-      : store
-          .names({ fetch: false })
-          .filter((n) => n.endsWith(SUFFIX))
-          .map((file) => ({ file, text: store.read(file, { fetch: false }) }));
+  const { texts, whole, down } = textsOf(store, { hub, env, log });
+  if (down !== undefined) throw down;
+  if (whole !== undefined) {
+    if (unread) throw whole;
+    console.error(`fleet: the machines' records may be unread, those found are used: ${wordsOf(whole)}`);
+  }
+  const oldest = lastFigures ? WEEK_MS : STALE_MS;
   const out: Record<string, MachineRecord> = {};
-  for (const { file, text } of texts) {
+  for (const { file, text, why } of texts) {
+    if (why !== undefined) {
+      if (unread) unread(`${file}: ${why}`);
+      else console.error(`fleet: ${file} couldn't be read, left out: ${why}`);
+    }
     if (text === null) continue;
     let r;
     try {
       r = parseMachineRecord(text, file);
     } catch (e) {
       if (!(e instanceof MachineRecordError)) throw e;
+      // One of another version, a newer release's, still says when it was written.
+      if (!(now - (e.at ?? now) > oldest)) unread?.(e.message);
       continue;
     }
     const at = Date.parse(r.at ?? "");
-    if (!Number.isFinite(at) || now - at > (lastFigures ? WEEK_MS : STALE_MS)) continue;
+    if (!Number.isFinite(at)) unread?.(`${file}: it doesn't say when it was written`);
+    if (!Number.isFinite(at) || now - at > oldest) continue;
+    if (unread && !placeable(r)) {
+      unread(`${file}: its machine, its tags or its projects can't be made out`);
+      continue;
+    }
     out[r.machine || file.slice(0, -SUFFIX.length)] = now - at > STALE_MS ? lastFiguresOf(r) : r;
   }
   return out;

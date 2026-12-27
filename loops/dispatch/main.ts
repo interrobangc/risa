@@ -157,6 +157,10 @@
 // its fleet claim. One still so after DEAD_LANE_MIN (30) minutes is told once to the
 // coordinator's mailbox, with the line that clears it. State: .dispatch.json `deadLanes`.
 //
+// A start held by a fault (start-held.ts, RISA-5484): a plan or a machine's record that can't be read, or a
+// claim that can't be made, for HELD_START_MIN (30) minutes is told once to the coordinator's
+// mailbox, with its cause. State: .dispatch.json `heldStarts`.
+//
 // Then the land-idle backstop (land-idle.ts, step-land-idle.ts): a managed live prd-<topic>
 // session of a standing topic, or one flagged replan, that landed after it started, has no
 // rotate event since, and sat idle RISA_LAND_IDLE_MIN (10) minutes with nothing runnable

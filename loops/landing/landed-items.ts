@@ -55,8 +55,13 @@ export type RegistryRow = { topic: string; flags: string[] };
 /** TOPIC's plan at BRANCH by CONFIG; "" when missing, or when it can't be read (said). */
 function planOn(config: Config, repo: string, branch: string, topic: string): string {
   try {
-    const unread = (e: unknown) => unreadHere(`${topic}'s plan: ${(e as Error).message}`);
-    return planText(config, repo, topic, "plan", { ref: branch, fetchMs: msLeftHere(), unread }) ?? "";
+    const fetchMs = msLeftHere();
+    // Only where a gitWithin hears it: UNREAD bounds the read, and one killed unheard would pass for no plan left.
+    const unread =
+      fetchMs === undefined
+        ? undefined
+        : (e: unknown) => unreadHere(`${topic}'s plan: ${(e as Error).message}`);
+    return planText(config, repo, topic, "plan", { ref: branch, fetchMs, unread }) ?? "";
   } catch (e) {
     unreadHere(`${topic}'s plan can't be read`);
     console.error(`landed: couldn't read the plan of ${topic}: ${(e as Error).message}`);
