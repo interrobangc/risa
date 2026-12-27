@@ -31,7 +31,7 @@ import { adapterFor } from "../providers/door.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, stopGroupsUnder, tempDir } from "../test-support/test-temp.mjs";
 
 export const HERE = new URL(".", import.meta.url).pathname;
 export const git = (cwd, ...a) =>
@@ -387,7 +387,11 @@ export function useDispatchRepo() {
       NODE_COMPILE_CACHE: join(root, "compile-cache"),
     };
   });
-  afterAll(() => removeTemp(root));
+  afterAll(async () => {
+    // A tick starts tidy detached: one still running as its folder goes stays for hours (RISA-5254).
+    await stopGroupsUnder(root);
+    removeTemp(root);
+  });
   beforeEach(() => {
     for (const d of [
       state,

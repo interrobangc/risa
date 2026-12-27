@@ -7,7 +7,7 @@
 // - tempDir(prefix): a dir in the OS temp folder, <prefix>rt<pid>-XXXXXX, owned by
 //   this process: removeTemp removes it, else this process's exit does, else (the
 //   process was killed first) the next test process that loads this module does: the
-//   sweep removes each tagged dir whose owner pid is gone.
+//   sweep removes each tagged dir whose owner pid is gone, ending what still runs from it.
 // - testTempDir(prefix, opts): one test's dir, removed when that test finishes, pass or
 //   fail. Vitest's global onTestFinished names the case that started last, so under
 //   it.concurrent it removed a dir while its own case still read it (RISA-4079). A
@@ -168,9 +168,103 @@ export function testTempDir(prefix, opts = {}) {
   return dir;
 }
 
-/** Remove the tagged temp dirs in DIR (the OS temp folder) whose owner is gone; returns them. */
-export function sweep(dir = tmpdir()) {
-  const gone = [];
+/** ps ARGS's lines, a command line of several lines joined to its first; throws when ps fails. @param {string[]} args */
+function psLines(args) {
+  const ps = spawnSync("ps", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (ps.error || ps.status !== 0) throw ps.error ?? new Error(`ps exited ${ps.status}: ${ps.stderr}`);
+  /** @type {string[]} */
+  const lines = [];
+  for (const line of ps.stdout.split("\n"))
+    if (/^\s*\d+\s/.test(line) || !lines.length) lines.push(line);
+    else lines[lines.length - 1] += ` ${line}`;
+  return lines;
+}
+
+/**
+ * The processes a dead owner left running from PATHS, each path to its pids (RISA-5080): an orphan (its
+ * parent gone, so pid 1's) whose command line names a path under one, or a job's supervisor whose
+ * environment does (its command line names no folder), and all it started. An agent's own process is
+ * left alone: its prompt is its command line, and may name anything.
+ * @param {string[]} paths
+ */
+function leftRunning(paths) {
+  const rows = psLines(["-A", "-o", "ppid=,pid=,pgid=,args="]).flatMap((line) => {
+    const m = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
+    return m ? [{ ppid: Number(m[1]), pid: Number(m[2]), pgid: Number(m[3]), args: m[4] }] : [];
+  });
+  // The program, or the script an interpreter runs.
+  const agent = (/** @type {string} */ args) =>
+    args.split(/\s+/, 2).some((w) => /(^|\/)(claude|codex)(\.\w+)?$/.test(w));
+  const orphans = rows.filter((r) => r.ppid === 1 && !agent(r.args));
+  const supervisors = orphans.filter((r) => / supervise \S+$/.test(r.args)).map((r) => r.pid);
+  /** @type {Map<number, string>} */
+  const envs = new Map();
+  for (const pid of supervisors)
+    try {
+      envs.set(pid, psLines(["eww", "-o", "pid=,command=", "-p", String(pid)]).join(" "));
+    } catch (e) {
+      // One that ended meanwhile has nothing to end.
+      if (alive(pid)) throw e;
+    }
+  /** @type {Map<string, typeof rows>} */
+  const found = new Map();
+  for (const p of paths) {
+    // A path under it, or the dir itself, which may hold spaces.
+    const names = (/** @type {string} */ text) =>
+      text.includes(`${p}/`) || text.includes(`${p} `) || text.endsWith(p);
+    const mine = orphans.filter((r) => names(r.args) || names(envs.get(r.pid) ?? ""));
+    for (const r of mine) mine.push(...rows.filter((c) => c.ppid === r.pid));
+    if (mine.length) found.set(p, mine);
+  }
+  return found;
+}
+
+/** How long endLeft looks again for what still runs, ms. */
+const END_MS = 5_000;
+
+/**
+ * Ends what still runs from PATHS (leftRunning) and returns the paths something still runs from, each
+ * said on stderr. The processes are listed again until a listing finds none: one just listed may have
+ * started another meanwhile. A process group goes only with its leader: another's may hold a live shell.
+ * @param {string[]} paths
+ */
+function endLeft(paths) {
+  /** @type {Map<number, string>} */
+  const failed = new Map();
+  const until = Date.now() + END_MS;
+  let found = leftRunning(paths);
+  while (found.size && Date.now() < until) {
+    for (const r of [...found.values()].flat()) {
+      const why = endProcess(r.pid === r.pgid ? -r.pid : r.pid);
+      if (why) failed.set(r.pid, why);
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    found = leftRunning([...found.keys()]);
+  }
+  for (const [path, rows] of found)
+    console.error(`test-temp: ${path} is kept: still running from it: ${rows.map((r) => `pid ${r.pid} (${failed.get(r.pid) ?? "no answer to SIGKILL"})`).join(", ")}`); // prettier-ignore
+  return [...found.keys()];
+}
+
+/** SIGKILL to TARGET (a pid, or a group's negated); why it couldn't be sent, "" when sent or already gone. @param {number} target */
+function endProcess(target) {
+  try {
+    process.kill(target, "SIGKILL");
+    return "";
+  } catch (e) {
+    const { code, message } = /** @type {NodeJS.ErrnoException} */ (e);
+    return code === "ESRCH" ? "" : message;
+  }
+}
+
+/**
+ * Remove the tagged temp dirs in DIR (the OS temp folder) whose owner is gone, what still runs
+ * from them ended first; returns them. One something still runs from is kept, and all are when the
+ * processes can't be read (END stands in for that): the dir is what names the survivors.
+ */
+export function sweep(dir = tmpdir(), { end = endLeft } = {}) {
+  /** @type {string[]} */
+  let gone = [];
   let names;
   try {
     names = readdirSync(dir);
@@ -180,9 +274,17 @@ export function sweep(dir = tmpdir()) {
   for (const name of names) {
     const pid = Number(name.match(TAG)?.[1]);
     if (!pid || pid === process.pid || alive(pid)) continue;
-    rmSync(join(dir, name), { recursive: true, force: true });
     gone.push(name);
   }
+  if (!gone.length) return gone;
+  try {
+    const held = end(gone.map((name) => join(dir, name)));
+    gone = gone.filter((name) => !held.includes(join(dir, name)));
+  } catch (e) {
+    console.error(`test-temp: ${gone.length} dead runs' temp dirs are kept: what still runs from them can't be read: ${e}`); // prettier-ignore
+    return [];
+  }
+  for (const name of gone) rmSync(join(dir, name), { recursive: true, force: true });
   return gone;
 }
 

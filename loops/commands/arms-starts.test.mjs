@@ -10,13 +10,12 @@
 // Tests ./arms.ts and ./arms-checkout.ts through bin/risa and ./cli.ts.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { startsIn } from "../test-support/arms-record.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { scaledWait } from "../test-support/test-limits.mjs";
+import { poolCores, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -35,7 +34,7 @@ const NODE_STUBS = [
 const SCRIPT_STUBS = ["loops/lease.sh", "loops/commands/new.sh"];
 const RELEASE = ".risa/releases/v9.9.9";
 const NVM_VERSION = "v23.1.0";
-const POOL = availableParallelism();
+const POOL = poolCores();
 const NODE = process.execPath;
 /** The run's limit and the case's: some 550 node starts, so it grows with the machine's load (RISA-3884). */
 const LIMIT_MS = scaledWait(170_000);

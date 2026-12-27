@@ -54,6 +54,8 @@ type Opts = {
   configDir?: string;
   when?: "start" | "end";
   log?: (line: string) => void;
+  /** How long a live holder's lock is waited on, ms (LOCK_WAIT_MS). */
+  lockWait?: number;
   sleep?: (ms: number) => void;
   now?: () => Date;
   beforeLocal?: () => void;
@@ -429,7 +431,7 @@ export function status(config: Config, main: string, { env = process.env, config
  * Syncs the memory folder both ways, under the lock beside the base: the store's file
  * in one commit (the merge in the write's edit, rerun on a fresh tip), then the local
  * files, then the base. Returns `off`, `no-store`, `busy` (a live sync held the lock
- * past LOCK_WAIT_MS) or `synced`. A store that can't be reached throws, nothing local
+ * past LOCKWAIT) or `synced`. A store that can't be reached throws, nothing local
  * written. WHEN (a session's start or end, session.sh) skips the store when the local
  * files match the base: at `end` always (`unchanged`), at `start` only while the base's
  * read is under FRESH_MS old (`fresh`). BEFORELOCAL and ONEDIT are a test's seams.
@@ -438,7 +440,17 @@ export function status(config: Config, main: string, { env = process.env, config
 export function sync(
   config: Config,
   main: string,
-  { env = process.env, configDir, when, log, sleep, now = () => new Date(), beforeLocal, onEdit }: Opts = {},
+  {
+    env = process.env,
+    configDir,
+    when,
+    log,
+    lockWait = LOCK_WAIT_MS,
+    sleep,
+    now = () => new Date(),
+    beforeLocal,
+    onEdit,
+  }: Opts = {},
 ): Result {
   if (env.RISA_MEMORY_SYNC === "off")
     return { status: "off", lines: ["memory sync is off (RISA_MEMORY_SYNC)"] };
@@ -453,7 +465,7 @@ export function sync(
       return { status: "fresh", lines: ["memory fresh: the store was read under ten minutes ago"] };
   }
   const lockFile = lockPath(dir);
-  if (!lock(lockFile, LOCK_WAIT_MS, sleep))
+  if (!lock(lockFile, lockWait, sleep))
     return { status: "busy", lines: [`memory sync skipped: another sync holds ${lockFile}`] };
   try {
     const machine = machineName(env);

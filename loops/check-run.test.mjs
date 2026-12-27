@@ -28,6 +28,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { parseLog } from "./testing/check-times.ts";
 import { fixtureTierData } from "./test-support/config-fixture.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -567,10 +568,13 @@ describe("check-run.sh budget and silence limit", () => {
   // Nor is it budget (RISA-3066): a stubbed take beats its seconds waited while
   // the fake clock runs 9 s past a 5 s budget, then a 2 s step passes; the same
   // wait with a step that runs on past the budget is still stopped.
+  // How long each beat stands, s: a busy machine's loop reads slower than one a tenth (RISA-4841).
+  const BEAT = scaledWait(300) / 1000;
   const waitedThen = (clock, step) =>
     [0, 3, 6, 9]
       .map(
-        (n) => `echo "$$ browser ${n}" > ${inState("lease-wait")}; ${tick(clock, 2000000000 + n)}; sleep 0.1`,
+        (n) =>
+          `echo "$$ browser ${n}" > ${inState("lease-wait")}; ${tick(clock, 2000000000 + n)}; sleep ${BEAT}`,
       )
       .join("; ") + `; ${step}`;
 
@@ -591,7 +595,7 @@ describe("check-run.sh budget and silence limit", () => {
   // Two takes queued at once beat in turns: each counts once (RISA-3122).
   it("counts each of two takes beating in turns once", () => {
     const cmd = ["1 check 5", "2 browser 3", "1 check 10", "2 browser 6"]
-      .map((beat) => `echo "${beat}" > ${inState("lease-wait")}; sleep 0.1`)
+      .map((beat) => `echo "${beat}" > ${inState("lease-wait")}; sleep ${BEAT}`)
       .join("; ");
     const r = run("slice", "two takes", cmd, { RISA_CHECK_SILENCE: "100" });
     expect(r.status).toBe(0);
@@ -902,7 +906,8 @@ describe("the quiet slice check", () => {
   // One failure, then a pass over it: the failure's digest and kept log, then the pass's
   // log in its place (RISA-3176, RISA-3236).
   it("prints a failed slice check's digest, not its output, and keeps the output in .check-last.log; a passing one after keeps its own and names it", () => {
-    const r = run("slice", "noisy failure", NOISY);
+    // The usual poll: 25 looks at 0.02 s gave a starved tee half a second before it was killed, its last lines lost (RISA-4875).
+    const r = run("slice", "noisy failure", NOISY, { RISA_CHECK_POLL: "0.2" });
     expect(r.status).toBe(2);
     expect(r.stdout + r.stderr).not.toMatch(/noise line/);
     expect(r.stderr).toBe("");

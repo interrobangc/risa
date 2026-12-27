@@ -70,9 +70,18 @@ describe("dispatcherRunning", () => {
       running: false,
       why: expect.stringMatching(/^the dispatcher is stopped/),
     });
-    // A paused dispatcher still steps waves (RISA-2305); one that stopped ticking doesn't.
     const state = (/** @type {any} */ s) =>
       writeFileSync(join(root, ".dispatch.json"), `${JSON.stringify(s, null, 2)}\n`);
+    // A stop is the dispatcher's it names: one started since runs (RISA-5279).
+    const stopped = { at: iso(now), why: "by hand" };
+    state({ lastTickAt: now, stopped: { ...stopped, pid: process.pid } });
+    expect(dispatcher(deps)).toMatchObject({
+      running: false,
+      why: expect.stringMatching(/^the dispatcher is stopped/),
+    });
+    state({ lastTickAt: now, stopped: { ...stopped, pid: process.pid + 1 } });
+    expect(dispatcher(deps)).toMatchObject({ running: true });
+    // A paused dispatcher still steps waves (RISA-2305); one that stopped ticking doesn't.
     state({ lastTickAt: now, paused: { at: iso(now), why: "the user's break" } });
     expect(dispatcher(deps)).toMatchObject({ running: true });
     state({ lastTickAt: now - 3_600_000 });
