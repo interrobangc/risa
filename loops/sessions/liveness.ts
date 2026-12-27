@@ -134,23 +134,31 @@ export const DROPPED_MS = 60_000;
  */
 export function steadyState(clock: () => number = Date.now): typeof liveState {
   const last = new Map<string, { until: number; said: LiveState; rests: SessionRecord }>();
+  const keyOf = (r: SessionRecord) => `${r.bgId} ${r.pid} ${r.started}`;
   return (record, opts = {}) => {
     if (!record || record.ended || !record.pid || !isHosted(record)) return liveState(record, opts);
     const { now = Date.now(), startless = false, probe = processProbe } = opts;
     const runs = (r: SessionRecord) =>
       ownState(r, probe(r.pid as number, now), now, startless).state === "live";
-    const key = `${record.bgId} ${record.pid} ${record.started}`;
-    const kept = last.get(key);
+    const kept = last.get(keyOf(record));
     if (kept && clock() < kept.until && runs(kept.rests)) return kept.said;
     const asked = clock();
     const said = liveState(record, opts);
-    const rests =
-      said.state === "live" && said.pid !== record.pid
-        ? { ...record, pid: said.pid, started: new Date(said.startedMs).toISOString() }
-        : record;
-    if (said.state === "live") last.set(key, { until: asked + LISTED_MS, said, rests });
-    else if (said.state === "dead" && runs(record)) last.set(key, { until: asked + DROPPED_MS, said, rests });
-    else last.delete(key);
+    /** Keeps the answer for MS, for a caller that names the session by its record or by RESTS, where it runs. */
+    const keep = (ms: number, rests: SessionRecord) => {
+      const entry = { until: asked + ms, said, rests };
+      for (const r of [record, rests]) last.set(keyOf(r), entry);
+    };
+    if (said.state === "live") {
+      const { pid, startedMs } = said;
+      const moved = { ...record, pid, started: new Date(startedMs).toISOString() };
+      keep(LISTED_MS, pid === record.pid ? record : moved);
+      return said;
+    }
+    // The process it last ran as may run on, its row gone: the record's, or the one it was moved to.
+    const rests = said.state === "dead" && [record, kept?.rests].find((r) => r && runs(r));
+    if (rests) keep(DROPPED_MS, rests);
+    else last.delete(keyOf(record));
     return said;
   };
 }

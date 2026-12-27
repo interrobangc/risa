@@ -47,6 +47,9 @@ export const backlogLiveIn = liveIn(GO_BETWEEN);
 /** Whether a tender is live in the records folder DIR; unreadable: none. */
 export const tenderLiveIn = liveIn(TENDER);
 
+/** coordinatorLiveIn as STATE judges it, for one who asks on and on; undefined: as liveState does. */
+export const coordinatorLiveBy = (state?: typeof liveState) => liveIn(COORDINATOR, state);
+
 /**
  * coordinatorLiveIn and tenderLiveIn for one `messages --wait`, which asks on each pass, and the `state` they
  * judge by, for its pickups: a running session's program is asked once in a while only (liveness.ts steadyState,
@@ -54,6 +57,6 @@ export const tenderLiveIn = liveIn(TENDER);
  */
 export const holdersWatch = () => {
   const state = steadyState();
-  return { state, coordinator: liveIn(COORDINATOR, state), tender: liveIn(TENDER, state) };
+  return { state, coordinator: coordinatorLiveBy(state), tender: liveIn(TENDER, state) };
 };
 export type HoldersWatch = ReturnType<typeof holdersWatch>;

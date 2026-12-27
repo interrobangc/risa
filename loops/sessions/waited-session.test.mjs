@@ -7,7 +7,7 @@ import { waitForMessages } from "../messaging/door.ts";
 import { createMessage, isShownTo, listMessages } from "../messaging/messages.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { heardFile, takePlace } from "./heard.ts";
-import { DROPPED_MS, LISTED_MS } from "./liveness.ts";
+import { DROPPED_MS, LISTED_MS, steadyState } from "./liveness.ts";
 import { HUSK_MS, RECORD_WAIT_MS, waitedSessionLive } from "./waited-session.ts";
 
 // The wait that quit on 2026-12-17 (18:35Z): the coordinator's wait stopped as "ended" while the
@@ -120,8 +120,7 @@ describe("a wait whose session's daemon row flaps (RISA-4352)", () => {
     );
     const { asked, said } = passes(LISTED_MS, () => ({ state: "live", pid: 5151 }), probe);
     expect(new Set(said)).toEqual(new Set([true]));
-    // Once by the record, then once by the process it was moved to.
-    expect(asked()).toBe(2);
+    expect(asked()).toBe(1);
   });
 
   it("nor of one it lists no more while its pid runs, and ends the wait only by what it says then", () => {
@@ -130,6 +129,29 @@ describe("a wait whose session's daemon row flaps (RISA-4352)", () => {
     // Two reads a look, as no row must be seen twice.
     expect(asked()).toBeLessThanOrEqual((2 * HUSK_MS) / DROPPED_MS);
     expect(live()).toBe(false);
+  });
+
+  it("nor, for a reader that names it by its record, of one it moved and then lists no more", () => {
+    let clock = Date.parse("2026-12-17T18:35:00.000Z");
+    let asked = 0;
+    let row = /** @type {any} */ ({ state: "live", pid: 5151 });
+    const other = { state: "running", proc: { ...running.proc, startedMs: running.proc.startedMs + 1000 } };
+    const state = steadyState(() => clock);
+    const ask = () =>
+      state(record, {
+        probe: /** @type {any} */ ((/** @type {number} */ pid) => (pid === 5151 ? other : { state: "gone" })),
+        daemon: () => (asked++, row),
+      }).state;
+    expect(ask()).toBe("live");
+    row = { state: "gone" };
+    clock += LISTED_MS;
+    expect(ask()).toBe("dead");
+    const before = asked;
+    for (clock += 15_000; clock % 60_000 !== 0; clock += 15_000) expect(ask()).toBe("dead");
+    expect(asked).toBe(before);
+    clock += DROPPED_MS;
+    ask();
+    expect(asked).toBeGreaterThan(before);
   });
 
   it("a row back just as the grace is spent keeps the wait", () => {
