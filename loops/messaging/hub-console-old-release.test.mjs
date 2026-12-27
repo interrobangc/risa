@@ -2,10 +2,13 @@
 // migrations, still files, takes and reads its messages beside phone chat's tables.
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
+import { connect } from "../store/hub-db.ts";
 import { unpackRelease } from "../test-support/last-release.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { envelope } from "./console-fixture.ts";
+import { consoleOps } from "./hub-console.ts";
 
 const REPO = join(import.meta.dirname, "../..");
 const TAG = "v0.34.0";
@@ -34,6 +37,20 @@ it(`${TAG} files, takes and reads its messages on a hub with phone chat's tables
   runGroup("ln", ["-s", join(REPO, "node_modules"), join(old, "node_modules")], { encoding: "utf8" });
   const hub = await freshHub(testTempDir("old-release-hub"));
   onTestFinished(hub.drop);
+  /** What ASK answers on the hub, by this release. @template T @param {(db: import("../store/hub-db.ts").Db) => Promise<T>} ask */
+  const here = async (ask) => {
+    const now = await connect(hub.url);
+    try {
+      return await ask(now);
+    } finally {
+      await now.end();
+    }
+  };
+  const phone = envelope();
+  await here(async (now) => {
+    await consoleOps["console.switch"](now, { project: "bakery" });
+    await consoleOps["console.send"](now, phone);
+  });
   const r = runGroup(process.execPath, ["--input-type=module", "-e", SCRIPT, old, hub.url], {
     encoding: "utf8",
     env: childEnv({ PATH: process.env.PATH, RISA_CONFIG: process.env.RISA_CONFIG }),
@@ -45,4 +62,6 @@ it(`${TAG} files, takes and reads its messages on a hub with phone chat's tables
     turns: true,
     console: false,
   });
+  const { rows } = await here((now) => consoleOps["console.queued"](now, { projects: ["bakery"] }));
+  expect(rows.map((q) => q.id)).toEqual([phone.id]);
 });
