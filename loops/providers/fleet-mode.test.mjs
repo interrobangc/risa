@@ -30,13 +30,22 @@ let calls = 0;
 
 beforeAll(async () => {
   ({ url, drop: dropHub } = await freshHub(join(root, "hub")));
-  env = { ...process.env, RISA_HUB_URL: url };
+  env = {
+    ...process.env,
+    RISA_HUB_URL: url,
+    // Read at each call: the runner raises the connect's wait as a case starts, and again after its
+    // beforeEach hooks (test-runner.ts), so a copy would hold an older one (RISA-5615).
+    get RISA_HUB_CONNECT_SECS() {
+      return process.env.RISA_HUB_CONNECT_SECS;
+    },
+  };
   opts = {
     hub: (/** @type {string} */ op, /** @type {any} */ args) => {
       calls++;
       return hubCall(op, args, { env });
     },
-    log: () => {},
+    // Shown: a hub that didn't serve fails the case, and this line alone says why (RISA-5615).
+    log: (/** @type {string} */ line) => console.error(line),
     dir: join(root, "cache"),
   };
 }, scaledWait(BASE.hookTimeout));

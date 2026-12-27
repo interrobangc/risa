@@ -45,6 +45,8 @@ export function besideRelease(tag: string, head: string) {
         RISA_MACHINE_CONFIG: "",
         RISA_ACCOUNT_STATE: "",
         RISA_RUN_LOG: join(base, "run.jsonl"),
+        // Each run loads a whole release's code: one compile cache for the file's (CI's own where it set one).
+        NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE || join(files, "compile-cache"),
       }),
     });
     expect(r.status, r.stderr).toBe(0);
