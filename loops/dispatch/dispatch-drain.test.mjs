@@ -15,6 +15,7 @@ import {
   calls,
   openCalls,
   ok,
+  dispatch,
   dstate,
   setRows,
   setClock,
@@ -371,6 +372,40 @@ describe("the drain", () => {
       expect(next).toContain("  prd-x: woken in the background (resuming its conversation)");
       expect(wakes()).toEqual([wakeOf("prd-x")]);
       expect(openCalls()).toEqual([]);
+    });
+    it("with the fleet's lock unread, no swap is made or announced, and none under way ends a lane (RISA-5607, RISA-5614)", async () => {
+      const hub = { RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet" };
+      /** A tick's lines with no hub to reach, which stderr tells too. */
+      const cut = (args, env) => {
+        const r = dispatch(args, { ...env, ...hub });
+        expect(r.status).toBe(0);
+        return r.stdout;
+      };
+      worktree("x", "prd/x");
+      setRows([{ topic: "x", state: "running" }]);
+      const x = liveSession("prd-x", { kind: "prd", topic: "x" });
+      accountReading("prd-x", 99.6, mainDir(), { pid: x.pid });
+      accountReading("other", 10, backupDir());
+      const due = accountsEnv({ account: "main" });
+      expect(ok(["--dry-run"], due)).toContain("account swap: would swap to backup");
+      const dry = cut(["--dry-run"], due);
+      expect(dry).not.toContain("would swap");
+      expect(dry).toContain("account swap: none is made");
+      // Under way, past its grace: the lane on the old account keeps its place and its swap.
+      const at = new Date((T0 - 60) * 1000).toISOString();
+      const moving = accountsEnv({ account: "backup", from: "main", at });
+      setClock(T0 + 15 * 60);
+      const held = cut(["--once"], moving);
+      expect(held).toContain("account swap: nothing is ended for it");
+      expect(held).toContain("prd-x still on main (not ended: the fleet's account lock isn't known)");
+      expect(held).not.toContain("grace: ended");
+      expect(gone(x)).toBe(false);
+      expect(readingOf("prd-x").stalled).toBeUndefined();
+      // At its limit it is ended, marked for the new account and not for the old one's reset.
+      accountReading("prd-x", 100, mainDir(), { pid: x.pid });
+      cut(["--once"], moving);
+      await until(() => gone(x));
+      expect(readingOf("prd-x").stalled).toMatchObject({ error: "swap" });
     });
     it("a swap leaves an orchestrator whose repo pins the old account's folder alone: no hold, never ended (PR #69's P1)", () => {
       worktree("x", "prd/x");

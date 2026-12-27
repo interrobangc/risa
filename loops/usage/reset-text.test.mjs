@@ -15,7 +15,7 @@ describe("resetInText", () => {
     expect(at(`4am ${NY}`)).toBe("2026-11-23T09:00:00.000Z");
     expect(at(`3:45pm ${NY}`)).toBe("2026-11-22T20:45:00.000Z");
     expect(at("12am (UTC)")).toBe("2026-11-23T00:00:00.000Z");
-    expect(at("12pm (UTC)")).toBe("2026-11-23T12:00:00.000Z");
+    expect(at("12pm (UTC)", Date.parse("2026-11-22T13:00:00Z"))).toBe("2026-11-23T12:00:00.000Z");
     // Past midnight there, still the day before here.
     expect(at("1am (Asia/Tokyo)", Date.parse("2026-11-22T15:30:00Z"))).toBe("2026-11-22T16:00:00.000Z");
   });
@@ -24,7 +24,9 @@ describe("resetInText", () => {
     expect(at(`Mon 12:00am ${NY}`)).toBe("2026-11-23T05:00:00.000Z");
     expect(at(`Sun 4am ${NY}`)).toBe("2026-11-29T09:00:00.000Z");
     expect(at(`Nov 25, 4am ${NY}`)).toBe("2026-11-25T09:00:00.000Z");
-    expect(at("January 2 at 9:30am (UTC)")).toBe("2027-01-02T09:30:00.000Z");
+    expect(at("January 2 at 9:30am (UTC)", Date.parse("2026-12-28T12:00:00Z"))).toBe(
+      "2027-01-02T09:30:00.000Z",
+    );
     // The clocks there go back an hour on 1 November.
     expect(at(`Sun 4am ${NY}`, Date.parse("2026-10-31T12:00:00Z"))).toBe("2026-11-01T09:00:00.000Z");
   });
@@ -38,6 +40,24 @@ describe("resetInText", () => {
     expect(at("1am (Europe/London)", Date.parse("2026-10-25T00:30:00Z"))).toBe("2026-10-25T01:00:00.000Z");
     // 2:30am on 14 March 2027 is never shown: the clocks go from 2 to 3.
     expect(at(`2:30am ${NY}`, Date.parse("2027-03-14T05:00:00Z"))).toBe("2027-03-14T07:30:00.000Z");
+  });
+
+  it("takes a time just past for that one, not its next (RISA-5644)", () => {
+    const soon = Date.parse("2026-11-23T09:00:20Z");
+    for (const text of ["4am", "Mon 4am", "Nov 23, 4am"])
+      expect(at(`${text} ${NY}`, soon), text).toBe("2026-11-23T09:00:00.000Z");
+    // Just before midnight, read just after it.
+    expect(at("11:59pm (UTC)", Date.parse("2026-11-23T00:01:00Z"))).toBe("2026-11-22T23:59:00.000Z");
+    expect(at("12pm (UTC)")).toBe("2026-11-22T12:00:00.000Z");
+    // Ten minutes past still counts; longer, it is the next one.
+    expect(at("4am (UTC)", Date.parse("2026-11-23T04:10:00Z"))).toBe("2026-11-23T04:00:00.000Z");
+    expect(at("4am (UTC)", Date.parse("2026-11-23T04:10:01Z"))).toBe("2026-11-24T04:00:00.000Z");
+    expect(at(`4am ${NY}`, Date.parse("2026-11-23T09:15:00Z"))).toBe("2026-11-24T09:00:00.000Z");
+  });
+
+  it("gives no answer further on than a weekly limit lasts (RISA-5644)", () => {
+    expect(at("Nov 30, 11am (UTC)")).toBe("2026-11-30T11:00:00.000Z");
+    for (const text of ["Nov 30, 1pm (UTC)", "Dec 30, 4am", "Nov 21, 4am"]) expect(at(text), text).toBeNull();
   });
 
   it("takes this machine's zone when none is named", () => {

@@ -144,16 +144,22 @@ export const dropIn = (
 /**
  * The claims: on git from the store's last fetched copy (no fetch), the empty value with
  * no file, a ClaimsError naming the file when it can't be read; on the hub its list
- * (saved to the cache), or with the hub down this machine's own cached claims.
+ * (saved to the cache), or with the hub down this machine's own cached claims; LIVE: it throws
+ * then, for a caller whose act rests on the other machines' claims as they are now.
  */
 export function claimsNow({
   store,
+  live = false,
   ...opts
-}: { store: { read: (file: string, opts?: { fetch?: boolean }) => string | null } } & HubOpts): Claims {
+}: {
+  store: { read: (file: string, opts?: { fetch?: boolean }) => string | null };
+  live?: boolean;
+} & HubOpts): Claims {
   if (liveBackend(store, "claims") !== "hub") return parseClaims(store.read(CLAIMS_FILE, { fetch: false }));
   const hub = opts.hub ?? defaultHub(opts.env);
   const o = hubOpts(opts);
   const r: { down: boolean; result?: any } = viaHub(() => hub("claims.list", null), o);
+  if (r.down && live) throw new Error("the hub can't be reached, so the other machines' claims are unknown");
   if (r.down) return cachedOwnClaims(opts.machine ?? thisMachine(opts.env), { dir: o.dir }) as Claims;
   saveClaims(r.result, { dir: o.dir });
   return r.result;

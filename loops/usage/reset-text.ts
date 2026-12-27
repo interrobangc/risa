@@ -5,6 +5,10 @@
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const DAY_MS = 86_400_000;
+/** How long after its moment a time is still that one, not its next: a message is read a little after it is written. */
+const JUST_PAST_MS = 10 * 60_000;
+/** The furthest a reset is taken for one: a model's own limit is weekly. */
+const FURTHEST_MS = 8 * DAY_MS;
 
 const RESET = new RegExp(
   `^(?:(${DAYS.join("|")})[a-z]*,?\\s+|(${MONTHS.join("|")})[a-z]*\\s+(\\d{1,2}),?\\s+)?(?:at\\s+)?` +
@@ -37,7 +41,10 @@ function momentsOf(shown: number, zone: string | undefined): number[] {
   return real.length ? real.sort((x, y) => x - y) : [before!];
 }
 
-/** The first time after NOW that TEXT, what a message says after "resets", names; null when it can't be read. Pure. */
+/**
+ * The first time from NOW on that TEXT, what a message says after "resets", names, or one just past (JUST_PAST_MS: the
+ * limit is over); null when it can't be read or lies further on than a limit lasts (FURTHEST_MS). Pure.
+ */
 export function resetInText(text: string | null | undefined, now: number): number | null {
   const m = RESET.exec((text ?? "").trim());
   if (!m) return null;
@@ -52,15 +59,14 @@ export function resetInText(text: string | null | undefined, now: number): numbe
     // fallback: a zone this machine doesn't know
     return null;
   }
-  // A time alone is within a day, a weekday within a week, a date within a year.
-  const days = month ? 366 : weekday ? 7 : 1;
-  for (let i = 0; i <= days; i++) {
+  // From yesterday, whose last minutes may be just past, to the furthest reset's day.
+  for (let i = -1; i <= FURTHEST_MS / DAY_MS; i++) {
     const day = new Date(today + i * DAY_MS);
     if (weekday && DAYS[day.getUTCDay()] !== weekday.toLowerCase()) continue;
     if (month && (MONTHS[day.getUTCMonth()] !== month.toLowerCase() || day.getUTCDate() !== Number(date)))
       continue;
-    const at = momentsOf(day.getTime() + inDay, zone).find((t) => t > now);
-    if (at !== undefined) return at;
+    const at = momentsOf(day.getTime() + inDay, zone).find((t) => t >= now - JUST_PAST_MS);
+    if (at !== undefined) return at - now > FURTHEST_MS ? null : at;
   }
   return null;
 }
