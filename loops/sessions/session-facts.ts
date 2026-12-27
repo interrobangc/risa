@@ -48,11 +48,13 @@ export type FactsOpts = Pick<LiveOpts, "daemon"> & {
   table?: () => ProcTable;
   /** A records folder that can't be read is no sessions; else it throws. A missing one is always none, and with `names` so is a path that is no folder. */
   orNone?: boolean;
+  /** A record that is there but can't be read or parsed throws; else it is told and counts as none. A missing one is always none. */
+  strict?: boolean;
 };
 
-const recordsOf = (dir: string, { names, orNone }: FactsOpts) => {
+const recordsOf = (dir: string, { names, orNone, strict }: FactsOpts) => {
   try {
-    return readRecords(dir, names);
+    return readRecords(dir, names, { strict });
   } catch (e) {
     if (!orNone) throw e;
     return []; // fallback: the caller's word (orNone)

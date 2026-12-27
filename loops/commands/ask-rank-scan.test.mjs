@@ -1,0 +1,173 @@
+// The state tender's scan of the open questions (ask-rank-scan.ts), on fictional checkouts with their real
+// files and a stand-in for the hub: what it reads, what it vouches for, and that whatever it can't read
+// drops that project alone. That its answer is the command's is ranked-view.test.mjs's.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
+import { rankScan } from "./ask-rank-scan.ts";
+
+const NOW = Date.parse("2026-12-20T09:00:00.000Z");
+const TOPICS = [
+  "## Topics",
+  "",
+  "| PRD | Flags | After | Hot files | Doc and notes |",
+  "| --- | ----- | ----- | --------- | ------------- |",
+  "| `oven` | — | — | — | — |",
+  "| `bread` | — | `oven` | — | — |",
+  "",
+  "## Items",
+  "",
+].join("\n");
+
+/** @type {string} */ let root;
+/** @type {Map<string, string>} */ let repos;
+/** Each store name's asks on the hub, or the error its listing throws. @type {Record<string, any>} */ let hub;
+/** @type {string[]} */ let log;
+/** @type {ReturnType<typeof vi.fn>} */ let call;
+
+/** A checkout named NAME, its asks on the hub under `<name>-store`, its backlog in the checkout. */
+function checkout(name, { onHub = true, config = {} } = {}) {
+  const main = join(root, name);
+  for (const d of [".loops/.asks", ".loops/.sessions", "work"]) mkdirSync(join(main, d), { recursive: true });
+  const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+  const inbox = { repo: "git@example.invalid:fleet/inbox.git", file: `${name}-store.md` };
+  writeFileSync(join(main, "risa.json"), JSON.stringify({ ...sample, name, inbox, ...config }));
+  writeFileSync(join(main, "work/backlog.md"), TOPICS);
+  if (onHub) writeFileSync(join(main, ".loops/.asks/.on-hub"), "");
+  repos.set(name, main);
+  hub[`${name}-store`] = [];
+  return main;
+}
+const ask = (fields = {}) => ({
+  id: "a1",
+  kind: "question",
+  session: "plan-oven",
+  topic: "oven",
+  text: "Rye or spelt?",
+  options: [],
+  blocks: "soon",
+  push: "go-between",
+  askedAt: "2026-12-20T08:00:00.000Z",
+  ...fields,
+});
+const record = (main, name, text = JSON.stringify({ kind: "plan", pid: 999_999 })) =>
+  writeFileSync(join(main, ".loops/.sessions", `${name}.json`), text);
+const scan = (env = {}) =>
+  rankScan({
+    repos,
+    machine: "galley",
+    now: NOW,
+    env: { RISA_INBOX_STORE: join(root, "clones"), ...env },
+    call: /** @type {any} */ (call),
+    log: (line) => log.push(line),
+  });
+const RANKED = { id: "a1", urgency: "now", reasons: ["bread waits on it"], push: true };
+const factOf = (name, questions) => ({
+  kind: "asks-ranked",
+  key: name,
+  fact: { project: `${name}-store`, questions },
+});
+
+beforeEach(() => {
+  root = testTempDir("ask-rank-");
+  repos = new Map();
+  hub = {};
+  log = [];
+  call = vi.fn(async (op, { project }) => {
+    if (op !== "asks.list") throw new Error(`unexpected ${op}`);
+    if (hub[project] instanceof Error) throw hub[project];
+    return hub[project].map((a) => ({ ask: a, machine: "galley", archived: false }));
+  });
+});
+
+it("gives an empty list where no question is open, with no topics and no records read", async () => {
+  const main = checkout("bakery");
+  hub["bakery-store"] = [
+    ask({ kind: "report" }),
+    ask({ id: "a2", answeredAt: "2026-12-20T08:30:00.000Z" }),
+    ask({ id: "a3", doneAt: "2026-12-20T08:30:00.000Z" }),
+  ];
+  // Either would drop the project if it were read.
+  mkdirSync(join(main, "work/archive.md"));
+  writeFileSync(join(main, "work/backlog.md"), "## Topics\n\n| Not | A table |\n| - | - |\n| x | y |\n");
+  for (const holder of ["backlog", "tender", "coordinator"]) record(main, holder, "{ torn");
+  checkout("cellar", { onHub: false });
+  expect(await scan()).toEqual([factOf("bakery", []), factOf("cellar", [])]);
+  expect(call.mock.calls).toEqual([["asks.list", { project: "bakery-store", archived: false }]]);
+  expect(log).toEqual([]);
+});
+
+it("ranks an open question, reading no record but its asker's and the holders'", async () => {
+  const main = checkout("bakery");
+  hub["bakery-store"] = [ask()];
+  record(main, "slice-other-1", "{ torn");
+  expect(await scan()).toEqual([factOf("bakery", [RANKED])]);
+  record(main, "plan-oven");
+  expect((await scan())[0].fact.questions[0].reasons).toEqual(["bread waits on it", "its session has ended"]);
+  expect(log).toEqual([]);
+});
+
+it("gives no fact for an open question that is still a file here", async () => {
+  const main = checkout("bakery", { onHub: false });
+  writeFileSync(join(main, ".loops/.asks/a1.json"), JSON.stringify(ask()));
+  expect(await scan()).toEqual([]);
+  expect(call).not.toHaveBeenCalled();
+});
+
+it("gives no fact where the topics can't be known current: a store whose clone holds no switch", async () => {
+  const inbox = { repo: join(root, "no-such-store.git"), planning: true };
+  checkout("bakery", { config: { inbox } });
+  hub.bakery = [ask()];
+  expect(await scan()).toEqual([]);
+  expect(log).toEqual([]);
+  hub.bakery = [];
+  expect(await scan()).toEqual([
+    { kind: "asks-ranked", key: "bakery", fact: { project: "bakery", questions: [] } },
+  ]);
+});
+
+const BREAKS = {
+  "the asks can't be listed": () => (hub["bakery-store"] = new Error("the hub went away")),
+  "the topics can't be read": (main) => {
+    writeFileSync(join(main, "work/backlog.md"), TOPICS.replace("| Flags |", "| Pennants |"));
+  },
+  "its asker's record is torn": (main) => record(main, "plan-oven", "{ torn"),
+  "the go-between's record is torn": (main) => record(main, "backlog", "{ torn"),
+  "the tender's record is torn": (main) => record(main, "tender", "{ torn"),
+  "the coordinator's record is torn": (main) => record(main, "coordinator", "{ torn"),
+  "its config is torn": (main) => writeFileSync(join(main, "risa.json"), "{ torn"),
+};
+it.each(Object.entries(BREAKS))("drops the project alone, and says so, when %s", async (_, broken) => {
+  const main = checkout("bakery");
+  checkout("cellar");
+  hub["bakery-store"] = [ask()];
+  hub["cellar-store"] = [ask()];
+  broken(main);
+  expect(await scan()).toEqual([factOf("cellar", [RANKED])]);
+  expect(log).toHaveLength(1);
+  expect(log[0]).toContain(`the questions of bakery (${main})`);
+});
+
+it.each(["RISA_ASK_IDLE_MIN", "RISA_TENDER_MIN", "RISA_COORDINATOR_MIN"])(
+  "gives no fact for an open question while %s isn't the standard one",
+  async (key) => {
+    checkout("bakery");
+    hub["bakery-store"] = [ask()];
+    expect(await scan({ [key]: "1" })).toEqual([]);
+    expect(await scan({ [key]: "" })).toEqual([factOf("bakery", [RANKED])]);
+  },
+);
+
+it("reads each project's own folders, whatever the environment names", async () => {
+  checkout("bakery");
+  hub["bakery-store"] = [ask()];
+  const elsewhere = join(root, "elsewhere");
+  mkdirSync(elsewhere);
+  for (const name of ["plan-oven", "backlog"]) writeFileSync(join(elsewhere, `${name}.json`), "{ torn");
+  const env = { RISA_ASKS_DIR: elsewhere, RISA_SESSIONS_DIR: elsewhere };
+  for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+  onTestFinished(() => vi.unstubAllEnvs());
+  expect(await scan(env)).toEqual([factOf("bakery", [RANKED])]);
+});

@@ -8,6 +8,9 @@
 // - owe() at each connect, then put(db): the tender's lasting row (records kind TENDER_KIND, key the
 //   machine's name, { release }); a put that fails (a transient fault, a hub without the records table)
 //   is tried again at each call until one succeeds (RISA-1621).
+// - rank(db, rows): each round, the facts `ranked` gives for the rows' projects, held for this round's
+//   publish alone (shown adds them, PINNED too): none without a connection, before a scan gave rows, or
+//   when it throws. What an earlier round held is dropped first, so a project it can't vouch for loses its row.
 // - send(db, rows): the scanned rows to the turn publisher (`turns`).
 import { loadMachineConfig } from "../config/machine.ts";
 import { releaseOf } from "../shared/this-release.ts";
@@ -20,14 +23,17 @@ import { message, scrub } from "./tender-text.ts";
 export function tenderHub({
   call,
   turns,
+  ranked,
   machine,
   env,
   pinned,
+  now,
   log,
-}: Pick<Scanners, "call" | "turns"> & {
+}: Pick<Scanners, "call" | "turns" | "ranked"> & {
   machine: string;
   env: Record<string, string | undefined>;
   pinned: boolean;
+  now: () => number;
   log: (line: string) => void;
 }) {
   let hub: { hubNext: string | null; hubNow: string | null } = { hubNext: null, hubNow: null };
@@ -35,10 +41,33 @@ export function tenderHub({
   let owed = false;
   let tenderFault = "";
   let turnsFault = "";
+  let held: Fact[] = [];
+  let rankFault = "";
 
   return {
-    /** The facts as published: the tender fact carrying the hub's fingerprints. */
-    shown: (facts: Fact[] | null) => (facts && !pinned ? withHubFacts(facts, hub) : facts),
+    /** The facts as published: the tender fact carrying the hub's fingerprints, then what rank held. */
+    shown: (facts: Fact[] | null) => facts && [...(pinned ? facts : withHubFacts(facts, hub)), ...held],
+
+    async rank(db: any, rows: Scanned | null) {
+      held = [];
+      if (!db || !rows) return;
+      const faults: string[] = [];
+      try {
+        held = await ranked({
+          repos: rows.repos,
+          machine,
+          now: now(),
+          env,
+          call: (op, args) => call(db, op, args),
+          log: (line) => faults.push(line),
+        });
+      } catch (e) {
+        faults.push(`the ranking failed: ${message(e)}`);
+      }
+      const line = faults.map(scrub).join("; ");
+      if (line && line !== rankFault) log(line);
+      rankFault = line;
+    },
 
     async scan(db: any) {
       if (pinned || !db) return;

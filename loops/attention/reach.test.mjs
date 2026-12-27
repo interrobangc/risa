@@ -26,6 +26,8 @@ import {
   markPushed,
   markRelayed,
   pushText,
+  rankAsks,
+  rankedQuestions,
   queuePush,
   relayFrom,
   relayOverdue,
@@ -253,6 +255,73 @@ describe("relayed by the go-between", () => {
       ["a4", false],
       ["a1", false],
     ]);
+  });
+});
+
+describe("ranked for a reader elsewhere", () => {
+  const here = { machine: "galley" };
+  const stall = ask({ id: "a7", session: TENDER_ASKER, for: "tender" });
+  const list = [
+    ask({ blocks: "no" }),
+    ask({ id: "a2", blocks: "soon", topic: "flour" }),
+    ask({ id: "a3" }),
+    ask({ id: "a4", session: "plan-gone", askedAt: iso(T - MIN) }),
+    ask({ id: "a5", relayedAt: iso(T) }),
+    ask({ id: "a6", pushedAt: iso(T) }),
+    stall,
+    ask({ id: "a8", push: null }),
+    ask({ id: "a9", push: "dispatcher" }),
+    ask({ id: "a10", machine: "pantry" }),
+    ...SETTLED.map((s, i) => ask({ id: `a${i + 11}`, ...s })),
+    ask({ id: "a13", kind: "report", blocks: undefined }),
+    ask({ id: "a14", kind: "report", notice: true, blocks: undefined }),
+  ];
+  const there = facts(
+    { goBetween: true, tender: true },
+    {
+      sessions: [
+        { name: "prd-oven", kind: "prd", live: true },
+        { name: "plan-gone", kind: "plan", live: false },
+      ],
+      rows: [{ topic: "bread", after: ["flour"] }],
+    },
+  );
+
+  it("keeps rankAsks' order, urgency and reasons, with no report, notice or settled question", () => {
+    const ranked = rankedQuestions(list, there, T, here);
+    const want = rankAsks(list, there, here).filter((a) => a.urgency !== null);
+    expect(ranked.map(({ push: _push, ...q }) => q)).toEqual(
+      want.map(({ id, urgency, reasons }) => ({ id, urgency, reasons })),
+    );
+    expect(ids(ranked).toSorted()).toEqual(
+      ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10"].toSorted(),
+    );
+    expect(ranked.find((q) => q.id === "a2")).toEqual({
+      id: "a2",
+      urgency: "now",
+      reasons: ["holds a slot", "bread waits on it"],
+      push: true,
+    });
+  });
+
+  it("marks a push exactly where the relay does: not one relayed, held, pushed or another's to push", () => {
+    const pushes = (/** @type {any} */ f, opts = {}) =>
+      ids(rankedQuestions(list, f, T, { ...here, ...opts }).filter((q) => q.push)).toSorted();
+    const byRelay = (/** @type {any} */ f, opts = {}) =>
+      ids(
+        relayPlan(list, f, T, { ...here, ...opts }).questions.filter((a) => a.push && a.kind === "question"),
+      ).toSorted();
+    expect(pushes(there)).toEqual(["a10", "a2", "a3", "a4"]);
+    for (const [f, opts] of [
+      [there, {}],
+      [there, { tenderMin: 0 }],
+      [facts({}), {}],
+      [{ ...there, promptAt: iso(T) }, {}],
+      [{ ...there, promptAt: iso(T) }, { idleMin: 0 }],
+    ])
+      expect(pushes(f, opts)).toEqual(byRelay(f, opts));
+    expect(pushes({ ...there, promptAt: iso(T) })).toEqual([]);
+    expect(pushes(there, { tenderMin: 0 })).toContain("a7");
   });
 });
 

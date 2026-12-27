@@ -25,9 +25,13 @@ import { kindOfName } from "../roles/door.ts";
 export const sessionsBeside = (dir: string, names?: string[]): SessionFacts =>
   sessionFacts(factsPaths(dir).sessionsDir, { names, orNone: true });
 
+/** The names of the sessions that asked ASKS, each once. */
+export const askersOf = (asks: Ask[]): string[] => [
+  ...new Set(asks.flatMap(({ session }) => (isSessionName(session) ? [session] : []))),
+];
+
 /** The sessions that asked ASKS, no other record read: all the ranking asks about, of the thousands kept (RISA-5323). */
-export const askersBeside = (dir: string, asks: Ask[]): SessionFacts =>
-  sessionsBeside(dir, [...new Set(asks.flatMap(({ session }) => (isSessionName(session) ? [session] : [])))]);
+export const askersBeside = (dir: string, asks: Ask[]): SessionFacts => sessionsBeside(dir, askersOf(asks));
 
 /**
  * The facts rankAsks reads, gathered from the asks folder (factsPaths): the session
@@ -83,15 +87,22 @@ export const holdersBeside = (dir: string): SessionFacts => sessionsBeside(dir, 
 /** Who is there to take an ask before the user. */
 export const whoIsLiveIn = (dir: string): Live => whoIsLive(holdersBeside(dir).seats);
 
-/** What the relay reads: gatherFacts, who takes an ask, and when the user last typed to a live go-between. */
-export async function relayFacts(dir: string): Promise<RelayFacts> {
-  const facts = sessionsBeside(dir);
+/** What the relay reads of the sessions FACTS: who waits on what, who takes an ask, and when the user last typed to a live go-between. */
+export function relayFactsOf(facts: SessionFacts): Omit<RelayFacts, "rows"> {
   const live = whoIsLive(facts.seats);
   return {
-    ...(await gatherFacts(dir, facts)),
+    sessions: facts.seats,
+    waitedOn: facts.waitsOn,
     live,
     promptAt: live.goBetween ? facts.promptOf(CAPTAIN_SESSION) : null,
   };
+}
+
+/** relayFactsOf every session beside DIR, with the registry's rows. */
+export async function relayFacts(dir: string): Promise<RelayFacts> {
+  const facts = sessionsBeside(dir);
+  const seen = relayFactsOf(facts);
+  return { ...seen, rows: (await gatherFacts(dir, facts)).rows };
 }
 
 /**

@@ -71,6 +71,15 @@ export type Scanners = AccountScanners & {
       log: (line: string) => void;
     },
   ) => Promise<unknown>;
+  /** One fact per project it can vouch for now, worked out afresh each connected round. Fleet publishes them and doesn't know what they hold. */
+  ranked: (o: {
+    repos: Map<string, string>;
+    machine: string;
+    now: number;
+    env: Env;
+    call: (op: string, args: Record<string, unknown>) => Promise<any>;
+    log: (line: string) => void;
+  }) => Promise<Fact[]>;
   /** The hub's operations. */
   call: HubCall;
   /** Asked each round: starts the nightly dump of the hub at URL when this machine holds it and it is due. */

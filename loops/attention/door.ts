@@ -74,12 +74,13 @@ export {
   fallbackPushes,
   filedReach,
   heldFor,
+  rankedQuestions,
   relayFrom,
   relayOverdue,
   relayPlan,
   toPush,
 } from "./reach.ts";
-export type { Live, RelayFacts, RelayPlan, Windows } from "./reach.ts";
+export type { Live, RankedQuestion, RelayFacts, RelayPlan, Windows } from "./reach.ts";
 export {
   handToCoordinator,
   handToDispatcher,

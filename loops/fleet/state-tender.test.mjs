@@ -228,6 +228,7 @@ describe("run", () => {
             new Map(accounts.map((a) => [a, { usage: { fiveHour: null, sevenDay: null }, readAt: null, stalledUntil: null }])),
           planOf: () => ({ key: "plan-of-the-baker", drainLine: 90 }),
           turns: async () => {},
+          ranked: async () => [],
           call: async () => [],
           nightly: async () => {},
         }, { rounds: 1 }).then((code) => console.log(JSON.stringify({ code, seen })));`;
