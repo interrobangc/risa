@@ -8,18 +8,17 @@
 //
 // A message is claimed once, by console.take, which is never called twice for one token. A take is announced in
 // the session's run file before the call and settled after it, so one cut off anywhere (a crash, the hub lost) is
-// asked about later by its token, and what it claimed is told as unanswered (or rejected, where its signature is
-// bad): never given again.
+// asked about later by its token, and what it claimed is told as unanswered: never given again. A message found to
+// have a bad signature is noted there too, before the hub is asked to reject it.
 // It keeps nothing of its own: started again, it reads all this from the run files and the hub.
 import { createHash, randomUUID } from "node:crypto";
 import { HUB_VAR } from "../config/machine.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { releaseOf } from "../shared/this-release.ts";
-import { HubDown, HubOld, connect as connectHub } from "../store/hub-db.ts";
+import { HubDown, HubOld, connect as connectHub, lostConnection } from "../store/hub-db.ts";
 import type { Db } from "../store/hub-db.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { verifyConsoleEnvelope } from "./console-envelope.ts";
-import type { ConsoleEnvelope } from "./console-envelope.ts";
 import { beatRun, courierPass } from "./courier-pass.ts";
 import type { RunHere, SeenRun, Waiting } from "./courier-pass.ts";
 import { listenCourier } from "./courier-socket.ts";
@@ -60,9 +59,11 @@ export type CourierFacts = {
   /** A take is announced (`ok`), or may not be made; settled with what it claimed; or was lost: what it claimed is left. */
   beginTake(take: TakeId): string;
   settleTake(take: TakeId, ids: string[]): void;
+  /** IDS of the take have a bad signature, kept with it until they are rejected. */
+  badTake(take: TakeId, ids: string[]): void;
   lostTake(take: TakeId, ids: string[]): void;
   /** The takes in FOLDER no hook waits for any more. */
-  openTakes(folder: string, now: number): (TakeId & { at: number })[];
+  openTakes(folder: string, now: number): (TakeId & { at: number; bad: string[] })[];
   setOwner(
     run: Pick<RunHere, "folder" | "name" | "launch">,
     conversation: string,
@@ -140,14 +141,12 @@ export async function runCourier(
     return answer;
   };
 
-  /** Those of MESSAGES, TOKEN's, that are the phone's, each other one rejected on the hub first. */
-  async function sorted(messages: ConsoleEnvelope[], token: string, key: ReturnType<typeof readConsoleKey>) {
-    const good = messages.filter((m) => verifyConsoleEnvelope(m, key) !== "bad");
-    for (const { id } of messages.filter((m) => !good.includes(m))) {
+  /** IDS of TOKEN's take, whose signature is bad, rejected on the hub. */
+  async function reject(ids: string[], token: string) {
+    for (const id of ids) {
       await call("console.reject", { id, token });
       log(`message ${id} has a bad signature: rejected`);
     }
-    return good;
   }
 
   /** Messages for ASK's session, whose take is announced: claimed, checked, and settled in its run file. */
@@ -194,11 +193,13 @@ export async function runCourier(
       return { refused: "this take was made before" };
     }
     const key = readConsoleKey(env);
-    let good: ConsoleEnvelope[];
+    const good = answer.messages.filter((m) => verifyConsoleEnvelope(m, key) !== "bad");
+    const bad = answer.messages.filter((m) => !good.includes(m)).map((m) => m.id);
     try {
-      good = await sorted(answer.messages, token, key);
+      if (bad.length) facts.badTake(id, bad);
+      await reject(bad, token);
     } catch (e) {
-      // The token stays here too: a pass sorts what it claimed again, and none of it was given.
+      // The token stays here too: a pass rejects these and tells the others, as none was given.
       say(`a bad signature for ${project}/${name} isn't rejected yet: ${why(e)}`);
       return { refused: "the hub didn't answer" };
     }
@@ -222,14 +223,19 @@ export async function runCourier(
     const asked = Date.now();
     const open = facts.openTakes(folder, asked);
     if (!open.length) return;
-    const claimed: Record<string, ConsoleEnvelope[]> = await call("console.taken", {
+    const claimed: Record<string, string[]> = await call("console.taken", {
       machine: facts.machine,
       tokens: open.map((t) => t.token),
     });
-    const key = readConsoleKey(env);
     for (const t of open) {
-      const ids = (await sorted(claimed[t.token] ?? [], t.token, key)).map((m) => m.id);
-      if (claimed[t.token]?.length || asked - t.at >= NEVER_MADE_MS) facts.lostTake(t, ids);
+      const ids = claimed[t.token] ?? [];
+      const bad = ids.filter((id) => t.bad.includes(id));
+      await reject(bad, t.token);
+      if (ids.length || asked - t.at >= NEVER_MADE_MS)
+        facts.lostTake(
+          t,
+          ids.filter((id) => !bad.includes(id)),
+        );
     }
   }
 
@@ -315,18 +321,18 @@ export async function runCourier(
     try {
       await db.listen("console", (project) => ours(project) && nudge(), nudge);
     } catch (e) {
-      await close({ lost: true });
+      await close();
       throw e;
     }
   };
-  /** Closes the connection: one already LOST may have nothing left to close, any other says what went wrong. */
-  const close = async ({ lost = false } = {}) => {
+  /** Closes the connection; a failure is told, unless it only says that the connection is lost already. */
+  const close = async () => {
     const db = hub;
     hub = null;
     try {
       await (db?.abort ?? db?.end)?.();
     } catch (e) {
-      if (!lost) log(`the hub's connection didn't close: ${why(e)}`);
+      if (!lostConnection(e)) log(`the hub's connection didn't close: ${why(e)}`);
     }
   };
   const door = await listenCourier(answer, { env, log });
@@ -347,7 +353,7 @@ export async function runCourier(
       say(`the pass failed: ${why(e)}`);
       if (e instanceof HubOld) restMs = OLD_HUB_MS;
       else if (e instanceof HubDown) {
-        await close({ lost: true });
+        await close();
         restMs = retryMs;
         retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
       }

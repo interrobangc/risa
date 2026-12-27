@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { TAKE_TIMEOUT_MS } from "../messaging/hub-console.ts";
 import { stub } from "../test-support/autostart-fixture.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -29,6 +30,44 @@ it("the unit runs the release's own courier", () => {
   );
   expect(render("systemd", unit())).toContain('"/r/bin/risa" courier run');
 });
+
+/** What the unit's text asks of its host: started again whatever its exit, how soon, the time a stop gets, its logs. */
+const asked = {
+  launchd: () => {
+    const text = render("launchd", unit());
+    const value = (/** @type {string} */ key) =>
+      new RegExp(`<key>${key}</key>\\s*<(?:(\\w+)/>|\\w+>([^<]*)<)`).exec(text)?.slice(1).find(Boolean);
+    return {
+      always: value("KeepAlive") === "true" && value("RunAtLoad") === "true",
+      again: Number(value("ThrottleInterval")),
+      stop: Number(value("ExitTimeOut")),
+      logs: [value("StandardOutPath"), value("StandardErrorPath")],
+    };
+  },
+  systemd: () => {
+    const lines = render("systemd", unit()).split("\n");
+    const value = (/** @type {string} */ key) =>
+      lines.find((l) => l.startsWith(`${key}=`))?.slice(key.length + 1);
+    return {
+      // With no limit on how often, which would end the restarts.
+      always: value("Restart") === "always" && value("StartLimitIntervalSec") === "0",
+      again: Number(value("RestartSec")),
+      stop: Number(value("TimeoutStopSec")),
+      logs: [value("StandardOutput"), value("StandardError")].map((l) => l?.replace(/^append:/, "")),
+    };
+  },
+};
+it.each(/** @type {const} */ (["launchd", "systemd"]))(
+  "on %s it is started again within seconds of any exit, may settle a take as it stops, and logs in Risa's home",
+  (kind) => {
+    const { always, again, stop, logs } = asked[kind]();
+    expect(always).toBe(true);
+    expect(again).toBeGreaterThan(0);
+    expect(again).toBeLessThanOrEqual(10);
+    expect(stop * 1000).toBeGreaterThan(TAKE_TIMEOUT_MS);
+    expect(logs).toEqual(["/h/.risa/courier.log", "/h/.risa/courier.log"]);
+  },
+);
 
 describe.each(/** @type {const} */ (["launchd", "systemd"]))("on %s", (kind) => {
   /** @type {any} */

@@ -104,10 +104,18 @@ describe("scheduling's page", () => {
   it("keeps the claims' rules free of every other module, and the hub's child as light as it was", () => {
     expect(Array.from(loadedModules(join(HERE, "claim-rules.ts")))).toEqual([join(HERE, "claim-rules.ts")]);
     // 112 before the lead: its lease's rules and hub operations (fleet's lead-rules.ts, lead-hub.ts) are the
-    // child's own; the other two are the inbox keeper and messaging's deliver-here.ts. 116 before phone chat's mailbox, whose
-    // operations and signed message (messaging's hub-console.ts, console-envelope.ts) are the child's own, and
-    // whose courier's socket (courier-socket.ts, shared's socket-path.ts) comes with messaging's door.
-    expect(loadedModules(resolve(HERE, "../store/hub-ops.ts")).size).toBeLessThanOrEqual(120);
+    // child's own; the other two are the inbox keeper and messaging's deliver-here.ts. Phone chat's mailbox is
+    // counted apart: its operations and signed message are the child's own, its socket comes with messaging's door.
+    const mailbox = [
+      "messaging/hub-console.ts",
+      "messaging/console-envelope.ts",
+      "messaging/courier-socket.ts",
+      "shared/socket-path.ts",
+    ].map((f) => resolve(HERE, "..", f));
+    const others = Array.from(loadedModules(resolve(HERE, "../store/hub-ops.ts"))).filter(
+      (f) => !mailbox.includes(f),
+    );
+    expect(others.length).toBeLessThanOrEqual(116);
   });
 
   it("keeps the ledger free of the backlog", () => {

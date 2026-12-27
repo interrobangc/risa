@@ -240,12 +240,14 @@ describe("closing a run", () => {
     expect(s.close(61 * MINUTE)).toBe("wait");
   });
 
-  it("asked for one launch leaves another under its name alone", () => {
+  it("asked for one process leaves another under its name alone, its own launch resumed too", () => {
     const s = inTurn();
     s.take("k", "m1");
-    expect(chat.closeRun(s.sessions, "scout", NOW, "launch-0")).toBe("clear");
+    expect(chat.closeRun(s.sessions, "scout", NOW, "launch-0.1")).toBe("clear");
+    expect(chat.closeRun(s.sessions, "scout", NOW, "launch-1.1")).toBe("clear");
     expect(s.file()?.closing).toBeNull();
-    expect(chat.closeRun(s.sessions, "scout", NOW, "launch-1")).toBe("wait");
+    const own = chat.processIdOf(/** @type {any} */ (readRecord(s.sessions, "scout")));
+    expect(chat.closeRun(s.sessions, "scout", NOW, own)).toBe("wait");
   });
 
   it("is clear for a session that is over", () => {

@@ -7,6 +7,7 @@ import { listenCourier } from "../messaging/courier-socket.ts";
 import { runAsync } from "../test-support/run-async.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { runHand } from "./chat-hand.ts";
 import * as chat from "./chat-run.ts";
 
 const HAND = join(import.meta.dirname, "chat-hand.sh");
@@ -102,6 +103,7 @@ async function scout({ mail = /** @type {string[]} */ ([]), delay = 0, courier =
   };
   return {
     run,
+    env,
     at,
     flag,
     mail,
@@ -152,13 +154,13 @@ describe("the hand", () => {
       s.flag();
       return s.at("stop");
     };
-    for (let i = 1; i <= 7; i++) expect(await stopWith(`message ${i}`)).toContain(`message ${i}`);
+    for (let i = 1; i <= 8; i++) expect(await stopWith(`message ${i}`)).toContain(`message ${i}`);
     // A tool that ran, with no mail then, starts the row again: 8 more go on.
     s.flag(false);
     expect(await s.at("tool")).toBe("");
-    for (let i = 8; i <= 15; i++) expect(await stopWith(`message ${i}`)).toContain(`message ${i}`);
+    for (let i = 9; i <= 16; i++) expect(await stopWith(`message ${i}`)).toContain(`message ${i}`);
     expect(await stopWith("late")).toBe("");
-    expect([s.asked(), s.file().turn]).toEqual([15, null]);
+    expect([s.asked(), s.file().turn]).toEqual([16, null]);
   });
 
   it("whose text is lost after it printed it leaves the message to be told, even past the turn's own Stop", async () => {
@@ -167,6 +169,33 @@ describe("the hand", () => {
     expect(s.file().claimed).toMatchObject([{ id: "m1-0" }]);
     expect(await s.at("stop")).toBe("");
     expect(s.file()).toMatchObject({ claimed: [], left: ["m1-0"] });
+  });
+
+  it("tells its text as given only once all of it is out", async () => {
+    const s = await scout({ mail: ["slow"] });
+    const giving = join(dirname(s.stops), "launch-1.1.giving");
+    const hook = (/** @type {(out: string) => Promise<void>} */ print) =>
+      runHand("prompt", JSON.stringify({ session_id: "talk-1", hook_event_name: EVENT.prompt }), {
+        env: { ...s.env, RISA_CHAT_GIVING: giving },
+        print,
+      });
+    /** @type {() => void} */
+    let drained = () => {};
+    const out = new Promise((printing) => {
+      void hook((text) => {
+        printing(text);
+        return new Promise((done) => (drained = done));
+      });
+    });
+    expect(await out).toContain("slow");
+    await new Promise((done) => setTimeout(done, 50));
+    expect(existsSync(giving)).toBe(false);
+    drained();
+    await expect.poll(() => existsSync(giving)).toBe(true);
+    rmSync(giving);
+    s.mail.push("cut");
+    await expect(hook(() => Promise.reject(new Error("the pipe closed")))).rejects.toThrow("the pipe closed");
+    expect(existsSync(giving)).toBe(false);
   });
 
   it("takes nothing for a subagent, another session, an open question or a launch it can't tie to its record", async () => {

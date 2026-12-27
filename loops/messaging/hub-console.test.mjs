@@ -124,7 +124,7 @@ describe("console.take", () => {
     expect(await call("console.take", ask)).toEqual({ messages: [], used: [first.id] });
     expect(await state(second.id)).toBe("queued");
     const tokens = [ask.token, "never-used"];
-    const told = { [ask.token]: [first], "never-used": [] };
+    const told = { [ask.token]: [first.id], "never-used": [] };
     expect(await call("console.taken", { tokens, machine: "galley" })).toEqual(told);
     expect(await state(second.id)).toBe("queued");
     await call("console.reject", { id: first.id, token: ask.token });

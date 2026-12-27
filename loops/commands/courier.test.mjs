@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { KEY_TEXT, envelope } from "../messaging/console-fixture.ts";
 import { runCourier } from "../messaging/courier.ts";
 import { askCourier } from "../messaging/door.ts";
@@ -122,9 +122,9 @@ async function machine({ key = true, on = true } = {}) {
     expect((await call(db, "console.send", e)).state).toBe("queued");
     return e.id;
   };
-  /** The courier's own process. */
-  const spawnCourier = () => {
-    const child = spawnGroup(process.execPath, [join(import.meta.dirname, "courier.ts"), "run"], {
+  /** The courier's own process, or node's on ARGS. */
+  const spawnCourier = (args = [join(import.meta.dirname, "courier.ts"), "run"]) => {
+    const child = spawnGroup(process.execPath, args, {
       env,
       stdio: ["ignore", "pipe", "pipe"],
       limit: 60,
@@ -305,7 +305,8 @@ describe("a session that takes nothing", () => {
     await m.start();
     writeRecord(m.sessions, "rotating", { rotating: true });
     writeRecord(m.sessions, "ended", { ended: new Date().toISOString() });
-    writeRecord(m.sessions, "older", { launchId: "launch-newer" });
+    // Signed off, and still in its last turn: its name is no older launch's yet.
+    writeRecord(m.sessions, "older", { launchId: "launch-newer", bye: new Date().toISOString() });
     const ids = [];
     for (const to of [...names, `prd-${topic}`]) ids.push(await m.send("hello", { to }));
     expect(await rotating.take()).toBe("rotating");
@@ -395,20 +396,24 @@ describe("a take cut off", () => {
     let connections = 0;
     let gone = false;
     const connectTo = async () => {
-      connections += 1;
+      const first = ++connections === 1;
       gone = false;
-      return { ...db, end: async () => {}, abort: undefined };
+      const end = async () => {
+        if (first) throw new Error("the socket is stuck");
+      };
+      return { ...db, end, abort: undefined };
     };
     const seam = async (/** @type {any} */ on, /** @type {string} */ op, /** @type {any} */ args) => {
       if (op === "console.take" && connections === 1) gone = true;
       if (gone) throw new HubDown("the server went away");
       return call(on, op, args);
     };
-    await m.start({ connectTo, seam });
+    const { lines } = await m.start({ connectTo, seam });
     await m.send();
     await soon(scout.flag).toBe(true);
     expect(await scout.take()).toBe("the hub didn't answer");
     await soon(() => connections).toBe(2);
+    expect(lines).toContain("the hub's connection didn't close: the socket is stuck");
     scout.age(61_000);
     await soon(() => scout.file().takes).toEqual({});
     await soon(async () => await scout.take()).toEqual(["is the oven hot?"]);
@@ -500,32 +505,63 @@ describe.runIf(process.env.RISA_TEST_PG_URL)("the process", () => {
     expect(existsSync(join(m.home, ".risa", "courier.lock"))).toBe(false);
   });
 
-  it.each([true, false])(
-    "killed once it settled a take tells what no hand printed (its answer got through: %s), and a new one goes on",
-    async (answered) => {
+  /** A courier that kills itself at WHEN in its first take: `before` the hub's call, once `committed`, once `settled`. */
+  const DYING = `
+    const [when, ...modules] = process.argv.slice(1);
+    const [{ runCourier }, { courierFacts }, { OPS }] = await Promise.all(modules.map((m) => import(m)));
+    const die = (now) => now === when && process.kill(process.pid, "SIGKILL");
+    const log = (line) => console.log(line);
+    const facts = courierFacts({ log });
+    await runCourier({ ...facts, settleTake: (t, ids) => { facts.settleTake(t, ids); die("settled"); } }, {
+      signal: new AbortController().signal,
+      log,
+      call: async (db, op, args) => {
+        if (op !== "console.take") return OPS[op](db, args);
+        die("before");
+        const answer = await OPS[op](db, args);
+        die("committed");
+        return answer;
+      },
+    });`;
+
+  it.each(/** @type {const} */ (["before", "committed", "settled", "answered"]))(
+    "killed in a take (%s) leaves the message queued or told as unanswered, never given twice, and a new one goes on",
+    async (when) => {
       const m = await machine();
       const scout = await m.session();
-      const first = m.spawnCourier();
+      const modules = ["../messaging/courier.ts", "./courier-facts.ts", "../store/hub-ops.ts"];
+      const first = m.spawnCourier([
+        "--input-type=module",
+        "-e",
+        DYING,
+        when,
+        ...modules.map((f) => new URL(f, import.meta.url).href),
+      ]);
       await soon(first.out).toContain("serving");
       const id = await m.send();
       const token = `cut-off-${m.name}`;
-      chat.beginTake(scout.run, token);
+      expect(chat.beginTake(scout.run, token)).toBe("ok");
       const { sessions: folder, name, launch } = scout.run;
       const conversation = String(scout.file().conversation);
       const ask = { ask: "take", folder, name, launch, conversation, token, room: 9_000 };
-      // Killed after its answer, or as soon as the take is settled, whether or not the answer is out by then.
-      const got = askCourier(ask, { timeoutMs: 20_000, env: m.env }).catch(() => null);
-      if (answered) expect(await got).toMatchObject({ messages: [{ text: "is the oven hot?" }] });
-      else await vi.waitUntil(() => scout.file().claimed.length > 0, { timeout: 15_000, interval: 1 });
-      first.child.kill("SIGKILL");
-      await Promise.all([first.code, got]);
-      expect(scout.file()).toMatchObject({ takes: {}, claimed: [{ id, token }] });
-      scout.age(chat.HAND_GONE_MS);
+      const got = await askCourier(ask, { timeoutMs: 20_000, env: m.env }).catch(() => null);
+      if (when === "answered") {
+        expect(got).toMatchObject({ messages: [{ text: "is the oven hot?" }] });
+        first.child.kill("SIGKILL");
+      } else expect(got).toBeNull();
+      await first.code;
+      const settled = when === "settled" || when === "answered";
+      expect((await stateOf(id)).state).toBe(when === "before" ? "queued" : "claimed");
+      expect(scout.file().claimed).toMatchObject(settled ? [{ id, token }] : []);
+      expect(Object.keys(scout.file().takes)).toEqual(settled ? [] : [token]);
+      // A minute on.
+      scout.age(61_000);
       const next = m.spawnCourier();
-      await soon(async () => (await stateOf(id)).unansweredAt).toBeTruthy();
+      if (when !== "before") await soon(async () => (await stateOf(id)).unansweredAt).toBeTruthy();
+      await soon(() => [scout.file().takes, scout.file().claimed, scout.file().left]).toEqual([{}, [], []]);
       await m.send("later");
       await soon(scout.flag).toBe(true);
-      expect(await scout.take()).toEqual(["later"]);
+      expect(await scout.take()).toEqual(when === "before" ? ["is the oven hot?", "later"] : ["later"]);
       next.child.kill("SIGTERM");
       expect(await next.code).toBe(0);
     },

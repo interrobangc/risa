@@ -70,6 +70,8 @@ export interface DriverState {
   companion?: "gone";
 }
 
+export { SOCKET_PATH_MAX } from "../../shared/socket-path.ts";
+
 /**
  * The state file FILE holds, or null when there is none yet (save writes it whole, by rename). One that isn't JSON
  * raises an error naming the file.

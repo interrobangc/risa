@@ -13,7 +13,7 @@
 // - console.bind({ project, name, conversation }): who owns the conversation, the first to bind it.
 // - console.take({ project, name, machine, run, conversation, token, room }): the oldest queued messages
 //   that fit whole in ROOM characters, claimed under TOKEN.
-// - console.taken({ tokens, machine }): the messages each token claimed, but for those rejected. Reads only.
+// - console.taken({ tokens, machine }): the ids each token claimed, but for those rejected. Reads only.
 // - console.reject, seen({ id, token }); console.unanswered({ ids, machine }); console.refuse({ id, machine, reason }).
 // - console.queued({ projects }): what waits in them, and which are switched on.
 // - console.expire(), console.switch({ project }), courier.beat({ machine, … }),
@@ -310,18 +310,18 @@ async function take(db: Db, a: TakeAsk): Promise<TakeAnswer> {
   });
 }
 
-async function taken(db: Db, a: any): Promise<Record<string, ConsoleEnvelope[]>> {
+async function taken(db: Db, a: any): Promise<Record<string, string[]>> {
   need("console.taken", a, "machine");
   const tokens = texts(a.tokens);
   await needConsole(db);
   const rows = await db.query(
-    `select * from console_mail
+    `select id, take_token from console_mail
      where machine = $1 and state = 'claimed' and take_token in (select jsonb_array_elements_text($2::text::jsonb))
      order by queued_at, id`,
     [a.machine, JSON.stringify(tokens)],
   );
   return Object.fromEntries(
-    tokens.map((token) => [token, rows.filter((r) => r.take_token === token).map(signedOf)]),
+    tokens.map((token) => [token, rows.filter((r) => r.take_token === token).map((r) => r.id)]),
   );
 }
 

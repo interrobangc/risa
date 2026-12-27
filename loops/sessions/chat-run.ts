@@ -47,7 +47,8 @@ export const CHAT_FOLDER = ".chat";
 /** A run, by its session's records folder and name, and the launch's id. */
 export type Run = { sessions: string; name: string; launch: string };
 export type ChatOwner = { project: string; name: string };
-type Take = { at: number; gaveUp?: true };
+/** BAD: those of its messages whose signature is bad, until the hub has them rejected. */
+type Take = { at: number; gaveUp?: true; bad?: string[] };
 type Claim = { id: string; token: string; at: number };
 export type RunFile = {
   v: 1;
@@ -94,6 +95,8 @@ export function runOf(env: NodeJS.ProcessEnv): Run | null {
 /** The launch RECORD is of. */
 export const launchOf = (record: SessionRecord): string =>
   String(isHeadless(record) ? (record.launchId ?? record.sessionId ?? "") : (record.pid ?? ""));
+/** RECORD's very process, `<launch>.<pid>`: a launch resumed keeps its id under another pid. */
+export const processIdOf = (record: SessionRecord): string => `${launchOf(record)}.${record.pid ?? ""}`;
 
 const fresh = (now: number): RunFile => ({
   v: 1,
@@ -321,7 +324,14 @@ const givenIn = (run: Run) =>
 export const dropTake = (run: Run, token: string, now = Date.now()) =>
   change(run, undefined, (file) => {
     leaveClaims(file, (c) => c.token === token);
-    file.takes[token] = { at: file.takes[token]?.at ?? now, gaveUp: true };
+    file.takes[token] = { ...(file.takes[token] ?? { at: now }), gaveUp: true };
+  });
+
+/** IDS of TOKEN's take have a bad signature: kept until the hub has them rejected, as it tells no claimed text again. */
+export const badTake = (run: Run, token: string, ids: string[]) =>
+  change(run, undefined, (file) => {
+    const take = file.takes[token];
+    if (take) take.bad = ids;
   });
 
 /** What became of TOKEN is known. */
@@ -361,12 +371,12 @@ const holdsMail = (file: RunFile, now: number) =>
 const runs = (record: SessionRecord) => pidLive(record) || liveState(record).state !== "dead";
 
 /** NAME's live run and its file, or null. */
-function liveRun(sessions: string, name: string): { run: Run; file: RunFile } | null {
+function liveRun(sessions: string, name: string): { run: Run; file: RunFile; process: string } | null {
   const record = readRecord(sessions, name);
   if (!record || record.ended) return null;
   const run = { sessions, name, launch: launchOf(record) };
   const file = run.launch ? readRun(run) : null;
-  return file && runs(record) ? { run, file } : null;
+  return file && runs(record) ? { run, file, process: processIdOf(record) } : null;
 }
 
 export type CloseAnswer = "clear" | "wait" | "late";
@@ -378,11 +388,11 @@ const closeWaitMs = () => Number(process.env.RISA_TEST_CHAT_CLOSE_MS) || CLOSE_W
 /**
  * Whether NAME's session, about to be ended, may be: `clear`; `wait`, as the turn under way holds a message or a
  * take; or `late`, past the limit. The first ask closes it to mail and starts the limit, and no later one
- * starts it again. With LAUNCH, only that launch of NAME is closed.
+ * starts it again. With ONLY (processIdOf), no other process of NAME is closed.
  */
-export function closeRun(sessions: string, name: string, now = Date.now(), launch = ""): CloseAnswer {
+export function closeRun(sessions: string, name: string, now = Date.now(), only = ""): CloseAnswer {
   const live = liveRun(sessions, name);
-  if (!live || (launch && live.run.launch !== launch)) return "clear";
+  if (!live || (only && live.process !== only)) return "clear";
   return change(live.run, "clear", (file) => {
     if (file.closing === null || now - file.closing >= CLOSING_KEPT_MS) file.closing = now;
     const answer = closeAnswer(file, now);
@@ -480,11 +490,14 @@ export function clearLeft(sessions: string, name: string, ids: string[]) {
 }
 
 /** The takes no hand waits for, for the courier to ask the hub about. */
-export const openTakes = (sessions: string, now = Date.now()): { run: Run; token: string; at: number }[] =>
+export const openTakes = (
+  sessions: string,
+  now = Date.now(),
+): { run: Run; token: string; at: number; bad: string[] }[] =>
   chatRuns(sessions).flatMap(({ run, file }) =>
     Object.entries(file.takes)
       .filter(([, t]) => t.gaveUp || now - t.at >= HAND_GONE_MS)
-      .map(([token, t]) => ({ run, token, at: t.at })),
+      .map(([token, t]) => ({ run, token, at: t.at, bad: t.bad ?? [] })),
   );
 
 /** Why RECORD's session, NAME, may take no mail, whatever its run file says: it is being replaced, or over. */

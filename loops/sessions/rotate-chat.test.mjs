@@ -1,11 +1,13 @@
 // A session replaced while its turn holds a phone message (RISA-5548): the real rotate-into.sh, `rotate --self`,
 // `bye --hand-off` and `end --after-turn` from inside that turn, against test-support/rotate-fixture.mjs's
 // throwaway repo. The session is a stub claude; its hand's part (the take, the Stop) is played here
-// through the run file (chat-run.ts), as chat-hand.test.mjs tests it. The messages are fictional.
+// through the run file (chat-run.ts), or, in the first case, by the real hook beside a courier. The messages are fictional.
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { envelope, switchedProject, takeAsk } from "../messaging/console-fixture.ts";
+import { dirname, join } from "node:path";
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { KEY_TEXT, envelope, switchedProject } from "../messaging/console-fixture.ts";
+import { runCourier } from "../messaging/courier.ts";
+import { processOf } from "../shared/processes.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import {
@@ -20,10 +22,14 @@ import {
   useRotateSelf,
   waitSecs,
 } from "../test-support/rotate-fixture.mjs";
+import { runAsync } from "../test-support/run-async.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { alive, testTempDir } from "../test-support/test-temp.mjs";
+import { chatFacts } from "./chat-facts.ts";
 import * as chat from "./chat-run.ts";
 import { readRecord, writeRecord } from "./record.ts";
+import { endCommand } from "./session-end.ts";
 
 useRotateSelf();
 
@@ -68,7 +74,7 @@ const more = () => ({
  * A live session of NAME, a KIND, in the turn t1, which holds message m1 when HOLDS. CMD: what its turn runs once `go`
  * is called. LIMIT: the wait's limit in ms, for what it runs.
  */
-async function inTurn(name, { kind = "backlog", holds = true, cmd = "", limit = 0, id = "m1" } = {}) {
+async function inTurn(name, { kind = "backlog", holds = true, cmd = "", limit = 0 } = {}) {
   mkdirSync(state, { recursive: true });
   const over = { ...more(), STUB_CMD: cmd, ...(limit ? { RISA_TEST_CHAT_CLOSE_MS: String(limit) } : {}) };
   const s = start(holder, [], over);
@@ -83,7 +89,7 @@ async function inTurn(name, { kind = "backlog", holds = true, cmd = "", limit = 
   chat.openTurn(run, "t1");
   if (holds) {
     expect(chat.beginTake(run, "k")).toBe("ok");
-    chat.settleTake(run, "k", [id]);
+    chat.settleTake(run, "k", ["m1"]);
     chat.gaveTake(run, "k");
   }
   const read = (/** @type {string} */ f) =>
@@ -107,15 +113,75 @@ async function inTurn(name, { kind = "backlog", holds = true, cmd = "", limit = 
   };
 }
 
-/** A hub of the case's own. */
-async function hub() {
-  const { url, drop } = await freshHub(join(testTempDir("rotate-chat-hub"), "hub"));
+/**
+ * A phone, a hub and this machine's courier for the case: SEND a message to NAME (its id), and NAME's own hook at an
+ * event, the real script, in CONVERSATION with OVER in its environment: the text it adds.
+ */
+async function phone(name) {
+  const home = testTempDir("rotate-chat");
+  const { url, drop } = await freshHub(join(home, "hub"));
   const db = await connect(url);
+  const project = await switchedProject(db);
+  const env = childEnv({
+    HOME: home,
+    PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
+    RISA_SESSIONS_DIR: sessions,
+    RISA_SESSION_NAME: name,
+    RISA_CONSOLE_DIR: home,
+  });
+  writeFileSync(join(home, "console.key"), KEY_TEXT);
+  const stopped = new AbortController();
+  const facts = {
+    ...chatFacts(),
+    machine: "galley",
+    projects: () => [{ project, folder: sessions }],
+    holders: async () => () => null,
+  };
+  const connection = async () => ({ ...db, end: async () => {}, abort: undefined });
+  /** @type {string[]} */
+  const said = [];
+  const log = (/** @type {string} */ line) => void said.push(line);
+  const ended = runCourier(facts, { env, signal: stopped.signal, log, connect: connection, passMs: 100 });
   onTestFinished(async () => {
+    stopped.abort();
+    await ended;
     await db.end?.();
     await drop();
   });
-  return db;
+  const stateOf = (/** @type {string} */ id) => OPS["console.lookup"](db, { id });
+  return {
+    stateOf,
+    send: async (/** @type {string} */ text) => {
+      const e = envelope({ project, to: name, text });
+      expect((await OPS["console.send"](db, e)).state).toBe("queued");
+      return e.id;
+    },
+    hand: async (
+      /** @type {"prompt" | "tool" | "stop"} */ word,
+      /** @type {string} */ conversation,
+      over,
+    ) => {
+      const event = { prompt: "UserPromptSubmit", tool: "PostToolUse", stop: "Stop" }[word];
+      // Up as soon as the courier's pass has seen what waits, for a session that may take.
+      const flag = chat.mailFlag(sessions, name);
+      const waits = await OPS["console.queued"](db, { projects: [project] });
+      const closing = readRecord(sessions, name)?.rotating;
+      if (waits.rows.length && !closing) await until(() => existsSync(flag), 15_000);
+      const input = {
+        session_id: conversation,
+        hook_event_name: event,
+        prompt_id: `turn of ${conversation}`,
+      };
+      const r = await runAsync("sh", [join(import.meta.dirname, "chat-hand.sh"), word], {
+        env: { ...env, ...over },
+        input: JSON.stringify(input),
+      });
+      expect([r.status, r.stderr]).toEqual([0, ""]);
+      const { hookSpecificOutput: out, systemMessage = "" } = JSON.parse(r.stdout || "{}");
+      expect(systemMessage, said.join("\n")).toBe("");
+      return String(out?.additionalContext ?? "");
+    },
+  };
 }
 
 /** Longer than an end takes to come when nothing holds it back. */
@@ -132,36 +198,35 @@ describe("the replacement script", () => {
   };
 
   it("ends the old session only once the turn that holds a message is over; what comes meanwhile is its successor's", async () => {
-    const db = await hub();
-    const project = await switchedProject(db);
-    const talk = (/** @type {string} */ launch, /** @type {string} */ conversation) =>
-      takeAsk(project, { name: "backlog-harbor", launch, conversation });
-    const send = async (/** @type {string} */ text) => {
-      const e = envelope({ project, to: "backlog-harbor", text });
-      await OPS["console.send"](db, e);
-      return e;
-    };
-    const first = await send("is the oven hot?");
-    expect((await OPS["console.take"](db, talk("launch-1", "talk-1"))).messages).toEqual([first]);
-    const s = await inTurn("backlog-harbor", { id: first.id });
+    const m = await phone("backlog-harbor");
+    const s = await inTurn("backlog-harbor", { holds: false });
+    const old = { RISA_SESSION_PID: String(s.pid), CLAUDE_CODE_MESSAGING_SOCKET: "/s/1.sock" };
+    const first = await m.send("is the oven hot?");
+    expect(await m.hand("tool", "talk-1", old)).toContain("is the oven hot?");
     const r = rotateInto(s);
     await r.waits();
-    const late = await send("and the bread?");
+    const late = await m.send("and the bread?");
     await aWhile();
     expect(s.up()).toBe(true);
-    expect(chat.beginTake(s.run, "late")).toBe("closing");
-    expect(s.opened()).toBe("");
-    s.stop();
+    expect(await m.hand("tool", "talk-1", old)).toBe("");
+    expect([s.opened(), (await m.stateOf(late)).state]).toEqual(["", "queued"]);
+    expect(await m.hand("stop", "talk-1", old)).toBe("");
     const { code, stdout, stderr } = await r.done;
     expect(code, stdout + stderr).toBe(0);
+    await s.ended;
     expect([s.up(), s.left(), s.opened()]).toEqual([false, [], "backlog-harbor\n"]);
-    const next = { ...s.run, launch: "launch-2" };
-    chat.reserveRun(next);
-    chat.bindRun(next, { conversation: "talk-2", socket: "/s/2.sock" }, {}, {});
-    expect(chat.beginTake(next, "late")).toBe("ok");
-    const ask = talk("launch-2", "talk-2");
-    expect((await OPS["console.take"](db, ask)).messages).toEqual([late]);
-    expect((await OPS["console.take"](db, { ...ask, token: `${ask.token}-2` })).messages).toEqual([]);
+    // The successor, as headless.ts and session.sh start it.
+    chat.reserveRun({ ...s.run, launch: "launch-2" });
+    const started = new Date(processOf(process.pid)?.startedMs ?? 0).toISOString();
+    const fresh = { headless: true, launchId: "launch-2", sessionId: "talk-2", pid: process.pid, started };
+    writeRecord(sessions, "backlog-harbor", { ...fresh, ended: undefined, rotating: undefined });
+    const next = { RISA_SESSION_ID: "launch-2", CLAUDE_CODE_MESSAGING_SOCKET: "/s/2.sock" };
+    const text = await m.hand("prompt", "talk-2", next);
+    expect(text).toContain("and the bread?");
+    expect(text).not.toContain("oven");
+    expect(await m.hand("stop", "talk-2", next)).toBe("");
+    expect(await m.stateOf(first)).toMatchObject({ run: String(s.pid), unansweredAt: null });
+    expect(await m.stateOf(late)).toMatchObject({ state: "claimed", run: "launch-2", unansweredAt: null });
   });
 
   it("waits for nothing when the turn holds no message", async () => {
@@ -256,6 +321,51 @@ describe("a session that hands over by ending itself", () => {
     expect(readRecord(sessions, "backlog-harbor")?.selfEnded).toBeTruthy();
     const other = readRecord(sessions, "prd-ovens");
     expect([other?.selfEnded, other?.ended]).toEqual([undefined, undefined]);
+  });
+
+  it("is never the worktree's session, asked for by a shell under no session of its own", async () => {
+    writeRecord(sessions, "prd-ovens", { kind: "prd", pid: process.pid, dir: main });
+    const args = [scripts("commands/end-front.ts"), "own", main, "prd-ovens", "--after-turn"];
+    const { stdout } = await start(process.execPath, args, more()).done;
+    expect(stdout).toContain("end_refused='this shell has no session of its own with a record'");
+    expect(stdout).toContain("end_found=''");
+    expect(readRecord(sessions, "prd-ovens")?.selfEnded).toBeUndefined();
+  });
+
+  it("put off, is that process's alone: its launch resumed under another pid is neither closed, marked nor stopped", async () => {
+    const name = "backlog-harbor";
+    const now = { headless: true, launchId: "launch-1", bgId: "job-2", pid: process.pid };
+    writeRecord(sessions, name, { kind: "backlog", dir: main, ...now });
+    const was = `launch-1.${process.pid + 1}`;
+    const run = (f, ...args) => start(process.execPath, [scripts(f), ...args], more()).done;
+    const [close, mark, stop, end] = await Promise.all([
+      run("sessions/rotate-facts.ts", "chat-close", name, was),
+      run("commands/end-front.ts", "named", main, name, "--turn-over", was),
+      run("sessions/headless.ts", "stop", name, was),
+      start("bash", [scripts("sessions/end-session.sh"), name, "--turn-over", was], more()).done,
+    ]);
+    expect([close.code, stop.code, end.code]).toEqual([3, 3, 1]);
+    expect(mark.stdout).toContain("end_found=''");
+    expect(end.stderr).toContain("nothing was ended");
+    const record = readRecord(sessions, name);
+    expect([record?.selfEnded, record?.ended]).toEqual([undefined, undefined]);
+  });
+
+  it("isn't marked on a record another process took while the mark was made", () => {
+    vi.stubEnv("RISA_SESSIONS_DIR", sessions);
+    const say = vi.spyOn(console, "log").mockImplementation(() => {});
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      say.mockRestore();
+    });
+    writeRecord(sessions, "prd-ovens", { kind: "prd", headless: true, launchId: "launch-1", pid: 101 });
+    const waitingIds = () => {
+      writeRecord(sessions, "prd-ovens", { pid: 102 });
+      return [];
+    };
+    endCommand(["named", main, "prd-ovens", "--turn-over", "launch-1.101"], { waitingIds });
+    expect(say.mock.calls.join()).toContain("end_found=''");
+    expect(readRecord(sessions, "prd-ovens")?.selfEnded).toBeUndefined();
   });
 
   it("is never another session", async () => {

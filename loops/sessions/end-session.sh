@@ -28,9 +28,9 @@
 #
 # --after-turn (RISA-5548) is for the caller's own session, one that hands over by ending itself. With
 # no phone message in its turn it ends as above. With one, nothing is ended or marked yet: a process
-# of its own (this script, --turn-over <launch>, its output in <sessions>/<name>.end.log) waits for the
+# of its own (this script, --turn-over <process>, its output in <sessions>/<name>.end.log) waits for the
 # turn's end, 3 minutes at most (rotate-facts.ts chat-close), then ends the session by its name,
-# marked as one that ended itself: that launch of it alone, never another started under its name.
+# marked as one that ended itself: that process of it alone, never another started, or resumed, under its name.
 #
 # A live headless record (RISA-438: a Claude Code background session, named or
 # the caller's own) is never signalled: `headless.ts stop <name>` stops it
@@ -59,7 +59,7 @@ wait_secs=${RISA_END_WAIT:-10}
 usage="usage: ${prd_cmd} end [<name>] [--after-turn] | end <name> --twins"
 twins="" after_turn="" turn_over=""
 if [[ ${2:-} == --twins ]] && (($# == 2)); then twins=1
-elif [[ ${2:-} == --turn-over && ${3:-} =~ ^[A-Za-z0-9_-]+$ ]] && (($# == 3)); then turn_over=$3
+elif [[ ${2:-} == --turn-over && ${3:-} =~ ^[A-Za-z0-9_-]+\.[0-9]+$ ]] && (($# == 3)); then turn_over=$3
 elif [[ ${1:-} == --after-turn ]] && (($# == 1)); then after_turn=1; set --
 elif [[ ${2:-} == --after-turn ]] && (($# == 2)); then after_turn=1
 else (($# <= 1)) || die "$usage"; fi
@@ -77,12 +77,12 @@ checked() {
   esac
 }
 # first_reads named NAME [OPTION] | own [SESSION] [--after-turn] → sets end_found, end_name, end_pid,
-# end_headless, end_later, end_launch and end_refused from one node start (commands/end-front.ts, RISA-4651), which also marks a session ending
+# end_headless, end_later, end_process and end_refused from one node start (commands/end-front.ts, RISA-4651), which also marks a session ending
 # itself (selfEnded, above). All empty when it fails. Never what a kill rests on: `checked` and
 # stop_headless read again.
 first_reads() {
   local got
-  end_found="" end_name="" end_pid="" end_headless="" end_later="" end_launch="" end_refused=""
+  end_found="" end_name="" end_pid="" end_headless="" end_later="" end_process="" end_refused=""
   got=$(node "$bin/commands/end-front.ts" "$1" "$main" "${@:2}") || got=""
   eval "$got"
 }
@@ -93,7 +93,7 @@ put_off() {
   [[ -n $end_later ]] || return 0
   node -e 'const fd = require("fs").openSync(process.argv[1], "w");
     require("child_process").spawn("bash", process.argv.slice(2), { detached: true, stdio: ["ignore", fd, fd] }).unref()' \
-    "$RISA_SESSIONS_DIR/$end_name.end.log" "$bin/sessions/end-session.sh" "$end_name" --turn-over "$end_launch" ||
+    "$RISA_SESSIONS_DIR/$end_name.end.log" "$bin/sessions/end-session.sh" "$end_name" --turn-over "$end_process" ||
     exec bash "$bin/sessions/end-session.sh" "$end_name"
   echo "This turn holds a phone message: answer it if you haven't, then end the turn. $end_name ends right after it, within 3 minutes."
   exit 0
@@ -153,7 +153,7 @@ if [[ -n $name ]]; then
   if [[ -n $turn_over ]]; then
     node "$bin/sessions/rotate-facts.ts" chat-close "$name" "$turn_over" || true
     first_reads named "$name" --turn-over "$turn_over"
-    [[ -n $end_found ]] || die "end: $name is another launch's now, not $turn_over's; nothing was ended"
+    [[ -n $end_found ]] || die "end: $name is another process's now, not $turn_over's; nothing was ended"
   else
     first_reads named "$name" ${after_turn:+--after-turn}
     put_off
@@ -169,8 +169,7 @@ if [[ -n $name ]]; then
   }
   ((rc == 0)) || exit 1
   pid=${found%% *} how=${found#* }
-  # A tab's launch is its pid.
-  [[ -z $turn_over || $pid == "$turn_over" ]] || die "end: $name is at pid $pid now, not $turn_over; nothing was ended"
+  [[ -z $turn_over || $pid == "${turn_over##*.}" ]] || die "end: $name is at pid $pid now, not ${turn_over##*.}; nothing was ended"
 else
   here=$(here_name 2>/dev/null || true) session=""
   if [[ -n $here ]]; then

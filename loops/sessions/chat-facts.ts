@@ -27,10 +27,10 @@ const runOf = ({ folder, name, launch }: Pick<TakeId, "folder" | "name" | "launc
 function whyNot({ folder, name, launch }: HandAsk): string | null {
   const record = readRecord(folder, name);
   if (!record) return null;
-  const closed = chat.closedToMail(folder, name, record);
-  if (chat.launchOf(record) === launch) return closed;
-  // Another launch's record: a session about to write its own, or an old conversation started again beside its successor.
-  return !closed && pidLive(record) ? "another launch has its name" : null;
+  if (chat.launchOf(record) === launch) return chat.closedToMail(folder, name, record);
+  // Another launch's record: a session about to write its own, or, beside a live one (signed off or not), an old
+  // conversation started again, which stands down (stand-down.ts).
+  return !record.ended && pidLive(record) ? "another launch has its name" : null;
 }
 
 /** The facts sessions gives. The lives it has read are kept between the passes of one courier. */
@@ -107,6 +107,7 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
     look,
     whyNot,
     beginTake: (t) => chat.beginTake(runOf(t), t.token),
+    badTake: (t, ids) => chat.badTake(runOf(t), t.token, ids),
     settleTake: (t, ids) => chat.settleTake(runOf(t), t.token, ids),
     lostTake: (t, ids) => {
       // As its hook would have: whatever it claimed never reached the agent.
@@ -117,7 +118,7 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
     openTakes: (folder, now) =>
       chat
         .openTakes(folder, now)
-        .map(({ run, token, at }) => ({ folder, name: run.name, launch: run.launch, token, at })),
+        .map(({ run, ...take }) => ({ folder, name: run.name, launch: run.launch, ...take })),
     setOwner: (run, conversation, owner, ours) => chat.setOwner(runOf(run), conversation, owner, ours),
     clearLeft: chat.clearLeft,
     flag: ({ folder, name }, up) => {

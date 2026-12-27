@@ -55,11 +55,11 @@ async function take(run: chat.Run, conversation: string, env: NodeJS.ProcessEnv)
   return "messages" in answer && answer.messages.length ? { token, text: handText(token, answer) } : null;
 }
 
-/** The hook for EVENT with its input RAW: PRINT is given what it prints. */
+/** The hook for EVENT with its input RAW: PRINT is given what it prints, and resolves once that is out. */
 export async function runHand(
   event: string,
   raw: string,
-  { env = process.env, print }: { env?: NodeJS.ProcessEnv; print: (out: string) => void },
+  { env = process.env, print }: { env?: NodeJS.ProcessEnv; print: (out: string) => void | Promise<void> },
 ) {
   const run = chat.runOf(env);
   const input = hookInput(raw);
@@ -79,7 +79,7 @@ export async function runHand(
   const given = mail ? await take(run, conversation, env) : null;
   if (!given) return stop ? chat.endTurn(run) : undefined;
   if (stop) chat.continueTurn(run);
-  print(
+  await print(
     JSON.stringify({ hookSpecificOutput: { hookEventName: input.event, additionalContext: given.text } }),
   );
   // After it, and told as out by chat-hand.sh, the last to hold it: a crash anywhere between leaves the message
@@ -87,8 +87,15 @@ export async function runHand(
   chat.gaveTake(run, given.token, env.RISA_CHAT_GIVING);
 }
 
+/** OUT on stdout, resolved once the pipe has all of it: an exit before that would cut it. */
+const written = (out: string) =>
+  new Promise<void>((resolve, reject) => {
+    process.stdout.once("error", reject);
+    process.stdout.write(out, (e?: Error | null) => (e ? reject(e) : resolve()));
+  });
+
 if (isMain(import.meta.url)) {
-  runHand(process.argv[3] ?? "", readFileSync(0, "utf8"), { print: (out) => process.stdout.write(out) }).then(
+  runHand(process.argv[3] ?? "", readFileSync(0, "utf8"), { print: written }).then(
     () => process.exit(0),
     (e) => {
       say("phone chat's hook failed", e);
