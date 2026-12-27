@@ -21,6 +21,7 @@ import {
   filedReach,
   getAsk,
   hubOut,
+  markMoved,
   pushLine,
   queueEntries,
   shorten,
@@ -110,6 +111,7 @@ export async function fileAsk(
   );
   if (rest.length) fail(`ask: unexpected ${rest.join(" ")} (quote the text)`);
   const dir = dirOf();
+  markMoved(dir);
   if (opts.wait != null) return wait(dir, opts.wait, opts.timeout);
   if ((opts.question == null) === (opts.report == null))
     fail("ask needs one of --question <text> or --report <text>");

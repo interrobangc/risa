@@ -14,6 +14,10 @@
 // nothing filed during the move is lost; a crash leaves a stale lock, taken over as an
 // ask's is. The files stay, unread.
 //
+// A checkout whose project moved from another one sends nothing (RISA-5641): its files are set aside and it is
+// marked (asks-aside.ts). One the hub holds an ask of, filed from this machine, is a move of its own cut short:
+// finished as ever.
+//
 // On a marked folder it sends the strays (strayAsks: ask files written after the marker by a
 // session on an older release, or left unsent by an interrupted move) under the same lock,
 // under a free id, the marker keeping their ids and any renumbering. After a move it names what still runs an older release
@@ -34,6 +38,7 @@ import { fileURLToPath } from "node:url";
 import { StoreError } from "../store/private-store-read.ts";
 import { storeFor as inboxStoreFor } from "../store/private-store-write.ts";
 import { AskError } from "./ask-record.ts";
+import { askIn, movedElsewhere, setAside } from "./asks-aside.ts";
 import {
   MOVE_WAIT_MS,
   RENUMBERED_MS,
@@ -64,7 +69,15 @@ export type Restart =
   | { pid: number; ask: string | null; what: string; script: string; line: string }
   | { job: string; line: string };
 export type MoveResult =
-  | { moved: boolean; imported: number; renumbered: Renumbered[]; strays: number; restart: Restart[] }
+  | {
+      moved: boolean;
+      imported: number;
+      renumbered: Renumbered[];
+      strays: number;
+      restart: Restart[];
+      /** The checkout's own old asks, set aside unsent: their ids, those still open, and where. */
+      aside?: { ids: string[]; open: string[]; folder: string };
+    }
   | { refused: string };
 export type ProcessTable = Map<number, { ppid: number; args: string }>;
 export type MoveHooks = {
@@ -294,6 +307,10 @@ export function moveAsks(
         return { refused: `the store can't be read for the project's lead (${e.message})` };
       }
     }
+    if (movedElsewhere(project, call) && !cutShort(dir, { project, machine, call })) {
+      const aside = setAside(dir, { project, env, hub, waitMs: MOVE_WAIT_MS });
+      return { moved: true, imported: 0, renumbered: [], strays: 0, restart: restart(), aside };
+    }
     return moveFolder(dir, {
       call,
       project,
@@ -312,6 +329,20 @@ export function moveAsks(
       refused: state.marked ? `${why}; the folder is on the hub already: run it again to send the rest` : why,
     };
   }
+}
+
+/**
+ * Whether a move of DIR was cut short once the hub had its asks: it holds one of them, sent from MACHINE. One sent
+ * from another is a copy of this folder that moved there.
+ */
+function cutShort(
+  dir: string,
+  { project, machine, call }: { project: string; machine: string; call: Hub },
+): boolean {
+  const own = askFileIds(dir).flatMap((id) => askIn(dir, id) ?? []);
+  if (!own.length) return false;
+  const rows: any[] = call("asks.list", { project, archived: true }) ?? [];
+  return own.some((ask) => ask.askedAt && rows.some((row) => row.machine === machine && sameAsk(row, ask)));
 }
 
 /**

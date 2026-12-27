@@ -12,8 +12,8 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { storeFor as inboxStoreFor } from "../store/private-store-write.ts";
 import { moveAsks, moveNote, restartList, strayAsks } from "./asks-import.ts";
-import { IMPORTING, ON_HUB } from "./asks-store.ts";
-import { createAsk, getAsk, listAsks } from "./door.ts";
+import { ASIDE, IMPORTING, ON_HUB } from "./asks-store.ts";
+import { answerAsk, createAsk, getAsk, listAsks, markMoved } from "./door.ts";
 import { readMarker } from "./asks-store.ts";
 import { toolCmd } from "../config/config.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
@@ -324,41 +324,120 @@ describe("a move refused", () => {
   );
 });
 
-describe("a folder on a machine that isn't the lead", () => {
+describe("a checkout of a project that moved from another one (RISA-5641)", () => {
+  /** The asks set aside in DIR, by file name. */
+  const asideIn = (/** @type {string} */ dir) => readdirSync(join(dir, ASIDE)).sort();
+  /** FN run as the machine NAME. */
+  const on = (/** @type {string} */ name, /** @type {() => void} */ fn) => {
+    vi.stubEnv("RISA_MACHINE_NAME", name);
+    try {
+      fn();
+    } finally {
+      vi.stubEnv("RISA_MACHINE_NAME", "galley");
+    }
+  };
+
   it(
-    "is refused before the lead moves, renumbers a taken id after, and names the new id for a day",
+    "is refused before the lead moves, then sends nothing: its files are set aside, and its old ids refused for a day",
     () => {
       const away = checkout("orchard-larder", { name: "orchard-site", file: "orchard.md" });
       const home = checkout("orchard-galley", { name: "orchard-site", file: "orchard.md" });
-      vi.stubEnv("RISA_MACHINE_NAME", "larder");
-      try {
+      on("larder", () => {
         question(away, "Ladder east?");
+        question(away, "Ladder west?");
+        answerAsk(away, "a2", "1");
         expect(moveAsks(away, { jobRelease: noJob })).toEqual({
           refused: "this machine is not orchard's lead: move the asks on galley first",
         });
         expect(existsSync(join(away, ON_HUB))).toBe(false);
-      } finally {
-        vi.stubEnv("RISA_MACHINE_NAME", "galley");
-      }
+        // One that can't be parsed is set aside like the rest.
+        writeFileSync(join(away, "a3.json"), "{ half a fi");
+      });
       question(home, "Prune now?");
       expect(moveAsks(home, { jobRelease: noJob })).toMatchObject({ moved: true, imported: 1 });
-      vi.stubEnv("RISA_MACHINE_NAME", "larder");
-      try {
+      on("larder", () => {
+        const aside = { ids: ["a1", "a2", "a3"], open: ["a1"], folder: join(away, ASIDE) };
         const got = moveAsks(away, { jobRelease: noJob });
-        expect(got).toMatchObject({ moved: true, imported: 1, renumbered: [{ from: "a1", to: "a2" }] });
-        expect(readMarker(away).renumbered).toEqual([{ from: "a1", to: "a2" }]);
-        expect(() => getAsk(away, "a1")).toThrow(/a1 is now a2/);
-        expect(getAsk(away, "a2")).toMatchObject({ text: "Ladder east?", machine: "larder" });
-        // A day after the move, a1 through that folder is home's.
+        expect(got).toEqual({ moved: true, imported: 0, renumbered: [], strays: 0, restart: [], aside });
+        expect(rows("orchard")).toEqual([["a1", "Prune now?"]]);
+        expect(askFiles(away)).toEqual([]);
+        expect(asideIn(away)).toEqual(["a1.json", "a2.json", "a3.json"]);
+        expect(moveNote(away)).toBeNull();
+        expect(moveAsks(away, { jobRelease: noJob })).toMatchObject({ moved: false, imported: 0 });
+        expect(listAsks(away, { owed: isLateCard }).map((a) => a.text)).toEqual(["Prune now?"]);
+        // A session that filed a1 here never reads or answers the project's own a1.
+        expect(() => getAsk(away, "a1")).toThrow(/a1 was this checkout's own, set aside/);
+        expect(() => answerAsk(away, "a1", "1")).toThrow(/set aside/);
         const marker = readMarker(away);
         writeFileSync(
           join(away, ON_HUB),
           JSON.stringify({ ...marker, at: new Date(Date.parse(marker.at) - DAY - 1).toISOString() }),
         );
         expect(getAsk(away, "a1")).toMatchObject({ text: "Prune now?", machine: "galley" });
-      } finally {
-        vi.stubEnv("RISA_MACHINE_NAME", "galley");
-      }
+      });
+    },
+    CASE_MS,
+  );
+
+  it(
+    "on the lead's machine too, where the hub holds none of its asks; a file set aside before is never written over",
+    () => {
+      const [home, second] = ["one", "two"].map((n) => checkout(`damson-${n}`, { name: "damson" }));
+      question(second, "Old stake?");
+      question(home, "Stake?");
+      expect(moveAsks(home, { jobRelease: noJob })).toMatchObject({ imported: 1 });
+      mkdirSync(join(second, ASIDE));
+      writeFileSync(join(second, ASIDE, "a1.json"), "kept");
+      expect(moveAsks(second, { jobRelease: noJob })).toMatchObject({ imported: 0, aside: { ids: ["a1"] } });
+      expect(rows("damson")).toEqual([["a1", "Stake?"]]);
+      expect(asideIn(second)).toEqual(["a1.2.json", "a1.json"]);
+      expect(readFileSync(join(second, ASIDE, "a1.json"), "utf8")).toBe("kept");
+    },
+    CASE_MS,
+  );
+
+  it(
+    "is set aside though it is a copy of the folder that moved, on another machine",
+    () => {
+      const [home, copy] = ["one", "two"].map((n) => checkout(`sloe-${n}`, { name: "sloe" }));
+      question(home, "Pick after frost?");
+      writeFileSync(join(copy, "a1.json"), readFileSync(join(home, "a1.json")));
+      question(copy, "Only here?");
+      expect(moveAsks(home, { jobRelease: noJob })).toMatchObject({ imported: 1 });
+      on("larder", () =>
+        expect(moveAsks(copy, { jobRelease: noJob })).toMatchObject({ aside: { ids: ["a1", "a2"] } }),
+      );
+      expect(rows("sloe")).toEqual([["a1", "Pick after frost?"]]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "with no ask of its own is marked by its first ask, which goes to the hub; not before the project moves, nor with the hub down",
+    () => {
+      const home = checkout("bullace-one", { name: "bullace" });
+      question(home, "Hedge?");
+      const empty = checkout("bullace-two", { name: "bullace" });
+      /** @type {string[]} */
+      const said = [];
+      const say = (/** @type {string} */ line) => void said.push(line);
+      expect(markMoved(empty, { say })).toBe(false);
+      expect(moveAsks(home, { jobRelease: noJob })).toMatchObject({ imported: 1 });
+      const down = { ...process.env, RISA_HUB_URL: DEAD };
+      expect(markMoved(empty, { env: down, say })).toBe(false);
+      expect(said).toEqual([expect.stringContaining("can't tell whether bullace's asks are on the hub")]);
+      expect(existsSync(join(empty, ON_HUB))).toBe(false);
+      expect(question(empty, "Gate?").id).toBe("a2");
+      expect(askFiles(empty)).toEqual([]);
+      expect(rows("bullace")).toEqual([
+        ["a1", "Hedge?"],
+        ["a2", "Gate?"],
+      ]);
+      // One with old asks, archived ones alone too, waits for the command.
+      const old = checkout("bullace-three", { name: "bullace" });
+      mkdirSync(join(old, "archive"));
+      writeFileSync(join(old, "archive", "a4.json"), "{}");
+      expect(markMoved(old, { say })).toBe(false);
     },
     CASE_MS,
   );

@@ -178,7 +178,7 @@
 // holding epoch seconds that `ask` files at, `answer` and `asks --done` stamp, and `asks`
 // lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
 // the real clock.
-import { AskError, answerAsk, hubOut, queueEntries, waitAsk } from "../attention/door.ts";
+import { AskError, answerAsk, hubOut, markMoved, queueEntries, waitAsk } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { kindOfName } from "../roles/door.ts";
 import { COORDINATOR } from "../sessions/door.ts";
@@ -217,6 +217,7 @@ function answer(argv: string[]) {
   const [id, ...words] = argv.filter((w) => w !== "--settled");
   if (!id || !words.length) fail(`usage: ${toolCmd.prd} answer <id> <option number or text> [--settled]`);
   const dir = dirOf();
+  markMoved(dir);
   const by = callerRole(process.env.RISA_SESSION_NAME);
   const coordinated = settled && (by === "coordinator" || (by === "backlog" && whoIsLiveIn(dir).coordinator));
   const a = answerAsk(dir, id, words.join(" "), {

@@ -64,6 +64,7 @@ export {
   standingReportIn,
 } from "./asks.ts";
 export { entries as queueEntries, hubOut } from "./asks-queue.ts";
+export { markMoved } from "./asks-aside.ts";
 export {
   asksConfigOf,
   asksDirOf,

@@ -21,6 +21,7 @@ import {
   handToUser,
   lastShown,
   listAsks,
+  markMoved,
   markRelayed,
   movedPastWhy,
   rankAsks,
@@ -72,6 +73,7 @@ export async function asks(argv: string[]) {
   );
   if (rest.length) fail(`asks: unexpected ${rest.join(" ")}`);
   const dir = dirOf();
+  if (!opts.move) markMoved(dir);
   if ((opts.cards || opts.topic != null) && !opts.archived) fail("--cards and --topic go with --archived");
   if (opts.archived) {
     const shown = listAsks(dir, { all: true }).filter(
@@ -277,7 +279,8 @@ async function toCoordinator(dir: string, id: string) {
 
 /**
  * `asks --move` (fleet-state-3): the folder's asks to the hub, or a moved folder's strays
- * (attention/asks-import.ts moveAsks); one line, then one per thing to restart. Refused: exit 1.
+ * (attention/asks-import.ts moveAsks), or, where the
+ * project's are there already, the folder's set aside; one line, then one per thing to restart. Refused: exit 1.
  */
 async function move(dir: string) {
   const { moveAsks } = await import("../attention/asks-import.ts");
@@ -290,7 +293,13 @@ async function move(dir: string) {
   }
   const ids = r.renumbered.map((x) => `${x.from} now ${x.to}`);
   const tail = ids.length ? ` (${ids.join(", ")})` : "";
-  if (r.moved) console.log(`asks: moved to the hub (${[`${r.imported} open`, ...ids].join(", ")})`);
+  if (r.aside) {
+    const { ids: old, open, folder } = r.aside;
+    console.log("asks: this project's asks were on the hub already; this checkout uses them from now on");
+    if (old.length)
+      console.log(`asks: ${old.length} old ask file(s) set aside, none sent or deleted: ${folder}`);
+    if (open.length) console.log(`asks: still open among them, so seen by nobody: ${open.join(", ")}`);
+  } else if (r.moved) console.log(`asks: moved to the hub (${[`${r.imported} open`, ...ids].join(", ")})`);
   else if (r.strays) console.log(`asks: moved ${r.strays} stray file(s) to the hub${tail}`);
   else console.log("asks: already on the hub");
   for (const x of r.restart) console.log(x.line);

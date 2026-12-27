@@ -1,6 +1,6 @@
 // The move's notices as a step of the tick (cut from tick-steps.ts, RISA-5075): a checkout with a hub whose asks
 // are still in files, or a moved one holding ask files nobody sends.
-import { REPORT_DAYS } from "../attention/door.ts";
+import { REPORT_DAYS, markMoved } from "../attention/door.ts";
 import { moveNote } from "../attention/asks-import.ts";
 import { toolCmd } from "../config/config.ts";
 import { hubOut } from "./loop.ts";
@@ -24,7 +24,7 @@ export function noticeOf(note: NonNullable<ReturnType<typeof moveNote>>, main: s
       kind: "unmoved",
       key: "unmoved",
       line: `asks: still in files; run ${toolCmd.prd} asks --move in this checkout`,
-      text: `The asks of ${main} are still in files while a hub is configured: run ${toolCmd.prd} asks --move in that checkout to move them to the hub.`,
+      text: `The asks of ${main} are still in files while a hub is configured: run ${toolCmd.prd} asks --move in that checkout to move them to the hub, or, where the project's are there already, to set them aside unsent.`,
     };
   const key = note.strays.join(", ");
   return {
@@ -82,7 +82,7 @@ export function tellMove(
  * reach nobody: its report goes to the hub directly (HUB, the store's own by default), once the lead has
  * moved (`asks.state`), under this machine's name; before that, or with the hub down, nothing
  * is filed and the next tick tries again. A dry run prints the line and records nothing. It
- * moves nothing.
+ * moves nothing, but marks a folder that holds no ask once the project's are on the hub (markMoved).
  */
 export function moveNoticeStep(
   p: ReturnType<typeof pathsOf>,
@@ -116,6 +116,11 @@ export function moveNoticeStep(
   }
   const notice = noticeOf(note, p.main);
   if (dryRun) return out(notice.line);
+  // One with no ask of its own needs no command: it reads the hub from here on.
+  if ("unmoved" in note && markMoved(p.asks, { env, ...(hub ? { hub } : {}), say: out })) {
+    if (prev) door.update((s) => void delete s.moveNotice);
+    return out("asks: this project's are on the hub: this checkout, with none of its own, uses them now");
+  }
   tellMove(notice, { prev, now, away }, door, out);
 }
 
