@@ -24,6 +24,7 @@
     "releaseServices",
     "resultOf",
     "runToExit",
+    "runnerRead",
     "runningServices",
     "serviceLines",
     "serviceRunner",

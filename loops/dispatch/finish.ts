@@ -198,7 +198,7 @@ function workOf(facts: FinishFacts): { left: string[]; parked: string[] } {
   else if (facts.slicesLeft?.length) left.push(`slices ${facts.slicesLeft.join(", ")} are still to run`);
   // No slice left: the in-progress items are the close-out sweep's (commands/rm.sh), not work left (RISA-1293).
   // Nor blocked ones (RISA-1268) or triaged ones (RISA-4392): the topic closes, its worktree freed, but
-  // isn't marked done. The pick's landed guard (dispatch/facts.ts withItemsLanded) reads the same rule: an
+  // isn't marked done. The pick's landed guard (dispatch/landed-now.ts withItemsLanded) reads the same rule: an
   // item left here and not there is a dead lane neither reopened nor finished.
   const items = workItemsLeft(
     facts.itemsLeft ?? [],

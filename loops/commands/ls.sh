@@ -108,11 +108,11 @@ idle_down_load
 show_idle_down() {
   local topic at back
   if [[ -n $idle_failed ]]; then
-    echo "down: the topics ended idle can't be read (exit $idle_failed): the PRD worktrees above count them too"
+    echo "down: the topics at rest can't be read (exit $idle_failed): the PRD worktrees above count them too"
     return 0
   fi
   while IFS=$'\t' read -r topic at back; do
-    [[ -z $topic ]] || printf 'down: %s, its session ended idle at %s, its lane free; back once %s\n' "$topic" "$at" "$back"
+    [[ -z $topic ]] || printf 'down: %s, at rest since its session ended at %s, its lane free; back once %s\n' "$topic" "$at" "$back"
   done <<<"$idle_lines"
 }
 

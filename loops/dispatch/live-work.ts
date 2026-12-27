@@ -205,8 +205,18 @@ export function waitHolds(records: JobRecord[], now: number, alive?: (record: Jo
   return out;
 }
 
-/** One live declared wait of a topic. `over`: past its hold; `timed`: its own time passed, so it has ended. */
-export type LaneWait = { id: string; topic: string; line: string; over?: boolean; timed?: boolean };
+/**
+ * One live declared wait of a topic. `over`: past its hold; `timed`: its own time passed, so it has ended; `named`:
+ * declared with its two names, so a session that ends itself may rest on it (RISA-5225).
+ */
+export type LaneWait = {
+  id: string;
+  topic: string;
+  line: string;
+  over?: boolean;
+  timed?: boolean;
+  named?: boolean;
+};
 
 /**
  * Every live wait of a topic, a bare one too (RISA-5240): to an idle lane a declared wait is a wait, with its two
@@ -229,6 +239,7 @@ export function laneWaits(
         id: String(r.id),
         topic,
         line: `its wait ${r.id} (${condition})`,
+        ...(namedOf(r) ? { named: true } : {}),
         ...(over ? { over, ...(timed ? { timed } : {}) } : {}),
       },
     ];

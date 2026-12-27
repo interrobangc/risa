@@ -27,7 +27,10 @@
 //      work appears (selfEndBlock: an item it didn't have, a topic that held hot files at its
 //      end no longer running, or an item a declared wait named no longer named). Its reopen is
 //      its topic's start (RISA-2759): below rule 5's wave minimum with no go it stays down, new
-//      work or not, the urgent topic aside; a go reopens it, new work or not.
+//      work or not, the urgent topic aside; a go reopens it, new work or not. Any other topic whose session
+//      ended itself at rest (its record's idle-end mark, `self`, RISA-5225, RISA-5570), and any topic whose
+//      session was ended idle, is down: no death, no lane, and back on what the mark names or on new work
+//      (pick-comeback.ts). One that ended itself with no mark had something in hand: reopened as a death.
 //      A plan folder (branch or detached) is finished when its row is not `draft`, `to-write`
 //      or `replan`: a finished one is tidy's, never reopened. A planner's restarts (this rule's
 //      reopens and rule 6's plans of a `draft` row) share one per-topic count, facts.planRestarts,

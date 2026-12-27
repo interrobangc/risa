@@ -66,7 +66,11 @@ const live = (): typeof import("./live-main.ts") => require("./live-main.ts");
 export const liveMainRefusal = onCall(live, "liveMainRefusal");
 
 const work = (): typeof import("./live-work.ts") => require("./live-work.ts");
+export const laneWaits = onCall(work, "laneWaits");
 export const liveJobs = onCall(work, "liveJobs");
+
+const landed = (): typeof import("./landed-now.ts") => require("./landed-now.ts");
+export const landedNow = onCall(landed, "landedNow");
 
 const jobs = (): typeof import("./tick-jobs.ts") => require("./tick-jobs.ts");
 export const tickWords = onCall(jobs, "tickWords");

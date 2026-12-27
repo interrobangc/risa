@@ -221,3 +221,93 @@ describe("going up at the cap", () => {
     expect(p).not.toHaveProperty("comeback");
   });
 });
+
+describe("a topic whose session ended itself at rest (RISA-5225, RISA-5570)", () => {
+  const rested = (more = {}) => ended({ self: true, ...more });
+  /** garden waits on orchard, both planned topics of the backlog. */
+  const waiting = (/** @type {any} */ garden = {}, /** @type {any} */ orchard = {}) => [
+    { ...row("garden", { triaged: ["B-1"] }), after: ["orchard"], ...garden },
+    { ...row("orchard", { triaged: ["B-2"] }), ...orchard },
+  ];
+  const onOrchard = { sessions: [rested({ after: ["orchard"] })] };
+
+  it("holds no lane: the topic it waits on starts at a cap of 1", () => {
+    const p = go({ rows: waiting(), ...onOrchard });
+    expect(p).toMatchObject({ action: "start", topic: "orchard" });
+    expect(whyOf(p)).toContain("orchard");
+    expect(p.reasons.find((r) => r.topic === "garden")).not.toHaveProperty("down");
+  });
+
+  it("comes back uncounted, its reopens spent, once the topic it waits on landed or can't land", () => {
+    const spent = { reopens: { "prd-garden": 2 } };
+    const busy = { rows: waiting({}, { state: "running" }), ...onOrchard, ...spent, prds: 2 };
+    expect(go(busy).action).toBe("none");
+    for (const facts of [
+      { landed: { orchard: { sha: "abc1234" } } },
+      { rows: waiting({}, { state: "done", flags: ["done"] }) },
+      { rows: waiting({}, { state: "hold", flags: ["hold"] }) },
+      { rows: waiting().slice(0, 1) },
+      { rows: waiting({ after: [] }, { state: "running" }) },
+    ])
+      expect(go({ ...busy, ...facts })).toMatchObject(back);
+  });
+
+  it("stays down while one of two topics is still to land, or the rows can't be read", () => {
+    const two = {
+      sessions: [rested({ after: ["orchard", "pond"] })],
+      landed: { orchard: { sha: "abc1234" } },
+    };
+    const pond = row("pond", { claimed: 1 });
+    const rows = [...waiting({ after: ["orchard", "pond"] }), { ...pond, state: "running" }];
+    expect(go({ ...two, rows, prds: 2 }).action).toBe("none");
+    expect(go({ ...onOrchard, rows: [] }).action).toBe("none");
+  });
+
+  it("comes back on any one of its questions, one that doesn't hold the topic too", () => {
+    const facts = { rows: [row("garden", { claimed: 1 })], sessions: [rested({ questions: ["a9", "a10"] })] };
+    const soft = { ...question, id: "a10", blocks: "no" };
+    expect(go({ ...facts, asks: [question, soft] }).action).toBe("none");
+    expect(go({ ...facts, asks: undefined }).action).toBe("none");
+    const over = { answeredAt: AT, answer: "yes" };
+    for (const asks of [
+      [{ ...question, ...over }, soft],
+      [question, { ...soft, ...over, defaulted: true }],
+      [question, { ...soft, doneAt: AT }],
+      [soft],
+    ])
+      expect(go({ ...facts, asks })).toMatchObject(back);
+  });
+
+  it("comes back on its wait's end or its record gone; not while the waits or that one record can't be read", () => {
+    const facts = { rows: [row("garden", { claimed: 1 })], sessions: [rested({ waits: ["w1"] })] };
+    expect(go({ ...facts, laneWaits: [{ id: "w1", topic: "garden", over: true }] }).action).toBe("none");
+    expect(go({ ...facts, laneWaits: undefined }).action).toBe("none");
+    expect(go({ ...facts, unreadWaits: ["w1"] }).action).toBe("none");
+    expect(go({ ...facts, unreadWaits: ["w2"] })).toMatchObject(back);
+  });
+
+  it("comes back on a slice worktree, a message, a new item whatever it waits on, and a go in the mark's second", () => {
+    const facts = { rows: waiting({}, { state: "running" }), ...onOrchard, prds: 2 };
+    const slice = { name: "garden-1", branch: "slice/garden/1" };
+    expect(go({ ...facts, worktrees: [tree("garden"), slice] })).toMatchObject(back);
+    expect(go({ ...facts, words: { garden: "m4" } })).toMatchObject(back);
+    const fresh = waiting({ waiting: 2, waitingIds: ["B-1", "B-7"], open: 2 }, { state: "running" });
+    expect(go({ ...facts, rows: fresh })).toMatchObject(back);
+    const given = (/** @type {string} */ at) => ({ garden: { by: "user", why: "go", at } });
+    expect(go({ ...facts, waveGo: given(AT) })).toMatchObject(back);
+    expect(go({ ...facts, waveGo: given("2027-01-15T01:59:59Z") }).action).toBe("none");
+    // An idle end was marked at its own time: a go in that instant came before it.
+    const idle = { ...facts, sessions: [ended()], waveGo: given(AT) };
+    expect(go(idle).action).toBe("none");
+  });
+
+  it("is a death without the mark, a live named wait or not", () => {
+    const { idleEnd: _, ...gone } = ended();
+    const facts = { rows: [row("garden", { claimed: 1 })], sessions: [{ ...gone, selfEnded: AT }] };
+    for (const waitHolds of [{}, { garden: { line: "its wait w1 holds it" } }]) {
+      const p = go({ ...facts, waitHolds });
+      expect(p).toMatchObject({ action: "reopen", topic: "garden" });
+      expect(p).not.toHaveProperty("comeback");
+    }
+  });
+});

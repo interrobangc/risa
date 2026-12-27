@@ -29,7 +29,7 @@ import type { InboxTrust, Kept } from "./step-keep-alive.ts";
 import { landIdleStep } from "./step-land-idle.ts";
 import { leadStep, otherAnswersStep, tagProposalStep } from "./step-lead.ts";
 import type { LeadNow } from "./step-lead.ts";
-import { laneIdleStep } from "./step-lane-idle.ts";
+import { idleMarksStep, laneIdleStep } from "./step-lane-idle.ts";
 import { branchPushStep } from "./step-branch-push.ts";
 import { laneAccountsStep, laneClaimsStep } from "./step-lanes.ts";
 import { accountStateStep, limitsStep, stalledStep, startAccountStep } from "./step-limits.ts";
@@ -376,6 +376,7 @@ const BESIDE: Line<Taken, Results>[] = [
     },
     acts: true,
   },
+  { name: "idle marks", step: idleMarksStep, takes: nothing },
   { name: "context", step: contextStep, takes: gatesOf, acts: true },
   { name: "stuck", step: stuckStep, takes: gatesOf, acts: true },
   { name: "push helpers", step: helpersStep, takes: nothing },

@@ -192,14 +192,23 @@ describe("rule 2: dead sessions", () => {
     expect(whyOf(p, "b")).toBe("waits a tick: prd-a died (reopen 1 of 2)");
   });
 
-  // RISA-5225: a session that closed while it waits by order came back with nothing to do.
-  it("doesn't reopen a session that ended itself while a named wait holds its topic; a death, or the hold run out, reopens", () => {
+  // RISA-5225: a session that closed while it waits by order came back with nothing to do. Any other topic's rest is
+  // its record's mark alone (pick-comeback.test.mjs).
+  it("doesn't reopen a standing topic's session that ended itself while a named wait holds its topic; a death, or the hold run out, reopens", () => {
     const ended = { live: false, selfEnded: "2026-11-21T11:00:00Z" };
-    const facts = { ...dead, sessions: [session("prd-a", ended)] };
+    const items = { waiting: 3, open: 3, waitingIds: ["RISA-1", "RISA-2", "RISA-3"] };
+    const rows = [row("a", "running", { flags: ["standing"], ...items }), row("b", "planned")];
+    const selfEnds = { "prd-a": { items: [], by: [], waited: [] } };
+    const facts = { ...dead, rows, selfEnds, sessions: [session("prd-a", ended)] };
     const line = "its wait w-1 (commit:oven) holds it";
     const held = go({ ...facts, waitHolds: { a: { line } } });
     expect(held.action).not.toBe("reopen");
     expect(whyOf(held, "a")).toContain(line);
+    // Not a standing one, and no mark: it had something in hand, or unread.
+    expect(go({ ...facts, rows: dead.rows, waitHolds: { a: { line } } })).toMatchObject({
+      action: "reopen",
+      why: `prd-a died (reopen 1 of ${MAX_REOPENS})`,
+    });
     // A crash with the same wait is a death as before: the work under way was its own.
     const crashed = go({
       ...dead,

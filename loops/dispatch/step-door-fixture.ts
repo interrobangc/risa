@@ -69,6 +69,7 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     supersede: (session) => (noted("supersede", session), !answers.midCall),
     reopen: (worktree) => (noted("reopen", worktree), outcome),
     writeRecord: (session, fields) => noted("writeRecord", session, fields),
+    clearIdleEnd: (session, at) => (noted("clearIdleEnd", session, at), true),
     recordOf: (session) => answers.records?.[session] ?? null,
     swapAccount: (file, state) => noted("swapAccount", file, state),
     isUp: (kind) => answers.up?.includes(kind) === true,

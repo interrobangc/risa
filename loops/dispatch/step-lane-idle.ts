@@ -26,6 +26,7 @@ import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import { rotationGate } from "./dispatch-context.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 import { CONTEXT_SESSION } from "./dispatch-context.ts";
+import { comeBackGo } from "./dead-lane.ts";
 import { idleOf } from "./finish.ts";
 import { standingIdleRead } from "./land-idle.ts";
 import {
@@ -331,7 +332,7 @@ function endOne(a: LaneIdleAction, facts: Facts, door: StepDoor, say: Say) {
     return failed(how);
   }
   delete next[a.topic];
-  const text = `${a.session} sat idle ${a.minutes} min (${a.why}): the dispatcher ended it, and ${a.topic} is down, its lane free. Its worktree and branch are kept as they are; a fresh session goes on with it once ${idleBack(idleEnd)}, or on \`${toolCmd.prd} dispatch --wave-go ${a.topic}\`.`;
+  const text = `${a.session} sat idle ${a.minutes} min (${a.why}): the dispatcher ended it, and ${a.topic} is down, its lane free. Its worktree and branch are kept as they are; a fresh session goes on with it once ${idleBack(idleEnd)}, or on ${comeBackGo(a.topic)}.`;
   const unfiled = door.report({ topic: a.topic, text, session: LANE_IDLE_SESSION });
   say(`lane-idle: ended ${a.session} (${a.why})${unfiled === null ? "" : " (its report wasn't filed)"}`);
 }
@@ -367,27 +368,47 @@ export function actOnLaneIdle(actions: LaneIdleAction[], facts: Facts, door: Ste
   return actions.length > 0;
 }
 
-/**
- * The marks brought up to the records: one on a session still live GRACE_MIN after it (its end never came through)
- * is taken off; a wait past its hold that a topic down idle still waits on is told once, and reopens nothing.
- */
-export function keepMarks({ g }: Pick<StepFacts, "g">, door: StepDoor, say: Say) {
-  const { now, sessions = [], laneWaits = [] } = g.facts;
+/** The mark on a session still live GRACE_MIN after it, whose end never came through, taken off. */
+export function clearMarks({ g }: Pick<StepFacts, "g">, door: Pick<StepDoor, "clearIdleEnd">, say: Say) {
+  const { now } = g.facts;
   for (const r of g.records) {
     const end = idleEndOf(r.record);
     if (!end || !r.live || now - Date.parse(end.at) < GRACE_MIN * 60_000) continue;
-    door.writeRecord(r.name, { idleEnd: undefined });
-    say(`lane-idle: ${r.name} is still live after its end: its mark is taken off`);
+    // That mark alone: the session may have ended for good since the tick read it.
+    if (door.clearIdleEnd(r.name, end.at))
+      say(`lane-idle: ${r.name} is still live after its end: its mark is taken off`);
   }
+}
+
+/** A wait past its hold that a topic down idle still waits on, told once; it reopens nothing. */
+export function tellOverdue({ g }: Pick<StepFacts, "g">, door: Pick<StepDoor, "tellOnce">, say: Say) {
+  const { now, sessions = [], laneWaits = [] } = g.facts;
   for (const s of sessions.filter(downIdle))
     for (const w of laneWaits.filter((x) => x.over && !x.timed && s.idleEnd?.waits?.includes(x.id)))
       door.tellOnce(
         `idle-wait:${w.id}`,
-        `${w.topic} was ended idle on a wait, and ${w.id} has now run past its 24 h without ending. It stays down: \`${toolCmd.prd} dispatch --wave-go ${w.topic}\` brings it back, or the wait's end or a new item.`,
+        `${w.topic} is down on a wait, and ${w.id} has now run past its 24 h without ending. It stays down: ${comeBackGo(w.topic)} brings it back, or the wait's end or a new item.`,
         now,
         say,
       );
 }
+
+/**
+ * Keeps the marks apart from the idle ends: a session's own end writes them too (RISA-5225), so a pause, a usage limit
+ * or the idle ends off holds this up as little. With the hub down nothing is told: a message is tried once.
+ */
+export const idleMarksStep: Step<unknown> = {
+  name: "idle marks",
+  runs: () => true,
+  fails: "said",
+  step(facts, _earlier, say) {
+    if (facts.mode.dryRun) return false;
+    const door = stepDoor(facts);
+    clearMarks(facts, door, say);
+    if (!facts.mode.hubDown) tellOverdue(facts, door, say);
+    return false;
+  },
+};
 
 /** Returns whether it acted. Not while paused, draining or limited, or with the work switch off. `gates`: what stops a rotation on this machine. */
 export const laneIdleStep: Step<{ drain: Drain; gates: RotationGates }> = {
@@ -402,7 +423,6 @@ export const laneIdleStep: Step<{ drain: Drain; gates: RotationGates }> = {
     const settings = laneIdleSettings(env);
     const shortest = Math.min(settings.idleMin, settings.builderMin, GRACE_MIN) * 60_000;
     const home: RotationGates = gates;
-    if (!mode.dryRun) keepMarks(facts, stepDoor(facts), say);
     const lanes = readLanes(facts, shortest, say);
     const prev = readState(p.state).laneIdle ?? {};
     const { actions, state } = laneIdleDecide(
