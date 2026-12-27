@@ -40,6 +40,8 @@ const GUARD = [
 ].join("\n");
 const SPECS = {
   specpass: [
+    `import { rmSync } from "node:fs";`,
+    `if (process.env.FAKE_REMOVE) rmSync(process.env.FAKE_REMOVE, { recursive: true });`,
     `const smoke = process.env.SMOKE === "1";`,
     `console.log("·  core › a step (1ms)");`,
     `console.log("PASS core (2ms)");`,
@@ -471,7 +473,7 @@ describe("one spec", SLOW, () => {
     const { out, status } = await run(["specpoll"]);
     expect(status).toBe(1);
     expect(readFileSync(runs, "utf8")).toBe("run\n");
-    expect(out).toMatch(/^\(not retried: no sign of contention at load \S+→\S+, under 100000;/m);
+    expect(out).toMatch(/^\(not retried: no sign of contention at load \d+→\d+, under 100000;/m);
     expect(out).not.toMatch(/↻/);
   });
 
@@ -578,13 +580,32 @@ describe("a timing check", SLOW, () => {
     expect(attempts()).toBe(1);
   });
 
-  it("isn't retried while the load that rose under it stays up", async () => {
+  it("isn't retried, whatever sign of contention its failure shows", async () => {
     const { out, status } = await run(
       ["spectiming"],
-      at(1, { FAKE_LOAD: "10.9 10.9 10.9\n", RISA_BROWSER_LOAD_WAIT: "1" }),
+      at(1, { FAKE_LOAD: "99 99 99\n", RISA_BROWSER_BUSY: "50" }),
     );
     expect(status, out).toBe(1);
     expect(attempts()).toBe(1);
+  });
+
+  it("is recorded as failed when its wait breaks, after another check's pass", async () => {
+    const [tmp, log] = [join(root, "going-tmp"), join(root, "broken-wait.jsonl")];
+    mkdirSync(tmp);
+    // The first check takes the folder a take's answer needs.
+    const extra = at(1, { TMPDIR: tmp, FAKE_REMOVE: tmp, RISA_RUN_LOG: log });
+    const { out, status } = await run(["specpass", "spectiming"], extra);
+    expect(status, out).toBe(1);
+    const results = readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    expect(results.map((r) => [r.check, r.result])).toEqual([
+      ["specpass", "pass"],
+      ["spectiming", "fail"],
+    ]);
+    expect(attempts()).toBe(0);
+    expect(leasesLeft()).toEqual([]);
   });
 
   it("is a suite's row of its own, the checks beside it run as ever", async () => {

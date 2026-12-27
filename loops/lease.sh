@@ -256,8 +256,8 @@ lease_quiet_wait() {
 # lease_quiet_end → its hold on the others ends; the lease stays.
 lease_quiet_end() {
   [[ -n $lease_quiet ]] || return 0
-  lease_node release "$lease_kind" 0 --pid "${lease_pid:-$$}" --marks # 0: nobody's slot
-  lease_quiet=""
+  # 0: nobody's slot. One that failed is tried again by lease_release, which lease_quiet asks for.
+  if lease_node release "$lease_kind" 0 --pid "${lease_pid:-$$}" --marks; then lease_quiet=""; fi
 }
 # lease_answer → reads what a take answered into the lease_ variables, once; a read a signal
 # cut short goes on where it stopped.

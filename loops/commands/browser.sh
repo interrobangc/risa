@@ -100,8 +100,7 @@
 # holds other browser takes off as a quiet run does (lease-run.sh --quiet) and waits, up to
 # RISA_LEASE_QUIET_MAX, for the 1-minute load to fall to RISA_BROWSER_TIMING_LOAD
 # (default the cores). Still over it, the check isn't run: NOT-RUN, exit 75 (a table's
-# run, 1). That load is its busy limit for the retry too, and a retry whose wait ends
-# over it isn't made. RISA_LOAD_GATE=off or RISA_LEASES=off runs it as any other.
+# run, 1). Its failure stands, with no retry. RISA_LOAD_GATE=off or RISA_LEASES=off runs it as any other.
 # Checks that never exit on their own (never-exits yes) are stopped 2 s after
 # they print their last line ($hang_done: "N/M passed", or "errors:"). Their
 # verdict comes from the "N/M passed" line, or "ended" when they print none.
@@ -116,7 +115,6 @@
 # retry), RISA_BROWSER_BUSY (the load that counts as busy, default 40),
 # RISA_BROWSER_TIMING_LOAD (the 1-minute load a timing check runs at, default the cores),
 # RISA_BROWSER_LOAD_POLL (s between the retry's load reads, default 15),
-# RISA_BROWSER_LOAD_WAIT (s the retry waits for the load, default 300),
 # RISA_BROWSER_LEASES and RISA_BROWSER_FLAKES (the lease directory and
 # the flakes log; tests point them elsewhere), RISA_BROWSER_RESULTS (a file
 # that --suite and --changed append "<check><TAB><result><TAB><retried 0|1>" to,
@@ -140,7 +138,6 @@ pause=${RISA_BROWSER_PAUSE:-2}
 retry=${RISA_BROWSER_RETRY:-1}
 busy=${RISA_BROWSER_BUSY:-40}
 load_poll=${RISA_BROWSER_LOAD_POLL:-15}
-load_wait=${RISA_BROWSER_LOAD_WAIT:-300}
 timing_load=${RISA_BROWSER_TIMING_LOAD:-}
 silence=${RISA_BROWSER_SILENCE:-90}
 suite_cap=${RISA_BROWSER_SUITE_CAP:-}
@@ -231,19 +228,6 @@ never_exits() { [[ $(manifest_get "$1" 3) == yes ]]; }
 
 # is_timing CHECK → whether it needs a quiet machine (the head's timing check).
 is_timing() { [[ $(manifest_get "$1" 5) == yes && ${RISA_LOAD_GATE:-} != off && ${RISA_LEASES:-} != off ]]; }
-
-# busy_for CHECK → the 1-minute load that counts as busy for it.
-busy_for() {
-  if ! is_timing "$1"; then echo "$busy"; elif [[ -n $timing_load ]]; then echo "$timing_load"; else lease_node cores; fi
-}
-
-# load_over LIMIT → whether the 1-minute load, decimals and all, is over LIMIT now, or at
-# the "1m 5m 15m" given; an unreadable one isn't.
-load_over() {
-  local l=${2-$(check_load)}
-  l=${l%% *}
-  [[ $l =~ ^[0-9]+([.][0-9]+)?$ ]] && load_lt "$1" "$l"
-}
 
 # cap_of CHECK → its cap in seconds: the manifest's, else $default_cap.
 cap_of() {
@@ -359,8 +343,14 @@ acquire() {
 quiet_for() {
   local limit
   is_timing "$1" || return 0
-  limit=$(busy_for "$1") || exit 1
-  RISA_LEASE_QUIET_LOAD=$limit lease_quiet_wait "$(shown "$1")" || exit 1
+  limit=${timing_load:-$(lease_node cores)}
+  if [[ -z $limit ]] || ! RISA_LEASE_QUIET_LOAD=$limit lease_quiet_wait "$(shown "$1")"; then
+    # Recorded, so a wait on this run doesn't read an earlier check's pass as its result.
+    verdict=FAIL elapsed=0 retried=0
+    echo "■ $(shown "$1"): FAIL: its wait for a quiet machine broke; it wasn't run"
+    log_result "$1"
+    exit 1
+  fi
   [[ $lease_quiet_ok != 1 ]] || return 0
   lease_quiet_end
   verdict=NOT-RUN rc=75 elapsed=0 retried=0
@@ -567,13 +557,16 @@ check_load() {
   if [[ -n ${RISA_LOAD_FILE:-} ]]; then tr -d '{},' < "$RISA_LOAD_FILE" | xargs; else load_avg; fi
 }
 
-# contention_reason LIMIT → the sign of contention in the last run's failure, as one
+# load1 "1m 5m 15m" → the 1-minute load as a whole number.
+load1() { local l=${1%% *}; echo "${l%%.*}"; }
+
+# contention_reason → the sign of contention in the last run's failure, as one
 # phrase for the retry line; fails when it shows none (RISA-1375).
 contention_reason() {
-  local limit=$1 sign label pattern line l0 l1
-  l0=${load_start%% *} l1=${load_end%% *}
-  if load_over "$limit" "$load_start" || load_over "$limit" "$load_end"; then
-    echo "load ${l0}→${l1}, over $limit"
+  local sign label pattern line l0 l1
+  l0=$(load1 "$load_start") l1=$(load1 "$load_end")
+  if ((l0 > busy || l1 > busy)); then
+    echo "load ${l0}→${l1}, over $busy"
     return 0
   fi
   if [[ $verdict == TIMEOUT ]]; then
@@ -610,12 +603,15 @@ load_failure() {
 
 # run_check CHECK [args…] → run_once, and once more if its failure shows contention.
 run_check() {
-  local name=$1 first_log first_elapsed waited=0 why limit
-  limit=$(busy_for "$1")
+  local name=$1 first_log first_elapsed waited=0 why
   retried=0
   run_once "$@"
   [[ $verdict == pass || $verdict == ended ]] && return 0
   ((retry)) || return 0
+  if is_timing "$name"; then
+    echo "(not retried: a timing check, which began on a quiet machine; load ${load_start%% *}→${load_end%% *})"
+    return 0
+  fi
   if [[ -n ${deadline:-} ]] && (($(date +%s) >= deadline)); then
     echo "(not retried: the suite cap is reached)"
     return 0
@@ -628,21 +624,16 @@ run_check() {
     echo "(not retried: it failed before any test ran, which fails the same way again: $why)"
     return 0
   fi
-  why=$(contention_reason "$limit") || {
-    echo "(not retried: no sign of contention at load ${load_start%% *}→${load_end%% *}, under $limit; an assertion's own timeout fails the same way again)"
+  why=$(contention_reason) || {
+    echo "(not retried: no sign of contention at load $(load1 "$load_start")→$(load1 "$load_end"), under $busy; an assertion's own timeout fails the same way again)"
     return 0
   }
   first_log=$log first_elapsed=$elapsed
-  while ((waited < load_wait)) && load_over "$limit" && [[ -z ${deadline:-} || $(date +%s) -lt $deadline ]]; do
-    ((waited == 0)) && echo "Waiting for the load ($(check_load)) to drop below $limit before retrying…"
+  while (($(load1 "$(check_load)") > busy && waited < 300)) && [[ -z ${deadline:-} || $(date +%s) -lt $deadline ]]; do
+    ((waited == 0)) && echo "Waiting for the load ($(check_load)) to drop below $busy before retrying…"
     sleep "$load_poll"; waited=$((waited + load_poll))
   done
   sleep "$pause"
-  # Last, so nothing comes between it and the retry.
-  if is_timing "$name" && load_over "$limit"; then
-    echo "(not retried: a timing check, and the load ($(check_load)) is over $limit; it failed at load $load_start→$load_end)"
-    return 0
-  fi
   echo "↻ retrying $(shown "$name") once ($why)"
   retried=1
   run_once "$@"
