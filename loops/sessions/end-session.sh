@@ -128,7 +128,7 @@ stop_headless() {
   }
   # Say it first: stopping the caller's own session may take this output with it.
   echo "Ending $1 (headless, through claude stop)."
-  node "$bin/sessions/headless.ts" stop "$1" ${turn_over:+"$turn_over"} || exit 1
+  node "$bin/sessions/headless.ts" stop "$1" ${turn_over:+"$turn_over" "${turn_over##*.}"} || exit 1
   drop_mailbox "$1"
   exit 0
 }

@@ -17,8 +17,9 @@
 //       settings file are kept. Refused for a record that isn't headless. A live one takes the prompt as input
 //       where its program can (`can.liveInput`), and is refused elsewhere: that prints the record's own
 //       reopened and command too, which session.sh would otherwise overwrite, as an input is no reopen.
-//   node headless.ts stop <name> [<process>]
-//       (exit 3, with nothing stopped, when NAME's record is another process's than PROCESS, chat-run.ts processIdOf) the program's own stop (failing, under each of the machine's account folders and the default:
+//   node headless.ts stop <name> [<process> [<pid>]]
+//       (exit 3, with nothing stopped, when NAME's record is another process's than PROCESS, chat-run.ts processIdOf, or it
+//       runs under another pid than PID, its program's service having started it again) the program's own stop (failing, under each of the machine's account folders and the default:
 //       stopDirs, RISA-4382), then the record's `ended`; when the stop fails and the record's own process still
 //       runs (one its service dropped, RISA-3458), SIGTERM to it and its descendants first (exit 1 when that fails)
 //   node headless.ts attach-line <name>
@@ -207,7 +208,7 @@ function headlessRecord(name: string): Record<string, any> {
 if (isMain(import.meta.url)) {
   const [cmd, name, ...rest] = process.argv.slice(2);
   const usage =
-    "usage: headless.ts launch <name> <kind> --display <d> [--role <r>] [--cli <program>] -- <its words…> | launch <name> --resume -- <prompt> | stop <name> [<process>] | attach-line <name>";
+    "usage: headless.ts launch <name> <kind> --display <d> [--role <r>] [--cli <program>] -- <its words…> | launch <name> --resume -- <prompt> | stop <name> [<process> [<pid>]] | attach-line <name>";
   try {
     if (!name) throw new Refusal(usage);
     if (cmd === "launch") {
@@ -229,8 +230,10 @@ if (isMain(import.meta.url)) {
         if (v !== undefined && v !== null) console.log(`${k}=${v}`);
     } else if (cmd === "stop") {
       const record = headlessRecord(name);
-      if (rest[0] && processIdOf(record) !== rest[0]) {
-        console.error(`headless: ${name} is another process's now, not ${rest[0]}'s; nothing was stopped`);
+      const [only, pid] = rest;
+      const now = pid ? liveState(record) : null;
+      if ((only && processIdOf(record) !== only) || (now?.state === "live" && now.pid !== Number(pid))) {
+        console.error(`headless: ${name} is another process's now, not ${only}'s; nothing was stopped`);
         process.exit(3);
       }
       const program = adapterFor(record);

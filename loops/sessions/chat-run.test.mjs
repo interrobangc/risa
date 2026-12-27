@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { withLock } from "../shared/lock.ts";
 import { processOf } from "../shared/processes.ts";
 import { childEnv } from "../test-support/test-env.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import * as chat from "./chat-run.ts";
 import { readRecord, writeRecord } from "./record.ts";
@@ -247,6 +248,8 @@ describe("closing a run", () => {
     expect(chat.closeRun(s.sessions, "scout", NOW, "launch-0.1")).toBe("clear");
     expect(chat.closeRun(s.sessions, "scout", NOW, "launch-1.1")).toBe("clear");
     expect(s.file()?.closing).toBeNull();
+    expect(chat.endWaits(s.sessions, "scout", "launch-1.1")).toBe(false);
+    expect(s.file()?.closing).toBeNull();
     const own = chat.processIdOf(/** @type {any} */ (readRecord(s.sessions, "scout")));
     expect(chat.closeRun(s.sessions, "scout", NOW, own)).toBe("wait");
   });
@@ -271,7 +274,8 @@ describe("closing a run", () => {
       () => {
         const child = spawnGroup(process.execPath, args, { stdio: ["ignore", "pipe", "inherit"] });
         child.stdout?.on("data", (d) => (out += d));
-        while (!existsSync(asked)) pause(20);
+        const limit = Date.now() + scaledWait(10_000);
+        while (!existsSync(asked) && Date.now() < limit) pause(20);
         // Past its read of the record, at the lock.
         pause(500);
         s.write({ pid: process.ppid });
@@ -280,6 +284,7 @@ describe("closing a run", () => {
       { what: "the test", waitMs: 1_000 },
     );
     await done;
+    expect(existsSync(asked)).toBe(true);
     expect(out).toBe("clear\n");
     expect(s.file()?.closing).toBeNull();
   });

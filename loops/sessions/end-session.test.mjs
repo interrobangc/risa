@@ -200,6 +200,23 @@ describe("end-session.sh", () => {
     expect(readRecord(sessions, "prd-own")?.selfEnded).toBeTruthy();
   });
 
+  it("never stops a job that runs again under another pid than the process it is to end", async () => {
+    const s = await session();
+    const gone = start("true", []);
+    await gone.done;
+    const row = { pid: s.pid, id: "c50cd7df", kind: "background", startedAt: Date.now() };
+    writeFileSync(join(state, "rows.json"), JSON.stringify([row]));
+    record("prd-own", gone.pid, { headless: true, launchId: "launch-1", bgId: row.id });
+    const was = `launch-1.${gone.pid}`;
+    const stopped = () => existsSync(join(state, "stops"));
+    const r = await end(["prd-own", "--turn-over", was]);
+    expect([r.status, stopped()], r.out).toEqual([1, false]);
+    const stop = [join(main, "loops/sessions/headless.ts"), "stop", "prd-own", was];
+    expect([await start(process.execPath, [...stop, String(gone.pid)]).done, stopped()]).toEqual([3, false]);
+    // A replacement names the pid it found the session live under.
+    expect([await start(process.execPath, [...stop, String(s.pid)]).done, stopped()]).toEqual([0, true]);
+  });
+
   it("refuses a record whose pid changed after the first read, signalling neither process", async () => {
     const s = await session();
     record("prd-t", s.pid);

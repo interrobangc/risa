@@ -141,7 +141,7 @@ function afterTurn(main: string, name: string, waitingIds: WaitingIds): Facts {
     headless: isHeadless(mine.record),
     process: processIdOf(mine.record),
   };
-  if (endWaits(dir, mine.name)) return { ...facts, later: true };
+  if (endWaits(dir, mine.name, facts.process)) return { ...facts, later: true };
   if (!markSelf(main, dir, mine.name, mine.record, waitingIds))
     return { ...none, refused: `${mine.name} is another process's now` };
   return facts;

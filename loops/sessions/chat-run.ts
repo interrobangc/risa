@@ -406,10 +406,10 @@ export function closeRun(sessions: string, name: string, now = Date.now(), only 
   });
 }
 
-/** Whether an end of NAME's session waits for its turn, as closeRun says; a fault costs the wait, never the end. */
-export function endWaits(sessions: string, name: string): boolean {
+/** Whether an end of NAME's session (ONLY: closeRun's) waits for its turn, as closeRun says; a fault costs the wait, never the end. */
+export function endWaits(sessions: string, name: string, only = ""): boolean {
   try {
-    return closeRun(sessions, name) === "wait";
+    return closeRun(sessions, name, Date.now(), only) === "wait";
   } catch (e) {
     console.error(`${name}'s end doesn't wait for its turn: ${e instanceof Error ? e.message : e}`);
     return false;

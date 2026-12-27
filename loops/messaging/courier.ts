@@ -77,8 +77,6 @@ export type CourierFacts = {
 };
 
 type Op = keyof typeof consoleOps;
-/** The driver's code for E, or for what caused it. */
-const codeOf = (e: any): string | undefined => e?.code ?? e?.cause?.code;
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** A wake's line: no message's text, and never the same twice, as a repeated line may be dropped. */
@@ -329,18 +327,18 @@ export async function runCourier(
     try {
       await db.listen("console", (project) => ours(project) && nudge(), nudge);
     } catch (e) {
-      await close(e);
+      await close();
       throw e;
     }
   };
-  /** Closes the connection; a failure is told, unless it is TOLD's again, the one that lost the connection. */
-  const close = async (told?: unknown) => {
+  /** Closes the connection; a failure is told, never thrown. */
+  const close = async () => {
     const db = hub;
     hub = null;
     try {
       await (db?.abort ?? db?.end)?.();
     } catch (e) {
-      if (!codeOf(e) || codeOf(e) !== codeOf(told)) log(`the hub's connection didn't close: ${why(e)}`);
+      log(`the hub's connection didn't close: ${why(e)}`);
     }
   };
   const door = await listenCourier(answer, { env, log });
@@ -361,7 +359,7 @@ export async function runCourier(
       say(`the pass failed: ${why(e)}`);
       if (e instanceof HubOld) restMs = OLD_HUB_MS;
       else if (e instanceof HubDown) {
-        await close(e);
+        await close();
         restMs = retryMs;
         retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
       }

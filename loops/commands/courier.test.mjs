@@ -472,7 +472,7 @@ describe("a take cut off", () => {
   });
 });
 
-it("a connection that fails to close is told, but for the failure that lost it told again", async () => {
+it("a connection that fails to close is told, whatever lost it and as the courier stops", async () => {
   const m = await machine();
   const fault = (/** @type {string} */ code) => Object.assign(new Error(`no answer: ${code}`), { code });
   let connections = 0;
@@ -495,9 +495,9 @@ it("a connection that fails to close is told, but for the failure that lost it t
   await soon(() => connections).toBe(2);
   await soon(() => lines).toContain("serving");
   const told = "the hub's connection didn't close: no answer: ETIMEDOUT";
-  expect(lines).not.toContain(told);
+  expect(lines.filter((l) => l === told)).toHaveLength(1);
   await stop();
-  expect(lines).toContain(told);
+  expect(lines.filter((l) => l === told)).toHaveLength(2);
 });
 
 describe("the courier's own row", () => {

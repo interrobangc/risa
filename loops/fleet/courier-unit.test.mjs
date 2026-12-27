@@ -16,6 +16,7 @@ import {
   turnCourierOn,
 } from "./courier-unit.ts";
 
+const HUB = "postgres://hub.invalid/risa";
 const unit = (over = {}) => ({
   home: "/h/.risa",
   path: "/n/bin:/usr/bin",
@@ -88,7 +89,7 @@ describe.each(/** @type {const} */ (["launchd", "systemd"]))("on %s", (kind) => 
     root = testTempDir("courier-unit");
     main = join(root, "bakery");
     mkdirSync(main);
-    writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: main }] }));
+    writeFileSync(join(root, "machine.json"), JSON.stringify({ hub: { url: HUB }, repos: [{ path: main }] }));
     stub(join(root, "node24"), "node", "echo v24.9.0");
     const up = `"${join(root, "up")}"`;
     const log = `echo "$*" >> "${join(root, "calls")}"`;
@@ -113,7 +114,7 @@ describe.each(/** @type {const} */ (["launchd", "systemd"]))("on %s", (kind) => 
       RISA_SYSTEMD_USER_DIR: join(root, "units"),
       RISA_SYSTEMCTL: join(root, "sbin/systemctl"),
       RISA_MACHINE_CONFIG: join(root, "machine.json"),
-      RISA_HUB_URL: "postgres://hub.invalid/risa",
+      RISA_HUB_URL: HUB,
       RISA_COURIER: "",
     });
   });
@@ -158,6 +159,12 @@ describe.each(/** @type {const} */ (["launchd", "systemd"]))("on %s", (kind) => 
     expect(ensure({ env: { ...env, RISA_HUB_URL: "" } })).toEqual({ did: "no-hub" });
     expect(ensure({ main: join(root, "elsewhere") })).toEqual({ did: "not-configured" });
     expect(ensure({ env: { ...env, RISA_COURIER: "off" } })).toEqual({ did: "off" });
+    expect(calls()).toEqual([]);
+  });
+
+  it("isn't installed for a hub that only this shell's variable names, which its unit wouldn't have", () => {
+    writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: main }] }));
+    expect(ensure({ env: { ...env, RISA_HUB_URL: HUB } })).toEqual({ did: "no-hub" });
     expect(calls()).toEqual([]);
   });
 

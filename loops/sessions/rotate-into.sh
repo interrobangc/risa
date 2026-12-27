@@ -256,7 +256,7 @@ code=0
 
 if [[ -n $headless ]]; then
   code=0
-  node "$bin/sessions/headless.ts" stop "$name" ${rec_process:+"$rec_process"} || code=$?
+  node "$bin/sessions/headless.ts" stop "$name" ${rec_process:+"$rec_process" "$old"} || code=$?
   ((code != 3)) || replaced
   ((code == 0)) ||
     echo "rotate-into: the headless stop of $name failed: ending pid $old by signal." >&2

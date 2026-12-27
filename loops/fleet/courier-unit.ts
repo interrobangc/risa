@@ -5,11 +5,10 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { serviceHost } from "../config/host.ts";
-import { HUB_VAR, loadMachineConfig, machineHome, repoEntry } from "../config/machine.ts";
+import { HUB_VAR, hubUrlOf, loadMachineConfig, machineHome, repoEntry } from "../config/machine.ts";
 import { withLock } from "../shared/lock.ts";
 import { releaseOf } from "../shared/this-release.ts";
 import { versionBelow } from "../store/hub-db.ts";
-import { hubEnv } from "../store/live-backend.ts";
 import { watchdogJobPath } from "./autostart.ts";
 import type { Kind } from "./autostart.ts";
 import { PROCESS_TYPE, execWord, risaBin, unitText, unitWord, xml } from "./unit-words.ts";
@@ -148,8 +147,11 @@ export function ensureCourier({
 }): CourierEnsured {
   try {
     if (env.RISA_COURIER === "off" || courierOff(env)) return { did: "off" };
-    if (!hubEnv(env)[HUB_VAR]) return { did: "no-hub" };
-    if (main !== undefined && !repoEntry(loadMachineConfig({ env }), main)) return { did: "not-configured" };
+    const config = loadMachineConfig({ env });
+    // The hub as the unit will find it: the machine config's, as it runs with none of this shell's variables. Set
+    // empty, the variable says there is none.
+    if (env[HUB_VAR] === "" || !hubUrlOf(config, {})) return { did: "no-hub" };
+    if (main !== undefined && !repoEntry(config, main)) return { did: "not-configured" };
     if (!release) return { did: "failed", message: "this copy's package.json names no version" };
     const home = machineHome(env);
     mkdirSync(home, { recursive: true });

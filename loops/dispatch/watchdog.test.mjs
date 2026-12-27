@@ -80,7 +80,8 @@ describe("pnpm prd watchdog (stub recover)", () => {
   });
 
   it("keeps the machine's courier, whose failure is one line and changes nothing else", () => {
-    writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: main }] }));
+    const hub = { url: "postgres://127.0.0.1:1/none" };
+    writeFileSync(join(root, "machine.json"), JSON.stringify({ hub, repos: [{ path: main }] }));
     const up = join(root, "courier-up");
     const launchctl = join(root, "launchctl");
     const answers = (/** @type {string} */ body) => {
@@ -92,7 +93,7 @@ describe("pnpm prd watchdog (stub recover)", () => {
     const here = {
       HOME: join(root, "courier-home"),
       RISA_MACHINE_CONFIG: join(root, "machine.json"),
-      RISA_HUB_URL: "postgres://127.0.0.1:1/none",
+      RISA_HUB_URL: hub.url,
       RISA_STATE_TENDER: "off",
       RISA_HOST_AUTOSTART: "launchd",
       RISA_LAUNCH_AGENTS_DIR: join(root, "agents"),
