@@ -1,6 +1,7 @@
 // A dispatcher stopped and another started in its place (cut from main.ts, RISA-5075): through the service when
 // it is installed, else as a detached process.
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, openSync, readFileSync, statSync } from "node:fs";
 import { toolCmd } from "../config/config.ts";
 import { risaBin } from "../fleet/door.ts";
@@ -11,6 +12,7 @@ import type { Asked } from "./args.ts";
 import { nowOf } from "./cadence.ts";
 import { HERE } from "./code-stamp.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
+import { settle } from "./restart-left.ts";
 import type { Log } from "./settings.ts";
 import { everyOf, lockHolder, readState, stopHolder, updateState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
@@ -20,32 +22,35 @@ import type { pathsOf } from "./state.ts";
  * launch may take 120 s (RISA-5049: after 10 s it gave up, and the old one then ended with none after it).
  */
 const RESTART_STOP_SECS = 180;
-/** How long after leaving the restart to the old dispatcher it is still looked for: it may have been ending already. */
+/** How long the old dispatcher may take from reading its TERM to its end. */
+const ENDING_MS = 30_000;
+/** How long a restart left to the old dispatcher is watched, so that it is sure to know whose TERM it got. */
 const LEFT_WAIT_MS = 2_000;
 
 /**
- * Leaves the restart to WAS, the dispatcher still in its tick: it starts again in its own place once the tick ends
- * (run-loop.ts), at EVERY when given. "gone": it ended meanwhile; "no": it won't, being of an older release or
- * told something else since.
+ * Settles restart ID with WAS, the dispatcher that outlasted the wait (restart-left.ts). "left": it starts again in
+ * its own place once its tick ends, at EVERY when given; "gone": it has ended, and the caller starts one; "no": it is
+ * of an older release, was told something else since, or hangs in its end.
  */
 async function leaveTo(
   p: ReturnType<typeof pathsOf>,
-  was: number,
-  every: number | null,
+  { was, id, every }: { was: number; id: string; every: number | null },
 ): Promise<"left" | "gone" | "no"> {
   const { code } = readState(p.state);
-  if (code?.pid === was && code.startsAgain)
-    updateState(p.state, (s) => {
-      if (s.stopRequest?.pid === was && s.stopRequest.by === "--restart") s.stopRequest.left = { every };
-    });
-  for (const end = Date.now() + LEFT_WAIT_MS; Date.now() < end;) {
+  if (code?.pid !== was || !code.startsAgain) return "no";
+  const ending = settle(p.loops, id, { by: "left", every }).by === "ending";
+  for (const end = Date.now() + (ending ? ENDING_MS : LEFT_WAIT_MS); Date.now() < end;) {
     if (lockHolder(p.lock) !== was) return "gone";
     await new Promise((res) => setTimeout(res, 100));
   }
+  if (ending) return "no";
   const now = readState(p.state);
   // Its new start clears the request: that is the restart done, by itself.
-  const again = now.code?.pid === was && now.code.at !== code?.at;
-  return again || (now.stopRequest?.pid === was && now.stopRequest.left) ? "left" : "no";
+  if (now.code?.pid === was && now.code.at !== code.at) return "left";
+  if (now.stopRequest) return now.stopRequest.id === id ? "left" : "no";
+  // A write of its own that began before the request's took it out: without it, it would end as told by no one.
+  updateState(p.state, (s) => void (s.stopRequest ??= { pid: was, by: "--restart", id }));
+  return "left";
 }
 
 /**
@@ -55,6 +60,7 @@ async function leaveTo(
  */
 async function stopForRestart(p: ReturnType<typeof pathsOf>, every: number | null) {
   const was = lockHolder(p.lock);
+  const id = randomUUID();
   const slow = setTimeout(
     () =>
       console.error(
@@ -62,10 +68,10 @@ async function stopForRestart(p: ReturnType<typeof pathsOf>, every: number | nul
       ),
     10_000,
   );
-  const stopped = !was || (await stopHolder(p, was, "--restart", RESTART_STOP_SECS));
+  const stopped = !was || (await stopHolder(p, was, "--restart", RESTART_STOP_SECS, id));
   clearTimeout(slow);
   if (stopped) return was;
-  const left = await leaveTo(p, Number(was), every);
+  const left = await leaveTo(p, { was: Number(was), id, every });
   if (left === "gone") return was;
   const { busy } = readState(p.state);
   const on = busy ? `waiting on ${busy.what}` : "in its tick";

@@ -96,7 +96,7 @@ export type DispatchState = PauseState & {
   finish?: { reported?: string[] };
   landIdle?: LandIdleState;
   laneIdle?: LaneIdleState;
-  /** The running one's code and start; `startsAgain`: it reads a stop request's `left` (an older release's doesn't). */
+  /** The running one's code and start; `startsAgain`: it settles a restart with its caller (an older release's doesn't). */
   code?: {
     hash: string | null;
     pid: number;
@@ -127,11 +127,8 @@ export type DispatchState = PauseState & {
   hubDown?: boolean;
 };
 
-/**
- * Who asked PID to stop. LEFT: a --restart that gave up waiting, so PID starts again itself once it reads its TERM
- * (RISA-5585), ticking every EVERY seconds where that was asked for.
- */
-export type StopRequest = { pid: number; by: string; left?: { every: number | null } };
+/** Who asked PID to stop. ID: a --restart's, by which it and PID settle who starts the next one (restart-left.ts). */
+export type StopRequest = { pid: number; by: string; id?: string };
 
 /** What the lead step keeps between ticks (step-lead.ts): the digest's prebuild and its lines read it. */
 export type LeadState = { pid?: number; holds?: boolean | null; said?: string };

@@ -304,13 +304,73 @@ describe("dispatch --restart (RISA-1009)", () => {
       expect([r.status, r.stdout]).toEqual([1, ""]);
       expect(r.stderr).toMatch(new RegExp(`pid ${pid}\\).*it starts again by itself, under the same pid`));
       expect(lockHolder(lock)).toBe(pid);
-      expect(dstate().stopRequest).toEqual({ pid, by: "--restart", left: { every: 2 } });
 
       await until(() => dstate().code.at !== before.at, "its new start");
       expect(lockHolder(lock)).toBe(pid);
       expect(dstate()).toMatchObject({ stopped: null, stopRequest: null, code: { pid, every: 2 } });
       const again = `started again on the same code ${before.hash} (pid ${pid}, every 2s)`;
       await until(() => readFileSync(join(loops, ".dispatch.log"), "utf8").includes(again), again);
+    },
+    scaledWait(120_000),
+  );
+
+  it.each([
+    ["the old one's end", "after"],
+    ["the caller's giving up", "before"],
+  ])(
+    "with both at it in the same moment, %s first: never none and never two (RISA-5585)",
+    async (_, when) => {
+      // The old one stops for 6 s right before or right after it settles, past the caller's own 1 s wait.
+      const pre = join(root, `slow-${when}.mjs`);
+      const nap = "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6000);";
+      writeFileSync(
+        pre,
+        `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const link = fs.linkSync;
+fs.linkSync = (from, to) => {
+  if (!String(to).includes(".dispatch-left.")) return link(from, to);
+  ${when === "before" ? nap : ""}
+  link(from, to);
+  ${when === "after" ? nap : ""}
+};
+syncBuiltinESMExports();
+`,
+      );
+      const d = spawnGroup("node", [join(main, "loops/dispatch.mjs"), "--every", "1"], {
+        cwd: main,
+        env: { ...env, NODE_OPTIONS: `--import ${pre}` },
+        stdio: "ignore",
+      });
+      const pid = Number(d.pid);
+      const until = async (/** @type {() => unknown} */ ok, /** @type {string} */ what) => {
+        for (const end = Date.now() + scaledWait(40_000); !ok();) {
+          if (Date.now() > end) throw new Error(`never: ${what}`);
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      };
+      await until(() => existsSync(join(loops, ".dispatch.json")) && dstate().lastTickAt, "a tick");
+      const before = dstate().code;
+      const opts = {
+        cwd: main,
+        encoding: /** @type {const} */ ("utf8"),
+        env: { ...env, RISA_DISPATCH_STOP_SECS: "1" },
+        timeout: scaledWait(60_000),
+      };
+      const r = spawnSync("node", [join(main, "loops/dispatch.mjs"), "--restart"], opts); // raw-child: synchronous, ended by its own timeout
+      if (when === "after") {
+        expect([r.status, r.stderr]).toEqual([0, ""]);
+        expect(r.stdout).toContain(`pid ${pid} -> ${lockHolder(lock)}`);
+        expect(lockHolder(lock)).not.toBe(pid);
+        await until(() => !alive(pid), "the old one's end");
+      } else {
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain("it starts again by itself");
+        await until(() => dstate().code.at !== before.at, "its new start");
+        expect([lockHolder(lock), dstate().code.pid]).toEqual([pid, pid]);
+        expect(calls("pnpm")).toEqual([]);
+      }
+      expect(alive(lockHolder(lock) ?? 0)).toBe(true);
     },
     scaledWait(120_000),
   );
@@ -333,7 +393,6 @@ describe("dispatch --restart (RISA-1009)", () => {
       expect(r.status).toBe(1);
       expect(r.stderr).toContain("none was started: run this again once it has exited");
       expect(alive(child.pid)).toBe(true);
-      expect(dstate().stopRequest.left).toBeUndefined();
       expect(calls("pnpm")).toEqual([]);
     },
     scaledWait(60_000),
