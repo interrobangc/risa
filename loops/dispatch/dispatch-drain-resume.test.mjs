@@ -214,6 +214,28 @@ describe("the drain: the resume after a limit", () => {
     expect(openCalls()).toHaveLength(1);
   });
 
+  it("a session at one model's own limit holds itself alone: another lane runs on, and it is resumed at its reset (RISA-5303)", () => {
+    reading(62);
+    worktree("a", "prd/a");
+    worktree("b", "prd/b");
+    deadHeadless("prd-a");
+    const other = liveSession("prd-b", { kind: "prd", topic: "b" });
+    const ahead = { error: "rate_limit", resetsAt: new Date((T0 + 600) * 1000).toISOString() };
+    setRows(["a", "b"].map((topic) => ({ topic, state: "running" })));
+    stalled("prd-a", { ...ahead, model: "fable" });
+    const held = ok(["--once"], on);
+    expect(held).not.toMatch(/stopped on a limit|ended prd-b/);
+    expect([wakes(), openCalls(), gone(other)]).toEqual([[], [], false]);
+    // The same mark with no model is the account's: the other lane is ended.
+    stalled("prd-a", ahead);
+    setClock(T0 + 60);
+    expect(ok(["--once"], on)).toMatch(/ended prd-b/);
+    stalled("prd-a", { ...ahead, model: "fable" });
+    setClock(T0 + 660);
+    ok(["--once"], on);
+    expect(wakes()).toContainEqual(wakeOf("prd-a"));
+  });
+
   it("--dry-run claims, clears and opens nothing", () => {
     reading(10);
     worktree("a", "prd/a");

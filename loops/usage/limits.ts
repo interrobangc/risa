@@ -15,7 +15,7 @@
 //   .loops/.usage/<session>.json  (RISA_USAGE_DIR; else .usage beside RISA_SESSIONS_DIR)
 //     session, pid, at, windows: { fiveHour?, sevenDay?, spend? } (each percent, resetsAt
 //     ISO or null, at: when it was read, changedAt: when its figure last changed, and for spend usedUsd, limitUsd, period),
-//     stalled?: { at, error, resetsAt, pid }, account? (the Claude config folder the
+//     stalled?: { at, error, resetsAt, pid, model? (the one whose own limit it is) }, account? (the Claude config folder the
 //     session's claude used, when not Claude Code's default: envAccount)
 //   A window the input leaves out keeps its last value and age; a new pid clears a stall.
 //   A Codex run's reading (writeReading: its companion's, from what its driver tells)
@@ -66,6 +66,8 @@ type Stall = {
   error?: string;
   resetsAt?: string | number | null;
   pid?: number | null;
+  /** The model family whose own limit it is ("fable"); without one, the account's. */
+  model?: string;
 };
 
 /** One session's reading file; every field optional, as the file is unvalidated. */
@@ -93,6 +95,8 @@ export type Window = {
   period?: string;
 };
 
+type MergedStall = { session: string; at: number | null; error: string; resetsAt: number | null };
+
 /** The readings merged (mergeReadings). */
 export type Merged = {
   known: boolean;
@@ -103,7 +107,10 @@ export type Merged = {
   spend: Window | null;
   overage: boolean;
   spendLimit: boolean;
-  stalled: { session: string; at: number | null; error: string; resetsAt: number | null }[];
+  /** The sessions stopped on the account's limit. */
+  stalled: MergedStall[];
+  /** Those stopped on one model's own limit, which holds only them: the account goes on (RISA-5303). */
+  modelStalled: (MergedStall & { model: string })[];
   resetsAt: number | null;
 };
 
@@ -120,7 +127,7 @@ export const staleMsOf = (env = process.env) => {
  */
 export function parseInput(input: unknown) {
   const o = hookInput(input);
-  return o && { sessionId: o.sessionId, windows: o.windows };
+  return o && { sessionId: o.sessionId, windows: o.windows, modelId: o.modelId };
 }
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
@@ -178,13 +185,13 @@ function sameFigure(was: StoredWindow | undefined, w: InputWindow) {
  * (a new window: now), kept while the input restates it (RISA-1480: an idle session's status
  * line restates its cached figure with a fresh `at`, and nothing else in the input tells
  * a restated figure from a fresh one, so `at` alone can't say which is current);
- * a stall kept only while the pid is the same; ACCOUNT (envAccount's) kept when set. A
+ * a stall kept only while the pid is the same, and one model's while the session is on it; ACCOUNT (envAccount's) kept when set. A
  * current reading under another account keeps only its `left` (leftAfter): its windows were that account's. Pure.
  * CURRENT: the session's last reading, or null.
  */
 export function nextReading(
   current: Reading | null | undefined,
-  parsed: NonNullable<ReturnType<typeof parseInput>>,
+  parsed: Pick<NonNullable<ReturnType<typeof parseInput>>, "windows"> & { modelId?: string | null },
   {
     session,
     pid,
@@ -207,18 +214,23 @@ export function nextReading(
   const next: Reading = { session, pid, at: iso(now), windows };
   if (account) next.account = account;
   if (left.length) next.left = left;
-  if (current?.stalled && (current.stalled.pid ?? null) === pid) next.stalled = current.stalled;
+  const stalled = current?.stalled;
+  // A session moved to another model is past its old model's limit.
+  const past = stalled?.model && parsed.modelId && !parsed.modelId.toLowerCase().includes(stalled.model);
+  if (stalled && (stalled.pid ?? null) === pid && !past) next.stalled = stalled;
   return next;
 }
 
 /**
  * The reset a stall takes when its input has none: the most used current window's (the one
- * that stopped it), from the readings however old, while it is still ahead. Null without one. Pure.
+ * that stopped it), from the readings however old, while it is still ahead; of the window ONLY when named
+ * (a model's own limit is a weekly one). Null without one. Pure.
  */
-export function resetFromReadings(readings: readonly (Reading | null)[], now: number) {
+export function resetFromReadings(readings: readonly (Reading | null)[], now: number, only?: WindowName) {
   let best: { percent: number; resetsAt: number } | null = null;
   for (const r of readings)
     for (const [name] of WINDOWS) {
+      if (only && name !== only) continue;
       const w = r?.windows?.[name];
       const resetsAt = timeOf(w?.resetsAt);
       const percent = finite(w?.percent);
@@ -256,12 +268,20 @@ export function stalledReading(
     session,
     pid,
     now,
-  }: { error: string; resetsAt: number | null; session: string; pid: number | null; now: number },
+    model = null,
+  }: {
+    error: string;
+    resetsAt: number | null;
+    session: string;
+    pid: number | null;
+    now: number;
+    model?: string | null;
+  },
 ): Reading {
   return {
     ...(current && typeof current === "object" ? current : { windows: {} }),
     session,
-    stalled: { at: iso(now), error, resetsAt: iso(resetsAt), pid },
+    stalled: { at: iso(now), error, resetsAt: iso(resetsAt), pid, ...(model ? { model } : {}) },
   };
 }
 
@@ -328,15 +348,18 @@ export function mergeReadings(
     }
     merged[name] = best;
   }
-  const stalled = readings
+  const holding = readings
     .filter((r): r is Reading & { stalled: Stall } => stallHolds(r?.stalled, now))
     .map((r) => ({
       session: String(r.session ?? "?"),
       at: timeOf(r.stalled.at),
       error: String(r.stalled.error ?? "rate_limit"),
       resetsAt: timeOf(r.stalled.resetsAt),
+      model: r.stalled.model,
     }))
     .sort((a, b) => a.session.localeCompare(b.session));
+  const stalled = holding.flatMap(({ model, ...s }) => (model ? [] : [s]));
+  const modelStalled = holding.flatMap(({ model, ...s }) => (model ? [{ ...s, model }] : []));
   const plan = [merged.fiveHour, merged.sevenDay].filter((w) => w !== null);
   const stallReset = stalled.map((s) => s.resetsAt).filter((t) => t !== null);
   const most = [...plan, ...(merged.spend ? [merged.spend] : [])]
@@ -352,6 +375,7 @@ export function mergeReadings(
     overage: plan.some((w) => w.percent >= 100),
     spendLimit: merged.spend !== null,
     stalled,
+    modelStalled,
     resetsAt: stallReset.length ? Math.max(...stallReset) : (most?.resetsAt ?? null),
   };
 }
@@ -469,7 +493,7 @@ export function writeReading(
   }
   if (!Object.keys(windows).length) return null;
   return updateRecord(join(dir, `${session}.json`), (current: Reading | null) =>
-    nextReading(current, { sessionId: null, windows }, { session, pid, now, account }),
+    nextReading(current, { windows }, { session, pid, now, account }),
   );
 }
 
@@ -477,7 +501,7 @@ export function writeReading(
  * Mark SESSION stalled (the dispatcher's stop, or a StopFailure). RESETS_AT null takes the
  * last reading's, of ACCOUNT's readings. A current reading under another account than
  * ACCOUNT is kept only as one it left (leftAfter). Throws on a bad name or an unwritable folder.
- * OPTS' account: the session's (null: the default).
+ * OPTS' account: the session's (null: the default); model: the family whose own limit it met (null: the account's).
  */
 export function markStalled(
   dir: string,
@@ -488,12 +512,14 @@ export function markStalled(
     pid = null,
     now = Date.now(),
     account = null,
+    model = null,
   }: {
     error?: string;
     resetsAt?: number | null;
     pid?: number | null;
     now?: number;
     account?: string | null;
+    model?: string | null;
   } = {},
 ) {
   if (!NAME_OK.test(session)) throw new Error(`usage: a bad session name ${session}`);
@@ -502,10 +528,11 @@ export function markStalled(
     resetFromReadings(
       readReadings(dir).filter((r) => sameAccount(r, account)),
       now,
+      model ? "sevenDay" : undefined,
     );
   return updateRecord(join(dir, `${session}.json`), (current: Reading | null) => {
     const mine = sameAccount(current, account) ? current : null;
-    const next = stalledReading(mine, { error, resetsAt: reset, session, pid, now });
+    const next = stalledReading(mine, { error, resetsAt: reset, session, pid, now, model });
     if (account) next.account = account;
     const left = leftAfter(current, account, now, error !== "rate_limit");
     if (left.length) next.left = left;
@@ -579,6 +606,7 @@ export function runStopFailure(raw: string, { pidOf, env = process.env, now = Da
     pid,
     now,
     account: envAccount(env),
+    model: input.limitModel,
   });
   return true;
 }

@@ -156,6 +156,14 @@ describe("accountReading", () => {
     ]);
   });
 
+  it("limits no account by one model's own limit, met there or by a session that left (RISA-5303)", () => {
+    const stalled = { at: iso(NOW), error: "rate_limit", resetsAt: iso(NOW + HOUR), pid: 1, model: "fable" };
+    const left = [{ windows: {}, stalled }];
+    const all = [reading("s1", 30, { stalled }), reading("s2", 30, { account: "/acct/other", left })];
+    const got = accountReading(all, null, opts);
+    expect([got.stalledUntil, got.last.limitedUntil]).toEqual([null, null]);
+  });
+
   it("merges a program's own account when asked for it, as a session's drain does", () => {
     const list = [reading("s1", 30), reading("s2", 90, { account: "codex:/acct/codex" })];
     expect(accountReading(list, "codex:/acct/codex", opts).usage.fiveHour?.percent).toBe(90);

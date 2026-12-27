@@ -29,14 +29,20 @@ const resetNote = (ms: number | null, now: number, tz: string | undefined) =>
 
 const pct = (p: number) => `${Math.round(p)}%`;
 
-/** The stalled sessions in a phrase, or "". */
-function stalledNote(u: Merged, now: number, tz: string | undefined) {
-  if (!u.stalled.length) return "";
-  const names = u.stalled.map((s) => s.session).join(", ");
-  const reset = u.stalled.map((s) => s.resetsAt).filter((t) => t !== null);
+/** STALLED's sessions in a phrase, or "". */
+function stalledNote(stalled: Merged["stalled"], what: string, now: number, tz: string | undefined) {
+  if (!stalled.length) return "";
+  const names = stalled.map((s) => s.session).join(", ");
+  const reset = stalled.map((s) => s.resetsAt).filter((t) => t !== null);
   const when = reset.length ? `, ${resetNote(Math.max(...reset), now, tz)}` : "";
-  return `stopped on a limit: ${names}${when}`;
+  return `stopped on ${what}: ${names}${when}`;
 }
+
+/** Each model's own limit that stopped sessions: its name, and those. */
+const byModel = (u: Merged) =>
+  [...new Set(u.modelStalled.map((s) => s.model))].map(
+    (model) => [model, u.modelStalled.filter((s) => s.model === model)] as const,
+  );
 
 /**
  * `status`'s line: each window's use and reset, or unknown. Pure.
@@ -54,8 +60,10 @@ export function statusLine(
   if (u.known && u.at !== null) parts.push(`read ${span(now - u.at)} ago`);
   let line = `USAGE: ${parts.join(" · ")}`;
   if (u.overage) line += "; over the plan limit (extra usage)";
-  const stalled = stalledNote(u, now, timeZone);
+  const stalled = stalledNote(u.stalled, "a limit", now, timeZone);
   if (stalled) line += `; ${stalled}`;
+  for (const [model, of] of byModel(u))
+    line += `; ${stalledNote(of, `the ${model} limit alone`, now, timeZone)}`;
   return `${line} (${toolCmd.prd} usage)`;
 }
 
@@ -91,6 +99,10 @@ export function report(
   for (const s of u.stalled)
     lines.push(
       `Stopped on a limit: ${s.session}${s.at === null ? "" : ` ${span(now - s.at)} ago`} (${s.error}), ${resetNote(s.resetsAt, now, timeZone)}`,
+    );
+  for (const s of u.modelStalled)
+    lines.push(
+      `Stopped on the ${s.model} limit alone, the account goes on: ${s.session}${s.at === null ? "" : ` ${span(now - s.at)} ago`}, ${resetNote(s.resetsAt, now, timeZone)}`,
     );
   if (u.spendLimit)
     lines.push(

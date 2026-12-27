@@ -82,7 +82,7 @@ export function accountReading(
   // The limits met by sessions that have since left the account, and that still hold.
   const held = left.flatMap(({ stalled: s }) => {
     const at = timeOf(s?.at);
-    return stallHolds(s, now) && changedAt <= (at ?? Infinity)
+    return !s?.model && stallHolds(s, now) && changedAt <= (at ?? Infinity)
       ? [{ at, until: timeOf(s?.resetsAt) ?? (at === null ? null : at + STALL_NO_RESET_MS) }]
       : [];
   });
