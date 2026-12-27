@@ -24,7 +24,7 @@ export function startHead({ reexeced, restarted }: Came, hash: string | null, pi
 
 /** What it prints as it starts. */
 export const runningLine = ({ reexeced }: Came, hash: string | null, pid: number, every: number) =>
-  `Dispatcher ${reexeced ? `re-exec'd on new code ${hash}` : "running"} (pid ${pid}, every ${every}s). --pause, --resume, --stop from any shell.`;
+  `Dispatcher ${reexeced ? (reexeced === hash ? `started again on the same code ${hash}` : `re-exec'd on new code ${hash}`) : "running"} (pid ${pid}, every ${every}s). --pause, --resume, --stop from any shell.`;
 
 /** What a setting's change says of who reads it: the live dispatcher HOLDER, or none. */
 export const readBy = (holder: number | null) =>

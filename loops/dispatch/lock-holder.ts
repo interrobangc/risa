@@ -129,13 +129,14 @@ export function lockHolder(lock: string) {
  * Sends HOLDER TERM and waits RISA_DISPATCH_STOP_SECS (else SECS) for it to free the lock:
  * true once it has. It releases the lock on its way out (a zombie still answers kill 0).
  * BY (--stop, --restart) goes in the state first, for the stop mark's why (RISA-1037), with a --restart's ID.
+ * MOOT, asked meanwhile, ends the wait early: the TERM has nothing left to stop.
  */
 export async function stopHolder(
   { lock, state }: { lock: string; state: string },
   holder: number,
   by: string,
   secs = 10,
-  id?: string,
+  { id, moot = () => false }: { id?: string; moot?: () => boolean } = {},
 ) {
   try {
     updateStateFile<{ stopRequest?: { pid: number; by: string; id?: string } | null }>(state, (s) => {
@@ -145,9 +146,14 @@ export async function stopHolder(
     // the TERM still stops it; its mark just won't say who sent it
     console.error(`state: the stop request failed to save: ${(e as Error).message}`);
   }
-  process.kill(holder, "SIGTERM");
+  try {
+    process.kill(holder, "SIGTERM");
+  } catch (e) {
+    // One that ended by itself meanwhile is stopped.
+    if ((e as NodeJS.ErrnoException).code !== "ESRCH") throw e;
+  }
   const held = () => lockHolder(lock) === holder;
   const waits = Math.max(1, Math.round(Number(process.env.RISA_DISPATCH_STOP_SECS || secs) * 10));
-  for (let i = 0; i < waits && held(); i++) await new Promise((r) => setTimeout(r, 100));
+  for (let i = 0; i < waits && held() && !moot(); i++) await new Promise((r) => setTimeout(r, 100));
   return !held();
 }

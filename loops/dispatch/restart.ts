@@ -13,6 +13,7 @@ import { nowOf } from "./cadence.ts";
 import { HERE } from "./code-stamp.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
 import { settle } from "./restart-left.ts";
+import { keepIntent, signalIntent } from "./marks.ts";
 import type { Log } from "./settings.ts";
 import { everyOf, lockHolder, readState, stopHolder, updateState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
@@ -56,11 +57,20 @@ async function leaveTo(
 /**
  * A restart's first step: TERM the lock's holder and wait for it. One still in its tick is never killed, as it may be
  * landing or starting a session: the restart is left to it, and this exits 1. EVERY: the period asked for, null when
- * none was. Its pid, or null.
+ * none was. UNSERVED: whether the service was to take over from a dispatcher that isn't its own. Its pid, or null.
  */
-async function stopForRestart(p: ReturnType<typeof pathsOf>, every: number | null) {
+async function stopForRestart(
+  p: ReturnType<typeof pathsOf>,
+  every: number | null,
+  unserved: (was: number) => boolean = () => false,
+) {
   const was = lockHolder(p.lock);
-  const id = randomUUID();
+  // The start its state names: another by the same pid may have dropped the TERM on its way, as it re-exec'd.
+  const start = () => {
+    const { code } = readState(p.state);
+    return code?.pid === was ? code.at : null;
+  };
+  let id = randomUUID();
   const slow = setTimeout(
     () =>
       console.error(
@@ -68,16 +78,31 @@ async function stopForRestart(p: ReturnType<typeof pathsOf>, every: number | nul
       ),
     10_000,
   );
-  const stopped = !was || (await stopHolder(p, was, "--restart", RESTART_STOP_SECS, id));
+  let stopped = !was;
+  // Once more for a start since the TERM: that one stops at the next, or is mid-tick itself.
+  for (let tries = 0; was && !stopped && tries < 2; tries++) {
+    const at = start();
+    id = randomUUID();
+    stopped = await stopHolder(p, was, "--restart", RESTART_STOP_SECS, { id, moot: () => start() !== at });
+    if (start() === at) break;
+  }
   clearTimeout(slow);
   if (stopped) return was;
   const left = await leaveTo(p, { was: Number(was), id, every });
   if (left === "gone") return was;
+  if (left === "left")
+    try {
+      // Its tick may end by an error, which never reads the TERM: the watchdog then reopens it.
+      const intent = signalIntent("SIGTERM", "--restart", nowOf());
+      if (intent) keepIntent(p.main, intent);
+    } catch (e) {
+      console.error(`${toolCmd.prd}: couldn't keep the dispatcher's intent to reopen: ${firstLine(e)}`);
+    }
   const { busy } = readState(p.state);
   const on = busy ? `waiting on ${busy.what}` : "in its tick";
   console.error(
     left === "left"
-      ? `${toolCmd.prd}: sent TERM to the dispatcher (pid ${was}), still ${on}; nothing more to do: it starts again by itself, under the same pid, once that tick ends`
+      ? `${toolCmd.prd}: sent TERM to the dispatcher (pid ${was}), still ${on}; ${unserved(Number(was)) ? "the service wasn't loaded: run this again once that tick has ended" : "nothing more to do"}: it starts again by itself, under the same pid, once that tick ends`
       : `${toolCmd.prd}: sent TERM to the dispatcher (pid ${was}), still ${on}; none was started: run this again once it has exited`,
   );
   return process.exit(1);
@@ -154,7 +179,11 @@ export async function restartThroughService(
     }
     every = o.every;
   }
-  const was = await stopForRestart(p, o.everySet ? o.every : null);
+  const was = await stopForRestart(
+    p,
+    o.everySet ? o.every : null,
+    (holder) => dispatcherService.pid() !== holder,
+  );
   const from = was ?? (o.restarted && Number(o.restarted) > 0 ? Number(o.restarted) : null);
   const before = readState(p.state).restartedFrom ?? null;
   updateState(p.state, (s) => {

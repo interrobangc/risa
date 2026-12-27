@@ -306,6 +306,8 @@ describe("dispatch --restart (RISA-1009)", () => {
       expect([r.status, r.stdout]).toEqual([1, ""]);
       expect(r.stderr).toMatch(new RegExp(`pid ${pid}\\).*it starts again by itself, under the same pid`));
       expect(lockHolder(lock)).toBe(pid);
+      // Its tick may still end by an error: the watchdog's to reopen then.
+      expect(existsSync(join(loops, ".dispatch-intent.json"))).toBe(true);
 
       await until(() => dstate().code.at !== before.at, "its new start");
       expect(lockHolder(lock)).toBe(pid);
@@ -375,6 +377,35 @@ syncBuiltinESMExports();
       expect(alive(lockHolder(lock) ?? 0)).toBe(true);
     },
     scaledWait(120_000),
+  );
+
+  it(
+    "asks again one that started anew as it was told, its TERM lost on the way (RISA-5585)",
+    async () => {
+      // The first TERM finds it in its re-exec: a new start under the same pid, that heard nothing.
+      const code = `const fs = require("node:fs");
+const [lock, state] = process.argv.slice(1);
+const start = (at) => fs.writeFileSync(state, JSON.stringify({ code: { pid: process.pid, at, every: 5, startsAgain: true } }));
+fs.writeFileSync(lock, process.pid + "\\n");
+start("2026-01-05T08:00:00Z");
+let told = 0;
+process.on("SIGTERM", () => {
+  if (++told === 1) return start("2026-01-05T08:00:09Z");
+  fs.unlinkSync(lock);
+  process.exit(0);
+});
+setInterval(() => {}, 1000);
+console.log("up");`;
+      const child = spawnGroup("node", ["-e", code, lock, join(loops, ".dispatch.json")], {
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      await new Promise((up) => child.stdout.once("data", up));
+      const r = dispatch(["--restart"]);
+      expect([r.status, r.stderr]).toEqual([0, ""]);
+      expect(r.stdout).toContain(`pid ${child.pid} -> ${lockHolder(lock)}`);
+      expect(lockHolder(lock)).not.toBe(child.pid);
+    },
+    scaledWait(60_000),
   );
 
   it(
