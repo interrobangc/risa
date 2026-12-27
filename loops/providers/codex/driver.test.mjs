@@ -572,6 +572,12 @@ describe("codex-driver companion", CASE, () => {
     d.cue([]);
     await wait(() => d.told("hello").length > 0, "the companion's hello");
   };
+  /** The driver has handled all its companion said: it takes these one at a time, so a text given into the running turn is answered last. */
+  const heard = async (d) => {
+    d.say({ say: "take", id: "after", text: "after" });
+    await wait(() => d.told("taken").some((t) => t.id === "after"), "the text after it taken");
+    expect(d.told("taken").find((t) => t.id === "after")).toMatchObject({ via: "steer" });
+  };
 
   it("tells whose session it is, a turn's start and end, a size, its limits, a draft and one denial", async () => {
     const say = (method, params) => ({
@@ -688,8 +694,9 @@ describe("codex-driver companion", CASE, () => {
     await wait(() => d.sent("turn/start").length === 2);
     expect(texts(d.sent("turn/start"))[1]).toBe(CARRY_ON_TEXT);
     // Not due any more: a turn runs.
+    await wait(() => d.state().status === "running", "the carry-on turn");
     d.say({ say: "wake" });
-    await sleep(300);
+    await heard(d);
     expect(d.sent("turn/start")).toHaveLength(2);
   });
 
@@ -700,7 +707,7 @@ describe("codex-driver companion", CASE, () => {
     await sleep(500);
     expect(d.told("idle").filter((t) => t.due)).toEqual([]);
     d.say({ say: "wake" });
-    await sleep(300);
+    await heard(d);
     expect(d.sent("turn/start")).toHaveLength(1);
   });
 
