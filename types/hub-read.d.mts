@@ -90,6 +90,10 @@ export interface RankedQuestion {
  * for the project now: run that command. Run it too when your own environment changes
  * RISA_ASK_IDLE_MIN, RISA_TENDER_MIN or RISA_COORDINATOR_MIN, as a row is made on the standard
  * times. An empty QUESTIONS means none is open. For `push` take your own machine's row.
+ * Take a row whose SEEN_AT is over 30 s old as no row, an empty list's too. The tender ranks at each
+ * scan, every 5 s or a little more, and publishes a change at once, but facts that stay the same only
+ * every 20 s, so a healthy row may be that old and a scan; a tender that hangs leaves its last row, push
+ * marks and all, for up to a minute.
  */
 export interface AsksRankedRow {
   project: string;
@@ -328,6 +332,49 @@ export interface SessionDraftRow {
   updated_at: string;
 }
 
+/**
+ * A phone chat message (`fleet_read.console_mail`), kept 90 days: state is queued, claimed (an agent took it),
+ * rejected, refused, cancelled or expired, `reason` why for the last four; unanswered_at is set on a claimed one
+ * that may not have been answered.
+ */
+export interface ConsoleMailRow {
+  id: string;
+  version: number | null;
+  path: string | null;
+  project: string;
+  recipient: string | null;
+  text: string | null;
+  sent_at: string;
+  state: string;
+  reason: string | null;
+  queued_at: string;
+  ended_at: string | null;
+  machine: string | null;
+  session: string | null;
+  run: string | null;
+  conversation: string | null;
+  claimed_at: string | null;
+  seen_at: string | null;
+  unanswered_at: string | null;
+}
+
+/** A project whose console messages go by phone chat's mailbox (`fleet_read.console_projects`). */
+export interface ConsoleProjectRow {
+  project: string;
+  switched_at: string;
+}
+
+/** A machine's phone chat courier (`fleet_read.couriers`): its last beat, and the live sessions it told of. */
+export interface CourierRow {
+  machine: string;
+  release: string | null;
+  started_at: string | null;
+  beat_at: string;
+  door_at: string | null;
+  key_print: string | null;
+  runs: unknown[];
+}
+
 /** Runs one statement with no parameters: the rows, as an array or as `{ rows }`. */
 export type HubQuery = (text: string) => PromiseLike<readonly unknown[] | { rows: readonly unknown[] }>;
 
@@ -359,6 +406,9 @@ export interface HubReader {
   session_turns(): Promise<SessionTurnRow[]>;
   session_drafts(): Promise<SessionDraftRow[]>;
   session_list(): Promise<SessionListRow[]>;
+  console_mail(filter?: ConsoleFilter): Promise<ConsoleMailRow[]>;
+  console_projects(): Promise<ConsoleProjectRow[]>;
+  couriers(): Promise<CourierRow[]>;
 }
 
 export function createReader(query: HubQuery): HubReader;

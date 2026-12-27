@@ -21,6 +21,7 @@
 // - mailbox.file, list, shown, done, move, summary: a machine's mailboxes, their state on the
 //   message rows (loops/messaging/hub-mailbox.ts), each answering HubOld on a hub
 //   below the mailbox migration.
+// - console.*, courier.beat: phone chat's own mailbox and each machine's courier (loops/messaging/hub-console.ts).
 // - turns.append, turns.last, turns.draft: the turn log of every session's turns and a reply's
 //   text so far (loops/messaging/hub-turns.ts turnsOps), each answering HubOld on a hub below its
 //   migration (session-turns; turns.draft session-drafts).
@@ -111,7 +112,7 @@ import type { Db, Tx } from "./hub-db.ts";
 import { REQUEST_OPS } from "./hub-requests.ts";
 import { SKEPTIC_OPS } from "../review/hub-skeptics.ts";
 import { answersOps, asksOps } from "../attention/door.ts";
-import { mailOps, turnsOps } from "../messaging/door.ts";
+import { consoleOps, mailOps, turnsOps } from "../messaging/door.ts";
 import { JOURNAL_OPS } from "../landing/hub-journal.ts";
 import { LINE_RULES, NOTE_MAX, noteText } from "../landing/land-note.ts";
 import { lineOps } from "../queueing/door.ts";
@@ -629,6 +630,7 @@ export const OPS = {
   "claims.export": exportClaims,
   ...mailOps,
   ...turnsOps,
+  ...consoleOps,
   ...factOps,
   ...leadOps,
   "notes.add": addNote,

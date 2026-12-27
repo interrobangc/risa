@@ -157,6 +157,7 @@ describe("quiet", () => {
       RISA_LANDING_DIR: join(loops, ".landing"),
       RISA_HUB_URL: "",
       RISA_STATE_TENDER: "off",
+      RISA_COURIER: "off",
       RISA_MACHINE_CONFIG: machine,
     });
     const run = () =>

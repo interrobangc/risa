@@ -17,8 +17,9 @@
 //       settings file are kept. Refused for a record that isn't headless. A live one takes the prompt as input
 //       where its program can (`can.liveInput`), and is refused elsewhere: that prints the record's own
 //       reopened and command too, which session.sh would otherwise overwrite, as an input is no reopen.
-//   node headless.ts stop <name>
-//       the program's own stop (failing, under each of the machine's account folders and the default:
+//   node headless.ts stop <name> [--if-live] [<process> [<pid>]]
+//       (exit 3, with nothing stopped, when NAME's record is another process's than PROCESS, chat-run.ts processIdOf, or it
+//       runs under another pid than PID, its program's service having started it again) the program's own stop (failing, under each of the machine's account folders and the default:
 //       stopDirs, RISA-4382), then the record's `ended`; when the stop fails and the record's own process still
 //       runs (one its service dropped, RISA-3458), SIGTERM to it and its descendants first (exit 1 when that fails)
 //       With --if-live (`end`'s): exit 4 when it isn't live, else it says first that it ends it, as stopping the
@@ -38,6 +39,7 @@ import { isSessionName } from "../shared/session-name.ts";
 import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
 import type { RunnerRecord, Stopped } from "../providers/door.ts";
 import { companionOf, launchOf } from "./launch-facts.ts";
+import { dropRun, processIdOf, reserveRun } from "./chat-run.ts";
 import { takesPosts } from "./posts.ts";
 import { processOf, terminateTree } from "../shared/processes.ts";
 
@@ -86,7 +88,15 @@ function launch(
   });
   // A program that writes no settings file clears the one a former record of the name has.
   const other = program.id === DEFAULT_PROGRAM ? {} : { cli: program.id };
-  return { settingsFile: "", ...program.launch(asked), ...other, launchId };
+  // Its first hook event can come before its record is written: the reserved run file is what knows it then.
+  const run = { sessions: dir, name, launch: launchId };
+  if (program.can.posts) reserveRun(run);
+  try {
+    return { settingsFile: "", ...program.launch(asked), ...other, launchId };
+  } catch (e) {
+    dropRun(run);
+    throw e;
+  }
 }
 
 /** RECORD with what a stop, a send and a resume of NAME ask for: its name, and the folder its launch kept its files in. */
@@ -200,7 +210,7 @@ function headlessRecord(name: string): Record<string, any> {
 if (isMain(import.meta.url)) {
   const [cmd, name, ...rest] = process.argv.slice(2);
   const usage =
-    "usage: headless.ts launch <name> <kind> --display <d> [--role <r>] [--cli <program>] -- <its words…> | launch <name> --resume -- <prompt> | stop <name> [--if-live] | attach-line <name>";
+    "usage: headless.ts launch <name> <kind> --display <d> [--role <r>] [--cli <program>] -- <its words…> | launch <name> --resume -- <prompt> | stop <name> [--if-live] [<process> [<pid>]] | attach-line <name>";
   try {
     if (!name) throw new Refusal(usage);
     if (cmd === "launch") {
@@ -221,12 +231,17 @@ if (isMain(import.meta.url)) {
       for (const [k, v] of Object.entries(fields))
         if (v !== undefined && v !== null) console.log(`${k}=${v}`);
     } else if (cmd === "stop") {
-      if (rest.length && (rest.length > 1 || rest[0] !== "--if-live")) throw new Refusal(usage);
-      if (rest.length) {
-        if (!liveRecord(defaultDir(), name)) process.exit(4);
-        console.log(`Ending ${name} (headless, through claude stop).`);
-      }
+      const ifLive = rest[0] === "--if-live";
+      const [only, pid, ...more] = ifLive ? rest.slice(1) : rest;
+      if (more.length || only?.startsWith("--")) throw new Refusal(usage);
+      if (ifLive && !liveRecord(defaultDir(), name)) process.exit(4);
       const record = headlessRecord(name);
+      const now = pid ? liveState(record) : null;
+      if ((only && processIdOf(record) !== only) || (now?.state === "live" && now.pid !== Number(pid))) {
+        console.error(`headless: ${name} is another process's now, not ${only}'s; nothing was stopped`);
+        process.exit(3);
+      }
+      if (ifLive) console.log(`Ending ${name} (headless, through claude stop).`);
       const program = adapterFor(record);
       if (!program.can.hosted) {
         // No service of the program's: the session is its own process tree, judged by its pid and start.

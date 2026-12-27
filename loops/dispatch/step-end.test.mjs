@@ -51,13 +51,23 @@ describe("ending a session", () => {
 
   it("notes a swap's end for its reopening, and in a kept session's own entry", () => {
     const r = act([end], { mark: { ...SWAPPED, kept: true }, then: ": to be reopened on lantern" });
-    expect(r.calls[1]).toEqual([
+    expect(r.calls[2]).toEqual([
       "markSwapEnded",
       "prd-x",
       { at: NOW, pid: 7, from: "/acct/harbor", to: "lantern" },
     ]);
     expect(r.state.keepAlive).toEqual({ "prd-x": { swapped: NOW } });
     expect(r.lines[0]).toMatch(/marked swap\): to be reopened on lantern$/);
+  });
+
+  it("leaves one whose turn holds a phone message running after a swap, unmarked, and ends it once it doesn't", () => {
+    const waits = act([end], { mark: { ...SWAPPED, kept: true }, answers: { holdsMail: true } });
+    expect([waits.acted, waits.calls, waits.stale]).toEqual([false, [["closeChat", "prd-x"]], 0]);
+    expect(waits.state).toEqual({});
+    expect(waits.lines.join()).toContain("prd-x left running");
+    expect(act([end], { mark: SWAPPED }).calls.map(([name]) => name)).toContain("end");
+    // At a limit it can't answer: it is ended all the same.
+    expect(act([end], { answers: { holdsMail: true } }).calls.map(([name]) => name)).toContain("end");
   });
 
   it("kills one that outlived its stop, a headless one by its own stop, with no new mark", () => {

@@ -48,6 +48,8 @@ export type RunnerRecord = {
   /** The program's own id for the session. */
   bgId?: string;
   sessionId?: string;
+  /** When its process started. */
+  started?: string;
   /** The account's folder it was started under. */
   configDir?: string;
   /** Added by the caller, never a record's: the session's name, and the folder its launch kept its files in (`Launch.files`). */
@@ -150,7 +152,15 @@ export type OwnJob = { id: string; pid: number | null };
 export type Posts = {
   vars: Record<string, string>;
   hook: { file: string; env: Record<string, string> };
+  /** The command the session's hooks give what happens in its conversation: one for each word. */
+  hand: (event: HandEvent) => string;
 };
+
+/**
+ * What a hand is told of a conversation: a prompt, a question about to open, a finished tool call, a turn's end,
+ * and a turn cut off.
+ */
+export type HandEvent = "prompt" | "ask" | "tool" | "stop" | "cut";
 
 /** The commands a session's hooks run. */
 export type Hooks = {

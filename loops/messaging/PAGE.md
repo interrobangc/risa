@@ -14,6 +14,11 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 - **The session side:** the sweep that posts new mail to a session, given how to post and who is live; the wait that blocks until there is mail (`WaitFacts`), given who is live and what is held, with its exit code and its end on a signal; mail as the lines a session reads.
 - **The wait's tell:** the role a caller's wait names, told once when the wait ends.
 - **The turn log:** `publishTurns`, a scan's new turns sent to the hub, given each project's rows and folders, with the cursors (`Cursor`) its caller keeps.
+- **Phone chat** (on for no project until its row is in `console_projects`): messages the user sends from risa-console, in a mailbox of their own on the hub.
+  - Its hub operations (`consoleOps`, `hub-console.ts`): send, cancel, look up, bind, take and the rest, each one transaction judged by the hub's clock. A message is given out once: no operation returns a claimed one's text, a take is known by its token, and one whose answer was lost is looked up by its ids (`console.taken`), never made again; a bad signature is noted in the run file until the hub has it rejected.
+  - The courier (`runCourier`, `courier.ts`; its decisions, pure, in `courier-pass.ts`): one process a machine, that wakes the session a message is for, answers its hook's take, and tells the hub what may never have been answered. It keeps nothing of its own: started again, it reads all from the run files and the hub.
+  - Its socket (`courier-socket.ts`; `askCourier` asks, `NoCourier` when none listens): a session's hook asks for its mail there, the console here sends, cancels and looks up.
+  - Its envelope (`console-envelope.ts`), version 2: the project is signed too. The other path's (`envelope.ts`) is untouched.
 - **Hub operations** for the store to serve: the turns' (`turnsOps`), and the mailbox's, the messages' and the machine keys' (`mailOps`).
 
 **Run by path:** nothing. The watcher, the mailbox's move, the stop of waits, a wait's tell and the message commands are fronts' among the commands: each needs a fact of sessions or fleet, which no module here may read.
@@ -23,6 +28,7 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 - What a message means, or what its sender is waiting for. _Mistake: the hold on a report message sat in the mailbox._ The rule is `loops/attention/report-hold.ts`'s; a wait is handed it (`held`).
 - What a job is: a wait's tell is the caller's follow-up running a message command (`loops/commands/wait-tell.ts`), which hands in whether the backlog session is live and how a role names its sessions (`TellFacts`).
 - A session's record, its heartbeat, whether it is live or headless, who the caller is. _Mistake: the sweep read the records._ The pickup, the sweep, the mailbox's move and the stop of waits are handed theirs (`PickupFacts`, `SweepTarget`, `MoveFacts`, the record's reader). The caller hands in the sessions it may address and the caller's own name.
+- Which sessions run here, what a run file holds, or how one is woken: the courier is handed it (`CourierFacts`, gathered by `loops/commands/courier-facts.ts`, sessions' part by its `chatFacts`).
 - Where another project or machine lives, which machine leads a project or holds a topic's claim. _Mistake: a send read the homes, the claims and the checkouts itself._ The route facts are handed in, and so is where a project's mail goes (`Where`, in `PickupFacts`): whether this machine leads, and the machine whose claim holds a session's topic.
 - The backlog's topics, or how a role names its sessions. _Mistake: a send read both, and wrote a topic's session names by hand._ Handed in.
 - How a session is told inside its program (the inbox socket, the post). _Mistake: the sweep imported sessions' post, which imported the mailbox back._ The post is a callback (`Reading.post`; `loops/sessions/inbox-targets.ts` gives it).
@@ -55,10 +61,10 @@ Messaging imports only the base (config, shared, and of the store the modules th
 
 Older releases and risa-console read these.
 
-- **Files:** `.loops/.messages/m<n>.json`, `.messages-to/<name>/`, `.on-hub`, `.moved`, `.waiting.json`, the watch lock, its start stamp and the watched-inbox record, `~/.risa/outbox/`, `machine.key`, `console.key`.
-- **The hub:** the tables `messages`, `message_boxes`, `machine_keys`, `session_turns` and `session_drafts`, the `fleet_read` views and `console_*`, the channels `messages`, `turns` and `drafts`, and every operation's name.
-- **The envelope:** its signature, the store ids, `wait:<id>:<key>`.
-- **The commands:** `risa message` and `risa messages` with every flag (`--to`, `--reply`, `--thread`, `--sent --json`, `--console`, `--json`, `--held --json`, `--done`, `--wait`, `--stop`, `--move`); the watcher's `message-pickup.ts watch` and `drop-mailbox`.
+- **Files:** `.loops/.messages/m<n>.json`, `.messages-to/<name>/`, `.on-hub`, `.moved`, `.waiting.json`, the watch lock, its start stamp and the watched-inbox record, `~/.risa/outbox/`, `machine.key`, `console.key`; the courier's lock `courier.lock` and its socket, whose path and requests (`take`, `send`, `cancel`, `lookup`) risa-console and the sessions of other releases use.
+- **The hub:** the tables `messages`, `message_boxes`, `machine_keys`, `session_turns` and `session_drafts`, phone chat's `console_mail`, `console_projects`, `console_conversations` and `couriers`, the `fleet_read` views and `console_*`, the channels `messages`, `turns`, `drafts` and `console`, and every operation's name.
+- **The envelope:** its signature, and version 2's (HMAC-SHA256 over the JSON array of version, path, project, id, to, text and sentAt), the store ids, `wait:<id>:<key>`.
+- **The commands:** `risa courier` (`run`, `status`, `off`, `on`), `risa message` and `risa messages` with every flag (`--to`, `--reply`, `--thread`, `--sent --json`, `--console`, `--json`, `--held --json`, `--done`, `--wait`, `--stop`, `--move`); the watcher's `message-pickup.ts watch` and `drop-mailbox`.
 
 ## What keeps this page true
 

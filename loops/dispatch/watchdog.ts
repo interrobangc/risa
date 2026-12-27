@@ -64,7 +64,7 @@
 // one line and tells nothing that tick. After deciding, it runs the hub outage check
 // (store/hub-outage.ts check, RISA-1460): a raise or a clear is one line, an error one line.
 // Before deciding, unless --dry-run, it makes sure of the state tender
-// (fleet's ensureTender) and prints a line when it starts,
+// (fleet's ensureTender) and of the courier's unit (ensureCourier), and prints a line when it starts,
 // replaces or fails to start one. Then it brings the machine's copy of the project's pause in
 // line with the hub's (syncHubPause), so `decide` reads a resume or a pause given on another
 // machine; a failure is one line, and the copy stands.
@@ -74,7 +74,7 @@
 // RISA_BOOT_TIME (tests: the last boot, epoch seconds), RISA_CLOCK_FILE
 // (tests: the current epoch second), RISA_RECOVER_BIN (tests: commands/recover.sh),
 // RISA_SESSIONS_DIR, RISA_USAGE_DIR, RISA_ASKS_DIR, RISA_ASK_REPORT_DAYS,
-// RISA_ASK_ARCHIVE_DAYS (the tidy's), RISA_STATE_TENDER (off: no state tender),
+// RISA_ASK_ARCHIVE_DAYS (the tidy's), RISA_STATE_TENDER (off: no state tender), RISA_COURIER (off: no courier),
 // RISA_DISPATCH_STALE and RISA_DISPATCH_STOP_SECS (dispatch/dispatch-tick.ts).
 import { execFileSync, spawnSync } from "node:child_process";
 import { basename, dirname, join } from "node:path";
@@ -135,6 +135,14 @@ async function keepTender({ main, env, log }: Run) {
   else if (t.did === "waiting")
     log("state tender: the older one is still stopping; this release's starts once it has ended");
   else if (t.did === "failed") log(`state tender failed: ${t.message}`);
+}
+
+/** The machine's courier (phone chat), whatever this run decides; its failure never fails the watchdog. */
+async function keepCourier({ main, env, log }: Run) {
+  const { ensureCourier } = await import("../fleet/door.ts");
+  const c = ensureCourier({ main, env });
+  if (c.did === "started" || c.did === "replaced") log(`courier ${c.did}`);
+  else if (c.did === "failed") log(`courier failed: ${c.message}`);
 }
 
 /** The hub's pause, before the decision reads this machine's copy of it. */
@@ -259,6 +267,7 @@ async function main() {
   const run = runOn(o.main, env);
   if (!o.dry) {
     await keepTender(run);
+    await keepCourier(run);
     await followPause(run);
   }
   const facts = await collect(o.main, env);

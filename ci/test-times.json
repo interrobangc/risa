@@ -1011,6 +1011,17 @@
     "release/ship-resume.test.mjs": 2.3,
     "release/ship-smoke.test.mjs": 20.8,
     "release/ship-stamp.test.mjs": 0,
-    "release/ship.test.mjs": 16.2
+    "release/ship.test.mjs": 16.2,
+    "loops/commands/courier.test.mjs": 7.1,
+    "loops/fleet/courier-unit.test.mjs": 0.3,
+    "loops/messaging/console-envelope.test.mjs": 0,
+    "loops/messaging/courier-pass.test.mjs": 0,
+    "loops/messaging/hub-console-old-release.test.mjs": 1,
+    "loops/messaging/hub-console-pg.test.mjs": 0.7,
+    "loops/messaging/hub-console.test.mjs": 0.3,
+    "loops/sessions/chat-hand-settings.test.mjs": 0.1,
+    "loops/sessions/chat-hand.test.mjs": 9.1,
+    "loops/sessions/chat-run.test.mjs": 2.8,
+    "loops/sessions/rotate-chat.test.mjs": 22.1
   }
 }

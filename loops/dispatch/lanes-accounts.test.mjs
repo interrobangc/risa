@@ -703,5 +703,9 @@ describe("the dispatcher's account under a fleet lock (accountsNow)", () => {
     expect(unread.got.swap?.swap).toEqual(open.got.swap?.swap);
     expect([unread.got.drain.state, open.got.drain.state]).toEqual(["draining", "draining"]);
     expect(unread.said).toHaveLength(1);
+    // Once an outage: not on its next tick, and again in the one after a read.
+    expect(read("unread").said).toEqual([]);
+    expect(read(null).said).toEqual([]);
+    expect(read("unread").said).toEqual(unread.said);
   });
 });

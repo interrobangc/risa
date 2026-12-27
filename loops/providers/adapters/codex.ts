@@ -21,14 +21,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Effort } from "../../config/machine.ts";
-import {
-  SOCKET_PATH_MAX,
-  codexFileOf,
-  effortArgs,
-  launchFiles,
-  readDriverState,
-  type DriverSpec,
-} from "../codex/files.ts";
+import { codexFileOf, effortArgs, launchFiles, readDriverState, type DriverSpec } from "../codex/files.ts";
 import { CODEX } from "../codex/home.ts";
 import { codexHooks } from "../codex/hooks.ts";
 import { account } from "../codex/login.ts";
@@ -46,6 +39,7 @@ import type {
   RunnerRecord,
   StartShape,
 } from "../adapter.ts";
+import { SOCKET_PATH_MAX } from "../../shared/socket-path.ts";
 
 /** The `gpt-…` names: the models a Codex account runs. */
 const MODEL = /^gpt-[A-Za-z0-9][A-Za-z0-9._-]*$/;

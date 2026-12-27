@@ -44,7 +44,9 @@
 #
 # 1. Marks the record (.loops/.sessions/<name>.json) rotating, making one for an
 #    orchestrator when there is none (a session started before session.sh), so an opener or
-#    recovery that runs while this is cut short starts fresh, never --continue.
+#    recovery that runs while this is cut short starts fresh, never --continue. Then it closes the
+#    session to phone chat and waits while its turn holds a phone message, 3 minutes at most
+#    (rotate-facts.ts chat-close, RISA-5548); a fault there costs the wait, never the rotation.
 #    A refusal before it ("nothing was ended") is also written to
 #    <sessions dir>/<name>.refused as "<old pid>\t<reason>", which `rotate
 #    --self` waits on (it reads and removes it), since this runs detached.
@@ -241,8 +243,24 @@ case $kind in
 esac
 echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh headless session with $what${agent_label:+ on $agent_label}${auto:+ (run-through)}."
 
+# The old turn's rest, when it holds a phone message (step 1); a session with no chat files has none.
+# In that time it may have ended and another process taken its name (a new launch, or its own resumed), which is never this run's to end.
+replaced() {
+  release_slot
+  # The same record where its service only moved it to another pid: it goes on, so no longer as one being replaced.
+  [[ -z $rec_pid ]] || sessions set "$name" --if-pid "$rec_pid" rotating= >/dev/null 2>&1 || true
+  die "rotate-into: $name is another process's now, no longer pid $old's; nothing was ended"
+}
+code=0
+[[ ! -d ${RISA_SESSIONS_DIR%/*}/.chat/$name ]] ||
+  node "$bin/sessions/rotate-facts.ts" chat-close "$name" "$rec_process" || code=$?
+((code != 3)) || replaced
+
 if [[ -n $headless ]]; then
-  node "$bin/sessions/headless.ts" stop "$name" ||
+  code=0
+  node "$bin/sessions/headless.ts" stop "$name" ${rec_process:+"$rec_process" "$old"} || code=$?
+  ((code != 3)) || replaced
+  ((code == 0)) ||
     echo "rotate-into: the headless stop of $name failed: ending pid $old by signal." >&2
 else
   kill -TERM "$old" 2>/dev/null || true

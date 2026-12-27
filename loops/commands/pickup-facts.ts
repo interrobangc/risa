@@ -5,7 +5,6 @@ import { machineName } from "../config/machine-name.ts";
 import { leadsNow } from "../fleet/door.ts";
 import { sweepInboxes } from "../messaging/door.ts";
 import type { PickupFacts, Where } from "../messaging/door.ts";
-import { topicOfName } from "../roles/door.ts";
 import { claimsNow } from "../scheduling/door.ts";
 import {
   coordinatorLiveIn,
@@ -18,6 +17,7 @@ import {
 import type { Daemon, Post } from "../sessions/door.ts";
 import { heldReports, reportMinOf } from "../attention/door.ts";
 import { processLive } from "../shared/live.ts";
+import { claimHolder } from "./claim-holder.ts";
 
 /**
  * The names of the sessions MAIN's records hold live on this machine (a record whose pid
@@ -85,15 +85,12 @@ export function whereOf(
   let claims: { project: string; topic: string; machine: string; state: string }[] | null = null;
   return {
     lead: leads === null || leads[project]?.machine === machine,
-    holderOf: (session) => {
-      const topic = topicOfName(session, "prd") ?? topicOfName(session, "plan");
-      if (!topic) return null;
-      claims ??= claimsNow({ store, env: env as NodeJS.ProcessEnv, machine, hub }).claims;
-      return (
-        claims.find((c) => c.project === project && c.topic === topic && c.state === "running")?.machine ??
-        null
-      );
-    },
+    holderOf: (session) =>
+      claimHolder(
+        () => (claims ??= claimsNow({ store, env: env as NodeJS.ProcessEnv, machine, hub }).claims),
+        project,
+        session,
+      ),
   };
 }
 

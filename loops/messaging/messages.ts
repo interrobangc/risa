@@ -79,7 +79,7 @@ export class MessageError extends Error {}
 const errCode = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code;
 
 /** The console key: the 32 bytes of its key file. */
-type ConsoleKey = ReturnType<typeof Buffer.from>;
+export type ConsoleKey = ReturnType<typeof Buffer.from>;
 
 /** A session by its record's name and start. */
 export type Who = { session: string; started: string };

@@ -57,7 +57,8 @@
 // --hand-off (the coordinator only, RISA-4340) opens its fresh successor as rotate does: clean, a
 // detached opener (startSuccessor: open-session.sh coordinator in the main checkout, its output in
 // <sessions>/coordinator.hand-off.log) waits for the session's pid to go, then opens the
-// coordinator fresh; another role is refused (it rotates with `rotate --self`).
+// coordinator fresh; a turn that holds a phone message is let end first (end-session.sh --after-turn);
+// another role is refused (it rotates with `rotate --self`).
 // exits 3; the session asks the user about each (finish, hand off with
 // --handed, drop) and runs it again. It never discards work: it removes no file, worktree, branch
 // or ask. --dry-run only reports; --json prints the facts and the verdict.
@@ -476,8 +477,8 @@ export async function byeCommand<L extends Lease>(argv: string[], given: ByeGive
   // Its own mail waits and `asks --watch` go with it, by its exact pid (RISA-4347).
   if (facts.sessionPid) stopOwnWaits(facts.sessionPid);
   // end-session.sh prints its own line, then ends the session (and with it, this command).
-  const r = spawnSync("bash", [join(here, "end-session.sh"), ...(facts.recorded ? [facts.name] : [])], {
-    stdio: "inherit",
-  });
+  // A hand-off's end waits for this turn when it holds a phone message (end-session.sh --after-turn).
+  const end = facts.recorded ? [facts.name, ...(handOff ? ["--after-turn"] : [])] : [];
+  const r = spawnSync("bash", [join(here, "end-session.sh"), ...end], { stdio: "inherit" });
   process.exit(r.status ?? 1);
 }

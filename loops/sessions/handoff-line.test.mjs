@@ -11,7 +11,7 @@ describe("the hand-off line", () => {
     expect(prd).toContain("Commit _Status_");
     expect(prd).toContain(`\`${p} rotate --mid-wave --reason swap\``);
     const plan = handOffLine("plan", "x", "main", "work");
-    expect(plan).toMatch(/on plan\/x .*push the branch, then run `[^`]+ end`/);
+    expect(plan).toMatch(/on plan\/x .*push the branch, then run `[^`]+ end --after-turn`/);
     expect(handOffLine("backlog", "", "main", "work")).toContain(
       `\`${p} rotate --self --brief <that file>\``,
     );

@@ -96,6 +96,12 @@ export const tenderFault = onCall(tenderText, "message");
 const starts = (): typeof import("./state-tender-start.ts") => require("./state-tender-start.ts");
 export const ensureTender = onCall(starts, "ensureTender");
 
+const couriers = (): typeof import("./courier-unit.ts") => require("./courier-unit.ts");
+export const ensureCourier = onCall(couriers, "ensureCourier");
+export const courierState = onCall(couriers, "courierState");
+export const turnCourierOff = onCall(couriers, "turnCourierOff");
+export const turnCourierOn = onCall(couriers, "turnCourierOn");
+
 const wakes = (): typeof import("./tender-wake.ts") => require("./tender-wake.ts");
 export const wakeTender = onCall(wakes, "wakeTender");
 

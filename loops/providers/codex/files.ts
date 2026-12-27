@@ -70,8 +70,7 @@ export interface DriverState {
   companion?: "gone";
 }
 
-/** The longest control socket path both macOS (104 bytes with its NUL) and Linux (108) take. */
-export const SOCKET_PATH_MAX = 103;
+export { SOCKET_PATH_MAX } from "../../shared/socket-path.ts";
 
 /**
  * The state file FILE holds, or null when there is none yet (save writes it whole, by rename). One that isn't JSON

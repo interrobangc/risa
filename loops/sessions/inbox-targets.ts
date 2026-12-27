@@ -95,7 +95,7 @@ const why = (e: unknown): string => (e instanceof Error ? e.message : String(e))
  * The socket of PID beside SOCKET (`<same folder>/<pid>.sock`) when SOCKET is named for another
  * pid and that file exists; else null. A daemon restart moved the session (header).
  */
-function movedSocket(socket: string, pid: number | undefined): string | null {
+export function movedSocket(socket: string, pid: number | undefined): string | null {
   const named = /^(\d+)\.sock$/.exec(basename(socket));
   if (!named || !pid || Number(named[1]) === pid) return null;
   const next = join(dirname(socket), `${pid}.sock`);

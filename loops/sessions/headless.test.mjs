@@ -326,11 +326,23 @@ describe("session.sh --headless --resume", () => {
     const r = session(["plan-T", "--headless", "--resume", "--", "carry on"], { STUB_PID: String(pidB) });
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(JSON.parse(readFileSync(settingsFile, "utf8"))).toEqual({
+    const { hooks, ...settings } = JSON.parse(readFileSync(settingsFile, "utf8"));
+    // The hand aside (chat-hand-settings.test.mjs), everything is as it was.
+    const isHand = (/** @type {any} */ e) =>
+      e.hooks.some((/** @type {any} */ h) => /chat-hand/.test(h.command));
+    const plain = Object.entries(hooks).map(([on, entries]) => [
+      on,
+      entries.filter((/** @type {any} */ e) => !isHand(e)),
+    ]);
+    expect({
+      ...settings,
+      hooks: Object.fromEntries(plain.filter(([, entries]) => entries.length)),
+    }).toEqual({
       ...before,
       crossSessionInbound: "accept",
       env: { ...before.env, RISA_INBOX_ACCEPT: "1" },
     });
+    expect(hooks.Stop.filter(isHand)).toHaveLength(1);
     const bg = calls().filter((c) => c.args[0] === "--bg");
     expect(bg).toEqual([{ args: ["--bg", "--resume", SESSION_ID, "carry on"], configDir: "/acct/record" }]);
     expect(

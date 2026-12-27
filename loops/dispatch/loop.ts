@@ -1,6 +1,7 @@
 // The dispatcher's loop (cut from state.ts): a tick, then a sleep a new message ends early; what it does
 // about a hub that is down; and the hook its end runs.
 import { listMessages, movedBox, ownMailbox, readNote } from "../messaging/door.ts";
+import { closeDue, endsWaiting } from "../sessions/door.ts";
 import { firstLine } from "../shared/first-line.ts";
 import { staleCode } from "./code-stamp.ts";
 
@@ -127,6 +128,30 @@ export function undeliveredIds(main: string, env = process.env) {
     mailTold = told;
     return null;
   }
+}
+
+/**
+ * What ends the sleep between ticks early (runLoop's `woken`) in P's project: a message the last tick didn't see, or
+ * a session the last tick left running until its turn is over (sessions' closeRun) that may be ended now, its turn
+ * over during that tick too. A tick says when it begins and, with the ids it saw, that it is done: one that failed
+ * leaves no session to wake for.
+ */
+export function sleepWake({ main, sessions }: { main: string; sessions: string }, env = process.env) {
+  let seen: string[] = [];
+  let waiting: string[] = [];
+  let began = 0;
+  return {
+    ticking() {
+      waiting = [];
+      began = Date.now();
+    },
+    ticked(mail: string[]) {
+      seen = mail;
+      waiting = endsWaiting(sessions, began);
+    },
+    woken: () =>
+      newMail(seen, undeliveredIds(main, env) ?? []) || waiting.some((name) => closeDue(sessions, name)),
+  };
 }
 
 /** The end hook a running dispatcher sets (RISA-1037): main's own rejection reaches it too. */
