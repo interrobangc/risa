@@ -8,7 +8,7 @@
 // - owe() at each connect, then put(db): the tender's lasting row (records kind TENDER_KIND, key the
 //   machine's name, { release }); a put that fails (a transient fault, a hub without the records table)
 //   is tried again at each call until one succeeds (RISA-1621).
-// - rank(db, rows): each round, the facts `ranked` gives for the rows' projects, held for this round's
+// - rank(db, rows): each round, the facts `ranked` gives for the scan's checkouts, held for this round's
 //   publish alone (shown adds them, PINNED too): none without a connection, before a scan gave rows, or
 //   when it throws. What an earlier round held is dropped first, so a project it can't vouch for loses its row.
 // - send(db, rows): the scanned rows to the turn publisher (`turns`).
@@ -54,7 +54,7 @@ export function tenderHub({
       const faults: string[] = [];
       try {
         held = await ranked({
-          repos: rows.repos,
+          checkouts: rows.checkouts,
           machine,
           now: now(),
           env,

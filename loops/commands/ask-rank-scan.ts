@@ -33,7 +33,7 @@ const onStandardTimes = (env: Scan["env"]): boolean => {
 /** The open questions of a project, ranked; null when no one can vouch for them. */
 async function rankOf(
   { main, dir, config, store: project }: Project,
-  { machine, now, env, call, log }: Omit<Scan, "repos">,
+  { machine, now, env, call, log }: Omit<Scan, "checkouts">,
 ): Promise<RankedFact | null> {
   const moved = onHub(dir);
   const hub = call as (op: string, args?: any) => Promise<any>;
@@ -56,14 +56,14 @@ async function rankOf(
   return { project, questions: rankedQuestions(open, { ...relayFactsOf(facts), rows }, now, { machine }) };
 }
 
-/** One `asks-ranked` fact, keyed by the project's name in the machine's facts, for each of REPOS it can vouch for. */
-export const rankScan: Scanners["ranked"] = async ({ repos, log, ...scan }) => {
+/** One `asks-ranked` fact, keyed by the project's name in the machine's facts, for each of CHECKOUTS it can vouch for. */
+export const rankScan: Scanners["ranked"] = async ({ checkouts, log, ...scan }) => {
   const facts: { kind: string; key: string; fact: RankedFact }[] = [];
   const say = (key: string, main: string) => (line: string) =>
     log(`the questions of ${key} (${main}): ${line}`);
   const leftOut = (e: unknown) => `not ranked, left out: ${e instanceof Error ? e.message : e}`;
   const projects: Project[] = [];
-  for (const [key, main] of repos)
+  for (const [key, main] of checkouts)
     try {
       // Each project's own folder, whatever the tender's environment names (RISA_ASKS_DIR).
       const dir = asksDirOf(main, {});
@@ -74,10 +74,11 @@ export const rankScan: Scanners["ranked"] = async ({ repos, log, ...scan }) => {
     }
   for (const p of projects) {
     const told = say(p.key, p.main);
-    // Two checkouts of one store have sessions of their own, so two answers, and a reader takes one row a machine.
-    const twin = projects.find((o) => o !== p && o.store === p.store);
+    // Two checkouts of one store have sessions of their own, so two answers, and a reader takes one row a machine;
+    // two of one key would be one fact.
+    const twin = projects.find((o) => o !== p && (o.store === p.store || o.key === p.key));
     if (twin) {
-      told(leftOut(`${twin.main} keeps its questions under ${p.store} too`));
+      told(leftOut(`${twin.main} is a checkout of the same project`));
       continue;
     }
     try {

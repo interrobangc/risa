@@ -4,6 +4,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { connect } from "../store/hub-db.ts";
 import { stubScanners } from "../test-support/stub-scanners.ts";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -11,6 +12,7 @@ import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs"
 import { listFacts } from "./state-facts.ts";
 import { run } from "./state-tender.ts";
 
+const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 /** @type {any} */ let db;
 /** @type {string} */ let url;
 /** @type {string} */ let folder;
@@ -34,12 +36,15 @@ const factOf = (/** @type {string} */ key, /** @type {number} */ round) => ({
 
 /**
  * Rounds of a tender on MACHINE over two repos, one per entry of RANKED (what the scanner gives that round, or
- * throws); FAILING: the rounds whose own scan throws. Gives each round's ranked facts on the hub as
+ * throws); NAME: both repos' config name (none: no config); FAILING: the rounds whose own scan throws. Gives each round's ranked facts on the hub as
  * [key, round], the kinds there at the end, and the log.
  */
-async function rounds(machine, ranked, { failing = [], hubUp = () => true } = {}) {
+async function rounds(machine, ranked, { failing = [], hubUp = () => true, name = "" } = {}) {
   const home = testTempDir("tender-ranked-");
-  for (const name of ["bakery", "cellar"]) mkdirSync(join(home, name));
+  for (const folder of ["bakery", "cellar"]) {
+    mkdirSync(join(home, folder));
+    if (name) writeFileSync(join(home, folder, "risa.json"), JSON.stringify({ ...sample, name }));
+  }
   const config = join(home, "machine.json");
   writeFileSync(
     config,
@@ -102,7 +107,7 @@ it("is on the hub in the round that connects, given the repos, the machine and t
   expect(seen).toEqual([[["bakery", 0]]]);
   expect(scanner).toHaveBeenCalledTimes(1);
   const [given] = scanner.mock.calls[0];
-  expect([...given.repos]).toEqual(["bakery", "cellar"].map((n) => [n, join(home, n)]));
+  expect(given.checkouts).toEqual(["bakery", "cellar"].map((n) => [n, join(home, n)]));
   expect(given).toMatchObject({ machine: "galley", now: Date.parse("2026-12-20T09:00:00.000Z") });
 });
 
@@ -146,4 +151,10 @@ it("isn't asked without a connection, and holds nothing from before one was lost
   const { seen, scanner } = await rounds("attic", [[], [factOf("bakery", 1)]], { hubUp: (n) => n > 0 });
   expect(scanner).toHaveBeenCalledTimes(1);
   expect(seen).toEqual([[], [["bakery", 1]]]);
+});
+
+it("is given both of two checkouts of one name", async () => {
+  const { scanner, home } = await rounds("cellarage", [[]], { name: "bakery" });
+  const [given] = scanner.mock.calls[0];
+  expect(given.checkouts).toEqual(["bakery", "cellar"].map((n) => ["bakery", join(home, n)]));
 });

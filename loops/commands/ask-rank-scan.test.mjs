@@ -22,7 +22,7 @@ const TOPICS = [
 ].join("\n");
 
 /** @type {string} */ let root;
-/** @type {Map<string, string>} */ let repos;
+/** Each checkout, [config name, main]. @type {[string, string][]} */ let checkouts;
 /** Each store name's asks on the hub, or the error its listing throws. @type {Record<string, any>} */ let hub;
 /** @type {string[]} */ let log;
 /** @type {ReturnType<typeof vi.fn>} */ let call;
@@ -36,7 +36,7 @@ function checkout(name, { onHub = true, config = {} } = {}) {
   writeFileSync(join(main, "risa.json"), JSON.stringify({ ...sample, name, inbox, ...config }));
   writeFileSync(join(main, "work/backlog.md"), TOPICS);
   if (onHub) writeFileSync(join(main, ".loops/.asks/.on-hub"), "");
-  repos.set(name, main);
+  checkouts.push([config.name ?? name, main]);
   hub[`${name}-store`] = [];
   return main;
 }
@@ -56,7 +56,7 @@ const record = (main, name, text = JSON.stringify({ kind: "plan", pid: 999_999 }
   writeFileSync(join(main, ".loops/.sessions", `${name}.json`), text);
 const scan = (env = {}) =>
   rankScan({
-    repos,
+    checkouts,
     machine: "galley",
     now: NOW,
     env: { RISA_INBOX_STORE: join(root, "clones"), ...env },
@@ -72,7 +72,7 @@ const factOf = (name, questions) => ({
 
 beforeEach(() => {
   root = testTempDir("ask-rank-");
-  repos = new Map();
+  checkouts = [];
   hub = {};
   log = [];
   call = vi.fn(async (op, { project }) => {
@@ -115,6 +115,7 @@ it("gives no fact for an open question that is still a file here", async () => {
   const main = checkout("bakery", { onHub: false });
   writeFileSync(join(main, ".loops/.asks/a1.json"), JSON.stringify(ask()));
   expect(await scan()).toEqual([]);
+  expect(call).not.toHaveBeenCalled();
 });
 
 it("gives no fact for a folder not on the hub whose project has an open question there, another machine's", async () => {
@@ -125,15 +126,19 @@ it("gives no fact for a folder not on the hub whose project has an open question
   expect(await scan()).toEqual([]);
 });
 
-it("gives no fact for two checkouts that keep their questions under one name, and says so of each", async () => {
-  const inbox = { repo: "git@example.invalid:fleet/inbox.git", file: "bakery-store.md" };
+const STORE = { inbox: { repo: "git@example.invalid:fleet/inbox.git", file: "bakery-store.md" } };
+it.each([
+  ["one store under two names", STORE],
+  ["one name and one store, as two clones", { ...STORE, name: "bakery" }],
+  ["one name and two stores", { name: "bakery" }],
+])("gives no fact for two checkouts of %s, and says so of each", async (_, config) => {
   const main = checkout("bakery");
-  const other = checkout("bakery-copy", { config: { inbox } });
+  const other = checkout("bakery-copy", { config });
   checkout("cellar");
   expect(await scan()).toEqual([factOf("cellar", [])]);
   expect(log).toEqual([
-    expect.stringContaining(`${other} keeps its questions under bakery-store too`),
-    expect.stringContaining(`${main} keeps its questions under bakery-store too`),
+    expect.stringContaining(`${other} is a checkout of the same project`),
+    expect.stringContaining(`${main} is a checkout of the same project`),
   ]);
 });
 

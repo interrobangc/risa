@@ -227,7 +227,7 @@ describe("the open questions, by the command's rule and by the hub's view", () =
       /** @type {string[]} */
       const log = [];
       const ranked = await rankScan({
-        repos: new Map([[`${project}-repo`, main]]),
+        checkouts: [[`${project}-repo`, main]],
         machine: "galley",
         now: NOW,
         env: { HOME: folder },
