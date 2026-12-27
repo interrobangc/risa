@@ -589,13 +589,17 @@ describe("a timing check", SLOW, () => {
     expect(attempts()).toBe(1);
   });
 
-  it("is recorded as failed when its wait breaks, after another check's pass", async () => {
+  it.each([
+    ["named", ["specpass", "spectiming"]],
+    ["in a suite", ["--suite"]],
+  ])("fails the run when its wait breaks, after another check's pass: %s", async (_how, args) => {
     const [tmp, log, table] = ["going-tmp", "broken-wait.jsonl", "broken-wait.tsv"].map((f) => join(root, f));
     mkdirSync(tmp);
+    rmSync(log, { force: true });
     // The first check takes the folder a take's answer needs.
     const extra = at(1, { TMPDIR: tmp, FAKE_REMOVE: tmp, RISA_RUN_LOG: log });
     const suite = { RISA_BROWSER_SUITE: "specpass spectiming", RISA_BROWSER_RESULTS: table };
-    const { out, status } = await run(["--suite"], { ...extra, ...suite });
+    const { out, status } = await run(args, { ...extra, ...suite });
     expect(status, out).toBe(1);
     const results = readFileSync(log, "utf8")
       .trim()
@@ -605,7 +609,8 @@ describe("a timing check", SLOW, () => {
       ["specpass", "pass"],
       ["spectiming", "fail"],
     ]);
-    expect(readFileSync(table, "utf8")).toBe("specpass\tpass\t0\nspectiming\tFAIL\t0\n");
+    if (args[0] === "--suite")
+      expect(readFileSync(table, "utf8")).toBe("specpass\tpass\t0\nspectiming\tFAIL\t0\n");
     expect(attempts()).toBe(0);
     expect(leasesLeft()).toEqual([]);
   });
