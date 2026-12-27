@@ -127,6 +127,9 @@ function readPinDrains(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, acct: Acco
   }
 }
 
+/** What was last said of the fleet's unread lock: once an outage, not each tick; "" once it is read. */
+let lockSaid = "";
+
 /**
  * The usage limits: the drain decision (scheduling's; near a limit nothing new opens, past it
  * nothing opens a claude), into G's `facts.drain`, and the account swap: a managed session still on the
@@ -178,10 +181,12 @@ export function limitsOf(
   } catch (e) {
     swapError = `account swap: ${wordsOf(e)}`;
   }
-  if (acct.lockUnread && (auto?.held || swap))
-    say(
-      `account swap: ${swap ? "nothing is ended for it" : "none is made"}: whether the fleet is locked to an account isn't known (${lock ? "a dry run doesn't read it" : "the hub couldn't be read"})`,
-    );
+  if (!acct.lockUnread) lockSaid = "";
+  else if (auto?.held || swap) {
+    const line = `account swap: ${swap ? "nothing is ended for it" : "none is made"}: whether the fleet is locked to an account isn't known (${lock ? "a dry run doesn't read it" : "the hub couldn't be read"})`;
+    if (line !== lockSaid) say(line);
+    lockSaid = line;
+  }
   const limited = drain.state === "limited";
   const holding = Boolean(swap?.step.holding) && !limited;
   if (swap && holding)

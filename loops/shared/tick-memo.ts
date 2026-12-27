@@ -9,11 +9,16 @@
 //   tickSpan()              what a module that keeps a read itself marks it with: the read serves
 //                           while the mark is the same; null outside a tick
 //   sessionsMayHaveChanged()  the tick ran what may start or end a session: a new span
+//   startRound(), endRound()  the state tender's round (RISA-5652): it waits on the hub in between, so it is opened and
+//                           closed, and shares no read of tickRead; inRound() tells a reader it is in one, whose mark
+//                           tickSpan gives
 
 /** The open tick's reads by key; null: none open. */
 let memo: Map<string, unknown> | null = null;
 /** The open tick's part since its last act on a session; null: none open. */
 let span: object | null = null;
+/** The state tender's open round; null: none open. */
+let round: object | null = null;
 
 /**
  * FN's result with a tick's memo open while it runs; dropped when FN returns. A call inside
@@ -45,8 +50,21 @@ export function tickForget(key: string) {
   memo?.delete(key);
 }
 
-/** The mark of a read of the running sessions made now: it serves until the tick ends or acts on one. Null outside a tick. */
-export const tickSpan = (): object | null => span;
+/** The mark of a read of the running sessions made now: it serves until the tick ends or acts on one. A round's serves until the next. Null outside both. */
+export const tickSpan = (): object | null => span ?? round;
+
+/** Opens a round of the state tender, the one before it over: a read of the running sessions made in it serves all of it. */
+export function startRound(): void {
+  round = {};
+}
+
+/** Closes the open round. */
+export function endRound(): void {
+  round = null;
+}
+
+/** Whether a read is a round's, no tick's. */
+export const inRound = (): boolean => round !== null && span === null;
 
 /** Said by what the tick runs once it returns, when it may have started or ended a session: what was read before is out of date. */
 export function sessionsMayHaveChanged(): void {

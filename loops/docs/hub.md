@@ -90,7 +90,7 @@ After 03:00 the hub's tender runs `risa db dump` (`pg_dump -Fc` to `~/.risa/hub-
 
 A reader (risa-console) logs in as `fleet_read`: `select` on its schema only, 5 s statements, 8 connections. `risa db reader [--dry-run] [--rotate]` (hub's machine, after `risa db migrate`, as the server's owner): the role, its password, grants, `pg_hba.conf` line, a reload, the URL in `~/.risa/hub-read-url` (0600). Till then `db status`, `db migrate` end `reader: missing (…)`. Elsewhere: `readerStatements` (`store/hub-reader.ts`), the line, a reload.
 
-Views: `sessions`, `accounts`; `asks_needs_user`; `session_tails`; `session_turns` (30 d; channel `turns`); `console_delivery` (channel `console`); `session_list` (channel `sessions`); `session_records`, `jobs`; `session_drafts` (Codex; channel `drafts`); `asks_open` (unranked), `asks_ranked` (no row: `asks --relay --json`; `push`: your `machine`'s), `reports_held` (filter `machine`). Those, `console_sends`, `_delivery`: `({ project })`.
+Views: `sessions`, `accounts`; `asks_needs_user`; `session_tails`; `session_turns` (30 d; channel `turns`); `console_delivery` (channel `console`); `session_list` (channel `sessions`); `session_records`, `jobs`; `session_drafts` (Codex; channel `drafts`); `asks_open` (unranked), `asks_ranked` (no row, or `seen_at` over 15 s old: `asks --relay --json`; `push`: your `machine`'s), `reports_held` (filter `machine`). Those, `console_sends`, `_delivery`: `({ project })`.
 
 **The contract:** columns only grow, at the end; a changed name or type is a new view; the inside of `record`, `fact`, `applied` isn't promised.
 

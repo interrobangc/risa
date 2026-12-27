@@ -14,7 +14,9 @@ import { removeTemp, tempDir } from "../../test-support/test-temp.mjs";
 
 // The door loads an adapter with require(), so its tick is the one Node's own loader has.
 /** @type {typeof import("../../shared/tick-memo.ts")} */
-const { sessionsMayHaveChanged, withTickMemo } = createRequire(import.meta.url)("../../shared/tick-memo.ts");
+const { endRound, sessionsMayHaveChanged, startRound, withTickMemo } = createRequire(import.meta.url)(
+  "../../shared/tick-memo.ts",
+);
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -314,6 +316,66 @@ describe("the Claude adapter", () => {
         expect(ended.ask(false)).toEqual({ state: "gone" });
         expect(moved.ask(false)).toMatchObject({ state: "live", pid: to.pid });
       });
+    });
+  });
+
+  describe("in a round of the state tender (RISA-5652)", () => {
+    const reads = () => calls().filter((c) => c.args[0] === "agents").length;
+    const NOBODY = 2 ** 30;
+    /** What the adapter says of a session of DIR that no row names, started SECS ago, its record read now. */
+    const ask = (/** @type {string} */ dir, /** @type {number} */ secs, held = false) =>
+      claude.state(
+        {
+          bgId: "0badc0de",
+          configDir: dir,
+          pid: NOBODY,
+          started: new Date(Date.now() - secs * 1000).toISOString(),
+        },
+        { pass: Date.now(), held },
+      ).state;
+    beforeEach(() => () => endRound());
+
+    it("one listing an account answers for every record, read after it or not, and none outlives its round", () => {
+      const [a, b] = [configDir(), configDir()];
+      const round = () => {
+        const before = reads();
+        startRound();
+        for (const dir of [a, b, a, b])
+          for (const held of [true, false]) expect(ask(dir, 60, held)).toBe("gone");
+        return reads() - before;
+      };
+      expect(round()).toBe(2);
+      expect(round()).toBe(2);
+    });
+
+    it("a session begun as the listing was made, or since, is never gone by it", () => {
+      const dir = configDir();
+      startRound();
+      ask(dir, 60);
+      const before = reads();
+      const { bgId, sessionId } = claude.launch(launchSpec(dir));
+      const listed = reads();
+      const record = { bgId, sessionId, configDir: dir, pid: sleeperPid, started: new Date().toISOString() };
+      for (const held of [true, false])
+        expect(claude.state(record, { pass: Date.now(), held }).state).toBe("live");
+      expect(listed).toBeGreaterThan(before);
+      expect(reads()).toBeGreaterThan(listed);
+    });
+
+    it("a listing that fails leaves the account's sessions unknown for the round, not asked again", () => {
+      const dir = configDir();
+      startRound();
+      vi.stubEnv("STUB_AGENTS", "fail");
+      expect(ask(dir, 60)).toBe("unknown");
+      const before = reads();
+      const at = Date.now() + 30_000;
+      vi.spyOn(Date, "now").mockImplementation(() => at);
+      expect([ask(dir, 60), ask(dir, 60, true)]).toEqual(["unknown", "unknown"]);
+      expect(reads()).toBe(before);
+      vi.restoreAllMocks();
+      vi.stubEnv("STUB_AGENTS", "");
+      startRound();
+      expect(ask(dir, 60)).toBe("gone");
     });
   });
 

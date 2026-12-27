@@ -14,6 +14,8 @@ import type { Ask, RankedQuestion } from "../attention/door.ts";
 import { storeNameOf } from "../config/config.ts";
 import type { Scanners } from "../fleet/door.ts";
 import { HOLDERS, sessionFacts, sessionsDirOf } from "../sessions/door.ts";
+import { processTable } from "../shared/processes.ts";
+import type { ProcTable } from "../shared/processes.ts";
 import { askersOf, relayFactsOf, relayTimes } from "./ask-facts.ts";
 
 /** A project's fact: PROJECT is the asks' own name for it on the hub, the store's. */
@@ -33,7 +35,7 @@ const onStandardTimes = (env: Scan["env"]): boolean => {
 /** The open questions of a project, ranked; null when no one can vouch for them. */
 async function rankOf(
   { main, dir, config, store: project }: Project,
-  { machine, now, env, call, log }: Omit<Scan, "checkouts">,
+  { machine, now, env, call, log, table }: Omit<Scan, "checkouts"> & { table: () => ProcTable },
 ): Promise<RankedFact | null> {
   const moved = onHub(dir);
   const hub = call as (op: string, args?: any) => Promise<any>;
@@ -52,7 +54,7 @@ async function rankOf(
   if (!rows) return null;
   const names = [...new Set([...askersOf(open), ...HOLDERS])];
   // On its own clock, not the round's NOW: a process's start is told from its age, and the hub was waited for since.
-  const facts = sessionFacts(sessionsDirOf(main), { names, strict: true });
+  const facts = sessionFacts(sessionsDirOf(main), { names, strict: true, table });
   return { project, questions: rankedQuestions(open, { ...relayFactsOf(facts), rows }, now, { machine }) };
 }
 
@@ -72,6 +74,9 @@ export const rankScan: Scanners["ranked"] = async ({ checkouts, log, ...scan }) 
     } catch (e) {
       say(key, main)(leftOut(e));
     }
+  // One process table for them all (RISA-5652).
+  let read: ProcTable | undefined;
+  const table = () => (read ??= processTable());
   for (const p of projects) {
     const told = say(p.key, p.main);
     // Two checkouts of one store have sessions of their own, so two answers, and a reader takes one row a machine;
@@ -82,7 +87,7 @@ export const rankScan: Scanners["ranked"] = async ({ checkouts, log, ...scan }) 
       continue;
     }
     try {
-      const fact = await rankOf(p, { ...scan, log: told });
+      const fact = await rankOf(p, { ...scan, log: told, table });
       if (fact) facts.push({ kind: "asks-ranked", key: p.key, fact });
     } catch (e) {
       told(leftOut(e));

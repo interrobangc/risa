@@ -110,6 +110,33 @@ describe("scanSessions", () => {
     expect(c.account).toMatch(/\/home\/elsewhere$/);
   });
 
+  it("reads a process's folder once for a caller that keeps them, anew for another process of the pid (RISA-5652)", () => {
+    const w = world();
+    const seen = new Map();
+    /** @type {number[]} */ let read = [];
+    const env = (/** @type {number} */ pid) => {
+      read.push(pid);
+      return pid === A ? { CLAUDE_CONFIG_DIR: join(w.home, ".claude-spare") } : {};
+    };
+    const names = (over = {}) => {
+      read = [];
+      return scan(w, { seen, env, ...over }).map((f) => f.account);
+    };
+    expect([names(), read]).toEqual([
+      ["spare", "main"],
+      [A, B],
+    ]);
+    // B's environment couldn't be read, so it is asked again.
+    expect([names(), read]).toEqual([["spare", "main"], [B]]);
+    names({ proc: procs({ [A]: 10 }) });
+    expect(read).toEqual([A, B]);
+    const other = table().set(A, { ppid: 400, args: "claude --model sonnet" });
+    names({ proc: procs({ [A]: 10 }), table: other });
+    expect(read).toEqual([A, B]);
+    names({ table: new Map([[B, { ppid: 400, args: "claude" }]]) });
+    expect([...seen.keys()]).toEqual([]);
+  });
+
   it("matches the folder with its symlinks resolved", () => {
     const w = world();
     const [a] = scan(w, { env: () => ({ CLAUDE_CONFIG_DIR: join(w.home, "elsewhere", "..", ".claude") }) });

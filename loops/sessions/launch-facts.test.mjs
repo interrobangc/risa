@@ -162,7 +162,7 @@ describe("a session's launch", () => {
     keepFleetMode(/** @type {any} */ (e), /** @type {any} */ (row));
     const open = (/** @type {string} */ name, /** @type {any} */ rec) => {
       writeFileSync(join(root, `${name}.json`), JSON.stringify(rec));
-      const { account, env: own } = gather("prd", { name, background: true, env: e });
+      const { account, env: own } = gather(rec.kind, { name, background: true, env: e });
       return { ...own, CLAUDE_CONFIG_DIR: account?.dir };
     };
     const told = (/** @type {string} */ name, /** @type {any} */ rec, /** @type {any} */ own) =>

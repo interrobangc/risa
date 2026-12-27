@@ -90,6 +90,8 @@ export interface RankedQuestion {
  * for the project now: run that command. Run it too when your own environment changes
  * RISA_ASK_IDLE_MIN, RISA_TENDER_MIN or RISA_COORDINATOR_MIN, as a row is made on the standard
  * times. An empty QUESTIONS means none is open. For `push` take your own machine's row.
+ * Take a row whose SEEN_AT is over 15 s old as no row, an empty list's too: the tender makes it anew
+ * every 5 s or so, but one that hangs leaves its last row, push marks and all, for up to a minute.
  */
 export interface AsksRankedRow {
   project: string;
