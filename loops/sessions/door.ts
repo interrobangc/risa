@@ -33,9 +33,11 @@ export {
   HOLDERS,
   backlogLiveIn,
   coordinatorLiveIn,
+  holdersWatch,
   tenderLiveIn,
   whoIsLive,
 } from "./coordinator-live.ts";
+export type { HoldersWatch } from "./coordinator-live.ts";
 export { processCwds } from "./session-processes.ts";
 export { callerSession } from "./caller-session.ts";
 export { SESSION_STATE, factsPaths, sessionsDirFor } from "./facts-paths.ts";

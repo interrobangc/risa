@@ -3,6 +3,8 @@
 //
 // Over sessions already read (whoIsLive for the three, or one of them), or of a records folder, that one
 // record read (coordinatorLiveIn, backlogLiveIn, tenderLiveIn: one process lookup each).
+import { steadyState } from "./liveness.ts";
+import type { liveState } from "./liveness.ts";
 import { sessionFacts } from "./session-facts.ts";
 
 /** The coordinator's record name and kind. */
@@ -25,10 +27,10 @@ export const whoIsLive = (sessions: Seen[]) => ({
 });
 
 const liveIn =
-  (name: string) =>
+  (name: string, state?: typeof liveState) =>
   (dir: string, now: number = Date.now()): boolean => {
     try {
-      return isUp(sessionFacts(dir, { names: [name], now }).seats, name);
+      return isUp(sessionFacts(dir, { names: [name], now, state }).seats, name);
     } catch (e) {
       console.error(`coordinator-live: the ${name}'s record wasn't read: ${(e as Error).message}`);
       return false;
@@ -44,3 +46,13 @@ export const coordinatorLiveIn = liveIn(COORDINATOR);
 export const backlogLiveIn = liveIn(GO_BETWEEN);
 /** Whether a tender is live in the records folder DIR; unreadable: none. */
 export const tenderLiveIn = liveIn(TENDER);
+
+/**
+ * coordinatorLiveIn and tenderLiveIn for one `messages --wait`, which asks on each pass: a running session's
+ * program is asked once in a while only (liveness.ts steadyState, RISA-5646).
+ */
+export const holdersWatch = () => {
+  const state = steadyState();
+  return { coordinator: liveIn(COORDINATOR, state), tender: liveIn(TENDER, state) };
+};
+export type HoldersWatch = ReturnType<typeof holdersWatch>;
