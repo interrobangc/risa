@@ -172,11 +172,13 @@ describe("scheduling's page", () => {
     expect(door.swapVerdict({ ...gone, drain: normal }).type).toBe("drop");
     const idle = { read: () => ({}), update: () => {}, resumedLine: "", log: () => {} };
     const alone = { ...idle, holder: () => null, lastResume: () => null };
+    const nowhere = testTempDir("scheduling-page-");
     const said = door.pauseCommand({
       resume: true,
       main: "/none",
       at: () => alone,
-      env: { RISA_CONFIG: FIXTURE_CONFIG },
+      // A home with no machine config, so no hub: with this machine's, the pause went to the live one (RISA-5233).
+      env: { RISA_CONFIG: FIXTURE_CONFIG, HOME: nowhere, RISA_MACHINE_CONFIG: join(nowhere, "machine.json") },
     });
     expect(said).toMatchObject({ code: 0 });
     expect(door.waitedItems([])).toEqual({});

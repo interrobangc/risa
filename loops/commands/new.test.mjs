@@ -226,22 +226,25 @@ ${data(text)}`,
   };
   const forwarded = /fast-forwarded to dev/g;
 
-  it("fast-forwards a new slice's prd branch behind trunk with nothing ahead, never with --base (RISA-2036)", () => {
+  it("fast-forwards a new slice's prd branch behind trunk with nothing ahead (RISA-2036)", () => {
     git(main, "branch", "prd/b", "dev");
     advanceDev("one.txt", "one\n");
     advanceDev("two.txt", "two\n");
 
-    let r = newSlice("b", 1);
+    const r = newSlice("b", 1);
     expect(r.status, r.out).toBe(0);
     expect(r.out.match(forwarded), r.out).toHaveLength(1);
     expect(r.out).not.toMatch(/needs .*sync/);
     const dev = git(main, "rev-parse", "dev");
     expect(git(main, "rev-parse", "prd/b")).toBe(dev);
     expect(git(main, "rev-parse", "slice/b/1")).toBe(dev);
+  });
 
+  it("leaves a prd branch behind trunk as it stands with --base (RISA-2036)", () => {
     git(main, "branch", "prd/d", "prd/t");
     const d = git(main, "rev-parse", "prd/d");
-    r = newSh("--base", "prd/b", "slice", "d", "1");
+    advanceDev("three.txt", "three\n");
+    const r = newSh("--base", "dev", "slice", "d", "1");
     expect(r.status, r.out).toBe(0);
     expect(r.out).not.toMatch(/behind dev|fast-forwarded/);
     expect(git(main, "rev-parse", "prd/d")).toBe(d);
@@ -262,36 +265,37 @@ ${data(text)}`,
     expect(git(main, "rev-parse", "slice/e/1")).toBe(own);
   });
 
-  it("fast-forwards a clean prd worktree in place, and leaves a dirty one as it stands (RISA-2036)", () => {
-    const clean = join(root, "prd-ff");
-    const dirty = join(root, "prd-fg");
-    advanceDev("g.txt", "g\n");
-    for (const [b, wt] of [
-      ["prd/ff", clean],
-      ["prd/fg", dirty],
-    ]) {
-      git(main, "branch", b, "dev");
-      git(main, "worktree", "add", "-q", wt, b);
-    }
-    // The dirty worktree edits a tracked file dev then changes.
-    writeFileSync(join(dirty, "g.txt"), "mine\n");
-    const g = git(main, "rev-parse", "prd/fg");
-    advanceDev("g.txt", "g again\n");
-    const dev = git(main, "rev-parse", "dev");
+  /** prd/NAME checked out in a worktree of its own, a commit behind dev, which changed g.txt since; EDIT: its own g.txt. */
+  const behind = (name, edit = "") => {
+    const wt = join(root, `prd-${name}`);
+    advanceDev("g.txt", `g for ${name}\n`);
+    git(main, "branch", `prd/${name}`, "dev");
+    git(main, "worktree", "add", "-q", wt, `prd/${name}`);
+    if (edit) writeFileSync(join(wt, "g.txt"), edit);
+    advanceDev("g.txt", `g again for ${name}\n`);
+    return wt;
+  };
 
-    let r = newSlice("ff", 1);
+  it("fast-forwards a clean prd worktree in place (RISA-2036)", () => {
+    const wt = behind("ff");
+    const dev = git(main, "rev-parse", "dev");
+    const r = newSlice("ff", 1);
     expect(r.status, r.out).toBe(0);
     expect(r.out.match(forwarded), r.out).toHaveLength(1);
-    expect(git(clean, "rev-parse", "HEAD")).toBe(dev);
-    expect(readFileSync(join(clean, "g.txt"), "utf8")).toBe("g again\n");
+    expect(git(wt, "rev-parse", "HEAD")).toBe(dev);
+    expect(readFileSync(join(wt, "g.txt"), "utf8")).toBe("g again for ff\n");
     expect(git(main, "rev-parse", "slice/ff/1")).toBe(dev);
+  });
 
-    r = newSlice("fg", 1);
+  it("leaves a dirty prd worktree as it stands (RISA-2036)", () => {
+    const wt = behind("fg", "mine\n");
+    const g = git(main, "rev-parse", "prd/fg");
+    const r = newSlice("fg", 1);
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain("prd/fg is 1 commit behind dev:");
     expect(r.out).not.toMatch(forwarded);
-    expect(git(dirty, "rev-parse", "HEAD")).toBe(g);
-    expect(readFileSync(join(dirty, "g.txt"), "utf8")).toBe("mine\n");
+    expect(git(wt, "rev-parse", "HEAD")).toBe(g);
+    expect(readFileSync(join(wt, "g.txt"), "utf8")).toBe("mine\n");
     expect(git(main, "rev-parse", "slice/fg/1")).toBe(g);
     expect(existsSync(join(loops, "fg-1"))).toBe(true);
   });

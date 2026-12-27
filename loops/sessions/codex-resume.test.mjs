@@ -17,6 +17,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { createMessage, sessionMailbox } from "../messaging/messages.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
+import { secs } from "../test-support/scaled-secs.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
@@ -68,6 +69,11 @@ const session = (args) =>
     env,
   });
 const launch = () => session(["--", "--model", "gpt-test", "a prompt"]);
+/** A launch that came up, else its own words (RISA-5032). */
+const launched = () => {
+  const r = launch();
+  expect(r.status, r.stderr).toBe(0);
+};
 const resume = (prompt) => session(["--resume", "--", prompt]);
 const record = () => JSON.parse(readFileSync(join(sessions, `${NAME}.json`), "utf8"));
 const headlessFile = (ext) => join(sessions, ".headless", `${NAME}.codex.${ext}`);
@@ -125,7 +131,7 @@ beforeAll(() => {
     RISA_MACHINE_CONFIG: machine,
     RISA_CLAUDE_BIN: join(root, "no-claude"),
     RISA_MEMORY_SYNC: "off",
-    RISA_HEADLESS_WAIT: "5",
+    RISA_HEADLESS_WAIT: String(secs(30)),
     FAKE_CODEX_RECORD: join(state, "record.jsonl"),
     FAKE_CODEX_SCRIPT: join(state, "script.jsonl"),
     FAKE_THREAD_ID: THREAD,
@@ -151,7 +157,7 @@ beforeEach(async () => {
 describe("session.sh --headless --cli codex --resume", () => {
   it("starts a turn on a live idle thread, the record's pid and started untouched", async () => {
     cue([TURN_ENDS]);
-    expect(launch().status).toBe(0);
+    launched();
     const before = record();
     expect(await until("idle")).toBe("idle");
 
@@ -175,7 +181,7 @@ describe("session.sh --headless --cli codex --resume", () => {
   });
 
   it("steers a running turn", async () => {
-    expect(launch().status).toBe(0);
+    launched();
     const before = record();
     expect(await until("running")).toBe("running");
 
@@ -189,7 +195,7 @@ describe("session.sh --headless --cli codex --resume", () => {
   });
 
   it("replaces a dead driver with one resuming the record's thread under the same launch id, the new pid recorded", async () => {
-    expect(launch().status).toBe(0);
+    launched();
     const before = record();
     killGroup(before.pid);
     expect(await ended(before.pid)).toBe(false);
@@ -212,7 +218,7 @@ describe("session.sh --headless --cli codex --resume", () => {
   });
 
   it("resumes a record from before launchId's on its thread, that id standing in", async () => {
-    expect(launch().status).toBe(0);
+    launched();
     const { launchId: _gone, ...old } = record();
     writeFileSync(join(sessions, `${NAME}.json`), JSON.stringify(old));
     killGroup(old.pid);
@@ -226,7 +232,7 @@ describe("session.sh --headless --cli codex --resume", () => {
 
   it("gives a spec the release before wrote, which names no companion, the companion of this one", async () => {
     cue([TURN_ENDS]);
-    expect(launch().status).toBe(0);
+    launched();
     const before = record();
     killGroup(before.pid);
     expect(await ended(before.pid)).toBe(false);
@@ -255,7 +261,7 @@ describe("session.sh --headless --cli codex --resume", () => {
   });
 
   it("replaces a driver whose pid another process took (its start not the record's)", async () => {
-    expect(launch().status).toBe(0);
+    launched();
     const before = record();
     killGroup(before.pid);
     expect(await ended(before.pid)).toBe(false);

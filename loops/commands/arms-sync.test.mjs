@@ -21,18 +21,18 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
-import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BRANCH as STORE_BRANCH } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { installTool } from "../test-support/sync-tool.ts";
-import { scaledWait } from "../test-support/test-limits.mjs";
+import { secs } from "../test-support/scaled-secs.ts";
+import { poolCores, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
-const POOL = Math.max(2, Math.min(availableParallelism(), 12));
+const POOL = Math.max(2, Math.min(poolCores(), 12));
 const NODE = process.execPath;
 const TRUNK = SAMPLE.branches.trunk;
 const PREFIX = SAMPLE.branches.prefixes;
@@ -54,7 +54,7 @@ Object.assign(process.env, IDENTITY);
  * @param {{ env?: NodeJS.ProcessEnv, cwd?: string }} [opts]
  */
 function run(cmd, args, opts = {}) {
-  const r = runGroup(cmd, args, { encoding: "utf8", stdio: "pipe", limit: 60, ...opts });
+  const r = runGroup(cmd, args, { encoding: "utf8", stdio: "pipe", limit: secs(60), ...opts });
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: exit ${r.status}: ${r.stderr}`);
   return String(r.stdout);
 }
@@ -520,7 +520,7 @@ function runDoor(/** @type {Project} */ f, /** @type {Case} */ c, /** @type {str
       cwd: cwdOf(f, c.at),
       env: /** @type {NodeJS.ProcessEnv} */ (env),
       stdio: ["ignore", "pipe", "pipe"],
-      limit: 60,
+      limit: secs(60),
     });
     let out = "";
     let err = "";
@@ -556,7 +556,7 @@ function storePlan(/** @type {Project} */ f) {
   const r = runGroup("git", ["--git-dir", f.store, "show", `${STORE_BRANCH}:${STORE_PLAN}`], {
     encoding: "utf8",
     stdio: "pipe",
-    limit: 30,
+    limit: secs(30),
   });
   return r.status === 0 ? String(r.stdout) : null;
 }
