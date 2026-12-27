@@ -381,7 +381,21 @@ function saysFrom(record: RunnerRecord, at: number): number {
   return Number.isNaN(started) || started > at + ROW_SETTLED_MS ? at : started + ROW_SETTLED_MS;
 }
 
-/** The daemon's row of RECORD's bgId (else its sessionId), from the kept read of its config folder; none in a read from before SINCE says nothing. */
+/**
+ * What a session no listing shows running is: gone; but in a round, unknown while the account's last listing was
+ * made sooner after the session's start than its row is surely there, whatever that listing said of it (RISA-5652).
+ */
+function goneOf(record: RunnerRecord, at: number): RunnerState {
+  const listed = rowsRead.get(envFor(record.configDir).CLAUDE_CONFIG_DIR ?? "")?.at;
+  if (inRound() && record.bgId && listed !== undefined && listed < saysFrom(record, at))
+    return {
+      state: "unknown",
+      cause: "it has only just started, and claude agents doesn't show it running yet",
+    };
+  return { state: "gone" };
+}
+
+/** The daemon's row of RECORD's bgId (else its sessionId), from the kept read of its config folder. */
 function rowState(record: RunnerRecord, since?: number, pass?: number): RunnerState {
   if (!record?.bgId) return { state: "gone" };
   let list;
@@ -391,10 +405,6 @@ function rowState(record: RunnerRecord, since?: number, pass?: number): RunnerSt
     return { state: "unknown", cause: `claude agents failed: ${(e as Error)?.message ?? e}` };
   }
   const row = rowFor(list, { bgId: record.bgId, sessionId: record.sessionId });
-  // Read anew, and still sooner after the session's start than its row is surely there.
-  const at = rowsRead.get(envFor(record.configDir).CLAUDE_CONFIG_DIR ?? "")?.at;
-  if (!row && since !== undefined && at !== undefined && at < since)
-    return { state: "unknown", cause: "claude agents lists no such session, which has only just started" };
   return row && Number.isInteger(row.pid) && (row.pid as number) > 0
     ? { state: "live", pid: row.pid as number, status: row.status, waitingFor: row.waitingFor }
     : { state: "gone" };
@@ -594,7 +604,8 @@ export const adapter: Adapter = {
       const first = read(record);
       if (first.state !== "gone") return first.state === "live" ? kept : first;
       const again = read(record, { since: saysFrom(record, pass ?? Date.now()) });
-      return again.state === "live" ? kept : again;
+      if (again.state === "live") return kept;
+      return again.state === "gone" ? goneOf(record, pass ?? Date.now()) : again;
     }
     // A read this call makes itself is fresh, so the second one reads again only past a kept read.
     const start = Date.now();
@@ -606,7 +617,7 @@ export const adapter: Adapter = {
         if (now.state === "unknown") return now;
         if (now.state === "running") return { ...row, startedMs: now.proc.startedMs };
       }
-      if (!again) return { state: "gone" };
+      if (!again) return goneOf(record, Math.min(start, pass ?? start));
       row = read(record, {
         since: row.state === "live" ? start : saysFrom(record, Math.min(start, pass ?? start)),
       });

@@ -385,6 +385,38 @@ describe("the Claude adapter", () => {
       }
     });
 
+    it("nor is one gone in its first seconds whose row's pid ended, the row kept or dropped since", () => {
+      const running = standIn().pid;
+      /** What is said of a session SECS old whose row names PID; PROBED: what happens as that pid is looked at. */
+      const said = (
+        /** @type {number} */ secs,
+        /** @type {number} */ pid,
+        held = false,
+        probed = (/** @type {string} */ _row) => {},
+      ) => {
+        const dir = configDir();
+        const file = join(state, `row-${Buffer.from(dir).toString("hex")}.json`);
+        writeFileSync(file, JSON.stringify({ id: "e5d4c3b2", kind: "background", sessionId: CHOSEN, pid }));
+        startRound();
+        return claude.state(
+          {
+            ...{ bgId: "e5d4c3b2", sessionId: CHOSEN, configDir: dir, pid: NOBODY },
+            started: new Date(Date.now() - secs * 1000).toISOString(),
+          },
+          { pass: Date.now(), held, probe: () => (probed(file), { state: "gone" }) },
+        ).state;
+      };
+      for (const [secs, is] of /** @type {const} */ ([
+        [0, "unknown"],
+        [60, "gone"],
+      ])) {
+        // Every listing has the row, its process ended.
+        for (const held of [true, false]) expect(said(secs, NOBODY, held)).toBe(is);
+        // The first lists it running, the pid ends, and the next has no row.
+        expect(said(secs, running, false, (file) => rmSync(file, { force: true }))).toBe(is);
+      }
+    });
+
     it("a listing that fails leaves the account's sessions unknown for the round, not asked again", () => {
       const dir = configDir();
       startRound();
