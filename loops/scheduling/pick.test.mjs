@@ -192,14 +192,23 @@ describe("rule 2: dead sessions", () => {
     expect(whyOf(p, "b")).toBe("waits a tick: prd-a died (reopen 1 of 2)");
   });
 
-  // RISA-5225: a session that closed while it waits by order came back with nothing to do.
-  it("doesn't reopen a session that ended itself while a named wait holds its topic; a death, or the hold run out, reopens", () => {
+  // RISA-5225: a session that closed while it waits by order came back with nothing to do. Any other topic's rest is
+  // its record's mark alone (pick-comeback.test.mjs).
+  it("doesn't reopen a standing topic's session that ended itself while a named wait holds its topic; a death, or the hold run out, reopens", () => {
     const ended = { live: false, selfEnded: "2026-11-21T11:00:00Z" };
-    const facts = { ...dead, sessions: [session("prd-a", ended)] };
+    const items = { waiting: 3, open: 3, waitingIds: ["RISA-1", "RISA-2", "RISA-3"] };
+    const rows = [row("a", "running", { flags: ["standing"], ...items }), row("b", "planned")];
+    const selfEnds = { "prd-a": { items: [], by: [], waited: [] } };
+    const facts = { ...dead, rows, selfEnds, sessions: [session("prd-a", ended)] };
     const line = "its wait w-1 (commit:oven) holds it";
     const held = go({ ...facts, waitHolds: { a: { line } } });
     expect(held.action).not.toBe("reopen");
     expect(whyOf(held, "a")).toContain(line);
+    // Not a standing one, and no mark: it had something in hand, or unread.
+    expect(go({ ...facts, rows: dead.rows, waitHolds: { a: { line } } })).toMatchObject({
+      action: "reopen",
+      why: `prd-a died (reopen 1 of ${MAX_REOPENS})`,
+    });
     // A crash with the same wait is a death as before: the work under way was its own.
     const crashed = go({
       ...dead,
@@ -1962,5 +1971,32 @@ describe("a planned urgent row with a stranded claim and its triaged item on a d
     const p = go({ rows: [urgentRow], waited, urgentItems: [triaged] });
     expect(p.action).toBe("none");
     expect(whyOf(p, "fixes-urgent")).toMatch(/^nothing startable/);
+  });
+});
+
+describe("a topic whose model's own limit is spent (RISA-5612)", () => {
+  const rows = [row("dawn", "planned"), row("dusk", "planned")];
+  const modelHeld = { prd: { dawn: "no account has room for fable" } };
+
+  it("is passed over for the next, with why, past the drain line's allowance too", () => {
+    const got = pick({ now: NOW, rows, modelHeld });
+    expect(got).toMatchObject({ action: "start", topic: "dusk" });
+    expect(got.reasons.find((r) => r.topic === "dawn")?.why).toContain(modelHeld.prd.dawn);
+    const drain = { state: "draining", why: "near the line", allow: "dawn" };
+    expect(pick({ now: NOW, rows, modelHeld, drain }).action).toBe("none");
+  });
+
+  it("holds a plan by its own reason, and never a reopen", () => {
+    const plan = { now: NOW, rows: [row("noon", "to-write", { waiting: 1 })] };
+    expect(pick(plan)).toMatchObject({ action: "plan", topic: "noon" });
+    const held = pick({ ...plan, modelHeld: { plan: { noon: "no fable left" } } });
+    expect(held.action).toBe("none");
+    expect(held.reasons.find((r) => r.topic === "noon")?.why).toContain("no fable left");
+    const dead = {
+      rows: [row("dawn", "running")],
+      worktrees: [prdWt("dawn")],
+      sessions: [session("prd-dawn", { live: false })],
+    };
+    expect(pick({ now: NOW, ...dead, modelHeld })).toMatchObject({ action: "reopen", topic: "dawn" });
   });
 });

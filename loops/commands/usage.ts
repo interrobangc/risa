@@ -326,8 +326,9 @@ export function usage(n: Names): string {
                               orchestrator:<topic>, planner:<topic>) in its mailbox; restarted whenever its runner is gone; prints the id
                               and the job wait line to run in the background. --blocked and --meanwhile, together,
                               name the step that waits and the other work under way: only such a wait quiets the
-                              dispatcher's stuck alarm, and it holds the reopen of a session that ended itself,
-                              to its own time (a day at most with no time: condition)
+                              dispatcher's stuck alarm, and a session that ends itself on it leaves its topic
+                              at rest until the wait ends (past a day the coordinator is told; a standing topic's
+                              reopen it holds a day at most, or to its time: condition's time)
     job watch --stop-for <session> | --stop-from <worktree>   stop each live wait that tells the session
                               (prd-<topic>, plan-<topic>, backlog), or declared in the worktree; a line per wait
     job wait <id> [--timeout S]   follow its log until it ends; exits with its code (1 lost, 75 at the timeout)

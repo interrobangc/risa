@@ -58,7 +58,8 @@ export type PickWorktree = { name: string; branch: string; detached?: boolean };
  * lander: the lander's mark (fix-lander): `running`, `open` or `opened`;
  * selfEnded: it ended itself (end-session.sh) since its last start (RISA-3188): the mark's time;
  * selfEndItems: its topic's waiting ids at that end, as the end recorded them (RISA-3324);
- * idleEnd: the dispatcher ended it for sitting idle, and what it waited on (sessions' idle-end.ts, RISA-5240);
+ * idleEnd: the dispatcher ended it for sitting idle, or it ended itself at rest, and what it waited on
+ * (sessions' idle-end.ts, RISA-5240, RISA-5225);
  * bye: when it signed off with `risa bye` (its record's `bye`; session.sh clears it on each start), so its end is no death (RISA-2902);
  * resuming: the resume after a limit has claimed it (dispatch/resume-decision.ts); stalled: its stall mark's
  * reset is still ahead (scheduling's stalledSessions); unknown: ps failed, so `live` is no reading
@@ -113,7 +114,10 @@ export type PickAsk = {
  * waited: item id → the live declared wait that names it (waitedItems, RISA-1972);
  * waitHolds: topic → its live named wait's line, `over` once the wait's hold on a reopen ran out (RISA-5225);
  * laneWaits: every live declared wait of a topic; absent: they couldn't be read (RISA-5240);
- * words: topic → a message a session or the user sent it since its session was ended idle (RISA-5240)
+ * unreadWaits: the jobs whose record is there and can't be read, by id: none of them has ended (RISA-5225);
+ * words: topic → a message a session or the user sent it since its session was ended idle (RISA-5240);
+ * refused: topic → why this machine can't take its start or plan this tick, found after an earlier pick of it:
+ *   the pick passes it over, so that a later topic isn't held up by it (RISA-5466)
  */
 export type PickFacts = {
   rows: PickRow[];
@@ -147,6 +151,8 @@ export type PickFacts = {
   pinDrains?: Partial<
     Record<"prd" | "plan", { state: "normal" | "draining" | "limited"; why: string; allow?: string | null }>
   >;
+  /** The topics no start, or no plan, opens for now, each with why: its model's own limit is spent on every account it may open on (RISA-5612). */
+  modelHeld?: Partial<Record<"prd" | "plan", Record<string, string>>>;
   /** Why a kind (`prd`, `plan`, `hotfix`) can't open on the machine's accounts: its account is logged out (login-check.ts). */
   loginHeld?: Record<string, string>;
   landed?: Record<string, { sha: string }>;
@@ -159,7 +165,9 @@ export type PickFacts = {
   waited?: Record<string, string>;
   waitHolds?: Record<string, { line: string; over?: boolean }>;
   laneWaits?: { id: string; topic: string; over?: boolean; timed?: boolean }[];
+  unreadWaits?: string[];
   words?: Record<string, string>;
+  refused?: Record<string, string>;
 };
 
 /**

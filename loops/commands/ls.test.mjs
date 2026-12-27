@@ -228,7 +228,18 @@ describe("prd status: a topic down idle (RISA-5240)", () => {
     });
     for (const out of [status(main).stdout, short.stdout]) {
       expect(out).toContain("PRD worktrees: 0 of 4");
-      expect(out).toMatch(/^down: garden, its session ended idle .*back once a9 is answered/m);
+      expect(out).toMatch(/^down: garden, .*back once a9 is answered/m);
+    }
+    // One whose session ended itself, on the topic it waits on or on nothing.
+    const at = "2027-01-15T03:00:00Z";
+    for (const [end, said] of [
+      [{ after: ["orchard"] }, /^down: garden, .*orchard/m],
+      [{}, /^down: garden, .*named nothing/m],
+    ]) {
+      record({ selfEnded: at, idleEnd: { at, items: [], self: true, ...end } });
+      const own = status(main).stdout;
+      expect(own).toContain("PRD worktrees: 0 of 4");
+      expect(own).toMatch(/** @type {RegExp} */ (said));
     }
     // A read that fails is said, never shown as no topic down.
     const cli = join(main, "loops", "sessions", "sessions.ts");

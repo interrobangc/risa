@@ -15,7 +15,8 @@
 //   .loops/.usage/<session>.json  (RISA_USAGE_DIR; else .usage beside RISA_SESSIONS_DIR)
 //     session, pid, at, windows: { fiveHour?, sevenDay?, spend? } (each percent, resetsAt
 //     ISO or null, at: when it was read, changedAt: when its figure last changed, and for spend usedUsd, limitUsd, period),
-//     stalled?: { at, error, resetsAt, pid }, account? (the Claude config folder the
+//     stalled?: { at, error, resetsAt, pid }, modelStall? (the same and model, the one whose own limit it is:
+//     apart, so an older release never takes it for the account's; `stalled` with a `model` once read), account? (the Claude config folder the
 //     session's claude used, when not Claude Code's default: envAccount)
 //   A window the input leaves out keeps its last value and age; a new pid clears a stall.
 //   A Codex run's reading (writeReading: its companion's, from what its driver tells)
@@ -35,7 +36,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { updateRecord } from "../shared/update-record.ts";
-import { REFUSALS, accountsProgram, hookInput, noteLogin } from "../providers/door.ts";
+import { REFUSALS, accountsProgram, hookInput, modelFamily, noteLogin } from "../providers/door.ts";
 import type { InputWindow, UsageLimits } from "../providers/door.ts";
 import { finite } from "../shared/finite.ts";
 import { timeOf } from "../shared/time-of.ts";
@@ -66,6 +67,8 @@ type Stall = {
   error?: string;
   resetsAt?: string | number | null;
   pid?: number | null;
+  /** The model family whose own limit it is ("fable"); without one, the account's. */
+  model?: string;
 };
 
 /** One session's reading file; every field optional, as the file is unvalidated. */
@@ -93,6 +96,8 @@ export type Window = {
   period?: string;
 };
 
+type MergedStall = { session: string; at: number | null; error: string; resetsAt: number | null };
+
 /** The readings merged (mergeReadings). */
 export type Merged = {
   known: boolean;
@@ -103,7 +108,10 @@ export type Merged = {
   spend: Window | null;
   overage: boolean;
   spendLimit: boolean;
-  stalled: { session: string; at: number | null; error: string; resetsAt: number | null }[];
+  /** The sessions stopped on the account's limit. */
+  stalled: MergedStall[];
+  /** Those stopped on one model's own limit, which holds only them: the account goes on (RISA-5303). */
+  modelStalled: (MergedStall & { model: string })[];
   resetsAt: number | null;
 };
 
@@ -120,7 +128,7 @@ export const staleMsOf = (env = process.env) => {
  */
 export function parseInput(input: unknown) {
   const o = hookInput(input);
-  return o && { sessionId: o.sessionId, windows: o.windows };
+  return o && { sessionId: o.sessionId, windows: o.windows, modelFamily: o.modelFamily };
 }
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
@@ -133,7 +141,7 @@ const sameAccount = (current: Reading | null | undefined, account: string | null
  * What the reading after CURRENT keeps of the accounts its session left, when it is written under
  * ACCOUNT: CURRENT's own `left`, and CURRENT itself when it was another account's, or when LEAVING
  * (a mark of the dispatcher's, a swap's, is about to replace its stall); only windows whose
- * reset is ahead at NOW and a rate-limit stall that holds. An entry stays when the session comes back
+ * reset is ahead at NOW and a rate-limit stall of the account's own that holds (one model's says nothing of it). An entry stays when the session comes back
  * to its account, whose first input may have no window yet. Pure.
  */
 function leftAfter(
@@ -154,7 +162,7 @@ function leftAfter(
       ),
     );
     const stalled = [l?.stalled, before?.stalled].find(
-      (s) => s?.error === "rate_limit" && stallHolds(s, now),
+      (s) => s?.error === "rate_limit" && !s.model && stallHolds(s, now),
     );
     byAccount.set(key, { ...(key ? { account: key } : {}), windows, ...(stalled ? { stalled } : {}) });
   }
@@ -178,13 +186,13 @@ function sameFigure(was: StoredWindow | undefined, w: InputWindow) {
  * (a new window: now), kept while the input restates it (RISA-1480: an idle session's status
  * line restates its cached figure with a fresh `at`, and nothing else in the input tells
  * a restated figure from a fresh one, so `at` alone can't say which is current);
- * a stall kept only while the pid is the same; ACCOUNT (envAccount's) kept when set. A
+ * a stall kept only while the pid is the same, and one model's while the session is on it; ACCOUNT (envAccount's) kept when set. A
  * current reading under another account keeps only its `left` (leftAfter): its windows were that account's. Pure.
  * CURRENT: the session's last reading, or null.
  */
 export function nextReading(
   current: Reading | null | undefined,
-  parsed: NonNullable<ReturnType<typeof parseInput>>,
+  parsed: Pick<NonNullable<ReturnType<typeof parseInput>>, "windows"> & { modelFamily?: string | null },
   {
     session,
     pid,
@@ -207,18 +215,23 @@ export function nextReading(
   const next: Reading = { session, pid, at: iso(now), windows };
   if (account) next.account = account;
   if (left.length) next.left = left;
-  if (current?.stalled && (current.stalled.pid ?? null) === pid) next.stalled = current.stalled;
+  const stalled = current?.stalled;
+  // A session moved to another model is past its old model's limit; one on a model not known here isn't surely moved.
+  const past = stalled?.model && parsed.modelFamily && parsed.modelFamily !== stalled.model;
+  if (stalled && (stalled.pid ?? null) === pid && !past) next.stalled = stalled;
   return next;
 }
 
 /**
  * The reset a stall takes when its input has none: the most used current window's (the one
- * that stopped it), from the readings however old, while it is still ahead. Null without one. Pure.
+ * that stopped it), from the readings however old, while it is still ahead; of the window ONLY when named
+ * (a model's own limit is a weekly one). Null without one. Pure.
  */
-export function resetFromReadings(readings: readonly (Reading | null)[], now: number) {
+export function resetFromReadings(readings: readonly (Reading | null)[], now: number, only?: WindowName) {
   let best: { percent: number; resetsAt: number } | null = null;
   for (const r of readings)
     for (const [name] of WINDOWS) {
+      if (only && name !== only) continue;
       const w = r?.windows?.[name];
       const resetsAt = timeOf(w?.resetsAt);
       const percent = finite(w?.percent);
@@ -256,23 +269,34 @@ export function stalledReading(
     session,
     pid,
     now,
-  }: { error: string; resetsAt: number | null; session: string; pid: number | null; now: number },
+    model = null,
+  }: {
+    error: string;
+    resetsAt: number | null;
+    session: string;
+    pid: number | null;
+    now: number;
+    model?: string | null;
+  },
 ): Reading {
   return {
     ...(current && typeof current === "object" ? current : { windows: {} }),
     session,
-    stalled: { at: iso(now), error, resetsAt: iso(resetsAt), pid },
+    stalled: { at: iso(now), error, resetsAt: iso(resetsAt), pid, ...(model ? { model } : {}) },
   };
 }
 
-/** Whether a stall still holds at NOW. Pure. */
-export function stallHolds(stalled: Stall | null | undefined, now: number) {
-  if (!stalled) return false;
-  const reset = timeOf(stalled.resetsAt);
-  if (reset !== null) return reset > now;
-  const at = timeOf(stalled.at);
-  return at !== null && now - at < STALL_NO_RESET_MS;
+/** When a stall holds no longer: its reset, else STALL_NO_RESET_MS after it was met; null when neither is known. Pure. */
+export function stallEnd(stalled: Pick<Stall, "at" | "resetsAt"> | null | undefined): number | null {
+  const reset = timeOf(stalled?.resetsAt);
+  if (reset !== null) return reset;
+  const at = timeOf(stalled?.at);
+  return at === null ? null : at + STALL_NO_RESET_MS;
 }
+
+/** Whether a stall still holds at NOW. Pure. */
+export const stallHolds = (stalled: Stall | null | undefined, now: number) =>
+  (stallEnd(stalled) ?? -Infinity) > now;
 
 /**
  * The readings merged. Pure.
@@ -328,15 +352,18 @@ export function mergeReadings(
     }
     merged[name] = best;
   }
-  const stalled = readings
+  const holding = readings
     .filter((r): r is Reading & { stalled: Stall } => stallHolds(r?.stalled, now))
     .map((r) => ({
       session: String(r.session ?? "?"),
       at: timeOf(r.stalled.at),
       error: String(r.stalled.error ?? "rate_limit"),
       resetsAt: timeOf(r.stalled.resetsAt),
+      model: r.stalled.model,
     }))
     .sort((a, b) => a.session.localeCompare(b.session));
+  const stalled = holding.flatMap(({ model, ...s }) => (model ? [] : [s]));
+  const modelStalled = holding.flatMap(({ model, ...s }) => (model ? [{ ...s, model }] : []));
   const plan = [merged.fiveHour, merged.sevenDay].filter((w) => w !== null);
   const stallReset = stalled.map((s) => s.resetsAt).filter((t) => t !== null);
   const most = [...plan, ...(merged.spend ? [merged.spend] : [])]
@@ -352,8 +379,36 @@ export function mergeReadings(
     overage: plan.some((w) => w.percent >= 100),
     spendLimit: merged.spend !== null,
     stalled,
+    modelStalled,
     resetsAt: stallReset.length ? Math.max(...stallReset) : (most?.resetsAt ?? null),
   };
+}
+
+/**
+ * One model's own limit, spent on an account: its family, when it is taken to hold no longer, and its reset, null
+ * where none was read (UNTIL is then only when a session is tried again). AT: when a session first met it, of those
+ * it still holds; null when unknown.
+ */
+export type ModelLimit = { model: string; until: number; resetsAt: number | null; at: number | null };
+
+/**
+ * Whether MODEL's own limit is spent on the account USAGE is of, by the stall there that lasts longest; null: none
+ * was met there, or MODEL is of no family known here. Pure.
+ */
+export function modelLimit(
+  usage: Pick<Merged, "modelStalled"> | null | undefined,
+  model: string | null | undefined,
+): ModelLimit | null {
+  const family = modelFamily(model);
+  if (family === null) return null;
+  const stalls = (usage?.modelStalled ?? []).filter((s) => s.model === family);
+  const times = stalls.flatMap((s) => (s.at === null ? [] : [s.at]));
+  const at = times.length ? Math.min(...times) : null;
+  const ends = stalls.flatMap((s) => {
+    const until = stallEnd(s);
+    return until === null ? [] : [{ model: family, until, resetsAt: s.resetsAt, at }];
+  });
+  return ends.sort((a, b) => b.until - a.until)[0] ?? null;
 }
 
 // ---- the store
@@ -404,6 +459,31 @@ function readingTexts(dir: string, names: string[]): [name: string, text: string
   return out;
 }
 
+/** A reading as its file has it: one model's stall apart from the account's. */
+type Filed = Reading & { modelStall?: Stall };
+
+/** FILED as read: its one stall under `stalled`; the account's, when an older release wrote one beside a model's. */
+function fromFile(filed: Filed): Reading {
+  const { modelStall, ...reading } = filed;
+  return modelStall && !reading.stalled ? { ...reading, stalled: modelStall } : reading;
+}
+
+/** READING as its file has it. */
+function toFile(reading: Reading): Filed {
+  if (!reading.stalled?.model) return reading;
+  const { stalled, ...rest } = reading;
+  return { ...rest, modelStall: stalled };
+}
+
+/** SESSION's reading in DIR changed by CHANGE, under its file's lock; what it now is. */
+function updateReading(dir: string, session: string, change: (current: Reading | null) => Reading): Reading {
+  return fromFile(
+    updateRecord(join(dir, `${session}.json`), (filed: Filed | null) =>
+      toFile(change(filed && typeof filed === "object" ? fromFile(filed) : null)),
+    ),
+  );
+}
+
 /** Every session's reading; unreadable files are left out. */
 export function readReadings(dir: string) {
   const out: (Reading & { session: string })[] = [];
@@ -417,7 +497,7 @@ export function readReadings(dir: string) {
   for (const [f, text] of readingTexts(dir, files)) {
     try {
       const r = JSON.parse(text);
-      if (r && typeof r === "object") out.push({ ...r, session: r.session ?? f.slice(0, -5) });
+      if (r && typeof r === "object") out.push({ ...fromFile(r), session: r.session ?? f.slice(0, -5) });
     } catch {
       /* half-gone or not ours: skip it */
     }
@@ -468,8 +548,8 @@ export function writeReading(
       windows[name] = { percent: Math.max(0, percent), resetsAt: timeOf(w.resetsAt) };
   }
   if (!Object.keys(windows).length) return null;
-  return updateRecord(join(dir, `${session}.json`), (current: Reading | null) =>
-    nextReading(current, { sessionId: null, windows }, { session, pid, now, account }),
+  return updateReading(dir, session, (current: Reading | null) =>
+    nextReading(current, { windows }, { session, pid, now, account }),
   );
 }
 
@@ -477,7 +557,7 @@ export function writeReading(
  * Mark SESSION stalled (the dispatcher's stop, or a StopFailure). RESETS_AT null takes the
  * last reading's, of ACCOUNT's readings. A current reading under another account than
  * ACCOUNT is kept only as one it left (leftAfter). Throws on a bad name or an unwritable folder.
- * OPTS' account: the session's (null: the default).
+ * OPTS' account: the session's (null: the default); model: the family whose own limit it met (null: the account's).
  */
 export function markStalled(
   dir: string,
@@ -488,12 +568,14 @@ export function markStalled(
     pid = null,
     now = Date.now(),
     account = null,
+    model = null,
   }: {
     error?: string;
     resetsAt?: number | null;
     pid?: number | null;
     now?: number;
     account?: string | null;
+    model?: string | null;
   } = {},
 ) {
   if (!NAME_OK.test(session)) throw new Error(`usage: a bad session name ${session}`);
@@ -502,10 +584,11 @@ export function markStalled(
     resetFromReadings(
       readReadings(dir).filter((r) => sameAccount(r, account)),
       now,
+      model ? "sevenDay" : undefined,
     );
-  return updateRecord(join(dir, `${session}.json`), (current: Reading | null) => {
+  return updateReading(dir, session, (current: Reading | null) => {
     const mine = sameAccount(current, account) ? current : null;
-    const next = stalledReading(mine, { error, resetsAt: reset, session, pid, now });
+    const next = stalledReading(mine, { error, resetsAt: reset, session, pid, now, model });
     if (account) next.account = account;
     const left = leftAfter(current, account, now, error !== "rate_limit");
     if (left.length) next.left = left;
@@ -517,7 +600,7 @@ export function markStalled(
 /** Clear SESSION's stall (a resume). */
 export function clearStalled(dir: string, session: string) {
   if (!NAME_OK.test(session)) throw new Error(`usage: a bad session name ${session}`);
-  return updateRecord(join(dir, `${session}.json`), (current: Reading | null) => {
+  return updateReading(dir, session, (current: Reading | null) => {
     const { stalled: _, ...rest } =
       current && typeof current === "object" ? current : { session, windows: {} };
     return rest;
@@ -550,7 +633,7 @@ export function runStatusLine(raw: string, { pidOf, env = process.env, now = Dat
   const session = sessionOf(env, parsed.sessionId);
   const pid = dir && session ? pidOf(session, raw) : false;
   if (dir && session && pid !== false) {
-    updateRecord(join(dir, `${session}.json`), (current: Reading | null) =>
+    updateReading(dir, session, (current: Reading | null) =>
       nextReading(current, parsed, { session, pid, now, account: envAccount(env) }),
     );
   }
@@ -579,6 +662,7 @@ export function runStopFailure(raw: string, { pidOf, env = process.env, now = Da
     pid,
     now,
     account: envAccount(env),
+    model: input.limitModel,
   });
   return true;
 }

@@ -46,12 +46,12 @@ export function parseWorktrees(
   return out;
 }
 
-/** The .loops worktrees: parseWorktrees of MAIN's. */
-export function worktreesOf(main: string) {
+/** The .loops worktrees: parseWorktrees of MAIN's, read within TIMEOUT ms. */
+export function worktreesOf(main: string, timeout = runLimit()) {
   return parseWorktrees(
     execFileSync("git", ["-C", main, "worktree", "list", "--porcelain"], {
       encoding: "utf8",
-      timeout: runLimit(),
+      timeout,
       killSignal: "SIGKILL",
     }),
     main,

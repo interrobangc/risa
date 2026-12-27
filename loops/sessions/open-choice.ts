@@ -105,6 +105,7 @@ import { scriptLoops } from "./release-script.ts";
 import { isHeadless, readRecord } from "./record.ts";
 import { accountChoice, accountEnv, accountsProgram, adapterFor, programOf } from "../providers/door.ts";
 import { AGENT_CLI_VAR } from "./agent-cli.ts";
+import { keptStart } from "./kept-model.ts";
 import { programFor } from "./program-choice.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
@@ -410,17 +411,10 @@ export function chooseMainCommand({
   // It stays on its record's program (program-choice.ts): one on another than the default one opens again
   // there, on its recorded model, its prompt rendered for that program. The inbox, above, follows its
   // setting's model at every start (the inbox arm).
-  const program = adapterFor(programFor({ role: null, recorded: record }).cli);
+  const { program, gets, model } = keptStart(kind, record, { env, tools: tenderTools });
   const other = program.id !== DEFAULT_PROGRAM;
   const tender = kind === "tender";
   const coordinator = kind === COORDINATOR;
-  const gets = describe(kind, {
-    when: "reopen",
-    tools: tenderTools,
-    configured: tender ? env.RISA_TENDER_MODEL : null,
-    recorded: { provider: program.id, model: record.model },
-  });
-  const model = gets.model[program.id];
   const only = gets.tools[DEFAULT_PROGRAM]?.only;
   if (other && !model)
     throw new Error(`open: ${name} is a ${program.label} record with no model to start it on`);

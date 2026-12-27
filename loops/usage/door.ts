@@ -13,6 +13,7 @@ export {
   clearStalled,
   envAccount,
   markStalled,
+  modelLimit,
   readReadings,
   readUsage,
   runStatusLine,
@@ -22,7 +23,7 @@ export {
   usageDirOf,
   writeReading,
 } from "./limits.ts";
-export type { Merged, PidOf, Reading, Window } from "./limits.ts";
+export type { Merged, ModelLimit, PidOf, Reading, Window } from "./limits.ts";
 export { clock, report as limitsReport, statusLine, usageWord } from "./limits-text.ts";
 export { logRoots, topicFolders, transcriptRows } from "./collect.ts";
 export type { SessionFacts } from "./collect.ts";

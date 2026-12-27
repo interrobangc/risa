@@ -1,9 +1,19 @@
 // The idle lane's act (step-lane-idle.ts) on a fake door: no folder, no process. Its decision is
 // lane-idle.test.mjs's.
+import { mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LANE_IDLE_SESSION } from "./lane-idle.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { actOnLaneIdle, keepMarks, laneIdleStep, lookAgain } from "./step-lane-idle.ts";
+import {
+  actOnLaneIdle,
+  clearMarks,
+  idleMarksStep,
+  laneIdleStep,
+  lookAgain,
+  tellOverdue,
+} from "./step-lane-idle.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const on = { topic: "x", session: "prd-x", minutes: 17, why: "it waits on a9" };
 const ENTRY = { pid: 7, toldAt: 5, why: on.why };
@@ -107,6 +117,54 @@ describe("the step", () => {
     expect(run(false)).toBe(false);
     expect(() => run(true)).toThrow("the lanes are read");
   });
+
+  it("ends nothing with RISA_LANE_IDLE=off, and reads no lane", () => {
+    const facts = {
+      env: { RISA_LANE_IDLE: "off" },
+      mode: {},
+      g: { facts: { work: { on: true, why: "" } } },
+      get p() {
+        throw new Error("the lanes are read");
+      },
+    };
+    const handed = { drain: { state: "normal", why: "" }, gates: {} };
+    expect(laneIdleStep.step(/** @type {any} */ (facts), /** @type {any} */ (handed), () => {})).toBe(false);
+  });
+});
+
+describe("the step of the marks (RISA-5225)", () => {
+  it("takes the mark off a session live past its own end, whatever stops the idle ends", () => {
+    const sessions = testTempDir("lane-idle-marks-");
+    const now = Date.parse("2027-01-15T03:00:00Z");
+    const record = { pid: 4242, idleEnd: { at: "2027-01-15T02:00:00Z", items: [], self: true } };
+    writeFileSync(join(sessions, "prd-x.json"), JSON.stringify(record));
+    const facts = {
+      env: { RISA_LANE_IDLE: "off" },
+      mode: {},
+      p: { sessions },
+      handed: {},
+      tell: () => {},
+      g: { facts: { now }, records: [{ name: "prd-x", live: true, record }] },
+    };
+    const modes = [{ limited: true }, { paused: true }, { hubDown: true }];
+    for (const mode of modes) expect(idleMarksStep.runs(/** @type {any} */ (mode))).toBe(true);
+    const mark = () => idleMarksStep.step(/** @type {any} */ (facts), {}, () => {});
+    // It ended again since the tick read it: that end stands.
+    const again = { ...record, idleEnd: { ...record.idleEnd, at: "2027-01-15T02:59:00Z" } };
+    writeFileSync(join(sessions, "prd-x.json"), JSON.stringify(again));
+    mark();
+    expect(JSON.parse(readFileSync(join(sessions, "prd-x.json"), "utf8"))).toEqual(again);
+    writeFileSync(join(sessions, "prd-x.json"), JSON.stringify(record));
+    // Another is writing the record: it waits, and leaves it when that takes too long.
+    mkdirSync(join(sessions, "prd-x.json.lock"));
+    expect(mark).toThrow("locked");
+    expect(JSON.parse(readFileSync(join(sessions, "prd-x.json"), "utf8"))).toEqual(record);
+    rmdirSync(join(sessions, "prd-x.json.lock"));
+    mark();
+    const after = JSON.parse(readFileSync(join(sessions, "prd-x.json"), "utf8"));
+    expect(after).toMatchObject({ pid: 4242 });
+    expect(after).not.toHaveProperty("idleEnd");
+  });
 });
 
 describe("the last look", () => {
@@ -181,7 +239,9 @@ describe("the marks kept", () => {
   /** @param {object} g */
   const keep = (g) => {
     const fake = fakeDoor();
-    keepMarks(/** @type {any} */ ({ g }), fake.door, () => {});
+    const facts = /** @type {any} */ ({ g });
+    clearMarks(facts, fake.door, () => {});
+    tellOverdue(facts, fake.door, () => {});
     return fake.calls;
   };
 
@@ -189,9 +249,7 @@ describe("the marks kept", () => {
     const records = (/** @type {number} */ min) => [
       { name: "prd-x", live: true, record: { idleEnd: idleEnd(min) } },
     ];
-    expect(keep({ facts: { now }, records: records(6) })).toEqual([
-      ["writeRecord", "prd-x", { idleEnd: undefined }],
-    ]);
+    expect(keep({ facts: { now }, records: records(6) })).toEqual([["clearIdleEnd", "prd-x", idleEnd(6).at]]);
     expect(keep({ facts: { now }, records: records(4) })).toEqual([]);
   });
 

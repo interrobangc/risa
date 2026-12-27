@@ -27,6 +27,20 @@ describe("the choice between picks", () => {
     }
   });
 
+  it("passes over a start or a plan refused here, with its why, for the next (RISA-5466)", () => {
+    const buns = { ...START, topic: "buns", waitingIds: ["BAK-2"] };
+    const cake = { topic: "cake", state: "to-write", waiting: 1 };
+    const flan = { ...cake, topic: "flan" };
+    const without = (/** @type {any} */ refused) => next({ rows: [START, buns, cake, flan], refused }).choice;
+    const at = (/** @type {any} */ choice) => [choice.action, choice.topic];
+    expect(at(without({}))).toEqual(["start", "bread"]);
+    expect(at(without({ bread: "no tag" }))).toEqual(["start", "buns"]);
+    expect(at(without({ bread: "no tag", buns: "held" }))).toEqual(["plan", "cake"]);
+    const last = without({ bread: "no tag", buns: "held", cake: "held", flan: "held" });
+    expect(last.action).toBe("none");
+    expect(last.reasons).toContainEqual({ topic: "bread", why: "no tag" });
+  });
+
   it("starts and reopens nothing with work off, naming the switch", () => {
     const { choice, pickReasons } = next({ rows: [START] }, { workOff: OFF });
     expect([choice.action, choice.why]).toEqual(["none", OFF]);

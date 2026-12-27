@@ -419,7 +419,7 @@ Intro.
       expect(existsSync(join(loops, "ptri"))).toBe(false);
       expect(git(main, "branch", "--list", "prd/ptri")).not.toBe("");
       expect(await flagsOf("ptri")).toEqual([]);
-      // The guard's read (rule 8; its triaged items it leaves to rm's park: facts.ts withItemsLanded).
+      // The guard's read (rule 8; its triaged items it leaves to rm's park: landed-now.ts withItemsLanded).
       const guard = await node("node", [
         "--input-type=module",
         "-e",

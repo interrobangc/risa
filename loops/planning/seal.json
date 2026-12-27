@@ -58,6 +58,7 @@
     "planText",
     "plannerFlags",
     "plannerModelFor",
+    "PlanUnread",
     "publishedPlan",
     "pullPlan",
     "readCard",

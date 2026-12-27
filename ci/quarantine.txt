@@ -1,2 +1,1 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
-loops/commands/status-extra.test.mjs	the bound on each part (RISA-1031) ends at the whole bound with a part blocked, the rest untried	RISA-5291

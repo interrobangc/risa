@@ -29,22 +29,23 @@ import type { InboxTrust, Kept } from "./step-keep-alive.ts";
 import { landIdleStep } from "./step-land-idle.ts";
 import { leadStep, otherAnswersStep, tagProposalStep } from "./step-lead.ts";
 import type { LeadNow } from "./step-lead.ts";
-import { laneIdleStep } from "./step-lane-idle.ts";
+import { idleMarksStep, laneIdleStep } from "./step-lane-idle.ts";
 import { branchPushStep } from "./step-branch-push.ts";
 import { laneAccountsStep, laneClaimsStep } from "./step-lanes.ts";
-import { accountStateStep, limitsStep, stalledStep, startAccountStep } from "./step-limits.ts";
+import { accountStateStep, limitsStep, modelHoldStep, stalledStep, startAccountStep } from "./step-limits.ts";
 import type { StartAccount, limitsOf } from "./step-limits.ts";
 import type { Line } from "./step-list.ts";
 import { loginStep } from "./step-login.ts";
 import { machineMoveStep, machineRecordStep } from "./step-machine.ts";
 import { countsStep, memoryStep, toldStep } from "./step-memory.ts";
 import { noticeStep } from "./step-notice.ts";
+import { nextPick } from "../scheduling/door.ts";
 import { dryWordsStep, holdWordsStep, nextStep, pickWordsStep } from "./step-pick.ts";
 import type { Next, summaryOf } from "./step-pick.ts";
 import { pinStep } from "./step-pin.ts";
 import type { PinMarks } from "./step-pin.ts";
 import { claimStartStep } from "./step-place.ts";
-import type { Started } from "./step-place.ts";
+import type { PickWithout, Started } from "./step-place.ts";
 import { helpersStep, pushStep } from "./step-push.ts";
 import { reopenStep } from "./step-reopen.ts";
 import { requestsStep } from "./step-requests.ts";
@@ -176,6 +177,7 @@ const BEFORE: Line<Taken, Results>[] = [
     takes: (t) => ({ fleet: t.given.fleet, acct: need(t, "limits").acct }),
     as: "opens",
   },
+  { name: "model limits", step: modelHoldStep, takes: (t) => ({ opens: need(t, "opens") }) },
   {
     name: "login",
     step: loginStep,
@@ -278,7 +280,17 @@ const PICK: Line<Taken, Results>[] = [
       const { fleet } = t.given;
       const target = need(t, "claims").claimsTarget;
       const here = { machine: need(t, "lead").me, account: accountFor(t), room: roomFor(t) };
-      return { fleet, target, next: need(t, "next"), hub: t.given.hub, ...here };
+      const how = { resume: null, lanes: need(t, "claims").lanes, workOff: null };
+      const project = target?.project ?? "";
+      // The claims are read anew: another machine may have claimed since the tick's start, and its lane counts,
+      // whatever the topic was refused for.
+      const pickWithout: PickWithout = (refused) => {
+        const read = readOf(t);
+        const claims = target ? fleet?.claimsNow?.({ store: target.store }) : null;
+        const seen = fleet?.applyClaims?.(read, claims, { project, machine: here.machine });
+        return nextPick({ ...(seen?.facts ?? read), refused }, how);
+      };
+      return { fleet, target, next: need(t, "next"), pickWithout, hub: t.given.hub, ...here };
     },
     as: "started",
     held: "lead",
@@ -365,6 +377,7 @@ const BESIDE: Line<Taken, Results>[] = [
     },
     acts: true,
   },
+  { name: "idle marks", step: idleMarksStep, takes: nothing },
   { name: "context", step: contextStep, takes: gatesOf, acts: true },
   { name: "stuck", step: stuckStep, takes: gatesOf, acts: true },
   { name: "push helpers", step: helpersStep, takes: nothing },
@@ -433,14 +446,12 @@ const ACTS: Line<Taken, Results>[] = [
       const start = picked(t, "start", "plan");
       if (!start) return null;
       const { choice } = start;
-      const { logins } = need(t, "limits").acct;
-      const loggedOut = Boolean(logins?.of(choice.action === "start" ? "prd" : "plan").out);
       const { fleet } = t.given;
       const target = need(t, "claims").claimsTarget;
       // A claim written this tick is given back when its start fails.
       const ours = t.results.started?.start && fleet && target;
       const placed = ours ? { fleet, target, machine: need(t, "lead").me } : null;
-      return { choice, account: need(t, "opens"), loggedOut, placed };
+      return { choice, account: need(t, "opens"), placed };
     },
   },
   { name: "hotfix", step: hotfixStep, takes: (t) => picked(t, "hotfix") },

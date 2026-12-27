@@ -16,6 +16,7 @@
 //   node loops/queueing/lease.ts mark KIND <who> --why W      P runs without a lease; prints the mark's folder
 //   node loops/queueing/lease.ts label KIND N <who>           P's lease N is for LABEL now. Exit 3: not P's
 //   node loops/queueing/lease.ts slots KIND                   how many shared slots it has
+//   node loops/queueing/lease.ts cores                        the cores every load bound here is counted by
 //   node loops/queueing/lease.ts holders [KIND…]
 //     each kind's count, then who holds each of its leases (default: every kind)
 //   node loops/queueing/lease.ts wait KIND --worktree W --timeout S [--since MS]
@@ -52,7 +53,7 @@ import { quietBounds, quietWait } from "./quiet.ts";
 import { waitFor } from "./wait-for.ts";
 
 const USAGE =
-  "usage: lease.ts take|quiet|release|give|mark|label|slots|holders|wait KIND … --root <lease root> --kinds <file> (the head of loops/queueing/lease.ts)";
+  "usage: lease.ts take|quiet|release|give|mark|label|slots|cores|holders|wait KIND … --root <lease root> --kinds <file> (the head of loops/queueing/lease.ts)";
 /** A refused turn's exit, and nothing else's. */
 const REFUSED = 75;
 const env = process.env;
@@ -96,6 +97,10 @@ async function main(args: string[]): Promise<number> {
   if (command === "holders") {
     const only = kind ? [kind, ...more] : undefined;
     console.log(holderLines(root, { kinds, only }).join("\n"));
+    return 0;
+  }
+  if (command === "cores") {
+    console.log(readMachine(env).cores);
     return 0;
   }
   if (!kind) throw new Error(USAGE);
@@ -187,7 +192,7 @@ async function main(args: string[]): Promise<number> {
       const { load, quiet } = await quietWait({
         ...{ kind, bounds, cores: readMachine(env).cores, since: want.since, pollMs: kindPollMs(kind) },
         readLoad: () => readMachine(env).load,
-        holders: () => otherHolders(root, kinds, path),
+        holders: () => otherHolders(root, kinds, path, pid),
         sleep: async (ms) => {
           await sleepFor(ms, undefined, { signal: stopped });
           if (!processLive(want.parent)) throw new Error("the process the take was for is gone");
@@ -207,10 +212,10 @@ async function main(args: string[]): Promise<number> {
   });
 }
 
-/** The live leases of every kind but the one in PATH (empty: all of them), a line each. */
-function otherHolders(root: string, kinds: string, path: string): string[] {
+/** The live leases of every kind but PID's and the one in PATH (empty: none), a line each. */
+function otherHolders(root: string, kinds: string, path: string, pid: number): string[] {
   const leases = listLeases(root, { kinds }).filter(
-    (l) => !path || (l.path !== path && !l.path.startsWith(`${path}/`)),
+    (l) => l.pid !== pid && (!path || (l.path !== path && !l.path.startsWith(`${path}/`))),
   );
   const joined = (l: { kind: string; slot: number | null }) =>
     leases.some((j) => j.role === "joiner" && j.alive && j.kind === l.kind && j.slot === l.slot);

@@ -24,6 +24,7 @@ export {
   planFileIn,
   planHome,
   planPath,
+  PlanUnread,
   planText,
   publishedPlan,
   storeTopics,

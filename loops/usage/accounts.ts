@@ -13,7 +13,7 @@
 import { join } from "node:path";
 import { isOwnAccount } from "../providers/door.ts";
 import { timeOf } from "../shared/time-of.ts";
-import { STALL_NO_RESET_MS, mergeReadings, readReadings, stallHolds, usageDirOf } from "./limits.ts";
+import { mergeReadings, readReadings, stallEnd, stallHolds, usageDirOf } from "./limits.ts";
 import type { Merged, Reading } from "./limits.ts";
 
 /**
@@ -82,16 +82,12 @@ export function accountReading(
   // The limits met by sessions that have since left the account, and that still hold.
   const held = left.flatMap(({ stalled: s }) => {
     const at = timeOf(s?.at);
-    return stallHolds(s, now) && changedAt <= (at ?? Infinity)
-      ? [{ at, until: timeOf(s?.resetsAt) ?? (at === null ? null : at + STALL_NO_RESET_MS) }]
-      : [];
+    return stallHolds(s, now) && changedAt <= (at ?? Infinity) ? [{ at, until: stallEnd(s) }] : [];
   });
   return {
     usage,
     readAt: most(mine.map(newestOf)),
-    stalledUntil: most(
-      usage.stalled.map((s) => s.resetsAt ?? (s.at === null ? null : s.at + STALL_NO_RESET_MS)),
-    ),
+    stalledUntil: most(usage.stalled.map(stallEnd)),
     last: {
       windows: [ever.fiveHour, ever.sevenDay].flatMap((w) =>
         w && w.resetsAt !== null ? [{ percent: w.percent, resetsAt: w.resetsAt }] : [],

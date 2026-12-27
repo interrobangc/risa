@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { listAsks } from "../attention/door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { keptModel } from "../sessions/door.ts";
 import { KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { actOnInbox, actOnKept, inboxProgram, inboxReport } from "./step-keep-alive.ts";
+import { actOnInbox, actOnKept, inboxProgram, inboxReport, toldNow } from "./step-keep-alive.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { leadStep } from "./step-lead.ts";
 import { pushOne } from "./step-push.ts";
@@ -17,12 +18,15 @@ import { actOnWait, tenderWait } from "./tender-wait-step.ts";
 
 const NOW = Date.parse("2027-01-15T12:00:00Z");
 const tick = { accountAt: "t1" };
-/** @param {any[]} decisions @param {{ answers?: Parameters<typeof fakeDoor>[0], keepAlive?: any }} [more] */
-const keep = (decisions, { answers = {}, keepAlive = {} } = {}) => {
-  const fake = fakeDoor({ accountAt: "t1", ...answers }, { keepAlive });
+/** @param {any[]} decisions @param {{ answers?: Parameters<typeof fakeDoor>[0], keepAlive?: any, limit?: any, told?: any }} [more] */
+const keep = (decisions, { answers = {}, keepAlive = {}, limit = null, told } = {}) => {
+  const fake = fakeDoor({ accountAt: "t1", ...answers }, { keepAlive, ...(told ? { modelTold: told } : {}) });
   /** @type {string[]} */ const lines = [];
-  const acted = actOnKept(decisions, { now: NOW, tick }, fake.door, (l) => lines.push(l));
-  return { acted, lines, calls: fake.calls, keepAlive: /** @type {any} */ (fake.state.keepAlive) };
+  const acted = actOnKept(decisions, { now: NOW, tick, spent: () => limit, told }, fake.door, (l) =>
+    lines.push(l),
+  );
+  const { keepAlive: kept, modelTold } = /** @type {any} */ (fake.state);
+  return { acted, lines, calls: fake.calls, keepAlive: kept, modelTold };
 };
 const names = (/** @type {unknown[][]} */ calls) => calls.map(([name]) => name);
 const open = { kind: "backlog", action: "open", why: "dead", deaths: 1 };
@@ -62,6 +66,66 @@ describe("the keep-alive's act", () => {
       keepAlive: { backlog: { deaths: 2 } },
     });
     expect([acted, keepAlive]).toEqual([false, {}]);
+  });
+});
+
+describe("a kept session opened on a model whose own limit is spent (RISA-5613)", () => {
+  const until = NOW + 3_600_000;
+  const limit = { model: "fable", until, resetsAt: until, account: "/acct/harbor" };
+
+  it("opens, and is reported once until the limit's reset, naming /model", () => {
+    const first = keep([open], { limit });
+    expect(names(first.calls)).toEqual(["recordKept", "openKept", "report"]);
+    expect(first.calls[2][1]).toMatchObject({ text: expect.stringContaining("/model") });
+    expect(first.modelTold).toEqual([{ kind: "backlog", account: "/acct/harbor", model: "fable", until }]);
+    const again = (/** @type {any[]} */ told) =>
+      names(keep([open], { limit, told }).calls).includes("report");
+    expect(again(first.modelTold)).toBe(false);
+    expect(again([{ ...first.modelTold[0], until: NOW }])).toBe(true);
+  });
+
+  it("stays told of one limit while another model's or account's is", () => {
+    let told = /** @type {any[]} */ ([]);
+    const reports = [{}, { model: "opus" }, { account: "/acct/lantern" }, {}].map((over) => {
+      const { calls, modelTold } = keep([open], { limit: { ...limit, ...over }, told });
+      told = modelTold;
+      return names(calls).includes("report");
+    });
+    expect(reports).toEqual([true, true, true, false]);
+  });
+
+  it("covers a reset learned after the report, and forgets a limit that ended", () => {
+    const told = { kind: "backlog", account: null, model: "fable", until: NOW + 1000 };
+    const learned = { model: "fable", until, resetsAt: until, at: NOW + 999 };
+    expect(toldNow([told], NOW, () => learned)).toEqual([{ ...told, until }]);
+    expect(toldNow([told], NOW, () => null)).toEqual([told]);
+    expect(toldNow([told], NOW + 1000, () => null)).toEqual([]);
+    // Learned just before the report's end, read after it: the same limit. One met after that end is new.
+    expect(toldNow([told], NOW + 2000, () => learned)).toEqual([{ ...told, until }]);
+    expect(toldNow([told], NOW + 2000, () => ({ ...learned, at: NOW + 1500 }))).toEqual([]);
+  });
+
+  it("says a reset only where one is known", () => {
+    const said = (/** @type {number | null} */ resetsAt) =>
+      /** @type {any} */ (keep([open], { limit: { ...limit, resetsAt } }).calls[2][1]).text;
+    expect(said(null)).toContain("isn't known");
+    expect(said(until)).not.toContain("isn't known");
+  });
+
+  it("isn't told of when it didn't open, and is told again when the report wasn't filed", () => {
+    const failed = keep([open], { limit, answers: { outcome: { ok: false, said: "untrusted" } } });
+    expect(names(failed.calls)).not.toContain("report");
+    const unfiled = keep([open], { limit, answers: { report: "the hub is down" } });
+    expect([unfiled.acted, unfiled.modelTold]).toEqual([true, undefined]);
+  });
+
+  it("is judged on the model its opener takes", () => {
+    const machine = /** @type {any} */ ({ repos: [], sessions: { inboxModel: "fable" } });
+    const opts = { env: { ...process.env, RISA_TENDER_MODEL: "haiku" }, machine };
+    expect(keptModel("backlog", { model: "claude-fable-5-2" }, opts)).toBe("claude-fable-5-2");
+    expect(keptModel("backlog", { model: "gpt-test", cli: "codex" }, opts)).toBe("gpt-test");
+    expect(keptModel("inbox", { model: "opus" }, opts)).toBe("fable");
+    expect(keptModel("tender", { model: "opus" }, opts)).toBe("haiku");
   });
 });
 

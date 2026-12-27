@@ -9,7 +9,7 @@ import type { PauseState, SelfEnd, StandingRun, SwapEnded } from "../scheduling/
 import type { DigestState, MachineState } from "../fleet/door.ts";
 import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "./dispatch-stuck.ts";
-import type { KeepState } from "./keep-alive.ts";
+import type { KeepState, ToldLimit } from "./keep-alive.ts";
 import type { LandIdleState } from "./land-idle.ts";
 import type { LaneIdleState } from "./lane-idle.ts";
 import { pathsOf as lockPaths, readStateFile, storedCap, updateStateFile } from "./lock-holder.ts";
@@ -86,6 +86,8 @@ export type DispatchState = PauseState & {
   // Each session an account swap ended and nothing has reopened yet (RISA-4609, step-reopen.ts).
   swapEnded?: Record<string, SwapEnded>;
   inboxReported?: boolean;
+  /** The spent limits told of, each a kept session's model on an account, until when (step-keep-alive.ts, RISA-5613). */
+  modelTold?: ToldLimit[];
   // The live tender's waitingAt last reported (tender-wait-step.ts, RISA-2530).
   tenderWaitReported?: string;
   /** The last lead step's answer: who said it, whether this machine led (null: no lease in use), and what it said. */
@@ -108,11 +110,13 @@ export type DispatchState = PauseState & {
   selfEnds?: Record<string, SelfEnd>;
   // The stray .loops folders whose refused start was logged (RISA-2232), dropped once gone.
   strayFolders?: string[];
-  // The coordinator's mailbox messages sent, key (`park:`, `start:`, `hotfix:`, `dead:`) → when (RISA-2257):
+  // The coordinator's mailbox messages sent, key (`park:`, `start:`, `hotfix:`, `dead:`, `held:`) → when (RISA-2257):
   // a repeat tick sends none; scheduling/pick-words.ts coordinatorTells drops a key once its cause passed.
   coordinatorTold?: Record<string, string>;
   // Each topic whose worktree has no orchestrator and none coming → since when (RISA-4392, dead-lane.ts).
   deadLanes?: Record<string, string>;
+  /** Each topic whose start here a fault holds (`*`: every topic's): since when, and when it was last seen (start-held.ts). */
+  heldStarts?: Record<string, { since: number; last: number }>;
   hubDown?: boolean;
 };
 

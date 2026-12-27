@@ -6,7 +6,9 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { leadDoor } from "../test-support/test-lead.ts";
+import { HubDown } from "../store/hub-db.ts";
 import { storeFor } from "../store/private-store-write.ts";
+import { withTickMemo } from "../shared/tick-memo.ts";
 import {
   CHANGED_MS,
   HEARTBEAT_MS,
@@ -310,8 +312,72 @@ describe("machineStep and machinesNow against a temp bare store", () => {
     expect(all["mac-b"]).toBeUndefined();
     expect(all["mac-c"]?.machine).toBe("mac-c");
     expect(all["mac-d"]).toBeUndefined();
+    // Told apart from one that isn't there, for who asks (RISA-5484): not an old one, of another version too; one that
+    // doesn't say when it was written may be fresh.
+    const newer = (/** @type {number} */ at) => () =>
+      `${JSON.stringify({ v: 2, at: new Date(at).toISOString() })}\n`;
+    store.write("mac-e.machine.json", newer(now), "fleet: mac-e", { log: () => {} });
+    store.write("mac-f.machine.json", newer(now - 61 * 60_000), "fleet: mac-f", { log: () => {} });
+    store.write("mac-g.machine.json", () => `{"v":1,"machine":"mac-g","at":"soon"}\n`, "fleet: mac-g", {
+      log: () => {},
+    });
+    reader.read("mac-c.machine.json");
+    /** @type {string[]} */
+    const unread = [];
+    expect(Object.keys(machinesNow({ store: reader, now, unread: (why) => unread.push(why) }))).toContain(
+      "mac-c",
+    );
+    expect(unread.map((why) => why.split(":")[0])).toEqual([
+      "mac-d.machine.json",
+      "mac-e.machine.json",
+      "mac-g.machine.json",
+    ]);
     // An hour back, mac-b's record was fresh.
     expect(machinesNow({ store: reader, now: now - 2 * 60_000 })["mac-b"]?.machine).toBe("mac-b");
+
+    // One record lost, or without the lists a start is placed by: that one is named, the rest stand.
+    const torn = (/** @type {Record<string, () => string | null>} */ files) => ({
+      names: reader.names,
+      read: (/** @type {string} */ f, /** @type {any} */ o) => (f in files ? files[f]() : reader.read(f, o)),
+    });
+    const why = (/** @type {any} */ from) => {
+      /** @type {string[]} */
+      const said = [];
+      return { said, found: Object.keys(machinesNow({ store: from, now, unread: (w) => said.push(w) })) };
+    };
+    const lost = () => {
+      throw new Error("its blob is gone");
+    };
+    const bare = () => JSON.stringify({ v: 1, machine: "mac-e", at: new Date(now).toISOString() });
+    const part = why(torn({ "mac-d.machine.json": lost, "mac-e.machine.json": bare }));
+    expect(part.found).toContain("mac-c");
+    expect(part.said.filter((w) => /^mac-[de]/.test(w))).toHaveLength(2);
+    // Where the records are kept can't be told: none is known, and a caller that doesn't ask is answered as before.
+    const marker = torn({ "fleet-live.json": () => "{" });
+    expect(() => why(marker)).toThrow(/fleet-live/);
+    expect(Object.keys(machinesNow({ store: marker, now }))).toContain("mac-c");
+    // Read once: a marker lost right after it was read can't turn the hub's records into the store's.
+    let reads = 0;
+    const flaky = torn({ "fleet-live.json": () => (reads++ ? lost() : null) });
+    expect(why(flaky).found).toContain("mac-c");
+    expect(reads).toBe(1);
+    // Lists whose entries say nothing a start is placed by, as good as none.
+    const odd = (/** @type {object} */ o) => () =>
+      JSON.stringify({
+        v: 1,
+        machine: "mac-e",
+        at: new Date(now).toISOString(),
+        tags: [],
+        projects: [],
+        ...o,
+      });
+    for (const o of [
+      { projects: [{ project: "bakery" }] },
+      { projects: [null] },
+      { tags: [7] },
+      { machine: undefined },
+    ])
+      expect(why(torn({ "mac-e.machine.json": odd(o) })).said.join(), JSON.stringify(o)).toContain("mac-e");
 
     /** @type {any[]} */
     const opts = [];
@@ -383,6 +449,29 @@ describe("the tick's machine step", () => {
     const env = { ...fixtureEnv, RISA_MACHINE_NAME: "mac-a" };
     return tick(pathsOf(fixtureMain, env), { env, say: () => {}, dryRun: true, ...opts }).lines;
   };
+
+  it("asks a hub that is down once a tick, and tells every caller (RISA-5466)", () => {
+    // The marker's reads are counted too: a hub just found down isn't asked again, tick or no tick.
+    let [asked, markers] = [0, 0];
+    const hub = () => {
+      asked++;
+      throw new HubDown("the hub is unreachable");
+    };
+    const from = {
+      repo: "git@example.com:fictional/inbox.git",
+      names: () => [],
+      read: () => {
+        markers++;
+        return JSON.stringify({ v: 1, kinds: ["machines"] });
+      },
+    };
+    const ask = () => machinesNow({ store: from, now: NOW, hub, log: () => {}, unread: () => {} });
+    withTickMemo(() => {
+      expect(ask).toThrow(/hub can't serve the machines/);
+      expect(ask).toThrow(/hub can't serve the machines/);
+    });
+    expect([asked, markers]).toEqual([1, 1]);
+  });
 
   it("the inbox keeper's dispatcher builds and steps the record", async () => {
     const f = fleetOf();

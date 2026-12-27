@@ -72,6 +72,18 @@ describe("the edits", () => {
     },
   );
 
+  it("moves a machine's own claim to the account its new start opens on, under that one's budget (RISA-5612)", () => {
+    const at = new Date(T + 1000).toISOString();
+    const again = { ...one, machine: "mac-a", account: "work", at };
+    const moved = claimTopic(claimA.claims, { ...again, budget: 1 });
+    expect(moved.claims.claims).toEqual([{ ...claimA.holder, account: "work", at, renewedAt: at }]);
+    const full = claimTopic(claimA.claims, { ...again, budget: 1, elsewhere: 1 });
+    expect(full).toEqual({ claims: claimA.claims, holder: null, over: "work" });
+    // The same account, none named, or another machine's: as it stands.
+    for (const over of [{ account: "personal" }, { account: null }, { machine: "mac-b" }])
+      expect(claimTopic(claimA.claims, { ...again, ...over }).holder).toBe(claimA.holder);
+  });
+
   it("refuses a claim that would put its account past its budget, whatever its time (RISA-1782)", () => {
     const pies = { project: "galley", topic: "pies" };
     // An earlier `at` than the running claim's: the order of the writes decides, never the times.
@@ -125,15 +137,15 @@ describe("the edits", () => {
     expect(claimA.claims).toEqual(before);
   });
 
-  it("a renewal with an account moves the claim onto it; without one, or from another machine, it stays", () => {
+  it("a renewal with an account moves the claim onto it; null takes it off any; without one, or from another machine, it stays", () => {
     const later = "2026-11-29T12:10:00.000Z";
     const before = frozen(claimA.claims);
     const moved = renew(claimA.claims, { ...one, machine: "mac-a", account: "work", at: later });
     expect(moved.holder).toMatchObject({ account: "work", at: AT, renewedAt: later, state: "running" });
     const plain = renew(claimA.claims, { ...one, machine: "mac-a", at: later });
     expect(plain.holder).toMatchObject({ account: "personal", renewedAt: later });
-    expect(renew(claimA.claims, { ...one, machine: "mac-a", account: null, at: later }).holder?.account).toBe(
-      "personal",
+    expect(renew(claimA.claims, { ...one, machine: "mac-a", account: null, at: later }).holder).toMatchObject(
+      { machine: "mac-a", account: null, renewedAt: later, state: "running" },
     );
     const other = renew(claimA.claims, { ...one, machine: "mac-b", account: "work", at: later });
     expect(other.claims).toBe(claimA.claims);

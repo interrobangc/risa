@@ -101,9 +101,10 @@ export function reopenRule(facts: PickFacts, view: PickView) {
     // A plan worktree is a planner at work while its row is `to-write`, `replan` or `draft`.
     const finished = w.kind === "plan" ? row && !planning(row.state) : row?.state === "done";
     let why: string;
-    // Ended idle by the dispatcher (RISA-5240): down, and no death.
+    // Ended idle by the dispatcher (RISA-5240), or by itself with its topic at rest (RISA-5225): down, and no death.
     const idle = w.kind === "prd" && downIdle(s) ? s.idleEnd : null;
     const back = idle && comeback(w.topic, idle, facts, view);
+    const howEnded = idle?.self ? "ended itself, at rest" : "ended idle";
     // A landed planner's worktree is tidy's; the topic speaks for itself.
     if (finished && w.kind === "plan") continue;
     const landed = w.kind === "prd" ? landedWhy(w.topic) : null;
@@ -160,13 +161,14 @@ export function reopenRule(facts: PickFacts, view: PickView) {
     else if (s.stalled)
       why = `${what} stopped on a usage limit: not reopened before its reset (the resume brings it back)`;
     else if (beingRotated(s)) why = `${what} is being rotated`;
-    else if (idle && !back) why = `down, its session ended idle, its lane free: back once ${idleBack(idle)}`;
+    else if (idle && !back) why = `down, its session ${howEnded}, its lane free: back once ${idleBack(idle)}`;
     else if (holds(w.topic, w.kind === "plan" ? "plan" : "prd", s))
-      why = `${what} ${idle ? "ended idle" : "died"}; not reopened while ${whyOfHeld(w.kind === "plan" ? "plan" : "prd", w.topic, s)}`;
-    else if (idle && comebackWaits(w.topic)) why = `ended idle, and ${back}: ${comebackWaits(w.topic)}`;
-    // Ended by itself while it waits by order (RISA-5225): its named wait holds the reopen, at most to its
-    // own time. A death (a crash, a kill) with such a wait is reopened as any: the other work was its own.
-    else if (!idle && w.kind === "prd" && s.selfEnded && waitHold && !waitHold.over)
+      why = `${what} ${idle ? howEnded : "died"}; not reopened while ${whyOfHeld(w.kind === "plan" ? "plan" : "prd", w.topic, s)}`;
+    else if (idle && comebackWaits(w.topic)) why = `${howEnded}, and ${back}: ${comebackWaits(w.topic)}`;
+    // A standing topic's, ended by itself while it waits by order (RISA-5225): its named wait holds the reopen, at
+    // most to its own time. Any other topic rests by the mark alone: one without it had something in hand or unread.
+    // A death (a crash, a kill) with such a wait is reopened as any: the other work was its own.
+    else if (!idle && w.kind === "prd" && s.selfEnded && standing(row) && waitHold && !waitHold.over)
       why = `${what} ended itself; not reopened while ${waitHold.line}`;
     else if (!idle && w.kind === "prd" && idleStanding(row))
       why = staysDown(
@@ -216,13 +218,13 @@ export function reopenRule(facts: PickFacts, view: PickView) {
         };
       }
     } else if (idle) {
-      why = `ended idle, and ${back}: reopened`;
+      why = `${howEnded}, and ${back}: reopened`;
       reopen ??= {
         action: "reopen",
         topic: w.topic,
         session: w.session,
         worktree: w.name,
-        why: `${w.session} was ended idle, and ${back} (not counted)`,
+        why: `${w.session} ${idle.self ? howEnded : `was ${howEnded}`}, and ${back} (not counted)`,
         comeback: true,
         reasons: [],
       };
@@ -237,7 +239,7 @@ export function reopenRule(facts: PickFacts, view: PickView) {
         topic: w.topic,
         session: w.session,
         worktree: w.name,
-        why: `${w.session} died (reopen ${reopensOf(w) + 1} of ${MAX_REOPENS})${s.selfEnded && waitHold?.over ? `; ${waitHold.line}` : ""}`,
+        why: `${w.session} died (reopen ${reopensOf(w) + 1} of ${MAX_REOPENS})${s.selfEnded && standing(row) && waitHold?.over ? `; ${waitHold.line}` : ""}`,
         reasons: [],
       };
     }

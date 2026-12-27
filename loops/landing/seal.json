@@ -95,6 +95,7 @@
     "finishSays",
     "foreignLanding",
     "forgetLocalBranches",
+    "gitWithin",
     "holdTree",
     "holdsCode",
     "hotfixOf",
@@ -148,6 +149,7 @@
     "treeOf",
     "triagedOf",
     "trunkSweep",
+    "unlandedWork",
     "workItemsLeft",
     "writeAnswer"
   ],

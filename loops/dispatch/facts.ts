@@ -18,16 +18,7 @@ import {
 import { workSwitch } from "../config/machine.ts";
 import { idleOf } from "./finish.ts";
 import { wordsSince } from "../messaging/door.ts";
-import {
-  blockedOf,
-  holdsCode,
-  inProgressOf,
-  itemsLeft,
-  itemsOf,
-  landedTopics,
-  triagedOf,
-  workItemsLeft,
-} from "../landing/door.ts";
+import { holdsCode } from "../landing/door.ts";
 import { sessionsMayHaveChanged, withTickMemo } from "../shared/tick-memo.ts";
 import {
   URGENT_TOPIC,
@@ -45,7 +36,7 @@ import { readBacklog, tickRead } from "../../backlog/door.ts";
 import { areasIn } from "../context-map.ts";
 import { storeTopics, isLateCard } from "../planning/door.ts";
 import { cwdOf, processOf, processTable } from "../shared/processes.ts";
-import { backlogIds, branchKinds, configPath, loadConfig, toolCmd } from "../config/config.ts";
+import { backlogIds, configPath, loadConfig, toolCmd } from "../config/config.ts";
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { endSession } from "./end-session.ts";
@@ -53,9 +44,10 @@ import { recordsNow, sessionFacts } from "./facts-sessions.ts";
 import type { Handed } from "./handed.ts";
 import { nowOf } from "./cadence.ts";
 import { laneWaits, waitHolds } from "./live-work.ts";
+import { landedNow, topicOn } from "./landed-now.ts";
 import type { TopicItems } from "./topic-items.ts";
 import { worktreesOf } from "./worktrees.ts";
-import type { Drain, UrgentItem } from "../scheduling/door.ts";
+import type { Drain, PickFacts, UrgentItem } from "../scheduling/door.ts";
 
 /** A tick's scope for the landed guard's trunk facts (landed.ts withTickMemo, RISA-3585). */
 export { withTickMemo };
@@ -240,33 +232,6 @@ export const noPushWhy = (printed: string) => {
 };
 
 /**
- * The landed topics (rule 8's guard) less any with an item truly left (RISA-1248): merged is
- * not finished, so such a topic's orchestrator is reopened, not left for finish to remove.
- * Finish's rule (landing/landed-items.ts workItemsLeft, RISA-1308): a landed topic has no slice left
- * (landedTopics), so its in-progress items are rm's close-out sweep's, not left, and its blocked
- * ones wait with the topic closed (RISA-1268): its dead orchestrator isn't reopened. Its triaged
- * ones too, as rm's work-left reads them (RISA-2504): rm parks such a topic, and a guard that
- * counted them left started it again on every tick (RISA-4080). Only planned, non-standing rows
- * are candidates (a standing row's triaged items are its work).
- * An unreadable item list keeps the topic landed, as before. ITEMS reads a topic's items.
- */
-export function withItemsLanded(
-  main: string,
-  landed: Record<string, { sha: string }>,
-  items: (topic: string) => { id: string; status: string }[] | null = (t) => itemsOf(main, t),
-) {
-  return Object.fromEntries(
-    Object.entries(landed).filter(([t]) => {
-      const list = items(t);
-      return (
-        !list ||
-        !workItemsLeft(itemsLeft(list), inProgressOf(list), [], blockedOf(list), triagedOf(list)).length
-      );
-    }),
-  );
-}
-
-/**
  * The done topics the tidy retires reports on (attention/tidy.ts doneTopicsOf): ROWS (the tick's
  * `prd list`) flagged done, and the archive's rows, read in-process with no fetch (the tick's
  * `prd list --fetch` just fetched; `prd list` leaves them out). An unreadable archive adds none.
@@ -373,18 +338,6 @@ export function readBacklogOf(
 
 type Row = { topic: string; state: string; flags?: string[] };
 type Tree = { branch: string };
-const topicOn = (w: Tree) => branchKinds().nameOf(w.branch, "prd");
-
-/** The landed guard's candidates (scheduling/pick.ts, rule 8): a planned row, or a prd/ worktree's topic. */
-const landable = (rows: Row[], worktrees: Tree[]) => [
-  ...new Set([
-    ...rows.filter((r) => r.state === "planned" && !r.flags?.includes("standing")).map((r) => r.topic),
-    ...worktrees.flatMap((w) => {
-      const t = topicOn(w);
-      return t && !t.includes("/") ? [t] : [];
-    }),
-  ]),
-];
 
 /**
  * The fix topics with work still to land: their builder marks fixes done before their landing (RISA-4689), so
@@ -467,13 +420,7 @@ export function gather(
       rows,
       worktrees,
       unlanded: unlandedOf(p.main, rows, worktrees),
-      landed: readBacklog
-        ? withItemsLanded(
-            p.main,
-            landedTopics(p.main, landable(rows, worktrees), undefined, { rows, items: narrow }),
-            narrow,
-          )
-        : {},
+      landed: readBacklog ? landedNow(p.main, { rows, worktrees, items: narrow }) : {},
       sessions: sessionFacts(p.sessions, records, psFailed),
       asks: asks ? listAsks(p.asks, { owed: isLateCard }) : [],
       machine: thisMachine(env),
@@ -507,6 +454,8 @@ export function gather(
       pinDrains: {} as Partial<
         Record<"prd" | "plan", Pick<Drain, "state" | "why"> & { allow: string | null }>
       >,
+      // The topics whose start or plan waits for its model's own limit (modelHoldStep).
+      modelHeld: {} as NonNullable<PickFacts["modelHeld"]>,
       loginHeld: undefined as Record<string, string> | undefined,
     },
   };
@@ -521,11 +470,15 @@ export function gather(
  * waitedItems): a standing topic whose waiting items are all among them doesn't start.
  * Ids keyed as the backlog names them (a former B-772 as RISA-772). `waitHolds`: the topics a
  * named wait holds a reopen for (live-work.ts waitHolds, RISA-5225). `laneWaits`: every live
- * wait of a topic, bare or named (RISA-5240). Unreadable jobs: none, and `laneWaits` undefined.
+ * wait of a topic, bare or named (RISA-5240). Unreadable jobs: none, and `laneWaits` undefined. `unreadWaits`: the
+ * jobs whose own record can't be read.
  */
-function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
+export function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
   try {
-    const waits = readJobRecords({ env, main }).filter((r) => liveWait(r, jobState(r)));
+    const unreadWaits: string[] = [];
+    const waits = readJobRecords({ env, main }, (id) => unreadWaits.push(id)).filter((r) =>
+      liveWait(r, jobState(r)),
+    );
     let normalize: ((id: string) => string) | undefined;
     try {
       normalize = backlogIds(loadConfig({ env }).config).normalize;
@@ -537,16 +490,19 @@ function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
       waited: waitedItems(waits, normalize),
       waitHolds: waitHolds(waits, now),
       laneWaits: laneWaits(waits, now),
+      unreadWaits,
     };
   } catch {
     // fallback: no waits read; the job tick reports a broken jobs folder
-    return { waited: {}, waitHolds: {}, laneWaits: undefined };
+    return { waited: {}, waitHolds: {}, laneWaits: undefined, unreadWaits: [] };
   }
 }
 
 /**
  * Each topic whose session was ended idle, with the first message a session or the user sent it since
- * (RISA-5240). One sent before the end brings nothing back, so one left undone can't open it twice. A mailbox
+ * (RISA-5240). One sent before the end brings nothing back, so one left undone can't open it twice. One that ended
+ * itself at rest had none undone (RISA-5225), so any undone now came after, whenever it was sent: one still on its way
+ * at the end is delivered with the time it was sent. A mailbox
  * that can't be read is said, and read again next tick.
  */
 export function wordsOf(
@@ -560,7 +516,7 @@ export function wordsOf(
     const end = record.kind === "prd" && !live ? idleEndOf(record) : null;
     if (!end || typeof record.topic !== "string") continue;
     try {
-      const [first] = read(main, name, Date.parse(end.at), env);
+      const [first] = read(main, name, end.self ? 0 : Date.parse(end.at), env);
       if (first) words[record.topic] = first;
     } catch (e) {
       console.error(`warning: facts: reading ${name}'s mailbox failed: ${(e as Error).message}`);

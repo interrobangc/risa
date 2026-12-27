@@ -24,7 +24,7 @@ import type { StartHere } from "./start-here.ts";
  */
 export function applyClaims<F extends PickFacts>(
   facts: F,
-  claims: Claims | null | undefined,
+  claims: Pick<Claims, "claims"> | null | undefined,
   { project, machine }: { project: string; machine: string },
 ): { facts: F; notes: string[] } {
   const theirs = (claims?.claims ?? []).filter((c) => c.project === project && c.machine !== machine);
@@ -57,7 +57,8 @@ export const RENEW_MS = 5 * 60_000;
  * is no start. MAY: whether it fits this machine (mayStartHere), asked first: a no starts nothing and writes no
  * claim. A hotfix that fits starts unclaimed (the topic's claim is its orchestrator's). CLAIM: claims the topic
  * in the store, returning the holder after the write; it throws when the store can't be reached, and nothing
- * starts then: the claim is the only lock between machines. CLAIM null (placement off, or a project with no
+ * starts then: the claim is the only lock between machines. WHOLE, on a no: nothing else would start here now
+ * either (the machine is full or busy, or no claim can be made); without it the no is the topic's own. FAULT: as mayStartHere's. CLAIM null (placement off, or a project with no
  * store): the start goes ahead unclaimed. Pure, but for CLAIM.
  */
 export function claimStep({
@@ -72,14 +73,21 @@ export function claimStep({
   choice: { action: string; topic?: string | null } | null | undefined;
   may: (choice: { action: string; topic: string }) => StartHere;
   claim: ((topic: string) => { holder: Claim | null; over?: string }) | null;
-}): { start: boolean; why: string | null; lines: string[] } {
+}): { start: boolean; why: string | null; whole?: true; fault?: true; lines: string[] } {
   const action = choice?.action;
   if ((action !== "start" && action !== "plan" && action !== "hotfix") || !choice?.topic)
     return { start: false, why: null, lines: [] };
   const topic = choice.topic;
   const name = claimName({ project, topic });
   const fits = may({ action, topic });
-  if (fits.ok !== true) return { start: false, why: fits.why, lines: [] };
+  if (fits.ok !== true)
+    return {
+      start: false,
+      why: fits.why,
+      ...(fits.whole ? { whole: true } : {}),
+      ...(fits.fault ? { fault: true } : {}),
+      lines: [],
+    };
   if (action === "hotfix" || !claim) return { start: true, why: null, lines: [] };
   let got: { holder: Claim | null; over?: string };
   try {
@@ -89,6 +97,8 @@ export function claimStep({
     return {
       start: false,
       why: `its claim couldn't be made (${err}): it starts only on a claim`,
+      whole: true,
+      fault: true,
       lines: [`fleet: couldn't claim ${name} (${err}); nothing starts without its claim`],
     };
   }
@@ -102,7 +112,12 @@ export function claimStep({
   const { holder } = got;
   if (!holder || holder.machine !== machine) {
     const by = holder ? `${holder.machine} holds it since ${holder.at}` : "no claim was written";
-    return { start: false, why: `claimed elsewhere: ${by}`, lines: [`fleet: no start of ${name}: ${by}`] };
+    return {
+      start: false,
+      why: `claimed elsewhere: ${by}`,
+      ...(holder ? {} : { whole: true, fault: true }),
+      lines: [`fleet: no start of ${name}: ${by}`],
+    };
   }
   return { start: true, why: null, lines: [`fleet: claimed ${name} on ${machine}`] };
 }
@@ -144,7 +159,9 @@ export function runningHere({
  * The lane step: over PROJECT's claims, MACHINE's running claim on a topic in LANES (its
  * worktree is here) is renewed once RENEW_MS has passed since its last renewal, or at once when ACCOUNTOF
  * (the account the topic's lane runs on now, null: not known) names another account than the claim's, and
- * RENEW is handed that account (RISA-1782: the fleet's count follows the lane); one whose
+ * RENEW is handed that account (RISA-1782: the fleet's count follows the lane), undefined where it isn't known. The
+ * claim of a topic in DOWN (no lane: scheduling's downTopics) is renewed with null, at once and then as any: it stays
+ * this machine's and counts in no account's budget, so the topic it waits on can start (RISA-5570). One whose
  * topic isn't in LANES (the worktree went) is landed when MERGED says its prd/ branch is in
  * origin's trunk, else dropped. A landed claim (any machine's) on a topic in DONE (the
  * lead's own rows that read done; pass none on a machine that isn't the lead) is dropped. Each topic in
@@ -167,12 +184,13 @@ export function laneStep({
   unclaimed = [],
   claim,
   accountOf,
+  down = [],
 }: {
   project: string;
   machine: string;
   lanes: string[];
   claims: Claims | null | undefined;
-  renew: (c: Claim, account: string | null) => unknown;
+  renew: (c: Claim, account: string | null | undefined) => unknown;
   land: (c: Claim) => unknown;
   drop: (c: Claim) => unknown;
   merged: (topic: string) => boolean;
@@ -181,6 +199,7 @@ export function laneStep({
   unclaimed?: string[];
   claim?: (topic: string) => true | { holder: Claim | null };
   accountOf?: (topic: string) => string | null;
+  down?: string[];
 }): { lines: string[] } {
   const lines: string[] = [];
   const act = (what: string, f: () => unknown) => {
@@ -199,8 +218,10 @@ export function laneStep({
     if (c.state === "running" && c.machine === machine) {
       if (lanes.includes(c.topic)) {
         const last = Date.parse(c.renewedAt ?? c.at ?? "");
-        const account = accountOf?.(c.topic) ?? null;
-        if (account !== null && account !== c.account)
+        const account = down.includes(c.topic) ? null : (accountOf?.(c.topic) ?? undefined);
+        if (account === null && c.account)
+          act(`renewed ${name}: it is down, and counts on no account`, () => renew(c, null));
+        else if (account && account !== c.account)
           act(`renewed ${name}: its lane is on ${account} now`, () => renew(c, account));
         else if (!Number.isFinite(last) || now - last >= RENEW_MS)
           act(`renewed ${name}`, () => renew(c, account));

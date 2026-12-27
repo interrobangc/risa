@@ -45,7 +45,7 @@ export {
 } from "./drain-state.ts";
 export type { Drain } from "./drain-state.ts";
 export type { QueueRow } from "./offers.ts";
-export type { StartHere } from "./start-here.ts";
+export type { OtherWith, StartHere } from "./start-here.ts";
 export type { HubOpts as PauseHubOpts, PauseHere, PauseState } from "./pause.ts";
 export type { PausedDispatcher } from "./pause-command.ts";
 export {
@@ -209,10 +209,14 @@ export const claimedItems = onCall(closeFactsModule, "claimedItems");
 export const claimedOf = onCall(closeFactsModule, "claimedOf");
 
 const pickHoldsModule = (): typeof import("./pick-holds.ts") => require("./pick-holds.ts");
+export const awaited = onCall(pickHoldsModule, "awaited");
 export const downTopics = onCall(pickHoldsModule, "downTopics");
 export const openQuestions = onCall(pickHoldsModule, "openQuestions");
 export const planRestartsKept = onCall(pickHoldsModule, "planRestartsKept");
 export const worktreeOf = onCall(pickHoldsModule, "worktreeOf");
+
+const restRulesModule = (): typeof import("./rest-rules.ts") => require("./rest-rules.ts");
+export const restOf = onCall(restRulesModule, "restOf");
 
 const pickStandingModule = (): typeof import("./pick-standing.ts") => require("./pick-standing.ts");
 export const coordinatorOrdered = onCall(pickStandingModule, "coordinatorOrdered");

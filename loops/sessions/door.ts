@@ -42,12 +42,13 @@ export { SESSION_STATE, factsPaths, sessionsDirFor } from "./facts-paths.ts";
 export { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "./captain.ts";
 export { fromOrchestrator, sessionLabel, userFacing } from "./session-names.ts";
 export { AGENT_CLI_VAR, CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, headlessHere } from "./agent-cli.ts";
+export { inboxModel, keptModel } from "./kept-model.ts";
 export { modelProblems, programFor, startRefusal } from "./program-choice.ts";
 export type { ProgramChoice } from "./program-choice.ts";
 export { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 export { NO_HAND_OVER, handOver, ownCall } from "./hand-over.ts";
 export { hookSession } from "./hook-session.ts";
-export { downIdle, idleBack, idleDownTopics, idleEndOf } from "./idle-end.ts";
+export { downIdle, idleBack, idleDownTopics, idleEndOf, namesNothing } from "./idle-end.ts";
 export type { IdleEnd } from "./idle-end.ts";
 export { inboxDirOf, inboxUntrusted } from "./inbox-place.ts";
 export { runningLanes } from "./running-lanes.ts";
@@ -106,6 +107,7 @@ export const closeDue = onCall(chatRunModule, "closeDue");
 export const endWaits = onCall(chatRunModule, "endWaits");
 export const endsWaiting = onCall(chatRunModule, "endsWaiting");
 
+export type { EndGiven, EndRest, EndingSession } from "./session-end.ts";
 const endModule = (): typeof import("./session-end.ts") => require("./session-end.ts");
 export const endCommand = onCall(endModule, "endCommand");
 
