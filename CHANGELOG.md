@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.57.0
+
 ### Other changes
 
 - **Phone chat's delivery, switched on for no project:** each machine with a hub now runs one more service, the courier (`risa courier status`, `off`, `on`), started by the watchdog within five minutes of the upgrade, and every Claude session a hook that takes messages sent from the phone into its conversation. Until a project's messages are switched to it nothing is delivered this way. Replacing a session whose turn holds such a message waits for that turn, 3 minutes at most. New hub read views `console_mail`, `console_projects` and `couriers`, with `console_mail()`, `console_projects()` and `couriers()` on `HubReader` in `types/hub-read`: a project's own fake `HubReader` adds the three (RISA-5548)
