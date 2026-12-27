@@ -31,7 +31,8 @@ export type Live = { done: Promise<number>; stop(): void };
  * CMD started beside the phase. TERM and INT end it, are waited for, and then end the phase with 143,
  * as land.sh's own children were ended: run_phase kills what is left of a phase after 5 seconds, and
  * a typecheck's clean-up or a run's cancel may take longer. EACH hears its output, where it is piped,
- * and what a stopped child leaves running is waited for by its `stopped`.
+ * and what a stopped child leaves running is waited for by its `stopped`, a second signal included:
+ * land.sh's own TERM may come once the child has ended (Ctrl-C reaches both, RISA-5643).
  */
 export function startLive(
   cmd: string,
@@ -55,9 +56,9 @@ export function startLive(
       resolve(exitOf({ status, signal })),
     );
   }).then(async (code) => {
+    if (stopped) await each.stopped?.();
     process.off("SIGTERM", ended).off("SIGINT", ended);
     if (!stopped) return code;
-    await each.stopped?.();
     return process.exit(143);
   });
   return { done, stop };

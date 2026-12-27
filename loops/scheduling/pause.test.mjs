@@ -28,8 +28,13 @@ beforeAll(async () => {
   ({ url, drop: dropHub } = await freshHub(join(root, "hub")));
   const env = { ...process.env, RISA_HUB_URL: url };
   opts = {
-    hub: (/** @type {string} */ op, /** @type {any} */ args) => hubCall(op, args, { env }),
-    log: () => {},
+    hub: (/** @type {string} */ op, /** @type {any} */ args) => {
+      // The connect's wait as the runner raised it for this case, not as the file started (RISA-5615).
+      const { RISA_HUB_CONNECT_SECS } = process.env;
+      return hubCall(op, args, { env: { ...env, RISA_HUB_CONNECT_SECS } });
+    },
+    // Shown: a hub that didn't serve fails the case, and this line alone says why (RISA-5615).
+    log: (/** @type {string} */ line) => console.error(line),
     dir: join(root, "cache"),
   };
 }, scaledWait(BASE.hookTimeout));
