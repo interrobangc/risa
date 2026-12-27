@@ -17,6 +17,11 @@ The only thing other code may use. The code moves in by parts (RISA-5020); `seal
 - **Requests** for a session: filed, listed, settled and withdrawn (`request-store.ts`), decided from values (`requestDecision`, `watchDecision`: the dispatcher hands in its start grace and why nothing opens), and worded (`request-text.ts`). `risa session` is `loops/commands/session-front.ts`'s.
 - **The release cycle and the hand-over:** which standing sessions a new release restarts, handed the release and the landings (`loops/dispatch/cycle-facts.ts`); a request that is the live coordinator's, handed the send.
 - **End and rotate:** what ending a session needs (`endCommand`), a sign-off judged from values (`byeCommand`, handed what other areas know as `ByeGiven`), and the facts a hand-over goes on with (`rotateInto`, handed two answers of planning's as `IntoGiven`). Whether a topic closes in place of a hand-over is not sessions' to say: `rotate.sh` asks `loops/commands/close-verdict.ts` and acts on its exit code.
+- **Phone chat** (`chatFacts`, handed to the courier): what of a session the courier may know, read off its record and its run file.
+  - The run file (`chat-run.ts`): one a launch, reserved before a background one starts. Which conversation the launch holds, whether a turn is open, the takes under way, the messages the turn holds, what may never have been answered. No text. Every change is under one lock, never held across a call to the hub.
+  - The hand (`chat-hand.sh`, `chat-hand.ts`): the hook in every Claude launch that takes mail into the conversation at its next step. Its shell test ends it without a node start when there is nothing to do.
+  - Closing a run (`closeRun`: clear, wait or late): an end asked for by a replacement waits for the turn that holds a message, 3 minutes at most, under the 5 a rotating mark stands for. The first ask starts the limit and no later one does. `rotate-into.sh` waits (`rotate-facts.ts chat-close`); an account swap and the release cycle ask (`endWaits`), leave the session running, and the dispatcher's sleep ends when it may be ended (`endsWaiting`, `closeDue`); a session that hands over by ending itself uses `end --after-turn`.
+  - Not waited for: a plain `risa end` or `risa bye`, `risa rm`, a usage limit, a superseded launch, a crash. The courier tells what those leave.
 - **The context watch:** a session's size and limits, the reminder, the heartbeat of what each agent does. The hook (`context.ts`) hands the watch what it needs of other areas as functions (`HookFacts`): the watcher's start, the tender's wake, a slice's hand-off, where a plan is kept.
 - **A hook's event** (`hookSession`): the recorded session it is from, for an area whose own hook runs inside a session (build's, a slice's).
 - **Names:** a session's name from its kind and topic, and back.
@@ -95,8 +100,9 @@ The base (config, shared, and of the store the modules the seal names), and the 
 
 Older releases, running sessions and risa-console read these.
 
-- **The record:** `.loops/.sessions/<name>.json` and every field, `<name>.pending`, `.rotate.log`, `.hand-off.log`. Any other file there never ends in `.json`: each release reads those as records. `.ended-index`, the ended ones a listing needn't open again (`readUnended`), is a cache, free to go.
+- **The record:** `.loops/.sessions/<name>.json` and every field, `<name>.pending`, `.rotate.log`, `.hand-off.log`, `.end.log`. Any other file there never ends in `.json`: each release reads those as records. `.ended-index`, the ended ones a listing needn't open again (`readUnended`), is a cache, free to go.
 - **The heartbeat:** `.loops/.heartbeat/<name>/{session,<agent>}.json`. **Sizes:** `.context/`.
+- **Phone chat's:** `.loops/.chat/<name>/`: `<launch>.json` (`v` 1), `.bound`, `.asking` and `.stops`, `mail`, `lock`. Sessions and couriers of two releases read the same ones.
 - **A request:** `.requests/<id>.json`, its lock and brief; `.briefs/<name>.md`.
 - **An agent job's:** `result.json`, `last.md`, `pids.json`.
 - **The hub:** `session_requests` and `coordinator_notes`; the views `fleet_read.sessions`, `session_list` and `session_records`.
