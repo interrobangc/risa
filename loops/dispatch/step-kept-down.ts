@@ -4,7 +4,9 @@
 //
 // Whether an outage was told is read from the reports alone, found by their asker: the kind and the cause, naming no
 // machine (askerOf). One dismissed with neither mark, `ended` (this step's) nor `expired` (the tidy's), is the user's
-// own dismissal. An outage begins where the last run a tick saw open did: `lastUp` in the session's record, which an
+// own dismissal, and the tidy leaves it unarchived until this step ends it: so it is of the outage that lasts, on
+// whichever machine. With no lease in use each machine keeps sessions of its own, and minds its own reports alone.
+// An outage begins where the last run a tick saw open did: `lastUp` in the session's record, which an
 // open that is only tried leaves alone. The state holds the ten-minute clock, and losing it costs ten minutes.
 import { KEPT_TOPIC, createAsk, endReport, fromHere, reportsOf } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
@@ -12,6 +14,7 @@ import { toolCmd } from "../config/config.ts";
 import type { Drain } from "../scheduling/door.ts";
 import { writeRecord } from "../sessions/door.ts";
 import { clock } from "../usage/door.ts";
+import { SHUT_CAUSES } from "./keep-alive.ts";
 import type { KeepDecision, ShutCause } from "./keep-alive.ts";
 import type { FleetDigest } from "./project-load.ts";
 import { projectName, readState, updateState } from "./state.ts";
@@ -32,10 +35,9 @@ type Earlier = {
 };
 type Shut = NonNullable<KeepDecision["shut"]>;
 
-const CAUSES: ShutCause[] = ["off", "usage", "login"];
 /** The asker of the report that KIND is shut out by CAUSE. */
 const askerOf = (kind: string, cause: ShutCause) => `kept-down:${kind}:${cause}`;
-const askersOf = (kind: string) => CAUSES.map((cause) => askerOf(kind, cause));
+const askersOf = (kind: string) => SHUT_CAUSES.map((cause) => askerOf(kind, cause));
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 type Clock = { cause: string; since: number };
@@ -52,21 +54,30 @@ function setClock({ p }: StepFacts, kind: string, to: Clock | null) {
 
 const recordOf = ({ g }: StepFacts, kind: string) => g.records.find((r) => r.name === kind)?.record;
 
+/** Whether a report is of the session kept here: any machine's once a lease moves it between them, else this one's. */
+const inScope =
+  ({ leads, machine }: Earlier) =>
+  (a: Ask) =>
+    leads || fromHere(a, machine);
+
 /** KIND is open: its reports end, and this run is where the next outage begins. */
-function whenOpen(facts: StepFacts, kind: string) {
+function whenOpen(facts: StepFacts, kind: string, earlier: Earlier) {
   const { p, g } = facts;
   const { now } = g.facts;
+  const ours = inScope(earlier);
   setClock(facts, kind, null);
   const { pid, started, lastUp } = recordOf(facts, kind) ?? {};
   if (started && lastUp === started) {
     // This run's first tick ended them all: only one filed since, as by another machine, is left.
     const askers = askersOf(kind);
     for (const a of g.facts.asks as Ask[])
-      if (a.kind === "report" && !a.doneAt && askers.includes(a.session)) endReport(p.asks, a.id, { now });
+      if (a.kind === "report" && !a.doneAt && askers.includes(a.session) && ours(a))
+        endReport(p.asks, a.id, { now });
     return;
   }
   // The dismissed ones too: the next outage is told. The run is noted last, so a crash between ends them again.
-  for (const a of reportsOf(p.asks, askersOf(kind))) if (!a.archived) endReport(p.asks, a.id, { now });
+  for (const a of reportsOf(p.asks, askersOf(kind)))
+    if (!a.archived && ours(a)) endReport(p.asks, a.id, { now });
   if (started) writeRecord(p.sessions, kind, { lastUp: started }, { ifPid: pid });
 }
 
@@ -114,23 +125,21 @@ function whenShut(facts: StepFacts, kind: string, shut: Shut, earlier: Earlier, 
   setClock(facts, kind, at);
   if (now - at.since < UNFIT_TELL_MS) return false;
 
-  const read = () => reportsOf(p.asks, askersOf(kind));
+  const read = () => reportsOf(p.asks, askersOf(kind)).filter(inScope(earlier));
   const ours = (a: Ask) => a.session === askerOf(kind, cause);
-  const mine = (a: Ask) => fromHere(a, machine);
   /** Whether the user dismissed A, one of this cause, in this outage. */
   const dismissed = (a: Ask) =>
     ours(a) &&
     Boolean(a.doneAt) &&
-    !a.ended &&
-    !a.expired &&
-    (mine(a) ? !(Date.parse(a.askedAt) <= lastUp) : !a.archived);
+    !(a.ended || a.expired || a.archived) &&
+    !(Date.parse(a.askedAt) <= lastUp);
   const openOurs = (a: Ask) => ours(a) && !a.doneAt;
 
   let reports = read();
   let filed = false;
   let keep: Ask | undefined;
   if (!reports.some(dismissed)) {
-    keep = reports.find((a) => openOurs(a) && mine(a));
+    keep = reports.find((a) => openOurs(a) && fromHere(a, machine));
     if (!keep) {
       const before = new Set(reports.map((a) => a.id));
       fileReport(facts, kind, shut, earlier, say);
@@ -141,13 +150,15 @@ function whenShut(facts: StepFacts, kind: string, shut: Shut, earlier: Earlier, 
     }
   }
   // Last, so one that couldn't be filed leaves what stood: another cause's, another machine's, a second of this one.
-  for (const a of reports) if (!a.doneAt && a.id !== keep?.id) endReport(p.asks, a.id, { now });
+  // One the user dismisses meanwhile stays their dismissal.
+  for (const a of reports)
+    if (!a.doneAt && a.id !== keep?.id) endReport(p.asks, a.id, { now, openOnly: true });
   return filed;
 }
 
 /** Brings KIND's report to how it stands. Returns whether it filed. */
 function keepTrue(facts: StepFacts, { kind, stands, shut }: KeepDecision, earlier: Earlier, say: Say) {
-  if (stands === "open") whenOpen(facts, kind);
+  if (stands === "open") whenOpen(facts, kind, earlier);
   // Down with nothing in its way, or another machine's: no outage runs here, and its report isn't this one's to end.
   if (stands === "free" || stands === "elsewhere") setClock(facts, kind, null);
   return stands === "shut" && shut ? whenShut(facts, kind, shut, earlier, say) : false;

@@ -275,14 +275,21 @@ export const dismissUnanswered = (dir: string, id: string, { now, lockWaitMs }: 
 
 /**
  * End report ID, what it told of being over: marked `ended`, and dismissed at NOW when it isn't yet. One expired,
- * ended already, archived or gone is left as it is. Returns whether it wrote.
+ * ended already, archived or gone is left as it is, and with OPENONLY one the user dismissed by now, judged under
+ * its lock. Returns whether it wrote.
  */
-export function endReport(dir: string, id: string, { now, lockWaitMs }: WriteOpts = {}): boolean {
+export function endReport(
+  dir: string,
+  id: string,
+  { now, lockWaitMs, openOnly = false }: WriteOpts & { openOnly?: boolean } = {},
+): boolean {
   const found = getAsk(dir, id);
   if (!found || found.archived) return false;
   if (found.kind !== "report") throw new AskError(`${id} is no report: it can't be ended`);
   const end = (a: Ask) =>
-    a.expired || a.ended ? null : { ...a, ended: true, doneAt: a.doneAt ?? nowIso(now) };
+    a.expired || a.ended || (openOnly && a.doneAt)
+      ? null
+      : { ...a, ended: true, doneAt: a.doneAt ?? nowIso(now) };
   return changeAsk(dir, id, end, lockWaitMs).written;
 }
 

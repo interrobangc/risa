@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { storeHooks } from "../attention/asks-store.ts";
 import { ARCHIVE_DAYS, KEPT_TOPIC, REPORT_DAYS, dismissAsk, listAsks, tidyAsks } from "../attention/door.ts";
-import { readRecord, readRecords, writeRecord } from "../sessions/door.ts";
+import { dropRecord, readRecord, readRecords, writeRecord } from "../sessions/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { keepAliveDecision } from "./keep-alive.ts";
@@ -20,8 +20,10 @@ const iso = (/** @type {number} */ minutes) => new Date(NOW + minutes * MIN).toI
 const USAGE = { held: "usage is limited: 97%" };
 const LOGIN = { loginOut: { backlog: "the account work is logged out (log in here)" } };
 const OFF = { off: true };
+/** This machine holds the project's lease. */
+const LEADS = { leads: true };
 
-afterEach(() => void (storeHooks.beforeLink = undefined));
+afterEach(() => void Object.assign(storeHooks, { beforeLink: undefined, changeChecked: undefined }));
 
 /** A project on galley: its ticks, and what the user, the tidy, a crash or another machine does between them. */
 function project() {
@@ -90,6 +92,17 @@ function project() {
     byPantry(/** @type {string} */ id) {
       const file = join(asks, `${id}.json`);
       writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), machine: "pantry" }));
+    },
+    dropped: () => dropRecord(sessions, "backlog"),
+    /** ACT once, as the step goes to change a report it read; whether it did. */
+    whenRead(/** @type {() => void} */ act) {
+      let did = false;
+      storeHooks.changeChecked = () => {
+        storeHooks.changeChecked = undefined;
+        did = true;
+        act();
+      };
+      return { change: () => did };
     },
     /** What another dispatcher does as the next report is filed, before it has its id. */
     asItFiles(/** @type {() => void} */ act) {
@@ -234,7 +247,7 @@ describe("which outage a report belongs to (c1)", () => {
 });
 
 describe("a report the user dismissed (c2)", () => {
-  it("stays quiet for the rest of the outage, archived too, and through a tick with the usage free", () => {
+  it("stays quiet for the rest of the outage, days later too, and through a tick with the usage free", () => {
     const at = reported();
     at.dismiss(at.report.id, 11);
     for (const m of [12, 30]) expect(at.tick(m, USAGE)).toEqual([]);
@@ -243,11 +256,33 @@ describe("a report the user dismissed (c2)", () => {
     expect(at.tick(50, USAGE)).toEqual([]);
     const late = 11 + (ARCHIVE_DAYS + 1) * DAY;
     at.tidy(late);
-    expect(at.all()[0].archived).toBe(true);
     at.setClock(undefined);
     at.tick(late, USAGE);
     expect(at.tick(late + 20, USAGE)).toEqual([]);
     expect(at.all()).toHaveLength(1);
+  });
+
+  it("is told again in the next outage though the tidy dropped the session's record between", () => {
+    const at = reported();
+    at.dismiss(at.report.id, 11);
+    at.tidy(5 * DAY);
+    at.start(5 * DAY);
+    at.tick(5 * DAY);
+    at.die();
+    at.dropped();
+    at.tick(6 * DAY, USAGE);
+    expect(at.tick(6 * DAY + 10, USAGE)).toHaveLength(1);
+  });
+
+  it("while its cause changes stays the user's: that cause is quiet when it returns", () => {
+    const at = reported();
+    at.tick(20, LOGIN);
+    // Dismissed as the new report is filed, after the step read the old one as open.
+    const { change } = at.whenRead(() => at.dismiss(at.report.id, 30));
+    at.tick(30, LOGIN);
+    expect(change()).toBe(true);
+    at.tick(40, USAGE);
+    expect(at.tick(50, USAGE)).toEqual([]);
   });
 
   it("is told again in the next outage, after a real run", () => {
@@ -322,12 +357,23 @@ describe("two that file at once (c4)", () => {
     const at = reported();
     at.byPantry(at.report.id);
     at.start(20);
-    expect(at.tick(20)).toEqual([]);
+    expect(at.tick(20, {}, LEADS)).toEqual([]);
     // Filed by another machine since: the same run ends it as well.
     const later = reported(LOGIN).report;
     writeFileSync(join(at.asks, "a9.json"), JSON.stringify({ ...later, id: "a9", machine: "pantry" }));
     expect(at.open()).toHaveLength(1);
-    expect(at.tick(21)).toEqual([]);
+    expect(at.tick(21, {}, LEADS)).toEqual([]);
+  });
+
+  it("with no lease in use, leave each other's reports alone: each machine keeps sessions of its own", () => {
+    const at = reported();
+    at.byPantry(at.report.id);
+    at.tick(11, USAGE);
+    expect(at.tick(21, USAGE)).toHaveLength(2);
+    expect(at.tick(30, USAGE)).toHaveLength(2);
+    at.start(31);
+    expect(at.tick(31).map((a) => a.id)).toEqual([at.report.id]);
+    expect(at.tick(32).map((a) => a.id)).toEqual([at.report.id]);
   });
 });
 
@@ -363,8 +409,8 @@ describe("the lead moves", () => {
     const [old] = at.tick(10, USAGE);
     at.byPantry(old.id);
     at.setClock(undefined);
-    expect(at.tick(20, USAGE).map((a) => a.id)).toEqual([old.id]);
-    const now = at.tick(30, USAGE);
+    expect(at.tick(20, USAGE, LEADS).map((a) => a.id)).toEqual([old.id]);
+    const now = at.tick(30, USAGE, LEADS);
     expect(now.map((a) => a.id === old.id)).toEqual([false]);
   });
 
@@ -372,8 +418,10 @@ describe("the lead moves", () => {
     const at = reported();
     at.byPantry(at.report.id);
     at.dismiss(at.report.id, 11);
-    expect(at.tick(12, USAGE)).toEqual([]);
-    expect(at.tick(40, USAGE)).toEqual([]);
+    for (const m of [12, 40, 5 * DAY]) {
+      at.tidy(m);
+      expect(at.tick(m, USAGE, LEADS)).toEqual([]);
+    }
   });
 });
 

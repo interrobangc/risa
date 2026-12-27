@@ -581,6 +581,14 @@ describe("endReport", () => {
     expect(getAsk(dir, dismissed)).toMatchObject({ ended: true, doneAt: at(0) });
   });
 
+  it("leaves a dismissed one as it is when only an open one is to end", () => {
+    const [open, dismissed] = [report().id, report().id];
+    dismissAsk(dir, dismissed, { now: T0 });
+    const only = (/** @type {string} */ id) => endReport(dir, id, { now: T0, openOnly: true });
+    expect([only(open), only(dismissed)]).toEqual([true, false]);
+    expect(getAsk(dir, dismissed)).not.toHaveProperty("ended");
+  });
+
   it("leaves one expired, ended already, archived or gone as it is, and refuses a question", () => {
     const [expired, ended, archived] = [report(), report(), report()].map((r) => r.id);
     endReport(dir, ended, { now: T0 });

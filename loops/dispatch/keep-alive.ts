@@ -99,7 +99,8 @@ export type KeepSession = {
   bye?: number | string | null;
 };
 /** What holds a session that is down, by a fixed word: sessions turned off, the usage, its account's login. */
-export type ShutCause = "off" | "usage" | "login";
+export const SHUT_CAUSES = ["off", "usage", "login"] as const;
+export type ShutCause = (typeof SHUT_CAUSES)[number];
 /**
  * How a kept session stands: `open`, really up; `shut`, down and held by a cause; `free`, down with nothing that
  * holds it, or with the work switch off; `elsewhere`, another machine leads, whatever runs here.
@@ -252,10 +253,11 @@ export function keepAliveDecision({
   const standOf = (kind: string): Stand | null => {
     if (away && kind !== "inbox") return { stands: "elsewhere" };
     const s = sessions.find((x) => x.name === kind);
-    if (unready[kind] || unread.includes(kind) || s?.unknown || s?.starting || inRotation(s, now))
-      return null;
+    if (unread.includes(kind) || s?.unknown || s?.starting || inRotation(s, now)) return null;
+    // Before the lead's reason: a machine with work off gives its lease up, so then nobody leads.
+    if (workOff && !s?.live) return { stands: "free" };
+    if (unready[kind]) return null;
     if (s?.live) return { stands: "open" };
-    if (workOff) return { stands: "free" };
     const e = keep[kind];
     if (e?.stopped || e?.asked) return null;
     if (off) return { stands: "shut", shut: { cause: "off", why: KEEP_OFF } };

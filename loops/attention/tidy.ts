@@ -186,7 +186,8 @@ export function doneTopicsOf(
 
 /**
  * Whether the tidy archives an ask: not listed (isListed), and its latest of `answeredAt`
- * and `doneAt` more than days ago. Pure.
+ * and `doneAt` more than days ago. A report on KEPT_TOPIC the user dismissed stays until its filer ends it: the
+ * outage it tells of lasts, and the dismissal must be found for as long. Pure.
  */
 export const isArchivable = (
   ask: Ask,
@@ -195,6 +196,7 @@ export const isArchivable = (
   days: number = ARCHIVE_DAYS,
 ): boolean => {
   if (isListed(ask, owed)) return false;
+  if (ask.topic === KEPT_TOPIC && !ask.ended && !ask.expired) return false;
   const last = Math.max(
     ...[ask.answeredAt, ask.doneAt].map((t) => Date.parse(t ?? "")).filter((t) => !Number.isNaN(t)),
   );
