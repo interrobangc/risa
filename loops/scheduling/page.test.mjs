@@ -164,7 +164,7 @@ describe("scheduling's page", () => {
     const picked = door.pick({ rows: [{ topic: "brackets", state: "hold" }] });
     expect(door.formatPick(picked)).toEqual(["nothing: nothing to do", "  brackets: on hold"]);
     expect(door.openQuestions([])).toEqual([]);
-    expect(door.accountNameOf(null, {})).toBe("default");
+    expect(door.accountNameOf(null, { RISA_MACHINE_CONFIG: "" })).toBe("default");
     expect(door.holdLifts({ until: "RISA-9" }, [])).toBeNull();
     const ended = { at: 0, pid: 7, from: null, to: "backup" };
     const gone = { entry: ended, rec: null, slice: null, current: null, paused: false, done: () => null };

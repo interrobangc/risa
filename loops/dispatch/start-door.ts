@@ -85,7 +85,7 @@ function machineOrNull(env: NodeJS.ProcessEnv) {
  * A planner's model: its row's. An orchestrator's: lander-model.ts's answer for its row (RISA-1884); an
  * unflagged row keeps the usual one, so only the record's `landerBack` goes in.
  */
-function modelOf(
+export function modelOf(
   kind: Job["kind"],
   row: Row | undefined,
   record: SessionRecord | null,
@@ -125,7 +125,11 @@ export function startDoor(facts: DoorFacts, placed: PlacedClaim | null): StartDo
       if (!placed?.fleet.dropIn) return "";
       const { project, store } = placed.target;
       try {
-        placed.fleet.dropIn(store, { project, topic, by: placed.machine });
+        // Its own claim alone: one another machine took since stays that one's.
+        const { machine } = placed;
+        const { holder } = placed.fleet.dropIn(store, { project, topic, machine, by: machine });
+        if (holder && holder.machine !== machine)
+          return `; the claim on ${project}/${topic} is ${holder.machine}'s now, left as it is`;
         return `; its claim on ${project}/${topic} dropped`;
       } catch (e) {
         return `; dropping its claim failed (${wordsOf(e)})`;

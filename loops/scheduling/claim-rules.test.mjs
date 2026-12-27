@@ -72,6 +72,18 @@ describe("the edits", () => {
     },
   );
 
+  it("moves a machine's own claim to the account its new start opens on, under that one's budget (RISA-5612)", () => {
+    const at = new Date(T + 1000).toISOString();
+    const again = { ...one, machine: "mac-a", account: "work", at };
+    const moved = claimTopic(claimA.claims, { ...again, budget: 1 });
+    expect(moved.claims.claims).toEqual([{ ...claimA.holder, account: "work", at, renewedAt: at }]);
+    const full = claimTopic(claimA.claims, { ...again, budget: 1, elsewhere: 1 });
+    expect(full).toEqual({ claims: claimA.claims, holder: null, over: "work" });
+    // The same account, none named, or another machine's: as it stands.
+    for (const over of [{ account: "personal" }, { account: null }, { machine: "mac-b" }])
+      expect(claimTopic(claimA.claims, { ...again, ...over }).holder).toBe(claimA.holder);
+  });
+
   it("refuses a claim that would put its account past its budget, whatever its time (RISA-1782)", () => {
     const pies = { project: "galley", topic: "pies" };
     // An earlier `at` than the running claim's: the order of the writes decides, never the times.

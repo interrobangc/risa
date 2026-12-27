@@ -18,6 +18,7 @@ import { backgroundLine, child, handedOn, nodeChild, programStart, put, refuse }
 import { codeOf, libChild } from "./arms-checkout.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import { describe } from "../roles/door.ts";
+import { inboxModel } from "../sessions/door.ts";
 
 /** TEXT as one word, as bash's `printf %q` writes it. */
 export function shellWord(text: string): string {
@@ -269,9 +270,7 @@ const inbox: Command = (_word, args, h, start) => {
       put(2, `machine config: ${e.problems.join("; ")}\n`);
       return refuse("inbox: the machine config didn't load");
     }
-    const configured = machine?.sessions?.inboxModel;
-    asked = configured ?? "";
-    model = describe("inbox", { when: "open", configured }).model.claude ?? "";
+    ({ asked, model } = inboxModel(machine));
   }
   // The program follows the model named here or by the machine's setting; one no program runs is refused
   // before the folder is made.

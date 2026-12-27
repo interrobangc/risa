@@ -1973,3 +1973,30 @@ describe("a planned urgent row with a stranded claim and its triaged item on a d
     expect(whyOf(p, "fixes-urgent")).toMatch(/^nothing startable/);
   });
 });
+
+describe("a topic whose model's own limit is spent (RISA-5612)", () => {
+  const rows = [row("dawn", "planned"), row("dusk", "planned")];
+  const modelHeld = { prd: { dawn: "no account has room for fable" } };
+
+  it("is passed over for the next, with why, past the drain line's allowance too", () => {
+    const got = pick({ now: NOW, rows, modelHeld });
+    expect(got).toMatchObject({ action: "start", topic: "dusk" });
+    expect(got.reasons.find((r) => r.topic === "dawn")?.why).toContain(modelHeld.prd.dawn);
+    const drain = { state: "draining", why: "near the line", allow: "dawn" };
+    expect(pick({ now: NOW, rows, modelHeld, drain }).action).toBe("none");
+  });
+
+  it("holds a plan by its own reason, and never a reopen", () => {
+    const plan = { now: NOW, rows: [row("noon", "to-write", { waiting: 1 })] };
+    expect(pick(plan)).toMatchObject({ action: "plan", topic: "noon" });
+    const held = pick({ ...plan, modelHeld: { plan: { noon: "no fable left" } } });
+    expect(held.action).toBe("none");
+    expect(held.reasons.find((r) => r.topic === "noon")?.why).toContain("no fable left");
+    const dead = {
+      rows: [row("dawn", "running")],
+      worktrees: [prdWt("dawn")],
+      sessions: [session("prd-dawn", { live: false })],
+    };
+    expect(pick({ now: NOW, ...dead, modelHeld })).toMatchObject({ action: "reopen", topic: "dawn" });
+  });
+});
