@@ -1,13 +1,13 @@
 // The state tender's scan of the open questions (ask-rank-scan.ts), on fictional checkouts with their real
 // files and a stand-in for the hub: what it reads, what it vouches for, and that whatever it can't read
 // drops that project alone. That its answer is the command's is ranked-view.test.mjs's.
-import { chmodSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { cloneName } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
-import { makeRemote } from "../test-support/private-store-fixture.mjs";
+import { ageClone, makeRemote } from "../test-support/private-store-fixture.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { rankScan } from "./ask-rank-scan.ts";
 
@@ -203,7 +203,7 @@ it("ranks a project whose backlog is in git by the store's clone, and leaves it 
   expect(log).toEqual([]);
   for (const min of [6, 7]) {
     const at = new Date(Date.now() - min * 60_000);
-    utimesSync(join(clone, "FETCH_HEAD"), at, at);
+    ageClone(clone, at);
     expect(await scan()).toEqual([]);
   }
   expect(log).toEqual([expect.stringContaining("left out: its backlog's copy"), log[0]]);

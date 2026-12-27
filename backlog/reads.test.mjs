@@ -1,7 +1,7 @@
 // Backlog's reads for other areas (reads.ts, through the door): the same rows and items from each
 // home, files on the trunk, the git store and the hub, on the config handed in. A temp bare repo
 // stands in for the store and a database on the test Postgres for the hub; all of it is fictional.
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { loadConfig } from "../loops/config/config.ts";
@@ -9,6 +9,7 @@ import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
 import { connect } from "../loops/store/hub-db.ts";
 import { OPS } from "../loops/store/hub-ops.ts";
 import { hubCall } from "../loops/store/hub.ts";
+import { ageClone } from "../loops/test-support/private-store-fixture.mjs";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
 import { put, queueDir } from "./storage/queue.ts";
@@ -262,7 +263,7 @@ describe("openTopicsOn", () => {
   const fetched = (/** @type {number} */ ago) => {
     expect(storeFor(remote, { env }).renew()).toBe(true);
     const at = new Date(Date.now() - ago);
-    utimesSync(join(clone(), "FETCH_HEAD"), at, at);
+    ageClone(clone(), at);
   };
   const MIN = 60_000;
   const elsewhere = (/** @type {Record<string, string>} */ files) =>

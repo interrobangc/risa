@@ -5,6 +5,7 @@
 import {
   chmodSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -15,11 +16,12 @@ import {
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { withTickMemo } from "../shared/tick-memo.ts";
-import { cloneName } from "./private-store-read.ts";
+import { TRACKING, cloneName } from "./private-store-read.ts";
 import { storeFor } from "./private-store-write.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import {
   add,
+  ageClone,
   FILE,
   fast,
   remote,
@@ -178,10 +180,11 @@ describe("the fetches of a dispatcher's tick (RISA-5272)", () => {
 describe("the last good fetch (RISA-5638)", () => {
   const headOf = (/** @type {string} */ name) =>
     join(root, `clones-${name}`, cloneName(remote), "FETCH_HEAD");
+  const branchOf = (/** @type {string} */ name) => join(headOf(name), "..", TRACKING);
   /** The time the clone NAME's last fetch is set to, 20 minutes back. */
   const aged = (/** @type {string} */ name) => {
     const at = new Date(Math.floor(Date.now() / 1000) * 1000 - 20 * 60_000);
-    utimesSync(headOf(name), at, at);
+    ageClone(join(headOf(name), ".."), at);
     return at.getTime();
   };
 
@@ -197,14 +200,11 @@ describe("the last good fetch (RISA-5638)", () => {
     expect(s.lastFetch()).toBe(at);
   });
 
-  it("is no newer for a fetch that couldn't move the branch, nor for a write until the next fetch", () => {
+  it("is no newer for a fetch that couldn't move the branch", () => {
     const s = store("stuck");
     s.write(FILE, add("one"), "seed", fast);
     s.renew();
     const at = aged("stuck");
-    expect(s.lastFetch()).toBe(at);
-    // Fetched, then pushed from here: the branch is ahead of what was fetched.
-    s.write(FILE, add("two"), "more", fast);
     expect(s.lastFetch()).toBe(at);
     store("elsewhere").write(FILE, add("three"), "another's", fast);
     const lock = join(headOf("stuck"), "..", "refs/remotes/origin/main.lock");
@@ -218,7 +218,22 @@ describe("the last good fetch (RISA-5638)", () => {
     expect(s.lastFetch()).toBe(statSync(headOf("stuck")).mtimeMs);
   });
 
-  it("stays the old one after a fetch that failed, and is none where only that one was seen", () => {
+  it("is a push's own time once it moved the branch, read for the first time after it, however old the fetch", () => {
+    const s = store("pushed");
+    s.write(FILE, add("one"), "seed", fast);
+    s.renew();
+    const from = Date.now();
+    s.write(FILE, add("two"), "more", fast);
+    // The fetch names the commit before the push, whenever it was made.
+    expect(readFileSync(headOf("pushed"), "utf8").startsWith(String(s.commit()))).toBe(false);
+    const old = new Date(from - 1_200_000);
+    utimesSync(headOf("pushed"), old, old);
+    expect(s.lastFetch()).toBe(statSync(branchOf("pushed")).mtimeMs);
+    // A file's time and the clock's may differ by less than a second.
+    expect(Number(s.lastFetch())).toBeGreaterThan(from - 1000);
+  });
+
+  it("stays the old one after a fetch that failed, and is the branch's own where no fetch was seen", () => {
     for (const name of ["old", "new"]) {
       store(name).write(FILE, add(name), "seed", fast);
       store(name).renew();
@@ -227,6 +242,9 @@ describe("the last good fetch (RISA-5638)", () => {
     expect(store("old").lastFetch()).toBe(at);
     renameSync(remote, `${remote}.away`);
     for (const name of ["old", "new"]) expect(store(name).renew()).toBe(false);
-    expect([store("old").lastFetch(), store("new").lastFetch()]).toEqual([at, null]);
+    expect([store("old").lastFetch(), store("new").lastFetch()]).toEqual([
+      at,
+      statSync(branchOf("new")).mtimeMs,
+    ]);
   });
 });

@@ -18,7 +18,7 @@ import { OPS } from "../store/hub-ops.ts";
 import { cloneName } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { SECTION, toRows } from "../test-support/backlog-text.ts";
-import { makeRemote } from "../test-support/private-store-fixture.mjs";
+import { ageClone, makeRemote } from "../test-support/private-store-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -237,7 +237,7 @@ it("says a fault once while it stays, one of a clone nothing ranks by too, and n
   const { ranked, clone, repos } = await world();
   const head = join(clone, "FETCH_HEAD");
   const old = new Date(Date.now() - 600_000);
-  utimesSync(head, old, old);
+  ageClone(clone, old);
   const stale = (/** @type {string} */ name) =>
     expect.stringMatching(new RegExp(`^the questions of ${name} .*left out: its backlog's copy`));
   expect(roundsOf(ranked("--rounds", "2", "--every", "1")).map((o) => o.said)).toEqual([

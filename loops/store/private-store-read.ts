@@ -600,17 +600,20 @@ export function readsOf(clone: Clone) {
   const commit = (): string | null => (present(false, true) ? tip(true) : null);
   return {
     /**
-     * When the clone was last fetched with success, by any process or release; null when no such fetch was seen. No
-     * git call beside AT's (commit's): FETCH_HEAD's own time, while it names AT. It names another commit after a
-     * fetch that couldn't move the branch, and after a write pushed since, until the next fetch; git empties it as a
-     * fetch starts, and leaves it so when that fails. None of these is a word on the fetch before: the last good
-     * time this process saw stands.
+     * When AT (commit's) was last known to be the store's tip, by any process or release; null when never seen. No
+     * git call beside AT's: the later time of two files, each counted only while it names AT. FETCH_HEAD is written
+     * by each fetch, one that couldn't move the branch included, which then names another commit; git empties it as
+     * a fetch starts, and leaves it so when that fails. The branch's own file is written only as a fetch or a push
+     * from here moves it. With neither, the last good time this process saw stands.
      */
     lastFetch(at: string | null = commit()): number | null {
-      const file = join(dir, "FETCH_HEAD");
-      // The time first: a file replaced meanwhile only makes it older than it is.
-      const head = statSync(file, { throwIfNoEntry: false });
-      if (at && head?.size && readFileSync(file, "utf8").startsWith(at)) LAST_FETCH.set(dir, head.mtimeMs);
+      const times = ["FETCH_HEAD", TRACKING].flatMap((name) => {
+        const file = join(dir, name);
+        // The time first: a file replaced meanwhile only makes it older than it is.
+        const seen = statSync(file, { throwIfNoEntry: false });
+        return at && seen?.size && readFileSync(file, "utf8").startsWith(at) ? [seen.mtimeMs] : [];
+      });
+      if (times.length) LAST_FETCH.set(dir, Math.max(...times));
       return LAST_FETCH.get(dir) ?? null;
     },
     commit,
