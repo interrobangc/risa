@@ -9,7 +9,7 @@
 // can't is kept for the next review's brief, or a model's habit would spend that one too (RISA-5566).
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fixDiff, gitOut, trunkRef, undoneSince } from "./code-diff.ts";
+import { fixRead, gitOut, trunkRef } from "./code-diff.ts";
 import { isWhy, lastAnswer, verdictOf } from "./last-answer.ts";
 import { type ReviewerLaunch, type SkepticAnswer, runSkeptic } from "./skeptic-run.ts";
 import type { Goal } from "./card-goals.ts";
@@ -237,13 +237,12 @@ async function reviewed({ topic, tip, dir, cwd, records, ...ask }: CodeReviewAsk
   const file = (name: string) => join(dir, `code-review${name}`);
   const reviewed = codeReviewedBelow(records, topic, tip, cwd, trunk);
   const go = reviewed?.verdict === "go" ? reviewed : null;
-  const diff = fixDiff(cwd, trunk, tip, reviewed?.tip ?? null, { pastGo: go !== null });
-  if (diff === null) throw new SkepticError(`can't read the diff to ${tip.slice(0, 7)}`);
-  writeFileSync(file(".diff"), diff);
-  const undone = go && undoneSince(cwd, trunk, tip, go.tip!);
+  const read = fixRead(cwd, trunk, tip, reviewed?.tip ?? null, { pastGo: go !== null });
+  if (read === null) throw new SkepticError(`can't read the diff to ${tip.slice(0, 7)}`);
+  writeFileSync(file(".diff"), read.diff);
   writeFileSync(
     file("-evidence.md"),
-    `The diff to review is the file ${file(".diff")}\n${go ? takenOut(go.id, trunk, undone ?? []) : ""}`,
+    `The diff to review is the file ${file(".diff")}\n${go ? takenOut(go.id, trunk, read.undone) : ""}`,
   );
   const earlier = reviewed?.verdict === "blockers" ? reviewed : null;
   if (earlier)
