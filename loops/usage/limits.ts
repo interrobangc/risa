@@ -34,6 +34,7 @@
 // none: STALL_NO_RESET_MS); it takes its reset from the input when that has one, else
 // from the last reading (the most used window's).
 import { readdirSync, readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { updateRecord } from "../shared/update-record.ts";
 import { REFUSALS, accountsProgram, hookInput, noteLogin } from "../providers/door.ts";
@@ -41,7 +42,10 @@ import type { InputWindow, UsageLimits } from "../providers/door.ts";
 import { finite } from "../shared/finite.ts";
 import { timeOf } from "../shared/time-of.ts";
 import { WINDOWS, ownLine } from "./limits-text.ts";
-import { resetInText } from "./reset-text.ts";
+
+/** Loaded on the call: only a model's own limit needs it, and the hub's child loads this module. */
+const resetTextModule = (): typeof import("./reset-text.ts") =>
+  createRequire(import.meta.url)("./reset-text.ts");
 
 const MIN_MS = 60_000;
 /** Two resets this close are the same window (a reading's rounding). */
@@ -629,8 +633,10 @@ export function runStopFailure(raw: string, { pidOf, env = process.env, now = Da
   if (!dir) return false;
   markStalled(dir, session, {
     error: "rate_limit",
-    // A model's own limit resets when its message says, not with the account's week (RISA-5622).
-    resetsAt: resetFromInput(raw, now) ?? (input.limitModel ? resetInText(input.limitResets, now) : null),
+    // A model's own limit resets when its message says, before any other time (RISA-5622).
+    resetsAt:
+      (input.limitModel ? resetTextModule().resetInText(input.limitResets, now) : null) ??
+      resetFromInput(raw, now),
     pid,
     now,
     account: envAccount(env),

@@ -29,6 +29,17 @@ describe("resetInText", () => {
     expect(at(`Sun 4am ${NY}`, Date.parse("2026-10-31T12:00:00Z"))).toBe("2026-11-01T09:00:00.000Z");
   });
 
+  it("finds the next of a repeated hour's two, and a time the clocks leave out", () => {
+    // 1am comes at 05:00Z and again at 06:00Z.
+    const on = (/** @type {string} */ now) => at(`1am ${NY}`, Date.parse(now));
+    expect(on("2026-11-01T04:30:00Z")).toBe("2026-11-01T05:00:00.000Z");
+    expect(on("2026-11-01T05:30:00Z")).toBe("2026-11-01T06:00:00.000Z");
+    expect(on("2026-11-01T06:30:00Z")).toBe("2026-11-02T06:00:00.000Z");
+    expect(at("1am (Europe/London)", Date.parse("2026-10-25T00:30:00Z"))).toBe("2026-10-25T01:00:00.000Z");
+    // 2:30am on 14 March 2027 is never shown: the clocks go from 2 to 3.
+    expect(at(`2:30am ${NY}`, Date.parse("2027-03-14T05:00:00Z"))).toBe("2027-03-14T07:30:00.000Z");
+  });
+
   it("takes this machine's zone when none is named", () => {
     const t = new Date(/** @type {number} */ (resetInText("4am", NOW)));
     expect([t.getHours(), t.getMinutes()]).toEqual([4, 0]);

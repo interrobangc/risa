@@ -27,10 +27,14 @@ function shownAt(at: number, zone: string | undefined): number {
   return Date.UTC(of("year"), of("month") - 1, of("day"), of("hour"), of("minute"));
 }
 
-/** When ZONE's clock shows SHOWN (as shownAt gives it): twice over, for a change of the clocks between. */
-function momentOf(shown: number, zone: string | undefined): number {
-  const first = shown - (shownAt(shown, zone) - shown);
-  return first + (shown - shownAt(first, zone));
+/**
+ * When ZONE's clock shows SHOWN (as shownAt gives it), earliest first: twice in the hour a change of the clocks
+ * repeats. In the hour one leaves out it is never shown: then the moment by the clock before the change.
+ */
+function momentsOf(shown: number, zone: string | undefined): number[] {
+  const [before, after] = [shown - DAY_MS, shown + DAY_MS].map((at) => shown - (shownAt(at, zone) - at));
+  const real = [...new Set([before!, after!])].filter((at) => shownAt(at, zone) === shown);
+  return real.length ? real.sort((x, y) => x - y) : [before!];
 }
 
 /** The first time after NOW that TEXT, what a message says after "resets", names; null when it can't be read. Pure. */
@@ -55,8 +59,8 @@ export function resetInText(text: string | null | undefined, now: number): numbe
     if (weekday && DAYS[day.getUTCDay()] !== weekday.toLowerCase()) continue;
     if (month && (MONTHS[day.getUTCMonth()] !== month.toLowerCase() || day.getUTCDate() !== Number(date)))
       continue;
-    const at = momentOf(day.getTime() + inDay, zone);
-    if (at > now) return at;
+    const at = momentsOf(day.getTime() + inDay, zone).find((t) => t > now);
+    if (at !== undefined) return at;
   }
   return null;
 }

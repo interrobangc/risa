@@ -549,6 +549,18 @@ describe("a hook's run, its pid handed in", () => {
     expect(h.read()[0].stalled).toBeUndefined();
   });
 
+  it("takes a model's own reset over a time in the failure's details, which counts when its text can't be read", () => {
+    const retry = NOW + 60 * MIN;
+    const reset = (/** @type {string} */ resets) => {
+      const h = hook(77);
+      const said = { ...JSON.parse(modelLimit("Fable", resets)), error_details: `retry after ${sec(retry)}` };
+      runStopFailure(JSON.stringify(said), h.opts);
+      return h.read()[0].stalled.resetsAt;
+    };
+    expect(reset("resets 4am (America/New_York)")).toBe("2026-11-23T09:00:00.000Z");
+    expect(reset("resets soon")).toBe(isoAt(retry));
+  });
+
   it("takes the account's week for a model's limit whose reset can't be read, and never its text for the account's", () => {
     const reset = (/** @type {string} */ said) => {
       const h = hook(77);
