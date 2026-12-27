@@ -319,6 +319,19 @@ describe("openTopicsOn", () => {
     expect(parsed).toHaveBeenCalledTimes(2);
   });
 
+  it("reads one commit whole, though another is fetched while it reads, and that one next", async () => {
+    const config = planning();
+    inStore({ "sample/backlog.md": BACKLOG, "sample/backlog-archive.md": ARCHIVE });
+    fetched(0);
+    elsewhere({ "sample/backlog.md": BACKLOG.replace("| `pond` |", "| `brook` |") });
+    const parsed = vi.fn(() => fetched(0));
+    const read = () => openTopicsOn(config, main, none, { env, parsed });
+    expect(await read()).toEqual(OPEN);
+    expect((await read())?.map((t) => t.topic)).toEqual(["garden", "brook"]);
+    expect((await read())?.map((t) => t.topic)).toEqual(["garden", "brook"]);
+    expect(parsed).toHaveBeenCalledTimes(2);
+  });
+
   it("rejects for a clone git can't read, where a plain read finds no topic", async () => {
     inStore({ "sample/backlog.md": BACKLOG });
     fetched(0);

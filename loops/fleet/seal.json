@@ -105,6 +105,8 @@
     "targetOf",
     "tenderFacts",
     "tenderFault",
+    "tenderScanSec",
+    "tenderToldOnce",
     "turnCourierOff",
     "turnCourierOn",
     "unitText",

@@ -16,7 +16,7 @@ The only thing other code may use. The code moves in by parts (RISA-4986); `seal
 - **The notice board:** raise, list, withdraw, the gate's lines for a session and for status.
 - **The tidy:** expire, archive, mark overdue, given which topics are done and which commits landed.
 - **Formats:** an ask's lines for a list, a review, an archive.
-- **Hub operations** for the store to serve: the asks' and the answers'.
+- **Hub operations** for the store to serve: the asks', the answers' and a console's push claims'.
 
 A listing is handed `owed`, whether an answered ask is still owed a look by whoever asked: it has no default, as a listing that forgot it would drop a late card in silence.
 

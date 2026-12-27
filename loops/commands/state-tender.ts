@@ -26,15 +26,15 @@ import { readAccounts, staleMsOf, usageFolder } from "../usage/door.ts";
 import { rankScan } from "./ask-rank-scan.ts";
 import { tryArgs, tryRanked } from "./state-tender-try.ts";
 
-/** The real scanners. The turn publisher's cursors and the processes' account folders are kept for their life: one set per tender. */
-export function scanners(): Scanners {
+/** The real scanners. The turn publisher's cursors and the processes' account folders are kept for their life: one set per tender. KEEP false: a scan that writes nothing on this machine. */
+export function scanners({ keep = true } = {}): Scanners {
   const cursors = new Map<string, Cursor>();
   const refused = new Set<string>();
   const seen = new Map();
   return {
     sessions: (o) => scanSessions({ ...o, seen }),
     activity: ({ path, now, config }) =>
-      activityRows(sessionsDirOf(path), { jobs: { main: path }, now, config }),
+      activityRows(sessionsDirOf(path), { jobs: { main: path }, now, config, keep }),
     presence: presenceFacts,
     *sessionRecords(path) {
       const dir = sessionsDirOf(path);
@@ -88,7 +88,7 @@ if (isMain(import.meta.url)) {
       process.exitCode = 1;
     }
   else if (tried)
-    tryRanked(scanners(), tried).then((code) => {
+    tryRanked(scanners({ keep: false }), tried).then((code) => {
       process.exitCode = code;
     });
   else

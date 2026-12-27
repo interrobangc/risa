@@ -204,8 +204,9 @@ function readEndedIndex(dir: string): Record<string, string> {
  * record it ever had, and a listing of who runs spent most of its time on them (RISA-5323). Each file is
  * stamped before it is read, so one written meanwhile is read again next time. For a listing alone: what
  * starts, ends, removes or tidies a session reads its record itself (record.test.mjs holds the readers).
+ * KEEP false writes no index: for a reader that may change nothing.
  */
-export function readUnended(dir: string): { name: string; record: SessionRecord }[] {
+export function readUnended(dir: string, { keep = true } = {}): { name: string; record: SessionRecord }[] {
   if (!existsSync(dir)) return [];
   const before = readEndedIndex(dir);
   const ended: Record<string, string> = {};
@@ -238,7 +239,7 @@ export function readUnended(dir: string): { name: string; record: SessionRecord 
     }
     return false;
   });
-  if (news && !liveDirRefusal(dir)) keepEndedIndex(dir, ended);
+  if (keep && news && !liveDirRefusal(dir)) keepEndedIndex(dir, ended);
   return found;
 }
 

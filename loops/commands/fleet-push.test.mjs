@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeAll, afterAll, expect, it } from "vitest";
+import { CLAIM_SECONDS } from "../attention/hub-pushes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
@@ -90,10 +91,23 @@ it("claims, refuses and marks, each one line of JSON and exit 0, whatever releas
   };
   // Without --no-pin the release the checkout pins answers, which has no such verb.
   expect(push(["cellar", id], { lead: [] })).toMatchObject({ code: 3 });
-  expect(said(push(["cellar", id]))).toEqual({ claimed: true, seconds: 120 });
+  expect(said(push(["cellar", id]))).toEqual({ claimed: true, seconds: CLAIM_SECONDS });
   expect(said(push(["cellar", id], { machine: "pantry" }))).toEqual({ claimed: false, reason: "held" });
   expect(said(push(["cellar", id, "--sent"]))).toEqual({ sent: true });
   expect(said(push(["cellar", id]))).toEqual({ claimed: false, reason: "sent" });
+});
+
+it("marks a question sent though the closed ones' claims can't be deleted, and says so beside the JSON", async () => {
+  const [id, closed] = [await ask(), await ask()];
+  for (const each of [id, closed]) push(["cellar", each]);
+  await db.query("update asks set done_at = now() where project = 'cellar' and id = $1", [closed]);
+  await db.exec(`create function no_delete() returns trigger language plpgsql as $$
+    begin raise exception 'the shelf is stuck'; end; $$;
+    create trigger no_delete before delete on ask_pushes for each row execute function no_delete();`);
+  const r = push(["cellar", id, "--sent"]);
+  await db.exec("drop trigger no_delete on ask_pushes; drop function no_delete();");
+  expect([r.code, r.out]).toEqual([0, '{"sent":true}\n']);
+  expect(r.err).toContain("weren't deleted: the shelf is stuck");
 });
 
 it.each([[["cellar"]], [["cellar", "a1", "a2"]], [["cellar", "a1", "--now"]], [[]]])(

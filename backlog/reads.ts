@@ -61,6 +61,11 @@ export function readBacklog(config: Config, main: string, opts: ReadOpts = {}): 
       : archived
         ? home.backlogTexts(config, main, read)
         : { backlog: home.backlogText(config, main, read), archive: null };
+  return readOf(config, texts);
+}
+
+/** The read of TEXTS, a backlog's and its archive's. */
+function readOf(config: Config, texts: { backlog: string | null; archive: string | null }): BacklogRead {
   const form = formOf(config);
   const table = () => (texts.backlog === null ? null : parseRegistry(form, texts.backlog));
   const items = (text: string | null) => (text === null ? [] : parse(form, text, { lenient: true }).items);
@@ -88,7 +93,14 @@ export function openTopics(
   main: string,
   opts: Omit<ReadOpts, "archived" | "wanted"> = {},
 ): { topic: string; after: string[] }[] {
-  const read = readBacklog(config, main, { ...opts, archived: "if-readable", wanted: "none" });
+  return openTopicsOf(readBacklog(config, main, { ...opts, archived: "if-readable", wanted: "none" }), opts);
+}
+
+/** openTopics, of READ. */
+function openTopicsOf(
+  read: BacklogRead,
+  { warn = console.error }: Pick<ReadOpts, "warn">,
+): { topic: string; after: string[] }[] {
   const rows = read.topics();
   if (!rows.length) return [];
   let archived: string[] = [];
@@ -96,7 +108,7 @@ export function openTopics(
     archived = read.archivedTopics().map((r) => r.topic);
   } catch (e) {
     // fallback: an archive that can't be parsed archives no topic (one may then read as waiting on it)
-    (opts.warn ?? console.error)(
+    warn(
       `the archive can't be parsed, so no topic counts as archived: ${e instanceof Error ? e.message : e}`,
     );
   }
@@ -104,7 +116,7 @@ export function openTopics(
 }
 
 /** How old a store clone's last good fetch may be for its topics to count as current. */
-const CLONE_FRESH_MS = 5 * 60_000;
+export const CLONE_FRESH_MS = 5 * 60_000;
 /** Each project's open topics as last parsed from its store's clone, at COMMIT. */
 const PARSED = new Map<string, { commit: string; topics: ReturnType<typeof openTopics> }>();
 
@@ -127,29 +139,33 @@ export async function openTopicsOn(
   }: Pick<ReadOpts, "env" | "warn"> & { now?: number; parsed?: () => void } = {},
 ): Promise<ReturnType<typeof openTopics> | null> {
   const opts = { env, fetch: false, ...(warn ? { warn } : {}) };
-  const parse = (hub?: ReadOpts["hub"]) => {
-    parsed();
-    return openTopics(config, main, { ...opts, ...(hub ? { hub } : {}) });
-  };
   const planning = planningStore(config);
-  if (!planning) return parse();
-  const store = storeFor(planning.repo, { env });
-  const strict = { fetch: false, strict: true };
-  if (store.read(switchPath(config) as string, strict) !== null) {
-    const read = await call("backlog.read", readArgs(storeNameOf(config), true, { wanted: "none" }));
-    return parse(() => read);
+  if (!planning) {
+    parsed();
+    return openTopics(config, main, opts);
   }
+  const store = storeFor(planning.repo, { env });
+  // The time first: a fetch meanwhile makes what is read newer than it says, never older. Then all of one commit:
+  // a file git can't read throws, where openTopics takes it for no file, and so for no topic.
   const fetchedAt = store.lastFetch();
   const commit = store.commit();
-  if (!commit || fetchedAt === null || now - fetchedAt >= CLONE_FRESH_MS) return null;
+  if (!commit) return null;
+  const moved = switchPath(config) as string;
+  if (store.readAt(commit, [moved])[moved] !== null) {
+    const read = await call("backlog.read", readArgs(storeNameOf(config), true, { wanted: "none" }));
+    parsed();
+    return openTopics(config, main, { ...opts, hub: () => read });
+  }
+  if (fetchedAt === null || now - fetchedAt >= CLONE_FRESH_MS) return null;
   const key = JSON.stringify([storeRoot(env), planning.repo, planning.folder, config.backlog]);
   const kept = PARSED.get(key);
   if (kept?.commit === commit) return kept.topics;
-  // Read strictly first: openTopics takes a file git can't read for no file, and so for no topic.
-  store.readMany([planning.backlog, planning.archive], strict);
-  const topics = parse(() => {
-    throw new Error("its backlog moved to the hub while it was read");
-  });
+  const texts = store.readAt(commit, [planning.backlog, planning.archive]);
+  parsed();
+  const topics = openTopicsOf(
+    readOf(config, { backlog: texts[planning.backlog], archive: texts[planning.archive] }),
+    opts,
+  );
   PARSED.set(key, { commit, topics });
   return topics;
 }

@@ -58,9 +58,12 @@ async function askedOf(
   if (!open.length) return { project, questions: [] };
   if (!onStandardTimes(env)) return null;
   // Loaded for an open question alone: the backlog is large, and most rounds have none.
-  const { openTopicsOn } = await import("../../backlog/door.ts");
+  const { CLONE_FRESH_MS, openTopicsOn } = await import("../../backlog/door.ts");
   const rows = await openTopicsOn(config, main, hub, { env, warn: log, parsed });
-  if (!rows) log("not ranked, left out: its backlog's copy here wasn't fetched in the last 5 minutes");
+  if (!rows)
+    log(
+      `not ranked, left out: its backlog's copy here wasn't fetched in the last ${CLONE_FRESH_MS / 60_000} minutes`,
+    );
   return rows && { project, main, open, rows };
 }
 

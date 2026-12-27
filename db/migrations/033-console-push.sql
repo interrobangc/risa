@@ -17,6 +17,12 @@ where d.kind = 'digest'
   and jsonb_typeof(d.record->'machine') = 'string'
   and d.record->>'machine' <> '';
 
+-- Whether an ask is an open question: the one SQL rule of it, for the view below and the claim.
+create or replace function public.is_open_question(a public.asks) returns boolean
+language sql stable as $$
+  select a.kind = 'question' and a.archived_at is null and a.done_at is null and a.ask->>'answeredAt' is null
+$$;
+
 -- 031's view with one more column, HOME: whether the row's machine is the project's home; null when no one can say
 -- (no readable digest, or two machines claim it). The rows and their order stay as they were.
 create or replace view fleet_read.asks_ranked as
@@ -39,10 +45,7 @@ select
         case when jsonb_typeof(f.fact->'questions') = 'array' then f.fact->'questions' else '[]'::jsonb end
       ) with ordinality as q(entry, n)
       join public.asks a on a.project = f.fact->>'project' and a.id = q.entry->>'id'
-      where a.kind = 'question'
-        and a.archived_at is null
-        and a.done_at is null
-        and a.ask->>'answeredAt' is null
+      where public.is_open_question(a)
     ),
     '[]'::jsonb
   ) as questions,

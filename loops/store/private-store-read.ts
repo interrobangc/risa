@@ -610,6 +610,12 @@ export function readsOf(clone: Clone) {
     commit(): string | null {
       return present(false, true) ? tip(true) : null;
     },
+    /** `readMany` at the commit AT (commit's), strictly and with no fetch: one state, whatever is fetched meanwhile. */
+    readAt(at: string, files: string[]): Record<string, string | null> {
+      files.forEach(checkFile);
+      present(false, true);
+      return showMany(at, files, true);
+    },
     /**
      * Fetches, whatever the tick has fetched already: for a caller about to act on what the store says now
      * (RISA-5272). False when it couldn't: what is read next is an older copy.

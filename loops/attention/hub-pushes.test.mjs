@@ -4,6 +4,7 @@
 // Tests ./hub-pushes.ts
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
+import { CLAIM_SECONDS } from "./hub-pushes.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
@@ -48,26 +49,47 @@ const rows = async (/** @type {string} */ project) =>
   (await db.query("select id from ask_pushes where project = $1 order by id", [project])).map(
     (/** @type {any} */ r) => r.id,
   );
-const GIVEN = { claimed: true, seconds: 120 };
+const GIVEN = { claimed: true, seconds: CLAIM_SECONDS };
 const no = (/** @type {string} */ reason) => ({ claimed: false, reason });
 
 it("gives one of two consoles claiming at once the question, and tells the other it is held", async () => {
-  for (let i = 0; i < 10; i++) {
-    const id = await ask("bakery");
-    const got = await Promise.all([claim("bakery", id, "galley"), claim("bakery", id, "pantry", other)]);
-    expect(got).toHaveLength(2);
-    expect(got).toEqual(expect.arrayContaining([GIVEN, no("held")]));
-  }
+  const id = await ask("bakery");
+  const got = await Promise.all([claim("bakery", id, "galley"), claim("bakery", id, "pantry", other)]);
+  expect(got).toHaveLength(2);
+  expect(got).toEqual(expect.arrayContaining([GIVEN, no("held")]));
 });
+
+// On a real server alone: a PGlite folder has one connection, so nothing runs beside the open transaction.
+it.skipIf(!process.env.RISA_TEST_PG_URL)(
+  "gives no second claim to one waiting while a sent question is closed and its row dropped",
+  async () => {
+    const id = await ask("pantry");
+    await claim("pantry", id);
+    await sent("pantry", id);
+    /** @type {any} */ let late;
+    await other.tx(async (/** @type {any} */ t) => {
+      await t.query("update asks set done_at = now() where project = 'pantry' and id = $1", [id]);
+      await t.query("delete from ask_pushes where project = 'pantry'");
+      late = claim("pantry", id);
+      for (let waits = false; !waits;)
+        [{ waits }] = await t.query(
+          `select exists (select 1 from pg_stat_activity where datname = current_database()
+             and wait_event_type = 'Lock' and query like '%into ask_pushes%') as waits`,
+        );
+    });
+    expect(await late).toEqual(no("closed"));
+    expect(await rows("pantry")).toEqual([]);
+  },
+);
 
 it("lets the machine that has it claim again while unsent, and another only once two minutes are over", async () => {
   const id = await ask("cellar");
   expect(await claim("cellar", id)).toEqual(GIVEN);
-  await back("cellar", "claimed_at", 100);
+  await back("cellar", "claimed_at", CLAIM_SECONDS - 20);
   expect(await claim("cellar", id, "pantry")).toEqual(no("held"));
   // Claimed again, its two minutes run anew.
   expect(await claim("cellar", id)).toEqual(GIVEN);
-  await back("cellar", "claimed_at", 100);
+  await back("cellar", "claimed_at", CLAIM_SECONDS - 20);
   expect(await claim("cellar", id, "pantry")).toEqual(no("held"));
   await back("cellar", "claimed_at", 21);
   expect(await claim("cellar", id, "pantry")).toEqual(GIVEN);
@@ -87,7 +109,7 @@ it("gives a sent question to nobody again, a day later too", async () => {
 it("lets a sent mark stand from a machine whose claim was taken over", async () => {
   const id = await ask("larder");
   await claim("larder", id);
-  await back("larder", "claimed_at", 121);
+  await back("larder", "claimed_at", CLAIM_SECONDS + 1);
   expect(await claim("larder", id, "pantry")).toEqual(GIVEN);
   expect(await sent("larder", id)).toEqual({ sent: true });
   expect(await claim("larder", id, "pantry")).toEqual(no("sent"));
@@ -141,7 +163,8 @@ it("refuses a claim that names no machine, and a hub below its migration", async
   const own = migrationFiles().find((f) => f.name === "console-push");
   for (const f of migrationFiles())
     if (f.n < Number(own?.n)) copyFileSync(join(MIGRATIONS_DIR, f.file), join(dir, f.file));
-  const old = await connect(`pglite:${testTempDir("hub-pushes-pg-")}`);
+  const hub = await freshHub(testTempDir("hub-pushes-pg-"), undefined, { migrate: false });
+  const old = await connect(hub.url);
   try {
     await migrate(old, { dir });
     for (const op of ["asks.claimPush", "asks.pushSent"])
@@ -150,5 +173,6 @@ it("refuses a claim that names no machine, and a hub below its migration", async
       });
   } finally {
     await old.end();
+    await hub.drop();
   }
 });

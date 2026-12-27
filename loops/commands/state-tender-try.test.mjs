@@ -1,11 +1,21 @@
 // `state-tender.ts ranked` as its process (state-tender-try.ts): what a tender of this release would rank, on a
 // fictional machine whose project keeps its backlog in a git store, with nothing written on it or on the hub.
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
+import { cloneName } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { SECTION, toRows } from "../test-support/backlog-text.ts";
 import { makeRemote } from "../test-support/private-store-fixture.mjs";
@@ -33,7 +43,7 @@ const filesIn = (/** @type {string} */ dir) =>
       .map((f) => [f, readFileSync(f, "latin1")]),
   );
 
-/** The machine: the bakery and the cellar with a question open and its asker ended, the attic with none, all their backlogs in one store, the dairy with a question open and its backlog moved to the hub, and a session of the bakery whose transcript ends on a refused login. */
+/** The machine: the bakery and the cellar with a question open and its asker ended, the attic with none, all their backlogs in one store, the dairy with a question open and its backlog moved to the hub, and a session of the bakery whose transcript ends on a refused login, and one long ended. CALLS: a file outside ROOT, each of the claude stub's calls a line. */
 async function world() {
   const root = testTempDir("tender-try-");
   const home = join(root, "home");
@@ -133,7 +143,15 @@ async function world() {
     configDir: dir,
   });
   put(join(repos[0], ".loops/.heartbeat/prd-oven/session.json"), { pid: process.pid, transcript });
-  put(join(root, "claude-stub"), `#!/bin/sh\n[ "$1" = agents ] && echo "[]" || exit 1\n`, 0o755);
+  const ended = join(repos[0], ".loops/.sessions/prd-yeast.json");
+  put(ended, { pid: 999_998, kind: "prd", started, ended: started });
+  utimesSync(ended, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+  const calls = join(testTempDir("tender-try-calls-"), "calls");
+  put(
+    join(root, "claude-stub"),
+    `#!/bin/sh\necho "$1" >> "${calls}"\n[ "$1" = agents ] && echo "[]" || exit 1\n`,
+    0o755,
+  );
   put(join(home, "machine.json"), {
     repos: repos.map((path) => ({ path })),
     accounts: [
@@ -153,43 +171,98 @@ async function world() {
   });
   const ranked = (/** @type {string[]} */ ...args) =>
     runGroup(process.execPath, [FRONT, "ranked", ...args], { env, encoding: "utf8", limit: 60 });
-  return { root, url, db, ranked };
+  return { root, url, db, ranked, calls, clone: join(clones, cloneName(remote)), repos };
 }
 
-it("prints each round's marks, clone ages and cost, one listing an account and no unchanged clone parsed twice, and leaves the hub and the machine as they were", async () => {
-  const { root, url, db, ranked } = await world();
-  const before = filesIn(root);
-  const r = ranked("--rounds", "2", "--every", "1");
+const onServer = it.skipIf(!process.env.RISA_TEST_PG_URL);
+/** The rounds R printed, exit 0 and nothing on stderr. */
+const roundsOf = (/** @type {{ stdout: unknown, stderr: unknown, status: unknown }} */ r) => {
   expect([r.stderr, r.status]).toEqual(["", 0]);
-  const out = String(r.stdout);
-  const rounds = out
+  return String(r.stdout)
     .trim()
     .split("\n")
     .map((l) => JSON.parse(l));
-  expect(rounds.map((o) => [o.round, o.backlogsParsed, o.listings, o.said])).toEqual([
-    [1, 3, { pastry: 1 }, []],
-    // The dairy's alone, read from the hub each round.
-    [2, 1, { pastry: 1 }, []],
-  ]);
-  const asked = [{ id: "a1", urgency: "now", push: true }];
-  for (const { projects } of rounds)
-    expect(
-      projects.map((/** @type {any} */ p) => [
-        p.project,
-        p.home.digest,
-        p.row,
-        p.questions,
-        p.cloneAgeSec >= 0,
-      ]),
-    ).toEqual([
-      ["bakery", "galley", true, asked, true],
-      ["cellar", null, true, asked, true],
-      ["attic", null, true, [], true],
-      ["dairy", null, true, asked, true],
+};
+
+onServer(
+  "prints each round's marks, clone ages and cost, one listing an account and no unchanged clone parsed twice, and leaves the hub and the machine as they were",
+  async () => {
+    const { root, url, db, ranked, calls } = await world();
+    const before = filesIn(root);
+    const r = ranked("--rounds", "2", "--every", "1");
+    const rounds = roundsOf(r);
+    const out = String(r.stdout);
+    expect(rounds.map((o) => [o.round, o.backlogsParsed, o.listings, o.said])).toEqual([
+      [1, 3, { pastry: 1 }, []],
+      // The dairy's alone, read from the hub each round.
+      [2, 1, { pastry: 1 }, []],
     ]);
-  for (const secret of [TEXT, url, new URL(url).password || url]) expect(out).not.toContain(secret);
-  expect(filesIn(root)).toEqual(before);
-  expect(await db.query("select 1 from machine_facts")).toEqual([]);
+    const asked = [{ id: "a1", urgency: "now", push: true }];
+    for (const { projects } of rounds)
+      expect(
+        projects.map((/** @type {any} */ p) => [
+          p.project,
+          p.home.digest,
+          p.row,
+          p.questions,
+          Number.isFinite(p.cloneAgeSec) && p.cloneAgeSec >= 0,
+        ]),
+      ).toEqual([
+        ["bakery", "galley", true, asked, true],
+        ["cellar", null, true, asked, true],
+        ["attic", null, true, [], true],
+        ["dairy", null, true, asked, true],
+      ]);
+    for (const secret of [TEXT, url, new URL(url).password || url]) expect(out).not.toContain(secret);
+    expect(filesIn(root)).toEqual(before);
+    expect(await db.query("select 1 from machine_facts")).toEqual([]);
+    // By the program's own count: one listing a round for the scan and both rankings by the clone.
+    expect(readFileSync(calls, "utf8").match(/^agents$/gm)).toHaveLength(2);
+  },
+);
+
+onServer(
+  "says a fault once while it stays, one of a clone nothing ranks by too, and no URL's token",
+  async () => {
+    const { ranked, clone, repos } = await world();
+    const head = join(clone, "FETCH_HEAD");
+    const old = new Date(Date.now() - 600_000);
+    utimesSync(head, old, old);
+    const stale = (/** @type {string} */ name) =>
+      expect.stringMatching(new RegExp(`^the questions of ${name} .*left out: its backlog's copy`));
+    expect(roundsOf(ranked("--rounds", "2", "--every", "1")).map((o) => o.said)).toEqual([
+      [stale("bakery"), stale("cellar")],
+      [],
+    ]);
+
+    rmSync(head);
+    symlinkSync(head, head);
+    const repo = "https://baker:hush@example.invalid/store.git";
+    const file = join(repos[1], "risa.json");
+    const config = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify({ ...config, inbox: { ...config.inbox, repo } }));
+    mkdirSync(join(clone, "..", cloneName(repo)));
+    const r = ranked();
+    const [{ said, projects }] = roundsOf(r);
+    expect(said).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^the clone of attic .*its last fetch can't be told: ELOOP/),
+        expect.stringMatching(/^the questions of cellar .*https:\/\/\*\*\*@example\.invalid/),
+      ]),
+    );
+    expect(String(r.stdout)).not.toMatch(/hush|baker:/);
+    expect(projects[2]).toMatchObject({ project: "attic", row: true, cloneAgeSec: null });
+  },
+);
+
+it("refuses a hub that is a folder, exit 1, and makes none", () => {
+  const home = testTempDir("tender-try-folder-");
+  const hub = join(home, "hub");
+  const env = childEnv({ HOME: home, RISA_HUB_URL: `pglite:${hub}` });
+  const r = runGroup(process.execPath, [FRONT, "ranked"], { env, encoding: "utf8", limit: 60 });
+  expect([r.status, String(r.stdout)]).toEqual([1, ""]);
+  expect(String(r.stderr)).toMatch(/^state-tender: this machine's hub is no Postgres server/);
+  expect(existsSync(hub)).toBe(false);
 });
 
 it.each([["--rounds"], ["--rounds", "0"], ["--every", "x"], ["--publish", "1"]])(

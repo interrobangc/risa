@@ -89,9 +89,12 @@ export const runTender = onCall(tenders, "run");
 
 const tenderScan = (): typeof import("./tender-facts.ts") => require("./tender-facts.ts");
 export const tenderFacts = onCall(tenderScan, "tenderFacts");
+/** The seconds between a tender's scans. */
+export const tenderScanSec = (): number => tenderScan().SCAN_SEC;
 
 const tenderText = (): typeof import("./tender-text.ts") => require("./tender-text.ts");
 export const tenderFault = onCall(tenderText, "message");
+export const tenderToldOnce = onCall(tenderText, "toldOnce");
 
 const starts = (): typeof import("./state-tender-start.ts") => require("./state-tender-start.ts");
 export const ensureTender = onCall(starts, "ensureTender");
