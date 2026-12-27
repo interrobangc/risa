@@ -1,0 +1,154 @@
+// A console's claim on a question before it pushes it (hub-pushes.ts), on a test hub: who gets it, how long it
+// holds, and why another is refused. Time is moved by changing the stored time. All projects, machines and asks
+// are fictional.
+// Tests ./hub-pushes.ts
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
+import { copyFileSync } from "node:fs";
+import { join } from "node:path";
+import { freshHub } from "../test-support/test-hub.ts";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+
+const T0 = "2026-12-20T09:00:00.000Z";
+/** @type {string} */ let folder;
+/** Two consoles' own connections. @type {any} */ let db;
+/** @type {any} */ let other;
+/** @type {() => Promise<void>} */ let drop;
+beforeAll(async () => {
+  folder = tempDir("hub-pushes-");
+  const hub = await freshHub(join(folder, "hub"));
+  drop = hub.drop;
+  [db, other] = [await connect(hub.url), await connect(hub.url)];
+});
+afterAll(async () => {
+  await Promise.all([db?.end(), other?.end()]);
+  await drop?.();
+  removeTemp(folder);
+});
+
+const ask = async (/** @type {string} */ project, fields = {}) =>
+  (
+    await OPS["asks.create"](db, {
+      project,
+      machine: "galley",
+      ask: { kind: "question", askedAt: T0, topic: "ovens", text: "t", options: [], ...fields },
+    })
+  ).id;
+const claim = (/** @type {string} */ project, /** @type {string} */ id, machine = "galley", on = db) =>
+  OPS["asks.claimPush"](on, { project, id, machine });
+const sent = (/** @type {string} */ project, /** @type {string} */ id, machine = "galley") =>
+  OPS["asks.pushSent"](db, { project, id, machine });
+const back = (/** @type {string} */ project, /** @type {string} */ column, /** @type {number} */ seconds) =>
+  db.query(
+    `update ask_pushes set ${column} = ${column} - make_interval(secs => ${seconds}) where project = $1`,
+    [project],
+  );
+const rows = async (/** @type {string} */ project) =>
+  (await db.query("select id from ask_pushes where project = $1 order by id", [project])).map(
+    (/** @type {any} */ r) => r.id,
+  );
+const GIVEN = { claimed: true, seconds: 120 };
+const no = (/** @type {string} */ reason) => ({ claimed: false, reason });
+
+it("gives one of two consoles claiming at once the question, and tells the other it is held", async () => {
+  for (let i = 0; i < 10; i++) {
+    const id = await ask("bakery");
+    const got = await Promise.all([claim("bakery", id, "galley"), claim("bakery", id, "pantry", other)]);
+    expect(got).toHaveLength(2);
+    expect(got).toEqual(expect.arrayContaining([GIVEN, no("held")]));
+  }
+});
+
+it("lets the machine that has it claim again while unsent, and another only once two minutes are over", async () => {
+  const id = await ask("cellar");
+  expect(await claim("cellar", id)).toEqual(GIVEN);
+  await back("cellar", "claimed_at", 100);
+  expect(await claim("cellar", id, "pantry")).toEqual(no("held"));
+  // Claimed again, its two minutes run anew.
+  expect(await claim("cellar", id)).toEqual(GIVEN);
+  await back("cellar", "claimed_at", 100);
+  expect(await claim("cellar", id, "pantry")).toEqual(no("held"));
+  await back("cellar", "claimed_at", 21);
+  expect(await claim("cellar", id, "pantry")).toEqual(GIVEN);
+  expect(await claim("cellar", id)).toEqual(no("held"));
+});
+
+it("gives a sent question to nobody again, a day later too", async () => {
+  const id = await ask("attic");
+  await claim("attic", id);
+  expect(await sent("attic", id)).toEqual({ sent: true });
+  for (const machine of ["galley", "pantry"]) expect(await claim("attic", id, machine)).toEqual(no("sent"));
+  for (const column of ["claimed_at", "sent_at"]) await back("attic", column, 86_400);
+  for (const machine of ["galley", "pantry"]) expect(await claim("attic", id, machine)).toEqual(no("sent"));
+  expect(await sent("attic", id)).toEqual({ sent: true });
+});
+
+it("lets a sent mark stand from a machine whose claim was taken over", async () => {
+  const id = await ask("larder");
+  await claim("larder", id);
+  await back("larder", "claimed_at", 121);
+  expect(await claim("larder", id, "pantry")).toEqual(GIVEN);
+  expect(await sent("larder", id)).toEqual({ sent: true });
+  expect(await claim("larder", id, "pantry")).toEqual(no("sent"));
+});
+
+it("calls a question no longer open, a report and an unknown id closed, and keeps no row of them", async () => {
+  const project = "scullery";
+  const closed = [
+    await ask(project, { answer: "yes", answeredAt: T0 }),
+    await ask(project, { doneAt: T0 }),
+    await ask(project),
+    await ask(project, { kind: "report" }),
+    "a99",
+  ];
+  await OPS["asks.archive"](db, { project, ids: [closed[2]] });
+  for (const id of closed) expect(await claim(project, id)).toEqual(no("closed"));
+  expect(await rows(project)).toEqual([]);
+  expect(await sent(project, "a99")).toEqual({ sent: false });
+});
+
+it("is unsettled while the digest and the lead's lease name two machines, and given once they agree", async () => {
+  const project = "brewhouse";
+  const id = await ask(project);
+  await OPS["records.put"](db, { kind: "digest", key: project, record: { machine: "galley" } });
+  await db.query("insert into leads (project, machine) values ($1, 'pantry')", [project]);
+  expect(await claim(project, id)).toEqual(no("unsettled"));
+  await OPS["records.put"](db, { kind: "digest", key: project, record: { machine: "pantry" } });
+  // By either machine: home or not, a console may push it.
+  expect(await claim(project, id)).toEqual(GIVEN);
+});
+
+it("drops the claims of a project's closed questions at its next sent mark, no other project's", async () => {
+  const [one, two] = [await ask("dairy"), await ask("dairy")];
+  const elsewhere = await ask("smokehouse");
+  expect(elsewhere).toBe(one);
+  for (const id of [one, two]) await claim("dairy", id);
+  // One id in two projects is two claims.
+  expect(await claim("smokehouse", elsewhere, "pantry")).toEqual(GIVEN);
+  for (const project of ["dairy", "smokehouse"]) {
+    const { rev, ask: doc } = await OPS["asks.get"](db, { project, id: one });
+    await OPS["asks.update"](db, { project, id: one, rev, ask: { ...doc, answer: "yes", answeredAt: T0 } });
+  }
+  expect(await rows("dairy")).toEqual([one, two]);
+  expect(await sent("dairy", two)).toEqual({ sent: true });
+  expect([await rows("dairy"), await rows("smokehouse")]).toEqual([[two], [elsewhere]]);
+});
+
+it("refuses a claim that names no machine, and a hub below its migration", async () => {
+  await expect(OPS["asks.claimPush"](db, { project: "bakery", id: "a1" })).rejects.toThrow("no machine");
+  const dir = testTempDir("hub-pushes-old-");
+  const own = migrationFiles().find((f) => f.name === "console-push");
+  for (const f of migrationFiles())
+    if (f.n < Number(own?.n)) copyFileSync(join(MIGRATIONS_DIR, f.file), join(dir, f.file));
+  const old = await connect(`pglite:${testTempDir("hub-pushes-pg-")}`);
+  try {
+    await migrate(old, { dir });
+    for (const op of ["asks.claimPush", "asks.pushSent"])
+      await expect(OPS[op](old, { project: "bakery", id: "a1", machine: "galley" })).rejects.toMatchObject({
+        name: "HubOld",
+      });
+  } finally {
+    await old.end();
+  }
+});

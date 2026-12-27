@@ -9,7 +9,7 @@ The page rewrite-review accepted on 2026-12-23 under the user's delegation (the 
 The only thing other code may use. The code moves in by parts (RISA-4986); `seal.json` lists the names it exports so far.
 
 - **An ask:** file one (a question with its options, recommendation and default; a report; a card), read, list, rank, answer, settle a due default, dismiss, and what stands of it as a value (awaiting, answered, decided for you, dismissed, its `blocks` mark).
-- **Reaching the user:** from handed-in facts of who is live and who waits, who tells the user of an ask as it is filed, which asks are pushed, which are relayed and by whom, which are held for the tender or the coordinator, what is overdue; the marks of each; the push's words.
+- **Reaching the user:** from handed-in facts of who is live and who waits, who tells the user of an ask as it is filed, which asks are pushed, which are relayed and by whom, which are held for the tender or the coordinator, what is overdue; the marks of each; the push's words. For a console, which pushes by itself: the claim that lets one alone push a question, and its mark once sent (`pushOps`); it touches none of the marks above.
 - **The wait:** wait for one ask's answer, watch for new ones.
 - **Answers from elsewhere:** an answer given on another machine or in the console, applied here.
 - **Reports:** send a report, file one (the backlog is called to file it, messaging to tell of it), the hold of a report for the tender, the signal. Handed in, as ports: the send, the run log, the backlog's notices, whether a commit is in a release.
@@ -68,9 +68,9 @@ Older releases and risa-console read these.
 - **An ask's files:** `.loops/.asks/a<n>.json`, `archive/`, `.on-hub`, `.queue/q<n>.json`, `.shown.json`, `.watch-seen.json`, the per-id and importing locks.
 - **A notice's files:** `.loops/.notices/n<id>.json`, its counter `.seq` and `.seen/`.
 - **The run log:** the `report` and `signal` events in `.run-log.jsonl`.
-- **The hub:** the tables `asks` and `answers`, the views `fleet_read.answers`, `fleet_read.asks_needs_user`, `fleet_read.asks_open`, `fleet_read.asks_ranked` and `fleet_read.reports_held`, the channel `asks`, and every operation's name.
+- **The hub:** the tables `asks`, `answers` and `ask_pushes`, the views `fleet_read.answers`, `fleet_read.asks_needs_user`, `fleet_read.asks_open`, `fleet_read.asks_ranked` and `fleet_read.reports_held`, the channel `asks`, and every operation's name.
 - **The private store:** `<project>.answers.json`, its name ending on the door (`ANSWERS_SUFFIX`) for the hub cutover and the fleet view.
-- **The commands:** `risa ask`, `asks`, `answer`, `report`, `notice`, `notices` and `card` with every flag, and the PushNotification lines a session is told.
+- **The commands:** `risa fleet push` and its JSON; `risa ask`, `asks`, `answer`, `report`, `notice`, `notices` and `card` with every flag, and the PushNotification lines a session is told.
 
 ## What keeps this page true
 

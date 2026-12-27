@@ -6,8 +6,8 @@
 // The front: the usage, the verbs by name, the view (fleet-view.ts gathers it, fleet-text.ts
 // renders it), `ready` (fleet's readyCli) and `help`, and the command line, which routes.ts
 // starts with --main (the main checkout) and the arguments. A later verb goes in the module of
-// its subject, its line in VERBS and USAGE: the records (fleet-record-verbs.ts), the rest
-// (fleet-verbs.ts), the backlog prompt's lines (fleet-prompt-lines.ts). What they share is in
+// its subject, its line in VERBS and USAGE: the records (fleet-record-verbs.ts), a console's claim
+// on a push (fleet-push.ts), the rest (fleet-verbs.ts), the backlog prompt's lines (fleet-prompt-lines.ts). What they share is in
 // fleet-args.ts, so no verb imports this module. A hub that can't serve what a verb reads is one
 // line, exit 1.
 import { ConfigError, toolCmd } from "../config/config.ts";
@@ -18,6 +18,7 @@ import { StoreError } from "../store/private-store-read.ts";
 import { UsageError } from "./fleet-args.ts";
 import type { Ctx } from "./fleet-args.ts";
 import { promptLinesVerb } from "./fleet-prompt-lines.ts";
+import { push } from "./fleet-push.ts";
 import { accountMode, budget, prefer, prefs, rank, ranks } from "./fleet-record-verbs.ts";
 import { formatFleet } from "./fleet-text.ts";
 import { answer, brief, claims, digest, machines, queue } from "./fleet-verbs.ts";
@@ -41,6 +42,12 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 store, applied by its home dispatcher within about a tick; refused when
                                 the digest lists no such ask, shows it answered or defaulted, for a reply
                                 to a report, or while another entry for it waits
+  fleet push <project> <ask id> [--sent]
+                                for a console, before it pushes a question to the phone: claim it on the
+                                hub, so that one console alone pushes it (--sent: a phone took it); prints
+                                one JSON object, {"claimed":true,"seconds":<n>}, how long the claim holds
+                                unsent, or {"claimed":false,"reason":"sent"|"held"|"closed"|"unsettled"};
+                                exit 1 when the hub can't serve; run it as risa --no-pin fleet push
   fleet rank <project>[/<topic>] [--order <n>] [--hold | --no-hold] [--lanes <n>] --why "<text>"
              --source user|opus|fable [--hard <id>] [--cites <pref id>]
                                 set a rank (one row per project and topic; a set replaces it): order
@@ -153,6 +160,7 @@ export const VERBS = {
   prefer,
   prefs,
   "prompt-lines": promptLinesVerb,
+  push,
   queue,
   rank,
   ranks,

@@ -100,6 +100,7 @@ export {
 } from "./reach-marks.ts";
 export { COORDINATOR_LINE, RELAY_LINE, TENDER_LINE, formatRelay, pushLine, pushText } from "./reach-text.ts";
 export { asksOps } from "./hub-asks.ts";
+export { pushOps } from "./hub-pushes.ts";
 export { doneTopicsOf, movedPastWhy, tidyAsks } from "./tidy.ts";
 export { answersOps } from "./hub-answers.ts";
 export {
