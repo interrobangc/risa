@@ -267,13 +267,23 @@ describe("pnpm prd watchdog (stub recover)", () => {
     expect(read("not a pid\n")).toEqual({ lock: "stale", pid: null });
     expect(read(`${DEAD_PID}\n`)).toEqual({ lock: "stale", pid: DEAD_PID });
     expect(read(`${process.pid}\n`)).toEqual({ lock: "live", pid: process.pid });
-    // The exec'd sleep never reaps its finished child: a zombie, which kill(pid, 0) still finds.
-    const child = spawnGroup("sh", ["-c", "sleep 0 & echo $!; exec sleep 60"], {
-      stdio: ["ignore", "pipe", "inherit"],
-    });
+    // The exec'd sleep never reaps its finished child: a zombie, which kill(pid, 0) still finds. The child
+    // ends only once the exec is done: the shell would reap one that ended before it (RISA-5321).
+    const go = join(root, "zombie-go");
+    onTestFinished(() => rmSync(go, { force: true }));
+    const line = `(until [ -e "${go}" ]; do sleep 0.05; done) & echo $!; exec sleep 300`;
+    const child = spawnGroup("sh", ["-c", line], { stdio: ["ignore", "pipe", "inherit"] });
     onTestFinished(() => child.stopGroup());
     const zombie = await new Promise((r) => child.stdout.once("data", (d) => r(Number(String(d)))));
-    const stat = () => runGroup("ps", ["-o", "stat=", "-p", String(zombie)], { encoding: "utf8" }).stdout;
+    const ps = (/** @type {string} */ field, /** @type {number | undefined} */ pid) =>
+      runGroup("ps", ["-o", `${field}=`, "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
+    for (
+      const end = Date.now() + scaledWait(10_000);
+      !/sleep$/.test(ps("comm", child.pid)) && Date.now() < end;
+    )
+      await new Promise((r) => setTimeout(r, 50));
+    writeFileSync(go, "");
+    const stat = () => ps("stat", zombie);
     for (const end = Date.now() + scaledWait(10_000); !stat().startsWith("Z") && Date.now() < end;)
       await new Promise((r) => setTimeout(r, 50));
     expect(stat()).toMatch(/^Z/);

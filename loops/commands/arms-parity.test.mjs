@@ -12,21 +12,20 @@
 //
 // It stays until the bash library goes (ddd-command-router-1-4).
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 // Imported, not run here: a change to arms.ts selects this test (vitest related).
 import "./arms.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { scaledWait } from "../test-support/test-limits.mjs";
+import { poolCores, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const TRUNK = SAMPLE.branches.trunk;
 const PRD = SAMPLE.branches.prefixes.prd;
 const NODE = process.execPath;
-const POOL = Math.max(2, Math.min(availableParallelism(), 10));
+const POOL = Math.max(2, Math.min(poolCores(), 10));
 
 /** The plan checker: each argument on its own line, as the parity rule prints them. */
 const CHECKER_STUB = `for (const a of process.argv.slice(2)) console.log(\`arg \${a}\`);\n`;

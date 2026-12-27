@@ -12,13 +12,11 @@
 // Under node_modules the child preloads loops/commands/ts-hook.mjs, as hub-ops.ts reaches .ts (RISA-2854).
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { HubDown, HubOld } from "./hub-db.ts";
+import { HUB_TIMEOUT_MS, HubDown, HubOld, callLimit } from "./hub-db.ts";
 import type { KeptDb } from "./hub-ops.ts";
 
 const HUB_OPS = fileURLToPath(new URL("./hub-ops.ts", import.meta.url));
 const TS_HOOK = fileURLToPath(new URL("../commands/ts-hook.mjs", import.meta.url));
-/** How long one call may take, connect included. */
-export const HUB_TIMEOUT_MS = 30_000;
 /** The most one call may print: a project's whole cost ledger (cost.rows) runs to megabytes. */
 export const HUB_MAX_BUFFER = 512 * 1024 * 1024;
 
@@ -78,7 +76,7 @@ export async function hubCallHere(
   args: any = null,
   {
     env = process.env,
-    timeoutMs = HUB_TIMEOUT_MS,
+    timeoutMs = callLimit(HUB_TIMEOUT_MS, env),
     keep,
   }: { env?: NodeJS.ProcessEnv; timeoutMs?: number; keep?: KeptDb } = {},
 ): Promise<any> {
@@ -113,7 +111,7 @@ export function hubCall(
   args: any = null,
   {
     env = process.env,
-    timeoutMs = HUB_TIMEOUT_MS,
+    timeoutMs = callLimit(HUB_TIMEOUT_MS, env),
     maxBuffer = HUB_MAX_BUFFER,
   }: { env?: NodeJS.ProcessEnv; timeoutMs?: number; maxBuffer?: number } = {},
 ): any {

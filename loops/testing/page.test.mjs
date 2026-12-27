@@ -128,11 +128,16 @@ describe("testing's page", () => {
         (f) =>
           /\.(ts|mjs|sh|json|yml)$/.test(f) && !/\.test\.|\/seal\.json$/.test(f) && existsSync(join(ROOT, f)),
       )
-      .map((f) => ({ f, text: readFileSync(join(ROOT, f), "utf8") }));
+      // A comment starts nothing.
+      .map((f) => ({
+        f,
+        text: readFileSync(join(ROOT, f), "utf8").replace(/^\s*(?:\/\/|\*|\/\*|#).*$/gm, ""),
+      }));
     for (const entry of seal.entries) {
-      const name = basename(entry);
+      // One outside loops/testing by its folder too: loops/landing has a wait-check.ts of its own (RISA-4994).
+      const name = entry.startsWith("ci/") ? `ci/${basename(entry)}` : basename(entry);
       const by = namers.filter(
-        ({ f, text }) => f !== entry && text.includes(name) && !text.includes(`from "./${name}"`),
+        ({ f, text }) => f !== entry && text.includes(name) && !text.includes(`from "./${basename(entry)}"`),
       );
       expect(
         by.map(({ f }) => f),

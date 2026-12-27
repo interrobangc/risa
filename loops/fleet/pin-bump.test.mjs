@@ -275,7 +275,8 @@ console.log("opened");
       worktree("hotfix-pin-v0-2-0", "hotfix/pin-v0-2-0");
       const record = join(sessions, "hotfix-pin-v0-2-0.json");
       mkdirSync(sessions, { recursive: true });
-      const started = new Date().toISOString();
+      // This process's own start: a record made later in a long file isn't its session's (RISA-4818).
+      const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
       writeFileSync(record, JSON.stringify({ kind: "hotfix", pid: process.pid, started }));
       expect(await tickWith(releases, marks)).toContain("not opened: hotfix-pin-v0-2-0 is live");
 
