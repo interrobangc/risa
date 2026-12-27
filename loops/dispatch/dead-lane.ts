@@ -3,13 +3,22 @@
 // still holds its lane, and the lane step still renews its fleet claim, so the next topic never
 // starts. finish.ts closes most of them within a few ticks; one that outlives DEAD_LANE_MIN is told
 // to the coordinator's mailbox once, and again only after its lane was freed or ran in between.
-import { toolCmd } from "../config/config.ts";
+//
+// And the topics at rest on nothing (RISA-5225): one whose session ended itself and named nothing it waits for
+// holds no lane, and stays down until something comes for it. The session may have stopped too early, so the
+// coordinator is told once an end, with what is left of the topic, read for that one message.
+import { branchKinds, configPath, loadConfig, toolCmd } from "../config/config.ts";
+import { itemsLeft, planLeft } from "../landing/door.ts";
+import { planText } from "../planning/door.ts";
+import { downTopics } from "../scheduling/door.ts";
 import type { Reason } from "../scheduling/door.ts";
+import { namesNothing } from "../sessions/door.ts";
 import { readState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
-import type { Say, Step } from "./step.ts";
+import type { Say, Step, StepFacts } from "./step.ts";
+import { topicItemsNow } from "./topic-items.ts";
 
 /** How long a lane may be dead before the coordinator is told. */
 export const DEAD_LANE_MIN = 30;
@@ -63,6 +72,70 @@ export function actOnDeadLanes(
   }
 }
 
+/** The command that brings a topic that is down back now, whole: `dispatch` refuses a go without who and why. */
+export const comeBackGo = (topic: string) =>
+  `\`${toolCmd.prd} dispatch --wave-go ${topic} --by coordinator --why "<text>"\``;
+
+/**
+ * The topics at rest whose end named nothing they wait for, each with its mark's time: down, not held, done or
+ * landed, and not on their way back this tick (then REASONS has no line for them). Pure.
+ */
+export function restsOnNothing(
+  facts: Pick<StepFacts["g"]["facts"], "sessions" | "worktrees" | "rows" | "landed">,
+  reasons: Reason[],
+): { topic: string; at: string }[] {
+  const waiting = new Set(reasons.map((r) => r.topic));
+  return [...downTopics(facts)].flatMap((topic) => {
+    const end = facts.sessions?.find((s) => s.name === `prd-${topic}`)?.idleEnd;
+    const row = facts.rows?.find((r: { topic: string }) => r.topic === topic);
+    const flags: string[] = row?.flags ?? [];
+    const over = flags.some((f) => f === "hold" || f === "done") || row?.state === "done";
+    if (!end || !namesNothing(end) || over || !waiting.has(topic)) return [];
+    return Object.hasOwn(facts.landed ?? {}, topic) ? [] : [{ topic, at: end.at }];
+  });
+}
+
+/** What is left of TOPIC, in words: its open items and its plan's parts not built; what can't be read is said. */
+export function leftOf(topic: string, { p, handed }: Pick<StepFacts, "p" | "handed">): string {
+  const items = topicItemsNow(p.main, handed.sendNotices)(topic);
+  const open = items && itemsLeft(items);
+  let parts = "its plan's parts can't be read";
+  try {
+    const kinds = branchKinds();
+    const branch = kinds.branch("prd", topic);
+    const { config } = loadConfig({ path: configPath(process.env, p.main) });
+    const plan = planText(config, p.main, topic, "plan", { ref: branch });
+    const left = plan ? planLeft(p.main, branch, kinds.trunk, plan) : null;
+    if (left)
+      parts = left.length ? `its plan's parts not built: ${left.join(", ")}` : "no part left to build";
+  } catch (e) {
+    parts += ` (${e instanceof Error ? e.message : e})`;
+  }
+  return `${open ? (open.length ? `open items: ${open.join(", ")}` : "no open item") : "its items can't be read"}; ${parts}`;
+}
+
+/** Tells of each of RESTS once an end, LEFT saying what is left of its topic, and drops the keys of the ends gone by. */
+export function actOnRests(
+  rests: { topic: string; at: string }[],
+  { was, ends, now }: { was: Pick<DispatchState, "coordinatorTold">; ends: Set<string>; now: number },
+  left: (topic: string) => string,
+  door: Pick<StepDoor, "update" | "tellOnce">,
+  say: Say,
+) {
+  const told = Object.keys(was.coordinatorTold ?? {}).filter((k) => k.startsWith("rest:"));
+  const spent = told.filter((k) => !ends.has(k));
+  if (spent.length) door.update((s) => spent.forEach((k) => delete s.coordinatorTold?.[k]));
+  for (const { topic, at } of rests.filter((r) => !told.includes(restKey(r)))) {
+    const text = [
+      `${topic}'s session ended itself with nothing in hand and named nothing it waits for, so ${topic} is at rest, its lane free. Left of it: ${left(topic)}.`,
+      `If it stopped too early, bring it back: ${comeBackGo(topic)}. Else it comes back on a message or a new item.`,
+    ].join("\n");
+    door.tellOnce(restKey({ topic, at }), text, now, say);
+  }
+}
+/** The told key of one end: a later end of the same topic is another. */
+const restKey = ({ topic, at }: { topic: string; at: string }) => `rest:${topic}@${at}`;
+
 /** Not while paused: the pick then gives no reasons, and the marks stay as they are. It never counts as acting. */
 export const deadLaneStep: Step<{ reasons: Reason[] }> = {
   name: "dead lane",
@@ -72,8 +145,18 @@ export const deadLaneStep: Step<{ reasons: Reason[] }> = {
     const { now } = facts.g.facts;
     const was = readState(facts.p.state);
     const lanes = deadLanes(was.deadLanes, reasons, now);
-    if (!facts.mode.dryRun) actOnDeadLanes(lanes, { was, now }, stepDoor(facts), say);
-    else for (const d of lanes.due) say(`dead lane: ${d.topic}, ${d.minutes} min (${d.why})`);
+    const rests = restsOnNothing(facts.g.facts, reasons);
+    if (!facts.mode.dryRun) {
+      const door = stepDoor(facts);
+      actOnDeadLanes(lanes, { was, now }, door, say);
+      // Every mark still on a record keeps its key, one passed over this tick too.
+      const ends = new Set(
+        (facts.g.facts.sessions ?? []).flatMap((s) =>
+          s.idleEnd ? [restKey({ topic: s.name.replace(/^prd-/, ""), at: s.idleEnd.at })] : [],
+        ),
+      );
+      actOnRests(rests, { was, ends, now }, (topic) => leftOf(topic, facts), door, say);
+    } else for (const d of lanes.due) say(`dead lane: ${d.topic}, ${d.minutes} min (${d.why})`);
     return false;
   },
 };

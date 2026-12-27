@@ -26,6 +26,7 @@ import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import { rotationGate } from "./dispatch-context.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 import { CONTEXT_SESSION } from "./dispatch-context.ts";
+import { comeBackGo } from "./dead-lane.ts";
 import { idleOf } from "./finish.ts";
 import { standingIdleRead } from "./land-idle.ts";
 import {
@@ -331,7 +332,7 @@ function endOne(a: LaneIdleAction, facts: Facts, door: StepDoor, say: Say) {
     return failed(how);
   }
   delete next[a.topic];
-  const text = `${a.session} sat idle ${a.minutes} min (${a.why}): the dispatcher ended it, and ${a.topic} is down, its lane free. Its worktree and branch are kept as they are; a fresh session goes on with it once ${idleBack(idleEnd)}, or on \`${toolCmd.prd} dispatch --wave-go ${a.topic}\`.`;
+  const text = `${a.session} sat idle ${a.minutes} min (${a.why}): the dispatcher ended it, and ${a.topic} is down, its lane free. Its worktree and branch are kept as they are; a fresh session goes on with it once ${idleBack(idleEnd)}, or on ${comeBackGo(a.topic)}.`;
   const unfiled = door.report({ topic: a.topic, text, session: LANE_IDLE_SESSION });
   say(`lane-idle: ended ${a.session} (${a.why})${unfiled === null ? "" : " (its report wasn't filed)"}`);
 }
@@ -383,7 +384,7 @@ export function keepMarks({ g }: Pick<StepFacts, "g">, door: StepDoor, say: Say)
     for (const w of laneWaits.filter((x) => x.over && !x.timed && s.idleEnd?.waits?.includes(x.id)))
       door.tellOnce(
         `idle-wait:${w.id}`,
-        `${w.topic} was ended idle on a wait, and ${w.id} has now run past its 24 h without ending. It stays down: \`${toolCmd.prd} dispatch --wave-go ${w.topic}\` brings it back, or the wait's end or a new item.`,
+        `${w.topic} is down on a wait, and ${w.id} has now run past its 24 h without ending. It stays down: ${comeBackGo(w.topic)} brings it back, or the wait's end or a new item.`,
         now,
         say,
       );
