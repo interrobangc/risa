@@ -20,6 +20,7 @@
 //   Its lasting row, the hub's next password and the turns go through tender-hub.ts, whose faults
 //   never stop it or close the hub. SIGTERM and SIGINT remove the lock,
 //   close the connection and exit 0. Lines go to `~/.risa/state-tender.log` with a time.
+//   All a round's readers share one listing of each account's background sessions, made in it (shared/tick-memo.ts, RISA-5652).
 //   Each round it asks for the hub's nightly dump (the scanners' `nightly`), whose fault is logged.
 import { appendFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -27,6 +28,7 @@ import { join } from "node:path";
 import { machineName } from "../config/machine-name.ts";
 import { HUB_VAR, MACHINE_DIR, loadMachineConfig } from "../config/machine.ts";
 import { lockHolder, releaseLock, takeLock } from "../shared/pid-lock.ts";
+import { endRound, startRound } from "../shared/tick-memo.ts";
 import { releaseOf } from "../shared/this-release.ts";
 import { connect as connectHub, schemaOf } from "../store/hub-db.ts";
 import { hubEnv } from "../store/live-backend.ts";
@@ -211,6 +213,7 @@ export async function run(
   try {
     for (let round = 0; round < rounds; round++) {
       const began = now();
+      startRound();
       try {
         facts = await gather();
       } catch (e) {
@@ -263,9 +266,11 @@ export async function run(
         }
       }
       await onHub.send(db, rows);
+      endRound();
       if (round + 1 < rounds) await sleep(SCAN_SEC * 1000, began);
     }
   } finally {
+    endRound();
     process.off("SIGTERM", onTerm);
     process.off("SIGINT", onInt);
     await close();

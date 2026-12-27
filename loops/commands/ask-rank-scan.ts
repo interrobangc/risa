@@ -14,6 +14,8 @@ import type { Ask, RankedQuestion } from "../attention/door.ts";
 import { storeNameOf } from "../config/config.ts";
 import type { Scanners } from "../fleet/door.ts";
 import { HOLDERS, sessionFacts, sessionsDirOf } from "../sessions/door.ts";
+import { processTable } from "../shared/processes.ts";
+import type { ProcTable } from "../shared/processes.ts";
 import { askersOf, relayFactsOf, relayTimes } from "./ask-facts.ts";
 
 /** A project's fact: PROJECT is the asks' own name for it on the hub, the store's. */
@@ -30,11 +32,17 @@ const onStandardTimes = (env: Scan["env"]): boolean => {
   return (["idleMin", "tenderMin", "coordinatorMin"] as const).every((key) => set[key] === standard[key]);
 };
 
-/** The open questions of a project, ranked; null when no one can vouch for them. */
-async function rankOf(
+/** What a project's questions are ranked by, but for its sessions: its fact when none is open; null when no one can vouch for it. */
+type Asked =
+  | RankedFact
+  | null
+  | { project: string; main: string; open: Ask[]; rows: Parameters<typeof rankedQuestions>[1]["rows"] };
+
+/** A project's open questions, and the topics where there is one. */
+async function askedOf(
   { main, dir, config, store: project }: Project,
-  { machine, now, env, call, log }: Omit<Scan, "checkouts">,
-): Promise<RankedFact | null> {
+  { env, call, log }: Pick<Scan, "env" | "call" | "log">,
+): Promise<Asked> {
   const moved = onHub(dir);
   const hub = call as (op: string, args?: any) => Promise<any>;
   const listed = await listStored(dir, { env, hub, project });
@@ -49,10 +57,17 @@ async function rankOf(
   // Loaded for an open question alone: the backlog is large, and most rounds have none.
   const { openTopicsOn } = await import("../../backlog/door.ts");
   const rows = await openTopicsOn(config, main, hub, { env, warn: log });
-  if (!rows) return null;
+  return rows && { project, main, open, rows };
+}
+
+/** ASKED's questions, ranked. TABLE: the process table, read after every project's questions were. */
+function rankedOf(
+  { project, main, open, rows }: Exclude<Asked, RankedFact | null>,
+  { machine, now, table }: Pick<Scan, "machine" | "now"> & { table: () => ProcTable },
+): RankedFact {
   const names = [...new Set([...askersOf(open), ...HOLDERS])];
   // On its own clock, not the round's NOW: a process's start is told from its age, and the hub was waited for since.
-  const facts = sessionFacts(sessionsDirOf(main), { names, strict: true });
+  const facts = sessionFacts(sessionsDirOf(main), { names, strict: true, table });
   return { project, questions: rankedQuestions(open, { ...relayFactsOf(facts), rows }, now, { machine }) };
 }
 
@@ -72,6 +87,7 @@ export const rankScan: Scanners["ranked"] = async ({ checkouts, log, ...scan }) 
     } catch (e) {
       say(key, main)(leftOut(e));
     }
+  const asked: { key: string; told: (line: string) => void; ask: Exclude<Asked, null> }[] = [];
   for (const p of projects) {
     const told = say(p.key, p.main);
     // Two checkouts of one store have sessions of their own, so two answers, and a reader takes one row a machine;
@@ -82,11 +98,21 @@ export const rankScan: Scanners["ranked"] = async ({ checkouts, log, ...scan }) 
       continue;
     }
     try {
-      const fact = await rankOf(p, { ...scan, log: told });
-      if (fact) facts.push({ kind: "asks-ranked", key: p.key, fact });
+      const ask = await askedOf(p, { ...scan, log: told });
+      if (ask) asked.push({ key: p.key, told, ask });
     } catch (e) {
       told(leftOut(e));
     }
   }
+  // One process table for them all, read once every question is: who waits on one began after it was asked (RISA-5652).
+  let read: ProcTable | undefined;
+  const table = () => (read ??= processTable());
+  for (const { key, told, ask } of asked)
+    try {
+      const fact = "questions" in ask ? ask : rankedOf(ask, { ...scan, table });
+      facts.push({ kind: "asks-ranked", key, fact });
+    } catch (e) {
+      told(leftOut(e));
+    }
   return facts;
 };

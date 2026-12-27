@@ -48,6 +48,8 @@ export type RunnerRecord = {
   /** The program's own id for the session. */
   bgId?: string;
   sessionId?: string;
+  /** When its process started. */
+  started?: string;
   /** The account's folder it was started under. */
   configDir?: string;
   /** Added by the caller, never a record's: the session's name, and the folder its launch kept its files in (`Launch.files`). */

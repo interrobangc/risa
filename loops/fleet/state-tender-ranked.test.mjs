@@ -10,6 +10,7 @@ import { stubScanners } from "../test-support/stub-scanners.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { listFacts } from "./state-facts.ts";
+import { tickSpan } from "../shared/tick-memo.ts";
 import { run } from "./state-tender.ts";
 
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
@@ -67,7 +68,10 @@ async function rounds(machine, ranked, { failing = [], hubUp = () => true, name 
     const { rows } = await listFacts(db, { machine, kind: "asks-ranked" });
     seen.push(rows.map((r) => [r.key, r.fact.round]));
   };
+  /** The mark of the open round at each scan and each ranking, in order. @type {(object | null)[]} */
+  const marks = [];
   const scanner = vi.fn(async () => {
+    marks.push(tickSpan());
     const given = ranked[round];
     if (given instanceof Error) throw given;
     return given;
@@ -76,6 +80,7 @@ async function rounds(machine, ranked, { failing = [], hubUp = () => true, name 
     stubScanners({
       ranked: /** @type {any} */ (scanner),
       sessions: () => {
+        marks.push(tickSpan());
         if (failing.includes(round)) throw new Error("no process table");
         return [];
       },
@@ -99,8 +104,17 @@ async function rounds(machine, ranked, { failing = [], hubUp = () => true, name 
   await look();
   const { rows } = await listFacts(db, { machine });
   const log = readFileSync(join(home, ".risa", "state-tender.log"), "utf8");
-  return { seen, kinds: [...new Set(rows.map((r) => r.kind))], log, scanner, home, starts };
+  return { seen, kinds: [...new Set(rows.map((r) => r.kind))], log, scanner, home, starts, marks };
 }
+
+it("shares one round's reads with the scan, never the round before's (RISA-5652)", async () => {
+  const marks = await rounds("galley", [[], []]).then(({ marks }) => marks);
+  expect(marks).toHaveLength(4);
+  const [scan, rank, nextScan, nextRank] = marks;
+  expect(scan).not.toBeNull();
+  expect([rank === scan, nextRank === nextScan, nextScan === scan]).toEqual([true, true, false]);
+  expect(tickSpan()).toBeNull();
+});
 
 it("is on the hub in the round that connects, given the repos, the machine and the round's time", async () => {
   const { seen, scanner, home } = await rounds("galley", [[factOf("bakery", 0)]]);

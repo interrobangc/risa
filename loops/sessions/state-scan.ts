@@ -27,15 +27,42 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { activityOf } from "./activity.ts";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
-import { isLive, liveState } from "./liveness.ts";
+import { isLive, liveState, passProbe } from "./liveness.ts";
 import { isHeadless, readRecords, sessionsDirOf } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 import { envOf } from "./session-processes.ts";
 import { accountsOf } from "../config/machine.ts";
 import type { Machine, MachineAccount } from "../config/machine.ts";
-import { cwdsOf, processOf, processTable } from "../shared/processes.ts";
+import { cwdsOf, processTable } from "../shared/processes.ts";
 import type { CwdsRead } from "../shared/processes.ts";
 import { topPids } from "../providers/door.ts";
+
+/**
+ * Each process's account folder (its CLAUDE_CONFIG_DIR) as an earlier scan read it, by pid: a process keeps the
+ * environment it began with, so one with the same start and command line isn't read again (RISA-5652).
+ */
+export type SeenFolders = Map<number, { startedMs: number; args: string; folder: string | undefined }>;
+
+/** How far one process's start may differ between two scans: ps gives its age in whole seconds. */
+const SAME_START_MS = 2000;
+
+/** The account folder of PID, a process P with ARGS: SEEN's, else ENV's, then kept there. One whose environment can't be read isn't kept. */
+function folderOf(
+  pid: number,
+  p: { startedMs: number } | null,
+  args: string,
+  env: (pid: number) => Record<string, string | undefined>,
+  seen: SeenFolders | undefined,
+): string | undefined {
+  const known = seen?.get(pid);
+  if (p && known?.args === args && Math.abs(known.startedMs - p.startedMs) <= SAME_START_MS)
+    return known.folder;
+  const vars = env(pid);
+  const folder = vars.CLAUDE_CONFIG_DIR;
+  if (p && Object.keys(vars).length) seen?.set(pid, { startedMs: p.startedMs, args, folder });
+  else seen?.delete(pid);
+  return folder;
+}
 
 export type ScannedSession = {
   pid: number;
@@ -84,7 +111,8 @@ export function scanSessions({
   cwds = cwdsOf,
   records = readRecords,
   heartbeats = readHeartbeats,
-  proc = processOf,
+  proc,
+  seen,
   now = Date.now(),
   home = homedir(),
   own = process.env,
@@ -97,6 +125,8 @@ export function scanSessions({
   records?: (dir: string) => { name: string; record: SessionRecord }[];
   heartbeats?: typeof readHeartbeats;
   proc?: (pid: number, now: number) => { startedMs: number } | null;
+  /** Kept by a caller that scans again and again. */
+  seen?: SeenFolders;
   now?: number;
   home?: string;
   /** This process's environment: where the program's command is looked up. */
@@ -114,9 +144,16 @@ export function scanSessions({
     : [];
   // The pid a headless record's session runs under now, read once a pass: the daemon
   // restarts its sessions under new pids (RISA-3355), so the record may name a gone one.
-  const probe = (pid: number, at: number) => {
-    const p = proc(pid, at);
-    return p ? { state: "running" as const, proc: p } : { state: "gone" as const };
+  const probe = proc
+    ? (pid: number, at: number) => {
+        const p = proc(pid, at);
+        return p ? { state: "running" as const, proc: p } : { state: "gone" as const };
+      }
+    : // One ps for them all, not one each (RISA-5652).
+      passProbe([...pids.map((pid) => ({ record: { pid } })), ...all], now);
+  const procOf = (pid: number) => {
+    const s = probe(pid, now);
+    return s.state === "running" ? s.proc : null;
   };
   const moved = new Map<(typeof all)[number], number | null>();
   const movedPid = (r: (typeof all)[number]) => {
@@ -127,7 +164,7 @@ export function scanSessions({
     return moved.get(r);
   };
   const matched = pids.map((pid) => {
-    const p = proc(pid, now);
+    const p = procOf(pid);
     const started = (r: { record: SessionRecord }) => Date.parse(r.record.started ?? "") || 0;
     const latest = (rs: typeof all) => rs.sort((a, b) => started(b) - started(a))[0] ?? null;
     const match =
@@ -137,6 +174,7 @@ export function scanSessions({
   });
   const homeless = matched.filter(({ match }) => !match?.record.dir).map(({ pid }) => pid);
   const folders = homeless.length ? cwds(homeless) : new Map<number, string | null>();
+  for (const pid of seen?.keys() ?? []) if (!pids.includes(pid)) seen?.delete(pid);
   return matched.map(({ pid, p, match }) => {
     const beat = match
       ? (heartbeats(
@@ -151,7 +189,7 @@ export function scanSessions({
     return {
       pid,
       startedAt: p ? new Date(p.startedMs).toISOString() : null,
-      account: accountOf(env(pid).CLAUDE_CONFIG_DIR, accounts, home),
+      account: accountOf(folderOf(pid, p, table.get(pid)?.args ?? "", env, seen), accounts, home),
       project: match?.project ?? null,
       name: match?.name ?? null,
       kind: match?.record.kind ?? null,

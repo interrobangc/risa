@@ -22,7 +22,7 @@ import {
   startOf,
   workingIn,
 } from "../../shared/processes.ts";
-import { tickSpan } from "../../shared/tick-memo.ts";
+import { inRound, tickSpan } from "../../shared/tick-memo.ts";
 import { Refusal, waitDeadline } from "../adapter.ts";
 import {
   CLAUDE,
@@ -281,7 +281,8 @@ function runningRows(rows: unknown): unknown {
  * failure is kept no longer than ever. `state` believes a live row only while its pid runs, and says gone
  * only by a read made since its record's pass began. A session the daemon drops during a tick whose pid runs on
  * under a child (RISA-3458) reads live until then: only a new read could tell it from a live one, so its
- * reopening waits for the next tick. A read made before SINCE is not used.
+ * reopening waits for the next tick. A read made before SINCE is not used. In a round (shared/tick-memo.ts, RISA-5652) the
+ * rows serve all of it too, a failure as well: an account whose read fails is unknown for the round, not asked again.
  */
 function agentsCached(env: NodeJS.ProcessEnv, since?: number, pass?: number): unknown {
   const key = env.CLAUDE_CONFIG_DIR ?? "";
@@ -289,7 +290,8 @@ function agentsCached(env: NodeJS.ProcessEnv, since?: number, pass?: number): un
   const ttl = hit && pass !== undefined && hit.at >= pass ? PASS_TTL_MS : ROWS_TTL_MS;
   const span = tickSpan();
   const kept = (h: NonNullable<typeof hit>) =>
-    (span === null || h.span === span) && ((span !== null && !h.error) || Date.now() - h.at <= ttl);
+    (span === null || h.span === span) &&
+    ((span !== null && (!h.error || inRound())) || Date.now() - h.at <= ttl);
   if (!hit || !kept(hit) || (since !== undefined && hit.at < since)) {
     hit = { at: Date.now(), span };
     try {
@@ -363,6 +365,34 @@ function start(name: string, args: string[], want: Want, env: NodeJS.ProcessEnv)
     throw new Refusal(`${name} didn't start headless: its pid ${row.pid} is gone; stopped`);
   }
   return recordFields({ ...row, id: row.id ?? bgId ?? undefined }, startedMs, configDirOf(env));
+}
+
+/** How long after a session's start its row is surely there: its recorded start is ps's, whole seconds. */
+const ROW_SETTLED_MS = 5000;
+
+/**
+ * From when on a read of the rows says whether RECORD's session is gone: AT, its record's read. In a round it is a while
+ * after the session's start, so one read serves every record of a session that ran by then, whenever each is read, and a
+ * younger one is asked about anew, and is unknown while no read is that late (RISA-5652). A start after AT by more is
+ * no start to go by.
+ */
+function saysFrom(record: RunnerRecord, at: number): number {
+  const started = inRound() ? Date.parse(record.started ?? "") : NaN;
+  return Number.isNaN(started) || started > at + ROW_SETTLED_MS ? at : started + ROW_SETTLED_MS;
+}
+
+/**
+ * What a session no listing shows running is: gone; but in a round, unknown while the account's last listing was
+ * made sooner after the session's start than its row is surely there, whatever that listing said of it (RISA-5652).
+ */
+function goneOf(record: RunnerRecord, at: number): RunnerState {
+  const listed = rowsRead.get(envFor(record.configDir).CLAUDE_CONFIG_DIR ?? "")?.at;
+  if (inRound() && record.bgId && listed !== undefined && listed < saysFrom(record, at))
+    return {
+      state: "unknown",
+      cause: "it has only just started, and claude agents doesn't show it running yet",
+    };
+  return { state: "gone" };
 }
 
 /** The daemon's row of RECORD's bgId (else its sessionId), from the kept read of its config folder. */
@@ -573,8 +603,9 @@ export const adapter: Adapter = {
       if (!record.bgId) return kept;
       const first = read(record);
       if (first.state !== "gone") return first.state === "live" ? kept : first;
-      const again = read(record, { since: pass ?? Date.now() });
-      return again.state === "live" ? kept : again;
+      const again = read(record, { since: saysFrom(record, pass ?? Date.now()) });
+      if (again.state === "live") return kept;
+      return again.state === "gone" ? goneOf(record, pass ?? Date.now()) : again;
     }
     // A read this call makes itself is fresh, so the second one reads again only past a kept read.
     const start = Date.now();
@@ -586,8 +617,10 @@ export const adapter: Adapter = {
         if (now.state === "unknown") return now;
         if (now.state === "running") return { ...row, startedMs: now.proc.startedMs };
       }
-      if (!again) return { state: "gone" };
-      row = read(record, { since: row.state === "live" ? start : Math.min(start, pass ?? start) });
+      if (!again) return goneOf(record, Math.min(start, pass ?? start));
+      row = read(record, {
+        since: row.state === "live" ? start : saysFrom(record, Math.min(start, pass ?? start)),
+      });
     }
   },
   async readAhead(records) {

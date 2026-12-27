@@ -23,12 +23,13 @@ import { OPS } from "../store/hub-ops.ts";
 import { readAccounts, staleMsOf, usageFolder } from "../usage/door.ts";
 import { rankScan } from "./ask-rank-scan.ts";
 
-/** The real scanners. The turn publisher's cursors are kept for their life: one set per tender. */
+/** The real scanners. The turn publisher's cursors and the processes' account folders are kept for their life: one set per tender. */
 export function scanners(): Scanners {
   const cursors = new Map<string, Cursor>();
   const refused = new Set<string>();
+  const seen = new Map();
   return {
-    sessions: scanSessions,
+    sessions: (o) => scanSessions({ ...o, seen }),
     activity: ({ path, now, config }) =>
       activityRows(sessionsDirOf(path), { jobs: { main: path }, now, config }),
     presence: presenceFacts,

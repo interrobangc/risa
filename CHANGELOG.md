@@ -14,6 +14,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **No account swap while the fleet's lock can't be read:** the dispatcher took an unread lock for none, so a hub that was out could let the automatic swap move a locked fleet, and a dry run announced such a swap. It now makes none, ends no session for one under way, and says so. A project does nothing (RISA-5607, RISA-5614)
 - **A hub that goes down in the middle of a tick starts nothing more in it:** a second pick no longer goes on with this machine's own kept claims alone, which could start one lane too many. A project does nothing (RISA-5611)
 - **A limit's reset read a moment late is not the next one:** a message read just after the time it names was taken for a day, a week or a year later, holding the model's new starts that long. A time up to ten minutes past now counts as that one, and a reset more than eight days out as none. A project does nothing (RISA-5644)
+- **The state tender asks each account for its sessions once a round:** one round of its scan, with the open questions' ranking after it, ran `claude agents` up to seven times and some 90 `ps`, on every machine, all day. All a round's readers now share one listing an account, made in it, which calls a session ended only when it had started five seconds before; a listing that fails leaves the account's sessions unknown for the round. About half the processor time. A project does nothing (RISA-5652)
+- **A ranked question's row says how old it may be:** a reader of `fleet_read.asks_ranked` takes a row whose `seen_at` is over 30 seconds old as no row, as a hung tender leaves its last one for up to a minute. A project does nothing (RISA-5653)
 
 ## v0.56.0
 
