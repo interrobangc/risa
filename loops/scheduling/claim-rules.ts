@@ -80,7 +80,8 @@ const swap = (claims: Claims, old: Claim | null, next: Claim): Claims => ({
 
 /**
  * MACHINE claims PROJECT/TOPIC: written when the topic has no claim or a landed one (the
- * landed one replaced); a running claim refuses it, CLAIMS as given and the holder its.
+ * landed one replaced); a running claim refuses it, CLAIMS as given and the holder its. MACHINE's own running
+ * claim on another account than ACCOUNT (a start cut off, a planner's) is replaced as a new one, under BUDGET (RISA-5612).
  * With BUDGET (ACCOUNT's lanes across the fleet, RISA-1782) it is refused too, `over` naming the account,
  * when the running claims on ACCOUNT already number BUDGET: those in CLAIMS and ELSEWHERE, the count of
  * those CLAIMS doesn't hold (the hub's, whose edit sees one project). Decided in the write itself, so two
@@ -107,7 +108,8 @@ export function claimTopic(
   },
 ): Edit {
   const old = claimOf(claims, { project, topic });
-  if (old && old.state === "running") return { claims, holder: old };
+  const moves = old?.machine === machine && account !== null && old.account !== account;
+  if (old && old.state === "running" && !moves) return { claims, holder: old };
   if (account && typeof budget === "number") {
     const running = claims.claims.filter((c) => c.state === "running" && c.account === account).length;
     if (running + elsewhere >= budget) return { claims, holder: null, over: account };

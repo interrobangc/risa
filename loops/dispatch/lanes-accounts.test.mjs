@@ -622,6 +622,16 @@ describe("a start on a model whose own limit is spent (RISA-5612)", () => {
     expect([opens.planMoves("noon"), next.planMoves("noon")]).toEqual([false, true]);
   });
 
+  it("knows a planner's account was swapped since it was claimed", () => {
+    const w = world(TWO);
+    const state = join(w.env.HOME, "account.json");
+    writeFileSync(state, JSON.stringify({ account: "personal" }));
+    const { opens } = after(w, [], { more: { RISA_ACCOUNT_STATE: state } });
+    expect([opens.nameOf("dusk", "plan"), opens.planSwapped("dusk")]).toEqual(["personal", false]);
+    writeFileSync(state, JSON.stringify({ account: "work" }));
+    expect(opens.planSwapped("dusk")).toBe(true);
+  });
+
   it("still holds it when the account's pick fails, and never with the usage watch off", () => {
     const fleet = {
       targetOf: () => ({ store: {}, project: "fixture" }),

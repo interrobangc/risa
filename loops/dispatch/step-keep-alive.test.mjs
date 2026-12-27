@@ -9,7 +9,7 @@ import { testTempDir } from "../test-support/test-temp.mjs";
 import { keptModel } from "../sessions/door.ts";
 import { KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { actOnInbox, actOnKept, inboxProgram, inboxReport } from "./step-keep-alive.ts";
+import { actOnInbox, actOnKept, inboxProgram, inboxReport, toldNow } from "./step-keep-alive.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { leadStep } from "./step-lead.ts";
 import { pushOne } from "./step-push.ts";
@@ -77,29 +77,29 @@ describe("a kept session opened on a model whose own limit is spent (RISA-5613)"
     const first = keep([open], { limit });
     expect(names(first.calls)).toEqual(["recordKept", "openKept", "report"]);
     expect(first.calls[2][1]).toMatchObject({ text: expect.stringContaining("/model") });
-    const told = first.modelTold;
-    expect(Object.values(told)).toEqual([until]);
-    const again = (over = {}, was = told) =>
-      names(keep([open], { limit: { ...limit, ...over }, told: was }).calls).includes("report");
-    expect(again()).toBe(false);
-    expect(again({ account: "/acct/lantern" })).toBe(true);
-    expect(again({ model: "opus" })).toBe(true);
-    const [key] = Object.keys(told);
-    expect(again({}, { [key]: NOW })).toBe(true);
+    expect(first.modelTold).toEqual([{ kind: "backlog", account: "/acct/harbor", model: "fable", until }]);
+    const again = (/** @type {any[]} */ told) =>
+      names(keep([open], { limit, told }).calls).includes("report");
+    expect(again(first.modelTold)).toBe(false);
+    expect(again([{ ...first.modelTold[0], until: NOW }])).toBe(true);
   });
 
-  it("stays told of one limit while another is, and past a reset learned later", () => {
-    let told = /** @type {any} */ ({});
-    const reports = (/** @type {any[]} */ limits) =>
-      limits.map((over) => {
-        const { calls, modelTold } = keep([open], { limit: { ...limit, ...over }, told });
-        told = modelTold;
-        return names(calls).includes("report");
-      });
-    expect(reports([{}, { model: "opus" }, {}])).toEqual([true, true, false]);
-    told = {};
-    expect(reports([{ resetsAt: null, until: NOW + 1000 }, {}])).toEqual([true, false]);
-    expect(Object.values(told)).toEqual([until]);
+  it("stays told of one limit while another model's or account's is", () => {
+    let told = /** @type {any[]} */ ([]);
+    const reports = [{}, { model: "opus" }, { account: "/acct/lantern" }, {}].map((over) => {
+      const { calls, modelTold } = keep([open], { limit: { ...limit, ...over }, told });
+      told = modelTold;
+      return names(calls).includes("report");
+    });
+    expect(reports).toEqual([true, true, true, false]);
+  });
+
+  it("covers a reset learned after the report, and forgets a limit that ended", () => {
+    const told = { kind: "backlog", account: null, model: "fable", until: NOW + 1000 };
+    const learned = { model: "fable", until, resetsAt: until };
+    expect(toldNow([told], NOW, () => learned)).toEqual([{ ...told, until }]);
+    expect(toldNow([told], NOW, () => null)).toEqual([told]);
+    expect(toldNow([told], NOW + 1000, () => learned)).toEqual([]);
   });
 
   it("says a reset only where one is known", () => {

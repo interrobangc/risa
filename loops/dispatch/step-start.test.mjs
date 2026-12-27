@@ -37,6 +37,7 @@ function start({ kind = "prd", topic = "ebb", state = {}, read = {}, picked, ...
     of: () => noted("account", picked ?? null),
     picked: () => picked,
     planMoves: () => how.moves === true,
+    planSwapped: () => how.swapped === true,
   };
   const job = jobOf(/** @type {any} */ (kind), topic, "/loops");
   const from = /** @type {any} */ ({ read: facts, account });
@@ -148,6 +149,11 @@ describe("a start", () => {
     const plan = start({ kind: "plan", read });
     expect([plan.did, plan.state.planRestarts]).toEqual([["make", "launch"], { ebb: 1 }]);
     expect(start({ kind: "plan", read, moves: true }).did).toContain("account");
+  });
+
+  it("gives a plan's claim back when the current account changed since it was claimed (RISA-5612)", () => {
+    const { did, calls } = start({ kind: "plan", swapped: true });
+    expect([did, calls]).toEqual([["unplace"], []]);
   });
 
   it("opens a plan that leaves its usual account on the picked one (RISA-5612)", () => {

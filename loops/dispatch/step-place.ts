@@ -189,19 +189,7 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
               if (dryRun) return { holder: { ...ours, renewedAt: at, state: "running" as const } };
               // The account's budget goes with the claim: its write refuses one lane too many (RISA-1782).
               const budget = budgetLanes(fleet, target.store, ours.account, env);
-              let got = claimIn(target.store, { ...ours, budget });
-              // A claim of its own that a start cut off left on another account: written anew, so this one's
-              // budget is asked (RISA-5612).
-              const left = got.holder;
-              if (
-                left?.machine === machine &&
-                ours.account &&
-                left.account !== ours.account &&
-                fleet.dropIn
-              ) {
-                fleet.dropIn(target.store, { project, topic, machine, by: machine });
-                got = claimIn(target.store, { ...ours, budget });
-              }
+              const got = claimIn(target.store, { ...ours, budget });
               written = got.holder?.machine === machine ? got.holder : null;
               return got;
             }

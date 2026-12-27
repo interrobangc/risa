@@ -10,7 +10,7 @@ import {
   keepOpenStale,
   keptKinds,
 } from "./keep-alive.ts";
-import type { KeepDecision, KeepOpenFacts } from "./keep-alive.ts";
+import type { KeepDecision, KeepOpenFacts, ToldLimit } from "./keep-alive.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import { Refusal } from "../providers/door.ts";
 import { inboxDirOf, inboxUntrusted, keptModel, programFor } from "../sessions/door.ts";
@@ -19,7 +19,7 @@ import type { Logins } from "./login-check.ts";
 import { COORDINATOR_KIND, KEEP_SESSION, TENDER_KIND } from "../shared/dispatch-names.ts";
 import { clock, envAccount } from "../usage/door.ts";
 import type { ModelLimit } from "../usage/door.ts";
-import { modelLimitWhere } from "./model-limit.ts";
+import { modelLimitOn, modelLimitWhere } from "./model-limit.ts";
 import { readState } from "./state.ts";
 import { sayAsked, stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
@@ -150,18 +150,23 @@ type Facts = {
   tick: KeepOpenFacts;
   /** The limit of KIND's own model, spent on the account it opens on; null: none known. */
   spent: (kind: string) => Spent | null;
-  /** The limits told of already, each until when (toldKey). */
-  told?: Record<string, number>;
+  /** The limits told of already. */
+  told?: ToldLimit[];
 };
 
-/** What one report covers: KIND, the account and the model. */
-const toldKey = (kind: string, { account, model }: Spent) => `${kind} ${account ?? "default"} ${model}`;
+/** TOLD as it stands at NOW: each until its limit ends, as read now (its reset may have been learned since); those that ended go. */
+export const toldNow = (
+  told: ToldLimit[],
+  now: number,
+  limitOn: (t: ToldLimit) => ModelLimit | null,
+): ToldLimit[] =>
+  told.filter((t) => t.until > now).map((t) => ({ ...t, until: Math.max(t.until, limitOn(t)?.until ?? 0) }));
 
 /**
  * Reports that KIND opened on a model whose own limit is spent, once an account until that limit ends: it is never held
  * down, as the user would have none until then, and `/model` in it moves it (RISA-5613).
  */
-function tellSpent(kind: string, limit: Spent, now: number, door: StepDoor, say: Say) {
+function tellSpent(kind: string, limit: Spent, door: StepDoor, say: Say, now: number) {
   const reset = limit.resetsAt === null ? "its reset isn't known" : `it resets ${clock(limit.resetsAt, now)}`;
   const text = [
     `The ${kind} session was opened again on ${limit.model}, whose own weekly limit is spent (${reset}), so it stops at its first prompt.`,
@@ -169,16 +174,9 @@ function tellSpent(kind: string, limit: Spent, now: number, door: StepDoor, say:
   ].join(" ");
   const failed = door.report({ topic: "dispatch", text, session: KEEP_SESSION });
   if (failed !== null) return say(`  ${kind}: filing the report on its model's limit failed: ${failed}`);
-  keepTold(kind, limit, now, door);
-  say(`  ${kind}: its model's own limit is spent (${limit.model}): reported, naming /model`);
-}
-
-/** Keeps that KIND was told of LIMIT, until it ends; those that ended go. */
-function keepTold(kind: string, limit: Spent, now: number, door: StepDoor) {
-  door.update((s) => {
-    const still = Object.entries(s.modelTold ?? {}).filter(([, until]) => until > now);
-    s.modelTold = { ...Object.fromEntries(still), [toldKey(kind, limit)]: limit.until };
-  });
+  const { account, model, until } = limit;
+  door.update((s) => void (s.modelTold = [...(s.modelTold ?? []), { kind, account, model, until }]));
+  say(`  ${kind}: its model's own limit is spent (${model}): reported, naming /model`);
 }
 
 /** Opens D's session, unless it came up or the account moved since the facts were read. Whether it tried. */
@@ -208,11 +206,9 @@ function openOne(
   // next decision counts it as a quick death, so MAX_QUICK_DEATHS of them file the ask.
   const count = `quick death ${deaths + 1} of ${MAX_QUICK_DEATHS}, read after the start grace`;
   say(`  ${kind}: ${ok ? said : `its launch failed (${said}), counted as a death (${count})`}`);
-  if (!ok || !limit) return true;
-  const until = told?.[toldKey(kind, limit)] ?? 0;
-  if (until <= now) tellSpent(kind, limit, now, door, say);
-  // Told of before its reset was known: covered until then now.
-  else if (limit.until > until) keepTold(kind, limit, now, door);
+  const covers = (t: ToldLimit) =>
+    t.kind === kind && t.account === limit?.account && t.model === limit.model && t.until > now;
+  if (ok && limit && !told?.some(covers)) tellSpent(kind, limit, door, say, now);
   return true;
 }
 
@@ -257,6 +253,23 @@ function spentOf({ p, g, env }: StepFacts, say: Say): Facts["spent"] {
   };
 }
 
+/** The limits told of, brought up to date in the state on every tick, whether or not a session opens. */
+function readTold(facts: StepFacts, say: Say): ToldLimit[] {
+  const { p, g, env } = facts;
+  const { now } = g.facts;
+  const before = readState(p.state).modelTold ?? [];
+  if (!before.length) return before;
+  try {
+    const told = toldNow(before, now, (t) => modelLimitOn({ p, ...t, env, now }));
+    if (JSON.stringify(told) !== JSON.stringify(before))
+      stepDoor(facts).update((s) => void (s.modelTold = told));
+    return told;
+  } catch (e) {
+    say(`keep-alive: the limits told of weren't read again: ${e instanceof Error ? e.message : String(e)}`);
+    return before;
+  }
+}
+
 /** Paused or not, limited or not: its own decision holds what may not open. */
 export const keepAliveStep: Step<Earlier, Kept> = {
   name: "keep-alive",
@@ -268,7 +281,7 @@ export const keepAliveStep: Step<Earlier, Kept> = {
     sayKept(decisions, dryRun, say);
     const opening = decisions.filter((d) => d.action === "open").map((d) => d.kind);
     if (dryRun) return { acted: false, opening };
-    const told = readState(facts.p.state).modelTold;
+    const told = readTold(facts, say);
     const act = { now: facts.g.facts.now, tick: earlier.tick, spent: spentOf(facts, say), told };
     return { acted: actOnKept(decisions, act, stepDoor(facts), say), opening };
   },

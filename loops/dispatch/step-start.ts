@@ -24,7 +24,7 @@ import type { Opened, StartAccount } from "./step-limits.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 
 type Read = StepFacts["g"]["facts"];
-type Account = Pick<StartAccount, "of" | "picked" | "planMoves">;
+type Account = Pick<StartAccount, "of" | "picked" | "planMoves" | "planSwapped">;
 
 /** The go a start spends, and its line; null: it spends none. */
 export type Spent = { go: Go; line: string };
@@ -165,6 +165,11 @@ export function actOnStart(job: Job, { read, account }: StartRead, door: StartDo
   // model's limit is spent there (RISA-5612).
   const held = wave || account.planMoves(topic) ? account.of(topic, kind) : null;
   if (held && "none" in held) return say(`  ${session}: no account has room (${held.none})`);
+  // The claim names the account from before a swap of this tick's: given back, and picked again on the new one.
+  if (!wave && account.planSwapped(topic))
+    return say(
+      `  ${session}: the current account changed this tick, so it waits for the next${door.unplace(topic)}`,
+    );
   // An earlier session of the topic still live (its worktree gone) is ended first (RISA-1249).
   if (!door.supersede(session, say)) return;
   if (there.state === "stray") say(`  ${session}: ${there.clear()}`);

@@ -3,7 +3,7 @@
 import { loadMachineConfig } from "../config/machine.ts";
 import { accountChoice, accountKey, modelFamily } from "../providers/door.ts";
 import { countsAs } from "../roles/door.ts";
-import { accountNameOf, drainSettings } from "../scheduling/door.ts";
+import { drainSettings } from "../scheduling/door.ts";
 import {
   modelLimit,
   readAccounts,
@@ -33,13 +33,10 @@ type Where = {
 };
 
 /** The folder, as readings name it, of the account a session opens on. */
-function opensAt({ main, kind, recorded, current, env }: Opens): string | null {
+export function opensAt({ main, kind, recorded, current, env }: Opens): string | null {
   const choice = accountChoice({ main, pin: countsAs(kind).login, account: recorded, env });
   return choice ? accountKey(choice.dir, env) : current;
 }
-
-/** Its name, as a claim has it. */
-export const opensNamed = (opens: Opens): string => accountNameOf(opensAt(opens), opens.env);
 
 const foldersOf = ({ p, env }: Where) => usageFolders(p.usage, loadMachineConfig({ env })?.repos);
 
@@ -54,16 +51,23 @@ export function limitMet(at: Where): (model: string) => boolean {
 }
 
 /**
- * MODEL's limit on the account the session opens on, as a session of this machine met it; null: none that holds,
- * MODEL is of no family known here, or the usage watch is off (RISA_USAGE_WATCH=off).
+ * MODEL's limit on ACCOUNT, as a session of this machine met it; null: none that holds, MODEL is of no family known
+ * here, or the usage watch is off (RISA_USAGE_WATCH=off).
  */
+export function modelLimitOn(
+  at: Where & { account: string | null; model: string | null | undefined },
+): ModelLimit | null {
+  const { account, model, env, now } = at;
+  if (drainSettings(env).off) return null;
+  const read = readAccounts({ folders: foldersOf(at), accounts: [account], now, staleMs: staleMsOf(env) });
+  return modelLimit(read.get(account)?.usage, model);
+}
+
+/** The same on the account the session opens on, with that account. */
 export function modelLimitWhere(
   opens: Where & Omit<Opens, "main"> & { model: string | null | undefined },
 ): (ModelLimit & { account: string | null }) | null {
-  const { p, model, env, now } = opens;
-  if (drainSettings(env).off) return null;
-  const account = opensAt({ ...opens, main: p.main });
-  const read = readAccounts({ folders: foldersOf(opens), accounts: [account], now, staleMs: staleMsOf(env) });
-  const limit = modelLimit(read.get(account)?.usage, model);
+  const account = opensAt({ ...opens, main: opens.p.main });
+  const limit = modelLimitOn({ ...opens, account });
   return limit && { ...limit, account };
 }
