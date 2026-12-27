@@ -182,10 +182,9 @@ it("a git that hangs on a plan is a plan unread at its limit, never one that isn
   chmodSync(join(bin, "git"), 0o755);
   process.env.PATH = `${bin}:${saved.PATH}`;
   try {
-    for (const strict of [true, false])
-      expect(() => planText(config, main, "lamp", "plan", { env, strict, gitMs: 300 })).toThrow(
-        /lamp-plan\.md .*no answer in 0\.3 s/,
-      );
+    expect(() => planText(config, main, "lamp", "plan", { env, strict: true, gitMs: 300 })).toThrow(
+      /lamp-plan\.md .*no answer in 0\.3 s/,
+    );
     // Its probe too: a show that fails, the next read hung, and no such ref.
     const real = String(
       runGroup("sh", ["-c", `PATH='${saved.PATH}' command -v git`], { encoding: "utf8" }).stdout,

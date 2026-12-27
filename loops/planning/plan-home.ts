@@ -108,8 +108,8 @@ export function planHome(
  * The topic's KIND text: the store's copy for a store topic; else, with DIR, the file
  * under that folder's paths.plans; else the file at REF (default HEAD) in MAIN. Null
  * when missing; throws, as planHome does, on a store it can't read. A file at REF git can't read is missing
- * too, but with STRICT a PlanUnread; a REF that isn't there holds none either way. A git that never ran or was
- * killed, at its limit (GIT_MS) too, is a PlanUnread, STRICT or not.
+ * too, but with STRICT a PlanUnread; a REF that isn't there holds none either way. STRICT also
+ * bounds each git read (GIT_MS), and one that never ran or was killed is unread; the others wait for git, as they did.
  */
 export function planText(
   config: Config,
@@ -143,17 +143,15 @@ export function planText(
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       maxBuffer: 64 * 1024 * 1024,
-      timeout: gitMs,
+      timeout: strict ? gitMs : undefined,
       killSignal: "SIGKILL",
     });
   } catch (e) {
+    if (!strict) return null;
     const { code, status, message } = e as NodeJS.ErrnoException & { status?: number | null };
     // No status: git never ran, or was killed, and says nothing of the file.
-    if (typeof status !== "number") {
-      const said = code === "ETIMEDOUT" ? `git gave no answer in ${gitMs / 1000} s` : message;
-      throw new PlanUnread(`${ref}:${rel} in ${main}: ${said}`, { cause: e });
-    }
-    const why = strict ? unreadAt(main, ref, rel, gitMs) : null;
+    const killed = code === "ETIMEDOUT" ? `git gave no answer in ${gitMs / 1000} s` : message;
+    const why = typeof status === "number" ? unreadAt(main, ref, rel, gitMs) : killed;
     if (why !== null) throw new PlanUnread(`${ref}:${rel} in ${main}: ${why}`, { cause: e });
     return null;
   }

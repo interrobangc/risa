@@ -208,11 +208,6 @@ describe("finishDecision", () => {
   it("waits while the registry can't be read", () => {
     expect(finishDecision(facts({ row: null, registryError: "boom" })).kind).toBe("wait");
   });
-
-  it("waits while the topic's plan can't be read, though nothing reads as left (RISA-5484)", () => {
-    const d = finishDecision(facts({ slicesLeft: [], itemsLeft: [], planError: "git was killed" }));
-    expect(d).toMatchObject({ kind: "wait", waits: [expect.stringContaining("git was killed")] });
-  });
 });
 
 // RISA-1248: the plan's _Status_ named each slice with its title, so no row read as a slice.

@@ -199,21 +199,18 @@ export function landedLeft(
     topics.filter((t) => !plain[t]),
     landTrunk,
   );
-  return (
-    topics
-      // One whose plan can't be read isn't known to be done.
-      .filter((t) => (plain[t] && !plain[t].planUnread) || code[t])
-      .map((topic) => {
-        const row = registry?.find((r) => r.topic === topic);
-        return {
-          topic,
-          code: !plain[topic],
-          standing: !!row?.flags.includes("standing"),
-          worktree: prdWorktree(topic),
-          rowDone: row ? row.flags.includes("done") : null,
-        };
-      })
-  );
+  return topics
+    .filter((t) => plain[t] || code[t])
+    .map((topic) => {
+      const row = registry?.find((r) => r.topic === topic);
+      return {
+        topic,
+        code: !plain[topic],
+        standing: !!row?.flags.includes("standing"),
+        worktree: prdWorktree(topic),
+        rowDone: row ? row.flags.includes("done") : null,
+      };
+    });
 }
 
 /** A moved asks folder's sent files; an unreadable folder or mark gives none. */
