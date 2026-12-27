@@ -3,7 +3,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
+import { zombie } from "../test-support/zombie.ts";
 import { pickupFacts } from "./pickup-facts.ts";
 import { standingGiven } from "./prompt-given.ts";
 
@@ -19,18 +20,9 @@ it("give a live dispatcher's pid, and none with no lock or a gone pid; another u
   lock(99999999);
   expect(answers()).toEqual([null, false]);
   // A zombie: ended, its parent never asks for its exit. It counts as running for both.
-  const g = runGroup("bash", ["-c", "(sleep 0 & echo $!; exec sleep 60 >/dev/null 2>&1) &"], {
-    encoding: "utf8",
-    hold: true,
-    limit: 60,
-  });
-  onTestFinished(() => g.stopGroup());
-  const zombie = Number(String(g.stdout).trim());
-  const state = () =>
-    String(runGroup("ps", ["-o", "stat=", "-p", String(zombie)], { encoding: "utf8" }).stdout);
-  await expect.poll(state, { timeout: 10_000 }).toMatch(/^Z/);
-  lock(zombie);
-  expect(answers()).toEqual([String(zombie), true]);
+  const ended = await zombie();
+  lock(ended);
+  expect(answers()).toEqual([String(ended), true]);
   lock(4242);
   const kill = vi.spyOn(process, "kill").mockImplementation(() => {
     throw Object.assign(new Error("not ours"), { code: "EPERM" });

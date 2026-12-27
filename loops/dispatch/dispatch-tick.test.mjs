@@ -14,6 +14,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { leadDoor, leadsHere, ledBy } from "../test-support/test-lead.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { zombie } from "../test-support/zombie.ts";
 import { pidAlive } from "./dispatch-tick.ts";
 import { digestBuilds, digestOf, digestStep } from "../fleet/fleet-digest.ts";
 import { applyRanks } from "../scheduling/rank-overlay.ts";
@@ -48,18 +49,13 @@ async function pidFrom(script) {
   throw new Error("no pid");
 }
 
-const stat = (pid) =>
-  runGroup("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", limit: 10 }).stdout.trim();
-
 describe("pidAlive", () => {
   it("reads a live pid alive and a zombie gone", async () => {
     const live = await pidFrom('echo $$ > "$1"; exec sleep 60');
     expect(pidAlive(live)).toBe(true);
-    // The exec'd sleep never reaps its finished child: a zombie kill(pid, 0) still finds.
-    const zombie = await pidFrom('sleep 0 & echo $! > "$1"; exec sleep 60');
-    for (const end = Date.now() + 10_000; !stat(zombie).startsWith("Z") && Date.now() < end;)
-      await new Promise((r) => setTimeout(r, 20));
-    expect(pidAlive(zombie)).toBe(false);
+    const ended = await zombie();
+    expect(() => process.kill(ended, 0)).not.toThrow(); // kill(pid, 0) still finds it
+    expect(pidAlive(ended)).toBe(false);
   });
 
   it("reads a pid reaped between kill 0 and ps as gone (RISA-3715)", async () => {
