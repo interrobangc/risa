@@ -11,6 +11,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ConfigError, branchKinds, configPath, loadConfig, planningStore } from "../config/config.ts";
+import { gitMissingPath } from "../shared/is-main.mjs";
 import { StoreError, storeFor } from "../store/private-store-write.ts";
 
 /** A topic's plan files, in the order writePlans names them. */
@@ -108,8 +109,9 @@ export function planHome(
  * The topic's KIND text: the store's copy for a store topic; else, with DIR, the file
  * under that folder's paths.plans; else the file at REF (default HEAD) in MAIN. Null
  * when missing; throws, as planHome does, on a store it can't read. A file at REF git can't read is missing
- * too, but with STRICT a PlanUnread; a REF that isn't there holds none either way. STRICT also
- * bounds each git read (GIT_MS), and one that never ran or was killed is unread; the others wait for git, as they did.
+ * too, but UNREAD hears of it, and with STRICT it is a PlanUnread; a REF that isn't there holds none either way.
+ * Only a caller that hears, by STRICT or UNREAD, has its git reads bounded (each by GITMS), and one that never ran
+ * or was killed is unread; the others wait for git, or a killed read would pass for no plan.
  */
 export function planText(
   config: Config,
@@ -124,7 +126,14 @@ export function planText(
     fetchMs,
     strict = false,
     gitMs = GIT_MS,
-  }: ReadOpts & { ref?: string; dir?: string; strict?: boolean; gitMs?: number } = {},
+    unread,
+  }: ReadOpts & {
+    ref?: string;
+    dir?: string;
+    strict?: boolean;
+    gitMs?: number;
+    unread?: (why: unknown) => void;
+  } = {},
 ): string | null {
   if (planHome(config, topic, { env, fetch, fetchMs }) === "store") {
     const planning = planningStore(config) as { repo: string };
@@ -141,13 +150,18 @@ export function planText(
   try {
     return execFileSync("git", ["-C", main, "show", `${ref}:${rel}`], {
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 64 * 1024 * 1024,
-      timeout: strict ? gitMs : undefined,
+      timeout: strict || unread ? gitMs : undefined,
       killSignal: "SIGKILL",
     });
   } catch (e) {
-    if (!strict) return null;
+    if (!strict) {
+      // fallback: no such file or branch is no plan
+      const said = String((e as { stderr?: unknown }).stderr ?? "");
+      if (!gitMissingPath(said) && !/invalid object name|unknown revision/.test(said)) unread?.(e);
+      return null;
+    }
     const { code, status, message } = e as NodeJS.ErrnoException & { status?: number | null };
     // No status: git never ran, or was killed, and says nothing of the file.
     const killed = code === "ETIMEDOUT" ? `git gave no answer in ${gitMs / 1000} s` : message;

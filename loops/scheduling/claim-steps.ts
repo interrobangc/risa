@@ -159,7 +159,9 @@ export function runningHere({
  * The lane step: over PROJECT's claims, MACHINE's running claim on a topic in LANES (its
  * worktree is here) is renewed once RENEW_MS has passed since its last renewal, or at once when ACCOUNTOF
  * (the account the topic's lane runs on now, null: not known) names another account than the claim's, and
- * RENEW is handed that account (RISA-1782: the fleet's count follows the lane); one whose
+ * RENEW is handed that account (RISA-1782: the fleet's count follows the lane), undefined where it isn't known. The
+ * claim of a topic in DOWN (no lane: scheduling's downTopics) is renewed with null, at once and then as any: it stays
+ * this machine's and counts in no account's budget, so the topic it waits on can start (RISA-5570). One whose
  * topic isn't in LANES (the worktree went) is landed when MERGED says its prd/ branch is in
  * origin's trunk, else dropped. A landed claim (any machine's) on a topic in DONE (the
  * lead's own rows that read done; pass none on a machine that isn't the lead) is dropped. Each topic in
@@ -182,12 +184,13 @@ export function laneStep({
   unclaimed = [],
   claim,
   accountOf,
+  down = [],
 }: {
   project: string;
   machine: string;
   lanes: string[];
   claims: Claims | null | undefined;
-  renew: (c: Claim, account: string | null) => unknown;
+  renew: (c: Claim, account: string | null | undefined) => unknown;
   land: (c: Claim) => unknown;
   drop: (c: Claim) => unknown;
   merged: (topic: string) => boolean;
@@ -196,6 +199,7 @@ export function laneStep({
   unclaimed?: string[];
   claim?: (topic: string) => true | { holder: Claim | null };
   accountOf?: (topic: string) => string | null;
+  down?: string[];
 }): { lines: string[] } {
   const lines: string[] = [];
   const act = (what: string, f: () => unknown) => {
@@ -214,8 +218,10 @@ export function laneStep({
     if (c.state === "running" && c.machine === machine) {
       if (lanes.includes(c.topic)) {
         const last = Date.parse(c.renewedAt ?? c.at ?? "");
-        const account = accountOf?.(c.topic) ?? null;
-        if (account !== null && account !== c.account)
+        const account = down.includes(c.topic) ? null : (accountOf?.(c.topic) ?? undefined);
+        if (account === null && c.account)
+          act(`renewed ${name}: it is down, and counts on no account`, () => renew(c, null));
+        else if (account && account !== c.account)
           act(`renewed ${name}: its lane is on ${account} now`, () => renew(c, account));
         else if (!Number.isFinite(last) || now - last >= RENEW_MS)
           act(`renewed ${name}`, () => renew(c, account));

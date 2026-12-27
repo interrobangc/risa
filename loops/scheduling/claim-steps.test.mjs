@@ -3,7 +3,7 @@
 // are in lane-claims.test.mjs and reclaim.test.mjs. All
 // projects, machines and topics are fictional.
 import { describe, expect, it } from "vitest";
-import { claimTopic, land, parseClaims } from "./claim-rules.ts";
+import { claimTopic, land, parseClaims, renew } from "./claim-rules.ts";
 import { RENEW_MS, applyClaims, claimStep, laneStep } from "./claim-steps.ts";
 
 const AT = "2026-11-29T12:00:00.000Z";
@@ -158,8 +158,8 @@ describe("laneStep with the lane's account (RISA-1782)", () => {
   const T = Date.parse(AT);
   const claims = claimTopic(none, { ...one, machine: "mac-home", account: "personal", at: AT }).claims;
   /** The lane step a minute after the claim (not yet due), the lane on ACCOUNT; each renewal's account. */
-  const step = (/** @type {string | null | undefined} */ account, now = T + 60_000) => {
-    /** @type {(string | null)[]} */
+  const step = (/** @type {string | null | undefined} */ account, now = T + 60_000, more = {}) => {
+    /** @type {(string | null | undefined)[]} */
     const renewed = [];
     const r = laneStep({
       project: "bakery",
@@ -172,6 +172,7 @@ describe("laneStep with the lane's account (RISA-1782)", () => {
       merged: () => false,
       now,
       ...(account === undefined ? {} : { accountOf: () => account }),
+      ...more,
     });
     return { ...r, renewed };
   };
@@ -189,6 +190,27 @@ describe("laneStep with the lane's account (RISA-1782)", () => {
 
   it("a due renewal hands the lane's account on too", () => {
     expect(step("personal", T + RENEW_MS).renewed).toEqual(["personal"]);
-    expect(step(undefined, T + RENEW_MS).renewed).toEqual([null]);
+    expect(step(undefined, T + RENEW_MS).renewed).toEqual([undefined]);
+  });
+
+  it("takes a down topic's claim off its account at once, then renews it as any; it goes back on once it runs", () => {
+    const down = { down: ["oven-timer"] };
+    expect(step("personal", undefined, down).renewed).toEqual([null]);
+    const off = renew(claims, { ...one, machine: "mac-home", account: null, at: AT }).claims;
+    expect(step("personal", undefined, { ...down, claims: off }).renewed).toEqual([]);
+    expect(step("personal", T + RENEW_MS, { ...down, claims: off }).renewed).toEqual([null]);
+    expect(step("personal", undefined, { claims: off }).renewed).toEqual(["personal"]);
+    // At a budget of one lane, the topic it waits on can claim only now; the claim stays its machine's.
+    const next = {
+      project: "bakery",
+      topic: "proofing",
+      machine: "mac-home",
+      account: "personal",
+      budget: 1,
+    };
+    expect(claimTopic(claims, next).over).toBe("personal");
+    const got = claimTopic(off, next);
+    expect(got.holder).toMatchObject({ topic: "proofing", account: "personal" });
+    expect(claimTopic(got.claims, { ...one, machine: "mac-b" }).holder?.machine).toBe("mac-home");
   });
 });

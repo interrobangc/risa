@@ -5,8 +5,21 @@ import { join } from "node:path";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { backlogConfig } from "./backlog-config.ts";
 
+type Child = { status: number | null; stdout: string } | null;
+
 /** `risa backlog ARGS` from MAIN, on the config lib.sh's backlog_run gives it; null when that can't be chosen. */
-export function backlogOn(main: string, args: string[]): { status: number | null; stdout: string } | null {
+export const backlogOn = (main: string, args: string[]): Child => onBacklog(main, "backlog-front.ts", args);
+
+/**
+ * FILE of this folder run so on ARGS. With TIMEOUT (ms), one that runs past it is killed, its status null; what it
+ * says on stderr is the caller's to show (SAYS) or dropped.
+ */
+export function onBacklog(
+  main: string,
+  file: string,
+  args: string[],
+  { timeout, says = false }: { timeout?: number; says?: boolean } = {},
+): Child {
   const env = { ...process.env };
   try {
     const config = backlogConfig(env, main);
@@ -18,15 +31,13 @@ export function backlogOn(main: string, args: string[]): { status: number | null
     // fallback: a machine or project config that doesn't load answers nothing, as backlog_run's exit 2
     return null;
   }
-  return spawnSync(
-    process.execPath,
-    [...TS_HOOK_ARGS, join(import.meta.dirname, "backlog-front.ts"), ...args],
-    {
-      cwd: main,
-      env,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      maxBuffer: 64 * 1024 * 1024,
-    },
-  );
+  return spawnSync(process.execPath, [...TS_HOOK_ARGS, join(import.meta.dirname, file), ...args], {
+    cwd: main,
+    env,
+    timeout,
+    killSignal: "SIGKILL",
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", says ? "inherit" : "ignore"],
+    maxBuffer: 64 * 1024 * 1024,
+  });
 }

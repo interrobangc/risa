@@ -201,6 +201,26 @@ it("a git that hangs on a plan is a plan unread at its limit, never one that isn
   }
 });
 
+it("a slow git is waited for unless the caller hears of a plan unread: a killed read is never told as no plan (RISA-5225)", () => {
+  const config = configWith(undefined);
+  const main = mainWith({ [planFile(config, "lamp", "plan")]: "Stack: yes\n" });
+  const real = String(runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout).trim();
+  const bin = join(root, "slow");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), `#!/bin/sh\nsleep 1\nexec '${real}' "$@"\n`);
+  chmodSync(join(bin, "git"), 0o755);
+  process.env.PATH = `${bin}:${saved.PATH}`;
+  try {
+    const plan = (opts) => planText(config, main, "lamp", "plan", { env, gitMs: 200, ...opts });
+    expect(plan({})).toBe("Stack: yes\n");
+    const heard = [];
+    expect(plan({ unread: (why) => heard.push(why) })).toBeNull();
+    expect(heard).toHaveLength(1);
+  } finally {
+    process.env.PATH = saved.PATH;
+  }
+});
+
 describe("planFile", () => {
   it("is the path under paths.plans, and under plans where the config names none", () => {
     expect(planFile(planned(), "t", "plan")).toBe("work/plans/t-plan.md");

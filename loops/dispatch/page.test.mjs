@@ -85,6 +85,7 @@ describe("dispatch's page", () => {
       "dispatcher-here.ts",
       "dispatcher-service.ts",
       "gather-here.ts",
+      "landed-now.ts",
       "live-work.ts",
       "log.ts",
       "marks.ts",

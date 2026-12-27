@@ -7,7 +7,7 @@ import { topicOfName } from "../roles/door.ts";
 import { downIdle } from "../sessions/door.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { worktreeKind } from "./caps.ts";
-import { planning } from "./pick-facts.ts";
+import { entryOf, planning } from "./pick-facts.ts";
 import type { Ask } from "../attention/door.ts";
 import type { PickFacts, PickRow, PickWorktree } from "./pick-facts.ts";
 
@@ -111,6 +111,10 @@ export const openQuestions = <A extends { kind?: string; session?: string | null
     return a.session === DISPATCH_SESSION ? awaitsAnswer(ask) : a.session !== KEEP_SESSION && holdsTopic(ask);
   });
 
+/** Whether question ID still awaits its answer in ASKS, whatever its mark. */
+export const stillAsked = (asks: { id?: string }[], id: string): boolean =>
+  asks.some((a) => a.id === id && awaitsAnswer(a as Ask));
+
 /** The topics running in FACTS: a prd/ worktree's, or a row whose state is `running`. */
 export function runningTopics(facts: PickFacts): Set<string> {
   return new Set([
@@ -134,6 +138,23 @@ export function downTopics(facts: Pick<PickFacts, "worktrees" | "sessions">): Se
       return k?.kind === "prd" && down.has(`prd-${k.topic}`) ? [k.topic] : [];
     }),
   );
+}
+
+/**
+ * The topics ROW waits on (its `after`) that can still land: each with a row in ROWS, not standing, held, done or
+ * LANDED (rule 8's guard). The end of a session and the pick both ask it (RISA-5570), so what one rests on the other
+ * brings back. A start's own rule is stricter (pick-start.ts unmet): a topic waited on that never lands holds it.
+ */
+export function awaited(
+  row: Pick<PickRow, "after">,
+  rows: Pick<PickRow, "topic" | "state" | "flags">[],
+  landed: PickFacts["landed"],
+): string[] {
+  return (row.after ?? []).filter((topic) => {
+    const other = rows.find((r) => r.topic === topic);
+    if (!other || other.state === "done" || other.state === "hold" || entryOf(landed, topic)) return false;
+    return !(other.flags ?? []).some((f) => f === "standing" || f === "hold" || f === "done");
+  });
 }
 
 /**

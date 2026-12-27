@@ -40,6 +40,11 @@
 # appears (scheduling/pick.ts rule 2, RISA-3188). session.sh clears the mark at the next start.
 # A prd session's mark carries its topic's waiting ids then (selfEndItems, RISA-3324), so an item
 # filed after the end and before the dispatcher's next look still reopens it.
+#
+# A topic's session that ends itself (RISA-5225) has its topic looked at once: at rest when it waits on something
+# named (its question to you, a wait declared with both its names, a topic its row is after) or has nothing in hand
+# (no message, slice, uncommitted file, unsaved plan or commit not landed). Then its lane is free and the topic comes
+# back on what it waits for, a message, a go or a new item. Not at rest, it says why, and a fresh session is opened.
 set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=../shared/lib.sh
@@ -72,7 +77,7 @@ checked() {
 first_reads() {
   local got
   end_found="" end_name="" end_pid="" end_headless=""
-  got=$(node "$bin/commands/end-front.ts" "$1" "$main" "${@:2}") || got=""
+  got=$(node "$bin/commands/end-front.ts" "$1" "$main" "${@:2}") || true
   eval "$got"
 }
 # drop_mailbox NAME → removes ended NAME's mailbox folder when empty (RISA-2726). It never
@@ -85,7 +90,9 @@ drop_mailbox() {
 }
 # stop_headless NAME → ends NAME's headless session through Claude Code, if live.
 stop_headless() {
-  node "$bin/sessions/sessions.ts" live "$1" > /dev/null 2>&1 || {
+  local rc=0
+  node "$bin/sessions/headless.ts" stop "$1" --if-live || rc=$?
+  ((rc != 4)) || {
     # Its end recorded, if known dead: an endless record is probed by every later reader (RISA-3500).
     node "$bin/sessions/sessions.ts" mark-dead "$1" ||
       echo "warning: couldn't record $1's end" >&2
@@ -93,13 +100,11 @@ stop_headless() {
     drop_mailbox "$1"
     exit 0
   }
-  # Say it first: stopping the caller's own session may take this output with it.
-  echo "Ending $1 (headless, through claude stop)."
-  node "$bin/sessions/headless.ts" stop "$1" || exit 1
+  ((rc == 0)) || exit 1
   drop_mailbox "$1"
   exit 0
 }
-case ${1:-} in -h | --help) sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; -*) die "end: unknown option $1" ;; esac
+case ${1:-} in -h | --help) sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; -*) die "end: unknown option $1" ;; esac
 name=${1:-}
 
 if [[ -n $twins ]]; then

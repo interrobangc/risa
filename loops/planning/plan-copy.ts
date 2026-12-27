@@ -71,8 +71,14 @@ const blob = (text: string): string => {
     .update(Buffer.concat([Buffer.from(`blob ${body.length}\0`), body]))
     .digest("hex");
 };
+/** The longest a git call here may take: each is a local read, and a session's own end waits on it. */
+const GIT_LIMIT_MS = 30_000;
 const git = (dir: string, args: string[]): string =>
-  execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  execFileSync("git", ["-C", dir, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: GIT_LIMIT_MS,
+  }).trim();
 const fileName = (topic: string, kind: PlanKind): string => `${topic}-${kind}.md`;
 /**
  * TEXT's Markdown headings outside code fences, each its words alone (no level: a trim nests
@@ -261,6 +267,7 @@ function formatOnly(
             encoding: "utf8",
             stdio: ["ignore", "pipe", "ignore"],
             maxBuffer: 64 * 1024 * 1024,
+            timeout: GIT_LIMIT_MS,
           }),
         );
       } catch {

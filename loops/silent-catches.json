@@ -82,7 +82,7 @@
   "loops/roles/doc.ts": 1,
   "loops/roles/prefs-copy.ts": 1,
   "loops/scheduling/drain-facts.ts": 1,
-  "loops/scheduling/wave-min.ts": 4,
+  "loops/scheduling/wave-min.ts": 3,
   "loops/shared/folder-seq.ts": 1,
   "loops/shared/is-main.mjs": 1,
   "loops/shared/lock.ts": 4,
