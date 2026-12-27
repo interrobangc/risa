@@ -368,6 +368,23 @@ describe("the Claude adapter", () => {
         }
     });
 
+    it("one no listing names in its first seconds is unknown, by a fresh one too, and gone by a later one", () => {
+      for (const held of [true, false]) {
+        const dir = configDir();
+        startRound();
+        const started = new Date().toISOString();
+        const said = () =>
+          claude.state({ bgId: "0badc0de", configDir: dir, pid: NOBODY, started }, { pass: Date.now(), held })
+            .state;
+        expect(said()).toBe("unknown");
+        const at = Date.now() + 6000;
+        vi.spyOn(Date, "now").mockImplementation(() => at);
+        startRound();
+        expect(said()).toBe("gone");
+        vi.restoreAllMocks();
+      }
+    });
+
     it("a listing that fails leaves the account's sessions unknown for the round, not asked again", () => {
       const dir = configDir();
       startRound();

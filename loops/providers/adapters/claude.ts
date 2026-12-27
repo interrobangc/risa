@@ -373,14 +373,15 @@ const ROW_SETTLED_MS = 5000;
 /**
  * From when on a read of the rows says whether RECORD's session is gone: AT, its record's read. In a round it is a while
  * after the session's start, so one read serves every record of a session that ran by then, whenever each is read, and a
- * younger one is asked about anew (RISA-5652).
+ * younger one is asked about anew, and is unknown while no read is that late (RISA-5652). A start after AT by more is
+ * no start to go by.
  */
 function saysFrom(record: RunnerRecord, at: number): number {
   const started = inRound() ? Date.parse(record.started ?? "") : NaN;
-  return Number.isNaN(started) ? at : started + ROW_SETTLED_MS;
+  return Number.isNaN(started) || started > at + ROW_SETTLED_MS ? at : started + ROW_SETTLED_MS;
 }
 
-/** The daemon's row of RECORD's bgId (else its sessionId), from the kept read of its config folder. */
+/** The daemon's row of RECORD's bgId (else its sessionId), from the kept read of its config folder; none in a read from before SINCE says nothing. */
 function rowState(record: RunnerRecord, since?: number, pass?: number): RunnerState {
   if (!record?.bgId) return { state: "gone" };
   let list;
@@ -390,6 +391,10 @@ function rowState(record: RunnerRecord, since?: number, pass?: number): RunnerSt
     return { state: "unknown", cause: `claude agents failed: ${(e as Error)?.message ?? e}` };
   }
   const row = rowFor(list, { bgId: record.bgId, sessionId: record.sessionId });
+  // Read anew, and still sooner after the session's start than its row is surely there.
+  const at = rowsRead.get(envFor(record.configDir).CLAUDE_CONFIG_DIR ?? "")?.at;
+  if (!row && since !== undefined && at !== undefined && at < since)
+    return { state: "unknown", cause: "claude agents lists no such session, which has only just started" };
   return row && Number.isInteger(row.pid) && (row.pid as number) > 0
     ? { state: "live", pid: row.pid as number, status: row.status, waitingFor: row.waitingFor }
     : { state: "gone" };
