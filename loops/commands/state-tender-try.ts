@@ -109,7 +109,9 @@ export async function tryRanked(
   try {
     db = await readOnly(url, env);
     const held = db;
-    const call = (op: string, args: Record<string, unknown>) => scanners.call(held, op, args);
+    // The backlog's read takes a lock, which a read-only connection refuses: from a snapshot instead.
+    const call = (op: string, args: Record<string, unknown>) =>
+      scanners.call(held, op, op === "backlog.read" ? { ...args, snapshot: true } : args);
     for (let round = 1; round <= rounds; round++) {
       const machine = loadMachineConfig({ env });
       const said: string[] = [];

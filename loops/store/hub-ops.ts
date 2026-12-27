@@ -67,12 +67,13 @@
 //   loops/attention/hub-pushes.ts), each answering HubOld on a hub below the console-push migration.
 // - backlog.state({ project }): { rows, live, rev }: whether PROJECT has a backlog_projects
 //   row, whether its live_at is set, its rev (null without a row).
-// - backlog.read({ project, archived?, queue?, items?, prd? }): { rev, preamble, archivePreamble, items, topics }:
+// - backlog.read({ project, archived?, queue?, items?, prd?, snapshot? }): { rev, preamble, archivePreamble, items, topics }:
 //   the items ({ n, id, type, title, status, prd, owner, commit, waits, notify, notes,
 //   archived }) by n, the topics ({ topic, pos, flags, held, after, hot, notes, review,
 //   archived }) by pos, unarchived only; the archived ones too with ARCHIVED. ITEMS "open": no
 //   archived item; false: no item; PRD: that topic's unarchived ones alone. Null without a
-//   row. One state: the project's row is read first, held for share. ARCHIVEPREAMBLE null:
+//   row. One state: the project's row is read first, held for share; with SNAPSHOT, for a read-only
+//   connection, all is read from one snapshot, no lock taken. ARCHIVEPREAMBLE null:
 //   no archive file (import and write store a null as null, "" as ""). With QUEUE (a
 //   queue's key) also `applied`: the highest number backlog.write applied for it (0: none).
 // - backlog.write({ project, rev, put?, drop?, topics?, preamble?, archivePreamble?, queue? }):
@@ -484,11 +485,14 @@ async function backlogRead(db: Db, a: any) {
   const all = Boolean(a.archived);
   const prd = typeof a.prd === "string" ? a.prd : null;
   const archivedItems = all && a.items !== "open" && prd === null;
+  const snapshot = a.snapshot === true;
   return db.tx(async (t) => {
     // Shared lock on the project's row first: a write (which holds it for update) is
-    // either wholly before the item and topic reads or wholly after them.
+    // either wholly before the item and topic reads or wholly after them. A read-only connection
+    // may take no lock: one snapshot of all the reads says the same.
+    if (snapshot) await t.query("set transaction isolation level repeatable read");
     const [p] = await t.query(
-      "select rev, preamble, archive_preamble, queues from backlog_projects where project = $1 for share",
+      `select rev, preamble, archive_preamble, queues from backlog_projects where project = $1${snapshot ? "" : " for share"}`,
       [project],
     );
     if (!p) return null;

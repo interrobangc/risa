@@ -3,6 +3,8 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
+import { toRows } from "../../backlog/storage/rows.ts";
+import { FORM } from "../../backlog/test-form.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
@@ -13,7 +15,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const FRONT = join(import.meta.dirname, "state-tender.ts");
-const NAMES = ["bakery", "cellar", "attic"];
+const NAMES = ["bakery", "cellar", "attic", "dairy"];
 const TEXT = "Rye or spelt for the feast?";
 const IDENTITY = Object.fromEntries(
   ["AUTHOR", "COMMITTER"].flatMap((r) => [
@@ -32,7 +34,7 @@ const filesIn = (/** @type {string} */ dir) =>
       .map((f) => [f, readFileSync(f, "latin1")]),
   );
 
-/** The machine: the bakery and the cellar with a question open and its asker ended, the attic with none, all their backlogs in one store, and a session of the bakery whose transcript ends on a refused login. */
+/** The machine: the bakery and the cellar with a question open and its asker ended, the attic with none, all their backlogs in one store, the dairy with a question open and its backlog moved to the hub, and a session of the bakery whose transcript ends on a refused login. */
 async function world() {
   const root = testTempDir("tender-try-");
   const home = join(root, "home");
@@ -55,6 +57,7 @@ async function world() {
   ].join("\n");
   const store = storeFor(remote, { env: { RISA_INBOX_STORE: clones } });
   const files = Object.fromEntries(NAMES.map((name) => [`${name}/backlog.md`, topics]));
+  files["dairy/backlog-on-hub.json"] = "{}";
   store.writeFiles(Object.keys(files), () => files, "seed", { log: () => {} });
   store.renew();
 
@@ -73,7 +76,8 @@ async function world() {
   }
   const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
   const dir = join(home, ".claude");
-  for (const [i, project] of ["bakery", "cellar"].entries()) {
+  for (const [i, project] of NAMES.entries()) {
+    if (project === "attic") continue;
     await OPS["asks.create"](db, {
       project,
       machine: "galley",
@@ -98,6 +102,11 @@ async function world() {
       configDir: dir,
     });
   }
+  await OPS["backlog.import"](db, {
+    project: "dairy",
+    ...toRows({ ...FORM, heading: "## Topics" }, { backlog: topics, archive: null }),
+  });
+  await OPS["backlog.confirm"](db, { project: "dairy" });
   await OPS["records.put"](db, { kind: "digest", key: "bakery", record: { machine: "galley" } });
 
   const conversation = "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18";
@@ -143,7 +152,7 @@ async function world() {
   return { root, url, db, ranked };
 }
 
-it("prints each round's marks, clone ages and cost, one listing an account and no backlog parsed twice, and leaves the hub and the machine as they were", async () => {
+it("prints each round's marks, clone ages and cost, one listing an account and no unchanged clone parsed twice, and leaves the hub and the machine as they were", async () => {
   const { root, url, db, ranked } = await world();
   const before = filesIn(root);
   const r = ranked("--rounds", "2", "--every", "1");
@@ -154,8 +163,9 @@ it("prints each round's marks, clone ages and cost, one listing an account and n
     .split("\n")
     .map((l) => JSON.parse(l));
   expect(rounds.map((o) => [o.round, o.backlogsParsed, o.listings, o.said])).toEqual([
-    [1, 2, { pastry: 1 }, []],
-    [2, 0, { pastry: 1 }, []],
+    [1, 3, { pastry: 1 }, []],
+    // The dairy's alone, read from the hub each round.
+    [2, 1, { pastry: 1 }, []],
   ]);
   const asked = [{ id: "a1", urgency: "now", push: true }];
   for (const { projects } of rounds)
@@ -171,6 +181,7 @@ it("prints each round's marks, clone ages and cost, one listing an account and n
       ["bakery", "galley", true, asked, true],
       ["cellar", null, true, asked, true],
       ["attic", null, true, [], true],
+      ["dairy", null, true, asked, true],
     ]);
   for (const secret of [TEXT, url, new URL(url).password || url]) expect(out).not.toContain(secret);
   expect(filesIn(root)).toEqual(before);
