@@ -1,7 +1,7 @@
 // The backlog read for other areas (door.ts): parsed items and topics, never the text, on the
 // config the caller hands in, from whichever home the project is on (storage/homes.ts).
 import { join } from "node:path";
-import { inboxStore } from "../loops/config/config.ts";
+import { inboxStore, planningStore, storeNameOf } from "../loops/config/config.ts";
 import * as home from "./storage/homes.ts";
 import { hasEntries, queueDir, refused, unfiled } from "./storage/queue.ts";
 import { onHub as isOnHub } from "./storage/store-home.ts";
@@ -12,6 +12,7 @@ import { parse, subjectIds as idsIn } from "./items.ts";
 import { archivedRowsOf, openRowsOf } from "./topic-checks.ts";
 import { parseRegistry, stateOf } from "./topics.ts";
 import type { Item } from "./items.ts";
+import { readArgs } from "./storage/hub-home.ts";
 import type { Wanted } from "./storage/hub-home.ts";
 import type { Facts, Row } from "./topics.ts";
 
@@ -100,6 +101,24 @@ export function openTopics(
     );
   }
   return openRowsOf(rows, archived);
+}
+
+/**
+ * openTopics for a loop that holds a hub connection: one read through CALL for a project on the hub, none for
+ * one whose backlog is in its checkout, and never a fetch. Null for one whose store's clone holds no switch:
+ * only a fetch could tell whether its topics are current. A read that fails rejects.
+ */
+export async function openTopicsOn(
+  config: Config,
+  main: string,
+  call: (op: string, args?: any) => Promise<any>,
+  { env = process.env, warn }: Pick<ReadOpts, "env" | "warn"> = {},
+): Promise<ReturnType<typeof openTopics> | null> {
+  const opts = { env, fetch: false, ...(warn ? { warn } : {}) };
+  if (!planningStore(config)) return openTopics(config, main, opts);
+  if (!onHub(config, { fetch: false, env })) return null;
+  const read = await call("backlog.read", readArgs(storeNameOf(config), true, { wanted: "none" }));
+  return openTopics(config, main, { ...opts, hub: () => read });
 }
 
 /** A topic's worked-out state (`to-write`, `planned`, `running`, `idle`, …), given FACTS it doesn't store. */

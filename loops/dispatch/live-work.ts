@@ -33,8 +33,11 @@ function commandOf(args: string): string {
   return word ? unquote(word) : lines;
 }
 
-/** A wait as the front door's own process runs it: no shell, so a `;` in its question is only text. */
-const OWN_WAIT = /^(?:(?:watch|ask|messages)\b.*\s--wait\b|wait\s+any\b)/;
+/**
+ * A wait as the front door's own process runs it: no shell, so a `;` in its question is only text. `wait any` starts a
+ * `job wait` for each job and declared wait of its session (RISA-5624): what the job itself is, its record says (topicJob).
+ */
+const OWN_WAIT = /^(?:(?:watch|ask|messages)\b.*\s--wait\b|wait\s+any\b|job\s+wait\b)/;
 
 /** Whether a process command line is a tool or backlog command that isn't only a wait. */
 export const busyCommand = (args: string, commandLineArgs: CommandOf) =>

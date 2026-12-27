@@ -106,6 +106,22 @@ describe("the sessions of a checkout", () => {
     expect(sessionFacts(file, { names: ["prd-oven"] }).seats).toEqual([]);
   });
 
+  it("with a torn record throw for a strict reader, and leave it out for any other; a missing one is none for both", () => {
+    record("prd-oven", { kind: "prd", pid: 100 });
+    writeFileSync(join(dir, "plan-torn.json"), "{ torn");
+    const names = ["plan-none", "plan-torn", "prd-oven"];
+    expect(() => facts({ names, strict: true })).toThrow(/JSON/);
+    expect(facts({ names: ["plan-none", "prd-oven"], strict: true }).seats.map((s) => s.name)).toEqual([
+      "prd-oven",
+    ]);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(facts({ names }).seats.map((s) => s.name)).toEqual(["prd-oven"]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it("come in their files' order, a topic's second one before its first", () => {
     for (const name of ["prd-oven", "prd-flour", "prd-oven-2"]) record(name, { kind: "prd", pid: 100 });
     const order = ["prd-flour", "prd-oven-2", "prd-oven"];

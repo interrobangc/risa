@@ -1,7 +1,7 @@
 // Backlog's reads for other areas (reads.ts, through the door): the same rows and items from each
 // home, files on the trunk, the git store and the hub, on the config handed in. A temp bare repo
 // stands in for the store and a database on the test Postgres for the hub; all of it is fictional.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { loadConfig } from "../loops/config/config.ts";
@@ -17,6 +17,7 @@ import {
   newInboxLines,
   onHub,
   openTopics,
+  openTopicsOn,
   readBacklog,
   stillQueued,
   subjectIds,
@@ -183,6 +184,21 @@ describe("readBacklog", () => {
     // The topics come without the items, in one read (RISA-5323).
     expect(openTopics(config, main, { env: there, hub })).toEqual(OPEN);
     expect(reads).toEqual([["backlog.read", 0, 4]]);
+    // A loop's own connection: the same answer, in one call.
+    const held = await connect(url);
+    onTestFinished(() => held.end());
+    /** @type {any[]} */
+    const calls = [];
+    const call = async (/** @type {string} */ op, /** @type {any} */ args) => {
+      calls.push([op, args]);
+      return OPS[op](held, args);
+    };
+    expect(await openTopicsOn(config, main, call, { env: there })).toEqual(OPEN);
+    expect(calls).toEqual([["backlog.read", { project: "sample", archived: true, items: false }]]);
+    const down = async () => {
+      throw new Error("the hub went away");
+    };
+    await expect(openTopicsOn(config, main, down, { env: there })).rejects.toThrow("the hub went away");
     expect(onHub(config, { fetch: false, env: there })).toBe(true);
   });
 
@@ -227,6 +243,34 @@ describe("openTopics", () => {
     const open = openTopics(trunk(), main, { warn: (l) => said.push(l) });
     expect(open[0]).toEqual({ topic: "garden", after: ["shed"] });
     expect(said).toEqual([expect.stringContaining("archive can't be parsed")]);
+  });
+});
+
+describe("openTopicsOn", () => {
+  const none = async () => {
+    throw new Error("no hub call is made");
+  };
+
+  it("reads a checkout's own backlog with no hub call", async () => {
+    onTrunk();
+    expect(await openTopicsOn(trunk(), main, none)).toEqual(OPEN);
+  });
+
+  it("can't tell for a store whose clone holds no switch, and never fetches to find out", async () => {
+    const config = planning();
+    // Never cloned here: nothing is cloned either.
+    expect(await openTopicsOn(config, main, none, { env })).toBeNull();
+    expect(existsSync(/** @type {string} */ (env.RISA_INBOX_STORE))).toBe(false);
+    inStore({ "sample/backlog.md": BACKLOG });
+    const elsewhere = { ...env, RISA_INBOX_STORE: join(root, "clones-b") };
+    storeFor(remote, { env: elsewhere }).writeFiles(
+      ["sample/backlog-on-hub.json"],
+      () => ({ "sample/backlog-on-hub.json": "{}" }),
+      "another machine moved it",
+      { log: () => {} },
+    );
+    expect(await openTopicsOn(config, main, none, { env })).toBeNull();
+    expect(onHub(config, { fetch: true, env })).toBe(true);
   });
 });
 
