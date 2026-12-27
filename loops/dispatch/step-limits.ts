@@ -212,8 +212,6 @@ export type StartAccount = {
   of: (topic: string, kind?: "prd" | "plan") => Picked;
   /** Whether TOPIC's planner leaves the account it would open on: that is logged out (RISA-4269), or its model's own limit is spent there (RISA-5612). */
   planMoves: (topic: string) => boolean;
-  /** Whether the account TOPIC's planner would open on, read now, is another than the tick went by (a swap's since). */
-  planSwapped: (topic: string) => boolean;
   /** Why TOPIC's start or plan has no account its model's own limit leaves room on; null: it has one, or its model met no limit. */
   modelHeld: (topic: string, kind: "prd" | "plan") => string | null;
   /** Its name, a planner's own where KIND says a plan; null when no account has room, or for a pinned one without a name here; where accounts aren't chosen, the current account's. */
@@ -291,10 +289,9 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
     const of = (topic: string, kind: "prd" | "plan" = "prd") => (opensOn = pickFor(topic, kind));
     // Read once a tick: the claim and the launch go by the same answer, whatever a session meets between them.
     const moves = new Map<string, boolean>();
-    const planAt = () => opensAt({ main: p.main, kind: "plan", current: acct.account, env });
     let planFrom: { account: string | null } | undefined;
     const planMoves = (topic: string) => {
-      planFrom ??= { account: planAt() };
+      planFrom ??= { account: opensAt({ main: p.main, kind: "plan", current: acct.account, env }) };
       const known =
         moves.get(topic) ?? (planOut || spentSaid(topic, "plan", modelFor(topic, "plan")) !== null);
       moves.set(topic, known);
@@ -303,7 +300,6 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
     return {
       of,
       planMoves,
-      planSwapped: (topic) => !planMoves(topic) && planFrom?.account !== planAt(),
       modelHeld(topic, kind) {
         const model = modelFor(topic, kind);
         met ??= limitMet({ p, env, now });

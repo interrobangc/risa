@@ -1,10 +1,12 @@
 // A start's act (step-start.ts) and the other acts on the pick (step-act.ts) on a fake door: no worktree, no
 // session. A whole tick of each is dispatch.test.mjs's.
 import { describe, expect, it } from "vitest";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import { actOnAsk, actOnReopen } from "./step-act.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
 import { actOnStart, goSpent, orderFailed } from "./step-start.ts";
-import { jobOf } from "./start-door.ts";
+import { jobOf, startDoor } from "./start-door.ts";
+import { pathsOf } from "./state.ts";
 
 const NOW = Date.parse("2027-01-15T08:00:00Z");
 const row = (/** @type {string} */ topic, more = {}) => ({ topic, state: "planned", flags: [], ...more });
@@ -37,7 +39,7 @@ function start({ kind = "prd", topic = "ebb", state = {}, read = {}, picked, ...
     of: () => noted("account", picked ?? null),
     picked: () => picked,
     planMoves: () => how.moves === true,
-    planSwapped: () => how.swapped === true,
+    nameOf: () => how.claimed ?? null,
   };
   const job = jobOf(/** @type {any} */ (kind), topic, "/loops");
   const from = /** @type {any} */ ({ read: facts, account });
@@ -151,9 +153,36 @@ describe("a start", () => {
     expect(start({ kind: "plan", read, moves: true }).did).toContain("account");
   });
 
-  it("gives a plan's claim back when the current account changed since it was claimed (RISA-5612)", () => {
-    const { did, calls } = start({ kind: "plan", swapped: true });
-    expect([did, calls]).toEqual([["unplace"], []]);
+  it("launches a planner on the account its claim names, and records none after (RISA-5612)", () => {
+    const accounts = (/** @type {any} */ how) => {
+      const { calls } = start({ kind: "plan", claimed: "spare", ...how });
+      const written = calls.filter(([what]) => what === "writeRecord").map(([, , fields]) => fields);
+      return written.filter((fields) => "account" in fields).map((fields) => fields.account);
+    };
+    expect(accounts({})).toEqual([undefined, "spare", undefined]);
+    expect(accounts({ launched: said(false, "no") })).toEqual([undefined, "spare", undefined]);
+    // One that moved keeps the picked account, as a wave does.
+    const picked = { account: { name: "other" }, why: "most room" };
+    expect(accounts({ moves: true, picked })).toEqual(["other"]);
+  });
+
+  it("drops its own claim alone, never one another machine took since", () => {
+    const main = testTempDir("start-door-");
+    const dropped = (/** @type {string} */ holder) => {
+      /** @type {any[]} */
+      const asked = [];
+      const dropIn = (/** @type {any} */ _store, /** @type {any} */ args) => (
+        asked.push(args),
+        { holder: { machine: holder } }
+      );
+      const facts = { p: pathsOf(main, {}), g: { facts: { now: NOW } }, env: { RISA_MACHINE_CONFIG: "" } };
+      const placed = { fleet: { dropIn }, target: { project: "bakery", store: {} }, machine: "galley" };
+      const text = startDoor(/** @type {any} */ (facts), /** @type {any} */ (placed)).unplace("ebb");
+      expect(asked).toMatchObject([{ project: "bakery", topic: "ebb", machine: "galley" }]);
+      return text;
+    };
+    expect(dropped("galley")).toContain("dropped");
+    expect(dropped("pantry")).toContain("pantry's now");
   });
 
   it("opens a plan that leaves its usual account on the picked one (RISA-5612)", () => {

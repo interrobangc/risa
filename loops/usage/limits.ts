@@ -386,9 +386,10 @@ export function mergeReadings(
 
 /**
  * One model's own limit, spent on an account: its family, when it is taken to hold no longer, and its reset, null
- * where none was read (UNTIL is then only when a session is tried again).
+ * where none was read (UNTIL is then only when a session is tried again). AT: when a session first met it, of those
+ * it still holds; null when unknown.
  */
-export type ModelLimit = { model: string; until: number; resetsAt: number | null };
+export type ModelLimit = { model: string; until: number; resetsAt: number | null; at: number | null };
 
 /**
  * Whether MODEL's own limit is spent on the account USAGE is of, by the stall there that lasts longest; null: none
@@ -400,9 +401,12 @@ export function modelLimit(
 ): ModelLimit | null {
   const family = modelFamily(model);
   if (family === null) return null;
-  const ends = (usage?.modelStalled ?? []).flatMap((s) => {
-    const until = s.model === family ? stallEnd(s) : null;
-    return until === null ? [] : [{ model: family, until, resetsAt: s.resetsAt }];
+  const stalls = (usage?.modelStalled ?? []).filter((s) => s.model === family);
+  const times = stalls.flatMap((s) => (s.at === null ? [] : [s.at]));
+  const at = times.length ? Math.min(...times) : null;
+  const ends = stalls.flatMap((s) => {
+    const until = stallEnd(s);
+    return until === null ? [] : [{ model: family, until, resetsAt: s.resetsAt, at }];
   });
   return ends.sort((a, b) => b.until - a.until)[0] ?? null;
 }

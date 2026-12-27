@@ -24,7 +24,7 @@ import type { Opened, StartAccount } from "./step-limits.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 
 type Read = StepFacts["g"]["facts"];
-type Account = Pick<StartAccount, "of" | "picked" | "planMoves" | "planSwapped">;
+type Account = Pick<StartAccount, "of" | "picked" | "planMoves" | "nameOf">;
 
 /** The go a start spends, and its line; null: it spends none. */
 export type Spent = { go: Go; line: string };
@@ -165,11 +165,6 @@ export function actOnStart(job: Job, { read, account }: StartRead, door: StartDo
   // model's limit is spent there (RISA-5612).
   const held = wave || account.planMoves(topic) ? account.of(topic, kind) : null;
   if (held && "none" in held) return say(`  ${session}: no account has room (${held.none})`);
-  // The claim names the account from before a swap of this tick's: given back, and picked again on the new one.
-  if (!wave && account.planSwapped(topic))
-    return say(
-      `  ${session}: the current account changed this tick, so it waits for the next${door.unplace(topic)}`,
-    );
   // An earlier session of the topic still live (its worktree gone) is ended first (RISA-1249).
   if (!door.supersede(session, say)) return;
   if (there.state === "stray") say(`  ${session}: ${there.clear()}`);
@@ -185,6 +180,13 @@ export function actOnStart(job: Job, { read, account }: StartRead, door: StartDo
   // Read before this start's: a wave handed back (`landerBack`) opens on the usual model.
   const before = door.recordOf(session);
   recordStart(job, on, now, door);
+  // A planner on its usual account launches on the one its claim names, whatever a swap since made current
+  // (RISA-5612); only its launch does: its record names none after it, so a later swap moves it as ever.
+  const carried = !wave && !held ? account.nameOf(topic, kind) : null;
+  if (carried) door.writeRecord(session, { account: carried });
+  const launchedOn = () => {
+    if (carried) door.writeRecord(session, { account: undefined });
+  };
   const row = read.rows.find((r) => r.topic === topic);
   const launched = door.launch(job, row, before);
   // It came up: the failed starts before it no longer count, and a plan of a draft row restarted its stopped
@@ -194,6 +196,7 @@ export function actOnStart(job: Job, { read, account }: StartRead, door: StartDo
     if (!wave && row?.state === "draft") countOpened(job, door);
   };
   if (launched.ok) {
+    launchedOn();
     up();
     return say(`  ${session}: started headless (${launched.said})`);
   }
@@ -201,6 +204,7 @@ export function actOnStart(job: Job, { read, account }: StartRead, door: StartDo
   // An earlier run's process and end go first: the record of a failed launch names no pid.
   door.writeRecord(session, { pid: undefined, started: undefined, ended: undefined, exit: undefined });
   const left = door.adopt(job, say);
+  launchedOn();
   if (left === "live") return up();
   launchFailed(job, launched, { left, fresh, spent, ordered, now }, door, say);
 }

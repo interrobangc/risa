@@ -96,10 +96,13 @@ describe("a kept session opened on a model whose own limit is spent (RISA-5613)"
 
   it("covers a reset learned after the report, and forgets a limit that ended", () => {
     const told = { kind: "backlog", account: null, model: "fable", until: NOW + 1000 };
-    const learned = { model: "fable", until, resetsAt: until };
+    const learned = { model: "fable", until, resetsAt: until, at: NOW + 999 };
     expect(toldNow([told], NOW, () => learned)).toEqual([{ ...told, until }]);
     expect(toldNow([told], NOW, () => null)).toEqual([told]);
-    expect(toldNow([told], NOW + 1000, () => learned)).toEqual([]);
+    expect(toldNow([told], NOW + 1000, () => null)).toEqual([]);
+    // Learned just before the report's end, read after it: the same limit. One met after that end is new.
+    expect(toldNow([told], NOW + 2000, () => learned)).toEqual([{ ...told, until }]);
+    expect(toldNow([told], NOW + 2000, () => ({ ...learned, at: NOW + 1500 }))).toEqual([]);
   });
 
   it("says a reset only where one is known", () => {

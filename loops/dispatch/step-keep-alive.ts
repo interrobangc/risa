@@ -154,13 +154,22 @@ type Facts = {
   told?: ToldLimit[];
 };
 
-/** TOLD as it stands at NOW: each until its limit ends, as read now (its reset may have been learned since); those that ended go. */
+/**
+ * TOLD as it stands at NOW: each until its limit ends, as read now. A limit a session met before a report's end is
+ * the one it told of, its reset learned since, though that end has passed; one met after it is new. Those that ended go.
+ */
 export const toldNow = (
   told: ToldLimit[],
   now: number,
   limitOn: (t: ToldLimit) => ModelLimit | null,
 ): ToldLimit[] =>
-  told.filter((t) => t.until > now).map((t) => ({ ...t, until: Math.max(t.until, limitOn(t)?.until ?? 0) }));
+  told
+    .map((t) => {
+      const limit = limitOn(t);
+      const same = limit !== null && (limit.at ?? now) < t.until;
+      return same ? { ...t, until: Math.max(t.until, limit.until) } : t;
+    })
+    .filter((t) => t.until > now);
 
 /**
  * Reports that KIND opened on a model whose own limit is spent, once an account until that limit ends: it is never held
