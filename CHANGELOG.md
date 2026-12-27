@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **A timing check waits for a quiet machine:** a check marked `yes` in a new fifth column, `timing`, of the browser-check manifest runs only once the 1-minute load is down to the machine's cores (`RISA_BROWSER_TIMING_LOAD` sets another), and holds new browser takes off meanwhile, for up to 20 minutes. If the load stays up it isn't run: `NOT-RUN`, exit 75 (a table's run, 1). It isn't retried while the load is over that. A project with a check that judges times adds the column to that check's line; the others need none (RISA-5521)
+
 ### Other changes
 
 - **A browser check that ran out its `--timeout` isn't retried:** the retry had the same number and mostly ran it out again, with the browser lease held. That holds on a busy machine too, where the retry used to wait for the load to drop and could pass: give such a check more seconds, or run it again. A check killed at its own cap, or for silence, is retried as before. A project does nothing (RISA-4951)
