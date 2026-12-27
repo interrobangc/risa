@@ -79,6 +79,39 @@ describe("pnpm prd watchdog (stub recover)", () => {
     expect(run().stdout).toBe(""); // the same decision prints nothing
   });
 
+  it("keeps the machine's courier, whose failure is one line and changes nothing else", () => {
+    writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: main }] }));
+    const up = join(root, "courier-up");
+    const launchctl = join(root, "launchctl");
+    const answers = (/** @type {string} */ body) => {
+      writeFileSync(launchctl, `#!/bin/sh\n${body}\n`);
+      chmodSync(launchctl, 0o755);
+    };
+    writeFileSync(join(root, "node"), "#!/bin/sh\necho v24.9.0\n");
+    chmodSync(join(root, "node"), 0o755);
+    const here = {
+      HOME: join(root, "courier-home"),
+      RISA_MACHINE_CONFIG: join(root, "machine.json"),
+      RISA_HUB_URL: "postgres://127.0.0.1:1/none",
+      RISA_STATE_TENDER: "off",
+      RISA_HOST_AUTOSTART: "launchd",
+      RISA_LAUNCH_AGENTS_DIR: join(root, "agents"),
+      RISA_SERVICES_DIR: join(root, "services"),
+      RISA_LAUNCHCTL: launchctl,
+      RISA_NODE_BIN: join(root, "node"),
+    };
+    answers("exit 1");
+    const failed = run([], here);
+    expect(failed.stdout).toMatch(/courier failed: launchctl bootstrap failed/);
+    expect(failed.status).toBe(0);
+    expect(state().since).toBe(NOW);
+    answers(`case $1 in bootstrap) touch "${up}";; print) [ -f "${up}" ];; esac`);
+    expect(run(["--dry-run"], here).stdout).not.toContain("courier");
+    expect(existsSync(up)).toBe(false);
+    expect(run([], here).stdout).toMatch(/courier started/);
+    expect(run([], here).stdout).not.toContain("courier");
+  });
+
   it("a stale dispatcher lock runs recover --unattended; failures report once and back off", () => {
     writeFileSync(join(loops, ".dispatch.lock"), `${DEAD_PID}\n`);
     expect(JSON.parse(run(["--dry-run", "--json"]).stdout)).toMatchObject({
@@ -203,6 +236,7 @@ describe("pnpm prd watchdog (stub recover)", () => {
         HOME: join(root, "home"),
         RISA_HUB_URL: hub.url,
         RISA_STATE_TENDER: "off",
+        RISA_COURIER: "off",
         RISA_MACHINE_NAME: "galley",
       };
       opts = {

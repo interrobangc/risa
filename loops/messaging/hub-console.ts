@@ -16,7 +16,8 @@
 // - console.taken({ tokens, machine }): the ids each token claimed. Reads only.
 // - console.reject, seen({ id, token }); console.unanswered({ ids, machine }); console.refuse({ id, machine, reason }).
 // - console.queued({ projects }): what waits in them, and which are switched on.
-// - console.expire(), console.switch({ project }), courier.beat({ machine, … }).
+// - console.expire(), console.switch({ project }), courier.beat({ machine, … }),
+//   courier.last({ machine }).
 import { HubOld, isoOrNull, migrationFiles, schemaOf } from "../store/hub-db.ts";
 import type { Db, Tx } from "../store/hub-db.ts";
 import { envelopeId, envelopeTime, parseEnvelope } from "./console-envelope.ts";
@@ -450,6 +451,16 @@ async function beat(db: Db, a: any): Promise<null> {
   return null;
 }
 
+/** MACHINE's last beat: its release, its time and when its courier last had an answer from the hub; null: none yet. */
+async function lastBeat(db: Db, a: any) {
+  need("courier.last", a, "machine");
+  await needConsole(db);
+  const [r] = await db.query("select release, beat_at, door_at from couriers where machine = $1", [
+    a.machine,
+  ]);
+  return r ? { release: r.release, beatAt: isoOrNull(r.beat_at), doorAt: isoOrNull(r.door_at) } : null;
+}
+
 /** Phone chat's operations, by name (the store's OPS): async (db, args) → a JSON value. */
 export const consoleOps = {
   "console.send": send,
@@ -466,4 +477,5 @@ export const consoleOps = {
   "console.queued": queued,
   "console.switch": switchOn,
   "courier.beat": beat,
+  "courier.last": lastBeat,
 };

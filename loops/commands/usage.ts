@@ -305,6 +305,8 @@ export function usage(n: Names): string {
                               checkout (only the user stops one); service --help: the details
     machine show              the machine config (~/.risa/machine.json) with every URL's password masked: the
                               safe way for a session to see it, never cat or a Read of the file
+    courier status|off|on     this machine's courier, which brings phone chat to its sessions: its unit, release and
+                              last beat; off removes the unit until on; run is what the unit runs
 
   Jobs (a long command that outlives its session, in the main checkout's .loops/.jobs; from any folder)
     job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>   start it under a runner of
@@ -667,6 +669,7 @@ export function summaries(n: Names): Record<string, string> {
     job: "a long command that outlives its session: start, run, wait, watch, list, stop",
     service: "a service the config declares: restart, stop, status",
     machine: "the machine config, every URL's password masked",
+    courier: "this machine's courier for phone chat: status, off, on",
     report: "send a tooling fault or an inefficiency to this project's backlog session",
     workspace: "the fleet folder: migrate the projects into it, add one",
     status: "every worktree, session, the dispatcher, leases, the load and the waits",
