@@ -396,6 +396,8 @@ export const laneIdleStep: Step<{ drain: Drain; gates: RotationGates }> = {
   runs: (mode) => !mode.paused && !mode.hubDown && !mode.limited,
   fails: "said",
   step(facts, { drain, gates }, say) {
+    // Before any gate of the idle ends: a session's own end writes marks with those off too (RISA-5225).
+    if (!facts.mode.dryRun) keepMarks(facts, stepDoor(facts), say);
     if (drain.state !== "normal" || facts.env.RISA_LANE_IDLE === "off") return false;
     // The work switch off: a topic ended now has no way back until it is on (the pick's comebackWaits).
     if (facts.g.facts.work?.on === false) return false;
@@ -403,7 +405,6 @@ export const laneIdleStep: Step<{ drain: Drain; gates: RotationGates }> = {
     const settings = laneIdleSettings(env);
     const shortest = Math.min(settings.idleMin, settings.builderMin, GRACE_MIN) * 60_000;
     const home: RotationGates = gates;
-    if (!mode.dryRun) keepMarks(facts, stepDoor(facts), say);
     const lanes = readLanes(facts, shortest, say);
     const prev = readState(p.state).laneIdle ?? {};
     const { actions, state } = laneIdleDecide(

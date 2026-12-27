@@ -29,9 +29,16 @@ const git = (repo: string, args: string[]): string =>
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     // Never 0, which is no limit.
-    ...(within ? { timeout: Math.max(1, within.until - Date.now()), killSignal: "SIGKILL" as const } : {}),
+    ...(within ? { timeout: msLeftHere(), killSignal: "SIGKILL" as const } : {}),
     maxBuffer: 64 * 1024 * 1024,
   }).trim();
+/** Tells the gitWithin this runs under, if any, that WHY couldn't be read: for one who then goes on without it. */
+export const unreadHere = (why: string): void => {
+  if (within) within.failed ??= why;
+};
+/** The time left to the gitWithin this runs under; undefined with none. */
+export const msLeftHere = (): number | undefined =>
+  within ? Math.max(1, within.until - Date.now()) : undefined;
 export const tryGit = (repo: string, args: string[]): string | null => {
   try {
     return git(repo, args);
@@ -40,7 +47,7 @@ export const tryGit = (repo: string, args: string[]): string | null => {
     const { status, stderr, message } = e as Error & { status?: number; stderr?: string };
     if (status !== 1 && !gitMissingPath(stderr ?? "")) {
       console.error(`landed: git ${args[0]} failed: ${message}`);
-      if (within) within.failed ??= `git ${args[0]} failed`;
+      unreadHere(`git ${args[0]} failed`);
     }
     return null;
   }

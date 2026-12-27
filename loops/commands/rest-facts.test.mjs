@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAsk, dismissAsk } from "../attention/door.ts";
-import { unlandedWork } from "../landing/door.ts";
+import { gitWithin, landedTopics, unlandedWork } from "../landing/door.ts";
 import { writeGo, waveFiles } from "../scheduling/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -79,13 +79,14 @@ beforeEach(() => {
   git(main, "worktree", "add", "-q", "-B", "topic/garden", tree, "main");
 });
 
-const job = (/** @type {string} */ id, /** @type {string[]} */ names) => {
+const PATH = process.env.PATH ?? "";
+const job = (/** @type {string} */ id, /** @type {string[]} */ names, fields = {}) => {
   const dir = join(main, ".loops", ".jobs");
   mkdirSync(dir, { recursive: true });
   const at = new Date(NOW - 60_000);
   const by = { id, main, owner: "prd-garden", branch: "topic/garden", now: at };
   const args = ["--for", "commit:oven", "--tell", "orchestrator:garden", ...names];
-  writeFileSync(join(dir, `${id}.json`), JSON.stringify(waitRecord(args, by)));
+  writeFileSync(join(dir, `${id}.json`), JSON.stringify(waitRecord(args, by, fields)));
 };
 const ask = (/** @type {object} */ more = {}) =>
   createAsk(
@@ -148,6 +149,33 @@ describe("restHere", () => {
     expect(look()).toHaveProperty("why");
   });
 
+  it("isn't where a message or its go is there and can't be read", () => {
+    const box = join(main, ".loops", ".messages-to", "prd-garden");
+    mkdirSync(box, { recursive: true });
+    writeFileSync(join(box, "m1.json"), '{ "from": ');
+    expect(look()).toHaveProperty("why");
+    rmSync(box, { recursive: true });
+    expect(look()).toEqual({});
+    const { waveGo } = waveFiles(join(main, ".loops"));
+    mkdirSync(waveGo, { recursive: true });
+    writeFileSync(join(waveGo, "orchard.json"), "{ cut");
+    expect(look()).toEqual({});
+    writeFileSync(join(waveGo, "garden.json"), "{ cut");
+    expect(look()).toHaveProperty("why");
+  });
+
+  it("isn't where ps can't say whether its wait still runs, or hangs", () => {
+    const bin = join(root, "bin");
+    mkdirSync(bin, { recursive: true });
+    job("w-1", NAMES, { runnerPid: process.pid, runnerCmd: "a runner" });
+    for (const body of ["exit 1", "exec sleep 60"]) {
+      writeFileSync(join(bin, "ps"), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+      vi.stubEnv("PATH", `${bin}:${PATH}`);
+      expect(look(undefined, { limits: { each: 3_000, all: 60_000 } })).toHaveProperty("why");
+      vi.stubEnv("PATH", PATH);
+    }
+  });
+
   it("isn't where a fact can't be read, or not in time, whatever it waits on", () => {
     ask();
     expect(look()).toHaveProperty("questions");
@@ -160,6 +188,15 @@ describe("restHere", () => {
     expect(look()).toHaveProperty("questions");
     rmSync(tree, { recursive: true });
     expect(look()).toHaveProperty("why");
+  });
+});
+
+describe("gitWithin", () => {
+  it("throws where the landed guard took a repository it can't read for one with nothing landed", () => {
+    const none = join(root, "none");
+    const landed = () => landedTopics(none, ["orchard"], undefined, { rows: [], items: () => [] });
+    expect(landed()).toEqual({});
+    expect(() => gitWithin(20_000, landed)).toThrow();
   });
 });
 

@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { stallOf } from "./dispatch-stuck.ts";
-import { waitsOf } from "./facts.ts";
+import { waitsOf, wordsOf } from "./facts.ts";
 import { WAIT_HOLD_MS, laneWaits, liveJobs, sliceJob, topicJob, waitHolds } from "./live-work.ts";
 import { idNameOf, ownerOf } from "../shared/checkout.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -304,5 +304,20 @@ describe("the slice watch: a running wait is a known wait", () => {
   it("goes to the skeptic with a plain running job, and once the wait is done", () => {
     expect(of([plainJob()])).toMatchObject({ state: "no-progress", action: "skeptic" });
     expect(of([sliceWait({ state: "done" })])).toMatchObject({ state: "no-progress", action: "skeptic" });
+  });
+});
+
+describe("the messages that bring a topic back", () => {
+  const sent = at(10);
+  const end = { at: at(5), items: [] };
+  const words = (/** @type {object} */ idleEnd) => {
+    const record = { kind: "prd", topic: "sample", idleEnd };
+    const read = (/** @type {any[]} */ ...[, , since]) => (Date.parse(sent) > since ? ["m1"] : []);
+    return wordsOf(MAIN, /** @type {any} */ ([{ name: "prd-sample", live: false, record }]), {}, read);
+  };
+
+  it("count one delivered after a session's own end though sent before it (RISA-5225)", () => {
+    expect(words({ ...end, self: true })).toEqual({ sample: "m1" });
+    expect(words(end)).toEqual({});
   });
 });

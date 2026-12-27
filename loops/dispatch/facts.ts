@@ -498,7 +498,9 @@ export function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
 
 /**
  * Each topic whose session was ended idle, with the first message a session or the user sent it since
- * (RISA-5240). One sent before the end brings nothing back, so one left undone can't open it twice. A mailbox
+ * (RISA-5240). One sent before the end brings nothing back, so one left undone can't open it twice. One that ended
+ * itself at rest had none undone (RISA-5225), so any undone now came after, whenever it was sent: one still on its way
+ * at the end is delivered with the time it was sent. A mailbox
  * that can't be read is said, and read again next tick.
  */
 export function wordsOf(
@@ -512,7 +514,7 @@ export function wordsOf(
     const end = record.kind === "prd" && !live ? idleEndOf(record) : null;
     if (!end || typeof record.topic !== "string") continue;
     try {
-      const [first] = read(main, name, Date.parse(end.at), env);
+      const [first] = read(main, name, end.self ? 0 : Date.parse(end.at), env);
       if (first) words[record.topic] = first;
     } catch (e) {
       console.error(`warning: facts: reading ${name}'s mailbox failed: ${(e as Error).message}`);

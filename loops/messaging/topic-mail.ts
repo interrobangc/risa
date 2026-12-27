@@ -1,7 +1,7 @@
 // What somebody wrote to a session and it hasn't done, for the dispatcher's idle lanes (RISA-5240): a word from
 // a session or the user is work, a program's notice is none.
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
-import { RISA_SENDER, listMessages, mayHold, sessionMailbox } from "./messages.ts";
+import { RISA_SENDER, listMessages, mayHold, movedBox, sessionMailbox, undoneFiles } from "./messages.ts";
 import type { HubOpts } from "./messages.ts";
 
 /**
@@ -18,7 +18,7 @@ const isNotice = (m: any): boolean =>
 /**
  * The ids of the undone messages a session or the user sent SESSION of MAIN after SINCE (ms), oldest first.
  * Throws when its mailbox can't be read. No hub call while the pickup's note says it holds none,
- * unless it must be SURE: the note may be a minute and a half old.
+ * unless it must be SURE: the note may be a minute and a half old, and a message file that can't be read throws.
  */
 export function wordsSince(
   main: string,
@@ -29,6 +29,10 @@ export function wordsSince(
 ): string[] {
   const dir = sessionMailbox(main, session, env);
   if (!hubOpts?.sure && !mayHold(dir)) return [];
+  if (hubOpts?.sure && !movedBox(dir)) {
+    const { bad } = undoneFiles(dir);
+    if (bad.length) throw new Error(`${bad.join(", ")} in ${dir} can't be read`);
+  }
   return listMessages(dir, {}, hubOpts)
     .filter((m) => !isNotice(m) && Date.parse(m.sentAt) > since)
     .map((m) => String(m.id));

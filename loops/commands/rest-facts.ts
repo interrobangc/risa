@@ -6,12 +6,15 @@ import { join } from "node:path";
 import { asksDirOf, awaitingAsks, inOneWait } from "../attention/door.ts";
 import { branchKinds, configPath, loadConfig } from "../config/config.ts";
 import { landedNow, laneWaits, worktreesOf } from "../dispatch/door.ts";
-import { readRecords } from "../jobs/door.ts";
+import { LIVE_STATES, readRecords, runnerRead } from "../jobs/door.ts";
 import { gitWithin, itemsOf, unlandedWork } from "../landing/door.ts";
 import { wordsSince } from "../messaging/door.ts";
 import { copyStatus } from "../planning/door.ts";
 import { awaited, readGoes, restOf, waveFiles } from "../scheduling/door.ts";
 import type { EndingSession, EndRest } from "../sessions/door.ts";
+import { heldHub } from "../store/hub-worker.ts";
+import { hubEnv } from "../store/live-backend.ts";
+import { hubCallNow, withHeldHub } from "../store/tick-hub.ts";
 
 /** The longest one read may take, and all of them. */
 export const REST_LIMITS = { each: 20_000, all: 60_000 };
@@ -20,9 +23,13 @@ export type RestRow = { topic: string; state: string; flags?: string[]; after?: 
 
 /**
  * Whether ENDING's topic is at rest in MAIN: what it waits for, or why it isn't; null for a standing topic, whose
- * self-end the dispatcher remembers by itself. ROWS: the backlog's, just read; null: they can't be.
+ * self-end the dispatcher remembers by itself. ROWS: the backlog's, just read; null: they can't be. Its hub calls go
+ * over one connection of this process: a Node for each would make the end slower.
  */
-export function restHere(
+export const restHere = (...asked: Parameters<typeof judge>): EndRest | null =>
+  withHeldHub(heldHub, () => judge(...asked));
+
+function judge(
   main: string,
   { topic, session, started }: EndingSession,
   rows: RestRow[] | null,
@@ -38,7 +45,11 @@ export function restHere(
     try {
       const left = Math.min(limits.each, until - Date.now());
       if (left <= 0) throw new Error("out of time");
-      return fn(left);
+      const by = Date.now() + left;
+      const answer = fn(left);
+      // One made of several calls may have run over, and a call cut off may read as an absence.
+      if (Date.now() > by) throw new Error("out of time");
+      return answer;
     } catch (e) {
       unread.push(what);
       console.error(`end: ${what} can't be read: ${e instanceof Error ? e.message : e}`);
@@ -48,9 +59,11 @@ export function restHere(
   const loops = join(main, ".loops");
   const dir = join(loops, topic);
 
+  const hub = (op: string, args?: unknown, opts?: { timeoutMs: number }) =>
+    hubCallNow(op, args, { env: hubEnv(env), ...opts });
   // Not by the mailbox's note: a message sent since it was written would be older than the mark, and lost.
   const words = read("its mailbox", [], (timeoutMs) =>
-    wordsSince(main, session, 0, env, { timeoutMs, sure: true }),
+    wordsSince(main, session, 0, env, { timeoutMs, sure: true, hub }),
   );
   const worktrees = read("the worktrees", [], (ms) => worktreesOf(main, ms));
   const slices = read("its slices", [], () =>
@@ -61,18 +74,32 @@ export function restHere(
       .filter((a) => inOneWait(a, session))
       .map((a) => a.id),
   );
-  const waits = read("its waits", [], () => {
+  const waits = read("its waits", [], (ms) => {
     const bad: string[] = [];
     const records = readRecords({ env, main }, (id) => bad.push(id));
     if (bad.length) throw new Error(`the job record ${bad.join(", ")} is unreadable`);
-    return laneWaits(records, now).filter((w) => w.topic === topic);
+    const by = Date.now() + ms;
+    const alive = (r: (typeof records)[number]) => {
+      if (!LIVE_STATES.includes(r.state)) return false;
+      const runner = runnerRead(r, Math.max(1, by - Date.now()));
+      if (runner === "unknown") throw new Error(`whether the wait ${r.id} still runs can't be told`);
+      return runner === "alive";
+    };
+    return laneWaits(
+      records.filter((r) => r.data?.topic === topic),
+      now,
+      alive,
+    );
   });
   const after = read("the topics it waits on", [], (ms) => {
     const only = row.after ?? [];
     if (!only.length) return [];
     let failed = false;
+    // Each topic's read once: the landed guard asks twice, and each read is a child.
+    const lists = new Map<string, ReturnType<typeof itemsOf>>();
     const items = (t: string) => {
-      const list = itemsOf(main, t, env, ms);
+      if (!lists.has(t)) lists.set(t, itemsOf(main, t, env, ms));
+      const list = lists.get(t) ?? null;
       failed ||= !list;
       return list;
     };
@@ -99,7 +126,9 @@ export function restHere(
     return answer;
   });
   const go = read("its go", false, () => {
-    const goes = readGoes(waveFiles(loops).waveGo);
+    const goes = readGoes(waveFiles(loops).waveGo, (t) => {
+      if (t === null || t === topic) throw new Error("its go is there and can't be read");
+    });
     if (!Object.hasOwn(goes, topic)) return false;
     // A go is written to the second; an unreadable time, either one, counts as since.
     const at = Date.parse(goes[topic]?.at ?? "");

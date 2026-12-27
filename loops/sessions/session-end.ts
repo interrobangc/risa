@@ -60,16 +60,25 @@ export type EndGiven = {
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/**
+ * Whether this command runs in the session RECORD names NAME, by what its launch put in its environment: a program
+ * whose process no walk up the tree can tell (Codex's driver) is known by nothing else.
+ */
+const launchedAs = (name: string, record: SessionRecord | null): boolean =>
+  !!record?.launchId &&
+  process.env.RISA_SESSION_NAME === name &&
+  process.env.RISA_SESSION_ID === record.launchId;
+
 /** Whether RECORD is one its topic's rest may be written on: the dispatcher's own, and not ending some other way. */
 const mayRest = (record: SessionRecord | null): record is SessionRecord =>
   record?.managed === true && !record.bye && !record.removing && !record.rotating && !record.lander;
 
 /**
  * Marks NAME's record as ended by itself (RISA-3188), its topic's waiting ids with it; and, for the calling session's
- * own (CALLER), that its topic is at rest (RISA-5225), which the dispatcher then takes as an idle end. Never fails the
+ * own (CALLER gives no reason why it isn't), that its topic is at rest (RISA-5225), which the dispatcher then takes as an idle end. Never fails the
  * end: what goes wrong is said, and leaves no mark of a rest.
  */
-function markSelf(main: string, name: string, given: EndGiven, caller: () => boolean): void {
+function markSelf(main: string, name: string, given: EndGiven, caller: () => string | null): void {
   const dir = defaultDir();
   // Before the first read, so what comes while it looks counts as new; to the second, as a go is written.
   const at = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -80,10 +89,28 @@ function markSelf(main: string, name: string, given: EndGiven, caller: () => boo
   const marked = { selfEnded: at, selfEndItems: ids ? JSON.stringify(ids) : undefined, idleEnd: undefined };
   if (!quiet(() => writeRecord(dir, name, marked)))
     return console.error(`warning: couldn't mark ${name}'s record as ended by itself`);
-  const record = quiet(() => readRecord(dir, name));
-  if (!topic || !mayRest(record) || !quiet(caller)) return;
+  if (!topic) return;
   const not = (why: string) =>
     console.error(`${topic} isn't at rest: ${why}. A fresh session is opened for it.`);
+  /** The record as it is now; null, said, where it can't be read. */
+  const recordNow = () => {
+    try {
+      const now = readRecord(dir, name);
+      if (!now) not("its session's record can't be read");
+      return now;
+    } catch (e) {
+      not(`its session's record can't be read (${messageOf(e)})`);
+      return null;
+    }
+  };
+  const record = recordNow();
+  if (!mayRest(record)) return;
+  try {
+    const other = caller();
+    if (other) return not(`the end isn't its own session's (${other})`);
+  } catch (e) {
+    return not(`whose end this is can't be read (${messageOf(e)})`);
+  }
   if (!ids) return not("its row in the backlog can't be read");
   let rest: EndRest | null;
   try {
@@ -95,9 +122,13 @@ function markSelf(main: string, name: string, given: EndGiven, caller: () => boo
   if ("why" in rest) return not(rest.why);
   const idleEnd: IdleEnd = { at, items: ids, self: true, ...rest };
   // As it is now: a removal or a rotation may have begun during the look. The ids are the mark's from here on.
-  if (!mayRest(quiet(() => readRecord(dir, name)))) return;
-  if (!quiet(() => writeRecord(dir, name, { idleEnd, selfEndItems: undefined }, { ifPid: record.pid })))
-    return not("its record can't be written");
+  if (!mayRest(recordNow())) return;
+  try {
+    if (!writeRecord(dir, name, { idleEnd, selfEndItems: undefined }, { ifPid: record.pid }))
+      return not("its record is another session's now");
+  } catch (e) {
+    return not(`its record can't be written (${messageOf(e)})`);
+  }
   console.error(
     `${topic} is at rest, its lane free: a fresh session goes on with it once ${idleBack(idleEnd)}.`,
   );
@@ -110,23 +141,25 @@ function named(main: string, name: string, twins: boolean, given: EndGiven): Fac
   const facts = { found: "1", name, pid: null, headless: isHeadless(record) };
   if (twins) return facts;
   // A background session's claude too: this is only a mark, no signal.
-  const own = quiet(() => oursAbove(process.pid, processTable(), { background: true }));
-  return own && own === record.pid
-    ? { ...facts, mark: () => markSelf(main, name, given, () => true) }
+  const own = () => quiet(() => oursAbove(process.pid, processTable(), { background: true }));
+  return launchedAs(name, record) || (record.pid && own() === record.pid)
+    ? { ...facts, mark: () => markSelf(main, name, given, () => null) }
     : facts;
 }
 
 /** The calling shell's own session: SESSION's (its worktree's) when live, else its ancestor claude's; to be marked. */
 function own(main: string, session: string, given: EndGiven): Facts & { mark?: () => void } {
   const dir = defaultDir();
-  const calling = () => {
-    const caller = quiet(() => callerRecord(dir));
-    return caller && "name" in caller ? caller : null;
-  };
   const here = session ? liveRecord(dir, session) : null;
   if (here) {
     // Its worktree's, whoever's shell this is: at rest only by its own word.
-    const mark = () => markSelf(main, session, given, () => calling()?.name === session);
+    const other = () => {
+      if (launchedAs(session, here)) return null;
+      const caller = callerRecord(dir);
+      if ("refuse" in caller) return caller.refuse;
+      return caller.name === session ? null : `it is ${caller.name}'s`;
+    };
+    const mark = () => markSelf(main, session, given, other);
     return { found: "record", name: session, pid: null, headless: isHeadless(here), mark };
   }
   let pid: number | null = null;
@@ -137,13 +170,14 @@ function own(main: string, session: string, given: EndGiven): Facts & { mark?: (
   }
   // The ancestor may be a headless session whose record names its pid, or the daemon's
   // versioned claude, which the walk above never gives (it would be signalled).
-  const hit = calling();
+  const caller = quiet(() => callerRecord(dir));
+  const hit = caller && "name" in caller ? caller : null;
   return {
     found: pid ? "ancestor" : "",
     name: hit?.name ?? "",
     pid,
     headless: !!hit && isHeadless(hit.record),
-    ...(hit ? { mark: () => markSelf(main, hit.name, given, () => true) } : {}),
+    ...(hit ? { mark: () => markSelf(main, hit.name, given, () => null) } : {}),
   };
 }
 

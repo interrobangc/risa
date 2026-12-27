@@ -15,6 +15,7 @@ export {
   jobOver,
   jobState,
   liveWait,
+  runnerRead,
   tailLines,
   waitExitOf,
 } from "./record.ts";

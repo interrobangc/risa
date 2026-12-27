@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ConfigError, branchKinds, configPath, loadConfig, planningStore } from "../config/config.ts";
+import { gitMissingPath } from "../shared/is-main.mjs";
 import { storeFor } from "../store/private-store-write.ts";
 
 /** A topic's plan files, in the order writePlans names them. */
@@ -102,7 +103,7 @@ export function planHome(
 /**
  * The topic's KIND text: the store's copy for a store topic; else, with DIR, the file
  * under that folder's paths.plans; else the file at REF (default HEAD) in MAIN. Null
- * when missing; throws, as planHome does, on a store it can't read.
+ * when missing, or when git can't read it, which UNREAD hears; throws, as planHome does, on a store it can't read.
  */
 export function planText(
   config: Config,
@@ -115,7 +116,8 @@ export function planText(
     env = process.env,
     fetch = true,
     fetchMs,
-  }: ReadOpts & { ref?: string; dir?: string } = {},
+    unread = () => {},
+  }: ReadOpts & { ref?: string; dir?: string; unread?: (why: unknown) => void } = {},
 ): string | null {
   if (planHome(config, topic, { env, fetch, fetchMs }) === "store") {
     const planning = planningStore(config) as { repo: string };
@@ -132,12 +134,15 @@ export function planText(
   try {
     return execFileSync("git", ["-C", main, "show", `${ref}:${rel}`], {
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 64 * 1024 * 1024,
       // A local read: a session's own end waits on it.
       timeout: 30_000,
     });
-  } catch {
+  } catch (e) {
+    // fallback: no such file or branch is no plan
+    const said = String((e as { stderr?: unknown }).stderr ?? "");
+    if (!gitMissingPath(said) && !/invalid object name|unknown revision/.test(said)) unread(e);
     return null;
   }
 }

@@ -59,12 +59,12 @@ import { join } from "node:path";
 const { STUB_STATE: state, RISA_MAIN: main } = process.env;
 const { cases, front } = JSON.parse(readFileSync(join(state, "cases.json"), "utf8"));
 const out = {};
-const one = async ({ label, name, args, fields }) => {
+const one = async ({ label, name, args, fields, env: own }) => {
   const dir = join(state, label);
   mkdirSync(dir);
   const file = join(dir, name + ".json");
   writeFileSync(file, JSON.stringify({ pid: Number(process.argv[2]), ...fields }));
-  const env = { ...process.env, RISA_SESSIONS_DIR: dir };
+  const env = { ...process.env, RISA_SESSIONS_DIR: dir, ...own };
   const child = spawn(process.execPath, [front, args[0], main, ...args.slice(1)], { env });
   const said = { stdout: "", stderr: "" };
   for (const k of ["stdout", "stderr"]) child[k].on("data", (d) => (said[k] += d));
@@ -209,9 +209,13 @@ describe("end-session.sh", () => {
       args: ["own"],
       fields: { ...own, topic, ...more },
     });
+    const launched = { ...own, pid: stray.pid, launchId: "launch-1" };
+    const byLaunch = { RISA_SESSION_NAME: "prd-own", RISA_SESSION_ID: "launch-1" };
     const cases = [
       { label: "own", ...base },
       { label: "named", ...base, args: ["named", "prd-own"] },
+      // Codex's: no walk up the processes finds it, only what its launch put in its environment.
+      { label: "by its launch", ...base, args: ["own", "prd-own"], fields: launched, env: byLaunch },
       { label: "by hand", ...base, fields: { ...own, managed: false } },
       { label: "signing off", ...base, fields: { ...own, bye: at } },
       { label: "being removed", ...base, fields: { ...own, removing: at } },
@@ -231,7 +235,7 @@ describe("end-session.sh", () => {
     writeFileSync(join(state, "go"), "");
     await s.done;
     const got = JSON.parse(readFileSync(join(state, "out.json"), "utf8"));
-    for (const label of ["own", "named"]) {
+    for (const label of ["own", "named", "by its launch"]) {
       const { record: after, stderr } = got[label];
       expect(after.idleEnd, `${label}: ${stderr}`).toEqual({
         at: after.selfEnded,
@@ -240,13 +244,14 @@ describe("end-session.sh", () => {
       });
       expect(after).not.toHaveProperty("selfEndItems");
     }
-    for (const { label } of cases.slice(2)) {
+    for (const { label } of cases.slice(3)) {
       expect(got[label].status, got[label].stderr).toBe(0);
       expect(got[label].stdout, label).toContain("end_found=");
       expect(got[label].record, label).not.toHaveProperty("idleEnd");
       if (label !== "another's end") expect(got[label].record, label).toHaveProperty("selfEnded");
     }
     expect(got["another's end"].record).not.toHaveProperty("selfEnded");
+    expect(got["another shell"].stderr).not.toBe("");
     // Its worktree is gone: said, and the end goes on.
     expect(got.unread.stderr).toContain("gone");
   });

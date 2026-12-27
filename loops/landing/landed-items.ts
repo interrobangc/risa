@@ -34,7 +34,14 @@ import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { branchKinds, loadConfig } from "../config/config.ts";
 import { planText } from "../planning/door.ts";
 import { type Config, planLeft, restartedLanding, tailOf } from "./landed-slices.ts";
-import { type TrunkFacts, localBranches, trunkFactsAt, trunkNames } from "./trunk-facts.ts";
+import {
+  type TrunkFacts,
+  localBranches,
+  msLeftHere,
+  trunkFactsAt,
+  trunkNames,
+  unreadHere,
+} from "./trunk-facts.ts";
 
 const require = createRequire(import.meta.url);
 const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
@@ -48,8 +55,10 @@ export type RegistryRow = { topic: string; flags: string[] };
 /** TOPIC's plan at BRANCH by CONFIG; "" when missing, or when it can't be read (said). */
 function planOn(config: Config, repo: string, branch: string, topic: string): string {
   try {
-    return planText(config, repo, topic, "plan", { ref: branch }) ?? "";
+    const unread = (e: unknown) => unreadHere(`${topic}'s plan: ${(e as Error).message}`);
+    return planText(config, repo, topic, "plan", { ref: branch, fetchMs: msLeftHere(), unread }) ?? "";
   } catch (e) {
+    unreadHere(`${topic}'s plan can't be read`);
     console.error(`landed: couldn't read the plan of ${topic}: ${(e as Error).message}`);
     return "";
   }
@@ -107,8 +116,9 @@ export function landedTopics(
       const left = planLeft(repo, branch, tr, planOn(config, repo, branch, topic), t);
       if (left && !left.length) out[topic] = { sha: tail.landing };
     }
-  } catch {
+  } catch (e) {
     // fallback: the repo can't be read: no guard, as before
+    unreadHere(`the landed topics: ${(e as Error).message}`);
   }
   return out;
 }
