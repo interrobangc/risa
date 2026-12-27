@@ -122,29 +122,47 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
     c.atTip(expect);
   });
 
-  // run_phase kills what a stopped phase left after 5 s, and tells it to stop twice.
+  // run_phase kills what a stopped phase left after 5 s, and tells it to stop twice. The last case
+  // holds land.sh's own TERM back until the lease has ended, as a busy machine can (RISA-5643).
   it.for([
     [
       "TERM, to the script",
       (/** @type {import("node:child_process").ChildProcess} */ child) => child.kill("SIGTERM"),
+      false,
     ],
     [
       "Ctrl-C, to every process",
       (/** @type {{ pid?: number }} */ child) => process.kill(-Number(child.pid), "SIGINT"),
+      false,
     ],
-  ])("has the worktree back when it ends on %s, however slow git is", async ([, stop], context) => {
+    [
+      "Ctrl-C, the script's own TERM late",
+      (/** @type {{ pid?: number }} */ child) => process.kill(-Number(child.pid), "SIGINT"),
+      true,
+    ],
+  ])("has the worktree back when it ends on %s, however slow git is", async ([, stop, late], context) => {
     const { expect } = context;
     const c = unsynced(context);
     c.started();
     c.toDev({ "web/dev.ts": "d" });
     const hung = join(c.root, "hung");
-    const git = join(c.root, "bin", "git");
-    const real = runShort("which", ["git"], { encoding: "utf8" }).stdout.trim();
-    writeFileSync(
-      git,
-      `#!/usr/bin/env bash\n[[ "$*" != *"merge --abort" ]] || sleep 20\nexec ${real} "$@"\n`,
-    );
-    chmodSync(git, 0o755);
+    const real = (/** @type {string} */ name) =>
+      runShort("which", [name], { encoding: "utf8" }).stdout.trim();
+    const stub = (/** @type {string} */ name, /** @type {string} */ first) => {
+      const file = join(c.root, "bin", name);
+      writeFileSync(file, `#!/usr/bin/env bash\n${first}\nexec ${real(name)} "$@"\n`);
+      chmodSync(file, 0o755);
+    };
+    stub("git", `[[ "$*" != *"merge --abort" ]] || sleep 20`);
+    // land.sh lists a phase's processes before it sends its TERM: the lease's end, then a second
+    // for the phase to have read it.
+    const leased = `${real("pgrep")} -f 'lease.sh run check .*${wt(c)}' >/dev/null`;
+    if (late)
+      stub(
+        "pgrep",
+        `if [[ $(ps -o command= -p $PPID) == *landing/land.sh* ]]; then\n` +
+          `  for ((n = 0; n < 100; n++)); do ${leased} || break; sleep 0.1; done; sleep 1\nfi`,
+      );
     const child = spawnGroup("bash", [...LAND, "--no-review", "--by-user"], {
       cwd: c.repo,
       stdio: "ignore",
