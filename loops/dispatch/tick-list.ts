@@ -415,8 +415,8 @@ const ACTS: Line<Taken, Results>[] = [
     takes(t) {
       const { drain, acct } = need(t, "limits");
       const inboxHeld = need(t, "lead").inboxWhy || (t.results.trust?.untrusted ?? null);
-      const { away } = need(t, "lead");
-      return { drain, logins: acct.logins, inboxHeld, tick: need(t, "accountState"), away };
+      const { away, vacant } = need(t, "lead");
+      return { drain, logins: acct.logins, inboxHeld, tick: need(t, "accountState"), away, vacant };
     },
     as: "kept",
     acts: true,

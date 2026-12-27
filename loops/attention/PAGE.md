@@ -9,7 +9,7 @@ The page rewrite-review accepted on 2026-12-23 under the user's delegation (the 
 The only thing other code may use. The code moves in by parts (RISA-4986); `seal.json` lists the names it exports so far.
 
 - **An ask:** file one (a question with its options, recommendation and default; a report; a card), read, list, rank, answer, settle a due default, dismiss, and what stands of it as a value (awaiting, answered, decided for you, dismissed, its `blocks` mark).
-- **A report its filer keeps true:** every report of one asker, the archive's too (`reportsOf`), and its end once what it tells of is over (`endReport`): marked `ended`, where the tidy's end is marked `expired` and the user's dismissal is neither. Those on standing sessions have a topic of their own (`KEPT_TOPIC`), retired by age only; one the user dismissed is archived only once its filer ended it.
+- **A report its filer keeps true:** every report of one asker, the archive's too (`reportsOf`), and its end once what it tells of is over (`endReport`): marked `ended`, where the tidy's end is marked `expired` and the user's dismissal is neither. Those on standing sessions have a topic of their own (`KEPT_TOPIC`), retired by age only. The mark is the one write an archived ask takes, so its filer can tell which dismissals are of what is over.
 - **Reaching the user:** from handed-in facts of who is live and who waits, who tells the user of an ask as it is filed, which asks are pushed, which are relayed and by whom, which are held for the tender or the coordinator, what is overdue; the marks of each; the push's words.
 - **The wait:** wait for one ask's answer, watch for new ones.
 - **Answers from elsewhere:** an answer given on another machine or in the console, applied here.

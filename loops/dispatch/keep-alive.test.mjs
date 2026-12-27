@@ -66,10 +66,12 @@ describe("how a kept session stands (RISA-5515)", () => {
     const work = { on: false, why: "no work here" };
     for (const cause of Object.values(CAUSES)) expect(one({ ...cause, work }).stands).toBe("free");
     expect(one({ ...live, work }).stands).toBe("open");
-    // On a leased project work off leaves no lead: a session that is down is free all the same, one up isn't told.
+    // On a leased project work off leaves no lead: a session that is down is free all the same. Not so where the
+    // lead can't be told.
     const unready = { backlog: "no machine leads bread yet" };
-    expect(one({ ...CAUSES.usage, work, unready }).stands).toBe("free");
-    expect(one({ ...live, work, unready }).stands).toBeUndefined();
+    expect(one({ ...CAUSES.usage, work, unready, vacant: true }).stands).toBe("free");
+    expect(one({ ...CAUSES.usage, work, unready }).stands).toBeUndefined();
+    expect(one({ ...live, work, unready, vacant: true }).stands).toBeUndefined();
   });
 
   it("names the usage before the login", () => {

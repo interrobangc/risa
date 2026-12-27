@@ -5,7 +5,7 @@
 // more than ARCHIVE_DAYS old moves to `<dir>/archive/<id>.json` (isArchivable; one rename, so
 // a reader sees it in one folder or the other). Nothing is deleted. Both write under the ask's
 // lock with a short wait, re-reading it inside; a busy or changed ask is left for the next
-// tidy. An archived ask is read-only: getAsk alone falls back to the archive (marking what it
+// tidy. An archived ask is read-only, but for the `ended` mark (endReport): getAsk alone falls back to the archive (marking what it
 // returns `archived: true`, not on disk), every write reads the folder only and refuses an id
 // found only in the archive, and the id count reads the folder, then the archive, so no id is
 // reused. relayPlan marks a report over STALE_MS old `stale` (re-check it before passing it on).
@@ -186,8 +186,7 @@ export function doneTopicsOf(
 
 /**
  * Whether the tidy archives an ask: not listed (isListed), and its latest of `answeredAt`
- * and `doneAt` more than days ago. A report on KEPT_TOPIC the user dismissed stays until its filer ends it: the
- * outage it tells of lasts, and the dismissal must be found for as long. Pure.
+ * and `doneAt` more than days ago. Pure.
  */
 export const isArchivable = (
   ask: Ask,
@@ -196,7 +195,6 @@ export const isArchivable = (
   days: number = ARCHIVE_DAYS,
 ): boolean => {
   if (isListed(ask, owed)) return false;
-  if (ask.topic === KEPT_TOPIC && !ask.ended && !ask.expired) return false;
   const last = Math.max(
     ...[ask.answeredAt, ask.doneAt].map((t) => Date.parse(t ?? "")).filter((t) => !Number.isNaN(t)),
   );

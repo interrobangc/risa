@@ -208,6 +208,12 @@ beforeAll(() => {
       ended: "2026-01-01T01:00:00Z",
     }),
   );
+  // One the dispatcher keeps open: `lastUp` says where its next outage begins.
+  const lastUp = "2026-01-01T00:00:00Z";
+  writeFileSync(
+    join(sessions, "backlog-kept.json"),
+    JSON.stringify({ pid: 999996, kind: "backlog", started: lastUp, ended: "2026-01-01T01:00:00Z", lastUp }),
+  );
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -537,6 +543,7 @@ describe("tidy --yes", () => {
     expect(existsSync(waiter())).toBe(true);
     expect(existsSync(join(sessions, "prd-gone.json"))).toBe(false);
     expect(existsSync(join(sessions, "backlog.json"))).toBe(false);
+    expect(existsSync(join(sessions, "backlog-kept.json"))).toBe(true);
     expect(existsSync(join(env.RISA_TMP_ROOT, "prd-gone"))).toBe(false);
 
     // The dirty worktree, the active one and the unmerged branch stay.

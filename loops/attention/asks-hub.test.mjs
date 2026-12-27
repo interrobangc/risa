@@ -197,8 +197,9 @@ describe("a marked asks folder keeps its asks on the hub", () => {
       // One asker's reports, the archive's too, in one narrow call.
       const told = { kind: "report", topic: "pantry", session: "watch-oven", text: "Too hot." };
       const [first, second] = [createAsk(onHub, told), createAsk(onHub, told)];
-      expect(endReport(onHub, first.id, { now: T0 })).toBe(true);
+      dismissAsk(onHub, first.id, { now: T0 });
       call("asks.archive", { project: "pantry-hub", ids: [first.id] });
+      expect(endReport(onHub, first.id, { now: T0 })).toBe(true);
       counted.calls.length = 0;
       const mine = reportsOf(onHub, ["watch-oven"]);
       expect(counted.calls).toEqual(["asks.list"]);

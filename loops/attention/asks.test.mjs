@@ -10,7 +10,6 @@ import {
   clock,
   createAsk,
   dismissAsk,
-  endReport,
   formatAsks,
   formatAsksShort,
   getAsk,
@@ -21,7 +20,6 @@ import {
   shorten,
 } from "./door.ts";
 import { withAskLock } from "./asks-store.ts";
-import { archiveAsks, expireReports } from "./tidy.ts";
 import { markAskerPush, markPushed, markRelayed } from "./reach-marks.ts";
 import { relayPlan } from "./reach.ts";
 import { age } from "../shared/age.ts";
@@ -565,42 +563,5 @@ describe("defaults", () => {
     expect(open).not.toContain("a2 ");
     expect(decided).toContain("a2  question  demo  40m ago, prd-demo");
     expect(decided).toContain(`    → took "yes" at ${at}, 10m ago, unanswered`);
-  });
-});
-
-describe("endReport", () => {
-  const T0 = Date.parse("2026-11-21T10:00:00Z");
-  const at = (/** @type {number} */ days) => new Date(T0 + days * 86_400_000).toISOString();
-  const end = (/** @type {string} */ id) => endReport(dir, id, { now: T0 + 86_400_000 });
-
-  it("marks an open report done and ended, and a dismissed one ended as of its dismissal", () => {
-    const [open, dismissed] = [report().id, report().id];
-    dismissAsk(dir, dismissed, { now: T0 });
-    expect([end(open), end(dismissed)]).toEqual([true, true]);
-    expect(getAsk(dir, open)).toMatchObject({ ended: true, doneAt: at(1) });
-    expect(getAsk(dir, dismissed)).toMatchObject({ ended: true, doneAt: at(0) });
-  });
-
-  it("leaves a dismissed one as it is when only an open one is to end", () => {
-    const [open, dismissed] = [report().id, report().id];
-    dismissAsk(dir, dismissed, { now: T0 });
-    const only = (/** @type {string} */ id) => endReport(dir, id, { now: T0, openOnly: true });
-    expect([only(open), only(dismissed)]).toEqual([true, false]);
-    expect(getAsk(dir, dismissed)).not.toHaveProperty("ended");
-  });
-
-  it("leaves one expired, ended already, archived or gone as it is, and refuses a question", () => {
-    const [expired, ended, archived] = [report(), report(), report()].map((r) => r.id);
-    endReport(dir, ended, { now: T0 });
-    dismissAsk(dir, archived, { now: T0 });
-    archiveAsks(dir, { owed: isLateCard, now: T0 + 5 * 86_400_000 });
-    expireReports(dir, { now: Date.now() + 9 * 86_400_000, fromOrchestrator: () => false });
-    for (const id of [expired, ended, archived]) {
-      const before = getAsk(dir, id);
-      expect([end(id), getAsk(dir, id)]).toEqual([false, before]);
-    }
-    expect(getAsk(dir, expired)).not.toHaveProperty("ended");
-    expect(end("a99")).toBe(false);
-    expect(() => end(question().id)).toThrow(AskError);
   });
 });

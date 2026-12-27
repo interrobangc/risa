@@ -1,14 +1,16 @@
 // The asks as a listing (ask-list.ts): what a record's `blocks` reads as, and the ranking on values.
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  AskError,
   answerAsk,
   awaitingAsks,
   blocksOf,
   changeAsk,
   createAsk,
   dismissAsk,
+  endReport,
   formatAsks,
   getAsk,
   listAsks,
@@ -260,5 +262,50 @@ describe("one asker's reports", () => {
       [undefined, undefined],
     ]);
     expect(reportsOf(dir, ["watch-mill", "watch-well"]).map((a) => a.id)).toEqual([other]);
+  });
+});
+
+describe("endReport", () => {
+  const T0 = Date.parse("2026-11-21T10:00:00Z");
+  const at = (/** @type {number} */ days) => new Date(T0 + days * 86_400_000).toISOString();
+  const end = (/** @type {string} */ id) => endReport(dir, id, { now: T0 + 86_400_000 });
+
+  it("marks an open report done and ended, and a dismissed one ended as of its dismissal", () => {
+    const [open, dismissed] = [report().id, report().id];
+    dismissAsk(dir, dismissed, { now: T0 });
+    expect([end(open), end(dismissed)]).toEqual([true, true]);
+    expect(getAsk(dir, open)).toMatchObject({ ended: true, doneAt: at(1) });
+    expect(getAsk(dir, dismissed)).toMatchObject({ ended: true, doneAt: at(0) });
+  });
+
+  it("leaves a dismissed one as it is when only an open one is to end", () => {
+    const [open, dismissed] = [report().id, report().id];
+    dismissAsk(dir, dismissed, { now: T0 });
+    const only = (/** @type {string} */ id) => endReport(dir, id, { now: T0, openOnly: true });
+    expect([only(open), only(dismissed)]).toEqual([true, false]);
+    expect(getAsk(dir, dismissed)).not.toHaveProperty("ended");
+  });
+
+  it("marks one in the archive where it is, and no other write reaches it there", () => {
+    const { id } = report();
+    dismissAsk(dir, id, { now: T0 });
+    archiveAsks(dir, { owed: isLateCard, now: T0 + 5 * 86_400_000 });
+    expect(end(id)).toBe(true);
+    expect(getAsk(dir, id)).toMatchObject({ archived: true, ended: true, doneAt: at(0) });
+    expect(existsSync(join(dir, `${id}.json`))).toBe(false);
+    expect(() => dismissAsk(dir, id)).toThrow(/read-only/);
+  });
+
+  it("leaves one expired, ended already or gone as it is, and refuses a question", () => {
+    const [expired, ended] = [report(), report()].map((r) => r.id);
+    endReport(dir, ended, { now: T0 });
+    expireReports(dir, { now: Date.now() + 9 * 86_400_000, fromOrchestrator: () => false });
+    for (const id of [expired, ended]) {
+      const before = getAsk(dir, id);
+      expect([end(id), getAsk(dir, id)]).toEqual([false, before]);
+    }
+    expect(getAsk(dir, expired)).not.toHaveProperty("ended");
+    expect(end("a99")).toBe(false);
+    expect(() => end(question().id)).toThrow(AskError);
   });
 });

@@ -34,6 +34,8 @@ export type LeadNow = {
   holds: boolean | null;
   /** Whether another machine was read as the project's lead: `notLead` says more than that. */
   away: boolean;
+  /** Whether the lease was read and nobody holds it. */
+  vacant: boolean;
   /** The project on its store, as this step read it; null: none. */
   target: ReturnType<NonNullable<typeof homeModule>["targetOf"]>;
   /** This machine's name. */
@@ -119,6 +121,7 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
       inboxWhy: null,
       holds: null,
       away: false,
+      vacant: false,
       target: null,
       me,
       keepsInbox: false,
@@ -152,6 +155,7 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
       // machine another than the lead the hub names (RISA-5483).
       now.holds = answer === null ? null : "holds" in answer && answer.holds;
       now.away = answer !== null && "machine" in answer && answer.machine !== null;
+      now.vacant = answer !== null && "machine" in answer && answer.machine === null;
       now.notLead = notHolding(answer, name, me) ?? (answer === null ? null : now.workOff);
       if (!now.keepsInbox)
         now.inboxWhy = `the inbox keeper is ${keeper ? keeper.main : "no repo"} (the machine config's first \`work: true\` repo with inbox)`;

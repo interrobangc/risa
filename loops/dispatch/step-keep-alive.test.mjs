@@ -279,14 +279,15 @@ describe("who leads, for the steps after it (RISA-5515)", () => {
     const home = { INBOX_LEAD: "inbox", targetOf: () => target, inboxKeeper: () => null, leadTick };
     const now = leadStep.step(facts, /** @type {any} */ ({ home, hub: null }), () => {});
     expect(now.target).toEqual(target);
-    return now.away;
+    return now.away ? "away" : now.vacant ? "vacant" : null;
   };
 
-  it("is away only when another machine was read as the lead", () => {
-    expect(led({ holds: false, machine: "pantry" })).toBe(true);
-    const others = [null, { holds: true, since: "", took: false }, { holds: false, machine: null }];
+  it("is away only when another machine was read as the lead, vacant only when nobody was", () => {
+    expect(led({ holds: false, machine: "pantry" })).toBe("away");
+    expect(led({ holds: false, machine: null })).toBe("vacant");
+    const others = [null, { holds: true, since: "", took: false }];
     for (const answer of [...others, { unknown: "the hub is slow" }, new Error("the row is odd")])
-      expect(led(answer), JSON.stringify(answer)).toBe(false);
+      expect(led(answer), JSON.stringify(answer)).toBeNull();
   });
 });
 
@@ -302,7 +303,14 @@ describe("what the keep-alive hands on of each session (RISA-5515)", () => {
       mode: { dryRun: true, notLead: null },
     });
     const drain = { state: "limited", why: "usage at 97%" };
-    const earlier = /** @type {any} */ ({ drain, logins: null, inboxHeld: null, tick, away: false });
+    const earlier = /** @type {any} */ ({
+      drain,
+      logins: null,
+      inboxHeld: null,
+      tick,
+      away: false,
+      vacant: false,
+    });
     const { decisions } = keepAliveStep.step(facts, earlier, () => {});
     return decisions.find((d) => d.kind === "backlog")?.stands;
   };

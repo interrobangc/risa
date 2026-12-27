@@ -202,6 +202,7 @@ export function keepAliveDecision({
   unready = {},
   loginOut = {},
   away = false,
+  vacant = false,
   unread = [],
   work = null,
 }: {
@@ -218,6 +219,8 @@ export function keepAliveDecision({
   loginOut?: Record<string, string>;
   /** Another machine leads the project. */
   away?: boolean;
+  /** Nobody leads the project, as its lease was read. */
+  vacant?: boolean;
   /** The kinds whose record is there and can't be read. */
   unread?: string[];
 }): KeepDecision[] {
@@ -254,8 +257,8 @@ export function keepAliveDecision({
     if (away && kind !== "inbox") return { stands: "elsewhere" };
     const s = sessions.find((x) => x.name === kind);
     if (unread.includes(kind) || s?.unknown || s?.starting || inRotation(s, now)) return null;
-    // Before the lead's reason: a machine with work off gives its lease up, so then nobody leads.
-    if (workOff && !s?.live) return { stands: "free" };
+    // A machine with work off gives its lease up: that nobody leads is then no reason of its own.
+    if (workOff && !s?.live && (vacant || !unready[kind])) return { stands: "free" };
     if (unready[kind]) return null;
     if (s?.live) return { stands: "open" };
     const e = keep[kind];

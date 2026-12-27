@@ -10,8 +10,9 @@
 // - asks.get({ project, id }): { ask, rev, machine, archived }, or null.
 // - asks.list({ project, archived?, sessions? }): PROJECT's asks by number, each as asks.get gives
 //   it; archived ones only with ARCHIVED, and with SESSIONS (names) only those they filed.
-// - asks.update({ project, id, rev, ask }): writes ASK and raises rev when the row's rev is
-//   REV and it is not archived: { ok: true, rev }; { ok: false } otherwise.
+// - asks.update({ project, id, rev, ask, archived? }): writes ASK and raises rev when the row's rev is
+//   REV and it is not archived, or with ARCHIVED though it is: { ok: true, rev }; { ok: false }
+//   otherwise.
 // - asks.archive({ project, ids, at? }): sets archived_at (AT, else the clock) on the
 //   unarchived rows of IDS; returns how many.
 // - asks.state({ project }): { home }: whether PROJECT's first import has happened.
@@ -155,8 +156,8 @@ async function updateAsk(db: Db, a: any) {
     const [, , , kind, askedAt, doneAt, , ask] = askValues(project, id, "", doc);
     const rows = await t.query(
       `update asks set ask = $4::text::jsonb, kind = $5, asked_at = $6, done_at = $7, rev = rev + 1
-         where project = $1 and id = $2 and rev = $3 and archived_at is null returning rev`,
-      [project, id, a.rev, ask, kind, askedAt, doneAt],
+         where project = $1 and id = $2 and rev = $3 and ($8 or archived_at is null) returning rev`,
+      [project, id, a.rev, ask, kind, askedAt, doneAt, a.archived === true],
     );
     if (!rows.length) return { ok: false };
     await notifyAsks(t, project);

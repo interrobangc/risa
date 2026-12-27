@@ -9,7 +9,8 @@
 // reused. A change takes the ask's lock (`.<id>.lock`, created exclusively; a dead holder's is
 // taken over under `.<id>.takeover`, so two takers never both remove it and a fresh lock is
 // never removed), re-reads the ask inside it and writes before letting go. A change reads
-// the folder only: an id found only in the archive is refused (read-only).
+// the folder only: an id found only in the archive is refused (read-only), but for a report's
+// `ended` mark (asks.ts endReport).
 //
 // The hub form (a folder holding the marker file ON_HUB): the asks are rows of the hub's
 // `asks` table (loops/store/hub-ops.ts asks.*), called directly (defaultHub, never viaHub: no
@@ -410,7 +411,8 @@ export interface AsksStore {
   list: (opts?: { archived?: boolean; sessions?: string[] }) => Stored[];
   read: (id: string) => Stored | null;
   create: (ask: any, opts?: { queue?: boolean }) => any;
-  change: (id: string, fn: (ask: any) => any, opts?: { lockWaitMs?: number }) => any;
+  /** ARCHIVEDTOO: an archived ask is changed where it is, not refused (endReport alone). */
+  change: (id: string, fn: (ask: any) => any, opts?: { lockWaitMs?: number; archivedToo?: boolean }) => any;
   archive: (
     ids: string[],
     at?: number,
@@ -499,8 +501,9 @@ function filesStore(dir: string, { env, hub }: { env: Env; hub?: HubCall }): Ask
         () => {
           storeHooks.changeLocked?.(dir, id);
           if (moving(dir) || onHub(dir)) return MOVED;
-          const next = fn(mustGet(dir, id));
-          return next == null ? null : save(dir, next);
+          const old = opts.archivedToo && !readIn(dir, id) ? readIn(join(dir, ARCHIVE), id) : null;
+          const next = fn(old ?? mustGet(dir, id));
+          return next == null ? null : save(old ? join(dir, ARCHIVE) : dir, next);
         },
         { waitMs: opts.lockWaitMs },
       );
@@ -691,11 +694,13 @@ function hubStore(
       for (;;) {
         const row = hub("asks.get", { project, id });
         if (!row) throw new AskError(`no ask ${id}`);
-        if (row.archived) throw new AskError(`${id} is archived (answered or dismissed): read-only`);
+        if (row.archived && !opts.archivedToo)
+          throw new AskError(`${id} is archived (answered or dismissed): read-only`);
         const next = fn(stored(row).ask);
         if (next == null) return null;
         const doc = { ...docOf(next), id };
-        if (hub("asks.update", { project, id, rev: row.rev, ask: doc })?.ok)
+        const archived = row.archived ? { archived: true } : {};
+        if (hub("asks.update", { project, id, rev: row.rev, ask: doc, ...archived })?.ok)
           return { ...doc, machine: row.machine };
         if (Date.now() >= end)
           throw new AskError(`${id} is busy: another answer or default holds it (try again)`);

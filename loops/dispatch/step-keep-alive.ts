@@ -94,6 +94,8 @@ type Earlier = {
   tick: KeepOpenFacts;
   /** Another machine was read as the project's lead. */
   away: boolean;
+  /** The lease was read and nobody holds it. */
+  vacant: boolean;
 };
 /** What the keep-alive did: the kinds it opens this tick, for the session requests, and what it decided of each. */
 export type Kept = { acted: boolean; opening: string[]; decisions: KeepDecision[] };
@@ -133,6 +135,7 @@ function readKept({ p, g, env, mode }: StepFacts, earlier: Earlier): Parameters<
     kinds,
     ...unreadyOf(kinds, mode.notLead, earlier),
     away: earlier.away,
+    vacant: earlier.vacant,
     unread: kinds.filter(
       (kind) => !g.facts.sessions.some((s) => s.name === kind) && recordUnread(p.sessions, kind),
     ),

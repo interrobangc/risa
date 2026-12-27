@@ -247,7 +247,7 @@ describe("which outage a report belongs to (c1)", () => {
 });
 
 describe("a report the user dismissed (c2)", () => {
-  it("stays quiet for the rest of the outage, days later too, and through a tick with the usage free", () => {
+  it("stays quiet for the rest of the outage, archived too, and through a tick with the usage free", () => {
     const at = reported();
     at.dismiss(at.report.id, 11);
     for (const m of [12, 30]) expect(at.tick(m, USAGE)).toEqual([]);
@@ -256,16 +256,18 @@ describe("a report the user dismissed (c2)", () => {
     expect(at.tick(50, USAGE)).toEqual([]);
     const late = 11 + (ARCHIVE_DAYS + 1) * DAY;
     at.tidy(late);
+    expect(at.all()[0].archived).toBe(true);
     at.setClock(undefined);
     at.tick(late, USAGE);
     expect(at.tick(late + 20, USAGE)).toEqual([]);
     expect(at.all()).toHaveLength(1);
   });
 
-  it("is told again in the next outage though the tidy dropped the session's record between", () => {
+  it("is told again in the next outage though it was archived, and the session's record dropped", () => {
     const at = reported();
     at.dismiss(at.report.id, 11);
     at.tidy(5 * DAY);
+    expect(at.all()[0].archived).toBe(true);
     at.start(5 * DAY);
     at.tick(5 * DAY);
     at.die();
@@ -412,6 +414,21 @@ describe("the lead moves", () => {
     expect(at.tick(20, USAGE, LEADS).map((a) => a.id)).toEqual([old.id]);
     const now = at.tick(30, USAGE, LEADS);
     expect(now.map((a) => a.id === old.id)).toEqual([false]);
+  });
+
+  it("a lead that comes back to its session, running all the while, tells its next outage", () => {
+    const at = project();
+    at.start(-60);
+    at.tick(-60, {}, LEADS);
+    at.tick(0, away);
+    // Meanwhile pantry filed the report, and the user dismissed it.
+    const theirs = reported().report;
+    writeFileSync(join(at.asks, "a5.json"), JSON.stringify({ ...theirs, id: "a5", machine: "pantry" }));
+    at.dismiss("a5", 11);
+    at.tick(20, {}, LEADS);
+    at.die();
+    at.tick(30, USAGE, LEADS);
+    expect(at.tick(40, USAGE, LEADS)).toHaveLength(1);
   });
 
   it("a new lead stays quiet when the user dismissed the old one's", () => {
