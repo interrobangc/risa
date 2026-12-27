@@ -18,8 +18,18 @@ export const readRecordFile = (file: string) => {
   }
 };
 
-/** Read, change and write FILE under a short lock (a folder beside it): hooks, commands and the dispatcher all write one. What was written. */
-export function updateRecord(file: string, change: (r: any) => any) {
+/** Read, change and write FILE under a short lock: hooks, commands and the dispatcher all write one. What was written. */
+export const updateRecord = (file: string, change: (r: any) => any) =>
+  underLock(file, () => {
+    const next = change(readRecordFile(file));
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
+    renameSync(tmp, file);
+    return next;
+  });
+
+/** FN's answer, run with FILE's short lock (a folder beside it) held; throws when another holds it too long. */
+export function underLock<T>(file: string, fn: () => T): T {
   mkdirSync(dirname(file), { recursive: true });
   const lock = `${file}.lock`;
   const deadline = Date.now() + LOCK_WAIT_MS;
@@ -39,11 +49,7 @@ export function updateRecord(file: string, change: (r: any) => any) {
     }
   }
   try {
-    const next = change(readRecordFile(file));
-    const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
-    renameSync(tmp, file);
-    return next;
+    return fn();
   } finally {
     rmdirSync(lock);
   }

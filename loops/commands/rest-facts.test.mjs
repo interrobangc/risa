@@ -43,8 +43,8 @@ const row = (/** @type {string} */ topic, more = {}) => ({
   after: [],
   ...more,
 });
-const look = (/** @type {any} */ rows = [row("garden")], more = {}) =>
-  restHere(main, ENDING, rows && { rows, items: {} }, { env, now: NOW, ...more });
+const look = (/** @type {any} */ rows = [row("garden")], more = {}, read = {}) =>
+  restHere(main, ENDING, rows && { rows, items: { orchard: [] }, ...read }, { env, now: NOW, ...more });
 
 beforeAll(() => {
   root = realpathSync(tempDir("rest-facts-"));
@@ -133,6 +133,7 @@ describe("restHere", () => {
     const rows = [row("garden", { after: ["orchard"] }), row("orchard")];
     writeFileSync(join(tree, "new.txt"), "x\n");
     expect(look(rows)).toEqual({ after: ["orchard"] });
+    expect(look(rows, {}, { items: { orchard: null } })).toHaveProperty("why");
     const held = [rows[0], row("orchard", { state: "hold", flags: ["hold"] })];
     expect(look(held)).toHaveProperty("why");
   });

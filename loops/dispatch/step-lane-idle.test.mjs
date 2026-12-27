@@ -1,6 +1,6 @@
 // The idle lane's act (step-lane-idle.ts) on a fake door: no folder, no process. Its decision is
 // lane-idle.test.mjs's.
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LANE_IDLE_SESSION } from "./lane-idle.ts";
@@ -155,6 +155,11 @@ describe("the step of the marks (RISA-5225)", () => {
     mark();
     expect(JSON.parse(readFileSync(join(sessions, "prd-x.json"), "utf8"))).toEqual(again);
     writeFileSync(join(sessions, "prd-x.json"), JSON.stringify(record));
+    // Another is writing the record: it waits, and leaves it when that takes too long.
+    mkdirSync(join(sessions, "prd-x.json.lock"));
+    expect(mark).toThrow("locked");
+    expect(JSON.parse(readFileSync(join(sessions, "prd-x.json"), "utf8"))).toEqual(record);
+    rmdirSync(join(sessions, "prd-x.json.lock"));
     mark();
     const after = JSON.parse(readFileSync(join(sessions, "prd-x.json"), "utf8"));
     expect(after).toMatchObject({ pid: 4242 });

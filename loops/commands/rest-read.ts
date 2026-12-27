@@ -9,6 +9,8 @@ import { configPath, loadConfig } from "../config/config.ts";
 import { areasIn } from "../context-map.ts";
 import { storeTopics } from "../planning/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { heldHub } from "../store/hub-worker.ts";
+import { withHeldHub } from "../store/tick-hub.ts";
 import { sendNotices } from "./backlog-notices.ts";
 
 export type RestRow = {
@@ -23,8 +25,11 @@ export type RestRead = {
   items: Record<string, ReturnType<typeof topicItems>["items"] | null>;
 };
 
-/** What TOPIC's end reads of MAIN's backlog; null: no rows. */
-export function restRead(main: string, topic: string, env: NodeJS.ProcessEnv = process.env): RestRead | null {
+/** What TOPIC's end reads of MAIN's backlog, its hub calls over one connection of this process; null: no rows. */
+export const restRead = (...asked: Parameters<typeof readFor>) =>
+  withHeldHub(heldHub, () => readFor(...asked));
+
+function readFor(main: string, topic: string, env: NodeJS.ProcessEnv = process.env): RestRead | null {
   const loaded = loadConfig({ path: configPath(env, main), env });
   const { rows, notices } = sliceRead(loaded, main, topic, { env, planned: storeTopics, areas: areasIn });
   sendNotices(notices);

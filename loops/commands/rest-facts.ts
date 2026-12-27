@@ -91,14 +91,11 @@ function judge(
   const after = read("the topics it waits on", [], (ms) => {
     const only = row.after ?? [];
     if (!only.length) return [];
-    let failed = false;
-    const items = (t: string) => {
-      const list = backlog.items[t] ?? null;
-      failed ||= !list;
-      return list;
-    };
+    // Whether the landed guard asks for them or not: a topic with no branch here is never looked at.
+    const bad = only.filter((t) => !backlog.items[t]);
+    if (bad.length) throw new Error(`the items of ${bad.join(", ")} can't be read`);
+    const items = (t: string) => backlog.items[t] ?? null;
     const landed = gitWithin(ms, () => landedNow(main, { rows: backlog.rows, worktrees, items, only }));
-    if (failed) throw new Error("the items of one can't be listed");
     return awaited(row, backlog.rows, landed);
   });
   const edits = read("its files", false, (timeout) => {
