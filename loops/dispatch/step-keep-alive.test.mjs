@@ -8,7 +8,7 @@ import { listAsks } from "../attention/door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { actOnInbox, actOnKept, inboxProgram, inboxReport } from "./step-keep-alive.ts";
+import { actOnInbox, actOnKept, inboxProgram, inboxReport, keptModel } from "./step-keep-alive.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { leadStep } from "./step-lead.ts";
 import { pushOne } from "./step-push.ts";
@@ -17,12 +17,15 @@ import { actOnWait, tenderWait } from "./tender-wait-step.ts";
 
 const NOW = Date.parse("2027-01-15T12:00:00Z");
 const tick = { accountAt: "t1" };
-/** @param {any[]} decisions @param {{ answers?: Parameters<typeof fakeDoor>[0], keepAlive?: any }} [more] */
-const keep = (decisions, { answers = {}, keepAlive = {} } = {}) => {
+/** @param {any[]} decisions @param {{ answers?: Parameters<typeof fakeDoor>[0], keepAlive?: any, limit?: any, told?: any }} [more] */
+const keep = (decisions, { answers = {}, keepAlive = {}, limit = null, told } = {}) => {
   const fake = fakeDoor({ accountAt: "t1", ...answers }, { keepAlive });
   /** @type {string[]} */ const lines = [];
-  const acted = actOnKept(decisions, { now: NOW, tick }, fake.door, (l) => lines.push(l));
-  return { acted, lines, calls: fake.calls, keepAlive: /** @type {any} */ (fake.state.keepAlive) };
+  const acted = actOnKept(decisions, { now: NOW, tick, spent: () => limit, told }, fake.door, (l) =>
+    lines.push(l),
+  );
+  const { keepAlive: kept, modelTold } = /** @type {any} */ (fake.state);
+  return { acted, lines, calls: fake.calls, keepAlive: kept, modelTold };
 };
 const names = (/** @type {unknown[][]} */ calls) => calls.map(([name]) => name);
 const open = { kind: "backlog", action: "open", why: "dead", deaths: 1 };
@@ -62,6 +65,38 @@ describe("the keep-alive's act", () => {
       keepAlive: { backlog: { deaths: 2 } },
     });
     expect([acted, keepAlive]).toEqual([false, {}]);
+  });
+});
+
+describe("a kept session opened on a model whose own limit is spent (RISA-5613)", () => {
+  const limit = { model: "fable", until: NOW + 3_600_000 };
+
+  it("opens, and is reported once until the limit's reset, naming /model", () => {
+    const first = keep([open], { limit });
+    expect(names(first.calls)).toEqual(["recordKept", "openKept", "report"]);
+    expect(first.calls[2][1]).toMatchObject({ text: expect.stringContaining("/model") });
+    expect(first.modelTold).toEqual({ backlog: limit });
+    const again = (/** @type {any} */ told) => names(keep([open], { limit, told }).calls);
+    expect(again({ backlog: limit })).not.toContain("report");
+    expect(again({ backlog: { ...limit, until: NOW } })).toContain("report");
+    expect(again({ backlog: { ...limit, model: "opus" } })).toContain("report");
+  });
+
+  it("isn't told of when it didn't open, and is told again when the report wasn't filed", () => {
+    const failed = keep([open], { limit, answers: { outcome: { ok: false, said: "untrusted" } } });
+    expect(names(failed.calls)).not.toContain("report");
+    const unfiled = keep([open], { limit, answers: { report: "the hub is down" } });
+    expect([unfiled.acted, unfiled.modelTold]).toEqual([true, undefined]);
+  });
+
+  it("is judged on the model its opener takes", () => {
+    const file = join(testTempDir("kept-model-"), "machine.json");
+    writeFileSync(file, JSON.stringify({ repos: [], sessions: { inboxModel: "fable" } }));
+    const env = { ...process.env, RISA_MACHINE_CONFIG: file, RISA_TENDER_MODEL: "haiku" };
+    expect(keptModel("backlog", { model: "claude-fable-5-2" }, env)).toBe("claude-fable-5-2");
+    expect(keptModel("backlog", { model: "gpt-test", cli: "codex" }, env)).toBeNull();
+    expect(keptModel("inbox", { model: "opus" }, env)).toBe("fable");
+    expect(keptModel("tender", { model: "opus" }, env)).toBe("haiku");
   });
 });
 

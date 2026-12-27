@@ -12,11 +12,16 @@ import {
 } from "./keep-alive.ts";
 import type { KeepDecision, KeepOpenFacts } from "./keep-alive.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
-import { Refusal } from "../providers/door.ts";
+import { DEFAULT_PROGRAM } from "../config/names.ts";
+import { Refusal, programOf } from "../providers/door.ts";
+import { describe } from "../roles/door.ts";
 import { inboxDirOf, inboxUntrusted, programFor } from "../sessions/door.ts";
 import { startHeld } from "./login-check.ts";
 import type { Logins } from "./login-check.ts";
 import { COORDINATOR_KIND, KEEP_SESSION, TENDER_KIND } from "../shared/dispatch-names.ts";
+import { clock, envAccount } from "../usage/door.ts";
+import type { ModelLimit } from "../usage/door.ts";
+import { modelLimitWhere } from "./model-limit.ts";
 import { readState } from "./state.ts";
 import { sayAsked, stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
@@ -139,10 +144,41 @@ function sayKept(decisions: KeepDecision[], dryRun: boolean, say: Say) {
   }
 }
 
-type Facts = { now: number; tick: KeepOpenFacts };
+type Facts = {
+  now: number;
+  tick: KeepOpenFacts;
+  /** The limit of KIND's own model, spent on the account it opens on; null: none known. */
+  spent: (kind: string) => ModelLimit | null;
+  /** The limits told of already, by kind. */
+  told?: Record<string, ModelLimit>;
+};
+
+/** Whether TOLD, the last report of a kept session's spent model, already says LIMIT. Pure. */
+export const toldOf = (told: ModelLimit | undefined, limit: ModelLimit, now: number) =>
+  told !== undefined && told.model === limit.model && told.until > now;
+
+/**
+ * Reports that KIND opened on a model whose own limit is spent, once until that limit's reset: it is never held
+ * down, as the user would have none until then, and `/model` in it moves it (RISA-5613).
+ */
+function tellSpent(kind: string, limit: ModelLimit, now: number, door: StepDoor, say: Say) {
+  const text = [
+    `The ${kind} session was opened again on ${limit.model}, whose own weekly limit is spent until ${clock(limit.until, now)}, so it stops at its first prompt.`,
+    `To use it before then, type /model in that session and pick another model.`,
+  ].join(" ");
+  const failed = door.report({ topic: "dispatch", text, session: KEEP_SESSION });
+  if (failed !== null) return say(`  ${kind}: filing the report on its model's limit failed: ${failed}`);
+  door.update((s) => void (s.modelTold = { ...s.modelTold, [kind]: limit }));
+  say(`  ${kind}: its model's own limit is spent (${limit.model}): reported, naming /model`);
+}
 
 /** Opens D's session, unless it came up or the account moved since the facts were read. Whether it tried. */
-function openOne({ kind, deaths = 0 }: KeepDecision, { now, tick }: Facts, door: StepDoor, say: Say) {
+function openOne(
+  { kind, deaths = 0 }: KeepDecision,
+  { now, tick, spent, told }: Facts,
+  door: StepDoor,
+  say: Say,
+) {
   // A session that came up since the facts were read keeps its record.
   if (door.isUp(kind)) {
     say(`  ${kind}: came up meanwhile, nothing opened`);
@@ -154,6 +190,8 @@ function openOne({ kind, deaths = 0 }: KeepDecision, { now, tick }: Facts, door:
     say(`  ${kind}: nothing opened (${stale})`);
     return false;
   }
+  // Read before the open: the session's new process clears the stall its last one left.
+  const limit = spent(kind);
   door.recordKept(kind);
   door.update((s) => void (s.keepAlive = { ...s.keepAlive, [kind]: { deaths, openedAt: now } }));
   const { ok, said } = door.openKept(kind);
@@ -161,6 +199,7 @@ function openOne({ kind, deaths = 0 }: KeepDecision, { now, tick }: Facts, door:
   // next decision counts it as a quick death, so MAX_QUICK_DEATHS of them file the ask.
   const count = `quick death ${deaths + 1} of ${MAX_QUICK_DEATHS}, read after the start grace`;
   say(`  ${kind}: ${ok ? said : `its launch failed (${said}), counted as a death (${count})`}`);
+  if (ok && limit && !toldOf(told?.[kind], limit, now)) tellSpent(kind, limit, now, door, say);
   return true;
 }
 
@@ -189,6 +228,37 @@ export function actOnKept(decisions: KeepDecision[], facts: Facts, door: StepDoo
   return acted;
 }
 
+/** The model kept session KIND opens on, as its opener chooses it (sessions' open-choice.ts); null on another program. */
+export function keptModel(
+  kind: string,
+  record: { model?: string; cli?: string } | null,
+  env: NodeJS.ProcessEnv,
+): string | null {
+  // The inbox follows its setting at every start; every other one stays on its record's program.
+  const inbox = kind === "inbox";
+  if (!inbox && programOf(record) !== DEFAULT_PROGRAM) return null;
+  const setting = inbox ? loadMachineConfig({ env })?.sessions?.inboxModel : undefined;
+  const configured = kind === TENDER_KIND ? env.RISA_TENDER_MODEL : setting;
+  const recorded = { provider: DEFAULT_PROGRAM, model: record?.model };
+  return describe(kind, { when: "reopen", configured, recorded }).model.claude ?? null;
+}
+
+/** The limit of each kept kind's own model where it opens; one that can't be read is SAID, and holds up no open. */
+function spentOf({ p, g, env }: StepFacts, say: Say): Facts["spent"] {
+  const { now } = g.facts;
+  return (kind) => {
+    try {
+      const record = g.records.find((r) => r.name === kind)?.record ?? null;
+      const recorded = typeof record?.account === "string" ? record.account : null;
+      const model = keptModel(kind, record, env);
+      return modelLimitWhere({ p, kind, model, recorded, current: envAccount(env), env, now });
+    } catch (e) {
+      say(`  ${kind}: its model's limit wasn't read: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+  };
+}
+
 /** Paused or not, limited or not: its own decision holds what may not open. */
 export const keepAliveStep: Step<Earlier, Kept> = {
   name: "keep-alive",
@@ -200,7 +270,8 @@ export const keepAliveStep: Step<Earlier, Kept> = {
     sayKept(decisions, dryRun, say);
     const opening = decisions.filter((d) => d.action === "open").map((d) => d.kind);
     if (dryRun) return { acted: false, opening };
-    const act = { now: facts.g.facts.now, tick: earlier.tick };
+    const told = readState(facts.p.state).modelTold;
+    const act = { now: facts.g.facts.now, tick: earlier.tick, spent: spentOf(facts, say), told };
     return { acted: actOnKept(decisions, act, stepDoor(facts), say), opening };
   },
 };
