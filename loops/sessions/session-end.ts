@@ -12,8 +12,8 @@
 //   end_name      the session with a record: NAME, the worktree's, or the caller's own; else empty
 //   end_pid       the ancestor claude's pid, for an `ancestor` with no record
 //   end_headless  1 when end_name's record is a headless session's
-//   end_later     --after-turn: 1 when the caller's turn holds a phone message: nothing is marked, and
-//                 end_process is the process whose end that is (chat-run.ts processIdOf)
+//   end_later     --after-turn: 1 when the caller's turn holds a phone message: nothing is marked yet
+//   end_process   --after-turn: the process whose end that is, now or later (chat-run.ts processIdOf)
 //   end_refused   --after-turn: why not, for a session that isn't surely the caller's own
 // --turn-over: that end, come: NAME is marked as ended by itself when its record is still that process's; else
 // end_found is empty.
@@ -36,8 +36,9 @@ type Facts = {
   name: string;
   pid: number | null;
   headless: boolean;
-  /** The process whose end is put off. */
-  later?: string;
+  /** --after-turn: the process whose end it is, and whether that is put off. */
+  process?: string;
+  later?: boolean;
   refused?: string;
 };
 
@@ -95,9 +96,11 @@ function named(main: string, name: string, twins: boolean, waitingIds: WaitingId
 /** The calling shell's own session: SESSION's (its worktree's) when live, else its ancestor claude's; marked. */
 function own(main: string, session: string, waitingIds: WaitingIds): Facts {
   const dir = defaultDir();
-  const here = session ? liveRecord(dir, session) : null;
+  const record = session ? readRecord(dir, session) : null;
+  const here = record && liveRecord(dir, session);
   if (here) {
-    markSelf(main, dir, session, here, waitingIds);
+    // By the pid the record has: the one it is live under may be another, where the daemon moved it.
+    markSelf(main, dir, session, record, waitingIds);
     return { found: "record", name: session, pid: null, headless: isHeadless(here) };
   }
   let pid: number | null = null;
@@ -131,9 +134,16 @@ function afterTurn(main: string, name: string, waitingIds: WaitingIds): Facts {
   const none = { found: "", name, pid: null, headless: false };
   if (name && name !== mine?.name) return { ...none, refused: `${name} isn't this shell's own session` };
   if (!mine) return { ...none, refused: "this shell has no session of its own with a record" };
-  const facts = { found: "record", name: mine.name, pid: null, headless: isHeadless(mine.record) };
-  if (endWaits(dir, mine.name)) return { ...facts, later: processIdOf(mine.record) };
-  markSelf(main, dir, mine.name, mine.record, waitingIds);
+  const facts = {
+    found: "record",
+    name: mine.name,
+    pid: null,
+    headless: isHeadless(mine.record),
+    process: processIdOf(mine.record),
+  };
+  if (endWaits(dir, mine.name)) return { ...facts, later: true };
+  if (!markSelf(main, dir, mine.name, mine.record, waitingIds))
+    return { ...none, refused: `${mine.name} is another process's now` };
   return facts;
 }
 
@@ -176,7 +186,7 @@ export function endCommand(argv: string[], { waitingIds }: { waitingIds: Waiting
       `end_pid=${f.pid ?? ""}`,
       `end_headless=${f.headless ? "1" : ""}`,
       `end_later=${f.later ? "1" : ""}`,
-      `end_process=${quoted(f.later ?? "")}`,
+      `end_process=${quoted(f.process ?? "")}`,
       `end_refused=${quoted(f.refused ?? "")}`,
     ].join("\n"),
   );

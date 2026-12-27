@@ -15,7 +15,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { HUB_VAR } from "../config/machine.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { releaseOf } from "../shared/this-release.ts";
-import { HubDown, HubOld, connect as connectHub, lostConnection } from "../store/hub-db.ts";
+import { HubDown, HubOld, connect as connectHub } from "../store/hub-db.ts";
 import type { Db } from "../store/hub-db.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { verifyConsoleEnvelope } from "./console-envelope.ts";
@@ -77,6 +77,8 @@ export type CourierFacts = {
 };
 
 type Op = keyof typeof consoleOps;
+/** The driver's code for E, or for what caused it. */
+const codeOf = (e: any): string | undefined => e?.code ?? e?.cause?.code;
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** A wake's line: no message's text, and never the same twice, as a repeated line may be dropped. */
@@ -149,6 +151,9 @@ export async function runCourier(
     }
   }
 
+  /** The tokens of the takes under way here, which settle themselves: no pass judges one of them meanwhile. */
+  const taking = new Set<string>();
+
   /** Messages for ASK's session, whose take is announced: claimed, checked, and settled in its run file. */
   async function take(ask: HandAsk): Promise<HandAnswer> {
     const { folder, name, launch, conversation, token, room } = ask;
@@ -211,7 +216,10 @@ export async function runCourier(
   }
 
   async function answer({ ask, ...a }: CourierRequest & Record<string, any>): Promise<unknown> {
-    if (ask === "take") return take(a as HandAsk);
+    if (ask === "take") {
+      taking.add(a.token);
+      return take(a as HandAsk).finally(() => taking.delete(a.token));
+    }
     if (ask === "send") return call("console.send", a.envelope);
     if (ask === "cancel") return call("console.cancel", a);
     if (ask === "lookup") return call("console.lookup", a);
@@ -221,7 +229,7 @@ export async function runCourier(
   /** What became of the takes nobody waits for. */
   async function settleLost(folder: string) {
     const asked = Date.now();
-    const open = facts.openTakes(folder, asked);
+    const open = facts.openTakes(folder, asked).filter((t) => !taking.has(t.token));
     if (!open.length) return;
     const claimed: Record<string, string[]> = await call("console.taken", {
       machine: facts.machine,
@@ -321,18 +329,18 @@ export async function runCourier(
     try {
       await db.listen("console", (project) => ours(project) && nudge(), nudge);
     } catch (e) {
-      await close();
+      await close(e);
       throw e;
     }
   };
-  /** Closes the connection; a failure is told, unless it only says that the connection is lost already. */
-  const close = async () => {
+  /** Closes the connection; a failure is told, unless it is TOLD's again, the one that lost the connection. */
+  const close = async (told?: unknown) => {
     const db = hub;
     hub = null;
     try {
       await (db?.abort ?? db?.end)?.();
     } catch (e) {
-      if (!lostConnection(e)) log(`the hub's connection didn't close: ${why(e)}`);
+      if (!codeOf(e) || codeOf(e) !== codeOf(told)) log(`the hub's connection didn't close: ${why(e)}`);
     }
   };
   const door = await listenCourier(answer, { env, log });
@@ -353,7 +361,7 @@ export async function runCourier(
       say(`the pass failed: ${why(e)}`);
       if (e instanceof HubOld) restMs = OLD_HUB_MS;
       else if (e instanceof HubDown) {
-        await close();
+        await close(e);
         restMs = retryMs;
         retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
       }

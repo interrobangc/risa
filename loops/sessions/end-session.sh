@@ -87,16 +87,26 @@ first_reads() {
   eval "$got"
 }
 # put_off → with --after-turn, when the caller's turn holds a phone message, starts the process that ends
-# the session once the turn is over, and exits. One that can't start ends the session now.
+# the session once the turn is over, and exits. One that can't start ends the session now. Whenever it is, the
+# end is that process's alone (turn_over).
 put_off() {
   [[ -z $end_refused ]] || die "end --after-turn: $end_refused; nothing was ended"
+  turn_over=$end_process
   [[ -n $end_later ]] || return 0
-  node -e 'const fd = require("fs").openSync(process.argv[1], "w");
+  if node -e 'const fd = require("fs").openSync(process.argv[1], "w");
     require("child_process").spawn("bash", process.argv.slice(2), { detached: true, stdio: ["ignore", fd, fd] }).unref()' \
-    "$RISA_SESSIONS_DIR/$end_name.end.log" "$bin/sessions/end-session.sh" "$end_name" --turn-over "$end_process" ||
-    exec bash "$bin/sessions/end-session.sh" "$end_name"
-  echo "This turn holds a phone message: answer it if you haven't, then end the turn. $end_name ends right after it, within 3 minutes."
-  exit 0
+    "$RISA_SESSIONS_DIR/$end_name.end.log" "$bin/sessions/end-session.sh" "$end_name" --turn-over "$turn_over"; then
+    echo "This turn holds a phone message: answer it if you haven't, then end the turn. $end_name ends right after it, within 3 minutes."
+    exit 0
+  fi
+  first_reads named "$end_name" --turn-over "$turn_over"
+  still_same "$end_name"
+  end_found=record
+}
+# still_same NAME [PID] → refuses when NAME is no longer turn_over's process: its record, or PID.
+still_same() {
+  [[ -z $turn_over ]] || [[ -n $end_found && ${2:-${turn_over##*.}} == "${turn_over##*.}" ]] ||
+    die "end: $1 is another process's now, not $turn_over's; nothing was ended"
 }
 # drop_mailbox NAME → removes ended NAME's mailbox folder when empty (RISA-2726). It never
 # fails the end: a failure, a missing pickup module's too, is one warning on stderr (RISA-2804).
@@ -153,7 +163,7 @@ if [[ -n $name ]]; then
   if [[ -n $turn_over ]]; then
     node "$bin/sessions/rotate-facts.ts" chat-close "$name" "$turn_over" || true
     first_reads named "$name" --turn-over "$turn_over"
-    [[ -n $end_found ]] || die "end: $name is another process's now, not $turn_over's; nothing was ended"
+    still_same "$name"
   else
     first_reads named "$name" ${after_turn:+--after-turn}
     put_off
@@ -169,7 +179,7 @@ if [[ -n $name ]]; then
   }
   ((rc == 0)) || exit 1
   pid=${found%% *} how=${found#* }
-  [[ -z $turn_over || $pid == "${turn_over##*.}" ]] || die "end: $name is at pid $pid now, not ${turn_over##*.}; nothing was ended"
+  still_same "$name" "$pid"
 else
   here=$(here_name 2>/dev/null || true) session=""
   if [[ -n $here ]]; then
@@ -185,6 +195,7 @@ else
     [[ -z $end_headless ]] || stop_headless "$name"
     found=$(checked "$name") || exit 1
     pid=${found%% *} how=${found#* }
+    still_same "$name" "$pid"
   else
     # The ancestor may be a headless session whose record names its pid.
     [[ -z $end_headless ]] || stop_headless "$end_name"

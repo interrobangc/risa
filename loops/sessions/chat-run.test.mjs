@@ -3,9 +3,10 @@
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { withLock } from "../shared/lock.ts";
 import { processOf } from "../shared/processes.ts";
 import { childEnv } from "../test-support/test-env.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import * as chat from "./chat-run.ts";
 import { readRecord, writeRecord } from "./record.ts";
 
@@ -248,6 +249,39 @@ describe("closing a run", () => {
     expect(s.file()?.closing).toBeNull();
     const own = chat.processIdOf(/** @type {any} */ (readRecord(s.sessions, "scout")));
     expect(chat.closeRun(s.sessions, "scout", NOW, own)).toBe("wait");
+  });
+
+  it("leaves alone a process that took over while the ask waited for the lock", async () => {
+    const s = inTurn();
+    s.take("k", "m1");
+    const asked = join(testTempDir("chat-close"), "asked");
+    const script = `
+      const [module, run, asked] = process.argv.slice(1);
+      import(module).then((m) => {
+        const r = JSON.parse(run);
+        require("node:fs").writeFileSync(asked, "");
+        console.log(m.closeRun(r.sessions, r.name));
+      });`;
+    const args = ["-e", script, join(import.meta.dirname, "chat-run.ts"), JSON.stringify(s.run), asked];
+    const pause = (/** @type {number} */ ms) =>
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    let out = "";
+    const done = withLock(
+      join(dirname(s.sessions), chat.CHAT_FOLDER, "scout", "lock"),
+      () => {
+        const child = spawnGroup(process.execPath, args, { stdio: ["ignore", "pipe", "inherit"] });
+        child.stdout?.on("data", (d) => (out += d));
+        while (!existsSync(asked)) pause(20);
+        // Past its read of the record, at the lock.
+        pause(500);
+        s.write({ pid: process.ppid });
+        return new Promise((ended) => child.on("close", ended));
+      },
+      { what: "the test", waitMs: 1_000 },
+    );
+    await done;
+    expect(out).toBe("clear\n");
+    expect(s.file()?.closing).toBeNull();
   });
 
   it("is clear for a session that is over", () => {

@@ -394,6 +394,11 @@ export function closeRun(sessions: string, name: string, now = Date.now(), only 
   const live = liveRun(sessions, name);
   if (!live || (only && live.process !== only)) return "clear";
   return change(live.run, "clear", (file) => {
+    // Its launch may have been resumed while this waited for the lock: that process isn't the one to close.
+    const record = readRecord(sessions, name);
+    const { socket } = live.file;
+    if (!record || processIdOf(record) !== live.process || (socket !== null && file.socket !== socket))
+      return "clear";
     if (file.closing === null || now - file.closing >= CLOSING_KEPT_MS) file.closing = now;
     const answer = closeAnswer(file, now);
     file.waited = answer === "wait" ? now : null;

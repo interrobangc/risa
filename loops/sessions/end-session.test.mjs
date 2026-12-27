@@ -22,7 +22,7 @@ case \${1:-} in
 esac
 if [[ -n \${STUB_END:-} ]]; then
   until [[ -e $STUB_STATE/go ]]; do sleep 0.02; done
-  bash "$STUB_END" > "$STUB_STATE/end.out" 2>&1
+  bash "$STUB_END" \${STUB_END_ARGS:-} > "$STUB_STATE/end.out" 2>&1
   echo "exit $?" >> "$STUB_STATE/end.out"
   exit 0
 fi
@@ -43,7 +43,14 @@ if (isMainThread) {
     });
 }
 `;
-const BACKLOG = `console.log(JSON.stringify([{ topic: "other", waitingIds: ["RISA-9"] }, { topic: "own", waitingIds: ["RISA-1", "RISA-2"] }]));
+// The topics' rows; with TAKEN_BY, that pid takes prd-own's record while they are read.
+const BACKLOG = `import { readFileSync, writeFileSync } from "node:fs";
+const { TAKEN_BY: pid, RISA_SESSIONS_DIR: dir } = process.env;
+if (pid) {
+  const file = dir + "/prd-own.json";
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), pid: Number(pid) }));
+}
+console.log(JSON.stringify([{ topic: "other", waitingIds: ["RISA-9"] }, { topic: "own", waitingIds: ["RISA-1", "RISA-2"] }]));
 `;
 
 const compileCache = useCompileCache();
@@ -155,6 +162,42 @@ describe("end-session.sh", () => {
     expect(after?.selfEndItems).toBe('["RISA-1","RISA-2"]');
     expect(Date.parse(String(after?.selfEnded))).toBeLessThanOrEqual(Date.parse(String(after?.ended)));
     expect(starts().length, starts().join("\n")).toBeLessThanOrEqual(5);
+  });
+
+  it.each([true, false])(
+    "with --after-turn and no message ends its caller, never what took its name meanwhile (headless: %s)",
+    async (headless) => {
+      const stray = start("sleep", ["300"]);
+      const s = start(stub, [], {
+        STUB_END: join(main, "loops/sessions/end-session.sh"),
+        STUB_END_ARGS: "--after-turn",
+        TAKEN_BY: String(stray.pid),
+      });
+      const bgId = "c50cd7df";
+      writeFileSync(join(state, "rows.json"), JSON.stringify([{ pid: s.pid, id: bgId, kind: "background" }]));
+      record("prd-own", s.pid, {
+        topic: "own",
+        ...(headless ? { headless, bgId, launchId: "launch-1" } : {}),
+      });
+      writeFileSync(join(state, "go"), "");
+      await s.done;
+      const out = readFileSync(join(state, "end.out"), "utf8");
+      expect(out).toMatch(/prd-own is another process's now; nothing was ended\nexit 1$/m);
+      expect([alive(stray.pid), existsSync(join(state, "stops"))]).toEqual([true, false]);
+      const after = readRecord(sessions, "prd-own");
+      expect([after?.pid, after?.selfEnded, after?.ended]).toEqual([stray.pid, undefined, undefined]);
+    },
+  );
+
+  it("marks the caller's own session, which the daemon moved to another pid", async () => {
+    const s = await session();
+    const gone = start("true", []);
+    await gone.done;
+    const row = { pid: s.pid, id: "c50cd7df", kind: "background", startedAt: Date.now() };
+    writeFileSync(join(state, "rows.json"), JSON.stringify([row]));
+    record("prd-own", gone.pid, { topic: "own", headless: true, bgId: row.id });
+    await start(process.execPath, [join(main, "loops/commands/end-front.ts"), "own", main, "prd-own"]).done;
+    expect(readRecord(sessions, "prd-own")?.selfEnded).toBeTruthy();
   });
 
   it("refuses a record whose pid changed after the first read, signalling neither process", async () => {

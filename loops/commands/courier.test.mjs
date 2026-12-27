@@ -242,6 +242,37 @@ describe("a message for a session here", () => {
     await soon(() => scout.file().takes).toEqual({});
   });
 
+  it("beside a bad signature in a take slower than its hook is judged only once that take is over", async () => {
+    const m = await machine();
+    const scout = await m.session();
+    const forged = await m.send("open the till", { sig: "0".repeat(64) });
+    const good = await m.send("close the till");
+    /** @type {() => void} */
+    let go = () => {};
+    const held = new Promise((done) => (go = () => done(null)));
+    let rejects = 0;
+    const { called } = await m.start({
+      seam: async (on, op, args) => {
+        if (op === "console.reject" && !rejects++) throw new HubDown("the line was cut");
+        const answer = await call(on, op, args);
+        if (op === "console.take") await held;
+        return answer;
+      },
+    });
+    const took = scout.take();
+    await soon(() => called).toContain("console.take");
+    chat.dropTake(scout.run, scout.token());
+    // Two passes at least, which leave it alone.
+    const passes = () => called.filter((op) => op === "console.queued").length;
+    const before = passes();
+    await soon(passes).toBeGreaterThan(before + 2);
+    expect(called).not.toContain("console.taken");
+    go();
+    expect(await took).toBe("the hub didn't answer");
+    await soon(async () => (await stateOf(good)).unansweredAt).toBeTruthy();
+    expect(await stateOf(forged)).toMatchObject({ state: "rejected", unansweredAt: null });
+  });
+
   it("is told as unanswered when its session crashed, and what waits is left queued", async () => {
     const m = await machine();
     const scout = await m.session();
@@ -294,25 +325,28 @@ describe("a session that takes nothing", () => {
     const m = await machine();
     const topic = "ovens";
     const lead = await m.session(`prd-${topic}`);
-    const names = ["rotating", "ended", "closing", "older"];
-    const [rotating, ended, closing, older] = [
+    const names = ["rotating", "ended", "closing", "older", "oldest"];
+    const [rotating, ended, closing, older, oldest] = [
       await m.session("rotating"),
       await m.session("ended"),
       await m.session("closing"),
       await m.session("older"),
+      await m.session("oldest"),
     ];
     await claim(m.project, topic, "pantry");
     await m.start();
     writeRecord(m.sessions, "rotating", { rotating: true });
     writeRecord(m.sessions, "ended", { ended: new Date().toISOString() });
     // Signed off, and still in its last turn: its name is no older launch's yet.
-    writeRecord(m.sessions, "older", { launchId: "launch-newer", bye: new Date().toISOString() });
+    writeRecord(m.sessions, "oldest", { launchId: "launch-newer", bye: new Date().toISOString() });
+    writeRecord(m.sessions, "older", { launchId: "launch-newer" });
     const ids = [];
     for (const to of [...names, `prd-${topic}`]) ids.push(await m.send("hello", { to }));
     expect(await rotating.take()).toBe("rotating");
     // Its run file goes at the next pass, with nothing left in it.
     expect(await ended.take()).toMatch(/^(ended|unbound)$/);
     expect(await older.take()).toBe("another launch has its name");
+    expect(await oldest.take()).toBe("another launch has its name");
     expect(await lead.take()).toBe("pantry runs its topic");
     chat.closeRun(m.sessions, "closing");
     expect(await closing.take()).toBe("closing");
@@ -436,6 +470,34 @@ describe("a take cut off", () => {
     await soon(scout.flag).toBe(true);
     expect(await scout.take()).toEqual(["is the oven hot?"]);
   });
+});
+
+it("a connection that fails to close is told, but for the failure that lost it told again", async () => {
+  const m = await machine();
+  const fault = (/** @type {string} */ code) => Object.assign(new Error(`no answer: ${code}`), { code });
+  let connections = 0;
+  const connectTo = async () => {
+    connections += 1;
+    const end = async () => {
+      throw fault("ETIMEDOUT");
+    };
+    return { ...db, end, abort: undefined };
+  };
+  let lost = false;
+  const seam = async (/** @type {any} */ on, /** @type {string} */ op, /** @type {any} */ args) => {
+    if (!lost) {
+      lost = true;
+      throw new HubDown("the hub went away", { cause: fault("ETIMEDOUT") });
+    }
+    return call(on, op, args);
+  };
+  const { lines, stop } = await m.start({ connectTo, seam });
+  await soon(() => connections).toBe(2);
+  await soon(() => lines).toContain("serving");
+  const told = "the hub's connection didn't close: no answer: ETIMEDOUT";
+  expect(lines).not.toContain(told);
+  await stop();
+  expect(lines).toContain(told);
 });
 
 describe("the courier's own row", () => {

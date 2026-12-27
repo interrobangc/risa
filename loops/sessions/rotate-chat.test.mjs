@@ -7,17 +7,19 @@ import { dirname, join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { KEY_TEXT, envelope, switchedProject } from "../messaging/console-fixture.ts";
 import { runCourier } from "../messaging/courier.ts";
-import { processOf } from "../shared/processes.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import {
   loops,
   main,
+  newArgs,
+  record,
   root,
   scripts,
   sessions,
   start,
   state,
+  stub,
   until,
   useRotateSelf,
   waitSecs,
@@ -47,6 +49,7 @@ fi
 while :; do sleep 0.1; done
 `;
 let holder = "";
+let sessionScript = "";
 beforeAll(() => {
   mkdirSync(join(root, "holder"));
   holder = join(root, "holder", "claude-stub");
@@ -54,6 +57,7 @@ beforeAll(() => {
   chmodSync(holder, 0o755);
   // The starts whose words no case here reads: the prompt's, the fresh session's and the successor's.
   const opened = `#!/usr/bin/env bash\nmkdir -p "$STUB_STATE"\necho "$1" >> "$STUB_STATE/opened"\n`;
+  sessionScript = readFileSync(scripts("sessions/session.sh"), "utf8");
   writeFileSync(scripts("prompt.sh"), "#!/usr/bin/env bash\necho a prompt\n");
   for (const f of ["sessions/session.sh", "sessions/open-session.sh"]) writeFileSync(scripts(f), opened);
 });
@@ -160,6 +164,8 @@ async function phone(name) {
       /** @type {"prompt" | "tool" | "stop"} */ word,
       /** @type {string} */ conversation,
       over,
+      /** The launch's settings, whose own command for the event runs then. */
+      settings = null,
     ) => {
       const event = { prompt: "UserPromptSubmit", tool: "PostToolUse", stop: "Stop" }[word];
       // Up as soon as the courier's pass has seen what waits, for a session that may take.
@@ -172,7 +178,12 @@ async function phone(name) {
         hook_event_name: event,
         prompt_id: `turn of ${conversation}`,
       };
-      const r = await runAsync("sh", [join(import.meta.dirname, "chat-hand.sh"), word], {
+      const own = (settings?.hooks[event] ?? [])
+        .flatMap((/** @type {any} */ e) => e.hooks)
+        .filter((/** @type {any} */ h) => h.command.includes("chat-hand.sh"));
+      expect(own).toHaveLength(settings ? 1 : 0);
+      const args = settings ? ["-c", own[0].command] : [join(import.meta.dirname, "chat-hand.sh"), word];
+      const r = await runAsync("sh", args, {
         env: { ...env, ...over },
         input: JSON.stringify(input),
       });
@@ -199,34 +210,39 @@ describe("the replacement script", () => {
 
   it("ends the old session only once the turn that holds a message is over; what comes meanwhile is its successor's", async () => {
     const m = await phone("backlog-harbor");
+    // The successor is started for real, by session.sh and headless.ts, on the stub claude's background sessions.
+    const opener = readFileSync(scripts("sessions/session.sh"), "utf8");
+    writeFileSync(scripts("sessions/session.sh"), sessionScript);
+    onTestFinished(() => writeFileSync(scripts("sessions/session.sh"), opener));
     const s = await inTurn("backlog-harbor", { holds: false });
     const old = { RISA_SESSION_PID: String(s.pid), CLAUDE_CODE_MESSAGING_SOCKET: "/s/1.sock" };
     const first = await m.send("is the oven hot?");
     expect(await m.hand("tool", "talk-1", old)).toContain("is the oven hot?");
-    const r = rotateInto(s);
+    const r = rotateInto(s, { RISA_CLAUDE_BIN: stub });
     await r.waits();
     const late = await m.send("and the bread?");
     await aWhile();
     expect(s.up()).toBe(true);
+    expect(chat.beginTake(s.run, "late")).toBe("closing");
     expect(await m.hand("tool", "talk-1", old)).toBe("");
-    expect([s.opened(), (await m.stateOf(late)).state]).toEqual(["", "queued"]);
+    expect([newArgs(), (await m.stateOf(late)).state]).toEqual([[], "queued"]);
     expect(await m.hand("stop", "talk-1", old)).toBe("");
     const { code, stdout, stderr } = await r.done;
     expect(code, stdout + stderr).toBe(0);
     await s.ended;
-    expect([s.up(), s.left(), s.opened()]).toEqual([false, [], "backlog-harbor\n"]);
-    // The successor, as headless.ts and session.sh start it.
-    chat.reserveRun({ ...s.run, launch: "launch-2" });
-    const started = new Date(processOf(process.pid)?.startedMs ?? 0).toISOString();
-    const fresh = { headless: true, launchId: "launch-2", sessionId: "talk-2", pid: process.pid, started };
-    writeRecord(sessions, "backlog-harbor", { ...fresh, ended: undefined, rotating: undefined });
-    const next = { RISA_SESSION_ID: "launch-2", CLAUDE_CODE_MESSAGING_SOCKET: "/s/2.sock" };
-    const text = await m.hand("prompt", "talk-2", next);
+    expect([s.up(), s.left()]).toEqual([false, []]);
+    // Its hook as its own launch set it: the settings' command, in the settings' environment.
+    const { launchId: run, sessionId: talk } = record("backlog-harbor");
+    expect(chat.readRun({ ...s.run, launch: run })).toMatchObject({ conversation: null });
+    const args = newArgs();
+    const settings = JSON.parse(readFileSync(args[args.indexOf("--settings") + 1], "utf8"));
+    const next = { ...settings.env, CLAUDE_CODE_MESSAGING_SOCKET: "/s/2.sock" };
+    const text = await m.hand("prompt", talk, next, settings);
     expect(text).toContain("and the bread?");
     expect(text).not.toContain("oven");
-    expect(await m.hand("stop", "talk-2", next)).toBe("");
+    expect(await m.hand("stop", talk, next, settings)).toBe("");
     expect(await m.stateOf(first)).toMatchObject({ run: String(s.pid), unansweredAt: null });
-    expect(await m.stateOf(late)).toMatchObject({ state: "claimed", run: "launch-2", unansweredAt: null });
+    expect(await m.stateOf(late)).toMatchObject({ state: "claimed", run, unansweredAt: null });
   });
 
   it("waits for nothing when the turn holds no message", async () => {
@@ -347,8 +363,8 @@ describe("a session that hands over by ending itself", () => {
     expect([close.code, stop.code, end.code]).toEqual([3, 3, 1]);
     expect(mark.stdout).toContain("end_found=''");
     expect(end.stderr).toContain("nothing was ended");
-    const record = readRecord(sessions, name);
-    expect([record?.selfEnded, record?.ended]).toEqual([undefined, undefined]);
+    const after = readRecord(sessions, name);
+    expect([after?.selfEnded, after?.ended]).toEqual([undefined, undefined]);
   });
 
   it("isn't marked on a record another process took while the mark was made", () => {
