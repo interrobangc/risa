@@ -159,6 +159,19 @@ describe("the Claude adapter", () => {
     );
     table.set(second.pid, { ppid: 1, args: "/opt/claude/versions/2.1.0" });
     expect(find(4000, [], dir, other).state).toBe("unknown");
+    // One whose folder can't be read may be the launch's, unless its row says it is older or another's (RISA-5444).
+    // The system's first process: alive, and its folder nobody's here to read.
+    const shut = 1;
+    table.delete(second.pid);
+    table.set(shut, { ppid: 1, args: "/opt/claude/versions/2.1.0" });
+    expect(find(4000)).toEqual({ state: "unknown", cause: "the folder of claude pid 1 couldn't be read" });
+    expect(find(6000).state).toBe("unknown");
+    writeFileSync(
+      join(state, `row-${Buffer.from(other).toString("hex")}.json`),
+      JSON.stringify({ ...row, pid: shut, id: "e5d4c3b2", sessionId: `e5${CHOSEN.slice(2)}`, startedAt: 10 }),
+    );
+    expect(find(4000, [], dir, other)).toMatchObject({ state: "live", pid: sleeperPid });
+    table.delete(shut);
     // One found while another account can't be read (its row cut short): that one may hold the launch's.
     const broken = configDir();
     writeFileSync(join(state, `row-${Buffer.from(broken).toString("hex")}.json`), "{");

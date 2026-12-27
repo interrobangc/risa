@@ -401,6 +401,8 @@ function find({ name, cwd, files, homes, table, among }: LeftLaunch): LaunchFoun
       : { state: "none" };
   const failed: string[] = [];
   const found: LiveLaunch[] = [];
+  // Of those whose folder can't be read, the ones a row shows to be older, or another record's: not the launch's.
+  const others = new Set<number>();
   for (const home of homes) {
     let rows: AgentRow[];
     try {
@@ -411,6 +413,7 @@ function find({ name, cwd, files, homes, table, among }: LeftLaunch): LaunchFoun
       failed.push(message(e));
       continue;
     }
+    if (among) for (const r of rows) if (!begunBy(r, among)) others.add(r.pid as number);
     const its = rows.filter(
       (r) => r.kind === "background" && live.includes(r.pid as number) && (!among || begunBy(r, among)),
     );
@@ -437,6 +440,9 @@ function find({ name, cwd, files, homes, table, among }: LeftLaunch): LaunchFoun
   // Two begun at once in a shared folder, on whichever accounts: which is the launch's can't be told.
   if (found.length > 1)
     return { state: "unknown", cause: `${found.length} new claude sessions work in ${cwd}` };
+  const unsure = among ? unread.filter((pid) => !others.has(pid)) : [];
+  if (unsure.length)
+    return { state: "unknown", cause: `the folder of claude pid ${unsure.join(", ")} couldn't be read` };
   const why = failed.length ? ` (${failed.join("; ")})` : "";
   // One found while an account couldn't be read isn't surely the launch's: that account may hold it.
   if (found[0] && !failed.length) return found[0];
