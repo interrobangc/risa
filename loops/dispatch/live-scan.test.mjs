@@ -5,6 +5,7 @@ import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { processCwds, worktreeFacts } from "../commands/tidy-sources-work.ts";
 import { finishDecision } from "./finish.ts";
+import { applyFinish } from "./finish-act.ts";
 import { gatherFinish } from "./finish-facts.ts";
 import { gitInit } from "../test-support/git-init.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -19,6 +20,18 @@ afterEach(() => {
 // Pids past every system's highest, so no /proc entry or process answers for them.
 const [A, B, C] = [900000001, 900000002, 900000003];
 const claudes = (...pids) => new Map(pids.map((pid) => [pid, { ppid: 1, args: "claude --resume s" }]));
+
+/** A stub git first on the PATH: BODY for a `git … status`, the real git for all else. */
+function stubGitStatus(body) {
+  const real = String(runGroup("sh", ["-c", "command -v git"]).stdout).trim();
+  const root = realpathSync(testTempDir("live-scan-git"));
+  writeFileSync(
+    join(root, "git"),
+    `#!/bin/sh\ncase " $* " in *" status "*) ${body};; esac\nexec '${real}' "$@"\n`,
+  );
+  chmodSync(join(root, "git"), 0o755);
+  vi.stubEnv("PATH", `${root}${delimiter}${process.env.PATH}`);
+}
 
 /** A stub lsof first on the PATH running BODY; its calls' arguments, one line each, from calls(). */
 function stubLsof(body) {
@@ -107,6 +120,37 @@ describe("a claude whose folder can't be read", () => {
     expect(alive).toHaveBeenCalledWith(A, 0);
     stubLsof(says({ [A]: "/elsewhere" }));
     expect(decide(read(20_000))?.kind).toBe("act");
+  });
+
+  it("never takes a worktree whose state git can't tell for a clean one (RISA-5585)", () => {
+    const decide = landed();
+    const none = () => new Map([[process.pid, "/elsewhere"]]);
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(decide(none)?.kind).toBe("act");
+    stubGitStatus("exit 128");
+    expect(decide(none)?.kind).toBe("report");
+    expect(said).toHaveBeenCalledWith(expect.stringContaining("git status failed"));
+    // One that hangs ends the read within the tick's limit, and nothing is decided on it.
+    stubGitStatus("exec sleep 60");
+    vi.stubEnv("RISA_DISPATCH_RUN_SECS", "3");
+    expect(() => decide(none)).toThrow(/git status in .* gave no answer in 3 s/);
+  });
+
+  it("gives up on a finish whose session's end hangs, removing nothing (RISA-5585)", () => {
+    const main = realpathSync(testTempDir("live-scan-act"));
+    const root = realpathSync(testTempDir("live-scan-bash"));
+    const calls = join(root, "calls");
+    writeFileSync(join(root, "bash"), `#!/bin/sh\necho "$1" >>'${calls}'\nexec sleep 60\n`);
+    chmodSync(join(root, "bash"), 0o755);
+    vi.stubEnv("RISA_DISPATCH_RUN_SECS", "2");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const env = { ...process.env, PATH: `${root}${delimiter}${process.env.PATH}`, RISA_ASKS_DIR: main };
+    const act = /** @type {const} */ ({ kind: "act", topic: "t", end: ["prd-t"], rm: true, why: "landed" });
+    const did = applyFinish(act, { main, env });
+    expect(did).toMatchObject({ ok: false, ended: [], report: expect.stringContaining("timed out") });
+    expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual([
+      expect.stringContaining("end-session.sh"),
+    ]);
   });
 
   it("keeps every worktree tidy would remove", () => {

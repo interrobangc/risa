@@ -4,6 +4,9 @@ import { join } from "node:path";
 import { branchKinds } from "../config/config.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
+/** How long the backlog command may take: it reads the hub. */
+const LIST_MS = 120_000;
+
 /** The ids of those of ITEMS that TOPIC's prd/ branch has claimed: in progress, and owned by it. */
 export function claimedOf(items: { id: string; status: string; owner?: string }[], topic: string): string[] {
   const owner = branchKinds().branch("prd", topic);
@@ -23,7 +26,13 @@ export function claimedItems(main: string, topic: string) {
       topic,
       "--json",
     ],
-    { cwd: main, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    {
+      cwd: main,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: LIST_MS,
+      killSignal: "SIGKILL",
+    },
   );
   return claimedOf(JSON.parse(out), topic);
 }

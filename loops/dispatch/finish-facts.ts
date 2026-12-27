@@ -1,7 +1,7 @@
 // What finish.ts decides from, for one topic: git, the registry, the session records, the process table
 // (the providers' oursIn), the heartbeat folder and the landing journals.
 import { execFileSync, spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { slotOf } from "../build/door.ts";
@@ -28,18 +28,23 @@ import { type CwdsRead, processTable } from "../shared/processes.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { IDLE_MIN } from "./finish.ts";
 import type { FinishFacts } from "./finish.ts";
+import { runLimit } from "./worktrees.ts";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** git ARGS in REPO, its trimmed output; null: no such ref, or it failed (said on stderr). */
+/** git ARGS in REPO, its trimmed output; null: no such ref, or it failed (said on stderr). One past the limit throws: nothing is judged on it (RISA-5585). */
 export const tryGit = (repo: string, args: string[]) => {
   try {
     return execFileSync("git", ["--no-optional-locks", "-C", repo, ...args], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       maxBuffer: 64 * 1024 * 1024,
+      timeout: runLimit(),
+      killSignal: "SIGKILL",
     }).trim();
   } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ETIMEDOUT")
+      throw new Error(`git ${args[0]} in ${repo} gave no answer in ${runLimit() / 1000} s`, { cause: e });
     // git's exit 1 is "no such ref" (rev-parse --verify --quiet): a normal absence.
     if ((e as { status?: number }).status !== 1)
       console.error(`finish: git ${args[0]} failed: ${(e as Error).message}`);
@@ -55,6 +60,9 @@ const real = (p: string) => {
     return p;
   }
 };
+
+/** Whether the worktree DIR holds work not committed; one git can't read does, one that is gone doesn't. */
+const dirtyIn = (dir: string) => existsSync(dir) && tryGit(dir, ["status", "--porcelain"]) !== "";
 
 /** `git worktree list --porcelain` as { path, branch } rows. */
 function worktreeList(main: string) {
@@ -105,7 +113,7 @@ function rowsNow(main: string, env: NodeJS.ProcessEnv): { rows: Rows; registryEr
   const r = spawnSync(
     process.execPath,
     [...TS_HOOK_ARGS, join(HERE, "commands/backlog-front.ts"), "prd", "list", "--json"],
-    { cwd: main, env, encoding: "utf8" },
+    { cwd: main, env, encoding: "utf8", timeout: runLimit(), killSignal: "SIGKILL" },
   );
   let rows: Rows = null;
   try {
@@ -114,7 +122,7 @@ function rowsNow(main: string, env: NodeJS.ProcessEnv): { rows: Rows; registryEr
     console.error(`finish: couldn't parse the PRD list: ${(e as Error).message}`);
   }
   if (rows) return { rows };
-  const why = (r.stderr || r.stdout || "").trim();
+  const why = r.error?.message || (r.stderr || r.stdout || "").trim();
   return { rows: null, registryError: `${toolCmd.backlog} prd list failed: ${why}` };
 }
 
@@ -204,8 +212,7 @@ export function gatherFinish(topic: string, opts: GatherOpts): FinishFacts {
   const listed = worktreeList(main);
   const own = listed.find((w) => w.branch === branch);
   const dir = own ? real(own.path) : null;
-  const worktree =
-    own && dir ? { name: basename(own.path), dir, dirty: !!tryGit(dir, ["status", "--porcelain"]) } : null;
+  const worktree = own && dir ? { name: basename(own.path), dir, dirty: dirtyIn(dir) } : null;
   const sliceWorktrees = listed
     .filter((w) => kinds.sliceOf(w.branch)?.topic === topic)
     .map((w) => basename(w.path));

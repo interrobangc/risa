@@ -214,12 +214,17 @@ const firstLine = (out: string): string =>
     .map((l: string) => l.trim())
     .find((l: string) => l && !/^Starting background service/.test(l)) ?? "";
 
+/** How long one `agents --json` may take. */
+const AGENTS_MS = 15_000;
+
 /** `agents --json`'s rows, or [] when it fails or doesn't parse (a launch's poll). */
 function agents(env: NodeJS.ProcessEnv): AgentRow[] {
   const r = spawnSync(claudeBin(env), ["agents", "--json"], {
     env,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
+    timeout: AGENTS_MS,
+    killSignal: "SIGKILL",
   });
   try {
     return r.status === 0 ? JSON.parse(r.stdout) : [];
@@ -228,9 +233,6 @@ function agents(env: NodeJS.ProcessEnv): AgentRow[] {
     return [];
   }
 }
-
-/** How long one `agents --json` may take. */
-const AGENTS_MS = 15_000;
 
 /** `agents --json`'s rows under ENV; throws when the call fails or its output doesn't parse. */
 function agentsStrict(env: NodeJS.ProcessEnv): unknown {

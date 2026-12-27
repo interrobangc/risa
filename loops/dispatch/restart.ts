@@ -10,6 +10,7 @@ import { sh } from "../shared/shell-word.ts";
 import type { Asked } from "./args.ts";
 import { nowOf } from "./cadence.ts";
 import { HERE } from "./code-stamp.ts";
+import { isStuck, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
 import type { Log } from "./settings.ts";
 import { everyOf, lockHolder, readState, stopHolder, updateState } from "./state.ts";
@@ -21,7 +22,13 @@ import type { pathsOf } from "./state.ts";
  */
 const RESTART_STOP_SECS = 180;
 
-/** A restart's first step: TERM the lock's holder and wait for it; one that won't go exits 1. Its pid, or null. */
+/** What a dispatcher that hasn't gone is waiting on, and what to do. */
+export function stillThere(pid: number, state: { busy?: { what: string } }, limitS: number) {
+  const on = state.busy ? `waiting on ${state.busy.what}` : "mid-tick";
+  return `sent TERM to the dispatcher (pid ${pid}), which is still ${on}, so none was started: it goes when that ends. Run this again then; once it hasn't ticked for ${limitS / 60} min, this ends it by force`;
+}
+
+/** A restart's first step: TERM the lock's holder and wait for it, and KILL one that is stuck; another that won't go exits 1. Its pid, or null. */
 async function stopForRestart(p: ReturnType<typeof pathsOf>) {
   const was = lockHolder(p.lock);
   const slow = setTimeout(
@@ -31,12 +38,13 @@ async function stopForRestart(p: ReturnType<typeof pathsOf>) {
       ),
     10_000,
   );
-  const stopped = !was || (await stopHolder(p, was, "--restart", RESTART_STOP_SECS));
+  let stopped = !was || (await stopHolder(p, was, "--restart", RESTART_STOP_SECS));
   clearTimeout(slow);
+  // One stuck in a call never reads its TERM (RISA-5585).
+  if (was && !stopped && isStuck(true, tickAgeS(readState(p.state), Date.now(), was), staleLimitS()))
+    stopped = await stopPid(was);
   if (!stopped) {
-    console.error(
-      `${toolCmd.prd}: sent TERM to the dispatcher (pid ${was}); it hasn't exited, so none was started`,
-    );
+    console.error(`${toolCmd.prd}: ${stillThere(Number(was), readState(p.state), staleLimitS())}`);
     process.exit(1);
   }
   return was;

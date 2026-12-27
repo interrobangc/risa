@@ -72,11 +72,22 @@ function readFinish({ p, g, env, handed }: StepFacts, reported: string[], say: S
       // gatherFinish reads it itself
       say(`resume: the process list couldn't be read: ${messageOf(e)}`);
     }
-  return landed.map((topic) => {
+  const read = (topic: string) => {
     const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, items, table });
     const name = facts.worktree?.name ?? topic;
     return { topic, tip: facts.tip, name, decision: decisionOn(facts, p.sessions) };
-  });
+  };
+  return landed.map((topic) => readOrWait(topic, read));
+}
+
+/** TOPIC as READ finds it; one that can't be read waits, and holds up no other (RISA-5585). */
+export function readOrWait(topic: string, read: (topic: string) => Candidate): Candidate {
+  try {
+    return read(topic);
+  } catch (e) {
+    const why = `it couldn't be read: ${messageOf(e)}`;
+    return { topic, name: topic, decision: { kind: "wait", topic, why, waits: [why] } };
+  }
 }
 
 /** What finishing C does, as one value; null: it is no act. */
