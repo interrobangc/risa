@@ -34,9 +34,12 @@ beforeAll(async () => {
   opts = {
     hub: (/** @type {string} */ op, /** @type {any} */ args) => {
       calls++;
-      return hubCall(op, args, { env });
+      // The connect's wait as the runner raised it for this case, not as the file started (RISA-5615).
+      const { RISA_HUB_CONNECT_SECS } = process.env;
+      return hubCall(op, args, { env: { ...env, RISA_HUB_CONNECT_SECS } });
     },
-    log: () => {},
+    // Shown: a hub that didn't serve fails the case, and this line alone says why (RISA-5615).
+    log: (/** @type {string} */ line) => console.error(line),
     dir: join(root, "cache"),
   };
 }, scaledWait(BASE.hookTimeout));

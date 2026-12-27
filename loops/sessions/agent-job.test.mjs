@@ -310,8 +310,10 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       RISA_END_WAIT: "2",
       RISA_JOB_POLL_MS: "50",
       // The product's own: a clean stop is a chain of node starts, and a shorter grace KILLs the
-      // runner in the middle of it, then runs the whole chain again (RISA-4642).
-      RISA_JOB_KILL_GRACE: "10",
+      // runner in the middle of it, then runs the whole chain again (RISA-4642). Grown with the load as
+      // the waits are: a case that TERMs a runner itself has no `stopJob` to clean up after that KILL,
+      // and its session would live on past the case's limit (RISA-5605).
+      RISA_JOB_KILL_GRACE: String(scaledWait(10_000) / 1000),
       RISA_SIGNAL: "off",
       STUB_TEST_PID: String(process.pid),
       FAKE_CLAUDE: stub,
