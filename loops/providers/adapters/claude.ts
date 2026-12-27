@@ -387,6 +387,11 @@ type LiveLaunch = Extract<LaunchFound, { state: "live" }>;
 const begunBy = (row: AgentRow, { since, taken }: NonNullable<LeftLaunch["among"]>) =>
   (row.startedAt ?? 0) >= since && !taken.has(row.sessionId ?? "");
 
+/** Whether ROW is surely not the launch's: it says it began before, or another record has it. One that says neither may be. */
+const surelyOther = (row: AgentRow, { since, taken }: NonNullable<LeftLaunch["among"]>) =>
+  (typeof row.startedAt === "number" && row.startedAt < since) ||
+  (!!row.sessionId && taken.has(row.sessionId));
+
 /**
  * The background session working in the launch's folder. The daemon that runs it says which session
  * it is, and its account is whichever of HOMES has its row; the launch's id is in its settings file.
@@ -415,7 +420,7 @@ function find({ name, cwd, files, homes, table, among }: LeftLaunch): LaunchFoun
       failed.push(message(e));
       continue;
     }
-    if (among) for (const r of rows) if (!begunBy(r, among)) others.add(r.pid as number);
+    if (among) for (const r of rows) if (surelyOther(r, among)) others.add(r.pid as number);
     const its = rows.filter(
       (r) => r.kind === "background" && live.includes(r.pid as number) && (!among || begunBy(r, among)),
     );

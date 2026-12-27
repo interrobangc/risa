@@ -166,6 +166,16 @@ describe("the Claude adapter", () => {
     table.set(shut, { ppid: 1, args: "/opt/claude/versions/2.1.0" });
     expect(find(4000)).toEqual({ state: "unknown", cause: "the folder of claude pid 1 couldn't be read" });
     expect(find(6000).state).toBe("unknown");
+    // A row that doesn't say when it began proves nothing.
+    const undated = {
+      ...row,
+      pid: shut,
+      id: "e5d4c3b2",
+      sessionId: `e5${CHOSEN.slice(2)}`,
+      startedAt: undefined,
+    };
+    writeFileSync(join(state, `row-${Buffer.from(other).toString("hex")}.json`), JSON.stringify(undated));
+    expect(find(4000, [], dir, other).state).toBe("unknown");
     writeFileSync(
       join(state, `row-${Buffer.from(other).toString("hex")}.json`),
       JSON.stringify({ ...row, pid: shut, id: "e5d4c3b2", sessionId: `e5${CHOSEN.slice(2)}`, startedAt: 10 }),

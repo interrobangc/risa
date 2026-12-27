@@ -562,6 +562,9 @@ export function readsOf(clone: Clone) {
       return run(["ls-tree", "--name-only", at]);
     } catch (e) {
       if (strict) throw unreadable(e);
+      console.error(
+        `store: ${repo}'s files at ${at} couldn't be listed, read as none: ${e instanceof Error ? e.message : e}`,
+      );
       return null;
     }
   };

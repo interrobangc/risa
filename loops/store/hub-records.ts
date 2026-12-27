@@ -22,7 +22,16 @@
 // reads the hub only, sees it. Best effort: a hub that can't serve is viaHub's one line
 // and { mirrored: false }; any other failure is thrown for the caller's line.
 import { HubDown } from "./hub-db.ts";
-import { cacheDir, defaultHub, defaultLog, hubEnv, liveBackend, viaHub } from "./live-backend.ts";
+import {
+  MARKER_FILE,
+  cacheDir,
+  defaultHub,
+  defaultLog,
+  hubEnv,
+  liveBackend,
+  parseMarker,
+  viaHub,
+} from "./live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
 
 /** How long a list is remembered in memory. */
@@ -120,6 +129,18 @@ export function mirrorLines(row: RecordArgs, file: string) {
     return mirrorRecord(row).mirrored ? [`fleet: put ${file} on the hub too`] : [];
   } catch (e) {
     return [`fleet: couldn't put ${file} on the hub (${e instanceof Error ? e.message : e})`];
+  }
+}
+
+/** Why STORE's marker can't be read, naming it, or null: where its records are is known. listRecords takes an unread one for none. */
+export function markerFault(store: {
+  read: (file: string, opts?: { fetch?: boolean; strict?: boolean }) => string | null;
+}): Error | null {
+  try {
+    parseMarker(store.read(MARKER_FILE, { fetch: false, strict: true }));
+    return null;
+  } catch (e) {
+    return new Error(`${MARKER_FILE} couldn't be read: ${e instanceof Error ? e.message : e}`, { cause: e });
   }
 }
 

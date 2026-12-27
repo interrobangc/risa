@@ -17,7 +17,7 @@ import type { LaunchFound } from "../sessions/door.ts";
 import { launchBin } from "./launch-bin.ts";
 import { nowOf } from "./cadence.ts";
 import { resultOf, run, setOnRun } from "./run.ts";
-import { runLimit } from "./worktrees.ts";
+import { removalLimit, runLimit } from "./worktrees.ts";
 import { updateState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { pauseRuns } from "./step-memory.ts";
@@ -25,8 +25,6 @@ import type { EarlyFacts, Say, Step } from "./step.ts";
 
 /** How long after a removal began a cut-off one is tried again: past any try still running. */
 export const REMOVAL_RETRY_MS = 5 * 60_000;
-/** A removal's own limit: one killed part way leaves a half-deleted worktree, so it gets longer than a tick's other commands. */
-export const REMOVAL_TIMEOUT_MS = 10 * 60_000;
 
 type Paths = ReturnType<typeof pathsOf>;
 type Find = typeof findLaunched;
@@ -54,7 +52,7 @@ export function adoptLaunched(
 const runRm = (p: Paths, bin: string, name: string, force = false) =>
   run("bash", [releaseCommand(bin, "rm.sh"), name, "--no-registry", ...(force ? ["--force"] : [])], {
     cwd: p.main,
-    timeout: Math.max(REMOVAL_TIMEOUT_MS, runLimit()),
+    timeout: removalLimit(),
   });
 
 /**

@@ -4,7 +4,7 @@
 import { branchKinds, loadConfig } from "../config/config.ts";
 import { laneCapOf, loadMachineConfig, tagsOf } from "../config/machine.ts";
 import { checkoutFit } from "../fleet/door.ts";
-import { PlanUnread, publishedPlan } from "../planning/door.ts";
+import { PlanUnread, publishedPlan as publishedText } from "../planning/door.ts";
 import { claimStep, mayStartHere, needsOf } from "../scheduling/door.ts";
 import type { Claims, OtherWith, Pick as DispatchPick, PickFacts } from "../scheduling/door.ts";
 import { runningLanes } from "../sessions/door.ts";
@@ -22,8 +22,9 @@ import type { Step } from "./step.ts";
 
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type Store = Target["store"];
-/** The pick again with the topics REFUSED here, each with its why, passed over. */
-export type PickWithout = (refused: NonNullable<PickFacts["refused"]>) => Next;
+type Claim = Claims["claims"][number];
+/** The pick again with the topics REFUSED here, each with its why, passed over, and those HELD by other machines running. */
+export type PickWithout = (refused: NonNullable<PickFacts["refused"]>, held: Claim[]) => Next;
 type Where = {
   fleet: FleetDigest | null;
   /** The project on its store; null: placement off, or no store, and a start goes ahead unclaimed. */
@@ -41,6 +42,17 @@ type Where = {
 export type Started = { start: boolean; choice: DispatchPick };
 
 /**
+ * TOPIC's published plan by the project's config, or null: none. Throws where it can't be told (RISA-5484). FETCH:
+ * the store is fetched first.
+ */
+export const publishedPlan = (
+  main: string,
+  topic: string,
+  env: NodeJS.ProcessEnv = process.env,
+  { fetch = true }: { fetch?: boolean } = {},
+) => publishedText(loadConfig({ env }).config, main, topic, { env, fetch });
+
+/**
  * The tags TOPIC's published plan needs, or why they can't be told: an unread plan is never one with no needs
  * (RISA-5484). `whole`: no topic's plan can be read, the store having no copy here. FETCH: the store is fetched
  * first; not once a plan was read this tick, or a store that doesn't answer is waited for again for each topic.
@@ -51,7 +63,7 @@ function neededBy(
   { env, fetch }: { env: NodeJS.ProcessEnv; fetch: boolean },
 ): string[] | { unread: string; whole?: true } {
   try {
-    return needsOf(publishedPlan(loadConfig({ env }).config, main, topic, { env, fetch }) ?? "");
+    return needsOf(publishedPlan(main, topic, env, { fetch }) ?? "");
   } catch (e) {
     const unread = `its published plan couldn't be read (${wordsOf(e)})`;
     return e instanceof PlanUnread ? { unread } : { unread, whole: true };
@@ -100,9 +112,16 @@ export const candidateOf = ({ choice }: Pick<Next, "choice">): DispatchPick | nu
 
 /** CHOICE once TOPIC doesn't start here, by WHY. Pure. */
 export function notStarted(choice: DispatchPick, topic: string, why: string): DispatchPick {
-  const reasons = [{ topic, why }, ...choice.reasons.filter((r) => r.topic !== topic)];
-  return { action: "none", why: `${topic}: ${why}`, reasons };
+  return { action: "none", why: `${topic}: ${why}`, ...withReasons(choice, { [topic]: why }) };
 }
+
+/** CHOICE's reasons with REFUSED's in place of its own on those topics. Pure. */
+const withReasons = (choice: DispatchPick, refused: Record<string, string>) => {
+  const ours = Object.entries(refused).map(([topic, why]) => ({ topic, why }));
+  return {
+    reasons: [...ours, ...choice.reasons.filter((r) => !r.topic || !Object.hasOwn(refused, r.topic))],
+  };
+};
 
 /**
  * The records of the other machines that work on TARGET's project; none with no fleet or no store. UNREAD is
@@ -200,6 +219,7 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
       return needed;
     };
     const refused: Record<string, string> = {};
+    const held: Claim[] = [];
     const tried: Tried[] = [];
     /** The step's end, a hold of a fault kept and told first. */
     const ended = (as: Started): Started => {
@@ -209,12 +229,15 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
     let [picked, trying]: [DispatchPick, DispatchPick] = [choice, candidate];
     for (;;) {
       const topic = trying.topic!;
-      const { start, why, whole, fault } = tryHere(trying);
+      const { start, why, whole, fault, holder } = tryHere(trying);
       tried.push({ topic, why, whole, fault });
       if (start || !why) return ended({ start, choice: picked });
-      if (whole || topic in refused) return ended({ start: false, choice: notStarted(picked, topic, why) });
+      if (whole || Object.hasOwn(refused, topic))
+        return ended({ start: false, choice: notStarted(picked, topic, why) });
       refused[topic] = why;
-      picked = pickWithout(refused).choice;
+      if (holder) held.push(holder);
+      const again = pickWithout(refused, held).choice;
+      picked = { ...again, ...withReasons(again, refused) };
       const then = candidateOf({ choice: picked });
       if (then) {
         trying = then;
@@ -228,10 +251,10 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
       });
     }
 
-    /** CANDIDATE, a start, plan or hotfix, asked of this machine and claimed; WHOLE: a no to every topic. */
+    /** CANDIDATE, a start, plan or hotfix, asked of this machine and claimed; WHOLE: a no to every topic; HOLDER: the other machine's claim that refused it. */
     function tryHere(
       candidate: DispatchPick,
-    ): Pick<ReturnType<typeof claimStep>, "start" | "why" | "whole" | "fault"> {
+    ): Pick<ReturnType<typeof claimStep>, "start" | "why" | "whole" | "fault"> & { holder?: Claim } {
       // A lone hotfix takes no claim (the topic's claim is its orchestrator's), so nothing on the hub keeps two
       // machines off one urgent item: it is the lead's to start, once per project.
       if (candidate.action === "hotfix" && mode.notLead) {
@@ -240,7 +263,8 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
         return { start: false, why };
       }
       let started: ReturnType<typeof claimStep>;
-      let written: Claims["claims"][number] | null = null;
+      let written: Claim | null = null;
+      let theirs: Claim | null = null;
       try {
         const m = loadMachineConfig({ env });
         const at = new Date(now).toISOString();
@@ -254,6 +278,7 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
                 const budget = budgetLanes(fleet, target.store, ours.account, env);
                 const got = claimIn(target.store, { ...ours, budget });
                 written = got.holder?.machine === machine ? got.holder : null;
+                theirs = written ? null : got.holder;
                 return got;
               }
             : null;
@@ -276,7 +301,7 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
         say(`fleet: ${wordsOf(e)}; no claim, so nothing starts`);
         return { start: false, why: `its claim couldn't be made (${wordsOf(e)})`, whole: true, fault: true };
       }
-      const ours = written as Claims["claims"][number] | null;
+      const ours = written as Claim | null;
       if (started.start && ours && fleet?.dropIn && target) {
         let over: string | null;
         let whole = false;
@@ -289,7 +314,9 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
         if (over) {
           let dropped = "its claim dropped";
           try {
-            fleet.dropIn(target.store, { project, topic: ours.topic, machine, by: machine });
+            const got = fleet.dropIn(target.store, { project, topic: ours.topic, machine, by: machine });
+            // `false`: the hub gave no answer, and the claim may stand.
+            if (got.written === false) throw new Error("the hub gave no answer");
           } catch (e) {
             dropped = `dropping its claim failed (${wordsOf(e)})`;
             whole = true;
@@ -304,7 +331,8 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
         }
       }
       for (const l of started.lines) say(dryRun ? l.replace(/^fleet: claimed/, "fleet: would claim") : l);
-      return started;
+      const holder = theirs as Claim | null;
+      return holder ? { ...started, holder } : started;
     }
   },
 };

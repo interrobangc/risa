@@ -333,6 +333,28 @@ describe("machineStep and machinesNow against a temp bare store", () => {
     // An hour back, mac-b's record was fresh.
     expect(machinesNow({ store: reader, now: now - 2 * 60_000 })["mac-b"]?.machine).toBe("mac-b");
 
+    // One record lost, or without the lists a start is placed by: that one is named, the rest stand.
+    const torn = (/** @type {Record<string, () => string | null>} */ files) => ({
+      names: reader.names,
+      read: (/** @type {string} */ f, /** @type {any} */ o) => (f in files ? files[f]() : reader.read(f, o)),
+    });
+    const why = (/** @type {any} */ from) => {
+      /** @type {string[]} */
+      const said = [];
+      return { said, found: Object.keys(machinesNow({ store: from, now, unread: (w) => said.push(w) })) };
+    };
+    const lost = () => {
+      throw new Error("its blob is gone");
+    };
+    const bare = () => JSON.stringify({ v: 1, machine: "mac-e", at: new Date(now).toISOString() });
+    const part = why(torn({ "mac-d.machine.json": lost, "mac-e.machine.json": bare }));
+    expect(part.found).toContain("mac-c");
+    expect(part.said.filter((w) => /^mac-[de]/.test(w))).toHaveLength(2);
+    // Where the records are kept can't be told: none is known, and a caller that doesn't ask is answered as before.
+    const marker = torn({ "fleet-live.json": () => "{" });
+    expect(() => why(marker)).toThrow(/fleet-live/);
+    expect(Object.keys(machinesNow({ store: marker, now }))).toContain("mac-c");
+
     /** @type {any[]} */
     const opts = [];
     const spy = {

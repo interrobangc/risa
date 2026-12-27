@@ -3,7 +3,7 @@
 // fleet (the account a start opens on, RISA-1782); two machines' steps on one real hub; and a checkout that
 // takes no new work. The machines (galley, pantry), the project (bakery) and its topics are fictional.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadHome, refreshHome, runLoop } from "../dispatch.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -404,14 +404,29 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
       expect(r.started?.choice.reasons.find((x) => x.topic === "oven-timer")?.why).toContain("pantry");
     });
 
-    it("off the lead passes over a lone urgent item's hotfix for the next topic", () => {
-      const hotfix = {
-        choice: { ...START, topic: "fixes-urgent", action: "hotfix" },
-        pickReasons: [],
-        laneCare: false,
+    it("passes over a topic named like a part of every object, once, as any other", () => {
+      const named = [{ ...rows[0], topic: "constructor" }, rows[1]];
+      const without = (/** @type {any} */ refused) =>
+        nextPick(/** @type {any} */ ({ now: NOW, rows: named, refused }), {
+          ...{ resume: null, lanes: [], workOff: null },
+        });
+      const r = run({ constructor: "pantry" }, { pickWithout: without, next: without({}) });
+      expect(r.tried).toEqual(["constructor", "dough-log"]);
+      expect(r.started).toMatchObject({ start: true, choice: { topic: "dough-log" } });
+    });
+
+    it("starts nothing after a claim over the budget that the hub didn't drop", () => {
+      const fleet = {
+        budgetsNow: () => ({ budgets: [{ account: "work", lanes: 1 }] }),
+        claimsNow: () => ({ v: 1, claims: [] }),
+        overBudget: () => true,
       };
-      const r = run({}, { next: hotfix, mode: { notLead: "pantry leads bakery" } });
-      expect(r.started).toMatchObject({ start: true, choice: { action: "start", topic: "oven-timer" } });
+      const dropped = run({}, { ...fleet, dropIn: () => ({ holder: null, written: 7 }) });
+      expect(dropped.tried).toHaveLength(3);
+      const kept = run({}, { ...fleet, dropIn: () => ({ holder: null, written: false }) });
+      expect(kept.tried).toEqual(["oven-timer"]);
+      expect(kept.started).toMatchObject({ start: false, choice: { action: "none" } });
+      expect(kept.lines.join("\n")).toContain("the hub gave no answer");
     });
 
     it("reads the machines' records once, whatever the topics need", () => {
@@ -509,18 +524,23 @@ describe("two machines' claim-then-start steps on one hub", () => {
   /** MACHINE's checkout, with no remote and no plan. */
   const repoOf = (/** @type {string} */ machine) => {
     const main = join(root, machine);
+    if (existsSync(main)) return main;
     mkdirSync(main);
     expect(git(main, ["init", "-q", "-b", "dev"]).status).toBe(0);
     return main;
   };
-  /** MACHINE's pick, the other machines' claims applied first as the tick applies them. */
-  const pickOf = (/** @type {string} */ machine) => {
-    const { facts } = applyClaims(
-      /** @type {any} */ ({ now: NOW, rows: ROWS }),
-      fleetOf(machine).claimsNow(),
-      { project: "bakery", machine },
-    );
-    return nextPick(facts, { resume: null, lanes: [], workOff: null });
+  const HOW = { resume: null, lanes: [], workOff: null };
+  /** MACHINE's pick again as the tick's own list makes it (tick-list.ts), on the facts it had before any claim. */
+  const againOn = (/** @type {string} */ machine, more = {}) => {
+    const line = /** @type {any} */ (LIST.find((l) => l.name === "claim start"));
+    const read = { now: NOW, rows: ROWS, ...more };
+    const results = {
+      claims: { lanes: [], claimsTarget: { project: "bakery" } },
+      read,
+      lead: { me: machine },
+    };
+    const taken = { given: { fleet: { ...fleetOf(machine), applyClaims } }, env: ENV, results: { ...results, next: {}, limits: { acct: {} } } }; // prettier-ignore
+    return line.takes(taken).pickWithout;
   };
 
   beforeAll(async () => {
@@ -534,44 +554,62 @@ describe("two machines' claim-then-start steps on one hub", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("exactly one starts the topic both picked; the other says who holds it, and its next pick is the next topic", () => {
-    const mains = ["galley", "pantry"].map(repoOf);
-    // Both read the queue before either claimed: both pick oven-timer.
-    const picks = ["galley", "pantry"].map(pickOf);
-    expect(picks.map((p) => p.choice.topic)).toEqual(["oven-timer", "oven-timer"]);
-    const [galley, pantry] = ["galley", "pantry"].map((machine, i) =>
-      stepOn(mains[i], { fleet: fleetOf(machine), machine, next: picks[i] }),
-    );
-    expect([galley.started?.start, pantry.started?.start]).toEqual([true, false]);
-    expect(pantry.started?.choice).toMatchObject({ action: "none" });
-    expect(pantry.lines.join("\n")).toContain("galley");
-    const held = fleetOf("pantry")
-      .claimsNow()
-      .claims.filter((/** @type {any} */ c) => c.topic === "oven-timer");
-    expect(held).toMatchObject([{ project: "bakery", machine: "galley", state: "running" }]);
-    // The next tick on pantry: the claim is applied before the pick, which takes the next topic and starts it.
-    const next = pickOf("pantry");
-    expect(next.choice).toMatchObject({ action: "start", topic: "dough-log" });
-    const second = stepOn(mains[1], { fleet: fleetOf("pantry"), machine: "pantry", next });
-    expect(second.started).toMatchObject({ start: true, choice: { topic: "dough-log" } });
-    // Galley's own claim never hides its topic from galley.
-    expect(pickOf("galley").choice.topic).not.toBe("dough-log");
+  /** Both machines pick from the queue as it was before either claimed, then take their step in turn. */
+  const race = (/** @type {any} */ more, fleet = fleetOf) => {
+    const machines = ["galley", "pantry"];
+    const facts = /** @type {any} */ ({ now: NOW, rows: ROWS, ...more });
+    return machines.map((machine) => {
+      const parts = { machine, next: nextPick(facts, HOW), pickWithout: againOn(machine, more) };
+      return stepOn(repoOf(machine), { fleet: fleet(machine), ...parts });
+    });
+  };
+
+  it("exactly one starts the topic both picked; the other passes over what shares its files, and starts the next at once (RISA-5466)", () => {
+    const hotPaths = ["src/oven.ts"];
+    const crust = { topic: "crust-gauge", state: "planned", waiting: 1, waitingIds: ["BAK-3"] };
+    const rows = [...ROWS.map((r) => ({ ...r, hot: hotPaths, hotPaths })), crust];
+    const [galley, pantry] = race({ caps: { prds: 3 }, rows });
+    expect(galley.started).toMatchObject({ start: true, choice: { topic: "oven-timer" } });
+    expect(pantry.started).toMatchObject({ start: true, choice: { topic: "crust-gauge" } });
+    const why = Object.fromEntries(pantry.started?.choice.reasons.map((r) => [r.topic, r.why]) ?? []);
+    expect(why["oven-timer"]).toContain("galley");
+    expect(why["dough-log"]).toContain("oven-timer");
+    const held = fleetOf("pantry").claimsNow().claims;
+    expect(held.map((/** @type {any} */ c) => [c.topic, c.machine]).sort()).toEqual([
+      ["crust-gauge", "pantry"],
+      ["oven-timer", "galley"],
+    ]);
+  });
+
+  it("the other starts nothing past the project's lanes (RISA-5466)", () => {
+    /** @type {Record<string, any>} The claims, kept here: the one above runs them on the hub. */
+    const kept = {};
+    const fleet = () => ({
+      claimIn: (/** @type {unknown} */ _s, /** @type {any} */ c) => ({
+        holder: (kept[c.topic] ??= { ...c, renewedAt: c.at, state: "running" }),
+        written: 1,
+      }),
+    });
+    const [galley, pantry] = race({ caps: { prds: 1 } }, /** @type {any} */ (fleet));
+    expect(galley.started).toMatchObject({ start: true, choice: { topic: "oven-timer" } });
+    expect(pantry.started).toMatchObject({ start: false });
+    expect(Object.keys(kept)).toEqual(["oven-timer"]);
   });
 
   it("a machine that isn't the lead claims and starts as the lead does", () => {
     const main = repoOf("larder");
-    const choice = { ...START, topic: "crust-gauge" };
+    const choice = { ...START, topic: "rye-label" };
     const r = stepOn(main, {
       fleet: fleetOf("larder"),
       machine: "larder",
       choice,
       mode: { notLead: "galley leads bakery" },
     });
-    expect(r.started).toMatchObject({ start: true, choice: { topic: "crust-gauge" } });
+    expect(r.started).toMatchObject({ start: true, choice: { topic: "rye-label" } });
     const mine = fleetOf("larder")
       .claimsNow()
       .claims.filter((/** @type {any} */ c) => c.machine === "larder");
-    expect(mine).toMatchObject([{ topic: "crust-gauge" }]);
+    expect(mine).toMatchObject([{ topic: "rye-label" }]);
   });
 });
 

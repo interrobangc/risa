@@ -5,11 +5,10 @@ import { fileURLToPath } from "node:url";
 import { asksDirOf } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import type { FinishDecision } from "./finish.ts";
-import { REMOVAL_TIMEOUT_MS } from "./launch-left.ts";
 import { pathsOf, readStateFile, updateStateFile } from "./lock-holder.ts";
 import { run } from "./run.ts";
 import type { DispatchState } from "./state.ts";
-import { runLimit } from "./worktrees.ts";
+import { removalLimit, runLimit } from "./worktrees.ts";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -47,7 +46,7 @@ export function applyFinish(
         ...failLines.map((l) => `  ${l}`),
       ];
     } else {
-      const rm = bash("commands/rm.sh", [name], Math.max(REMOVAL_TIMEOUT_MS, runLimit()));
+      const rm = bash("commands/rm.sh", [name], removalLimit());
       ok = rm.ok;
       text = [
         `${toolCmd.prd} finish ${d.topic}: ${ended.length ? `ended ${ended.join(", ")}; ` : ""}${rm.ok ? `removed ${name}` : `${toolCmd.prd} rm ${name} failed`}:`,

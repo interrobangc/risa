@@ -39,7 +39,8 @@
 // after the store write (hub-records.ts mirrorLines, RISA-2933). parseMachineRecord refuses a file that isn't JSON or carries another `v`,
 // naming the file.
 import { createHash } from "node:crypto";
-import { listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
+import { listRecords, markerFault, mirrorLines, putRecord } from "../store/hub-records.ts";
+import { tickForget, tickRead } from "../shared/tick-memo.ts";
 
 /** The record's format version. */
 export const MACHINE_V = 1;
@@ -236,6 +237,7 @@ export function machineStep({
       opts?: { log?: (l: string) => void },
     ) => string | null;
     read?: (file: string, opts?: { fetch?: boolean }) => string | null;
+    repo?: string;
   };
   machine: string;
   state?: MachineState;
@@ -271,6 +273,7 @@ export function machineStep({
     if ("backend" in put)
       store.write(file, () => text, `fleet: ${machine}'s machine record (${why})`, { log: () => {} });
     else where = " on the hub";
+    tickForget(textsKey(store));
   } catch (e) {
     return {
       lines: [
@@ -305,6 +308,52 @@ function lastFiguresOf(r: MachineRecord): MachineRecord {
   return { ...r, accounts };
 }
 
+type RecordStore = {
+  /** Which store it is; without one its records are read anew each time. */
+  repo?: string;
+  names: (o?: { fetch?: boolean; strict?: boolean }) => string[];
+  read: (file: string, o?: { fetch?: boolean; strict?: boolean }) => string | null;
+};
+/** The records as they are kept: each one's text or why it can't be read, and WHY they can't be told as a whole. */
+type Texts = { texts: { file: string; text: string | null; why?: string }[]; whole?: unknown };
+const textsKey = (store: { repo?: string }) => `machine records of ${store.repo}`;
+const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** The records' texts, once a tick: every start decided in it asks for them (RISA-5466). Throws HubDown as listRecords does. */
+function textsOf(store: RecordStore, opts: { hub?: any; env?: any; log?: any }): Texts {
+  const read = (): Texts => {
+    const how = { fetch: false, strict: true };
+    // listRecords takes a marker it can't read for none, and the records for the store's files.
+    let whole: unknown = markerFault(store) ?? undefined;
+    const listed = listRecords({ store, markerKind: MARKER_KIND, kind: RECORD_KIND, ...hubOpts(opts) });
+    if ("rows" in listed)
+      return {
+        texts: listed.rows.map((r) => ({ file: machineFileFor(r.key), text: JSON.stringify(r.record) })),
+      };
+    let names: string[] = [];
+    try {
+      names = store.names(how);
+    } catch (e) {
+      whole ??= e;
+    }
+    const texts = names
+      .filter((n) => n.endsWith(SUFFIX))
+      .map((file) => {
+        try {
+          return { file, text: store.read(file, how) };
+        } catch (e) {
+          return { file, text: null, why: wordsOf(e) };
+        }
+      });
+    return whole === undefined ? { texts } : { texts, whole };
+  };
+  return store.repo ? tickRead(textsKey(store), read) : read();
+}
+
+/** Whether R names its tags and projects as a start is placed by them. */
+const placeable = (r: MachineRecord) =>
+  Array.isArray(r.tags) && Array.isArray(r.projects) && r.projects.every((p) => p && typeof p === "object");
+
 /**
  * Every machine's record, by machine: the hub's rows when the marker lists `machines`
  * (a hub that can't serve throws HubDown), else the store's last fetched copy's files. One
@@ -321,10 +370,7 @@ export function machinesNow({
   env,
   log,
 }: {
-  store: {
-    names: (o?: { fetch?: boolean; strict?: boolean }) => string[];
-    read: (file: string, o?: { fetch?: boolean; strict?: boolean }) => string | null;
-  };
+  store: RecordStore;
   now: number;
   lastFigures?: boolean;
   unread?: (why: string) => void;
@@ -332,23 +378,18 @@ export function machinesNow({
   env?: NodeJS.ProcessEnv;
   log?: (line: string) => void;
 }): Record<string, MachineRecord> {
-  const listed = listRecords({
-    store,
-    markerKind: MARKER_KIND,
-    kind: RECORD_KIND,
-    ...hubOpts({ hub, env, log }),
-  });
-  const how = { fetch: false, ...(unread ? { strict: true } : {}) };
+  const { texts, whole } = textsOf(store, { hub, env, log });
+  if (whole !== undefined) {
+    if (unread) throw whole;
+    console.error(`fleet: the machines' records may be unread, those found are used: ${wordsOf(whole)}`);
+  }
   const oldest = lastFigures ? WEEK_MS : STALE_MS;
-  const texts: { file: string; text: string | null }[] =
-    "rows" in listed
-      ? listed.rows.map((r) => ({ file: machineFileFor(r.key), text: JSON.stringify(r.record) }))
-      : store
-          .names(how)
-          .filter((n) => n.endsWith(SUFFIX))
-          .map((file) => ({ file, text: store.read(file, how) }));
   const out: Record<string, MachineRecord> = {};
-  for (const { file, text } of texts) {
+  for (const { file, text, why } of texts) {
+    if (why !== undefined) {
+      if (unread) unread(`${file}: ${why}`);
+      else console.error(`fleet: ${file} couldn't be read, left out: ${why}`);
+    }
     if (text === null) continue;
     let r;
     try {
@@ -362,6 +403,10 @@ export function machinesNow({
     const at = Date.parse(r.at ?? "");
     if (!Number.isFinite(at)) unread?.(`${file}: it doesn't say when it was written`);
     if (!Number.isFinite(at) || now - at > oldest) continue;
+    if (unread && !placeable(r)) {
+      unread(`${file}: its tags or its projects aren't lists`);
+      continue;
+    }
     out[r.machine || file.slice(0, -SUFFIX.length)] = now - at > STALE_MS ? lastFiguresOf(r) : r;
   }
   return out;
