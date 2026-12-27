@@ -206,13 +206,15 @@ describe("end-session.sh", () => {
     await gone.done;
     const row = { pid: s.pid, id: "c50cd7df", kind: "background", startedAt: Date.now() };
     writeFileSync(join(state, "rows.json"), JSON.stringify([row]));
-    record("prd-own", gone.pid, { headless: true, launchId: "launch-1", bgId: row.id });
+    const bye = new Date().toISOString();
+    record("prd-own", gone.pid, { headless: true, launchId: "launch-1", bgId: row.id, bye });
     const was = `launch-1.${gone.pid}`;
     const stopped = () => existsSync(join(state, "stops"));
     const r = await end(["prd-own", "--turn-over", was]);
     expect([r.status, stopped()], r.out).toEqual([1, false]);
-    // It goes on, so not as one that ended itself.
-    expect(readRecord(sessions, "prd-own")?.selfEnded).toBeUndefined();
+    // It goes on, so not as one that ended itself or signed off.
+    const after = readRecord(sessions, "prd-own");
+    expect([after?.selfEnded, after?.bye]).toEqual([undefined, undefined]);
     const stop = [join(main, "loops/sessions/headless.ts"), "stop", "prd-own", was];
     expect([await start(process.execPath, [...stop, String(gone.pid)]).done, stopped()]).toEqual([3, false]);
     // A replacement names the pid it found the session live under.

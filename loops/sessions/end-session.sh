@@ -130,9 +130,9 @@ stop_headless() {
   echo "Ending $1 (headless, through claude stop)."
   local code=0
   node "$bin/sessions/headless.ts" stop "$1" ${turn_over:+"$turn_over" "${turn_over##*.}"} || code=$?
-  # Its service only moved it to another pid: it goes on, so no longer as one that ended itself.
+  # Its service only moved it to another pid: it goes on, so no longer as one that ended itself or signed off (bye.ts).
   ((code != 3)) ||
-    node "$bin/sessions/sessions.ts" set "$1" --if-pid "${turn_over##*.}" selfEnded= selfEndItems= > /dev/null 2>&1 || true
+    node "$bin/sessions/sessions.ts" set "$1" --if-pid "${turn_over##*.}" selfEnded= selfEndItems= bye= > /dev/null 2>&1 || true
   ((code == 0)) || exit 1
   drop_mailbox "$1"
   exit 0
