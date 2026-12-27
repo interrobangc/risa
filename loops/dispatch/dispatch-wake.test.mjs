@@ -8,8 +8,11 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { newMail, runLoop, undeliveredIds } from "../dispatch.mjs";
+import * as chat from "../sessions/chat-run.ts";
+import { writeRecord } from "../sessions/record.ts";
+import { sleepWake } from "./loop.ts";
 import { mailboxDir, markDelivered } from "../messaging/messages.ts";
 import {
   deliverHere,
@@ -19,7 +22,7 @@ import {
   mailboxHub,
   pickupHere,
 } from "../test-support/hub-mailbox-fixture.ts";
-import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { tempDir, removeTemp, testTempDir } from "../test-support/test-temp.mjs";
 
 const STOP = new Error("stop");
 
@@ -97,6 +100,51 @@ describe("runLoop's woken", () => {
     let asked = 0;
     const { end, gaps, steps } = await drive({ once: true, woken: () => (asked++, true) });
     expect({ end, gaps, steps, asked }).toEqual({ end: { stale: false }, gaps: [[]], steps: 1, asked: 0 });
+  });
+});
+
+describe("a session left running until its turn is over", () => {
+  /** The sleeps of each gap at 10 minutes a tick, a session's end put off in the first one; AT[k] runs in its k-th sleep. */
+  async function run(/** @type {Record<number, (run: chat.Run) => void>} */ at) {
+    const main = testTempDir("dispatch-wake-chat-");
+    const sessions = join(main, ".loops", ".sessions");
+    writeRecord(sessions, "prd-x", { kind: "prd", pid: process.pid, started: new Date().toISOString() });
+    const scout = { sessions, name: "prd-x", launch: String(process.pid) };
+    chat.reserveRun(scout);
+    chat.bindRun(scout, { conversation: "talk-1", socket: "/s/1.sock" }, {}, {});
+    chat.openTurn(scout, "t1");
+    chat.beginTake(scout, "k");
+    chat.settleTake(scout, "k", ["m1"]);
+    chat.gaveTake(scout, "k");
+    const wake = sleepWake({ main, sessions }, { RISA_MESSAGES_DIR: undefined });
+    /** @type {number[]} */ const gaps = [];
+    await runLoop({
+      every: 600,
+      started: null,
+      current: () => null,
+      step: () => {
+        if (gaps.length === 2) throw STOP;
+        wake.ticking();
+        if (!gaps.length) expect(chat.endWaits(sessions, "prd-x")).toBe(true);
+        wake.ticked([]);
+        gaps.push(0);
+      },
+      sleep: async () => {
+        gaps[gaps.length - 1]++;
+        if (gaps.length === 1) at[gaps[0]]?.(scout);
+      },
+      woken: wake.woken,
+    }).catch((e) => (e === STOP ? null : Promise.reject(e)));
+    return gaps;
+  }
+
+  it("wakes the loop once, at the turn's own end or at the limit", async () => {
+    expect(await run({ 3: chat.endTurn })).toEqual([3, 600]);
+    try {
+      expect(await run({ 5: () => void vi.stubEnv("RISA_TEST_CHAT_CLOSE_MS", "1") })).toEqual([5, 600]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

@@ -9,6 +9,9 @@
 //       once the old pid is gone: ended-wait's wait when SECS > 0, then the old pid's mail waits and
 //       `asks --watch` stopped by that exact pid (messaging's stopOwned, RISA-4347), in this
 //       one process (RISA-3719's budget, RISA-4573); exit 0 either way.
+//   node rotate-facts.ts chat-close <name>
+//       closes NAME's session to phone chat and waits while its turn holds a message, to the limit
+//       (chat-run.ts closeRun); a line when it waited or gave up; exit 0 whatever happened.
 //   node rotate-facts.ts rotation <topic> <name> <project> [<n>...]
 //       sessions/rotate.sh's reads for one rotation of a topic (RISA-3710: each was its own start, ~2 s a
 //       rotation), its plan's rows on stdin (JSON, commands/rotate-front.ts plan's): rotationFacts'
@@ -323,6 +326,28 @@ async function shownFact(name: string, project: string) {
   return `shown\t${shown.includes("\n") ? "" : shown.replace(/\t/g, " ")}`;
 }
 
+/** chat-close: waits until NAME's session, about to be ended, may be. */
+async function chatClose(name: string) {
+  try {
+    const { closeRun } = await import("./chat-run.ts");
+    const from = Date.now();
+    let answer = closeRun(defaultDir(), name);
+    if (answer === "wait") console.log(`${name} holds a phone message: waiting for its turn to end.`);
+    while (answer === "wait") {
+      await new Promise((r) => setTimeout(r, 200));
+      answer = closeRun(defaultDir(), name);
+    }
+    const secs = Math.round((Date.now() - from) / 1000);
+    if (answer === "late")
+      console.log(
+        `${name}'s turn still holds a phone message after ${secs}s: it may not have been answered.`,
+      );
+    else if (secs) console.log(`${name}'s turn ended after ${secs}s.`);
+  } catch (e) {
+    console.error(`${name}'s end doesn't wait for its turn: ${e instanceof Error ? e.message : e}`);
+  }
+}
+
 /** The program's command. A function, not a top-level await: the door loads this module with require(). */
 async function program() {
   const [cmd, name, ...rest] = process.argv.slice(2);
@@ -330,6 +355,8 @@ async function program() {
     const out = await waitHandoff(defaultDir(), name, Number(rest[0]), Number(rest[1]) || 0);
     if (out.why) console.log(out.why);
     process.exit(out.state === "started" ? 0 : out.state === "refused" ? 1 : 2);
+  } else if (cmd === "chat-close" && name) {
+    await chatClose(name);
   } else if (cmd === "rotation") {
     const [rname = "", project = "", ...slices] = rest;
     // Written as each is known, synchronously: the namer's load may end the process.
@@ -355,7 +382,7 @@ async function program() {
     }
   } else {
     console.error(
-      "usage: rotate-facts.ts ended-wait <name> <secs> | after-end <name> <old pid> <secs> | handoff-wait <name> <pid> <secs> | rotation <topic> <name> <project> [<n>...]",
+      "usage: rotate-facts.ts ended-wait <name> <secs> | after-end <name> <old pid> <secs> | chat-close <name> | handoff-wait <name> <pid> <secs> | rotation <topic> <name> <project> [<n>...]",
     );
     process.exit(2);
   }

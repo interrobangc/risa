@@ -3,6 +3,7 @@
 #
 #   end-session.sh [<name>]
 #   end-session.sh <name> --twins
+#   end-session.sh [<name>] --after-turn
 #
 # With a name (prd-<topic>, plan-<topic>, hotfix-<name>, backlog, recover): the live session its record names.
 # With none, the calling shell's own session: the record of the worktree it is
@@ -24,6 +25,12 @@
 # (checked as above) left running and its record unchanged. A twin's wrapper exits with
 # its claude. A record that isn't the session's is still refused, and a headless session
 # (stopped through claude, never signalled) has none to end.
+#
+# --after-turn (RISA-5548) is for the caller's own session, one that hands over by ending itself. With
+# no phone message in its turn it ends as above. With one, nothing is ended or marked yet: a process
+# of its own (this script, --turn-over <pid>, its output in <sessions>/<name>.end.log) waits for the
+# turn's end, 3 minutes at most (rotate-facts.ts chat-close), then ends the session by its name,
+# marked as one that ended itself, when its record still names that pid.
 #
 # A live headless record (RISA-438: a Claude Code background session, named or
 # the caller's own) is never signalled: `headless.ts stop <name>` stops it
@@ -49,9 +56,13 @@ source "$bin/sessions/end-own.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_END_WAIT:-10}
 
-usage="usage: ${prd_cmd} end [<name>] | end <name> --twins"
-twins=""
-if [[ ${2:-} == --twins ]] && (($# == 2)); then twins=1; else (($# <= 1)) || die "$usage"; fi
+usage="usage: ${prd_cmd} end [<name>] [--after-turn] | end <name> --twins"
+twins="" after_turn="" turn_over=""
+if [[ ${2:-} == --twins ]] && (($# == 2)); then twins=1
+elif [[ ${2:-} == --turn-over && ${3:-} =~ ^[0-9]+$ ]] && (($# == 3)); then turn_over=$3
+elif [[ ${1:-} == --after-turn ]] && (($# == 1)); then after_turn=1; set --
+elif [[ ${2:-} == --after-turn ]] && (($# == 2)); then after_turn=1
+else (($# <= 1)) || die "$usage"; fi
 [[ ${1:-} != --twins ]] || die "end --twins needs a session name: $usage"
 
 # checked NAME → "<pid> <how>" for NAME's record, once its pid checks out (exit 4: it has ended).
@@ -65,15 +76,27 @@ checked() {
     *) die "end: unexpected answer from sessions.ts target: $out" ;;
   esac
 }
-# first_reads named NAME [--twins] | own [SESSION] → sets end_found, end_name, end_pid and
-# end_headless from one node start (commands/end-front.ts, RISA-4651), which also marks a session ending
+# first_reads named NAME [OPTION] | own [SESSION] [--after-turn] → sets end_found, end_name, end_pid,
+# end_headless, end_later and end_refused from one node start (commands/end-front.ts, RISA-4651), which also marks a session ending
 # itself (selfEnded, above). All empty when it fails. Never what a kill rests on: `checked` and
 # stop_headless read again.
 first_reads() {
   local got
-  end_found="" end_name="" end_pid="" end_headless=""
+  end_found="" end_name="" end_pid="" end_headless="" end_later="" end_refused=""
   got=$(node "$bin/commands/end-front.ts" "$1" "$main" "${@:2}") || got=""
   eval "$got"
+}
+# put_off → with --after-turn, when the caller's turn holds a phone message, starts the process that ends
+# the session once the turn is over, and exits. One that can't start ends the session now.
+put_off() {
+  [[ -z $end_refused ]] || die "end --after-turn: $end_refused; nothing was ended"
+  [[ -n $end_later ]] || return 0
+  node -e 'const fd = require("fs").openSync(process.argv[1], "w");
+    require("child_process").spawn("bash", process.argv.slice(2), { detached: true, stdio: ["ignore", fd, fd] }).unref()' \
+    "$RISA_SESSIONS_DIR/$end_name.end.log" "$bin/sessions/end-session.sh" "$end_name" --turn-over "$end_pid" ||
+    exec bash "$bin/sessions/end-session.sh" "$end_name"
+  echo "This turn holds a phone message: answer it if you haven't, then end the turn. $end_name ends right after it, within 3 minutes."
+  exit 0
 }
 # drop_mailbox NAME → removes ended NAME's mailbox folder when empty (RISA-2726). It never
 # fails the end: a failure, a missing pickup module's too, is one warning on stderr (RISA-2804).
@@ -99,7 +122,7 @@ stop_headless() {
   drop_mailbox "$1"
   exit 0
 }
-case ${1:-} in -h | --help) sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; -*) die "end: unknown option $1" ;; esac
+case ${1:-} in -h | --help) sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; -*) die "end: unknown option $1" ;; esac
 name=${1:-}
 
 if [[ -n $twins ]]; then
@@ -127,7 +150,14 @@ fi
 
 if [[ -n $name ]]; then
   # Its own session, named (the record's pid is this shell's ancestor claude), is marked here too.
-  first_reads named "$name"
+  if [[ -n $turn_over ]]; then
+    node "$bin/sessions/rotate-facts.ts" chat-close "$name" || true
+    first_reads named "$name" --turn-over "$turn_over"
+    [[ -n $end_found ]] || die "end: $name isn't at pid $turn_over any more; nothing was ended"
+  else
+    first_reads named "$name" ${after_turn:+--after-turn}
+    put_off
+  fi
   [[ -n $end_found ]] || die "end: no session record $name"
   [[ -z $end_headless ]] || stop_headless "$name"
   rc=0
@@ -147,7 +177,8 @@ else
       "$plan_prefix"* | "$hotfix_prefix"*) session=$here ;;
     esac
   fi
-  first_reads own ${session:+"$session"}
+  first_reads own ${session:+"$session"} ${after_turn:+--after-turn}
+  put_off
   if [[ $end_found == record ]]; then
     name=$end_name
     [[ -z $end_headless ]] || stop_headless "$name"

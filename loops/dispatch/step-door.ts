@@ -17,6 +17,7 @@ import {
   applyWatch,
   CAPTAIN_SESSION,
   contextDirOf,
+  endWaits,
   findLaunched,
   liveState,
   markRequest,
@@ -110,6 +111,8 @@ export interface StepDoor {
   nudge(r: { session: string; pid: number; limit: number; now: number }): void;
   /** Ends a session by SIGNAL, a headless one through its own stop; how, for the line. */
   end(s: { name: string; pid: number; headless: boolean; signal: "SIGTERM" | "SIGKILL" }): string;
+  /** Closes SESSION to phone chat, as it is about to be ended: whether its end waits, as its turn holds a message. */
+  closeChat(session: string): boolean;
   /** Wakes the session of WORKTREE after a usage limit, in the background. */
   wake(worktree: string): Outcome;
   /** Drops SESSION's mark of a usage limit. */
@@ -302,6 +305,7 @@ function rotationDoor({
 
 type Sessions =
   | "end"
+  | "closeChat"
   | "wake"
   | "clearStalled"
   | "markStalled"
@@ -329,6 +333,7 @@ function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
   };
   return {
     end: (s) => endSession(p, env, s),
+    closeChat: (session) => endWaits(p.sessions, session),
     wake(worktree) {
       const r = wake(p, worktree, env);
       const said = lastLine(r) || "ok";

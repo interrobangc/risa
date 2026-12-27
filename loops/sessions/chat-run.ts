@@ -19,7 +19,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { dirname, join } from "node:path";
 import { withLock } from "../shared/lock.ts";
 import { sessionPidFor } from "./heartbeat.ts";
-import { pidLive, rotatingNow } from "./liveness.ts";
+import { liveState, pidLive, rotatingNow } from "./liveness.ts";
 import { isHeadless, readRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 
@@ -316,13 +316,16 @@ const holdsMail = (file: RunFile, now: number) =>
   Object.keys(file.claimed).length > 0 ||
   Object.values(file.takes).some((t) => !t.gaveUp && now - t.at < HAND_GONE_MS);
 
+/** Whether RECORD's session runs, its program's service asked where its own pid is gone; unknown counts as running. */
+const runs = (record: SessionRecord) => pidLive(record) || liveState(record).state !== "dead";
+
 /** NAME's live run and its file, or null. */
 function liveRun(sessions: string, name: string): { run: Run; file: RunFile } | null {
   const record = readRecord(sessions, name);
   if (!record || record.ended) return null;
   const run = { sessions, name, launch: launchOf(record) };
   const file = run.launch ? readRun(run) : null;
-  return file && pidLive(record) ? { run, file } : null;
+  return file && runs(record) ? { run, file } : null;
 }
 
 export type CloseAnswer = "clear" | "wait" | "late";
@@ -344,6 +347,25 @@ export function closeRun(sessions: string, name: string, now = Date.now()): Clos
     return closeAnswer(file, now);
   });
 }
+
+/** Whether an end of NAME's session waits for its turn, as closeRun says; a fault costs the wait, never the end. */
+export function endWaits(sessions: string, name: string): boolean {
+  try {
+    return closeRun(sessions, name) === "wait";
+  } catch (e) {
+    console.error(`${name}'s end doesn't wait for its turn: ${e instanceof Error ? e.message : e}`);
+    return false;
+  }
+}
+
+/** The sessions of SESSIONS' folder whose end waits for their turn now. Marks nothing. */
+export const endsWaiting = (sessions: string, now = Date.now()): string[] =>
+  [
+    ...new Set(chatRuns(sessions).flatMap(({ run, file }) => (file.closing === null ? [] : [run.name]))),
+  ].filter((name) => {
+    const live = liveRun(sessions, name);
+    return !!live && live.file.closing !== null && closeAnswer(live.file, now) === "wait";
+  });
 
 /** Whether NAME's session, which closeRun left to wait, may be ended now. Marks nothing. */
 export function closeDue(sessions: string, name: string, now = Date.now()): boolean {

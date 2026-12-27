@@ -44,7 +44,9 @@
 #
 # 1. Marks the record (.loops/.sessions/<name>.json) rotating, making one for an
 #    orchestrator when there is none (a session started before session.sh), so an opener or
-#    recovery that runs while this is cut short starts fresh, never --continue.
+#    recovery that runs while this is cut short starts fresh, never --continue. Then it closes the
+#    session to phone chat and waits while its turn holds a phone message, 3 minutes at most
+#    (rotate-facts.ts chat-close, RISA-5548); a fault there costs the wait, never the rotation.
 #    A refusal before it ("nothing was ended") is also written to
 #    <sessions dir>/<name>.refused as "<old pid>\t<reason>", which `rotate
 #    --self` waits on (it reads and removes it), since this runs detached.
@@ -240,6 +242,9 @@ case $kind in
   *) what="the ${role:-backlog} prompt${brief:+ and the brief}" ;;
 esac
 echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh headless session with $what${agent_label:+ on $agent_label}${auto:+ (run-through)}."
+
+# The old turn's rest, when it holds a phone message (step 1); a session with no chat files has none.
+[[ ! -d ${RISA_SESSIONS_DIR%/*}/.chat/$name ]] || node "$bin/sessions/rotate-facts.ts" chat-close "$name" || true
 
 if [[ -n $headless ]]; then
   node "$bin/sessions/headless.ts" stop "$name" ||

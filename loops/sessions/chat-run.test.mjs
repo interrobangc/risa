@@ -198,8 +198,10 @@ describe("closing a run", () => {
     chat.gaveTake(s.run, "k");
     expect(s.close()).toBe("wait");
     expect(chat.closeDue(s.sessions, "scout", NOW)).toBe(false);
+    expect(chat.endsWaiting(s.sessions, NOW)).toEqual(["scout"]);
     chat.endTurn(s.run);
     expect(s.close()).toBe("clear");
+    expect(chat.endsWaiting(s.sessions, NOW)).toEqual([]);
     expect(chat.closeDue(s.sessions, "scout", NOW)).toBe(true);
   });
 

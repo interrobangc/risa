@@ -26,6 +26,8 @@ type Answers = {
   records?: Record<string, ReturnType<StepDoor["recordOf"]>>;
   /** Why a requested session doesn't open. */
   unopened?: string;
+  /** Whether a session's turn holds a phone message. */
+  holdsMail?: boolean;
   /** How ending a session goes; unset: well. */
   ended?: string;
   /** What a session's record reads now; unset: live. */
@@ -56,6 +58,7 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     rotate: (r) => (noted("rotate", r), answers.rotate ?? null),
     rotateIdle: (topic) => (noted("rotateIdle", topic), outcome),
     end: (s) => (noted("end", s), answers.ended ?? "sent"),
+    closeChat: (session) => (noted("closeChat", session), answers.holdsMail === true),
     wake: (worktree) => (noted("wake", worktree), outcome),
     clearStalled: (session) => noted("clearStalled", session),
     markStalled(session, mark) {

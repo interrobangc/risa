@@ -248,6 +248,8 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
     // field, the model's field. Now: the record's facts, set, the end wait. prompt.sh's are its own.
     it("carries run-through over from the record, starting node at most three times itself (RISA-3719)", async () => {
       const { s, pid } = await seededPrd({ auto: true });
+      // No phone chat, whose close is one start more (RISA-5548): an earlier case's launch leaves its run file.
+      rmSync(join(main, ".loops", ".chat"), { recursive: true, force: true });
       const counted = countNode("$(ps -o command= -p $PPID)");
       const r = runLine(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`, {
         PATH: counted.path,

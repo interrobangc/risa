@@ -3,8 +3,8 @@
 // headless, and the self-end mark were five to eight starts, one after another. commands/end-front.ts
 // runs it, handing in the waiting ids of a topic's row.
 //
-//   named <main> <name> [--twins]
-//   own <main> [<worktree's session>]
+//   named <main> <name> [--twins | --after-turn | --turn-over <pid>]
+//   own <main> [<worktree's session>] [--after-turn]
 //
 // Prints shell assignments for the script's eval:
 //   end_found     1 when `named`'s record is there; `own`: how the calling session was found,
@@ -12,6 +12,11 @@
 //   end_name      the session with a record: NAME, the worktree's, or the caller's own; else empty
 //   end_pid       the ancestor claude's pid, for an `ancestor` with no record
 //   end_headless  1 when end_name's record is a headless session's
+//   end_later     --after-turn: 1 when the caller's turn holds a phone message: nothing is marked, and
+//                 end_pid is its record's pid
+//   end_refused   --after-turn: why not, for a session that isn't the caller's own
+// --turn-over: that end, come: NAME is marked as ended by itself when its record is still at PID; else
+// end_found is empty.
 // A session that ends itself is marked here (selfEnded, selfEndItems: end-session.sh's header);
 // --twins ends others, so it marks nothing. A mark that fails is one warning, never a failure.
 //
@@ -19,13 +24,21 @@
 // right before it: sessions.ts target (the pid is the session's claude), sessions.ts live.
 import { oursAbove } from "../providers/door.ts";
 import { processTable } from "../shared/processes.ts";
+import { endWaits } from "./chat-run.ts";
 import { callerRecord } from "./record-target.ts";
 import { defaultDir, isHeadless, readRecord, writeRecord } from "./record.ts";
 import { liveRecord } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
 import { topicOfName } from "../roles/door.ts";
 
-type Facts = { found: string; name: string; pid: number | null; headless: boolean };
+type Facts = {
+  found: string;
+  name: string;
+  pid: number | null;
+  headless: boolean;
+  later?: boolean;
+  refused?: string;
+};
 
 /** FN's answer with its stderr lines dropped, or null when it throws: a read whose failure reads as none. */
 function quiet<T>(fn: () => T): T | null {
@@ -96,15 +109,55 @@ function own(main: string, session: string, waitingIds: WaitingIds): Facts {
   };
 }
 
+/**
+ * --after-turn for NAME, or for the caller's own session (SESSION: its worktree's): the refusal of another's, or
+ * the end put off while its turn holds a phone message; null when it is to end now.
+ */
+function afterTurn(name: string, session: string): Facts | null {
+  const dir = defaultDir();
+  const caller = quiet(() => callerRecord(dir));
+  const mine = caller && "name" in caller ? caller.name : session && liveRecord(dir, session) ? session : "";
+  if (name && name !== mine)
+    return { found: "", name, pid: null, headless: false, refused: `${name} isn't this shell's own session` };
+  const record = mine ? readRecord(dir, mine) : null;
+  if (!record || !endWaits(dir, mine)) return null;
+  return { found: "1", name: mine, pid: record.pid ?? null, headless: isHeadless(record), later: true };
+}
+
+/** --turn-over: NAME, whose turn is over, marked as ended by itself when it still runs at PID. */
+function turnOver(main: string, name: string, pid: number, waitingIds: WaitingIds): Facts {
+  const dir = defaultDir();
+  const record = quiet(() => readRecord(dir, name));
+  if (!record || record.pid !== pid) return { found: "", name, pid: null, headless: false };
+  markSelf(main, dir, name, waitingIds);
+  return { found: "1", name, pid: null, headless: isHeadless(record) };
+}
+
+/** What ARGV asks for, or null: a bad call. */
+function factsFor([cmd, main, ...rest]: string[], waitingIds: WaitingIds): Facts | null {
+  if (!main || (cmd !== "own" && cmd !== "named")) return null;
+  const name = rest[0] && !rest[0].startsWith("--") ? rest[0] : "";
+  const [flag = "", value, ...more] = name ? rest.slice(1) : rest;
+  if (more.length || (cmd === "named" && !name)) return null;
+  const now = () => (cmd === "named" ? named(main, name, false, waitingIds) : own(main, name, waitingIds));
+  if (cmd === "named" && flag === "--turn-over" && Number(value))
+    return turnOver(main, name, Number(value), waitingIds);
+  if (value !== undefined) return null;
+  if (flag === "--after-turn")
+    return afterTurn(cmd === "named" ? name : "", cmd === "own" ? name : "") ?? now();
+  if (cmd === "named" && flag === "--twins") return named(main, name, true, waitingIds);
+  return flag ? null : now();
+}
+
 /** The header's program on ARGV: prints the assignments; exits 2 on a bad call. */
 export function endCommand(argv: string[], { waitingIds }: { waitingIds: WaitingIds }) {
-  const [cmd, main, name = "", flag, ...more] = argv;
-  const usage = !main || more.length || (flag !== undefined && (cmd !== "named" || flag !== "--twins"));
-  if (usage || (cmd !== "own" && !(cmd === "named" && name))) {
-    console.error("usage: end-front.ts named <main> <name> [--twins] | own <main> [<session>]");
-    process.exit(2);
+  const f = factsFor(argv, waitingIds);
+  if (!f) {
+    console.error(
+      "usage: end-front.ts named <main> <name> [--twins | --after-turn | --turn-over <pid>] | own <main> [<session>] [--after-turn]",
+    );
+    return process.exit(2);
   }
-  const f = cmd === "named" ? named(main, name, !!flag, waitingIds) : own(main, name, waitingIds);
   const quoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
   console.log(
     [
@@ -112,6 +165,8 @@ export function endCommand(argv: string[], { waitingIds }: { waitingIds: Waiting
       `end_name=${quoted(f.name)}`,
       `end_pid=${f.pid ?? ""}`,
       `end_headless=${f.headless ? "1" : ""}`,
+      `end_later=${f.later ? "1" : ""}`,
+      `end_refused=${quoted(f.refused ?? "")}`,
     ].join("\n"),
   );
 }
