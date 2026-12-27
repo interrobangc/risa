@@ -9,7 +9,7 @@
 // can't is kept for the next review's brief, or a model's habit would spend that one too (RISA-5566).
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
+import { fixDiff, gitOut, trunkRef, undoneSince } from "./code-diff.ts";
 import { isWhy, lastAnswer, verdictOf } from "./last-answer.ts";
 import { type ReviewerLaunch, type SkepticAnswer, runSkeptic } from "./skeptic-run.ts";
 import type { Goal } from "./card-goals.ts";
@@ -186,6 +186,14 @@ function keepRefused(file: string, why: string | null): string {
   }
 }
 
+/** What the evidence says of code the branch took out again since its go GO: UNDONE, the files now as TRUNK has them. */
+const takenOut = (go: string, trunk: string, undone: string[]): string =>
+  `It starts at the last go, ${go}. Code that go covered and the branch has since taken out was taken out on purpose: it is a finding only where what is left still needs it.\n${
+    undone.length
+      ? `Not in the diff, as the branch no longer changes them against ${trunk}: ${undone.join(", ")}\n`
+      : ""
+  }`;
+
 /** Review a topic's tip in its worktree; what stops one before its verdict is a `not-run`, never a throw. */
 export async function codeReview(ask: CodeReviewAsk): Promise<CodeReviewed> {
   try {
@@ -228,10 +236,15 @@ async function reviewed({ topic, tip, dir, cwd, records, ...ask }: CodeReviewAsk
   mkdirSync(dir, { recursive: true });
   const file = (name: string) => join(dir, `code-review${name}`);
   const reviewed = codeReviewedBelow(records, topic, tip, cwd, trunk);
-  const diff = fixDiff(cwd, trunk, tip, reviewed?.tip ?? null);
+  const go = reviewed?.verdict === "go" ? reviewed : null;
+  const diff = fixDiff(cwd, trunk, tip, reviewed?.tip ?? null, { pastGo: go !== null });
   if (diff === null) throw new SkepticError(`can't read the diff to ${tip.slice(0, 7)}`);
   writeFileSync(file(".diff"), diff);
-  writeFileSync(file("-evidence.md"), `The diff to review is the file ${file(".diff")}\n`);
+  const undone = go && undoneSince(cwd, trunk, tip, go.tip!);
+  writeFileSync(
+    file("-evidence.md"),
+    `The diff to review is the file ${file(".diff")}\n${go ? takenOut(go.id, trunk, undone ?? []) : ""}`,
+  );
   const earlier = reviewed?.verdict === "blockers" ? reviewed : null;
   if (earlier)
     writeFileSync(

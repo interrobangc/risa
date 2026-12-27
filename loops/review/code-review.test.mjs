@@ -130,6 +130,34 @@ describe("a review that comes to a verdict", () => {
   });
 });
 
+describe("a review past a go (RISA-5639)", () => {
+  const file = (/** @type {string} */ name) => readFileSync(join(at, "files", `code-review${name}`), "utf8");
+  const add = (/** @type {string} */ name, /** @type {string} */ text) => {
+    writeFileSync(join(repo, name), text);
+    git("add", ".");
+    git("commit", "-q", "-m", name);
+  };
+
+  it("leaves out a file put back as the trunk has it, and names it", async () => {
+    add("tax.txt", "the tax\n");
+    await review(says("go\nholds up\n"));
+    commit("none\n");
+    add("tax.txt", "the tax, rounded\n");
+    await review(says("go\nholds up\n"));
+    expect(file(".diff")).toContain("tax.txt");
+    expect(file(".diff")).not.toContain("total.txt");
+    expect(file("-evidence.md")).toContain("total.txt");
+  });
+
+  it("past blockers shows the code taken out, as that may be the fix", async () => {
+    add("tax.txt", "the tax\n");
+    await review(says(BLOCKED));
+    commit("none\n");
+    await review(says("go\nholds up\n"));
+    expect(file(".diff")).toContain("total.txt");
+  });
+});
+
 describe("a review with nothing to run", () => {
   const stored = { result: "failed", findings: [BLOCKER], others: [FOLLOW_UP], goals: null, files: [] };
   const flags = vi.fn(() => []);
