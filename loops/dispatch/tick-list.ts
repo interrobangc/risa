@@ -32,7 +32,7 @@ import type { LeadNow } from "./step-lead.ts";
 import { idleMarksStep, laneIdleStep } from "./step-lane-idle.ts";
 import { branchPushStep } from "./step-branch-push.ts";
 import { laneAccountsStep, laneClaimsStep } from "./step-lanes.ts";
-import { accountStateStep, limitsStep, stalledStep, startAccountStep } from "./step-limits.ts";
+import { accountStateStep, limitsStep, modelHoldStep, stalledStep, startAccountStep } from "./step-limits.ts";
 import type { StartAccount, limitsOf } from "./step-limits.ts";
 import type { Line } from "./step-list.ts";
 import { loginStep } from "./step-login.ts";
@@ -177,6 +177,7 @@ const BEFORE: Line<Taken, Results>[] = [
     takes: (t) => ({ fleet: t.given.fleet, acct: need(t, "limits").acct }),
     as: "opens",
   },
+  { name: "model limits", step: modelHoldStep, takes: (t) => ({ opens: need(t, "opens") }) },
   {
     name: "login",
     step: loginStep,
@@ -445,14 +446,12 @@ const ACTS: Line<Taken, Results>[] = [
       const start = picked(t, "start", "plan");
       if (!start) return null;
       const { choice } = start;
-      const { logins } = need(t, "limits").acct;
-      const loggedOut = Boolean(logins?.of(choice.action === "start" ? "prd" : "plan").out);
       const { fleet } = t.given;
       const target = need(t, "claims").claimsTarget;
       // A claim written this tick is given back when its start fails.
       const ours = t.results.started?.start && fleet && target;
       const placed = ours ? { fleet, target, machine: need(t, "lead").me } : null;
-      return { choice, account: need(t, "opens"), loggedOut, placed };
+      return { choice, account: need(t, "opens"), placed };
     },
   },
   { name: "hotfix", step: hotfixStep, takes: (t) => picked(t, "hotfix") },

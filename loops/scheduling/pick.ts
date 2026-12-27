@@ -151,7 +151,6 @@ export function pick(facts: PickFacts): Pick {
     landedWhy,
     whyOfHeld,
     heldKind,
-    planHeldWhy,
     holds,
     workOff,
     worktrees,
@@ -218,7 +217,7 @@ export function pick(facts: PickFacts): Pick {
       if (!why) why = `waits a tick: ${firstWhy(startPick?.topic)}`;
     } else if (planning(r.state)) {
       why = planBlock(r);
-      if (!why && holds(r.topic, "plan")) why = `no plan while ${planHeldWhy}`;
+      if (!why && holds(r.topic, "plan")) why = `no plan while ${whyOfHeld("plan", r.topic)}`;
       if (!why && facts.busy) why = "the machine is busy";
       if (!why && reopen) why = `waits a tick: ${reopen.why}`;
       if (!why)

@@ -38,6 +38,7 @@ For a project that has them (`risa browser --help`):
 - `risa browser <check>` runs one; `--changed --base <trunk>` runs what the diff needs (`--list` names them); `--suite` runs the lean end-to-end set.
 - They need a stack: `risa stack up` first in a worktree without one, and tell your orchestrator.
 - **At a landing:** a wave that changes screens or flows runs what `--changed` names before it lands; run none on a wave that changes neither. A slice runs none.
+- A timing check (`timing` yes in the manifest's fifth column) runs only on a quiet machine: `NOT-RUN` (exit 75) is no failure of your change; run it again later.
 - A pass on the automatic retry is a flake, not a failure: file it. Any other failure is real: no rerun by hand.
 
 ## Load tests

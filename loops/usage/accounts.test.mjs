@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { accountReading, readAccounts, usageFolder, usageFolderFor, usageFolders } from "./accounts.ts";
-import { markStalled, mergeReadings, readReadings, writeReading } from "./limits.ts";
+import { markStalled, mergeReadings, modelLimit, readReadings, stallHolds, writeReading } from "./limits.ts";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const MIN = 60_000;
@@ -187,5 +187,19 @@ describe("the readings folder", () => {
     expect(usageFolderFor("/repo", {})).toBe("/repo/.loops/.usage");
     expect(usageFolderFor("/repo", { RISA_SESSIONS_DIR: "/x/.sessions" })).toBe("/x/.usage");
     expect(usageFolderFor("/repo", { RISA_USAGE_DIR: "/u", RISA_SESSIONS_DIR: "/x/.sessions" })).toBe("/u");
+  });
+});
+
+describe("one model's own limit", () => {
+  it("says a model's own limit is spent, by its alias or id, until the last such stall ends (RISA-5612)", () => {
+    const of = (/** @type {any[]} */ ...modelStalled) => /** @type {any} */ ({ modelStalled });
+    const week = NOW + 9e7;
+    const stall = { session: "prd-a", model: "fable", at: NOW, resetsAt: null };
+    const bare = /** @type {any} */ (modelLimit(of(stall), "fable"));
+    expect(bare).toMatchObject({ model: "fable", resetsAt: null });
+    expect([bare.until - 1, bare.until].map((t) => stallHolds(stall, t))).toEqual([true, false]);
+    const until = modelLimit(of(stall, { ...stall, resetsAt: week }), "claude-fable-5-2")?.until;
+    expect(until).toBe(week);
+    for (const model of ["opus", "gpt-test", null]) expect(modelLimit(of(stall), model)).toBeNull();
   });
 });

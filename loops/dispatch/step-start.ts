@@ -24,7 +24,7 @@ import type { Opened, StartAccount } from "./step-limits.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 
 type Read = StepFacts["g"]["facts"];
-type Account = Pick<StartAccount, "of" | "picked">;
+type Account = Pick<StartAccount, "of" | "picked" | "planMoves" | "nameOf">;
 
 /** The go a start spends, and its line; null: it spends none. */
 export type Spent = { go: Go; line: string };
@@ -141,11 +141,11 @@ function launchFailed(
   door.tellOnce(`start:${topic}`, orderFailed(topic, `its launch failed (${why})`, clears), now, say);
 }
 
-/** What a start reads: the facts, the account it opens on, and whether its kind's own account is logged out. */
-export type StartRead = { read: Read; account: Account; loggedOut: boolean };
+/** What a start reads: the facts, and the account it opens on. */
+export type StartRead = { read: Read; account: Account };
 
 /** Starts JOB through DOOR. */
-export function actOnStart(job: Job, { read, account, loggedOut }: StartRead, door: StartDoor, say: Say) {
+export function actOnStart(job: Job, { read, account }: StartRead, door: StartDoor, say: Say) {
   const { session, kind, topic, dir } = job;
   const { now } = read;
   // A folder there is the topic's worktree only when git lists it on the kind's branch
@@ -161,7 +161,9 @@ export function actOnStart(job: Job, { read, account, loggedOut }: StartRead, do
   const wave = kind === "prd";
   // A wave asks for its account before anything is made (RISA-1782): with none that has room it is held, with
   // no worktree, no record and no launch. The home's step holds it first where the project has a store.
-  const held = wave ? account.of(topic) : null;
+  // A plan takes the account it always does, and asks only where that one is logged out (RISA-4269) or its
+  // model's limit is spent there (RISA-5612).
+  const held = wave || account.planMoves(topic) ? account.of(topic, kind) : null;
   if (held && "none" in held) return say(`  ${session}: no account has room (${held.none})`);
   // An earlier session of the topic still live (its worktree gone) is ended first (RISA-1249).
   if (!door.supersede(session, say)) return;
@@ -170,14 +172,21 @@ export function actOnStart(job: Job, { read, account, loggedOut }: StartRead, do
   const ordered = wave && coordinatorOrdered(read, topic);
   if (fresh && !makeTree(job, { ordered, now }, door, say)) return;
   // The account it opens on: every launch of the session, rotations included, takes the record's. None: today's
-  // choice. A plan takes the current account, unless that one is logged out (RISA-4269).
-  const on = wave ? openedOf(held) : loggedOut ? openedOf(account.of(topic, "plan")) : null;
+  // choice.
+  const on = openedOf(held);
   const spent = wave ? goSpent(read, topic) : null;
   if (wave) openWave(topic, read, spent, door, say);
   if (on) say(`  ${session}: on account ${on.account.name} (${on.why})`);
   // Read before this start's: a wave handed back (`landerBack`) opens on the usual model.
   const before = door.recordOf(session);
   recordStart(job, on, now, door);
+  // A planner on its usual account launches on the one its claim names, whatever a swap since made current
+  // (RISA-5612); only its launch does: its record names none after it, so a later swap moves it as ever.
+  const carried = !wave && !held ? account.nameOf(topic, kind) : null;
+  if (carried) door.writeRecord(session, { account: carried });
+  const launchedOn = () => {
+    if (carried) door.writeRecord(session, { account: undefined });
+  };
   const row = read.rows.find((r) => r.topic === topic);
   const launched = door.launch(job, row, before);
   // It came up: the failed starts before it no longer count, and a plan of a draft row restarted its stopped
@@ -187,6 +196,7 @@ export function actOnStart(job: Job, { read, account, loggedOut }: StartRead, do
     if (!wave && row?.state === "draft") countOpened(job, door);
   };
   if (launched.ok) {
+    launchedOn();
     up();
     return say(`  ${session}: started headless (${launched.said})`);
   }
@@ -194,20 +204,21 @@ export function actOnStart(job: Job, { read, account, loggedOut }: StartRead, do
   // An earlier run's process and end go first: the record of a failed launch names no pid.
   door.writeRecord(session, { pid: undefined, started: undefined, ended: undefined, exit: undefined });
   const left = door.adopt(job, say);
+  launchedOn();
   if (left === "live") return up();
   launchFailed(job, launched, { left, fresh, spent, ordered, now }, door, say);
 }
 
-type Earlier = { choice: DispatchPick; account: Account; loggedOut: boolean; placed: PlacedClaim | null };
+type Earlier = { choice: DispatchPick; account: Account; placed: PlacedClaim | null };
 
 /** The pick's start or plan. */
 export const startStep: Step<Earlier, void> = {
   name: "start",
   runs: actsOnPick,
   fails: "throws",
-  step(facts, { choice, account, loggedOut, placed }, say) {
+  step(facts, { choice, account, placed }, say) {
     const { p, g } = facts;
     const job = jobOf(choice.action === "start" ? "prd" : "plan", choice.topic as string, p.loops);
-    actOnStart(job, { read: g.facts, account, loggedOut }, startDoor(facts, placed), say);
+    actOnStart(job, { read: g.facts, account }, startDoor(facts, placed), say);
   },
 };
