@@ -64,6 +64,11 @@ describe("a browser run's results", () => {
     expect(results("browser", "a", "last").exit).toBe(RECORDED);
   });
 
+  it("fail when a timing check couldn't be run (RISA-5521)", () => {
+    writeFileSync(log, event("tap-speed", "not-run"));
+    expect(results("browser", "a", 0).exit).toBe(FAILED);
+  });
+
   it("are no other kind of event's", () => {
     writeFileSync(log, event("deploy", "fail", "land"));
     expect(results("browser", "a", 0).exit).toBe(NONE);

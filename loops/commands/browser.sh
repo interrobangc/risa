@@ -94,6 +94,13 @@
 #     default the sum of the selected checks' caps. Past it the running check is
 #     killed, nothing is retried, and the rest are listed as NOT-RUN.
 # A kill stops the check's whole process tree (node, Chrome, proxies).
+#
+# A timing check (a fifth manifest column, `timing`, reading yes) judges times a busy
+# machine stretches, so it runs only on a quiet one (RISA-5521): under the run's lease it
+# holds other browser takes off as a quiet run does (lease-run.sh --quiet) and waits, up to
+# RISA_LEASE_QUIET_MAX, for the 1-minute load to fall to RISA_BROWSER_TIMING_LOAD
+# (default the cores). Still over it, the check isn't run: NOT-RUN, exit 75 (a table's
+# run, 1). Its failure stands, with no retry. RISA_LOAD_GATE=off or RISA_LEASES=off runs it as any other.
 # Checks that never exit on their own (never-exits yes) are stopped 2 s after
 # they print their last line ($hang_done: "N/M passed", or "errors:"). Their
 # verdict comes from the "N/M passed" line, or "ended" when they print none.
@@ -106,6 +113,7 @@
 # checks, default 2: Better Auth allows about 3 sign-ins per 10 s per client
 # IP, and the fixtures give every device its own), RISA_BROWSER_RETRY (0: no
 # retry), RISA_BROWSER_BUSY (the load that counts as busy, default 40),
+# RISA_BROWSER_TIMING_LOAD (the 1-minute load a timing check runs at, default the cores),
 # RISA_BROWSER_LOAD_POLL (s between the retry's load reads, default 15),
 # RISA_BROWSER_LEASES and RISA_BROWSER_FLAKES (the lease directory and
 # the flakes log; tests point them elsewhere), RISA_BROWSER_RESULTS (a file
@@ -130,6 +138,7 @@ pause=${RISA_BROWSER_PAUSE:-2}
 retry=${RISA_BROWSER_RETRY:-1}
 busy=${RISA_BROWSER_BUSY:-40}
 load_poll=${RISA_BROWSER_LOAD_POLL:-15}
+timing_load=${RISA_BROWSER_TIMING_LOAD:-}
 silence=${RISA_BROWSER_SILENCE:-90}
 suite_cap=${RISA_BROWSER_SUITE_CAP:-}
 flakes_log=${RISA_BROWSER_FLAKES:-$loops/.browser-flakes.log}
@@ -175,6 +184,7 @@ while (($#)); do
 done
 [[ -z $timeout || $timeout =~ ^[0-9]+$ ]] || die "--timeout takes whole seconds"
 [[ $silence =~ ^[0-9]+$ ]] || die "RISA_BROWSER_SILENCE takes whole seconds"
+[[ -z $timing_load || $timing_load =~ ^[0-9]+$ ]] || die "RISA_BROWSER_TIMING_LOAD takes a whole number"
 [[ -z $suite_cap || $suite_cap =~ ^[0-9]+$ ]] || die "RISA_BROWSER_SUITE_CAP takes whole seconds"
 [[ $mode != one || -n $check ]] || { usage >&2; exit 1; }
 
@@ -202,7 +212,7 @@ cap_for() {
   if [[ $mode != one && $own =~ ^[0-9]+$ ]] && ((own > timeout)); then echo "$own"; else echo "$timeout"; fi
 }
 
-# manifest_get CHECK COLUMN → a manifest field (2 cap, 3 never-exits, 4 e2e),
+# manifest_get CHECK COLUMN → a manifest field (2 cap, 3 never-exits, 4 e2e, 5 timing),
 # or nothing when the check isn't listed.
 manifest_get() {
   awk -v c="$1" -v k="$2" '!/^#/ && NF >= 4 && $1 == c { print $k; exit }' "$manifest"
@@ -215,6 +225,9 @@ manifest_order=$(awk '!/^#/ && NF >= 4 { printf "%s ", $1 }' "$manifest")
 
 # never_exits CHECK → whether the check never exits on its own.
 never_exits() { [[ $(manifest_get "$1" 3) == yes ]]; }
+
+# is_timing CHECK → whether it needs a quiet machine (the head's timing check).
+is_timing() { [[ $(manifest_get "$1" 5) == yes && ${RISA_LOAD_GATE:-} != off && ${RISA_LEASES:-} != off ]]; }
 
 # cap_of CHECK → its cap in seconds: the manifest's, else $default_cap.
 cap_of() {
@@ -323,6 +336,26 @@ acquire() {
   lease_worktree=$here
   lease_take browser "$1" "$wait_max" || exit # 75 refused, 1 a take that broke
   lease_unleased_drop # only now: the worktree is covered at every moment (RISA-2000)
+}
+# quiet_for CHECK → nothing for a check that isn't a timing one. For one, waits under the
+# run's own lease for a quiet machine, holding other takes off till lease_quiet_end; fails with
+# its verdict when it isn't to run: NOT-RUN when the machine stayed busy, FAIL when the wait broke.
+quiet_for() {
+  local limit
+  is_timing "$1" || return 0
+  limit=${timing_load:-$(lease_node cores)}
+  if [[ -z $limit ]] || ! RISA_LEASE_QUIET_LOAD=$limit lease_quiet_wait "$(shown "$1")"; then
+    # A failed check like any other, so every record of the run has it.
+    lease_quiet_end
+    verdict=FAIL rc=1 elapsed=0 retried=0
+    echo "■ $(shown "$1"): FAIL: its wait for a quiet machine broke; it wasn't run"
+    return 1
+  fi
+  [[ $lease_quiet_ok != 1 ]] || return 0
+  lease_quiet_end
+  verdict=NOT-RUN rc=75 elapsed=0 retried=0
+  echo "■ $(shown "$1"): NOT-RUN: a timing check needs a quiet machine, and the 1-minute load is $lease_quiet_load, over $limit: run it again once it is quieter (RISA_BROWSER_TIMING_LOAD)"
+  return 1
 }
 
 # Node 24 from .nvmrc, and the worktree's ports.
@@ -575,6 +608,10 @@ run_check() {
   run_once "$@"
   [[ $verdict == pass || $verdict == ended ]] && return 0
   ((retry)) || return 0
+  if is_timing "$name"; then
+    echo "(not retried: a timing check, which began on a quiet machine; load ${load_start%% *}→${load_end%% *})"
+    return 0
+  fi
   if [[ -n ${deadline:-} ]] && (($(date +%s) >= deadline)); then
     echo "(not retried: the suite cap is reached)"
     return 0
@@ -651,7 +688,10 @@ if [[ $mode == one ]]; then
       ((i > 1)) && sleep "$pause"
       write_lease "$i/${#names[@]}: $(shown "$name")"
     fi
-    run_check "$name" ${args[@]+"${args[@]}"}
+    if quiet_for "$name"; then
+      run_check "$name" ${args[@]+"${args[@]}"}
+      lease_quiet_end
+    fi
     log_result "$name"
     ((first_rc != 0 || rc == 0)) || first_rc=$rc
   done
@@ -744,7 +784,7 @@ start_server
 # The load gate (queueing/load-gate.ts, limit 20), before the lease so a wait blocks no one.
 load_gate_wait "the browser checks"
 acquire "$mode"
-rows=() failed=0 notrun=0 i=0 suite_start=$(date +%s)
+rows=() failed=0 notrun=0 busy_out="" i=0 suite_start=$(date +%s)
 if [[ -z $suite_cap ]]; then
   suite_cap=0
   for c in "${suite[@]}"; do suite_cap=$((suite_cap + $(cap_for "$c"))); done
@@ -761,14 +801,26 @@ for c in "${suite[@]}"; do
   fi
   ((i > 1)) && sleep "$pause"
   write_lease "$mode $i/${#suite[@]}: $(shown "$name")"
-  run_check "$name"
+  took=$(date +%s)
+  if quiet_for "$name"; then
+    # What it waited for a quiet machine isn't the checks' time.
+    deadline=$((deadline + $(date +%s) - took))
+    run_check "$name"
+    lease_quiet_end
+  else
+    deadline=$((deadline + $(date +%s) - took))
+    [[ $verdict != NOT-RUN ]] || busy_out="$busy_out $name"
+  fi
   log_result "$name"
   record_result "$name" "$verdict" "$retried"
+  if [[ $verdict == NOT-RUN ]]; then
+    rows+=("$(printf '%-24s %-8s %s' "$(shown "$name")" NOT-RUN "-")"); notrun=$((notrun + 1)); continue
+  fi
   [[ $verdict == pass || $verdict == ended || $verdict == FLAKY ]] || failed=$((failed + 1))
   rows+=("$(printf '%-24s %-8s %s' "$(shown "$name")" "$verdict" "$(fmt_secs "$elapsed")")")
 done
 echo
-echo "Browser $([[ $mode == changed ]] && echo "checks for the changes" || echo suite)$([[ -n $smoke ]] && echo " (smoke)") in $here: $((${#suite[@]} - failed - notrun))/${#suite[@]} passed$( ((notrun)) && echo ", $notrun not run (suite cap $(fmt_secs "$suite_cap") reached)") in $(fmt_secs $(($(date +%s) - suite_start))) · load now $(load_avg)"
+echo "Browser $([[ $mode == changed ]] && echo "checks for the changes" || echo suite)$([[ -n $smoke ]] && echo " (smoke)") in $here: $((${#suite[@]} - failed - notrun))/${#suite[@]} passed$( ((notrun)) && echo ", $notrun not run ($([[ -n $busy_out ]] && echo "the machine too busy to time:$busy_out" || echo "suite cap $(fmt_secs "$suite_cap") reached"))") in $(fmt_secs $(($(date +%s) - suite_start))) · load now $(load_avg)"
 printf '%-24s %-8s %s\n' CHECK RESULT TIME
 printf '%s\n' "${rows[@]}"
 [[ "${rows[*]}" == *" ended "* ]] && echo "(ended: a never-exiting check stopped without a tally; read its log in $logdir)"

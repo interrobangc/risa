@@ -22,7 +22,11 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
 
-vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
+// The launch's wait for the thread and the child's limit, seconds: read once, as the case's own limit is, so
+// each outlasts the one before whatever the load does (RISA-5598). The wait ends as the thread shows.
+const WAIT = secs(30);
+const LIMIT = 2 * WAIT;
+vi.setConfig({ testTimeout: 3 * LIMIT * 1000, hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const LOOPS_COPY = {
   roots: [
@@ -66,7 +70,8 @@ const session = (args) =>
   runShort("bash", [join(tool, "loops/sessions/session.sh"), NAME, "--headless", "--cli", "codex", ...args], {
     cwd: project,
     encoding: "utf8",
-    env,
+    env: { ...env, RISA_HEADLESS_WAIT: String(WAIT) },
+    limit: LIMIT,
   });
 const launch = () => session(["--", "--model", "gpt-test", "a prompt"]);
 /** A launch that came up, else its own words (RISA-5032). */
@@ -131,7 +136,6 @@ beforeAll(() => {
     RISA_MACHINE_CONFIG: machine,
     RISA_CLAUDE_BIN: join(root, "no-claude"),
     RISA_MEMORY_SYNC: "off",
-    RISA_HEADLESS_WAIT: String(secs(30)),
     FAKE_CODEX_RECORD: join(state, "record.jsonl"),
     FAKE_CODEX_SCRIPT: join(state, "script.jsonl"),
     FAKE_THREAD_ID: THREAD,

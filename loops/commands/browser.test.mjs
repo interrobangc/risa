@@ -40,6 +40,8 @@ const GUARD = [
 ].join("\n");
 const SPECS = {
   specpass: [
+    `import { rmSync } from "node:fs";`,
+    `if (process.env.FAKE_REMOVE) rmSync(process.env.FAKE_REMOVE, { recursive: true });`,
     `const smoke = process.env.SMOKE === "1";`,
     `console.log("·  core › a step (1ms)");`,
     `console.log("PASS core (2ms)");`,
@@ -85,6 +87,15 @@ const SPECS = {
     `appendFileSync(process.env.FAKE_STATE + "/specimport.runs", "run\\n");`,
     `undefined.noindex();`,
   ].join("\n"),
+  // A timing check (RISA-5521): one line per attempt in spectiming.runs; FAKE_LOAD, the load it leaves, fails it.
+  spectiming: [
+    `import { appendFileSync, writeFileSync } from "node:fs";`,
+    `appendFileSync(process.env.FAKE_STATE + "/spectiming.runs", "run\\n");`,
+    `const load = process.env.FAKE_LOAD;`,
+    `if (load) writeFileSync(process.env.RISA_LOAD_FILE, load);`,
+    `console.log(load ? "FAIL slow taps\\n0/1 passed" : "PASS taps (1ms)\\n1/1 passed");`,
+    `process.exitCode = load ? 1 : 0;`,
+  ].join("\n"),
   // Prints its last line and then never exits: commands/browser.sh stops it (never-exits yes).
   spechang: [`console.log("1/1 passed");`, `await new Promise((r) => setTimeout(r, 60_000));`].join("\n"),
   specslow: [
@@ -92,10 +103,10 @@ const SPECS = {
   ].join("\n"),
 };
 
-// check, cap, never-exits, e2e. specbusy's cap counts Node's start as well as the
+// check, cap, never-exits, e2e, timing. specbusy's cap counts Node's start as well as the
 // check: at a load of 47 a start took over 4 s (B-446), so 15 leaves room for a
 // loaded machine.
-const MANIFEST = `# check cap never-exits e2e
+const MANIFEST = `# check cap never-exits e2e timing
 specpass   30  no   yes
 specfail   30  no   yes
 specbusy   15  no   no
@@ -105,6 +116,7 @@ specpoll   30  no   no
 specimport 30  no   no
 spechang   30  yes  no
 specslow   60  no   no
+spectiming 30  no   no   yes
 `;
 
 // The sample's check-areas hook reads these (tools/check-areas.sh): first match wins.
@@ -511,6 +523,114 @@ describe("a failure under a busy load", SLOW, () => {
     expect(status, stdout).toBe(124);
     expect(stdout).toMatch(/^↻ retrying specbusy\.mjs once \(load 99→99, over 50\)/m);
     expect(stdout.match(/^TIMEOUT \(killed at its 15s cap\)$/gm), stdout).toHaveLength(2);
+  });
+});
+
+// Its lease is a quiet run's: it holds the others off and waits for the load (RISA-5521).
+describe("a timing check", SLOW, () => {
+  let loadFile, runs;
+  const at = (load, extra = {}) => {
+    loadFile = join(root, "timing-load");
+    writeFileSync(loadFile, `${load} ${load} ${load}\n`);
+    runs = join(env.FAKE_STATE, "spectiming.runs");
+    rmSync(runs, { force: true });
+    return {
+      RISA_LOAD_GATE: "",
+      // The lease reads the load from a file of its own name.
+      RISA_LOAD_FILE: loadFile,
+      RISA_LEASE_LOAD_FILE: loadFile,
+      RISA_LEASE_POLL: "1",
+      RISA_LOAD_WAIT: "0",
+      RISA_BROWSER_TIMING_LOAD: "10",
+      RISA_BROWSER_LOAD_POLL: "1",
+      ...extra,
+    };
+  };
+  const attempts = () => (existsSync(runs) ? readFileSync(runs, "utf8").trim().split("\n").length : 0);
+
+  it("isn't run on a machine that stays busy, and says so", async () => {
+    const { out, status } = await run(["spectiming"], at(99, { RISA_LEASE_QUIET_MAX: "1" }));
+    expect(status, out).toBe(75);
+    expect(out).toMatch(/^■ spectiming\.mjs: NOT-RUN: .*load is 99\S*, over 10/m);
+    expect(attempts()).toBe(0);
+    expect(leasesLeft()).toEqual([]);
+  });
+
+  it("runs at a load of the machine's cores at most, as queueing counts them", async () => {
+    const few = { RISA_BROWSER_TIMING_LOAD: "", RISA_LEASE_CORES: "4", RISA_LEASE_QUIET_MAX: "1" };
+    const { out, status } = await run(["spectiming"], at(4.5, few));
+    expect(status, out).toBe(75);
+    expect(attempts()).toBe(0);
+    const { out: ran, status: passed } = await run(["spectiming"], at(4, few));
+    expect(passed, ran).toBe(0);
+    expect(attempts()).toBe(1);
+  });
+
+  it("waits for the load to fall, then runs", async () => {
+    const extra = at(99, { RISA_LEASE_QUIET_MAX: "600" });
+    const r = start(["spectiming"], extra);
+    let out = "";
+    for (const s of [r.child.stdout, r.child.stderr]) s.on("data", (d) => (out += d));
+    expect(await until(() => /waiting for the 1-minute load/.test(out), 60_000), out).toBe(true);
+    expect(attempts()).toBe(0);
+    writeFileSync(loadFile, "1 1 1\n");
+    const { stdout, status } = await r.done;
+    expect(status, stdout).toBe(0);
+    expect(stdout).toMatch(/^■ spectiming\.mjs: pass/m);
+    expect(attempts()).toBe(1);
+  });
+
+  it("isn't retried, whatever sign of contention its failure shows", async () => {
+    const { out, status } = await run(
+      ["spectiming"],
+      at(1, { FAKE_LOAD: "99 99 99\n", RISA_BROWSER_BUSY: "50" }),
+    );
+    expect(status, out).toBe(1);
+    expect(attempts()).toBe(1);
+  });
+
+  it.each([
+    ["named", ["specpass", "spectiming"]],
+    ["in a suite", ["--suite"]],
+  ])("fails the run when its wait breaks, after another check's pass: %s", async (_how, args) => {
+    const [tmp, log, table] = ["going-tmp", "broken-wait.jsonl", "broken-wait.tsv"].map((f) => join(root, f));
+    mkdirSync(tmp);
+    rmSync(log, { force: true });
+    // The first check takes the folder a take's answer needs.
+    const extra = at(1, { TMPDIR: tmp, FAKE_REMOVE: tmp, RISA_RUN_LOG: log });
+    const suite = { RISA_BROWSER_SUITE: "specpass spectiming", RISA_BROWSER_RESULTS: table };
+    const { out, status } = await run(args, { ...extra, ...suite });
+    expect(status, out).toBe(1);
+    const results = readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    expect(results.map((r) => [r.check, r.result])).toEqual([
+      ["specpass", "pass"],
+      ["spectiming", "fail"],
+    ]);
+    if (args[0] === "--suite")
+      expect(readFileSync(table, "utf8")).toBe("specpass\tpass\t0\nspectiming\tFAIL\t0\n");
+    expect(attempts()).toBe(0);
+    expect(leasesLeft()).toEqual([]);
+  });
+
+  it("is a suite's row of its own, the checks beside it run as ever", async () => {
+    const results = join(root, "timing-results.tsv");
+    const { out, status } = await run(
+      ["--suite"],
+      at(99, {
+        RISA_LEASE_QUIET_MAX: "1",
+        RISA_BROWSER_SUITE: "specpass spectiming specpass",
+        RISA_BROWSER_RESULTS: results,
+      }),
+    );
+    expect(status, out).toBe(1);
+    expect(readFileSync(results, "utf8")).toBe(
+      "specpass\tpass\t0\nspectiming\tNOT-RUN\t0\nspecpass\tpass\t0\n",
+    );
+    expect(attempts()).toBe(0);
+    expect(leasesLeft()).toEqual([]);
   });
 });
 
