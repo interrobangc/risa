@@ -27,6 +27,7 @@ import {
 import { runAsync } from "../test-support/run-async.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, testTempDir } from "../test-support/test-temp.mjs";
 import { chatFacts } from "./chat-facts.ts";
 import * as chat from "./chat-run.ts";
@@ -209,6 +210,12 @@ const goesOnWaiting = async (/** @type {string} */ name, /** @type {"end" | "rot
   await aFewPolls();
 };
 
+/**
+ * The limit of the case that runs a whole replacement and then the successor's own hooks: nothing in it hangs, but it is
+ * some 9 s of process starts alone, and five times that beside other tests on a busy machine (RISA-5707).
+ */
+const WHOLE_LIMIT = scaledWait(BASE.testTimeout * 3);
+
 describe("the replacement script", () => {
   /** rotate-into.sh on S's session, as the dispatcher starts it. */
   const rotateInto = (s, extra = {}) => {
@@ -219,42 +226,46 @@ describe("the replacement script", () => {
     return { done: r.done, waits: () => until(() => out.includes("waiting for its turn"), 30_000) };
   };
 
-  it("ends the old session only once the turn that holds a message is over; what comes meanwhile is its successor's", async () => {
-    const m = await phone("backlog-harbor");
-    // The successor is started for real, by session.sh and headless.ts, on the stub claude's background sessions.
-    const opener = readFileSync(scripts("sessions/session.sh"), "utf8");
-    writeFileSync(scripts("sessions/session.sh"), sessionScript);
-    onTestFinished(() => writeFileSync(scripts("sessions/session.sh"), opener));
-    const s = await inTurn("backlog-harbor", { holds: false });
-    const old = { RISA_SESSION_PID: String(s.pid), CLAUDE_CODE_MESSAGING_SOCKET: "/s/1.sock" };
-    const first = await m.send("is the oven hot?");
-    expect(await m.hand("tool", "talk-1", old)).toContain("is the oven hot?");
-    const r = rotateInto(s, { RISA_CLAUDE_BIN: stub });
-    await r.waits();
-    const late = await m.send("and the bread?");
-    await aFewPolls();
-    expect(s.up()).toBe(true);
-    expect(chat.beginTake(s.run, "late")).toBe("closing");
-    expect(await m.hand("tool", "talk-1", old)).toBe("");
-    expect([newArgs(), (await m.stateOf(late)).state]).toEqual([[], "queued"]);
-    expect(await m.hand("stop", "talk-1", old)).toBe("");
-    const { code, stdout, stderr } = await r.done;
-    expect(code, stdout + stderr).toBe(0);
-    await s.ended;
-    expect([s.up(), s.left()]).toEqual([false, []]);
-    // Its hook as its own launch set it: the settings' command, in the settings' environment.
-    const { launchId: run, sessionId: talk } = record("backlog-harbor");
-    expect(chat.readRun({ ...s.run, launch: run })).toMatchObject({ conversation: null });
-    const args = newArgs();
-    const settings = JSON.parse(readFileSync(args[args.indexOf("--settings") + 1], "utf8"));
-    const next = { ...settings.env, CLAUDE_CODE_MESSAGING_SOCKET: "/s/2.sock" };
-    const text = await m.hand("prompt", talk, next, settings);
-    expect(text).toContain("and the bread?");
-    expect(text).not.toContain("oven");
-    expect(await m.hand("stop", talk, next, settings)).toBe("");
-    expect(await m.stateOf(first)).toMatchObject({ run: String(s.pid), unansweredAt: null });
-    expect(await m.stateOf(late)).toMatchObject({ state: "claimed", run, unansweredAt: null });
-  });
+  it(
+    "ends the old session only once the turn that holds a message is over; what comes meanwhile is its successor's",
+    async () => {
+      const m = await phone("backlog-harbor");
+      // The successor is started for real, by session.sh and headless.ts, on the stub claude's background sessions.
+      const opener = readFileSync(scripts("sessions/session.sh"), "utf8");
+      writeFileSync(scripts("sessions/session.sh"), sessionScript);
+      onTestFinished(() => writeFileSync(scripts("sessions/session.sh"), opener));
+      const s = await inTurn("backlog-harbor", { holds: false });
+      const old = { RISA_SESSION_PID: String(s.pid), CLAUDE_CODE_MESSAGING_SOCKET: "/s/1.sock" };
+      const first = await m.send("is the oven hot?");
+      expect(await m.hand("tool", "talk-1", old)).toContain("is the oven hot?");
+      const r = rotateInto(s, { RISA_CLAUDE_BIN: stub });
+      await r.waits();
+      const late = await m.send("and the bread?");
+      await aFewPolls();
+      expect(s.up()).toBe(true);
+      expect(chat.beginTake(s.run, "late")).toBe("closing");
+      expect(await m.hand("tool", "talk-1", old)).toBe("");
+      expect([newArgs(), (await m.stateOf(late)).state]).toEqual([[], "queued"]);
+      expect(await m.hand("stop", "talk-1", old)).toBe("");
+      const { code, stdout, stderr } = await r.done;
+      expect(code, stdout + stderr).toBe(0);
+      await s.ended;
+      expect([s.up(), s.left()]).toEqual([false, []]);
+      // Its hook as its own launch set it: the settings' command, in the settings' environment.
+      const { launchId: run, sessionId: talk } = record("backlog-harbor");
+      expect(chat.readRun({ ...s.run, launch: run })).toMatchObject({ conversation: null });
+      const args = newArgs();
+      const settings = JSON.parse(readFileSync(args[args.indexOf("--settings") + 1], "utf8"));
+      const next = { ...settings.env, CLAUDE_CODE_MESSAGING_SOCKET: "/s/2.sock" };
+      const text = await m.hand("prompt", talk, next, settings);
+      expect(text).toContain("and the bread?");
+      expect(text).not.toContain("oven");
+      expect(await m.hand("stop", talk, next, settings)).toBe("");
+      expect(await m.stateOf(first)).toMatchObject({ run: String(s.pid), unansweredAt: null });
+      expect(await m.stateOf(late)).toMatchObject({ state: "claimed", run, unansweredAt: null });
+    },
+    WHOLE_LIMIT,
+  );
 
   it("ends a Codex session only once its driver's end of the turn that holds the message is told", async () => {
     const s = await inTurn("backlog-harbor", { codex: true });
