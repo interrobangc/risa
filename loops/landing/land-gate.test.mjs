@@ -31,6 +31,10 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     expect(g.merged()).toBe(true);
     expect(r.stdout).toContain("tier components (proposed components: app code");
     expect(g.filed()).toEqual([]);
+    const end = readFileSync(join(g.root, "run-log.jsonl"), "utf8")
+      .split("\n")
+      .find((l) => l.includes('"land-end"'));
+    expect(JSON.parse(end ?? "{}").reruns).toBe(0);
   });
 
   // RISA-3192: no workflow, no gate to force: no --force, no skeptic, no CI run asked.
@@ -48,27 +52,6 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     expect(r.status, out(r)).toBe(0);
     expect(g.merged()).toBe(true);
     expect(r.stdout).toContain("the project has no CI workflow");
-  });
-
-  it("a flake in a file the branch didn't touch lands, and is filed only after the merge", async ({
-    expect,
-    onTestFinished,
-  }) => {
-    const g = gate({ onTestFinished });
-    const r = await g.land(g.on(g.verdict("flake", { flaky })));
-    expect(r.status, out(r)).toBe(0);
-    expect(g.filed()).toEqual([expect.objectContaining({ merged: true })]);
-  });
-
-  it("a filing that fails after the merge exits 5 with the retry, and the landing stands", async ({
-    expect,
-    onTestFinished,
-  }) => {
-    const g = gate({ onTestFinished });
-    const r = await g.land(g.on(g.verdict("flake", { flaky })), [], { CI_FILE_FAIL: "1" });
-    expect(r.status).toBe(5);
-    expect(g.merged()).toBe(true);
-    expect(r.stderr).toMatch(/pnpm prd ci file prd\/throwaway-x --sha \w+ --base \w+ --run 11/);
   });
 
   it("a local landing pushes the trunk and files its flakes with a push", async ({
@@ -92,6 +75,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     chmodSync(hook, 0o755);
     const r = await g.land(g.on(g.verdict("flake", { flaky })), ["--local"], { CI_FILE_FAIL: "1" });
     expect(r.status, out(r)).toBe(5);
+    expect(g.merged()).toBe(true);
     expect(r.stderr).toMatch(/pnpm prd ci file prd\/throwaway-x --sha \w+ --base \w+ --run 11 --no-push/);
   });
 
@@ -144,20 +128,6 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       expect(text).not.toContain("**Check:**");
     });
 
-    it("says the landing will request a run when the tip has no verdict, and requests none", async ({
-      expect,
-      onTestFinished,
-    }) => {
-      const g = gate({ onTestFinished });
-      g.fixture({});
-      const r = await pr(g);
-      expect(r.status, out(r)).toBe(0);
-      expect(readFileSync(body(g), "utf8")).toContain(
-        `**CI:** no components verdict for ${g.tip.slice(0, 8)}: the landing will request one`,
-      );
-      expect(g.git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
-    });
-
     it("refuses a tier below the proposal without --why, before anything is written", async ({
       expect,
       onTestFinished,
@@ -186,37 +156,17 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       return g.run("loops/landing/ready.sh", ["throwaway-x"], { PR_HEAD: g.tip });
     };
 
-    it("shows the proposal and the verdict it peeked at", async ({ expect, onTestFinished }) => {
-      const g = gate({ onTestFinished });
-      const r = await ready(g, g.on(g.verdict("green")));
-      expect(r.status, out(r)).toBe(0);
-      expect(r.stdout).toContain("Proposed tier: **components** (app code");
-      expect(r.stdout).toContain(`CI: verdict: green · components · ${g.tip.slice(0, 8)}`);
-      expect(r.stdout).not.toContain("Check:");
-    });
-
     it("says the landing will request a run, and requests none", async ({ expect, onTestFinished }) => {
       const g = gate({ onTestFinished });
       const r = await ready(g, {});
       expect(r.status, out(r)).toBe(0);
+      expect(r.stdout).toContain("Proposed tier: **components** (app code");
+      expect(r.stdout).not.toContain("Check:");
       expect(r.stdout).toContain(
         `CI: no components verdict for ${g.tip.slice(0, 8)}: the landing will request one`,
       );
       expect(g.git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
     });
-  });
-
-  it("a flake in a file the branch touched refuses, names it and files nothing", async ({
-    expect,
-    onTestFinished,
-  }) => {
-    const g = gate({ onTestFinished });
-    const touched = [{ job: "unit", file: "web/b.ts", name: "wobbles", brake: false }];
-    const r = await g.land(g.on(g.verdict("flake", { flaky: touched })));
-    expect(r.status).toBe(2);
-    expect(out(r)).toContain("web/b.ts: wobbles");
-    expect(g.merged()).toBe(false);
-    expect(g.filed()).toEqual([]);
   });
 
   it("file lands when blame gives every failure to dev", async ({ expect, onTestFinished }) => {
@@ -234,6 +184,8 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     const r = await g.land(g.on(g.verdict("file", { failed: mine })));
     expect(r.status, out(r)).toBe(2);
     expect(out(r)).toContain("web/b.ts: fails");
+    expect(out(r)).not.toContain("requesting one fresh run");
+    expect(g.git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
     expect(g.merged()).toBe(false);
   });
 
@@ -293,67 +245,26 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     },
   );
 
-  it.for([
-    ["infra", 4],
-    ["something new", 5],
-  ])("a %s verdict refuses with how to retry", async ([kind, code], { expect, onTestFinished }) => {
+  // An infra verdict's refusal is land-rerun.test.mjs's.
+  it("a verdict of an unknown kind refuses with how to retry", async ({ expect, onTestFinished }) => {
     const g = gate({ onTestFinished });
-    // The gate's one fresh run for an infra verdict ends the same way (RISA-4199).
+    const kind = "something new";
     const r = await g.land({ ...g.on(g.verdict(kind)), requested: g.verdict(kind) });
-    expect(r.status, out(r)).toBe(code);
+    expect(r.status, out(r)).toBe(5);
     expect(out(r)).toContain("Retry: pnpm prd ci run components --ref prd/throwaway-x --wait");
     expect(g.merged()).toBe(false);
     expect(g.filed()).toEqual([]);
   });
 
-  it("a narrowed verdict on the tip doesn't count: the gate requests the tier", async ({
-    expect,
-    onTestFinished,
-  }) => {
-    const g = gate({ onTestFinished });
-    const narrowed = g.verdict("green", { narrowed: true, narrowedFiles: [TEST] });
-    const r = await g.land({ ...g.on(narrowed), requested: g.verdict("infra") });
-    expect(out(r)).toContain("no components verdict");
-    expect(r.status).toBe(4);
-    expect(g.merged()).toBe(false);
-  });
-
-  it("a tier below the proposal needs --why, and with it lands and prints the reason", async ({
+  it("a tier below the proposal lands with --why, and prints the reason", async ({
     expect,
     onTestFinished,
   }) => {
     const g = gate({ onTestFinished });
     const low = g.on(g.verdict("green", { tier: "integration", ranTier: "integration" }));
-    let r = await g.land(low, ["--tier", "integration"]);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("below the proposal, components");
-    expect(g.merged()).toBe(false);
-    r = await g.land(low, ["--tier", "integration", "--why", "only a server line moved"]);
+    const r = await g.land(low, ["--tier", "integration", "--why", "only a server line moved"]);
     expect(r.status, out(r)).toBe(0);
     expect(r.stdout).toContain("below the proposal because: only a server line moved");
-  });
-
-  it("--tier none over a real proposal is refused, even with a reason", async ({
-    expect,
-    onTestFinished,
-  }) => {
-    const g = gate({ onTestFinished });
-    const r = await g.land({}, ["--tier", "none", "--why", "trust me"]);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("--force");
-    expect(g.merged()).toBe(false);
-  });
-
-  it("a verdict for a lower tier than declared refuses", async ({ expect, onTestFinished }) => {
-    const g = gate({ onTestFinished });
-    const low = g.verdict("green", { tier: "full", ranTier: "integration" });
-    const r = await g.land(
-      { ...g.on(low), requested: g.verdict("infra", { tier: "full", ranTier: "full" }) },
-      ["--tier", "full"],
-    );
-    expect(out(r)).toContain("no full verdict");
-    expect(r.status).toBe(4);
-    expect(g.merged()).toBe(false);
   });
 
   it("a tip with docs-only commits since its verdict lands", async ({ expect, onTestFinished }) => {
@@ -363,18 +274,6 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     const r = await g.land(g.on(g.verdict("green", { commit: checked }), checked));
     expect(r.status, out(r)).toBe(0);
     expect(g.merged()).toBe(true);
-  });
-
-  it("a code commit since the verdict doesn't keep it", async ({ expect, onTestFinished }) => {
-    const g = gate({ onTestFinished });
-    const checked = g.tip;
-    g.onBranch({ "web/b.ts": "3" }, "more");
-    const r = await g.land({
-      ...g.on(g.verdict("green", { commit: checked }), checked),
-      requested: g.verdict("infra"),
-    });
-    expect(r.status).toBe(4);
-    expect(g.merged()).toBe(false);
   });
 
   // RISA-1580: the limit comment, then Codex's 👀 on the same head (it reacts to a

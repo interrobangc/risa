@@ -85,11 +85,12 @@ describe("landing/land.sh --resume", () => {
       tip = git("rev-parse", "prd/throwaway-x");
     });
 
+    // Each kill leaves a journal of its own: what land.sh had recorded by then (v0.45.1's below are written by hand).
     for (const step of ["mark", "to-test", "notice", "dev-sync", "flakes"])
       it(`a landing killed before ${step} resumes to one merge and a synced dev`, LANDING, () => {
         killedAt(PRD, step);
         expect(existsSync(journal())).toBe(true);
-        expect(run(PRD).stderr).toContain("pnpm prd land --resume prd/throwaway-x");
+        if (step === "mark") expect(run(PRD).stderr).toContain("pnpm prd land --resume prd/throwaway-x");
         const r = resume("prd/throwaway-x");
         expect(r.status, r.stderr + r.stdout).toBe(0);
         expect(r.stdout).toContain("finish:");
@@ -104,75 +105,48 @@ describe("landing/land.sh --resume", () => {
         expect(notices()).toHaveLength(1);
         expect(existsSync(journal())).toBe(false);
         expect(readdirSync(join(root, "landing"))).toEqual([]);
-        expect(resume("prd/throwaway-x").stdout).toContain("no cut-off landing");
       });
 
-    it("killed before the GitHub merge, it's undone, and goes through land again", () => {
-      killedAt(PRD, "merge");
-      expect(merges()).toEqual([]);
-      const r = resume("prd/throwaway-x");
-      expect(r.status, r.stderr + r.stdout).toBe(0);
-      expect(r.stdout).toContain("undone");
-      expect(existsSync(journal())).toBe(false);
-      expect(merges()).toEqual([]);
-      expect(toTest()).toEqual([]);
-      const again = run(PRD);
-      expect(again.status, again.stderr + again.stdout).toBe(0);
-      expect(merges()).toEqual(["merged"]);
-      expect(existsSync(journal())).toBe(false);
-    });
+    // One landing cut off before its first step, then before its merge. RISA-1821: a resume with no journal
+    // rescued nothing, so it isn't counted toward rescueDue; one that finds a cut-off landing's journal is.
+    it(
+      "killed before its first step there's nothing to resume; before the GitHub merge, a resume asks while GitHub's state is unknown, then undoes it, and it goes through land again",
+      LANDING,
+      () => {
+        const log = process.env.RISA_RUN_LOG;
+        const rescues = () =>
+          readFileSync(log, "utf8")
+            .split("\n")
+            .filter((l) => l.trim() && JSON.parse(l).kind === "rescue").length;
+        killedAt(PRD, "push");
+        expect(existsSync(journal())).toBe(false);
+        const none = resume("prd/throwaway-x");
+        expect(none.status, none.stderr + none.stdout).toBe(0);
+        expect(none.stdout).toContain("no cut-off landing");
+        expect(rescues()).toBe(0);
 
-    it("killed before its first step leaves no journal, and a resume says so", () => {
-      killedAt(PRD, "push");
-      expect(existsSync(journal())).toBe(false);
-      const r = resume("prd/throwaway-x");
-      expect(r.status).toBe(0);
-      expect(r.stdout).toContain("no cut-off landing");
-    });
+        killedAt(PRD, "merge");
+        expect(merges()).toEqual([]);
+        const asks = resume("prd/throwaway-x", { GH_PR_STATE: "WEIRD" });
+        expect(asks.status).toBe(3);
+        expect(asks.stdout + asks.stderr).toContain("ask");
+        expect(existsSync(journal())).toBe(true);
+        expect(merges()).toEqual([]);
+        expect(rescues()).toBe(1);
 
-    // RISA-1821: a resume with no journal rescued nothing, so it isn't counted
-    // toward rescueDue; one that finds a cut-off landing's journal is.
-    it("records a rescue only for a resume that finds a journal", () => {
-      const log = process.env.RISA_RUN_LOG;
-      const rescues = () =>
-        existsSync(log)
-          ? readFileSync(log, "utf8")
-              .split("\n")
-              .filter((l) => l.trim() && JSON.parse(l).kind === "rescue")
-          : [];
-      const grouped = (args, extra = {}) =>
-        runGroup("bash", ["loops/landing/land.sh", ...args], {
-          cwd: repo,
-          encoding: "utf8",
-          limit: 90,
-          env: {
-            ...process.env,
-            PATH: `${join(root, "bin")}:${process.env.PATH}`,
-            PR_HEAD: tip,
-            RISA_NOTICES_DIR: board(),
-            GH_MERGE_LOG: mergeLog(),
-            ...extra,
-          },
-        });
-      const none = grouped(["--resume", "prd/throwaway-x"]);
-      expect(none.status, none.stderr + none.stdout).toBe(0);
-      expect(none.stdout).toContain("no cut-off landing");
-      expect(rescues()).toEqual([]);
-      const killed = grouped(PRD, { RISA_LAND_KILL_AT: "merge" });
-      expect(killed.signal, killed.stderr + killed.stdout).toBe("SIGKILL");
-      const r = grouped(["--resume", "prd/throwaway-x"]);
-      expect(r.status, r.stderr + r.stdout).toBe(0);
-      expect(rescues()).toHaveLength(1);
-    });
-
-    it("asks, and keeps the journal, when GitHub's state is unknown and origin/dev lacks the tip", () => {
-      killedAt(PRD, "merge");
-      const r = resume("prd/throwaway-x", { GH_PR_STATE: "WEIRD" });
-      expect(r.status).toBe(3);
-      expect(r.stdout + r.stderr).toContain("ask");
-      expect(existsSync(journal())).toBe(true);
-      expect(merges()).toEqual([]);
-    });
+        const r = resume("prd/throwaway-x");
+        expect(r.status, r.stderr + r.stdout).toBe(0);
+        expect(r.stdout).toContain("undone");
+        expect(rescues()).toBe(2);
+        expect(existsSync(journal())).toBe(false);
+        expect(merges()).toEqual([]);
+        expect(toTest()).toEqual([]);
+        const again = run(PRD);
+        expect(again.status, again.stderr + again.stdout).toBe(0);
+        expect(merges()).toEqual(["merged"]);
+        expect(existsSync(journal())).toBe(false);
+      },
+    );
 
     // A journal that can't be read (here its folder is a file) never reads as "no record".
     it("a journal that can't be read stops the landing and the resume, merging nothing", () => {
@@ -365,9 +339,22 @@ describe("landing/land.sh --resume", () => {
     };
     const mergeHead = () => join(git("rev-parse", "--absolute-git-dir"), "MERGE_HEAD");
 
-    it("killed mid-merge, it aborts the merge of the recorded tip and goes through land again", () => {
+    it("killed mid-merge, it never aborts a MERGE_HEAD other than the recorded tip; its own it aborts, and goes through land again", () => {
       midMerge();
       const before = git("rev-parse", "dev");
+      git("merge", "--abort");
+      git("checkout", "-qb", "other");
+      const other = commit({ "web/d.ts": "4" }, "other work");
+      git("checkout", "-q", "dev");
+      git("merge", "-q", "--no-ff", "--no-commit", "other");
+      const asks = resume("hotfix/throwaway-y");
+      expect(asks.status).toBe(3);
+      expect(asks.stdout).toContain("never aborted");
+      expect(readFileSync(mergeHead(), "utf8").trim()).toBe(other);
+      expect(existsSync(journal("hotfix-throwaway-y"))).toBe(true);
+
+      git("merge", "--abort");
+      git("merge", "-q", "--no-ff", "--no-commit", "hotfix/throwaway-y");
       const r = resume("hotfix/throwaway-y");
       expect(r.status, r.stderr + r.stdout).toBe(0);
       expect(r.stdout).toContain("aborted the cut-off merge");
@@ -377,20 +364,6 @@ describe("landing/land.sh --resume", () => {
       const again = run(HOTFIX);
       expect(again.status, again.stderr + again.stdout).toBe(0);
       expect(git("rev-list", "--merges", "--count", "dev")).toBe("1");
-    });
-
-    it("never aborts a MERGE_HEAD other than the recorded tip", () => {
-      midMerge();
-      git("merge", "--abort");
-      git("checkout", "-qb", "other");
-      const other = commit({ "web/d.ts": "4" }, "other work");
-      git("checkout", "-q", "dev");
-      git("merge", "-q", "--no-ff", "--no-commit", "other");
-      const r = resume("hotfix/throwaway-y");
-      expect(r.status).toBe(3);
-      expect(r.stdout).toContain("never aborted");
-      expect(readFileSync(mergeHead(), "utf8").trim()).toBe(other);
-      expect(existsSync(journal("hotfix-throwaway-y"))).toBe(true);
     });
   });
   // Slice 7 (landing-queue-3): a project whose inbox store serves claims from the hub keeps

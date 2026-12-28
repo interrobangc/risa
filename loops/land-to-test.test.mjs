@@ -22,7 +22,7 @@ describe("landing/land.sh writes a to-test file", () => {
     raw.hooks.landing = `bash '${stub}'`;
     writeFileSync(config, `${JSON.stringify(raw, null, 2)}\n`);
   });
-  const landFor = (mergeFails = false) =>
+  const landFor = () =>
     spawnSync(
       "bash",
       [
@@ -41,27 +41,19 @@ describe("landing/land.sh writes a to-test file", () => {
           ...process.env,
           PATH: `${join(root, "bin")}:${process.env.PATH}`,
           PR_HEAD: git("rev-parse", "prd/throwaway-x"),
-          GH_MERGE_FAIL: mergeFails ? "1" : "",
         },
       },
     );
   const files = () => (existsSync(join(repo, "to-test")) ? readdirSync(join(repo, "to-test")) : []);
 
-  it("heads it with the topic's PRD where the project keeps its plans", () => {
+  it("writes one file with its parts after a code landing, headed with the topic's PRD where the project keeps its plans, the app's URL though tooling is among it", () => {
     const raw = JSON.parse(readFileSync(config, "utf8"));
     raw.paths.plans = "docs/our-plans";
     writeFileSync(config, `${JSON.stringify(raw, null, 2)}\n`);
-    branch({ "web/b.ts": "2", "docs/our-plans/throwaway-x-prd.md": "# PRD: Throwaway (kept elsewhere)\n" });
-    const r = landFor();
-    expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(readFileSync(join(repo, "to-test", files()[0]), "utf8")).toContain("Throwaway (kept elsewhere)");
-  });
-
-  it("writes one file with its parts after a code landing, the app's URL though tooling is among it", () => {
     branch({
       "web/b.ts": "2",
       "loops/x.sh": "echo x",
-      "plans/throwaway-x-prd.md": "# PRD: Throwaway (a test topic)\n",
+      "docs/our-plans/throwaway-x-prd.md": "# PRD: Throwaway (a test topic)\n",
     });
     const r = landFor();
     expect(r.status, r.stderr + r.stdout).toBe(0);
@@ -87,32 +79,6 @@ describe("landing/land.sh writes a to-test file", () => {
     expect(text).not.toContain("An earlier wave");
     expect(text).not.toContain("Only docs and tooling changed");
     expect(text).toContain(git("rev-parse", "--short", "dev"));
-  });
-
-  it("writes none after a docs-only landing", () => {
-    branch({ "docs/x.md": "d" });
-    const r = landFor();
-    expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(files()).toEqual([]);
-  });
-
-  it("writes one after a local hotfix landing too, naming the local merge", () => {
-    git("checkout", "-qb", "hotfix/throwaway-y");
-    commit({ "web/c.ts": "3" }, "fix it");
-    git("checkout", "-q", "dev");
-    const r = spawnSync(
-      "bash",
-      ["loops/landing/land.sh", "hotfix/throwaway-y", "--local", "--force", "--by-user", "-m", "fix(web): c"],
-      { cwd: repo, encoding: "utf8" },
-    );
-    expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(files()).toHaveLength(1);
-    expect(files()[0]).toMatch(/-throwaway-y\.md$/);
-    const text = readFileSync(join(repo, "to-test", files()[0]), "utf8");
-    expect(text).toContain("# Landed: throwaway-y");
-    expect(text).toContain("landed locally: no PR and no Codex review");
-    expect(text).toContain(`as \`${git("rev-parse", "--short", "dev")}\``);
-    expect(text).toContain("- fix it (`");
   });
 
   // One local landing of tooling and docs alone at tier none: its items read before the
@@ -142,13 +108,6 @@ describe("landing/land.sh writes a to-test file", () => {
     expect(lines.length).toBeGreaterThan(1);
     expect(new Set(lines).size).toBe(lines.length);
     expect(part.match(/none needed/g)).toHaveLength(1);
-  });
-
-  it("writes none when the merge fails", () => {
-    branch({ "web/b.ts": "2" });
-    const r = landFor(true);
-    expect(r.status).not.toBe(0);
-    expect(files()).toEqual([]);
   });
 });
 

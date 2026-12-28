@@ -233,7 +233,8 @@ describe("prReady", () => {
 
     it("that turns out not to come leaves a topic wave its code review", () => {
       const facts = { review: () => 4 };
-      expect(ready(["waiting", "out-of-credits"], { row: "topic" }, facts).r.outcome).toBe("go");
+      for (const row of ["topic", "builder"])
+        expect(ready(["waiting", "out-of-credits"], { row }, facts).r.outcome, row).toBe("go");
       expect(ready(["waiting", "out-of-credits"], {}, facts).r).toMatchObject(refused("codex"));
     });
   });

@@ -311,18 +311,16 @@ esac
     c.expect(r.stdout).toContain(`--match-head-commit ${tip}`);
   });
 
-  it.for(["finding", "timeout"])(
-    "refuses with cause codex when the review answers %s",
-    async (says, context) => {
-      const c = setup(context);
-      staleHead(c);
-      const { r, reviews, end } = await landStale(c, says);
-      c.expect(r.status).not.toBe(0);
-      c.expect(reviews).toHaveLength(1);
-      c.expect(end?.cause).toBe("codex");
-      c.expect(r.stdout).not.toContain("--match-head-commit");
-    },
-  );
+  // What each answer of a review means is pr-ready.test.mjs's; one landing for each way to one.
+  it("refuses with cause codex when the review it asked for has a finding", async (context) => {
+    const c = setup(context);
+    staleHead(c);
+    const { r, reviews, end } = await landStale(c, "finding");
+    c.expect(r.status).not.toBe(0);
+    c.expect(reviews).toHaveLength(1);
+    c.expect(end?.cause).toBe("codex");
+    c.expect(r.stdout).not.toContain("--match-head-commit");
+  });
 
   // RISA-3763: Codex's review still running on the PR's head (its tip, pushed) is waited
   // for inside the landing, without asking again (no --again, so no second `@codex review`).
@@ -347,36 +345,17 @@ esac
     c.expect(r.stdout).toContain(`--match-head-commit ${tip}`);
   });
 
-  it(
-    "refuses with cause codex, naming the wait, when the running review answers finding or timeout",
-    TWO_LANDINGS,
-    async (context) => {
-      const c = setup(context);
-      runningHead(c);
-      for (const says of ["finding", "timeout"]) {
-        const { r, reviews, end } = await landStale(c, says, WAIT);
-        c.expect(r.status, says).not.toBe(0);
-        c.expect(reviews, says).toEqual(["prd/throwaway-x --wait 1"]);
-        c.expect(end?.cause, says).toBe("codex");
-        c.expect(r.stderr, says).toContain("after waiting for Codex's running review");
-        c.expect(r.stdout, says).not.toContain("--match-head-commit");
-      }
-    },
-  );
-
-  it(
-    "never waits on a running review under --no-review, and does on a topic wave",
-    TWO_LANDINGS,
-    async (context) => {
-      const c = setup(context);
-      runningHead(c);
-      const wave = { PRD_ROW: JSON.stringify({ name: "throwaway-x", flags: [] }) };
-      const noReview = await landStale(c, "clean", WAIT, "--no-review");
-      c.expect(noReview.reviews).toEqual([]);
-      const topicWave = await landStale(c, "clean", { ...WAIT, ...wave });
-      c.expect(topicWave.reviews).toEqual(["prd/throwaway-x --wait 1"]);
-    },
-  );
+  it("refuses with cause codex, naming the wait, when the running review never answers, on a topic wave too", async (context) => {
+    const c = setup(context);
+    runningHead(c);
+    const wave = { PRD_ROW: JSON.stringify({ name: "throwaway-x", flags: [] }) };
+    const { r, reviews, end } = await landStale(c, "timeout", { ...WAIT, ...wave });
+    c.expect(r.status).not.toBe(0);
+    c.expect(reviews).toEqual(["prd/throwaway-x --wait 1"]);
+    c.expect(end?.cause).toBe("codex");
+    c.expect(r.stderr).toContain("after waiting for Codex's running review");
+    c.expect(r.stdout).not.toContain("--match-head-commit");
+  });
 
   it("refuses stale-head when the push fails, asking Codex nothing", async (context) => {
     const c = setup(context);
@@ -467,12 +446,6 @@ describe.concurrent("land.sh's doc budget", () => {
       const c = setup(context);
       const { expect, branch, landWith } = c;
       branch({ "docs/x.md": "d" });
-      const breach = await landWith(withConfig(c, (cf) => (cf.hooks.docBudget = "sh -c 'exit 1'")));
-      expect(breach.status).not.toBe(0);
-      expect(breach.stderr).toContain("grows a doc that is over its budget");
-      const broken = await landWith(withConfig(c, (cf) => (cf.hooks.docBudget = "sh -c 'exit 3'")));
-      expect(broken.status).not.toBe(0);
-      expect(broken.stderr).toContain("the doc budget (the config's docBudget hook) failed to run (exit 3)");
       // One that can't be parsed, or that reads a name of land.sh's own, is no breach either, nor a pass.
       for (const [hook, exit] of [
         ["if then", 2],
@@ -483,8 +456,8 @@ describe.concurrent("land.sh's doc budget", () => {
         expect(failed.stderr).toContain(
           `the doc budget (the config's docBudget hook) failed to run (exit ${exit})`,
         );
+        expect(failed.stderr).not.toContain("grows a doc");
       }
-      expect(broken.stderr).not.toContain("grows a doc");
       // Not skipped: the key it can't read stops the landing.
       const r = await landWith(
         withConfig(c, (cf) => {

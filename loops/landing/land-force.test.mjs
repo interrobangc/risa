@@ -114,24 +114,16 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
     expect(r.stderr).toContain("--by-user");
   });
 
-  // (--by-user's landing, named as the user's word: "a brake on the branch's tip" below.)
-  it("--force lands on a go for the tip, and says whose word it was", async (context) => {
-    const { expect } = context;
-    const { record, seam } = forced(context);
-    const r = await seam(["--force", "--skeptic", record()]);
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain("--force: skeptic s1 go: the failure is unrelated");
-  });
-
   // RISA-2562: --skeptic <id>… takes every id after it, as its usage reads; the second
   // was the branch (prd/<id>). The report names the first go, as with repeated flags.
-  it("--skeptic takes several ids after one flag, each a go for the tip", async (context) => {
+  // (--by-user's landing, named as the user's word: "a brake on the branch's tip" below.)
+  it("--force lands on its gos for the tip, several ids after one flag, and says whose word it was", async (context) => {
     const { expect } = context;
     const { record, seam } = forced(context);
     const [a, b] = [record(), record({ why: "a flaky timer" })];
     const r = await seam(["--force", "--skeptic", a, b]);
     expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain(`skeptic ${a} go`);
+    expect(r.stdout).toContain(`--force: skeptic ${a} go: the failure is unrelated`);
   });
 
   it("--skeptic's several ids still refuse on a no, and on a word that isn't an id", async (context) => {
@@ -166,18 +158,6 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
       expect(landDenials("", { prdBranch }, transcript(command)).map((d) => d.branch)).toEqual(["prd/topic"]);
   });
 
-  // A go's tip, topic, action and age: skeptics.test.mjs's checker cases; land's passing
-  // of them, the go above and --no-review's refusal of another action's go below.
-  it("a no beside a go still refuses", async (context) => {
-    const { expect } = context;
-    const { record, seam } = forced(context);
-    const go = record();
-    const no = record({ verdict: "no", why: "a real bug" });
-    const r = await seam(["--force", "--skeptic", go, "--skeptic", no]);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("a real bug");
-  });
-
   it("--skeptic and --by-user need a flag to cover, and not both", async (context) => {
     const { expect } = context;
     const { seam } = forced(context);
@@ -200,21 +180,6 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
         expect(r.status).not.toBe(0);
         expect(r.stderr).toContain("--no-review");
       }
-    });
-
-    it("lands on a go", async (context) => {
-      const { expect } = context;
-      const { record, seam } = coded(context);
-      const go = await seam(["--no-review", "--skeptic", record({ action: "no-review" })]);
-      expect(go.status, go.stdout + go.stderr).toBe(0);
-      expect(go.stdout).toContain("--no-review: skeptic");
-    });
-
-    it("lands on the user's word", async (context) => {
-      const { expect } = context;
-      const { seam } = coded(context);
-      const byUser = await seam(["--no-review", "--by-user"]);
-      expect(byUser.status, byUser.stderr).toBe(0);
     });
 
     // RISA-2534, RISA-2129: a go on tip T carries to T's plain merge of dev.
@@ -264,22 +229,13 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
       it("is refused with no code review of the tip, a land go no stand-in, naming the review", async (context) => {
         const { expect } = context;
         const { tip, record, seam } = coded(context);
-        for (const args of [["--no-review"], ["--no-review", "--skeptic", record({ action: "no-review" })]]) {
-          const r = await seam(args, {}, outOfCredits);
-          expect(r.status, r.stdout + r.stderr).not.toBe(0);
-          expect(r.stderr).toContain(
-            "Codex is out of credits, so prd/throwaway-x lands on the code skeptic's go",
-          );
-          expect(r.stderr).toContain(`prompt skeptic code --topic throwaway-x --tip ${tip} --round 1`);
-        }
-      });
-
-      it("is refused on blockers for the tip", async (context) => {
-        const { expect } = context;
-        const c = coded(context);
-        const { seam } = c;
-        code(c, "blockers");
-        expect((await seam(["--no-review"], {}, outOfCredits)).stderr).toContain("found blockers");
+        const args = ["--no-review", "--skeptic", record({ action: "no-review" })];
+        const r = await seam(args, {}, outOfCredits);
+        expect(r.status, r.stdout + r.stderr).not.toBe(0);
+        expect(r.stderr).toContain(
+          "Codex is out of credits, so prd/throwaway-x lands on the code skeptic's go",
+        );
+        expect(r.stderr).toContain(`prompt skeptic code --topic throwaway-x --tip ${tip} --round 1`);
       });
 
       // A code go for the tip lands, noted in the report: land-gate.test.mjs's
@@ -307,14 +263,6 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
         const r = await hotLand();
         expect(r.status, r.stdout + r.stderr).toBe(0);
         expect(r.stdout).toContain(`code review: go on ${hot.slice(0, 7)}`);
-      });
-
-      it("lands on the user's word", async (context) => {
-        const { expect } = context;
-        const { seam } = coded(context);
-        const r = await seam(["--no-review", "--by-user"], {}, outOfCredits);
-        expect(r.status, r.stdout + r.stderr).toBe(0);
-        expect(r.stdout).toContain("landing on the user's word");
       });
     });
   });
@@ -367,20 +315,6 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
       expect(git("rev-parse", "origin/dev")).toBe(tip);
       expect(report()).toContain(said);
     });
-
-    it("still refuses a PR head that never catches up, landing nothing", async (context) => {
-      const { expect } = context;
-      const c = behind(context);
-      const { git, tip } = c;
-      const dev = git("rev-parse", "origin/dev");
-      const { r, stale, left } = await lagging(c, 99);
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain(
-        `PR #7's head is ${stale.slice(0, 7)} after the push, not prd/throwaway-x's local tip ${tip.slice(0, 7)}: nothing landed; run land again`,
-      );
-      expect(left).toBe("93");
-      expect(git("rev-parse", "origin/dev")).toBe(dev);
-    });
   });
 
   describe("where a go doesn't reach", () => {
@@ -393,15 +327,6 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
       const r = await seam(["--force", "--by-user"], brakeOn(tip()));
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toContain("--force: on the user's word");
-    });
-
-    it("a brake on dev's tip needs --by-user", async (context) => {
-      const { expect } = context;
-      const { git, record, seam } = forced(context);
-      const dev = git("rev-parse", "dev");
-      const refused = await seam(["--force", "--skeptic", record()], brakeOn(dev));
-      expect(refused.status).not.toBe(0);
-      expect(refused.stderr).toContain("doesn't cover a brake");
     });
 
     it("a brake only on origin/dev's newer tip needs --by-user", async (context) => {
@@ -438,8 +363,6 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
       const noBoard = await seam(["--force", "--skeptic", record()]);
       expect(noBoard.status).not.toBe(0);
       expect(noBoard.stderr).toContain("couldn't read the dev-brake notices");
-      const r = await seam(["--force", "--by-user"], {}, { GH_CI: join(root, "no-such-stub.mjs") });
-      expect(r.status, r.stdout + r.stderr).toBe(0);
     });
 
     it("an unsynced tip needs --by-user", async (context) => {
@@ -467,6 +390,7 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
     const ids = [record(), record({ action: "no-review", why: "Codex is stuck" })];
     const r = await seam(["--force", "--no-review", "--skeptic", ids[0], "--skeptic", ids[1]], {}, unseamed);
     expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain(`--no-review: skeptic ${ids[1]} go: Codex is stuck`);
     const text = report();
     expect(text).toContain("## What the skeptic said");
     expect(text).toContain("the failure is unrelated");

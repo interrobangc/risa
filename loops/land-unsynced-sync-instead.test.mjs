@@ -61,67 +61,42 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
       c.atTip(expect);
     });
 
-    // RISA-1765: a conflict only in CHANGELOG.md's Unreleased lines is one sync's
-    // rebuild settles (landing/sync-changelog.ts): land syncs over it in its turn.
+    // What sync's own rebuild settles (landing/sync-changelog.ts), land syncs over in its turn: CHANGELOG.md's
+    // Unreleased lines (RISA-1765), raises of adjacent docs' BUDGETS (RISA-2250) and the context pairs'
+    // counts, added up (RISA-4819).
     const LOG = "# Changelog\n\n## Unreleased\n\n### Fixes\n\n- base\n\n## v0.1.0\n\n- old\n";
     const logWith = (/** @type {string} */ line) => LOG.replace("- base\n", `- base\n${line}\n`);
 
-    it("syncs over a conflict only in CHANGELOG's Unreleased lines, and lands", async (context) => {
+    it("syncs over conflicts only in what a sync settles, and lands", async (context) => {
       const { expect } = context;
       const c = unsynced(context);
-      c.commit({ "CHANGELOG.md": LOG }, "changelog");
-      c.git("push", "-q", "origin", "dev");
-      c.started({ "CHANGELOG.md": logWith("- mine"), "web/b.ts": "2", [OWN]: "own" });
-      c.toDev({ "CHANGELOG.md": logWith("- theirs") });
-      ciGreen(c);
-      const r = await c.go({ PR_HEAD_REMOTE: "1" });
-      expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout).toContain("land syncs prd/throwaway-x");
-      const landed = c.git("show", "prd/throwaway-x:CHANGELOG.md");
-      expect(landed).toContain("- mine");
-      expect(landed).toContain("- theirs");
-      expect(landed).not.toContain("<<<<<<<");
-      synced(expect, c);
-    });
-
-    // RISA-2250: raises of adjacent docs' budgets conflict only inside BUDGETS, which
-    // sync's rebuild settles with each doc's higher budget: land syncs over it too.
-    it("syncs over a conflict only in docs-budget.ts's BUDGETS, and lands", async (context) => {
-      const { expect } = context;
-      const c = unsynced(context);
-      const FILE = "loops/docs-budget.ts";
-      const budgets = readFileSync(join(c.repo, FILE), "utf8");
+      const BUDGETS = "loops/docs-budget.ts";
+      const budgets = readFileSync(join(c.repo, BUDGETS), "utf8");
       const raise = (/** @type {string} */ doc) =>
         budgets.replace(new RegExp(`"${doc}": [^,]+,`), `"${doc}": 1 * 99999,`);
-      c.commit({ "CHANGELOG.md": LOG }, "changelog");
-      c.git("push", "-q", "origin", "dev");
-      c.started({ [FILE]: raise("backlog.md"), "web/b.ts": "2", [OWN]: "own" });
-      c.toDev({ [FILE]: raise("hotfix.md") });
-      ciGreen(c);
-      const r = await c.go({ PR_HEAD_REMOTE: "1" });
-      expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout).toContain("land syncs prd/throwaway-x");
-      const landed = c.git("show", `prd/throwaway-x:${FILE}`);
-      expect(landed).toContain('"backlog.md": 1 * 99999,');
-      expect(landed).toContain('"hotfix.md": 1 * 99999,');
-      synced(expect, c);
-    });
-
-    // RISA-4819: two topics moving imports conflict in the context pairs' counts, which sync adds up.
-    it("syncs over a conflict only in the context pairs' counts, and lands", async (context) => {
-      const { expect } = context;
-      const c = unsynced(context);
-      const FILE = "loops/checks/context-pairs.json";
+      const PAIRS = "loops/checks/context-pairs.json";
       const pairs = (/** @type {number} */ n) => `${JSON.stringify({ allowed: { "a -> b": n } }, null, 2)}\n`;
-      c.commit({ "CHANGELOG.md": LOG, [FILE]: pairs(5) }, "pairs");
+      c.commit({ "CHANGELOG.md": LOG, [PAIRS]: pairs(5) }, "changelog and pairs");
       c.git("push", "-q", "origin", "dev");
-      c.started({ [FILE]: pairs(6), "web/b.ts": "2", [OWN]: "own" });
-      c.toDev({ [FILE]: pairs(8) });
+      c.started({
+        "CHANGELOG.md": logWith("- mine"),
+        [BUDGETS]: raise("backlog.md"),
+        [PAIRS]: pairs(6),
+        "web/b.ts": "2",
+        [OWN]: "own",
+      });
+      c.toDev({ "CHANGELOG.md": logWith("- theirs"), [BUDGETS]: raise("hotfix.md"), [PAIRS]: pairs(8) });
       ciGreen(c);
       const r = await c.go({ PR_HEAD_REMOTE: "1" });
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect(r.stdout).toContain("land syncs prd/throwaway-x");
-      expect(c.git("show", `prd/throwaway-x:${FILE}`)).toBe(pairs(9).trim());
+      const landed = (/** @type {string} */ file) => c.git("show", `prd/throwaway-x:${file}`);
+      expect(landed("CHANGELOG.md")).toContain("- mine");
+      expect(landed("CHANGELOG.md")).toContain("- theirs");
+      expect(landed("CHANGELOG.md")).not.toContain("<<<<<<<");
+      expect(landed(BUDGETS)).toContain('"backlog.md": 1 * 99999,');
+      expect(landed(BUDGETS)).toContain('"hotfix.md": 1 * 99999,');
+      expect(landed(PAIRS)).toBe(pairs(9).trim());
       synced(expect, c);
     });
 
@@ -177,11 +152,4 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
       synced(expect, c);
     });
   });
-
-  // RISA-1586: another process fetching origin/dev at the same moment holds its ref
-  // lock, and git fails the landing's fetch with "cannot lock ref". A git on PATH
-  // logs each fetch's exit code and, with FETCH_FREE set, frees the lock once a
-  // fetch has failed on it (the barrier: no timing). The fetch is land_unsynced's,
-  // after the typecheck, which moves origin/dev (so the fetch has a ref to lock)
-  // and takes the lock.
 });

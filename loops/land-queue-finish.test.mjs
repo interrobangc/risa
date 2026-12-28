@@ -1,7 +1,7 @@
 // landing/land.sh's trunk writes under the landing queue's lock (landing-queue-2, slice 1): a PR
 // landing that closes a quarantined item makes its quarantine commit at the head, before
 // it leaves (RISA-1578); a resume that still owes it takes the queue for it, as an
-// ordinary entry; a hot landing that lost the head rejoins without hot (RISA-1583). On
+// ordinary entry. A hot landing that lost the head: land-queue-hot.test.mjs. On
 // test-support/land-fixture.mjs's throwaway repo with the queue on a file (usePreparedLandRepo):
 // B-1 is prd/throwaway-x's done item. The stub gh answers for PR #7 (prd/throwaway-x), a
 // merge pushing the branch to origin's dev and logging it; origin's post-receive hook
@@ -31,8 +31,6 @@ usePreparedLandRepo(
   () => {
     writeFileSync(join(root, "bin", "gh"), GH);
     writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
-    writeFileSync(join(root, "gh-ci-wrap.mjs"), WRAP);
-    writeFileSync(join(root, "drop.mjs"), DROP);
     writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, requested: green }));
     writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
     commit({ [quarantineIn(join(root, "config", "risa.json"))]: LIST }, "chore(backlog): filed from CI");
@@ -60,25 +58,6 @@ case "$1 $2" in
     printf '{"data":{"repository":{"pullRequest":{"number":7,"url":"https://example.test/pr/7","state":"OPEN","headRefName":"prd/throwaway-x","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":[]},"reactions":{"nodes":[]}}}}}' "$head" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
-`;
-
-// The stubbed CI, wrapped: with GATE_HOLD set, every CI call waits for that file.
-const WRAP = `import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-for (let i = 0; process.env.GATE_HOLD && !existsSync(process.env.GATE_HOLD) && i < ${tries(100)}; i++) pause(100);
-const r = spawnSync(process.execPath, [process.env.GH_CI_REAL, ...process.argv.slice(2)], { stdio: "inherit" });
-process.exit(r.status ?? 1);
-`;
-
-// Drop one branch's entry from the queue file, under its lock: node drop.mjs <file> <branch>.
-const DROP = `import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-const [file, branch] = process.argv.slice(2);
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-for (;;) { try { mkdirSync(file + ".lock"); break; } catch { pause(10); } }
-const q = JSON.parse(readFileSync(file, "utf8"));
-writeFileSync(file, JSON.stringify({ ...q, entries: q.entries.filter((e) => e.branch !== branch) }));
-rmSync(file + ".lock", { recursive: true, force: true });
 `;
 
 const DROPPED = "drop the quarantine lines of B-1 (landed)";
@@ -128,12 +107,10 @@ const emptyQueue = () => {
 const env = (extra = {}) => ({
   ...process.env,
   PATH: `${join(root, "bin")}:${process.env.PATH}`,
-  GH_CI: join(root, "gh-ci-wrap.mjs"),
-  GH_CI_REAL: join(root, "gh-ci.mjs"),
+  GH_CI: join(root, "gh-ci.mjs"),
   GH_CI_FIXTURE: join(root, "fixture.json"),
   GH_MERGE_LOG: join(root, "merges.log"),
   CI_FILE_LOG: join(root, "ci-file.log"),
-  DROP_JS: join(root, "drop.mjs"),
   RISA_CI_POLL: "0",
   RISA_LAND_WATCH: "off",
   RISA_LAND_QUEUE_POLL: "0.2",
@@ -207,21 +184,6 @@ done
 });
 
 describe("landing/land.sh's quarantine commit in the landing queue", () => {
-  it("a PR landing makes it at the head, before it leaves, and the dev-sync step makes no second", () => {
-    prdBranch();
-    const r = land(ARGS);
-    expect(r.status, out(r)).toBe(0);
-    expect(merges()).toEqual(["prd/throwaway-x"]);
-    // The entry was still in the queue when the commit reached origin.
-    expect(snapshot().map((e) => e.branch)).toEqual(["prd/throwaway-x"]);
-    expect(drops()).toHaveLength(1);
-    expect(out(r).match(/dropped from /g)).toHaveLength(1);
-    expect(out(r).indexOf("dropped from ")).toBeLessThan(out(r).indexOf("Landed prd/throwaway-x"));
-    expect(listOnOrigin()).toBe(LEFT);
-    expect(git("rev-parse", "dev")).toBe(originDev());
-    expect(entries()).toEqual([]);
-  });
-
   it("a resume cut off before it waits for the head as an ordinary entry, commits and leaves", () => {
     prdBranch();
     const cut = land(ARGS, { RISA_LAND_KILL_AT: "quarantine" });
@@ -253,11 +215,19 @@ wait`,
     expect(entries()).toEqual([]);
   });
 
-  it("a resume with the commit already made makes no queue call", () => {
+  it("a PR landing makes it at the head, before it leaves, and its resume makes no second and no queue call", () => {
     prdBranch();
     const cut = land(ARGS, { RISA_LAND_KILL_AT: "mark" });
     expect(cut.status).not.toBe(0);
+    expect(merges()).toEqual(["prd/throwaway-x"]);
+    // The entry was still in the queue when the commit reached origin.
+    expect(snapshot().map((e) => e.branch)).toEqual(["prd/throwaway-x"]);
+    expect(out(cut).match(/dropped from /g)).toHaveLength(1);
+    expect(out(cut)).toMatch(/dropped from [^]*Landed prd\/throwaway-x/);
+    // And the landing left it itself, before it was cut off.
+    expect(entries()).toEqual([]);
     expect(drops()).toHaveLength(1);
+    expect(listOnOrigin()).toBe(LEFT);
     emptyQueue();
     joinAs("prd/throwaway-other");
     const held = readFileSync(queueFile, "utf8");
@@ -266,7 +236,9 @@ wait`,
     expect(r.stdout).toContain("finish");
     expect(out(r)).not.toContain("landing queue");
     expect(readFileSync(queueFile, "utf8")).toBe(held);
+    // The dev-sync step brings it in, and makes no second.
     expect(drops()).toHaveLength(1);
+    expect(git("rev-parse", "dev")).toBe(originDev());
   });
 });
 
@@ -283,37 +255,5 @@ describe("landing/land.sh's local landing resume in the landing queue", () => {
     expect(r.status, out(r)).toBe(0);
     expect(r.stdout).toContain("finish");
     expect(readFileSync(queueFile, "utf8")).toBe(held);
-  });
-});
-
-describe("landing/land.sh's hot lane is the first admission's alone", () => {
-  it("a hot landing that loses the head rejoins without hot, behind an ordinary entry that joined before it", () => {
-    prdBranch();
-    const r = drive(
-      `(bash loops/landing/land.sh throwaway-x -m "feat(throwaway-x): t (B-1)" --no-review --by-user --hot > "$R/x.out" 2>&1; echo $? > "$R/x.rc") &
-${until(`grep -q "at place 0 (the head)" "$R/x.out" 2>/dev/null`)}
-node loops/landing/land-queue-cli.ts enter --branch prd/throwaway-o > "$R/o.id" 2> "$R/o.err" &
-${until(`grep -q "at place 1" "$R/o.err" 2>/dev/null`)}
-node "$DROP_JS" "$RISA_LAND_QUEUE_FILE" prd/throwaway-x
-${until(`[[ -s "$R/o.id" ]]`)}
-touch "$R/gate-open"
-${until(`grep -q "at place 1 (head: prd/throwaway-o)" "$R/x.out" 2>/dev/null`)}
-cp "$RISA_LAND_QUEUE_FILE" "$R/rejoined.json"
-node loops/landing/land-queue-cli.ts leave --id "$(cat "$R/o.id")"
-wait`,
-      { GATE_HOLD: join(root, "gate-open") },
-    );
-    expect(r.status, out(r)).toBe(0);
-    expect(rc("x"), said("x")).toBe(0);
-    expect(said("x")).toContain("prd/throwaway-x joined fixture's landing queue at place 0 (the head)");
-    expect(said("x")).toContain(
-      "prd/throwaway-x lost the landing queue's lock before its merge: back to the landing queue",
-    );
-    const rejoined = JSON.parse(readFileSync(join(root, "rejoined.json"), "utf8")).entries;
-    expect(rejoined.map((e) => e.branch)).toEqual(["prd/throwaway-o", "prd/throwaway-x"]);
-    expect(rejoined[1].hot).toBe(false);
-    expect(rejoined[1].hotBy).toBe(null);
-    expect(merges()).toEqual(["prd/throwaway-x"]);
-    expect(entries()).toEqual([]);
   });
 });

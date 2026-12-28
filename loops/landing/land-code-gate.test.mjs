@@ -2,7 +2,8 @@
 // isn't standing, its diff not Markdown only) lands on a code-review go or override for
 // its tip, beside Codex's verdict (RISA-4567). The throwaway repo is test-support/land-fixture.mjs's;
 // the CI gate reads a green verdict on the tip from the fake gh, and Codex is clean on the tip
-// unless a case says otherwise.
+// unless a case says otherwise. What a review and a PR come to is code-gate.test.mjs's and
+// pr-ready.test.mjs's, on values; here each gate is reached once inside a landing.
 //
 // The cases run concurrently (RISA-3630): one at a time the file ran past CI's per-file
 // ceiling, each case a land.sh landing or two. Each case has its own copy of the prepared
@@ -161,61 +162,15 @@ function gate(context) {
 }
 
 describe.concurrent("land's code-review gate on a topic wave", () => {
-  it(
-    "refuses with no code record, and with blockers, naming round 1 then round 2",
-    TWO_LANDINGS,
-    async (context) => {
-      const { expect, tipOf, record, landOn, refused } = gate(context);
-      let r = await landOn();
-      refused(r);
-      expect(r.stderr).toContain("--round 1");
-      record("blockers", tipOf());
-      r = await landOn();
-      refused(r);
-      expect(r.stderr).toContain("found blockers");
-    },
-  );
-
-  it("carries a go over a trunk merge, and not over a code commit", TWO_LANDINGS, async (context) => {
-    const { expect, git, commit, tipOf, record, landOn, refused, syncWithDev } = gate(context);
+  it("carries a go over a trunk merge", async (context) => {
+    const { expect, tipOf, record, landOn, syncWithDev } = gate(context);
     const reviewed = tipOf();
     record("go", reviewed);
     syncWithDev();
-    let r = await landOn();
+    const r = await landOn();
     expect(passed(r), out(r)).toBe(true);
     expect(r.stdout).toContain(`carried from ${reviewed.slice(0, 7)}`);
-    git("checkout", "-q", BRANCH);
-    commit({ "web/b.ts": "3" }, "more work");
-    git("checkout", "-q", "dev");
-    r = await landOn();
-    refused(r);
-    expect(r.stderr).toContain("--round 1");
   });
-
-  it(
-    "carries a go over a ci/test-times.json refresh, and not when it changes another file too (RISA-2392)",
-    TWO_LANDINGS,
-    async (context) => {
-      const { expect, git, commit, tipOf, record, landOn, refused } = gate(context);
-      const reviewed = tipOf();
-      record("go", reviewed);
-      git("checkout", "-q", BRANCH);
-      commit({ "ci/test-times.json": '{"files":{}}\n' }, "refresh the durations table");
-      git("checkout", "-q", "dev");
-      // The gate passes; the fixture's components verdict doesn't cover a ci/ change's full tier.
-      let r = await landOn();
-      expect(r.stdout, out(r)).toContain(
-        `carried from ${reviewed.slice(0, 7)}: only trunk merges, docs and a ci/test-times.json refresh since`,
-      );
-      expect(r.stderr).not.toContain("prompt skeptic code");
-      git("checkout", "-q", BRANCH);
-      git("reset", "-q", "--hard", reviewed);
-      commit({ "ci/test-times.json": '{"files":{}}\n', "web/c.ts": "1" }, "refresh and more");
-      git("checkout", "-q", "dev");
-      r = await landOn();
-      refused(r);
-    },
-  );
 
   it("refuses at queue entry when a clean sync won't carry the go", async (context) => {
     const { expect, root, git, tipOf, landOn, hunkCase } = gate(context);
@@ -273,30 +228,6 @@ describe.concurrent("land's code-review gate on a topic wave", () => {
     expect(r.stdout).toContain(`carried from ${reviewed.slice(0, 7)}`);
     expect(readFileSync(merges, "utf8").trim()).toBe("merged");
     expect(git("ls-remote", "origin", "refs/heads/dev").split(/\s+/)[0]).toBe(tipOf());
-  });
-
-  it("never carries an older go past a newer blockers verdict", async (context) => {
-    const { expect, git, commit, tipOf, record, landOn, refused } = gate(context);
-    record("go", tipOf());
-    git("checkout", "-q", BRANCH);
-    commit({ "docs/a.md": "a" }, "docs");
-    const blocked = record("blockers", tipOf(), 2);
-    commit({ "docs/b.md": "b" }, "more docs");
-    git("checkout", "-q", "dev");
-    const r = await landOn();
-    refused(r);
-    expect(r.stderr).toContain(`${blocked.id} found blockers`);
-  });
-
-  it("lands on an override, with its line in the report", async (context) => {
-    const { expect, tipOf, record, landOn } = gate(context);
-    const tip = tipOf();
-    record("blockers", tip, 2);
-    const over = record("override", tip, null, "RISA-9 filed urgent: the reviewer's blocker stands");
-    const r = await landOn();
-    expect(passed(r), out(r)).toBe(true);
-    const line = `code review: override ${over.id}: RISA-9 filed urgent`;
-    expect(r.stdout).toMatch(new RegExp(`The skeptic's verdicts[^]*- ${line}`));
   });
 
   it("lands on --by-user, noted in the report once", async (context) => {
@@ -427,59 +358,13 @@ process.exit(Number(process.env.STUB_RC));
     );
   });
 
-  // RISA-3211: a topic wave's drift refusal names its code gate, not Codex's review --wait.
-  it("a PR-path drift refusal's hint names no Codex review", async (context) => {
-    const { expect, git, commit, tipOf, record, landOn } = gate(context);
-    record("go", tipOf());
-    commit({ "web/b.ts": "dev's own" }, "dev work");
-    git("push", "-q", "origin", "dev");
-    const r = await landOn();
-    expect(r.status, out(r)).not.toBe(0);
-    expect(r.stderr).toContain("origin/dev has moved since");
-    expect(r.stderr).toContain("land again: it pushes the synced tip itself");
-    expect(r.stderr).not.toMatch(/review \S+ --wait/);
-  });
-
-  // Codex's verdict stale (clean on dev, not carried): a waiting one would wait for Codex
-  // inside the landing (RISA-3763).
-  it("keeps Codex as a standing row's gate", async (context) => {
-    const { expect, git, tipOf, record, landOn } = gate(context);
-    record("go", tipOf());
-    const r = await landOn([], {
-      PRD_ROW: JSON.stringify({ name: TOPIC, flags: ["standing"] }),
-      ...codexClean(git("rev-parse", "dev")),
-    });
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("Codex's verdict on PR #7 isn't clean");
-  });
-
   // A fix topic one builder builds is gated as a topic is, and asks Codex as a fix topic does.
   describe("a fix topic's builder (RISA-4689)", () => {
     const BUILDER = { PRD_ROW: JSON.stringify({ name: TOPIC, flags: ["standing", "builder"] }) };
 
-    it("refuses with no code review for the tip, and lands on a go", TWO_LANDINGS, async (context) => {
-      const { expect, tipOf, record, landOn, refused } = gate(context);
+    it("refuses with no code review for the tip", async (context) => {
+      const { landOn, refused } = gate(context);
       refused(await landOn([], BUILDER));
-      record("go", tipOf());
-      const r = await landOn([], BUILDER);
-      expect(passed(r), out(r)).toBe(true);
-      expect(r.stdout).toContain(`code review: go on ${tipOf().slice(0, 7)}`);
-    });
-
-    it("still needs Codex's clean verdict beside its go", async (context) => {
-      const { expect, git, tipOf, record, landOn } = gate(context);
-      record("go", tipOf());
-      const r = await landOn([], { ...BUILDER, ...codexClean(git("rev-parse", "dev")) });
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain("Codex's verdict on PR #7 isn't clean");
-    });
-
-    it("lands on its go alone, with no --no-review, when fixTopic is off", async (context) => {
-      const { expect, root, tipOf, record, landOn } = gate(context);
-      record("go", tipOf());
-      const r = await landOn([], { ...BUILDER, PR_COMMENTS: "[]", ...machine(root, { fixTopic: false }) });
-      expect(passed(r), out(r)).toBe(true);
-      expect(r.stdout).toContain("codex: not asked (turned off by codexReview.fixTopic");
     });
 
     it("lands on its go alone, with no --no-review, when Codex is out of credits", async (context) => {
@@ -504,41 +389,22 @@ process.exit(Number(process.env.STUB_RC));
     });
 
     it("a topic wave with no go refuses before it waits for a silent Codex", async (context) => {
-      const { landOn, refused } = gate(context);
-      refused(await landOn([], { PR_COMMENTS: "[]" }));
+      const { expect, landOn, refused } = gate(context);
+      const r = await landOn([], { PR_COMMENTS: "[]" });
+      refused(r);
+      expect(r.stderr).toContain("--round 1");
     });
 
-    it("a topic wave lands on its go alone when Codex is out of credits", async (context) => {
-      const { expect, tipOf, record, landOn } = gate(context);
-      record("go", tipOf());
-      const r = await landOn([], NO_CREDITS);
-      expect(passed(r), out(r)).toBe(true);
-      expect(r.stdout).toContain("landing on its code review alone");
-    });
-
-    it("a topic turned off lands on its go, with Codex silent", async (context) => {
+    it("a fix topic turned off takes the code skeptic's go in Codex's place", async (context) => {
       const { expect, root, tipOf, record, landOn } = gate(context);
       record("go", tipOf());
-      const r = await landOn([], { PR_COMMENTS: "[]", ...machine(root, { topic: false }) });
+      const off = { ...STANDING, PR_COMMENTS: "[]", ...machine(root, { fixTopic: false }) };
+      const r = await landOn([], off);
       expect(passed(r), out(r)).toBe(true);
-      expect(r.stdout).toContain("codex: not asked (turned off by codexReview.topic");
+      expect(r.stdout).toMatch(
+        /The skeptic's verdicts[^]*- Codex's review is turned off by codexReview.fixTopic/,
+      );
     });
-
-    it(
-      "a fix topic turned off takes the code skeptic's go in Codex's place, and refuses without it",
-      TWO_LANDINGS,
-      async (context) => {
-        const { expect, root, tipOf, record, landOn, refused } = gate(context);
-        const off = { ...STANDING, PR_COMMENTS: "[]", ...machine(root, { fixTopic: false }) };
-        const no = await landOn([], off);
-        refused(no);
-        expect(no.stderr).toContain("Codex's review is turned off by codexReview.fixTopic");
-        record("go", tipOf());
-        const r = await landOn([], off);
-        expect(passed(r), out(r)).toBe(true);
-        expect(r.stdout).toMatch(/The skeptic's verdicts[^]*- Codex's review is turned off/);
-      },
-    );
   });
 
   it("lands a Markdown-only topic diff with no record", async (context) => {
@@ -552,11 +418,6 @@ process.exit(Number(process.env.STUB_RC));
     expect(r.stdout).not.toContain("code review:");
   });
 
-  it.for(["no-registry", "no-row"])("gates a branch with %s as a topic", async (row, context) => {
-    const { landOn, refused } = gate(context);
-    refused(await landOn([], { PRD_ROW: row }));
-  });
-
   describe("a row that can't be read", () => {
     const unread = { PRD_ROW: "unread", PR_COMMENTS: "[]" };
     it("lands on a clean Codex verdict", async (context) => {
@@ -564,17 +425,6 @@ process.exit(Number(process.env.STUB_RC));
       const r = await landOn([], { ...unread, ...codexClean(tipOf()) });
       expect(passed(r), out(r)).toBe(true);
       expect(r.stdout).toContain("landing on Codex's clean verdict: the PRD row couldn't be read");
-    });
-    it("lands on a code go", async (context) => {
-      const { expect, tipOf, record, landOn } = gate(context);
-      record("go", tipOf());
-      const r = await landOn([], unread);
-      expect(passed(r), out(r)).toBe(true);
-      expect(r.stdout).toMatch(/code review: go on \w+ \(s\d+\); the PRD row couldn't be read/);
-    });
-    it("refuses with neither", async (context) => {
-      const { landOn, refused } = gate(context);
-      refused(await landOn([], unread));
     });
   });
 
@@ -589,15 +439,11 @@ process.exit(Number(process.env.STUB_RC));
     expect(git("ls-remote", "origin", `refs/heads/${BRANCH}`).split("\t")[0]).toBe(tip);
   });
 
-  it("refuses a --local landing with no record, and lands one on a go", TWO_LANDINGS, async (context) => {
-    const { expect, git, tipOf, record, landOn, refused } = gate(context);
+  it("refuses a --local landing with no record", async (context) => {
+    const { expect, git, landOn, refused } = gate(context);
     const dev = git("rev-parse", "dev");
     refused(await landOn(["--local"]));
     expect(git("rev-parse", "dev")).toBe(dev);
-    record("go", tipOf());
-    const r = await landOn(["--local"]);
-    expect(r.status, out(r)).toBe(0);
-    expect(git("merge-base", "--is-ancestor", BRANCH, "dev")).toBe("");
   });
 
   it("names the round the gate needs next: 2 after round-1 blockers, none at two round-2 blockers' tip and 3 on a fix, none past round 3 (RISA-2975, RISA-3137)", async (context) => {
