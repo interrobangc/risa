@@ -29,6 +29,7 @@ import { bgCalls, bgClaudeStub } from "../test-support/bg-claude-stub.ts";
 import { carryOnPrompt } from "../sessions/open-choice.ts";
 import { adapterFor } from "../providers/door.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, stopGroupsUnder, tempDir } from "../test-support/test-temp.mjs";
@@ -285,6 +286,7 @@ export const until = async (what, ms = 10_000) => {
 
 /** The file's throwaway repo: call once at the top of a test file. */
 export function useDispatchRepo() {
+  const compileCache = useCompileCache();
   beforeAll(() => {
     root = realpathSync(tempDir("dispatch-test-"));
     main = join(root, "repo");
@@ -381,10 +383,10 @@ export function useDispatchRepo() {
       RISA_CLAUDE_CONFIG: claudeConfig,
       STUB_STATE: state,
       STUB_ROWS: rowsFile,
-      // Node's compile cache, the file's own: each dispatcher run is a node start that strips
+      // Node's compile cache, the run's where it has one (compile-cache.ts): each dispatcher run is a node start that strips
       // the types of its whole import graph, seconds alone and 10-20 s under load; the cache
-      // keeps that work across the file's runs, a start some 2.5 times faster (RISA-4400, RISA-4426).
-      NODE_COMPILE_CACHE: join(root, "compile-cache"),
+      // keeps that work across the runs, a start some 2.5 times faster (RISA-4400, RISA-4426).
+      ...compileCache(root),
     };
   });
   afterAll(async () => {

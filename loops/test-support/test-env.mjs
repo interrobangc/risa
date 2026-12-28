@@ -200,10 +200,16 @@ export const SESSION_PREFIXES = ["RISA_USAGE_", "CLAUDE_CODE_"];
 /**
  * Git's global config under a test home (hermeticEnv's `home`, as GIT_CONFIG_GLOBAL), never
  * the machine's ~/.gitconfig: `user.useConfigOnly`, so git never guesses an identity from the
- * account's name and host as macOS git does, and no identity but the fixture's
+ * account's name and host as macOS git does, no upkeep (NO_UPKEEP), and no identity but the fixture's
  * (GIT_IDENTITY) with `gitIdentity`, as CI's own global config names one (RISA-2478).
  */
 export const GIT_CONFIG_IN_HOME = ".gitconfig";
+
+/**
+ * No auto gc or maintenance in a throwaway repo: git starts one after every commit, merge, fetch and
+ * push, about a third of a commit's CPU, and a detached one can outlive its test.
+ */
+const NO_UPKEEP = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n[receive]\n\tautoGC = false\n";
 
 /**
  * The git global config file under HOME (GIT_CONFIG_IN_HOME), written once if missing.
@@ -217,7 +223,7 @@ function gitConfigIn(home, identity) {
       ? `\tname = ${GIT_IDENTITY.GIT_AUTHOR_NAME}\n\temail = ${GIT_IDENTITY.GIT_AUTHOR_EMAIL}\n`
       : "";
     mkdirSync(home, { recursive: true });
-    writeFileSync(file, `[user]\n\tuseConfigOnly = true\n${named}`);
+    writeFileSync(file, `[user]\n\tuseConfigOnly = true\n${named}${NO_UPKEEP}`);
   }
   return file;
 }
