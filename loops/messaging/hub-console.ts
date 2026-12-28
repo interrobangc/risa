@@ -57,6 +57,8 @@ export type CourierRun = {
   idle?: boolean;
   /** Another name's conversation, which so takes nothing. */
   otherOwner?: string;
+  /** Since when it has had turns the hub hasn't got (run-publish.ts). */
+  behindSince?: string;
 };
 
 export type Standing = {
@@ -89,7 +91,7 @@ export type TakeAnswer =
 const isText = (v: unknown): v is string => typeof v === "string" && v !== "";
 
 /** A's fields KEYS, each a text; the error names OP and the first that isn't. */
-function need(op: string, a: any, ...keys: string[]) {
+export function need(op: string, a: any, ...keys: string[]) {
   for (const k of keys) if (!isText(a?.[k])) throw new Error(`${op}: no ${k}`);
 }
 /** V as a list of texts. */
@@ -235,7 +237,7 @@ async function lookup(db: Db, a: any): Promise<Standing> {
 }
 
 /** The conversation's owner, WHO where it had none. */
-async function ownerOf(t: Tx, who: Owner, conversation: string): Promise<Owner> {
+export async function ownerOf(t: Tx, who: Owner, conversation: string): Promise<Owner> {
   await t.query(
     `insert into console_conversations (conversation, project, name) values ($1, $2, $3)
      on conflict (conversation) do nothing`,
@@ -344,10 +346,22 @@ async function reject(db: Db, a: any): Promise<boolean> {
   return (await mark(db, set, "id = $1 and take_token = $2", [a.id, a.token])).length > 0;
 }
 
+/** The messages IDS that TOKEN claimed are in the conversation: their first time stands. Answers those it marked. */
+export async function markSeen(t: Tx, ids: string[], token: string): Promise<string[]> {
+  const rows = await t.query(
+    `update console_mail set seen_at = now()
+     where state = 'claimed' and take_token = $1 and seen_at is null
+       and id in (select jsonb_array_elements_text($2::text::jsonb)) returning id, project`,
+    [token, JSON.stringify(ids)],
+  );
+  await notify(t, rows);
+  return rows.map((r) => r.id);
+}
+
 async function seen(db: Db, a: any): Promise<boolean> {
   need("console.seen", a, "id", "token");
-  const where = "id = $1 and take_token = $2 and seen_at is null";
-  return (await mark(db, "seen_at = now()", where, [a.id, a.token])).length > 0;
+  await needConsole(db);
+  return db.tx(async (t) => (await markSeen(t, [a.id], a.token)).length > 0);
 }
 
 async function unanswered(db: Db, a: any): Promise<string[]> {

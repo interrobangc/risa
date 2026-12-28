@@ -86,8 +86,8 @@ export function courierPass(
   return { waiting, flags, wakes, refuse };
 }
 
-/** RUN as the machine's beat tells it. */
-export const beatRun = (run: SeenRun): CourierRun => ({
+/** RUN as the machine's beat tells it; BEHIND: since when it has had turns the hub hasn't got (ms). */
+export const beatRun = (run: SeenRun, behind: number | null = null): CourierRun => ({
   project: run.project,
   name: run.name,
   program: run.program,
@@ -97,4 +97,5 @@ export const beatRun = (run: SeenRun): CourierRun => ({
   ...(run.owner !== null && run.owner !== "ours"
     ? { otherOwner: `${run.owner.project}/${run.owner.name}` }
     : {}),
+  ...(behind !== null ? { behindSince: new Date(behind).toISOString() } : {}),
 });

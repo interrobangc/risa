@@ -4,7 +4,7 @@
 // It listens on the hub's `console` channel and passes at each notification and every PASS_MS: it settles takes whose
 // answer was lost, tells the hub what may not have been answered, raises a flag and wakes a session where
 // mail waits (courier-pass.ts), and beats. At its socket (courier-socket.ts) a session's own hook asks for its mail, and
-// the console here sends.
+// the console here sends. The agents' own turns go out by a loop beside this one (run-publish.ts), started here.
 //
 // A message is claimed once, by console.take, which is never called twice for one token. A take is announced in
 // the session's run file before the call and settled after it, so one cut off anywhere (a crash, the hub lost) is
@@ -12,12 +12,10 @@
 // have a bad signature is noted there too, before the hub is asked to reject it.
 // It keeps nothing of its own: started again, it reads all this from the run files and the hub.
 import { createHash, randomUUID } from "node:crypto";
-import { HUB_VAR } from "../config/machine.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { releaseOf } from "../shared/this-release.ts";
 import { HubDown, HubOld, connect as connectHub } from "../store/hub-db.ts";
 import type { Db } from "../store/hub-db.ts";
-import { hubEnv } from "../store/live-backend.ts";
 import { verifyConsoleEnvelope } from "./console-envelope.ts";
 import { beatRun, courierPass } from "./courier-pass.ts";
 import type { RunHere, SeenRun, Waiting } from "./courier-pass.ts";
@@ -25,20 +23,18 @@ import { listenCourier } from "./courier-socket.ts";
 import type { CourierRequest, HandAnswer, HandAsk } from "./courier-socket.ts";
 import { consoleOps } from "./hub-console.ts";
 import type { Owner, Queued, TakeAnswer } from "./hub-console.ts";
+import { hubLink } from "./hub-link.ts";
+import { runTurnsOps } from "./hub-run-turns.ts";
 import type { PostResult } from "./inbox-sweep.ts";
 import { readConsoleKey } from "./messages.ts";
+import { startPublisher } from "./run-publish.ts";
+import type { LogHere, RunRef, StopHere } from "./run-publish.ts";
 
 const PASS_MS = 5_000;
 const EXPIRE_MS = 60_000;
 const BEAT_MS = 20_000;
-/** The first and the longest wait after a lost connection, and the wait on a hub below the migration. */
-const RETRY_MS = 1_000;
-const MAX_RETRY_MS = 30_000;
-const OLD_HUB_MS = 60_000;
 /** A take that isn't on the hub this long after it began never will be: its own limit there is long past. */
 const NEVER_MADE_MS = 60_000;
-/** The seconds a hub call may take: far more than a take's own limit. */
-const CALL_SECONDS = "20";
 
 /** A take: the run that asked, by its records' folder, its name and launch, and the take's token. */
 export type TakeId = { folder: string; name: string; launch: string; token: string };
@@ -47,10 +43,14 @@ export type CourierFacts = {
   machine: string;
   /** The projects here, by their records' folder. */
   projects(): { project: string; folder: string }[];
-  /** The live sessions whose records are in FOLDER, and what sessions there left with no answer known, by name. */
+  /**
+   * The live sessions whose records are in FOLDER, and what sessions there left with no answer known, by name. The run
+   * file of one that is over goes, unless KEEP says that a conversation it names is still to be read.
+   */
   look(
     folder: string,
     now: number,
+    keep: (log: LogHere) => boolean,
   ): Promise<{ runs: Omit<RunHere, "project">[]; left: { name: string; ids: string[] }[] }>;
   /** The machine whose claim holds a name's topic, or null, as the hub's claims say now. */
   holders(db: Db): Promise<(project: string, name: string) => string | null>;
@@ -74,9 +74,19 @@ export type CourierFacts = {
   clearLeft(folder: string, name: string, ids: string[]): void;
   flag(run: RunHere, up: boolean): void;
   wake(run: RunHere, text: string): Promise<PostResult>;
+  /** The conversations the run files in FOLDER name, for those whose program's file can be read so; FAULTS: what couldn't be read. */
+  logs(folder: string): { logs: LogHere[]; faults: string[] };
+  /** CONVERSATION, which RUN held before, is done with; false: there is more of it than was SEEN. */
+  readLog(run: RunRef, conversation: string, seen: { size: number; stops: string[] } | null): boolean;
+  /** STOP is settled: by the message ENTRY, or null, its answer never came. */
+  stopTold(stop: StopHere, entry: string | null): void;
+  /** No conversation in FOLDER is to be read. */
+  forgetLogs(folder: string): void;
 };
 
-type Op = keyof typeof consoleOps;
+const OPS = { ...consoleOps, ...runTurnsOps };
+/** The hub's operations the courier calls. */
+export type CourierOp = keyof typeof OPS;
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** A wake's line: no message's text, and never the same twice, as a repeated line may be dropped. */
@@ -91,20 +101,27 @@ export async function runCourier(
     signal,
     log,
     connect = connectHub,
-    call: hubCall = (db, op, args) => (consoleOps[op] as (db: Db, args: any) => Promise<any>)(db, args),
+    call: hubCall = (db, op, args) => (OPS[op] as (db: Db, args: any) => Promise<any>)(db, args),
     passMs = PASS_MS,
+    beatMs = BEAT_MS,
+    now,
   }: {
     env?: NodeJS.ProcessEnv;
     signal: AbortSignal;
     log: (line: string) => void;
     connect?: typeof connectHub;
     /** The hub's operation OP (tests cut it off). */
-    call?: (db: Db, op: Op, args: any) => Promise<any>;
+    call?: (db: Db, op: CourierOp, args: any) => Promise<any>;
     passMs?: number;
+    beatMs?: number;
+    /** The publisher's clock (tests move it). */
+    now?: () => number;
   },
 ): Promise<void> {
   const startedAt = new Date().toISOString();
-  let hub: Db | null = null;
+  const link = hubLink({ env, connect, log });
+  /** The projects switched on, as the last pass knew them. */
+  let switched: { project: string; folder: string }[] = [];
   let doorAt: string | null = null;
   let waiting: Waiting = {};
   let expiredAt = -Infinity;
@@ -134,7 +151,8 @@ export async function runCourier(
     nudged = false;
   };
 
-  const call = async (op: Op, args?: unknown) => {
+  const call = async (op: CourierOp, args?: unknown) => {
+    const hub = link.db();
     if (!hub) throw new HubDown("the courier has no connection to the hub");
     const answer = await hubCall(hub, op, args);
     doorAt = new Date().toISOString();
@@ -165,6 +183,7 @@ export async function runCourier(
       return { refused };
     };
     if (signal.aborted) return no("the courier is stopping");
+    const hub = link.db();
     if (!hub) return no("the hub is down");
     const closed = facts.whyNot(ask);
     if (closed) return no(closed);
@@ -281,7 +300,7 @@ export async function runCourier(
       startedAt,
       doorAt,
       keyPrint: key && createHash("sha256").update(key).digest("hex").slice(0, 12),
-      runs: runs.map(beatRun),
+      runs: runs.map((run) => beatRun(run, publisher.behind(run))),
     });
     beatAt = Date.now();
   }
@@ -291,12 +310,14 @@ export async function runCourier(
     const projects = facts.projects();
     const names = projects.map((p) => p.project);
     const { on, rows }: Queued = await call("console.queued", { projects: names });
+    switched = projects.filter((p) => on.includes(p.project));
     const holderOf = await facts.holders(db);
     const runs: SeenRun[] = [];
     for (const { project, folder } of projects)
       await part(async () => {
         await settleLost(folder);
-        const seen = await facts.look(folder, Date.now());
+        if (!on.includes(project)) facts.forgetLogs(folder);
+        const seen = await facts.look(folder, Date.now(), publisher.keep);
         for (const run of seen.runs) {
           const holder = holderOf(project, run.name);
           runs.push({ ...run, project, mayTake: holder === null || holder === facts.machine });
@@ -318,55 +339,39 @@ export async function runCourier(
         await call("console.expire");
         expiredAt = Date.now();
       });
-    if (Date.now() - beatAt >= BEAT_MS) await part(() => beat(runs));
+    if (Date.now() - beatAt >= beatMs) await part(() => beat(runs));
   }
 
   /** Listens on its own connection, which opens itself again: each time, what came meanwhile is looked for. */
-  const listen = async (db: Db) => {
+  const listen = (db: Db) => {
     const ours = (project: string) => facts.projects().some((p) => p.project === project);
-    try {
-      await db.listen("console", (project) => ours(project) && nudge(), nudge);
-    } catch (e) {
-      await close();
-      throw e;
-    }
+    return db.listen("console", (project) => ours(project) && nudge(), nudge);
   };
-  /** Closes the connection; a failure is told, never thrown. */
-  const close = async () => {
-    const db = hub;
-    hub = null;
-    try {
-      await (db?.abort ?? db?.end)?.();
-    } catch (e) {
-      log(`the hub's connection didn't close: ${why(e)}`);
-    }
-  };
+  const publisher = startPublisher(facts, {
+    env,
+    signal,
+    log,
+    connect,
+    call: hubCall,
+    projects: () => switched,
+    ...(now ? { now } : {}),
+  });
   const door = await listenCourier(answer, { env, log });
   log(`started, pid ${process.pid}, release ${releaseOf() ?? "unknown"}, as ${facts.machine}`);
-  let retryMs = RETRY_MS;
   while (!signal.aborted) {
     let restMs = passMs;
     try {
-      if (!hub) {
-        const url = String(hubEnv(env)[HUB_VAR] ?? "");
-        hub = await connect(url, { env: { RISA_HUB_QUERY_SECS: CALL_SECONDS, ...env } });
-        await listen(hub);
-      }
-      await pass(hub);
+      await pass(await link.open(listen));
       if (!failed) say("serving");
-      retryMs = RETRY_MS;
+      link.served();
     } catch (e) {
       say(`the pass failed: ${why(e)}`);
-      if (e instanceof HubOld) restMs = OLD_HUB_MS;
-      else if (e instanceof HubDown) {
-        await close();
-        restMs = retryMs;
-        retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
-      }
+      restMs = (await link.lost(e)) ?? restMs;
     }
     await rest(restMs);
   }
   await door.close();
-  await close();
+  await publisher.done;
+  await link.close();
   log(`stopped, pid ${process.pid}`);
 }

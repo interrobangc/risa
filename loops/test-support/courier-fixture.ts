@@ -42,6 +42,7 @@ const STARTED = new Date(processOf(PID)?.startedMs ?? 0).toISOString();
 export const call = (on: any, op: string, args: any): Promise<any> =>
   (OPS as Record<string, any>)[op](on, args);
 let n = 0;
+let sockets = 0;
 
 /** A machine with one project, switched on, and its console key unless KEY is false. */
 export async function machine({ key = true, on = true } = {}) {
@@ -66,8 +67,16 @@ export async function machine({ key = true, on = true } = {}) {
   const sessions = sessionsDirOf(main);
   mkdirSync(sessions, { recursive: true });
   /** A live session NAME and its hook's side; `file` is its run file. */
-  const session = async (name = "scout", { record = {}, conversation = `talk-${project}-${name}` } = {}) => {
-    const run = { sessions, name, launch: `launch-${name}` };
+  const session = async (
+    name = "scout",
+    {
+      record = {},
+      conversation = `talk-${project}-${name}`,
+      transcript = null as string | null,
+      launch = `launch-${name}`,
+    } = {},
+  ) => {
+    const run = { sessions, name, launch };
     writeRecord(sessions, name, {
       kind: "side",
       headless: true,
@@ -77,7 +86,7 @@ export async function machine({ key = true, on = true } = {}) {
       sessionId: conversation,
       ...record,
     });
-    const socket = join(home, `${name}.sock`);
+    const socket = join(home, `s${++sockets}.sock`);
     const wakes: string[] = [];
     const server = createServer((c: any) =>
       c.on("data", (d: any) => wakes.push(JSON.parse(String(d)).message.content)),
@@ -85,10 +94,11 @@ export async function machine({ key = true, on = true } = {}) {
     await new Promise((done) => server.listen(socket, () => done(null)));
     onTestFinished(() => void server.close());
     chat.reserveRun(run);
-    chat.bindRun(run, { conversation, socket }, "", {});
+    chat.bindRun(run, { conversation, transcript, socket }, "", {});
     let took = 0;
     return {
       run,
+      socket,
       wakes,
       file: () => chat.readRun(run) as chat.RunFile,
       flag: () => existsSync(chat.mailFlag(sessions, name)),
@@ -101,14 +111,14 @@ export async function machine({ key = true, on = true } = {}) {
           JSON.stringify(file),
         );
       },
-      /** Its hook's take: the texts given, or why none. */
-      take: async (over = {}) => {
+      /** Its hook's take, answered within TIMEOUTMS: the texts given, or why none. */
+      take: async (over = {}, timeoutMs = 20_000) => {
         const token = `token-${name}-${++took}-${project}`;
         const begun = chat.beginTake(run, token);
         if (begun !== "ok") return begun;
         const { sessions: folder, launch } = run;
         const ask = { folder, name, launch, conversation, token, room: 9_000, ...over };
-        const answer = await askCourier({ ask: "take", ...ask }, { timeoutMs: 20_000, env });
+        const answer = await askCourier({ ask: "take", ...ask }, { timeoutMs, env });
         if ("refused" in answer) return answer.refused;
         chat.gaveTake(run, token);
         return answer.messages.map((m: any) => m.text);
@@ -140,7 +150,15 @@ export async function machine({ key = true, on = true } = {}) {
     seam = call,
     passMs = 100,
     connectTo = null,
-  }: { seam?: typeof call; passMs?: number; connectTo?: (() => Promise<any>) | null } = {}) => {
+    beatMs = 20_000,
+    now = Date.now,
+  }: {
+    seam?: typeof call;
+    passMs?: number;
+    connectTo?: (() => Promise<any>) | null;
+    beatMs?: number;
+    now?: () => number;
+  } = {}) => {
     const stopped = new AbortController();
     const lines: string[] = [];
     const log = (line: string) => void lines.push(line);
@@ -150,6 +168,8 @@ export async function machine({ key = true, on = true } = {}) {
       signal: stopped.signal,
       log,
       passMs,
+      beatMs,
+      now,
       call: (on, op, args) => {
         called.push(op);
         return seam(on, op, args);

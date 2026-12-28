@@ -7,15 +7,16 @@
 // It never fails the call: a fault is one line on stderr, which context-link.sh shows the session.
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { NoCourier, askCourier, consoleMark } from "../messaging/door.ts";
+import { NoCourier, askCourier, consoleMark, takeMark } from "../messaging/door.ts";
 import type { HandAnswer } from "../messaging/door.ts";
-import { hookInput } from "../providers/door.ts";
+import { hookInput, saidAtStop } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { noteStop } from "./chat-logs.ts";
 import * as chat from "./chat-run.ts";
 import { say } from "./hook-say.ts";
 
 /** How long the hand waits for the courier: a budget, not a rollback, as the take may still be made. */
-const ANSWER_MS = 2_000;
+export const ANSWER_MS = 2_000;
 /** What a hook may add to a conversation, and what of it the line that names the take may use beside the ids. */
 const HOOK_MAX = 10_000;
 const HEAD_MAX = 500;
@@ -28,8 +29,11 @@ const WORDS = {
 
 /** What the conversation gets: a line that names the take, then each message after its mark. */
 export function handText(token: string, { messages, word }: Extract<HandAnswer, { messages: unknown }>) {
-  const ids = messages.map((m) => m.id).join(",");
-  const head = `[phone-chat take=${token} ids=${ids}] ${WORDS[word]} Answer in your normal reply: the user reads this conversation.`;
+  const mark = takeMark(
+    token,
+    messages.map((m) => m.id),
+  );
+  const head = `${mark} ${WORDS[word]} Answer in your normal reply: the user reads this conversation.`;
   return [head, ...messages.map((m) => `${consoleMark(m.id)}${m.text}`)].join("\n");
 }
 
@@ -74,6 +78,8 @@ export async function runHand(
   if (event === "prompt") chat.openTurn(run, input.promptId);
   if (event === "tool") chat.inTurn(run, input.promptId, input.toolUseId);
   const stop = event === "stop";
+  // Also when the turn goes on with mail: the answer so far is one of its own.
+  if (stop) noteStop(run, conversation, { turn: input.promptId, said: saidAtStop(raw) });
   const may = !stop || chat.stopsOf(run) < chat.MAX_STOPS;
   const mail = may && existsSync(chat.mailFlag(run.sessions, run.name));
   const given = mail ? await take(run, conversation, env) : null;

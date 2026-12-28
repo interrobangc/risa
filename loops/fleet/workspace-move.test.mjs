@@ -1,6 +1,7 @@
 // The move's steps and the runner (fleet-workspace slice 2): a temp home with one checkout
 // (acme, at src/acme-co) holding two worktrees under .loops/ and one beside it, fictional
 // session, job and ports records naming its old path, and acme-console beside it, unmoved.
+import { adapterFor } from "../providers/door.ts";
 import { SESSION_STATE } from "../sessions/facts-paths.ts";
 import { renameTranscripts } from "../landing/run-log.ts";
 import { runLogIn } from "../shared/run-log-path.ts";
@@ -240,6 +241,30 @@ describe("the move", () => {
   });
 });
 
+describe("a session's run file", () => {
+  it("names its transcript and its earlier ones where they are after the move", () => {
+    const f = fixture();
+    const { wrote } = adapterFor(null);
+    const logs = join(f.h, ".claude", "projects", wrote.folderName(f.from));
+    const talks = ["now", "before"].map((name) => join(logs, `${name}.jsonl`));
+    for (const talk of talks) write(talk, "");
+    const file = join(".loops", ".chat", "scout", "launch-1.json");
+    const [transcript, earlier] = talks;
+    write(join(f.from, file), {
+      v: 1,
+      conversation: "now",
+      transcript,
+      earlier: [{ conversation: "before", transcript: earlier }],
+    });
+    run(f);
+    const moved = JSON.parse(readFileSync(join(f.to, file), "utf8"));
+    for (const at of [moved.transcript, moved.earlier[0].transcript]) {
+      expect(talks).not.toContain(at);
+      expect(existsSync(at)).toBe(true);
+    }
+  });
+});
+
 describe("the job's label", () => {
   it("is this process's config's from before the first step, though the move takes the config's folder away", () => {
     const f = fixture();
@@ -255,7 +280,7 @@ describe("the job's label", () => {
     const code = `import(${JSON.stringify(join(import.meta.dirname, "workspace-steps.ts"))}).then((m) => {
       const job = { installed: true, loaded: true, main: null, tool: null };
       const plan = m.migratePlan({ machine: { repos: [{ path: ${JSON.stringify(f.from)} }] }, autostart: () => job });
-      m.runSteps(plan, { sessionState: { folders: [], isHeartbeat: () => false }, renameInRunLog: () => 0, autostart: () => job, log: (l) => console.log(l) });
+      m.runSteps(plan, { sessionState: { folders: [], transcriptsIn: () => [] }, renameInRunLog: () => 0, autostart: () => job, log: (l) => console.log(l) });
     });`;
     const env = {
       ...process.env,
