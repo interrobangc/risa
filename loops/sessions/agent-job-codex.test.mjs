@@ -23,6 +23,9 @@ import { authorsOf } from "../commands/reviewer-launch.ts";
 import * as reviewSeam from "../build/lander-review.ts";
 import { parseAgentArgs, sessionStart } from "./agent-job.ts";
 import { isFailedResult, isResult, resultPath } from "./agent-job-result.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -140,6 +143,7 @@ describe("one-shot", () => {
     record();
     const env = {
       ...process.env,
+      ...compileCache(root),
       HOME: root,
       PATH: `${bin}${delimiter}${process.env.PATH}`,
       RISA_JOBS_DIR: jobs,

@@ -31,6 +31,9 @@ import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-fi
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 const HERE = new URL("..", import.meta.url).pathname;
 const NODE_MODULES = fileURLToPath(new URL("../../node_modules", import.meta.url));
@@ -106,6 +109,7 @@ beforeAll(async () => {
   ({ url: hubUrl, drop: dropHub } = await freshHub(join(root, "hub")));
   env = {
     ...INHERITED,
+    ...compileCache(root),
     HOME: root,
     PATH: `${bin}:${process.env.PATH}`,
     TRUNK: "dev",

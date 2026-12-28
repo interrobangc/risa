@@ -38,6 +38,9 @@ import { RequestError } from "./request-error.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -985,7 +988,7 @@ describe("session.sh's role (through the wrapper)", () => {
     chmodSync(stub, 0o755);
     const machine = join(root, "machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [{ path: tool, claudeConfigDir: join(root, "acct") }] }));
-    env = { ...process.env, RISA_MACHINE_CONFIG: machine, RISA_CLAUDE_BIN: stub };
+    env = { ...process.env, ...compileCache(root), RISA_MACHINE_CONFIG: machine, RISA_CLAUDE_BIN: stub };
     for (const k of [
       "RISA_CONFIG",
       "RISA_CONFIG_FOUND",

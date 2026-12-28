@@ -17,6 +17,7 @@ import {
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "./test-support/config-fixture.mjs";
+import { sayModules } from "./test-support/test-backlog-files.mjs";
 import { withLock } from "./shared/lock.ts";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
@@ -31,6 +32,7 @@ beforeEach(() => {
   repo = join(root, "repo");
   runGroup("git", ["init", "-q", "-b", "dev", repo]);
   cpSync(HERE, join(repo, "loops"), { recursive: true, filter: (src) => !src.endsWith(".test.mjs") });
+  sayModules(repo);
   const name = runGroup("bash", ["-c", "source loops/shared/lib.sh && echo $project_name"], {
     cwd: repo,
     encoding: "utf8",

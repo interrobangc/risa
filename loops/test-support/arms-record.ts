@@ -33,6 +33,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { poolCores, scaledWait } from "./test-limits.mjs";
+import { useCompileCache } from "./compile-cache.ts";
 import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, runShort, spawnGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
@@ -400,6 +401,8 @@ export function local(f: Project, file: string, text: string, msg = "feat: local
   git(f.repo, "commit", "-qm", msg);
 }
 
+const compileCache = useCompileCache();
+
 /** The same environment everywhere: no inherited RISA_*, a temp HOME and TMPDIR, no machine config. */
 function baseEnv(f: Project): Record<string, string> {
   const env = Object.fromEntries(
@@ -419,6 +422,7 @@ function baseEnv(f: Project): Record<string, string> {
     PATH: path,
     STUB_PATH: path,
     CDPATH: f.root,
+    ...compileCache(f.root),
     NVM_DIR: join(f.home, "nvm"),
     RISA_MACHINE_CONFIG: "",
     RISA_NO_PIN: "1",

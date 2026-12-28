@@ -1,5 +1,6 @@
 // Rotation's pure part (sessions/rotate.ts, rotate-facts.ts) and `pnpm prd rotate` (rotate.sh), against
-// test-support/rotate-fixture.mjs's throwaway repo and stub claude. The rest of rotation's
+// test-support/rotate-fixture.mjs's throwaway repo and stub claude. One case runs a whole rotation;
+// the others stop at the rotate-into line rotate starts (stubStarts). The rest of rotation's
 // tests: commands/close-verdict (whether a hand-over closes), rotate-standing (a standing topic's run), rotate-into (rotate-into.sh),
 // rotate-self (--self and the inbox session) and rm-done (`pnpm prd rm`'s done
 // flag), split so Vitest's workers spread them.
@@ -27,8 +28,6 @@ import {
   env,
   state,
   backlog,
-  start,
-  until,
   wt,
   scripts,
   record,
@@ -36,6 +35,8 @@ import {
   stateFile,
   run,
   liveSession,
+  seededSession,
+  stubStarts,
   rotatedInto,
   sessions,
   shown,
@@ -61,6 +62,9 @@ const runLog = () => {
         : [],
   };
 };
+
+/** prd-w's live session, its record as session.sh leaves it. */
+const seededPrd = () => seededSession("prd-w", { kind: "prd", topic: "w" }, { dir: wt });
 
 describe("the pure part", () => {
   it("marks done with the row's flags, never a standing or missing row", () => {
@@ -112,16 +116,47 @@ describe("the pure part", () => {
   });
 });
 
-// Each case here runs a whole rotation (a live session, rotate, rotate-into's background start and
-// its wait for the old session to end): 4-15 s on a machine at a load of 10, so the 20 s default
-// (scaled once, as the file starts) timed out three of them in a run of 49 such files, whose own
-// load rises well past the reading (RISA-4314). The replan cases below carry the same limit.
+// The first case runs a whole rotation (a live session, rotate, rotate-into's background start and
+// its wait for the old session to end): seconds on a loaded machine, past the 20 s default in a run
+// of many such files, whose own load rises well past the reading (RISA-4314). The rest are rotate's
+// own checks and the line it starts. The replan cases below carry the same limit.
 describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
-  it("starts rotate-into in the background with the record's pid, which ends the session", async () => {
+  it("starts rotate-into in the background with the record's pid, which ends the session, in under half the node starts it took (RISA-3710)", async () => {
     const { s, pid } = await liveSession();
     const events = runLog();
-    const r = run("commands/cli.ts", ["rotate", "w", "--reason", "slow now"], events.env);
-    expect(r.status).toBe(0);
+    // A node on PATH that counts its starts. Before the fold a plain rotate ran twelve: plans
+    // status, outstanding, held, sessions live, prd list, sessions get, run-through, session-names
+    // display, the opener's two (dispatch/run.ts, host.ts) and the run log's one. The rotate-into
+    // it starts in the background (its own, rotate-into.test.mjs) counts for none: a start under it
+    // goes uncounted.
+    const shim = join(root, "node-count");
+    const starts = join(state, "node-starts");
+    mkdirSync(shim, { recursive: true });
+    writeFileSync(
+      join(shim, "node"),
+      [
+        "#!/usr/bin/env bash",
+        "p=$PPID",
+        `while ((p > 1 && p != ${process.pid})); do`,
+        '  [[ $(ps -o command= -p "$p") != *rotate-into.sh* ]] || exec ' +
+          JSON.stringify(process.execPath) +
+          ' "$@"',
+        '  p=$(ps -o ppid= -p "$p" | tr -d " ")',
+        "  [[ -n $p ]] || break",
+        "done",
+        'echo x >> "$NODE_STARTS"',
+        `exec ${JSON.stringify(process.execPath)} "$@"`,
+        "",
+      ].join("\n"),
+    );
+    chmodSync(join(shim, "node"), 0o755);
+    const r = run("sessions/rotate.sh", ["w", "--reason", "slow now"], {
+      ...events.env,
+      PATH: `${shim}:${env.PATH}`,
+      NODE_STARTS: starts,
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(starts, "utf8").trim().split("\n").length).toBeLessThanOrEqual(6);
     // An orchestrator's fresh session wears its own name, no persona (RISA-1688).
     const as = `as "${shown("prd-w", "prd", "prd-w")}" on Remote Control`;
     expect(as).toMatch(/"prd-w \(.+\)" on/);
@@ -149,234 +184,181 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
     expect(record("prd-w").pid).not.toBe(pid);
   });
 
-  it("runs one rotation in under half the node starts it did, with the same pid and name (RISA-3710)", async () => {
-    const { s, pid } = await liveSession();
-    // A node on PATH that counts its starts. Before the fold a plain rotate ran twelve: plans
-    // status, outstanding, held, sessions live, prd list, sessions get, run-through, session-names
-    // display, the opener's two (dispatch/run.ts, host.ts) and the run log's one. The rotate-into
-    // it starts in the background (its own, rotate-into.test.mjs) counts for none: a start under it
-    // goes uncounted.
-    const shim = join(root, "node-count");
-    const starts = join(state, "node-starts");
-    mkdirSync(shim, { recursive: true });
-    writeFileSync(
-      join(shim, "node"),
-      [
-        "#!/usr/bin/env bash",
-        "p=$PPID",
-        "while ((p > 1)); do",
-        '  [[ $(ps -o command= -p "$p") != *rotate-into.sh* ]] || exec ' +
-          JSON.stringify(process.execPath) +
-          ' "$@"',
-        '  p=$(ps -o ppid= -p "$p" | tr -d " ")',
-        "  [[ -n $p ]] || break",
-        "done",
-        'echo x >> "$NODE_STARTS"',
-        `exec ${JSON.stringify(process.execPath)} "$@"`,
-        "",
-      ].join("\n"),
-    );
-    chmodSync(join(shim, "node"), 0o755);
-    const r = run("sessions/rotate.sh", ["w"], { PATH: `${shim}:${env.PATH}`, NODE_STARTS: starts });
-    expect(r.status, r.stderr).toBe(0);
-    expect(readFileSync(starts, "utf8").trim().split("\n").length).toBeLessThanOrEqual(6);
-    expect(r.stdout).toContain(
-      `Rotating prd-w: pid ${pid} (from its record): the fresh session opens as "${shown("prd-w", "prd", "prd-w")}" on Remote Control.`,
-    );
-    await rotatedInto("prd-w");
-    expect((await s.done).code).toBe(143);
-  });
+  describe("what it checks, and the line it starts", () => {
+    stubStarts({ into: true });
 
-  it("takes the calling shell's ancestor claude when there's no record", async () => {
-    expect(
-      spawnSync(stub, [], { cwd: wt, encoding: "utf8", env: { ...env, STUB_MODE: "rotate" } }).status,
-    ).toBe(0);
-    const out = stateFile("rotate.out");
-    expect(stateFile("rotate.code").trim()).toBe("0");
-    expect(out).toContain(`Rotating prd-w: pid ${stubPid()} (from the calling shell's ancestor claude)`);
-    expect(out).toContain("Started rotate-into for prd-w in the background");
-    expect((await rotatedInto("prd-w")).split("\n")[0]).toBe(
-      `rotate-into line: cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${stubPid()}`,
-    );
-  });
-
-  it("refuses while a requested run has no verdict, naming it, and passes with --mid-wave", async () => {
-    const bare = join(root, "origin.git");
-    execFileSync("git", ["init", "-q", "--bare", bare]);
-    git(main, "remote", "add", "origin", bare);
-    const sha = git(main, "rev-parse", "dev");
-    git(main, "push", "-q", "origin", `${sha}:refs/heads/ci/integration/prd-w`);
-    const ghBin = join(root, "gh-bin");
-    mkdirSync(ghBin, { recursive: true });
-    const runs = JSON.stringify([
-      {
-        databaseId: 77,
-        headSha: sha,
-        status: "in_progress",
-        url: "https://ci.example/77",
-        workflowName: "CI",
-      },
-    ]);
-    writeFileSync(join(ghBin, "gh"), `#!/usr/bin/env bash\ncat <<'J'\n${runs}\nJ\n`);
-    chmodSync(join(ghBin, "gh"), 0o755);
-    const withGh = { PATH: `${ghBin}:${env.PATH}` };
-    try {
-      const { s, pid } = await liveSession();
-      let r = run("commands/cli.ts", ["rotate", "w"], withGh);
-      expect(r.status).toBe(1);
-      expect(r.stderr).toContain(
-        "has a requested run with no verdict: ci/integration/prd-w (https://ci.example/77)",
+    it("takes the calling shell's ancestor claude when there's no record", async () => {
+      expect(
+        spawnSync(stub, [], { cwd: wt, encoding: "utf8", env: { ...env, STUB_MODE: "rotate" } }).status,
+      ).toBe(0);
+      const out = stateFile("rotate.out");
+      expect(stateFile("rotate.code").trim()).toBe("0");
+      expect(out).toContain(`Rotating prd-w: pid ${stubPid()} (from the calling shell's ancestor claude)`);
+      expect(out).toContain("Started rotate-into for prd-w in the background");
+      expect((await rotatedInto("prd-w")).split("\n")[0]).toBe(
+        `rotate-into line: cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${stubPid()}`,
       );
-      r = run("commands/cli.ts", ["rotate", "w", "--mid-wave"], withGh);
-      expect(r.status).toBe(0);
-      await rotatedInto("prd-w");
-      expect((await s.done).code).toBe(143);
-      expect(record("prd-w").pid).not.toBe(pid);
-    } finally {
-      git(main, "remote", "remove", "origin");
-    }
-  });
+    });
 
-  it("refuses an uncommitted plan, and no session to end", () => {
-    const planFile = join(wt, "plans/w-plan.md");
-    writeFileSync(planFile, `${readFileSync(planFile, "utf8")}\nmore\n`);
-    const log = runLog();
-    let r = run("commands/cli.ts", ["rotate", "w"], log.env);
-    expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/plans\/w-plan\.md has uncommitted changes: commit _Status_ first/);
-    expect(log.rotations()).toEqual([
-      expect.objectContaining({ topic: "w", name: "prd-w", outcome: "refused", line: r.stderr.trim() }),
-    ]);
-    git(wt, "checkout", "--", "plans/w-plan.md");
-
-    // No record, from the main checkout: the ancestor doesn't count here.
-    r = run("commands/cli.ts", ["rotate", "w"]);
-    expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(
-      /no session to end: no live record prd-w \(without one, run it from w's own session\)/,
-    );
-    // From the worktree, with no claude above the shell.
-    r = run("commands/cli.ts", ["rotate"], {}, wt);
-    expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/no live record prd-w, and this shell isn't under a claude process/);
-  });
-
-  it("holds on a store topic's unsaved pulled plan, and goes ahead once saved", async () => {
-    // A temp bare store holding fixture/s-{prd,plan}.md, a config with inbox.planning on it, and
-    // a PRD worktree of s with no plan in the repo: the pull fills it, excluded from git.
-    const remote = join(root, "plan-store.git");
-    const seed = join(root, "plan-store-seed");
-    const id = ["-c", "user.email=test@example.com", "-c", "user.name=Test", "-c", "commit.gpgsign=false"];
-    execFileSync("git", ["init", "-q", "--bare", remote]);
-    execFileSync("git", ["init", "-q", seed]);
-    mkdirSync(join(seed, "fixture"));
-    writeFileSync(join(seed, "fixture/s-prd.md"), "# PRD: s\n");
-    writeFileSync(join(seed, "fixture/s-plan.md"), plan(`${MERGED}\n| 3 | 2 | not started | |`));
-    git(seed, "add", ".");
-    execFileSync("git", ["-C", seed, ...id, "commit", "-q", "-m", "seed"]);
-    git(seed, "push", "-q", remote, `HEAD:${BRANCH}`);
-    const config = join(root, "store-config.json");
-    const raw = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8"));
-    writeFileSync(config, JSON.stringify({ ...raw, inbox: { repo: remote, planning: true } }, null, 2));
-    const storeEnv = {
-      RISA_CONFIG: config,
-      RISA_INBOX_STORE: join(root, "plan-store-clones"),
-      RISA_MACHINE_CONFIG: join(root, "no-machine.json"),
-      GIT_AUTHOR_NAME: "Test",
-      GIT_AUTHOR_EMAIL: "test@example.com",
-      GIT_COMMITTER_NAME: "Test",
-      GIT_COMMITTER_EMAIL: "test@example.com",
-    };
-    const swt = join(loops, "s");
-    git(main, "worktree", "add", "-q", "-b", "prd/s", swt, "dev");
-    const plans = (...args) =>
-      spawnSync("node", [join(main, "loops/commands/backlog-front.ts"), "plans", ...args], {
-        cwd: swt,
-        encoding: "utf8",
-        env: { ...env, ...storeEnv },
-      });
-    try {
-      expect(plans("pull", "s").status).toBe(0);
-      const planFile = join(swt, "plans/s-plan.md");
-      writeFileSync(planFile, `${readFileSync(planFile, "utf8")}\nmore\n`);
-      expect(git(swt, "status", "--porcelain")).toBe("");
-      const log = runLog();
-      let r = run("commands/cli.ts", ["rotate", "s"], { ...storeEnv, ...log.env });
-      expect(r.status).toBe(1);
-      expect(r.stderr).toContain(
-        "rotate: s's plan has unsaved changes (plan): pnpm backlog plans save s first, so the fresh session reads where you are",
-      );
-      expect(log.rotations()).toEqual([
-        expect.objectContaining({ topic: "s", name: "prd-s", outcome: "refused", line: r.stderr.trim() }),
+    it("refuses while a requested run has no verdict, naming it, and passes with --mid-wave", async () => {
+      const bare = join(root, "origin.git");
+      execFileSync("git", ["init", "-q", "--bare", bare]);
+      git(main, "remote", "add", "origin", bare);
+      const sha = git(main, "rev-parse", "dev");
+      git(main, "push", "-q", "origin", `${sha}:refs/heads/ci/integration/prd-w`);
+      const ghBin = join(root, "gh-bin");
+      mkdirSync(ghBin, { recursive: true });
+      const runs = JSON.stringify([
+        {
+          databaseId: 77,
+          headSha: sha,
+          status: "in_progress",
+          url: "https://ci.example/77",
+          workflowName: "CI",
+        },
       ]);
-      r = run("commands/cli.ts", ["rotate", "s", "--mid-wave"], storeEnv);
-      expect(r.status).toBe(1);
-      expect(r.stderr).toContain("rotate: s's plan has unsaved changes (plan): ");
+      writeFileSync(join(ghBin, "gh"), `#!/usr/bin/env bash\ncat <<'J'\n${runs}\nJ\n`);
+      chmodSync(join(ghBin, "gh"), 0o755);
+      const withGh = { PATH: `${ghBin}:${env.PATH}` };
+      try {
+        const { pid } = await seededPrd();
+        let r = run("sessions/rotate.sh", ["w"], withGh);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain(
+          "has a requested run with no verdict: ci/integration/prd-w (https://ci.example/77)",
+        );
+        r = run("sessions/rotate.sh", ["w", "--mid-wave"], withGh);
+        expect(r.status, r.stderr).toBe(0);
+        expect(await rotatedInto("prd-w")).toContain(` prd-w ${pid}\n`);
+      } finally {
+        git(main, "remote", "remove", "origin");
+      }
+    });
 
-      expect(plans("save", "s").status).toBe(0);
-      const s = start(
-        "bash",
-        [scripts("sessions/session.sh"), "prd-s", "--", "x"],
-        { ...storeEnv, STUB_MODE: "wait", STUB_NAME: "prd-s" },
-        swt,
+    it("refuses an uncommitted plan, and no session to end", () => {
+      const planFile = join(wt, "plans/w-plan.md");
+      writeFileSync(planFile, `${readFileSync(planFile, "utf8")}\nmore\n`);
+      const log = runLog();
+      let r = run("sessions/rotate.sh", ["w"], log.env);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/plans\/w-plan\.md has uncommitted changes: commit _Status_ first/);
+      expect(log.rotations()).toEqual([
+        expect.objectContaining({ topic: "w", name: "prd-w", outcome: "refused", line: r.stderr.trim() }),
+      ]);
+      git(wt, "checkout", "--", "plans/w-plan.md");
+
+      // No record, from the main checkout: the ancestor doesn't count here.
+      r = run("sessions/rotate.sh", ["w"]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(
+        /no session to end: no live record prd-w \(without one, run it from w's own session\)/,
       );
-      await until(() => existsSync(join(state, "ready")));
-      const pid = stubPid();
-      r = run("commands/cli.ts", ["rotate", "s"], storeEnv);
-      expect([r.status, r.stderr]).toEqual([0, ""]);
-      await rotatedInto("prd-s");
-      expect((await s.done).code).toBe(143);
-      expect(record("prd-s").pid).not.toBe(pid);
-    } finally {
-      git(main, "worktree", "remove", "--force", swt);
-      git(main, "branch", "-D", "prd/s");
-    }
-  });
-
-  // Slice 3's row is "not started": its agent would be cut off (B-877). Two cases of two
-  // rotations each, so a loaded machine stays inside the limit.
-  describe("a mid-wave rotation with a slice still at work", () => {
-    const slice = () => join(loops, "w-3");
-    const sizeFile = () => join(loops, ".context/prd-w.json");
-    beforeEach(() => {
-      git(main, "worktree", "add", "-q", "-b", "slice/w/3", slice(), "prd/w");
-    });
-    afterEach(() => {
-      rmSync(sizeFile(), { force: true });
-      git(main, "worktree", "remove", "--force", slice());
-      git(main, "branch", "-D", "slice/w/3");
-    });
-
-    it("holds a context rotation until the hard limit", async () => {
-      const { s, pid } = await liveSession();
-      let r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
+      // From the worktree, with no claude above the shell.
+      r = run("sessions/rotate.sh", [], {}, wt);
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain("waits for the slices still at work (3)");
-      expect(spawnSync("kill", ["-0", String(pid)]).status).toBe(0);
-      // Past the hard limit, a context rotation goes ahead.
-      mkdirSync(join(loops, ".context"), { recursive: true });
-      writeFileSync(sizeFile(), JSON.stringify({ pid, size: 230_000, hardOverAt: new Date().toISOString() }));
-      r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
-      expect(r.status).toBe(0);
-      expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
-      await rotatedInto("prd-w");
-      expect((await s.done).code).toBe(143);
+      expect(r.stderr).toMatch(/no live record prd-w, and this shell isn't under a claude process/);
     });
 
-    it("lets the user's word and an account swap's hand-off go ahead", async () => {
-      const { s, pid } = await liveSession();
-      let r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "user"]);
-      expect(r.status).toBe(0);
-      await rotatedInto("prd-w");
-      expect((await s.done).code).toBe(143);
-      // An account swap's hand-off (handOffLine), of the fresh session.
-      const fresh = record("prd-w").pid;
-      expect(fresh).not.toBe(pid);
-      r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "swap"]);
-      expect([r.status, r.stderr]).toEqual([0, ""]);
-      expect(r.stdout).toContain(`pid ${fresh} (from its record)`);
-      expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
-      await rotatedInto("prd-w");
+    it("holds on a store topic's unsaved pulled plan, and goes ahead once saved", async () => {
+      // A temp bare store holding fixture/s-{prd,plan}.md, a config with inbox.planning on it, and
+      // a PRD worktree of s with no plan in the repo: the pull fills it, excluded from git.
+      const remote = join(root, "plan-store.git");
+      const seed = join(root, "plan-store-seed");
+      const id = ["-c", "user.email=test@example.com", "-c", "user.name=Test", "-c", "commit.gpgsign=false"];
+      execFileSync("git", ["init", "-q", "--bare", remote]);
+      execFileSync("git", ["init", "-q", seed]);
+      mkdirSync(join(seed, "fixture"));
+      writeFileSync(join(seed, "fixture/s-prd.md"), "# PRD: s\n");
+      writeFileSync(join(seed, "fixture/s-plan.md"), plan(`${MERGED}\n| 3 | 2 | not started | |`));
+      git(seed, "add", ".");
+      execFileSync("git", ["-C", seed, ...id, "commit", "-q", "-m", "seed"]);
+      git(seed, "push", "-q", remote, `HEAD:${BRANCH}`);
+      const config = join(root, "store-config.json");
+      const raw = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8"));
+      writeFileSync(config, JSON.stringify({ ...raw, inbox: { repo: remote, planning: true } }, null, 2));
+      const storeEnv = {
+        RISA_CONFIG: config,
+        RISA_INBOX_STORE: join(root, "plan-store-clones"),
+        RISA_MACHINE_CONFIG: join(root, "no-machine.json"),
+        GIT_AUTHOR_NAME: "Test",
+        GIT_AUTHOR_EMAIL: "test@example.com",
+        GIT_COMMITTER_NAME: "Test",
+        GIT_COMMITTER_EMAIL: "test@example.com",
+      };
+      const swt = join(loops, "s");
+      git(main, "worktree", "add", "-q", "-b", "prd/s", swt, "dev");
+      const plans = (...args) =>
+        spawnSync("node", [join(main, "loops/commands/backlog-front.ts"), "plans", ...args], {
+          cwd: swt,
+          encoding: "utf8",
+          env: { ...env, ...storeEnv },
+        });
+      try {
+        expect(plans("pull", "s").status).toBe(0);
+        const planFile = join(swt, "plans/s-plan.md");
+        writeFileSync(planFile, `${readFileSync(planFile, "utf8")}\nmore\n`);
+        expect(git(swt, "status", "--porcelain")).toBe("");
+        const log = runLog();
+        let r = run("sessions/rotate.sh", ["s"], { ...storeEnv, ...log.env });
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain(
+          "rotate: s's plan has unsaved changes (plan): pnpm backlog plans save s first, so the fresh session reads where you are",
+        );
+        expect(log.rotations()).toEqual([
+          expect.objectContaining({ topic: "s", name: "prd-s", outcome: "refused", line: r.stderr.trim() }),
+        ]);
+        r = run("sessions/rotate.sh", ["s", "--mid-wave"], storeEnv);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain("rotate: s's plan has unsaved changes (plan): ");
+
+        expect(plans("save", "s").status).toBe(0);
+        const { pid } = await seededSession("prd-s", { kind: "prd", topic: "s" }, { dir: swt });
+        r = run("sessions/rotate.sh", ["s"], storeEnv);
+        expect([r.status, r.stderr]).toEqual([0, ""]);
+        expect(await rotatedInto("prd-s")).toContain(` prd-s ${pid}\n`);
+      } finally {
+        git(main, "worktree", "remove", "--force", swt);
+        git(main, "branch", "-D", "prd/s");
+      }
+    });
+
+    // Slice 3's row is "not started": its agent would be cut off (B-877).
+    describe("a mid-wave rotation with a slice still at work", () => {
+      const slice = () => join(loops, "w-3");
+      const sizeFile = () => join(loops, ".context/prd-w.json");
+      beforeEach(() => {
+        git(main, "worktree", "add", "-q", "-b", "slice/w/3", slice(), "prd/w");
+      });
+      afterEach(() => {
+        rmSync(sizeFile(), { force: true });
+        git(main, "worktree", "remove", "--force", slice());
+        git(main, "branch", "-D", "slice/w/3");
+      });
+
+      it("holds a context rotation, not a swap's hand-off, until the hard limit", async () => {
+        const { pid } = await seededPrd();
+        const context = ["w", "--mid-wave", "--reason", "context"];
+        let r = run("sessions/rotate.sh", context);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain("waits for the slices still at work (3)");
+        expect(existsSync(join(sessions, "prd-w.rotate.log"))).toBe(false);
+        // Any other reason goes ahead: an account swap's hand-off (handOffLine).
+        r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "swap"]);
+        expect([r.status, r.stderr]).toEqual([0, ""]);
+        expect(r.stdout).toContain(`pid ${pid} (from its record)`);
+        expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
+        expect(await rotatedInto("prd-w")).toContain(` prd-w ${pid} --reason swap\n`);
+        // Past the hard limit, a context rotation goes ahead.
+        mkdirSync(join(loops, ".context"), { recursive: true });
+        writeFileSync(
+          sizeFile(),
+          JSON.stringify({ pid, size: 230_000, hardOverAt: new Date().toISOString() }),
+        );
+        r = run("sessions/rotate.sh", context);
+        expect(r.status, r.stderr).toBe(0);
+        expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
+        expect(await rotatedInto("prd-w")).toContain(` prd-w ${pid} --reason context\n`);
+      });
     });
   });
 });
@@ -539,6 +521,7 @@ describe("whether rotate --self's hand-off started (RISA-1082)", () => {
 });
 
 describe("pnpm prd rotate on a topic flagged replan (RISA-998)", () => {
+  stubStarts({ into: true });
   const rpDir = () => join(loops, "rp");
   const registry = (flags) => `# Backlog tracker
 
@@ -574,16 +557,7 @@ Intro.
     git(rpDir(), "commit", "-q", "-m", msg);
   };
   const STATUS = plan(`${LEFT}\n\nWave 1 landed: slice 3 next, replanned.`);
-  const rpSession = async () => {
-    const s = start(
-      "bash",
-      [scripts("sessions/session.sh"), "prd-rp", "--", "x"],
-      { STUB_MODE: "wait", STUB_NAME: "prd-rp" },
-      rpDir(),
-    );
-    await until(() => existsSync(join(state, "ready")));
-    return { s, pid: stubPid() };
-  };
+  const rpSession = () => seededSession("prd-rp", { kind: "prd", topic: "rp" }, { dir: rpDir() });
   const rows = () => JSON.parse(backlog("prd", "list", "--json"));
   afterEach(() => {
     if (git(main, "symbolic-ref", "--short", "HEAD") !== "dev") git(main, "checkout", "-q", "dev");
@@ -594,11 +568,14 @@ Intro.
     git(main, "commit", "-q", "-m", "chore: no rp");
   });
 
-  /** The replan close: its line, the worktree and the branch gone, the session ended, one replan event. */
+  /**
+   * The replan close: its line, the worktree and the branch gone, the session ended, one replan
+   * event. With no branch left the next start cuts one from the trunk (commands/new-origin.test.mjs).
+   */
   const closes = async () => {
     const { s } = await rpSession();
     const log = runLog();
-    const r = run("commands/cli.ts", ["rotate", "rp"], log.env);
+    const r = run("sessions/rotate.sh", ["rp"], log.env);
     expect([r.status, r.stderr]).toEqual([0, ""]);
     expect(r.stdout).toContain("Closing prd-rp for a replan: the dispatcher plans rp again from the trunk.");
     expect(r.stdout).not.toContain("Rotating prd-rp");
@@ -610,16 +587,6 @@ Intro.
     ]);
     // Not done: the flag stays for the planner to clear.
     expect(rows().find((x) => x.topic === "rp").flags).toEqual(["replan"]);
-    // The next start branches fresh from the trunk.
-    // (Its install is the config's own command: here a no-op, the throwaway repo having no package.json.)
-    const config = join(root, "no-install.json");
-    const raw = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8"));
-    writeFileSync(config, JSON.stringify({ ...raw, commands: { ...raw.commands, install: "true" } }));
-    const n = run("commands/new.sh", ["--no-stack", "prd", "rp"], { RISA_CONFIG: config });
-    expect(n.status, n.stderr).toBe(0);
-    expect(git(main, "rev-parse", "prd/rp")).toBe(git(main, "rev-parse", "dev"));
-    expect(readFileSync(join(rpDir(), "plans/rp-plan.md"), "utf8")).toBe(STATUS);
-    expect(run("commands/rm.sh", ["rp", "--no-registry"]).status).toBe(0);
     return r;
   };
 
@@ -644,12 +611,12 @@ Intro.
     scaledWait(60_000),
   );
 
-  /** Rotates as now: rotate-into started on the live session, the worktree and the branch as they were, one opened event. */
+  /** Rotates as now: rotate-into's line for the live session, the worktree and the branch as they were, one opened event. */
   const rotatesAsNow = async (args = [], says = "") => {
     const pid = record("prd-rp").pid;
     const tip = git(main, "rev-parse", "prd/rp");
     const log = runLog();
-    const r = run("commands/cli.ts", ["rotate", "rp", ...args], log.env);
+    const r = run("sessions/rotate.sh", ["rp", ...args], log.env);
     expect([r.status, r.stderr]).toEqual([0, ""]);
     expect(r.stdout).toContain(`Rotating prd-rp: pid ${pid} (from its record)`);
     expect(r.stdout).not.toContain("Closing");
@@ -660,11 +627,10 @@ Intro.
     expect(log.rotations()).toEqual([
       expect.objectContaining({ topic: "rp", outcome: "opened", midWave: args.includes("--mid-wave") }),
     ]);
-    await rotatedInto("prd-rp");
-    expect(record("prd-rp").pid).not.toBe(pid);
+    expect(await rotatedInto("prd-rp")).toContain(` prd-rp ${pid}\n`);
   };
 
-  // One session, rotated into a fresh one each time, sees each way it rotates as now.
+  // One session sees each way it rotates as now.
   it(
     "rotates as now mid-wave; saying why, off the trunk or with a tail that conflicts; and with code past the last landing, which rm --replan refuses",
     async () => {
@@ -673,7 +639,6 @@ Intro.
       const { s, pid } = await rpSession();
       try {
         await rotatesAsNow(["--mid-wave"]);
-        expect((await s.done).code).toBe(143);
         git(main, "checkout", "-q", "-b", "side");
         try {
           await rotatesAsNow(
@@ -700,8 +665,7 @@ Intro.
         );
         expect(existsSync(rpDir())).toBe(true);
       } finally {
-        // Ended by the first rotation unless it failed first.
-        spawnSync("kill", [String(pid)]);
+        process.kill(pid, "SIGTERM");
         await s.done;
       }
     },
@@ -721,7 +685,7 @@ Intro.
       const { s, pid } = await rpSession();
       try {
         const log = runLog();
-        const r = run("commands/cli.ts", ["rotate", "rp"], log.env);
+        const r = run("sessions/rotate.sh", ["rp"], log.env);
         expect(r.status).toBe(1);
         expect(r.stderr).toMatch(
           /rm --replan: prd\/rp's 1 commit\(s\) past its last landing didn't merge into dev \(error: .*would be overwritten by merge.*\); nothing was removed/,
@@ -758,7 +722,7 @@ Intro.
       commit("plans/rp-plan.md", plan(`${MERGED}\n\nLanded.`), "docs(rp): status: landed");
       const { s } = await rpSession();
       const log = runLog();
-      const r = run("commands/cli.ts", ["rotate", "rp"], log.env);
+      const r = run("sessions/rotate.sh", ["rp"], log.env);
       expect([r.status, r.stderr]).toEqual([0, ""]);
       expect(r.stdout).toContain("Replan dropped: rp is done.");
       expect(r.stdout).toContain("Marked rp done in the PRD registry (flags done)");
@@ -1002,7 +966,7 @@ describe(
       const tip = tipOf(main, "prd/w");
       try {
         // A topic origin doesn't have: no worktree is made.
-        let r = run("commands/cli.ts", ["rotate", "gone"]);
+        let r = run("sessions/rotate.sh", ["gone"]);
         expect(r.status).toBe(1);
         expect(r.stderr).toMatch(/no PRD worktree for gone/);
         expect(existsSync(join(loops, "gone"))).toBe(false);
@@ -1010,7 +974,7 @@ describe(
         // The folder and the local branch lost, the branch on origin.
         git(main, "worktree", "remove", "--force", wt);
         git(main, "branch", "-D", "prd/w");
-        r = run("commands/cli.ts", ["rotate", "w"]);
+        r = run("sessions/rotate.sh", ["w"]);
         expect(r.stdout + r.stderr).toContain("making the worktree again");
         expect(existsSync(wt)).toBe(true);
         expect(tipOf(wt, "HEAD")).toBe(tip);

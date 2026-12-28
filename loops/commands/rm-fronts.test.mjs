@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { git, makeRepo, newShEnv } from "../test-support/new-sh-fixture.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 describe("rm.sh, a front of its own failing", () => {
   let root = "";
@@ -48,7 +51,12 @@ describe("rm.sh, a front of its own failing", () => {
   beforeAll(() => {
     root = tempDir("rm-fronts-");
     repo = join(root, "repo");
-    env = newShEnv(root, { HOME: join(root, "home"), RISA_MAIN: repo, RISA_MACHINE_CONFIG: "" });
+    env = newShEnv(root, {
+      ...compileCache(root),
+      HOME: join(root, "home"),
+      RISA_MAIN: repo,
+      RISA_MACHINE_CONFIG: "",
+    });
     mkdirSync(join(root, "home"));
     env.RISA_CONFIG = makeRepo(repo, { tool: true });
     git(repo, "branch", "prd/kit", "dev");

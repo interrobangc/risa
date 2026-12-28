@@ -30,8 +30,11 @@ import { weightedTokens } from "../usage/door.ts";
 import { jsonl, reply, user } from "../usage/transcript-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { projectFolder } from "../test-support/transcripts.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -196,7 +199,7 @@ describe("slice-front.ts redo", () => {
   /** @type {string} */ let calls;
   /** @type {NodeJS.ProcessEnv} */ let env;
   const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => {
-    const r = runGroup("git", ["-C", cwd, ...a], { encoding: "utf8" });
+    const r = runShort("git", ["-C", cwd, ...a], { encoding: "utf8" });
     if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
     return r.stdout.trim();
   };
@@ -235,6 +238,7 @@ describe("slice-front.ts redo", () => {
     mkdirSync(join(root, "projects"));
     env = {
       ...process.env,
+      ...compileCache(root),
       RISA_MAIN: main,
       RISA_SESSIONS_DIR: "",
       RISA_WATCH_DIR: "",

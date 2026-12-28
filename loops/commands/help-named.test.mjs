@@ -4,14 +4,12 @@
 // AGENTS.md, README.md and the code-built briefs (test-support/brief-renders.ts's briefRenders)
 // (RISA-1935). Each
 // first word is a route word, a spelling, `install` or a named prose skip; each command and
-// pair, `--help` after it and at the line's end (`<cmd> [<sub>] x1 --help`), exits 0 with
-// usage on stdout and starts nothing. The flags: each `--flag` written in the same backtick
+// pair has its help (that the front door prints it, starting nothing, is help-every.test.mjs's
+// and help-subcommands.test.mjs's), one with its own help exiting 0 with usage on stdout. The flags: each `--flag` written in the same backtick
 // span as a `risa` command in the eleven trimmed prompts (backlog, coordinator, orchestrator,
 // tender, plan, slice, hotfix, recover, tidy, task, researcher), and in AGENTS.md's, README.md's
 // and the brief renders' backtick spans and fenced lines, is in what that command's (or pair's) `--help` prints, or a named exception. Sandboxed as
-// help-every.test.mjs: a temp project, temp HOME and machine config, no hub; help from the
-// text runs with every lines entry's file a stub that logs its start, own help runs its real
-// file.
+// help-every.test.mjs: a temp project, temp HOME and machine config, no hub; own help runs its real file.
 import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import { renderPrompts } from "../test-support/prompt-render.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { briefRenders, SKIPPED_BRIEFS } from "../test-support/brief-renders.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -44,7 +43,6 @@ const NAMES = {
 
 /** Each word a route answers to, and its route. */
 const ROUTE_OF = new Map(routes.flatMap((r) => [r.name, ...r.spellings].map((w) => [w, r])));
-const LINES = routes.filter((r) => r.help === "lines");
 
 /** First words after `risa` that are prose, not a command, each with its reason. */
 const SKIP = /** @type {Record<string, string>} */ ({});
@@ -166,13 +164,8 @@ function flags(/** @type {string[]} */ spans) {
   return found;
 }
 
-const NODE_STUB = (/** @type {string} */ rel) =>
-  `import { appendFileSync } from "node:fs";\nappendFileSync(process.env.STUB_LOG, ${JSON.stringify(`started ${rel}\n`)});\n`;
-const SHELL_STUB = (/** @type {string} */ rel) =>
-  `#!/usr/bin/env bash\necho 'started ${rel}' >>"$STUB_LOG"\n`;
-
-/** A temp root: `repo` (git, the sample config, bin/, the routes' files; STUB: every lines entry's a stub), `home`, `machine`. */
-function fixture({ stub = false } = {}) {
+/** A temp root: `repo` (git, the sample config, bin/, the routes' files), `home`, `machine`. */
+function fixture() {
   const root = realpathSync(testTempDir("help-named-"));
   const repo = join(root, "repo");
   const files = [...new Set(routes.map((r) => r.file))];
@@ -196,13 +189,6 @@ function fixture({ stub = false } = {}) {
   writeFileSync(join(repo, ".gitignore"), ".loops/\n");
   const home = join(root, "home");
   mkdirSync(home);
-  if (stub) {
-    for (const r of LINES.filter((x) => x.kind === "pass" || x.kind === "front" || x.kind === "ts")) {
-      const at = join(repo, r.file);
-      mkdirSync(dirname(at), { recursive: true });
-      writeFileSync(at, r.runner === "script" ? SHELL_STUB(r.file) : NODE_STUB(r.file), { mode: 0o755 });
-    }
-  }
   const git = (/** @type {string[]} */ ...a) => runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
   runGroup("git", ["init", "-q", "-b", NAMES.trunk, repo]);
   git("add", "-A");
@@ -210,8 +196,10 @@ function fixture({ stub = false } = {}) {
   const machine = join(home, ".risa", "machine.json");
   mkdirSync(dirname(machine), { recursive: true });
   writeFileSync(machine, JSON.stringify({ repos: [{ path: repo, work: false }] }));
-  return { root, repo, home, machine, log: join(root, "stub.log") };
+  return { root, repo, home, machine };
 }
+
+const compileCache = useCompileCache();
 
 /** `bin/risa ARGS…` for each of RUNS in F's repo, GROUP at once: each one's code, stdout, stderr. */
 function runAll(/** @type {ReturnType<typeof fixture>} */ f, /** @type {string[][]} */ runs) {
@@ -240,7 +228,7 @@ function runAll(/** @type {ReturnType<typeof fixture>} */ f, /** @type {string[]
         RISA_MACHINE_CONFIG: f.machine,
         RISA_HUB_URL: "",
         RISA_NO_PIN: "1",
-        STUB_LOG: f.log,
+        ...compileCache(f.root),
       },
       limit: 90,
     });
@@ -257,15 +245,6 @@ function runAll(/** @type {ReturnType<typeof fixture>} */ f, /** @type {string[]
   }
   return results;
 }
-
-/** F's stub log as lines ([] when nothing started). */
-const logOf = (/** @type {ReturnType<typeof fixture>} */ f) => {
-  try {
-    return readFileSync(f.log, "utf8").split("\n").filter(Boolean);
-  } catch {
-    return [];
-  }
-};
 
 /** The eleven prompts' backtick spans, and AGENTS.md's, README.md's and the renders' spans and fenced lines. */
 const SPANS = [
@@ -297,15 +276,6 @@ const known = [...lines].filter((l) => ROUTE_OF.has(l.split(" ")[0]) || l.split(
 const fromText = known.filter((l) => ROUTE_OF.get(l.split(" ")[0])?.help === "lines");
 const own = known.filter((l) => !fromText.includes(l));
 
-/**
- * Each help line's runs: `--help` after it, and, through the gate (WITH_ARG), at the end of a
- * line with an argument too. An own-help command looks for it where it always has: a flag-only
- * one refuses an unknown argument first, and `doc <role> <section> --help` reads it as part of
- * the section (RISA-2287); a refusal, never an action.
- */
-const runsOf = (/** @type {string[]} */ list, withArg = true) =>
-  list.flatMap((l) => [[...l.split(" "), "--help"], ...(withArg ? [[...l.split(" "), "x1", "--help"]] : [])]);
-
 /** What `<line> --help` printed, by help line, filled by the runs below. */
 const printed = new Map();
 
@@ -316,29 +286,25 @@ describe("every command the prompts and docs name answers --help", () => {
     expect(FLAGS.size).toBeGreaterThan(0);
   });
 
-  it(
-    `help from the text, starting nothing: ${fromText.join(", ")}`,
-    () => {
-      const f = fixture({ stub: true });
-      for (const res of runAll(f, runsOf(fromText))) {
-        const what = res.args.join(" ");
-        expect(res.status, `${what}: ${res.err}`).toBe(0);
-        const [cmd, sub] = res.args;
-        const pair = BARE_WORD.test(sub) && sub !== "x1" ? sub : undefined;
-        expect(res.out, what).toBe(commandUsage(NAMES, cmd, pair));
-        if (res.args.at(-2) !== "x1") printed.set(res.args.slice(0, -1).join(" "), res.out);
-      }
-      expect(logOf(f)).toEqual([]);
-    },
-    scaledWait(180_000),
-  );
+  // That the front door prints this text and starts nothing is help-every's and help-subcommands'.
+  it(`help from the text: ${fromText.join(", ")}`, () => {
+    for (const line of fromText) {
+      const [cmd, sub] = line.split(" ");
+      const text = commandUsage(NAMES, cmd, sub && BARE_WORD.test(sub) ? sub : undefined);
+      expect(text.trim(), line).not.toBe("");
+      printed.set(line, text);
+    }
+  });
 
   it(
     `own help, from the real file: ${own.join(", ")}`,
     () => {
       const f = fixture();
       const failed = [];
-      for (const res of runAll(f, runsOf(own, false))) {
+      for (const res of runAll(
+        f,
+        own.map((l) => [...l.split(" "), "--help"]),
+      )) {
         const what = res.args.join(" ");
         if (res.status !== 0 || !res.out.trim())
           failed.push(`${what}: exit ${res.status}, ${res.err.trim()}`);

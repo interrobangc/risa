@@ -20,7 +20,7 @@ import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-fi
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readSlices } from "../scheduling/slot-facts.ts";
-import { useFileCompileCache } from "../test-support/compile-cache.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { BASE, STEEP, scaledWait } from "../test-support/test-limits.mjs";
 
@@ -40,7 +40,7 @@ const LIMIT = (BASE.testTimeout * STEEP.max) / 1000;
 
 // A start is a dozen node starts, most of each one's time spent compiling (RISA-4601): the file
 // shares one compile cache, warmed in beforeAll, unless the run gave every test one (CI's).
-const compileCache = useFileCompileCache();
+const compileCache = useCompileCache();
 
 describe("the scripts that wait or warn", () => {
   let root, main, loops, loadFile, env;
@@ -115,17 +115,17 @@ describe("the scripts that wait or warn", () => {
     writeFileSync(join(bin, "pnpm"), "#!/usr/bin/env bash\nexit 0\n");
     writeFileSync(join(bin, "lsof"), "#!/usr/bin/env bash\nexit 1\n");
     // The headless launch comes last in a start, after the waits these cases are about, and took
-    // half its time (RISA-4601): stubbed, but with REAL_LAUNCH, which one case sets. NO_PARTS stubs
-    // status's parts, for the cases that read only the line ls.sh prints itself.
+    // half its time (RISA-4601): stubbed (a start that reaches it is build/slice-start.test.mjs's).
+    // NO_PARTS stubs status's parts, for the cases that read only the line ls.sh prints itself.
     writeFileSync(
       join(bin, "node"),
       `#!/usr/bin/env bash
-if [[ -z \${REAL_LAUNCH:-} && \${1:-} == */commands/slice-front.ts && \${2:-} == start ]]; then exit 0; fi
+if [[ \${1:-} == */commands/slice-front.ts && \${2:-} == start ]]; then exit 0; fi
 if [[ -n \${NO_PARTS:-} && \${1:-} == */status-extra.ts ]]; then exit 0; fi
 exec '${process.execPath}' "$@"
 `,
     );
-    // The one start that reaches its launch ends here, whatever claude the machine has.
+    // No start reaches a launch; one that did would end here, whatever claude the machine has.
     writeFileSync(join(bin, "claude"), "#!/usr/bin/env bash\nexit 1\n");
     for (const f of ["pnpm", "lsof", "node", "claude"]) chmodSync(join(bin, f), 0o755);
     writeFileSync(join(nvm, "nvm.sh"), "nvm() { :; }\n");
@@ -269,23 +269,31 @@ exec '${process.execPath}' "$@"
     }
   });
 
-  it.each(["RISA_LOAD_GATE", "RISA_LEASES"])("a slice start waits for nothing with %s=off", async (name) => {
+  // The wait itself, as commands/new.sh calls it: whole starts proved only this line of load-gate.sh.
+  it.each(["RISA_LOAD_GATE", "RISA_LEASES"])("a slice start's load wait is none with %s=off", (name) => {
     busy();
-    try {
-      const r = await run("commands/new.sh", ["slice", "t", "1"], {
-        [name]: "off",
-        RISA_SLICE_LOAD_WAIT: "30",
-      });
-      expect(r.status, r.out).toBe(0);
-      expect(r.out).not.toMatch(/busy|Gave up waiting/);
-    } finally {
-      quiet();
-      fresh("t-1");
-    }
+    const wait = (/** @type {NodeJS.ProcessEnv} */ extra) => {
+      const r = runGroup(
+        "bash",
+        [
+          "-c",
+          'source "$1" && source "$2" && load_gate_wait "slice t-1" && echo "waited=$load_waited gated=$load_gated"',
+          "wait",
+          join(main, "loops/shared/lib.sh"),
+          join(main, "loops/queueing/load-gate.sh"),
+        ],
+        { cwd: main, env: { ...env, RISA_LOAD_WAIT: "1", ...extra }, encoding: "utf8", limit: LIMIT },
+      );
+      expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+      return `${r.stdout}${r.stderr}`;
+    };
+    expect(wait({ [name]: "off" }).trim()).toBe("waited=0 gated=");
+    // The same load, neither off: it waits.
+    expect(wait({})).toMatch(/waiting up to 1s before slice t-1/);
   });
 
   it("is off in the tooling tests' shared env (vitest.config.ts), so their slice starts never poll", async () => {
-    // The start itself with RISA_LOAD_GATE=off is a case above's.
+    // What off means is the case above's.
     expect(process.env.RISA_LOAD_GATE).toBe("off");
   });
 
@@ -341,42 +349,13 @@ exec '${process.execPath}' "$@"
     }
   });
 
-  it("a slice start waits while the live slices reach the budget, naming count and budget", async () => {
-    const sleeper = spawn("sleep", ["300"]);
-    let s;
-    try {
-      liveSlice("v-1", "v", 1, sleeper);
-      // v-2's record outlived its session: not counted, named.
-      git(main, "worktree", "add", "-q", "-B", "slice/v/2", join(loops, "v-2"), "dev");
-      writeFileSync(
-        join(loops, ".sessions", "slice-v-2.json"),
-        JSON.stringify({ pid: 999999, started: new Date().toISOString(), headless: "true" }),
-      );
-      s = start("commands/new.sh", ["slice", "t", "1"], { RISA_MAX_SLICES: "1" });
-      // The stale line is its own echo after the budget line: wait for both, not the first alone.
-      await until(() => /waiting up to[^]*\(stale;/.test(s.out()), "the budget and stale lines");
-      expect(s.out()).toMatch(
-        /The machine runs 1 live slices, held by v-1\(\d+s\) \(budget 1; RISA_MAX_SLICES\): waiting up to 1800s for a slot before slice t-1/,
-      );
-      expect(s.out()).toContain(`(stale; risa rm removes them): ${join(loops, "v-2")}`);
-      expect(existsSync(join(loops, "t-1"))).toBe(false);
-      rmSync(join(loops, ".sessions", "slice-v-1.json"));
-      const r = await s.done;
-      expect(r.status, r.out).toBe(0);
-      expect(r.out).toMatch(/A slice slot came free \(0 of 1\) after \d+s: starting slice t-1/);
-      expect(existsSync(join(loops, "t-1"))).toBe(true);
-    } finally {
-      await s?.stop();
-      sleeper.kill();
-      dropSlice("v-1");
-      dropSlice("v-2");
-      fresh("t-1");
-    }
-  });
-
   // RISA-2380: the wait re-counts each poll, so a slice going idle on its final hand-off
   // frees its slot at the next poll, not at RISA_SLICE_WAIT.
-  it("a slice start goes ahead on the next poll once a live slice hands off and goes idle", async () => {
+  // RISA-2779: a --continue start of a slice holding no slot took no slot check, so a machine ran
+  // past its budget. The start is one here: a new slice's own wait, and the lines naming who holds
+  // the slots and who isn't counted, are build/slice-start.test.mjs's; a slot free at once, which
+  // says nothing, is build/slot-wait.test.mjs's.
+  it("a --continue slice start waits at a full budget, and goes ahead on the next poll once a live slice hands off and goes idle", async () => {
     const sleeper = spawn("sleep", ["300"]);
     const beatDir = join(loops, ".heartbeat", "slice-w-1");
     let s;
@@ -395,8 +374,8 @@ exec '${process.execPath}' "$@"
         handoff,
         JSON.stringify({ at: new Date().toISOString(), final: true, text: "Hand-off: slice 1" }),
       );
-      s = start("commands/new.sh", ["slice", "t", "1"], { RISA_MAX_SLICES: "1" });
-      await until(() => /waiting up to 1800s/.test(s.out()), "the budget line");
+      s = start("commands/new.sh", ["slice", "t", "1", "--continue"], { RISA_MAX_SLICES: "1" });
+      await until(() => /waiting up to 1800s for a slot before slice t-1/.test(s.out()), "the budget line");
       expect(existsSync(join(loops, "t-1"))).toBe(false);
       beat(new Date().toISOString());
       const r = await s.done;
@@ -410,36 +389,6 @@ exec '${process.execPath}' "$@"
       rmSync(join(loops, ".heartbeat"), { recursive: true, force: true });
       rmSync(join(loops, ".handoffs"), { recursive: true, force: true });
       dropSlice("w-1");
-      fresh("t-1");
-    }
-  });
-
-  // RISA-2779: a --continue start took no slot check, so a machine ran past its budget.
-  // Two cases, one new.sh run each: one case running both took 10 s beside a second copy and
-  // timed out at 20 s in a slice check, its time spread over new.sh's ~15 node starts (RISA-4054).
-  // The default budget (6) is slice-budget.test.mjs's; the script reads it from slice-budget.ts.
-  it.each([
-    ["a --continue start of a slice holding no slot waits at a full budget", ["--continue"], "1", "0"],
-    ["below a full budget a slice starts as now", [], "2", "30"],
-  ])("%s", async (_, more, max, wait) => {
-    const sleeper = spawn("sleep", ["300"]);
-    try {
-      liveSlice("v-1", "v", 1, sleeper);
-      // The start below the budget is the whole one, its headless launch reached and not stubbed.
-      const launch = more.length ? "" : "1";
-      const extra = { RISA_MAX_SLICES: max, RISA_SLICE_WAIT: wait, REAL_LAUNCH: launch };
-      const r = await run("commands/new.sh", ["slice", "t", "1", ...more], extra);
-      expect(r.status, r.out).toBe(0);
-      if (more.length) expect(r.out).toMatch(/waiting up to 0s for a slot before slice t-1/);
-      else expect(r.out).not.toMatch(/live slices|slice slot/);
-      if (!more.length) {
-        expect(existsSync(join(loops, "t-1"))).toBe(true);
-        // The launch is reached and ends at the stub claude's version, never at a real session.
-        expect(r.out).toMatch(/^headless launch failed: not starting slice-t-1: /m);
-      }
-    } finally {
-      sleeper.kill();
-      dropSlice("v-1");
       fresh("t-1");
     }
   });

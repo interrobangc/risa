@@ -43,7 +43,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
-import { ROOT, reachable, underDir } from "./test-backlog-files.mjs";
+import { ROOT, reachable, sayModules, underDir } from "./test-backlog-files.mjs";
 
 /**
  * The dispatcher's entry points: dispatch.mjs, commands/ask-front.ts, commands/job-lost.ts, commands/lander-front.ts and jobs/job.ts (which it spawns),
@@ -248,6 +248,7 @@ export function copyLoops(repo, opts = {}) {
       mkdirSync(dirname(join(repo, dir, f)), { recursive: true });
       copyFileSync(join(root, dir, f), join(repo, dir, f));
     }
+  sayModules(repo);
   return loops;
 }
 
@@ -299,5 +300,6 @@ export function copyLoopsFolders(dest, root = ROOT) {
       for (const f of settingsFiles(from)) copyFileSync(join(from, f), join(dest, f));
     done.push(e.name);
   }
+  sayModules(dest, ["."]);
   return done;
 }

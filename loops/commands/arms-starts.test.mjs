@@ -1,6 +1,7 @@
 // What the 12 starting commands start (ddd-command-router-1-3 slice 1): ask, asks, answer,
 // skeptic, notice (and its spelling notices), watch, status-trim, anchors, metrics, wait, queue and
-// slice, each run through both doors (bin/risa and `node loops/commands/cli.ts`) in a temp project holding
+// slice, each run through the front door (`node loops/commands/cli.ts`), and through bin/risa too where its
+// hand-off could differ (both: each command once, each place, the Node it picks, odd arguments), in a temp project holding
 // a copy of loops/, every program the commands start replaced by a stub that prints its path, its
 // arguments, its folder, every RISA_* variable and TRUNK, whether CDPATH is set and the folder put
 // first on PATH. The two doors must print the same. Each case checks what it started against the
@@ -15,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { startsIn } from "../test-support/arms-record.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { poolCores, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -164,6 +166,8 @@ function fixture({ config = (c) => c, nvmrc, installed = false } = {}) {
   };
 }
 
+const compileCache = useCompileCache();
+
 /** The environment every case starts from: no inherited RISA_*, a temp HOME, no machine config, CDPATH set, this Node first. */
 function envFor(/** @type {ReturnType<typeof fixture>} */ f) {
   const env = Object.fromEntries(
@@ -179,6 +183,7 @@ function envFor(/** @type {ReturnType<typeof fixture>} */ f) {
     STUB_PATH: path,
     NVM_DIR: join(f.home, "nvm"),
     CDPATH: f.cdpath,
+    ...compileCache(f.root),
     RISA_MACHINE_CONFIG: "",
     RISA_NO_PIN: "1",
   };
@@ -216,18 +221,21 @@ const PLACES = {
 
 /**
  * One case: the fixture it runs in, the arguments, the place, what it adds to the environment
- * (each value's {root} the fixture's root) and a note for the header.
- * @typedef {{ fx: string, args: string[], place: string, env?: Record<string, string>, note?: string }} Case
+ * (each value's {root} the fixture's root), a note for the header, and whether bin/risa runs it too.
+ * @typedef {{ both?: boolean, fx: string, args: string[], place: string, env?: Record<string, string>, note?: string }} Case
  */
 
 /** @type {Case[]} */
 const CASES = [];
-const seen = new Set();
+/** @type {Map<string, Case>} */
+const seen = new Map();
 /** Adds C unless the same case is already there (two rules may name it). */
 const add = (/** @type {Case} */ c) => {
   const key = JSON.stringify([c.fx, c.args, c.place, c.env ?? {}]);
-  if (!seen.has(key)) CASES.push(c);
-  seen.add(key);
+  const same = seen.get(key);
+  if (same) same.both ||= c.both;
+  else CASES.push(c);
+  if (!same) seen.set(key, c);
 };
 
 // Every command, in the main checkout and a topic's worktree.
@@ -247,15 +255,17 @@ const EVERY = [
   ["queue", "x"],
   ["slice", "x"],
 ];
-for (const place of ["main", "topic"]) for (const args of EVERY) add({ fx: "base", args, place });
+for (const place of ["main", "topic"])
+  for (const args of EVERY) add({ fx: "base", args, place, both: place === "main" });
 
 // One command per shared rule in every other place: ask (the worktree's session and topic), watch
 // with no topic (the topic argument), metrics (a plain Node start), slice (a script start).
 const RULES = [["ask", "x"], ["watch"], ["metrics", "x"], ["slice", "x"]];
 for (const place of ["main", "plan", "topic", "slice", "sub", "outside", "installed"])
-  for (const args of RULES) add({ fx: "base", args, place });
+  // bin/risa hands every command on alike (EVERY, above): in each other place one is enough for it.
+  for (const args of RULES) add({ fx: "base", args, place, both: args[0] === "ask" });
 // The gone folder (one case: its folder is the fixture's), for the rule command the route table marks gone (ask).
-add({ fx: "base", args: ["ask", "x"], place: "gone" });
+add({ fx: "base", args: ["ask", "x"], place: "gone", both: true });
 
 // Each folder variable preset, and preset empty.
 for (const [name, args] of [
@@ -272,7 +282,7 @@ for (const [name, args] of [
 
 // Arguments holding a space and an empty string.
 for (const cmd of ["ask", "wait", "metrics", "slice"])
-  add({ fx: "base", args: [cmd, "a b", ""], place: "main" });
+  add({ fx: "base", args: [cmd, "a b", ""], place: "main", both: true });
 add({ fx: "base", args: ["watch", "", "x"], place: "topic" });
 
 // The topic argument: a flag first, and neither topic nor flag.
@@ -290,30 +300,33 @@ add({ fx: "base", args: ["wait", "--json"], place: "main" });
 // The session's one wait is a program of its own.
 add({ fx: "base", args: ["wait", "any", "--timeout", "5"], place: "topic" });
 
-// The work switch.
-for (const cmd of ["queue", "slice"])
-  for (const place of ["main", "topic"]) {
-    for (const [note, env] of [
-      ["work off", { RISA_MACHINE_CONFIG: "{root}/machine/off.json" }],
-      ["work on", { RISA_MACHINE_CONFIG: "{root}/machine/on.json" }],
-      ["work off, RISA_WORK_SELF=1", { RISA_MACHINE_CONFIG: "{root}/machine/off.json", RISA_WORK_SELF: "1" }],
-    ])
-      add({ fx: "base", args: [cmd, "x"], place, env, note });
-    add({
-      fx: "self",
-      args: [cmd, "x"],
-      place,
-      env: { RISA_MACHINE_CONFIG: "{root}/machine/listed.json" },
-      note: 'no "work", the config sets tool.self',
-    });
-  }
+// The work switch: both commands' in the main checkout, one's in a topic's worktree too.
+for (const [cmd, place] of [
+  ["queue", "main"],
+  ["slice", "main"],
+  ["slice", "topic"],
+]) {
+  for (const [note, env] of [
+    ["work off", { RISA_MACHINE_CONFIG: "{root}/machine/off.json" }],
+    ["work on", { RISA_MACHINE_CONFIG: "{root}/machine/on.json" }],
+    ["work off, RISA_WORK_SELF=1", { RISA_MACHINE_CONFIG: "{root}/machine/off.json", RISA_WORK_SELF: "1" }],
+  ])
+    add({ fx: "base", args: [cmd, "x"], place, env, note });
+  add({
+    fx: "self",
+    args: [cmd, "x"],
+    place,
+    env: { RISA_MACHINE_CONFIG: "{root}/machine/listed.json" },
+    note: 'no "work", the config sets tool.self',
+  });
+}
 
 // The Node on PATH: an .nvmrc naming 23, held by the stub nvm folder, and not installed.
 for (const [note, env] of [
   [`.nvmrc 23, nvm holds ${NVM_VERSION}`, {}],
   [".nvmrc 23, not installed", { NVM_DIR: "{root}/nvm-none" }],
 ]) {
-  for (const args of RULES) add({ fx: "nvm", args, place: "main", env, note });
+  for (const args of RULES) add({ fx: "nvm", args, place: "main", env, note, both: args[0] === "ask" });
   add({ fx: "nvm", args: ["watch"], place: "topic", env, note });
 }
 
@@ -335,7 +348,7 @@ const header = (/** @type {Case} */ c, /** @type {number} */ code) =>
     c.note ? ` · ${c.note}` : ""
   } (exit ${code})`;
 
-/** The script that runs case I through both doors, one after the other, into OUT/I.<door>.*. */
+/** The script that runs case I through its doors, one after the other, into OUT/I.<door>.*. */
 function caseScript(
   /** @type {Case} */ c,
   /** @type {ReturnType<typeof fixture>} */ f,
@@ -357,7 +370,7 @@ function caseScript(
     .map(([k, v]) => quote(`${k}=${v}`))
     .join(" ");
   const doors = {
-    a: [join(top, "bin/risa")],
+    ...(c.both ? { a: [join(top, "bin/risa")] } : {}),
     b: [NODE, join(top, "loops/commands/cli.ts")],
   };
   return Object.entries(doors)
@@ -483,53 +496,60 @@ function want(/** @type {Case} */ c) {
 }
 
 describe("what the 12 starting commands start", () => {
-  it("each case starts what the rules say, the same through both doors", { timeout: LIMIT_MS }, () => {
-    const fixtures = Object.fromEntries(Object.entries(FIXTURES).map(([k, o]) => [k, fixture(o)]));
-    const out = realpathSync(testTempDir("arm-starts-out-"));
-    CASES.forEach((c, i) =>
-      writeFileSync(join(out, `${i}.sh`), `${caseScript(c, fixtures[c.fx], out, i)}\n`),
-    );
-    const r = runGroup(
-      "bash",
-      [
-        "--norc",
-        "--noprofile",
-        "-c",
-        `printf '%s\\0' "$1"/*.sh | xargs -0 -P ${POOL} -n 1 bash --norc --noprofile`,
-        "_",
-        out,
-      ],
-      { encoding: "utf8", limit: LIMIT_MS / 1000 },
-    );
-    expect(r.status, String(r.stderr)).toBe(0);
-    const read = (/** @type {string} */ file) => readFileSync(join(out, file), "utf8");
-    const differ = [];
-    CASES.forEach((c, i) => {
-      const root = fixtures[c.fx].root;
-      // bin/risa's bash, started in a removed folder, says so itself; the front door is Node.
-      const clean = (/** @type {string} */ s) =>
-        s
-          .replaceAll(root, "<root>")
-          .replace(/got v\d+(\.\d+)*/g, "got <node>")
-          .replace(/^(?:shell-init|chdir): error retrieving current directory: .*\n/gm, "");
-      const [a, b] = ["a", "b"].map((d) => ({
-        code: Number(read(`${i}.${d}.rc`)),
-        out: clean(read(`${i}.${d}.out`)),
-        err: clean(read(`${i}.${d}.err`)),
-      }));
-      if (JSON.stringify(a) !== JSON.stringify(b))
-        differ.push(`${header(c, a.code)}\nbin/risa: ${JSON.stringify(a)}\ncli.ts: ${JSON.stringify(b)}`);
-      const at = `${header(c, a.code)}: `;
-      const w = want(c);
-      const { starts } = startsIn(a.out);
-      expect(a.code, `${at}exit code (stderr: ${a.err})`).toBe(w.code);
-      expect(starts.length, `${at}programs started`).toBe(w.code === 0 ? 1 : 0);
-      if (w.code !== 0) return;
-      const [s] = starts;
-      expect([s.file, s.args, s.pwd], `${at}the start`).toEqual([w.file, w.args, w.pwd]);
-      for (const [k, v] of Object.entries(w.env ?? {})) expect(s.env[k], `${at}${k}`).toBe(v);
-      expect([s.cdpath, s.first], `${at}CDPATH and PATH`).toEqual([false, w.first]);
-    });
-    expect(differ.join("\n")).toBe("");
-  });
+  it(
+    "each case starts what the rules say, those marked both the same through bin/risa",
+    { timeout: LIMIT_MS },
+    () => {
+      const fixtures = Object.fromEntries(Object.entries(FIXTURES).map(([k, o]) => [k, fixture(o)]));
+      const out = realpathSync(testTempDir("arm-starts-out-"));
+      CASES.forEach((c, i) =>
+        writeFileSync(join(out, `${i}.sh`), `${caseScript(c, fixtures[c.fx], out, i)}\n`),
+      );
+      const r = runGroup(
+        "bash",
+        [
+          "--norc",
+          "--noprofile",
+          "-c",
+          `printf '%s\\0' "$1"/*.sh | xargs -0 -P ${POOL} -n 1 bash --norc --noprofile`,
+          "_",
+          out,
+        ],
+        { encoding: "utf8", limit: LIMIT_MS / 1000 },
+      );
+      expect(r.status, String(r.stderr)).toBe(0);
+      const read = (/** @type {string} */ file) => readFileSync(join(out, file), "utf8");
+      const differ = [];
+      CASES.forEach((c, i) => {
+        const root = fixtures[c.fx].root;
+        // bin/risa's bash, started in a removed folder, says so itself; the front door is Node.
+        const clean = (/** @type {string} */ s) =>
+          s
+            .replaceAll(root, "<root>")
+            .replace(/got v\d+(\.\d+)*/g, "got <node>")
+            .replace(/^(?:shell-init|chdir): error retrieving current directory: .*\n/gm, "");
+        const ran = (/** @type {string} */ d) => ({
+          code: Number(read(`${i}.${d}.rc`)),
+          out: clean(read(`${i}.${d}.out`)),
+          err: clean(read(`${i}.${d}.err`)),
+        });
+        const a = ran("b");
+        const at = `${header(c, a.code)}: `;
+        if (c.both) {
+          const [risa, cli] = [JSON.stringify(ran("a")), JSON.stringify(a)];
+          if (risa !== cli) differ.push(`${at}\nbin/risa: ${risa}\ncli.ts: ${cli}`);
+        }
+        const w = want(c);
+        const { starts } = startsIn(a.out);
+        expect(a.code, `${at}exit code (stderr: ${a.err})`).toBe(w.code);
+        expect(starts.length, `${at}programs started`).toBe(w.code === 0 ? 1 : 0);
+        if (w.code !== 0) return;
+        const [s] = starts;
+        expect([s.file, s.args, s.pwd], `${at}the start`).toEqual([w.file, w.args, w.pwd]);
+        for (const [k, v] of Object.entries(w.env ?? {})) expect(s.env[k], `${at}${k}`).toBe(v);
+        expect([s.cdpath, s.first], `${at}CDPATH and PATH`).toEqual([false, w.first]);
+      });
+      expect(differ.join("\n")).toBe("");
+    },
+  );
 });

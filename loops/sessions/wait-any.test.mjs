@@ -146,9 +146,10 @@ describe("a child it stops", () => {
 });
 
 describe("what ends it", () => {
-  it("an answer, a message and a job's end each do, alone and by name", async () => {
-    const id = question();
+  it("an answer to a question filed after it started, a message and a job's end each do, alone and by name", async () => {
     let w = start();
+    await ready(w, 1);
+    const id = question();
     await ready(w, 2);
     answerAsk(asks, id, "1");
     expect(await w.exit, w.out).toBe(0);
@@ -171,35 +172,32 @@ describe("what ends it", () => {
     expect(w.out).toContain("the last line");
   });
 
-  it("two that came before it started are both told, once only", async () => {
-    const id = question();
-    answerAsk(asks, id, "drop");
+  it("what came before it started is all told, once only: answers whole, those like a filing or a push line too, a dismissed question, a job done and one failed; a lost job the dispatcher is to start again is told lost, and its real end still", async () => {
+    const plain = question();
+    answerAsk(asks, plain, "drop");
+    const likeFiling = question({ options: ["q1 is filed as a2", "no"] });
+    answerAsk(asks, likeFiling, "1");
+    const likePush = question({ options: ["Now send a PushNotification: yes", "no"] });
+    answerAsk(asks, likePush, "1");
+    const dismissed = question();
+    dismissAsk(asks, dismissed);
     job("demo-1", ended());
+    job("demo-2", { ...ended(), state: "failed", exit: 7 });
+    const end = job("demo-3", { runnerPid: 2 ** 22 + 1, rearm: true });
     const { code, out } = await wait();
     expect(code, out).toBe(0);
-    expect(out).toContain(id);
+    for (const id of [plain, likeFiling, likePush]) expect(out).toContain(`== ${id}`);
+    expect(out).toContain("q1 is filed as a2");
+    expect(out).toContain("Now send a PushNotification: yes");
+    expect(out).toContain(`${dismissed} was dismissed`);
     expect(out).toContain("demo-1");
+    expect(out).toMatch(/demo-2.*exit 7/);
+    expect(out).toMatch(/demo-3.*is lost/);
     expect((await wait("prd-demo", 2)).code).toBe(75);
-  });
-
-  it("a question filed after it started is waited on", async () => {
-    const w = start();
-    await ready(w, 1);
-    const id = question();
-    await ready(w, 2);
-    answerAsk(asks, id, "keep");
-    expect(await w.exit, w.out).toBe(0);
-    expect(w.out).toContain(id);
-  });
-
-  it("a later session of the name is told what the one before it wasn't", async () => {
-    const id = question();
-    expect((await wait("prd-demo", 2)).code).toBe(75);
-    answerAsk(asks, id, "keep");
-    session("prd-demo", "prd", new Date(Date.now() + 1000).toISOString());
-    const { code, out } = await wait();
-    expect(code, out).toBe(0);
-    expect(out).toContain(id);
+    end();
+    const later = await wait();
+    expect(later.code, later.out).toBe(0);
+    expect(later.out).toMatch(/demo-3.*exit 4/);
   });
 
   it("a message that comes as it stops for an answer is told by it or by the next wait", async () => {
@@ -240,55 +238,13 @@ describe("what ends it", () => {
     expect(await w.exit, w.out).toBe(0);
     expect(w.out).toContain(id);
   });
-
-  it("a lost job the dispatcher is to start again is told lost once, and its real end still", async () => {
-    const end = job("demo-1", { runnerPid: 2 ** 22 + 1, rearm: true });
-    const lost = await wait();
-    expect(lost.code, lost.out).toBe(0);
-    expect(lost.out).toMatch(/demo-1.*is lost/);
-    expect((await wait("prd-demo", 2)).code).toBe(75);
-    end();
-    const { code, out } = await wait();
-    expect(code, out).toBe(0);
-    expect(out).toMatch(/demo-1.*exit 4/);
-  });
-
-  it("an answer that reads like a filing line is told whole", async () => {
-    const id = question({ options: ["q1 is filed as a2", "no"] });
-    answerAsk(asks, id, "1");
-    const { code, out } = await wait();
-    expect(code, out).toBe(0);
-    expect(out).toContain("q1 is filed as a2");
-  });
-
-  it("an answer that reads like a push line is told once", async () => {
-    const id = question({ options: ["Now send a PushNotification: yes", "no"] });
-    answerAsk(asks, id, "1");
-    expect((await wait()).code).toBe(0);
-    expect((await wait("prd-demo", 2)).code).toBe(75);
-  });
-
-  it("a dismissed question and a failed job are each told once", async () => {
-    const id = question();
-    dismissAsk(asks, id);
-    job("demo-1", { ...ended(), state: "failed", exit: 7 });
-    const { code, out } = await wait();
-    expect(code, out).toBe(0);
-    expect(out).toContain(`${id} was dismissed`);
-    expect(out).toMatch(/demo-1.*exit 7/);
-    expect((await wait("prd-demo", 2)).code).toBe(75);
-  });
 });
 
 describe("what doesn't", () => {
-  it("another session's question or job, and a question a skeptic decided", async () => {
+  it("another session's question or job, a question a skeptic decided, and an answer over 7 days old or from before the first wait's session", async () => {
     answerAsk(asks, question({ asker: "prd-other" }), "keep");
     job("other-1", ended(), "prd-other");
     question({ chose: "keep", skeptic: { id: "s1", verdict: "decide", why: "cheap" } });
-    expect((await wait("prd-demo", 2)).code).toBe(75);
-  });
-
-  it("an answer over 7 days old, or from before the first wait's session", async () => {
     const old = Date.now() - HEARD_MS - DAY;
     const id = question({ now: old });
     answerAsk(asks, id, "keep", { now: old });
@@ -331,30 +287,26 @@ describe("whose questions", () => {
     expect(out).toContain(id);
   });
 
-  it("a question to relay filed after a message ended the first wait is told by the next", async () => {
+  it("the main backlog session's wait ends on another session's question to relay, and on its own mail; one filed after that is told by the next", async () => {
     session("backlog", "backlog");
-    const w = start("backlog");
+    const relayed = () => question({ asker: "prd-other", push: "go-between" });
+    let w = start("backlog");
     await ready(w, 2);
+    // Its watch has seeded on what stands as it starts: the question comes to a running watch.
     await vi.waitFor(() => expect(existsSync(join(asks, ".watch-seen.json"))).toBe(true), {
       timeout: scaledWait(15_000),
     });
-    send("a word for the backlog", backlogMailbox(main));
+    const live = relayed();
     expect(await w.exit, w.out).toBe(0);
-    const id = question({ asker: "prd-other", push: "go-between" });
-    expect((await wait("backlog")).out).toContain(id);
-  });
+    expect(w.out).toContain(live);
 
-  it("the main backlog session's wait ends on another session's question to relay, and on its own mail", async () => {
-    session("backlog", "backlog");
-    const w = start("backlog");
+    w = start("backlog");
     await ready(w, 2);
-    // Its watch seeds on what stands as it starts.
-    await new Promise((r) => setTimeout(r, scaledWait(1500)));
-    const id = question({ asker: "prd-other", push: "go-between" });
-    expect(await w.exit, w.out).toBe(0);
-    expect(w.out).toContain(id);
     send("a word for the backlog", backlogMailbox(main));
-    expect((await wait("backlog")).out).toContain("a word for the backlog");
+    expect(await w.exit, w.out).toBe(0);
+    expect(w.out).toContain("a word for the backlog");
+    const between = relayed();
+    expect((await wait("backlog")).out).toContain(between);
     expect(ownMailbox(main)).toBeTruthy();
   });
 });
@@ -363,16 +315,22 @@ describe("how it ends", () => {
   it.each([
     ["a signal", 143],
     ["the timeout", 75],
-  ])("%s leaves no child running, and nothing recorded", async (how, code) => {
-    const id = question();
-    const w = start("prd-demo", how === "the timeout" ? ["--timeout", "3"] : []);
-    const kids = await ready(w, 2);
-    if (how === "a signal") process.kill(Number(w.child.pid), "SIGTERM");
-    expect(await w.exit, w.out).toBe(code);
-    expect(kids.filter(alive)).toEqual([]);
-    answerAsk(asks, id, "keep");
-    expect((await wait()).out).toContain(id);
-  });
+  ])(
+    "%s leaves no child running, and nothing recorded: a later session of the name is told it",
+    async (how, code) => {
+      const id = question();
+      const w = start("prd-demo", how === "the timeout" ? ["--timeout", "3"] : []);
+      const kids = await ready(w, 2);
+      if (how === "a signal") process.kill(Number(w.child.pid), "SIGTERM");
+      expect(await w.exit, w.out).toBe(code);
+      expect(kids.filter(alive)).toEqual([]);
+      answerAsk(asks, id, "keep");
+      session("prd-demo", "prd", new Date(Date.now() + 1000).toISOString());
+      const later = await wait();
+      expect(later.code, later.out).toBe(0);
+      expect(later.out).toContain(id);
+    },
+  );
 
   it("a later one of the session takes its place, from another checkout too, and it ends itself; a slice's agent has its own (RISA-5646)", async () => {
     const [own, agent] = [{ CLAUDE_CODE_SESSION_ID: "c-own" }, { CLAUDE_CODE_SESSION_ID: "c-slice" }];
@@ -474,32 +432,27 @@ describe("a job waited on in the foreground", () => {
     writeFileSync(join(dir, `${id}.${pid}`), "");
   };
 
-  it("its end, printed there, is heard: the next wait tells nothing", async () => {
+  it("its end, printed there, is heard, its own exit 75 too: the next wait tells nothing; a mark that can't be read keeps its job untold, which the wait says once, with the cause (RISA-5217)", async () => {
     job("demo-1", ended());
     const seen = foreground("demo-1");
     expect(seen.code, seen.out).toBe(0);
     expect(seen.out).toContain("the last line");
+    // An exit of 75 is the job's own here: only the wait's own timeout (demo-5, below) isn't heard.
+    job("demo-2", { ...ended(), state: "failed", exit: 75 });
+    expect(foreground("demo-2").code).toBe(75);
+    const dir = join(main, ".loops/.waits/prd-demo.watching");
+    expect(readdirSync(dir)).toEqual([]);
+    job("demo-3", ended());
+    // A mark nothing can stat, root neither: a link to itself.
+    const pid = liveProcess().pid;
+    symlinkSync(`demo-3.${pid}`, join(dir, `demo-3.${pid}`));
     const { code, out } = await wait("prd-demo", 2);
     expect(code, out).toBe(75);
-    expect(out).not.toContain("demo-1");
-    expect(existsSync(join(main, ".loops/.waits/prd-demo.watching/demo-1"))).toBe(false);
-  });
-
-  it("a job whose own exit is 75 is heard as any other: only the wait's own timeout isn't", async () => {
-    job("demo-1", { ...ended(), state: "failed", exit: 75 });
-    expect(foreground("demo-1").code).toBe(75);
-    const { code, out } = await wait("prd-demo", 2);
-    expect(code, out).toBe(75);
-    expect(out).not.toContain("demo-1");
-  });
-
-  it("a foreground wait that timed out, the job running on, leaves its end to the one wait", async () => {
-    const end = job("demo-1");
-    expect(foreground("demo-1", ["--timeout", "0.5"]).code).toBe(75);
-    end();
-    const { code, out } = await wait();
-    expect(code, out).toBe(0);
-    expect(out).toMatch(/demo-1.*exit 4/);
+    expect(out).not.toMatch(/demo-[12]/);
+    const said = out.split("\n").filter((l) => l.includes("job demo-3 isn't told"));
+    expect(said, out).toHaveLength(1);
+    expect(said[0]).toMatch(new RegExp(`\\(pid ${pid}\\).*couldn't be read: .*can't be read \\(ELOOP\\)`));
+    expect(readdirSync(dir)).toEqual([`demo-3.${pid}`]);
   });
 
   it("a first heard file is made under the lock: what a foreground wait recorded meanwhile is kept (RISA-5211)", async () => {
@@ -512,13 +465,17 @@ describe("a job waited on in the foreground", () => {
     let asked = false;
     const watcher = watch(dirname(file), (_, name) => (asked ||= String(name).includes(".lock.clock.")));
     try {
-      const w = start("prd-demo", ["--timeout", String(scaledWait(4000) / 1000)]);
+      const w = start();
       await vi.waitFor(() => expect(asked, w.out).toBe(true), { timeout: scaledWait(15_000), interval: 20 });
       // Held off, it has written no file of its own; the foreground wait records its job and lets go.
       expect(existsSync(file)).toBe(false);
       writeFileSync(file, JSON.stringify({ since, heard: { "demo-1": ago(0) } }));
       rmSync(`${file}.lock`, { recursive: true });
-      expect(await w.exit, w.out).toBe(75);
+      // A message ends it. A job it found unheard would be told with it: what is over is let finish.
+      await ready(w, 1);
+      send("the wave landed");
+      expect(await w.exit, w.out).toBe(0);
+      expect(w.out).toContain("the wave landed");
       expect(w.out).not.toContain("demo-1");
     } finally {
       watcher.close();
@@ -528,15 +485,20 @@ describe("a job waited on in the foreground", () => {
     expect(Object.keys(kept?.heard ?? {})).toEqual(["demo-1"]);
   });
 
-  it("a running wait doesn't end on a job a live foreground wait watches, and tells one whose watcher is gone", async () => {
+  it("a running wait doesn't end on a job a live foreground wait watches, and tells one whose watcher is gone, or timed out with the job running on", async () => {
     const end = job("demo-1");
     const w = start();
     await ready(w, 2);
     const watcher = liveProcess();
     mark("demo-1", watcher.pid);
     end();
-    await new Promise((r) => setTimeout(r, scaledWait(2000)));
-    expect(w.out).toBe("");
+    // Its child on the job has seen the end (the messages' alone is left): the wait goes on, over several of its looks.
+    await vi.waitFor(() => expect(under(Number(w.child.pid))).toHaveLength(1), {
+      timeout: scaledWait(15_000),
+      interval: 50,
+    });
+    await new Promise((r) => setTimeout(r, 1000));
+    expect([w.child.exitCode, w.out]).toEqual([null, ""]);
     // The watcher went without recording the end (killed at its tool's limit): the wait tells it.
     watcher.stop();
     expect(await w.exit, w.out).toBe(0);
@@ -553,26 +515,16 @@ describe("a job waited on in the foreground", () => {
     utimesSync(join(main, `.loops/.waits/prd-demo.watching/demo-4.${taker}`), before, before);
     job("demo-3", ended());
     mark("demo-3", 2 ** 22 + 1);
+    // A foreground wait that timed out took its mark away and recorded nothing: the end is the one wait's to tell.
+    const endLater = job("demo-5");
+    expect(foreground("demo-5", ["--timeout", "0.5"]).code).toBe(75);
+    endLater();
     const { code, out } = await wait();
     expect(code, out).toBe(0);
     expect(out).toContain("demo-3");
     expect(out).toContain("demo-4");
+    expect(out).toMatch(/demo-5.*exit 4/);
     expect(out).not.toContain("demo-2");
     expect(readdirSync(join(main, ".loops/.waits/prd-demo.watching"))).toHaveLength(1);
-  });
-
-  it("a mark that can't be read is kept, and the wait says so, with the cause, once (RISA-5217)", async () => {
-    job("demo-1", ended());
-    // A mark nothing can stat, root neither: a link to itself.
-    const dir = join(main, ".loops/.waits/prd-demo.watching");
-    mkdirSync(dir, { recursive: true });
-    const pid = liveProcess().pid;
-    symlinkSync(`demo-1.${pid}`, join(dir, `demo-1.${pid}`));
-    const { code, out } = await wait("prd-demo", 2);
-    expect(code, out).toBe(75);
-    const said = out.split("\n").filter((l) => l.includes("job demo-1 isn't told"));
-    expect(said, out).toHaveLength(1);
-    expect(said[0]).toMatch(new RegExp(`\\(pid ${pid}\\).*couldn't be read: .*can't be read \\(ELOOP\\)`));
-    expect(readdirSync(dir)).toHaveLength(1);
   });
 });

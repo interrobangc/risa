@@ -8,7 +8,7 @@ import { gitWithin, landedTopics, unlandedWork } from "../landing/door.ts";
 import { writeGo, waveFiles } from "../scheduling/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { waitRecord } from "../test-support/wait-record.ts";
 import { restHere } from "./rest-facts.ts";
 
@@ -25,7 +25,7 @@ const NAMES = ["--blocked", "the landing", "--meanwhile", "the other part"];
 /** @type {string} */ let tree;
 /** @type {NodeJS.ProcessEnv} */ let env;
 const ran = (/** @type {string[]} */ ...args) => {
-  const r = runGroup("git", args, { encoding: "utf8" });
+  const r = runShort("git", args, { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
   return r.stdout.trim();
 };

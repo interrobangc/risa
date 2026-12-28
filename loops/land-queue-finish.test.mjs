@@ -22,6 +22,7 @@ import {
   git,
   commit,
   GH_CI,
+  GH_RUNS,
   usePreparedLandRepo,
 } from "./test-support/land-fixture.mjs";
 
@@ -47,13 +48,13 @@ const LIMIT = Math.floor((0.9 * TEST_MS) / 1000);
 const tries = (every) => Math.ceil(scaledWait(60_000) / every);
 
 const GH = `#!/usr/bin/env bash
-case "$1 $2" in
+${GH_RUNS}case "$1 $2" in
   "repo view") echo o/r ;;
   "pr list") echo 7 ;;
   "pr merge") git push -q origin prd/throwaway-x:dev || exit 1; echo prd/throwaway-x >> "$GH_MERGE_LOG" ;;
   "pr view") if [[ " $* " != *" state "* ]]; then echo https://example.test/pr/7
     elif [[ -s "$GH_MERGE_LOG" ]]; then echo MERGED; else echo OPEN; fi ;;
-  "run list" | "run view" | "run download" | "run cancel" | "api -X") exec node "$GH_CI" "$@" ;;
+  "run list" | "run view" | "run download" | "run cancel" | "api -X") gh_runs "$@" ;;
   "api graphql") head=$(git ls-remote origin refs/heads/prd/throwaway-x | cut -f1)
     printf '{"data":{"repository":{"pullRequest":{"number":7,"url":"https://example.test/pr/7","state":"OPEN","headRefName":"prd/throwaway-x","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":[]},"reactions":{"nodes":[]}}}}}' "$head" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;

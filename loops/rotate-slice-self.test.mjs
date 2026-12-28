@@ -262,41 +262,6 @@ describe("a restart beside a rotation (RISA-3511)", () => {
 });
 
 describe("rotate --self from a headless slice", () => {
-  it("stops the session, then starts a fresh headless one from --continue with the brief first", async () => {
-    const old = oldSession();
-    const brief = briefFile();
-    const r = run("commands/cli.ts", ["rotate", "--self", "--brief", brief], slEnv, dir);
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain(`Rotating ${NAME}: pid ${old} (the calling session), with a brief`);
-    expect(r.stdout).toContain("The hand-off started");
-    // The detached line names rotate --self as its waiter (RISA-2216); its log opens with the line.
-    const head = readFileSync(join(sessions, `${NAME}.rotate.log`), "utf8").split("\n")[0];
-    expect(head).toMatch(/^rotate-into line: .*rotate-into\.sh slice-w-2 \d+ --brief .* --waiter \d+$/);
-    await until(() => {
-      const rec = readRec();
-      return !!rec && rec.pid !== old && !rec.rotating && !rec.ended;
-    }, 10_000);
-    const all = calls();
-    const stopAt = all.findIndex((c) => c[0] === "stop" && c[1] === BG);
-    const bgAt = all.findIndex((c) => c[0] === "--bg");
-    expect(stopAt).toBeGreaterThanOrEqual(0);
-    expect(bgAt).toBeGreaterThan(stopAt);
-    const bg = all[bgAt];
-    expect(bg[bg.indexOf("--model") + 1]).toBe("sonnet");
-    const prompt = /** @type {string} */ (bg.at(-1));
-    expect(
-      prompt.startsWith("Fictional brief: the watch test is left.\n\nPROMPT slice w 2 --continue\n"),
-    ).toBe(true);
-    expect(prompt).toContain("`Hand-off: slice 2`");
-    const rec = readRec();
-    expect(rec).toMatchObject({ kind: "slice", topic: "w", headless: "true" });
-    expect(rec.pid).not.toBe(old);
-    expect(alive(rec.pid)).toBe(true);
-    await until(() => !alive(old));
-    // Deleted once the fresh session started.
-    await until(() => !existsSync(brief));
-  });
-
   it("refuses as before from a slice shell whose session isn't that headless slice", () => {
     const brief = briefFile();
     // No record at all.
@@ -376,17 +341,14 @@ describe("rotate --self from a headless slice", () => {
     };
     const put = `brief: put ${NAME} (m1)`;
     const drop = `brief: drop ${NAME}`;
-    /** A brief another machine put to the store (its own clones). */
-    const putStored = (/** @type {string} */ text) => {
-      const f = join(storeDir, "put.md");
-      writeFileSync(f, text);
-      const r = runGroup(process.execPath, [scripts("store/brief-home.ts"), "put", NAME, "--file", f], {
-        cwd: main,
-        encoding: "utf8",
-        env: { ...env, ...storeEnv("clones-b"), RISA_MACHINE_NAME: "m2" },
-        limit: 60,
+    /** A brief another machine put to the store (its own clones), at NOW. */
+    const putStored = (/** @type {string} */ text, now = Date.now()) => {
+      const e = storeEnv("clones-b");
+      putBrief(loadConfig({ path: e.RISA_CONFIG }).config, NAME, text, {
+        env: { ...process.env, ...e },
+        now,
+        machine: "m2",
       });
-      expect(r.status, String(r.stderr)).toBe(0);
     };
     /** The slice launcher, as `risa slice w 2 [--restart]` runs it. */
     const launcher = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra) => {
@@ -416,7 +378,7 @@ describe("rotate --self from a headless slice", () => {
     const warnings = (/** @type {string} */ out) =>
       out.split("\n").filter((l) => l.includes("private store"));
 
-    it("a rotate --self hand-off leads the fresh prompt with the brief and leaves no store copy", async () => {
+    it("stops the session, then starts a fresh headless one from --continue with the brief first, leaving no store copy", async () => {
       const old = oldSession();
       const brief = briefFile();
       const r = run(
@@ -426,25 +388,50 @@ describe("rotate --self from a headless slice", () => {
         dir,
       );
       expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toContain(`Rotating ${NAME}: pid ${old} (the calling session), with a brief`);
+      expect(r.stdout).toContain("The hand-off started");
+      // The detached line names rotate --self as its waiter (RISA-2216); its log opens with the line.
+      const head = readFileSync(join(sessions, `${NAME}.rotate.log`), "utf8").split("\n")[0];
+      expect(head).toMatch(/^rotate-into line: .*rotate-into\.sh slice-w-2 \d+ --brief .* --waiter \d+$/);
       await until(() => {
         const rec = readRec();
         return !!rec && rec.pid !== old && !rec.rotating && !rec.ended;
       }, 20_000);
+      const all = calls();
+      const stopAt = all.findIndex((c) => c[0] === "stop" && c[1] === BG);
+      const bgAt = all.findIndex((c) => c[0] === "--bg");
+      expect(stopAt).toBeGreaterThanOrEqual(0);
+      expect(bgAt).toBeGreaterThan(stopAt);
+      const bg = all[bgAt];
+      expect(bg[bg.indexOf("--model") + 1]).toBe("sonnet");
+      const prompt = freshPrompt();
       expect(
-        freshPrompt().startsWith("Fictional brief: the watch test is left.\n\nPROMPT slice w 2 --continue\n"),
+        prompt.startsWith("Fictional brief: the watch test is left.\n\nPROMPT slice w 2 --continue\n"),
       ).toBe(true);
+      expect(prompt).toContain("`Hand-off: slice 2`");
+      const rec = readRec();
+      expect(rec).toMatchObject({ kind: "slice", topic: "w", headless: "true" });
+      expect(alive(rec.pid)).toBe(true);
+      await until(() => !alive(old));
+      // Deleted once the fresh session started.
       await until(() => !existsSync(brief));
       // Newest first: the drop (emptying the file) once started, then the put before the start.
       await until(() => log().startsWith(drop), 20_000);
       expect(log()).toBe(`${drop}\nM\t${key()}\n${put}\nA\t${key()}`);
     });
 
-    it("a failed start keeps both copies; a --continue start on another clone leads with the store's and drops it", () => {
+    it("a failed start leaves its refusal for the caller and keeps both copies; a --continue start on another clone leads with the store's and drops it", () => {
       const old = oldSession();
       const brief = briefFile();
       const r = into([NAME, String(old), "--brief", brief], { ...storeEnv("clones-a"), STUB_BG_FAIL: "1" });
       expect(r.status).toBe(1);
       expect(String(r.stderr)).toContain("slice w 2 --restart");
+      expect(calls().some((c) => c[0] === "stop" && c[1] === BG)).toBe(true);
+      const refusal = readFileSync(join(sessions, `${NAME}.refused`), "utf8");
+      expect(refusal.startsWith(`${old}\t`)).toBe(true);
+      expect(refusal).toMatch(/the fresh start of slice-w-2 failed \(.*Workspace not trusted.*\)/);
+      expect(refusal).toContain("slice w 2 --restart");
+      expect(readRec().rotating).toBeUndefined();
       expect(warnings(String(r.stdout) + String(r.stderr))).toEqual([]);
       expect(existsSync(brief)).toBe(true);
       expect(log()).toBe(`${put}\nA\t${key()}`);
@@ -471,12 +458,7 @@ describe("rotate --self from a headless slice", () => {
     });
 
     it("a store brief stamped over 24 hours ago doesn't lead a --continue start", () => {
-      const e = storeEnv("clones-b");
-      putBrief(loadConfig({ path: e.RISA_CONFIG }).config, NAME, "Fictional stale brief.\n", {
-        env: { ...process.env, ...e },
-        now: Date.now() - MAX_AGE_MS - 60_000,
-        machine: "m2",
-      });
+      putStored("Fictional stale brief.\n", Date.now() - MAX_AGE_MS - 60_000);
       const s = launcher(["start", "w", "2", "--continue"], storeEnv("clones-a"));
       expect(s.status, s.stdout + s.stderr).toBe(0);
       const prompt = freshPrompt();

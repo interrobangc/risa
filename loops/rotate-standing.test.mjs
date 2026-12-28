@@ -1,5 +1,7 @@
 // `pnpm prd rotate` on a standing topic (RISA-952): its close when nothing
-// runnable waits, against test-support/rotate-fixture.mjs's throwaway repo and stub claude.
+// runnable waits, against test-support/rotate-fixture.mjs's throwaway repo and stub claude. Which
+// facts close one is commands/close-verdict.test.mjs's; a case that rotates stops at the
+// rotate-into line it starts (stubStarts), but the builder's, which opens the fresh one.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +21,8 @@ import {
   record,
   until,
   rotatedInto,
+  seededSession,
+  stubStarts,
   stopBackground,
   useRotateRepo,
 } from "./test-support/rotate-fixture.mjs";
@@ -28,6 +32,7 @@ vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
 
 describe("pnpm prd rotate on a standing topic (RISA-952)", () => {
+  stubStarts({ prompt: true });
   const registry = (items = "") => `# Backlog tracker
 
 Intro.
@@ -56,7 +61,8 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     git(main, "commit", "-q", "-m", "chore: registry");
     git(main, "worktree", "add", "-q", "-b", "prd/fx", fxDir(), "dev");
   };
-  const fxSession = async () => {
+  /** prd-fx through session.sh itself: the builder's cases, whose mark that start records. */
+  const fxStarted = async () => {
     const s = start(
       "bash",
       [scripts("sessions/session.sh"), "prd-fx", "--", "x"],
@@ -66,6 +72,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     await until(() => existsSync(join(state, "ready")));
     return { s, pid: stubPid() };
   };
+  const fxSession = () => seededSession("prd-fx", { kind: "prd", topic: "fx" }, { dir: fxDir() });
   // Two lanes: w's worktree (the other tests') takes one, fx the other.
   const caps = { RISA_MAX_PRDS: "2", RISA_FIXES_MIN: "3" };
   afterEach(() => {
@@ -114,29 +121,11 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     scaledWait(60_000),
   );
 
-  it("rotates one below the wave minimum on its go, spends the go and logs who and why (RISA-1658)", async () => {
-    setUp(idle());
-    const goes = join(loops, ".wave-go");
-    mkdirSync(goes, { recursive: true });
-    writeFileSync(join(goes, "fx.json"), JSON.stringify({ by: "user", why: "ship it", at: "x" }));
-    const { s, pid } = await fxSession();
-    const r = run("commands/cli.ts", ["rotate", "fx"], caps);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain(`Rotating prd-fx: pid ${pid} (from its record)`);
-    expect(existsSync(join(goes, "fx.json"))).toBe(false);
-    expect(readFileSync(join(loops, ".dispatch.log"), "utf8")).toContain(
-      "fx: a wave below the wave minimum on the user's go (ship it); the go is spent",
-    );
-    process.kill(pid, "SIGTERM");
-    await s.done;
-    await settled();
-  });
-
   it("refuses when the close's rm fails, the session left running", async () => {
     setUp(idle());
     const { s, pid } = await fxSession();
     writeFileSync(join(fxDir(), "stray.txt"), "not committed\n");
-    const r = run("commands/cli.ts", ["rotate", "fx"], caps);
+    const r = run("sessions/rotate.sh", ["fx"], caps);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("has uncommitted changes");
     expect(r.stderr).toContain("rotate: closing fx failed (above); prd-fx was left running");
@@ -145,26 +134,6 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     expect(() => process.kill(pid, 0)).not.toThrow();
     process.kill(pid, "SIGTERM");
     await s.done;
-  });
-
-  it("warns and rotates when the verdict can't be read", async () => {
-    setUp(idle());
-    const { s, pid } = await fxSession();
-    const dispatcher = join(main, "loops/dispatch/gather-here.ts");
-    const saved = readFileSync(dispatcher, "utf8");
-    writeFileSync(dispatcher, 'throw new Error("the dispatcher broke");\n');
-    try {
-      const r = run("sessions/rotate.sh", ["fx"], caps);
-      expect(r.status, r.stderr).toBe(0);
-      expect(r.stderr).toContain(
-        "rotate: couldn't tell whether fx has anything runnable (the dispatcher broke): rotating as usual",
-      );
-      expect(r.stdout).toContain(`Rotating prd-fx: pid ${pid} (from its record)`);
-      await s.done;
-      await settled();
-    } finally {
-      writeFileSync(dispatcher, saved);
-    }
   });
 
   /**
@@ -179,18 +148,6 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
   };
   /** Nothing runnable: one item, under the wave minimum, while fy (four) waits. */
   const idle = () => item("B-1", "fx") + ["B-2", "B-3", "B-4", "B-5"].map((id) => item(id, "fy")).join("");
-  const rotatesAsNow = async (args) => {
-    const { s, pid } = await fxSession();
-    const r = run("commands/cli.ts", ["rotate", "fx", ...args], caps);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain(`Rotating prd-fx: pid ${pid} (from its record)`);
-    expect(r.stdout).not.toContain("Closing");
-    expect(existsSync(fxDir())).toBe(true);
-    process.kill(pid, "SIGTERM");
-    await s.done;
-    await settled();
-  };
-
   describe("a fix topic's builder, its batch landed (RISA-4689)", () => {
     const PARTS = `# Plan: fx
 
@@ -203,11 +160,10 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
 ## Part 1: The lamp (B-1)
 `;
     /** The row marked, its one builder's session live, B-1 built and landed as a landing merges it. */
-    const landed = async (/** @type {string} */ items) => {
+    const landed = async (/** @type {string} */ items, opened = fxStarted) => {
       setUp(item("B-1", "fx", "landed") + items);
       backlog("prd", "set", "fx", "flags+=builder");
-      const session = await fxSession();
-      expect(record("prd-fx")).toMatchObject({ builder: true });
+      const session = await opened();
       writeFileSync(join(fxDir(), "lamp.txt"), "lit\n");
       writeFileSync(join(fxDir(), "plans/fx-plan.md"), PARTS);
       git(fxDir(), "add", "lamp.txt", "plans/fx-plan.md");
@@ -217,8 +173,8 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     };
 
     it("closes with nothing waiting, its row still standing and marked", async () => {
-      const { s } = await landed("");
-      const r = run("commands/cli.ts", ["rotate", "fx"], caps);
+      const { s } = await landed("", fxSession);
+      const r = run("sessions/rotate.sh", ["fx"], caps);
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect(r.stdout).toContain("Closing prd-fx instead of rotating: no waiting items");
       expect((await s.done).code).toBe(143);
@@ -229,7 +185,8 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
 
     it("opens a fresh builder for the next batch with the minimum waiting", async () => {
       const { s, pid } = await landed(["B-2", "B-3", "B-4"].map((id) => item(id, "fx")).join(""));
-      const r = run("commands/cli.ts", ["rotate", "fx"], caps);
+      expect(record("prd-fx")).toMatchObject({ builder: true });
+      const r = run("sessions/rotate.sh", ["fx"], caps);
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect(r.stdout).toContain(`Rotating prd-fx: pid ${pid} (from its record)`);
       await s.done;
@@ -240,8 +197,53 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     });
   });
 
-  it("rotates as now while its wave's items are claimed in-progress, though none waits", async () => {
-    setUp(item("B-1", "fx", "in-progress", "prd/fx"));
-    await rotatesAsNow([]);
+  describe("rotates as usual", () => {
+    stubStarts({ into: true });
+
+    it("rotates one below the wave minimum on its go, spends the go and logs who and why (RISA-1658)", async () => {
+      setUp(idle());
+      const goes = join(loops, ".wave-go");
+      mkdirSync(goes, { recursive: true });
+      writeFileSync(join(goes, "fx.json"), JSON.stringify({ by: "user", why: "ship it", at: "x" }));
+      const { pid } = await fxSession();
+      const r = run("sessions/rotate.sh", ["fx"], caps);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain(`Rotating prd-fx: pid ${pid} (from its record)`);
+      expect(existsSync(join(goes, "fx.json"))).toBe(false);
+      expect(readFileSync(join(loops, ".dispatch.log"), "utf8")).toContain(
+        "fx: a wave below the wave minimum on the user's go (ship it); the go is spent",
+      );
+      expect(await rotatedInto("prd-fx")).toContain(` prd-fx ${pid}\n`);
+    });
+
+    it("warns and rotates when the verdict can't be read", async () => {
+      setUp(idle());
+      const { pid } = await fxSession();
+      const dispatcher = join(main, "loops/dispatch/gather-here.ts");
+      const saved = readFileSync(dispatcher, "utf8");
+      writeFileSync(dispatcher, 'throw new Error("the dispatcher broke");\n');
+      try {
+        const r = run("sessions/rotate.sh", ["fx"], caps);
+        expect(r.status, r.stderr).toBe(0);
+        expect(r.stderr).toContain(
+          "rotate: couldn't tell whether fx has anything runnable (the dispatcher broke): rotating as usual",
+        );
+        expect(r.stdout).toContain(`Rotating prd-fx: pid ${pid} (from its record)`);
+        expect(await rotatedInto("prd-fx")).toContain(` prd-fx ${pid}\n`);
+      } finally {
+        writeFileSync(dispatcher, saved);
+      }
+    });
+
+    it("while its wave's items are claimed in-progress, though none waits", async () => {
+      setUp(item("B-1", "fx", "in-progress", "prd/fx"));
+      const { pid } = await fxSession();
+      const r = run("sessions/rotate.sh", ["fx"], caps);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain(`Rotating prd-fx: pid ${pid} (from its record)`);
+      expect(r.stdout).not.toContain("Closing");
+      expect(existsSync(fxDir())).toBe(true);
+      expect(await rotatedInto("prd-fx")).toContain(` prd-fx ${pid}\n`);
+    });
   });
 });

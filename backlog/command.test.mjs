@@ -1,6 +1,9 @@
 // The backlog CLI end to end, against a throwaway repo: a "main checkout" on
-// dev plus a prd/ worktree, like the real layout.
+// dev plus a prd/ worktree, like the real layout. The command runs in this process
+// (test-backlog-inproc.mjs), as a child only where that is what is tested or it reads
+// its stdin: writers at once, a broken config, ci-file.
 import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -9,22 +12,30 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../loops/config/config.ts";
 import * as regFixture from "./test-registry-fixture.mjs";
 
+// Node's own require, never an import: test-backlog-inproc.mjs says why.
+/** @type {typeof import("./test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("./test-backlog-inproc.mjs");
 const CLI = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const run = promisify(execFile);
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8" }).trim();
 const env = { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test" };
-const cli = (cwd, ...a) => execFileSync("node", [CLI, ...a], { cwd, encoding: "utf8", env }).trim();
-const cliFails = (cwd, ...a) => {
-  try {
-    execFileSync("node", [CLI, ...a], { cwd, encoding: "utf8", env, stdio: "pipe" });
-  } catch (e) {
-    return String(e.stderr);
-  }
-  throw new Error("expected the command to fail");
+/** The command's exit code, stdout and stderr, both trimmed. */
+const inProc = (cwd, args, over = {}) => runInProc(CLI, args, { cwd, env: { ...env, ...over } });
+/** Its stdout; throws when it fails. */
+const ok = async (cwd, args, over) => {
+  const r = await inProc(cwd, args, over);
+  if (r.status !== 0) throw new Error(`${args.join(" ")} (exit ${r.status}): ${r.err}`);
+  return r.out;
+};
+const cli = (cwd, ...a) => ok(cwd, a);
+const cliFails = async (cwd, ...a) => {
+  const r = await inProc(cwd, a);
+  if (r.status === 0) throw new Error("expected the command to fail");
+  return r.err;
 };
 
 let root, main, prd;
-beforeAll(() => {
+beforeAll(async () => {
   root = realpathSync(tempDir("backlog-test-"));
   main = join(root, "repo");
   prd = join(root, "prd-x");
@@ -59,7 +70,7 @@ const lastFiles = () => git(main, "show", "--name-only", "--format=", "HEAD");
 
 describe("claim and the commits on main naming an item (RISA-1734)", () => {
   let wt, named;
-  beforeAll(() => {
+  beforeAll(async () => {
     const repo = join(root, "claim-repo");
     wt = join(root, "claim-prd");
     git(root, "init", "-q", "-b", "dev", repo);
@@ -78,17 +89,17 @@ describe("claim and the commits on main naming an item (RISA-1734)", () => {
   });
   const warning = (id) => new RegExp(`^${id}: main already has ${named} .*still reproduces`, "m");
 
-  it("warns for a claimed item a main commit names, and still claims it; an unnamed one only claims", () => {
-    const out = cli(wt, "claim", "B-1");
+  it("warns for a claimed item a main commit names, and still claims it; an unnamed one only claims", async () => {
+    const out = await cli(wt, "claim", "B-1");
     expect(out).toMatch(warning("B-1"));
     expect(out).toMatch(/^B-1 claimed by prd\/c$/m);
-    expect(cli(wt, "show", "B-1")).toContain("status: in-progress");
-    expect(cli(wt, "claim", "B-2")).toBe("B-2 claimed by prd/c");
+    expect(await cli(wt, "show", "B-1")).toContain("status: in-progress");
+    expect(await cli(wt, "claim", "B-2")).toBe("B-2 claimed by prd/c");
   });
 
-  it("claims two together and warns for the named one only", () => {
-    cli(wt, "release", "B-1", "B-2");
-    const out = cli(wt, "claim", "B-1", "B-2");
+  it("claims two together and warns for the named one only", async () => {
+    await cli(wt, "release", "B-1", "B-2");
+    const out = await cli(wt, "claim", "B-1", "B-2");
     expect(out).toMatch(warning("B-1"));
     expect(out).not.toMatch(/^B-2: main already has/m);
     expect(out).toMatch(/^B-1 claimed by prd\/c$/m);
@@ -97,10 +108,10 @@ describe("claim and the commits on main naming an item (RISA-1734)", () => {
 });
 
 describe("backlog CLI", () => {
-  it("adds from a prd worktree straight onto dev in the main checkout, committing only backlog.md", () => {
+  it("adds from a prd worktree straight onto dev in the main checkout, committing only backlog.md", async () => {
     writeFileSync(join(main, "other.txt"), "staged work\n");
     git(main, "add", "other.txt");
-    expect(cli(prd, "add", "bug", "Sign-in", "twice", "--prd", "quick-fixes")).toBe("added B-1");
+    expect(await cli(prd, "add", "bug", "Sign-in", "twice", "--prd", "quick-fixes")).toBe("added B-1");
     expect(file()).toContain("### B-1 · bug · Sign-in twice");
     expect(lastFiles()).toBe("plans/backlog.md");
     expect(git(main, "log", "-1", "--format=%s%n%b")).toBe(
@@ -121,88 +132,88 @@ describe("backlog CLI", () => {
     expect(git(main, "status", "--porcelain")).toBe("");
   });
 
-  it("claims for the caller's branch, and the first claim wins", () => {
-    expect(cli(prd, "claim", "B-2")).toBe("B-2 claimed by prd/x");
-    expect(cliFails(main, "claim", "B-2", "--as", "prd/y")).toMatch(/already claimed by prd\/x/);
-    expect(cliFails(main, "claim", "B-3")).toMatch(/claim from your prd/);
-    expect(cli(prd, "show", "B-2")).toContain("status: in-progress");
+  it("claims for the caller's branch, and the first claim wins", async () => {
+    expect(await cli(prd, "claim", "B-2")).toBe("B-2 claimed by prd/x");
+    expect(await cliFails(main, "claim", "B-2", "--as", "prd/y")).toMatch(/already claimed by prd\/x/);
+    expect(await cliFails(main, "claim", "B-3")).toMatch(/claim from your prd/);
+    expect(await cli(prd, "show", "B-2")).toContain("status: in-progress");
   });
 
-  it("notes and sets fields", () => {
-    cli(prd, "note", "B-2", "found", "a", "thing");
-    cli(main, "set", "B-3", "status=dropped", "title=Renamed");
+  it("notes and sets fields", async () => {
+    await cli(prd, "note", "B-2", "found", "a", "thing");
+    await cli(main, "set", "B-3", "status=dropped", "title=Renamed");
     expect(file()).toMatch(/- \d{4}-\d\d-\d\d \(prd\/x\): found a thing/);
     expect(file()).toContain("### B-3 · feature · Renamed");
-    expect(cliFails(main, "set", "B-3", "status=bogus")).toMatch(/status must be/);
+    expect(await cliFails(main, "set", "B-3", "status=bogus")).toMatch(/status must be/);
   });
 
-  it("sets the fields and the note on several ids in one call (RISA-4332)", () => {
-    expect(cli(main, "set", "B-4", "B-6", "status=triaged", "--note", "both at once")).toBe(
+  it("sets the fields and the note on several ids in one call (RISA-4332)", async () => {
+    expect(await cli(main, "set", "B-4", "B-6", "status=triaged", "--note", "both at once")).toBe(
       "updated B-4, B-6",
     );
     for (const id of ["B-4", "B-6"]) {
-      const shown = cli(main, "show", id);
+      const shown = await cli(main, "show", id);
       expect(shown).toContain("status: triaged");
       expect(shown).toContain("both at once");
     }
   });
 
-  it("derives ready → landed → staging → live from where the commit is", () => {
+  it("derives ready → landed → staging → live from where the commit is", async () => {
     writeFileSync(join(prd, "work.txt"), "w\n");
     git(prd, "add", "work.txt");
     git(prd, "commit", "-q", "-m", "work");
-    cli(prd, "done", "B-2");
-    expect(cli(main, "show", "B-2")).toMatch(/status: ready/);
+    await cli(prd, "done", "B-2");
+    expect(await cli(main, "show", "B-2")).toMatch(/status: ready/);
 
     git(main, "merge", "-q", "--no-ff", "-m", "land prd/x", "prd/x");
-    expect(cli(main, "show", "B-2")).toMatch(/status: landed \(file says ready\)/);
+    expect(await cli(main, "show", "B-2")).toMatch(/status: landed \(file says ready\)/);
     git(main, "branch", "staging", "dev");
-    expect(cli(main, "list")).toMatch(/B-2 +feature +staging/);
+    expect(await cli(main, "list")).toMatch(/B-2 +feature +staging/);
     git(main, "branch", "main", "dev");
-    expect(cli(main, "list")).not.toMatch(/B-2/); // live items are hidden…
-    expect(cli(main, "list", "--all")).toMatch(/B-2 +feature +live/); // …unless --all
-    expect(cli(main, "refresh", "--no-fetch")).toBe("B-2 ready → live");
+    expect(await cli(main, "list")).not.toMatch(/B-2/); // live items are hidden…
+    expect(await cli(main, "list", "--all")).toMatch(/B-2 +feature +live/); // …unless --all
+    expect(await cli(main, "refresh", "--no-fetch")).toBe("B-2 ready → live");
     expect(file()).toMatch(/### B-2[^\n]*\n\n- status: live/);
   });
 
-  it("commits hand edits, normalised, and says so", () => {
+  it("commits hand edits, normalised, and says so", async () => {
     writeFileSync(
       join(main, "plans/backlog.md"),
       file().replace("bug · Sign-in twice", "bug · Sign-in twice (edited)"),
     );
-    cli(main, "note", "B-5", "x");
+    await cli(main, "note", "B-5", "x");
     expect(git(main, "log", "-1", "--format=%b")).toContain("Includes uncommitted hand edits");
     expect(file()).toContain("### B-1 · bug · Sign-in twice (edited)");
     expect(git(main, "status", "--porcelain")).toBe("");
   });
 
-  it("files new inbox bullets, tags them, and commits both files", () => {
+  it("files new inbox bullets, tags them, and commits both files", async () => {
     writeFileSync(
       join(main, "plans/inbox.md"),
       "# Inbox\n\n## Bugs\n\n- Already filed (B-1)\n- Scrolling jumps\n  on my phone\n\n## Questions\n\n- Why so slow?\n",
     );
     git(main, "add", "plans/inbox.md");
     git(main, "commit", "-q", "-m", "inbox");
-    expect(cli(main, "inbox")).toContain("2 not filed yet");
-    const out = cli(prd, "ingest");
+    expect(await cli(main, "inbox")).toContain("2 not filed yet");
+    const out = await cli(prd, "ingest");
     expect(out).toMatch(/B-7 +bug +Scrolling jumps/);
     expect(out).toMatch(/B-8 +question +Why so slow\?/);
     const inbox = readFileSync(join(main, "plans/inbox.md"), "utf8");
     expect(inbox).toContain("- Scrolling jumps (B-7)\n  on my phone");
     expect(inbox).toContain("- Why so slow? (B-8)");
     expect(inbox).toContain("- Already filed (B-1)\n");
-    expect(cli(main, "show", "B-7")).toMatch(/status: inbox[\s\S]*From the inbox: on my phone/);
+    expect(await cli(main, "show", "B-7")).toMatch(/status: inbox[\s\S]*From the inbox: on my phone/);
     expect(git(main, "show", "--name-only", "--format=", "HEAD").split("\n").sort()).toEqual([
       "plans/backlog.md",
       "plans/inbox.md",
     ]);
-    expect(cli(prd, "ingest")).toBe("nothing new in the inbox");
+    expect(await cli(prd, "ingest")).toBe("nothing new in the inbox");
   });
 
-  it("refuses when the main checkout isn't on dev", () => {
+  it("refuses when the main checkout isn't on dev", async () => {
     git(main, "switch", "-q", "-c", "elsewhere");
     try {
-      expect(cliFails(prd, "add", "bug", "x")).toMatch(/not dev/);
+      expect(await cliFails(prd, "add", "bug", "x")).toMatch(/not dev/);
     } finally {
       git(main, "switch", "-q", "dev");
     }
@@ -215,20 +226,14 @@ describe("backlog CLI: safety, doctor and archive", () => {
   const f2 = (rel) => readFileSync(join(m2, rel), "utf8");
   const put = (rel, text) => writeFileSync(join(m2, rel), text);
   const committed = (rel) => git(m2, "show", `HEAD:${rel}`);
-  const doctor = (...a) => {
-    try {
-      return {
-        code: 0,
-        out: execFileSync("node", [CLI, "doctor", ...a], { cwd: m2, encoding: "utf8", env }),
-      };
-    } catch (e) {
-      return { code: e.status, out: String(e.stdout) };
-    }
+  const doctor = async (...a) => {
+    const { status, out } = await inProc(m2, ["doctor", ...a]);
+    return { code: status, out };
   };
   const INBOX =
     "# Inbox\n\n## Bugs\n\n- Dates overflow on phones\n\n## Changes\n\n- Bigger day headers\n  on every screen\n";
 
-  beforeAll(() => {
+  beforeAll(async () => {
     r2 = realpathSync(tempDir("backlog-test-"));
     m2 = join(r2, "repo");
     p2 = join(r2, "prd-y");
@@ -242,17 +247,17 @@ describe("backlog CLI: safety, doctor and archive", () => {
     git(m2, "add", ".");
     git(m2, "commit", "-q", "-m", "init");
     git(m2, "worktree", "add", "-q", "-b", "prd/y", p2);
-    expect(cli(m2, "ingest")).toContain("filed 2"); // B-1 dates, B-2 headers
+    expect(await cli(m2, "ingest")).toContain("filed 2"); // B-1 dates, B-2 headers
   });
   afterAll(() => removeTemp(r2));
 
-  it("add, set and note commit only backlog.md, leaving a dirty inbox line alone", () => {
+  it("add, set and note commit only backlog.md, leaving a dirty inbox line alone", async () => {
     const dirty = `${f2("plans/inbox.md")}- Half-typed thing (B-3)\n- Another half\n`;
     put("plans/inbox.md", dirty);
     const head = git(m2, "rev-parse", "HEAD");
-    expect(cli(p2, "add", "bug", "Turning", "invites", "off", "blocks", "staff")).toBe("added B-4"); // B-3 is a tag in the inbox
-    cli(p2, "note", "B-1", "looked");
-    cli(p2, "set", "B-2", "prd=polish");
+    expect(await cli(p2, "add", "bug", "Turning", "invites", "off", "blocks", "staff")).toBe("added B-4"); // B-3 is a tag in the inbox
+    await cli(p2, "note", "B-1", "looked");
+    await cli(p2, "set", "B-2", "prd=polish");
     expect(git(m2, "diff", "--name-only", head, "HEAD")).toBe("plans/backlog.md");
     expect(f2("plans/inbox.md")).toBe(dirty); // untouched on disk…
     expect(committed("plans/inbox.md")).not.toContain("Half-typed"); // …and not committed
@@ -260,7 +265,7 @@ describe("backlog CLI: safety, doctor and archive", () => {
     expect(git(m2, "diff", "--cached", "--name-only")).toBe("");
   });
 
-  it("doctor reports a mis-tagged bullet, a tag with no item and owners that are gone", () => {
+  it("doctor reports a mis-tagged bullet, a tag with no item and owners that are gone", async () => {
     // The B-106 case: a bullet about browser tests tagged with another item's id.
     put(
       "plans/inbox.md",
@@ -270,8 +275,8 @@ describe("backlog CLI: safety, doctor and archive", () => {
       "plans/inbox.md",
       f2("plans/inbox.md").replace("- Bigger day headers\n", "- Bigger day headers (B-2)\n"),
     );
-    cli(m2, "set", "B-1", "owner=prd/gone", "status=in-progress");
-    const { code, out } = doctor();
+    await cli(m2, "set", "B-1", "owner=prd/gone", "status=in-progress");
+    const { code, out } = await doctor();
     expect(code).toBe(1);
     expect(out).toMatch(
       /B-4 +inbox line \d+ \("Browser checks hang without a timeout"\) is tagged with it, but its title \("Turning invites off blocks staff"\) didn't come from that line/,
@@ -279,7 +284,7 @@ describe("backlog CLI: safety, doctor and archive", () => {
     expect(out).toMatch(/B-99 +.*there's no such item/);
     expect(out).toMatch(/B-1 +is in-progress, owned by prd\/gone, which isn't a branch any more/);
     expect(out).not.toMatch(/B-2 /); // a correct tag, with details
-    cli(m2, "set", "B-1", "owner=prd/y");
+    await cli(m2, "set", "B-1", "owner=prd/y");
     put(
       "plans/inbox.md",
       INBOX.replace("- Dates overflow on phones", "- Dates overflow on phones (B-1)").replace(
@@ -287,27 +292,27 @@ describe("backlog CLI: safety, doctor and archive", () => {
         "- Bigger day headers (B-2)\n",
       ),
     );
-    cli(m2, "commit", "inbox tidy");
-    expect(doctor()).toEqual({ code: 0, out: "backlog ok\n" });
+    await cli(m2, "commit", "inbox tidy");
+    expect(await doctor()).toEqual({ code: 0, out: "backlog ok" });
   });
 
-  it("doctor reports duplicate ids, a stale summary and stale statuses, and --fix repairs the safe ones", () => {
+  it("doctor reports duplicate ids, a stale summary and stale statuses, and --fix repairs the safe ones", async () => {
     writeFileSync(join(p2, "work.txt"), "w\n");
     git(p2, "add", "work.txt");
     git(p2, "commit", "-q", "-m", "work");
-    cli(p2, "done", "B-1");
+    await cli(p2, "done", "B-1");
     git(m2, "merge", "-q", "--no-ff", "-m", "land", "prd/y"); // B-1 is now landed, but the file says ready
     const text = f2("plans/backlog.md");
     put(
       "plans/backlog.md",
       text.replace(/^\| B-2 \|.*\n/m, "").replace("| B-4 |", "| B-9 | bug | inbox |  |  | Gone |\n| B-4 |"),
     );
-    let { code, out } = doctor();
+    let { code, out } = await doctor();
     expect(code).toBe(1);
     expect(out).toMatch(/B-1 +status says ready, but git says landed \(--fix\)/);
     expect(out).toMatch(/B-2 +has no row in the summary/);
     expect(out).toMatch(/B-9 +is in the summary but has no item/);
-    ({ code, out } = doctor("--fix"));
+    ({ code, out } = await doctor("--fix"));
     expect(out).toMatch(/fixed 3/);
     expect(out).toMatch(/backlog ok/);
     expect(code).toBe(0);
@@ -316,32 +321,32 @@ describe("backlog CLI: safety, doctor and archive", () => {
 
     const dup = f2("plans/backlog.md").replace("### B-4 · bug ·", "### B-1 · bug ·");
     put("plans/backlog.md", dup);
-    ({ code, out } = doctor());
+    ({ code, out } = await doctor());
     expect(code).toBe(1);
     expect(out).toMatch(/B-1 +appears more than once in plans\/backlog\.md/);
-    expect(cliFails(m2, "note", "B-2", "x")).toMatch(/B-1 appears twice/); // writes refuse it
+    expect(await cliFails(m2, "note", "B-2", "x")).toMatch(/B-1 appears twice/); // writes refuse it
     put("plans/backlog.md", dup.replace("### B-1 · bug · Turning", "### B-4 · bug · Turning"));
-    cli(m2, "commit");
+    await cli(m2, "commit");
   });
 
-  it("every write recomputes derived statuses from local refs", () => {
-    cli(p2, "add", "chore", "More work");
+  it("every write recomputes derived statuses from local refs", async () => {
+    await cli(p2, "add", "chore", "More work");
     writeFileSync(join(p2, "work2.txt"), "w\n");
     git(p2, "add", "work2.txt");
     git(p2, "commit", "-q", "-m", "work 2");
-    cli(p2, "done", "B-5");
+    await cli(p2, "done", "B-5");
     expect(committed("plans/backlog.md")).toMatch(/\| B-5 \| chore \| ready \|/);
     git(m2, "merge", "-q", "--no-ff", "-m", "land 2", "prd/y");
-    cli(p2, "note", "B-2", "unrelated");
+    await cli(p2, "note", "B-2", "unrelated");
     expect(committed("plans/backlog.md")).toMatch(/\| B-5 \| chore \| landed \|/);
     expect(git(m2, "log", "-1", "--format=%b")).toContain("Statuses from git: B-5 ready → landed.");
   });
 
-  it("archive moves finished items and their bullets; reads still find them; ids aren't reused", () => {
-    cli(m2, "set", "B-4", "status=dropped");
+  it("archive moves finished items and their bullets; reads still find them; ids aren't reused", async () => {
+    await cli(m2, "set", "B-4", "status=dropped");
     const dirtyLine = "- Still typing this one\n";
     put("plans/inbox.md", `${f2("plans/inbox.md")}${dirtyLine}`);
-    expect(cli(p2, "archive")).toBe("archived 3 to plans/backlog-archive.md: B-1, B-4, B-5");
+    expect(await cli(p2, "archive")).toBe("archived 3 to plans/backlog-archive.md: B-1, B-4, B-5");
     const backlog = committed("plans/backlog.md");
     expect(backlog).not.toMatch(/### B-1 |### B-4 |### B-5 /);
     expect(backlog).toMatch(/### B-2 /);
@@ -357,62 +362,66 @@ describe("backlog CLI: safety, doctor and archive", () => {
     expect(committed("plans/inbox.md")).not.toContain("Still typing");
     expect(git(m2, "status", "--porcelain")).toBe("M plans/inbox.md");
 
-    expect(cli(m2, "show", "B-1")).toMatch(/B-1 · bug · Dates overflow on phones \(archived/);
-    expect(cli(m2, "list")).not.toMatch(/B-1 /);
-    expect(cli(m2, "list", "--all")).toMatch(/B-1 +bug +landed/);
-    expect(cliFails(m2, "note", "B-1", "x")).toMatch(/B-1 is archived/);
-    expect(cli(m2, "add", "bug", "After the archive")).toBe("added B-6");
-    expect(cli(m2, "archive")).toBe("nothing to archive");
-    expect(doctor().out).toBe("backlog ok\n");
+    expect(await cli(m2, "show", "B-1")).toMatch(/B-1 · bug · Dates overflow on phones \(archived/);
+    expect(await cli(m2, "list")).not.toMatch(/B-1 /);
+    expect(await cli(m2, "list", "--all")).toMatch(/B-1 +bug +landed/);
+    expect(await cliFails(m2, "note", "B-1", "x")).toMatch(/B-1 is archived/);
+    expect(await cli(m2, "add", "bug", "After the archive")).toBe("added B-6");
+    expect(await cli(m2, "archive")).toBe("nothing to archive");
+    expect((await doctor()).out).toBe("backlog ok");
   });
 
-  it("set and note --archived change an archived item in place; without the flag they refuse, naming it", () => {
-    expect(cliFails(m2, "set", "B-4", "title=Fixed")).toMatch(/B-4 is archived.*pass --archived/);
-    expect(cliFails(m2, "note", "B-4", "x")).toMatch(/B-4 is archived.*pass --archived/);
+  it("set and note --archived change an archived item in place; without the flag they refuse, naming it", async () => {
+    expect(await cliFails(m2, "set", "B-4", "title=Fixed")).toMatch(/B-4 is archived.*pass --archived/);
+    expect(await cliFails(m2, "note", "B-4", "x")).toMatch(/B-4 is archived.*pass --archived/);
     const backlogBefore = committed("plans/backlog.md");
 
-    expect(cli(m2, "set", "B-4", "title=Hygiene fix", "prd=fixes-nit", "--archived")).toBe("updated B-4");
-    expect(cli(m2, "note", "B-4", "archived", "tidy", "--archived")).toBe("noted B-4");
-    expect(cli(m2, "set", "B-4", "type=bug", "--note", "set with a note", "--archived")).toBe("updated B-4");
+    expect(await cli(m2, "set", "B-4", "title=Hygiene fix", "prd=fixes-nit", "--archived")).toBe(
+      "updated B-4",
+    );
+    expect(await cli(m2, "note", "B-4", "archived", "tidy", "--archived")).toBe("noted B-4");
+    expect(await cli(m2, "set", "B-4", "type=bug", "--note", "set with a note", "--archived")).toBe(
+      "updated B-4",
+    );
     const archive = committed("plans/backlog-archive.md");
     expect(archive).toMatch(/### B-4 · bug · Hygiene fix\n\n- status: dropped\n- prd: fixes-nit/);
     expect(archive).toMatch(/- \d{4}-\d\d-\d\d \([^)]*\): archived tidy/);
     expect(archive).toMatch(/- \d{4}-\d\d-\d\d \([^)]*\): set with a note/);
     expect(archive).toMatch(/\| B-4 \| bug \| dropped \| fixes-nit \|/);
     expect(committed("plans/backlog.md")).toBe(backlogBefore); // still archived: not back in backlog.md
-    expect(cli(m2, "show", "B-4")).toMatch(/B-4 · bug · Hygiene fix \(archived/);
-    expect(cliFails(m2, "set", "B-4", "status=nope", "--archived")).toMatch(/status must be one of/);
-    expect(doctor().out).toBe("backlog ok\n");
+    expect(await cli(m2, "show", "B-4")).toMatch(/B-4 · bug · Hygiene fix \(archived/);
+    expect(await cliFails(m2, "set", "B-4", "status=nope", "--archived")).toMatch(/status must be one of/);
+    expect((await doctor()).out).toBe("backlog ok");
   });
 
-  it("notify+= adds a project once, keeping the others; notify-= removes one, the last dropping the field", () => {
+  it("notify+= adds a project once, keeping the others; notify-= removes one, the last dropping the field", async () => {
     const notify = (rel, id) =>
       new RegExp(`### ${id} [^\\n]*\\n\\n(?:- [^\\n]*\\n)*?- notify: ([^\\n]*)`).exec(committed(rel))?.[1];
-    cli(m2, "set", "B-2", "notify=a");
-    cli(m2, "set", "B-2", "notify+=b");
+    await cli(m2, "set", "B-2", "notify=a");
+    await cli(m2, "set", "B-2", "notify+=b");
     expect(notify("plans/backlog.md", "B-2")).toBe("a,b");
-    cli(m2, "set", "B-2", "notify+=b");
+    await cli(m2, "set", "B-2", "notify+=b");
     expect(notify("plans/backlog.md", "B-2")).toBe("a,b");
-    cli(m2, "set", "B-2", "notify-=a");
+    await cli(m2, "set", "B-2", "notify-=a");
     expect(notify("plans/backlog.md", "B-2")).toBe("b");
-    cli(m2, "set", "B-2", "notify-=b");
+    await cli(m2, "set", "B-2", "notify-=b");
     expect(committed("plans/backlog.md")).not.toMatch(/- notify:/);
-    cli(m2, "set", "B-2", "notify+=b");
+    await cli(m2, "set", "B-2", "notify+=b");
     expect(notify("plans/backlog.md", "B-2")).toBe("b");
     // An archived item, with --archived.
-    cli(m2, "set", "B-4", "notify+=c", "--archived");
-    cli(m2, "set", "B-4", "notify+=d", "--archived");
+    await cli(m2, "set", "B-4", "notify+=c", "--archived");
+    await cli(m2, "set", "B-4", "notify+=d", "--archived");
     expect(notify("plans/backlog-archive.md", "B-4")).toBe("c,d");
-    expect(doctor().out).toBe("backlog ok\n");
+    expect((await doctor()).out).toBe("backlog ok");
   });
 
-  it("done --archived sets an archived item's commit and status in place (RISA-1359)", () => {
+  it("done --archived sets an archived item's commit and status in place (RISA-1359)", async () => {
     const sha = git(p2, "rev-parse", "--short", "HEAD");
     const backlogBefore = committed("plans/backlog.md");
-    expect(cliFails(p2, "done", "B-4")).toMatch(
+    expect(await cliFails(p2, "done", "B-4")).toMatch(
       /B-4 is archived \(plans\/backlog-archive\.md\); pass --archived/,
     );
-    expect(cli(p2, "done", "B-4", "--archived")).toBe(`B-4 ready at ${sha}`);
+    expect(await cli(p2, "done", "B-4", "--archived")).toBe(`B-4 ready at ${sha}`);
     const archive = committed("plans/backlog-archive.md");
     expect(archive).toMatch(
       new RegExp(
@@ -420,16 +429,18 @@ describe("backlog CLI: safety, doctor and archive", () => {
       ),
     );
     expect(committed("plans/backlog.md")).toBe(backlogBefore); // still archived
-    expect(cli(m2, "show", "B-4")).toMatch(/\(archived/);
+    expect(await cli(m2, "show", "B-4")).toMatch(/\(archived/);
   });
 
-  it("done <open id> <archived id> --archived changes both in one commit", () => {
+  it("done <open id> <archived id> --archived changes both in one commit", async () => {
     writeFileSync(join(p2, "work3.txt"), "w\n"); // not merged yet: the open item stays ready
     git(p2, "add", "work3.txt");
     git(p2, "commit", "-q", "-m", "work 3");
     const sha = git(p2, "rev-parse", "--short", "HEAD");
     // B-5 landed earlier: only a given commit replaces its own.
-    expect(cli(p2, "done", "B-2", "B-5", "--archived", "--commit", "HEAD")).toBe(`B-2, B-5 ready at ${sha}`);
+    expect(await cli(p2, "done", "B-2", "B-5", "--archived", "--commit", "HEAD")).toBe(
+      `B-2, B-5 ready at ${sha}`,
+    );
     const files = git(m2, "show", "--name-only", "--format=", "HEAD").split("\n");
     expect(files).toContain("plans/backlog.md");
     expect(files).toContain("plans/backlog-archive.md");
@@ -443,9 +454,9 @@ describe("backlog CLI: safety, doctor and archive", () => {
     expect(committed("plans/backlog.md")).not.toMatch(/### B-5 /);
   });
 
-  it("a command without --archived refuses an archived item, naming reopen, not the flag", () => {
+  it("a command without --archived refuses an archived item, naming reopen, not the flag", async () => {
     for (const cmd of ["claim", "release"]) {
-      const err = cliFails(p2, cmd, "B-1");
+      const err = await cliFails(p2, cmd, "B-1");
       expect(err).toMatch(/B-1 is archived \(plans\/backlog-archive\.md\)/);
       expect(err).toMatch(/backlog reopen B-1 --why/);
       expect(err).not.toMatch(/--archived/);
@@ -462,7 +473,7 @@ describe("backlog CLI: set refuses a landed-family status without a commit", () 
       .split(/^### /m)
       .find((s) => s.startsWith(`${id} `)) ?? "";
 
-  beforeAll(() => {
+  beforeAll(async () => {
     r6 = realpathSync(tempDir("backlog-test-"));
     m6 = join(r6, "repo");
     p6 = join(r6, "prd-w");
@@ -485,11 +496,11 @@ describe("backlog CLI: set refuses a landed-family status without a commit", () 
   });
   afterAll(() => removeTemp(r6));
 
-  it("refuses status=ready with no commit and leaves the item as it was", () => {
+  it("refuses status=ready with no commit and leaves the item as it was", async () => {
     const at = git(m6, "rev-parse", "HEAD");
     const text = f6();
     for (const status of ["ready", "landed", "staging", "live"]) {
-      expect(cliFails(m6, "set", "B-1", `status=${status}`)).toMatch(
+      expect(await cliFails(m6, "set", "B-1", `status=${status}`)).toMatch(
         new RegExp(
           `B-1: status ${status} follows from a commit; use .*backlog done B-1, or set commit= too, or leave it triaged`,
         ),
@@ -500,23 +511,23 @@ describe("backlog CLI: set refuses a landed-family status without a commit", () 
     expect(item("B-1")).toMatch(/- status: triaged\n/);
   });
 
-  it("sets status=ready with commit= in one set", () => {
-    expect(cli(m6, "set", "B-2", "status=ready", "commit=abc1234")).toBe("updated B-2");
+  it("sets status=ready with commit= in one set", async () => {
+    expect(await cli(m6, "set", "B-2", "status=ready", "commit=abc1234")).toBe("updated B-2");
     expect(item("B-2")).toMatch(/- status: ready\n[\s\S]*- commit: abc1234/);
   });
 
-  it("done still gives ready with its commit", () => {
+  it("done still gives ready with its commit", async () => {
     writeFileSync(join(p6, "work.txt"), "w\n");
     git(p6, "add", "work.txt");
     git(p6, "commit", "-q", "-m", "work");
     const sha = git(p6, "rev-parse", "--short", "HEAD");
-    expect(cli(p6, "done", "B-3")).toMatch(/^B-3 ready at /);
+    expect(await cli(p6, "done", "B-3")).toMatch(/^B-3 ready at /);
     expect(item("B-3")).toMatch(new RegExp(`- status: ready\\n[\\s\\S]*- commit: ${sha}`));
   });
 
-  it("leaves dropped and in-progress unaffected", () => {
-    expect(cli(m6, "set", "B-4", "status=dropped")).toBe("updated B-4");
-    expect(cli(m6, "set", "B-5", "status=in-progress")).toBe("updated B-5");
+  it("leaves dropped and in-progress unaffected", async () => {
+    expect(await cli(m6, "set", "B-4", "status=dropped")).toBe("updated B-4");
+    expect(await cli(m6, "set", "B-5", "status=in-progress")).toBe("updated B-5");
     expect(item("B-5")).toMatch(/- status: in-progress\n/);
   });
 });
@@ -525,16 +536,12 @@ describe("backlog CLI: set refuses a landed-family status without a commit", () 
 describe("backlog CLI: look-alikes and archive by id", () => {
   let r4, m4;
   const f4 = (rel) => readFileSync(join(m4, rel), "utf8");
-  const raw = (...a) => {
-    try {
-      const out = execFileSync("node", [CLI, ...a], { cwd: m4, encoding: "utf8", env, stdio: "pipe" });
-      return { code: 0, out, err: "" };
-    } catch (e) {
-      return { code: e.status, out: String(e.stdout), err: String(e.stderr) };
-    }
+  const raw = async (...a) => {
+    const { status, out, err } = await inProc(m4, a);
+    return { code: status, out, err };
   };
 
-  beforeAll(() => {
+  beforeAll(async () => {
     r4 = realpathSync(tempDir("backlog-test-"));
     m4 = join(r4, "repo");
     execFileSync("git", ["init", "-q", "-b", "dev", m4]);
@@ -560,74 +567,74 @@ describe("backlog CLI: look-alikes and archive by id", () => {
   });
   afterAll(() => removeTemp(r4));
 
-  it("similar lists open and archived matches, and exits 0 with none", () => {
-    expect(raw("similar", "The", "login", "link", "gets", "clicked", "twice")).toMatchObject({
+  it("similar lists open and archived matches, and exits 0 with none", async () => {
+    expect(await raw("similar", "The", "login", "link", "gets", "clicked", "twice")).toMatchObject({
       code: 0,
-      out: "B-1  triaged  auth  Login link can be clicked twice\n",
+      out: "B-1  triaged  auth  Login link can be clicked twice",
     });
-    expect(raw("similar", "Calendar export drops time zones").out).toBe(
-      "B-2  dropped (archived)  no topic  Calendar export drops the time zone\n",
+    expect((await raw("similar", "Calendar export drops time zones")).out).toBe(
+      "B-2  dropped (archived)  no topic  Calendar export drops the time zone",
     );
-    const [json] = JSON.parse(raw("similar", "login LINK can be clicked twice", "--json").out);
+    const [json] = JSON.parse((await raw("similar", "login LINK can be clicked twice", "--json")).out);
     expect(json).toMatchObject({ id: "B-1", status: "triaged", score: 1, exact: "title", commit: "" });
-    expect(JSON.parse(raw("similar", "Twice clicked login link can be", "--json").out)).toEqual([
+    expect(JSON.parse((await raw("similar", "Twice clicked login link can be", "--json")).out)).toEqual([
       expect.objectContaining({ id: "B-1", score: 1, exact: null }),
     ]);
-    expect(raw("similar", "Something else entirely")).toMatchObject({ code: 0, out: "no look-alikes\n" });
+    expect(await raw("similar", "Something else entirely")).toMatchObject({ code: 0, out: "no look-alikes" });
   });
 
-  it("add on a look-alike exits 3, names it and files nothing; --anyway files", () => {
+  it("add on a look-alike exits 3, names it and files nothing; --anyway files", async () => {
     const head = git(m4, "rev-parse", "HEAD");
     const before = f4("plans/backlog.md");
-    const stopped = raw("add", "bug", "Login link gets clicked twice");
+    const stopped = await raw("add", "bug", "Login link gets clicked twice");
     expect(stopped.code).toBe(3);
     expect(stopped.err).toContain("B-1  triaged  auth  Login link can be clicked twice");
     expect(stopped.err).toContain("--anyway");
     expect(git(m4, "rev-parse", "HEAD")).toBe(head);
     expect(f4("plans/backlog.md")).toBe(before);
-    expect(raw("add", "bug", "Calendar export drops time zones").code).toBe(3); // an archived match stops it too
-    expect(raw("add", "bug", "Login link gets clicked twice", "--anyway")).toMatchObject({
+    expect((await raw("add", "bug", "Calendar export drops time zones")).code).toBe(3); // an archived match stops it too
+    expect(await raw("add", "bug", "Login link gets clicked twice", "--anyway")).toMatchObject({
       code: 0,
-      out: "added B-4\n",
+      out: "added B-4",
     });
   });
 
-  it("ingest files a look-alike line, and its item's note names the match", () => {
+  it("ingest files a look-alike line, and its item's note names the match", async () => {
     writeFileSync(
       join(m4, "plans/inbox.md"),
       "# Inbox\n\n## Bugs\n\n- Weekly family summary\n- Nothing like the others\n\n## Features\n",
     );
-    const { code, out } = raw("ingest");
+    const { code, out } = await raw("ingest");
     expect(code).toBe(0);
     expect(out).toMatch(/^B-5 +bug +Weekly family summary\n {2}looks like B-3 /m);
     expect(out).toContain("filed 2");
-    expect(cli(m4, "show", "B-5")).toContain("Looks like: B-3 (inbox) Weekly summary for the family");
-    expect(cli(m4, "show", "B-6")).not.toContain("Looks like");
+    expect(await cli(m4, "show", "B-5")).toContain("Looks like: B-3 (inbox) Weekly summary for the family");
+    expect(await cli(m4, "show", "B-6")).not.toContain("Looks like");
   });
 
-  it("archive B-n moves only that item, and refuses one that isn't finished", () => {
-    cli(m4, "set", "B-4", "B-6", "status=dropped");
-    expect(raw("archive", "B-4")).toMatchObject({
+  it("archive B-n moves only that item, and refuses one that isn't finished", async () => {
+    await cli(m4, "set", "B-4", "B-6", "status=dropped");
+    expect(await raw("archive", "B-4")).toMatchObject({
       code: 0,
-      out: "archived 1 to plans/backlog-archive.md: B-4\n",
+      out: "archived 1 to plans/backlog-archive.md: B-4",
     });
     expect(f4("plans/backlog-archive.md")).toMatch(/### B-4 /);
     expect(f4("plans/backlog.md")).toMatch(/### B-6 /); // finished, but not named
     const head = git(m4, "rev-parse", "HEAD");
-    const refused = raw("archive", "B-6", "B-3");
+    const refused = await raw("archive", "B-6", "B-3");
     expect(refused.code).toBe(1);
     expect(refused.err).toContain("B-3 is inbox, not finished; nothing archived");
     expect(git(m4, "rev-parse", "HEAD")).toBe(head);
     expect(f4("plans/backlog.md")).toMatch(/### B-6 /);
   });
 
-  it("list --all --json marks archived items", () => {
-    const rows = JSON.parse(cli(m4, "list", "--all", "--json"));
+  it("list --all --json marks archived items", async () => {
+    const rows = JSON.parse(await cli(m4, "list", "--all", "--json"));
     expect(rows.find((r) => r.id === "B-2").archived).toBe(true);
     expect(rows.find((r) => r.id === "B-1").archived).toBeUndefined();
     // --notes keeps each row's notes, which a slice brief reads its slice's item from (RISA-3256).
     expect(rows.find((r) => r.id === "B-5").notes).toBeUndefined();
-    const noted = JSON.parse(cli(m4, "list", "--json", "--notes"));
+    const noted = JSON.parse(await cli(m4, "list", "--json", "--notes"));
     expect(noted.find((r) => r.id === "B-5").notes).toContain("Looks like: B-3");
   });
 });
@@ -637,9 +644,8 @@ describe("backlog CLI: look-alikes and archive by id", () => {
 describe("backlog CLI: another project's config", () => {
   let r4, m4, p4, cfg;
   const at = (rel) => readFileSync(join(m4, rel), "utf8");
-  const run4 = (cwd, ...a) =>
-    execFileSync("node", [CLI, ...a], { cwd, encoding: "utf8", env: { ...env, RISA_CONFIG: cfg } }).trim();
-  beforeAll(() => {
+  const run4 = (cwd, ...a) => ok(cwd, a, { RISA_CONFIG: cfg });
+  beforeAll(async () => {
     r4 = realpathSync(tempDir("backlog-sample-"));
     m4 = join(r4, "repo");
     p4 = join(r4, "topic-x");
@@ -675,51 +681,52 @@ describe("backlog CLI: another project's config", () => {
   });
   afterAll(() => removeTemp(r4));
 
-  it("gives new ids, headings, summary rows and inbox tags the project's prefix", () => {
-    expect(run4(p4, "add", "bug", "Sign-in", "twice")).toBe("added RISA-1");
+  it("gives new ids, headings, summary rows and inbox tags the project's prefix", async () => {
+    expect(await run4(p4, "add", "bug", "Sign-in", "twice")).toBe("added RISA-1");
     expect(at("todo/list.md")).toContain("### RISA-1 · bug · Sign-in twice");
     expect(at("todo/list.md")).toMatch(/^\| RISA-1 \| bug \|/m);
     expect(git(m4, "log", "-1", "--format=%s%n%b")).toBe(
       "chore(backlog): add RISA-1 (bug) Sign-in twice\nBy: topic/x\n\nBacklog-Tool: add\nBacklog-Ids: RISA-1",
     );
-    expect(run4(p4, "ingest")).toMatch(/RISA-2 +bug +Scrolling jumps/);
+    expect(await run4(p4, "ingest")).toMatch(/RISA-2 +bug +Scrolling jumps/);
     expect(at("todo/in.md")).toContain("- Scrolling jumps (RISA-2)");
     expect(git(m4, "show", "--name-only", "--format=", "HEAD").split("\n").sort()).toEqual([
       "todo/in.md",
       "todo/list.md",
     ]);
-    expect(run4(p4, "ingest")).toBe("nothing new in the inbox");
+    expect(await run4(p4, "ingest")).toBe("nothing new in the inbox");
   });
 
-  it("finds items by the prefix, a bare number or lower case, and notes several", () => {
-    expect(run4(m4, "show", "risa-1")).toMatch(/^RISA-1 · bug · Sign-in twice/);
-    expect(run4(m4, "show", "2")).toMatch(/^RISA-2 · bug · Scrolling jumps/);
-    expect(run4(m4, "note", "RISA-1", "RISA-2", "seen", "twice")).toBe("noted RISA-1, RISA-2");
-    expect(run4(m4, "note", "RISA-1", "B-2", "a", "B-n", "is", "words")).toBe("noted RISA-1");
+  it("finds items by the prefix, a bare number or lower case, and notes several", async () => {
+    expect(await run4(m4, "show", "risa-1")).toMatch(/^RISA-1 · bug · Sign-in twice/);
+    expect(await run4(m4, "show", "2")).toMatch(/^RISA-2 · bug · Scrolling jumps/);
+    expect(await run4(m4, "note", "RISA-1", "RISA-2", "seen", "twice")).toBe("noted RISA-1, RISA-2");
+    expect(await run4(m4, "note", "RISA-1", "B-2", "a", "B-n", "is", "words")).toBe("noted RISA-1");
     expect(at("todo/list.md")).toMatch(/: B-2 a B-n is words/);
   });
 
-  it("reads the registry under the project's heading, and finds its prd worktrees by their prefix", () => {
-    expect(JSON.parse(run4(m4, "prd", "list", "--json"))).toMatchObject([{ topic: "x", state: "running" }]);
+  it("reads the registry under the project's heading, and finds its prd worktrees by their prefix", async () => {
+    expect(JSON.parse(await run4(m4, "prd", "list", "--json"))).toMatchObject([
+      { topic: "x", state: "running" },
+    ]);
   });
 
-  it("archives to the project's archive", () => {
-    run4(m4, "set", "RISA-1", "status=dropped");
-    expect(run4(m4, "archive")).toBe("archived 1 to todo/old.md: RISA-1");
+  it("archives to the project's archive", async () => {
+    await run4(m4, "set", "RISA-1", "status=dropped");
+    expect(await run4(m4, "archive")).toBe("archived 1 to todo/old.md: RISA-1");
     expect(at("todo/old.md")).toContain("### RISA-1 · bug · Sign-in twice");
     expect(at("todo/old.md")).toContain("`pnpm backlog show RISA-n`");
-    expect(run4(m4, "show", "RISA-1")).toContain("(archived in todo/old.md)");
-    expect(run4(m4, "add", "bug", "Another")).toBe("added RISA-3");
+    expect(await run4(m4, "show", "RISA-1")).toContain("(archived in todo/old.md)");
+    expect(await run4(m4, "add", "bug", "Another")).toBe("added RISA-3");
   });
 
-  it("orders look-alikes by their number under the project's prefix", () => {
-    expect(run4(m4, "add", "bug", "Sign-in", "twice", "--anyway")).toBe("added RISA-4");
+  it("orders look-alikes by their number under the project's prefix", async () => {
+    expect(await run4(m4, "add", "bug", "Sign-in", "twice", "--anyway")).toBe("added RISA-4");
     // RISA-4 is open and RISA-1 archived, so the pool lists RISA-4 first: only the number sorts them.
-    expect(
-      run4(m4, "similar", "Sign-in", "twice")
-        .split("\n")
-        .map((l) => l.split(" ")[0]),
-    ).toEqual(["RISA-1", "RISA-4"]);
+    expect((await run4(m4, "similar", "Sign-in", "twice")).split("\n").map((l) => l.split(" ")[0])).toEqual([
+      "RISA-1",
+      "RISA-4",
+    ]);
   });
 });
 
@@ -727,13 +734,8 @@ describe("backlog CLI: another project's config", () => {
 // former prefix, a lookup reads B-772 as RISA-772; what it makes keeps RISA.
 describe("backlog CLI: a former id prefix", () => {
   let r5, m5, cfg;
-  const run5 = (...a) =>
-    execFileSync("node", [CLI, ...a], {
-      cwd: m5,
-      encoding: "utf8",
-      env: { ...env, RISA_CONFIG: cfg },
-    }).trim();
-  beforeAll(() => {
+  const run5 = (...a) => ok(m5, a, { RISA_CONFIG: cfg });
+  beforeAll(async () => {
     r5 = realpathSync(tempDir("backlog-former-"));
     m5 = join(r5, "repo");
     const sample = loadConfig().config;
@@ -761,36 +763,36 @@ describe("backlog CLI: a former id prefix", () => {
   });
   afterAll(() => removeTemp(r5));
 
-  it("finds RISA-772 by B-772 in every lookup, and gives new items the current prefix", () => {
-    expect(run5("show", "B-772")).toMatch(/^RISA-772 · chore · Moved over/);
-    expect(run5("show", "b-772")).toMatch(/^RISA-772 · /);
-    expect(run5("note", "B-772", "seen")).toBe("noted RISA-772");
-    expect(run5("set", "B-772", "type=bug")).toMatch(/RISA-772/);
-    expect(run5("add", "bug", "Fresh", "one")).toBe("added RISA-773");
-    expect(run5("note", "RISA-773", "B-772", "both")).toBe("noted RISA-773, RISA-772");
+  it("finds RISA-772 by B-772 in every lookup, and gives new items the current prefix", async () => {
+    expect(await run5("show", "B-772")).toMatch(/^RISA-772 · chore · Moved over/);
+    expect(await run5("show", "b-772")).toMatch(/^RISA-772 · /);
+    expect(await run5("note", "B-772", "seen")).toBe("noted RISA-772");
+    expect(await run5("set", "B-772", "type=bug")).toMatch(/RISA-772/);
+    expect(await run5("add", "bug", "Fresh", "one")).toBe("added RISA-773");
+    expect(await run5("note", "RISA-773", "B-772", "both")).toBe("noted RISA-773, RISA-772");
     const text = readFileSync(join(m5, "plans/backlog.md"), "utf8");
     expect(text).toContain("### RISA-772 · bug · Moved over");
     expect(text).toContain("### RISA-773 · bug · Fresh one");
     expect(text).not.toMatch(/^### B-/m);
   });
 
-  it("ingests an inbox whose line is tagged with a former id as filed", () => {
+  it("ingests an inbox whose line is tagged with a former id as filed", async () => {
     writeFileSync(join(m5, "plans/inbox.md"), "# Inbox\n\n## Chores\n\n- Moved over (B-772)\n- Brand new\n");
     git(m5, "add", ".");
     git(m5, "commit", "-q", "-m", "inbox");
-    const out = run5("ingest");
+    const out = await run5("ingest");
     expect(out).toMatch(/RISA-774 +feature|RISA-774 +chore/);
     expect(out).not.toMatch(/Moved over/);
     const inbox = readFileSync(join(m5, "plans/inbox.md"), "utf8");
     expect(inbox).toContain("- Moved over (B-772)");
     expect(inbox).toContain("- Brand new (RISA-774)");
-    expect(run5("doctor")).not.toMatch(/\b(?:RISA|B)-772\b/i);
+    expect(await run5("doctor")).not.toMatch(/\b(?:RISA|B)-772\b/i);
   });
 });
 
 describe("backlog CLI: a broken project config", () => {
   let dir;
-  beforeAll(() => {
+  beforeAll(async () => {
     dir = realpathSync(tempDir("backlog-broken-"));
   });
   afterAll(() => removeTemp(dir));
@@ -805,7 +807,7 @@ describe("backlog CLI: a broken project config", () => {
     return { status: r.status, stderr: r.stderr };
   };
 
-  it("prints one backlog: line and exits non-zero, never a stack", () => {
+  it("prints one backlog: line and exits non-zero, never a stack", async () => {
     for (const text of ["{ not json", JSON.stringify({ name: "x" })]) {
       const { status, stderr } = fails(text);
       expect(status).toBe(2);
@@ -818,7 +820,7 @@ describe("backlog CLI: a broken project config", () => {
     ).toMatch(/^backlog: .*backlog\.idPrefix: must be an id prefix/);
   });
 
-  it("names the command that imported the backlog's modules, not backlog", () => {
+  it("names the command that imported the backlog's modules, not backlog", async () => {
     const cfg = join(dir, "risa.json");
     writeFileSync(cfg, "{ not json");
     for (const [script, who] of [
@@ -842,11 +844,14 @@ describe("backlog CLI: a broken project config", () => {
 });
 
 describe("backlog CLI: help and usage (RISA-1346)", () => {
-  const runs = (...a) => spawnSync("node", [CLI, ...a], { cwd: main, encoding: "utf8", env });
+  const runs = async (...a) => {
+    const { status, out, err } = await inProc(main, a);
+    return { status, stdout: out, stderr: err };
+  };
 
-  it("prints the header comment's usage for help, --help, -h and no command, exit 0", () => {
+  it("prints the header comment's usage for help, --help, -h and no command, exit 0", async () => {
     for (const args of [["help"], ["--help"], ["-h"], []]) {
-      const r = runs(...args);
+      const r = await runs(...args);
       expect(r.status, args.join(" ")).toBe(0);
       expect(r.stdout).toMatch(/^ {2}backlog set B-n/m);
       expect(r.stdout).toMatch(/^ {2}backlog note B-n/m);
@@ -855,35 +860,35 @@ describe("backlog CLI: help and usage (RISA-1346)", () => {
     }
   });
 
-  it("prints just one command's lines for <cmd> --help, and plans needs a command (exit 2)", () => {
-    const help = runs("plans", "--help");
+  it("prints just one command's lines for <cmd> --help, and plans needs a command (exit 2)", async () => {
+    const help = await runs("plans", "--help");
     expect(help.status).toBe(0);
     const entries = help.stdout.split("\n").filter((l) => /^ {2}backlog /.test(l));
     expect(entries.length).toBe(4);
     for (const l of entries) expect(l).toMatch(/^ {2}backlog plans /);
-    expect(runs("note", "-h").stdout).not.toMatch(/backlog set /);
-    const bare = runs("plans");
+    expect((await runs("note", "-h")).stdout).not.toMatch(/backlog set /);
+    const bare = await runs("plans");
     expect(bare.status).toBe(2);
     expect(bare.stderr).toMatch(/plans needs a command/);
     expect(bare.stderr).toMatch(/^ {2}backlog plans pull <topic>/m);
     expect(bare.stderr).toMatch(/^ {2}backlog plans show <topic>/m);
-    expect(runs("plans", "bogus").status).toBe(2);
+    expect((await runs("plans", "bogus")).status).toBe(2);
   });
 
-  it("checks plans show's kind first: swapped arguments and an unknown kind exit 2", () => {
-    const swapped = runs("plans", "show", "prd", "some-topic");
+  it("checks plans show's kind first: swapped arguments and an unknown kind exit 2", async () => {
+    const swapped = await runs("plans", "show", "prd", "some-topic");
     expect(swapped.status).toBe(2);
     expect(swapped.stderr).toMatch(/looks swapped/);
     expect(swapped.stderr).toMatch(/plans show some-topic prd/);
-    const bogus = runs("plans", "show", "some-topic", "bogus");
+    const bogus = await runs("plans", "show", "some-topic", "bogus");
     expect(bogus.status).toBe(2);
     expect(bogus.stderr).toMatch(/<prd\|plan\|history>/);
   });
 
-  it("add takes --details as the note, and add, set and note refuse an unknown flag, filing nothing (RISA-1377)", () => {
-    const added = cli(prd, "add", "change", "Quokka", "ledger", "--details", "the why", "--anyway");
+  it("add takes --details as the note, and add, set and note refuse an unknown flag, filing nothing (RISA-1377)", async () => {
+    const added = await cli(prd, "add", "change", "Quokka", "ledger", "--details", "the why", "--anyway");
     const id = added.replace(/^added /, "");
-    expect(cli(prd, "show", id)).toMatch(/\(prd\/x\): the why/);
+    expect(await cli(prd, "show", id)).toMatch(/\(prd\/x\): the why/);
 
     const at = git(main, "rev-parse", "HEAD");
     const text = file();
@@ -893,23 +898,19 @@ describe("backlog CLI: help and usage (RISA-1346)", () => {
       ["set", id, "prd=z", "--bogus", "y"],
       ["note", id, "a", "note", "--details", "y"],
     ]) {
-      const r = spawnSync("node", [CLI, ...args], { cwd: prd, encoding: "utf8", env });
+      const r = await inProc(prd, args);
       expect(r.status, args.join(" ")).toBe(2);
-      expect(r.stderr).toMatch(new RegExp(`${args[0]} takes no --(bogus|details)`));
-      expect(r.stderr).toMatch(new RegExp(`^ {2}backlog ${args[0]} `, "m"));
+      expect(r.err).toMatch(new RegExp(`${args[0]} takes no --(bogus|details)`));
+      expect(r.err).toMatch(new RegExp(`^ {2}backlog ${args[0]} `, "m"));
     }
-    const both = spawnSync("node", [CLI, "add", "change", "Wombat", "--note", "a", "--details", "b"], {
-      cwd: prd,
-      encoding: "utf8",
-      env,
-    });
+    const both = await inProc(prd, ["add", "change", "Wombat", "--note", "a", "--details", "b"]);
     expect(both.status).toBe(2);
     expect(git(main, "rev-parse", "HEAD")).toBe(at);
     expect(file()).toBe(text);
   });
 
-  it("names risa backlog help in an unknown command's error", () => {
-    expect(cliFails(main, "frobnicate")).toMatch(/unknown command "frobnicate" \(.*backlog help/);
+  it("names risa backlog help in an unknown command's error", async () => {
+    expect(await cliFails(main, "frobnicate")).toMatch(/unknown command "frobnicate" \(.*backlog help/);
   });
 });
 
@@ -917,7 +918,7 @@ describe("backlog CLI: help and usage (RISA-1346)", () => {
 // refused (RISA-1623): a retired standing topic's row came back to life with each item filed.
 describe("filing into a topic", () => {
   let r5, m5;
-  beforeAll(() => {
+  beforeAll(async () => {
     r5 = realpathSync(tempDir("backlog-filing-"));
     m5 = join(r5, "repo");
     runGroup("git", ["init", "-q", "-b", "dev", m5]);
@@ -950,12 +951,15 @@ describe("filing into a topic", () => {
   });
   afterAll(() => removeTemp(r5));
 
-  const backlog5 = (...a) => runGroup("node", [CLI, ...a], { cwd: m5, encoding: "utf8", env });
+  const backlog5 = async (...a) => {
+    const { status, out, err } = await inProc(m5, a);
+    return { status, stdout: out, stderr: err };
+  };
   const text5 = () => readFileSync(join(m5, "plans/backlog.md"), "utf8");
 
-  it("add --prd for a topic with no row is refused, naming the topic and the fix topics doc", () => {
+  it("add --prd for a topic with no row is refused, naming the topic and the fix topics doc", async () => {
     const head = git(m5, "rev-parse", "HEAD");
-    const r = backlog5("add", "bug", "A wombat bug", "--prd", "fixes-gone");
+    const r = await backlog5("add", "bug", "A wombat bug", "--prd", "fixes-gone");
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/fixes-gone has no PRD row/);
     expect(r.stderr).toMatch(/doc backlog/);
@@ -964,28 +968,28 @@ describe("filing into a topic", () => {
     expect(text5()).not.toContain("A wombat bug");
   });
 
-  it("add --prd for a done (retired) topic is refused the same", () => {
-    const r = backlog5("add", "bug", "A koala bug", "--prd", "fixes-old");
+  it("add --prd for a done (retired) topic is refused the same", async () => {
+    const r = await backlog5("add", "bug", "A koala bug", "--prd", "fixes-old");
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/fixes-old is done or retired: .*doc backlog/);
     expect(text5()).not.toContain("A koala bug");
   });
 
-  it("add --prd for an existing topic is accepted", () => {
-    const r = backlog5("add", "bug", "A platypus bug", "--prd", "fixes-bug");
+  it("add --prd for an existing topic is accepted", async () => {
+    const r = await backlog5("add", "bug", "A platypus bug", "--prd", "fixes-bug");
     expect(r.status).toBe(0);
     expect(r.stdout.trim()).toMatch(/^added B-\d+$/);
     expect(text5()).toContain("A platypus bug");
   });
 
-  it("set prd= to a topic with no row or a done one is refused; to a row, set", () => {
+  it("set prd= to a topic with no row or a done one is refused; to a row, set", async () => {
     for (const topic of ["fixes-gone", "fixes-old"]) {
-      const r = backlog5("set", "B-1", `prd=${topic}`, "status=triaged");
+      const r = await backlog5("set", "B-1", `prd=${topic}`, "status=triaged");
       expect(r.status, topic).not.toBe(0);
       expect(r.stderr).toContain(topic);
     }
     expect(text5()).toMatch(/### B-1 · bug · Something\n\n- status: inbox\n/);
-    const ok = backlog5("set", "B-1", "prd=fixes-bug", "status=triaged");
+    const ok = await backlog5("set", "B-1", "prd=fixes-bug", "status=triaged");
     expect(ok.status).toBe(0);
     expect(text5()).toMatch(/### B-1 · bug · Something\n\n- status: triaged\n- prd: fixes-bug/);
   });
@@ -1002,12 +1006,12 @@ describe("backlog CLI: hotfix-landed", () => {
     return r.stdout.trim();
   };
   const g = (...a) => sh("git", ["-C", m6, ...a]);
-  const run6 = (...a) => sh("node", [CLI, ...a]);
+  const run6 = (...a) => ok(m6, a, { RISA_CONFIG: cfg });
   const block = (id) =>
     new RegExp(`### ${id} · [^\\n]*\\n([\\s\\S]*?)(?=\\n### |$)`).exec(
       readFileSync(join(m6, "plans/backlog.md"), "utf8"),
     )[1];
-  beforeAll(() => {
+  beforeAll(async () => {
     r6 = realpathSync(tempDir("backlog-hotfix-"));
     m6 = join(r6, "repo");
     const sample = loadConfig().config;
@@ -1036,7 +1040,7 @@ describe("backlog CLI: hotfix-landed", () => {
   });
   afterAll(() => removeTemp(r6));
 
-  it("lands the in-progress items a merged hotfix's subjects name, by either prefix, and leaves the rest", () => {
+  it("lands the in-progress items a merged hotfix's subjects name, by either prefix, and leaves the rest", async () => {
     g("checkout", "-q", "-b", "hotfix/dose-timeout");
     writeFileSync(join(m6, "fix.txt"), "fixed\n");
     g("add", "fix.txt");
@@ -1045,10 +1049,10 @@ describe("backlog CLI: hotfix-landed", () => {
     const tip = g("rev-parse", "HEAD");
     g("checkout", "-q", trunk);
     // Not merged yet: nothing it names lands.
-    expect(run6("hotfix-landed", "hotfix/dose-timeout", tip)).toBe("landed: none");
+    expect(await run6("hotfix-landed", "hotfix/dose-timeout", tip)).toBe("landed: none");
     g("merge", "-q", "--no-ff", "-m", "fix(dose): the record times out", "hotfix/dose-timeout");
 
-    expect(run6("hotfix-landed", "hotfix/dose-timeout", tip)).toBe("landed: RISA-1396");
+    expect(await run6("hotfix-landed", "hotfix/dose-timeout", tip)).toBe("landed: RISA-1396");
     expect(block("RISA-1396")).toMatch(
       new RegExp(`- status: landed\\n- prd: fixes-tooling\\n- owner:\\s*\\n- commit: ${fix}\\n`),
     );
@@ -1061,7 +1065,7 @@ describe("backlog CLI: hotfix-landed", () => {
 
   // RISA-1828: after a PR landing, dev_sync merges the remote trunk into the local one, so the
   // hotfix's merge sits on that reconciliation merge's second parent, off the first-parent line.
-  it("finds a hotfix merge behind a reconciliation merge's second parent", () => {
+  it("finds a hotfix merge behind a reconciliation merge's second parent", async () => {
     g("checkout", "-q", "-b", "remote-trunk");
     g("checkout", "-q", "-b", "hotfix/refill-race");
     writeFileSync(join(m6, "race.txt"), "fixed\n");
@@ -1082,15 +1086,15 @@ describe("backlog CLI: hotfix-landed", () => {
     g("commit", "-q", "-m", "chore: a local commit");
     g("merge", "-q", "--no-ff", "-m", "chore: reconcile with the remote trunk", "remote-trunk");
 
-    expect(run6("hotfix-landed", "hotfix/never-merged", stray)).toBe("landed: none");
-    expect(run6("hotfix-landed", "hotfix/refill-race", tip)).toBe("landed: RISA-1398");
+    expect(await run6("hotfix-landed", "hotfix/never-merged", stray)).toBe("landed: none");
+    expect(await run6("hotfix-landed", "hotfix/refill-race", tip)).toBe("landed: RISA-1398");
     expect(block("RISA-1398")).toMatch(
       new RegExp(`- status: landed\\n- prd: fixes-tooling\\n- owner:\\s*\\n- commit: ${fix}\\n`),
     );
   });
 
   // RISA-3701: the hotfix's own `done` after its landing put its worktree's HEAD over the commit.
-  it("done keeps the commit of an item already on the trunk; --commit replaces it", () => {
+  it("done keeps the commit of an item already on the trunk; --commit replaces it", async () => {
     const landed = /- commit: (\w+)/.exec(block("RISA-1396"))[1];
     const wt = join(r6, "wt");
     g("worktree", "add", "-q", "-b", "hotfix/later", wt, trunk);
@@ -1098,10 +1102,10 @@ describe("backlog CLI: hotfix-landed", () => {
       sh("git", ["commit", "-q", "--allow-empty", "-m", subject], wt);
       return sh("git", ["rev-parse", "--short", "HEAD"], wt);
     };
-    const done = (...a) => sh("node", [CLI, "done", ...a], wt);
+    const done = (...a) => ok(wt, ["done", ...a], { RISA_CONFIG: cfg });
 
     const first = commit("chore: on the branch only");
-    expect(done("RISA-1396", "RISA-1397").split("\n")).toEqual([
+    expect((await done("RISA-1396", "RISA-1397")).split("\n")).toEqual([
       `RISA-1397 ready at ${first}`,
       `RISA-1396 already landed at ${landed}: kept (--commit <sha> replaces it)`,
     ]);
@@ -1110,17 +1114,17 @@ describe("backlog CLI: hotfix-landed", () => {
 
     // RISA-1397's commit is only on the branch: set again.
     const second = commit("chore: the branch moves on");
-    expect(done("RISA-1397")).toBe(`RISA-1397 ready at ${second}`);
+    expect(await done("RISA-1397")).toBe(`RISA-1397 ready at ${second}`);
     expect(block("RISA-1397")).toContain(`- commit: ${second}\n`);
 
-    expect(done("RISA-1396", "--commit", "HEAD")).toBe(`RISA-1396 ready at ${second}`);
+    expect(await done("RISA-1396", "--commit", "HEAD")).toBe(`RISA-1396 ready at ${second}`);
     expect(block("RISA-1396")).toMatch(new RegExp(`- status: ready\\n[\\s\\S]*- commit: ${second}\\n`));
   });
 });
 
 describe("prd set lifting a hold at the user's word (RISA-1876)", () => {
   let r;
-  beforeAll(() => {
+  beforeAll(async () => {
     r = regFixture.registryRepo(regFixture.BACKLOG.replace(regFixture.OLD_TABLE, regFixture.NEW_TABLE));
   });
   afterAll(() => removeTemp(r.root));
@@ -1132,18 +1136,18 @@ describe("prd set lifting a hold at the user's word (RISA-1876)", () => {
       .filter((l) => /^(chore\(backlog\): )?prd set fixes-x: /.test(l))
       .at(-1)
       ?.replace("chore(backlog): ", "");
-  const row = () =>
-    JSON.parse(regFixture.cli(r.prd, "prd", "list", "--json")).find((x) => x.topic === "fixes-x");
+  const row = async () =>
+    JSON.parse(await cli(r.prd, "prd", "list", "--json")).find((x) => x.topic === "fixes-x");
 
-  it("names the lift and its word in the commit; without why= the commit is the plain one", () => {
-    regFixture.cli(r.prd, "prd", "set", "fixes-x", "flags+=hold", "why=waits on the user");
-    expect(row().held).toMatchObject({ why: "waits on the user" });
-    regFixture.cli(r.prd, "prd", "set", "fixes-x", "flags-=hold", "why=user: go");
+  it("names the lift and its word in the commit; without why= the commit is the plain one", async () => {
+    await cli(r.prd, "prd", "set", "fixes-x", "flags+=hold", "why=waits on the user");
+    expect((await row()).held).toMatchObject({ why: "waits on the user" });
+    await cli(r.prd, "prd", "set", "fixes-x", "flags-=hold", "why=user: go");
     expect(lastWrite()).toBe("prd set fixes-x: hold lifted: user: go; flags-=hold, why=user: go");
-    expect(row().flags).not.toContain("hold");
-    expect(row().held).toBeUndefined();
-    regFixture.cli(r.prd, "prd", "set", "fixes-x", "flags+=hold");
-    regFixture.cli(r.prd, "prd", "set", "fixes-x", "flags-=hold");
+    expect((await row()).flags).not.toContain("hold");
+    expect((await row()).held).toBeUndefined();
+    await cli(r.prd, "prd", "set", "fixes-x", "flags+=hold");
+    await cli(r.prd, "prd", "set", "fixes-x", "flags-=hold");
     expect(lastWrite()).toBe("prd set fixes-x: flags-=hold");
   });
 });
@@ -1154,14 +1158,21 @@ describe("backlog CLI: a project's topic redirect", () => {
   let r5, m5, cfg;
   const sample = loadConfig().config;
   const LIST = sample.paths.quarantine;
-  const opts = () => ({ cwd: m5, encoding: "utf8", env: { ...env, RISA_CONFIG: cfg }, stdio: "pipe" });
-  const run5 = (a, input) => {
-    const r = runGroup("node", [CLI, ...a], { ...opts(), input });
+  const over = () => ({ RISA_CONFIG: cfg });
+  const run5 = (...a) => ok(m5, a, over());
+  // A child: ci-file reads its findings from stdin.
+  const ciFile = (findings) => {
+    const r = runGroup("node", [CLI, "ci-file"], {
+      cwd: m5,
+      encoding: "utf8",
+      env: { ...env, ...over() },
+      input: JSON.stringify({ findings }),
+    });
     if (r.status !== 0) throw new Error(String(r.stderr));
-    return r.stdout.trim();
+    return JSON.parse(r.stdout);
   };
-  const prdOf = (id) => JSON.parse(run5(["list", "--json"])).find((i) => i.id === id)?.prd;
-  beforeAll(() => {
+  const prdOf = async (id) => JSON.parse(await run5("list", "--json")).find((i) => i.id === id)?.prd;
+  beforeAll(async () => {
     r5 = realpathSync(tempDir("backlog-redirect-"));
     m5 = join(r5, "repo");
     cfg = join(r5, "sample.json");
@@ -1196,42 +1207,42 @@ describe("backlog CLI: a project's topic redirect", () => {
   });
   afterAll(() => removeTemp(r5));
 
-  it("files an add into the redirected topic's target, and one into the target as asked", () => {
-    run5(["add", "bug", "A closing topic's find", "--prd", "fixes-tooling"]);
-    run5(["add", "bug", "Another tooling fault", "--prd", "fixes-tooling-later"]);
-    expect(prdOf(`${sample.backlog.idPrefix}-1`)).toBe("fixes-tooling-later");
-    expect(prdOf(`${sample.backlog.idPrefix}-2`)).toBe("fixes-tooling-later");
+  it("files an add into the redirected topic's target, and one into the target as asked", async () => {
+    await run5("add", "bug", "A closing topic's find", "--prd", "fixes-tooling");
+    await run5("add", "bug", "Another tooling fault", "--prd", "fixes-tooling-later");
+    expect(await prdOf(`${sample.backlog.idPrefix}-1`)).toBe("fixes-tooling-later");
+    expect(await prdOf(`${sample.backlog.idPrefix}-2`)).toBe("fixes-tooling-later");
   });
 
-  it("files a CI flake into the target", () => {
+  it("files a CI flake into the target", async () => {
     const findings = [
       { key: "k1", title: "CI flake: a", prd: "fixes-tooling", note: "flaked", quarantine: null },
     ];
-    const out = JSON.parse(run5(["ci-file"], JSON.stringify({ findings })));
-    expect(prdOf(out.filed[0].id)).toBe("fixes-tooling-later");
+    const out = ciFile(findings);
+    expect(await prdOf(out.filed[0].id)).toBe("fixes-tooling-later");
   });
 
   it.each([
     ["finished", "fixes-old"],
     ["missing", "fixes-lost"],
-  ])("files a CI find redirected to a %s topic in the inbox, saying why (RISA-4535)", (_what, from) => {
+  ])("files a CI find redirected to a %s topic in the inbox, saying why (RISA-4535)", async (_what, from) => {
     const findings = [{ key: from, title: `CI flake: ${from}`, prd: from, note: "flaked", quarantine: null }];
-    const { filed } = JSON.parse(run5(["ci-file"], JSON.stringify({ findings })));
-    const item = JSON.parse(run5(["list", "--json"])).find((i) => i.id === filed[0].id);
+    const { filed } = ciFile(findings);
+    const item = JSON.parse(await run5("list", "--json")).find((i) => i.id === filed[0].id);
     expect(item).toMatchObject({ status: "inbox", prd: "" });
     // Its own note, and the one saying why.
-    expect(run5(["show", item.id]).match(/^- \d{4}-/gm)).toHaveLength(2);
+    expect((await run5("show", item.id)).match(/^- \d{4}-/gm)).toHaveLength(2);
   });
 
-  it("prd list names the redirect on the redirected topic's row alone (RISA-4233)", () => {
-    const rows = JSON.parse(run5(["prd", "list", "--json"]));
+  it("prd list names the redirect on the redirected topic's row alone (RISA-4233)", async () => {
+    const rows = JSON.parse(await run5("prd", "list", "--json"));
     expect(rows.find((r) => r.topic === "fixes-tooling").redirect).toBe("fixes-tooling-later");
     expect(rows.find((r) => r.topic === "fixes-tooling-later").redirect).toBeUndefined();
   });
 
-  it("refuses moving a waiting item into the redirected topic", () => {
+  it("refuses moving a waiting item into the redirected topic", async () => {
     const id = `${sample.backlog.idPrefix}-2`;
-    expect(() => run5(["set", id, "prd=fixes-tooling"])).toThrow();
-    expect(prdOf(id)).toBe("fixes-tooling-later");
+    await expect(run5("set", id, "prd=fixes-tooling")).rejects.toThrow();
+    expect(await prdOf(id)).toBe("fixes-tooling-later");
   });
 });

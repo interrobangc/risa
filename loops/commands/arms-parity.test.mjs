@@ -17,9 +17,10 @@ import { describe, expect, it } from "vitest";
 // Imported, not run here: a change to arms.ts selects this test (vitest related).
 import "./arms.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { poolCores, scaledWait } from "../test-support/test-limits.mjs";
-import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { copyFixture, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const TRUNK = SAMPLE.branches.trunk;
@@ -62,12 +63,12 @@ function gitRun(/** @type {string[]} */ args) {
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => gitRun(["-C", cwd, ...a]);
 
 /**
- * A case's temp project: ROOT/repo (on the trunk, loops/ copied with the two stubs, the
- * config with CONFIG's change, the hook's script; .loops/t on the topic branch, .loops/d
- * detached), ROOT/home (nvm holding a v23.1.0), ROOT/tmp, and three machine configs.
+ * A project with the config C: ROOT/repo (on the trunk, loops/ copied with the two stubs, the
+ * config, the hook's script; .loops/t on the topic branch, .loops/d detached), ROOT/home (nvm
+ * holding a v23.1.0) and ROOT/tmp. Returns ROOT.
  */
-function project(/** @type {(c: any) => void} */ config = () => {}) {
-  const root = realpathSync(testTempDir("arms-parity-"));
+function buildProject(/** @type {object} */ c) {
+  const root = realpathSync(tempDir("arms-parity-base-"));
   const repo = join(root, "repo");
   for (const d of [repo, join(root, "home"), join(root, "tmp"), join(root, "elsewhere")]) mkdirSync(d);
   gitRun(["init", "-q", "-b", TRUNK, repo]);
@@ -89,8 +90,6 @@ function project(/** @type {(c: any) => void} */ config = () => {}) {
   writeFileSync(join(repo, "loops/check-plan.mjs"), CHECKER_STUB);
   mkdirSync(join(repo, "backlog"), { recursive: true });
   writeFileSync(join(repo, "loops/commands/backlog-front.ts"), BACKLOG_STUB);
-  const c = structuredClone(SAMPLE);
-  config(c);
   writeFileSync(join(repo, "risa.json"), `${JSON.stringify(c, null, 2)}\n`);
   mkdirSync(join(repo, "tools"));
   writeFileSync(join(repo, "tools/hook.sh"), HOOK_STUB, { mode: 0o755 });
@@ -102,6 +101,21 @@ function project(/** @type {(c: any) => void} */ config = () => {}) {
   const bin = join(root, "home/nvm/versions/node/v23.1.0/bin");
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, "node"), NVM_NODE("23.1.0"), { mode: 0o755 });
+  return root;
+}
+
+/** The project built for each config, by its text. @type {Map<string, string>} */
+const built = new Map();
+
+/** A case's temp project: a copy of the one built for its config, CONFIG over the sample's, with its machine configs. */
+function project(/** @type {(c: any) => void} */ config = () => {}) {
+  const c = structuredClone(SAMPLE);
+  config(c);
+  const key = JSON.stringify(c);
+  const from = built.get(key) ?? buildProject(c);
+  built.set(key, from);
+  const root = copyFixture(from, "arms-parity-", ["repo"]);
+  const repo = join(root, "repo");
   const machine = (/** @type {string} */ name, /** @type {any} */ body) => {
     const file = join(root, `${name}.json`);
     writeFileSync(file, typeof body === "string" ? body : `${JSON.stringify(body)}\n`);
@@ -231,6 +245,8 @@ const CASES = [
   { rule: "stack-hook", name: "none", args: () => ["testDb", "use"] },
 ];
 
+const compileCache = useCompileCache();
+
 /** The same environment everywhere: no inherited RISA_*, a temp HOME and TMPDIR, nvm in the project. */
 function baseEnv(/** @type {Project} */ f, /** @type {string} */ dir, /** @type {Case} */ c) {
   const env = Object.fromEntries(
@@ -245,6 +261,7 @@ function baseEnv(/** @type {Project} */ f, /** @type {string} */ dir, /** @type 
     PATH: `${dirname(NODE)}:${process.env.PATH}`,
     PWD: dir,
     CDPATH: f.root,
+    ...compileCache(f.root),
     NVM_DIR: join(f.root, "home/nvm"),
     RISA_MACHINE_CONFIG: f.machines[c.machine ?? "none"],
     RISA_NO_PIN: "1",

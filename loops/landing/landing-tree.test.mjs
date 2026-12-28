@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { nameWriter } from "../shared/processes.ts";
-import { alive, runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { Groups } from "./check-groups.ts";
 import {
   TreeRefused,
@@ -29,7 +29,7 @@ const REF = "refs/heads/landing/prd/t";
 /** @type {string[]} */ let said;
 
 const run = (/** @type {string} */ dir, /** @type {string[]} */ ...a) =>
-  runGroup("git", ["-C", dir, ...a], { encoding: "utf8" });
+  runShort("git", ["-C", dir, ...a], { encoding: "utf8" });
 const git = (/** @type {string} */ dir, /** @type {string[]} */ ...a) => {
   const r = run(dir, ...a);
   if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);

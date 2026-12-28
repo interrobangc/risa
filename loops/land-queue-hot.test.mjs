@@ -15,7 +15,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { secs } from "./test-support/scaled-secs.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
-import { root, repo, queueFile, git, commit, GH_CI, useLandRepo } from "./test-support/land-fixture.mjs";
+import {
+  root,
+  repo,
+  queueFile,
+  git,
+  commit,
+  GH_CI,
+  GH_RUNS,
+  useLandRepo,
+} from "./test-support/land-fixture.mjs";
 
 useLandRepo({ queue: true });
 // Three landings a test, one after another behind the queue: six times the base.
@@ -24,8 +33,10 @@ vi.setConfig({
   hookTimeout: scaledWait(BASE.hookTimeout),
 });
 
+// With GATE_HOLD set, every CI call waits for that file; with DROP_AT_READ set, the first read of the
+// requested run's verdict (run 902) drops that branch's entry from the queue (once: the file DROP_MARK).
 const GH = `#!/usr/bin/env bash
-branch_of() { case $1 in 7) echo prd/throwaway-x ;; 8) echo prd/throwaway-y ;; 9) echo prd/throwaway-z ;; esac; }
+${GH_RUNS}branch_of() { case $1 in 7) echo prd/throwaway-x ;; 8) echo prd/throwaway-y ;; 9) echo prd/throwaway-z ;; esac; }
 case "$1 $2" in
   "repo view") echo o/r ;;
   "pr list") while (($#)); do [[ $1 != --head ]] || h=$2; shift; done
@@ -35,7 +46,12 @@ case "$1 $2" in
     git push -q origin "$b:dev" || exit 1; echo "$b" >> "$GH_MERGE_LOG" ;;
   "pr view") if [[ " $* " != *" state "* ]]; then echo "https://example.test/pr/$3"
     elif grep -qx "$(branch_of "$3")" "$GH_MERGE_LOG" 2>/dev/null; then echo MERGED; else echo OPEN; fi ;;
-  "run list" | "run view" | "run download" | "run cancel" | "api -X") exec node "$GH_CI" "$@" ;;
+  "run list" | "run view" | "run download" | "run cancel" | "api -X")
+    if [[ -n \${GATE_HOLD:-} ]]; then for _ in $(seq 1 600); do [[ -e $GATE_HOLD ]] && break; sleep 0.1; done; fi
+    if [[ -n \${DROP_AT_READ:-} && ! -e $DROP_MARK && "$2 $3" == "download 902" ]]; then
+      touch "$DROP_MARK"; node "$DROP_JS" "$RISA_LAND_QUEUE_FILE" "$DROP_AT_READ"
+    fi
+    gh_runs "$@" ;;
   "api graphql") for a in "$@"; do [[ $a != number=* ]] || n=\${a#number=}; done
     b=$(branch_of "$n"); head=$(git ls-remote origin "refs/heads/$b" | cut -f1)
     printf '{"data":{"repository":{"pullRequest":{"number":%s,"url":"https://example.test/pr/%s","state":"OPEN","headRefName":"%s","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":[]},"reactions":{"nodes":[]}}}}}' "$n" "$n" "$b" "$head" ;;
@@ -51,23 +67,6 @@ for (;;) { try { mkdirSync(file + ".lock"); break; } catch { pause(10); } }
 const q = JSON.parse(readFileSync(file, "utf8"));
 writeFileSync(file, JSON.stringify({ ...q, entries: q.entries.filter((e) => e.branch !== branch) }));
 rmSync(file + ".lock", { recursive: true, force: true });
-`;
-
-// The stubbed CI, wrapped: with GATE_HOLD set, every CI call waits for that file; with
-// DROP_AT_READ set, the first read of the requested run's verdict (run 902) drops that
-// branch's entry from the queue (once: the file DROP_MARK).
-const WRAP = `import { spawnSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
-const args = process.argv.slice(2);
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const { GATE_HOLD, DROP_AT_READ, DROP_MARK } = process.env;
-for (let i = 0; GATE_HOLD && !existsSync(GATE_HOLD) && i < 600; i++) pause(100);
-if (DROP_AT_READ && !existsSync(DROP_MARK) && args[0] === "run" && args[1] === "download" && args[2] === "902") {
-  writeFileSync(DROP_MARK, "");
-  spawnSync(process.execPath, [process.env.DROP_JS, process.env.RISA_LAND_QUEUE_FILE, DROP_AT_READ], { stdio: "inherit" });
-}
-const r = spawnSync(process.execPath, [process.env.GH_CI_REAL, ...args], { stdio: "inherit" });
-process.exit(r.status ?? 1);
 `;
 
 const SHARED = "web/s.ts";
@@ -92,15 +91,14 @@ const cancels = () => lines(join(root, "cancels.log"));
 const env = (extra = {}) => ({
   ...process.env,
   PATH: `${join(root, "bin")}:${process.env.PATH}`,
-  GH_CI: join(root, "gh-ci-wrap.mjs"),
-  GH_CI_REAL: join(root, "gh-ci.mjs"),
+  GH_CI: join(root, "gh-ci.mjs"),
   GH_CI_FIXTURE: join(root, "fixture.json"),
   GH_MERGE_LOG: join(root, "merges.log"),
   GH_CANCEL_LOG: join(root, "cancels.log"),
   CI_FILE_LOG: join(root, "ci-file.log"),
   DROP_JS: join(root, "drop.mjs"),
   DROP_MARK: join(root, "dropped"),
-  RISA_CI_POLL: "0",
+  RISA_CI_POLL: "0.2",
   RISA_LAND_WATCH: "1",
   RISA_LAND_QUEUE_POLL: "0.2",
   RISA_NOTICES_DIR: join(root, "notices"),
@@ -157,7 +155,6 @@ beforeEach(() => {
   writeFileSync(join(root, "bin", "gh"), GH);
   chmodSync(join(root, "bin", "gh"), 0o755);
   writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
-  writeFileSync(join(root, "gh-ci-wrap.mjs"), WRAP);
   writeFileSync(join(root, "drop.mjs"), DROP);
   writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, requested: green }));
   writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");

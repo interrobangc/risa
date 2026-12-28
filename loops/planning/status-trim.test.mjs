@@ -9,7 +9,7 @@ import { fixesColumns, fixesPlan } from "./plan-copy.ts";
 import { loadConfig } from "../config/config.ts";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { sliceRows, sliceSections } from "./slice-fields.ts";
 
 /** The sample project's config: its trunk is main, and the repo has no dev (RISA-1419). */
@@ -834,7 +834,7 @@ describe("the CLI reads the doc budget on the tip", () => {
 describe("a plan of parts (RISA-4686)", () => {
   it("moves its older hand-offs only: a landed wave keeps every row and every section", () => {
     const repo = tempDir("status-trim-parts-");
-    const g = (...a) => runGroup("git", ["-C", repo, ...a], { encoding: "utf8" }).stdout.trim();
+    const g = (...a) => runShort("git", ["-C", repo, ...a], { encoding: "utf8" }).stdout.trim();
     g("init", "-q", "-b", "main");
     g("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "base");
     const sha = g("rev-parse", "--short=8", "HEAD");
@@ -968,7 +968,7 @@ FIVE
   it("reads the landed slices from the trunk's own commits of the topic", async () => {
     const repo = join(tempDir("status-trim-trunk-"), "repo");
     const git = (...a) => {
-      const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
+      const r = runShort("git", ["-C", repo, ...a], { encoding: "utf8" });
       if (r.status !== 0) throw new Error(r.stderr);
     };
     const commit = (subject) => git("commit", "-q", "--allow-empty", "-m", subject);

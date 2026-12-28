@@ -20,6 +20,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 const HERE = new URL("..", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -98,6 +101,7 @@ beforeAll(() => {
   writeFileSync(join(nvm, "nvm.sh"), "nvm() { :; }\n");
   env = {
     ...process.env,
+    ...compileCache(root),
     PATH: `${bin}:${process.env.PATH}`,
     NVM_DIR: nvm,
     FAKE_LOG: log,

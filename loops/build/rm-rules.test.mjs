@@ -131,11 +131,11 @@ describe("rm's first refusals, in the script's order", () => {
       { changes: () => " D a.ts\n?? new.ts", removing: () => true },
       { changes: () => " D a.ts", removing: () => false },
       { changes: () => "", removing: () => true },
-    ])
-      expect(facts(over).read.includes("restore") || (rules.rmFirst(facts(over).f), false)).toBe(false);
-    const edited = facts({ changes: () => " D a.ts\n M b.ts", removing: () => true });
-    rules.rmFirst(edited.f);
-    expect(edited.read).not.toContain("restore");
+    ]) {
+      const kept = facts(over);
+      rules.rmFirst(kept.f);
+      expect(kept.read, over.changes()).not.toContain("restore");
+    }
     // --force, no worktree and a worktree with no record (a slice's) never read the changes for it.
     for (const over of [{ force: true }, { branchHere: () => "slice/shelf/2", name: "shelf-2" }]) {
       const none = facts(over);

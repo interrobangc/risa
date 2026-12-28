@@ -1,13 +1,16 @@
 // The filing queue (fleet-backlog slice 4) against a faulty hub: slow, lossy (a write stored,
 // its answer lost), stale or on an older schema, injected into the command's process
-// (test-hub-hook.mjs), on the fictional moved project of test-backlog-queue-fixture.mjs.
+// (test-hub-hook.mjs), on the fictional moved project of test-backlog-queue-fixture.mjs. The
+// command that files afterwards, with no fault, runs in this process (test-backlog-inproc.mjs).
 import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { listMessages } from "../../loops/messaging/messages.ts";
 import { scaledWait } from "../../loops/test-support/test-limits.mjs";
 import { put, refused, unfiled } from "./queue.ts";
 import {
+  BACKLOG,
   DEAD_HUB,
   T0,
   backlog,
@@ -16,6 +19,7 @@ import {
   down,
   entry,
   entryFiles,
+  envOf,
   hubCalls,
   hubItems,
   notesOf,
@@ -26,6 +30,12 @@ import {
 } from "../test-backlog-queue-fixture.mjs";
 
 useQueueFixture("backlog-queue-faults-");
+
+// Node's own require: the runner must load the CLI outside Vitest's module runner.
+/** @type {typeof import("../test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../test-backlog-inproc.mjs");
+/** `backlog list` on the hub as it is, in this process: it files what waits first. */
+const list = (env = {}) => runInProc(BACKLOG, ["list"], { cwd: side.dir, env: envOf(env) });
 
 describe("the six on a moved project", () => {
   it(
@@ -43,7 +53,7 @@ describe("the six on a moved project", () => {
       });
       expect(existsSync(lose)).toBe(true);
       setClock(T0 + 60);
-      expect((await backlog(["list"], { env: fresh })).err).toBe("backlog: filed 1 queued (f1 earlier)");
+      expect((await list(fresh)).err).toBe("backlog: filed 1 queued (f1 earlier)");
       expect(hubItems().filter((/** @type {any} */ x) => x.title === "Moles under the lawn")).toHaveLength(1);
     },
     scaledWait(120_000),
@@ -63,7 +73,7 @@ describe("the six on a moved project", () => {
         call("backlog.write", { project: "sample", rev: read.rev, put: [{ ...b2, owner: "prd/orchard" }] }),
       ).toMatchObject({ ok: true });
       setClock(T0 + 60);
-      const next = await backlog(["list"]);
+      const next = await list();
       expect(next.err).toBe("backlog: filed 1 queued (f1 earlier)");
       expect(refused(side.queue)).toEqual([]);
       expect(entryFiles()).toEqual([]);
@@ -85,7 +95,7 @@ describe("a command killed between its entry's write and its removal", () => {
       const killed = await backlog(["note", "B-1", "moss on the gate"], { env: { T_HUB_KILL: at } });
       expect(killed).toMatchObject({ signal: "SIGKILL", out: "" });
       expect(entryFiles()).toEqual(["f1.json"]);
-      expect((await backlog(["list"])).err).toBe(`backlog: filed 1 queued (${filed})`);
+      expect((await list()).err).toBe(`backlog: filed 1 queued (${filed})`);
       expect(entryFiles()).toEqual([]);
       expect(notesOf("B-1").split("moss on the gate")).toHaveLength(2);
     },
@@ -97,7 +107,7 @@ describe("draining", () => {
   it(
     "three started against a hub slow to refuse all queue, one hub call in all; a fourth makes none",
     async () => {
-      const env = { RISA_HUB_URL: DEAD_HUB, T_HUB_DELAY_MS: "3000", T_HUB_DOWN: "1" };
+      const env = { RISA_HUB_URL: DEAD_HUB, T_HUB_DELAY_MS: "1500", T_HUB_DOWN: "1" };
       const rs = await together(["one", "two", "three"].map((w) => ({ args: ["note", "B-1", w], env })));
       for (const r of rs) {
         expect(r.status, r.err).toBe(0);
@@ -116,9 +126,9 @@ describe("draining", () => {
     "forty entries and a slow hub: a drain stops within its budget, later ones file the rest in order, each once",
     async () => {
       for (let i = 1; i <= 40; i++) put(side.queue, entry(["note", "B-1", `step-${i}-done`]));
-      // The command's own budget (20 s): forty calls a second apart outlast it.
+      // Forty calls a quarter of a second apart outlast the budget four times over.
       const first = await backlog(["list"], {
-        env: { T_HUB_DELAY_MS: "1000", RISA_BACKLOG_DRAIN_BUDGET_MS: "20000" },
+        env: { T_HUB_DELAY_MS: "250", RISA_BACKLOG_DRAIN_BUDGET_MS: "2500" },
       });
       expect(first.status, first.err).toBe(0);
       expect(first.err).toMatch(/^backlog: filed \d+ queued \(f1[,)]/);
@@ -126,8 +136,7 @@ describe("draining", () => {
       const left = unfiled(side.queue).length;
       expect(left).toBeGreaterThan(0);
       expect(left).toBeLessThan(40);
-      for (let i = 0; i < 10 && unfiled(side.queue).length; i++)
-        expect((await backlog(["list"])).status).toBe(0);
+      for (let i = 0; i < 10 && unfiled(side.queue).length; i++) expect((await list()).status).toBe(0);
       expect(entryFiles()).toEqual([]);
       const steps = [...notesOf("B-1").matchAll(/step-(\d+)-done/g)].map((m) => Number(m[1]));
       expect(steps).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
@@ -146,7 +155,7 @@ describe("draining", () => {
       expect(old.status).toBe(69);
       expect(unfiled(side.queue).map((e) => e.n)).toEqual([1]);
       expect(refused(side.queue)).toEqual([]);
-      expect((await backlog(["list"])).err).toBe("backlog: filed 1 queued (f1)");
+      expect((await list()).err).toBe("backlog: filed 1 queued (f1)");
       expect(notesOf("B-1")).toContain("kept");
     },
     scaledWait(120_000),

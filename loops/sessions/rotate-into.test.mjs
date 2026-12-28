@@ -156,9 +156,14 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
 
     // With the real session.sh; the cases after it read what it is handed. rotate starting this line is
     // rotate.test.mjs's, the resume prompt's words prompt.test.mjs's (RISA-4551). It fills the
-    // file's compile cache (rotate-fixture.mjs), so its starts are cold.
-    it("marks rotating, ends the old session, and starts the fresh resume prompt under the same name", async () => {
-      const { s, pid } = await seededPrd();
+    // file's compile cache (rotate-fixture.mjs), so its starts are cold. A managed session here: a by-hand
+    // one staying so, on opus with no model recorded, is the cases' after it.
+    it("marks rotating, ends the old session, and starts the fresh resume prompt under the same name, managed and the model (RISA-1109) carried over, not run-through; the launch drops the name's brief (RISA-4104)", async () => {
+      const { s, pid } = await seededPrd({ managed: true, model: "fable" });
+      // Left from before: rotate-into never touches an orchestrator's, session.sh's launch drops it.
+      const brief = join(loops, ".briefs", "prd-w.md");
+      mkdirSync(join(loops, ".briefs"), { recursive: true });
+      writeFileSync(brief, "Brief: the notes are in the store.\n");
       const r = rotateInto(pid);
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toContain(
@@ -173,8 +178,8 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
       // The old wrapper's end landed before the new start, never on top of it.
       expect(fresh).not.toHaveProperty("ended");
       expect(fresh).not.toHaveProperty("exit");
-      // A by-hand session stays by hand.
-      expect(fresh).toMatchObject({ kind: "prd", topic: "w", auto: false, managed: false, headless: "true" });
+      expect(fresh).toMatchObject({ kind: "prd", topic: "w", auto: false, managed: true, headless: "true" });
+      expect(existsSync(brief)).toBe(false);
       // Fresh, the same name, the resume prompt; not run-through.
       const args = newArgs();
       expect(settingsOf(args)).toMatchObject({ disableClaudeAiConnectors: true });
@@ -183,7 +188,7 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
         "--permission-mode",
         "auto",
         "--model",
-        "opus",
+        "fable",
         "--remote-control",
         shown("prd-w", "prd", "prd-w"),
       ]);
@@ -232,14 +237,6 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
       } finally {
         rmSync(join(wt, "work"), { recursive: true, force: true });
       }
-    });
-
-    // A by-hand session staying by hand, and opus when no model was recorded: the first case.
-    it("carries managed and the model (RISA-1109) over from the record, not run-through", async () => {
-      const { s, pid } = await seededPrd({ managed: true, model: "fable" });
-      expect(rotateInto(pid).status).toBe(0);
-      await s.done;
-      expect(handed()).toEqual(startOf(["--managed"], "fable"));
     });
 
     // RISA-3719: a node start per record field (field()), one per 0.2 s of the wait for the old
@@ -585,14 +582,8 @@ echo "$*" >"$SLICE_STATE/prompt-args"
       }
     };
 
-    it("refuses an inbox folder inside a git repository, ending and starting nothing", async () => {
+    it("refuses an inbox folder the inbox arm refuses (one inside a git repository), ending and starting nothing", async () => {
       await expectRefused(join(main, "inbox-here"));
-    });
-
-    it("refuses an inbox folder under a CLAUDE.md, ending and starting nothing", async () => {
-      mkdirSync(join(root, "held"), { recursive: true });
-      writeFileSync(join(root, "held", "CLAUDE.md"), "# rules\n");
-      await expectRefused(join(root, "held", "in"));
     });
 
     // RISA-4573: its check and its start each read the keeper, the model and, twice a front door,
@@ -670,13 +661,6 @@ echo "$*" >"$SLICE_STATE/prompt-args"
         expect(failed.status).not.toBe(0);
         expect(failed.stderr).toContain("Workspace not trusted");
         expect(existsSync(brief)).toBe(true);
-      });
-
-      it("a headless launch that succeeds drops the brief", () => {
-        const brief = putBrief("backlog-lab");
-        const ok = headless();
-        expect(ok.status, ok.stderr).toBe(0);
-        expect(existsSync(brief)).toBe(false);
       });
 
       it("a tab start drops the brief once its record is written", async () => {

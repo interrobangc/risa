@@ -21,6 +21,7 @@ import { ON_HUB } from "../attention/asks-store.ts";
 import { jobLabel, plist } from "../fleet/autostart.ts";
 import { label } from "../dispatch/dispatcher-service.ts";
 import { serviceHost } from "../config/host.ts";
+import { serviceLines } from "../jobs/door.ts";
 import { codeHash, codeTarget } from "../dispatch.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -39,7 +40,6 @@ import {
 } from "../test-support/test-temp.mjs";
 import {
   againstUsual,
-  boundedParts,
   boundedTexts,
   dispatcherPart,
   gatherWorkers,
@@ -1478,36 +1478,25 @@ describe("the services part (services PRD, slice 5)", () => {
     expect(shortStatus({ full, short: "sessions live: 0\n" })).not.toMatch(/Services|web/);
   });
 
-  it(
-    "shares its health checks' 8 s: two slow ones still print, unhealthy",
-    async () => {
-      const slow = { health: "exec sleep 30" };
-      const { main, head, env, state } = setup({
-        services: { web: { command: "node web.mjs", ...slow }, beta: { command: "node beta.mjs", ...slow } },
-        entries: { web: { port: 5175 }, beta: { port: 5176 } },
-        up: ["web", "beta"],
-      });
-      state("web", { startedAt: new Date(T0).toISOString(), sha: head });
-      state("beta", { startedAt: new Date(T0).toISOString(), sha: head });
-      const t = Date.now();
-      const out = await boundedParts({
-        bound: NO_BOUND_S,
-        names: ["services"],
-        env: { ...env, RISA_DISPATCH_MAIN: main, RISA_SESSIONS_DIR: sessions, RISA_ASKS_DIR: asks },
-      });
-      const ms = Date.now() - t;
-      expect(out).not.toContain("skipped");
-      expect(out).toMatch(
-        /^Services:\nbeta {2}:5176 {2}up \S+ {2}unhealthy {2}current\nweb {2}:5175 {2}up \S+ {2}unhealthy {2}current\n\n$/,
-      );
-      // Each check ran out its half of the 8 s. No ceiling on the seconds: they hold the
-      // part's own start, slow on a busy machine (RISA-2021).
-      expect(ms).toBeGreaterThanOrEqual(SERVICES_HEALTH_MS - 500);
-      // That and the serve lines' 5 s fit the bound status gives the part.
-      expect(SERVICES_HEALTH_MS + 5000).toBeLessThan(PART_BOUND_S * 1000);
-    },
-    scaledWait(30_000),
-  );
+  it("shares its health checks' bound: two slow ones still print, unhealthy", () => {
+    // Each check would pass after 1.5 s: within the whole 2 s, but not within its half of it.
+    const slow = { health: "sleep 1.5" };
+    const { main, head, env, state } = setup({
+      services: { web: { command: "node web.mjs", ...slow }, beta: { command: "node beta.mjs", ...slow } },
+      entries: { web: { port: 5175 }, beta: { port: 5176 } },
+      up: ["web", "beta"],
+    });
+    state("web", { startedAt: new Date(T0).toISOString(), sha: head });
+    state("beta", { startedAt: new Date(T0).toISOString(), sha: head });
+    const read = serviceLines({ main, env: { ...process.env, ...env }, now: Date.now(), healthMs: 2000 });
+    expect(read.problems).toEqual([]);
+    expect(read.lines).toEqual([
+      expect.stringMatching(/^beta {2}:5176 {2}up \S+ {2}unhealthy {2}current$/),
+      expect.stringMatching(/^web {2}:5175 {2}up \S+ {2}unhealthy {2}current$/),
+    ]);
+    // The part's own bound and the serve lines' 5 s fit the bound status gives the part.
+    expect(SERVICES_HEALTH_MS + 5000).toBeLessThan(PART_BOUND_S * 1000);
+  });
 });
 
 describe("status --json (RISA-2904)", () => {

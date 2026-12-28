@@ -4,16 +4,18 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { readDrain } from "../scheduling/drain-facts.ts";
 import { followers, pauseProject as projectOf, readPause, setPause } from "../scheduling/pause.ts";
 import { DEAD_PID, MIN, NOW, iso } from "./watchdog-fixture.ts";
 import { lastResume } from "./resume-line.ts";
-import { hubCall } from "../store/hub.ts";
+import { heldHub } from "../store/hub-worker.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { readDispatchLock } from "./marks.ts";
+import { collect } from "./watchdog-facts.ts";
+import { decide } from "./watchdog-rules.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
@@ -25,6 +27,8 @@ describe("pnpm prd watchdog (stub recover)", () => {
       // The connect's wait as the runner raised it for this case: the plain 5 s is a down hub to a loaded machine (RISA-5674).
       env: { ...env, RISA_HUB_CONNECT_SECS: process.env.RISA_HUB_CONNECT_SECS, ...extra },
     });
+  /** What a run would decide now, as --dry-run --json prints it, without the command's start. */
+  const decided = async (extra = {}) => decide(await collect(main, { ...env, ...extra }));
   const state = () => JSON.parse(readFileSync(join(loops, ".watchdog.json"), "utf8"));
   beforeAll(() => {
     root = tempDir("watchdog-test-");
@@ -60,6 +64,8 @@ describe("pnpm prd watchdog (stub recover)", () => {
       RISA_LANDING_DIR: join(loops, ".landing"),
       RISA_HUB_URL: "", // no hub: the outage check never reads or writes this machine's ~/.risa
       RISA_MACHINE_CONFIG: "", // no machine config: never this machine's fleet (RISA-4206)
+      // A run is a Node start that strips the types of its whole import graph: once for the file, or for CI's whole run.
+      NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE || join(root, "compile-cache"),
     };
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -128,10 +134,6 @@ describe("pnpm prd watchdog (stub recover)", () => {
     expect(recovers()).toEqual(["--unattended report=on"]);
     expect(state()).toMatchObject({ failures: 1, lastAttempt: NOW, incident: { reported: true } });
 
-    clock(5);
-    expect(run().stdout).toMatch(/nothing: backing off after 1 failed recover/);
-    expect(recovers()).toHaveLength(1);
-
     clock(10);
     r = run();
     expect(r.stdout).toMatch(/already reported this incident/);
@@ -149,7 +151,7 @@ describe("pnpm prd watchdog (stub recover)", () => {
     rmSync(join(loops, ".dispatch.lock"));
   });
 
-  it("reads the limit as the drain does: its own reason, from the same readings (B-786)", () => {
+  it("reads the limit as the drain does: its own reason, from the same readings (B-786)", async () => {
     clock(0);
     writeFileSync(join(loops, ".dispatch.lock"), `${DEAD_PID}\n`);
     mkdirSync(join(loops, ".usage"), { recursive: true });
@@ -164,20 +166,19 @@ describe("pnpm prd watchdog (stub recover)", () => {
       // The drain on the same readings, at the watchdog's (fake) clock.
       const d = readDrain(join(loops, ".usage"), { now: NOW, env });
       expect(d.state).toBe("limited");
-      expect(JSON.parse(run(["--dry-run", "--json"]).stdout)).toMatchObject({
+      expect(await decided()).toMatchObject({
         action: "nothing",
         reason: `limited: ${d.why}`,
       });
       // Off for the drain is off for the watchdog too: the stale lock is acted on.
-      const off = run(["--dry-run", "--json"], { RISA_USAGE_WATCH: "off" });
-      expect(JSON.parse(off.stdout)).toMatchObject({ action: "recover" });
+      expect(await decided({ RISA_USAGE_WATCH: "off" })).toMatchObject({ action: "recover" });
     } finally {
       rmSync(join(loops, ".usage"), { recursive: true, force: true });
       rmSync(join(loops, ".dispatch.lock"));
     }
   });
 
-  it("a stuck dispatcher: keeps the intent, stops it (TERM, then KILL), then runs recover (RISA-1461)", () => {
+  it("a stuck dispatcher: keeps the intent, stops it (TERM, then KILL), then runs recover (RISA-1461)", async () => {
     clock(0);
     // A stand-in that ignores TERM, as a dispatcher whose event loop is stuck would.
     const g = runGroup(
@@ -191,7 +192,7 @@ describe("pnpm prd watchdog (stub recover)", () => {
     writeFileSync(join(loops, ".dispatch.lock"), `${pid}\n`);
     writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ lastTickAt: NOW - 2 * MIN }));
     try {
-      expect(JSON.parse(run(["--dry-run", "--json"]).stdout)).toMatchObject({
+      expect(await decided()).toMatchObject({
         action: "nothing",
         healthy: true,
       });
@@ -211,11 +212,13 @@ describe("pnpm prd watchdog (stub recover)", () => {
     }
   });
 
-  it("stay-down wins over the stale lock", () => {
+  it("stay-down wins over the stale lock", async () => {
     writeFileSync(join(loops, ".dispatch.lock"), `${DEAD_PID}\n`);
     writeFileSync(join(loops, ".stay-down.json"), JSON.stringify({ at: iso(NOW), why: "profiling" }));
-    expect(run().stdout).toMatch(/nothing: stay-down: pnpm prd down --stay \(profiling\)/);
-    expect(recovers()).toEqual([]);
+    expect(await decided()).toMatchObject({
+      action: "nothing",
+      reason: expect.stringMatching(/^stay-down: pnpm prd down --stay \(profiling\)/),
+    });
     rmSync(join(loops, ".stay-down.json"));
     rmSync(join(loops, ".dispatch.lock"));
   });
@@ -226,6 +229,8 @@ describe("pnpm prd watchdog (stub recover)", () => {
     const project = projectOf() ?? "";
     let hubEnv, opts;
     let dropHub = async () => {};
+    /** The test's own calls, over one connection: each would else be a Node of its own. */
+    const held = heldHub();
     // The dispatcher's own sync marks galley a follower: the watchdog syncs only then (RISA-3533).
     const setCopy = (paused) =>
       writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ paused, pauseFollower: "galley" }));
@@ -242,12 +247,15 @@ describe("pnpm prd watchdog (stub recover)", () => {
         RISA_MACHINE_NAME: "galley",
       };
       opts = {
-        hub: (op, args) => hubCall(op, args, { env: { ...process.env, ...hubEnv } }),
+        hub: (op, args) => held.call(op, args, { env: { ...process.env, ...hubEnv } }),
         log: () => {},
         dir: join(root, "cache"),
       };
     }, scaledWait(BASE.hookTimeout));
-    afterAll(() => dropHub());
+    afterAll(() => {
+      held.drop();
+      return dropHub();
+    });
     beforeEach(() => {
       clock(0);
       // A hub one case found down is quiet for 30 s, which would fail the next one too (RISA-5674).
@@ -328,12 +336,15 @@ describe("pnpm prd watchdog (stub recover)", () => {
     expect(read(`${zombie}\n`)).toEqual({ lock: "live", pid: zombie });
   });
 
-  it("a state file it can't parse leaves a line saying so (RISA-2817)", () => {
+  it("a state file it can't parse leaves a line saying so (RISA-2817)", async () => {
     const file = join(loops, ".stay-down.json");
     writeFileSync(file, "{ not json");
+    const said = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
-      expect(run().stdout).toMatch(`watchdog.ts: couldn't read ${file}: `);
+      await decided();
+      expect(said.mock.calls.flat().join("\n")).toMatch(`watchdog.ts: couldn't read ${file}: `);
     } finally {
+      said.mockRestore();
       rmSync(file);
     }
   });

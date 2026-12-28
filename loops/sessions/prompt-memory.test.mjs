@@ -12,6 +12,7 @@ import { writePrefs } from "../roles/prefs-home.ts";
 import { inboxStore, loadConfig } from "../config/config.ts";
 import { renderSections } from "../test-support/prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -23,6 +24,9 @@ const IDENTITY = {
 };
 const ENTRIES = { "tone.md": "Short.\n", "ship.md": "Tag after.\n" };
 const sha = (/** @type {string} */ t) => createHash("sha256").update(t).digest("hex");
+
+// Every render is a repo of its own, its scripts compiled once for the file.
+const compileCache = useCompileCache();
 
 /** @type {string} */ let root;
 /** @type {string} */ let configPath;
@@ -60,8 +64,8 @@ const retired = (/** @type {Record<string, string>} */ files) =>
 const prefsInStore = () => writePrefs(config, "# Preferences\n", "prefs", { env: storeEnv(), log: () => {} });
 
 /** The backlog prompt's render: its sections, the memory line (or ""), its text. */
-const render = (/** @type {Record<string, string>} */ extra = {}, args = ["backlog"]) => {
-  const [r] = renderSections(configPath, { cases: [args], env: { ...env, ...extra } });
+const render = (/** @type {Record<string, string>} */ extra = {}) => {
+  const [r] = renderSections(configPath, { cases: [["backlog"]], env: { ...env, ...extra }, compileCache });
   const line = r.text.split("\n").find((l) => l.startsWith("- auto memory")) ?? "";
   return { ...r, line };
 };
@@ -108,12 +112,16 @@ describe("the backlog prompt's auto memory line", () => {
 
 describe("the memory guide", () => {
   it("is a task of its own, naming the commands of the move, listed by --guide", () => {
-    const guide = render({}, ["backlog", "--guide", "memory"]);
+    const cases = [
+      ["backlog", "--guide", "memory"],
+      ["backlog", "--guide"],
+      ["backlog", "--guide", "bogus"],
+    ];
+    const [guide, list, bogus] = renderSections(configPath, { cases, env, compileCache });
     expect(guide.sections).toContain("guide-memory");
     for (const command of ["prefs pull", "prefs save", "memory retire"])
       expect(guide.text).toContain(command);
-    expect(render({}, ["backlog", "--guide"]).text).toContain("`memory`");
-    const bogus = render({}, ["backlog", "--guide", "bogus"]);
+    expect(list.text).toContain("`memory`");
     expect(bogus.text).toContain("(exit 1)");
     expect(bogus.stderr).toContain("memory");
   });
@@ -139,6 +147,7 @@ console.log("- auto memory: stub");
     writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")), ...extra }));
     const [r] = renderSections(config, {
       cases: [["backlog"]],
+      compileCache,
       env: childEnv({ RISA_CONFIG: config, RISA_TOOL_DIR: tool }),
     });
     return { sections: r?.sections, calls: readFileSync(log, "utf8") };

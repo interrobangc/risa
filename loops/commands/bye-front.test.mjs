@@ -12,6 +12,7 @@ import { createAsk, createNotice, dismissAsk, getAsk } from "../attention/door.t
 import { writeRecord } from "../sessions/door.ts";
 import "../test-support/config-fixture.mjs";
 import { standIn } from "../test-support/stand-in.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -22,6 +23,9 @@ import { saysUnsaved } from "./bye-facts.ts";
 // RISA-994: a busy machine slows every spawned node and shell, so the waits
 // below scale with load (unchanged at a load of 15 or under).
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
+
+// The copied scripts' node starts share one compile cache (RISA-4433).
+const compileCache = useCompileCache();
 
 const git = (cwd, ...a) => {
   const r = runShort("git", ["-C", cwd, ...a], { encoding: "utf8" });
@@ -158,6 +162,7 @@ beforeAll(() => {
   git(main, "push", "-q", "origin", "dev");
   env = {
     ...process.env,
+    ...compileCache(root),
     TRUNK: "dev",
     RISA_CLAUDE_BIN: stub,
     RISA_SESSIONS_DIR: join(loops, ".sessions"),

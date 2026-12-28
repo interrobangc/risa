@@ -28,6 +28,7 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "../config/config.ts";
+import { sayModules } from "../test-support/test-backlog-files.mjs";
 
 const LOOPS = fileURLToPath(new URL("..", import.meta.url));
 
@@ -83,6 +84,7 @@ export function makeRepo(main, { config = SAMPLE_CONFIG, files = {}, folder = fa
       !src.endsWith("golden.txt") &&
       !/\/boundary\.(manifest|allowlist)$/.test(src),
   });
+  sayModules(main);
   const target = folder ? join(main, CONFIG_DIR, CONFIG_FILE) : join(main, CONFIG_NAME);
   mkdirSync(dirname(target), { recursive: true });
   copyFileSync(config, target);

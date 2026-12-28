@@ -22,6 +22,9 @@ import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 const HERE = new URL("..", import.meta.url).pathname;
 
@@ -66,6 +69,7 @@ it("prints the worktree and install lines on stderr before the install ends; std
 
   const env = {
     ...process.env,
+    ...compileCache(root),
     PATH: `${bin}:${process.env.PATH}`,
     RISA_CONFIG: config,
     SAMPLE_STACK_STATE: join(root, "stack-state"),

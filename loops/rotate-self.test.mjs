@@ -16,10 +16,11 @@ import {
   rotateSelfLanes,
   settingsOf,
   shown,
-  until,
 } from "./test-support/rotate-fixture.mjs";
 
 rotateSelfLanes();
+/** The main backlog session's record fields, for seededSession. */
+const BACKLOG = { kind: "backlog", model: "sonnet", remote: "backlog" };
 // A lane's tests run in order, beside the other lanes (rotateSelfLane), each with twice the usual limit.
 const inOrder = { concurrent: false, timeout: scaledWait(BASE.testTimeout * 2) };
 
@@ -35,11 +36,9 @@ describe("lane: the main backlog session", { concurrent: true }, () => {
     run,
     runInto,
     scripts,
+    seededSession,
     selfSession,
-    start,
-    state,
     stateFile,
-    stubPid,
     wt,
   } = rotateSelfLane();
 
@@ -97,50 +96,11 @@ describe("lane: the main backlog session", { concurrent: true }, () => {
     );
 
     it("prints where to write a brief", async () => {
-      const pathRun = await selfSession("backlog", { args: "--brief-path" });
+      const pathRun = await seededSession("backlog", BACKLOG, { args: "--brief-path" });
       expect(pathRun.code).toBe("0");
       expect(pathRun.out.trim()).toBe(briefFile());
       expect(existsSync(briefs())).toBe(true);
       await finish(pathRun);
-    });
-
-    it("says at the top of the new prompt that no brief came with --no-brief", async () => {
-      // A live backlog session, as the dispatcher finds one (rotate --self would start its own rotate-into).
-      const s = start(
-        "bash",
-        [
-          scripts("sessions/session.sh"),
-          "backlog",
-          "--",
-          "--model",
-          "sonnet",
-          "--remote-control",
-          "backlog",
-          "x",
-        ],
-        { STUB_MODE: "wait", STUB_NAME: "backlog" },
-      );
-      await until(() => existsSync(join(state, "ready")));
-      const old = { s, pid: stubPid() };
-      // Both flags: refused before anything ends.
-      const both = await runInto(
-        `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${old.pid} --brief /x --no-brief`,
-      );
-      expect(both.status).not.toBe(0);
-      expect(both.stderr + both.stdout).toContain("--brief or --no-brief, not both");
-      expect(() => process.kill(old.pid, 0)).not.toThrow();
-      const line = `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${old.pid} --reason context --no-brief`;
-      expect((await runInto(line)).status).toBe(0);
-      await old.s.done;
-      const args = newArgs();
-      // A rotation given no --captain (an old opener's line) draws one itself.
-      expect(ADMIRALS.map((a) => shown("backlog", "backlog", a))).toContain(
-        args[args.indexOf("--remote-control") + 1],
-      );
-      const prompt = promptOf(args);
-      expect(prompt.startsWith("## No brief from the session before")).toBe(true);
-      expect(prompt).toContain("nothing was handed over");
-      expect(prompt).not.toContain("Brief from the session before\n\nThe last session wrote");
     });
 
     it("deletes a stale brief when a session of that name starts, and doesn't use it", async () => {
@@ -159,7 +119,7 @@ describe("lane: the main backlog session", { concurrent: true }, () => {
     it("refuses a missing brief before anything ends", async () => {
       const file = join(root, "bad-brief.md");
       rmSync(file, { force: true });
-      const old = await selfSession("backlog", { args: `--brief ${file}` });
+      const old = await seededSession("backlog", BACKLOG, { args: `--brief ${file}` });
       expect(old.code).toBe("1");
       expect(old.out).toMatch(/can't read the brief/);
       expect(old.out).toContain("nothing was ended");
@@ -182,7 +142,11 @@ describe("lane: the main backlog session", { concurrent: true }, () => {
     // Its --self rotation as plain rotate: rotate-self-sessions.test.mjs's prd-w hand-off; its line and
     // its fresh session's name, plain rotate's (sessions/rotate.test.mjs).
     it("takes no brief for an orchestrator", async () => {
-      const briefed = await selfSession("prd-w", { cwd: wt, claude: [], args: "--brief /nope" });
+      const briefed = await seededSession(
+        "prd-w",
+        { kind: "prd", topic: "w" },
+        { dir: wt, args: "--brief /nope" },
+      );
       expect(briefed.code).toBe("1");
       expect(briefed.out).toContain("an orchestrator hands over through _Status_");
       await finish(briefed);
@@ -200,50 +164,28 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
     run,
     runInto,
     scripts,
-    selfSession,
+    seededSession,
     start,
-    state,
     stateFile,
     stub,
-    stubPid,
   } = rotateSelfLane();
 
   describe("a researcher or a task, and the sessions rotate --self refuses", inOrder, () => {
     describe("a researcher or a task (session-roles, RISA-2082)", () => {
       /** A backlog-<name> session recorded with ROLE, on opus under its own Remote Control name. */
-      const roleSession = async (name, role, mode = "wait", args = "") => {
-        const s = start(
-          "bash",
-          [
-            scripts("sessions/session.sh"),
-            `backlog-${name}`,
-            "--role",
-            role,
-            "--",
-            "--model",
-            "opus",
-            "--remote-control",
-            `backlog - ${name}`,
-            "x",
-          ],
-          { STUB_MODE: mode, STUB_STAY: "1", STUB_NAME: `backlog-${name}`, STUB_ARGS: args },
+      const roleSession = (name, role, opts = {}) =>
+        seededSession(
+          `backlog-${name}`,
+          { kind: "backlog", role, model: "opus", remote: `backlog - ${name}` },
+          opts,
         );
-        // Up, or (rotate --self) ended by the rotate-into it started once it returned.
-        let ended = false;
-        void s.done.then(() => (ended = true));
-        await until(
-          () => existsSync(join(state, "ready")) || (ended && existsSync(join(state, "rotate.code"))),
-          30_000,
-        );
-        return { s, pid: stubPid() };
-      };
 
       it("reopens a researcher with its role, model, Remote Control and prompt, the brief leading it", async () => {
         const text = "Fictional hand-over: the lab topic's index is written. `$HOME` stays as typed.";
         // Relative to the session's folder: rotate --self passes it on as an absolute path.
         const file = join(main, "lab-brief.md");
         writeFileSync(file, `${text}\n`);
-        const old = await roleSession("lab", "researcher", "self", "--brief lab-brief.md");
+        const old = await roleSession("lab", "researcher", { args: "--brief lab-brief.md" });
         expect(stateFile("rotate.code").trim()).toBe("0");
         const line = (await rotatedInto("backlog-lab")).split("\n")[0];
         expect(line).toContain(`--brief ${file}`);
@@ -273,31 +215,37 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
       });
 
       it("refuses a task's rotate --self and its rotate-into, ending nothing", async () => {
-        const self = await roleSession("ship-v1", "task", "self");
+        const self = await roleSession("ship-v1", "task", { args: "" });
         expect(stateFile("rotate.code").trim()).toBe("1");
         expect(stateFile("rotate.out")).toContain("backlog-ship-v1 is a task session, which never rotates");
         expect(stateFile("rotate.out")).not.toContain("sessions/rotate-into.sh");
-        await finish(self);
 
-        rmSync(state, { recursive: true, force: true });
-        const old = await roleSession("ship-v1", "task");
+        // The same session: up still, and refused by rotate-into itself too.
         const r = await runInto(
-          `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog-ship-v1 ${old.pid}`,
+          `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog-ship-v1 ${self.pid}`,
           "backlog-ship-v1",
         );
         expect(r.status).toBe(1);
         expect(r.stderr).toContain("backlog-ship-v1 is a task session, which never rotates");
-        expect(spawnSync("kill", ["-0", String(old.pid)]).status).toBe(0);
+        expect(spawnSync("kill", ["-0", String(self.pid)]).status).toBe(0);
         expect(record("backlog-ship-v1")).not.toHaveProperty("rotating");
-        await finish(old);
+        await finish(self);
       });
     });
 
     it.each([
-      ["hotfix-x", /hotfix-x is a hotfix session: only backlog, inbox and plan sessions and orchestrators/],
-      ["recover", /recover is a recovery session: only backlog, inbox and plan sessions and orchestrators/],
-    ])("refuses %s, saying why", async (name, why) => {
-      const old = await selfSession(name);
+      [
+        "hotfix-x",
+        "hotfix",
+        /hotfix-x is a hotfix session: only backlog, inbox and plan sessions and orchestrators/,
+      ],
+      [
+        "recover",
+        "recovery",
+        /recover is a recovery session: only backlog, inbox and plan sessions and orchestrators/,
+      ],
+    ])("refuses %s, saying why", async (name, kind, why) => {
+      const old = await seededSession(name, { kind }, { args: "" });
       expect(old.code).toBe("1");
       expect(old.out).toMatch(why);
       expect(spawnSync("kill", ["-0", String(old.pid)]).status).toBe(0);
@@ -317,7 +265,7 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
       const dir = join(loops, "w-9");
       git(main, "worktree", "add", "-q", "-b", "slice/w/9", dir, "prd/w");
       try {
-        const old = await selfSession("prd-w", { cwd: dir, claude: [] });
+        const old = await seededSession("prd-w", { kind: "prd", topic: "w" }, { dir, args: "" });
         expect(old.code).toBe("1");
         expect(old.out).toContain("refused on a slice branch");
         await finish(old);
@@ -339,7 +287,7 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
 });
 
 describe("lane: the inbox store", { concurrent: true }, () => {
-  const { env, main, newArgs, root, scripts, start, state, stubPid } = rotateSelfLane();
+  const { env, main, newArgs, root, scripts, seededSession, start } = rotateSelfLane();
 
   describe("rotate-into through a private store", inOrder, () => {
     describe("with an inbox store (private-briefs)", () => {
@@ -375,24 +323,7 @@ describe("lane: the inbox store", { concurrent: true }, () => {
         };
         return { dir, remote, storeEnv, log };
       };
-      const backlogSession = async () => {
-        const s = start(
-          "bash",
-          [
-            scripts("sessions/session.sh"),
-            "backlog",
-            "--",
-            "--model",
-            "sonnet",
-            "--remote-control",
-            "backlog",
-            "x",
-          ],
-          { STUB_MODE: "wait", STUB_NAME: "backlog" },
-        );
-        await until(() => existsSync(join(state, "ready")));
-        return { s, pid: stubPid() };
-      };
+      const backlogSession = () => seededSession("backlog", BACKLOG);
       // Started, not spawnSync'd: the other lanes go on while it runs.
       const intoWith = async (line, extra) => {
         const r = await start(
@@ -426,7 +357,7 @@ describe("lane: the inbox store", { concurrent: true }, () => {
         expect(log()).toBe(`brief: drop backlog\nM\t${key}\nbrief: put backlog (m1)\nA\t${key}`);
       });
 
-      it("never reads a leftover brief another clone put into a --no-brief rotation", async () => {
+      it("says at the top of the new prompt that no brief came with --no-brief, and never reads a leftover one another clone put", async () => {
         const { storeEnv, log } = store();
         const left = join(root, "left.md");
         writeFileSync(left, "Fictional leftover from another machine.\n");
@@ -443,14 +374,28 @@ describe("lane: the inbox store", { concurrent: true }, () => {
         expect(put.status).toBe(0);
         const before = log();
         const old = await backlogSession();
+        // Both flags: refused before anything ends.
+        const both = await intoWith(
+          `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${old.pid} --brief /x --no-brief`,
+          {},
+        );
+        expect(both.status).not.toBe(0);
+        expect(both.stderr + both.stdout).toContain("--brief or --no-brief, not both");
+        expect(() => process.kill(old.pid, 0)).not.toThrow();
         const r = await intoWith(
           `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${old.pid} --no-brief`,
           storeEnv("clones-a"),
         );
         expect(r.status).toBe(0);
         await old.s.done;
-        const prompt = promptOf(newArgs());
+        const args = newArgs();
+        // A rotation given no --captain (an old opener's line) draws one itself.
+        expect(ADMIRALS.map((a) => shown("backlog", "backlog", a))).toContain(
+          args[args.indexOf("--remote-control") + 1],
+        );
+        const prompt = promptOf(args);
         expect(prompt.startsWith("## No brief from the session before")).toBe(true);
+        expect(prompt).toContain("nothing was handed over");
         expect(prompt).not.toContain("Fictional leftover");
         expect(log()).toBe(before);
       });

@@ -140,21 +140,15 @@ describe("a slice's Check files and its changed files' affected tests, and its q
     return l.on(`part/t/${n}`, ["slice", base, "0"], extra);
   };
 
-  it.concurrent("runs the Check file and the changed module's own test in one unit step", async (context) => {
-    const r = await on(context, 7);
-    expect(r.status, r.err).toBe(0);
-    expect(r.testFile).toBeNull();
-    expect(r.tested).toEqual(["src/other.test.mjs", "src/m.test.mjs"]);
-    expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
-  });
-
   // RISA-4465: the orchestrator amended the store's plan after this copy was pulled. The pull is a stub's.
   it.concurrent(
-    "pulls an older plan copy whose Check file isn't there, and runs the amended one",
+    "runs the Check file and the changed module's own test in one unit step, pulling an older plan copy whose Check file isn't there first",
     async (context) => {
       const { bin, amend } = stalePlan(at);
       const r = await on(context, 7, { PATH: `${bin}:${process.env.PATH}` }, amend);
       expect(r.status, r.err).toBe(0);
+      expect(r.testFile).toBeNull();
+      expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
       expect(r.tested).toEqual(["src/other.test.mjs", "src/m.test.mjs"]);
     },
   );
@@ -164,17 +158,19 @@ describe("a slice's Check files and its changed files' affected tests, and its q
     async (context) => {
       const r = await on(context, 7, { STUB_FAILING: "src/m.test.mjs" });
       expect(r.status).toBe(1);
+      expect(r.tested).toEqual(["src/other.test.mjs", "src/m.test.mjs"]);
       expect(r.step).toBe("unit");
       expect(r.failed).toEqual(["sh stub-tests.sh"]);
     },
   );
 
   it.concurrent(
-    "runs a quarantined test the Check field names, and fails on its failure",
+    "runs a quarantined test the Check field names, failing on its failure, and leaves one it doesn't name skipped",
     async (context) => {
-      const r = await on(context, 8, { STUB_FAILING: "src/q.test.mjs" });
+      const r = await on(context, 8, { STUB_FAILING: "src/q.test.mjs,src/p.test.mjs" });
       expect(r.status).toBe(1);
-      expect(r.tested).toContain("src/q.test.mjs");
+      expect(r.tested).toEqual(["src/q.test.mjs"]);
+      expect(r.skipped).toEqual(["src/p.test.mjs"]);
     },
   );
 
@@ -240,13 +236,6 @@ describe("a slice's Check files and its changed files' affected tests, and its q
       expect(r.out.split("\n").filter((l) => l.includes("--get build"))).toHaveLength(1);
     },
   );
-
-  it.concurrent("leaves a quarantined test the Check field doesn't name skipped", async (context) => {
-    const r = await on(context, 8, { STUB_FAILING: "src/p.test.mjs" });
-    expect(r.status, r.err).toBe(0);
-    expect(r.skipped).toEqual(["src/p.test.mjs"]);
-    expect(r.tested).not.toContain("src/p.test.mjs");
-  });
 
   it.concurrent(
     "runs only the Check file, its quarantined tests too, with affectedTests unset",
@@ -319,23 +308,18 @@ describe("the quarantined tests of a check with no Check field, with no testFile
     out.split("\n").filter((l) => !/^(ran|skipped):/.test(l) && named(l).includes("src/q.test.mjs"));
 
   it.concurrent(
-    "runs a quarantined test file the slice changes, and says the slice is its fix",
+    "runs a quarantined test file the slice changes, says the slice is its fix, and fails on its failure",
     async (context) => {
-      const r = await lane(context, at).on("part/t/1", ["slice", base, "0"]);
-      expect(r.status, r.err).toBe(0);
+      const r = await lane(context, at).on("part/t/1", ["slice", base, "0"], {
+        STUB_FAILING: "src/q.test.mjs",
+      });
+      expect(r.status).toBe(1);
       expect(r.tested).toEqual(["src/q.test.mjs"]);
       expect(r.skipped).toEqual([]);
       expect(told(r.out)).toHaveLength(1);
+      expect(r.failed).toEqual(["sh stub-tests.sh"]);
     },
   );
-
-  it.concurrent("fails on the failure of a quarantined test file the slice changes", async (context) => {
-    const r = await lane(context, at).on("part/t/1", ["slice", base, "0"], {
-      STUB_FAILING: "src/q.test.mjs",
-    });
-    expect(r.status).toBe(1);
-    expect(r.failed).toEqual(["sh stub-tests.sh"]);
-  });
 
   it.concurrent(
     "keeps a changed module's quarantined test skipped when the slice neither changes nor names it",

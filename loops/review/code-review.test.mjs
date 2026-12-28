@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { childEnv } from "../test-support/test-env.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
 import { codeReview, readCodeAnswer, usersCall } from "./code-review.ts";
 import { parseFindings } from "./findings.ts";
 import { listRecords } from "./record-store.ts";
@@ -18,7 +18,7 @@ const FOLLOW_UP = { where: "total.txt:2", what: "a long name", level: "follow-up
 
 let at, repo, records;
 const git = (...a) => {
-  const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
+  const r = runShort("git", ["-C", repo, ...a], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
   return r.stdout.trim();
 };

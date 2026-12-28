@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { codeGo } from "../landing/land-skeptic.ts";
-import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { runShort, tempDir } from "../test-support/test-temp.mjs";
 import { codeBriefStart, codePart } from "./code-brief.ts";
 import { recordAnswer } from "./record-answer.ts";
 import { listRecords } from "./record-store.ts";
@@ -40,7 +40,7 @@ const refusal = (fn) => {
 describe("a code review's round 3 (RISA-2916)", () => {
   let repo;
   const git = (...a) => {
-    const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
+    const r = runShort("git", ["-C", repo, ...a], { encoding: "utf8" });
     if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
     return r.stdout.trim();
   };

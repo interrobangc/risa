@@ -161,41 +161,6 @@ describe("the link step (RISA-1316)", () => {
   /** HOME's ~/.local/bin/risa, as the hook's link. */
   const withLink = () => ({ RISA_BIN_LINK: join(home, ".local", "bin", "risa") });
 
-  it(
-    "relinks a link to an older release and ends with the step saying so (RISA-1456)",
-    () => {
-      expect(smoke(VERSION).status).toBe(0);
-      const dir = installDir(VERSION, home);
-      link(join(older("9.9.0"), "bin", "risa"));
-      const r = hook("notify", VERSION, withLink());
-      expect(r.err).toBe("");
-      expect(r.status).toBe(0);
-      expect(lines(r.out).at(-1)).toBe(`step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`);
-      expect(realpathSync(join(home, ".local", "bin", "risa"))).toBe(realpathSync(join(dir, "bin", "risa")));
-      git("worktree", "remove", "--force", dir);
-    },
-    SHIP_LIMIT,
-  );
-
-  it(
-    "with --no-link ends with the step to link the shipped install while the link runs an older one",
-    () => {
-      expect(smoke(VERSION).status).toBe(0);
-      const dir = installDir(VERSION, home);
-      link(join(older("9.9.0"), "bin", "risa"));
-      const r = hook("notify", VERSION, { ...withLink(), RISA_NO_LINK: "1" });
-      expect(r.err).toBe("");
-      expect(r.status).toBe(0);
-      expect(lines(r.out).at(-1)).toBe(
-        `step=this machine still runs v9.9.0: ask the user to link v${VERSION}: ln -sf ${dir}/bin/risa ~/.local/bin/risa`,
-      );
-      // The repo pinned below is named, on its one line.
-      expect(lines(r.out).at(-2)).toBe(`step=pinned below v${VERSION}: sample-old (v0.1.0)`);
-      git("worktree", "remove", "--force", dir);
-    },
-    SHIP_LIMIT,
-  );
-
   /**
    * A fake launchd host in ROOT: its LaunchAgents folder, a launchctl that does nothing, and what autostart install needs,
    * with a risa on PATH recording its argv to `calls` (the install starts the dispatcher service: `risa dispatch --restart`, this config's prd command).
@@ -240,7 +205,7 @@ describe("the link step (RISA-1316)", () => {
   };
 
   it(
-    "after a relink, moves an autostart job on an older release to the shipped one (RISA-1463)",
+    "relinks a link to an older release and ends with the step saying so (RISA-1456), then moves an autostart job on an older release to the shipped one (RISA-1463)",
     async () => {
       expect(smoke(VERSION).status).toBe(0);
       const dir = installDir(VERSION, home);
@@ -255,6 +220,7 @@ describe("the link step (RISA-1316)", () => {
         `step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`,
         `step=autostart job now runs v${VERSION}`,
       ]);
+      expect(realpathSync(join(home, ".local", "bin", "risa"))).toBe(realpathSync(join(dir, "bin", "risa")));
       const text = readFileSync(host.file, "utf8");
       expect(text).toContain(`<string>${join(dir, "bin", "risa")}</string>`);
       expect(text).not.toContain(`${old}/`);
@@ -266,11 +232,20 @@ describe("the link step (RISA-1316)", () => {
   );
 
   it(
-    "after a relink, says nothing of autostart with no job installed, and leaves a job on this release alone",
+    "with --no-link ends with the step to link the shipped install; after a relink, says nothing of autostart with no job installed, and leaves a job on this release alone; then says nothing of the link",
     async () => {
       expect(smoke(VERSION).status).toBe(0);
       const dir = installDir(VERSION, home);
       link(join(older("9.9.0"), "bin", "risa"));
+      const unlinked = hook("notify", VERSION, { ...withLink(), RISA_NO_LINK: "1" });
+      expect(unlinked.err).toBe("");
+      expect(unlinked.status).toBe(0);
+      expect(lines(unlinked.out).at(-1)).toBe(
+        `step=this machine still runs v9.9.0: ask the user to link v${VERSION}: ln -sf ${dir}/bin/risa ~/.local/bin/risa`,
+      );
+      // The repo pinned below is named, on its one line.
+      expect(lines(unlinked.out).at(-2)).toBe(`step=pinned below v${VERSION}: sample-old (v0.1.0)`);
+
       const host = launchdHost();
       const none = hook("notify", VERSION, { ...withLink(), ...host.env });
       expect(none.err).toBe("");
@@ -288,21 +263,12 @@ describe("the link step (RISA-1316)", () => {
       expect(lines(same.out).at(-1)).toBe(`step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`);
       expect(same.out).not.toMatch(/autostart/);
       expect(readFileSync(host.file, "utf8")).toBe(before);
-      git("worktree", "remove", "--force", dir);
-    },
-    SHIP_LIMIT,
-  );
 
-  it(
-    "says nothing of the link once it runs the shipped install",
-    () => {
-      expect(smoke(VERSION).status).toBe(0);
-      const dir = installDir(VERSION, home);
-      link(join(dir, "bin", "risa"));
+      // The link runs the shipped install, and no repo is pinned below it: nothing to say.
       machine(repo, join(root, "current"));
-      const r = hook("notify", VERSION, withLink());
-      expect(r.status).toBe(0);
-      expect(r.out).toBe("");
+      const linked = hook("notify", VERSION, withLink());
+      expect(linked.status).toBe(0);
+      expect(linked.out).toBe("");
       git("worktree", "remove", "--force", dir);
     },
     SHIP_LIMIT,
