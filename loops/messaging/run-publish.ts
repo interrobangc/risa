@@ -61,8 +61,10 @@ type Followed = {
   /** The hub's position (null: not asked), and how far the file is read: past it only where no turn was in between. */
   stored: number | null;
   read: number;
-  /** The transcript READ is of: another run's may be another file. */
+  /** The transcript READ is of; null: not opened since the hub was asked. */
   reader: string | null;
+  /** The launch in whose file the hub's position is. */
+  storedBy: string | null;
   caughtUp: boolean;
   closed: boolean;
   /** Since when the file has had turns the hub hasn't, as far as is known. */
@@ -154,6 +156,7 @@ export function startPublisher(
       stops: log.stops,
       stored: null,
       reader: null,
+      storedBy: null,
       read: 0,
       caughtUp: false,
       closed: false,
@@ -186,6 +189,8 @@ export function startPublisher(
       const { name } = (runs.find((r) => r.held) ?? runs[0]) as LogRun;
       f.owner = p?.owner ?? (await call("console.bind", { project, name, conversation }));
       f.stored = f.read = p?.position ?? 0;
+      f.storedBy = p?.run ?? null;
+      f.reader = null;
       f.caughtUp = p?.caughtUp ?? false;
       f.closed = p?.closed ?? false;
     }
@@ -302,8 +307,11 @@ export function startPublisher(
   async function step(p: Project, log: OwnLog, f: Followed): Promise<boolean> {
     if (f.stored === null) return false;
     if (f.reader !== log.read.transcript) {
+      // The hub's position may be another file's, where no answer is to be skipped: this one is read from its start,
+      // and what the hub has of it is added no second time.
+      const same = f.reader === null && f.storedBy === log.read.launch;
       f.reader = log.read.transcript;
-      f.read = f.stored;
+      f.read = same ? f.stored : 0;
     }
     // A program makes its file only after its first hook: until a turn has ended there is nothing to read.
     const waits = log.held && f.read === 0 && !unsettled(log).some((s) => now() - s.at >= SETTLE_MS);

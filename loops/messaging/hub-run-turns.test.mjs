@@ -49,6 +49,7 @@ describe("run_turns.append", () => {
     expect(await call("run_turns.positions", { conversations: [ask.conversation, "unheard-of"] })).toEqual({
       [ask.conversation]: {
         position: 40,
+        run: ask.run,
         caughtUp: false,
         closed: false,
         owner: { project, name: ask.name },

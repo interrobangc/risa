@@ -80,7 +80,25 @@ describe("a conversation two names are on", () => {
     await soon(() => textsOf(m)).toEqual(["one", "two"]);
   });
 
-  it("is read from where the hub has it, when its owner's next run has it in another file", async () => {
+  it("is read from its start when its owner's next run has it in another file, whatever place the hub has", async () => {
+    for (const restarted of [false, true]) {
+      const m = await machine();
+      const first = typed("one");
+      const scout = await talker(m, "scout", [first, noise(5_000)]);
+      const { stop } = await m.start();
+      await soon(async () => (await logOf(scout.conversation))?.caught_up_at).toBeTruthy();
+      expect(Number((await logOf(scout.conversation)).position)).toBeGreaterThan(5_000);
+      if (restarted) await stop();
+      const other = join(m.home, "other.jsonl");
+      writeFileSync(other, jsonl([first, answer("two"), noise(9_000)]));
+      const again = { conversation: scout.conversation, transcript: other, launch: "launch-again" };
+      await m.session("scout", again);
+      if (restarted) await m.start();
+      await soon(() => textsOf(m)).toEqual(["one", "two"]);
+    }
+  });
+
+  it("is read from no later than the hub has it, where the first file was read on with no turn in it", async () => {
     const m = await machine();
     const first = typed("one");
     const scout = await talker(m, "scout", [first]);

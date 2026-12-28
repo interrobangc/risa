@@ -8,7 +8,8 @@
 //   each entry goes in once, the messages a `mail` entry names are marked seen where its token claimed them, and the
 //   position is TO, which may be lower: a file that shrank is read again. END says TO is the file's end; only then
 //   is the conversation closed (CLOSEDAT: its run is over) or open again (none).
-// - run_turns.positions({ conversations }): of each that is a name's there, whose, and how far it is stored.
+// - run_turns.positions({ conversations }): of each that is a name's there, whose, how far it is stored, and by which
+//   run's file.
 //
 // It notifies the channel `run_turns` with the project when a row came or the conversation was caught up, closed or
 // opened again. Both answer HubOld below the migration.
@@ -52,7 +53,14 @@ export type AppendAsk = {
 };
 /** ADDED is there only when the append was made. */
 export type AppendAnswer = { position: number; added?: number } | { refused: "conversation"; owner: Owner };
-export type LogPosition = { position: number; caughtUp: boolean; closed: boolean; owner: Owner };
+/** RUN: the launch whose file POSITION is of; null: nothing is stored. */
+export type LogPosition = {
+  position: number;
+  run: string | null;
+  caughtUp: boolean;
+  closed: boolean;
+  owner: Owner;
+};
 
 async function needRunTurns(db: Tx) {
   const [schema, lowest] = [await schemaOf(db), runTurnsSchema()];
@@ -156,7 +164,7 @@ async function positions(db: Db, a: any): Promise<Record<string, LogPosition>> {
   if (!Array.isArray(asked)) throw new Error("run_turns.positions: conversations is not a list");
   await needRunTurns(db);
   const rows = await db.query(
-    `select c.conversation, c.project, c.name, coalesce(l.position, 0) as position,
+    `select c.conversation, c.project, c.name, coalesce(l.position, 0) as position, l.run,
        l.caught_up_at is not null as caught_up, l.closed_at is not null as closed
      from console_conversations c left join run_logs l using (conversation)
      where c.conversation in (select jsonb_array_elements_text($1::text::jsonb))`,
@@ -167,6 +175,7 @@ async function positions(db: Db, a: any): Promise<Record<string, LogPosition>> {
       r.conversation,
       {
         position: Number(r.position),
+        run: r.run,
         caughtUp: r.caught_up,
         closed: r.closed,
         owner: { project: r.project, name: r.name },
