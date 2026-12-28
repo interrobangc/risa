@@ -20,6 +20,7 @@ import { machineProblems } from "../config/machine.ts";
 import { countsAs } from "../roles/door.ts";
 import { headlessHere } from "../sessions/agent-cli.ts";
 import { programFor } from "../sessions/program-choice.ts";
+import { CHAT_FOLDER } from "../sessions/chat-run.ts";
 import { HEADLESS_KINDS } from "../sessions/headless.ts";
 import {
   HERE,
@@ -35,6 +36,7 @@ import {
   sessions,
   setRows,
   state,
+  until,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
 import { loadDispatch, useTickProcess } from "./dispatch-place-fixture.ts";
@@ -43,7 +45,7 @@ import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts"
 import { PARROT } from "../test-support/parrot-fixture.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { alive, runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CODEX_ORCH = { orchestrator: { cli: "codex", model: "gpt-test" } };
 const machine = (/** @type {Record<string, unknown>} */ agents) => ({ repos: [], path: "/m.json", agents });
@@ -126,9 +128,12 @@ describe("the tick starts a Codex orchestrator headless", () => {
           text: got.find((m) => m.method === "turn/start")?.params.input[0].text,
         };
       });
-  // Ends every run's driver (its group, the app-server in it) and forgets the runs.
-  const killRuns = () => {
-    for (const run of codexRuns()) {
+  // Ends every run's driver (its group: the app-server and the companion in it) and forgets the runs. Once all are
+  // gone, phone chat's files go too: a companion killed in a change leaves the chat's lock, which would refuse the
+  // name's next start for 30 s (RISA-5712).
+  const killRuns = async () => {
+    const runs = codexRuns();
+    for (const run of runs) {
       for (const target of [-run.ppid, run.ppid, run.pid])
         try {
           process.kill(target, "SIGKILL");
@@ -137,6 +142,8 @@ describe("the tick starts a Codex orchestrator headless", () => {
         }
       rmSync(run.file);
     }
+    await until(() => !runs.some((run) => alive(-run.ppid)));
+    rmSync(join(loops, CHAT_FOLDER), { recursive: true, force: true });
   };
   beforeAll(() => {
     // The real wrapper and launch over the fixture's stand-ins; a prompt that says its CLI.
@@ -230,14 +237,14 @@ describe("the tick starts a Codex orchestrator headless", () => {
       return tick(pathsOf(main, env), { env, say: () => {}, tell: (t) => void told.push(t) });
     };
     // The fixture's rm.sh leaves the branch a failed start made; the next start makes it again.
-    const launched = (/** @type {string} */ topic) => {
+    const launched = async (/** @type {string} */ topic) => {
       try {
         git(main, "branch", "-D", `prd/${topic}`);
       } catch {
         /* no start made one */
       }
       const was = codexRuns().length > 0;
-      killRuns();
+      await killRuns();
       return was;
     };
 
@@ -254,7 +261,7 @@ describe("the tick starts a Codex orchestrator headless", () => {
       for (let i = 0; i < 2; i++) {
         const r = await tickOnce(FAILS(), told);
         expect(r.action).toBe("start");
-        expect(launched("c")).toBe(true);
+        expect(await launched("c")).toBe(true);
       }
       const line = dstate().codexFailed["prd-c"];
       expect(line).toBeTruthy();
@@ -263,7 +270,7 @@ describe("the tick starts a Codex orchestrator headless", () => {
       expect(told[0]).toContain(line);
       const third = await tickOnce(FAILS(), told);
       expect(third.action).toBe("ask");
-      expect(launched("c")).toBe(false);
+      expect(await launched("c")).toBe(false);
       expect(third.lines.join("\n")).toContain(line);
       // While the ask is open the topic waits on it: still no launch.
       expect((await tickOnce(FAILS(), told)).action).not.toBe("start");
