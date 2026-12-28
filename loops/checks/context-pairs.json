@@ -161,6 +161,7 @@
     "store -> review": 1,
     "store -> scheduling": 3,
     "store -> usage": 1,
+    "test-support -> attention": 1,
     "test-support -> backlog": 4,
     "test-support -> build": 13,
     "test-support -> checks": 3,
