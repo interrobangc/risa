@@ -89,6 +89,7 @@ const env = () => ({
   RISA_MACHINE_NAME: "mac-a",
   RISA_MACHINE_KEY: hub.key,
   RISA_HUB_URL: hub.url,
+  RISA_HUB_CONNECT_SECS: process.env.RISA_HUB_CONNECT_SECS, // stretched for the load (RISA-5674)
 });
 const hubEnv = () => ({ ...process.env, ...env() });
 /** A hub call in this process, on the file's hub. */

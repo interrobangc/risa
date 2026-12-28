@@ -157,6 +157,7 @@ describe("a sent message", () => {
       writeMarker(mailboxDir(main), { project: "mill", machine: "galley" });
       const env = {
         RISA_HUB_URL: url,
+        RISA_HUB_CONNECT_SECS: process.env.RISA_HUB_CONNECT_SECS, // stretched for the load (RISA-5674)
         RISA_MACHINE_KEY: join(main, "galley.key"),
         RISA_MACHINE_NAME: "galley",
       };

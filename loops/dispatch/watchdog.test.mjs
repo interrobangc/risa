@@ -22,7 +22,8 @@ describe("pnpm prd watchdog (stub recover)", () => {
   const run = (args = [], extra = {}) =>
     spawnSync(process.execPath, [join(HERE, "watchdog.ts"), "--main", main, ...args], {
       encoding: "utf8",
-      env: { ...env, ...extra },
+      // The connect's wait as the runner raised it for this case: the plain 5 s is a down hub to a loaded machine (RISA-5674).
+      env: { ...env, RISA_HUB_CONNECT_SECS: process.env.RISA_HUB_CONNECT_SECS, ...extra },
     });
   const state = () => JSON.parse(readFileSync(join(loops, ".watchdog.json"), "utf8"));
   beforeAll(() => {
@@ -249,6 +250,8 @@ describe("pnpm prd watchdog (stub recover)", () => {
     afterAll(() => dropHub());
     beforeEach(() => {
       clock(0);
+      // A hub one case found down is quiet for 30 s, which would fail the next one too (RISA-5674).
+      rmSync(hubEnv.HOME, { recursive: true, force: true });
       rmSync(join(loops, ".watchdog.json"), { force: true });
       writeFileSync(join(loops, ".dispatch.lock"), `${DEAD_PID}\n`);
       return () => {
@@ -261,8 +264,8 @@ describe("pnpm prd watchdog (stub recover)", () => {
       setCopy({ ...PAUSE, hub: true });
       expect(JSON.parse(run(["--dry-run", "--json"], hubEnv).stdout).action).toBe("nothing");
       expect(copy()).toMatchObject(PAUSE); // a dry run follows nothing
-      run([], hubEnv);
-      expect(recovers()).toEqual(["--unattended report=on"]);
+      const r = run([], hubEnv);
+      expect(recovers(), r.stderr).toEqual(["--unattended report=on"]); // its stderr names a hub that didn't serve
       expect(copy()).toBeNull();
       expect(lastResume(join(loops, ".dispatch.log"))).toBe(NOW);
     });
@@ -283,7 +286,7 @@ describe("pnpm prd watchdog (stub recover)", () => {
       setPause(project, PAUSE, opts);
       setCopy(null);
       const r = run([], hubEnv);
-      expect(r.stdout).toContain("nothing: the dispatcher is paused (release freeze)");
+      expect(r.stdout, r.stderr).toContain("nothing: the dispatcher is paused (release freeze)");
       expect(recovers()).toEqual([]);
       expect(readPause(project, opts)).toMatchObject(PAUSE);
       expect(followers(project, opts)).toEqual([]);
