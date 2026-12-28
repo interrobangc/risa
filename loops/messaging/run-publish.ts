@@ -5,7 +5,7 @@
 // How far a conversation is stored is the hub's to say, and what is left to read the run files' (CourierFacts.logs):
 // what is kept here is only what a restart asks for again. A conversation is one append after another, each from where
 // the hub is; one that got no answer is simply made again, and where it was made after all the hub says so.
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import type { LogEntries, LogEntry, SaidAsk } from "../providers/door.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import type { Db, connect as connectHub } from "../store/hub-db.ts";
@@ -282,7 +282,8 @@ export function startPublisher(
       if (!log.held) finish(log, f);
       return false;
     }
-    if (now() < f.retryAt) return false;
+    // A program makes its file only after its first hook: until then a live conversation has nothing to read.
+    if (now() < f.retryAt || (log.held && !existsSync(log.transcript))) return false;
     try {
       const more = await step(p, log, f);
       f.retryMs = RETRY_MS;

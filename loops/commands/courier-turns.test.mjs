@@ -192,6 +192,20 @@ describe("an answer in the file", () => {
     expect(order.indexOf("three")).toBeLessThan(order.indexOf("baker 11"));
   });
 
+  it("in a file made only after the session's first event comes as soon, and the wait for the file is no fault", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout");
+    const late = join(m.home, "late.jsonl");
+    const conversation = `late-${m.project}`;
+    chat.bindRun(scout.run, { conversation, transcript: late, socket: scout.socket }, "", {});
+    const { called, lines } = await m.start();
+    const passes = () => called.filter((op) => op === "console.queued").length;
+    await soon(passes).toBeGreaterThan(10);
+    writeFileSync(late, jsonl([typed("one"), answer("two")]));
+    await promptly(() => textsOf(m)).toEqual(["one", "two"]);
+    expect(lines.join()).not.toContain("isn't published");
+  });
+
   it("that can't be read as a line is told as that, and the turns after it come", async () => {
     const m = await machine();
     await talker(m, "scout", ['{"type":"user","mess', answer("still here")]);
