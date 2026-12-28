@@ -1,4 +1,4 @@
-// The courier's mail with its real facts, run files, socket and hub, on courier-fixture.mjs's machine.
+// The courier's mail with its real facts, run files, socket and hub, on courier-fixture.ts's machine.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { askCourier } from "../messaging/door.ts";
 import * as chat from "../sessions/chat-run.ts";
 import { writeRecord } from "../sessions/door.ts";
 import { HubDown, connect } from "../store/hub-db.ts";
-import { beatOf, call, claim, courierHub, db, hub, machine, soon, stateOf } from "./courier-fixture.mjs";
+import { beatOf, call, claim, courierHub, db, hub, machine, soon, stateOf } from "./courier-fixture.ts";
 
 courierHub();
 

@@ -18,15 +18,12 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { courierFacts } from "./courier-facts.ts";
 
-/** @type {any} */
-export let db;
-/** @type {{ url: string, drop: () => Promise<void> }} */
-export let hub;
+export let db: any;
+export let hub: { url: string; drop: () => Promise<void> };
 
 /** One hub for the file that asks, in `db` and `hub`. */
 export function courierHub() {
-  /** @type {string} */
-  let dir;
+  let dir: string;
   beforeAll(async () => {
     dir = tempDir("courier");
     hub = await freshHub(join(dir, "hub"));
@@ -41,9 +38,8 @@ export function courierHub() {
 
 export const PID = process.pid;
 export const STARTED = new Date(processOf(PID)?.startedMs ?? 0).toISOString();
-/** @type {any} */
-export const call = (/** @type {any} */ on, /** @type {string} */ op, /** @type {any} */ args) =>
-  OPS[op](on, args);
+export const call = (on: any, op: string, args: any): Promise<any> =>
+  (OPS as Record<string, any>)[op](on, args);
 let n = 0;
 let sockets = 0;
 
@@ -90,10 +86,9 @@ export async function machine({ key = true, on = true } = {}) {
       ...record,
     });
     const socket = join(home, `s${++sockets}.sock`);
-    /** @type {string[]} */
-    const wakes = [];
-    const server = createServer((c) =>
-      c.on("data", (d) => wakes.push(JSON.parse(String(d)).message.content)),
+    const wakes: string[] = [];
+    const server = createServer((c: any) =>
+      c.on("data", (d: any) => wakes.push(JSON.parse(String(d)).message.content)),
     );
     await new Promise((done) => server.listen(socket, () => done(null)));
     onTestFinished(() => void server.close());
@@ -104,11 +99,11 @@ export async function machine({ key = true, on = true } = {}) {
       run,
       socket,
       wakes,
-      file: () => /** @type {chat.RunFile} */ (chat.readRun(run)),
+      file: () => chat.readRun(run) as chat.RunFile,
       flag: () => existsSync(chat.mailFlag(sessions, name)),
       /** Its takes and claims made MS older. */
-      age: (/** @type {number} */ ms) => {
-        const file = /** @type {chat.RunFile} */ (chat.readRun(run));
+      age: (ms: number) => {
+        const file = chat.readRun(run) as chat.RunFile;
         for (const one of [...Object.values(file.takes), ...file.claimed]) one.at -= ms;
         writeFileSync(
           join(home, "bakery", ".loops", ".chat", name, `${run.launch}.json`),
@@ -125,7 +120,7 @@ export async function machine({ key = true, on = true } = {}) {
         const answer = await askCourier({ ask: "take", ...ask }, { timeoutMs: 20_000, env });
         if ("refused" in answer) return answer.refused;
         chat.gaveTake(run, token);
-        return answer.messages.map((/** @type {any} */ m) => m.text);
+        return answer.messages.map((m: any) => m.text);
       },
       token: () => `token-${name}-${took}-${project}`,
     };
@@ -144,8 +139,8 @@ export async function machine({ key = true, on = true } = {}) {
       limit: 60,
     });
     let out = "";
-    child.stdout?.setEncoding("utf8").on("data", (d) => (out += d));
-    child.stderr?.setEncoding("utf8").on("data", (d) => (out += d));
+    child.stdout?.setEncoding("utf8").on("data", (d: any) => (out += d));
+    child.stderr?.setEncoding("utf8").on("data", (d: any) => (out += d));
     const code = new Promise((done) => child.on("close", done));
     return { child, code, out: () => out };
   };
@@ -158,11 +153,9 @@ export async function machine({ key = true, on = true } = {}) {
     now = Date.now,
   } = {}) => {
     const stopped = new AbortController();
-    /** @type {string[]} */
-    const lines = [];
-    const log = (/** @type {string} */ line) => void lines.push(line);
-    /** @type {string[]} */
-    const called = [];
+    const lines: string[] = [];
+    const log = (line: string) => void lines.push(line);
+    const called: string[] = [];
     const ended = runCourier(courierFacts({ env, log }), {
       env,
       signal: stopped.signal,
@@ -187,16 +180,12 @@ export async function machine({ key = true, on = true } = {}) {
   };
   return { home, env, name, project, sessions, main, session, send, start, spawnCourier };
 }
-export const stateOf = async (/** @type {string} */ id) => await call(db, "console.lookup", { id });
-export const soon = (/** @type {() => any} */ read) => expect.poll(read, { timeout: 15_000 });
-export const beatOf = async (/** @type {string} */ name) =>
+export const stateOf = async (id: string) => await call(db, "console.lookup", { id });
+export const soon = (read: () => any) => expect.poll(read, { timeout: 15_000 });
+export const beatOf = async (name: string) =>
   (await db.query("select * from couriers where machine = $1", [name]))[0];
 /** MACHINE's running claim on TOPIC. */
-export const claim = (
-  /** @type {string} */ project,
-  /** @type {string} */ topic,
-  /** @type {string} */ machine,
-) =>
+export const claim = (project: string, topic: string, machine: string) =>
   OPS["claims.edit"](db, {
     project,
     edit: "claim",

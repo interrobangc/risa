@@ -18,7 +18,7 @@ import * as chat from "../sessions/chat-run.ts";
 import { writeRecord } from "../sessions/door.ts";
 import { HubDown, connect } from "../store/hub-db.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { beatOf, call, courierHub, db, hub, machine, soon, stateOf } from "./courier-fixture.mjs";
+import { beatOf, call, courierHub, db, hub, machine, soon, stateOf } from "./courier-fixture.ts";
 
 courierHub();
 
