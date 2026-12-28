@@ -142,24 +142,23 @@ describe("land's splits step", () => {
     expect(r.stderr + r.stdout).not.toContain("couldn't find the merge");
   });
 
+  // The step's own command, as land runs it. A plan/ landing has no splits step: land-after.test.mjs.
   it("files nothing in a repo with no lines:check script", () => {
-    commit({ "package.json": JSON.stringify({ scripts: {} }) }, "no lines:check");
     worktree("prd/throwaway-x", "throwaway-x", { "web/big.ts": lines(7) });
-    const r = run({}, ...LAND);
-    expect(r.status, r.stderr + r.stdout).toBe(0);
+    const splits = () =>
+      runGroup(
+        process.execPath,
+        ["loops/checks/line-limit.ts", "file-splits", "--repo", repo, "--topic", "throwaway-x"].concat(
+          ["--base", git("rev-parse", "dev"), "--head", git("rev-parse", "prd/throwaway-x")],
+          ["--backlog", join(repo, "loops/commands/backlog-front.ts")],
+        ),
+        { cwd: repo, encoding: "utf8", env: { ...env, ADD_LOG: addLog() } },
+      );
+    writeFileSync(join(repo, "package.json"), JSON.stringify({ scripts: {} }));
+    expect(splits()).toMatchObject({ status: 0, stdout: "", stderr: "" });
     expect(adds()).toEqual([]);
-    expect(r.stdout + r.stderr).not.toContain("split");
-  });
-
-  it("files nothing for a plan/ branch: only prd/ and hotfix/ landings file splits", () => {
-    worktree("plan/throwaway-x", "plan-throwaway-x", {
-      "web/big.ts": lines(7),
-      "plans/throwaway-x-plan.md": "# Plan: x\n",
-    });
-    const r = run({}, "plan/throwaway-x", "-m", "docs(throwaway-x): t");
-    expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(git("merge-base", "--is-ancestor", "plan/throwaway-x", "dev")).toBe("");
-    expect(adds()).toEqual([]);
+    git("checkout", "-q", "--", "package.json");
+    expect(splits().stdout).toContain("filed the split of web/big.ts");
   });
 
   it("a backlog that can't file leaves the landing's exit 0 and the line in its report", () => {
