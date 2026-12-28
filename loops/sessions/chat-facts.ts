@@ -26,22 +26,30 @@ const runOf = ({ folder, name, launch }: RunRef): chat.Run => ({
 
 const refOf = ({ sessions, name, launch }: chat.Run): RunRef => ({ folder: sessions, name, launch });
 
-/** LOG with its program's reading of its file; none for a program that gives none. Its program is its launch's own record's, else the default one. */
-function readable({ runs, stops, ...log }: logs.Log): LogHere[] {
-  const run = runs[0] as chat.Run;
-  const record = readRecord(run.sessions, run.name);
-  const of = record && chat.launchOf(record) === run.launch ? record : null;
-  const { entries, said } = unknownProgram(of) ? { entries: null, said: null } : adapterFor(of).wrote;
-  if (!entries || !said) return [];
-  return [
-    {
-      ...log,
-      runs: runs.map((r) => ({ ...refOf(r), held: r.held })),
-      stops: stops.map((s) => ({ ...s, run: refOf(s.run) })),
-      entries: (opts) => entries(log.transcript, opts),
-      said: (ask) => said(log.transcript, ask),
-    },
-  ];
+/**
+ * LOG with each run's program's reading of its file; a run whose program gives none is left out. Its program is its
+ * launch's own record's, else the default one.
+ */
+function readable({ conversation, runs, stops }: logs.Log): LogHere[] {
+  const read = runs.flatMap((run): LogHere["runs"] => {
+    const { held, transcript, writtenAt } = run;
+    const record = readRecord(run.sessions, run.name);
+    const of = record && chat.launchOf(record) === run.launch ? record : null;
+    const { entries, said } = unknownProgram(of) ? { entries: null, said: null } : adapterFor(of).wrote;
+    if (!entries || !said) return [];
+    return [
+      {
+        ...refOf(run),
+        held,
+        transcript,
+        writtenAt,
+        entries: (opts) => entries(transcript, opts),
+        said: (ask) => said(transcript, ask),
+      },
+    ];
+  });
+  if (!read.length) return [];
+  return [{ conversation, runs: read, stops: stops.map((s) => ({ ...s, run: refOf(s.run) })) }];
 }
 
 /** Why ASK's session may take no mail, by its record: it is being replaced or over, or its name has a newer launch. */

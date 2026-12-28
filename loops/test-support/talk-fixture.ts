@@ -2,12 +2,11 @@
 // what the courier's publisher reads, and what it put on the hub.
 import { appendFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect } from "vitest";
+import { expect, onTestFinished } from "vitest";
 import { saidAtStop } from "../providers/door.ts";
 import { noteStop } from "../sessions/chat-logs.ts";
 import { writeRecord } from "../sessions/door.ts";
 import { db } from "./courier-fixture.ts";
-import { scaledWait } from "./test-limits.mjs";
 
 let n = 0;
 export const line = (v: any) => ({
@@ -53,11 +52,13 @@ export const rowsOf = (m: any) =>
 export const textsOf = async (m: any) => (await rowsOf(m)).map((r: any) => r.text ?? r.role);
 export const logOf = async (conversation: string) =>
   (await db.query("select * from run_logs where conversation = $1", [conversation]))[0];
-/** Seen within the two seconds promised, as far as this machine's load lets it say. */
-export const promptly = (read: () => any) => expect.poll(read, { timeout: scaledWait(2_000), interval: 50 });
+/** Seen within the two seconds promised. */
+export const promptly = (read: () => any) => expect.poll(read, { timeout: 2_000, interval: 50 });
 /** A gate: `held` waits until `open` is called. */
 export function gate() {
   let open: () => void = () => {};
   const held = new Promise((done) => (open = () => done(null)));
+  // A failed test holds nothing up at its end.
+  onTestFinished(() => open());
   return { held, open };
 }

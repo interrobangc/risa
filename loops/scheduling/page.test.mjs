@@ -105,13 +105,10 @@ describe("scheduling's page", () => {
     expect(Array.from(loadedModules(join(HERE, "claim-rules.ts")))).toEqual([join(HERE, "claim-rules.ts")]);
     // 112 before the lead: its lease's rules and hub operations (fleet's lead-rules.ts, lead-hub.ts) are the
     // child's own; the other two are the inbox keeper and messaging's deliver-here.ts. Phone chat's mailbox is
-    // counted apart: its operations and signed message are the child's own, its socket comes with messaging's door, an
-    // answer's hash with providers'.
+    // counted apart: its operations and signed message are the child's own, its socket comes with messaging's door.
     const mailbox = [
       "messaging/hub-console.ts",
       "messaging/console-envelope.ts",
-      "messaging/hub-run-turns.ts",
-      "providers/said.ts",
       "messaging/courier-socket.ts",
       "shared/socket-path.ts",
     ].map((f) => resolve(HERE, "..", f));

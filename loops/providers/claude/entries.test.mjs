@@ -116,6 +116,9 @@ describe("a log's entries", () => {
     expect(entriesAfter(file, { from: all }).entries).toEqual([]);
     const last = entriesAfter(file, { from: all, tail: true });
     expect([last.entries.map((e) => e.text), last.end]).toEqual([["three"], last.size]);
+    appendFileSync(file, "\n  ");
+    const blank = entriesAfter(file, { from: last.end + 1, tail: true });
+    expect(blank).toEqual({ entries: [], end: last.end + 3, size: last.end + 3 });
     expect(() => entriesAfter(`${file}.gone`)).toThrow("ENOENT");
   });
 });

@@ -57,9 +57,8 @@ export function linesAfter<T>(
     const where = `${file}@${from}`;
     if (last < 0) {
       const line = buffer.toString("utf8");
-      return tail && line.trim()
-        ? { turns: turnsOf(line, where), end: from + buffer.length }
-        : { turns: [], end: from };
+      if (!tail) return { turns: [], end: from };
+      return { turns: line.trim() ? turnsOf(line, where) : [], end: from + buffer.length };
     }
     const turns = buffer
       .subarray(0, last)

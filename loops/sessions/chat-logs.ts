@@ -8,12 +8,12 @@ import type { EarlierLog, Run, RunFile, StopNote } from "./chat-run.ts";
 import { pidLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
 
-/** A conversation to be read: RUNS, the launches whose files name it, the newest first; HELD, whether it is on it now, or one of them is. */
-export type Log = EarlierLog & {
-  runs: (Run & { held: boolean })[];
-  held: boolean;
-  /** The newest file's last write (ms). */
-  writtenAt: number;
+/** A launch whose file names a conversation: HELD, it is on it now; its TRANSCRIPT there, and its file's last write (ms). */
+export type LogRun = Run & { held: boolean; transcript: string; writtenAt: number };
+/** A conversation to be read, and the launches whose files name it, the newest first. */
+export type Log = {
+  conversation: string;
+  runs: LogRun[];
   stops: (StopNote & { run: Run })[];
 };
 
@@ -41,16 +41,12 @@ const namedIn = (file: RunFile): EarlierLog[] => [
 
 /** What RUN's FILE alone keeps to be read; OVER: its session is. */
 export const logsIn = (run: Run, file: RunFile, over: boolean): Log[] =>
-  namedIn(file).map((log) => {
-    const held = !over && log.conversation === file.conversation;
+  namedIn(file).map(({ conversation, transcript }) => {
+    const held = !over && conversation === file.conversation;
     return {
-      ...log,
-      runs: [{ ...run, held }],
-      held,
-      writtenAt: runWrittenAt(run) ?? file.made,
-      stops: (file.stops ?? [])
-        .filter((s) => s.conversation === log.conversation)
-        .map((s) => ({ ...s, run })),
+      conversation,
+      runs: [{ ...run, held, transcript, writtenAt: runWrittenAt(run) ?? file.made }],
+      stops: (file.stops ?? []).filter((s) => s.conversation === conversation).map((s) => ({ ...s, run })),
     };
   });
 
@@ -82,7 +78,6 @@ export function logsOf(
       logs.set(log.conversation, {
         ...newer,
         runs: [...newer.runs, ...log.runs],
-        held: newer.held || log.held,
         stops: [...newer.stops, ...log.stops],
       });
   }
@@ -104,7 +99,8 @@ export const readLog = (
     if (file.conversation === conversation) return true;
     const log = file.earlier?.find((e) => e.conversation === conversation);
     if (seen && log) {
-      const size = statSync(log.transcript, { throwIfNoEntry: false })?.size;
+      // One that is gone has no more.
+      const size = statSync(log.transcript, { throwIfNoEntry: false })?.size ?? seen.size;
       const known = (s: StopNote) => s.conversation !== conversation || seen.stops.includes(s.id);
       if (size !== seen.size || !(file.stops ?? []).every(known)) return false;
     }

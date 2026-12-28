@@ -47,7 +47,7 @@ describe("a conversation before a clear", () => {
     const s = scout();
     s.bind("talk-2");
     expect(s.file().earlier).toEqual([{ conversation: "talk-1", transcript: "/logs/talk-1.jsonl" }]);
-    expect(read().logs.map((l) => [l.conversation, l.held])).toEqual([
+    expect(read().logs.map((l) => [l.conversation, l.runs[0]?.held])).toEqual([
       ["talk-2", true],
       ["talk-1", false],
     ]);
@@ -131,7 +131,7 @@ describe("the run file of a session that is over", () => {
     chat.clearLeft(sessions, "scout", ["m1"]);
     expect(left(true)).toEqual([]);
     expect(existsSync(s.path)).toBe(true);
-    expect(logs.logsOf(sessions, live).logs[0].held).toBe(false);
+    expect(logs.logsOf(sessions, live).logs[0].runs[0].held).toBe(false);
     left(false);
     expect(existsSync(s.path)).toBe(false);
   });

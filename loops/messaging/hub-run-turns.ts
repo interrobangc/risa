@@ -8,7 +8,7 @@
 //   each entry goes in once, the messages a `mail` entry names are marked seen where its token claimed them, and the
 //   position is TO, which may be lower: a file that shrank is read again. END says TO is the file's end; only then
 //   is the conversation closed (CLOSEDAT: its run is over) or open again (none).
-// - run_turns.positions({ conversations }): of each the hub has, how far it is stored.
+// - run_turns.positions({ conversations }): of each that is a name's there, whose, and how far it is stored.
 //
 // It notifies the channel `run_turns` with the project when a row came or the conversation was caught up, closed or
 // opened again. Both answer HubOld below the migration.
@@ -52,7 +52,7 @@ export type AppendAsk = {
 };
 /** ADDED is there only when the append was made. */
 export type AppendAnswer = { position: number; added?: number } | { refused: "conversation"; owner: Owner };
-export type LogPosition = { position: number; caughtUp: boolean; closed: boolean };
+export type LogPosition = { position: number; caughtUp: boolean; closed: boolean; owner: Owner };
 
 async function needRunTurns(db: Tx) {
   const [schema, lowest] = [await schemaOf(db), runTurnsSchema()];
@@ -156,14 +156,21 @@ async function positions(db: Db, a: any): Promise<Record<string, LogPosition>> {
   if (!Array.isArray(asked)) throw new Error("run_turns.positions: conversations is not a list");
   await needRunTurns(db);
   const rows = await db.query(
-    `select conversation, position, caught_up_at is not null as caught_up, closed_at is not null as closed
-     from run_logs where conversation in (select jsonb_array_elements_text($1::text::jsonb))`,
+    `select c.conversation, c.project, c.name, coalesce(l.position, 0) as position,
+       l.caught_up_at is not null as caught_up, l.closed_at is not null as closed
+     from console_conversations c left join run_logs l using (conversation)
+     where c.conversation in (select jsonb_array_elements_text($1::text::jsonb))`,
     [JSON.stringify(asked)],
   );
   return Object.fromEntries(
     rows.map((r) => [
       r.conversation,
-      { position: Number(r.position), caughtUp: r.caught_up, closed: r.closed },
+      {
+        position: Number(r.position),
+        caughtUp: r.caught_up,
+        closed: r.closed,
+        owner: { project: r.project, name: r.name },
+      },
     ]),
   );
 }

@@ -16,7 +16,6 @@ export type { PostResult, Reading, SweepTarget } from "./inbox-sweep.ts";
 export { formatMessages, formatSent } from "./message-text.ts";
 export { mailOps } from "./hub-messages.ts";
 export { turnsOps } from "./hub-turns.ts";
-export { runTurnsOps } from "./hub-run-turns.ts";
 export { NoCourier, askCourier, courierSocket } from "./courier-socket.ts";
 export type { HandAnswer, HandAsk } from "./courier-socket.ts";
 export { consoleMark, consoleOps } from "./hub-console.ts";
@@ -77,7 +76,15 @@ type Sweep = typeof import("./inbox-sweep.ts");
 type Wait = typeof import("./wait.ts");
 type Watcher = typeof import("./watcher.ts");
 type Courier = typeof import("./courier.ts");
+type RunTurnsOps = (typeof import("./hub-run-turns.ts"))["runTurnsOps"];
 type TopicMail = typeof import("./topic-mail.ts");
+/** The operations of phone chat's published conversations, which the courier alone calls. */
+export const runTurnsOps: RunTurnsOps = {
+  "run_turns.append": async (...a) =>
+    (await import("./hub-run-turns.ts")).runTurnsOps["run_turns.append"](...a),
+  "run_turns.positions": async (...a) =>
+    (await import("./hub-run-turns.ts")).runTurnsOps["run_turns.positions"](...a),
+};
 /** A checkout's mailboxes moved to the hub, and what that did, as lines and an exit code. */
 export const moveMail: Move["moveMail"] = async (...a) => (await import("./mailbox-move.ts")).moveMail(...a);
 export const moveLines: Move["moveLines"] = (...a) => (require("./mailbox-move.ts") as Move).moveLines(...a);
