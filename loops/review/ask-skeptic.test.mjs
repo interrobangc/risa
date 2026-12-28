@@ -1,5 +1,6 @@
 // `risa ask --evidence` and `--reworded` (ask-skeptic.ts): the question filed past a skeptic the
-// command runs itself, a stand-in `claude` whose answer each test sets.
+// command runs itself, a stand-in `claude` whose answer each test sets. Filing runs in this process
+// (`ask`: the function ask-front.ts calls); `asked` runs the command itself, for how it ends.
 import {
   chmodSync,
   copyFileSync,
@@ -13,13 +14,17 @@ import {
 } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { describe as roleGets } from "../roles/door.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { listMessages, ownMailbox } from "../messaging/door.ts";
 import { noteOutage } from "../providers/door.ts";
+import { AskError } from "../attention/door.ts";
+import { fileAsk } from "../commands/ask-filing.ts";
+import { readAnswer } from "./ask-skeptic.ts";
 import { recordVerdict } from "./records.ts";
+import { SkepticError } from "./verdict-values.ts";
 
 const ASK = fileURLToPath(new URL("../commands/ask-front.ts", import.meta.url));
 
@@ -94,19 +99,49 @@ beforeEach(() => {
   for (const k of ["RISA_SESSION", "RISA_SESSION_NAME", "RISA_ASK_NOTIFY"]) delete env[k];
 });
 
-/** `ask` on topic `gate` with ARGS, the skeptic answering ANSWER. */
-const ask = (answer, args, more = {}) =>
-  runGroup(
-    process.execPath,
-    [ASK, "ask", "--topic", "gate", "--option", "Oil it", "--option", "Swap it", ...args],
-    {
-      cwd: repo,
-      encoding: "utf8",
-      env: { ...env, FAKE_ANSWER: answer, ...more },
-    },
-  );
-const withEvidence = (answer, args = ["--recommend", "Oil it", "--defaults"], more) =>
-  ask(answer, ["--question", "Fix the gate?", "--evidence", join(root, "evidence.md"), ...args], more);
+const ON_GATE = ["--topic", "gate", "--option", "Oil it", "--option", "Swap it"];
+/** `ask` on topic `gate` with ARGS, the skeptic answering ANSWER, as a command of its own. */
+const asked = (answer, args, more = {}) =>
+  runGroup(process.execPath, [ASK, "ask", ...ON_GATE, ...args], {
+    cwd: repo,
+    encoding: "utf8",
+    env: { ...env, FAKE_ANSWER: answer, ...more },
+  });
+/** The same in this process, under that environment and folder: the result as `asked` gives it. */
+const ask = async (answer, args, more = {}) => {
+  const want = { ...env, FAKE_ANSWER: answer, ...more };
+  const was = { ...process.env };
+  const swap = (from, to) => {
+    for (const k of Object.keys(from)) if (to[k] === undefined) delete process.env[k];
+    for (const [k, v] of Object.entries(to)) if (v !== undefined && from[k] !== v) process.env[k] = v;
+  };
+  const r = { status: 0, stdout: "", stderr: "" };
+  const ended = new Error("process.exit");
+  const spies = [
+    vi.spyOn(process, "cwd").mockReturnValue(repo),
+    vi.spyOn(process, "exit").mockImplementation((code) => {
+      r.status = code ?? 0;
+      throw ended;
+    }),
+    vi.spyOn(console, "log").mockImplementation((line) => void (r.stdout += `${line}\n`)),
+    vi.spyOn(console, "error").mockImplementation((line) => void (r.stderr += `${line}\n`)),
+  ];
+  swap(was, want);
+  try {
+    await fileAsk([...ON_GATE, ...args], async () => {});
+  } catch (e) {
+    if (e instanceof AskError || e instanceof SkepticError)
+      Object.assign(r, { status: 1, stderr: e.message });
+    else if (e !== ended) throw e;
+  } finally {
+    swap(want, was);
+    for (const spy of spies) spy.mockRestore();
+  }
+  return r;
+};
+const EVIDENCED = () => ["--question", "Fix the gate?", "--evidence", join(root, "evidence.md")];
+const DEFAULTS = ["--recommend", "Oil it", "--defaults"];
+const withEvidence = (answer, args = DEFAULTS, more) => ask(answer, [...EVIDENCED(), ...args], more);
 const stored = (dir, id) =>
   existsSync(join(dir, `${id}.json`)) ? JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8")) : null;
 const filed = () => stored(asks, "a1");
@@ -116,7 +151,7 @@ const nothing = () => expect([filed(), recorded()]).toEqual([null, null]);
 
 describe("ask --evidence", () => {
   it("files the question on ask, past a skeptic that saw the question and the items named", () => {
-    const r = withEvidence("ask\nIt costs money.\n");
+    const r = asked("ask\nIt costs money.\n", [...EVIDENCED(), ...DEFAULTS]);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout.split("\n")[0]).toBe("a1");
     expect(filed()).toMatchObject({ recommended: "Oil it", skeptic: { id: "s1", verdict: "ask" } });
@@ -129,8 +164,8 @@ describe("ask --evidence", () => {
     expect(brief).toMatch(/## The item SAM-99\n\nIt couldn't be read/);
   });
 
-  it("with nothing set, asks the other program's reviewer, as the skeptic role with the topic's flags", () => {
-    const r = withEvidence("ask\nIt costs money.\n", [], {
+  it("with nothing set, asks the other program's reviewer, as the skeptic role with the topic's flags", async () => {
+    const r = await withEvidence("ask\nIt costs money.\n", [], {
       RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
     });
     expect(r.status, r.stderr).toBe(0);
@@ -138,9 +173,11 @@ describe("ask --evidence", () => {
     expect(argv[0]).toBe("exec");
     expect(argv[argv.indexOf("-m") + 1]).toBe(roleGets("skeptic", { when: "job" }).reviewers[0].model);
     expect(argv[argv.indexOf("--sandbox") + 1]).toBe("read-only");
+    // A question with no recommendation waits for the user.
+    expect(recorded()).toMatchObject({ verdict: "ask", askerClass: "waits" });
   });
 
-  it("with that program out, asks the next reviewer and files the question; the user and the coordinator hear once an outage", () => {
+  it("with that program out, asks the next reviewer and files the question; the user and the coordinator hear once an outage", async () => {
     const plain = { RISA_MACHINE_CONFIG: join(root, "machine-plain.json") };
     const out = { ...plain, FAKE_CODEX_SAYS: "Error: Not logged in. Run `codex login`." };
     const all = () =>
@@ -152,7 +189,7 @@ describe("ask --evidence", () => {
     const before = mail().length;
     const { model } = roleGets("skeptic", { when: "job" }).reviewers[1];
     for (const n of [1, 2]) {
-      const r = withEvidence("ask\nIt costs money.\n", undefined, out);
+      const r = await withEvidence("ask\nIt costs money.\n", undefined, out);
       expect(r.status, r.stderr).toBe(0);
       expect(recorded(`s${n}`)).toMatchObject({ verdict: "ask", model });
       expect(of("question")).toHaveLength(n);
@@ -161,14 +198,14 @@ describe("ask --evidence", () => {
     }
     expect(of("report")[0].text).toContain(model);
     // It answers again: the checks are back on it, and the next outage is news.
-    expect(withEvidence("ask\nIt costs money.\n", undefined, plain).status).toBe(0);
+    expect((await withEvidence("ask\nIt costs money.\n", undefined, plain)).status).toBe(0);
     expect(recorded("s3").model).toBe(roleGets("skeptic", { when: "job" }).reviewers[0].model);
     expect(of("report")).toHaveLength(1);
-    expect(withEvidence("ask\nIt costs money.\n", undefined, out).status).toBe(0);
+    expect((await withEvidence("ask\nIt costs money.\n", undefined, out)).status).toBe(0);
     expect(of("report")).toHaveLength(2);
   });
 
-  it("tells the user of an outage it can't note, and of one whose teller died before it told", () => {
+  it("tells the user of an outage it can't note, and of one whose teller died before it told", async () => {
     const out = {
       RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
       FAKE_CODEX_SAYS: "Error: Not logged in. Run `codex login`.",
@@ -181,7 +218,7 @@ describe("ask --evidence", () => {
     const notes = join(dirname(env.RISA_ACCOUNT_STATE), "program-outages");
     writeFileSync(notes, "");
     for (const _ of [1, 2]) {
-      expect(withEvidence("ask\nIt costs money.\n", undefined, out).status).toBe(0);
+      expect((await withEvidence("ask\nIt costs money.\n", undefined, out)).status).toBe(0);
       expect(reports()).toBe(1);
     }
     rmSync(notes);
@@ -190,40 +227,43 @@ describe("ask --evidence", () => {
     const old = new Date(Date.now() - 600_000);
     utimesSync(join(notes, note), old, old);
     for (const _ of [1, 2]) {
-      expect(withEvidence("ask\nIt costs money.\n", undefined, out).status).toBe(0);
+      expect((await withEvidence("ask\nIt costs money.\n", undefined, out)).status).toBe(0);
       expect(reports()).toBe(2);
     }
   });
 
-  it("files it as decided on decide, with the option offered whatever its case", () => {
-    const r = withEvidence("decide  swap IT \nOil washes off.\n");
+  it("files it as decided on decide, with the option offered whatever its case", async () => {
+    const r = await withEvidence("decide  swap IT \nOil washes off.\n");
     expect(r.status, r.stderr).toBe(0);
     expect(filed()).toMatchObject({ answer: "Swap it", skeptic: { verdict: "decide" } });
     expect(recorded()).toMatchObject({ verdict: "decide", option: "Swap it" });
   });
 
-  it.each([
-    ["that waits", ["--recommend", "Oil it", "--waits"]],
-    ["with no recommendation", []],
-  ])("files a question %s for the user, though the skeptic would decide it", (_what, args) => {
-    const r = withEvidence("decide Oil it\nCheap.\n", args);
+  it("files a question that waits for the user, though the skeptic would decide it", async () => {
+    const r = await withEvidence("decide Oil it\nCheap.\n", ["--recommend", "Oil it", "--waits"]);
     expect(r.status, r.stderr).toBe(0);
     expect(filed().answer ?? null).toBeNull();
     expect(recorded()).toMatchObject({ verdict: "ask", askerClass: "waits" });
   });
 
   it.each([
-    ["an option that wasn't offered", "decide Paint it\nNicer.\n", {}],
-    ["no verdict", "I think you should ask.\nYes.\n", {}],
-    ["no why", "ask\n", {}],
-    ["an empty answer", " \n", {}],
+    ["an answer it can't read", "decide Paint it\nNicer.\n", {}],
     ["a failed run", "ask\nFine.\n", { FAKE_EXIT: "3" }],
   ])("records and files nothing on %s, keeping what there is", (_what, answer, more) => {
-    const r = withEvidence(answer, undefined, more);
+    const r = asked(answer, [...EVIDENCED(), ...DEFAULTS], more);
     expect(r.status).toBe(1);
     nothing();
     const kept = /are in (\S+)/.exec(r.stderr)[1];
     expect(existsSync(join(kept, "brief.md"))).toBe(true);
+  });
+
+  it.each([
+    ["an option that wasn't offered", "decide Paint it\nNicer.\n", "isn't one of the options"],
+    ["no verdict", "I think you should ask.\nYes.\n", "no verdict"],
+    ["no why", "ask\n", "no line of why"],
+    ["an empty answer", " \n", "no verdict"],
+  ])("can't read an answer with %s", (_what, answer, why) => {
+    expect(readAnswer(answer, ["Oil it", "Swap it"])).toContain(why);
   });
 
   it("names an empty evidence file before a missing rules doc, filing nothing", () => {
@@ -234,7 +274,7 @@ describe("ask --evidence", () => {
     const empty = join(bare, "evidence.md");
     writeFileSync(empty, " \n");
     const from = (file) =>
-      ask(
+      asked(
         "ask\nIt costs money.\n",
         ["--question", "Fix the gate?", "--defaults", "--recommend", "Oil it", "--evidence", file],
         {
@@ -253,7 +293,7 @@ describe("ask --evidence", () => {
   });
 
   it("ends the skeptic's every process at the time limit, recording and filing nothing", () => {
-    const r = withEvidence("", undefined, { FAKE_HANG: "1", RISA_ASK_SKEPTIC_MIN: "0.05" });
+    const r = asked("", [...EVIDENCED(), ...DEFAULTS], { FAKE_HANG: "1", RISA_ASK_SKEPTIC_MIN: "0.05" });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("3 seconds");
     nothing();
@@ -266,8 +306,8 @@ describe("ask --evidence", () => {
     ["a recommendation not offered", ["--recommend", "Paint it", "--defaults"]],
     ["a verdict of its own too", ["--waits", "--skeptic", "s1"]],
     ["a card with no --waits", ["--card"]],
-  ])("never starts the skeptic on a question refused for %s", (_what, args) => {
-    const r = withEvidence("ask\nFine.\n", args);
+  ])("never starts the skeptic on a question refused for %s", async (_what, args) => {
+    const r = await withEvidence("ask\nFine.\n", args);
     expect(r.status).toBe(1);
     expect(ran()).toBe(false);
     nothing();
@@ -275,7 +315,6 @@ describe("ask --evidence", () => {
 });
 
 describe("ask --reworded", () => {
-  const DEFAULTS = ["--recommend", "Oil it", "--defaults"];
   const reworded = (id, args = DEFAULTS) =>
     ask("", ["--question", "Oil or swap the gate's hinge?", "--reworded", id, ...args]);
   const verdict = (more = {}) =>
@@ -291,22 +330,25 @@ describe("ask --reworded", () => {
       ...more,
     }).id;
 
-  it("files the corrected question once, after a run that wanted other wording filed nothing", () => {
-    const first = withEvidence("ask\nIt costs money.\n\n**Wording:** Name the hinge.\nAnd the price.\n");
+  it("files the corrected question once, after a run that wanted other wording filed nothing", async () => {
+    const first = asked("ask\nIt costs money.\n\n**Wording:** Name the hinge.\nAnd the price.\n", [
+      ...EVIDENCED(),
+      ...DEFAULTS,
+    ]);
     expect(first.status).toBe(3);
     expect(first.stdout).toMatch(/Name the hinge\.\nAnd the price\.[\s\S]*--reworded s1/);
     expect(filed()).toBeNull();
-    const r = reworded("s1");
+    const r = await reworded("s1");
     expect(r.status, r.stderr).toBe(0);
     expect(filed()).toMatchObject({ text: "Oil or swap the gate's hinge?", skeptic: { id: "s2" } });
     expect(recorded("s2").askerClass).toBe("defaults");
-    expect(reworded("s1").status).toBe(1);
+    expect((await reworded("s1")).status).toBe(1);
     expect(stored(asks, "a2")).toBeNull();
   });
 
-  it("files a question whose wording part asks for nothing", () => {
-    expect(withEvidence("ask\nIt costs money.\nWording: none\n").status).toBe(0);
-    expect(filed()).not.toBeNull();
+  it("reads a wording part that asks for nothing as none", () => {
+    const read = readAnswer("ask\nIt costs money.\nWording: none\n", ["Oil it", "Swap it"]);
+    expect(read).toEqual({ verdict: "ask", option: null, why: "It costs money.", wording: null });
   });
 
   it.each([
@@ -315,15 +357,15 @@ describe("ask --reworded", () => {
     ["another topic's", { topic: "fence" }],
     ["one with no wording part", { wording: null }],
     ["a --waits question come back as --defaults", { askerClass: "waits" }],
-  ])("refuses %s, filing nothing and leaving it unused", (_what, more) => {
+  ])("refuses %s, filing nothing and leaving it unused", async (_what, more) => {
     const id = verdict(more);
-    expect(reworded(id).status).toBe(1);
+    expect((await reworded(id)).status).toBe(1);
     expect(filed()).toBeNull();
     expect(existsSync(join(skeptics, `${id}.used`))).toBe(false);
   });
 
-  it("refuses a --defaults question come back as --waits", () => {
-    expect(reworded(verdict(), ["--recommend", "Oil it", "--waits"]).status).toBe(1);
+  it("refuses a --defaults question come back as --waits", async () => {
+    expect((await reworded(verdict(), ["--recommend", "Oil it", "--waits"])).status).toBe(1);
     expect(filed()).toBeNull();
   });
 });

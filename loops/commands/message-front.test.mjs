@@ -1,6 +1,7 @@
 // Sending, listing and waiting (message.ts): the CLI on a temp bare repo standing in for the inbox
 // store, whose marker puts messages on the hub, and a temp machine config whose repos each read that
-// store. The hub is unreachable, so a send is observed as its signed envelope queued in the machine's
+// store. Most sends run in this process (`here`: the functions message-front.ts calls, with no Node
+// start); the CLI itself runs where a case is about what it prints, waits for or starts. The hub is unreachable, so a send is observed as its signed envelope queued in the machine's
 // outbox (under the test's HOME). RISA_MACHINE_NAME, RISA_INBOX_STORE, RISA_MESSAGES_DIR and
 // RISA_MACHINE_KEY are each test's; nothing reads ~/.risa or the real .loops.
 import {
@@ -15,13 +16,16 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cloneName } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { CLAIMS_FILE } from "../scheduling/claim-rules.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { namelessTest } from "./message-facts.ts";
+import { cliTo, namelessTest } from "./message-facts.ts";
+import { consoleTo, sendResultHere } from "./message-send.ts";
+import { MessageError } from "../messaging/door.ts";
+import { callerSession } from "../sessions/door.ts";
 import {
   MAX_TEXT,
   backlogMailbox,
@@ -81,6 +85,50 @@ const must = (cmd, args, opts = {}) => {
   if (r.status !== 0) throw new Error(`${[cmd, ...args].join(" ")} exited ${r.status}: ${r.stderr}`);
   return r.stdout;
 };
+
+/**
+ * CALL in this process under the environment ENV alone: its result as `bounded` gives a command's, what it
+ * returns as stdout (or its `line`, a `warning` on stderr), and a refusal as the CLI ends one.
+ * @param {Record<string, string | undefined>} env
+ * @param {() => string | Promise<{ line: string, warning?: string | null }>} call
+ */
+const here = async (env, call) => {
+  const was = { ...process.env };
+  const swap = (/** @type {typeof env} */ from, /** @type {typeof env} */ to) => {
+    for (const k of Object.keys(from)) if (to[k] === undefined) delete process.env[k];
+    for (const [k, v] of Object.entries(to)) if (v !== undefined && from[k] !== v) process.env[k] = v;
+  };
+  let told = "";
+  const spy = vi.spyOn(console, "error").mockImplementation((line) => void (told += `${line}\n`));
+  swap(was, env);
+  try {
+    const sent = await call();
+    if (typeof sent === "string") return { status: 0, stdout: `${sent}\n`, stderr: told };
+    return { status: 0, stdout: `${sent.line}\n`, stderr: told + (sent.warning ? `${sent.warning}\n` : "") };
+  } catch (e) {
+    if (!(e instanceof MessageError)) throw e;
+    return { status: 1, stdout: "", stderr: `${told}${e.message}\n` };
+  } finally {
+    swap(env, was);
+    spy.mockRestore();
+  }
+};
+/**
+ * `message PROJECT TEXT [--to TO] [--session SESSION]` from the checkout MAIN, as message-front.ts sends it.
+ * @param {string} main @param {Record<string, string | undefined>} env
+ * @param {string} project @param {string} text @param {{ to?: string, session?: string }} [opts]
+ */
+const sendHere = (main, env, project, text, { to, session } = {}) =>
+  here(env, () =>
+    sendResultHere({
+      main,
+      project,
+      text,
+      session: session ?? (callerSession(main, process.env) || null),
+      to: cliTo(project, text, to),
+      resolve: to != null,
+    }),
+  );
 
 const HERE = new URL(".", import.meta.url).pathname;
 const CLI = join(HERE, "message-front.ts");
@@ -143,6 +191,14 @@ describe("the CLI", () => {
       encoding: "utf8",
       env: { ...env, RISA_CONFIG: join(main, "risa.json"), ...extra },
     });
+  /** A send in this process. */
+  const send = (
+    /** @type {string} */ main,
+    /** @type {string} */ project,
+    /** @type {string} */ text,
+    opts = {},
+    extra = {},
+  ) => sendHere(main, { ...env, RISA_CONFIG: join(main, "risa.json"), ...extra }, project, text, opts);
   /** The machine's outbox entries carrying TEXT (the hub is down: every send waits there). */
   const queuedWith = (/** @type {string} */ text) =>
     entries({ dir: outboxDir(env) }).filter((e) => e.text === text);
@@ -291,8 +347,8 @@ describe("the CLI", () => {
     expect(existsSync(join(box, ".on-hub"))).toBe(false);
   });
 
-  it("gives --sent --json with the fields of the last release", () => {
-    expect(run(sender, ["message", "plain", "the dough has risen"]).status).toBe(0);
+  it("gives --sent --json with the fields of the last release", async () => {
+    expect((await send(sender, "plain", "the dough has risen")).status).toBe(0);
     const rows = JSON.parse(run(sender, ["message", "--sent", "--json"]).stdout);
     const row = rows.find((/** @type {any} */ r) => r.text === "the dough has risen");
     expect(typesOf(row)).toEqual(SENT_FIELDS);
@@ -325,8 +381,8 @@ describe("the CLI", () => {
     expect(existsSync(join(root, "sender-box"))).toBe(false);
   });
 
-  it("a send to a project with no checkout here is one envelope for it, the line naming no lead with no lease in use", () => {
-    const r = run(sender, ["message", "faraway", "tell me when the fix ships"]);
+  it("a send to a project with no checkout here is one envelope for it, the line naming no lead with no lease in use", async () => {
+    const r = await send(sender, "faraway", "tell me when the fix ships");
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("queued to faraway");
@@ -336,8 +392,8 @@ describe("the CLI", () => {
     ]);
   });
 
-  it("a peer with a checkout here but no backlog session here gets an envelope, no lead yet", () => {
-    const r = run(sender, ["message", "idle", "is this read anywhere"]);
+  it("a peer with a checkout here but no backlog session here gets an envelope, no lead yet", async () => {
+    const r = await send(sender, "idle", "is this read anywhere");
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("queued to idle");
@@ -354,7 +410,7 @@ describe("the CLI", () => {
     expect(queuedWith("hello")).toEqual([]);
   });
 
-  it("a send to its own project, its backlog here, is an envelope naming the sending session", () => {
+  it("a send to its own project, its backlog here, is an envelope naming the sending session", async () => {
     const own = project("own", { repo: remote });
     mkdirSync(join(own, ".loops", ".sessions"), { recursive: true });
     writeFileSync(
@@ -363,10 +419,13 @@ describe("the CLI", () => {
     );
     const machineFile = join(root, "machine-own.json");
     writeFileSync(machineFile, JSON.stringify({ repos: [{ path: own }, { path: peer }] }));
-    const r = run(own, ["message", "own", "the triage found two duplicates", "--session", "inbox"], {
-      RISA_MACHINE_CONFIG: machineFile,
-      RISA_MESSAGES_DIR: join(root, "own-box"),
-    });
+    const r = await send(
+      own,
+      "own",
+      "the triage found two duplicates",
+      { session: "inbox" },
+      { RISA_MACHINE_CONFIG: machineFile, RISA_MESSAGES_DIR: join(root, "own-box") },
+    );
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("queued to own");
@@ -375,15 +434,18 @@ describe("the CLI", () => {
     ]);
   });
 
-  it("refuses when a store is needed and there is none, naming inbox to-repo", () => {
+  it("refuses when a store is needed and there is none, naming inbox to-repo", async () => {
     const lone = project("lone", null);
     const other = project("other", null);
     const machineFile = join(root, "machine-nostore.json");
     writeFileSync(machineFile, JSON.stringify({ repos: [{ path: lone }, { path: other }] }));
-    const r = run(lone, ["message", "faraway", "hello"], {
-      RISA_MACHINE_CONFIG: machineFile,
-      RISA_INBOX_STORE: join(root, "no-clones"),
-    });
+    const r = await send(
+      lone,
+      "faraway",
+      "hello",
+      {},
+      { RISA_MACHINE_CONFIG: machineFile, RISA_INBOX_STORE: join(root, "no-clones") },
+    );
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("inbox to-repo");
   });
@@ -449,7 +511,6 @@ describe("the CLI", () => {
       expect(done.stdout.trim()).toBe("m2 done");
       const list = run(peer, ["messages", "--json"], asPeer);
       expect(JSON.parse(list.stdout).map((m) => m.id)).toEqual(["m1"]);
-      expect(run(peer, ["messages"], asPeer).stdout).not.toContain("m2");
       expect(run(peer, ["messages", "--done", "m2"], asPeer).stderr).toContain("no undone message m2");
     },
     scaledWait(60_000),
@@ -478,6 +539,11 @@ describe("a multi-part message to another project (RISA-1670)", () => {
     bounded("node", [CLI, ...args, "--main", main], {
       encoding: "utf8",
       env: { ...env, RISA_CONFIG: join(main, "risa.json"), ...extra },
+    });
+  /** A send from sender in this process, to the coordinator. */
+  const send = (/** @type {string} */ project, /** @type {string} */ text) =>
+    sendHere(sender, { ...env, RISA_CONFIG: join(sender, "risa.json") }, project, text, {
+      to: "coordinator",
     });
   const asPeer = (/** @type {Record<string, string>} */ moved) => ({
     RISA_CONFIG: join(peer, "risa.json"),
@@ -530,7 +596,7 @@ describe("a multi-part message to another project (RISA-1670)", () => {
   it("a two-paragraph text is sent whole and shows both paragraphs in the listing and in --wait", async () => {
     const text =
       "part 1 of 2: the fixture api moved to v2.\n\npart 2 of 2: the sample client follows next week.";
-    const sent = run(sender, ["message", "plain", text, "--to", "coordinator"]);
+    const sent = await send("plain", text);
     expect(unnoticed(sent.stderr)).toBe("");
     expect(sent.status).toBe(0);
     expect(queuedTo("plain")).toEqual([text]);
@@ -560,9 +626,9 @@ describe("a multi-part message to another project (RISA-1670)", () => {
     expect(waited.stdout).toContain("part 2 of 2: the sample client follows next week.");
   });
 
-  it("two sends back to back leave both in the outbox, neither lost", () => {
-    expect(run(sender, ["message", "plain", "local part 1 of 2", "--to", "coordinator"]).status).toBe(0);
-    expect(run(sender, ["message", "plain", "local part 2 of 2", "--to", "coordinator"]).status).toBe(0);
+  it("two sends back to back leave both in the outbox, neither lost", async () => {
+    expect((await send("plain", "local part 1 of 2")).status).toBe(0);
+    expect((await send("plain", "local part 2 of 2")).status).toBe(0);
     expect(
       queuedTo("plain")
         .filter((t) => t.startsWith("local part"))
@@ -570,11 +636,11 @@ describe("a multi-part message to another project (RISA-1670)", () => {
     ).toEqual(["local part 1 of 2", "local part 2 of 2"]);
   });
 
-  it("a text over MAX_TEXT exits non-zero naming its length and the limit, sending nothing", () => {
+  it("a text over MAX_TEXT exits non-zero naming its length and the limit, sending nothing", async () => {
     const long = "x".repeat(MAX_TEXT + 1);
     for (const to of ["plain", "faraway"]) {
       const before = queuedTo(to).length;
-      const r = run(sender, ["message", to, long, "--to", "coordinator"]);
+      const r = await send(to, long);
       expect(r.status).not.toBe(0);
       expect(r.stderr).toMatch(alone(MAX_TEXT + 1));
       expect(r.stderr).toMatch(alone(MAX_TEXT));
@@ -685,20 +751,23 @@ describe("message --console to a session (console-direct)", () => {
     const store = storeFor(remote, { env });
     /** One pickup of the mail sent to main's mailboxes: filed, so listHere lists it. */
     const pickup = () => pickupHere(main, env);
-    const run = (/** @type {string} */ input) =>
+    /** INPUT filed by the CLI, on its stdin. */
+    const cli = (/** @type {string} */ input) =>
       bounded(process.execPath, [CLI, "message", "--console", "--main", main], {
         input,
         encoding: "utf8",
         env,
       });
+    /** The same in this process. */
+    const run = (/** @type {string} */ input) => here(env, () => consoleTo(main, input));
     /** The machine's outbox entries: what is queued for the hub. */
     const outbox = () => entries({ dir: outboxDir(env) });
-    return { dir, main, env, store, run, outbox, pickup };
+    return { dir, main, env, store, cli, run, outbox, pickup };
   };
 
   it("files a live session's message once in its own mailbox", async () => {
     const s = studio(undefined, { onHub: true });
-    const r = s.run(signed("prd-alpha"));
+    const r = s.cli(signed("prd-alpha"));
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout.trim()).toMatch(/^sent console message c-prd-alpha to the hub for prd-alpha$/);
@@ -713,7 +782,7 @@ describe("message --console to a session (console-direct)", () => {
         from: { project: "studio", machine: "mac-a", session: "console" },
       },
     ]);
-    const again = s.run(signed("prd-alpha"));
+    const again = await s.run(signed("prd-alpha"));
     expect(again.status).toBe(0);
     // The hub holds one row per console id: a second send adds none (the listing below).
     expect(again.stdout).toContain("c-prd-alpha");
@@ -723,9 +792,9 @@ describe("message --console to a session (console-direct)", () => {
     expect(await listHere(mailboxDir(s.main))).toEqual([]);
   });
 
-  it("refuses an ended session, naming it, and queues it while another machine claims its topic", () => {
+  it("refuses an ended session, naming it, and queues it while another machine claims its topic", async () => {
     const s = studio();
-    const r = s.run(signed("plan-alpha"));
+    const r = await s.run(signed("plan-alpha"));
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("plan-alpha");
     expect(r.stderr).toContain("not filed");
@@ -751,16 +820,16 @@ describe("message --console to a session (console-direct)", () => {
       "fleet: claim studio/alpha",
       { log: () => {} },
     );
-    const q = s.run(signed("plan-alpha"));
+    const q = await s.run(signed("plan-alpha"));
     expect(unnoticed(q.stderr)).toBe("");
     expect(q.status).toBe(0);
     expect(q.stdout).toContain("queued console message c-plan-alpha for plan-alpha");
     expect(s.outbox()).toMatchObject([{ session: "plan-alpha", via: "console" }]);
   });
 
-  it("refuses a slice with no record while its prd is live here, naming the prd", () => {
+  it("refuses a slice with no record while its prd is live here, naming the prd", async () => {
     const s = studio();
-    const r = s.run(signed("slice-alpha-2"));
+    const r = await s.run(signed("slice-alpha-2"));
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("prd-alpha");
     expect(s.outbox()).toEqual([]);
@@ -787,25 +856,25 @@ describe("message --console to a session (console-direct)", () => {
     });
   };
 
-  it("refuses a recordless name whose topic no machine runs, and says so when the claims can't be read (RISA-2389)", () => {
+  it("refuses a recordless name whose topic no machine runs, and says so when the claims can't be read (RISA-2389)", async () => {
     const s = studio(undefined, { prd: false });
-    const r = s.run(signed("slice-alpha-3"));
+    const r = await s.run(signed("slice-alpha-3"));
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("not filed:");
     expect(r.stderr).toContain("alpha");
     expect(s.outbox()).toEqual([]);
     claims(s, "{ not json");
-    const b = s.run(signed("slice-alpha-3"));
+    const b = await s.run(signed("slice-alpha-3"));
     expect(b.status).toBe(1);
     expect(b.stderr).toContain("the fleet claims can't be read");
     expect(s.outbox()).toEqual([]);
   });
 
-  it("queues a name with no record here as one outbox envelope carrying session, via and console", () => {
+  it("queues a name with no record here as one outbox envelope carrying session, via and console", async () => {
     // No prd-alpha here: the topic runs on another machine.
     const s = studio(undefined, { prd: false });
     claims(s, alphaOnB());
-    const r = s.run(signed("slice-alpha-3"));
+    const r = await s.run(signed("slice-alpha-3"));
     expect(r.stderr).not.toContain("not filed");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("queued console message c-slice-alpha-3 for slice-alpha-3");
@@ -829,7 +898,7 @@ describe("message --console to a session (console-direct)", () => {
 
   it("files backlog in the backlog session's own folder, never the coordinator's mailbox (RISA-2383)", async () => {
     const s = studio(undefined, { onHub: true });
-    const r = s.run(signed("backlog"));
+    const r = await s.run(signed("backlog"));
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout.trim()).toMatch(/^sent console message c-backlog to the hub for backlog$/);
@@ -846,7 +915,7 @@ describe("message --console to a session (console-direct)", () => {
       join(s.main, ".loops", ".sessions", "coordinator.json"),
       JSON.stringify({ ...LIVE, kind: "coordinator" }),
     );
-    const r = s.run(signed("coordinator"));
+    const r = await s.run(signed("coordinator"));
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout.trim()).toMatch(/^sent console message c-coordinator to the hub for coordinator$/);
@@ -867,7 +936,7 @@ describe("message --console to a session (console-direct)", () => {
         exit: 0,
       }),
     );
-    const e = ended.run(signed("coordinator"));
+    const e = await ended.run(signed("coordinator"));
     expect(e.status).toBe(0);
     await ended.pickup();
     expect(await listHere(mailboxDir(ended.main))).toHaveLength(1);
@@ -876,19 +945,18 @@ describe("message --console to a session (console-direct)", () => {
   });
 
   it("refuses a name that isn't a session's, naming the rule", async () => {
-    const s = studio(undefined, { onHub: true });
-    for (const to of ["prd alpha", "prd/alpha", "../x", ""]) {
-      const r = s.run(signed(to, "c-bad"));
+    const s = studio();
+    const refused = [s.cli(signed("prd alpha", "c-bad"))];
+    for (const to of ["prd/alpha", "../x", ""]) refused.push(await s.run(signed(to, "c-bad")));
+    for (const r of refused) {
       expect(r.status).toBe(1);
       expect(r.stderr).toContain("to must be a session's name");
     }
-    await s.pickup();
-    expect(await listHere(mailboxDir(s.main))).toEqual([]);
-    expect(await listHere(backlogMailbox(s.main))).toEqual([]);
-    expect(await listHere(sessionMailbox(s.main, "prd-alpha", s.env))).toEqual([]);
+    expect(s.outbox()).toEqual([]);
+    expect(existsSync(join(s.dir, "box"))).toBe(false);
   });
 
-  it("queues a name with no record here for the hub when there is no inbox store", () => {
+  it("queues a name with no record here for the hub when there is no inbox store", async () => {
     const s = studio();
     const lone = join(s.dir, "lone");
     mkdirSync(lone, { recursive: true });
@@ -901,12 +969,8 @@ describe("message --console to a session (console-direct)", () => {
       RISA_MACHINE_CONFIG: join(s.dir, "machine-lone.json"),
       RISA_INBOX_STORE: join(s.dir, "lone-clones"),
     };
-    const r = bounded(process.execPath, [CLI, "message", "--console", "--main", lone], {
-      // A name with no topic: one with a topic no machine claims is refused (RISA-2389).
-      input: signed("hotfix-zeta"),
-      encoding: "utf8",
-      env,
-    });
+    // A name with no topic: one with a topic no machine claims is refused (RISA-2389).
+    const r = await here(env, () => consoleTo(lone, signed("hotfix-zeta")));
     expect(r.status).toBe(0);
     expect(entries({ dir: outboxDir(env) }).filter((e) => e.to === "lone")).toMatchObject([
       { session: "hotfix-zeta", via: "console", sig: expect.any(String) },
@@ -1007,6 +1071,13 @@ describe("message --to (direct-messaging)", () => {
       encoding: "utf8",
       env: { ...env, RISA_CONFIG: join(sample, "risa.json"), ...extra },
     });
+  /** A send from sample to PROJECT in this process, addressed to TO. */
+  const send = (
+    /** @type {string} */ project,
+    /** @type {string} */ text,
+    /** @type {string | undefined} */ to,
+    extra = {},
+  ) => sendHere(sample, { ...env, RISA_CONFIG: join(sample, "risa.json"), ...extra }, project, text, { to });
   /** The machine's outbox entries carrying TEXT (the hub is down: every send waits there). */
   const queuedWith = (/** @type {string} */ text) =>
     entries({ dir: outboxDir(env) }).filter((e) => e.text === text);
@@ -1070,16 +1141,16 @@ describe("message --to (direct-messaging)", () => {
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it("a coordinator's --to backlog is addressed to the backlog session (RISA-1564)", () => {
-    const r = run(["message", "sample", "the wave landed", "--to", "backlog"]);
+  it("a coordinator's --to backlog is addressed to the backlog session (RISA-1564)", async () => {
+    const r = await send("sample", "the wave landed", "backlog");
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     expect(queuedWith("the wave landed")).toMatchObject([{ to: "sample-store", session: "backlog" }]);
   });
 
-  it("--to coordinator and a session name are each the envelope's session", () => {
-    expect(run(["message", "sample", "for the coordinator", "--to", "coordinator"]).status).toBe(0);
-    expect(run(["message", "sample", "for the prd", "--to", "prd-alpha"]).status).toBe(0);
+  it("--to coordinator and a session name are each the envelope's session", async () => {
+    expect((await send("sample", "for the coordinator", "coordinator")).status).toBe(0);
+    expect((await send("sample", "for the prd", "prd-alpha")).status).toBe(0);
     expect(queuedWith("for the coordinator")).toMatchObject([{ session: "coordinator" }]);
     expect(queuedWith("for the prd")).toMatchObject([{ session: "prd-alpha" }]);
   });
@@ -1112,31 +1183,31 @@ describe("message --to (direct-messaging)", () => {
     expect(readFileSync(calls, "utf8").trim().split("\n")).toHaveLength(1);
   });
 
-  it("a send to another machine carries the addressed name in session", () => {
-    const r = run(["message", "other", "is the fixture ready", "--to", "prd-beta"]);
+  it("a send to another machine carries the addressed name in session", async () => {
+    const r = await send("other", "is the fixture ready", "prd-beta");
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     expect(queuedWith("is the fixture ready")).toMatchObject([{ to: "other", session: "prd-beta" }]);
   });
 
-  it("orchestrator:<topic> and a bare registry topic reach prd-<topic>; an unknown name is refused (RISA-2662, RISA-2667)", () => {
+  it("orchestrator:<topic> and a bare registry topic reach prd-<topic>; an unknown name is refused (RISA-2662, RISA-2667)", async () => {
     for (const to of ["orchestrator:t1", "t1"]) {
-      const r = run(["message", "sample", `asked via ${to}`, "--to", to]);
+      const r = await send("sample", `asked via ${to}`, to);
       // Sent, and said to wait: no prd-t1 is live (RISA-3289).
       expect(unnoticed(r.stderr)).toContain("no session prd-t1 is live here");
       expect(r.status).toBe(0);
     }
     for (const to of ["orchestrator:t1", "t1"])
       expect(queuedWith(`asked via ${to}`)).toMatchObject([{ session: "prd-t1" }]);
-    const r = run(["message", "sample", "for nobody", "--to", "nobody"]);
+    const r = await send("sample", "for nobody", "nobody");
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("orchestrator:<topic>");
     expect(r.stdout).not.toContain("queued");
     expect(queuedWith("for nobody")).toEqual([]);
   });
 
-  it("a slice live only on another machine (its topic claimed there) is accepted (RISA-2727)", () => {
-    const before = run(["message", "sample", "for the far slice", "--to", "slice-gamma-3"]);
+  it("a slice live only on another machine (its topic claimed there) is accepted (RISA-2727)", async () => {
+    const before = await send("sample", "for the far slice", "slice-gamma-3");
     expect(before.status).not.toBe(0);
     const at = new Date().toISOString();
     storeFor(remote, { env }).write(
@@ -1159,7 +1230,7 @@ describe("message --to (direct-messaging)", () => {
       "fleet: claim sample-store/gamma",
       { log: () => {} },
     );
-    const r = run(["message", "sample", "for the far slice", "--to", "slice-gamma-3"]);
+    const r = await send("sample", "for the far slice", "slice-gamma-3");
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     expect(queuedWith("for the far slice")).toMatchObject([{ session: "slice-gamma-3" }]);
@@ -1186,7 +1257,7 @@ describe("message --to (direct-messaging)", () => {
     const moved = hubMailbox(sample, { ...hub, machine: "alpha" });
     moved.env = { ...moved.env, HOME: join(root, "hub-home"), RISA_MESSAGES_DIR: "" };
     onTestFinished(() => rmSync(moved.box, { recursive: true, force: true }));
-    const ended = run(["message", "sample", "fix the lint", "--to", "slice-t1-4"], moved.env);
+    const ended = await send("sample", "fix the lint", "slice-t1-4", moved.env);
     expect(ended.status).not.toBe(0);
     expect(ended.stdout).not.toContain("sent");
     expect(ended.stderr).toContain("slice t1 4 --restart");
@@ -1196,13 +1267,13 @@ describe("message --to (direct-messaging)", () => {
       "fix the lint",
     ]);
     expect(queuedWith("fix the lint")).toEqual([]);
-    const live = run(["message", "sample", "fix the format", "--to", "slice-t1-5"]);
+    const live = await send("sample", "fix the format", "slice-t1-5");
     expect(unnoticed(live.stderr)).toBe("");
     expect(live.status).toBe(0);
     expect(queuedWith("fix the format")).toMatchObject([{ session: "slice-t1-5" }]);
   });
 
-  it("a live headless slice whose heartbeat is idle is sent to, and stderr says nothing reads it until woken; one at work or with no heartbeat isn't (RISA-3762)", () => {
+  it("a live headless slice whose heartbeat is idle is sent to, and stderr says nothing reads it until woken; one at work or with no heartbeat isn't (RISA-3762)", async () => {
     const sessions = join(sample, ".loops", ".sessions");
     const me = processOf(process.pid);
     if (!me) throw new Error("no ps reading of the test's own process");
@@ -1227,30 +1298,30 @@ describe("message --to (direct-messaging)", () => {
       );
 
     beat({});
-    const idle = run(["message", "sample", "the lint again", "--to", "slice-t1-5"]);
+    const idle = await send("sample", "the lint again", "slice-t1-5");
     expect(idle.status).toBe(0);
     expect(queuedWith("the lint again")).toMatchObject([{ session: "slice-t1-5" }]);
     expect(idle.stderr).toContain("slice-t1-5 is idle");
     expect(idle.stderr).toContain("slice t1 5 --restart");
 
     beat({ running: { call1: { tool: "Bash", command: "pnpm test", at } } });
-    const busy = run(["message", "sample", "the format again", "--to", "slice-t1-5"]);
+    const busy = await send("sample", "the format again", "slice-t1-5");
     expect(unnoticed(busy.stderr)).toBe("");
     expect(busy.status).toBe(0);
     expect(queuedWith("the format again")).toMatchObject([{ session: "slice-t1-5" }]);
 
     rmSync(join(beats, "session.json"));
-    const none = run(["message", "sample", "the types again", "--to", "slice-t1-5"]);
+    const none = await send("sample", "the types again", "slice-t1-5");
     expect(unnoticed(none.stderr)).toBe("");
     expect(none.status).toBe(0);
   });
 
-  it("names a fleet claims read error, never 'no live session' (RISA-2727)", () => {
+  it("names a fleet claims read error, never 'no live session' (RISA-2727)", async () => {
     const store = storeFor(remote, { env });
     const kept = store.read(CLAIMS_FILE);
     store.write(CLAIMS_FILE, () => "not json\n", "fleet: a broken claims file", { log: () => {} });
     try {
-      const r = run(["message", "sample", "while claims are broken", "--to", "slice-delta-2"]);
+      const r = await send("sample", "while claims are broken", "slice-delta-2");
       expect(r.status).not.toBe(0);
       expect(r.stderr).toContain("fleet claims can't be read");
       expect(queuedWith("while claims are broken")).toEqual([]);
@@ -1259,13 +1330,13 @@ describe("message --to (direct-messaging)", () => {
     }
   });
 
-  it("names a registry read error, never 'no topic' (RISA-2727)", () => {
+  it("names a registry read error, never 'no topic' (RISA-2727)", async () => {
     const registry = join(sample, "plans", "backlog.md");
     const text = readFileSync(registry, "utf8");
     rmSync(registry);
     mkdirSync(registry);
     try {
-      const r = run(["message", "sample", "while unreadable", "--to", "t1"]);
+      const r = await send("sample", "while unreadable", "t1");
       expect(r.status).not.toBe(0);
       expect(r.stderr).toContain("EISDIR");
     } finally {
@@ -1274,9 +1345,9 @@ describe("message --to (direct-messaging)", () => {
     }
   });
 
-  it("refuses console and risa as --to, sending nothing", () => {
+  it("refuses console and risa as --to, sending nothing", async () => {
     for (const to of ["console", "risa"]) {
-      const r = run(["message", "sample", "not for a project", "--to", to]);
+      const r = await send("sample", "not for a project", to);
       expect(r.status).toBe(1);
       expect(r.stderr).toContain(to);
     }

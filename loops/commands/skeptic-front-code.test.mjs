@@ -1,10 +1,11 @@
-// `skeptic record` and `brief code` (skeptic-front.ts) run in a throwaway git repo, with RISA_SKEPTIC_DIR
-// set. Nothing reads or writes the real .loops/.skeptic, and no run reads the live registry: each gets
+// `skeptic record` and `brief code` (skeptic-front.ts) in a throwaway git repo, with RISA_SKEPTIC_DIR set:
+// skepticCommand in this process (`run`), and the command itself (`cli`) once for each of the two
+// and for each way it ends a refusal. Nothing reads or writes the real .loops/.skeptic, and no run reads the live registry: each gets
 // the fixture config, no machine config and no hub, so a brief's running topics (card-facts.ts
 // runningTopics) are the throwaway repo's own plans/backlog.md, one fictional topic (RISA-2869).
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ANSWER_REFUSED_EXIT,
   codeNextRound,
@@ -14,6 +15,7 @@ import {
 } from "../review/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { skepticCommand } from "./skeptic-front.ts";
 
 const SKEPTIC = join(import.meta.dirname, "skeptic-front.ts");
 
@@ -28,7 +30,7 @@ beforeEach(() => {
 const code = (over = {}) =>
   recordVerdict(dir, { kind: "code", verdict: "go", why: "holds up", topic: "t", round: 1, ...over });
 
-describe("rounds and the brief, in a repo", () => {
+describe("rounds and the brief, in a repo", async () => {
   const git = (...a) => {
     const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
     if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
@@ -40,7 +42,7 @@ describe("rounds and the brief, in a repo", () => {
     git("commit", "-q", "-m", file);
     return git("rev-parse", "HEAD");
   };
-  const run = (...args) => {
+  const envHere = () => {
     const env = {
       ...process.env,
       RISA_CONFIG: FIXTURE_CONFIG,
@@ -51,8 +53,46 @@ describe("rounds and the brief, in a repo", () => {
     };
     delete env.RISA_SESSION;
     delete env.RISA_WATCH_DIR;
-    const r = runGroup(process.execPath, [SKEPTIC, ...args], { cwd: repo, encoding: "utf8", env });
+    return env;
+  };
+  const cli = (...args) => {
+    const r = runGroup(process.execPath, [SKEPTIC, ...args], { cwd: repo, encoding: "utf8", env: envHere() });
     return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  /** The same in this process, under that environment and in the repo. */
+  const run = async (...args) => {
+    const [was, wasIn, want] = [{ ...process.env }, process.cwd(), envHere()];
+    const swap = (from, to) => {
+      for (const k of Object.keys(from)) if (to[k] === undefined) delete process.env[k];
+      for (const [k, v] of Object.entries(to)) if (from[k] !== v) process.env[k] = v;
+    };
+    const r = { code: 0, out: "", err: "" };
+    const ended = new Error("process.exit");
+    const spies = [
+      vi.spyOn(process, "exit").mockImplementation((code) => {
+        r.code = code ?? 0;
+        throw ended;
+      }),
+      vi.spyOn(console, "log").mockImplementation((line) => void (r.out += `${line}\n`)),
+      vi.spyOn(console, "error").mockImplementation((line) => void (r.err += `${line}\n`)),
+      vi.spyOn(process.stdout, "write").mockImplementation((text) => !!(r.out += text)),
+      vi.spyOn(process.stderr, "write").mockImplementation((text) => !!(r.err += text)),
+    ];
+    swap(was, want);
+    process.chdir(repo);
+    try {
+      await skepticCommand(args);
+    } catch (e) {
+      // Review's door loads its modules by require, so its SkepticError is another copy of the class here
+      // than the one skepticCommand knows: the command's own runs (`cli`) prove how it ends each.
+      if (e !== ended && e?.constructor?.name !== "SkepticError") throw e;
+      if (e !== ended) Object.assign(r, { code: 1, err: `${e.message}\n` });
+    } finally {
+      process.chdir(wasIn);
+      swap(want, was);
+      for (const spy of spies) spy.mockRestore();
+    }
+    return r;
   };
   const evidence = (text) => {
     const file = join(dir, `evidence-${Math.random().toString(36).slice(2)}.md`);
@@ -73,8 +113,8 @@ describe("rounds and the brief, in a repo", () => {
       evidence("diff: /tmp/w.diff\n"),
       ...more,
     );
-  const record = (tip, round, verdict = "go", answer = evidence(`${verdict}\nw\n`)) =>
-    run(
+  const record = (tip, round, verdict = "go", answer = evidence(`${verdict}\nw\n`), by = run) =>
+    by(
       "record",
       "--kind",
       "code",
@@ -129,32 +169,32 @@ describe("rounds and the brief, in a repo", () => {
     wave2 = commit("wave2.txt");
   });
 
-  it("a fix tip after blockers is round 2, and --round 1 on it is refused by record and brief", () => {
+  it("a fix tip after blockers is round 2, and --round 1 on it is refused by record and brief", async () => {
     expect(codeNextRound(dir, "t", wave1, repo)).toBe(1);
-    expect(record(wave1, 2).err).toMatch(/round 1, not 2/);
+    expect((await record(wave1, 2)).err).toMatch(/round 1, not 2/);
     const answer = evidence("blockers\nwhy\nblocker loops/x.mjs:1 slice 1: ONE\n");
-    expect(record(wave1, 1, "blockers", answer).code).toBe(0);
+    expect((await record(wave1, 1, "blockers", answer)).code).toBe(0);
     expect(codeNextRound(dir, "t", fix, repo)).toBe(2);
-    const refused = record(fix, 1);
+    const refused = record(fix, 1, "go", undefined, cli);
     expect(refused.code).toBe(1);
     expect(refused.err).toMatch(/--round 2/);
-    expect(brief(fix, 1).err).toMatch(/--round 2/);
+    expect((await brief(fix, 1)).err).toMatch(/--round 2/);
     expect(listRecords(dir)).toHaveLength(1);
   });
 
-  it("record --findings keeps every finding line; a code go without it records nothing (RISA-2748)", () => {
-    const missing = record(wave1, 1, "go", null);
+  it("record --findings keeps every finding line; a code go without it records nothing (RISA-2748)", async () => {
+    const missing = await record(wave1, 1, "go", null);
     expect(missing.code).toBe(1);
     expect(missing.err).toMatch(/--findings/);
     const answer = evidence(
       "blockers\nwhy\nblocker loops/x.mjs:1 slice 1: ONE\nfollow-up loops/y.mjs:2 TWO\n",
     );
-    expect(record(wave1, 1, "blockers", answer).code).toBe(0);
+    expect((await record(wave1, 1, "blockers", answer)).code).toBe(0);
     expect(listRecords(dir)[0].findings.map((f) => f.level)).toEqual(["blocker", "follow-up"]);
   });
 
-  it("the brief asks for the answer as the final message, which the session saves and records; the agent writes no file (RISA-3377)", () => {
-    const r = brief(wave1, 1);
+  it("the brief asks for the answer as the final message, which the session saves and records; the agent writes no file (RISA-3377)", async () => {
+    const r = await brief(wave1, 1);
     expect(r.err).toBe("");
     const answer = r.out.split("## Your answer")[1].split("\n## ")[0];
     expect(answer).toContain("your final message");
@@ -164,10 +204,10 @@ describe("rounds and the brief, in a repo", () => {
     expect(answer).not.toContain("your answer's file");
   });
 
-  it("a final message saved byte for byte records every finding; a missing file records nothing and names it (RISA-3377)", () => {
+  it("a final message saved byte for byte records every finding; a missing file records nothing and names it (RISA-3377)", async () => {
     const answers = testTempDir("skeptic-code-answer-");
     const gone = join(answers, "no-such-answer.md");
-    const missing = record(wave1, 1, "blockers", gone);
+    const missing = await record(wave1, 1, "blockers", gone);
     expect(missing.code).toBe(1);
     expect(missing.err).toContain(gone);
     expect(listRecords(dir)).toHaveLength(0);
@@ -176,7 +216,7 @@ describe("rounds and the brief, in a repo", () => {
       "blockers\nwhy it fails\nblocker loops/x.mjs:3-7 slice 1: ONE\nfollow-up loops/y.mjs:2 TWO\ntest-pruning loops/z.test.mjs:9 THREE";
     const saved = join(answers, "answer.md");
     writeFileSync(saved, message);
-    expect(record(wave1, 1, "blockers", saved).code).toBe(0);
+    expect(record(wave1, 1, "blockers", saved, cli).code).toBe(0);
     expect(listRecords(dir)[0].findings.map((f) => f.level)).toEqual([
       "blocker",
       "follow-up",
@@ -185,13 +225,13 @@ describe("rounds and the brief, in a repo", () => {
     expect(listRecords(dir)).toHaveLength(1);
   });
 
-  it("blockers on a sonnet and an opus slice print each one's slice and model, and one --redo line (RISA-2117)", () => {
+  it("blockers on a sonnet and an opus slice print each one's slice and model, and one --redo line (RISA-2117)", async () => {
     const bare = evidence("blockers\nwhy\nblocker loops/x.mjs:1 ONE\n");
-    expect(record(wave1, 1, "blockers", bare).err).toMatch(/names its slice/);
+    expect((await record(wave1, 1, "blockers", bare)).err).toMatch(/names its slice/);
     const answer = evidence(
       "blockers\nwhy\nblocker loops/x.mjs:1 slice 1: ONE\nblocker loops/y.mjs:2 slice 2: TWO\nblocker loops/z.mjs:3 slice 2: THREE\n",
     );
-    const r = record(wave1, 1, "blockers", answer);
+    const r = await record(wave1, 1, "blockers", answer);
     expect(r.err).toBe("");
     const lines = r.out.trim().split("\n");
     expect(lines).toContain("blocker loops/x.mjs:1: slice 1, opus");
@@ -201,7 +241,7 @@ describe("rounds and the brief, in a repo", () => {
     ]);
   });
 
-  it("a slice already rerun heads the brief as opus, and its blocker prints no --redo line (RISA-2117)", () => {
+  it("a slice already rerun heads the brief as opus, and its blocker prints no --redo line (RISA-2117)", async () => {
     const watch = join(repo, ".loops/.watch/t");
     mkdirSync(watch, { recursive: true });
     writeFileSync(
@@ -209,8 +249,15 @@ describe("rounds and the brief, in a repo", () => {
       `${JSON.stringify({ slice: 2, from: "sonnet", to: "opus", why: "code-blocker", tokens: 1, at: "2026-01-01T00:00:00Z" })}\n`,
     );
     try {
-      expect(brief(wave1, 1).out).toContain("## Slice 2: SLICE-TWO-HEADING\n\n**Model: opus (rerun)**");
-      const r = record(wave1, 1, "blockers", evidence("blockers\nwhy\nblocker loops/y.mjs:2 slice 2: TWO\n"));
+      expect((await brief(wave1, 1)).out).toContain(
+        "## Slice 2: SLICE-TWO-HEADING\n\n**Model: opus (rerun)**",
+      );
+      const r = await record(
+        wave1,
+        1,
+        "blockers",
+        evidence("blockers\nwhy\nblocker loops/y.mjs:2 slice 2: TWO\n"),
+      );
       expect(r.err).toBe("");
       expect(r.out).toContain("slice 2, opus, already rerun");
       expect(r.out).not.toContain("--redo");
@@ -226,22 +273,22 @@ describe("rounds and the brief, in a repo", () => {
     expect(codeNextRound(dir, "t", wave2, repo)).toBe(1);
   });
 
-  it("refuses a third round-2 brief after two round-2 blockers, and briefs again once the topic lands", () => {
+  it("refuses a third round-2 brief after two round-2 blockers, and briefs again once the topic lands", async () => {
     code({ tip: wave1, round: 1, verdict: "blockers" });
     code({ tip: fix, round: 2, verdict: "blockers" });
     code({ tip: fix, round: 2, verdict: "blockers" });
-    const third = brief(wave2, 2);
+    const third = await brief(wave2, 2);
     expect(third.code).toBe(1);
     expect(third.err).toMatch(/override/);
     markLanded(dir, "t", Date.now() + 1);
-    expect(brief(wave2, 1).code).toBe(0);
+    expect((await brief(wave2, 1)).code).toBe(0);
   });
 
   it("the brief carries the card, the slice sections whole, the diff stat, the closed list and at most 10 hints", () => {
     const hints = Array.from({ length: 11 }, (_, i) => `hint: loops/f${i + 1}.mjs:${i + 1} a reason`).join(
       "\n",
     );
-    const r = run(
+    const r = cli(
       ...["brief", "code", "--topic", "t", "--tip", wave1, "--round", "1"],
       ...["--evidence", evidence(`diff: /tmp/w.diff\n${hints}\n`)],
     );
@@ -263,20 +310,20 @@ describe("rounds and the brief, in a repo", () => {
     expect(r.out).toContain("money, data loss, a live deploy, a new dependency; and when unsure.");
   });
 
-  it("a round-1 brief past a go diffs only from the go's tip, naming it; with no go, from the trunk (RISA-3089)", () => {
+  it("a round-1 brief past a go diffs only from the go's tip, naming it; with no go, from the trunk (RISA-3089)", async () => {
     const stat = (r) => r.out.split("## The diff")[1].split("## ")[0];
-    const whole = brief(wave2, 1);
+    const whole = await brief(wave2, 1);
     expect(stat(whole)).toContain("wave1.txt");
     expect(whole.out).not.toContain(wave1);
     code({ tip: wave1, round: 1, verdict: "go" });
-    const since = brief(wave2, 1);
+    const since = await brief(wave2, 1);
     expect(since.err).toBe("");
     expect(stat(since)).toContain("wave2.txt");
     expect(stat(since)).not.toContain("wave1.txt");
     expect(stat(since)).toContain(wave1);
   });
 
-  it("a round-1 brief past a go inlines only the slices merged after it, and record takes a blocker on those only; with no go, every slice since the trunk (RISA-3099, RISA-3136)", () => {
+  it("a round-1 brief past a go inlines only the slices merged after it, and record takes a blocker on those only; with no go, every slice since the trunk (RISA-3099, RISA-3136)", async () => {
     const merge = (n, file) => {
       git("checkout", "-q", "-b", `slice/t/${n}`, "merges");
       commit(file);
@@ -288,27 +335,27 @@ describe("rounds and the brief, in a repo", () => {
     const first = merge(1, "one.txt");
     const second = merge(2, "two.txt");
     git("checkout", "-q", "prd/t");
-    const whole = brief(second, 1);
+    const whole = await brief(second, 1);
     expect(whole.out).toContain("## Slice 1: SLICE-ONE-HEADING");
     expect(whole.out).toContain("## Slice 2: SLICE-TWO-HEADING");
     const blocker = (...n) =>
       evidence(`blockers\nwhy\n${n.map((s) => `blocker loops/x.mjs:${s} slice ${s}: X\n`).join("")}`);
-    const both = record(second, 1, "blockers", blocker(1, 2));
+    const both = await record(second, 1, "blockers", blocker(1, 2));
     expect(both.err).toBe("");
     expect(listRecords(dir)[0].findings.map((f) => f.slice)).toEqual([1, 2]);
     dir = mkdtempSync(join(root, "store-")); // a fresh store: no blockers below the go
     code({ tip: first, round: 1, verdict: "go" });
-    const since = brief(second, 1);
+    const since = await brief(second, 1);
     expect(since.err).toBe("");
     expect(since.out).toContain("## Slice 2: SLICE-TWO-HEADING");
     expect(since.out).not.toContain("## Slice 1: SLICE-ONE-HEADING");
-    const before = record(second, 1, "blockers", blocker(1));
+    const before = record(second, 1, "blockers", blocker(1), cli);
     expect(before.code).toBe(ANSWER_REFUSED_EXIT);
     expect(before.err).toMatch(/names slice 1/);
-    expect(record(second, 1, "blockers", blocker(2)).code).toBe(0);
+    expect((await record(second, 1, "blockers", blocker(2))).code).toBe(0);
   });
 
-  it("a plan in parts: the brief holds the card and each part of the landing whole, the others named only, and a blocker needs no slice (RISA-4686)", () => {
+  it("a plan in parts: the brief holds the card and each part of the landing whole, the others named only, and a blocker needs no slice (RISA-4686)", async () => {
     const plan = (states) =>
       "# Plan: t\n\n| Part | Title | Wave | State | Merge |\n| ---- | ----- | ---- | ----- | ----- |\n" +
       states.map((s, i) => `| ${i + 1} | P | ${i < 2 ? 1 : 2} | ${s} | |\n`).join("") +
@@ -318,7 +365,8 @@ describe("rounds and the brief, in a repo", () => {
       git("commit", "-q", "-am", "the plan in parts");
       return git("rev-parse", "HEAD");
     };
-    const partOf = (tip, part) => JSON.parse(brief(tip, 1, "--parts").out).find((p) => p.part === part);
+    const partOf = async (tip, part) =>
+      JSON.parse((await brief(tip, 1, "--parts")).out).find((p) => p.part === part);
     const partsOf = (tip) => partOf(tip, "parts");
     git("checkout", "-q", "-b", "parts", wave2);
     const none = tipWith(["to do", "to do", "to do"]);
@@ -327,22 +375,22 @@ describe("rounds and the brief, in a repo", () => {
     const emptied = git("rev-parse", "HEAD");
     const tip = tipWith(["landed", "done", "to do"]);
     git("checkout", "-q", "prd/t");
-    expect(partsOf(none)).toMatchObject({ parts: [1, 2, 3], others: [] });
-    expect(partsOf(tip)).toMatchObject({ parts: [2], others: [1, 3] });
+    expect(await partsOf(none)).toMatchObject({ parts: [1, 2, 3], others: [] });
+    expect(await partsOf(tip)).toMatchObject({ parts: [2], others: [1, 3] });
     // Only a plan in parts is asked for the card's goals.
-    expect(partOf(tip, "goals")).toMatchObject({ goals: 2, earlier: 0 });
-    expect(partOf(wave1, "goals")).toBeUndefined();
-    expect(JSON.parse(run("goals", "--topic", "t", "--tip", tip).out)).toHaveLength(2);
-    expect(run("goals", "--topic", "no-such", "--tip", tip).code).toBe(1);
+    expect(await partOf(tip, "goals")).toMatchObject({ goals: 2, earlier: 0 });
+    expect(await partOf(wave1, "goals")).toBeUndefined();
+    expect(JSON.parse((await run("goals", "--topic", "t", "--tip", tip)).out)).toHaveLength(2);
+    expect((await run("goals", "--topic", "no-such", "--tip", tip)).code).toBe(1);
     // An empty plan is none: no goals would hide it.
-    expect(run("goals", "--topic", "t", "--tip", emptied).code).toBe(1);
-    const { out } = brief(tip, 1);
+    expect((await run("goals", "--topic", "t", "--tip", emptied)).code).toBe(1);
+    const { out } = await brief(tip, 1);
     expect(out).toContain("CARD-PROMISE");
     expect(out).toContain("ACCEPT-TWO");
     expect(out).not.toContain("ACCEPT-ONE");
     expect(out).not.toContain("ACCEPT-THREE");
     expect(out).toContain("wave1.txt"); // the whole diff from the trunk
-    const r = record(
+    const r = await record(
       tip,
       1,
       "blockers",
@@ -353,7 +401,7 @@ describe("rounds and the brief, in a repo", () => {
     expect(r.out).not.toMatch(/--redo|slice/);
   });
 
-  it("a fix topic's parts: the items they name stand in the card's place, one that can't be read named; a topic with a PRD has none (RISA-4689)", () => {
+  it("a fix topic's parts: the items they name stand in the card's place, one that can't be read named; a topic with a PRD has none (RISA-4689)", async () => {
     const plan = (topic) =>
       `# Plan: ${topic}\n\n| Part | Title | Wave | State | Merge |\n| - | - | - | - | - |\n| 4 | A | 1 | done | |\n| 5 | B | 1 | done | |\n| 6 | C | 1 | done | |\n| 7 | D | 2 | to do | |\n\n## Part 4: A (B-1)\n\n## Part 5: B (B-2)\n\n## Part 6: C (B-99)\n\n## Part 7: D (B-3)\n`;
     git("checkout", "-q", "-b", "fixes", wave2);
@@ -367,32 +415,32 @@ describe("rounds and the brief, in a repo", () => {
         ...["brief", "code", "--topic", topic, "--tip", tip, "--round", "1"],
         ...["--evidence", evidence("diff: /tmp/w.diff\n"), ...more],
       );
-    const card = (topic) => JSON.parse(of(topic, "--parts").out).find((p) => p.part === "card");
-    expect(card("fixes-lamp")).toEqual({
+    const card = async (topic) => JSON.parse((await of(topic, "--parts")).out).find((p) => p.part === "card");
+    expect(await card("fixes-lamp")).toEqual({
       part: "card",
       card: "none",
       items: ["B-1", "B-2", "B-99"],
       unread: ["B-99"],
     });
-    expect(card("t").items).toBeUndefined();
-    expect(JSON.parse(of("fixes-lamp", "--parts").out).some((p) => p.part === "goals")).toBe(false);
-    const { out, err, code: status } = of("fixes-lamp");
+    expect((await card("t")).items).toBeUndefined();
+    expect(JSON.parse((await of("fixes-lamp", "--parts")).out).some((p) => p.part === "goals")).toBe(false);
+    const { out, err, code: status } = await of("fixes-lamp");
     expect(status).toBe(0);
     expect(err).toContain("B-99");
     expect(out).toContain("ITEM-TEXT-1");
     expect(out).toContain("ITEM-TEXT-2");
     expect(out).not.toContain("ITEM-TEXT-3");
     expect(out).toMatch(/B-99[^]*couldn't be read/);
-    expect(of("t").out).not.toContain("ITEM-TEXT");
+    expect((await of("t")).out).not.toContain("ITEM-TEXT");
   });
 
-  it("a topic named like a hotfix is briefed from its plan: the branch tells one, not the name", () => {
+  it("a topic named like a hotfix is briefed from its plan: the branch tells one, not the name", async () => {
     git("checkout", "-q", "-b", "prd/hotfix-path", wave2);
     writeFileSync(join(repo, "plans/hotfix-path-plan.md"), "# Plan\n\n## Slice 1: THE-PATH\n");
     git("add", ".");
     git("commit", "-q", "-m", "a plan");
     const tip = git("rev-parse", "HEAD");
-    const r = run(
+    const r = await run(
       ...["brief", "code", "--topic", "hotfix-path", "--tip", tip, "--round", "1"],
       ...["--evidence", evidence("diff: /tmp/w.diff\n")],
     );
@@ -400,16 +448,16 @@ describe("rounds and the brief, in a repo", () => {
     expect(r.out).toContain("## Slice 1: THE-PATH");
   });
 
-  it("round 2's brief carries the earlier round", () => {
+  it("round 2's brief carries the earlier round", async () => {
     code({ tip: wave1, round: 1, verdict: "blockers" });
     const earlier = evidence("blocker loops/x.mjs:3 EARLIER-BLOCKER\n");
-    const r = brief(fix, 2, "--earlier", earlier);
+    const r = await brief(fix, 2, "--earlier", earlier);
     expect(r.err).toBe("");
     expect(r.out).toContain("EARLIER-BLOCKER");
     expect(r.out).toContain("round 2");
   });
 
-  it("reads the plan's slice headings at the reviewed tip, not the main checkout's (RISA-2246)", () => {
+  it("reads the plan's slice headings at the reviewed tip, not the main checkout's (RISA-2246)", async () => {
     git("checkout", "-q", "-b", "amended", wave2);
     writeFileSync(
       join(repo, "plans/t-plan.md"),
@@ -418,7 +466,7 @@ describe("rounds and the brief, in a repo", () => {
     git("commit", "-q", "-am", "amend the plan");
     const amended = git("rev-parse", "HEAD");
     git("checkout", "-q", "prd/t");
-    const r = brief(amended, 1);
+    const r = await brief(amended, 1);
     expect(r.err).toBe("");
     expect(r.out).toContain("## Slice 3: AMENDED-ON-THE-BRANCH");
     expect(r.out).not.toContain("SLICE-TWO-HEADING");

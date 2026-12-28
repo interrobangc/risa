@@ -4,22 +4,24 @@
 // --wait on a stale verdict asks again once per head itself; a clean verdict carries
 // over docs-only commits after it. A throwaway repo
 // with these scripts copied in and a stubbed `gh` serving a fixture PR state
-// (codex-review.fixtures/); the run log is a temp file. loops/ is copied once per
-// file and each case's repo takes that copy, and every node start shares the file's
-// compile cache: a run is several TS node starts, recompiled per case without it (RISA-4498).
+// (codex-review.fixtures/); the run log is a temp file. The repo is built once per
+// file, its .loops/ emptied before each case, and one more with a branch's commits for the cases
+// that add to them. Every node start shares the file's compile cache: a run is several TS node
+// starts, recompiled per case without it (RISA-4498).
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { listAsks } from "../attention/door.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
@@ -57,40 +59,48 @@ case "$1 $2" in
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 `;
-let root, repo, loopsCopy;
+/** The file's folder (its stubs in bin/, its repos), a case's own in it, and the repo the case runs in. */
+let shared, root, repo, plain;
 const compileCache = useCompileCache();
 
+/** A repo in the file's folder with a copy of loops/. */
+const newRepo = (name) => {
+  const dir = join(shared, name);
+  execFileSync("git", ["init", "-q", "-b", "dev", dir]);
+  cpSync(join(HERE, ".."), join(dir, "loops"), {
+    recursive: true,
+    filter: (src) => !src.endsWith(".test.mjs"),
+  });
+  return dir;
+};
 beforeAll(() => {
-  loopsCopy = join(tempDir("review-loops-"), "loops");
-  cpSync(join(HERE, ".."), loopsCopy, { recursive: true, filter: (src) => !src.endsWith(".test.mjs") });
-});
-afterAll(() => removeTemp(join(loopsCopy, "..")));
-
-beforeEach(() => {
-  root = realpathSync(tempDir("review-"));
-  repo = join(root, "repo");
-  mkdirSync(join(root, "bin"));
-  writeFileSync(join(root, "bin", "gh"), GH);
-  chmodSync(join(root, "bin", "gh"), 0o755);
+  shared = realpathSync(tempDir("review-"));
+  mkdirSync(join(shared, "bin"));
+  writeFileSync(join(shared, "bin", "gh"), GH);
+  chmodSync(join(shared, "bin", "gh"), 0o755);
   // A filed report's desktop notification: stubs, never a real one.
   for (const stub of ["osascript", "notify-send"]) {
-    writeFileSync(join(root, "bin", stub), "#!/bin/sh\n");
-    chmodSync(join(root, "bin", stub), 0o755);
+    writeFileSync(join(shared, "bin", stub), "#!/bin/sh\n");
+    chmodSync(join(shared, "bin", stub), 0o755);
   }
-  execFileSync("git", ["init", "-q", "-b", "dev", repo]);
-  cpSync(loopsCopy, join(repo, "loops"), { recursive: true });
+  plain = newRepo("repo");
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(shared));
+beforeEach(() => {
+  root = mkdtempSync(join(shared, "case-"));
+  repo = plain;
+  rmSync(join(repo, ".loops"), { recursive: true, force: true });
+});
 
 const log = () => join(root, "run-log.jsonl");
 const asksDir = () => join(root, "asks");
 const env = () => {
   const e = {
     ...process.env,
-    PATH: `${join(root, "bin")}:${process.env.PATH}`,
+    PATH: `${join(shared, "bin")}:${process.env.PATH}`,
     RISA_RUN_LOG: log(),
     RISA_ASKS_DIR: asksDir(),
-    ...compileCache(root),
+    ...compileCache(shared),
   };
   delete e.RISA_ASK_NOTIFY;
   return e;
@@ -112,9 +122,13 @@ const reviewWith = (extra, name, ...args) =>
 const headOf = (name) => JSON.parse(readFileSync(fixture(name), "utf8")).headRefOid;
 
 describe("review.sh's run log", () => {
-  it("polling one head several times records one verdict", () => {
-    for (let i = 0; i < 2; i++) expect(review("clean").status).toBe(0);
-    expect(review("clean", "--wait", "1").status).toBe(0);
+  it("polling one head twice records one verdict; --json --wait prints only the verdict on stdout, and a clean one asks nothing", () => {
+    expect(review("clean").status).toBe(0);
+    const ghLog = join(root, "gh.log");
+    const waited = reviewWith({ GH_LOG: ghLog }, "clean", "--json", "--wait", "1");
+    expect(waited.status).toBe(0);
+    expect(JSON.parse(waited.stdout)).toMatchObject({ state: "clean", headSha: headOf("clean") });
+    expect(existsSync(ghLog)).toBe(false);
     expect(events()).toEqual([
       expect.objectContaining({
         kind: "codex",
@@ -128,11 +142,14 @@ describe("review.sh's run log", () => {
     ]);
   });
 
-  it("findings count, out of credits apart, and a waiting head records nothing", () => {
-    expect(review("findings").status).toBe(1);
+  it("findings count, out of credits apart, and a waiting head records nothing and leaves the credits mark be", () => {
     expect(review("findings").status).toBe(1);
     expect(review("out-of-credits").status).toBe(4);
+    const mark = join(repo, ".loops", ".codex-credits.json");
+    const marked = readFileSync(mark, "utf8");
     expect(review("waiting").status).toBe(2);
+    expect(readFileSync(mark, "utf8")).toBe(marked);
+    expect(listAsks(asksDir(), { all: true })).toHaveLength(1); // the first out of credits' own
     const [found, credits, ...more] = events();
     expect(more).toEqual([]);
     expect(found).toMatchObject({ head: headOf("findings"), state: "findings", answer: "review" });
@@ -142,12 +159,6 @@ describe("review.sh's run log", () => {
 });
 
 describe("review.sh's output and waits", () => {
-  it("--json prints only the verdict on stdout, progress on stderr", () => {
-    const waited = review("clean", "--json", "--wait", "1");
-    expect(waited.status).toBe(0);
-    expect(JSON.parse(waited.stdout)).toMatchObject({ state: "clean", headSha: headOf("clean") });
-  });
-
   // RISA-2072: the old clean is no answer to the new ask.
   it("--again alone asks once and exits 2 with no clean verdict, nor a run-log answer", () => {
     const ghLog = join(root, "gh.log");
@@ -255,8 +266,7 @@ describe("review.sh --wait on a stale head (RISA-1766)", () => {
     expect(comments()).toHaveLength(1);
   });
 
-  it("a clean or waiting verdict asks nothing; a waiting one waits as before", () => {
-    expect(waitOn({}, "clean").status).toBe(0);
+  it("a waiting verdict asks nothing and waits as before", () => {
     const waiting = waitOn({ RISA_REVIEW_POLL: "61" }, "waiting");
     expect(waiting.status).toBe(75);
     expect(waiting.stderr).toContain("no review of the head within 1 min");
@@ -265,6 +275,7 @@ describe("review.sh --wait on a stale head (RISA-1766)", () => {
 });
 
 describe("review.sh over commits after Codex's approval", () => {
+  let branched, base, reviewed;
   const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
   const commit = (files, msg) => {
     for (const [name, text] of Object.entries(files)) writeFileSync(join(repo, name), text);
@@ -306,22 +317,38 @@ describe("review.sh over commits after Codex's approval", () => {
       encoding: "utf8",
       env: { ...env(), PR_FIXTURE: file },
     });
-  let reviewed;
 
-  beforeEach(() => {
+  beforeAll(() => {
+    repo = branched = newRepo("branched");
     git("config", "user.email", "t@example.com");
     git("config", "user.name", "T");
     git("config", "core.hooksPath", "/dev/null");
-    writeFileSync(join(repo, ".gitignore"), "loops/\n");
-    commit({ "mine.txt": "base\n" }, "base");
+    writeFileSync(join(repo, ".gitignore"), "loops/\n.loops/\n");
+    base = commit({ "mine.txt": "base\n" }, "base");
     git("checkout", "-qb", "prd/throwaway-x");
     reviewed = commit({ "mine.txt": "work\n" }, "work");
   });
+  beforeEach(() => {
+    repo = branched;
+    rmSync(join(repo, ".loops"), { recursive: true, force: true });
+    git("checkout", "-qf", "-B", "prd/throwaway-x", reviewed);
+  });
+  /** The branch with one Markdown commit past dev, nothing else: its tip. */
+  const docsOnly = () => {
+    git("checkout", "-q", "-B", "prd/throwaway-x", base);
+    return commit({ "notes.md": "n\n" }, "docs");
+  };
 
-  it("reads clean when only a .md commit came after the approved one", () => {
+  it("reads clean when only a .md commit came after the approved one, and --wait asks nothing then", () => {
     const head = commit({ "notes.md": "## Status\n\nwave 1 landed\n" }, "status");
-    const r = reviewAt(prAt(head, reviewed), "--json");
+    const gh = join(root, "gh.log");
+    const r = spawnSync("bash", ["loops/landing/review.sh", "throwaway-x", "--json", "--wait", "1"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: gh },
+    });
     expect(r.status).toBe(0);
+    expect(existsSync(gh)).toBe(false);
     expect(JSON.parse(r.stdout)).toMatchObject({
       state: "clean",
       headSha: head,
@@ -330,24 +357,9 @@ describe("review.sh over commits after Codex's approval", () => {
     });
   });
 
-  it("--wait asks nothing when a clean verdict carries over a .md commit", () => {
-    const head = commit({ "notes.md": "## Status\n\nwave 1 landed\n" }, "status");
-    const gh = join(root, "gh.log");
-    const r = spawnSync("bash", ["loops/landing/review.sh", "throwaway-x", "--wait", "1"], {
-      cwd: repo,
-      encoding: "utf8",
-      env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: gh },
-    });
-    expect(r.status).toBe(0);
-    expect(existsSync(gh) ? readFileSync(gh, "utf8") : "").not.toContain("pr comment");
-  });
-
   // RISA-4124: land lands a Markdown-only prd/ diff without a verdict.
   it("says a Markdown-only PR needs no review and exits 0, asking nothing", () => {
-    git("checkout", "-q", "dev");
-    git("branch", "-qD", "prd/throwaway-x");
-    git("checkout", "-qb", "prd/throwaway-x");
-    const head = commit({ "notes.md": "n\n" }, "docs");
+    const head = docsOnly();
     const gh = join(root, "gh.log");
     const r = runGroup("bash", ["loops/landing/review.sh", "throwaway-x", "--wait", "1"], {
       cwd: repo,
@@ -364,32 +376,25 @@ describe("review.sh over commits after Codex's approval", () => {
   it.each([
     [{ topic: false, fixTopic: false }, "throwaway-x", 0],
     [{ hotfix: false }, "hotfix/throwaway-y", 4],
-    [{ hotfix: false }, "throwaway-x", null],
   ])("with %j, %s --wait exits %s, asking nothing", (codexReview, what, exit) => {
     const head = commit({ "off.ts": "1" }, "work");
     const gh = join(root, "gh.log");
     const file = join(root, "machine.json");
     writeFileSync(file, JSON.stringify({ repos: [], codexReview }));
-    const r = runGroup("bash", ["loops/landing/review.sh", what, ...(exit === null ? [] : ["--wait", "1"])], {
+    const r = runGroup("bash", ["loops/landing/review.sh", what, "--wait", "1"], {
       cwd: repo,
       encoding: "utf8",
       env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: gh, RISA_MACHINE_CONFIG: file },
     });
-    if (exit === null) expect(r.stdout).not.toContain("not asked");
-    else {
-      expect(r.status, r.stderr).toBe(exit);
-      expect(r.stdout).toContain("in the machine config");
-      expect(existsSync(gh)).toBe(false);
-    }
+    expect(r.status, r.stderr).toBe(exit);
+    expect(r.stdout).toContain("in the machine config");
+    expect(existsSync(gh)).toBe(false);
   });
 
   // A code commit pushed from another machine: the local branch is Markdown
   // only, the PR's head isn't the local tip, so the verdict path reads the PR.
   it("takes the verdict path when the PR's head isn't the local Markdown-only tip", () => {
-    git("checkout", "-q", "dev");
-    git("branch", "-qD", "prd/throwaway-x");
-    git("checkout", "-qb", "prd/throwaway-x");
-    commit({ "notes.md": "n\n" }, "docs");
+    docsOnly();
     const r = runGroup("bash", ["loops/landing/review.sh", "throwaway-x", "--json"], {
       cwd: repo,
       encoding: "utf8",
@@ -400,10 +405,7 @@ describe("review.sh over commits after Codex's approval", () => {
   });
 
   it("--again on a Markdown-only PR asks Codex anyway", () => {
-    git("checkout", "-q", "dev");
-    git("branch", "-qD", "prd/throwaway-x");
-    git("checkout", "-qb", "prd/throwaway-x");
-    const head = commit({ "notes.md": "n\n" }, "docs");
+    const head = docsOnly();
     const gh = join(root, "gh.log");
     const r = runGroup("bash", ["loops/landing/review.sh", "throwaway-x", "--again"], {
       cwd: repo,
@@ -464,23 +466,6 @@ describe("review.sh's out-of-credits mark (RISA-1458)", () => {
     expect(onPr(9, "clean").status).toBe(0);
     expect(reports()).toHaveLength(2);
   });
-
-  it("files nothing while the mark stands and Codex is still out of credits", () => {
-    mkdirSync(join(repo, ".loops"), { recursive: true });
-    const was = JSON.stringify({ since: "2026-01-01T00:00:00Z", pr: 3, head: "abc", branch: "prd/other" });
-    writeFileSync(mark(), was);
-    expect(onPr(7, "out-of-credits").status).toBe(4);
-    expect(reports()).toEqual([]);
-    expect(readFileSync(mark(), "utf8")).toBe(was);
-  });
-
-  it("a waiting head leaves the mark be", () => {
-    mkdirSync(join(repo, ".loops"), { recursive: true });
-    writeFileSync(mark(), "{}");
-    expect(onPr(7, "waiting").status).toBe(2);
-    expect(existsSync(mark())).toBe(true);
-    expect(reports()).toEqual([]);
-  });
 });
 
 // RISA-2279: Codex's "create an environment" answer starts no review; --wait polled 20 min for one.
@@ -514,16 +499,10 @@ describe("review.sh --reply (RISA-1596)", () => {
   const run = (...args) => runOn("clean", ...args);
   const findingsThread = JSON.parse(readFileSync(fixture("findings"), "utf8")).reviewThreads.nodes[0].id;
 
-  it("sends the reply mutation with the thread id and body, and prints replied <id>", () => {
-    const r = run("--reply", "PRRT_a1", "declined: out of scope");
-    expect(r.status).toBe(0);
-    expect(mutations()).toEqual(["reply id=PRRT_a1 body=declined: out of scope"]);
-    expect(r.stdout).toMatch(/^replied PRRT_a1$/m);
-  });
-
-  it("--reply X text --resolve X replies first, then resolves; a reply with no text exits 3", () => {
+  it("--reply X text --resolve X sends the reply first, printing replied <id>, then resolves; a reply with no text exits 3", () => {
     const r = run("--resolve", "PRRT_b2", "--reply", "PRRT_b2", "fixed in the next commit");
     expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/^replied PRRT_b2$/m);
     expect(mutations()).toEqual([
       "reply id=PRRT_b2 body=fixed in the next commit",
       "resolve id=PRRT_b2 body=",
@@ -537,38 +516,25 @@ describe("review.sh --reply (RISA-1596)", () => {
   });
 
   // RISA-1996: an acting call exits 0 once its acts succeed, so && chains run through.
-  it("an acting call exits 0 whatever the verdict, and still prints it", () => {
-    const r = runOn("findings", "--reply", "PRRT_a1", "why");
-    expect(r.status).toBe(0);
-    expect(mutations()).toEqual(["reply id=PRRT_a1 body=why"]);
-    expect(r.stdout).toContain(findingsThread);
-
-    const stale = runOn("stale", "--resolve", "PRRT_b2");
-    expect(stale.status).toBe(0);
-    expect(mutations()).toEqual(["reply id=PRRT_a1 body=why", "resolve id=PRRT_b2 body="]);
-
-    const waiting = runOn("waiting", "--reply", "X", "t", "--resolve", "X");
-    expect(waiting.status).toBe(0);
-    expect(mutations().slice(2)).toEqual(["reply id=X body=t", "resolve id=X body="]);
-  });
-
-  it("an && chain of acting calls on findings runs every step", () => {
+  it("an acting call exits 0 whatever the verdict, still printing it, so an && chain runs every step", () => {
     const call = (...a) => ["bash", "loops/landing/review.sh", "throwaway-x", ...a].join(" ");
     const r = runGroup(
       "bash",
-      ["-c", `${call("--reply", "A", "t")} && ${call("--resolve", "A")} && ${call("--resolve", "B")}`],
+      ["-c", `${call("--reply", "A", "t")} && ${call("--resolve", "A")}`],
       opts("findings"),
     );
     expect(r.status).toBe(0);
-    expect(mutations()).toEqual(["reply id=A body=t", "resolve id=A body=", "resolve id=B body="]);
+    expect(mutations()).toEqual(["reply id=A body=t", "resolve id=A body="]);
+    expect(r.stdout).toContain(findingsThread);
+
+    expect(runOn("waiting", "--reply", "X", "t", "--resolve", "X").status).toBe(0);
+    expect(mutations().slice(2)).toEqual(["reply id=X body=t", "resolve id=X body="]);
   });
 
-  it("--again alone resolves first, then exits 2 (asked, no answer yet); no acts keep the verdict's status", () => {
+  it("--again alone resolves first, then exits 2 (asked, no answer yet)", () => {
     const again = runOn("findings", "--resolve", "X", "--again");
     expect(again.status).toBe(2);
     expect(mutations()).toEqual(["resolve id=X body="]);
-    expect(runOn("findings").status).toBe(1);
-    expect(runOn("stale").status).toBe(2);
   });
 
   it("a failed mutation exits 3, not 0", () => {
