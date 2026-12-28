@@ -162,6 +162,7 @@ const deps = () => ({
     isBuilder: () => true,
     usersHotfix: () => false,
     goals: () => [],
+    orderRefused: () => null,
     rowOpen: () => true,
     cutOff: () => false,
     begun: () => {},
@@ -938,6 +939,110 @@ describe("past round-3 blockers (RISA-4727)", () => {
     const r = await land(["--by-user"], {}, "hotfix/lamp");
     expect(r.code, r.text).toBe(0);
     expect(landed()).toBe("land|hotfix/lamp|--pr|--no-review|--by-user|-m|feat(t): two|");
+  });
+
+  describe("on an order of the user's (RISA-5627)", () => {
+    const READERS = { coordinator: null, fable: "claude-fable-5-2", opus: "opus" };
+    const say = (reader, over = {}) =>
+      recordVerdict(env.RISA_SKEPTIC_DIR, {
+        ...{ kind: "land", verdict: "go", why: "it holds", action: "past-rounds", topic: "t", tip: tip() },
+        ...{ reader, model: READERS[reader], ...over },
+      });
+    const all = () => Object.keys(READERS).map((reader) => say(reader).id);
+    const spent = () => {
+      blocked(3);
+      commit(wt, "src/two.txt", "fixed\n");
+    };
+    beforeEach(() => {
+      on("land", `printf '%s|' "$@" > "$CASE/landed"; printf '%s' "$RISA_LAND_ORDER" > "$CASE/word"`);
+      on("ask", `printf '%s|' "$@" > "$CASE/told"`);
+    });
+    const refused = async (why, more = {}) => {
+      const r = await land(["--order", "p9"], more);
+      expect(r.code, r.text).toBe(1);
+      expect(r.text).toContain(why);
+      expect(calls()).not.toContain("land");
+    };
+
+    it("lands on the three yeses to its tip, as on the user's word, and the report is told the order and each", async () => {
+      spent();
+      const ids = all();
+      const r = await land(["--order", "p9"]);
+      expect(r.code, r.text).toBe(0);
+      expect(landed()).toBe("land|t|--by-user|-m|feat(t): two|");
+      expect(readFileSync(join(kase, "word"), "utf8")).toBe("p9");
+      const told = readFileSync(join(kase, "told"), "utf8");
+      for (const said of ["prd/t", "order p9", ...ids]) expect(told).toContain(said);
+    });
+
+    it("says so when the user couldn't be told of it, and tells them nothing where it didn't land", async () => {
+      spent();
+      all();
+      on("ask", "echo 'the hub is down' >&2; exit 1");
+      const r = await land(["--order", "p9"]);
+      expect(r.code, r.text).toBe(0);
+      expect(r.text).toContain("NOT TOLD the user (the hub is down)");
+      on("ask", "echo 'a9 Queued on this machine'");
+      expect((await land(["--order", "p9"])).text).toContain("Queued on this machine");
+      on("land", "exit 1");
+      expect((await land(["--order", "p9"])).text).not.toMatch(/user's report|TOLD/);
+    });
+
+    it("refuses before any work with a round left, a yes missing or an order that doesn't hold", async () => {
+      blocked(2);
+      commit(wt, "src/two.txt", "fixed\n");
+      await refused("still to run");
+      blocked(3);
+      commit(wt, "src/two.txt", "fixed again\n");
+      say("coordinator");
+      say("fable");
+      await refused("an Opus skeptic");
+      say("opus");
+      await refused("it was dropped", { orderRefused: () => "it was dropped" });
+      expect(calls()).not.toContain("tests");
+    });
+
+    it("a yes stands past a plain merge of the trunk, never past a commit, docs or tests alone", async () => {
+      spent();
+      all();
+      commit(main, "src/other.txt", "theirs\n");
+      git(wt, "merge", "-q", "--no-ff", "-m", "Merge dev", "dev");
+      expect((await land(["--order", "p9", "--stop-at-ready"])).code).toBe(0);
+      commit(wt, "notes.md", "more\n");
+      await refused("no yes from the coordinator");
+      // Taken back, the tree is the approved one again, the trunk unmoved since; no merge is on top.
+      all();
+      commit(wt, "notes.md", "yet more\n");
+      git(wt, "revert", "--no-edit", "HEAD");
+      await refused("no yes from the coordinator");
+    });
+
+    it("asks again before it merges: a no, or an order dropped, while the checks ran", async () => {
+      blocked(2);
+      spent();
+      all();
+      let asked = 0;
+      await refused("it was dropped", { orderRefused: () => (++asked > 1 ? "it was dropped" : null) });
+      expect(asked).toBe(2);
+      // An override recorded meanwhile would pass the review: the order named is still what it lands on.
+      asked = 0;
+      await refused("it was dropped", {
+        orderRefused: () => {
+          if (++asked > 1) return "it was dropped";
+          recordVerdict(env.RISA_SKEPTIC_DIR, {
+            ...{ kind: "code", verdict: "override", why: "RISA-9: filed", topic: "t", tip: tip(), repo: wt },
+          });
+          return null;
+        },
+      });
+      asked = 2;
+      await refused("said no", {
+        orderRefused: () => {
+          if (++asked === 3) say("fable", { verdict: "no" });
+          return null;
+        },
+      });
+    });
   });
 });
 

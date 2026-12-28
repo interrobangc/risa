@@ -34,6 +34,7 @@ import { sleepSync } from "./hub-retry.ts";
 import { hotfixOf } from "./land-target.ts";
 import { LANDING_TREE } from "./landing-ref.ts";
 import { type PhaseResult, writePhase } from "./phase-result.ts";
+import { LAND_ORDER, onOrder, orderRefusedIn } from "./on-order.ts";
 import { exitOf, gitIn, trimmed } from "./phase-run.ts";
 import { type Row, type Seen, mergePr, openPr, prReady } from "./pr-ready.ts";
 import { askReview, wordFor } from "./skeptic-word.ts";
@@ -107,7 +108,13 @@ function readings(o: Options, topic: string) {
     codeGate(noted: string, cleanOn: string) {
       const asked = review("code", topic, noted);
       const unread = o.row === "unread" ? `the PRD row couldn't be read (${o.rowWhy})` : "";
-      return codeGate({ ...asked, unread, codexClean: cleanOn === asked.tip });
+      const order = process.env[LAND_ORDER];
+      const landing = { topic, tip: asked.tip, trunk: o.base, repo: o.main, records: o.skepticDir };
+      const holds = (id: string) => orderRefusedIn(id, { cwd: o.main, env: process.env });
+      return codeGate({
+        ...{ ...asked, unread, codexClean: cleanOn === asked.tip },
+        ...(order ? { order: () => onOrder({ ...landing, order }, holds) } : {}),
+      });
     },
     creditsGate(noted: string, because: string, own: string, at: string) {
       const asked = review("credits", own, noted, at);
@@ -286,7 +293,8 @@ function main() {
     if (stage !== "code") throw new Error(`no stage ${stage}`);
     const facts = readings(o, o.branch.slice(o.branch.indexOf("/") + 1));
     const prd = o.branch.startsWith(loadConfig().config.branches.prefixes.prd);
-    return isTopicWave(prd, o.row, facts.docsOnly)
+    // A landing on an order asks for it whatever its diff: Markdown alone has no code review, but still its no.
+    return process.env[LAND_ORDER] || isTopicWave(prd, o.row, facts.docsOnly)
       ? facts.codeGate(o.verdicts, o.codexClean)
       : ({ outcome: "go", values: { verdicts: "" } } as const);
   };

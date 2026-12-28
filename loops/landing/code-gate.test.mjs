@@ -54,6 +54,26 @@ describe("codeGate", () => {
     expect(added(first)).toContain("--by-user");
     expect(added(codeGate(review(NO, { byUser: true, noted: `- else\n${added(first)}` })))).toBe("");
   });
+
+  it("on an order of the user's, names it, and refuses once it doesn't hold, whatever Codex passed (RISA-5627)", () => {
+    const onOrder = { byUser: true, order: () => ({ word: "the user's order p9" }) };
+    const line = added(codeGate(review(NO, onOrder)));
+    expect(line).toContain("the user's order p9");
+    expect(line).not.toContain("--by-user");
+    // Whatever else would pass it, the report names the order.
+    for (const [answer, more] of [
+      [OVERRIDE, {}],
+      [NO, { unread: "the row is unread", codexClean: true }],
+    ])
+      expect(added(codeGate(review(answer, { ...onOrder, ...more })))).toContain("the user's order p9");
+    const dropped = { ...onOrder, order: () => ({ no: "it was dropped" }) };
+    for (const more of [{}, { unread: "the row is unread", codexClean: true }])
+      for (const answer of [NO, OVERRIDE])
+        expect(codeGate(review(answer, { ...dropped, ...more }))).toMatchObject({
+          outcome: "refuse",
+          why: "it was dropped",
+        });
+  });
 });
 
 describe("creditsGate", () => {

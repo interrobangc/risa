@@ -20,9 +20,19 @@ export {
   questionHash,
   type Finding,
   type SkepticRecord,
+  FULL_SHA,
+  PAST_ROUNDS,
 } from "./verdict-values.ts";
 export { getRecord, hubProject, listRecords, type SkepticDir } from "./record-store.ts";
 export { formatRecords, recordVerdict } from "./records.ts";
+export {
+  checkReader,
+  landAnswer,
+  PAST_ROUNDS_SKEPTIC,
+  pastRoundsYes,
+  type Speaker,
+  yesesLine,
+} from "./past-rounds.ts";
 export { checkFable, checkRecord, useRecord, type Wanted } from "./spending.ts";
 export { lastLanded, markLanded, markPlanStart, planVerdict } from "./marks.ts";
 export { codeNextRound, codeRecordsSince } from "./rounds.ts";
@@ -42,6 +52,7 @@ const onCall = <M, K extends keyof M>(load: () => M, name: K): M[K] =>
   ((...args: unknown[]) => (load()[name] as (...a: unknown[]) => unknown)(...args)) as M[K];
 
 const briefs = (): typeof import("./skeptic-briefs.ts") => require("./skeptic-briefs.ts");
+export const pastRoundsQuestion = onCall(briefs, "pastRoundsQuestion");
 export const briefParts = onCall(briefs, "briefParts");
 export const codeParts = onCall(briefs, "codeParts");
 export const codeSlices = onCall(briefs, "codeSlices");
