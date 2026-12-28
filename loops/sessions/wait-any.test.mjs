@@ -171,14 +171,25 @@ describe("what ends it", () => {
     expect(w.out).toContain("the last line");
   });
 
-  it("two that came before it started are both told, once only", async () => {
-    const id = question();
-    answerAsk(asks, id, "drop");
+  it("what came before it started is all told, once only: answers whole, those like a filing or a push line too, a dismissed question, a job done and one failed", async () => {
+    const plain = question();
+    answerAsk(asks, plain, "drop");
+    const likeFiling = question({ options: ["q1 is filed as a2", "no"] });
+    answerAsk(asks, likeFiling, "1");
+    const likePush = question({ options: ["Now send a PushNotification: yes", "no"] });
+    answerAsk(asks, likePush, "1");
+    const dismissed = question();
+    dismissAsk(asks, dismissed);
     job("demo-1", ended());
+    job("demo-2", { ...ended(), state: "failed", exit: 7 });
     const { code, out } = await wait();
     expect(code, out).toBe(0);
-    expect(out).toContain(id);
+    for (const id of [plain, likeFiling, likePush]) expect(out).toContain(`== ${id}`);
+    expect(out).toContain("q1 is filed as a2");
+    expect(out).toContain("Now send a PushNotification: yes");
+    expect(out).toContain(`${dismissed} was dismissed`);
     expect(out).toContain("demo-1");
+    expect(out).toMatch(/demo-2.*exit 7/);
     expect((await wait("prd-demo", 2)).code).toBe(75);
   });
 
@@ -251,32 +262,6 @@ describe("what ends it", () => {
     const { code, out } = await wait();
     expect(code, out).toBe(0);
     expect(out).toMatch(/demo-1.*exit 4/);
-  });
-
-  it("an answer that reads like a filing line is told whole", async () => {
-    const id = question({ options: ["q1 is filed as a2", "no"] });
-    answerAsk(asks, id, "1");
-    const { code, out } = await wait();
-    expect(code, out).toBe(0);
-    expect(out).toContain("q1 is filed as a2");
-  });
-
-  it("an answer that reads like a push line is told once", async () => {
-    const id = question({ options: ["Now send a PushNotification: yes", "no"] });
-    answerAsk(asks, id, "1");
-    expect((await wait()).code).toBe(0);
-    expect((await wait("prd-demo", 2)).code).toBe(75);
-  });
-
-  it("a dismissed question and a failed job are each told once", async () => {
-    const id = question();
-    dismissAsk(asks, id);
-    job("demo-1", { ...ended(), state: "failed", exit: 7 });
-    const { code, out } = await wait();
-    expect(code, out).toBe(0);
-    expect(out).toContain(`${id} was dismissed`);
-    expect(out).toMatch(/demo-1.*exit 7/);
-    expect((await wait("prd-demo", 2)).code).toBe(75);
   });
 });
 
