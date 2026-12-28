@@ -5,7 +5,8 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { conflictedFiles, trialMerge } from "./trial-merge.ts";
+import { gitIn } from "./phase-run.ts";
+import { conflictedFiles, syncClash, trialMerge } from "./trial-merge.ts";
 
 const HEAD = "# Changelog\n\n## Unreleased\n\n- An early line (T-1).\n";
 const V1 = "\n## v1.0.0\n\n- The first release (T-0).\n";
@@ -71,5 +72,7 @@ describe("the files a merge stops on", () => {
     git(dir, "checkout", "-q", "prd/x");
     save(dir, { "CHANGELOG.md": `${HEAD}${V1}` });
     expect(conflictedFiles(dir, "main", "prd/x", [], settles)).toEqual([]);
+    // Nor does a stopped sync whose conflicted files can't be read name a commit.
+    expect(syncClash(gitIn(dir), dir, "prd/x..main", "hotfix/")).toBe("");
   });
 });

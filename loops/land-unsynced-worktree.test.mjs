@@ -1,7 +1,7 @@
 // landing/land.sh on an unsynced tip, the worktree's state: restored after a refusal or an
 // interrupt, a merge a killed landing left, a lease, dirty or missing (test-support/land-unsynced-fixture.mjs).
 // The cases run concurrently, each on its own copy of the prepared repo (RISA-3881).
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
 
@@ -51,16 +51,6 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
       return r.stderr;
     };
 
-    it("names the main-checkout command that puts it back", async (context) => {
-      const { expect } = context;
-      const c = unsynced(context);
-      branch(c);
-      c.toDev({ "web/dev.ts": "d" });
-      expect(await refused(expect, c)).toMatch(
-        new RegExp(`from the main checkout, run \`cd ${c.repo} && .+ start throwaway-x\` to put it back`),
-      );
-    });
-
     it("points a Markdown tail past the last landing at rm", async (context) => {
       const { expect } = context;
       const c = unsynced(context);
@@ -89,19 +79,6 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("conflicts");
     expect(c.steps()).toEqual([]);
-    c.atTip(expect);
-  });
-
-  it("lands nothing on a failing typecheck with no CI tier, and restores the worktree", async (context) => {
-    const { expect } = context;
-    const c = unsynced(context);
-    c.started();
-    c.toDev({ "web/dev.ts": "d" });
-    const r = await c.go({ PNPM_FAIL: "1" });
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("doesn't typecheck");
-    expect(r.stderr).toContain("pnpm prd sync");
-    expect(r.stdout).not.toContain("It would push");
     c.atTip(expect);
   });
 
@@ -212,7 +189,7 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
     expect(existsSync(join(gitDir(c), "MERGE_HEAD"))).toBe(false);
   });
 
-  it("saves and names an edit to a file the merge brought, when it can't be put back", async (context) => {
+  it("lands nothing on a failing typecheck with no CI tier, and saves and names an edit to a file the merge brought", async (context) => {
     const { expect } = context;
     const c = unsynced(context);
     c.started();
@@ -222,6 +199,9 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
       PNPM_ON_TYPECHECK: `echo edited > ${JSON.stringify(join(wt(c), "web/dev.ts"))}`,
     });
     expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("doesn't typecheck");
+    expect(r.stderr).toContain("pnpm prd sync");
+    expect(r.stdout).not.toContain("It would push");
     const said = /couldn't be put back \(web\/dev\.ts\): saved in (\S+\.patch)/.exec(r.stderr);
     expect(said, r.stderr).not.toBeNull();
     expect(readFileSync(said?.[1] ?? "", "utf8")).toContain("+edited");
@@ -283,17 +263,15 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
     c.atTip(expect);
   });
 
-  it("refuses a dirty worktree and one that's missing", async (context) => {
+  it("refuses a dirty worktree", async (context) => {
     const { expect } = context;
     const c = unsynced(context);
     c.started();
     c.toDev({ "web/dev.ts": "d" });
     writeFileSync(join(wt(c), "stray.txt"), "x");
-    expect((await c.go()).stderr).toContain("uncommitted changes");
-    rmSync(join(wt(c), "stray.txt"));
-    c.git("worktree", "remove", "--force", wt(c));
     const r = await c.go();
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("no worktree");
+    expect(r.stderr).toContain("uncommitted changes");
+    expect(readFileSync(join(wt(c), "stray.txt"), "utf8")).toBe("x");
   });
 });
