@@ -57,6 +57,8 @@ export type CourierRun = {
   idle?: boolean;
   /** Another name's conversation, which so takes nothing. */
   otherOwner?: string;
+  /** Since when it has had turns the hub hasn't got (run-publish.ts). */
+  behindSince?: string;
 };
 
 export type Standing = {

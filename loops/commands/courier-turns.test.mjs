@@ -1,0 +1,466 @@
+// The courier's publisher (messaging's run-publish.ts) with its real facts, run files and hub: what an agent's
+// conversation file holds, put on the hub. The test writes the file as Claude Code does, and plays the session's hook.
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  renameSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { publishTurns, takeMark } from "../messaging/door.ts";
+import { saidAtStop } from "../providers/door.ts";
+import { logsOf, noteStop } from "../sessions/chat-logs.ts";
+import * as chat from "../sessions/chat-run.ts";
+import { writeRecord } from "../sessions/door.ts";
+import { HubDown, connect } from "../store/hub-db.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { beatOf, call, courierHub, db, hub, machine, soon, stateOf } from "./courier-fixture.mjs";
+
+courierHub();
+
+const DAY = 24 * 60 * 60_000;
+let n = 0;
+const line = (/** @type {any} */ v) => ({
+  uuid: `line-${process.pid}-${++n}`,
+  timestamp: new Date().toISOString(),
+  isSidechain: false,
+  ...v,
+});
+const typed = (/** @type {string} */ content, promptId = "t1") =>
+  line({ type: "user", promptId, promptSource: "typed", origin: { kind: "human" }, message: { content } });
+const answer = (/** @type {string} */ text) =>
+  line({ type: "assistant", message: { id: `m-${n}`, content: [{ type: "text", text }] } });
+const noise = (/** @type {number} */ bytes) => line({ type: "system", content: "x".repeat(bytes) });
+const jsonl = (/** @type {any[]} */ lines) =>
+  lines.map((l) => `${typeof l === "string" ? l : JSON.stringify(l)}\n`).join("");
+
+/** M's session NAME with a conversation file, which holds LINES. */
+async function talker(/** @type {any} */ m, name = "scout", /** @type {any[]} */ lines = [], over = {}) {
+  const conversation = `talk-${m.project}-${name}`;
+  const file = join(m.home, `${conversation}.jsonl`);
+  writeFileSync(file, jsonl(lines));
+  const s = await m.session(name, { conversation, transcript: file, ...over });
+  return {
+    ...s,
+    conversation,
+    talk: file,
+    add: (/** @type {any[]} */ ...more) => appendFileSync(file, jsonl(more)),
+    /** Its turn TURN ended AGO ms before now, saying TEXT. */
+    stop: (/** @type {string} */ text, turn = "t1", ago = 0) =>
+      noteStop(
+        s.run,
+        conversation,
+        { turn, said: saidAtStop(JSON.stringify({ last_assistant_message: text })) },
+        Date.now() - ago,
+      ),
+    end: () => writeRecord(m.sessions, name, { ended: new Date().toISOString() }),
+    /** The file last written AGO ms before now. */
+    rest: (ago = 60_000) => utimesSync(file, new Date(), new Date(Date.now() - ago)),
+  };
+}
+const rowsOf = (/** @type {any} */ m) =>
+  db.query("select * from run_turns where project = $1 order by seq", [m.project]);
+const textsOf = async (/** @type {any} */ m) =>
+  (await rowsOf(m)).map((/** @type {any} */ r) => r.text ?? r.role);
+const logOf = async (/** @type {string} */ conversation) =>
+  (await db.query("select * from run_logs where conversation = $1", [conversation]))[0];
+/** Seen within the two seconds promised, as far as this machine's load lets it say. */
+const promptly = (/** @type {() => any} */ read) =>
+  expect.poll(read, { timeout: scaledWait(2_000), interval: 50 });
+/** A gate: `held` waits until `open` is called. */
+function gate() {
+  /** @type {() => void} */
+  let open = () => {};
+  const held = new Promise((done) => (open = () => done(null)));
+  return { held, open };
+}
+
+describe("an answer in the file", () => {
+  it("is on the hub at once, and once, while the tender's own scan is held in the middle", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout", [typed("is it hot?")]);
+    await m.start();
+    await soon(() => textsOf(m)).toEqual(["is it hot?"]);
+    const { held, open } = gate();
+    const scan = publishTurns({
+      scanned: [[m.project, [{ name: "scout", transcript: scout.talk }]]],
+      dirs: new Map([[m.project, m.sessions]]),
+      machine: m.name,
+      cursors: new Map(),
+      call: async (op, args) => {
+        await held;
+        return call(db, op, args);
+      },
+    });
+    scout.add(answer("very"));
+    await promptly(() => textsOf(m)).toEqual(["is it hot?", "very"]);
+    open();
+    expect((await scan).failed).toBe(0);
+    const old = await db.query("select count(*)::int as n from session_turns where project = $1", [
+      m.project,
+    ]);
+    expect(old[0].n).toBeGreaterThan(0);
+    expect((await rowsOf(m))[1]).toMatchObject({
+      session: "scout",
+      conversation: scout.conversation,
+      machine: m.name,
+      run: scout.run.launch,
+      role: "assistant",
+    });
+  });
+
+  it("is there once after the hub was down, after an append whose answer was lost, and after a restart", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout", [typed("one")]);
+    let down = false;
+    let lose = false;
+    const seam = async (/** @type {any} */ on, /** @type {string} */ op, /** @type {any} */ args) => {
+      if (down && op.startsWith("run_turns.")) throw new HubDown("nobody answers");
+      const got = await call(on, op, args);
+      if (!lose || op !== "run_turns.append") return got;
+      lose = false;
+      throw new HubDown("the line was cut");
+    };
+    const first = await m.start({ seam });
+    await soon(() => textsOf(m)).toEqual(["one"]);
+    down = true;
+    scout.add(answer("two"));
+    await soon(() => first.lines.join()).toContain("publishing failed: nobody answers");
+    lose = true;
+    down = false;
+    await soon(() => textsOf(m)).toEqual(["one", "two"]);
+    scout.add(answer("three"));
+    await soon(() => textsOf(m)).toEqual(["one", "two", "three"]);
+    await first.stop();
+    scout.add(answer("four"));
+    await m.start();
+    await soon(() => textsOf(m)).toEqual(["one", "two", "three", "four"]);
+  });
+
+  it("is there once after a relaunch into the same conversation, and in a copy of it", async () => {
+    const m = await machine();
+    const lines = [typed("one"), answer("two")];
+    const scout = await talker(m, "scout", lines);
+    await m.start();
+    await soon(() => textsOf(m)).toEqual(["one", "two"]);
+    const again = await talker(m, "scout", lines, { launch: "launch-again" });
+    again.add(answer("three"));
+    await soon(() => textsOf(m)).toEqual(["one", "two", "three"]);
+    expect((await rowsOf(m)).at(-1).run).toBe("launch-again");
+    const copy = join(m.home, "copy.jsonl");
+    writeFileSync(copy, jsonl([...lines, answer("four")]));
+    chat.bindRun(
+      again.run,
+      { conversation: `copy-${m.project}`, transcript: copy, socket: again.socket },
+      "",
+      {},
+    );
+    await soon(() => textsOf(m)).toEqual(["one", "two", "three", "four"]);
+    expect(scout.conversation).toBe(again.conversation);
+  });
+
+  it("behind much else, or beside a long conversation catching up, comes as soon; caught up is only the end", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout", [typed("one")]);
+    const { held, open } = gate();
+    let holding = false;
+    await m.start({
+      seam: async (on, op, args) => {
+        if (holding && op === "run_turns.append" && args.name === "baker" && args.from > 0) await held;
+        return call(on, op, args);
+      },
+    });
+    await soon(() => textsOf(m)).toEqual(["one"]);
+    scout.add(...Array.from({ length: 50 }, () => noise(100_000)), answer("two"));
+    await promptly(() => textsOf(m)).toEqual(["one", "two"]);
+    const long = Array.from({ length: 12 }, (_, i) => [noise(500_000), answer(`baker ${i}`)]).flat();
+    holding = true;
+    const baker = await talker(m, "baker", long);
+    await soon(async () => (await logOf(baker.conversation))?.position).toBeTruthy();
+    const log = await logOf(baker.conversation);
+    expect(Number(log.position)).toBeLessThan(statSync(baker.talk).size);
+    expect(log.caught_up_at).toBeNull();
+    open();
+    scout.add(answer("three"));
+    await soon(async () => (await logOf(baker.conversation)).caught_up_at).toBeTruthy();
+    const order = await textsOf(m);
+    expect(order.filter((/** @type {string} */ t) => t.startsWith("baker"))).toHaveLength(12);
+    expect(order.indexOf("three")).toBeLessThan(order.indexOf("baker 11"));
+  });
+
+  it("that can't be read as a line is told as that, and the turns after it come", async () => {
+    const m = await machine();
+    await talker(m, "scout", ['{"type":"user","mess', answer("still here")]);
+    await m.start();
+    await soon(() => textsOf(m)).toEqual(["unreadable", "still here"]);
+  });
+});
+
+describe("a phone message", () => {
+  it("is seen once it is in the file, its text in no row; another hook's words are none of the conversation", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout", [typed("one")]);
+    await m.start();
+    const id = await m.send("is the oven hot?");
+    expect(await scout.take()).toEqual(["is the oven hot?"]);
+    expect((await stateOf(id)).seenAt).toBeNull();
+    const hook = (/** @type {string} */ text) =>
+      line({
+        type: "attachment",
+        attachment: { type: "hook_additional_context", hookEvent: "PostToolUse", content: [text] },
+      });
+    scout.add(
+      hook("the context is half full"),
+      hook(`${takeMark(scout.token(), [id])} The user sent this.\n[c:${id}] is the oven hot?`),
+    );
+    await soon(async () => (await stateOf(id)).seenAt).toBeTruthy();
+    expect((await rowsOf(m)).map((/** @type {any} */ r) => [r.role, r.text])).toEqual([
+      ["user", "one"],
+      ["mail", id],
+    ]);
+  });
+
+  it("is taken while every publishing call is held, and the beat says since when the session is behind", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout", [typed("one")]);
+    let { held, open } = gate();
+    open();
+    const { called } = await m.start({
+      beatMs: 100,
+      seam: async (on, op, args) => {
+        if (op.startsWith("run_turns.")) await held;
+        return call(on, op, args);
+      },
+    });
+    const behind = async () => (await beatOf(m.name)).runs[0]?.behindSince;
+    await soon(() => textsOf(m)).toEqual(["one"]);
+    await soon(behind).toBeUndefined();
+    ({ held, open } = gate());
+    const before = called.length;
+    const since = Date.now();
+    scout.add(answer("two"));
+    await soon(() => called.slice(before)).toContain("run_turns.append");
+    await m.send("hello");
+    expect(await scout.take()).toEqual(["hello"]);
+    await soon(behind).toBeTruthy();
+    expect(Date.parse(await behind())).toBeGreaterThanOrEqual(since);
+    expect(await textsOf(m)).toEqual(["one"]);
+    open();
+    await soon(() => textsOf(m)).toEqual(["one", "two"]);
+    await soon(behind).toBeUndefined();
+  });
+});
+
+describe("a conversation that is over", () => {
+  it("arrives to its last answer though the courier was down, closed, and only then its run file goes", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout", [typed("one")]);
+    const cleared = join(m.home, "after-clear.jsonl");
+    scout.add(answer("before the clear"));
+    scout.rest();
+    writeFileSync(cleared, jsonl([typed("new"), answer("the last word")]));
+    const next = `next-${m.project}`;
+    chat.bindRun(scout.run, { conversation: next, transcript: cleared, socket: scout.socket }, "", {});
+    utimesSync(cleared, new Date(), new Date(Date.now() - 60_000));
+    scout.end();
+    const { held, open } = gate();
+    const { called } = await m.start({
+      seam: async (on, op, args) => {
+        if (op === "run_turns.append") await held;
+        return call(on, op, args);
+      },
+    });
+    const passes = () => called.filter((op) => op === "console.queued").length;
+    await soon(passes).toBeGreaterThan(3);
+    expect(scout.file()).not.toBeNull();
+    open();
+    await soon(() => scout.file()).toBeNull();
+    expect((await textsOf(m)).sort()).toEqual(["before the clear", "new", "one", "the last word"]);
+    for (const c of [scout.conversation, next])
+      expect(await logOf(c)).toMatchObject({ closed_at: expect.any(Date), caught_up_at: expect.any(Date) });
+  });
+
+  it("is open again once a run of Risa's holds it, and its claimed message is told in the first pass", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout", [typed("one")]);
+    await m.start();
+    const id = await m.send();
+    await scout.take();
+    scout.end();
+    await soon(async () => (await stateOf(id)).unansweredAt).toBeTruthy();
+    scout.rest();
+    await soon(async () => (await logOf(scout.conversation)).closed_at).toBeTruthy();
+    await soon(() => scout.file()).toBeNull();
+    writeRecord(m.sessions, "scout", { ended: null, launchId: "launch-again" });
+    chat.reserveRun({ ...scout.run, launch: "launch-again" });
+    chat.bindRun(
+      { ...scout.run, launch: "launch-again" },
+      { conversation: scout.conversation, transcript: scout.talk, socket: scout.socket },
+      "",
+      {},
+    );
+    await soon(async () => (await logOf(scout.conversation)).closed_at).toBeNull();
+  });
+
+  it("whose file can't be read is kept for, 30 days and no longer; readable again on day 20, all of it comes", async () => {
+    for (const how of ["missing", "locked"]) {
+      const m = await machine();
+      const scout = await talker(m, "scout", [typed("one"), answer("two")]);
+      const [aside, back] =
+        how === "missing"
+          ? [
+              () => renameSync(scout.talk, `${scout.talk}.away`),
+              () => renameSync(`${scout.talk}.away`, scout.talk),
+            ]
+          : [() => chmodSync(scout.talk, 0o000), () => chmodSync(scout.talk, 0o600)];
+      aside();
+      scout.end();
+      let at = Date.now();
+      const { called, lines } = await m.start({ now: () => at });
+      await soon(() => lines.join()).toContain("isn't published now");
+      const passes = () => called.filter((op) => op === "console.queued").length;
+      at += 20 * DAY;
+      const before = passes();
+      await soon(passes).toBeGreaterThan(before + 2);
+      expect(scout.file()).not.toBeNull();
+      if (how === "missing") {
+        back();
+        at += 60_000;
+        await soon(() => textsOf(m)).toEqual(["one", "two"]);
+      } else {
+        at += 11 * DAY;
+        await soon(() => scout.file()).toBeNull();
+        expect(lines.join()).toContain("given up");
+      }
+    }
+  });
+});
+
+describe("a finished turn's answer", () => {
+  it("in the file leaves no row; one that never came leaves one, also over a restart", async () => {
+    const m = await machine();
+    // Both turns end in "OK", the second's never reached the file.
+    const scout = await talker(m, "scout", [typed("one", "t1"), answer("OK"), typed("two", "t2")]);
+    scout.stop("OK", "t1", 9_000);
+    scout.stop("OK", "t2", 8_000);
+    let at = Date.now();
+    const lossy = async (/** @type {any} */ on, /** @type {string} */ op, /** @type {any} */ args) => {
+      const got = await call(on, op, args);
+      if (op === "run_turns.append" && args.entries.some((/** @type {any} */ e) => e.role === "uncaptured"))
+        throw new HubDown("the line was cut");
+      return got;
+    };
+    const first = await m.start({ now: () => at, seam: lossy });
+    await soon(() => textsOf(m)).toEqual(["one", "OK", "two"]);
+    expect(scout.file().stops?.every((s) => s.entry === undefined)).toBe(true);
+    at += 10_000;
+    await soon(() => textsOf(m)).toEqual(["one", "OK", "two", "uncaptured"]);
+    await first.stop();
+    expect(scout.file().stops?.map((s) => typeof s.entry)).toEqual(["string", "undefined"]);
+    at += 60_000;
+    await m.start({ now: () => at });
+    // The later turn's settling lets the earlier one's go.
+    await soon(() => scout.file().stops?.map((s) => s.entry)).toEqual([null]);
+    expect(await textsOf(m)).toEqual(["one", "OK", "two", "uncaptured"]);
+  });
+});
+
+it("a project not switched on has no row in either table, and its run files keep nothing to be read", async () => {
+  const m = await machine({ on: false });
+  const scout = await talker(m, "scout", [typed("one"), answer("two")]);
+  const gone = await talker(m, "baker", [typed("three")]);
+  scout.stop("two");
+  chat.bindRun(
+    scout.run,
+    { conversation: `next-${m.project}`, transcript: scout.talk, socket: scout.socket },
+    "",
+    {},
+  );
+  gone.end();
+  const { called } = await m.start();
+  await soon(() => [scout.file().stops, scout.file().earlier, gone.file()]).toEqual([
+    undefined,
+    undefined,
+    null,
+  ]);
+  expect(called.some((op) => op.startsWith("run_turns."))).toBe(false);
+  expect([await rowsOf(m), await logOf(scout.conversation)]).toEqual([[], undefined]);
+});
+
+describe.runIf(process.env.RISA_TEST_PG_URL)("the process", () => {
+  /** A courier that kills itself once its first append with an answer in it is on the hub, before it hears so. */
+  const DYING = `
+    const [{ runCourier }, { courierFacts }, { OPS }] = await Promise.all(process.argv.slice(1).map((m) => import(m)));
+    const log = (line) => console.log(line);
+    await runCourier(courierFacts({ log }), {
+      signal: new AbortController().signal,
+      log,
+      call: async (db, op, args) => {
+        const got = await OPS[op](db, args);
+        if (op === "run_turns.append" && args.entries.length) process.kill(process.pid, "SIGKILL");
+        return got;
+      },
+    });`;
+
+  it("killed after the hub took an answer and before it heard: a new one has it once", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout", [typed("one"), answer("two")]);
+    const modules = ["../messaging/courier.ts", "./courier-facts.ts", "../store/hub-ops.ts"];
+    const first = m.spawnCourier([
+      "--input-type=module",
+      "-e",
+      DYING,
+      ...modules.map((f) => new URL(f, import.meta.url).href),
+    ]);
+    await first.code;
+    expect(await textsOf(m)).toEqual(["one", "two"]);
+    scout.add(answer("three"));
+    await m.start();
+    await soon(() => textsOf(m)).toEqual(["one", "two", "three"]);
+  });
+
+  it("told to stop during an append makes it, then exits 0", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout", [typed("one")]);
+    const { child, code, out } = m.spawnCourier();
+    await soon(() => textsOf(m)).toEqual(["one"]);
+    const other = await connect(hub.url);
+    const { held, open } = gate();
+    /** @type {Promise<void>} */
+    let holding = Promise.resolve();
+    const holder = await new Promise((locked) => {
+      holding = other.tx(async (t) => {
+        const [{ pid }] = await t.query(
+          "select pg_backend_pid() as pid from run_logs where conversation = $1 for update",
+          [scout.conversation],
+        );
+        locked(pid);
+        await held;
+      });
+    });
+    scout.add(answer("two"));
+    await soon(async () =>
+      Number(
+        (
+          await db.query(
+            "select count(*) as n from pg_stat_activity where $1::int = any(pg_blocking_pids(pid))",
+            [holder],
+          )
+        )[0].n,
+      ),
+    ).toBeGreaterThan(0);
+    child.kill("SIGTERM");
+    open();
+    await holding;
+    await other.end();
+    expect(await code).toBe(0);
+    expect(out()).toContain("stopped");
+    expect(await textsOf(m)).toEqual(["one", "two"]);
+    expect(existsSync(join(m.home, ".risa", "courier.lock"))).toBe(false);
+    expect(logsOf(m.sessions).logs).toHaveLength(1);
+  });
+});

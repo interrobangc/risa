@@ -1,0 +1,375 @@
+// The publisher (realtime-chat-turns-2, RISA-5549): the courier's second loop, which reads each agent's conversation
+// file as it grows and puts what is new on the hub (hub-run-turns.ts), for the projects switched on to phone chat. It
+// has a connection of its own, so neither it nor a session's take waits for the other.
+//
+// How far a conversation is stored is the hub's to say, and what is left to read the run files' (CourierFacts.logs):
+// what is kept here is only what a restart asks for again. A conversation is one append after another, each from where
+// the hub is; one that got no answer is simply made again, and where it was made after all the hub says so.
+import { statSync } from "node:fs";
+import type { LogEntries, LogEntry, SaidAsk } from "../providers/door.ts";
+import { HubDown, HubOld } from "../store/hub-db.ts";
+import type { Db, connect as connectHub } from "../store/hub-db.ts";
+import { readTakeMark } from "./console-envelope.ts";
+import type { CourierFacts, CourierOp, TakeId } from "./courier.ts";
+import { hubLink } from "./hub-link.ts";
+import type { AppendAnswer, LogPosition, RunTurnEntry } from "./hub-run-turns.ts";
+import { KEEP_DAYS } from "./hub-turns.ts";
+
+const TICK_MS = 500;
+/** The most of one file read at a time: the others have their turn between two reads. */
+const READ_BYTES = 1024 * 1024;
+/** The first and the longest wait after an append that failed, for its conversation alone. */
+const RETRY_MS = 1_000;
+const MAX_RETRY_MS = 30_000;
+/** How long after a Stop its answer may still come to the file, and how long a file is left alone before it counts as over. */
+const SETTLE_MS = 10_000;
+const KEEP_MS = KEEP_DAYS * 24 * 60 * 60_000;
+/** A hub call out longer than this holds every conversation up. */
+const HELD_UP_MS = 2_000;
+
+/** A run, by its records' folder, its name and its launch. */
+export type RunRef = Pick<TakeId, "folder" | "name" | "launch">;
+/** A turn of RUN's that ended with an answer: SAID its hash; ENTRY, once settled, the message that is it, or null: none was. */
+export type StopHere = {
+  run: RunRef;
+  id: string;
+  turn: string | null;
+  at: number;
+  said: string;
+  entry?: string | null;
+};
+/** A conversation to be published. RUNS: whose files name it, the newest first; HELD: one of them is on it now. */
+export type LogHere = {
+  conversation: string;
+  transcript: string;
+  runs: RunRef[];
+  held: boolean;
+  /** When the newest run's file was last written (ms). */
+  writtenAt: number;
+  stops: StopHere[];
+  entries(opts: { from: number; maxBytes: number }): LogEntries;
+  said(ask: SaidAsk): string | null;
+};
+
+type Project = { project: string; folder: string };
+
+/** What is known of a conversation while its log is there. */
+type Followed = {
+  runs: RunRef[];
+  /** The hub's position (null: not asked), and how far the file is read: past it only where no turn was in between. */
+  stored: number | null;
+  read: number;
+  caughtUp: boolean;
+  closed: boolean;
+  /** Since when the file has had turns the hub hasn't, as far as is known. */
+  behind: number | null;
+  /** All of it is on the hub, and its runs' files are told so. */
+  done: boolean;
+  /** The launch the hub refused it for: the conversation is another name's. */
+  refused: string | null;
+  retryAt: number;
+  retryMs: number;
+};
+
+const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const iso = (ms: number) => new Date(ms).toISOString();
+const unsettled = (log: LogHere) => log.stops.filter((s) => s.entry === undefined);
+
+/** ENTRIES as the hub takes them: of a hook's texts only phone mail is the conversation's, and only by its ids. */
+const published = (entries: LogEntry[]): RunTurnEntry[] =>
+  entries.flatMap(({ id: entry, block, role, text, at }): RunTurnEntry[] => {
+    if (role === "unreadable") return [{ entry, block, role, text: null, at }];
+    if (role !== "hook") return [{ entry, block, role, text, at }];
+    const mark = readTakeMark(text);
+    return mark ? [{ entry, block, role: "mail", text: mark.ids.join(","), at, token: mark.token }] : [];
+  });
+
+export type Publisher = {
+  /** Since when RUN has had turns the hub hasn't got (ms), or null. */
+  behind(run: RunRef): number | null;
+  /** Whether LOG, as the file of a run that is over names it, is still to be read. */
+  keep(log: LogHere): boolean;
+  /** Resolves once it has stopped, an append under way made. */
+  done: Promise<void>;
+};
+
+export function startPublisher(
+  facts: Pick<CourierFacts, "machine" | "logs" | "readLog" | "stopTold">,
+  {
+    env,
+    signal,
+    log: tell,
+    connect,
+    call: hubCall,
+    projects,
+    tickMs = TICK_MS,
+    now = Date.now,
+  }: {
+    env: NodeJS.ProcessEnv;
+    signal: AbortSignal;
+    log: (line: string) => void;
+    connect: typeof connectHub;
+    call: (db: Db, op: CourierOp, args: any) => Promise<any>;
+    /** The projects switched on, with their folders, as the courier's last pass knew them. */
+    projects: () => Project[];
+    tickMs?: number;
+    now?: () => number;
+  },
+): Publisher {
+  const link = hubLink({ env, connect, log: tell });
+  let followed = new Map<string, Followed>();
+  /** Since when a hub call has been out, or none has gone well. */
+  let outSince: number | null = null;
+  /** The last thing said of each subject: a fault that lasts is one line. */
+  const said = new Map<string, string>();
+  const say = (of: string, line: string) => {
+    if (said.get(of) !== line) tell(line);
+    said.set(of, line);
+  };
+
+  const call = async (op: CourierOp, args: unknown) => {
+    outSince ??= now();
+    const answer = await hubCall(await link.open(), op, args);
+    link.served();
+    outSince = null;
+    said.delete("hub");
+    return answer;
+  };
+
+  /** What LOG's conversation is followed by. */
+  const follow = (log: LogHere): Followed => {
+    const known = followed.get(log.conversation);
+    if (known) {
+      known.runs = log.runs;
+      return known;
+    }
+    const f: Followed = {
+      runs: log.runs,
+      stored: null,
+      read: 0,
+      caughtUp: false,
+      closed: false,
+      // Until the hub has said how far it is.
+      behind: now(),
+      done: false,
+      refused: null,
+      retryAt: 0,
+      retryMs: RETRY_MS,
+    };
+    followed.set(log.conversation, f);
+    return f;
+  };
+
+  /** Reads the hub's position of each conversation in LOGS that isn't known. */
+  async function place(logs: LogHere[]) {
+    const asked = logs.map((l) => l.conversation).filter((c) => followed.get(c)?.stored === null);
+    if (!asked.length) return;
+    const known: Record<string, LogPosition> = await call("run_turns.positions", { conversations: asked });
+    for (const c of asked) {
+      const f = followed.get(c) as Followed;
+      const p = known[c];
+      f.stored = f.read = p?.position ?? 0;
+      f.caughtUp = p?.caughtUp ?? false;
+      f.closed = p?.closed ?? false;
+    }
+  }
+
+  /** Whether the file was last written, or where it is missing its run's file, too long ago to keep trying. */
+  function tooOld(log: LogHere) {
+    const at = statSync(log.transcript, { throwIfNoEntry: false })?.mtimeMs ?? log.writtenAt;
+    return now() - at >= KEEP_MS;
+  }
+
+  const finish = (log: LogHere, f: Followed) => {
+    for (const run of log.runs) facts.readLog(run, log.conversation);
+    f.done = true;
+    f.behind = null;
+  };
+
+  /** One append for LOG up to TO, whose answer F takes in; false where the hub had it otherwise. */
+  async function append(
+    { project }: Project,
+    log: LogHere,
+    f: Followed,
+    a: { to: number; end: boolean; entries: RunTurnEntry[]; closedAt?: string },
+  ): Promise<boolean> {
+    const { name, launch } = log.runs[0] as RunRef;
+    const { conversation } = log;
+    const who = { project, name, machine: facts.machine, run: launch, conversation };
+    const answer: AppendAnswer = await call("run_turns.append", { ...who, from: f.stored, ...a });
+    if ("refused" in answer) {
+      f.refused = launch;
+      f.behind = null;
+      const { owner } = answer;
+      tell(`${project}/${name}'s conversation is ${owner.project}/${owner.name}'s: it isn't published`);
+      return false;
+    }
+    if (answer.added === undefined) {
+      // Another writer was here, or this one before a crash: its place is asked for again.
+      f.stored = null;
+      return false;
+    }
+    f.stored = answer.position;
+    if (a.end) {
+      f.caughtUp = true;
+      f.closed = a.closedAt !== undefined;
+    }
+    return true;
+  }
+
+  /** LOG's finished turns whose answer had its time to come: each found in the file, or told as not captured. False: later. */
+  async function settleStops(p: Project, log: LogHere, f: Followed): Promise<boolean> {
+    const used = log.stops.flatMap((s) => s.entry ?? []);
+    for (const stop of unsettled(log).sort((a, b) => a.at - b.at)) {
+      const age = now() - stop.at;
+      if (age < SETTLE_MS) return false;
+      let entry: string | null = null;
+      if (age >= KEEP_MS) tell(`an answer of ${iso(stop.at)} of ${p.project}/${stop.run.name} is given up`);
+      else entry = log.said({ hash: stop.said, turn: stop.turn, settled: used });
+      if (entry !== null) used.push(entry);
+      else if (age < KEEP_MS) {
+        const missing: RunTurnEntry = {
+          entry: `stop:${stop.id}`,
+          block: 0,
+          role: "uncaptured",
+          text: null,
+          at: iso(stop.at),
+        };
+        if (!(await append(p, log, f, { to: f.read, end: true, entries: [missing] }))) return false;
+      }
+      facts.stopTold(stop, entry);
+    }
+    return true;
+  }
+
+  /** One read of LOG and what follows from it. Whether there is more to read at once. */
+  async function step(p: Project, log: LogHere, f: Followed): Promise<boolean> {
+    if (f.stored === null) return false;
+    // A run is on it again: its end is one to be told anew.
+    if (log.held) f.done = false;
+    let got = log.entries({ from: f.read, maxBytes: READ_BYTES });
+    // The file shrank: it is another one now.
+    if (got.size < f.read) {
+      f.read = 0;
+      got = log.entries({ from: 0, maxBytes: READ_BYTES });
+    }
+    const entries = published(got.entries);
+    const more = got.end > f.read && got.end < got.size;
+    if (entries.length) {
+      f.behind ??= now();
+      f.done = false;
+    }
+    if (entries.length || (!more && (!f.caughtUp || (f.closed && log.held))))
+      if (!(await append(p, log, f, { to: got.end, end: !more, entries }))) return f.refused === null;
+    f.read = got.end;
+    if (more) return true;
+    f.behind = null;
+    if (!(await settleStops(p, log, f)) || log.held || f.done) return false;
+    const { mtimeMs } = statSync(log.transcript);
+    if (now() - mtimeMs < SETTLE_MS) return false;
+    if (f.closed || (await append(p, log, f, { to: f.read, end: true, entries: [], closedAt: iso(mtimeMs) })))
+      finish(log, f);
+    return false;
+  }
+
+  /** LOG's turn in a round: a fault of its own costs only it. */
+  async function visit(p: Project, log: LogHere): Promise<boolean> {
+    const f = follow(log);
+    const { name, launch } = log.runs[0] as RunRef;
+    const label = `${p.project}/${name}'s conversation ${log.conversation}`;
+    if (f.refused === launch || (!log.held && tooOld(log) && !f.done)) {
+      if (f.refused !== launch) tell(`${label} was last written over ${KEEP_DAYS} days ago: it is given up`);
+      if (!log.held) finish(log, f);
+      return false;
+    }
+    if (now() < f.retryAt) return false;
+    try {
+      const more = await step(p, log, f);
+      f.retryMs = RETRY_MS;
+      said.delete(log.conversation);
+      return more;
+    } catch (e) {
+      f.retryAt = now() + f.retryMs;
+      f.retryMs = Math.min(f.retryMs * 2, MAX_RETRY_MS);
+      if (e instanceof HubDown || e instanceof HubOld) throw e;
+      say(log.conversation, `${label} isn't published now: ${why(e)}`);
+      return false;
+    }
+  }
+
+  /** One read of every conversation. Whether any has more. */
+  async function round(): Promise<boolean> {
+    let more = false;
+    const there = new Set<string>();
+    for (const p of projects()) {
+      const { logs, faults } = facts.logs(p.folder);
+      for (const fault of faults) say(fault, `it is left out: ${fault}`);
+      for (const log of logs) {
+        there.add(log.conversation);
+        follow(log);
+      }
+      await place(logs);
+      for (const log of logs) {
+        if (signal.aborted) return false;
+        more = (await visit(p, log)) || more;
+        // A session's take is answered between two reads.
+        await rest(0);
+      }
+    }
+    followed = new Map([...followed].filter(([c]) => there.has(c)));
+    return more;
+  }
+
+  const rest = (ms: number) =>
+    new Promise<void>((resolve) => {
+      if (signal.aborted) return resolve();
+      const end = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", end);
+        resolve();
+      };
+      const timer = setTimeout(end, ms);
+      signal.addEventListener("abort", end);
+    });
+
+  async function run() {
+    while (!signal.aborted) {
+      let restMs = tickMs;
+      try {
+        if (await round()) continue;
+      } catch (e) {
+        say("hub", `publishing failed: ${why(e)}`);
+        restMs = (await link.lost(e)) ?? RETRY_MS;
+      }
+      await rest(restMs);
+    }
+    await link.close();
+  }
+
+  return {
+    behind({ folder, name, launch }) {
+      const mine = (r: RunRef) => r.folder === folder && r.name === name && r.launch === launch;
+      const logs = [...followed.values()].filter((f) => f.runs.some(mine));
+      const since = logs.flatMap((f) => f.behind ?? []);
+      if (logs.length && outSince !== null && now() - outSince >= HELD_UP_MS) since.push(outSince);
+      return since.length ? Math.min(...since) : null;
+    },
+    keep(log) {
+      const { folder, name, launch } = log.runs[0] as RunRef;
+      if (!projects().some((p) => p.folder === folder)) return false;
+      if (tooOld(log)) {
+        say(
+          log.conversation,
+          `${name}'s conversation ${log.conversation} was last written over ${KEEP_DAYS} days ago: it is given up`,
+        );
+        return false;
+      }
+      const f = followed.get(log.conversation);
+      if (!f || f.refused === launch) return !f;
+      // A newer run's file names it too: what this one still has is its own answers.
+      const newer = f.runs.some((r) => r.launch === launch) && f.runs[0]?.launch !== launch;
+      return !(f.done || newer) || unsettled(log).length > 0;
+    },
+    done: run(),
+  };
+}

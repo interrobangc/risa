@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 
 export { consoleTo, parseConsole } from "./console-send.ts";
 export type { ConsoleFacts } from "./console-send.ts";
+export { readTakeMark, takeMark } from "./console-envelope.ts";
 export { topicInName } from "./address.ts";
 export type { AddressFacts, Naming } from "./address.ts";
 export type { PostResult, Reading, SweepTarget } from "./inbox-sweep.ts";
@@ -20,6 +21,7 @@ export { NoCourier, askCourier, courierSocket } from "./courier-socket.ts";
 export type { HandAnswer, HandAsk } from "./courier-socket.ts";
 export { consoleMark, consoleOps } from "./hub-console.ts";
 export type { CourierFacts, TakeId } from "./courier.ts";
+export type { LogHere, RunRef, StopHere } from "./run-publish.ts";
 export type { RunHere } from "./courier-pass.ts";
 export type { MoveFacts, SessionHere } from "./mailbox-move.ts";
 export {

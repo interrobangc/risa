@@ -4,6 +4,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { listenCourier } from "../messaging/courier-socket.ts";
+import { readTakeMark } from "../messaging/door.ts";
 import { runAsync } from "../test-support/run-async.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -129,9 +130,14 @@ describe("the hand", () => {
     s.flag();
     const text = await s.at("tool");
     expect(text).toContain("[c:m1-0] is the oven hot?");
-    expect(text.split("\n")[0]).toMatch(/^\[phone-chat take=\S+ ids=m1-0\] /);
-    expect(s.file().claimed).toMatchObject([{ id: "m1-0" }]);
-    expect(await s.at("stop")).toBe("");
+    const [claimed] = s.file().claimed;
+    expect(claimed).toMatchObject({ id: "m1-0" });
+    // The courier's publisher knows the text by its first line, and no text that quotes it.
+    expect(readTakeMark(text)).toEqual({ token: claimed.token, ids: ["m1-0"] });
+    expect(readTakeMark(`It said: ${text}`)).toBeNull();
+    expect(await s.at("stop", { last_assistant_message: "Very hot." })).toBe("");
+    expect(s.file().stops).toMatchObject([{ conversation: "talk-1", turn: "t1" }]);
+    expect(JSON.stringify(s.file())).not.toContain("hot");
     expect(s.file()).toMatchObject({ claimed: [], left: [], turn: null });
   });
 
@@ -139,7 +145,9 @@ describe("the hand", () => {
     const s = await scout({ mail: ["first"] });
     expect(await s.at("prompt")).toContain("first");
     s.mail.push("second");
-    expect(await s.at("stop")).toContain("second");
+    expect(await s.at("stop", { last_assistant_message: "First, yes." })).toContain("second");
+    // The answer so far is one of its own, though the turn goes on.
+    expect(s.file().stops).toHaveLength(1);
     expect(s.file()).toMatchObject({ claimed: [{ id: "m1-0" }, { id: "m2-0" }], turn: { id: "t1" } });
     expect(readFileSync(s.stops, "utf8")).toBe("1");
     expect(await s.at("stop")).toBe("");
