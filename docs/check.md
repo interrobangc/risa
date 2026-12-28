@@ -23,6 +23,7 @@ Printed at the end of the check skill (`risa doc check`).
 Most of a process test's seconds are Node starts, so a copy must load as fast as the checkout does (RISA-5657):
 
 - Its env takes the run's compile cache: `useCompileCache()` (`loops/test-support/compile-cache.ts`), called once a file, with each copy's root.
+- A case about what a command does, not how its process ends, runs it in the test's own process (`inProcess`, `loops/test-support/in-process.ts`).
 - Its folders say they hold ES modules: `copyLoops`, `copyLoopsFolders` and `copyBacklog` do it, and a copy made by hand calls `sayModules(repo)` (`loops/test-support/test-backlog-files.mjs`).
 
 ## The durations table

@@ -26,6 +26,9 @@ import { runShip } from "./ship.ts";
 import { nextPhases, PHASES, takeLock } from "./ship-record.ts";
 import { runPhase } from "./ship-phases.ts";
 import { reportText } from "./ship-report.ts";
+import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
+import { URGENT_TOPIC } from "../scheduling/door.ts";
+import { inProcess } from "../test-support/in-process.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -213,54 +216,31 @@ describe("prd ship", () => {
       env: env(extra),
     });
   /**
-   * The same in this process, under that environment and in that folder: ship-front.ts's call of runShip,
-   * its status and what it printed. ARGS: a version, then options with a value, or --dry-run.
+   * VERSION shipped in this process, under that environment and in the repo: ship-front.ts's call of
+   * runShip with GIVEN over its defaults, its status and what it printed.
    */
-  const ship = async (
-    /** @type {string[]} */ [version, ...args],
+  const ship = (
+    /** @type {string} */ version,
+    /** @type {{ dryRun?: boolean, from?: string, by?: string, for?: string }} */ given = {},
     /** @type {Record<string, string>} */ extra = {},
-    cwd = repo,
-  ) => {
-    const given = (/** @type {string} */ flag) =>
-      args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
-    const forId = given("--for");
-    const [was, wasIn, want] = [{ ...process.env }, process.cwd(), env(extra)];
-    const swap = (/** @type {NodeJS.ProcessEnv} */ from, /** @type {NodeJS.ProcessEnv} */ to) => {
-      for (const k of Object.keys(from)) if (to[k] === undefined) delete process.env[k];
-      for (const [k, v] of Object.entries(to)) if (v !== undefined && from[k] !== v) process.env[k] = v;
-    };
-    const r = { status: 0, stdout: "", stderr: "" };
-    const heard = (/** @type {"stdout" | "stderr"} */ to) =>
-      vi.spyOn(process[to], "write").mockImplementation((text) => {
-        r[to] += text;
-        return true;
-      });
-    const spies = [heard("stdout"), heard("stderr")];
-    swap(was, want);
-    process.chdir(cwd);
-    try {
-      r.status = await runShip(version, {
-        dryRun: args.includes("--dry-run"),
-        from: given("--from"),
-        at: given("--at"),
-        by: given("--by") ?? "user",
-        ...(forId ? { for: forId } : {}),
-        handed: {
-          asker: "dispatch",
-          urgentTopic: "fixes-urgent",
-          cli: fileURLToPath(new URL("../commands/cli.ts", import.meta.url)),
-          send: () => {
-            throw new Error("no ship here has a project to tell");
+  ) =>
+    inProcess(
+      () =>
+        runShip(version, {
+          dryRun: false,
+          by: "user",
+          ...given,
+          handed: {
+            asker: DISPATCH_SESSION,
+            urgentTopic: URGENT_TOPIC,
+            cli: fileURLToPath(new URL("../commands/cli.ts", import.meta.url)),
+            send: () => {
+              throw new Error("no ship here has a project to tell");
+            },
           },
-        },
-      });
-    } finally {
-      process.chdir(wasIn);
-      swap(want, was);
-      for (const spy of spies) spy.mockRestore();
-    }
-    return r;
-  };
+        }),
+      { env: env(extra), cwd: repo },
+    );
   /** A machine config listing DIR alone, so the command and the dev-sync it runs take DIR as the repo, never this checkout. */
   const listing = (/** @type {string} */ dir) => {
     const file = join(mkdtempSync(join(root, "machine-")), "machine.json");
@@ -371,7 +351,7 @@ describe("prd ship", () => {
   });
 
   it("ends its output and its report with a hook's step= line (RISA-1316)", async () => {
-    const r = await ship(["1.2.3"], { STUB_STEP: "link v1.2.3" });
+    const r = await ship("1.2.3", {}, { STUB_STEP: "link v1.2.3" });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout.trimEnd().split("\n").at(-1)).toBe("link v1.2.3");
     const [filed] = reports();
@@ -381,7 +361,7 @@ describe("prd ship", () => {
 
   it("prints skipped for a missing shipSmoke and names it in the report", async () => {
     configure(["shipCheck", "ship", "shipNotify"]);
-    const r = await ship(["1.2.3"]);
+    const r = await ship("1.2.3");
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^smoke: skipped$/m);
     expect(calls()).toEqual(["shipCheck 1.2.3 1.2.3", "ship 1.2.3 1.2.3", "shipNotify 1.2.3 1.2.3"]);
@@ -391,7 +371,7 @@ describe("prd ship", () => {
   it("says which ship record it couldn't read and still reads the others", async () => {
     writeFileSync(join(ships, "1.0.0.json"), "{");
     writeFileSync(join(ships, "1.2.2.json"), JSON.stringify({ version: "1.2.2", doneAt: AT, phases: [] }));
-    const r = await ship(["1.2.4", "--by", "coordinator", "--for", "RISA-1"]);
+    const r = await ship("1.2.4", { by: "coordinator", for: "RISA-1" });
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("ship: ship record 1.0.0.json unread");
     // 1.2.2's record still counts as the last ship.
@@ -400,11 +380,11 @@ describe("prd ship", () => {
 
   it("exits 2 before any hook with no hooks.ship, or a bad version", async () => {
     configure(["shipCheck", "shipSmoke", "shipNotify"]);
-    const none = await ship(["1.2.3"]);
+    const none = await ship("1.2.3");
     expect(none.status).toBe(2);
     expect(none.stderr).toContain("no hooks.ship");
     configure();
-    const bad = await ship(["v1.2"]);
+    const bad = await ship("v1.2");
     expect(bad.status).toBe(2);
     expect(bad.stderr).toContain("isn't a version");
     expect(shipCli([]).status).toBe(2);
@@ -422,20 +402,20 @@ describe("prd ship", () => {
     expect(report.text).toContain("Resume: pnpm prd ship 1.2.3");
     expect(record("1.2.3").doneAt).toBeNull();
     writeFileSync(log, "");
-    const again = await ship(["1.2.3"]);
+    const again = await ship("1.2.3");
     expect(again.status, again.stderr).toBe(0);
     expect(calls()).toEqual(["shipSmoke 1.2.3 1.2.3", "shipNotify 1.2.3 1.2.3"]);
     expect(reports()).toHaveLength(2);
   });
 
   it("refuses a finished version with 2, and --from notify notifies again", async () => {
-    expect((await ship(["1.2.3"])).status).toBe(0);
+    expect((await ship("1.2.3")).status).toBe(0);
     writeFileSync(log, "");
-    const r = await ship(["1.2.3"]);
+    const r = await ship("1.2.3");
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("1.2.3 is shipped");
     expect(calls()).toEqual([]);
-    const n = await ship(["1.2.3", "--from", "notify"]);
+    const n = await ship("1.2.3", { from: "notify" });
     expect(n.status, n.stderr).toBe(0);
     expect(calls()).toEqual(["shipNotify 1.2.3 1.2.3"]);
   });
@@ -443,11 +423,11 @@ describe("prd ship", () => {
   it("gives every hook after check RISA_SHIP_AT, check's tip= fact, a resumed record's too (RISA-1453)", async () => {
     const tip = "0123456789abcdef0123456789abcdef01234567";
     const ats = () => readFileSync(atLog, "utf8").split("\n").filter(Boolean);
-    const r = await ship(["1.2.3"], { STUB_TIP: tip, STUB_FAIL: "shipSmoke" });
+    const r = await ship("1.2.3", {}, { STUB_TIP: tip, STUB_FAIL: "shipSmoke" });
     expect(r.status).toBe(1);
     expect(ats()).toEqual(["shipCheck none", `ship ${tip}`, `shipSmoke ${tip}`]);
     writeFileSync(atLog, "");
-    const again = await ship(["1.2.3"]);
+    const again = await ship("1.2.3");
     expect(again.status, again.stderr).toBe(0);
     expect(ats()).toEqual([`shipSmoke ${tip}`, `shipNotify ${tip}`]);
   });
@@ -553,7 +533,7 @@ describe("prd ship", () => {
     expect(calls()).toEqual(["shipCheck 1.2.3 1.2.3"]);
     expect(readdirSync(ships)).toEqual([]);
     expect(reports()).toEqual([]);
-    expect((await ship(["1.2.3", "--dry-run"], { STUB_FAIL: "shipCheck" })).status).toBe(1);
+    expect((await ship("1.2.3", { dryRun: true }, { STUB_FAIL: "shipCheck" })).status).toBe(1);
     expect(reports()).toEqual([]);
   });
 
@@ -562,7 +542,7 @@ describe("prd ship", () => {
     try {
       writeFileSync(join(ships, ".lock"), `${live.pid} 1.2.3\n`);
       for (const v of ["1.2.3", "1.2.4"]) {
-        const r = await ship([v]);
+        const r = await ship(v);
         expect(r.status).toBe(2);
         expect(r.stderr).toContain(`a ship of 1.2.3 is running (pid ${live.pid})`);
       }
@@ -572,7 +552,7 @@ describe("prd ship", () => {
     }
     const dead = spawnSync("bash", ["-c", "echo $$"], { encoding: "utf8" }).stdout.trim();
     writeFileSync(join(ships, ".lock"), `${dead} 1.2.3\n`);
-    const r = await ship(["1.2.4"]);
+    const r = await ship("1.2.4");
     expect(r.status, r.stderr).toBe(0);
     expect(calls()).toHaveLength(4);
     expect(existsSync(join(ships, ".lock"))).toBe(false);
@@ -588,7 +568,7 @@ describe("prd ship", () => {
     try {
       writeFileSync(join(records, "coordinator.json"), live);
       for (const name of ["backlog", "backlog-20261202-174140-10db"]) {
-        const r = await ship(["1.2.3"], { RISA_SESSION_NAME: name });
+        const r = await ship("1.2.3", {}, { RISA_SESSION_NAME: name });
         expect(r.status).toBe(2);
         expect(r.stderr).toMatch(/a coordinator is live and ships/);
         expect(existsSync(join(ships, ".lock"))).toBe(false);
@@ -596,15 +576,15 @@ describe("prd ship", () => {
       expect(shipCli(["1.2.3"], { RISA_SESSION: "backlog" }).status).toBe(2);
       expect(calls()).toEqual([]);
       // A dry run is never refused.
-      expect((await ship(["1.2.3", "--dry-run"], { RISA_SESSION_NAME: "backlog" })).status).toBe(0);
+      expect((await ship("1.2.3", { dryRun: true }, { RISA_SESSION_NAME: "backlog" })).status).toBe(0);
       expect(calls()).toEqual(["shipCheck 1.2.3 1.2.3"]);
       // The user's shell (no session variable) ships with a coordinator live.
-      const user = await ship(["1.2.4"]);
+      const user = await ship("1.2.4");
       expect(user.status, user.stderr).toBe(0);
       expect(calls()).toHaveLength(5);
       // No coordinator: the backlog session ships as before.
       rmSync(join(records, "coordinator.json"));
-      const own = await ship(["1.2.5"], { RISA_SESSION_NAME: "backlog" });
+      const own = await ship("1.2.5", {}, { RISA_SESSION_NAME: "backlog" });
       expect(own.status, own.stderr).toBe(0);
       expect(calls()).toHaveLength(9);
     } finally {
@@ -619,7 +599,7 @@ describe("prd ship", () => {
     );
     chmodSync(records, 0o000);
     try {
-      const r = await ship(["1.2.3"], { RISA_SESSION_NAME: "backlog" });
+      const r = await ship("1.2.3", {}, { RISA_SESSION_NAME: "backlog" });
       expect(r.status, r.stderr).toBe(0);
       expect(calls()).toHaveLength(4);
     } finally {
@@ -668,14 +648,14 @@ describe("prd ship", () => {
           await until(() => !alive(runner));
           expect(alive(hook)).toBe(true);
           for (const v of ["1.2.3", "1.2.4"]) {
-            const r = await ship([v]);
+            const r = await ship(v);
             expect(r.status).toBe(2);
             expect(r.stderr).toContain(`a hook of the ship of 1.2.3 is still running (pid ${hook};`);
           }
           expect(calls()).toEqual(["shipCheck 1.2.3 1.2.3", "ship 1.2.3 1.2.3"]);
           process.kill(-pgid, "SIGKILL");
           await until(() => !groupAlive(pgid));
-          const r = await ship(["1.2.3"]);
+          const r = await ship("1.2.3");
           expect(r.status, r.stderr).toBe(0);
           expect(calls().slice(2)).toEqual([
             "ship 1.2.3 1.2.3",
@@ -699,7 +679,7 @@ describe("prd ship", () => {
     const raw = JSON.parse(readFileSync(join(repo, "risa.json"), "utf8"));
     raw.hooks.shipSmoke = `bash ${join(root, "peek-lock.sh")}`;
     writeFileSync(join(repo, "risa.json"), JSON.stringify(raw, null, 2));
-    const r = await ship(["1.2.3"]);
+    const r = await ship("1.2.3");
     expect(r.status, r.stderr).toBe(0);
     const [lock, pids] = readFileSync(peek, "utf8").split("\n");
     const [, hookPid] = /** @type {RegExpExecArray} */ (/^\d+ 1\.2\.3 hook=(\d+)$/.exec(lock));
@@ -789,7 +769,7 @@ describe("prd ship", () => {
   it("takes over a dead ship's lock whose hook is gone too", async () => {
     const dead = () => spawnSync("bash", ["-c", "echo $$"], { encoding: "utf8" }).stdout.trim();
     writeFileSync(join(ships, ".lock"), `${dead()} 1.2.3 hook=${dead()}\n`);
-    const r = await ship(["1.2.4"]);
+    const r = await ship("1.2.4");
     expect(r.status, r.stderr).toBe(0);
     expect(calls()).toHaveLength(4);
     expect(existsSync(join(ships, ".lock"))).toBe(false);
@@ -797,14 +777,14 @@ describe("prd ship", () => {
 
   it("writes the rewound record before the first hook it reruns", async () => {
     const peek = join(root, "peek.json");
-    expect((await ship(["1.2.3"], { STUB_FAIL: "shipSmoke" })).status).toBe(1);
+    expect((await ship("1.2.3", {}, { STUB_FAIL: "shipSmoke" })).status).toBe(1);
     // --from ship on a record failed at smoke: the ship hook sees no ship result there.
-    expect((await ship(["1.2.3", "--from", "ship"], { STUB_PEEK: "ship" })).status).toBe(0);
+    expect((await ship("1.2.3", { from: "ship" }, { STUB_PEEK: "ship" })).status).toBe(0);
     const during = JSON.parse(readFileSync(peek, "utf8"));
     expect(during.phases.map((p) => p.name)).toEqual(["check"]);
     expect(during.doneAt).toBeNull();
     // --from notify on the finished record: notify sees no notify result and no doneAt.
-    expect((await ship(["1.2.3", "--from", "notify"], { STUB_PEEK: "shipNotify" })).status).toBe(0);
+    expect((await ship("1.2.3", { from: "notify" }, { STUB_PEEK: "shipNotify" })).status).toBe(0);
     const again = JSON.parse(readFileSync(peek, "utf8"));
     expect(again.phases.map((p) => p.name)).toEqual(["check", "ship", "smoke"]);
     expect(again.doneAt).toBeNull();
@@ -814,7 +794,7 @@ describe("prd ship", () => {
   it("refuses an empty or unparsable lock instead of taking it over", async () => {
     for (const text of ["", "garbage\n"]) {
       writeFileSync(join(ships, ".lock"), text);
-      const r = await ship(["1.2.3"]);
+      const r = await ship("1.2.3");
       expect(r.status).toBe(2);
       expect(r.stderr).toContain("names no pid");
       expect(readFileSync(join(ships, ".lock"), "utf8")).toBe(text);

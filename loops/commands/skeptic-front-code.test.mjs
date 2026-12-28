@@ -5,7 +5,7 @@
 // runningTopics) are the throwaway repo's own plans/backlog.md, one fictional topic (RISA-2869).
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   ANSWER_REFUSED_EXIT,
   codeNextRound,
@@ -16,7 +16,8 @@ import {
 import { writeRecord } from "../sessions/door.ts";
 import { orderRefusal } from "./review-facts.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { inProcess } from "../test-support/in-process.ts";
+import { runGroup, runShort, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { skepticCommand } from "./skeptic-front.ts";
 
 const SKEPTIC = join(import.meta.dirname, "skeptic-front.ts");
@@ -47,7 +48,7 @@ describe("an order of the user's a landing past its review rounds stands on (RIS
 
 describe("rounds and the brief, in a repo", async () => {
   const git = (...a) => {
-    const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
+    const r = runShort("git", ["-C", repo, ...a], { encoding: "utf8" });
     if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
     return r.stdout.trim();
   };
@@ -79,38 +80,14 @@ describe("rounds and the brief, in a repo", async () => {
   /** The same in this process, under that environment and in the repo. */
   const run = (...args) => runAs({}, ...args);
   const runAs = async (own, ...args) => {
-    const [was, wasIn, want] = [{ ...process.env }, process.cwd(), envHere(own)];
-    const swap = (from, to) => {
-      for (const k of Object.keys(from)) if (to[k] === undefined) delete process.env[k];
-      for (const [k, v] of Object.entries(to)) if (from[k] !== v) process.env[k] = v;
-    };
-    const r = { code: 0, out: "", err: "" };
-    const ended = new Error("process.exit");
-    const spies = [
-      vi.spyOn(process, "exit").mockImplementation((code) => {
-        r.code = code ?? 0;
-        throw ended;
-      }),
-      vi.spyOn(console, "log").mockImplementation((line) => void (r.out += `${line}\n`)),
-      vi.spyOn(console, "error").mockImplementation((line) => void (r.err += `${line}\n`)),
-      vi.spyOn(process.stdout, "write").mockImplementation((text) => !!(r.out += text)),
-      vi.spyOn(process.stderr, "write").mockImplementation((text) => !!(r.err += text)),
-    ];
-    swap(was, want);
-    process.chdir(repo);
-    try {
-      await skepticCommand(args);
-    } catch (e) {
+    const { status, stdout, stderr } = await inProcess(() => skepticCommand(args), {
+      env: envHere(own),
+      cwd: repo,
       // Review's door loads its modules by require, so its SkepticError is another copy of the class here
       // than the one skepticCommand knows: the command's own runs (`cli`) prove how it ends each.
-      if (e !== ended && e?.constructor?.name !== "SkepticError") throw e;
-      if (e !== ended) Object.assign(r, { code: 1, err: `${e.message}\n` });
-    } finally {
-      process.chdir(wasIn);
-      swap(want, was);
-      for (const spy of spies) spy.mockRestore();
-    }
-    return r;
+      refused: (e) => e?.constructor?.name === "SkepticError",
+    });
+    return { code: status, out: stdout, err: stderr };
   };
   const evidence = (text) => {
     const file = join(dir, `evidence-${Math.random().toString(36).slice(2)}.md`);

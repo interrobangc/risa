@@ -39,6 +39,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { SkepticError, recordVerdict } from "../review/door.ts";
 import { fileAsk } from "./ask-filing.ts";
 import { asks as asksOf } from "./asks-front.ts";
+import { inProcess } from "../test-support/in-process.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -139,41 +140,16 @@ const atOnce = (calls) =>
  * `ask` or `asks` with ARGS in this process, under the environment and folder a session's own would
  * have: the result as raw gives it. A refusal ends it as ask-front.ts does (`raw`'s cases prove that).
  */
-const here = async ([cmd, ...argv], extra = {}, cwd = root) => {
-  const want = { ...env, ...extra };
-  const was = { ...process.env };
-  const swap = (from, to) => {
-    for (const k of Object.keys(from)) if (to[k] === undefined) delete process.env[k];
-    for (const [k, v] of Object.entries(to)) if (v !== undefined && from[k] !== v) process.env[k] = v;
-  };
-  const r = { status: 0, stdout: "", stderr: "" };
-  const ended = new Error("process.exit");
-  const spies = [
-    vi.spyOn(process, "cwd").mockReturnValue(cwd),
-    vi.spyOn(process, "exit").mockImplementation((code) => {
-      r.status = code ?? 0;
-      throw ended;
-    }),
-    vi.spyOn(console, "log").mockImplementation((line) => void (r.stdout += `${line}\n`)),
-    vi.spyOn(console, "error").mockImplementation((line) => void (r.stderr += `${line}\n`)),
-  ];
-  swap(was, want);
-  try {
-    if (cmd === "ask")
-      await fileAsk(argv, async () => {
-        throw new Error("a wait runs in a process of its own: raw or start");
-      });
-    else await asksOf(argv);
-  } catch (e) {
-    if (e instanceof AskError || e instanceof SkepticError)
-      Object.assign(r, { status: 1, stderr: e.message });
-    else if (e !== ended) throw e;
-  } finally {
-    swap(want, was);
-    for (const spy of spies) spy.mockRestore();
-  }
-  return r;
-};
+const here = ([cmd, ...argv], extra = {}, cwd = root) =>
+  inProcess(
+    () =>
+      cmd === "ask"
+        ? fileAsk(argv, async () => {
+            throw new Error("a wait runs in a process of its own: raw or start");
+          })
+        : asksOf(argv),
+    { env: { ...env, ...extra }, cwd, refused: (e) => e instanceof AskError || e instanceof SkepticError },
+  );
 // The queue's own behavior, filed as the dispatcher (no skeptic); the skeptic's tests use here.
 const prd = (args, extra) =>
   here(args[0] === "ask" && args.includes("--question") ? [...args, "--session", "dispatch"] : args, extra);

@@ -26,10 +26,11 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
-import { bgCalls, bgClaudeStub } from "../test-support/bg-claude-stub.ts";
+import { bgCalls, bgClaudeStub, forgetBgCalls } from "../test-support/bg-claude-stub.ts";
 import { answerAsk } from "../attention/door.ts";
 import { carryOnPrompt } from "../sessions/open-choice.ts";
 import { adapterFor } from "../providers/door.ts";
+import { actAs } from "../test-support/in-process.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
@@ -146,22 +147,6 @@ switch (process.env.STUB_PICKUP || "same") {
 `;
 
 /**
- * The stub claude a tick runs: its session list (`agents --json`, asked on most ticks) answered
- * by the shell as bgClaudeStub's node one in DIR would, and anything else handed to that one.
- */
-const claudeSh = (dir) => `#!/usr/bin/env bash
-if [[ $* == "agents --json" ]]; then
-  if [[ -n \${CLAUDE_CONFIG_DIR+x} ]]; then at="\\"$CLAUDE_CONFIG_DIR\\""; else at=null; fi
-  echo "{\\"args\\":[\\"agents\\",\\"--json\\"],\\"configDir\\":$at}" >> "${dir}/claude-bg.calls"
-  row=
-  if [[ -e "${dir}/claude-bg.row.json" ]]; then row=$(<"${dir}/claude-bg.row.json"); fi
-  echo "[$row]"
-  exit 0
-fi
-exec "${dir}/claude-bg-stub" "$@"
-`;
-
-/**
  * The stub claude's name, the fixture's own (RISA-1483): a tick reads the machine's whole
  * process table for a claude under `session.sh <session>`, so a name every fixture shared
  * let one test file's stand-in (dispatch-superseded's claude under `session.sh prd-a`),
@@ -221,19 +206,9 @@ const dispatcherHere = () =>
  * Fleet's door isn't handed in, as main loads none: the fixture project has no inbox.
  */
 const tickHere = (args, extra) => {
-  const [stdout, stderr] = [[], []];
-  const saved = { env: { ...process.env }, cwd: process.cwd(), log: console.log, error: console.error };
-  const become = (vars) => {
-    for (const k of Object.keys(process.env)) if (!(k in vars)) delete process.env[k];
-    // An undefined one is left out, as a process started with it has none.
-    for (const [k, v] of Object.entries(vars)) if (v !== undefined) process.env[k] = v;
-  };
   const json = args.includes("--json");
+  const { out, leave } = actAs({ env: { ...env, ...extra }, cwd: main });
   try {
-    become({ ...env, ...extra });
-    process.chdir(main);
-    console.log = (...words) => void stdout.push(words.join(" "));
-    console.error = (...words) => void stderr.push(words.join(" "));
     const here = dispatcherHere();
     const p = here.pathsOf(main);
     const how = json ? { say: () => {} } : {};
@@ -248,12 +223,9 @@ const tickHere = (args, extra) => {
       console.log(json ? JSON.stringify(t.summary ?? null) : `${here.stamp(now)} ${said.join("\n")}`);
     }
   } finally {
-    Object.assign(console, { log: saved.log, error: saved.error });
-    process.chdir(saved.cwd);
-    become(saved.env);
+    leave();
   }
-  const text = (lines) => lines.map((l) => `${l}\n`).join("");
-  return { stdout: text(stdout), stderr: text(stderr) };
+  return out;
 };
 /** Whether a case has put another module in the copy than the setup committed: one loaded already would not be read again. */
 const moduleSwapped = () =>
@@ -386,8 +358,7 @@ export function useDispatchRepo() {
     mkdirSync(bin);
     // The stub claude answers the background launches (`--bg`, `agents --json`, `stop`) and
     // records them in bin (bg-claude-stub.ts); under the fixture's own name.
-    bgClaudeStub(bin);
-    writeFileSync(join(bin, CLAUDE), claudeSh(bin));
+    bgClaudeStub(bin, CLAUDE);
     writeFileSync(join(bin, "osascript"), "#!/bin/sh\nexit 0\n");
     // Each run once here: macOS checks a new executable on its first run, a second or
     // more under load, which the test whose tick first runs it would pay (RISA-1262).
@@ -418,9 +389,6 @@ export function useDispatchRepo() {
     writeFileSync(join(main, "loops/commands/backlog-front.ts"), BACKLOG);
     copyBacklog(main, { cli: false });
     stubBacklogRead(main);
-    // As Risa's own package.json says of these folders: without it Node parses each module twice to tell what it is.
-    for (const d of ["loops", "backlog", "ci"])
-      writeFileSync(join(main, d, "package.json"), '{ "type": "module" }\n');
     writeFileSync(join(main, ".gitignore"), ".loops/\n");
     git(main, "add", ".");
     git(main, "commit", "-q", "-m", "chore: init");
@@ -505,7 +473,7 @@ export function useDispatchRepo() {
     writeFileSync(join(root, "processes"), "");
     rmSync(join(root, "home"), { recursive: true, force: true });
     rmSync(claudeConfig, { force: true });
-    for (const f of ["claude-bg.calls", "claude-bg.row.json"]) rmSync(join(stubBin, f), { force: true });
+    forgetBgCalls(stubBin);
   });
 }
 

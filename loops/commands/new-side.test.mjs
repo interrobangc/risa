@@ -4,22 +4,13 @@
 // with work off, a home that isn't Risa's own, or the side's PRD cap refuses, making nothing
 // (RISA-820). A Sonnet slice's --redo reruns it on opus in its kept worktree, in a side or at
 // home (RISA-2877, RISA-3444). The home and two sides (one with work
-// off) are built once and shared: each case starts slices of its own, and compares the repos with
-// themselves before it. The side's topic worktree, three runs of new.sh, is made by the first case
-// that needs it (sideTopic), so any case runs alone too. The stub stack hook and fake pnpm, lsof, nvm and claude (a home
+// off) are built once, and each case has a copy of its own; the cases that need the side's topic
+// worktree get a copy made after one slice's start there (started). The stub stack hook and fake pnpm, lsof, nvm and claude (a home
 // slice's headless start launches the stub, a side's none: RISA-4095).
 // Tests ./new.sh
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { redoModel } from "../build/redo-log.ts";
 import {
   buildablePrompt,
@@ -32,7 +23,7 @@ import {
 } from "../test-support/new-sh-fixture.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { copyFixture, tempDir } from "../test-support/test-temp.mjs";
 
 const fields = (extra) => `Stack: no · Reads: none · Tests: unit${extra}`;
 const PLAN_T = `# Plan: T
@@ -77,7 +68,7 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
   const compileCache = useCompileCache();
   /** A case of seven starts in the home, each three runs of new.sh: twice a case's limit. */
   const SEVEN_STARTS = scaledWait(2 * BASE.testTimeout);
-  let root, home, side, off, env;
+  let repos, run, home, side, off, env;
   const newSh = (...args) => runNewSh(home, env, args);
   const heads = (repo) => git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/");
   const dirs = (repo) => (existsSync(join(repo, ".loops")) ? readdirSync(join(repo, ".loops")).sort() : []);
@@ -97,32 +88,14 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     git(home, "commit", "-q", "-m", `docs: plan ${topic}`);
     git(home, "checkout", "-q", "dev");
   };
-  /** Slice t-1's start in the side, which makes the side's topic worktree prd/home-t: once, its run kept. */
-  let started;
-  const sideTopic = () => {
-    if (started) return started;
-    // A side's slice starts no headless session, even with a prompt that builds (RISA-4095).
-    const restore = buildablePrompt(home);
-    try {
-      started = newSh("slice", "t", "1");
-    } finally {
-      restore();
-    }
-    expect(started.status, started.out).toBe(0);
-    return started;
-  };
-
-  beforeAll(() => {
-    root = realpathSync(tempDir("new-sh-cross-"));
-    home = join(root, "home");
-    side = join(root, "side");
-    off = join(root, "offside");
-    repo(home, "home", { self: true });
-    repo(side, "side");
-    repo(off, "offside");
-    planBranch("t", PLAN_T);
-    planBranch("u", PLAN_U);
-    const machine = join(root, "machine.json");
+  /** The three repos in DIR are the ones a case works on, its machine config, stubs and env in a folder of their own. */
+  const at = (dir) => {
+    repos = dir;
+    home = join(repos, "home");
+    side = join(repos, "side");
+    off = join(repos, "offside");
+    run = realpathSync(tempDir("new-sh-cross-run-"));
+    const machine = join(run, "machine.json");
     writeFileSync(
       machine,
       JSON.stringify({
@@ -133,7 +106,7 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
         ],
       }),
     );
-    env = newShEnv(root, { RISA_MACHINE_CONFIG: machine, RISA_WORK_SELF: "", ...compileCache(root) });
+    env = newShEnv(run, { RISA_MACHINE_CONFIG: machine, RISA_WORK_SELF: "", ...compileCache(repos) });
     // Each repo's config is found through the machine config, as on a real machine.
     for (const k of [
       "RISA_CONFIG",
@@ -144,15 +117,49 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
       "RISA_WATCH_DIR",
     ])
       delete env[k];
+  };
+  const MARKER = ".loops/.cross/home-t.json";
+  const REPOS = ["home", "side", "offside"];
+  /** The repos as built; and a copy after slice t-1's start in the side, with that start's run. */
+  let built, begun;
+  /** The second, made on the copy of the first case to ask, which changes nothing in it after. */
+  const started = () => {
+    if (begun) return begun;
+    // A side's slice starts no headless session, even with a prompt that builds (RISA-4095).
+    const restore = buildablePrompt(home);
+    const r = newSh("slice", "t", "1");
+    restore();
+    expect(r.status, r.out).toBe(0);
+    begun = { repos, run, r };
+    return begun;
+  };
+  /** The case works on a copy where the side has its topic worktree prd/home-t. */
+  const sideTopic = () => {
+    const from = started().repos;
+    at(copyFixture(from, "new-sh-cross-", REPOS));
+    const marker = join(side, MARKER);
+    writeFileSync(marker, readFileSync(marker, "utf8").replaceAll(from, repos));
+  };
+
+  beforeAll(() => {
+    built = realpathSync(tempDir("new-sh-cross-built-"));
+    home = join(built, "home");
+    repo(home, "home", { self: true });
+    repo(join(built, "side"), "side");
+    repo(join(built, "offside"), "offside");
+    planBranch("t", PLAN_T);
+    planBranch("u", PLAN_U);
   });
-  afterAll(() => removeTemp(root));
+  beforeEach(() => at(copyFixture(built, "new-sh-cross-", ["home", "side", "offside"])));
 
   it("makes the side's topic worktree from its trunk, the marker, then the slice from that branch", () => {
-    const r = sideTopic();
+    const { r, ...where } = started();
+    ({ repos, run } = where);
+    [home, side] = [join(repos, "home"), join(repos, "side")];
     const topicDir = join(side, ".loops/home-t");
     expect(git(topicDir, "branch", "--show-current")).toBe("prd/home-t");
     expect(git(side, "rev-parse", "prd/home-t")).toBe(git(side, "rev-parse", "dev"));
-    expect(JSON.parse(readFileSync(join(side, ".loops/.cross/home-t.json"), "utf8"))).toEqual({
+    expect(JSON.parse(readFileSync(join(side, MARKER), "utf8"))).toEqual({
       home: "home",
       homeMain: home,
       topic: "t",
@@ -169,9 +176,7 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     // Nothing in the home.
     expect(heads(home)).not.toContain("slice/t/1");
     expect(dirs(home)).not.toContain("t-1");
-    expect(
-      claudeCalls(root).filter((c) => c.args[0] === "--bg" && c.args.join(" ").includes("home-t")),
-    ).toEqual([]);
+    expect(claudeCalls(run).filter((c) => c.args[0] === "--bg")).toEqual([]);
   });
 
   it("refuses an unlisted side, a side with work off, and a home that isn't Risa's, with one line, making nothing", () => {
@@ -184,31 +189,21 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     one(newSh("slice", "t", "3"), 'lists no repo named "nowhere"');
     one(newSh("slice", "t", "4"), "slice: the work switch is off");
     const cfg = join(home, "risa.json");
-    const saved = readFileSync(cfg, "utf8");
-    const raw = JSON.parse(saved);
+    const raw = JSON.parse(readFileSync(cfg, "utf8"));
     delete raw.tool.self;
     writeFileSync(cfg, JSON.stringify(raw));
-    try {
-      one(newSh("slice", "t", "6"), "refused: slice t-6: Repo: side is another project");
-    } finally {
-      writeFileSync(cfg, saved);
-    }
+    one(newSh("slice", "t", "6"), "refused: slice t-6: Repo: side is another project");
     expect(state()).toEqual(before);
   });
 
   it("counts the side's topic worktree toward the side's PRD cap", () => {
     sideTopic();
-    const cap = join(side, ".loops/.prd-cap");
-    writeFileSync(cap, "1\n");
-    try {
-      const before = state();
-      const r = newSh("slice", "u", "1");
-      expect(r.status, r.out).toBe(1);
-      expect(r.out).toContain("already 1 PRD worktrees (cap 1;");
-      expect(state()).toEqual(before);
-    } finally {
-      rmSync(cap);
-    }
+    writeFileSync(join(side, ".loops/.prd-cap"), "1\n");
+    const before = state();
+    const r = newSh("slice", "u", "1");
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain("already 1 PRD worktrees (cap 1;");
+    expect(state()).toEqual(before);
   });
 
   it(
@@ -262,17 +257,12 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
   });
 
   it("makes a slice with no Repo in the home, as before, its headless session on the stub claude (RISA-4095)", () => {
-    const restore = buildablePrompt(home);
-    let r;
-    try {
-      r = newSh("slice", "t", "5");
-    } finally {
-      restore();
-    }
+    buildablePrompt(home);
+    const r = newSh("slice", "t", "5");
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain("started headless: slice-t-5");
     // Its launch: the plan's default model, the slice's own prompt.
-    const launches = claudeLaunches(root, "slice-t-5");
+    const launches = claudeLaunches(run, "slice-t-5");
     expect(launches).toHaveLength(1);
     const { args } = launches[0];
     expect(args[args.indexOf("--model") + 1]).toBe("opus");

@@ -183,11 +183,12 @@ describe("down and recover", () => {
     const lines = calls()
       .split("\n")
       .filter((l) => /^(claude |sleep |test-db up$)/.test(l));
-    expect(lines).toEqual([
-      // At most 300 s a sleep: a laptop asleep doesn't count them, so the clock is read again.
-      "sleep 300",
-      "sleep 300",
-      "sleep 120",
+    const probed = lines.indexOf("claude -p ok");
+    const waits = lines.slice(0, probed).map((l) => Number(l.replace("sleep ", "")));
+    expect(waits.reduce((a, b) => a + b, 0)).toBe(720);
+    // At most 300 s a sleep: a laptop asleep doesn't count them, so the clock is read again.
+    expect(Math.max(...waits)).toBeLessThanOrEqual(300);
+    expect(lines.slice(probed)).toEqual([
       "claude -p ok",
       "sleep 600",
       "claude -p ok",

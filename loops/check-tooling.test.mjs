@@ -18,7 +18,7 @@ import {
 } from "./check-tooling.ts";
 import { GUARD_TESTS, capScriptTests, scriptTests } from "./check-plan.ts";
 import { cappedImporters, movesOf } from "./importer-tests.ts";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, runShort, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { LEASE_SH } from "./checks/lease.ts";
 
@@ -507,7 +507,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
   it("reads a repo's diff against its base: help lines and a doc select only the help tests; a bad base, null", () => {
     const dir = realpathSync(tempDir("check-tooling-diff-"));
     try {
-      const git = (...a) => runGroup("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
+      const git = (...a) => runShort("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
       git("init", "-q", "-b", "main");
       mkdirSync(join(dir, "loops/docs"), { recursive: true });
       mkdirSync(join(dir, "loops/shared"));
@@ -539,7 +539,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
   it("keeps deleted paths: a deleted module selects its importer's test, a deleted test nothing (RISA-1574)", () => {
     const dir = realpathSync(tempDir("check-tooling-gone-"));
     try {
-      const git = (...a) => runGroup("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
+      const git = (...a) => runShort("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
       const commit = (m) => git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", m);
       git("init", "-q", "-b", "main");
       mkdirSync(join(dir, "loops"), { recursive: true });
@@ -588,7 +588,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
   const repoDiff = (before, after) => {
     const dir = realpathSync(tempDir("check-tooling-usage-"));
     try {
-      const git = (...a) => runGroup("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
+      const git = (...a) => runShort("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
       const commit = (files, m) => {
         for (const [f, text] of Object.entries(files)) {
           mkdirSync(join(dir, f, ".."), { recursive: true });
@@ -814,7 +814,7 @@ describe("the help tests of a command's changed options (RISA-2393)", () => {
   const picked = (after) => {
     const dir = realpathSync(tempDir("check-tooling-help-"));
     try {
-      const git = (...a) => runGroup("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
+      const git = (...a) => runShort("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
       const commit = (files, m) => {
         for (const [f, text] of Object.entries(files)) {
           mkdirSync(join(dir, f, ".."), { recursive: true });
@@ -883,7 +883,7 @@ describe("a move's tooling tests (RISA-2572)", () => {
   const picked = (after) => {
     const dir = realpathSync(tempDir("check-tooling-move-"));
     try {
-      const git = (...a) => runGroup("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
+      const git = (...a) => runShort("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
       const commit = (files, m) => {
         for (const [f, text] of Object.entries(files)) {
           if (text === null) git("rm", "-q", f);
@@ -1022,7 +1022,7 @@ fi
 exit "\${STUB_RISA_EXIT:-0}"
 `;
   let dir, vitest, bin, risaCalls;
-  const git = (...a) => runGroup("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
+  const git = (...a) => runShort("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
   const commit = (m) => git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", m);
 
   beforeAll(() => {

@@ -17,8 +17,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
+import { CONFIG_NAME } from "../config/config.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { claimSlot, readClaims, slicePath } from "../scheduling/slice-claims.ts";
@@ -30,7 +31,7 @@ import { standIn } from "../test-support/stand-in.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
-import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { copyFixture, removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -115,7 +116,6 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
   /** @type {string} */ let loops;
   /** @type {string} */ let state;
   /** @type {string} */ let claudeHome;
-  /** @type {string} */ let listing;
   /** @type {{ pid: number }} */ let sleeper;
   /** @type {NodeJS.ProcessEnv} */ let env;
   const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
@@ -143,8 +143,53 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     JSON.parse(readFileSync(join(loops, ".sessions", `${name}.json`), "utf8"));
   const bgCalls = () => calls().filter((c) => c.args[0] === "--bg");
 
+  /** The repo each case has a copy of: Risa's code, topic t's plan and its branch prd/t. */
+  const build = (/** @type {string} */ repo) => {
+    execFileSync("git", ["init", "-q", "-b", "dev", repo]);
+    for (const [k, v] of [
+      ["user.email", "test@example.com"],
+      ["user.name", "Test"],
+      ["commit.gpgsign", "false"],
+    ])
+      git(repo, "config", k, v);
+    mkdirSync(join(repo, "loops"), { recursive: true });
+    for (const f of readdirSync(HERE).filter((f) => loopsCopyFilter(f) || f.endsWith(".json")))
+      copyFileSync(join(HERE, f), join(repo, "loops", f));
+    copyLoopsFolders(join(repo, "loops"));
+    // The stub prompt.sh: which prompt it was asked for; with STUB_REAL_PROMPT, the real one's
+    // (STUB_DROP_CLAIMS first removes the slot claims, as a racing start of the slice spends them).
+    copyFileSync(join(HERE, "prompt.sh"), join(repo, "loops/prompt-real.sh"));
+    writeFileSync(
+      join(repo, "loops/prompt.sh"),
+      '#!/usr/bin/env bash\n[[ -z $STUB_DROP_CLAIMS ]] || rm -rf "$RISA_SLICE_QUEUE/.claims"\n[[ -z $STUB_REAL_PROMPT ]] || exec bash "$(dirname "$0")/prompt-real.sh" "$@"\necho "PROMPT $*"\n',
+    );
+    // Every backlog/ module, with the .ts files their doors load (copyBacklog follows them).
+    const backlogRoots = readdirSync(join(HERE, "../backlog"))
+      .filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs"))
+      .map((f) => `backlog/${f}`);
+    copyBacklog(repo, { roots: [...backlogRoots, "loops/commands/start-read.ts"] });
+    stubHookConfig(repo);
+    writeFileSync(join(repo, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
+    mkdirSync(join(repo, "plans"));
+    writeFileSync(join(repo, "plans/t-plan.md"), PLAN);
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "chore: init");
+    git(repo, "branch", "prd/t");
+    git(repo, "checkout", "-q", "prd/t");
+    mkdirSync(join(repo, "db"), { recursive: true });
+    mkdirSync(join(repo, "web"), { recursive: true });
+    writeFileSync(join(repo, "db/.env"), 'DATABASE_URL="x"\nSEED_USER_PASSWORD="pw-fictional"\n');
+    writeFileSync(join(repo, "web/.env"), 'BETTER_AUTH_URL="x"\nCRON_SECRET="s"\n');
+  };
+
+  /** @type {string} */ let template;
   beforeAll(() => {
-    root = realpathSync(tempDir("slice-session-test-"));
+    template = realpathSync(tempDir("slice-session-built-"));
+    build(join(template, "repo"));
+    sleeper = standIn();
+  }, scaledWait(60_000));
+  beforeEach(() => {
+    root = copyFixture(template, "slice-session-test-", ["repo"]);
     main = join(root, "repo");
     loops = join(main, ".loops");
     state = join(root, "state");
@@ -159,8 +204,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     const stub = join(root, "claude-stub");
     writeFileSync(stub, STUB);
     chmodSync(stub, 0o755);
-    sleeper = standIn();
-    listing = join(root, "machine-slice.json");
+    const listing = join(root, "machine-slice.json");
     writeFileSync(listing, JSON.stringify({ repos: [{ path: main }], headless: ["slice"] }));
     env = {
       ...process.env,
@@ -181,57 +225,51 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       RISA_USAGE_STALE_MIN: "",
       RISA_MACHINE_CONFIG: listing,
       RISA_CLAUDE_BIN: stub,
+      RISA_CONFIG: join(main, CONFIG_NAME),
       RISA_HEADLESS_WAIT: "2",
       ...compileCache(root),
       STUB_STATE: state,
       STUB_PID: String(sleeper.pid),
     };
     for (const k of ["RISA_CONFIG_FOUND", "RISA_MAIN", "CLAUDE_CONFIG_DIR", "RISA_CROSS_HOME"]) delete env[k];
-    execFileSync("git", ["init", "-q", "-b", "dev", main]);
-    for (const [k, v] of [
-      ["user.email", "test@example.com"],
-      ["user.name", "Test"],
-      ["commit.gpgsign", "false"],
-    ])
-      git(main, "config", k, v);
-    mkdirSync(join(main, "loops"), { recursive: true });
-    for (const f of readdirSync(HERE).filter((f) => loopsCopyFilter(f) || f.endsWith(".json")))
-      copyFileSync(join(HERE, f), join(main, "loops", f));
-    copyLoopsFolders(join(main, "loops"));
-    // The stub prompt.sh: which prompt it was asked for; with STUB_REAL_PROMPT, the real one's
-    // (STUB_DROP_CLAIMS first removes the slot claims, as a racing start of the slice spends them).
-    copyFileSync(join(HERE, "prompt.sh"), join(main, "loops/prompt-real.sh"));
-    writeFileSync(
-      join(main, "loops/prompt.sh"),
-      '#!/usr/bin/env bash\n[[ -z $STUB_DROP_CLAIMS ]] || rm -rf "$RISA_SLICE_QUEUE/.claims"\n[[ -z $STUB_REAL_PROMPT ]] || exec bash "$(dirname "$0")/prompt-real.sh" "$@"\necho "PROMPT $*"\n',
-    );
-    // Every backlog/ module, with the .ts files their doors load (copyBacklog follows them).
-    const backlogRoots = readdirSync(join(HERE, "../backlog"))
-      .filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs"))
-      .map((f) => `backlog/${f}`);
-    copyBacklog(main, { roots: [...backlogRoots, "loops/commands/start-read.ts"] });
-    env.RISA_CONFIG = stubHookConfig(main);
-    writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
-    mkdirSync(join(main, "plans"));
-    writeFileSync(join(main, "plans/t-plan.md"), PLAN);
-    git(main, "add", ".");
-    git(main, "commit", "-q", "-m", "chore: init");
-    git(main, "branch", "prd/t");
-    git(main, "checkout", "-q", "prd/t");
-    mkdirSync(join(main, "db"), { recursive: true });
-    mkdirSync(join(main, "web"), { recursive: true });
-    writeFileSync(join(main, "db/.env"), 'DATABASE_URL="x"\nSEED_USER_PASSWORD="pw-fictional"\n');
-    writeFileSync(join(main, "web/.env"), 'BETTER_AUTH_URL="x"\nCRON_SECRET="s"\n');
     // The orchestrator's record: its config folder is the slice's.
     mkdirSync(join(loops, ".sessions"), { recursive: true });
     writeFileSync(
       join(loops, ".sessions/prd-t.json"),
       JSON.stringify({ kind: "prd", topic: "t", configDir: claudeHome }),
     );
-  }, scaledWait(60_000));
-  afterAll(() => {
-    if (root) rmSync(root, { recursive: true, force: true });
   });
+  afterEach(() => removeTemp(root));
+  afterAll(() => template && removeTemp(template));
+
+  /** Slice N's worktree, bare, as a start had made it. */
+  const worktree = (/** @type {number} */ n) => {
+    const dir = join(loops, `t-${n}`);
+    git(main, "worktree", "add", "-q", "-b", `slice/t/${n}`, dir, "prd/t");
+    return dir;
+  };
+  /** Slice N as a start leaves it: its worktree, its session's record and, unless GONE, its row in the daemon's list. */
+  const live = (
+    /** @type {number} */ n,
+    /** @type {{ pid?: number, gone?: boolean }} */ { pid = sleeper.pid, gone = false } = {},
+  ) => {
+    const dir = worktree(n);
+    const sessionId = `0${n}600660-0000-4000-8000-00000000000${n}`;
+    const name = `slice-t-${n}`;
+    const at = { pid, sessionId, name };
+    const started = new Date().toISOString();
+    const of = { kind: "slice", topic: "t", slice: String(n), headless: "true", model: "sonnet" };
+    writeFileSync(
+      join(loops, ".sessions", `${name}.json`),
+      JSON.stringify({ ...at, ...of, started, bgId: sessionId.slice(0, 8), configDir: claudeHome, dir }),
+    );
+    if (gone) return dir;
+    const row = { ...at, id: sessionId.slice(0, 8), cwd: dir, kind: "background", startedAt: Date.now() };
+    const file = join(state, "rows.json");
+    const rows = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
+    writeFileSync(file, JSON.stringify([...rows, { ...row, status: "busy", state: "working" }]));
+    return dir;
+  };
 
   it("on a machine listing slice, makes the worktree and starts slice-t-2 headless on the plan's model", () => {
     const r = newSh(["slice", "t", "2"]);
@@ -263,6 +301,8 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
   // RISA-4485: the store's copy of the brief is a network call of seconds, up to 20 s, which held
   // the start's line back. The stubbed store command keeps what stdout already said when it was called.
   it("live exits 1 once the record has ended; a fresh start removes the old hand-off and prints started headless before its post-start work runs", () => {
+    live(2);
+    expect(launcher(["live", "t", "2"]).status).toBe(0);
     const handoff = handoffPath(main, "t", 2);
     mkdirSync(join(handoff, ".."), { recursive: true });
     writeFileSync(handoff, "{}\n");
@@ -274,7 +314,6 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     expect(launcher(["live", "t", "2"]).status).toBe(1);
     expect(existsSync(handoff)).toBe(true);
     const briefHome = join(main, "loops/store/brief-home.ts");
-    const real = readFileSync(briefHome, "utf8");
     const out = join(root, "start-out");
     const seen = join(root, "said-at-drop");
     writeFileSync(
@@ -293,7 +332,6 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       expect(readFileSync(seen, "utf8")).toContain("started headless: slice-t-2");
     } finally {
       closeSync(fd);
-      writeFileSync(briefHome, real);
     }
     expect(existsSync(handoff)).toBe(false);
     expect(bgCalls().at(-1).args.at(-1).startsWith("PROMPT slice t 2\n")).toBe(true);
@@ -308,7 +346,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
   // Through the launcher alone, on a bare worktree: that commands/new.sh still exits 0 after a failed
   // launch is commands/new.test.mjs's "starts slices in a row on a busy load…".
   it("a --bg that fails prints headless launch failed and leaves no record", () => {
-    git(main, "worktree", "add", "-q", "-b", "slice/t/4", join(loops, "t-4"), "prd/t");
+    worktree(4);
     const r = run("node", [join(main, "loops/commands/slice-front.ts"), "start", "t", "4"], {
       STUB_BG_FAIL: "1",
     });
@@ -323,36 +361,12 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
   // RISA-2722: dead and merged slices' records held slots ("8 of 6 live"), so starts sat for minutes.
   // The wait's own rules (its bound, a wait too short to repeat its line) are slot-wait.test.mjs's.
   it("a dead slice's record and a merged slice hold no slot; a live one does, and a wait past the repeat interval says it is still waiting, with the seconds waited and the holders (RISA-2487), until it frees", async () => {
-    // t-4's session is gone; t-6 has landed on prd/t by a --no-ff merge; t-2 is live.
-    const dead = spawnSync("true").pid;
-    // Unknown to the daemon too: a row there would read it moved, and live (RISA-3458).
-    const gone = {
-      ...record("slice-t-2"),
-      name: "slice-t-4",
-      slice: "4",
-      dir: join(loops, "t-4"),
-      pid: dead,
-      bgId: "0dead000",
-      sessionId: "0dead000-0000-4000-8000-000000000004",
-    };
-    writeFileSync(join(loops, ".sessions/slice-t-4.json"), JSON.stringify(gone));
-    // t-6 as a start leaves it, its session live in the daemon's list: only its merge frees its slot.
-    const t6 = join(loops, "t-6");
-    const sid = "06600660-0000-4000-8000-000000000006";
-    git(main, "worktree", "add", "-q", "-b", "slice/t/6", t6, "prd/t");
-    const merged = {
-      ...record("slice-t-2"),
-      name: "slice-t-6",
-      slice: "6",
-      dir: t6,
-      bgId: sid.slice(0, 8),
-      sessionId: sid,
-    };
-    writeFileSync(join(loops, ".sessions/slice-t-6.json"), JSON.stringify(merged));
-    const rowFile = join(state, "rows.json");
-    const rows = JSON.parse(readFileSync(rowFile, "utf8"));
-    const row = { ...rows[0], id: merged.bgId, sessionId: sid, name: "slice-t-6", cwd: t6 };
-    writeFileSync(rowFile, JSON.stringify([...rows, row]));
+    // t-2 is live; t-4's session is gone, and unknown to the daemon too: a row there would read it
+    // moved, and live (RISA-3458). t-6 has landed on prd/t by a --no-ff merge, its session live still:
+    // only its merge frees its slot.
+    live(2);
+    live(4, { pid: spawnSync("true").pid, gone: true });
+    const t6 = live(6);
     writeFileSync(join(t6, "six.txt"), "six\n");
     git(t6, "add", "six.txt");
     git(t6, "commit", "-q", "-m", "feat(t): six");
@@ -371,7 +385,6 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
         RISA_MAX_SLICES: "1",
         RISA_SLICE_WAIT: String(bound),
         RISA_SLICE_WAIT_EVERY: "1",
-        // The slot it takes is claimed in a queue of its own: the cases after it read none.
         RISA_SLICE_QUEUE: join(root, "queue-repeat"),
       },
     });
@@ -435,6 +448,8 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
   // RISA-3527: a --continue start through commands/new.sh waited for its slot there, then again in
   // the slice prompt, whose wait lines slice-front.ts swallowed.
   describe("a --continue start's slot wait", () => {
+    // The one slot of the budget is another slice's.
+    beforeEach(() => void live(2));
     const full = (/** @type {string} */ queue) => ({
       RISA_LOAD_GATE: "",
       RISA_LEASES: "",
@@ -460,6 +475,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     });
 
     it("run alone with no claim, the slice prompt still waits, and its wait line reaches stderr", () => {
+      worktree(4);
       const r = runGroup(
         "node",
         [join(main, "loops/commands/slice-front.ts"), "start", "t", "4", "--continue"],
@@ -527,7 +543,6 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     );
     chmodSync(join(bin, "git"), 0o755);
     const cli = join(main, "loops/commands/backlog-front.ts");
-    const real = readFileSync(cli, "utf8");
     writeFileSync(
       cli,
       `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(log)}, "backlog " + process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(1);\n`,
@@ -542,39 +557,31 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     };
     // The brief's drop, after the start's line (RISA-4485), is a store write of its own.
     const briefHome = join(main, "loops/store/brief-home.ts");
-    const realBrief = readFileSync(briefHome, "utf8");
     writeFileSync(briefHome, "");
-    try {
-      const r = newSh(["slice", "s", "1"], extra);
-      expect(r.status, r.out).toBe(0);
-      expect(r.stdout, r.out).toContain("started headless: slice-s-1");
-      expect(readFileSync(log, "utf8"), r.out).toBe("fetch\n");
-      // What each read was for: the store's plan in the worktree, and the topic's item in the prompt.
-      expect(readFileSync(join(loops, "s-1/plans/s-plan.md"), "utf8")).toBe(seed["sample/s-plan.md"]);
-      expect(bgCalls().at(-1).args.at(-1)).toContain("B-7");
-      // A rerun with no worktree of the slice or the topic goes by the store's plan (RISA-4925).
-      const redo = run(
-        "node",
-        [join(main, "loops/commands/slice-front.ts"), "redo", "s", "2", "check-failed-twice"],
-        extra,
-      );
-      expect(redo.out).toContain("slice 2 of s reruns on opus (check-failed-twice)");
-      // And the registry's rows: a topic to plan again gets no slice.
-      const refused = newSh(["slice", "r", "1"], extra);
-      expect(refused.status, refused.out).toBe(1);
-      expect(refused.out).toContain("r is flagged replan");
-    } finally {
-      writeFileSync(cli, real);
-      writeFileSync(briefHome, realBrief);
-    }
+    const r = newSh(["slice", "s", "1"], extra);
+    expect(r.status, r.out).toBe(0);
+    expect(r.stdout, r.out).toContain("started headless: slice-s-1");
+    expect(readFileSync(log, "utf8"), r.out).toBe("fetch\n");
+    // What each read was for: the store's plan in the worktree, and the topic's item in the prompt.
+    expect(readFileSync(join(loops, "s-1/plans/s-plan.md"), "utf8")).toBe(seed["sample/s-plan.md"]);
+    expect(bgCalls().at(-1).args.at(-1)).toContain("B-7");
+    // A rerun with no worktree of the slice or the topic goes by the store's plan (RISA-4925).
+    const redo = run(
+      "node",
+      [join(main, "loops/commands/slice-front.ts"), "redo", "s", "2", "check-failed-twice"],
+      extra,
+    );
+    expect(redo.out).toContain("slice 2 of s reruns on opus (check-failed-twice)");
+    // And the registry's rows: a topic to plan again gets no slice.
+    const refused = newSh(["slice", "r", "1"], extra);
+    expect(refused.status, refused.out).toBe(1);
+    expect(refused.out).toContain("r is flagged replan");
   });
 
   it("restarts a slice v0.43.1 started, stopping its session first, with the --continue prompt and its hand-off kept, then reruns it", () => {
     const old = realpathSync(unpackRelease("v0.43.1"));
     try {
-      run("node", [join(main, "loops/sessions/headless.ts"), "stop", "slice-t-2"], {
-        RISA_SESSIONS_DIR: join(loops, ".sessions"),
-      });
+      worktree(2);
       const theirs = run("node", [join(old, "loops/sessions/slice-session.ts"), "start", "t", "2"]);
       expect(theirs.status, theirs.out).toBe(0);
       const first = record("slice-t-2");

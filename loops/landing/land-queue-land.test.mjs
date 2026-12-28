@@ -81,7 +81,7 @@ case "$1 $2" in
     if [[ -n $GATE_HOLD ]]; then for _ in $(seq 1 ${tries(60_000, 100)}); do [[ -e $GATE_HOLD ]] && break; sleep 0.1; done; fi
     if [[ -n $CI_HOLD && -e $GH_MERGE_LOG ]]; then for _ in $(seq 1 ${tries(60_000, 100)}); do [[ -e $CI_HOLD ]] && break; sleep 0.1; done; fi
     [[ "$2 $3" == "download 902" ]] || gh_runs "$@"
-    [[ -z $QUEUE_DROP ]] || node "$DROP_JS" "$RISA_LAND_QUEUE_FILE"
+    [[ -z $QUEUE_DROP ]] || node "$DROP_JS" "$RISA_LAND_QUEUE_FILE" || exit
     node "$GH_CI" "$@" || exit
     echo "$(<"$GH_CI_FIXTURE.902")" >> "$GH_REQUEST_LOG" ;;
   "pr comment") [[ -z "$CODEX_DIR" ]] || git ls-remote origin "refs/heads/$(branch_of "$5")" | cut -f1 > "$CODEX_DIR/asked-$5" ;;
@@ -119,10 +119,14 @@ const codexPr = (at) => {
   return JSON.stringify({ data: { repository: { pullRequest } } });
 };
 
-// The queue file emptied, under its lock: node drop.mjs <file>.
+// The queue file emptied, under its lock, waited for at most 30 s, scaled: node drop.mjs <file>.
 const DROP = `import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 const file = process.argv[2];
-for (;;) { try { mkdirSync(file + ".lock"); break; } catch { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10); } }
+for (let left = ${tries(30_000, 10)}; ; left--) {
+  try { mkdirSync(file + ".lock"); break; }
+  catch (e) { if (e.code !== "EEXIST" || left <= 0) throw e; }
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+}
 const q = JSON.parse(readFileSync(file, "utf8"));
 writeFileSync(file, JSON.stringify({ ...q, entries: [] }));
 rmSync(file + ".lock", { recursive: true, force: true });

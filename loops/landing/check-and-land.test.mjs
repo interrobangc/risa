@@ -17,7 +17,7 @@ import { loadConfig } from "../config/config.ts";
 import { recordVerdict } from "../review/door.ts";
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { alive, copyFixture, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { alive, copyFixture, runGroup, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { callerSession } from "../sessions/door.ts";
 import { checkAndLand, goalsIn } from "./check-and-land.ts";
 import { landingLive } from "./landing-tree.ts";
@@ -73,7 +73,7 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1],
 `;
 
 const git = (dir, ...a) => {
-  const r = runGroup("git", ["-C", dir, ...a], { encoding: "utf8" });
+  const r = runShort("git", ["-C", dir, ...a], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
   return r.stdout.trim();
 };

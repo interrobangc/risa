@@ -51,6 +51,7 @@ Which PRDs exist.
 | PRD | Flags | After | Hot files | Doc and notes |
 | --- | ----- | ----- | --------- | ------------- |
 | \`s\` | — | — | — | the store topic |
+| \`q\` | draft | — | — | a store topic being planned |
 | \`steady\` | standing | — | — | a standing topic |
 | \`fixes-lamp\` | standing | — | — | standing fixes |
 | \`fixes-shade\` | standing | — | — | standing fixes |
@@ -58,6 +59,7 @@ Which PRDs exist.
 
 ## Items
 `;
+  const STORE_Q_PLAN = "# Plan: Q\n";
   const STORE_T_PLAN = "# Plan: T\n";
   const STORE_FIXES_PLAN = "# Plan: fixes-s\n\n## Status\n";
   const STORE_MOVED_PLAN = "# Plan: fixes-m (the store's)\n";
@@ -115,6 +117,7 @@ Which PRDs exist.
       const seed = {
         "sample/s-plan.md": STORE_PLAN,
         "sample/s-prd.md": STORE_PRD,
+        "sample/q-plan.md": STORE_Q_PLAN,
         "sample/t-plan.md": STORE_T_PLAN,
         "sample/fixes-s-plan.md": STORE_FIXES_PLAN,
         "sample/fixes-m-plan.md": STORE_MOVED_PLAN,
@@ -225,8 +228,6 @@ Which PRDs exist.
     const rmSh = (name) => runNewSh(main, { ...env, ...own() }, [name], "loops/commands/rm.sh");
     const stamp = (topic) => readFileSync(join(skeptic(), `plan-start-${topic}`), "utf8");
 
-    // One story in two cases, so neither holds both planner starts (RISA-3884).
-    let first;
     it("checks a store topic out detached at the trunk, no plan branch, its row a draft, the start stamped (RISA-1280)", () => {
       const r = newSh(["plan", "s"], own());
       expect(r.status, r.out).toBe(0);
@@ -239,27 +240,35 @@ Which PRDs exist.
       expect(git(wt, "status", "--porcelain")).toBe("");
       // Not builder: its stored plan has slices (RISA-4691).
       expect(flagsOf("s")).toEqual(["draft"]);
-      first = stamp("s");
+      expect(stamp("s")).not.toBe("");
     });
 
     it("refuses to remove a detached checkout with an unsaved plan edit, removes it once saved, and a reopen keeps the stamp and the one draft flag", () => {
-      const wt = join(loops, "plan-s");
-      const path = join(wt, "plans/s-plan.md");
-      writeFileSync(path, `${STORE_PLAN}\nan unsaved line\n`);
-      const refused = rmSh("plan-s");
+      // A planner's checkout as its start leaves it, made by hand: a start is the case above's (RISA-3884).
+      const wt = join(loops, "plan-q");
+      git(main, "worktree", "add", "-q", "--detach", wt, "dev");
+      const pulled = inWt(wt, "loops/commands/backlog-front.ts", "plans", "pull", "q");
+      expect(pulled.status, `${pulled.stdout}${pulled.stderr}`).toBe(0);
+      const first = "2026-01-05T08:00:00.000Z";
+      mkdirSync(skeptic(), { recursive: true });
+      writeFileSync(join(skeptic(), "plan-start-q"), first);
+
+      const path = join(wt, "plans/q-plan.md");
+      writeFileSync(path, `${STORE_Q_PLAN}\nan unsaved line\n`);
+      const refused = rmSh("plan-q");
       expect(refused.status, refused.out).not.toBe(0);
       expect(refused.out).toContain("unsaved plan edits");
       expect(existsSync(wt)).toBe(true);
-      writeFileSync(path, STORE_PLAN);
-      const gone = rmSh("plan-s");
+      writeFileSync(path, STORE_Q_PLAN);
+      const gone = rmSh("plan-q");
       expect(gone.status, gone.out).toBe(0);
       expect(existsSync(wt)).toBe(false);
       expect(gone.out).not.toMatch(/error|fatal/i);
 
-      const again = newSh(["plan", "s"], own());
+      const again = newSh(["plan", "q"], own());
       expect(again.status, again.out).toBe(0);
-      expect(stamp("s")).toBe(first);
-      expect(flagsOf("s").filter((f) => f === "draft")).toHaveLength(1);
+      expect(stamp("q")).toBe(first);
+      expect(flagsOf("q").filter((f) => f === "draft")).toHaveLength(1);
     });
 
     it("checks out detached a topic whose plan the trunk holds but the store holds too (planHome: store)", () => {

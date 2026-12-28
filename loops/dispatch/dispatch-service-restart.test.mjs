@@ -123,11 +123,6 @@ beforeAll(() => {
   writeFileSync(join(main, "loops/commands/backlog-front.ts"), 'console.log("[]");\n');
   copyBacklog(main, { cli: false });
   stubBacklogRead(main);
-  // As Risa's own package.json says of these folders: without it Node parses each module twice to tell what it is.
-  for (const d of ["loops", "backlog", "ci"]) {
-    mkdirSync(join(main, d), { recursive: true });
-    writeFileSync(join(main, d, "package.json"), '{ "type": "module" }\n');
-  }
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   git(main, "add", ".");
   git(main, "commit", "-q", "-m", "chore: init");

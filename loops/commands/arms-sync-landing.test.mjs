@@ -18,7 +18,7 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { forgetLocalBranches, landingsOf } from "../landing/door.ts";
 import { nameWriter } from "../shared/processes.ts";
 import { installTool } from "../test-support/sync-tool.ts";
-import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, runShort, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 
 const compileCache = useCompileCache();
@@ -32,7 +32,7 @@ const LANDING = `landing/${BRANCH}`;
 /** @type {string} */ let tree;
 
 const git = (/** @type {string} */ dir, /** @type {string[]} */ ...a) => {
-  const r = runGroup("git", ["-C", dir, ...a], { encoding: "utf8" });
+  const r = runShort("git", ["-C", dir, ...a], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
   return String(r.stdout).trim();
 };

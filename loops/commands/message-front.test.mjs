@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { cloneName } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -35,6 +35,7 @@ import {
 } from "../messaging/messages.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import { processOf } from "../shared/processes.ts";
+import { inProcess } from "../test-support/in-process.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { DEFAULT_NAMES, commandUsage } from "./usage.ts";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -92,27 +93,16 @@ const must = (cmd, args, opts = {}) => {
  * @param {Record<string, string | undefined>} env
  * @param {() => string | Promise<{ line: string, warning?: string | null }>} call
  */
-const here = async (env, call) => {
-  const was = { ...process.env };
-  const swap = (/** @type {typeof env} */ from, /** @type {typeof env} */ to) => {
-    for (const k of Object.keys(from)) if (to[k] === undefined) delete process.env[k];
-    for (const [k, v] of Object.entries(to)) if (v !== undefined && from[k] !== v) process.env[k] = v;
-  };
-  let told = "";
-  const spy = vi.spyOn(console, "error").mockImplementation((line) => void (told += `${line}\n`));
-  swap(was, env);
-  try {
-    const sent = await call();
-    if (typeof sent === "string") return { status: 0, stdout: `${sent}\n`, stderr: told };
-    return { status: 0, stdout: `${sent.line}\n`, stderr: told + (sent.warning ? `${sent.warning}\n` : "") };
-  } catch (e) {
-    if (!(e instanceof MessageError)) throw e;
-    return { status: 1, stdout: "", stderr: `${told}${e.message}\n` };
-  } finally {
-    swap(env, was);
-    spy.mockRestore();
-  }
-};
+const here = (env, call) =>
+  inProcess(
+    async () => {
+      const sent = await call();
+      const { line, warning } = typeof sent === "string" ? { line: sent, warning: null } : sent;
+      console.log(line);
+      if (warning) console.error(warning);
+    },
+    { env, refused: (e) => e instanceof MessageError },
+  );
 /**
  * `message PROJECT TEXT [--to TO] [--session SESSION]` from the checkout MAIN, as message-front.ts sends it.
  * @param {string} main @param {Record<string, string | undefined>} env

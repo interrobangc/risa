@@ -8,7 +8,7 @@ import { delimiter, join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { copyFixture, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { copyFixture, runGroup, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { listRecords, recordVerdict } from "../review/door.ts";
 import { readAnswer } from "../landing/check-answer.ts";
 import { describe as roleGets } from "../roles/door.ts";
@@ -44,7 +44,7 @@ const FOUND = [
 ];
 
 const git = (repo, ...a) => {
-  const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
+  const r = runShort("git", ["-C", repo, ...a], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
   return r.stdout.trim();
 };

@@ -104,7 +104,9 @@ describe("one tick per action", () => {
     writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ reopens: { "prd-a": 1 } }));
     setRows([{ topic: "a", state: "planned" }]);
     const noTab = { RISA_ITERM_APP: join(root, "nowhere") };
-    expect(result(["--once"], { STUB_NEW_MAKE: "1", ...noTab }).pick).toMatchObject({
+    // The command itself, so the summary its own loop prints is read once.
+    const said = JSON.parse(okRun(["--once", "--json"], { STUB_NEW_MAKE: "1", ...noTab }));
+    expect(said.pick).toMatchObject({
       action: "start",
       topic: "a",
     });

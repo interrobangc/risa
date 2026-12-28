@@ -6,13 +6,13 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../loops/config/config.ts";
-import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
+import { removeTemp, runGroup, runShort, tempDir } from "../loops/test-support/test-temp.mjs";
 
 const CLI = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const env = { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test" };
 /** @param {string} cwd @param {string[]} args */
 const git = (cwd, ...args) => {
-  const r = runGroup("git", ["-C", cwd, ...args], { encoding: "utf8" });
+  const r = runShort("git", ["-C", cwd, ...args], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
   return String(r.stdout).trim();
 };

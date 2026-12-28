@@ -14,9 +14,10 @@ import {
 } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { describe as roleGets } from "../roles/door.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
+import { inProcess } from "../test-support/in-process.ts";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { listMessages, ownMailbox } from "../messaging/door.ts";
 import { noteOutage } from "../providers/door.ts";
@@ -108,37 +109,12 @@ const asked = (answer, args, more = {}) =>
     env: { ...env, FAKE_ANSWER: answer, ...more },
   });
 /** The same in this process, under that environment and folder: the result as `asked` gives it. */
-const ask = async (answer, args, more = {}) => {
-  const want = { ...env, FAKE_ANSWER: answer, ...more };
-  const was = { ...process.env };
-  const swap = (from, to) => {
-    for (const k of Object.keys(from)) if (to[k] === undefined) delete process.env[k];
-    for (const [k, v] of Object.entries(to)) if (v !== undefined && from[k] !== v) process.env[k] = v;
-  };
-  const r = { status: 0, stdout: "", stderr: "" };
-  const ended = new Error("process.exit");
-  const spies = [
-    vi.spyOn(process, "cwd").mockReturnValue(repo),
-    vi.spyOn(process, "exit").mockImplementation((code) => {
-      r.status = code ?? 0;
-      throw ended;
-    }),
-    vi.spyOn(console, "log").mockImplementation((line) => void (r.stdout += `${line}\n`)),
-    vi.spyOn(console, "error").mockImplementation((line) => void (r.stderr += `${line}\n`)),
-  ];
-  swap(was, want);
-  try {
-    await fileAsk([...ON_GATE, ...args], async () => {});
-  } catch (e) {
-    if (e instanceof AskError || e instanceof SkepticError)
-      Object.assign(r, { status: 1, stderr: e.message });
-    else if (e !== ended) throw e;
-  } finally {
-    swap(want, was);
-    for (const spy of spies) spy.mockRestore();
-  }
-  return r;
-};
+const ask = (answer, args, more = {}) =>
+  inProcess(() => fileAsk([...ON_GATE, ...args], async () => {}), {
+    env: { ...env, FAKE_ANSWER: answer, ...more },
+    cwd: repo,
+    refused: (e) => e instanceof AskError || e instanceof SkepticError,
+  });
 const EVIDENCED = () => ["--question", "Fix the gate?", "--evidence", join(root, "evidence.md")];
 const DEFAULTS = ["--recommend", "Oil it", "--defaults"];
 const withEvidence = (answer, args = DEFAULTS, more) => ask(answer, [...EVIDENCED(), ...args], more);

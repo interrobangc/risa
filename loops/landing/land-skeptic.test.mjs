@@ -10,7 +10,7 @@ import { carried } from "./carry-refusals.ts";
 import { CODEX_LOGIN } from "./codex-query.ts";
 import { verdictLine } from "./codex-review.ts";
 import { getRecord, recordVerdict } from "../review/door.ts";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
 
 const TOPIC = "throwaway-x";
 
@@ -20,7 +20,7 @@ function setup() {
   const store = join(root, "skeptic");
   mkdirSync(store);
   const git = (...a) => {
-    const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
+    const r = runShort("git", ["-C", repo, ...a], { encoding: "utf8" });
     if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
     return r.stdout.trim();
   };
