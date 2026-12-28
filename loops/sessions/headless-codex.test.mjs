@@ -28,6 +28,7 @@ import { readRun } from "./chat-run.ts";
 import { LONG_RUN_TURN_LINE } from "./agent-cli.ts";
 import { heartbeatDirOf, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { liveState } from "./liveness.ts";
+import { runningIn } from "../test-support/codex-runs.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -142,16 +143,6 @@ const groupAlive = (pid) => {
     // No such group: every process of it is gone. EPERM is a killed one still exiting, which ps lists for a moment more.
     return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
   }
-};
-/** The processes of group PGID that still run, a zombie none of them. */
-const running = (/** @type {number} */ pgid) => {
-  const ps = runShort("ps", ["-A", "-o", "pid=,pgid=,stat="], { encoding: "utf8" });
-  expect(ps.status, String(ps.stderr)).toBe(0);
-  return String(ps.stdout)
-    .split("\n")
-    .map((l) => l.trim().split(/\s+/))
-    .filter(([, group, stat]) => Number(group) === pgid && !stat?.startsWith("Z"))
-    .map(([pid, , stat]) => ({ pid: Number(pid), stat }));
 };
 const ended = async (pid) => {
   const end = Date.now() + scaledWait(10_000);
@@ -403,11 +394,11 @@ describe("session.sh --headless --cli codex", () => {
     // Gone by the time the launch says so: the dispatcher reads the process table next (RISA-4744).
     // A killed one its parent hasn't reaped yet is a zombie, and gone as the launch reads it (RISA-5598).
     const pid = driverPid();
-    expect(running(pid).filter((p) => p.pid === pid)).toEqual([]);
+    expect(runningIn([pid]).filter((p) => p.pid === pid)).toEqual([]);
     // Its app-server goes by the same signal, which the launch doesn't wait on.
     const end = Date.now() + scaledWait(10_000);
-    while (running(pid).length && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
-    expect(running(pid)).toEqual([]);
+    while (runningIn([pid]).length && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+    expect(runningIn([pid])).toEqual([]);
   });
 
   it("writes the session's heartbeat from a Codex PostToolUse input under the launch's env", () => {

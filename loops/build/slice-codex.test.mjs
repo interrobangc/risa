@@ -16,6 +16,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
+import { endCodexRuns } from "../test-support/codex-runs.ts";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -114,14 +115,7 @@ describe("slice builders on Codex", () => {
   const spec = () =>
     JSON.parse(readFileSync(join(loops, ".sessions/.headless/slice-t-2.codex.spec.json"), "utf8"));
   const drivers = new Set();
-  const clean = () => {
-    for (const pid of drivers)
-      try {
-        process.kill(-pid, "SIGKILL");
-      } catch {
-        // fallback: gone already
-      }
-  };
+  const clean = () => endCodexRuns([...drivers], loops);
 
   beforeAll(() => {
     root = realpathSync(tempDir("slice-codex-"));
@@ -213,8 +207,8 @@ describe("slice builders on Codex", () => {
     worktree = join(loops, "t-2");
     git(main, "worktree", "add", "-q", "-b", "slice/t/2", worktree, "prd/t");
   }, scaledWait(60_000));
-  afterAll(() => {
-    if (state) clean();
+  afterAll(async () => {
+    if (state) await clean();
     if (root) rmSync(root, { recursive: true, force: true });
   });
 
@@ -277,8 +271,8 @@ describe("slice builders on Codex", () => {
     expect(existsSync(handoffPath(main, "t", 2))).toBe(true);
   });
 
-  it("with no slice entry, start launches Claude on the plan's model with the headless prompt", () => {
-    clean();
+  it("with no slice entry, start launches Claude on the plan's model with the headless prompt", async () => {
+    await clean();
     rmSync(join(loops, ".sessions"), { recursive: true, force: true });
     const before = codexCalls().length;
     const r = launcher(["start", "t", "2"], { RISA_MACHINE_CONFIG: machines.headless });

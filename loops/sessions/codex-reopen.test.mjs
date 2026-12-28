@@ -11,6 +11,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { carryOnPrompt, chooseCommand, chooseMainCommand } from "./open-choice.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runShort } from "../test-support/test-temp.mjs";
+import { endCodexRuns } from "../test-support/codex-runs.ts";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import {
   env,
@@ -205,15 +206,12 @@ describe("a Codex planner's rotation and reopen", { timeout: scaledWait(60_000) 
       RISA_MAIN: "",
     };
   });
-  afterEach(() => {
-    for (const call of existsSync(fakeState) ? calls() : []) {
-      for (const p of [-call.pid, call.pid, call.app])
-        try {
-          process.kill(p, "SIGKILL");
-        } catch {
-          // gone already
-        }
-    }
+  afterEach(async () => {
+    const all = existsSync(fakeState) ? calls() : [];
+    await endCodexRuns(
+      all.map((call) => call.pid),
+      loops,
+    );
     rmSync(fakeState, { recursive: true, force: true });
     mkdirSync(fakeState, { recursive: true });
   });

@@ -39,6 +39,7 @@ import {
 } from "./dispatch-fixture.mjs";
 import { loadDispatch, useTickProcess } from "./dispatch-place-fixture.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { endCodexRuns } from "../test-support/codex-runs.ts";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { PARROT } from "../test-support/parrot-fixture.ts";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -126,17 +127,14 @@ describe("the tick starts a Codex orchestrator headless", () => {
           text: got.find((m) => m.method === "turn/start")?.params.input[0].text,
         };
       });
-  // Ends every run's driver (its group, the app-server in it) and forgets the runs.
-  const killRuns = () => {
-    for (const run of codexRuns()) {
-      for (const target of [-run.ppid, run.ppid, run.pid])
-        try {
-          process.kill(target, "SIGKILL");
-        } catch {
-          /* gone */
-        }
-      rmSync(run.file);
-    }
+  // Ends every run and forgets it.
+  const killRuns = async () => {
+    const runs = codexRuns();
+    await endCodexRuns(
+      runs.map((run) => run.ppid),
+      loops,
+    );
+    for (const run of runs) rmSync(run.file);
   };
   beforeAll(() => {
     // The real wrapper and launch over the fixture's stand-ins; a prompt that says its CLI.
@@ -230,14 +228,14 @@ describe("the tick starts a Codex orchestrator headless", () => {
       return tick(pathsOf(main, env), { env, say: () => {}, tell: (t) => void told.push(t) });
     };
     // The fixture's rm.sh leaves the branch a failed start made; the next start makes it again.
-    const launched = (/** @type {string} */ topic) => {
+    const launched = async (/** @type {string} */ topic) => {
       try {
         git(main, "branch", "-D", `prd/${topic}`);
       } catch {
         /* no start made one */
       }
       const was = codexRuns().length > 0;
-      killRuns();
+      await killRuns();
       return was;
     };
 
@@ -254,7 +252,7 @@ describe("the tick starts a Codex orchestrator headless", () => {
       for (let i = 0; i < 2; i++) {
         const r = await tickOnce(FAILS(), told);
         expect(r.action).toBe("start");
-        expect(launched("c")).toBe(true);
+        expect(await launched("c")).toBe(true);
       }
       const line = dstate().codexFailed["prd-c"];
       expect(line).toBeTruthy();
@@ -263,7 +261,7 @@ describe("the tick starts a Codex orchestrator headless", () => {
       expect(told[0]).toContain(line);
       const third = await tickOnce(FAILS(), told);
       expect(third.action).toBe("ask");
-      expect(launched("c")).toBe(false);
+      expect(await launched("c")).toBe(false);
       expect(third.lines.join("\n")).toContain(line);
       // While the ask is open the topic waits on it: still no launch.
       expect((await tickOnce(FAILS(), told)).action).not.toBe("start");
