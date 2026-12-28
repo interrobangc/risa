@@ -76,8 +76,10 @@ it("is told in the project that noted it first, and in another only where that o
   await m.at(LASTING_MS + 1);
   await m.at(OTHERS_MS, "failed", "mill");
   expect(m.filed).toHaveLength(1);
+  // Its project gone, one of the others takes it over, however many see that at once.
   const gone = machine();
   await gone.at(0);
-  await gone.at(OTHERS_MS, "failed", "mill");
+  for (const ms of [OTHERS_MS, OTHERS_MS + 1, OTHERS_MS + 2])
+    await Promise.all(["mill", "forge"].map((project) => gone.at(ms, "failed", project)));
   expect(gone.filed).toHaveLength(1);
 });

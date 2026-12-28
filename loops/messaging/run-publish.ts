@@ -276,8 +276,9 @@ export function startPublisher(
    */
   async function readOthers(p: Project, log: OwnLog, f: Followed): Promise<{ more: boolean; all: boolean }> {
     const main = fileOf(log.read);
-    // What it was read in until now has another in its place: it goes on from there.
-    if (f.reader !== null && f.reader !== main) f.others.set(f.reader, f.read);
+    // What it was read in until now has another in its place: it goes on from there, once, as it is read on below.
+    if (f.reader === main) f.others.delete(main);
+    else if (f.reader !== null && !f.others.has(f.reader)) f.others.set(f.reader, f.read);
     if (f.stored === null) return { more: false, all: false };
     let more = false;
     let all = true;
@@ -418,9 +419,10 @@ export function startPublisher(
     if (f.reader !== file) {
       // The hub's position may be another file's, where no answer is to be skipped: this one is read from its start,
       // and what the hub has of it is added no second time. One that may have been made anew is never known to be the same.
-      // Nor is it where its launch has had the conversation in two files, or has come back to one it was done with.
+      // Nor is it where its launch has had the conversation in two files, or came back to one it was done with, which
+      // may be over again by now.
       const { launch, rereads } = log.read;
-      const moved = (f.closed && log.held) || log.runs.filter((r) => r.launch === launch).length > 1;
+      const moved = f.closed || log.runs.filter((r) => r.launch === launch).length > 1;
       const same = f.reader === null && f.storedBy === launch && !rereads && !moved;
       f.reader = file;
       f.read = same ? f.stored : 0;

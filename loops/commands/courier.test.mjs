@@ -1,6 +1,6 @@
 // The courier (`courier.ts`) with its real facts, run files, socket and hub (one freshHub for the file), and the session's own hook
 // played by the test (courier-fixture.ts). The courier's own process is courier-process.test.mjs's.
-import { writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { KEY_TEXT, envelope } from "../messaging/console-fixture.ts";
@@ -251,6 +251,24 @@ describe("a take cut off", () => {
     expect(next.called).not.toContain("console.take");
     expect(await scout.take()).toEqual(["first", "second"]);
     for (const id of [first, second]) expect((await stateOf(id)).unansweredAt).toBeNull();
+  });
+
+  it("whose session's lock is held holds up no other session, and is settled once that is free", async () => {
+    const m = await machine();
+    const scout = await m.session("scout");
+    const cook = await m.session("cook");
+    chat.beginTake(scout.run, "token-lost");
+    scout.age(61_000);
+    const lock = join(m.home, "bakery", ".loops", ".chat", "scout", "lock");
+    mkdirSync(lock);
+    // With a connection of its own the start waits for no whole pass, which the lock keeps from coming.
+    await m.start({ connectTo: async () => ({ ...db, end: async () => {}, abort: undefined }) });
+    await m.send("for the cook", { to: "cook" });
+    await soon(() => cook.flag()).toBe(true);
+    expect(await cook.take()).toEqual(["for the cook"]);
+    expect(Object.keys(scout.file().takes)).toHaveLength(1);
+    rmSync(lock, { recursive: true });
+    await soon(() => scout.file().takes).toEqual({});
   });
 
   it.each([false, true])(

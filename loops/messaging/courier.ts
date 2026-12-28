@@ -269,16 +269,18 @@ export async function runCourier(
       machine: facts.machine,
       tokens: open.map((t) => t.token),
     });
-    for (const t of open) {
-      const ids = claimed[t.token] ?? [];
-      const bad = ids.filter((id) => t.bad.includes(id));
-      await reject(bad, t.token);
-      if (ids.length || asked - t.at >= NEVER_MADE_MS)
-        await facts.lostTake(
-          t,
-          ids.filter((id) => !bad.includes(id)),
-        );
-    }
+    // One whose session's lock is held is left to the next pass, and holds up no other session's.
+    for (const t of open)
+      await part(async () => {
+        const ids = claimed[t.token] ?? [];
+        const bad = ids.filter((id) => t.bad.includes(id));
+        await reject(bad, t.token);
+        if (ids.length || asked - t.at >= NEVER_MADE_MS)
+          await facts.lostTake(
+            t,
+            ids.filter((id) => !bad.includes(id)),
+          );
+      });
   }
 
   async function bind(run: RunHere) {

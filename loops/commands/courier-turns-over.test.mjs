@@ -117,7 +117,7 @@ describe("a conversation two names are on", () => {
   });
 
   it("is read from its start when the same launch wakes with it in another file, and the old file's end comes too", async () => {
-    for (const left of ["held", "left and done with"]) {
+    for (const left of ["held", "left and done with", "left, gone back to and over"]) {
       const m = await machine();
       const first = typed("one");
       const scout = await talker(m, "scout", [first, noise(5_000)]);
@@ -141,10 +141,24 @@ describe("a conversation two names are on", () => {
       writeFileSync(other, jsonl([first, answer("two"), noise(9_000)]));
       // Woken as another process of the same launch, or gone back to in the same one.
       bind(conversation, other, held ? `${socket}-woken` : socket);
+      if (left.endsWith("over")) scout.end();
       await m.start();
       const all = ["one", "two", ...(held ? ["said while the courier was down"] : [])];
       await soon(async () => (await textsOf(m)).sort()).toEqual(all.sort());
     }
+  });
+
+  it("comes from its new file though much is left to read of the old one", async () => {
+    const m = await machine();
+    const first = typed("one");
+    const scout = await talker(m, "scout", [first]);
+    await m.start();
+    await soon(async () => (await logOf(scout.conversation))?.caught_up_at).toBeTruthy();
+    scout.add(noise(900_000), noise(900_000), noise(900_000), answer("the old one's end"));
+    const other = join(m.home, "other.jsonl");
+    writeFileSync(other, jsonl([first, answer("two")]));
+    await m.session("scout", { conversation: scout.conversation, transcript: other, launch: "launch-again" });
+    await soon(async () => (await textsOf(m)).sort()).toEqual(["one", "the old one's end", "two"]);
   });
 
   it("has an older run's answer its next one's file lacks, and only then the older's run file goes", async () => {
